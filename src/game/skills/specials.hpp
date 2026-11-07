@@ -128,6 +128,15 @@ constexpr SpecialRow kSpecialRows[] = {
                       .desc = "Travel under the ground: cannot be seen or hit on the way, passes walls", .needs = kNeedEarth, .burrow = true}},
     {Element::Earth, {.name = "Sinkhole", .kind = K::Pillar, .sub = S::Earth, .range = 650, .radius = 130, .cast_ms = 300, .cd_ms = 24'000, .cost = 45, .dur_ms = 3'000,
                       .desc = "The ground sinks: the middle is too deep to walk out of without a mobility skill", .dent = 2}},
+    // [U-556] from the video: glide on your own ice, a ring at the feet, crystals, a burst of foam
+    {Element::Water, {.name = "Ice Surf", .kind = K::IcePath, .sub = S::Ice, .radius = 90, .cast_ms = 0, .cd_ms = 18'000, .cost = 30, .dur_ms = 5'000,
+                      .desc = "Glide on a road of ice you make as you go: faster, you slide when you stop; others slide on it too; it crosses water", .surf = true}},
+    {Element::Water, {.name = "Tide Ring", .kind = K::Field, .sub = S::Water, .dmg = 22, .dmg_rank = 8, .ep = 12, .radius = 150, .cast_ms = 150, .cd_ms = 16'000, .cost = 40, .dur_ms = 4'000, .tick_ms = 500,
+                      .cc = C::Slow, .cc_ms = 700, .cc_val = 25, .desc = "A ring of water spins around you and goes with you", .geo = Geo::Ring, .inner = 90, .follow = true}},
+    {Element::Water, {.name = "Glacier Burst", .kind = K::Burst, .sub = S::Ice, .dmg = 150, .dmg_rank = 45, .ep = 70, .range = 700, .radius = 130, .cast_ms = 300, .cd_ms = 14'000, .cost = 50, .delay_ms = 300,
+                      .cc = C::Airborne, .cc_ms = 500, .desc = "Crystals of ice burst out of the ground and throw up who stands there"}},
+    {Element::Water, {.name = "Foam Burst", .kind = K::Burst, .sub = S::Water, .dmg = 120, .dmg_rank = 35, .ep = 55, .range = 650, .radius = 190, .cast_ms = 250, .cd_ms = 11'000, .cost = 40, .delay_ms = 250,
+                      .knock = 260, .desc = "Water bursts into white foam and throws everyone outward"}},
     {Element::Water, {.name = "Ice Pillar", .kind = K::Pillar, .sub = S::Ice, .range = 600, .radius = 110, .cast_ms = 250, .cd_ms = 20'000, .cost = 40, .dur_ms = 4'000,
                       .desc = "Only on glacier or ice: raises the ground under the target", .needs = kNeedIce}},
     // [U-524] arms of water, cables, pins

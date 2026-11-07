@@ -229,6 +229,8 @@ struct Unit {
     std::array<std::int16_t, 12> practice_size{};  // [U-517] practice tool: +% of each skill's size
     std::int32_t practice_model = 0;               // [U-517] practice tool: +model size (100 = 1 %)
     std::uint8_t cast_lag_ms = 0;                  // [X-03]
+    std::int64_t surf_until = 0;                   // [U-556] Ice Surf
+    std::int32_t surf_x = 0, surf_y = 0;
     bool casts = false;                            // [U-546] a minion, monster or structure with skills
     std::int64_t next_cast_scan_ms = 0;
     std::int32_t practice_hitbox = 0;              // [U-536] practice tool: the hitbox alone (1 = 1 %)

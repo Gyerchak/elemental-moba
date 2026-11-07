@@ -15,8 +15,8 @@ float Particles::rnd() {
 
 // The look of each kind of bending: how a particle of it moves and fades.
 void Particles::spawn(Element el, SubElement sub, float x, float y, float spread, float power, Rgba col) {
-    static constexpr std::size_t kCap[] = {0, 400, 1000, 2500};
-    if (p_.size() >= kCap[std::clamp(density_, 0, 3)]) return;
+    static constexpr std::size_t kCap[] = {0, 400, 1000, 2500, 7000};  // [U-556] the last: Realistic
+    if (p_.size() >= kCap[std::clamp(density_, 0, 4)]) return;
     const float a = rnd() * 6.2831853f, d = spread * std::sqrt(rnd());
     Particle q{};
     q.x = x + std::cos(a) * d, q.y = y + std::sin(a) * d;

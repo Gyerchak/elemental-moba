@@ -612,6 +612,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                     c.until_ms = now_ms + elements::kPuddleMs;
                 }
             } else {  // [U-188][U-189] freeze the water around me
+                if (d.surf) u.surf_until = now_ms + dur_ms;  // [U-556] and ride
                 freeze_water(u.ux(), u.uy(), std::int32_t(r.radius), dur_ms);
             }
             break;

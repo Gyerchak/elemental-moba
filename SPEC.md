@@ -756,6 +756,13 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-547] **Items and builds, any browsing of items:** sort by the amount of stats and by gold efficiency, of the whole item or of selected stats.
 - [U-548] **Champion choosing menu:** in the lobby show my own champion's model in the middle, allies' champions at the sides and behind.
 - [U-549] **Replay tool:** many options, with all the functions of the League Director tool (a modded tool for LoL replays): camera, what is shown, timeline, sequences. **Practice tool:** camera options for a while, a reset to normal, and changing the perspective the same way as in the replay tool.
+- [U-550] **Arrow control:** arrows move the champion; up + down together = S; two arrows = diagonal (like W+A, W+D, S+D, S+A).
+- [U-551] **Control by micro movements of the face** (off by default, every part configurable, sensitivity in degrees): head up / down / sideways = the arrows; mouth open = S; both eyes closed 3 s, or 3 s after coming back from out of frame = reset of the base head angles; moving the head sideways (not turning) from the base position turns the base directions; diagonals too. When it is off the tracking process does not run. The camera is chosen in the settings.
+- [U-552] **Camera like Smite**, first person too; an option where the map turns instead of the character's base directions; moving the head sideways stays in sync with the camera. To turn the look with arrows: up + down + left / right, or S + left / right.
+- [U-553] **Voice chat modes set per server / game:** team, proximity (by position on the map, like the LoL mod with Discord), a shared channel; proximity + team radio together, the radio starting and ending with a walkie-talkie sound. Microphone off / on / push to talk / when the camera sees me speaking. Mute each player on Tab (voice, text or both), own volume per player like Valorant.
+- [U-554] **Voice and tracking in processes of their own**, on another part of the processor if possible, on the server and the clients, so they never lag the game.
+- [U-555] **Casting only where the eyes literally look:** on by default in first person, off by default in third person.
+- [U-556] **Graphics like the video** (water bursts of white foam, a water ring at the feet, ice crystals rising, ice sliding): one more quality step with realistic elements; inspiration for animations and skill types; waterbenders slide on ice.
 
 ---
 *Hubert continues editing the plan later — new ideas get the next free `[U-xx]` number.*

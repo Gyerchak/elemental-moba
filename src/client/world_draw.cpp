@@ -504,6 +504,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
         if (u.riding && std::ranges::any_of(comp_draw_, [&](const net::NetCompanion& c) { return c.owner == u.id && c.carrying; }))
             lift += 45.f;  // [U-407] on the companion's back (not while only waiting for it [U-429])
         if (anim == AnimSlot::Emote && u.emote == 2) lift += 8.f * float(std::abs(std::sin(now_s * 9)));  // dance bob
+        if (u.pad_model == 1) {  // [U-556] riding the ice
+            lift += 14.f;
+            if (u.alive) for (int q = 0; q < 2; ++q) particles_.trail(Element::Water, SubElement::Ice, du.x, du.y, 26.f, float(std::min(frame_ms_, 50.0)) / 1000.f, {230, 245, 255, 255}, 2.f);
+        }
         const Rgba edge = kind == UnitKind::Champion ? (u.id == net.my_unit ? Rgba{255, 230, 80} : Rgba{20, 20, 20}) : Rgba{30, 30, 30, 200};
         const SpriteSheet* sheet = nullptr;
         if (view_.hz > 0) {
@@ -1230,6 +1234,23 @@ void GameView::draw_world(NetClient& net, double now_s) {
     }
     draw_fx_marks(now_s);  // [U-459] scorch marks / impact rings of skills that ended
     // skills [U-131]: fluid body + exact edge
+    if (const char* show = SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)
+        (void)show;
+        static const SubElement kS[] = {SubElement::Water, SubElement::Ice, SubElement::Fire, SubElement::BlueFire, SubElement::Earth, SubElement::Air, SubElement::Lightning, SubElement::Lava};
+        static const FxKind kK[] = {FxKind::Burst, FxKind::Bolt, FxKind::Field};
+        std::uint32_t id = 900'000;
+        for (int a = 0; a < 8; ++a)
+            for (int b = 0; b < 4; ++b) {
+                net::NetFx f{};
+                ++id;
+                f.id = id + std::uint32_t(now_s / 1.6) * 64, f.seed = id;  // (again and again, so a burst is seen)
+                f.sub = std::uint8_t(kS[a]), f.kind = std::uint8_t(b == 3 ? FxKind::Field : kK[b]);
+                f.x = std::int32_t(view_.cx + (float(a) - 3.5f) * 250), f.y = std::int32_t(view_.cy + (float(b) - 1.5f) * 250);
+                f.radius = b == 1 ? 26 : 95, f.width = 52, f.length = 300, f.dx = 32'000, f.dy = 0, f.armed = true, f.life = 90, f.vchamp = -1;
+                f.geo = b == 3 ? std::uint8_t(Geo::Ring) : std::uint8_t(Geo::Auto), f.inner = b == 3 ? 50 : 0;
+                fx_draw_.push_back(f);
+            }
+    }
     for (const auto& real : fx_draw_) {
         if (!dir_.effects) break;  // [U-549]
         auto f = real;
@@ -1274,6 +1295,12 @@ void GameView::draw_world(NetClient& net, double now_s) {
         }
         const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
         draw_fx_look(f, s, std::uint32_t(col.r) << 16 | std::uint32_t(col.g) << 8 | col.b, now_s);  // [U-459] glow / trail / sparks: under the body
+        if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
+            draw_real(f, col, now_s);
+            if (f.spct > 0 && set_.show_hitboxes_real)
+                outline_shape(r_, view_, s, with_alpha(col, 60), 1.f);
+            continue;
+        }
         // [U-510] the skill's own picture: always the size of the hitbox, looping, once over its life, or growing with it
         bool pictured = false;
         if (set_.fx_own_pictures && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {

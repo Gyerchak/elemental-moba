@@ -266,6 +266,24 @@ private:
     std::vector<net::NetFx> fx_draw_;                 // [U-389] this frame's effects at their delayed positions
     std::vector<net::NetCompanion> comp_draw_;
     std::vector<std::uint32_t> comp_prev_;  // [U-407] companions seen last frame (a new one plays its call)
+    // [U-556] the Realistic look of the elements (realistic_fx.cpp)
+    struct WorldPt { float x = 0, y = 0, s = 1, flat = 1; bool ok = false; };
+    [[nodiscard]] WorldPt world_pt(float x, float y, float h) const;
+    void real_puff(float x, float y, float h, float rad, gfx::Rgba c, bool add);
+    void real_ground(float x, float y, float rad, gfx::Rgba c, bool add);
+    void real_ripple(float x, float y, float rad, gfx::Rgba c);
+    void real_shard(float x, float y, float height, float width, float lean_x, float lean_y, gfx::Rgba lit, gfx::Rgba dark, gfx::Rgba edge);
+    void draw_real(const net::NetFx& f, gfx::Rgba col, double now_s);
+    std::unordered_map<std::uint32_t, bool> shard_burst_;
+    // [U-552] the camera that can turn (camera3d.cpp)
+    struct Cam3D {
+        bool on = false;
+        float ex = 0, ey = 0, eh = 0;      // the eye
+        float yaw = 0, pitch = 0;          // radians; yaw 0 looks along +x
+        float f = 800, cx = 0, cy = 0;     // focal length, screen centre
+        [[nodiscard]] WorldPt project(float x, float y, float h) const;
+    } cam3d_;
+    bool ground_pass_ = false;
     Voice voice_;                    // [X-23]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]
     bool pred_on_ = false;

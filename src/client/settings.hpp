@@ -121,7 +121,8 @@ struct Settings {
     bool fx_blend = true, fx_shadows = true, fx_glow = true, fx_lights = true, fx_bloom = true, fx_grade = true, fx_vignette = true,
          fx_sharpen = true, fx_water = true;
     int fx_particles = 3;                  // 0 off, 1 low, 2 medium, 3 high
-    int fx_skills = 3;                     // [U-523] skill look: 0 flat, 1 core, 2 + glow, 3 full
+    int fx_skills = 3;                     // [U-523] skill look: 0 flat, 1 core, 2 + glow, 3 full, [U-556] 4 realistic
+    bool show_hitboxes_real = false;       // [U-556] a thin line of the real hitbox under the Realistic look
     bool fx_own_pictures = true;           // [U-521] pictures and sounds of own champions' skills
     bool predict_move = true;              // [X-02] my champion moves at once, the server corrects it
     bool voice_on = true;                  // [X-23] voice chat: hear my team, hold the key to talk
@@ -133,8 +134,8 @@ struct Settings {
         fx_blend = fx_shadows = preset >= 1;
         fx_glow = fx_lights = fx_grade = fx_water = preset >= 2;
         fx_bloom = fx_vignette = fx_sharpen = preset >= 3;
-        fx_particles = preset >= 3 ? 3 : preset == 2 ? 2 : 0;
-        fx_skills = preset;
+        fx_particles = preset >= 4 ? 4 : preset >= 3 ? 3 : preset == 2 ? 2 : 0;
+        fx_skills = preset;  // [U-556] 4 = Realistic
     }
     // ---- skins / resource packs [U-97][U-98][U-197]
     std::string resource_pack = "default";

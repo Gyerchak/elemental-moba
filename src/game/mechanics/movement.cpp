@@ -22,6 +22,7 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
     if (u.st.has(StatusKind::Polymorph)) ms100 = std::max<std::int64_t>(10'000, ms100 - 6'000);  // [U-484] LoL polymorph: −60 base speed
     ms100 = ms100 * (10'000 + u.stats.move_speed_pct) / 10'000;
     ms100 = ms100 * u.st.move_speed_pct() / 100;
+    if (u.surf_until > now_ms) ms100 = ms100 * 165 / 100;  // [U-556] on your own ice
     if (const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;  // [U-527] the mud of a swamp
         Grid::in_bounds(cx, cy) && grid.at(cx, cy).surface() == Surface::Mud && !u.flying() && !u.st.has(StatusKind::WaterRide))
         ms100 = ms100 * (100 - elements::kMudGroundSlowPct) / 100;
@@ -208,7 +209,12 @@ void World::step_units() {
         }
         {  // [U-52] ice: what stops walking slides on for a moment (glaciers, ice patches; not in the air)
             const int icx = u.ux() / kCellUnits, icy = u.uy() / kCellUnits;
-            bool on_ice = !u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && Grid::in_bounds(icx, icy) && grid.at(icx, icy).surface() == Surface::Glacier;
+            if (u.surf_until > now_ms && u.moving && !u.flying() && dist2(u.ux(), u.uy(), u.surf_x, u.surf_y) > 70LL * 70) {  // [U-556] the road of ice
+                u.surf_x = u.ux(), u.surf_y = u.uy();
+                add_cloud(CloudKind::IcePatch, u.surf_x, u.surf_y, 62, 3'500);
+                freeze_water(u.surf_x, u.surf_y, 96, 3'500);
+            }
+            bool on_ice = u.surf_until > now_ms || !u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && Grid::in_bounds(icx, icy) && grid.at(icx, icy).surface() == Surface::Glacier;
             if (!on_ice && !u.is_structure())
                 for (const Cloud& p : clouds)
                     if (p.kind == CloudKind::IcePatch && dist2(u.ux(), u.uy(), p.x, p.y) <= std::int64_t(p.radius) * p.radius) on_ice = !u.flying();

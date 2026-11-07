@@ -243,6 +243,9 @@ void World::animate_hitbox(Effect& e) {
 }
 
 void World::step_effects() {
+    for (Effect& e : fx)  // [U-556] a ring that goes with its caster
+        if (e.def && e.def->follow && !e.dead)
+            if (const Unit* o = find(e.owner); o && o->alive) e.x = o->x, e.y = o->y;
     fx.reserve(fx.size() + 256);  // scorch() / glow may add effects while we hold references
     const std::size_t n = fx.size();  // effects spawned this tick start next tick
     for (std::size_t i = 0; i < n; ++i) {

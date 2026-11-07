@@ -29,7 +29,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     set_.hold_saves = opt_.autotest_s > 0 || opt_.quality >= 0 || opt_.effects >= 0 || !opt_.lang.empty();
     if (!opt_.lang.empty()) set_.language = opt_.lang;
     if (opt_.quality >= 0) set_.render_quality = std::min(opt_.quality, 3);  // [U-502]
-    if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 3));
+    if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 4));
     loc::load(set_.language);  // [U-239]
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;  // [U-95] own version (bad file → official)
     load_custom_maps();  // [U-518]

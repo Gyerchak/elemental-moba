@@ -142,13 +142,13 @@ void App::options(bool in_game) {
         }
         case 7: {  // [U-502] effects: separate from the quality; a preset, or each one by hand
             text(ren_, x, y + 6, tr("Preset:"), {200, 200, 210});
-            constexpr const char* kP[] = {"None", "Low", "Medium", "High"};
-            for (int p = 0; p < 4; ++p)
+            constexpr const char* kP[] = {"None", "Low", "Medium", "High", "Realistic"};  // [U-556]
+            for (int p = 0; p < 5; ++p)
                 if (button(ren_, ui_, x + 90 + float(p) * 110, y, 104, 26, tr(kP[p]), set_.fx_preset == p)) set_.apply_fx_preset(p), changed = true;
-            text(ren_, x + 90 + 4 * 110 + 8, y + 6, set_.fx_preset == 4 ? tr("Custom") : "", {255, 220, 120});
+            text(ren_, x + 90 + 5 * 110 + 8, y + 6, set_.fx_preset == 5 ? tr("Custom") : "", {255, 220, 120});
             y += 36;
             auto fx = [&](std::string_view label, bool& v) {
-                if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), v)) v = !v, set_.fx_preset = 4, changed = true;
+                if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), v)) v = !v, set_.fx_preset = 5, changed = true;
                 y += 27;
             };
             fx(tr("Smooth animation (frames blend)"), set_.fx_blend);
@@ -160,13 +160,13 @@ void App::options(bool in_game) {
             fx(tr("Colours (contrast, saturation, day / night tint)"), set_.fx_grade);
             fx(tr("Vignette (darker screen edges)"), set_.fx_vignette);
             fx(tr("Sharpening"), set_.fx_sharpen);
-            constexpr const char* kD[] = {"off", "low", "medium", "high"};
-            if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Look of skills"), tr(kD[std::clamp(set_.fx_skills, 0, 3)])))) set_.fx_skills = (set_.fx_skills + 1) % 4, set_.fx_preset = 4, changed = true;  // [U-523]
+            constexpr const char* kD[] = {"off", "low", "medium", "high", "realistic"};
+            if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Look of skills"), tr(kD[std::clamp(set_.fx_skills, 0, 4)])))) set_.fx_skills = (set_.fx_skills + 1) % 5, set_.fx_preset = 5, changed = true;  // [U-523]
             y += 27;
             fx(tr("Animations of models"), set_.fx_animations);  // [U-521]
             fx(tr("Own pictures and sounds of skills"), set_.fx_own_pictures);
-            if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Skill particles"), tr(kD[std::clamp(set_.fx_particles, 0, 3)])), set_.fx_particles > 0))
-                set_.fx_particles = (set_.fx_particles + 1) % 4, set_.fx_preset = 4, changed = true;
+            if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Skill particles"), tr(kD[std::clamp(set_.fx_particles, 0, 4)])), set_.fx_particles > 0))
+                set_.fx_particles = (set_.fx_particles + 1) % 5, set_.fx_preset = 5, changed = true;
             y += 27;
             break;
         }
