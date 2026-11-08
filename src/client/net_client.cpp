@@ -41,6 +41,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
                         std::string version, bool allow_skins) {
     disconnect();
     address = host, this->port = port;  // [U-422] for invites
+    voice_port = 0, voice_token = 0, voice_allows = 0;  // [U-553] (the new server says its own)
     host_ = enet_host_create(nullptr, 1, 2, 0, 0);
     if (host_) enet_host_compress_with_range_coder(host_);  // [U-280] must match the server
     if (!host_) return false;
@@ -200,13 +201,6 @@ void NetClient::send_own_emote(std::uint8_t idx, const std::vector<std::uint8_t>
     w.put<std::uint32_t>(std::uint32_t(wav.size()));
     for (std::uint8_t b : wav) w.put(b);
     send_raw(w, true);
-}
-
-void NetClient::send_voice(const std::string& bytes) {  // [X-23]
-    Writer w;
-    w.put(Msg::VoiceUp);
-    w.str(bytes);
-    send_raw(w, false);
 }
 
 void NetClient::send_spectate() {  // [X-20]
@@ -481,10 +475,11 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             break;
         }
         case Msg::Feed: feed.push_back({r.str(), now_s}); break;
-        case Msg::VoiceDown: {  // [X-23]
-            const std::uint8_t who = r.get<std::uint8_t>();
-            std::string bytes = r.str();
-            if (!r.bad() && voice_in.size() < 64) voice_in.emplace_back(who, std::move(bytes));
+        case Msg::VoiceInfo: {  // [U-553]
+            voice_port = r.get<std::uint16_t>();
+            voice_token = r.get<std::uint32_t>();
+            voice_allows = r.get<std::uint8_t>();
+            if (r.bad()) voice_port = 0;
             break;
         }
         case Msg::ChatLine: {

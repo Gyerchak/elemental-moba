@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 // [U-99][U-158][U-162][U-163][U-201][U-207][U-208] Everything the player can set, saved as plain text
 // `settings.cfg` (key=value, one item per line) next to where the game is started.
 #include <SDL3/SDL.h>
@@ -29,7 +30,8 @@ enum class Action : std::uint8_t {
     SourceForm,        // [U-293] K: waterbenders — water from sources comes as water / ice
     QuickCastAll,      // [U-447] N: "quick cast all" on / off
     Item1, Item2, Item3, Item4, Item5, Item6, Item7, Item8, Item9,  // [U-322] 1 = the special slot
-    PushToTalk,        // [X-23] K: voice chat while held
+    PushToTalk,        // [X-23] K: voice chat while held (near, or the shared channel)
+    TeamRadio,         // [U-553] L: the team radio while held
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -120,12 +122,35 @@ struct Settings {
     int fx_preset = 3;                     // 0 None, 1 Low, 2 Medium, 3 High, 4 Custom
     bool fx_blend = true, fx_shadows = true, fx_glow = true, fx_lights = true, fx_bloom = true, fx_grade = true, fx_vignette = true,
          fx_sharpen = true, fx_water = true;
-    int fx_particles = 3;                  // 0 off, 1 low, 2 medium, 3 high
+    int fx_particles = 0;                  // 0 off, 1 low, 2 medium, 3 high
     int fx_skills = 3;                     // [U-523] skill look: 0 flat, 1 core, 2 + glow, 3 full, [U-556] 4 realistic
     bool show_hitboxes_real = false;       // [U-556] a thin line of the real hitbox under the Realistic look
     bool fx_own_pictures = true;           // [U-521] pictures and sounds of own champions' skills
+    // [U-550][U-552] camera and arrows
+    int camera_mode = 0;                   // 0 classic, 1 a map that turns, 2 behind the champion (like Smite), 3 first person
+    bool arrow_move = false;               // arrows move the champion (with the turning cameras always)
+    bool turn_map = true;                  // turning turns the map (the camera), not only my base directions
+    int mouse_look = 100, turn_speed = 120;  // % ; degrees per second with the arrows
+    // [U-551] control by small movements of the face: off by default; while off the tracking program does not even start
+    bool face_on = false, face_move = true, face_mouth_stop = true, face_eyes_reset = true, face_slide_turn = true, face_mirror = true;
+    int face_up = 8, face_down = 8, face_left = 10, face_right = 10;  // how many degrees from the base position count
+    int face_slide = 25, face_mouth = 40, face_camera = 0;             // sideways % of the face's width; how open the mouth is; which camera
+    bool eyes_first = true, eyes_third = false;                        // [U-555] skills go where my eyes look
+    [[nodiscard]] bool aim_eyes(int mode) const { return face_on && (mode == 3 ? eyes_first : mode == 2 ? eyes_third : false); }
     bool predict_move = true;              // [X-02] my champion moves at once, the server corrects it
-    bool voice_on = true;                  // [X-23] voice chat: hear my team, hold the key to talk
+    bool voice_on = true;                  // [X-23] voice chat: hear the others
+    int voice_mic = 1;                     // [U-553] my microphone: 0 off, 1 push to talk, 2 always on (it listens for speech), 3 when the camera sees me speaking
+    int voice_volume = 100;                // all voices, %
+    bool voice_beeps = true;               // the radio's sound at the start and the end
+    std::vector<std::string> voice_muted, text_muted;  // [U-553] players I do not hear / whose chat I do not see (by name)
+    std::vector<std::pair<std::string, int>> voice_gain;  // each player's own volume, %
+    [[nodiscard]] bool muted_voice(const std::string& n) const { return std::ranges::find(voice_muted, n) != voice_muted.end(); }
+    [[nodiscard]] bool muted_text(const std::string& n) const { return std::ranges::find(text_muted, n) != text_muted.end(); }
+    [[nodiscard]] int gain_of(const std::string& n) const {
+        for (const auto& [k, v] : voice_gain)
+            if (k == n) return v;
+        return 100;
+    }
     int map_side = 0;                      // [U-532] my base at the bottom: 0 as the map says, 1 always, 2 never
     std::string host_bind, host_public;    // [U-537] Host a match / server: the address to listen on, the address shown to others
     bool fx_animations = true;             // [U-521] unit animations play (off: first frame of each, less work)
@@ -134,7 +159,7 @@ struct Settings {
         fx_blend = fx_shadows = preset >= 1;
         fx_glow = fx_lights = fx_grade = fx_water = preset >= 2;
         fx_bloom = fx_vignette = fx_sharpen = preset >= 3;
-        fx_particles = preset >= 4 ? 4 : preset >= 3 ? 3 : preset == 2 ? 2 : 0;
+        fx_particles = 0;  // [U-557] the shiny particles around magic: off in every preset; only by hand in Effects
         fx_skills = preset;  // [U-556] 4 = Realistic
     }
     // ---- skins / resource packs [U-97][U-98][U-197]

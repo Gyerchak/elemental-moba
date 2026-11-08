@@ -401,13 +401,13 @@ AnimSlot GameView::anim_of(const net::NetUnit& u) const {
 }
 
 void GameView::draw_units(NetClient& net, double now_s) {
-    const float z = view_.zoom;
+    float z = view_.zoom;  // ([U-552] the turning camera gives each unit its own)
     std::vector<const DrawUnit*> order;
     for (const DrawUnit& du : draw_)
         if (dir_.shows(UnitKind(du.u.kind))) order.push_back(&du);  // [U-549]
     // back to front; equal heights keep a FIXED order (by id) — an unstable sort swapped them every frame (flicker) [U-338]
     std::ranges::sort(order, [&](const DrawUnit* a, const DrawUnit* b) {
-        const float ya = view_.sy(a->y), yb = view_.sy(b->y);
+        const float ya = cam3d_.on ? cam3d_.project(a->x, a->y, 0).s : view_.sy(a->y), yb = cam3d_.on ? cam3d_.project(b->x, b->y, 0).s : view_.sy(b->y);
         return ya != yb ? ya < yb : a->u.id < b->u.id;
     });
     auto height_of = [](const net::NetUnit& u) {
@@ -434,7 +434,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
     std::vector<std::function<void()>> deferred;  // [U-389]
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
-        terrain_until(net, view_.sy(du.y));  // [U-389] every terrain row behind this unit first
+        if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
+            if (camera_hides(net, du)) continue;
+            const WorldPt fp = cam3d_.project(du.x, du.y, 0);
+            if (!fp.ok) continue;
+            uprights_until(net, fp.s);  // (what is farther away first)
+            view_.cx = du.x, view_.cy = du.y, view_.zoom = fp.s * cam_unit_scale_, view_.sw = fp.x * 2, view_.sh = fp.y * 2;
+            z = view_.zoom;
+        } else {
+            terrain_until(net, view_.sy(du.y));  // [U-389] every terrain row behind this unit first
+        }
         const auto& u = du.u;
         const UnitKind kind = UnitKind(u.kind);
         // [U-258] animation memory for the model sprite (before the "dead" check: the death animation plays 2 s)
@@ -597,7 +606,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
                 Sprites::tilt = air_tilt;
                 if (!set_.fx_animations && u.alive) t = 0, hold = false;  // [U-521] still pictures
-                Sprites::draw(r_, *sheet, an, t, sprite_dir(float(u.fx), float(u.fy), view_.flip), view_.sx(du.x), gy,
+                Sprites::draw(r_, *sheet, an, t, (cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip)), view_.sx(du.x), gy,
                               z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
                 Sprites::tilt = 0;
                 // [U-260] flames on a burning unit
@@ -802,7 +811,9 @@ void GameView::draw_units(NetClient& net, double now_s) {
             text(r_, view_.sx(du.x) + 12, view_.sy(du.y) - 4, anim_name(anim), {200, 255, 200, 160});  // dev: the slot name
         }
         if (!u.alive) continue;
+        const View unit_view = view_;  // [U-552]
         deferred.push_back([=, this, &net] {  // [U-389] bars / names / CC timers after ALL sprites and terrain rows
+        view_ = unit_view;
         if (!dir_.bars) return;  // [U-549]
         // ---- bars [U-155][U-166]
         const bool is_struct = u.kind >= std::uint8_t(UnitKind::Turret) && u.kind <= std::uint8_t(UnitKind::Nexus);
@@ -872,7 +883,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         });
     }
-    terrain_until(net, 1e9f);  // the rows in front of every unit
+    if (cam3d_.on) uprights_until(net, 1e9f);
+    else terrain_until(net, 1e9f);  // the rows in front of every unit
     for (auto& f : deferred) f();
 }
 
@@ -1068,6 +1080,11 @@ void GameView::draw_hits(NetClient& net, double now_s) {
         if (t < float(std::min(frame_ms_, 50.0)) / 1000.f && lh.h.amount > 0)  // [U-503] a new hit: a few sparks of its kind
             particles_.burst(lh.h.pad & 2 ? Element::None : base_element(SubElement(lh.h.sub)), SubElement(lh.h.sub), dst->x, dst->y, 18,
                              lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub)))), lh.h.is_auto ? 0.35f : 0.7f);
+        if (cam3d_.on) {  // [U-552]
+            const WorldPt hp = cam3d_.project(dst->x, dst->y, 0);
+            if (!hp.ok) continue;
+            view_.cx = dst->x, view_.cy = dst->y, view_.zoom = hp.s * cam_unit_scale_, view_.sw = hp.x * 2, view_.sh = hp.y * 2;
+        }
         const float dx = view_.sx(dst->x), dy = view_.sy_h(dst->y, 70);
         if (lh.h.is_auto && src && t < 0.18f) {  // autoattack slash
             const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
@@ -1206,7 +1223,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         else SDL_RenderTexture(r_, t, &s, &d);
     };
     draw_layer(map_tex_, float(ground_px_));
-    if (set_.fx_water && post_.ready() && src.w > 0 && src.h > 0 && mask_tex_) {  // [U-502] animated water + lava
+    if (set_.fx_water && !ground_pass_ && post_.ready() && src.w > 0 && src.h > 0 && mask_tex_) {  // [U-502] animated water + lava
         if (mask_dirty_) SDL_UpdateTexture(mask_tex_, nullptr, mask_px_.data(), kGridSize * 4), mask_dirty_ = false;
         post_.draw_water(mask_tex_, src, d, view_.flip, float(std::fmod(now_s, 3'600.0)), float(kGridSize));
     }
@@ -1223,7 +1240,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
             ground_ring(r_, view_, du.x, du.y, 680 + 75, {255, 80, 60, 70}, 64);
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
-    if (set_.fx_lights && dir_.lights) {  // [U-501] warm pools of light (stronger at night), under the fog layer
+    if (set_.fx_lights && dir_.lights && !cam3d_.on) {  // ([U-552] not under the turning camera: up close a pool fills the screen) [U-501] warm pools of light (stronger at night), under the fog layer
         const bool dark = !WorldClock::at_ms(net.start_ms + cur.now_ms).is_day;
         int n = 0;
         for (const auto& l : cur.lights) {
@@ -1296,7 +1313,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
         draw_fx_look(f, s, std::uint32_t(col.r) << 16 | std::uint32_t(col.g) << 8 | col.b, now_s);  // [U-459] glow / trail / sparks: under the body
         if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
-            draw_real(f, col, now_s);
+            if (!ground_pass_) draw_real(f, col, now_s);  // ([U-552] the turning camera draws them standing, later)
             if (f.spct > 0 && set_.show_hitboxes_real)
                 outline_shape(r_, view_, s, with_alpha(col, 60), 1.f);
             continue;
@@ -1385,15 +1402,15 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_tethers(net, now_s);
     draw_ghosts(net);
     draw_companions(net, now_s);  // [U-407] under the riders
-    draw_units(net, now_s);
+    if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
     draw_wall_damage(net);  // [U-288][U-341] falling pieces fly over everything
     particles_.step(float(std::clamp(now_s - particles_t_, 0.0, 0.1)));  // [U-503]
     particles_t_ = now_s;
-    if (dir_.particles) particles_.draw(r_, view_);
+    if (dir_.particles && !ground_pass_) particles_.draw(r_, view_);
     draw_paths(net);
     draw_pings(net);
     draw_waves(net, now_s);
-    if (dir_.effects) draw_hits(net, now_s);
+    if (dir_.effects && !ground_pass_) draw_hits(net, now_s);
     // fog + night on top [U-75][U-108][U-115][U-117]
     update_fog_fade(now_s);  // [U-290]
     if (dir_.fog) draw_layer(fog_tex_, 1.f);

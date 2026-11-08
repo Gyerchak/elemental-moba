@@ -6,8 +6,6 @@
 namespace em {
 
 namespace {
-constexpr int kRate = 16'000, kFrame = 640;  // 40 ms
-constexpr SDL_AudioSpec kSpec{SDL_AUDIO_S16, 1, kRate};
 constexpr int kIndexTable[16] = {-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
 constexpr int kStepTable[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
 }  // namespace
@@ -55,63 +53,6 @@ std::vector<std::int16_t> Voice::decode(const std::string& p) {
             out.push_back(std::int16_t(pred));
         }
     return out;
-}
-
-Voice::~Voice() {
-    if (mic_) SDL_DestroyAudioStream(mic_);
-    for (auto& [id, s] : speakers_) SDL_DestroyAudioStream(s);
-    if (out_) SDL_CloseAudioDevice(out_);
-}
-
-std::vector<std::string> Voice::update(bool talk) {
-    std::vector<std::string> packets;
-    if (talk && !mic_ && !mic_failed_) {  // the first press: only now is the microphone opened
-        mic_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &kSpec, nullptr, nullptr);
-        if (!mic_) mic_failed_ = true;
-    }
-    if (mic_ && talk != talking_) {
-        if (talk) SDL_ClearAudioStream(mic_), SDL_ResumeAudioStreamDevice(mic_);
-        else SDL_PauseAudioStreamDevice(mic_);
-    }
-    talking_ = talk && mic_;
-    if (!mic_) return packets;
-    if (talking_ || !pending_.empty()) {
-        std::int16_t buf[kFrame];
-        int got = 0;
-        while (talking_ && (got = SDL_GetAudioStreamData(mic_, buf, sizeof buf)) > 0) pending_.insert(pending_.end(), buf, buf + got / 2);
-        while (int(pending_.size()) >= kFrame) {
-            packets.push_back(encode(pending_.data(), kFrame));
-            pending_.erase(pending_.begin(), pending_.begin() + kFrame);
-        }
-        if (!talking_) pending_.clear();
-    }
-    return packets;
-}
-
-void Voice::play(std::uint8_t speaker, const std::string& packet) {
-    const std::vector<std::int16_t> pcm = decode(packet);
-    if (pcm.empty()) return;
-    if (!out_) out_ = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
-    if (!out_) return;
-    auto it = speakers_.find(speaker);
-    if (it == speakers_.end()) {
-        SDL_AudioStream* s = SDL_CreateAudioStream(&kSpec, nullptr);
-        if (!s || !SDL_BindAudioStream(out_, s)) return;
-        SDL_SetAudioStreamGain(s, gain_);
-        it = speakers_.emplace(speaker, s).first;
-    }
-    SDL_PutAudioStreamData(it->second, pcm.data(), int(pcm.size() * sizeof(std::int16_t)));
-    heard_[speaker] = double(SDL_GetTicks()) / 1000.0;
-}
-
-void Voice::set_gain(float g) {
-    gain_ = g;
-    for (auto& [id, s] : speakers_) SDL_SetAudioStreamGain(s, g);
-}
-
-double Voice::last_heard(std::uint8_t speaker) const {
-    const auto it = heard_.find(speaker);
-    return it == heard_.end() ? -100.0 : it->second;
 }
 
 }  // namespace em

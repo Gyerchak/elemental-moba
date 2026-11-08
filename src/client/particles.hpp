@@ -23,6 +23,7 @@ public:
     void burst(Element el, SubElement sub, float x, float y, float radius, gfx::Rgba col, float amount = 1);           // start / impact
     void step(float dt);
     void draw(SDL_Renderer* r, const gfx::View& v) const;
+    [[nodiscard]] const std::vector<Particle>& all() const { return p_; }  // [U-552]
 
 private:
     void spawn(Element el, SubElement sub, float x, float y, float spread, float power, gfx::Rgba col);

@@ -1,4 +1,5 @@
 #pragma once
+#include <SDL3/SDL.h>
 // [X-01][U-102][U-103][U-211] Authoritative match server over enet. Runs the World at a fixed tick
 // (default 128 Hz) and sends only numbers and results; the client draws everything.
 // Used three ways: practice (loopback + bots [U-100]), host match (host plays too), dedicated server.
@@ -28,6 +29,8 @@ struct ServerConfig {
     std::string name = "elemental-moba server";
     std::string motd = "Welcome!";
     std::string password;                 // [U-374] empty = none
+    bool voice_team = true, voice_near = true, voice_all = false;  // [U-553] what voice this server allows: the team radio, near (proximity), one shared channel
+    int voice_port = 0;                   // [U-553] UDP; 0 = the game port + 1
     std::string bind_ip;                  // [U-537] the address it listens on (empty = all network cards of this PC)
     std::string public_ip;                // [U-537] the address others use from outside (only shown and copied: it belongs to the router)
     bool allow_spectators = true;         // [X-20] players may join to watch
@@ -114,6 +117,7 @@ private:
         std::uint8_t spec_team = 0; // … whose vision it sees
         bool allow_skins = true;    // [U-98] wants other players' skins
         std::uint64_t secret = 0;   // [U-276] identifies the player for the ranking
+        std::uint32_t voice_token = 0;  // [U-553] what the voice server checks
         std::uint64_t lights_sent_tick = ~0ull;  // [U-280]
         std::vector<std::uint8_t> skin;  // [U-200] BMP bytes
         std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4> emotes;  // [U-414] PNG + WAV
@@ -169,6 +173,13 @@ private:
     ServerConfig cfg_;
     _ENetHost* host_ = nullptr;
     std::vector<Player> players_;
+    // [U-553][U-554] the voice server: its own program; it learns from here who is who and where
+    SDL_Process* voice_ = nullptr;
+    std::int64_t voice_pos_ms_ = 0;
+    void voice_start();
+    void voice_line(const std::string& l);
+    void voice_join(const Player& p, int pid);
+    void voice_positions();
     std::unique_ptr<World> world_;
     std::size_t feed_sent_ = 0;
     DraftPhase phase_ = DraftPhase::Picking;

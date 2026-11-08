@@ -22,6 +22,11 @@ namespace em::net {
 Server::Server(ServerConfig cfg) : cfg_(cfg) { players_.resize(kMaxPlayers); }
 
 Server::~Server() {
+    if (voice_) {  // [U-553] closing its input ends it; if not, it is stopped
+        voice_line("quit");
+        SDL_KillProcess(voice_, false);
+        SDL_DestroyProcess(voice_);
+    }
     if (world_) save_replay();  // [X-19] (a match that was left unfinished is still worth having)
     if (host_) enet_host_destroy(host_);
 }
@@ -135,6 +140,46 @@ void Server::send_custom_champions(Player& p) {
     send(p.peer, w, true);
 }
 
+// [U-553][U-554] the voice server, a program of its own on its own processor (em_voice next to this program)
+void Server::voice_start() {
+    if (voice_ || cfg_.practice || replaying_ || !(cfg_.voice_team || cfg_.voice_near || cfg_.voice_all)) return;
+    const char* base = SDL_GetBasePath();
+    std::filesystem::path p = std::filesystem::path(base ? base : "") / "em_voice";
+#if defined(_WIN32)
+    p += ".exe";
+#endif
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec)) return;
+    const std::string path = p.string(), port = std::to_string(cfg_.voice_port ? cfg_.voice_port : cfg_.port + 1);
+    const char* args[] = {path.c_str(), "--server", port.c_str(), nullptr};
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char**>(args));
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_NULL);
+    voice_ = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (voice_) voice_line(std::format("policy {} {} {} 600 2200", int(cfg_.voice_team), int(cfg_.voice_near), int(cfg_.voice_all)));
+}
+void Server::voice_line(const std::string& l) {
+    if (!voice_) return;
+    if (SDL_IOStream* io = SDL_GetProcessInput(voice_)) {
+        const std::string s = l + "\n";
+        SDL_WriteIO(io, s.data(), s.size());
+        SDL_FlushIO(io);
+    }
+}
+void Server::voice_join(const Player& p, int pid) {
+    if (voice_ && !p.spectator) voice_line(std::format("join {} {} {}", pid, int(p.slot.team), p.voice_token));
+}
+void Server::voice_positions() {
+    if (!voice_ || !world_) return;
+    for (std::size_t i = 0; i < players_.size(); ++i) {
+        const Player& p = players_[i];
+        if (!p.connected || !p.unit) continue;
+        if (const Unit* u = world_->find(p.unit)) voice_line(std::format("pos {} {} {} {}", i, u->ux(), u->uy(), u->alive ? 1 : 0));
+    }
+}
+
 bool Server::start(std::string* error) {
     if (!cfg_.replay_file.empty() && !load_replay(error)) return false;  // [X-19]
     if (cfg_.version != current_version()) {  // [U-95] own game version (the hosting client has usually applied it already)
@@ -154,6 +199,7 @@ bool Server::start(std::string* error) {
     }
     addr.port = cfg_.port;
     host_ = enet_host_create(&addr, kMaxPlayers + 4, 2, 0, 0);
+    voice_start();  // [U-553]
     if (host_) enet_host_compress_with_range_coder(host_);  // [U-280] smaller packets → less lag (clients do the same)
     if (!host_) {
         if (error) *error = cfg_.bind_ip.empty() ? std::format("cannot bind UDP port {}", cfg_.port)
@@ -180,6 +226,7 @@ void Server::broadcast(const Writer& w, bool reliable) {
 
 void Server::drop(int pid) {
     Player& p = players_[std::size_t(pid)];
+    voice_line(std::format("leave {}", pid));  // [U-553]
     p.connected = false;
     p.peer = nullptr;
     if (p.joined) --players;
@@ -247,6 +294,7 @@ void Server::run(std::stop_token stop) {
             }
         }
         if (!world_) lobby_timer();  // [U-276]
+        if (voice_ && world_ && world_->now_ms - voice_pos_ms_ >= 200) voice_pos_ms_ = world_->now_ms, voice_positions();  // [U-553] where everyone is (for proximity)
         // fixed ticks; catch up at most 4 behind
         int steps = 0;
         const auto t0 = clock::now();

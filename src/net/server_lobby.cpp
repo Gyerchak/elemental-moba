@@ -42,17 +42,6 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Pick: on_pick(p, r); break;
         case Msg::Ban: on_ban(p, r); break;
         case Msg::Chat: on_chat(p, r); break;
-        case Msg::VoiceUp: {  // [X-23] goes to my team only; the server does not keep it
-            const std::string bytes = r.str();
-            if (r.bad() || bytes.empty() || bytes.size() > kVoiceFrameMax || p.spectator || replaying_) break;
-            Writer w;
-            w.put(Msg::VoiceDown);
-            w.put<std::uint8_t>(p.slot.id);
-            w.str(bytes);
-            for (Player& o : players_)
-                if (o.connected && o.joined && &o != &p && !o.spectator && o.slot.team == p.slot.team) send(o.peer, w, false);
-            break;
-        }
         case Msg::SkinUpload: on_skin(p, r); break;
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
         case Msg::LobbyConfig: {  // [U-422] the owner chooses the map + rule set (before the match; not in queue mode)
@@ -258,6 +247,16 @@ void Server::on_hello(int pid, Reader& r) {
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
     ++players;
     welcome(p, pid);
+    if (voice_ && !p.spectator) {  // [U-553] where the voice is, and the key to it
+        p.voice_token = std::uint32_t(std::random_device{}()) | 1u;
+        voice_join(p, pid);
+        Writer vw;
+        vw.put(Msg::VoiceInfo);
+        vw.put<std::uint16_t>(std::uint16_t(cfg_.voice_port ? cfg_.voice_port : cfg_.port + 1));
+        vw.put<std::uint32_t>(p.voice_token);
+        vw.put<std::uint8_t>(std::uint8_t(int(cfg_.voice_team) | int(cfg_.voice_near) << 1 | int(cfg_.voice_all) << 2));
+        send(p.peer, vw, true);
+    }
     send_chat(Chat::System, "server", std::format("{} joined", name), nullptr, nullptr);
     send_lobby();
     if (replaying_ && !world_) start_replay_match();  // [X-19] the first viewer starts it
@@ -278,6 +277,7 @@ void Server::on_pick(Player& p, Reader& r) {
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;
     p.slot.team = std::int8_t(std::clamp<int>(team, 0, 1));
+    voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);
     for (const Player& o : players_)

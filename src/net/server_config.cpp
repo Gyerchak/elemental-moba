@@ -16,6 +16,10 @@ void each_field(ServerConfig& c, F&& f) {
     f("motd", c.motd);
     f("password", c.password);
     f("bind_ip", c.bind_ip);
+    f("voice_team", c.voice_team);
+    f("voice_near", c.voice_near);
+    f("voice_all", c.voice_all);
+    f("voice_port", c.voice_port);
     f("public_ip", c.public_ip);
     f("version", c.version);
     f("port", c.port);

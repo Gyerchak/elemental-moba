@@ -570,6 +570,16 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
 }
 
 void GameView::handle_event(const SDL_Event& e, NetClient& net) {
+    if (e.type == SDL_EVENT_MOUSE_MOTION && cam_captured_) {  // [U-552] the mouse looks around
+        const float k = 0.0022f * float(set_.mouse_look) / 100.f;
+        cam_yaw_ += e.motion.xrel * k;
+        cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, -0.5f, 1.2f);
+        return;
+    }
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && set_.camera_mode >= 1 && !set_.dev_mode) {  // [U-552] closer or farther
+        cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), 0.35f, 2.8f);
+        return;
+    }
     if (e.type == SDL_EVENT_MOUSE_WHEEL) {
         view_.zoom = std::clamp(view_.zoom * (e.wheel.y > 0 ? 1.12f : 0.89f), dir_.open || dir_.on ? 0.05f : 0.12f, dir_.open || dir_.on ? 3.f : 1.6f);  // [U-549]
         return;
@@ -1006,10 +1016,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         // corner — the whole screen showed the void
         SDL_Window* focus = SDL_GetMouseFocus();
         const bool edge_ok = focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h);
-        if ((edge_ok && ui.mx < 6) || ks[SDL_SCANCODE_LEFT]) view_.cx -= pan * sg;
-        if ((edge_ok && ui.mx > float(w) - 6) || ks[SDL_SCANCODE_RIGHT]) view_.cx += pan * sg;
-        if ((edge_ok && ui.my < 6) || ks[SDL_SCANCODE_UP]) view_.cy -= pan * sg / view_.gy;
-        if ((edge_ok && ui.my > float(h) - 6) || ks[SDL_SCANCODE_DOWN]) view_.cy += pan * sg / view_.gy;
+        const bool apan = !set_.arrow_move && !cam3d_.on && set_.camera_mode == 0;  // [U-550] the arrows move the champion instead
+        if ((edge_ok && ui.mx < 6) || (apan && ks[SDL_SCANCODE_LEFT])) view_.cx -= pan * sg;
+        if ((edge_ok && ui.mx > float(w) - 6) || (apan && ks[SDL_SCANCODE_RIGHT])) view_.cx += pan * sg;
+        if ((edge_ok && ui.my < 6) || (apan && ks[SDL_SCANCODE_UP])) view_.cy -= pan * sg / view_.gy;
+        if ((edge_ok && ui.my > float(h) - 6) || (apan && ks[SDL_SCANCODE_DOWN])) view_.cy += pan * sg / view_.gy;
         view_.cx = std::clamp(view_.cx, 0.f, float(kMapUnits));
         view_.cy = std::clamp(view_.cy, 0.f, float(kMapUnits));
     }
@@ -1029,9 +1040,20 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     Sprites::smooth = set_.fx_blend;
     particles_.set_density(set_.fx_particles);
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
+    camera_input(net, now_s, ui);  // [U-550][U-552]
+    if (cam3d_was_) view_ = classic_view_;  // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view)
+    classic_view_ = view_;
+    cam3d_.on = false;
+    if (set_.camera_mode >= 1 && !set_.dev_mode) {
+        camera_begin(net, mine);
+    } else if (cam_captured_) {
+        if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
+        cam_captured_ = false;
+    }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
-    draw_world(net, now_s);
+    if (cam3d_.on) draw_3d(net, now_s, ui);
+    else draw_world(net, now_s);
     if (post_on) {
         const SkyState psky = WorldClock::at_ms(net.start_ms + cur.now_ms);
         PostParams pp;
@@ -1048,7 +1070,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     gfx::flush_text(r_);
     play_sounds(net);
-    draw_indicator(net);
+    if (!cam3d_.on) draw_indicator(net);  // ([U-552] it lies on the ground there, already drawn)
     if (net.spectator) {  // [X-20] nobody's panel: what is watched and the keys
         const std::string line = trf("Watching: {} side   O = the other side   [ ] = speed {} %   P = pause", tr(net.my_team == 0 ? "Fire" : "Earth"), net.replay_speed);
         fill_rect(r_, 0, view_.sh - 26, view_.sw, 26, {0, 0, 0, 170});
@@ -1060,23 +1082,46 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         mouse_on_hud_ = false;
     }
     draw_director(net, now_ms, ui);  // [U-549]
-    {  // [X-23] voice: hold the key to talk, hear my team, see who speaks
-        const bool talk = set_.voice_on && !chat_open_ && !net.spectator && !net.practice && SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::PushToTalk)]];
-        for (const std::string& pk : voice_.update(talk)) net.send_voice(pk);
-        for (const auto& [who, bytes] : net.voice_in)
-            if (set_.voice_on) voice_.play(who, bytes);
-        net.voice_in.clear();
-        if (voice_.talking()) text(r_, view_.sw / 2 - 40, 44, tr("Talking..."), {120, 240, 140}, 1.5f);
-        else if (talk && voice_.mic_failed()) text(r_, view_.sw / 2 - 120, 44, tr("No microphone found"), {255, 160, 120}, 1.5f);
-        float vy = 66;
-        const double t_now = double(SDL_GetTicks()) / 1000.0;
-        for (const auto& s : net.lobby)
-            if (t_now - voice_.last_heard(s.id) < 0.4) {
-                text(r_, view_.sw / 2 - 40, vy, std::format("{} {}", tr("Speaks:"), s.name), {200, 230, 255});
-                vy += 16;
+    {  // [U-553][U-554] voice: em_voice runs on its own; here: when I talk, who I mute, who speaks
+        const bool want = net.voice_port != 0 && !net.spectator && !net.practice && (set_.voice_on || set_.voice_mic != 0);
+        if (want && !voice_.running() && net.state == NetClient::State::Match) voice_.start(net.address, net.voice_port, net.my_id, net.voice_token);
+        if (!want && voice_.running()) voice_.stop();
+        voice_.poll(now_s);
+        if (voice_.running()) {
+            const bool* kb = SDL_GetKeyboardState(nullptr);
+            const bool k_near = !chat_open_ && kb[set_.keys[std::size_t(Action::PushToTalk)]], k_radio = !chat_open_ && kb[set_.keys[std::size_t(Action::TeamRadio)]];
+            const bool by_face = set_.voice_mic == 3 && face_.mouth_moving();
+            const bool near_ok = net.voice_allows & 2, all_ok = net.voice_allows & 4;
+            const int ch = k_radio ? 1 : near_ok ? 0 : all_ok ? 2 : 1;
+            const bool talk = set_.voice_mic != 0 && (k_near || k_radio || by_face);
+            // what em_voice should know; only the changes are sent
+            std::string state = std::format("talk {} {}\nmode {}\nmaster {}\ndeaf {}\nbeeps {}", talk ? 1 : 0, ch, set_.voice_mic == 3 ? 1 : set_.voice_mic, set_.voice_volume,
+                                            set_.voice_on ? 0 : 1, set_.voice_beeps ? 1 : 0);
+            for (const auto& sl : net.lobby)
+                if (sl.id != net.my_id) state += std::format("\nvol {} {}\nmute {} {}", int(sl.id), set_.gain_of(sl.name), int(sl.id), set_.muted_voice(sl.name) ? 1 : 0);
+            if (state != voice_.last_state) {
+                voice_.last_state = state;
+                for (std::size_t a = 0, b; a < state.size(); a = b + 1) {
+                    b = state.find('\n', a);
+                    if (b == std::string::npos) b = state.size();
+                    voice_.say(state.substr(a, b - a));
+                }
             }
+            if (voice_.self_talking)
+                text(r_, view_.sw / 2 - 60, 44, voice_.self_channel == 1 ? tr("Radio: talking...") : tr("Talking..."), {120, 240, 140}, 1.5f);
+            else if (talk && !voice_.problem().empty()) text(r_, view_.sw / 2 - 160, 44, fit_text(tr(voice_.problem()), 420), {255, 160, 120}, 1.5f);
+            float vy = 66;
+            for (const auto& s2 : net.lobby)
+                if (const auto it = voice_.speaking.find(s2.id); it != voice_.speaking.end() && now_s - it->second.first < 0.5) {
+                    constexpr const char* kCh[] = {"near", "radio", "all"};
+                    text(r_, view_.sw / 2 - 60, vy, std::format("{} {} ({})", tr("Speaks:"), s2.name, tr(kCh[std::clamp(it->second.second, 0, 2)])), {200, 230, 255});
+                    vy += 16;
+                }
+        }
     }
 
+    if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
+    cam3d_was_ = cam3d_.on;
     // mouse orders (after the HUD had its chance to eat the click)
     if (mouse_on_hud_) ui.clicked = ui.rclicked = false;
     const float wx = view_.wx(ui.mx), wy = view_.wy(ui.my);
@@ -1436,6 +1481,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     if (set_.show_chat)
         for (std::size_t i = net.chat.size() > 8 ? net.chat.size() - 8 : 0; i < net.chat.size(); ++i) {
             const ChatLine& c = net.chat[i];
+            if (set_.muted_text(c.from)) continue;  // [U-553] muted on Tab
             if (now_s - c.born > 20 && !chat_open_) continue;
             const Rgba col = c.channel == net::Chat::Team ? Rgba{140, 200, 255} : c.channel == net::Chat::All ? Rgba{255, 255, 255}
                            : c.channel == net::Chat::Whisper ? Rgba{230, 140, 255} : c.channel == net::Chat::System ? Rgba{255, 220, 120}
@@ -1577,6 +1623,9 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
         text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
         fill_rect(r_, sx, sy, 720, 40 + 10 * 22.f, {0, 0, 0, 220});
+        fill_rect(r_, sx + 724, sy, 236, 40 + 10 * 22.f, {0, 0, 0, 220});  // [U-553]
+        text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
+        if (hover(ui, sx + 724, sy, 236, 40 + 10 * 22.f)) mouse_on_hud_ = true;
         text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
         float ry = sy + 28;
         for (int team = 0; team < 2; ++team)
@@ -1594,6 +1643,30 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                 if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
                 text(r_, sx + 490, ry, bs, bc);
                 if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
+                if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
+                    const std::string& nm = r->second.name;
+                    const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
+                    if (button(r_, ui, sx + 730, ry - 2, 50, 18, mv ? tr("off") : tr("on"), !mv)) {
+                        if (mv) std::erase(set_.voice_muted, nm);
+                        else set_.voice_muted.push_back(nm);
+                        set_.save();
+                    }
+                    if (button(r_, ui, sx + 786, ry - 2, 50, 18, mt ? tr("off") : tr("on"), !mt)) {
+                        if (mt) std::erase(set_.text_muted, nm);
+                        else set_.text_muted.push_back(nm);
+                        set_.save();
+                    }
+                    int g = set_.gain_of(nm);
+                    const int was = g;
+                    fill_rect(r_, sx + 846, ry + 6, 80, 4, {70, 70, 90, 255});
+                    fill_rect(r_, sx + 846 + 80.f * float(g) / 200.f - 3, ry, 6, 16, {240, 240, 240, 255});
+                    if (ui.down && hover(ui, sx + 842, ry - 2, 88, 20)) g = std::clamp(int((ui.mx - (sx + 846)) / 80.f * 200.f), 0, 200);
+                    text(r_, sx + 930, ry, std::format("{}", g), {220, 220, 230});
+                    if (g != was) {
+                        std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
+                        if (g != 100) set_.voice_gain.push_back({nm, g});
+                    }
+                }
                 ry += 20;
             }
     }

@@ -17,9 +17,10 @@ void App::options(bool in_game) {
         text(ren_, x, y, tr("Options"), {255, 200, 120}, 3);
         y += 40;
     }
-    const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects"};
-    for (int p = 0; p < 8; ++p)
-        if (button(ren_, ui_, x + float(p) * 92, y, 88, 28, tr(pages[p]), options_page_ == p)) options_page_ = p, bind_wait_ = -1;
+    const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects", "Camera", "Voice"};
+    const float tab_x = std::max(8.f, float(w) / 2 - 470);
+    for (int p = 0; p < 10; ++p)
+        if (button(ren_, ui_, tab_x + float(p) * 94, y, 90, 28, fit_text(tr(pages[p]), 84), options_page_ == p)) options_page_ = p, bind_wait_ = -1;
     y += 40;
     bool changed = false, window_changed = false;
     auto toggle = [&](std::string_view label, bool& v) {
@@ -235,6 +236,64 @@ void App::options(bool in_game) {
                 y += 34;
             }
             text(ren_, x, y + 6, tr("Add a language: copy lang/pl.txt to lang/<code>.txt and translate the right side."), {160, 160, 180});
+            y += 26;
+            break;
+        }
+        case 8: {  // [U-550][U-551][U-552][U-555] the camera, the arrows, control by the face
+            constexpr const char* kCam[] = {"Classic", "The map turns", "Behind (like Smite)", "First person"};
+            text(ren_, x, y + 6, tr("Camera:"), {200, 200, 210});
+            for (int m = 0; m < 4; ++m)
+                if (button(ren_, ui_, x + 90 + float(m) * 140, y, 136, 26, fit_text(tr(kCam[m]), 128), set_.camera_mode == m)) set_.camera_mode = m, changed = true;
+            y += 32;
+            toggle(tr("Arrows move my champion (up + down = stop, two arrows = diagonal)"), set_.arrow_move);
+            toggle(tr("Turning turns the map, not only my base directions"), set_.turn_map);
+            slide(80, tr("Mouse look speed %"), set_.mouse_look, 10, 400);
+            slide(81, tr("Turning speed (degrees a second)"), set_.turn_speed, 20, 400);
+            text(ren_, x, y + 4, fit_text(tr("Turn the look: up + down + left / right, or S + left / right. Alt shows the cursor in the cameras that aim with a cross."), 640), {160, 160, 180});
+            y += 26;
+            text(ren_, x, y, tr("Control by the face (a camera)"), {255, 220, 150}, 1.5f);
+            y += 26;
+            toggle(tr("Control by small movements of the face (off: the tracking program does not run)"), set_.face_on);
+            FaceTrack& ft = in_game && view_ ? view_->face() : face_preview_;
+            if (!in_game) {
+                if (set_.face_on) face_preview_.step(set_, now_s_);
+                else face_preview_.stop();
+            }
+            if (set_.face_on) {
+                const std::string state = !ft.problem().empty() ? ft.problem() : !ft.running() ? tr("starting...") : !ft.ok() ? tr("no face seen") :
+                    std::format("{} {:+.0f}  {} {:+.0f}  {} {:+.2f}  {} {:.2f} / {:.2f}  {} {:.2f}", tr("sideways"), ft.rel_yaw, tr("up"), ft.rel_pitch, tr("moved"), ft.rel_tx, tr("eyes"), ft.eye_l, ft.eye_r, tr("mouth"), ft.mouth);
+                text(ren_, x, y + 4, fit_text(state, 640), ft.ok() ? Rgba{170, 240, 180} : Rgba{255, 200, 140});
+                y += 24;
+                if (button(ren_, ui_, x, y, 300, 26, tr("This is my base position now"))) ft.reset_base();
+                if (button(ren_, ui_, x + 310, y, 330, 26, std::format("{}: {}", tr("Camera"), set_.face_camera + 1))) set_.face_camera = (set_.face_camera + 1) % 4, changed = true;
+                y += 32;
+                toggle(tr("Head up / down / sideways = the arrows"), set_.face_move);
+                slide(82, tr("Up counts after (degrees)"), set_.face_up, 1, 45);
+                slide(83, tr("Down counts after (degrees)"), set_.face_down, 1, 45);
+                slide(84, tr("Left counts after (degrees)"), set_.face_left, 1, 45);
+                slide(85, tr("Right counts after (degrees)"), set_.face_right, 1, 45);
+                toggle(tr("Open mouth = S (stop)"), set_.face_mouth_stop);
+                slide(86, tr("How open the mouth must be %"), set_.face_mouth, 5, 100);
+                toggle(tr("Moving the head sideways turns (not turning it)"), set_.face_slide_turn);
+                slide(87, tr("Sideways counts after (% of the face)"), set_.face_slide, 5, 100);
+                toggle(tr("Both eyes closed 3 s = new base position (also 3 s after coming back)"), set_.face_eyes_reset);
+                toggle(tr("Mirror (the camera shows me like a mirror)"), set_.face_mirror);
+                toggle(tr("First person: skills go where my eyes look"), set_.eyes_first);
+                toggle(tr("Third person: skills go where my eyes look"), set_.eyes_third);
+            }
+            break;
+        }
+        case 9: {  // [U-553] voice
+            toggle(tr("Hear the others"), set_.voice_on);
+            constexpr const char* kMic[] = {"Off", "Push to talk", "Always on", "When the camera sees me speak"};
+            text(ren_, x, y + 6, tr("Microphone:"), {200, 200, 210});
+            for (int m = 0; m < 4; ++m)
+                if (button(ren_, ui_, x + 120 + float(m) * 130, y, 126, 26, fit_text(tr(kMic[m]), 118), set_.voice_mic == m)) set_.voice_mic = m, changed = true;
+            y += 32;
+            if (set_.voice_mic == 3 && !set_.face_on) text(ren_, x, y + 2, tr("This needs control by the face on (Camera page)."), {255, 200, 140}), y += 22;
+            slide(90, tr("Volume of voices %"), set_.voice_volume, 0, 200);
+            toggle(tr("Radio sound at the start and the end"), set_.voice_beeps);
+            text(ren_, x, y + 4, fit_text(tr("K: talk to who is near (or the whole channel, as the server allows). L: the team radio. Tab: mute or set the volume of each player."), 640), {160, 160, 180});
             y += 26;
             break;
         }

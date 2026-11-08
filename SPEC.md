@@ -763,6 +763,16 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-554] **Voice and tracking in processes of their own**, on another part of the processor if possible, on the server and the clients, so they never lag the game.
 - [U-555] **Casting only where the eyes literally look:** on by default in first person, off by default in third person.
 - [U-556] **Graphics like the video** (water bursts of white foam, a water ring at the feet, ice crystals rising, ice sliding): one more quality step with realistic elements; inspiration for animations and skill types; waterbenders slide on ice.
+- [U-557] The shiny particles around any magic element are weird and unnecessary: away.
+- [U-558] **Reference for the highest graphics level** (videos of bending from the shows and fan animations): skill animations like that live in the **resource packs**; the base game stays the simplest animations over the hitboxes. The videos also show **how the body moves while casting**.
+- [U-559] **Graphic style** to come close to (three linked videos).
+- [U-560] **Companions:** pictures of riding animals (sky bison, polar bear dog, shirshu, dragon, komodo rhino, mongoose lizard, cat deer, big lynx-like cats) as reference for better companion graphics.
+- [U-561] **New earth skill:** twisting the ground around (displacement by turning the ground), not in the game yet.
+- [U-562] **Stormy parts of a map:** natural lightning now and then, at a random place and time inside a chosen area, in a random direction.
+- [U-563] **Idea: a robot tank champion** (from a video of a mecha tank).
+- [U-564] **Dark spirits** (reference video) for the aggressive jungle monsters, or a monster-based champion.
+- [U-565] **The comet** (reference: the comet seen at Ba Sing Se): how it looks while it is there.
+- [U-566] Another video file of bending (Downloads/3464f0acf45f01fe88b948b59d677868.mp4).
 
 ---
 *Hubert continues editing the plan later — new ideas get the next free `[U-xx]` number.*

@@ -103,8 +103,8 @@ void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
                 a = c;
             }
         }
-        real_puff(x, y, moving ? 40 : 20, R * 2.2f, with_alpha(col, 130), true);
-        real_puff(x, y, moving ? 40 : 20, R * 0.7f, {255, 255, 255, 230}, true);
+        real_puff(x, y, moving ? 40 : 20, moving ? R * 2.2f : R * 1.1f, with_alpha(col, moving ? 130 : 70), true);
+        real_puff(x, y, moving ? 40 : 20, moving ? R * 0.7f : R * 0.25f, {255, 255, 255, 220}, true);
         return;
     }
     if (el == Element::Water) {  // ------- water and ice

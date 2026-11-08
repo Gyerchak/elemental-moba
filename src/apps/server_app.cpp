@@ -211,6 +211,9 @@ void draw_panel(tool::Window& win, Panel& p) {
     }
     head(tr("Players"));
     toggle(tr("Ban phase (draft)"), p.cfg.bans);
+    toggle(tr("Voice: the team radio"), p.cfg.voice_team);  // [U-553]
+    toggle(tr("Voice: near (louder the closer, both teams)"), p.cfg.voice_near);
+    toggle(tr("Voice: one shared channel for everyone"), p.cfg.voice_all);
     toggle(tr("Ranked: MMR + LP after every match"), p.cfg.ranked);
     toggle(tr("Skill-based matchmaking (balanced teams)"), p.cfg.matchmaking);
     toggle(tr("Matchmaking queue: players queue for map + mode, random teams"), p.cfg.queue_mode);

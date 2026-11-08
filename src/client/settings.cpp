@@ -42,6 +42,7 @@ constexpr ActionInfo kInfo[kActions] = {
     {"item4", "Item 4", SDL_SCANCODE_4}, {"item5", "Item 5", SDL_SCANCODE_5}, {"item6", "Item 6", SDL_SCANCODE_6},
     {"item7", "Item 7", SDL_SCANCODE_7}, {"item8", "Item 8", SDL_SCANCODE_8}, {"item9", "Item 9", SDL_SCANCODE_9},
     {"push_to_talk", "Voice chat: hold to talk", SDL_SCANCODE_K},
+    {"team_radio", "Voice chat: the team radio (hold)", SDL_SCANCODE_L},
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -154,12 +155,40 @@ bool Settings::load(const std::string& path) {
         else if (k == "fx_vignette") fx_vignette = b;
         else if (k == "fx_sharpen") fx_sharpen = b;
         else if (k == "fx_water") fx_water = b;
-        else if (k == "fx_particles") fx_particles = std::clamp(to_int(v, 3), 0, 3);
+        else if (k == "fx_particles") fx_particles = std::clamp(to_int(v, 0), 0, 4);
         else if (k == "fx_skills") fx_skills = std::clamp(to_int(v, 3), 0, 3);
         else if (k == "fx_own_pictures") fx_own_pictures = v == "1";
         else if (k == "fx_animations") fx_animations = v == "1";
+        else if (k == "camera_mode") camera_mode = std::clamp(to_int(v, 0), 0, 3);
+        else if (k == "arrow_move") arrow_move = v == "1";
+        else if (k == "turn_map") turn_map = v == "1";
+        else if (k == "mouse_look") mouse_look = std::clamp(to_int(v, 100), 10, 400);
+        else if (k == "turn_speed") turn_speed = std::clamp(to_int(v, 120), 20, 400);
+        else if (k == "face_on") face_on = v == "1";
+        else if (k == "face_move") face_move = v == "1";
+        else if (k == "face_mouth_stop") face_mouth_stop = v == "1";
+        else if (k == "face_eyes_reset") face_eyes_reset = v == "1";
+        else if (k == "face_slide_turn") face_slide_turn = v == "1";
+        else if (k == "face_mirror") face_mirror = v == "1";
+        else if (k == "face_up") face_up = std::clamp(to_int(v, 8), 1, 45);
+        else if (k == "face_down") face_down = std::clamp(to_int(v, 8), 1, 45);
+        else if (k == "face_left") face_left = std::clamp(to_int(v, 10), 1, 45);
+        else if (k == "face_right") face_right = std::clamp(to_int(v, 10), 1, 45);
+        else if (k == "face_slide") face_slide = std::clamp(to_int(v, 25), 5, 100);
+        else if (k == "face_mouth") face_mouth = std::clamp(to_int(v, 40), 5, 100);
+        else if (k == "face_camera") face_camera = std::clamp(to_int(v, 0), 0, 9);
+        else if (k == "eyes_first") eyes_first = v == "1";
+        else if (k == "eyes_third") eyes_third = v == "1";
         else if (k == "predict_move") predict_move = v == "1";
         else if (k == "voice_on") voice_on = v == "1";
+        else if (k == "voice_mic") voice_mic = std::clamp(to_int(v, 1), 0, 3);
+        else if (k == "voice_volume") voice_volume = std::clamp(to_int(v, 100), 0, 200);
+        else if (k == "voice_beeps") voice_beeps = v == "1";
+        else if (k == "mute_voice") voice_muted.push_back(v);
+        else if (k == "mute_text") text_muted.push_back(v);
+        else if (k == "voice_gain") {
+            if (const auto sp = v.rfind(' '); sp != std::string::npos) voice_gain.push_back({v.substr(0, sp), std::clamp(to_int(v.substr(sp + 1), 100), 0, 200)});
+        }
         else if (k == "map_side") map_side = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "host_bind") host_bind = v;
         else if (k == "host_public") host_public = v;
@@ -279,6 +308,7 @@ bool Settings::load(const std::string& path) {
         quick_cast[6] = false;
         champs_only_toggle = true;
     }
+    if (file_version < 5) fx_particles = 0;  // [U-557] the shiny particles are gone from everybody's game (Effects can bring them back)
     if (file_version < 4 && keys[std::size_t(Action::Shop)] == SDL_SCANCODE_O) keys[std::size_t(Action::Shop)] = SDL_SCANCODE_I;  // [U-291]
     return true;
 }
@@ -296,16 +326,23 @@ void Settings::save(const std::string& path) const {
     std::ofstream out(path + ".tmp");
     if (!out) return;
     out << "# elemental-moba settings (key=value). Delete this file to get the defaults back.\n";
-    out << "settings_version=4\n# ---- player\nname=" << name << '\n';
+    out << "settings_version=5\n# ---- player\nname=" << name << '\n';
     out << "# ---- language\nlanguage=" << language << "\nvoice_follows_text=" << voice_follows_text
         << "\nvoice_language=" << voice_language << '\n';
     out << "# ---- controls\nquick_cast_all=" << quick_cast_all << '\n';
     for (int s = 0; s < kSkillSlots; ++s) out << "quick_cast_" << s << '=' << quick_cast[std::size_t(s)] << '\n';
     out << "auto_attack=" << auto_attack << "\nchamps_only_toggle=" << champs_only_toggle
         << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
-        << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
+        << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed
+        << "\nface_on=" << face_on << "\nface_move=" << face_move << "\nface_mouth_stop=" << face_mouth_stop << "\nface_eyes_reset=" << face_eyes_reset << "\nface_slide_turn=" << face_slide_turn
+        << "\nface_mirror=" << face_mirror << "\nface_up=" << face_up << "\nface_down=" << face_down << "\nface_left=" << face_left << "\nface_right=" << face_right << "\nface_slide=" << face_slide
+        << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
+        << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_buy=" << auto_buy << "\nauto_level=" << auto_level << '\n';
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
+    for (const auto& n : voice_muted) out << "mute_voice=" << n << '\n';  // [U-553]
+    for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
+    for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';
     for (int i = 0; i < kActions; ++i) out << "key_" << kInfo[i].id << '=' << SDL_GetScancodeName(keys[std::size_t(i)]) << '\n';
     out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << '\n';
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog

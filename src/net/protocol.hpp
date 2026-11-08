@@ -17,7 +17,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 31;  // 31: voice chat, lag compensation, Sinkhole, wall push [X-23][X-03]
+inline constexpr std::uint16_t kProtocol = 32;  // 32: voice in its own program, Ice Surf, Tide Ring [U-553][U-556]
+//inline constexpr std::uint16_t kProtocol = 31;  // 31: voice chat, lag compensation, Sinkhole, wall push [X-23][X-03]
 //inline constexpr std::uint16_t kProtocol = 30;  // 30: mud ground, heat of autoattacks [U-527][U-534]
 //inline constexpr std::uint16_t kProtocol = 29;  // 29: versions by content, snapshots [U-525]
 //inline constexpr std::uint16_t kProtocol = 28;  // 28: heat levels, new statuses [U-523][U-524]
@@ -57,8 +58,9 @@ enum class Msg : std::uint8_t {
     Timeline,      // [U-371] numbers of every champion over the match, for the graphs
     VersionFiles,  // [U-374] the server's game version: its name, id, how many files …
     VersionFile,   // [U-525] … then each file: relative path, bytes
-    VoiceUp,       // [X-23] client → server: 40 ms of my voice (ADPCM)
-    VoiceDown,     // [X-23] server → my team: who, those bytes
+    VoiceUp,       // (unused since [U-554]: voice goes through em_voice)
+    VoiceDown,     // (unused)
+    VoiceInfo,     // [U-553] server → me: the voice server's port, my key, what it allows (bits: team, near, all)
 };
 inline constexpr std::size_t kVoiceFrameMax = 1'000;
 

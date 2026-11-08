@@ -17,7 +17,8 @@
 #include "client/postfx.hpp"
 #include "client/particles.hpp"
 #include "client/item_browser.hpp"
-#include "client/voice.hpp"
+#include "client/face_track.hpp"
+#include "client/voice_link.hpp"
 #include "client/net_client.hpp"
 #include "client/own_emotes.hpp"
 #include "client/anim.hpp"
@@ -37,6 +38,7 @@ public:
     void handle_event(const SDL_Event& e, NetClient& net);
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
     void record_frame(double now_s);      // [U-549]
+    FaceTrack& face() { return face_; }   // [U-551]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
     bool leave = false;
@@ -284,7 +286,27 @@ private:
         [[nodiscard]] WorldPt project(float x, float y, float h) const;
     } cam3d_;
     bool ground_pass_ = false;
-    Voice voice_;                    // [X-23]
+    FaceTrack face_;                 // [U-551]
+    float cam_yaw_ = 0, cam_pitch_ = 0.32f, base_bearing_ = 0, cam_unit_scale_ = 1.f, cam_zoom_ = 1.f;
+    gfx::View classic_view_;
+    bool cam3d_was_ = false;
+    bool cam_yaw_set_ = false, cam_captured_ = false;
+    float aim_x_ = 0, aim_y_ = 0;
+    int stopped_arrows_ = 1;
+    bool mouth_was_ = false;
+    double next_arrow_ms_ = 0;
+    SDL_Texture* ground_rt_ = nullptr;
+    struct Upright { float s; int kind; float x, y; float size; };
+    std::vector<Upright> uprights_;
+    std::size_t upright_next_ = 0;
+    void camera_begin(NetClient& net, const DrawUnit* mine);
+    void draw_3d(NetClient& net, double now_s, gfx::Ui& ui);
+    void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
+    void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
+    void uprights_until(NetClient& net, float scale);
+    [[nodiscard]] int camera_sprite_dir(float fx, float fy) const;
+    [[nodiscard]] bool camera_hides(const NetClient& net, const DrawUnit& d) const;
+    VoiceLink voice_;                // [U-553][U-554]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]
     bool pred_on_ = false;
     std::unordered_map<std::uint32_t, std::pair<float, float>> companion_smooth_;  // [U-543]
