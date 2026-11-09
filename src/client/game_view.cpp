@@ -1169,7 +1169,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (pending_ >= 0 || attack_move_) {
             pending_ = -1;
             attack_move_ = 0;
-        } else if (const DrawUnit* t = unit_at(wx, wy, false, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
+        // [U-609] only enemies count for the attack click: my own minions standing in front of theirs used to win the pick → a Move into the bodies
+        } else if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
             net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
         } else if (const auto mine = net.roster.find(net.my_unit);  // [U-393] a wall under the cursor + autos that hit walls
                    mine != net.roster.end() && mine->second.champ >= 0 && champions()[std::size_t(mine->second.champ)].autos.hits_walls &&
