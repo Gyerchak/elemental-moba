@@ -31,6 +31,8 @@ void circle(SDL_Renderer* r, float x, float y, float rad, Rgba c, int segments =
 void fill_rect(SDL_Renderer* r, float x, float y, float w, float h, Rgba c);
 void rect(SDL_Renderer* r, float x, float y, float w, float h, Rgba c);
 void line(SDL_Renderer* r, float x0, float y0, float x1, float y1, Rgba c);
+// [U-611] a filled triangle in screen space
+void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba col);
 
 // [U-250] UTF-8 text in DejaVu Sans Mono (resourcepacks/default/fonts) with a thin dark outline, so Polish letters
 // and symbols (− × → …) show and text stays readable on the map. `scale` 1 ≈ the old 8 px debug font.

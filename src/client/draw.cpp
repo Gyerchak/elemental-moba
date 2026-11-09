@@ -446,6 +446,13 @@ bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& val
     return changed_typed;
 }
 
+void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba col) {
+    const SDL_FColor fc{float(col.r) / 255.f, float(col.g) / 255.f, float(col.b) / 255.f, float(col.a) / 255.f};
+    const SDL_Vertex v[3] = {{a, fc, {}}, {b, fc, {}}, {c, fc, {}}};
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
+}
+
 bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label) {
     const float h = 28;
     text(r, x, y - 12, label, {200, 200, 210});
