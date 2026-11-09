@@ -131,7 +131,8 @@ PERSON = {
     "thermal_rider": "tanned young man with wild windblown hair, aviator goggles and a wide glider", "eddy_binder": "thin young woman with curled hair and small spirals of air tied with thread",
     "monsoon_herald": "tall dark skinned man with long wet locks and a big horn, rain and wind behind him", "glider_scout": "short young woman with a leather cap, a spyglass and folded mechanical wings",
     "gadget_smith": "bald tinkerer with a magnifying lens on one eye, a mechanical arm and many tools", "spirit_wanderer": "pale young traveller with a spirit mask on the side of the head and faint glowing wisps",
-    "hush_fang": "lean woman with sharp teeth, a wolf skin hood and a curved knife", "dark_avatar_vael": "pale young person with black glowing eyes, dark purple grey robes and black smoke around the hands",
+    "hush_fang": "lean woman with sharp teeth, a wolf skin hood and a curved knife",
+    "iron_warden": "a walking war machine of riveted grey steel plates with a small round-faced engineer in goggles seated in the open cockpit, piston arms with electric claws, steam venting from pipes on the back", "dark_avatar_vael": "pale young person with black glowing eyes, dark purple grey robes and black smoke around the hands",
 }
 
 
@@ -190,7 +191,8 @@ def main():
     if "customs" in what:  # [U-525] full-body pictures for own champions that have no model yet (tools/art/art_models.py makes the model)
         for i, (cid, look) in enumerate({"ash_monk": "a monk firebender in grey ash robes", "sky_monk_tenzo": "a tall airbender monk in yellow and orange robes, bald, blue arrow tattoos",
                                          "taliyah": "a young desert earthbender woman, woven blue and gold clothes, long dark braid",
-                                         "dark_avatar_vael": "a pale young person in dark purple and grey air nomad robes, black smoke around the hands"}.items()):
+                                         "dark_avatar_vael": "a pale young person in dark purple and grey air nomad robes, black smoke around the hands",
+                                         "iron_warden": "a squat two-legged walking machine of riveted grey steel plates, an engineer in goggles in the open cockpit on top, two big piston arms with claws, pipes on the back"}.items()):
             dst = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
             if not dst.exists():
                 make(RAW / "front" / f"{cid}.png", f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white background, even lighting, no text, hand painted fantasy game art", 768, 1024, 6000 + i)

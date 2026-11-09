@@ -802,3 +802,4 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 
 ---
 *Hubert continues editing the plan later — new ideas get the next free `[U-xx]` number.*
+- [U-593] 2026-11-09 · "dodaj także installery dla linuxa windowsa macos, instalujące najlepiej jak się tylko da grę i w każdej wersji jak w każdej grze żeby była aplikacja z ikonką klasyczna i opcja dania skrótu do gry na pulpit, i oczywiście żeby wszystkie działały między sobą z wszystkim bez problemów zrób to po tym jako ostatnie jak zrobisz wszystko i zaktualizuj repo na githubie" — installers for Linux, Windows, macOS: the game installed as an app with its icon, an option for a desktop shortcut; all versions play together (same protocol); done LAST, then the GitHub repo updated.

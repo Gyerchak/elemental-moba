@@ -3166,3 +3166,15 @@ The ground turns like a millstone: enemies on it are carried round and drawn to 
 Storm places=Miejsca burzy
 Storm size (cells)=Rozmiar burzy (pola)
 A strike about every (s)=Uderzenie średnio co (s)
+Iron Warden=Żelazny Strażnik
+Piston Punch=Cios tłoka
+The arm's piston drives you forward into a punch that throws back=Tłok ramienia pcha cię do przodu w cios, który odrzuca
+Shock Grip=Porażający chwyt
+An electric claw on a cable: stuns the first it catches=Elektryczny szpon na linie: ogłusza pierwszego, kogo złapie
+Steam Vents=Wyloty pary
+Hot steam blows out of the machine and goes with it: slows=Gorąca para bucha z maszyny i idzie z nią: spowalnia
+Plate Armour=Pancerz z płyt
+Extra plates slide over the hull: a big shield=Dodatkowe płyty nasuwają się na kadłub: duża tarcza
+Jet Leap=Skok na odrzutach
+Jets fire, the machine leaps and lands: throws up who is in the way=Odrzuty strzelają, maszyna skacze i ląduje: podrzuca każdego na drodze
+Riveted Hull=Nitowany kadłub

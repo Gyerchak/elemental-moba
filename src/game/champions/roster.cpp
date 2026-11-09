@@ -20,6 +20,7 @@
 #include "game/champions/pack_b.hpp"
 #include "game/champions/pack_c.hpp"
 #include "game/champions/pack_d.hpp"
+#include "game/champions/iron_warden.hpp"  // [U-563]
 #include "game/skills/q_options.hpp"
 #include "game/skills/specials.hpp"
 
@@ -35,7 +36,7 @@ constexpr auto join(const std::array<ChampionDef, N>&... parts) {
     ((std::ranges::copy(parts, out.begin() + std::ptrdiff_t(i)), i += N), ...);
     return out;
 }
-constexpr std::array kLast{data::kDarkAvatar};  // [U-07] (at the end: the other numbers stay)
+constexpr std::array kLast{data::kDarkAvatar, data::kIronWarden};  // [U-07] (at the end: the other numbers stay) [U-563]
 constexpr auto kRoster = join(kBase, data::kPackA, data::kPackB, data::kPackC, data::kPackD, kLast);
 
 constexpr auto kSpecials = [] {
