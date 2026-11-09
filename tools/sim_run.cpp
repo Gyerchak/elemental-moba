@@ -58,6 +58,7 @@ int main(int argc, char** argv) {
     }
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t feed_seen = 0;
+    double minute_ms = 0;  // [U-572] the tick time of each minute: does the match get slower as it goes on?
     while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
         const auto s0 = std::chrono::steady_clock::now();
         w.step();
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
             for (int k = 0; k < World::kProfParts; ++k) total[std::size_t(k)] += w.prof_ms[std::size_t(k)];
             slow.push_back({ms, w.tick, w.prof_ms});
+            minute_ms += ms;
             if (slow.size() > 4'000) {  // keep the 20 slowest
                 std::ranges::sort(slow, std::greater{}, &Slow::ms);
                 slow.resize(20);
@@ -78,9 +80,10 @@ int main(int argc, char** argv) {
                 if (u.alive && (u.kind == UnitKind::Turret || u.kind == UnitKind::Inhibitor)) ++st[int(u.team)];
                 if (u.kind == UnitKind::Champion) lvl[int(u.team)] += u.level;
             }
-            std::println("{:>3} min  kills {:>2}-{:<2}  structures {:>2}-{:<2}  avg lvl {:.1f}-{:.1f}  units {:>3}  fx {:>3}",
+            std::println("{:>3} min  kills {:>2}-{:<2}  structures {:>2}-{:<2}  avg lvl {:.1f}-{:.1f}  units {:>3}  fx {:>3}  tick {:.3f} ms  clouds {}  feed {}",
                          w.now_ms / 60'000, w.team_kills[0], w.team_kills[1], st[0], st[1], lvl[0] / 5.0, lvl[1] / 5.0,
-                         units, w.fx.size());
+                         units, w.fx.size(), minute_ms / (128.0 * 60), w.clouds.size(), w.feed.size());
+            minute_ms = 0;
         }
     }
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
