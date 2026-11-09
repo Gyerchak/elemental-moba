@@ -391,9 +391,48 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             s.now_ms = r.get<std::int64_t>();
             s.kills[0] = r.get<std::int32_t>();
             s.kills[1] = r.get<std::int32_t>();
+            const std::uint64_t base_tick = r.get<std::uint64_t>();  // [U-572] units: whole (0) or changes against a table I confirmed
+            const SnapBase* sb = nullptr;
+            for (const SnapBase& b : unit_bases_)
+                if (base_tick && b.tick == base_tick) sb = &b;
+            const std::vector<NetUnit>* base = sb ? &sb->units : nullptr;
+            // [U-572] a record from its changes: (skip, n, n bytes XOR) … over len bytes
+            const auto unpack = [&r](std::uint8_t* bytes, std::size_t size, std::size_t len) {
+                std::size_t at = 0, used = 0;
+                while (used < len && !r.bad()) {
+                    const std::size_t z = r.get<std::uint8_t>(), n = r.get<std::uint8_t>();
+                    used += 2 + n;
+                    at += z;
+                    for (std::size_t k = 0; k < n; ++k, ++at) {
+                        const std::uint8_t x = r.get<std::uint8_t>();
+                        if (at < size) bytes[at] ^= x;
+                    }
+                }
+            };
+            if (base_tick && !base) {  // I no longer have it: ask for whole ones again
+                Writer ack;
+                ack.put(Msg::SnapAck);
+                ack.put<std::uint64_t>(0);
+                send_raw(ack, false);
+                return;
+            }
             s.units.resize(r.get<std::uint16_t>());
+            std::vector<NetUnit> raw_units;  // (the table exactly as the server has it: the base for the next ones)
+            raw_units.reserve(s.units.size());
+            std::size_t bi = 0;
             for (auto& u : s.units) {
-                u = r.get<NetUnit>();
+                if (!base) u = r.get<NetUnit>();
+                else {
+                    const std::uint32_t id = r.get<std::uint32_t>();
+                    if (r.get<std::uint8_t>() == 0) u = r.get<NetUnit>();
+                    else {
+                        while (bi < base->size() && (*base)[bi].id < id) ++bi;
+                        if (bi >= base->size() || (*base)[bi].id != id) return;  // (cannot be: the server only packs units the base has)
+                        u = (*base)[bi];
+                        unpack(reinterpret_cast<std::uint8_t*>(&u), sizeof(NetUnit), r.get<std::uint8_t>());
+                    }
+                }
+                raw_units.push_back(u);
                 // [U-383] never trust indices from the server: champion / body / monster name in range
                 if (u.champ >= int(champions().size())) u.champ = -1;
                 if (u.name_id >= std::size(net::kMobNames)) u.name_id = 0;
@@ -441,12 +480,26 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             s.pings.resize(r.get<std::uint8_t>());
             for (auto& p : s.pings) p = r.get<NetPing>();
             s.scores.resize(r.get<std::uint8_t>());
-            for (auto& sc : s.scores) sc = r.get<NetScore>();
+            if (r.get<std::uint8_t>() == 0)
+                for (auto& sc : s.scores) sc = r.get<NetScore>();
+            else {
+                if (!sb || sb->scores.size() != s.scores.size()) return;
+                for (std::size_t i = 0; i < s.scores.size(); ++i) {
+                    s.scores[i] = sb->scores[i];
+                    unpack(reinterpret_cast<std::uint8_t*>(&s.scores[i]), sizeof(NetScore), r.get<std::uint16_t>());
+                }
+            }
             s.companions.resize(r.get<std::uint8_t>());  // [U-407]
             for (auto& c : s.companions) c = r.get<NetCompanion>();
             s.camps.resize(r.get<std::uint8_t>());  // [U-365]
             for (auto& c : s.camps) c = r.get<NetCamp>();
-            s.me = r.get<NetMe>();
+            if (r.get<std::uint8_t>() == 0) s.me = r.get<NetMe>();
+            else {
+                if (!sb) return;
+                s.me = sb->me;
+                unpack(reinterpret_cast<std::uint8_t*>(&s.me), sizeof(NetMe), r.get<std::uint16_t>());
+            }
+            const NetMe raw_me = s.me;
             s.me.nstatus = std::min<std::uint8_t>(s.me.nstatus, std::uint8_t(std::size(s.me.status)));  // [U-383]
             const std::uint16_t nr = r.get<std::uint16_t>();
             std::vector<NetReward> new_rewards;
@@ -461,6 +514,14 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             // [U-487] never trust indices: an item number outside the list is "no item"
             for (auto& it : s.me.items)
                 if (it >= std::int16_t(kItems.size())) it = -1;
+            {  // [U-572] keep this table (as sent, sorted by id) and confirm it: the next snapshots come as changes against it
+                auto& slot = unit_bases_[std::size_t(s.tick) % unit_bases_.size()];
+                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = s.scores, slot.me = raw_me;
+                Writer ack;
+                ack.put(Msg::SnapAck);
+                ack.put<std::uint64_t>(s.tick);
+                send_raw(ack, false);
+            }
             s.arrived = now_s;
             prev = have_snapshot ? std::move(cur) : s;
             cur = std::move(s);

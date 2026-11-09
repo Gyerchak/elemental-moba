@@ -1,5 +1,7 @@
 // [X-01][X-10][U-179][U-211] Match side of the server: start, snapshots (only numbers and results —
 // the client draws everything), terrain diffs, final statistics and the way back to the lobby.
+#include <cstdio>
+#include <SDL3/SDL.h>
 #include "game/mobs/mob_looks.hpp"
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
@@ -43,6 +45,7 @@ std::uint32_t status_bits(const StatusSet& s) {
 }  // namespace
 
 void Server::start_match() {
+    for (Player& p : players_) p.acked = 0, p.sent = {};  // [U-572]
     MatchConfig mc;
     mc.tick_hz = cfg_.tick_hz;
     mc.practice = cfg_.practice;
@@ -175,6 +178,10 @@ void Server::send_snapshot(Player& p) {
     const Team team = me ? me->team : Team(p.spec_team);
     if (!me) me = &kNobody;
     Writer w;
+    std::size_t sec_at = 0;  // [U-572] (EM_NET_STATS: the size of each part)
+    static std::array<std::size_t, 16> sec_sum{};
+    int sec_i = 0;
+    const auto sec = [&] { sec_sum[std::size_t(sec_i++)] += w.buf.size() - sec_at, sec_at = w.buf.size(); };
     w.put(Msg::Snapshot);
     w.put<std::uint64_t>(W.tick);
     w.put<std::int64_t>(W.now_ms);
@@ -242,8 +249,37 @@ void Server::send_snapshot(Player& p) {
                                     (u.st.has(StatusKind::Haste) ? 4 : 0));
         us.push_back(n);
     }
-    w.put<std::uint16_t>(std::uint16_t(us.size()));
-    for (const NetUnit& n : us) w.put(n);
+    // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
+    const Player::SentUnits* base = nullptr;
+    if (p.acked)
+        for (const auto& s : p.sent)
+            if (s.tick == p.acked) base = &s;
+    std::vector<std::uint8_t> pk;
+    {
+        std::ranges::sort(us, {}, &NetUnit::id);
+        w.put<std::uint64_t>(base ? base->tick : 0);
+        w.put<std::uint16_t>(std::uint16_t(us.size()));
+        std::size_t bi = 0;
+        for (const NetUnit& n : us) {
+            if (!base) {
+                w.put(n);
+                continue;
+            }
+            while (bi < base->units.size() && base->units[bi].id < n.id) ++bi;
+            w.put<std::uint32_t>(n.id);
+            if (bi < base->units.size() && base->units[bi].id == n.id) {
+                pk.clear();
+                xor_pack(n, base->units[bi], pk);
+                w.put<std::uint8_t>(1);
+                w.put<std::uint8_t>(std::uint8_t(pk.size()));  // (at most 2 + 2 × size: below 255 for every record used here)
+                for (std::uint8_t b : pk) w.put(b);
+            } else {
+                w.put<std::uint8_t>(0);
+                w.put(n);
+            }
+        }
+    }
+    sec();
     // effects in normal vision [U-141]
     std::vector<NetFx> fs;
     std::vector<NetFxPoly> fpolys;  // [U-510]
@@ -320,6 +356,7 @@ void Server::send_snapshot(Player& p) {
         w.put<std::uint16_t>(std::uint16_t(ts.size()));
         for (const NetTether& n : ts) w.put(n);
     }
+    sec();
     // lights: team-neutral layer, every team gets all [U-116][U-117]
     // [U-280] lights change at 16 Hz → sent only when they were rebuilt since this player's last snapshot (0xffff = same)
     if (p.lights_sent_tick == W.lights_tick) {
@@ -330,6 +367,7 @@ void Server::send_snapshot(Player& p) {
         w.put<std::uint16_t>(std::uint16_t(nl));
         for (std::size_t i = 0; i < nl; ++i) w.put(NetLight{W.lights[i].x, W.lights[i].y, std::int16_t(W.lights[i].radius), W.lights[i].strength, 0});
     }
+    sec();
     // new sense waves for my team (Wind only for its airbender) [U-141..U-143]
     std::vector<NetWave> ws;
     for (const WaveOut& v : W.waves)
@@ -339,6 +377,7 @@ void Server::send_snapshot(Player& p) {
     p.waves_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(ws.size()));
     for (const NetWave& n : ws) w.put(n);
+    sec();
     // damage I can see (or did / took) → floating numbers [X-103]
     std::vector<NetHit> hs;
     for (const HitEvent& h : W.hits) {
@@ -350,6 +389,7 @@ void Server::send_snapshot(Player& p) {
     p.hits_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(hs.size(), 400)));
     for (std::size_t i = 0; i < std::min<std::size_t>(hs.size(), 400); ++i) w.put(hs[i]);
+    sec();
     // [U-203] paths of my allied champions (only cells, max 8 points)
     std::vector<NetPath> ps;
     for (const Unit& u : W.units)
@@ -382,10 +422,12 @@ void Server::send_snapshot(Player& p) {
     for (std::size_t i = 0; i < std::min<std::size_t>(fl.size(), 40); ++i) w.put(fl[i]);
     w.put<std::uint8_t>(std::uint8_t(gh.size()));
     for (const NetGhost& g : gh) w.put(g);
+    sec();
     // [U-241] clouds (everyone sees them)
     w.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(W.clouds.size(), 400)));
     for (std::size_t i = 0; i < std::min<std::size_t>(W.clouds.size(), 400); ++i)
         w.put(NetCloud{W.clouds[i].x, W.clouds[i].y, std::int16_t(W.clouds[i].radius), std::uint8_t(W.clouds[i].kind), 0});
+    sec();
     // [U-288] damaged wall pieces the team can see (cracks on the client)
     {
         std::vector<NetWallHp> wh;
@@ -419,12 +461,14 @@ void Server::send_snapshot(Player& p) {
         w.put<std::uint16_t>(std::uint16_t(wb.size()));
         for (const NetWallBreak& n : wb) w.put(n);
     }
+    sec();
     // [U-246] pings of my team (the last 5 s; the client shows each once)
     std::vector<NetPing> pg;
     for (const PingEvent& pe : W.pings)
         if (pe.team == team) pg.push_back({std::uint8_t(pe.kind), {}, pe.from, pe.x, pe.y, pe.ms});
     w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(pg.size(), 60)));
     for (std::size_t i = 0; i < std::min<std::size_t>(pg.size(), 60); ++i) w.put(pg[i]);
+    sec();
     // scoreboard (everyone, public info)
     std::vector<NetScore> sc;
     for (const Unit& u : W.units)
@@ -461,7 +505,20 @@ void Server::send_snapshot(Player& p) {
             sc.push_back(s);
         }
     w.put<std::uint8_t>(std::uint8_t(sc.size()));
-    for (const NetScore& s : sc) w.put(s);
+    const bool score_delta = base && base->scores.size() == sc.size() &&
+                             std::ranges::equal(sc, base->scores, {}, &NetScore::id, &NetScore::id);  // [U-572] the same champions: changes only
+    w.put<std::uint8_t>(score_delta ? 1 : 0);
+    for (std::size_t i = 0; i < sc.size(); ++i) {
+        if (!score_delta) {
+            w.put(sc[i]);
+            continue;
+        }
+        pk.clear();
+        xor_pack(sc[i], base->scores[i], pk);
+        w.put<std::uint16_t>(std::uint16_t(pk.size()));
+        for (std::uint8_t b : pk) w.put(b);
+    }
+    sec();
     {  // [U-407] companions: of my team always, the others where my team sees
         std::vector<NetCompanion> cs;
         const VisionMap& vm = W.vision[std::size_t(p.slot.team & 1)];
@@ -484,6 +541,7 @@ void Server::send_snapshot(Player& p) {
         w.put<std::uint8_t>(std::uint8_t(cp.size()));
         for (const NetCamp& c : cp) w.put(c);
     }
+    sec();
     // me
     NetMe m{};
     m.unit = me->id;
@@ -624,7 +682,19 @@ void Server::send_snapshot(Player& p) {
     m.uses = champions()[std::size_t(me->champ)].crits ? 1 : 0;
     for (const SkillDef* k : me->skill)
         if (k) m.uses |= std::uint8_t((k->arcane ? 2 : k->sub == SubElement::Physical && k->dmg > 0 ? 4 : 0) | (k->ap ? 8 : 0));  // 8 = AP skills
-    w.put(m);
+    w.put<std::uint8_t>(base ? 1 : 0);  // [U-572]
+    if (!base) w.put(m);
+    else {
+        pk.clear();
+        xor_pack(m, base->me, pk);
+        w.put<std::uint16_t>(std::uint16_t(pk.size()));
+        for (std::uint8_t b : pk) w.put(b);
+    }
+    {  // [U-572] what this snapshot was: the base for the next ones once the client confirms it
+        auto& slot = p.sent[std::size_t(W.tick / std::uint64_t(std::max(1, cfg_.snap_div))) % kSnapBases];
+        slot.tick = W.tick, slot.units = us, slot.scores = sc, slot.me = m;
+    }
+    sec();
     // my gold / XP rewards [U-159]
     std::vector<NetReward> rw;
     for (const RewardEvent& r : W.rewards)
@@ -633,7 +703,22 @@ void Server::send_snapshot(Player& p) {
     w.put<std::uint16_t>(std::uint16_t(rw.size()));
     for (const NetReward& r : rw) w.put(r);
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
+    sec();
     send(p.peer, w, false);
+    if (SDL_getenv("EM_NET_STATS")) {  // [U-572] (a test: how big the snapshots are as the match goes on)
+        static std::size_t n = 0, sum = 0, big = 0;
+        static std::int64_t next = 10'000;
+        ++n, sum += w.buf.size(), big = std::max(big, w.buf.size());
+        if (W.now_ms >= next) {
+            std::fprintf(stderr, "net %llds snapshots %zu avg %zu B max %zu B rtt %u ms fx %zu units %zu\n", (long long)(W.now_ms / 1000), n, sum / std::max<std::size_t>(1, n), big,
+                         p.peer ? p.peer->roundTripTime : 0u, W.fx.size(), W.units.size());
+            static constexpr const char* kSec[] = {"head", "units", "fx+chains", "lights", "waves", "hits", "paths+falcons", "clouds", "walls", "pings", "score", "comp+camps", "me+rest"};
+            for (int i = 0; i < 13; ++i) std::fprintf(stderr, "   %s %zu", kSec[i], sec_sum[std::size_t(i)] / std::max<std::size_t>(1, n));
+            std::fprintf(stderr, "\n");
+            sec_sum = {};
+            n = sum = big = 0, next = W.now_ms + 10'000;
+        }
+    }
     if (me->fail_ms > p.fail_sent_ms) {  // why my last order did nothing [X-103]
         p.fail_sent_ms = me->fail_ms;
         Writer n;

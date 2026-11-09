@@ -120,6 +120,8 @@ public:
     Grid seen;       // what my team last saw: bending under the fog stays hidden [U-142][X-92]
     bool grid_dirty = true;
     Snapshot prev, cur;
+    struct SnapBase { std::uint64_t tick = 0; std::vector<net::NetUnit> units; std::vector<net::NetScore> scores; net::NetMe me{}; };
+    std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), by tick
     // [U-338] unit positions of the last snapshots (arrival time, id → x / y) for smooth, delayed interpolation
     struct PosFrame {
         double arrived = 0;

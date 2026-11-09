@@ -44,6 +44,11 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Chat: on_chat(p, r); break;
         case Msg::SkinUpload: on_skin(p, r); break;
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
+        case Msg::SnapAck: {  // [U-572]
+            const std::uint64_t t = r.get<std::uint64_t>();
+            if (!r.bad() && (t > p.acked || t == 0)) p.acked = t;  // (0: the client lost its base — whole snapshots again)
+            break;
+        }
         case Msg::LobbyConfig: {  // [U-422] the owner chooses the map + rule set (before the match; not in queue mode)
             const std::uint8_t m = r.get<std::uint8_t>(), rs = r.get<std::uint8_t>(), md = r.get<std::uint8_t>();
             const std::uint16_t ft = r.get<std::uint16_t>();  // [U-478]

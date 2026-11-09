@@ -112,6 +112,9 @@ private:
         std::int64_t hits_sent_ms = -1;
         std::int64_t rewards_sent_ms = -1;
         std::int64_t fail_sent_ms = -1;
+        struct SentUnits { std::uint64_t tick = 0; std::vector<NetUnit> units; std::vector<NetScore> scores; NetMe me{}; };  // [U-572] what was sent (units sorted by id)
+        std::array<SentUnits, kSnapBases> sent{};
+        std::uint64_t acked = 0;  // the last snapshot the client got whole
         bool connected = false;
         bool joined = false;        // said Hello (a server-list ping never does)
         bool spectator = false;     // [X-20] only watches

@@ -229,6 +229,7 @@ void Server::drop(int pid) {
     voice_line(std::format("leave {}", pid));  // [U-553]
     p.connected = false;
     p.peer = nullptr;
+    p.acked = 0, p.sent = {};  // [U-572] a new connection starts from whole snapshots
     if (p.joined) --players;
     p.joined = false;
     if (world_ && p.unit) {  // [X-22] keep the champion: a bot plays it until the player reconnects

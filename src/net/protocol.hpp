@@ -17,7 +17,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 34;  // 34: Ground Twist, three more companions [U-560][U-561]
+inline constexpr std::uint16_t kProtocol = 35;  // 35: snapshots as changes against the last one the client got [U-572]
+//inline constexpr std::uint16_t kProtocol = 34;  // 34: Ground Twist, three more companions [U-560][U-561]
 //inline constexpr std::uint16_t kProtocol = 33;  // 33: practice tools on any server [U-571]
 //inline constexpr std::uint16_t kProtocol = 32;  // 32: voice in its own program, Ice Surf, Tide Ring [U-553][U-556]
 //inline constexpr std::uint16_t kProtocol = 31;  // 31: voice chat, lag compensation, Sinkhole, wall push [X-23][X-03]
@@ -31,6 +32,27 @@ inline constexpr std::uint16_t kProtocol = 34;  // 34: Ground Twist, three more 
 //inline constexpr std::uint16_t kProtocol = 23;  // 23: mud, polygon skills, skill pictures [U-510][U-513]
 //  // 22: companion cooldown on the HUD [U-508]  // 21: damage types + record, companion / body [U-491..U-495]  // 20: snapshot wall order fixed + end marker [U-487]  // 19: animation info (stage, form, dash) [U-486]  // 18: heal / shield / buff power, polymorph, setup per version [U-483][U-484]  // 17: healing received [U-481]  // 16: switchable Dota features, version mods [U-478]  // 15: LoL AP / magic pen, Dota attributes + statuses [U-474..U-476]  // 14: crits, skill powers, sweet spots + shapes [U-461..U-471]  // 13: cast stages, chains, skill visuals, proc + recast timers [U-456..U-459]  // 12: maps, lobby owner / queue, charges [U-420..U-433]  // 11: rule sets, own emotes [U-414][U-416]  // 7: ten item slots [U-322]; 8: cast sources [U-340]; 9: camps, jungle buffs [U-364..U-366]; 10: bounties, companions [U-407][U-413]
 inline constexpr std::uint32_t kSnapshotEnd = 0x5EA1ED07;  // [U-487] last 4 bytes of every snapshot
+inline constexpr std::size_t kSnapBases = 32;  // [U-572] how many sent unit tables each side keeps
+
+// [U-572] one record as its change against an older one: (zero bytes to skip, n bytes that differ, those bytes XOR the old) …
+// An unchanged unit costs 2 bytes instead of its whole size. Both sides use the same two functions.
+inline void xor_pack_bytes(const std::uint8_t* a, const std::uint8_t* b, std::size_t n, std::vector<std::uint8_t>& out) {
+    std::size_t i = 0;
+    while (i < n) {
+        std::size_t z = i;
+        while (z < n && z - i < 255 && a[z] == b[z]) ++z;
+        std::size_t l = z;
+        while (l < n && l - z < 255 && (a[l] != b[l] || (l + 1 < n && a[l + 1] != b[l + 1]))) ++l;  // (one same byte between two changes stays in)
+        out.push_back(std::uint8_t(z - i));
+        out.push_back(std::uint8_t(l - z));
+        for (std::size_t k = z; k < l; ++k) out.push_back(std::uint8_t(a[k] ^ b[k]));
+        i = l;
+    }
+}
+template <class T>
+inline void xor_pack(const T& now, const T& old, std::vector<std::uint8_t>& out) {
+    xor_pack_bytes(reinterpret_cast<const std::uint8_t*>(&now), reinterpret_cast<const std::uint8_t*>(&old), sizeof(T), out);
+}
 inline constexpr std::string_view kVersion = "official-0.1";  // [U-95][X-14]
 inline constexpr std::uint16_t kDefaultPort = 7777;
 inline constexpr int kMaxPlayers = 32;  // [U-09]
@@ -47,6 +69,7 @@ enum class Msg : std::uint8_t {
     LobbyConfig,   // [U-422] the owner sets the map + rule set (u8 map, u8 ruleset)
     TransferOwner, // [U-422] the owner hands the lobby to another player (u8 slot id)
     Queue,         // [U-423] queue mode: u8 on, u8 map, u8 ruleset
+    SnapAck,       // [U-572] u64: the last snapshot I got whole (the server sends the units as changes against it)
     // server → client
     Welcome = 64, Reject, Lobby, MatchStart, Cells, Snapshot, Feed, GameOver, ChatLine, Notice,
     StatusReply,   // [U-212]
