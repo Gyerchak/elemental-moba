@@ -293,6 +293,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         }
         if (d->tether_ms) L.push_back(trf("Chain {} s: still within {} then = pulled {} + hit again", sec1(d->tether_ms), d->tether_radius, d->pull));
         if (d->shield_break) L.push_back(trf("Breaks {}% of the target's shields", d->shield_break));  // [U-612]
+        if (d->drop_ms)  // [U-599]
+            L.push_back(d->drop_refund_ms ? trf("Stays on the ground {} s; picking it up gives {} s of the cooldown back", sec1(d->drop_ms), d->drop_refund_ms < 0 ? sec1(d->cd_ms) : sec1(d->drop_refund_ms))
+                                          : trf("Stays on the ground {} s", sec1(d->drop_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : trf("Pulls the target {} toward its middle", d->pull));
         if (d->kind == SkillKind::Transform)

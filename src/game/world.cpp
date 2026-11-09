@@ -140,6 +140,7 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
         case FxKind::Tornado:
         case FxKind::Heal:
         case FxKind::Steam:
+        case FxKind::Dropped:  // [U-599]
             return fluid_blob(ux, uy, radius, flow, seed, t);
         case FxKind::Wave: {  // wide front, across the direction of travel
             const Dir side{-dir.y, dir.x};
@@ -1012,10 +1013,19 @@ void World::step() {
     // drop dead effects and dead non-champions (after a short corpse time)
     // [U-256][U-514] every fire skill leaves embers where it ended, however it ended. (The old afterglow was an effect that
     // made a new afterglow when it ended: the light never went out, and the effects piled up.)
-    for (const Effect& e : fx)
+    for (const Effect& e : fx) {
         if (e.dead && e.light > 0 && e.kind != FxKind::Lantern)
             add_glow(e.ux(), e.uy(), e.def && e.def->light_ms > 0 ? e.light : e.light * 3 / 4, 80,
                      e.def && e.def->light_ms > 0 ? e.def->light_ms : elements::kFireEmberMs);
+        // [U-599] a skill with drop_ms leaves its thing where it ended, however it ended (not when it was picked up: `picked`)
+        if (e.dead && e.def && e.def->drop_ms > 0 && e.kind != FxKind::Dropped && e.kind != FxKind::Auto && !e.picked) {
+            Effect d;
+            d.kind = FxKind::Dropped, d.team = e.team, d.owner = e.owner, d.def = e.def, d.sub = e.sub, d.flow = e.flow, d.dir = e.dir;
+            d.x = e.x, d.y = e.y, d.radius = std::max<std::int32_t>(8, e.def->drop_radius), d.arm_ms = now_ms, d.end_ms = now_ms + e.def->drop_ms;
+            d.heat = e.heat, d.src = e.src;
+            fx_pending_.push_back(d);
+        }
+    }
     std::erase_if(fx, [](const Effect& e) { return e.dead; });
     for (const Effect& p : fx_pending_) spawn_fx(p);  // [U-383] with real ids / seeds
     fx_pending_.clear();

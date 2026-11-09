@@ -260,6 +260,12 @@ const std::vector<Page>& skill_pages() {
             SB("teleport", "Real teleport", teleport, "Blink: a teleport instead of a very fast dash"),
             SI("control", "Mouse control", control, 0, 2, 1, "While the key is held: 1 steer the projectile, 2 draw a wall"),
             SI("steer_turn", "Steering speed", steer_turn, 0, 8000, 100, ""),
+            SI("drop_ms", "Stays on the ground (ms)", drop_ms, 0, 60000, 250, "It leaves a thing where it ends (like an axe) for this long"),
+            SI("drop_radius", "Thing's size", drop_radius, 8, 300, 2, "The radius of the thing on the ground"),
+            SB("drop_solid", "Thing blocks the way", drop_solid, "Nobody walks through it (else it is a small stone everybody passes)"),
+            Field{"drop_pick", "Who picks it up", FT::Mask, 0, 0, 0, "By walking over it (enemies only remove it); my collecting skills", [](const SkillDef& s) { return int(s.drop_pick); }, {"Me", "Allies", "Enemies", "Skills"}, {}, false},
+            SI("drop_refund_ms", "Picked up: cooldown back (ms)", drop_refund_ms, -1, 60000, 250, "When I take it: this much of the cooldown back (-1 = all)"),
+            SB("collects", "Collects my things", collects, "This skill's hitbox picks up the things my skills left on the ground"),
         }},
         {"Terrain & resources", {
             Field{"needs", "Relies on", FT::Mask, 0, 0, 0, "All marked things must be near the caster, or it cannot be cast", [](const SkillDef& s) { return int(s.needs); }, kNeeds},

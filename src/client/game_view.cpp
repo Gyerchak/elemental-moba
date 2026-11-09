@@ -1784,7 +1784,7 @@ void GameView::play_sounds(NetClient& net) {
         }
         if (own) at(own_name, float(f.x), float(f.y), float(kHearLoud));
         else if (res_.sound(name)) at(name, float(f.x), float(f.y), float(kHearLoud));
-        else if (k != FxKind::Steam) at(k == FxKind::TowerShot ? "mobs/turret_attack" : k == FxKind::Auto ? "auto_ranged" : "cast_" + el, float(f.x), float(f.y), float(kHearLoud));
+        else if (k != FxKind::Steam && k != FxKind::Dropped) at(k == FxKind::TowerShot ? "mobs/turret_attack" : k == FxKind::Auto ? "auto_ranged" : "cast_" + el, float(f.x), float(f.y), float(kHearLoud));
     }
     // [U-259] my own events: level up, buying / selling, gold, refused orders
     const auto& mine_s = net.cur.me;

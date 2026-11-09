@@ -327,7 +327,8 @@ struct Unit {
     [[nodiscard]] bool flying() const { return st.has(StatusKind::Flying); }
 };
 
-enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam };
+enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
+                                   Dropped };  // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
 
 struct Effect {
     std::uint32_t id = 0;
@@ -365,6 +366,7 @@ struct Effect {
     std::int32_t light = 0;
     std::int64_t light_until = 0;
     bool dead = false;
+    bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -626,6 +628,9 @@ public:
     // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
     void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
+    void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
+    void pick_up(Effect& e, Unit& by);                     // [U-599]
+    void refund_cooldown(Unit& u, const SkillDef* d, std::int32_t ms);  // [U-599][U-614] −ms of that skill's cooldown (ms < 0: all of it)
     bool pin_to_wall(const Effect& e, Unit& o);                                           // [U-524]
     void grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y);              // [U-524] x, y in units
     [[nodiscard]] bool rock_source_at(std::int32_t x, std::int32_t y) const;  // a puddle is used up, an ice wall melts a bit

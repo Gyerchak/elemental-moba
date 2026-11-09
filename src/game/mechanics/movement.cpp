@@ -193,7 +193,7 @@ void World::step_units() {
     const std::int32_t tick_ms = std::int32_t(1'000 / cfg.tick_hz);
     rock_bodies_.clear();  // [U-386]
     for (const Effect& f : fx)
-        if (!f.dead && f.kind == FxKind::Boulder) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});
+        if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& u = units[i];
         if (!u.alive) {

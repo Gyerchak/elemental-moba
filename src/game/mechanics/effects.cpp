@@ -10,9 +10,40 @@ namespace em {
 
 
 
+// [U-599] a thing a skill left on the ground: the one who may takes it by walking over it (touching it)
+void World::step_dropped(Effect& e) {
+    if (!e.def) return;
+    Shape c;
+    c.add(Circle{e.ux(), e.uy(), e.radius});
+    for (Unit& u : units) {
+        if (!u.alive || u.is_structure() || u.flying() || em::edge_gap(hitbox(u), c) > 4) continue;
+        const std::uint8_t who = u.id == e.owner ? 1 : u.team == e.team ? 2 : 4;
+        if (e.def->drop_pick & who) {
+            pick_up(e, u);
+            return;
+        }
+    }
+}
+
+void World::pick_up(Effect& e, Unit& by) {
+    e.dead = true, e.picked = true;
+    if (Unit* o = find(e.owner); o && by.id == o->id && e.def->drop_refund_ms) refund_cooldown(*o, e.def, e.def->drop_refund_ms);
+}
+
+// [U-599][U-614] gives back `ms` of a skill's cooldown (ms < 0: the whole of it)
+void World::refund_cooldown(Unit& u, const SkillDef* d, std::int32_t ms) {
+    for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
+        if (u.skill[sl] == d) u.ab[sl].cd_end_ms = ms < 0 ? std::min(u.ab[sl].cd_end_ms, now_ms) : u.ab[sl].cd_end_ms - ms;
+}
+
 void World::effect_hits(Effect& e) {
     Unit* owner = find(e.owner);
     const Shape sh = shape_of(e);
+    if (e.def && e.def->collects && owner)  // [U-599] a collecting skill takes my things off the ground
+        for (Effect& d : fx)
+            if (!d.dead && d.kind == FxKind::Dropped && d.owner == e.owner && d.def && (d.def->drop_pick & 8) &&
+                touches(sh, Circle{d.ux(), d.uy(), d.radius}))
+                pick_up(d, *owner);
     // [U-513] fire on mud: at once it is normal ground
     if ((fire_family(e.sub) && e.sub != SubElement::Lightning) || e.sub == SubElement::Lava)
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && touches(sh, Circle{c.x, c.y, c.radius}); });
@@ -142,7 +173,7 @@ void World::effect_hits(Effect& e) {
                         owner->res = std::min(owner->res_max, owner->res + back);
                         owner->stat_keystone += back / 100;
                     } else {
-                        owner->ab[sl].cd_end_ms -= 500;
+                        refund_cooldown(*owner, e.def, 500);  // [U-599] (the one way to give cooldown back)
                         owner->stat_keystone += 1;
                     }
                 }
@@ -373,6 +404,10 @@ void World::step_effects() {
         }
         if (e.kind == FxKind::Cone && e.def && e.def->nkeys) {  // [U-510] a cone that changes with time goes on hitting what it reaches (once each)
             effect_hits(e);
+            continue;
+        }
+        if (e.kind == FxKind::Dropped) {  // [U-599]
+            step_dropped(e);
             continue;
         }
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved

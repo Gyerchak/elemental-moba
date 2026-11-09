@@ -181,7 +181,7 @@ void World::step_senses() {
         }
         if (use_wind)  // [U-141] only HOW a skill moves, only for this airbender
             for (const Effect& e : fx) {
-                if (e.dead || e.team == s.team || e.kind == FxKind::Steam) continue;
+                if (e.dead || e.team == s.team || e.kind == FxKind::Steam || e.kind == FxKind::Dropped) continue;  // ([U-599] it does not move)
                 if (dist2(e.ux(), e.uy(), s.ux(), s.uy()) > std::int64_t(kWindSenseRange) * kWindSenseRange) continue;
                 if (visible_to(s.team, e)) continue;
                 const Dir d = (e.vx || e.vy) ? dir_of(e.vx, e.vy) : Dir{0, 0};

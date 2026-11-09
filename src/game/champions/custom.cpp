@@ -162,6 +162,14 @@ const std::vector<SkillDef>& skill_templates() {
         add("@hook", "A projectile that pulls the first enemy it hits toward you", [](SkillDef& s) {  // [U-600]
             s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'800, s.pull_to = 1, s.pull = 900, s.grapple_speed = 1'800;
         });
+        add("@axe", "Thrown to a point, it stays on the ground; walk over it to get most of the cooldown back", [](SkillDef& s) {  // [U-599]
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 90, s.speed = 1'600, s.pierce = true, s.cd_ms = 9'000, s.drop_ms = 7'000,
+            s.drop_refund_ms = 6'000, s.drop_radius = 45;
+        });
+        add("@stone_drop", "A rock that lands at a point and blocks the way for 4 s", [](SkillDef& s) {  // [U-599]
+            s.kind = SkillKind::Bolt, s.sub = SubElement::Earth, s.range = 800, s.width = 90, s.speed = 1'400, s.pierce = true, s.drop_ms = 4'000,
+            s.drop_radius = 60, s.drop_solid = true, s.drop_pick = 0;
+        });
         add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
             s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
         });
@@ -592,6 +600,15 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "cc_sweet_only") ok = num(sk.cc_sweet_only, 0, 1);  // [U-539]
             else if (f == "shield_break") ok = num(sk.shield_break, 0, 100);    // [U-612]
             else if (f == "pull_to") ok = num(sk.pull_to, 0, 2);                // [U-600]
+            else if (f == "drop_ms") ok = num(sk.drop_ms, 0, 120'000);          // [U-599] things left on the ground
+            else if (f == "drop_refund_ms") ok = num(sk.drop_refund_ms, -1, 600'000);
+            else if (f == "drop_radius") ok = num(sk.drop_radius, 8, 400);
+            else if (f == "drop_pick") ok = num(sk.drop_pick, 0, 15);
+            else if (f == "drop_solid" || f == "collects") {
+                std::int32_t b = 0;
+                ok = num(b, 0, 1);
+                (f == "drop_solid" ? sk.drop_solid : sk.collects) = b != 0;
+            }
             else if (f == "heat") ok = num(sk.heat, 0, 9);                // [U-523]
             else if (f == "sweet_heat") ok = num(sk.sweet_heat, 0, 9);
             else if (f == "burrow") { std::int32_t b = 0; ok = num(b, 0, 1); sk.burrow = b != 0; }  // [U-50]
