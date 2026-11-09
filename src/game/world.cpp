@@ -587,14 +587,24 @@ std::string_view World::nothing_to_act_on(const Unit& u, const SkillDef& d, std:
     }
 }
 
+// [U-624] THE ORDER OF EVERY STAT (ENGINE-EXTRAS [X-287]):
+//   1 base + growth per level (the knives stance cuts the base attack here)
+//   2 every FLAT bonus: items, the neutral item, passives, learned skills, talents, the loadout, Dota attributes,
+//     LoL-modified power
+//   3 every "+x %" (items, the neutral item, the loadout, learned skills, talents) summed per stat, applied ONCE on the
+//     value after step 2 (apply_pcts)
+//   4 timed things on top: Lotus cast speed, temporary size, a Transform form (+% of the BASE attack)
+// Statuses (slows, hastes …), penetration, defence, crits, shields and healing come later, when they are used.
 void World::recompute_stats(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
     const ChampionDef& d = champions()[std::size_t(u.champ)];
     const std::int64_t gl = growth_levels(std::uint32_t(u.level), cfg.soft_cap);  // [X-45]
     const std::int32_t old_max = u.stats.health.total();
     Stats s;
+    StatPcts pcts{};  // [U-624] step 3
     s.health.base = std::int32_t(d.hp + d.hp_lvl * gl / 100);
     s.attack.base = std::int32_t(d.attack + d.attack_lvl * gl / 100);
+    if (d.stance && u.stance_b) s.attack.base = s.attack.base * 80 / 100;  // [U-72] knives stance: weaker hits ([U-624] before any % bonus)
     s.elemental_power.base = std::int32_t(d.ep_lvl * gl / 100);
     s.defence.base = std::int32_t(d.def + d.def_lvl * gl / 100);
     s.elemental_defence.base = std::int32_t(d.edef + d.edef_lvl * gl / 100);
@@ -609,39 +619,36 @@ void World::recompute_stats(Unit& u) {
     for (std::int16_t it : u.items)
         if (it >= 0) {
             add_item(s, kItems[std::size_t(it)]);
+            item_pct_bonuses(pcts, kItems[std::size_t(it)]);
             if (kItems[std::size_t(it)].ghost) u.collide &= std::uint8_t(~kCollUnit);  // [U-367]
         }
+    if (feature(kFeatNeutralItems) && u.neutral >= 0) {  // [U-478] ([U-624] with the other items: its flat part used to miss every %)
+        add_item(s, kNeutralItems[std::size_t(u.neutral)].item);
+        item_pct_bonuses(pcts, kNeutralItems[std::size_t(u.neutral)].item);
+    }
     if (has_passive(u, PassiveId::MistForm)) u.collide &= std::uint8_t(~kCollUnit);
     if (has_passive(u, PassiveId::Rooted)) s.tenacity += 2'000;
     if (has_passive(u, PassiveId::MetalSkin)) s.defence.bonus += 1'500;
     if (has_passive(u, PassiveId::LightFeet)) s.move_speed.bonus += 1'500;
     for (std::size_t sl = 0; sl < u.skill.size() && !u.st.has(StatusKind::Break); ++sl)  // [U-468] learned skills' own passives ([U-476] not under Break)
         if (const SkillDef* k = u.skill[sl]; k && (sl == 0 || u.ab[sl].rank > 0))
-            for (const SkillDef::Learned& l : k->learned)
-                if (l.key != StatKey::Count && !l.pct) add_stat(s, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1));
-    apply_loadout(s, u.loadout);                                   // [U-177] runes + specialisation
-    dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
-    lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
-    // [U-482] "+x %" bonuses LAST (of the stat after every flat bonus): items, the neutral item, learned skills, talents
-    for (std::int16_t it : u.items)
-        if (it >= 0) item_pct_bonuses(s, kItems[std::size_t(it)]);
-    if (feature(kFeatNeutralItems) && u.neutral >= 0) item_pct_bonuses(s, kNeutralItems[std::size_t(u.neutral)].item);
-    for (std::size_t sl = 0; sl < u.skill.size() && !u.st.has(StatusKind::Break); ++sl)
-        if (const SkillDef* k = u.skill[sl]; k && (sl == 0 || u.ab[sl].rank > 0))
-            for (const SkillDef::Learned& l : k->learned)
-                if (l.key != StatKey::Count && l.pct) add_stat_pct(s, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1));
-    if (feature(kFeatTalents))
+            for (const SkillDef::Learned& l : k->learned) {
+                if (l.key == StatKey::Count) continue;
+                const std::int32_t v = l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1);
+                if (l.pct) pcts[std::size_t(l.key)] += v;
+                else add_stat(s, l.key, v);
+            }
+    if (feature(kFeatTalents))  // [U-478] ([U-624] the flat ones used to come after every %)
         for (int t = 0; t < 4; ++t)
             if (u.talents[std::size_t(t)])
-                if (const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1); l.pct) add_stat_pct(s, l.key, l.base);
-    // [U-478] switchable features: talents, the neutral item, a scepter
-    if (feature(kFeatTalents))
-        for (int t = 0; t < 4; ++t)
-            if (u.talents[std::size_t(t)]) {
-                const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1);
-                if (!l.pct) add_stat(s, l.key, l.base);
-            }
-    if (feature(kFeatNeutralItems) && u.neutral >= 0) add_item(s, kNeutralItems[std::size_t(u.neutral)].item);
+                if (const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1); l.key != StatKey::Count) {
+                    if (l.pct) pcts[std::size_t(l.key)] += l.base;
+                    else add_stat(s, l.key, l.base);
+                }
+    apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
+    dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
+    lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
+    apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     u.scepter = false;
     for (std::int16_t it : u.items)
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
@@ -653,9 +660,8 @@ void World::recompute_stats(Unit& u) {
         s.heal_amp += u.transform_heal_pct * 100;
     }
     u.attack_range = d.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
-    if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged, weaker hits
+    if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
-        s.attack.base = s.attack.base * 80 / 100;
         u.attack_range = 420 * sky_boost(d.element, sky).auto_range_pct / 100;
     }
     u.as100 = d.as;

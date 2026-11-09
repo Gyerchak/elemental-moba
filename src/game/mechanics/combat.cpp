@@ -123,8 +123,8 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     }
     if (physical) {  // [X-15] same formula with defence; no physical lethality [U-40]
         std::int64_t def = dst.stats.defence.total();
-        if (dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        dmg = dmg * 10'000 / (10'000 + std::max<std::int64_t>(0, def));
+        if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+        dmg = mitigate(dmg, def);  // [U-624] a shredded (negative) defence: more damage
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
         last_pre_pen_ = std::int32_t(dmg);  // (no physical penetration)
     } else {

@@ -5,7 +5,7 @@
 //
 //  Defence / elemental defence (like LoL):  damage × 100 / (100 + effective defence)
 //      effective defence = ((defence − flat reduction) × (1 − % reduction)) × (1 − % penetration) − flat penetration,
-//      never below 0 from penetration (reduction may go below 0 = more damage). Order = LoL [U-248].
+//      never below 0 from penetration (reduction may go below 0 = more damage: × (2 − 100 / (100 − def))). Order = LoL [U-248].
 //  Haste (elemental / non-elemental):        cooldown × 100 / (100 + haste)        — additive, never reaches 0
 //  Cast speed:                               cast time × 100 / (100 + cast speed)  — additive
 //  Attack speed:                             base AS × (1 + growth % × (level − 1) + bonus %)  — % additive
@@ -15,7 +15,9 @@
 //  Tenacity:                                 additive, cap 80 %
 //  Element resist / slow resist:             additive, cap 60 % / 80 %
 //  Model size:                               additive %, never below 50 %
-//  Item % stats (e.g. +5 % health):          % of the BASE value, additive with each other
+//  "+x %" of ANY stat (items, loadout, learned skills, talents) [U-624]: of the value after EVERY flat bonus;
+//                                            they add up with each other (two +10 % = +20 %), applied once
+//  Haste / cast speed below 0 (debuffs):     time × (100 − haste) / 100 — longer [U-624]
 //  Sky events (comet, full moon, eclipse):   applied FIRST — environment modifiers [U-237]
 // ======================================================================================
 #include <cstdint>

@@ -359,10 +359,10 @@ static_assert([] {
 }());
 static_assert(kBuiltinItems[13].resist_fire == 2'500 && kBuiltinItems[22].unique);
 
-// [U-482] the % bonuses of an item (after all flat bonuses are in)
-constexpr void item_pct_bonuses(Stats& s, const ItemDef& i) {
+// [U-482] the % bonuses of an item ([U-624] summed into `pcts`: applied once, after all flat bonuses)
+constexpr void item_pct_bonuses(StatPcts& pcts, const ItemDef& i) {
     for (const ItemDef::More& m : i.more)
-        if (m.pct) add_stat_pct(s, m.key, m.value);
+        if (m.pct && m.key != StatKey::Count) pcts[std::size_t(m.key)] += m.value;
 }
 
 }  // namespace em

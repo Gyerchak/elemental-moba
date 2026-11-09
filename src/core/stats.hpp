@@ -2,6 +2,7 @@
 // [U-39, U-40, U-53..U-58, U-60..U-64, U-127] Stats, resources, damage.
 // All values are integers in hundredths (100 = 1.00) — deterministic [X-04].
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace em {
@@ -108,6 +109,7 @@ enum class StatKey : std::uint8_t {
     ModelSize, ElementalPenetration,                                                        // [U-483] (setup tables)
     SelfHeal, HealShieldPower, BuffPower,                                                   // [U-484]
     Quiet,                                                                                  // [U-345] others hear me less: 100 = 1 %
+    Lethality, CcAmplify, SkillSpeed, SkillWidth, SkillLength, SlowResist,                  // [U-624] the item-only stats get names too
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -116,7 +118,8 @@ inline constexpr const char* kStatKeyNames[] = {
     "crit_damage", "arcane_power", "martial_power", "skill_amp", "skill_range", "skill_radius", "spellvamp", "on_hit_damage",
     "on_hit_max_hp", "ability_power", "magic_pen", "magic_pen_pct", "strength", "agility", "intelligence", "hp_regen",
     "mana_regen", "magic_resist", "evasion", "bash_chance", "bash_ms", "bash_damage", "damage_block", "block_chance",
-    "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet"};
+    "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet",
+    "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -171,6 +174,12 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::HealShieldPower: s.heal_shield_power += v; break;
         case StatKey::Quiet: s.quiet += v; break;
         case StatKey::BuffPower: s.buff_power += v; break;
+        case StatKey::Lethality: s.elemental_lethality += v; break;  // [U-624]
+        case StatKey::CcAmplify: s.cc_amplify += v; break;
+        case StatKey::SkillSpeed: s.skill_speed += v; break;
+        case StatKey::SkillWidth: s.skill_width += v; break;
+        case StatKey::SkillLength: s.skill_length += v; break;
+        case StatKey::SlowResist: s.slow_resist += v; break;
         case StatKey::Count: break;
     }
 }
@@ -229,6 +238,12 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::HealShieldPower: return s.heal_shield_power;
         case StatKey::Quiet: return s.quiet;
         case StatKey::BuffPower: return s.buff_power;
+        case StatKey::Lethality: return s.elemental_lethality;  // [U-624]
+        case StatKey::CcAmplify: return s.cc_amplify;
+        case StatKey::SkillSpeed: return s.skill_speed;
+        case StatKey::SkillWidth: return s.skill_width;
+        case StatKey::SkillLength: return s.skill_length;
+        case StatKey::SlowResist: return s.slow_resist;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -240,14 +255,31 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ChampionVamp: case StatKey::CritChance: case StatKey::CritDamage: case StatKey::ArcanePower: case StatKey::MartialPower:
         case StatKey::SkillAmp: case StatKey::Spellvamp: case StatKey::OnHitMaxHp: case StatKey::MagicPenPct: case StatKey::MagicResist:
         case StatKey::Evasion: case StatKey::BashChance: case StatKey::BlockChance: case StatKey::HealAmp: case StatKey::ModelSize:
-        case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower: return true;
+        case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
+        case StatKey::CcAmplify: case StatKey::SlowResist: return true;
         default: return false;
     }
 }
-// "+30 %" of a stat (pct: 100 = 1 %); applied after every flat bonus
+// "+30 %" of a stat (pct: 100 = 1 %), of its value now
 constexpr void add_stat_pct(Stats& s, StatKey k, std::int32_t pct) {
     add_stat(s, k, std::int32_t(std::clamp<std::int64_t>(stat_value(s, k) * pct / 10'000, -1'000'000'000, 1'000'000'000)));
 }
+// [U-624] every "+x %" of one stat calculation, summed per stat: they ADD UP (two +10 % = +20 %, not +21 %) and are
+// applied ONCE, on the value after every flat bonus (ENGINE-EXTRAS [X-287]). Before, each one was taken of the value the
+// earlier ones had already raised, so they multiplied, and the loadout's ones came before half of the flat bonuses.
+using StatPcts = std::array<std::int32_t, std::size_t(StatKey::Count)>;
+constexpr void apply_pcts(Stats& s, const StatPcts& p) {
+    for (std::size_t k = 0; k < p.size(); ++k)
+        if (p[k]) add_stat_pct(s, StatKey(k), p[k]);
+}
+static_assert([] {
+    Stats s;
+    s.attack.base = 10'000;
+    StatPcts p{};
+    p[std::size_t(StatKey::Attack)] += 1'000, p[std::size_t(StatKey::Attack)] += 1'000;  // two +10 % items
+    apply_pcts(s, p);
+    return s.attack.total() == 12'000;
+}());
 
 // [U-54] Radius-only skills get width/length stats at 1/3 value.
 [[nodiscard]] constexpr std::int32_t radius_bonus(const Stats& s) {
@@ -289,13 +321,23 @@ static_assert([] {
 // [U-129] Model size in % (100 = normal). [X-82] never below 50 %.
 [[nodiscard]] constexpr std::int32_t model_size_pct(const Stats& s) { return std::max(50, 100 + s.model_size / 100); }
 
-// [X-15] Elemental damage after defence. Order: % pen, then flat lethality.
+// [U-624] damage left after a defence value (hundredths): × 100 / (100 + def). A defence shredded below 0 means MORE
+// damage, like LoL: × (2 − 100 / (100 − def)) (stat_rules.hpp promised it; the code used to stop at 0).
+[[nodiscard]] constexpr std::int64_t mitigate(std::int64_t dmg, std::int64_t def) {
+    return def >= 0 ? dmg * 10'000 / (10'000 + def) : dmg * 2 - dmg * 10'000 / (10'000 - def);
+}
+static_assert(mitigate(1'000, 10'000) == 500 && mitigate(1'000, 0) == 1'000 && mitigate(1'000, -10'000) == 1'500);
+
+// [X-15] Elemental damage after defence. Order: melee bonus, % pen, then flat lethality — only on a defence above 0
+// ([U-624] penetration never turns a defence negative and does nothing to a shredded one, like LoL).
 [[nodiscard]] constexpr std::int32_t elemental_damage(std::int32_t raw, const Stats& attacker, const Stats& target) {
     std::int64_t def = target.elemental_defence.total();
-    if (target.range == Range::Melee) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-    def = def * std::max<std::int64_t>(0, 10'000 - attacker.elemental_penetration - attacker.magic_pen_pct) / 10'000;  // [U-475] + LoL % magic pen
-    def = std::max<std::int64_t>(0, def - attacker.elemental_lethality - attacker.magic_pen);                         // [U-475] + LoL flat magic pen
-    return std::int32_t(std::int64_t(raw) * 10'000 / (10'000 + def));  // def in hundredths
+    if (def > 0) {
+        if (target.range == Range::Melee) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+        def = def * std::max<std::int64_t>(0, 10'000 - attacker.elemental_penetration - attacker.magic_pen_pct) / 10'000;  // [U-475] + LoL % magic pen
+        def = std::max<std::int64_t>(0, def - attacker.elemental_lethality - attacker.magic_pen);                         // [U-475] + LoL flat magic pen
+    }
+    return std::int32_t(mitigate(raw, def));  // def in hundredths
 }
 
 }  // namespace em
