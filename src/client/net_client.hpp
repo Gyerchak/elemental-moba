@@ -176,6 +176,10 @@ public:
     std::uint16_t features = 0;             // [U-478] the lobby's switched-on Feature bits
     void send_transfer_owner(std::uint8_t slot_id);
     void send_queue(bool on, int map_index, int rules);  // [U-423]
+    void send_accept(bool yes);                          // [U-623] my answer to a found match
+    int accept_left_s = 0;                               // [U-623] seconds left to accept when the lobby came (0 = no match waiting)
+    double accept_at = 0;
+    bool pick_timeout_ends = true;                       // [U-623] the server ends the champion select when the pick time is over
     void use_map(int index);
     // [U-414] other players' own emotes: unit → 4 × (PNG, WAV)
     std::unordered_map<std::uint32_t, std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4>> own_emotes;

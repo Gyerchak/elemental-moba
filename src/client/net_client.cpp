@@ -224,6 +224,12 @@ void NetClient::send_transfer_owner(std::uint8_t slot_id) {
     w.put(slot_id);
     send_raw(w, true);
 }
+void NetClient::send_accept(bool yes) {  // [U-623]
+    Writer w;
+    w.put(Msg::AcceptMatch);
+    w.put(std::uint8_t(yes));
+    send_raw(w, true);
+}
 void NetClient::send_queue(bool on, int map_index, int rules) {
     Writer w;
     w.put(Msg::Queue);
@@ -332,6 +338,18 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 mode = r.get<std::uint8_t>();  // [U-454]
                 features = r.get<std::uint16_t>();  // [U-478]
                 if (!r.bad() && state != State::Match && maps()[std::min<std::size_t>(m, maps().size() - 1)].id != map) use_map(m);
+            }
+            {  // [U-623] a found match waiting for answers, and how the pick time ends (an older server sends none of it)
+                const std::uint16_t left = r.get<std::uint16_t>();
+                std::vector<std::uint8_t> acc(lobby.size());
+                for (auto& a : acc) a = r.get<std::uint8_t>();
+                const bool ends = r.get<std::uint8_t>() != 0;
+                if (!r.bad()) {
+                    accept_left_s = left, accept_at = now_s, pick_timeout_ends = ends;
+                    for (std::size_t i = 0; i < acc.size(); ++i) lobby[i].accept = acc[i];
+                } else {
+                    accept_left_s = 0, pick_timeout_ends = true;
+                }
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;
             break;
@@ -647,6 +665,20 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
         case Msg::FinalStats: {
             final_stats.resize(r.get<std::uint8_t>());
             for (auto& f : final_stats) f = r.get<FinalRow>();
+            break;
+        }
+        case Msg::MatchFiles: {  // [U-587] the match's replay + history record → replays/ (a file already there stays: my own server wrote it)
+            const std::uint8_t n = r.get<std::uint8_t>();
+            for (int i = 0; i < n && !r.bad(); ++i) {
+                const std::string name = r.str(), bytes = r.long_str();
+                const bool safe = !name.empty() && name.size() < 80 && name.front() != '.' && (name.ends_with(".emr") || name.ends_with(".emh")) &&
+                                  std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'; });
+                std::error_code ec;
+                const std::filesystem::path path = std::filesystem::path("replays") / name;
+                if (r.bad() || !safe || std::filesystem::exists(path, ec)) continue;
+                std::filesystem::create_directories("replays", ec);
+                std::ofstream(path, std::ios::binary).write(bytes.data(), std::streamsize(bytes.size()));
+            }
             break;
         }
         case Msg::SkinData: {

@@ -600,8 +600,11 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), 0.35f, 2.8f);
         return;
     }
-    if (e.type == SDL_EVENT_MOUSE_WHEEL) {
-        view_.zoom = std::clamp(view_.zoom * (e.wheel.y > 0 ? 1.12f : 0.89f), dir_.open || dir_.on ? 0.05f : 0.12f, dir_.open || dir_.on ? 3.f : 1.6f);  // [U-549]
+    if (e.type == SDL_EVENT_MOUSE_WHEEL) {  // [U-584] the wheel sets where the zoom goes; frame() glides there (finer wheels: finer steps)
+        const bool far = dir_.open || dir_.on || net.spectator;  // [U-549] the director and watching may look from far away
+        const float lo = far ? 0.05f : 1.f / float(std::clamp(set_.zoom_out_max, 2, 20)), hi = far ? 3.f : 1.6f;
+        zoom_goal_ = std::clamp((zoom_goal_ > 0 ? zoom_goal_ : view_.zoom) * std::pow(1.12f, std::clamp(e.wheel.y, -3.f, 3.f)), lo, hi);
+        zoom_seen_ = view_.zoom;
         return;
     }
     if (chat_open_) {
@@ -639,11 +642,17 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
             if (key(Action::Director)) return void(dir_.open = !dir_.open);
             if (key(Action::RecordVideo)) return director_record(net);
         }
-        if (net.spectator) {  // [X-20] watching: whose vision, speed, pause
-            if (key(Action::WatchVision)) net.spec_team = 1 - net.spec_team, net.my_team = net.spec_team, net.send_spectate(), net.grid_dirty = true;
-            if (key(Action::WatchPause)) replay_before_pause_ = net.replay_speed ? net.replay_speed : replay_before_pause_, net.replay_speed = net.replay_speed ? 0 : std::max(25, replay_before_pause_), net.send_spectate();
-            if (key(Action::WatchSlower)) net.replay_speed = std::max(25, net.replay_speed / 2), net.send_spectate();
-            if (key(Action::WatchFaster)) net.replay_speed = std::min(800, std::max(25, net.replay_speed) * 2), net.send_spectate();
+        if (net.spectator) {  // [X-20] watching: whose vision, speed, pause; [U-584] camera, ±10 s, follow, panels (a watching key does nothing else)
+            const bool replay = replay_total_ms > 0;
+            if (key(Action::WatchVision)) return void((net.spec_team = 1 - net.spec_team, net.my_team = net.spec_team, net.send_spectate(), net.grid_dirty = true));
+            if (key(Action::WatchReset)) return director_reset();
+            if (key(Action::WatchFollow)) return watch_follow_next();
+            if (key(Action::WatchPanels)) return watch_panels(!dir_.hud);
+            if (replay && key(Action::WatchPause)) return void((replay_before_pause_ = net.replay_speed ? net.replay_speed : replay_before_pause_, net.replay_speed = net.replay_speed ? 0 : std::max(25, replay_before_pause_), net.send_spectate()));
+            if (replay && key(Action::WatchSlower)) return void((net.replay_speed = std::max(25, net.replay_speed / 2), net.send_spectate()));
+            if (replay && key(Action::WatchFaster)) return void((net.replay_speed = std::min(800, std::max(25, net.replay_speed) * 2), net.send_spectate()));
+            if (replay && (key(Action::WatchBack) || key(Action::WatchForward)))
+                return void(dir_.target_ms = std::max(0.0, double(net.cur.now_ms) + (key(Action::WatchBack) ? -10'000.0 : 10'000.0)));
         }
         // practice cheats [U-100]: Ctrl+Shift + the keys set in Options
         if (ctrl && shift && tools) {
@@ -1045,6 +1054,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         view_.cx = mine->x;
         view_.cy = mine->y;
         cam_started_ = true;
+    } else if (net.spectator && !cam_started_) {  // [U-584] watching: the middle of the map first (it stood in a corner, over the void)
+        view_.cx = view_.cy = float(kMapUnits) / 2;
+        cam_started_ = true;
     }
     // [U-251] holding Space (or both mouse buttons) keeps the camera on me
     const bool* held = SDL_GetKeyboardState(nullptr);
@@ -1055,6 +1067,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (const char* cam = SDL_getenv("EM_CAM"))  // (x,y in cells: to look at a place without a person)
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
     director_camera(net, now_ms);  // [U-549]
+    if (zoom_goal_ > 0) {  // [U-584] the smooth zoom (Options → Camera: how smooth; 0 = at once)
+        if (view_.zoom != zoom_seen_) {
+            zoom_goal_ = -1;  // something else set the zoom meanwhile (the director, a sequence): it wins
+        } else {
+            const int sm = net.spectator ? set_.watch_zoom_smooth : set_.zoom_smooth;
+            const float k = sm <= 0 ? 1.f : 1.f - std::exp(-float(frame_ms_) / (4.f * float(sm)));
+            view_.zoom += (zoom_goal_ - view_.zoom) * k;
+            if (std::abs(zoom_goal_ - view_.zoom) < 0.0005f) view_.zoom = zoom_goal_, zoom_goal_ = -1;
+        }
+        zoom_seen_ = view_.zoom;
+    }
     if ((cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play) {
         view_.cx = mine->x;
         view_.cy = mine->y;
@@ -1134,16 +1157,12 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     gfx::flush_text(r_);
     play_sounds(net);
     if (!cam3d_.on) draw_indicator(net);  // ([U-552] it lies on the ground there, already drawn)
-    if (net.spectator) {  // [X-20] nobody's panel: what is watched and the keys
-        const std::string line = trf("Watching: {} side   O = the other side   [ ] = speed {} %   P = pause", tr(net.my_team == 0 ? "Fire" : "Earth"), net.replay_speed);
-        fill_rect(r_, 0, view_.sh - 26, view_.sw, 26, {0, 0, 0, 170});
-        text(r_, 12, view_.sh - 20, line, {235, 235, 240}, 1.2f);
-        mouse_on_hud_ = false;
-    } else if (dir_.hud) {
+    if (dir_.hud) {  // ([U-584] watching too: the spectator boards take the place of my panel)
         draw_hud(net, now_s, ui);
     } else {
         mouse_on_hud_ = false;
     }
+    draw_scoreboard(net, ui);  // [U-583] (watching and replays have no panels, but Tab works there too)
     draw_director(net, now_ms, ui);  // [U-549]
     {  // [U-553][U-554] voice: em_voice runs on its own; here: when I talk, who I mute, who speaks
         const bool want = net.voice_port != 0 && !net.spectator && (set_.voice_on || set_.voice_mic != 0);
@@ -1566,8 +1585,9 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     const net::NetUnit* mu = nullptr;
     for (const auto& u : cur.units)
         if (u.id == net.my_unit) mu = &u;
-    draw_bottom_panel(net, now_s, ui);
-    {  // [U-366] my jungle buff, [U-339] the Avatar's carried water — one line over the minimap
+    if (net.spectator) show_shop_ = false, draw_watch_panel(net, now_ms, ui);  // [U-584]
+    else draw_bottom_panel(net, now_s, ui);
+    if (!net.spectator) {  // [U-366] my jungle buff, [U-339] the Avatar's carried water — one line over the minimap
         std::string extra;
         static const char* kBuff[] = {"", "Ember (autos burn + slow)", "Wan Shi Tong's Wisdom (regen +50 %, cooldowns -10 %)"};
         if (me.jbuff > 0 && me.jbuff < 3 && me.jbuff_ms > 0) extra += std::format("{} {}:{:02}   ", tr(kBuff[me.jbuff]), me.jbuff_ms / 60'000, me.jbuff_ms / 1000 % 60);
@@ -1697,67 +1717,6 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         if (shop_.undo) net.send_cmd({.kind = CmdKind::UndoShop});
         if (hover(ui, shop_x_, shop_y_, sw, sh)) mouse_on_hud_ = true;
     }
-    // scoreboard
-    if (show_score_ && net.winner < 0) {  // [U-389] (at the end the victory screen + post-game stats take over)
-        const float sx = W / 2 - 360, sy = 90;
-        // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
-        std::string epics;
-        for (const auto& c : cur.camps)
-            if (c.epic) {
-                const char* nm = net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)];
-                epics += c.respawn_s == 0 ? std::format("{}: {}    ", tr(nm), tr("up")) : std::format("{}: {}:{:02}    ", tr(nm), c.respawn_s / 60, c.respawn_s % 60);
-            }
-        epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
-        fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
-        text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
-        fill_rect(r_, sx, sy, 720, 40 + 10 * 22.f, {0, 0, 0, 220});
-        fill_rect(r_, sx + 724, sy, 236, 40 + 10 * 22.f, {0, 0, 0, 220});  // [U-553]
-        text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
-        if (hover(ui, sx + 724, sy, 236, 40 + 10 * 22.f)) mouse_on_hud_ = true;
-        text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
-        float ry = sy + 28;
-        for (int team = 0; team < 2; ++team)
-            for (const auto& s : cur.scores) {
-                const auto r = net.roster.find(s.id);
-                if (r == net.roster.end() || r->second.team != team) continue;
-                int items = 0;
-                for (auto i : s.items) items += i >= 0;
-                text(r_, sx + 10, ry, fit_text(r->second.name, 150), team_colour(team));  // [U-389] the name in its own column
-                text(r_, sx + 166, ry, std::format("{:>3}  {:>2} / {:>2} / {:>2}  {:>4}   {:>2}", s.level, s.kills, s.deaths, s.assists, s.cs, items),
-                     team_colour(team));
-                // [U-413] the bounty: gold when it is a shutdown (above 300), grey when lowered by deaths
-                const Rgba bc = s.bounty > 300 ? Rgba{255, 200, 60} : s.bounty < 300 ? Rgba{150, 150, 150} : Rgba{220, 220, 220};
-                const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
-                if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
-                text(r_, sx + 490, ry, bs, bc);
-                if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
-                if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
-                    const std::string& nm = r->second.name;
-                    const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
-                    if (button(r_, ui, sx + 730, ry - 2, 50, 18, mv ? tr("off") : tr("on"), !mv)) {
-                        if (mv) std::erase(set_.voice_muted, nm);
-                        else set_.voice_muted.push_back(nm);
-                        set_.save();
-                    }
-                    if (button(r_, ui, sx + 786, ry - 2, 50, 18, mt ? tr("off") : tr("on"), !mt)) {
-                        if (mt) std::erase(set_.text_muted, nm);
-                        else set_.text_muted.push_back(nm);
-                        set_.save();
-                    }
-                    int g = set_.gain_of(nm);
-                    const int was = g;
-                    fill_rect(r_, sx + 846, ry + 6, 80, 4, {70, 70, 90, 255});
-                    fill_rect(r_, sx + 846 + 80.f * float(g) / 200.f - 3, ry, 6, 16, {240, 240, 240, 255});
-                    if (ui.down && hover(ui, sx + 842, ry - 2, 88, 20)) g = std::clamp(int((ui.mx - (sx + 846)) / 80.f * 200.f), 0, 200);
-                    text(r_, sx + 930, ry, std::format("{}", g), {220, 220, 230});
-                    if (g != was) {
-                        std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
-                        if (g != 100) set_.voice_gain.push_back({nm, g});
-                    }
-                }
-                ry += 20;
-            }
-    }
     // death / end
     if (mu && !mu->alive && net.winner < 0) {
         fill_rect(r_, 0, 0, W, H, {40, 40, 40, 90});
@@ -1776,13 +1735,13 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     }
     draw_announcements(net, now_s);  // [U-263]
     if (net.winner >= 0) {
-        const bool won = net.winner == net.my_team;
+        const bool won = net.winner == net.my_team || net.spectator;  // ([U-584] watching: the winner's picture, no "defeat")
         if (SDL_Texture* bg = res_.texture(won ? "screens/victory.png" : "screens/defeat.png")) {  // [U-257]
             const SDL_FRect d{W / 2 - 300, H / 2 - 260, 600, 410};
             SDL_RenderTexture(r_, bg, nullptr, &d);
         }
         fill_rect(r_, 0, H / 2 - 50, W, 100, {0, 0, 0, 200});
-        const std::string big = won ? tr("VICTORY") : tr("DEFEAT");
+        const std::string big = net.spectator ? (net.winner == 0 ? tr("FIRE NATION") : tr("EARTH NATION")) : won ? tr("VICTORY") : tr("DEFEAT");
         const std::string line = std::format("{} {}. {}", net.winner == 0 ? tr("Fire Nation") : tr("Earth Nation"), tr("wins"), tr("Esc = back to menu"));
         text(r_, (W - text_w(big, 5)) / 2, H / 2 - 30, big, won ? Rgba{255, 220, 100} : Rgba{255, 90, 90}, 5);
         text(r_, (W - text_w(line, 2)) / 2, H / 2 + 20, line, {255, 255, 255}, 2);
@@ -1813,6 +1772,86 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             const Cell c = net.seen.at(cx, cy);
             text(r_, ui.mx + 14, ui.my - 14, std::format("cell {},{} surf {} elev {} wall {} tree {} bush {} raw {:08x}", cx, cy, int(c.surface()),
                                                           c.effective_elevation(), int(c.wall()), int(c.tree()), int(c.bush()), c.raw()), {255, 255, 0});
+        }
+    }
+}
+
+// [U-583] the scoreboard (Tab held, or the SCORE button): in every mode — playing, practice, watching, replays —
+// and also with the panels switched off in the director. At the end the victory screen + post-game stats take over [U-389].
+void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
+    if (!show_score_ || net.winner >= 0) return;
+    const Snapshot& cur = net.cur;
+    const auto& me = cur.me;
+    const float W = view_.sw;
+    const float sx = W / 2 - 360, sy = 90;
+    // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
+    std::string epics;
+    for (const auto& c : cur.camps)
+        if (c.epic) {
+            const char* nm = net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)];
+            epics += c.respawn_s == 0 ? std::format("{}: {}    ", tr(nm), tr("up")) : std::format("{}: {}:{:02}    ", tr(nm), c.respawn_s / 60, c.respawn_s % 60);
+        }
+    epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
+    fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
+    text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+    // [U-585] watching / replays: under each team its average level (two decimals: 6.45 = level 6, 45 % to 7), gold and kills
+    const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? 2 : 0)) * 20);
+    fill_rect(r_, sx, sy, 720, bh, {0, 0, 0, 220});
+    fill_rect(r_, sx + 724, sy, 236, bh, {0, 0, 0, 220});  // [U-553]
+    text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
+    if (hover(ui, sx + 724, sy, 236, bh)) mouse_on_hud_ = true;
+    text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
+    float ry = sy + 28;
+    for (int team = 0; team < 2; ++team) {
+        int n = 0;
+        double levels = 0;
+        std::int64_t gold = 0;
+        for (const auto& s : cur.scores) {
+            const auto r = net.roster.find(s.id);
+            if (r == net.roster.end() || r->second.team != team) continue;
+            int items = 0;
+            for (auto i : s.items) items += i >= 0;
+            text(r_, sx + 10, ry, fit_text(r->second.name, 150), team_colour(team));  // [U-389] the name in its own column
+            text(r_, sx + 166, ry, std::format("{:>3}  {:>2} / {:>2} / {:>2}  {:>4}   {:>2}", s.level, s.kills, s.deaths, s.assists, s.cs, items),
+                 team_colour(team));
+            // [U-413] the bounty: gold when it is a shutdown (above 300), grey when lowered by deaths
+            const Rgba bc = s.bounty > 300 ? Rgba{255, 200, 60} : s.bounty < 300 ? Rgba{150, 150, 150} : Rgba{220, 220, 220};
+            const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
+            if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
+            text(r_, sx + 490, ry, bs, bc);
+            if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
+            ++n, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
+            if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
+                const std::string& nm = r->second.name;
+                const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
+                if (button(r_, ui, sx + 730, ry - 2, 50, 18, mv ? tr("off") : tr("on"), !mv)) {
+                    if (mv) std::erase(set_.voice_muted, nm);
+                    else set_.voice_muted.push_back(nm);
+                    set_.save();
+                }
+                if (button(r_, ui, sx + 786, ry - 2, 50, 18, mt ? tr("off") : tr("on"), !mt)) {
+                    if (mt) std::erase(set_.text_muted, nm);
+                    else set_.text_muted.push_back(nm);
+                    set_.save();
+                }
+                int g = set_.gain_of(nm);
+                const int was = g;
+                fill_rect(r_, sx + 846, ry + 6, 80, 4, {70, 70, 90, 255});
+                fill_rect(r_, sx + 846 + 80.f * float(g) / 200.f - 3, ry, 6, 16, {240, 240, 240, 255});
+                if (ui.down && hover(ui, sx + 842, ry - 2, 88, 20)) g = std::clamp(int((ui.mx - (sx + 846)) / 80.f * 200.f), 0, 200);
+                text(r_, sx + 930, ry, std::format("{}", g), {220, 220, 230});
+                if (g != was) {
+                    std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
+                    if (g != 100) set_.voice_gain.push_back({nm, g});
+                }
+            }
+            ry += 20;
+        }
+        if (net.spectator && n > 0) {
+            const std::string sum = trf("{}: average level {:.2f}   gold {}   kills {}", tr(team == 0 ? "Fire Nation" : "Earth Nation"), levels / n, gold, cur.kills[team]);
+            fill_rect(r_, sx + 6, ry - 3, 708, 18, mixc(team_colour(team), {0, 0, 0, 255}, 75));
+            text(r_, sx + 10, ry, sum, {255, 255, 255});
+            ry += 20;
         }
     }
 }

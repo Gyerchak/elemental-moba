@@ -1,4 +1,5 @@
 // [U-95][U-100][U-101][U-208][U-210][U-212][U-220] Main menu.
+#include <cmath>
 #include <format>
 #include <random>
 
@@ -45,7 +46,9 @@ void App::menu() {
     const float y0 = head_y + 34;
     auto row = [&](int i) { return y0 + float(i) * (bh + gap); };
     // ---- play
-    if (button(ren_, ui_, x0, row(0), bw, bh, tr("Single player (practice)"))) {  // [U-100]
+    const float watch_w = std::round(bw * 0.4f);  // [U-584] "Watch bots": the same practice, only the bots play
+    const bool watch = button(ren_, ui_, x0 + bw - watch_w, row(0), watch_w, bh, tr("Watch bots"));
+    if (button(ren_, ui_, x0, row(0), bw - watch_w - gap, bh, tr("Practice")) || watch) {  // [U-100]
         net::ServerConfig c;
         c.version = set_.version;  // [U-95]
         c.port = std::uint16_t(7790 + std::random_device{}() % 200);
@@ -55,13 +58,14 @@ void App::menu() {
         c.loopback_only = true;
         c.host_secret = secret_;
         std::string err;
+        watch_next_ = watch;
         if (start_server(c, &err)) connect_local(c.port);
-        else status_ = err;
+        else status_ = err, watch_next_ = false;
     }
     if (button(ren_, ui_, x0, row(1), bw, bh, tr("Multiplayer"))) back_ = Screen::Menu, go(Screen::Multiplayer);  // [U-101][U-212]
     if (button(ren_, ui_, x0, row(2), bw, bh, tr("Host a match"))) back_ = Screen::Menu, go(Screen::HostMatch);   // [U-102]
     if (button(ren_, ui_, x0, row(3), bw, bh, tr("Host a server"))) back_ = Screen::Menu, go(Screen::HostServer); // [U-103]
-    if (button(ren_, ui_, x0, row(4), bw, bh, tr("Replays"))) back_ = Screen::Menu, go(Screen::Replays);          // [X-19]
+    if (button(ren_, ui_, x0, row(4), bw, bh, tr("Match history"))) back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);  // [X-19][U-587]
     // ---- collection
     if (button(ren_, ui_, x1, row(0), bw, bh, tr("Champions (all numbers)"))) back_ = Screen::Menu, go(Screen::ChampionInfo);  // [U-187]
     if (button(ren_, ui_, x1, row(1), bw, bh, tr("Items and builds"))) back_ = Screen::Menu, go(Screen::Items);  // [U-220]

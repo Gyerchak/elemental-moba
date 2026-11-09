@@ -11,6 +11,33 @@ namespace em {
 
 using namespace gfx;
 
+namespace {
+// [U-587] a player's loadout in one line: Q option · specials · keystone · tree (its nodes) · runes (· classic runes / masteries)
+std::string loadout_line(const net::FinalRow& r) {
+    auto skill = [](std::span<const SkillDef> list, int i) { return i >= 0 && i < int(list.size()) ? std::string(list[std::size_t(i)].name) : std::string("-"); };
+    const Loadout& lo = r.loadout;
+    std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
+                                lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? std::string(keystones()[std::size_t(lo.keystone)].name) : loc::tr("no keystone"));
+    if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
+        const auto& tree = spec_trees()[std::size_t(lo.tree)];
+        std::string nodes;
+        for (int t = 0; t < 3; ++t)
+            if (lo.nodes[std::size_t(t)] >= 0) nodes += (nodes.empty() ? "" : ", ") + std::string(tree.tiers[std::size_t(t)][std::size_t(lo.nodes[std::size_t(t)])].name);
+        s += std::format(" · {} ({})", tree.name, nodes.empty() ? "-" : nodes);
+    }
+    std::string runes;
+    for (int sl = 0; sl < 3; ++sl)
+        if (lo.runes[std::size_t(sl)] >= 0 && lo.runes[std::size_t(sl)] < kMaxShards) runes += (runes.empty() ? "" : ", ") + std::string(shards()[std::size_t(sl)][std::size_t(lo.runes[std::size_t(sl)])].name);
+    if (!runes.empty()) s += " · " + runes;
+    int classic = 0, mastery = 0;
+    for (const auto& sec : lo.classic)
+        for (std::uint8_t n : sec) classic += n;
+    for (std::uint8_t m : lo.masteries) mastery += m;
+    if (classic || mastery) s += " · " + loc::trf("classic runes {}, mastery points {}", classic, mastery);
+    return s;
+}
+}  // namespace
+
 // [U-199] every champion's splash art (skin from the network if allowed, else my pack, else a placeholder)
 void App::loading(double now_s) {
     int w = 0, h = 0;
@@ -75,17 +102,23 @@ void App::postgame() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(ren_, &w, &h);
     const float W = float(w), H = float(h);
-    const bool won = net_.winner == net_.my_team;
-    const std::string title = won ? tr("VICTORY") : tr("DEFEAT");
+    const bool won = net_.winner == net_.my_team || net_.spectator;
+    const std::string title = net_.spectator ? std::format("{} {}", net_.winner == 0 ? tr("Fire Nation") : tr("Earth Nation"), tr("wins"))  // [U-584] watched
+                                             : won ? tr("VICTORY") : tr("DEFEAT");
     text(ren_, W / 2 - text_w(title, 4) / 2, 20, title, won ? Rgba{255, 220, 100} : Rgba{255, 90, 90}, 4);
     const float x = 30;
     float y = 80;
-    const bool record = (SDL_GetModState() & SDL_KMOD_ALT) != 0;  // [U-520] Alt: the damage record (before defence, stopped by defence)
+    // [U-587] what the table shows: the statistics, the damage record ([U-520] also while Alt is held), the loadouts + keystone effects
+    const bool record = post_view_ == 1 || (SDL_GetModState() & SDL_KMOD_ALT) != 0, loadouts = post_view_ == 2 && !record;
     const std::string head = record ? std::format("{:<22}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>9}{:>9}{:>9}{:>9}", tr("Player"), tr("Dealt"), tr("Before def."), tr("Stopped"), tr("Taken"), tr("Before def."), tr("Stopped"), tr("Best hit"), tr("Best auto"), tr("Minions"), tr("Monsters"))
                                     : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), tr("Lvl"), "K / D / A",
                                          "CS", tr("Gold"), tr("Dmg"), tr("Taken"), tr("Heal"), tr("Shield"), tr("Keystone (impact)"));
-    text(ren_, x + 420, 60, tr("Hold Alt: the damage record (before defence, stopped by defence)"), {170, 170, 190});
-    text(ren_, x, y, head, {255, 255, 255});
+    {
+        constexpr const char* kViews[] = {"Statistics", "Damage record (Alt)", "Loadouts and keystones"};
+        for (int v = 0; v < 3; ++v)
+            if (button(ren_, ui_, x + 420 + float(v) * 214, 52, 208, 22, tr(kViews[v]), post_view_ == v)) post_view_ = v;
+    }
+    text(ren_, x, y, loadouts ? tr("Player                  Loadout  /  what the keystone did: in all · best once · times · gold · XP of kills it helped") : head, {255, 255, 255});
     y += 18;
     for (int team = 0; team < 2; ++team) {
         fill_rect(ren_, x - 6, y - 2, W - 48, 2, team == 0 ? hex(0xd8402a) : hex(0x4f9a35));
@@ -104,7 +137,17 @@ void App::postgame() {
                                             : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", who.substr(0, 21), r.level,
                                                  std::format("{}/{}/{}", r.kills, r.deaths, r.assists), r.cs, r.gold, r.dmg_champs,
                                                  r.dmg_taken, r.healing, r.shielding, ks);
-            text(ren_, x, y, line, r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
+            if (loadouts) {  // [U-587] two lines: the loadout, then what its keystone did
+                text(ren_, x, y, fit_text(std::format("{:<22}{}", who.substr(0, 21), loadout_line(r)), W - 420), r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
+                if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
+                    const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
+                    text(ren_, x + text_w(std::string(22, ' ')), y + 15, fit_text(trf("{}: {} {} · best {} · {} times · {} gold · {} XP", k.name, r.keystone_impact, k.impact, r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp), W - 600),
+                         {170, 210, 255});
+                }
+                y += 16;
+            } else {
+                text(ren_, x, y, line, r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
+            }
             // items (icons) [U-257]
             float ix = W - 360;
             for (std::int16_t it : r.items) {
@@ -123,6 +166,7 @@ void App::postgame() {
     static constexpr const char* kKinds[] = {"Gold", "XP", "Gold lead", "Damage dealt", "Damage taken", "Healing", "CS"};
     for (int k = 0; k < 7; ++k)
         if (button(ren_, ui_, x + float(k) * 104, y, 100, 22, tr(kKinds[k]), graph_kind_ == k)) graph_kind_ = k;
+    if (button(ren_, ui_, x + 7 * 104 + 12, y, 150, 22, graph_teams_ ? tr("Whole teams") : tr("Each player"), graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
     if (!net_.timeline.empty() && gh > 60) {
         auto value = [&](const net::NetTimeline& q) -> std::int64_t {
             switch (graph_kind_) {
@@ -134,12 +178,20 @@ void App::postgame() {
                 default: return q.gold;
             }
         };
+        auto team_of = [&](std::uint32_t unit) {
+            const auto f = std::ranges::find_if(net_.final_stats, [&](const net::FinalRow& r) { return r.unit == unit; });
+            return f != net_.final_stats.end() ? int(f->team) : 1;
+        };
+        // one line per player (key = unit), or [U-585] per team (key = team: the sum of its players at each moment)
         std::int64_t maxv = 1, minv = 0, end_ms = 1;
-        std::map<std::uint32_t, std::vector<const net::NetTimeline*>> lines;
+        std::map<std::uint32_t, std::map<std::int32_t, std::int64_t>> lines;
         for (const net::NetTimeline& q : net_.timeline) {
-            lines[q.unit].push_back(&q);
+            lines[graph_teams_ ? std::uint32_t(team_of(q.unit)) : q.unit][q.ms] += value(q);
             end_ms = std::max<std::int64_t>(end_ms, q.ms);
         }
+        int my_side = net_.my_team;
+        for (const net::FinalRow& r : net_.final_stats)
+            if (r.unit == net_.my_unit) my_side = r.team;
         std::map<std::int32_t, std::int64_t> lead;  // Gold lead: Fire minus Earth, one line
         if (graph_kind_ == 2) {
             for (const net::NetTimeline& q : net_.timeline) {
@@ -149,7 +201,8 @@ void App::postgame() {
             for (const auto& [ms, v] : lead) maxv = std::max(maxv, std::abs(v));
             minv = -maxv;
         } else {
-            for (const net::NetTimeline& q : net_.timeline) maxv = std::max(maxv, value(q));
+            for (const auto& [key, pts] : lines)
+                for (const auto& [ms, v] : pts) maxv = std::max(maxv, v);
         }
         auto px = [&](std::int64_t ms) { return gx + gw * float(ms) / float(end_ms); };
         auto py = [&](std::int64_t v) { return gtop + gh - gh * float(v - minv) / float(std::max<std::int64_t>(1, maxv - minv)); };
@@ -163,24 +216,33 @@ void App::postgame() {
         const Rgba kFire = hex(0xD8622A), kEarth = hex(0x3F8FE0);  // (checked for colour blindness and on the dark surface)
         const float lx = gx + gw + 16;
         std::uint32_t hot = 0;
+        auto line_name = [&](std::uint32_t key) {
+            if (graph_teams_) return key == 0 ? tr("Fire Nation") : tr("Earth Nation");
+            const auto e = net_.roster.find(key);
+            return e != net_.roster.end() ? e->second.name : std::string("?");
+        };
         if (graph_kind_ != 2) {  // the legend: every name with its line's colour; pointing at one lifts its line
             float ly = gtop;
-            for (const net::FinalRow& r : net_.final_stats) {
-                const auto e = net_.roster.find(r.unit);
-                fill_rect(ren_, lx, ly + 3, 14, 3, r.team == 0 ? kFire : kEarth);
-                text(ren_, lx + 20, ly, fit_text(e != net_.roster.end() ? e->second.name : "?", 170), r.unit == net_.my_unit ? Rgba{255, 255, 255} : Rgba{190, 190, 200});
-                if (hover(ui_, lx, ly - 2, 190, 15)) hot = r.unit;
+            for (const auto& [key, pts] : lines) {
+                const bool mine = graph_teams_ ? int(key) == my_side : key == net_.my_unit;
+                fill_rect(ren_, lx, ly + 3, 14, 3, (graph_teams_ ? int(key) : team_of(key)) == 0 ? kFire : kEarth);
+                text(ren_, lx + 20, ly, fit_text(line_name(key), 170), mine ? Rgba{255, 255, 255} : Rgba{190, 190, 200});
+                if (hover(ui_, lx, ly - 2, 190, 15)) hot = key + 1;  // (+1: team 0 is a key too)
                 ly += 15;
             }
-            for (const auto& [unit, pts] : lines) {
-                const auto f = std::ranges::find_if(net_.final_stats, [&, u = unit](const net::FinalRow& r) { return r.unit == u; });
-                const bool mine = unit == net_.my_unit, lifted = unit == hot;
-                Rgba c = f != net_.final_stats.end() && f->team == 0 ? kFire : kEarth;
+            for (const auto& [key, pts] : lines) {
+                const bool mine = graph_teams_ ? int(key) == my_side : key == net_.my_unit, lifted = key + 1 == hot;
+                Rgba c = (graph_teams_ ? int(key) : team_of(key)) == 0 ? kFire : kEarth;
                 c = with_alpha(c, mine || lifted ? 255 : hot ? 60 : 150);
-                for (std::size_t i = 1; i < pts.size(); ++i) {
-                    const float x0 = px(pts[i - 1]->ms), y0 = py(value(*pts[i - 1])), x1 = px(pts[i]->ms), y1 = py(value(*pts[i]));
-                    line(ren_, x0, y0, x1, y1, c), line(ren_, x0, y0 + 1, x1, y1 + 1, c);
-                    if (mine || lifted) line(ren_, x0, y0 - 1, x1, y1 - 1, mixc(c, {255, 255, 255, 255}, 40));
+                std::int32_t pm = -1;
+                std::int64_t pv = 0;
+                for (const auto& [ms, v] : pts) {
+                    if (pm >= 0) {
+                        const float x0 = px(pm), y0 = py(pv), x1 = px(ms), y1 = py(v);
+                        line(ren_, x0, y0, x1, y1, c), line(ren_, x0, y0 + 1, x1, y1 + 1, c);
+                        if (mine || lifted) line(ren_, x0, y0 - 1, x1, y1 - 1, mixc(c, {255, 255, 255, 255}, 40));
+                    }
+                    pm = ms, pv = v;
                 }
             }
         } else {
@@ -205,12 +267,8 @@ void App::postgame() {
             if (graph_kind_ == 2) {
                 if (auto it = lead.find(std::int32_t(snap)); it != lead.end()) rows.push_back({0, std::format("{}", it->second)});
             } else {
-                for (const auto& [unit, pts] : lines)
-                    for (const net::NetTimeline* q : pts)
-                        if (q->ms == snap) {
-                            const auto e = net_.roster.find(unit);
-                            rows.push_back({value(*q), std::format("{:>7}  {}", value(*q), e != net_.roster.end() ? e->second.name : "?")});
-                        }
+                for (const auto& [key, pts] : lines)
+                    if (const auto q = pts.find(std::int32_t(snap)); q != pts.end()) rows.push_back({q->second, std::format("{:>7}  {}", q->second, line_name(key))});
                 std::ranges::sort(rows, std::greater<>{}, [](const auto& a) { return a.first; });
             }
             const float tw = 230, th = 18 + float(rows.size()) * 14;
@@ -223,6 +281,15 @@ void App::postgame() {
                 ty += 14;
             }
         }
+    }
+    if (history_view_) {  // [U-587] a match of the history: only the way back
+        if (button(ren_, ui_, W / 2 - 160, H - 70, 320, 44, tr("Back to the match history"))) {
+            history_view_ = false;
+            net_.final_stats.clear(), net_.timeline.clear(), net_.roster.clear();
+            net_.winner = -1, net_.my_unit = 0, net_.spectator = false;
+            go(Screen::Replays);
+        }
+        return;
     }
     // ---- the chat stays open after the match
     {

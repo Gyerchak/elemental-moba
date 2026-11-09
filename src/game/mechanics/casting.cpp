@@ -92,7 +92,7 @@ void World::finish_cast(Unit& u) {
     // keystones that trigger on any skill [U-177]
     if (has_keystone(u.loadout, KeystoneId::Tailwind)) {
         u.st.add(StatusKind::Haste, now_ms + 1'500, lol_buff(&u, 20), u.id);  // [U-484]
-        ++u.stat_keystone;
+        keystone_used(u, 1);
     }
     if (has_keystone(u.loadout, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
 }

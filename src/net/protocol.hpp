@@ -86,6 +86,8 @@ enum class Msg : std::uint8_t {
     VoiceUp,       // (unused since [U-554]: voice goes through em_voice)
     VoiceDown,     // (unused)
     VoiceInfo,     // [U-553] server → me: the voice server's port, my key, what it allows (bits: team, near, all)
+    AcceptMatch,   // [U-623] client → server: u8 1 = I accept the found match, 0 = I decline it
+    MatchFiles,    // [U-587] server → players after a match: u8 n, then n × (file name, bytes): its replay and its match history record
 };
 inline constexpr std::size_t kVoiceFrameMax = 1'000;
 
@@ -212,6 +214,7 @@ struct LobbySlot {
     bool queued = false;       // [U-423] queue mode: in the queue for q_map / q_rules …
     std::uint8_t q_map = 0, q_rules = 0;
     bool plays = true;         // … and taking part in the match being prepared (false = waiting in the lobby)
+    std::uint8_t accept = 0;   // [U-623] a found queue match: 0 not in one, 1 asked (no answer yet), 2 accepted
 };
 
 // [U-179] one row of the post-game statistics
@@ -226,6 +229,9 @@ struct FinalRow {
     std::int32_t lp_after;        //         LP now (−1 = not rated)
     std::int32_t dealt_pre, taken_pre;  // [U-520] the same damage before any defence
     std::int32_t highest_hit, highest_auto, dmg_minions, dmg_monsters;  // [U-371]
+    std::int32_t ks_best, ks_uses, ks_gold, ks_xp;  // [U-587] the keystone: best single value, times it worked, gold / XP of kills it helped
+    std::int8_t q, f, g, pad4;                       // [U-587] the loadout: Q option, the specials …
+    Loadout loadout;                                 //         … keystone, tree, runes, classic runes, masteries
 };
 
 // [U-371] one point of a champion's graphs
@@ -381,7 +387,7 @@ struct NetHit {  // [X-103]
 struct NetScore {
     std::uint32_t id;
     std::uint16_t kills, deaths, assists, cs, level;
-    std::uint8_t alive, pad;
+    std::uint8_t alive, xp_pct;  // [U-585] % of the way to the next level (the average level 6.45 when watching)
     std::int32_t respawn_ms;
     std::int16_t items[kItemSlots];
     // [U-161] skills for the tooltip: ranks, full cooldown, damage; cooldown LEFT only for allies (−1 = hidden)
@@ -389,6 +395,7 @@ struct NetScore {
     std::int32_t cd_total[kSkillSlots], cd_left[kSkillSlots], dmg[kSkillSlots];
     std::int16_t attack, ep, def, edef, ms, as100x, range, size;
     std::int16_t bounty, pad_b;  // [U-413] gold for killing this champion (above 300 = shutdown)
+    std::int32_t gold;           // [U-584] gold earned in the match: to spectators and the own team (−1 = hidden)
 };
 
 struct NetReward {  // [U-159]

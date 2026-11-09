@@ -81,6 +81,12 @@ void App::multiplayer() {
             SDL_SetClipboardText(s.address.c_str());
             status_ = std::format("{} {}", tr("copied:"), s.address);
         }
+        if (button(ren_, ui_, x + 706, y + 28, 66, 22, tr("Watch"))) {  // [U-584] join only to watch
+            net_.password = s.password;
+            watch_next_ = true;
+            connect_to(s.address);
+            return;
+        }
         if (hover(ui_, x, y, 840, 54) && ui_.clicked) {
             if (sel) {  // double click = join
                 net_.password = s.password;
@@ -212,10 +218,13 @@ void App::host(bool dedicated) {
         set_.map = (std::clamp(set_.map, 0, int(maps().size()) - 1) + 1) % int(maps().size()), set_.save();
     y += 30;
     if (dedicated) toggle(tr("Matchmaking queue: players queue for map + mode, random teams"), queue_mode_);  // [U-423]
+    if (dedicated && queue_mode_) toggle(tr("Queue: everyone accepts a found match in time (like League)"), match_accept_);  // [U-623]
     toggle(tr("Ranked: MMR + LP after every match"), ranked_);  // [U-276]
     if (ranked_) toggle(tr("Skill-based matchmaking (balanced teams)"), matchmaking_);
-    if (dedicated) toggle(tr("Pick timer 90 s (no pick = lobby disbanded)"), pick_timer_);
+    if (dedicated) toggle(tr("Pick timer 90 s"), pick_timer_);
+    if (dedicated) toggle(tr("Pick time over with a champion not picked: end the champion select (off: the time stops at 0, they can still pick)"), pick_ends_);  // [U-623]
     toggle(tr("Practice tools for every player (cheats, sizes, developer view)"), practice_tools_);  // [U-571]
+    if (!dedicated) toggle(tr("I only watch (the others and bots play)"), host_watch_);  // [U-584]
     toggle(tr("Voice: the team radio"), voice_team_);  // [U-553] what voice this game allows
     toggle(tr("Voice: near (louder the closer, both teams)"), voice_near_);
     toggle(tr("Voice: one shared channel for everyone"), voice_all_);
@@ -247,6 +256,7 @@ void App::host(bool dedicated) {
         c.ruleset = std::uint8_t(std::clamp(set_.ruleset, 0, 2));  // [U-416]
         c.map = std::clamp(set_.map, 0, int(maps().size()) - 1);   // [U-420]
         c.queue_mode = dedicated && queue_mode_;                    // [U-423]
+        c.match_accept = match_accept_, c.pick_timeout_ends = pick_ends_;  // [U-623]
         c.allow_own_emotes = own_emotes_;                          // [U-414]
         c.bans = bans_;
         c.ranked = ranked_;
@@ -257,7 +267,7 @@ void App::host(bool dedicated) {
         std::string err;
         if (!start_server(c, &err)) status_ = err;
         else if (dedicated) go(Screen::ServerRunning);
-        else connect_local(c.port);
+        else watch_next_ = host_watch_, connect_local(c.port);
     }
     if (button(ren_, ui_, x + 320, y, 200, 40, tr("Back"))) go(back_);
     if (dedicated && button(ren_, ui_, x + 530, y, 240, 40, tr("Server app (no game)"))) {  // [U-511] the separate program

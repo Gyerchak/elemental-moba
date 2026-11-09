@@ -25,11 +25,20 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     return xp;
 }
 
+// [U-587] the keystone worked: its total (KeystoneDef::impact), its best single value, how often; the unit it worked on remembers it
+void World::keystone_used(Unit& u, std::int64_t value, Unit* on) {
+    u.stat_keystone += value;
+    u.stat_ks_best = std::max(u.stat_ks_best, value);
+    ++u.stat_ks_uses;
+    if (on) on->ks_hit_by = u.id, on->ks_hit_ms = now_ms;
+}
+
 // [U-159][X-109] gold + XP for a kill; the client shows "+21g +60xp" where it died
 void World::reward(Unit& c, const Unit& dead, std::int32_t gold, std::int64_t xp) {
     c.gold += gold;
     c.stat_gold += gold;
     const std::int64_t got = give_xp(c, xp);
+    if (dead.ks_hit_by == c.id && now_ms - dead.ks_hit_ms <= 10'000) c.stat_ks_gold += gold, c.stat_ks_xp += got;  // [U-587] thanks to the keystone
     if (gold > 0 || got > 0) rewards.push_back({c.id, dead.ux(), dead.uy(), gold, std::int32_t(got), now_ms});
 }
 

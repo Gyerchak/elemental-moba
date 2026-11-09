@@ -673,7 +673,8 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
         const float sz = 44;
         // [U-430] my allies' portraits: under the info panel of a selected unit (they overlapped its stats)
         const float ally_top = selected_ ? std::max(76.f, info_bottom_ + 10) : 76.f;
-        const float x = ally ? 8 : W - sz - 74, y = ally ? ally_top + float(na++) * 60 : 180 + float(ne++) * 60;
+        const bool left = net.spectator ? r->second.team == 0 : ally;  // [U-584] watching: Fire always on the left
+        const float x = left ? 8 : W - sz - 74, y = left ? ally_top + float(na++) * 60 : 180 + float(ne++) * 60;
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
             if (d.u.id == s.id) du = &d;

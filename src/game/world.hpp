@@ -284,6 +284,12 @@ struct Unit {
     std::int64_t stat_dealt_pre = 0, stat_taken_pre = 0;  // [U-520] the same damage before any defence
     std::int64_t stat_dmg_champs = 0, stat_dmg_taken = 0, stat_healing = 0, stat_shielding = 0, stat_gold = 0;
     std::int64_t stat_keystone = 0;  // what the keystone did (see KeystoneDef::impact)
+    // [U-587] the keystone's own effect for the post-game / match history: its best single value, how often it worked, the gold and
+    // XP of kills it helped (the victim remembers whose keystone worked on it last, for 10 s)
+    std::int64_t stat_ks_best = 0, stat_ks_gold = 0, stat_ks_xp = 0;
+    std::int32_t stat_ks_uses = 0;
+    std::uint32_t ks_hit_by = 0;
+    std::int64_t ks_hit_ms = -1;
     std::array<std::int64_t, kItemSlots> item_impact{};  // [U-209] what each item's effect did this game
     std::vector<TakenHit> taken;   // [U-262] champions: hits taken in the last 30 s
     std::int64_t burn_acc = 0;     // [U-254] burn damage gathered since the last burn hit (hundredths)
@@ -693,6 +699,7 @@ public:
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]
     void dry(Unit& u);                     // [U-241] remove wet
     void reward(Unit& champ, const Unit& dead, std::int32_t gold, std::int64_t xp);
+    void keystone_used(Unit& u, std::int64_t value, Unit* on = nullptr);  // [U-587] counts what the keystone did (value: see KeystoneDef::impact)
     void refuse(Unit& u, std::string why); // tell the player why an order did nothing [X-103]
     std::array<std::int32_t, kTeams> team_kills{};
 

@@ -58,6 +58,11 @@ constexpr ActionInfo kInfo[kActions] = {
     {"watch_pause", "Replay: pause", SDL_SCANCODE_P},
     {"director", "Camera and replay director", SDL_SCANCODE_F9},
     {"record_video", "Record a video", SDL_SCANCODE_F10},
+    {"watch_reset", "Watching: camera back to normal", SDL_SCANCODE_HOME},  // [U-584]
+    {"watch_back", "Replay: 10 s back", SDL_SCANCODE_COMMA},
+    {"watch_forward", "Replay: 10 s forward", SDL_SCANCODE_PERIOD},
+    {"watch_follow", "Watching: follow the next champion", SDL_SCANCODE_F},
+    {"watch_panels", "Watching: panels on / off", SDL_SCANCODE_H},
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -180,6 +185,9 @@ bool Settings::load(const std::string& path) {
         else if (k == "turn_map") turn_map = v == "1";
         else if (k == "mouse_look") mouse_look = std::clamp(to_int(v, 100), 10, 400);
         else if (k == "turn_speed") turn_speed = std::clamp(to_int(v, 120), 20, 400);
+        else if (k == "zoom_smooth") zoom_smooth = std::clamp(to_int(v, 40), 0, 100);  // [U-584]
+        else if (k == "watch_zoom_smooth") watch_zoom_smooth = std::clamp(to_int(v, 70), 0, 100);
+        else if (k == "zoom_out_max") zoom_out_max = std::clamp(to_int(v, 8), 2, 20);
         else if (k == "face_on") face_on = v == "1";
         else if (k == "face_move") face_move = v == "1";
         else if (k == "face_mouth_stop") face_mouth_stop = v == "1";
@@ -358,6 +366,7 @@ void Settings::save(const std::string& path) const {
     out << "auto_attack=" << auto_attack << "\npick_by_picture=" << pick_by_picture << "\nchamps_only_toggle=" << champs_only_toggle
         << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
         << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed
+        << "\nzoom_smooth=" << zoom_smooth << "\nwatch_zoom_smooth=" << watch_zoom_smooth << "\nzoom_out_max=" << zoom_out_max
         << "\nface_on=" << face_on << "\nface_move=" << face_move << "\nface_mouth_stop=" << face_mouth_stop << "\nface_eyes_reset=" << face_eyes_reset << "\nface_slide_turn=" << face_slide_turn
         << "\nface_mirror=" << face_mirror << "\nface_up=" << face_up << "\nface_down=" << face_down << "\nface_left=" << face_left << "\nface_right=" << face_right << "\nface_slide=" << face_slide
         << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_gestures=" << (hands_gestures ? 1 : 0) << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third

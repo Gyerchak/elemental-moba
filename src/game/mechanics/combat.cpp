@@ -249,7 +249,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         if (src->surge_count >= 3) {
             src->surge_count = 0;
             const std::int32_t extra = 40 + src->stats.elemental_power.total() * 15 / 10'000;
-            src->stat_keystone += extra;
+            keystone_used(*src, extra, &dst);
             const DmgTag saved = dmg_tag_;
             dmg_tag_ = {DmgFrom::Keystone};
             deal_damage(src, dst, extra, sub, false, /*is_auto=*/true);  // flagged as auto → no re-trigger
@@ -264,7 +264,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         dst.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&dst, shield), dst.id);  // [U-484]
         dst.shield_sub = std::uint8_t(SubElement::EarthArmor);
         dst.stoneheart_ready_ms = now_ms + 60'000;
-        dst.stat_keystone += shield / 100;
+        keystone_used(dst, shield / 100);
         dst.stat_shielding += shield / 100;
     }
     if (src) {  // [U-194] "who hit whom" for minion calls for help
@@ -403,7 +403,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     }
     if (u.chirush_until > now_ms) {  // keystone Chi Rush: first auto after a skill +30 % [U-177]
         u.chirush_until = 0;
-        u.stat_keystone += dmg * 30 / 100;
+        keystone_used(u, dmg * 30 / 100, t);
         dmg = dmg * 130 / 100;
     }
     SubElement sub = SubElement::Physical;
