@@ -589,7 +589,7 @@ void World::damage_wall(int cx, int cy, std::int32_t amount, Dir from) {
     it->second.hp -= amount;
     if (it->second.hp > 0) return;
     if (natural) {  // [U-360] a map rock breaks into walkable rubble and grows back later
-        remember(cell_timers, cx, cy, c.raw(), now_ms + elements::kNaturalRockRegrowMs, CellTimerKind::Restore);
+        remember(cell_timers, cx, cy, c.raw(), now_ms + (c.wall() == Wall::Ice ? elements::kNaturalIcebergRegrowMs : elements::kNaturalRockRegrowMs), CellTimerKind::Restore);  // [U-611]
         Cell r = c;
         r.set_wall(Wall::None);
         r.set_walk(Walk::Walk);

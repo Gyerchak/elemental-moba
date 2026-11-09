@@ -72,6 +72,7 @@ void World::step_lights() {
 
 void World::step_vision(int only_team) {
     const int ambient = vision_range_pct(sky);
+    const MapRules rules = cur_rules();  // [U-578] the map's (or its game version's) vision range and shape
     if (only_team <= 0) cloud_mask(clouds, cloud_cells);  // [U-241] steam / smoke / sand / snow block vision for both teams
     for (int t = 0; t < kTeams; ++t) {
         if (only_team >= 0 && t != only_team) continue;  // [U-287] one team per tick: no 4 ms tick
@@ -79,7 +80,7 @@ void World::step_vision(int only_team) {
         for (const Unit& u : units) {
             if (!u.alive || u.team != Team(t)) continue;
             if (u.st.has(StatusKind::Blind)) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses
-            std::int32_t s = u.sight;
+            std::int32_t s = u.sight * rules.vision_pct / 100;  // [U-578]
             Viewer v{u.ux(), u.uy(), std::max(64, s)};
             if (!u.is_structure() && u.kind != UnitKind::Inhibitor) {  // [U-150] living things see with eyes
                 const std::int32_t eo = eye_offset(u.body == &kBeastBody, size_pct(u));  // [U-152]
@@ -87,7 +88,7 @@ void World::step_vision(int only_team) {
                 v.y += u.face.y * eo / kOne;
                 v.fx = u.face.x;
                 v.fy = u.face.y;
-                v.fov_cos = kEyeFovCos;
+                v.fov_cos = fov_cos_of_shape(int(rules.vision_shape));  // [U-578]
                 v.near = kBodySense;
             }
             vs.push_back(v);

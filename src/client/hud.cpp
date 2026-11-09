@@ -115,7 +115,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
     std::vector<ModView> mods;
     const auto it = net.roster.find(net.my_unit);
     const Element el = it != net.roster.end() ? champions()[std::size_t(it->second.champ)].element : Element::None;
-    const SkyState sky = WorldClock::at_ms(net.start_ms + net.cur.now_ms + std::int64_t(since * 1000));
+    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms + std::int64_t(since * 1000));
     // [U-498] the sky changes every ELEMENT in my kit (the champion's, every skill's, a magic stance's): one chip per
     // effect, its text for each of my elements; a kit without any element only gets the plain information chips
     std::vector<Element> kit_el;
@@ -549,7 +549,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             const Rgba rc = resource_colour(std::uint8_t(cd.resource), SDL_GetTicks());  // [U-268] calm flame / chaotic rage
             fill_rect(r_, bx, ky + 81, bw * float(me.res) / float(me.res_max), 12, rc);
             const std::string rt = std::format("{} / {}{}", me.res / 100, me.res_max / 100,
-                                               unlimited_fuel(WorldClock::at_ms(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? "  comet: unlimited" : "");
+                                               unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? "  comet: unlimited" : "");
             text(r_, bx + bw / 2 - text_w(rt) / 2, ky + 83, rt, {255, 255, 255});
         } else {
             const std::string rt = cd.element == Element::Earth ? "no resource: slow casts, long cooldowns" : "no resource";
@@ -755,7 +755,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
         std::vector<ModView> mods;
         if (k == UnitKind::Champion && u.champ >= 0) {
             const Element el = champions()[std::size_t(u.champ)].element;
-            const SkyState sky = WorldClock::at_ms(net.start_ms + net.cur.now_ms);
+            const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
             for (ModView& m : env_modifiers(el, sky))
                 if (!m.minor) mods.push_back(std::move(m));
             const int cx = int(du->x) / kCellUnits, cy = int(du->y) / kCellUnits;

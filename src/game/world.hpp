@@ -18,6 +18,7 @@
 #include "game/mobs/rules.hpp"
 #include "game/reference/lol_dota.hpp"  // [U-230] reference only, not used
 #include "game/mechanics/vision.hpp"
+#include "game/match/maps.hpp"  // [U-574] cur_map() in classic_recall()
 #include "map/default_map.hpp"
 
 namespace em {
@@ -591,6 +592,7 @@ public:
     [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s) const;
     [[nodiscard]] bool in_base(const Unit& u) const;
     [[nodiscard]] bool in_shop(const Unit& u) const;  // [U-617] within kShopRange of my team's shop building
+    [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall; }  // [U-574] match or map setting
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> fountain(Team t) const;  // units
     [[nodiscard]] std::int32_t attack_period_ms(const Unit& u) const;
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;

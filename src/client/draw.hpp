@@ -31,6 +31,8 @@ void circle(SDL_Renderer* r, float x, float y, float rad, Rgba c, int segments =
 void fill_rect(SDL_Renderer* r, float x, float y, float w, float h, Rgba c);
 void rect(SDL_Renderer* r, float x, float y, float w, float h, Rgba c);
 void line(SDL_Renderer* r, float x0, float y0, float x1, float y1, Rgba c);
+// [U-611] a filled triangle in screen space
+void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba col);
 
 // [U-250] UTF-8 text in DejaVu Sans Mono (resourcepacks/default/fonts) with a thin dark outline, so Polish letters
 // and symbols (− × → …) show and text stays readable on the map. `scale` 1 ≈ the old 8 px debug font.
@@ -113,11 +115,17 @@ struct Ui {
     int focus = -1;      // focused text field id
     int drag = -1;       // slider being dragged
     float wheel = 0;     // mouse wheel this frame (+ = up)
+    int num_id = -1;     // [U-577] slider whose number box is being typed into (focus = kNumFocus + id)
+    std::string num_buf;
 };
+inline constexpr int kNumFocus = 100'000;  // [U-577] ui.focus of a typed slider number (>= 0, so text input stays on)
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active = false,
             bool enabled = true);
-// Drag a value between lo and hi; returns true while it changes.
+// Drag a value between lo and hi; returns true while it changes. [U-577] The number on the right can be clicked and typed
+// (Enter or a click elsewhere confirms; the value is kept inside lo..hi) — so EVERY slider also takes a typed number.
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label);
+// [U-577] the bar and its typed number box without a label (a bar of `sw` pixels, then a number box `nw` wide); slider() is a label + this
+bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi);
 // Returns true when Enter is pressed in the field.
 bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label);
 [[nodiscard]] inline bool hover(const Ui& ui, float x, float y, float w, float h) {

@@ -305,7 +305,7 @@ const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_onl
 
 void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force) {
     // vision of my team, computed locally from allied units (same code as the server) [X-10]
-    const SkyState sky = WorldClock::at_ms(net.start_ms + now_ms);
+    const SkyState sky = map_sky(net.start_ms + now_ms);
     const int ambient = vision_range_pct(sky);
     const bool comet = unlimited_fuel(sky);  // the comet window
     auto night_tint = [&](std::uint8_t a) -> Rgba {
@@ -316,9 +316,10 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
     light_.clear();
     for (const auto& l : net.cur.lights) light_.add(LightSource{l.x, l.y, l.radius, l.strength}, net.grid);
     std::vector<Viewer> vs;
+    const MapRules rules = cur_rules();  // [U-578]
     for (const auto& u : net.cur.units)
         if (u.alive && u.team == net.my_team) {
-            Viewer v{u.x, u.y, std::max<std::int32_t>(64, u.sight)};
+            Viewer v{u.x, u.y, std::max<std::int32_t>(64, u.sight * rules.vision_pct / 100)};
             const UnitKind k = UnitKind(u.kind);
             if (k != UnitKind::Turret && k != UnitKind::Inhibitor && k != UnitKind::Nexus) {  // [U-150] eyes
                 const std::int32_t eo = eye_offset(u.body == 4, u.size_pct);  // [U-152] see from the head
@@ -326,7 +327,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
                 v.y += u.fy * eo / kOne;
                 v.fx = u.fx;
                 v.fy = u.fy;
-                v.fov_cos = kEyeFovCos;
+                v.fov_cos = fov_cos_of_shape(int(rules.vision_shape));  // [U-578]
                 v.near = kBodySense;
             }
             vs.push_back(v);
@@ -563,7 +564,7 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
         return hint(std::format("{} on cooldown ({:.1f} s)", d->name, me.cd_left_ms[slot] / 1000.0));
     if (net.have_snapshot && me.s_cost[slot] > 0 && me.res < me.s_cost[slot] * 100 && !(me.res_max > 0 && me.res == me.res_max))
         return hint(std::format("not enough resource for {}", d->name));
-    if (d->full_moon_only && !bloodbending_allowed(WorldClock::at_ms(net.start_ms + net.cur.now_ms)))
+    if (d->full_moon_only && !bloodbending_allowed(map_sky(net.start_ms + net.cur.now_ms)))
         return hint("bloodbending only works at full moon");
     const bool self = (d->kind == SkillKind::Shield && !d->ally) || d->kind == SkillKind::Haste || d->kind == SkillKind::Flight || d->kind == SkillKind::Transform ||
                       d->kind == SkillKind::SelfFreeze || d->kind == SkillKind::WindSense ||
@@ -1076,7 +1077,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (cam3d_.on) draw_3d(net, now_s, ui);
     else draw_world(net, now_s);
     if (post_on) {
-        const SkyState psky = WorldClock::at_ms(net.start_ms + cur.now_ms);
+        const SkyState psky = map_sky(net.start_ms + cur.now_ms);
         PostParams pp;
         pp.grade = set_.fx_grade || set_.fx_vignette || set_.fx_sharpen;
         if (set_.fx_grade) {
@@ -1449,7 +1450,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     const float W = view_.sw, H = view_.sh;
     const double since = now_s - cur.arrived;
     const std::int64_t now_ms = cur.now_ms + std::int64_t(since * 1000);
-    const SkyState sky = WorldClock::at_ms(net.start_ms + now_ms);
+    const SkyState sky = map_sky(net.start_ms + now_ms);
     const auto it = net.roster.find(net.my_unit);
     const ChampionDef* cd = it != net.roster.end() ? &champions()[std::size_t(it->second.champ)] : nullptr;
     const Element my_el = cd ? cd->element : Element::None;

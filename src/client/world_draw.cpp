@@ -183,6 +183,37 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
     }
 }
 
+// [U-611] a map rock or iceberg: an angular lump of facets (lit from the upper left) round one centre point, with ink edges.
+// `rr` = half width on screen, `top` / `gy` = the screen y of its top and its foot; `h` = a per-cell hash for the shape.
+namespace {
+struct FacetColors { Rgba left, up_left, up, up_right, right, low_right, low_left, edge; };
+constexpr FacetColors kRockColors{{130, 123, 114, 255}, {152, 145, 134, 255}, {180, 172, 158, 255}, {148, 141, 130, 255},
+                                  {108, 102, 95, 255},  {90, 85, 79, 255},    {114, 108, 100, 255}, {58, 54, 50, 170}};
+constexpr FacetColors kBergColors{{150, 205, 235, 235}, {185, 226, 246, 235}, {232, 247, 255, 240}, {172, 216, 240, 235},
+                                  {122, 176, 214, 235}, {98, 148, 192, 235},  {132, 186, 222, 235}, {64, 112, 156, 255}};
+void draw_facets(SDL_Renderer* r, float sx, float gy, float top, float rr, float z, std::uint32_t h, const FacetColors& col, float spike) {
+    auto rnd = [&](int k) { return float((h >> (k * 3)) & 7) / 7.f; };
+    const float hh = gy - top;
+    const SDL_FPoint p[8] = {
+        {sx - rr * 1.0f, gy - z},
+        {sx - rr * (0.88f + 0.12f * rnd(1)), top + hh * 0.55f},
+        {sx - rr * (0.45f + 0.2f * rnd(2)), top + hh * (0.14f + 0.1f * rnd(0))},
+        {sx + rr * (-0.15f + 0.35f * rnd(3)), top - hh * spike},
+        {sx + rr * (0.55f + 0.15f * rnd(4)), top + hh * (0.18f + 0.1f * rnd(5))},
+        {sx + rr * 1.0f, top + hh * (0.55f + 0.1f * rnd(6))},
+        {sx + rr * 0.92f, gy},
+        {sx + rr * 0.1f, gy + 2 * z},
+    };
+    const SDL_FPoint c{sx + rr * (0.05f + 0.2f * rnd(7)), top + hh * 0.45f};
+    // facet k lies between p[k] and p[k+1]; the last one closes at p[0]
+    const Rgba face[8] = {col.left, col.up_left, col.up, col.up_right, col.right, col.low_right, col.low_left, col.left};
+    for (int k = 0; k < 8; ++k) fill_tri(r, c, p[k], p[(k + 1) % 8], face[k]);
+    for (int k = 0; k < 8; ++k) line(r, p[k].x, p[k].y, p[(k + 1) % 8].x, p[(k + 1) % 8].y, col.edge);
+    line(r, c.x, c.y, p[2].x, p[2].y, {col.edge.r, col.edge.g, col.edge.b, 120});  // two creases
+    line(r, c.x, c.y, p[5].x, p[5].y, {col.edge.r, col.edge.g, col.edge.b, 120});
+}
+}  // namespace
+
 void GameView::draw_terrain_row(NetClient& net, int y) {
     const SpriteSheet* tree = sprites_.get("tree");  // [U-258]
     const SpriteSheet* bush = sprites_.get("bush");
@@ -211,13 +242,18 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
                 // [U-443][U-346] a natural map rock: a rounded boulder of a few lumps (size / shade vary per cell),
                 // so outcrops read as natural rock, not as square blocks
                 const std::uint32_t hsh = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
-                const float hgt = 70 + float(hsh % 30), rr = (17 + float(hsh / 7 % 6)) * z;
+                const float hgt = 46 + float(hsh % 30), rr = (23 + float(hsh / 7 % 7)) * z;  // [U-611] low and wide: the lumps of a ridge merge
                 const float top = view_.sy_h(wy, hgt);
-                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.15f, rr * 0.55f * view_.gy, {58, 54, 50, 200}, 14);           // foot shadow
-                fill_ellipse(r_, sx, (top + gy) / 2, rr * 1.05f, (gy - top) / 2 + 3 * z, {98, 92, 84, 255}, 16);       // body
-                fill_ellipse(r_, sx - rr * 0.25f, top + (gy - top) * 0.3f, rr * 0.7f, (gy - top) * 0.3f, {126, 119, 108, 255}, 14);  // light face
-                fill_ellipse(r_, sx + rr * 0.35f, top + (gy - top) * 0.55f, rr * 0.45f, (gy - top) * 0.25f, {84, 79, 72, 255}, 12);   // dark lump
-                fill_ellipse(r_, sx - rr * 0.35f, top + 4 * z, rr * 0.35f, 4 * z * view_.gy + 1, {156, 150, 138, 255}, 10);           // highlight
+                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.2f, rr * 0.55f * view_.gy, {50, 46, 42, 190}, 14);              // foot shadow
+                draw_facets(r_, sx, gy, top, rr, z, hsh >> 4, kRockColors, 0.f);                                           // [U-611] faceted stone
+                if (hsh % 3 == 0) fill_ellipse(r_, sx - rr * 0.1f, top + (gy - top) * 0.1f, rr * 0.45f, 3 * z * view_.gy + 1, {92, 128, 64, 200}, 10);  // moss on top
+                draw_wall_cracks(x, y, top);
+            } else if (c.wall() == Wall::Ice && c.walk() == Walk::Blocked && c.surface() == Surface::Glacier) {
+                // [U-611] an iceberg: a taller, spikier lump of ice facets
+                const std::uint32_t hsh = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+                const float rr = (24 + float(hsh / 7 % 8)) * z, top = view_.sy_h(wy, 90 + float(hsh % 60));  // wide: the lumps of neighbouring cells merge into one berg
+                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.25f, rr * 0.55f * view_.gy, {70, 120, 170, 120}, 14);
+                draw_facets(r_, sx, gy, top, rr, z, hsh >> 4, kBergColors, 0.12f);
                 draw_wall_cracks(x, y, top);
             } else if (c.wall() == Wall::Stone) {  // raised block
                 const float top = view_.sy_h(wy, 60);
@@ -467,7 +503,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         return 50.f;
     };
-    const SkyState sky = WorldClock::at_ms(net.start_ms + net.cur.now_ms);
+    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
     if (anim_mem_.size() > 3'000) anim_mem_.clear();  // old minions / monsters (ids are never reused)
     if (fx_born_.size() > 2'000) fx_born_.clear();  // [U-399]
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
@@ -1303,7 +1339,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
     if (set_.fx_lights && dir_.lights && !cam3d_.on) {  // ([U-552] not under the turning camera: up close a pool fills the screen) [U-501] warm pools of light (stronger at night), under the fog layer
-        const bool dark = !WorldClock::at_ms(net.start_ms + cur.now_ms).is_day;
+        const bool dark = !map_sky(net.start_ms + cur.now_ms).is_day;
         int n = 0;
         for (const auto& l : cur.lights) {
             if (++n > 96) break;
@@ -1488,7 +1524,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     update_fog_fade(now_s);  // [U-290]
     if (dir_.fog) draw_layer(fog_tex_, 1.f);
     draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees)
-    if (!cam3d_.on) draw_comet(WorldClock::at_ms(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s);  // [U-565]
+    if (!cam3d_.on) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s);  // [U-565]
     for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
     sky_bolts_.clear();
     draw_rewards(net, now_s);

@@ -29,6 +29,7 @@ struct MapDoc {
     bool epic_islands = false, exact_terrain = true, turn_for_team = true;
     std::vector<CellPt> storms;  // [U-562]
     int storm_radius = 12, storm_every_ms = 7'000;
+    MapRules rules;  // [U-574][U-578]
     MinionWaves minions;
     std::uint16_t features = 0;
     std::vector<std::uint32_t> cells;  // kGridSize², row by row

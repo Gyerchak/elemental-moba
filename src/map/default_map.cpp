@@ -56,6 +56,17 @@ constexpr P kTemple{215, 395};  // [U-350] (the Earth side has its mirror); the 
 // rock outcrops at the corners of the paths: places to hide behind, not a maze
 struct Rock { P at; double core; };
 constexpr Rock kRocks[] = {{{95, 225}, 3.0}, {{168, 262}, 2.4}, {{55, 310}, 2.6}, {{130, 345}, 3.2}, {{178, 322}, 2.0}, {{118, 430}, 2.6}, {{262, 450}, 2.4}, {{190, 462}, 2.2}, {{305, 430}, 2.8}};
+// [U-611] long stone ridges (several rocks in a row, a wall to hide behind and to break through); never on a path or in a clearing
+struct Ridge { Seg s; double half; };
+constexpr Ridge kRidges[] = {
+    {{{80, 280}, {96, 292}}, 1.7},   {{{58, 330}, {44, 345}}, 1.6},   {{{100, 335}, {118, 340}}, 1.7},  {{{140, 205}, {160, 215}}, 1.8},
+    {{{185, 280}, {200, 270}}, 1.7}, {{{120, 380}, {136, 372}}, 1.6}, {{{168, 395}, {176, 410}}, 1.6},  {{{75, 420}, {92, 428}}, 1.7},
+    {{{210, 340}, {226, 330}}, 1.7}, {{{250, 365}, {266, 372}}, 1.7}, {{{200, 460}, {214, 470}}, 1.6},  {{{290, 410}, {300, 395}}, 1.7},
+    {{{105, 230}, {118, 222}}, 1.6}, {{{150, 340}, {160, 326}}, 1.6}, {{{230, 395}, {240, 405}}, 1.5},
+};
+// [U-611] iceberg walls in the sea ice around the pole (a natural wall of ice, like the rocks; it breaks and grows back)
+struct Berg { P at; double core; };
+constexpr Berg kBergs[] = {{{48, 60}, 3.2}, {{60, 74}, 2.8}, {{68, 76}, 2.2}, {{46, 80}, 2.4}, {{58, 62}, 2.2}};  // (the pole is the canonical half y >= x; the other pole is its point mirror)
 constexpr double kPathHalfWidth = 2.6, kRoadHalfWidth = 3;
 
 double dist(P a, P b) { return std::hypot(a.x - b.x, a.y - b.y); }
@@ -124,20 +135,26 @@ Cell make_cell(int cx, int cy) {
         const double f = forest_noise(p), edge = lane_d - kLaneHalfWidth;
         double clear_d = 1e9;
         for (P camp : kClearings) clear_d = std::min(clear_d, dist(p, camp) - kClearingRadius);
-        const double want = edge < 9 ? 0.40 : 0.47;  // (the forest closes in along the lanes)
+        const double want = edge < 9 ? 0.46 : 0.54;  // (the forest closes in along the lanes) [U-611] fewer trees
         const bool open = clear_d <= 0 || path_d <= kPathHalfWidth + 1;
-        if (!open && f > want && hash(cx, cy, 2) % 100 < 88) c.set_tree(Tree::Alive);
+        if (!open && f > want && hash(cx, cy, 2) % 100 < 80) c.set_tree(Tree::Alive);
         else if (!open && f > want - 0.05 && hash(cx / 3, cy / 3, 3) % 100 < 45) c.set_bush(Bush::Alive);
         else if (path_d > kPathHalfWidth + 1 && path_d < kPathHalfWidth + 3.5 && hash(cx / 4, cy / 4, 4) % 100 < 28) c.set_bush(Bush::Alive);
+        const auto make_rock = [&] {  // [U-362] a real rock: skills hit it (and can break it [U-360])
+            c.set_surface(Surface::Stone), c.set_tree(Tree::None), c.set_bush(Bush::None);
+            c.set_walk(Walk::Blocked);
+            c.set_wall(Wall::Stone);
+            c.set_elevation(2);
+            c.set_vision_fog(SenseBlock::Full);
+            c.set_skill_fog(SenseBlock::Full);
+        };
+        if (path_d > kPathHalfWidth + 2 && clear_d > 1.5)
+            for (const Ridge& rg : kRidges)
+                if (dist_to_segment(wobbled(p, 3), rg.s) + (smooth_noise(p.x, p.y, 3, 39) - 0.5) * 1.2 < rg.half) make_rock();
         for (const Rock& rk : kRocks) {
             const double d = dist(p, rk.at) + (smooth_noise(p.x, p.y, 3, 33) - 0.5) * 1.6;
             if (d < rk.core) {
-                c.set_surface(Surface::Stone), c.set_tree(Tree::None), c.set_bush(Bush::None);
-                c.set_walk(Walk::Blocked);
-                c.set_wall(Wall::Stone);  // [U-362] a real rock: skills hit it (and can break it [U-360])
-                c.set_elevation(2);
-                c.set_vision_fog(SenseBlock::Full);
-                c.set_skill_fog(SenseBlock::Full);
+                make_rock();
             } else if (d < rk.core + 2.2) {
                 c.set_surface(Surface::Stone), c.set_tree(Tree::None), c.set_bush(Bush::None);
                 c.set_elevation(1);
@@ -165,6 +182,7 @@ Cell make_cell(int cx, int cy) {
         c.set_bush(Bush::None);
     }
     if (river && c.surface() != Surface::DeepWater) {
+        if (c.wall() == Wall::Stone) c.set_wall(Wall::None), c.set_walk(Walk::Walk), c.set_elevation(0), c.set_vision_fog(SenseBlock::None), c.set_skill_fog(SenseBlock::None);  // [U-611] a ridge never dams a river
         c.set_surface(Surface::Water);
         c.set_tree(Tree::None);
         c.set_bush(Bush::None);
@@ -198,6 +216,11 @@ Cell make_cell(int cx, int cy) {
         c.set_tree(Tree::None);
         c.set_bush(Bush::None);
         c.set_surface(Surface::Glacier);
+        for (const Berg& b : kBergs)  // [U-611] icebergs
+            if (dist(p, b.at) + (smooth_noise(p.x, p.y, 3, 40) - 0.5) * 1.6 < b.core && lane_d > kLaneHalfWidth + 3) {
+                c.set_walk(Walk::Blocked), c.set_wall(Wall::Ice), c.set_elevation(2);
+                c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
+            }
     }
 
     // 8. [U-350] an Air Nomad temple on its plaza: a place in the jungle; it stops walkers and sight, skills fly over it

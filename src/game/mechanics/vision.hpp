@@ -23,6 +23,8 @@ struct Viewer {
     std::int32_t near = 0;
 };
 inline constexpr std::int32_t kEyeFovCos = -4'240;  // [X-101] 210° field of view (half angle 105°)
+// [U-578] the field of view of a map's vision shape (0 = eyes, 1 = all around, 2 = a narrow cone, half angle 60°)
+[[nodiscard]] constexpr std::int32_t fov_cos_of_shape(int shape) { return shape == 1 ? -16'384 : shape == 2 ? 8'192 : kEyeFovCos; }
 inline constexpr std::int32_t kBodySense = 160;     // [X-101] units seen / felt behind you
 // [U-152][X-104] Vision starts at the EYES (the head, in front of the body centre), so seeing into a
 // bush needs the eyes inside it. Beasts carry their head further forward.

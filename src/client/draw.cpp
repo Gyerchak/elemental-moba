@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -395,14 +397,43 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
 }
 
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label) {
-    const float h = 22;
     text(r, x, y + 7, label, {210, 210, 220});
-    const float sx = x + 300, sw = w - 360;
+    return slider_bar(r, ui, id, x + 300, y, w - 360, 54, value, lo, hi);
+}
+
+bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi) {
+    const float h = 22;
     fill_rect(r, sx, y + 9, sw, 4, {60, 60, 80, 255});
     const float f = float(value - lo) / float(std::max(1, hi - lo));
     fill_rect(r, sx, y + 9, sw * f, 4, {255, 190, 90, 255});
     fill_rect(r, sx + sw * f - 5, y + 3, 10, 16, {240, 240, 240, 255});
-    text(r, sx + sw + 12, y + 7, std::to_string(value), {255, 255, 255});
+    // [U-577] the typed-number box
+    const float nx = sx + sw + 6;
+    const bool editing = ui.num_id == id;
+    const bool changed_typed = [&] {
+        if (!editing) return false;
+        if (ui.focus == kNumFocus + id && !ui.enter) {
+            for (char c : ui.typed)
+                if ((std::isdigit(static_cast<unsigned char>(c)) || (c == '-' && ui.num_buf.empty())) && ui.num_buf.size() < 9) ui.num_buf += c;
+            if (ui.backspace && !ui.num_buf.empty()) ui.num_buf.pop_back();
+            return false;
+        }
+        ui.num_id = -1;  // Enter or focus lost: confirm
+        if (ui.focus == kNumFocus + id) ui.focus = -1;
+        const int v = ui.num_buf.empty() || ui.num_buf == "-" ? value : std::clamp(std::atoi(ui.num_buf.c_str()), lo, hi);
+        const bool ch = v != value;
+        value = v;
+        return ch;
+    }();
+    if (ui.clicked && hover(ui, nx, y, nw, h)) {
+        ui.focus = kNumFocus + id, ui.num_id = id, ui.num_buf = std::to_string(value);
+        ui.clicked = false;
+    }
+    const bool now_editing = ui.num_id == id;
+    fill_rect(r, nx, y + 2, nw, 18, now_editing ? Rgba{30, 30, 45, 240} : Rgba{20, 20, 28, 160});
+    rect(r, nx, y + 2, nw, 18, now_editing ? Rgba{255, 200, 120} : Rgba{90, 90, 110});
+    const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
+    text(r, nx + 4, y + 7, now_editing ? ui.num_buf + (blink ? "_" : "") : std::to_string(value), {255, 255, 255});
     if (ui.clicked && hover(ui, sx - 6, y, sw + 12, h)) {
         ui.drag = id;
         ui.clicked = false;
@@ -415,7 +446,14 @@ bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& val
             return true;
         }
     }
-    return false;
+    return changed_typed;
+}
+
+void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba col) {
+    const SDL_FColor fc{float(col.r) / 255.f, float(col.g) / 255.f, float(col.b) / 255.f, float(col.a) / 255.f};
+    const SDL_Vertex v[3] = {{a, fc, {}}, {b, fc, {}}, {c, fc, {}}};
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
 }
 
 bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label) {

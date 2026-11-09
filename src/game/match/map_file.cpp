@@ -49,6 +49,7 @@ MapDef def_of(const MapDoc& d) {
     m.epic_islands = d.epic_islands, m.exact_terrain = d.exact_terrain, m.turn_for_team = d.turn_for_team;
     m.storms = d.storms, m.storm_radius = d.storm_radius, m.storm_every_ms = d.storm_every_ms;  // [U-562]
     m.minions = d.minions;
+    m.rules = d.rules;  // [U-574][U-578]
     m.features = d.features;
     m.cells = std::make_shared<const std::vector<std::uint32_t>>(d.cells);
     return m;
@@ -78,6 +79,7 @@ MapDoc doc_of(const MapDef& m) {
     d.epic_islands = m.epic_islands, d.exact_terrain = m.exact_terrain, d.turn_for_team = m.turn_for_team;
     d.storms = m.storms, d.storm_radius = m.storm_radius, d.storm_every_ms = m.storm_every_ms;  // [U-562]
     d.minions = m.minions;
+    d.rules = m.rules;  // [U-574][U-578]
     d.features = m.features;
     const Grid g = map_grid(m);
     d.cells.resize(std::size_t(kGridSize) * kGridSize);
@@ -112,6 +114,7 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const auto& [c, n] : d.epics) t += std::format("epic {} {} {}\n", c.first, c.second, n);
     for (const MapDoc::Spot& s : d.spots) t += std::format("spot {} {} {} {}\n", s.cell.first, s.cell.second, s.mirrored ? 1 : 0, s.monster);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
+    for (const auto& [k, v] : map_rule_lines(d.rules)) t += std::format("{} {}\n", k, v);  // [U-574][U-578]
     t += std::format("melee {}\nranged {}\nsiege_every {}\nfirst_ms {}\nperiod_ms {}\nfeatures {}\n", d.minions.melee, d.minions.ranged, d.minions.siege_every, d.minions.first_ms,
                      d.minions.period_ms, d.features);
     // the cells: pairs of (how many, value), little endian
@@ -200,6 +203,8 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "epic_islands") d.epic_islands = rest == "1";
         else if (key == "exact_terrain") d.exact_terrain = rest == "1";
         else if (key == "turn_for_team") d.turn_for_team = rest == "1";
+        else if (key == "classic_recall" || key == "sky_events" || key == "day_night" || key == "day_seconds" || key == "vision_pct" || key == "vision_shape")
+            set_map_rule(d.rules, key, rest);  // [U-574][U-578]
         else if (key == "melee") { in >> d.minions.melee; d.minions.melee = std::clamp(d.minions.melee, 0, 12); }
         else if (key == "ranged") { in >> d.minions.ranged; d.minions.ranged = std::clamp(d.minions.ranged, 0, 12); }
         else if (key == "siege_every") { in >> d.minions.siege_every; d.minions.siege_every = std::clamp(d.minions.siege_every, 0, 20); }

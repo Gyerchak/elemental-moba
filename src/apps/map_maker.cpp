@@ -218,6 +218,12 @@ private:
     void do_undo();
     void paint_cell(int x, int y, std::uint32_t seed_hit = 0);
     void paint_op(Cell& c);
+    // [U-577] map size: the playable square sits in the middle of the 512 grid; everything around it is blocked deep water
+    [[nodiscard]] static Cell border_cell();
+    [[nodiscard]] int play_lo() const;             // first cell of the playable square (0 = the whole grid)
+    void set_play_size(int size);
+    int play_lo_ = 0;
+    bool sizing_ = false;
     [[nodiscard]] int value_of(Cell c) const;
     void brush(int x, int y);
     void rect_op(int x0, int y0, int x1, int y1);
@@ -342,8 +348,37 @@ int MapMaker::value_of(Cell c) const {
     }
 }
 
+Cell MapMaker::border_cell() {  // [U-577]
+    Cell c;
+    c.set_surface(Surface::DeepWater);
+    c.set_walk(Walk::Blocked);
+    return c;
+}
+int MapMaker::play_lo() const {  // [U-577] how many rings of border cells surround the map
+    const std::uint32_t b = border_cell().raw();
+    for (int k = 0; k < N / 2; ++k)
+        for (int i = k; i < N - k; ++i)
+            if (d_.cells[idx(i, k)] != b || d_.cells[idx(i, N - 1 - k)] != b || d_.cells[idx(k, i)] != b || d_.cells[idx(N - 1 - k, i)] != b) return k;
+    return N / 2;
+}
+void MapMaker::set_play_size(int size) {
+    size = std::clamp(size, 64, N) & ~1;  // even: the square stays in the middle and the two sides stay mirrored
+    const int lo = (N - size) / 2, hi = lo + size;
+    const std::uint32_t b = border_cell().raw();
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            std::uint32_t& c = d_.cells[idx(x, y)];
+            if (x < lo || x >= hi || y < lo || y >= hi) c = b;
+            else if (c == b) c = Cell().raw();  // newly opened ground: plain land
+        }
+    play_lo_ = lo;
+    tex_dirty_ = true;
+    check_map();
+}
+
 void MapMaker::paint_cell(int x, int y, std::uint32_t) {
     if (!Grid::in_bounds(x, y)) return;
+    if (x < play_lo_ || y < play_lo_ || x >= N - play_lo_ || y >= N - play_lo_) return;  // [U-577] outside the playable square
     if (tool_ == Tool::Scatter) {  // the same cells every time: dragging twice does not fill it up
         const std::uint32_t h = (std::uint32_t(x) * 73856093u) ^ (std::uint32_t(y) * 19349663u);
         if ((h ^ (h >> 13)) % 100 >= std::uint32_t(scatter_)) return;
@@ -740,6 +775,15 @@ void MapMaker::check_map() {
             }
     if (d_.exact_terrain)  // (otherwise the game clears a pit or an island for them)
         for (const auto& [c, n] : d_.epics) if (!open_cell(c)) warn(trf("{} stands on a blocked cell", n), c);
+    {  // [U-577] everything must stand inside the playable square
+        const int lo = play_lo();
+        auto outside = [&](CellPt c) { return c != kNoCell && (c.first < lo || c.second < lo || c.first >= N - lo || c.second >= N - lo); };
+        bool out = outside(d_.base) || outside(d_.fountain) || outside(d_.nexus);
+        for (const auto& l : d_.lanes) for (const CellPt& c : l) out |= outside(c);
+        for (const LaneStructs& s : d_.lane_structs) out |= outside(s.t1) || outside(s.t2) || outside(s.t3) || outside(s.inhib);
+        for (const CellPt& c : d_.camps) out |= outside(c);
+        if (out) warn(tr("Something stands outside the playable square of the map"));
+    }
     if (d_.fountain != kNoCell && d_.nexus != kNoCell && std::hypot(double(d_.fountain.first - d_.nexus.first), double(d_.fountain.second - d_.nexus.second)) > 120)
         warn(tr("The fountain is far from the shrine"), d_.fountain);
 }
@@ -1164,6 +1208,22 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     if (hover(ui, x, y, w, 26)) tip_ = tr("ON: the map is turned for the Earth side, so each team has its base at the bottom. OFF: everyone sees the map the same way. Players can choose in Options");
     if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Each team sees its own base at the bottom"), d_.turn_for_team ? tr("ON") : tr("OFF")), d_.turn_for_team)) d_.turn_for_team = !d_.turn_for_team, dirty_ = true;
     y += 30;
+    {  // [U-577] map size: a standard size, or any size by dragging / typing
+        text(r, x, y, tr("Map size (cells)"), {255, 220, 150}, 2);
+        y += 26;
+        static constexpr int kSizes[] = {128, 192, 256, 384, 512};
+        const int cur = N - 2 * play_lo_;
+        for (int i = 0; i < 5; ++i)
+            if (button(r, ui, x + (w / 5) * float(i), y, w / 5 - 4, 24, std::to_string(kSizes[i]), cur == kSizes[i])) push_undo(), set_play_size(kSizes[i]);
+        y += 28;
+        int size = cur;
+        if (slider(r, ui, 51, x, y, w, size, 64, N, tr("Size"))) {
+            if (!sizing_) push_undo(), sizing_ = true;
+            set_play_size(size);
+        }
+        y += 30;
+        if (hover(ui, x, y - 58, w, 58)) tip_ = tr("The map inside the frame is played; outside it is blocked deep water. Objects must stay inside the frame (the Check tab warns)");
+    }
     int ts = d_.team_size;
     if (slider(r, ui, 43, x, y, w, ts, 1, 10, tr("Players per team"))) d_.team_size = ts, dirty_ = true;
     y += 30;
@@ -1189,6 +1249,33 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         if (i % 2) y += 28;
     }
     y += 34;
+    {  // [U-574][U-578] rules of the match on this map (a game version can change them per map)
+        MapRules& ru = d_.rules;
+        text(r, x, y, tr("Rules on this map"), {255, 220, 150}, 2);
+        y += 26;
+        auto toggle = [&](float bx, const char* label, bool on, const char* tip, auto&& flip) {
+            if (hover(ui, bx, y, w / 2, 26)) tip_ = tr(tip);
+            if (button(r, ui, bx, y, w / 2 - 4, 24, std::format("{}: {}", tr(label), on ? tr("ON") : tr("OFF")), on)) flip(), dirty_ = true;
+        };
+        toggle(x, "Classic recall", ru.classic_recall, "ON: B channels 8 s and teleports home (damage or moving breaks it), like League of Legends. OFF: the travel companion comes",
+               [&] { ru.classic_recall = !ru.classic_recall; });
+        toggle(x + w / 2, "Day and night", ru.day_night, "OFF: it is always day", [&] { ru.day_night = !ru.day_night; });
+        y += 28;
+        static constexpr struct { std::uint8_t bit; const char* name; } kSky[] = {{kSkyEclipse, "Solar eclipse"}, {kSkyFullMoon, "Full moon"}, {kSkyComet, "Comet"}, {kSkyAlignment, "Planetary alignment"}};
+        for (int i = 0; i < 4; ++i) {
+            toggle(x + (w / 2) * float(i % 2), kSky[i].name, ru.sky_events & kSky[i].bit, "Sky event: ON = it happens on this map", [&] { ru.sky_events ^= kSky[i].bit; });
+            if (i % 2) y += 28;
+        }
+        int ds = ru.day_seconds;
+        if (slider(r, ui, 49, x, y, w, ds, 30, 600, tr("Length of a day (s)"))) ru.day_seconds = ds, dirty_ = true;
+        y += 26;
+        int vp = ru.vision_pct;
+        if (slider(r, ui, 50, x, y, w, vp, 30, 300, tr("Vision range %"))) ru.vision_pct = vp, dirty_ = true;
+        y += 28;
+        static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
+        if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
+        y += 34;
+    }
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
     y += 26;
     text(r, x, y, fit_text(trf("Pack: {} (these files are used first while this map is played)", d_.pack.empty() ? "map_" + map_id_of(d_.name) : d_.pack), w), {150, 150, 170});
@@ -1303,6 +1390,7 @@ void MapMaker::map_view() {
             if (syf(float(i)) >= vy_ && syf(float(i)) <= vy_ + vh_) line(r, std::max(vx_, dst.x), syf(float(i)), std::min(vx_ + vw_, dst.x + dst.w), syf(float(i)), {0, 0, 0, 50});
         }
     draw_sym_axes();  // [U-528]
+    if (play_lo_ > 0) rect(r, sxf(float(play_lo_)), syf(float(play_lo_)), sxf(float(N - play_lo_)) - sxf(float(play_lo_)), syf(float(N - play_lo_)) - syf(float(play_lo_)), {255, 230, 120, 230});  // [U-577]
     draw_objects();
     const bool over = hover(ui, vx_, vy_, vw_, vh_) && !pick_done_ && !saving_;
     const int cx = int(std::floor(cxf(ui.mx))), cy = int(std::floor(cyf(ui.my)));
@@ -1497,6 +1585,8 @@ void MapMaker::toolbar() {
 void MapMaker::frame() {
     Ui& ui = win.ui;
     tip_.clear();
+    play_lo_ = play_lo();  // [U-577]
+    if (!ui.down) sizing_ = false;
     {
         std::string got, what;
         {
