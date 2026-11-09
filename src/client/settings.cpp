@@ -132,6 +132,7 @@ bool Settings::load(const std::string& path) {
             if (s >= 0 && s < kSkillSlots) quick_cast[std::size_t(s)] = b;
         } else if (k == "auto_attack") auto_attack = b;
         else if (k == "champs_only_toggle") champs_only_toggle = b;
+        else if (k == "pick_by_picture") pick_by_picture = b;  // [U-616]
         else if (k == "show_attack_range") show_attack_range = b;
         else if (k == "attack_move_cursor") attack_move_cursor = b;
         else if (k == "companion") companion = std::clamp(to_int(v, 0), 0, int(CompanionKind::Count) - 1);  // [U-560] (was 0..5)
@@ -351,7 +352,7 @@ void Settings::save(const std::string& path) const {
         << "\nvoice_language=" << voice_language << '\n';
     out << "# ---- controls\nquick_cast_all=" << quick_cast_all << '\n';
     for (int s = 0; s < kSkillSlots; ++s) out << "quick_cast_" << s << '=' << quick_cast[std::size_t(s)] << '\n';
-    out << "auto_attack=" << auto_attack << "\nchamps_only_toggle=" << champs_only_toggle
+    out << "auto_attack=" << auto_attack << "\npick_by_picture=" << pick_by_picture << "\nchamps_only_toggle=" << champs_only_toggle
         << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
         << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed
         << "\nface_on=" << face_on << "\nface_move=" << face_move << "\nface_mouth_stop=" << face_mouth_stop << "\nface_eyes_reset=" << face_eyes_reset << "\nface_slide_turn=" << face_slide_turn

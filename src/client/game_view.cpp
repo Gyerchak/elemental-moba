@@ -286,10 +286,11 @@ const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_onl
             const float dist = std::hypot(wx - float(s.c[i].x), wy - float(s.c[i].y)) - float(s.c[i].r);
             if (dist < best_d) best_d = dist, best = &d;
         }
-        if (view_.hz > 0) {
+        if (set_.pick_by_picture) {  // [U-616] the picture counts as well (Options; on by default)
             const UnitKind k = UnitKind(d.u.kind);
             const float H = (k == UnitKind::Champion ? 70.f : k == UnitKind::Minion ? 44.f : k == UnitKind::Boss ? 120.f : k == UnitKind::Monster ? 60.f : 150.f) * float(d.u.model_pct) / 100.f;
-            const float fx = view_.sx(d.x), fy = view_.sy(d.y), top = view_.sy_h(d.y, H);
+            const float fx = view_.sx(d.x), fy = view_.sy(d.y);
+            const float top = view_.hz > 0 ? view_.sy_h(d.y, H) : fy - H * 0.6f * view_.zoom;  // (straight down: the picture still stands up a little)
             const float half = std::max(10.f, float(body_reach(body_by_index(d.u.body), d.u.size_pct)) * view_.zoom) + 6.f;
             if (msx > fx - half && msx < fx + half && msy > top - 6 && msy < fy + half * view_.gy) {
                 const float px = std::abs(msx - fx) + std::abs(msy - (fy + top) / 2) * 0.5f;

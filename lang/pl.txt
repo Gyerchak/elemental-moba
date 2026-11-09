@@ -3193,3 +3193,4 @@ Experimental: only bending moves cast (push Q, sweep W, raise E, slam R, both ha
 hands/em_hands.py is not here=Nie ma tu hands/em_hands.py
 Up + fold a finger: left Q W E R T, right A D F G B. Flat: left levels up, right items 1-5=W górze + zegnij palec: lewa Q W E R T, prawa A D F G B. Płasko: lewa ulepsza, prawa przedmioty 1-5
 Experimental: bending moves only (push Q, sweep W, up E, down R, both Y)=Eksperymentalne: tylko ruchy magii (pchnięcie Q, zamach W, w górę E, w dół R, obie Y)
+Clicking a unit's picture picks it too (autoattacks, targeted skills)=Kliknięcie w obrazek jednostki też ją wybiera (autoataki, umiejętności celowane)

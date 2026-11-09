@@ -90,6 +90,7 @@ struct Settings {
     bool auto_buy = false;                 // [U-323] buy the next item of my setup's build when I stand in the shop
     bool auto_level = false;               // [U-324] spend skill points by my setup's levelling order
     bool auto_attack = true;               // [U-158] idle champion hits enemies in range
+    bool pick_by_picture = true;           // [U-616] autoattacks / targeted skills: a click on the unit's picture picks it too (not only its hitbox)
     bool champs_only_toggle = true;        // X: true = press to switch on / off (default since U-289), false = hold
     bool show_attack_range = false;        // [U-289] Ctrl + ` : the autoattack range circle always on
     int companion = 0;
