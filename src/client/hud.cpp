@@ -298,6 +298,21 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count)
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
+        if (d->cd_reset_if > 0 && d->cd_reset_if <= 6) {  // [U-621]
+            static constexpr const char* kWhen[] = {"", "it hits an enemy", "it hits a champion", "it kills", "it kills a champion",
+                                                    "it hits a target with {}", "a champion it hit dies within {:.1f} s"};
+            const std::string when = d->cd_reset_if == 5 ? trf(kWhen[5], tr(cc_name(d->cd_reset_mark))) : d->cd_reset_if == 6 ? trf(kWhen[6], d->cd_reset_window_ms / 1000.0)
+                                                                                              : tr(kWhen[d->cd_reset_if]);
+            std::string what = d->cd_reset_pct >= 100 ? tr("Cooldown reset") : trf("Cooldown {}% shorter", d->cd_reset_pct);
+            if (d->cd_reset_ms > 0) what += trf(" (+{:.1f} s)", d->cd_reset_ms / 1000.0);
+            if (d->cd_reset_slots) {
+                std::string keys;
+                for (int s = 0; s < kSkillSlots; ++s)
+                    if ((d->cd_reset_slots >> s) & 1) keys += (keys.empty() ? "" : " ") + std::string(kKeys[s]);
+                what += " [" + keys + "]";
+            }
+            L.push_back(std::format("{} {} {}", what, tr("when"), when));
+        }
         if (cd)  // [U-579] combinations with this key
             for (const ChampionDef::Combo& k : cd->combos) {
                 if (k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;

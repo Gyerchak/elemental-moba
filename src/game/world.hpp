@@ -92,6 +92,8 @@ struct AbilityRt {
     std::uint32_t boulder = 0;   // [U-27] raised boulder waiting for its push
     std::uint8_t charges_used = 0;       // [U-433] charges spent (0 = all ready) …
     std::int64_t charge_next_ms = 0;     // … the next one comes back then
+    std::uint32_t reset_on = 0;          // [U-621] a champion this skill hit: its takedown until reset_until resets the cooldown
+    std::int64_t reset_until = 0;
 };
 
 // [X-94] Collision layers. Every check uses the whole body border, not the centre [U-130].
@@ -836,6 +838,10 @@ public:
     void attack_on_the_move(Unit& u);
     void start_cast(Unit& u, const Order& o);
     void finish_cast(Unit& u);
+    // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
+    void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
+    void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …
+    void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked);  // … checked on its hit
     void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places

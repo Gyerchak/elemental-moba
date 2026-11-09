@@ -180,7 +180,7 @@ const std::vector<Page>& skill_pages() {
             Field{"kind", "Type", FT::Enum, 0, 0, 0, "What it does: Bolt flies and stops, Wave flies through, Burst hits at a point after a delay, Field stays, Cone is instant in front, Dash moves you …", [](const SkillDef& s) { return int(s.kind); }, kKindNames},
             Field{"sub", "Element / modifier", FT::Enum, 0, 0, 0, "Decides colour, sounds, resist, every element rule (Physical = no element)", [](const SkillDef& s) { return int(s.sub); }, kSubNames},
             SB("arcane", "Non-elemental magic", arcane, "Magic without an element: chi block and disarm do not stop it"),
-            Field{"heat", "Heat of fire", FT::Enum, 0, 0, 0, "Hotter: stronger, faster, brighter, burns longer, melts more. Its colour shows it", [](const SkillDef& s) { return int(s.heat); }, {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"}},
+            Field{"heat", "Heat of fire", FT::Enum, 0, 0, 0, "Hotter: stronger, faster, brighter, burns longer, melts more. Its colour shows it", [](const SkillDef& s) { return int(s.heat); }, kHeatNames, {}, false},
             Field{"sweet_heat", "Heat in the sweet spot", FT::Enum, 0, 0, 0, "The sweet part of the shape can burn hotter than the rest", [](const SkillDef& s) { return int(s.sweet_heat); }, {"Same", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"}},
             Field{"dmg_type", "Damage type", FT::Enum, 0, 0, 0, "Normal, True (ignores defence), Absolute (also ignores reductions)", [](const SkillDef& s) { return int(s.dmg_type); }, {"Normal", "True", "Absolute"}},
             SI("true_pct", "% as that type", true_pct, 0, 100, 5, "This % of the damage is the type above, the rest normal"),
@@ -230,6 +230,14 @@ const std::vector<Page>& skill_pages() {
             SI("self_root_ms", "Roots you after (ms)", self_root_ms, -1, 3000, 50, "-1 = the usual: 300 ms for skills that shape the ground"),
             SI("lock_ms", "Locks other skills (ms)", lock_ms, 0, 20000, 100, "Casting it puts your other skills on cooldown this long"),
             Field{"lock_slots", "Which ones it locks", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.lock_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
+            // [U-621] a cooldown reset when a condition passes
+            Field{"cd_reset_if", "Cooldown reset when", FT::Enum, 0, 0, 0, "The condition that must pass (checked for each enemy it hits)", [](const SkillDef& s) { return int(s.cd_reset_if); },
+                  {"Never", "It hits an enemy", "It hits a champion", "It kills", "It kills a champion", "It hits a marked target", "A champion it hit dies soon"}, {}, false},
+            SI("cd_reset_pct", "Reset: % of what is left", cd_reset_pct, 0, 100, 5, "100 = ready at once"),
+            SI("cd_reset_ms", "Reset: and this many ms", cd_reset_ms, 0, 60000, 250, "A flat refund"),
+            Field{"cd_reset_slots", "Reset: which skills", FT::Mask, 0, 0, 0, "Empty = this one", [](const SkillDef& s) { return int(s.cd_reset_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
+            Field{"cd_reset_mark", "Reset: the mark", FT::Enum, 0, 0, 0, "A marked target = it carries this status", [](const SkillDef& s) { return int(s.cd_reset_mark); }, kCcNames},
+            SI("cd_reset_window_ms", "Reset: dies within (ms)", cd_reset_window_ms, 0, 20000, 250, "A champion it hit dies this soon (anyone's kill)"),
         }},
         {"Shape", {}},  // own page: the shape buttons
         {"Change with time", {}},  // own page: the keys
@@ -240,12 +248,12 @@ const std::vector<Page>& skill_pages() {
             SI("cc_val", "Strength", cc_val, 0, 2000, 5, "Slow %, burn hundredths of HP per second, blind %, chi block mask (1 water 2 earth 4 fire 8 air, 0 all)"),
             SI("cc_val_rank", "Strength per rank", cc_val_rank, -200, 200, 5, ""),
             SB("cc_sweet_only", "Only on the sweet spot", cc_sweet_only, "The effect and the knock happen only when the sweet spot hits"),
-            Field{"cc_rule", "The same effect again", FT::Enum, 0, 0, 0, "Keeps the longer time, adds the times together, or starts the time again", [](const SkillDef& s) { return int(s.cc_rule); }, {"Keeps the longer", "Adds up", "Starts again"}},
+            Field{"cc_rule", "The same effect again", FT::Enum, 0, 0, 0, "Keeps the longer time, adds the times together, or starts the time again", [](const SkillDef& s) { return int(s.cc_rule); }, {"Keeps the longer", "Adds up", "Starts again"}, {}, false},
             SI("sleep_delay_ms", "Sleep: drowsy first (ms)", sleep_delay_ms, 0, 5000, 50, "Effect Sleep: slowed this long, then asleep; a hit wakes it"),
             SI("drowsy_slow", "Sleep: drowsy slow %", drowsy_slow, 0, 95, 5, ""),
             SI("pin_range", "Pin: reach to a wall", pin_range, 0, 1000, 10, "A wall this close: the target is thrown into it, airborne on the way, then gets the effect above. No wall: no effect"),
             SI("pin_ms", "Pin: held for (ms)", pin_ms, 0, 5000, 50, ""),
-            Field{"grapple", "Grapple", FT::Enum, 0, 0, 0, "A projectile that catches the first wall or unit: arms of water, a line of ice, a cable", [](const SkillDef& s) { return int(s.grapple); }, {"No", "Pulls me there", "Pulls the unit to me", "We meet halfway"}},
+            Field{"grapple", "Grapple", FT::Enum, 0, 0, 0, "A projectile that catches the first wall or unit: arms of water, a line of ice, a cable", [](const SkillDef& s) { return int(s.grapple); }, {"No", "Pulls me there", "Pulls the unit to me", "We meet halfway"}, {}, false},
             SI("grapple_speed", "Grapple speed", grapple_speed, 100, 5000, 50, ""),
             SI("knock", "Push distance", knock, 0, 1200, 10, "Pushes what it hits"),
             SI("knock_rank", "Push per rank", knock_rank, -300, 300, 10, ""),
@@ -872,7 +880,7 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
                             if (val == c.name) {
                                 const bool fire = std::string_view(c.sub) == "Fire" || std::string_view(c.sub) == "BlueFire";
                                 set_skill("sub", c.sub);
-                                if (fire || sk().heat) set_skill("heat", std::string(kHeatNames[std::size_t(c.heat)]));
+                                if (fire || sk().heat) set_skill("heat", std::to_string(c.heat));  // (the file holds the number)
                             }
                     });
                 }
@@ -883,7 +891,13 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
                 std::vector<Pick> items;
                 for (std::string_view n : f.names) items.push_back({tr(n), std::string(n), ""});
                 const std::string key = f.key;
-                open_picker(tr(f.label), std::move(items), [this, key](const std::string& val) { set_skill(key, val); });
+                // [U-621] a field the file holds as a number (names_in_file off: cc_rule, grapple, heat, cd_reset_if) gets the index
+                const bool by_index = !f.names_in_file;
+                const std::vector<std::string_view> names = f.names;
+                open_picker(tr(f.label), std::move(items), [this, key, by_index, names](const std::string& val) {
+                    const auto it = std::ranges::find(names, std::string_view(val));
+                    set_skill(key, by_index && it != names.end() ? std::to_string(it - names.begin()) : val);
+                });
             }
             break;
         }

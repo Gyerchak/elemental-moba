@@ -100,6 +100,7 @@ void World::effect_hits(Effect& e) {
                 }
         }
         hit_flags_ = sweet ? kHitSweet : 0;
+        const bool reset_mark = e.def && e.def->cd_reset_if == 5 && e.def->cd_reset_mark != StatusKind::Count && o.st.has(e.def->cd_reset_mark);  // [U-621] (before the hit)
         if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
             const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
@@ -121,6 +122,7 @@ void World::effect_hits(Effect& e) {
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
+        if (owner && e.def) skill_hit_resets(*owner, *e.def, o, reset_mark);  // [U-621]
         if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
         if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
@@ -140,7 +142,7 @@ void World::effect_hits(Effect& e) {
                         owner->res = std::min(owner->res_max, owner->res + back);
                         owner->stat_keystone += back / 100;
                     } else {
-                        owner->ab[sl].cd_end_ms -= 500;
+                        refund_cooldown(*owner, sl, 0, 500);  // [U-621]
                         owner->stat_keystone += 1;
                     }
                 }

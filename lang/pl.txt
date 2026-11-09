@@ -3234,3 +3234,31 @@ Keys in order (2 or 3 of Q W E R T Y F G)=Klawisze po kolei (2 lub 3 z Q W E R T
 Window (ms)=Okno czasu (ms)
 Any order=Dowolna kolejność
 Only in this order=Tylko w tej kolejności
+Cooldown reset when=Odnowienie zerowane, gdy
+The condition that must pass (checked for each enemy it hits)=Warunek, który musi zajść (sprawdzany dla każdego trafionego wroga)
+Never=Nigdy
+It hits an enemy=Trafi wroga
+It hits a champion=Trafi bohatera
+It kills=Zabije
+It kills a champion=Zabije bohatera
+It hits a marked target=Trafi oznaczony cel
+A champion it hit dies soon=Trafiony bohater wkrótce zginie
+Reset: % of what is left=Zerowanie: % pozostałego czasu
+100 = ready at once=100 = gotowa od razu
+Reset: and this many ms=Zerowanie: i tyle ms
+A flat refund=Stały zwrot
+Reset: which skills=Zerowanie: które umiejętności
+Empty = this one=Puste = ta sama
+Reset: the mark=Zerowanie: znak
+A marked target = it carries this status=Oznaczony cel = ma ten status
+Reset: dies within (ms)=Zerowanie: zginie w ciągu (ms)
+A champion it hit dies this soon (anyone's kill)=Trafiony bohater zginie tak szybko (zabójstwo kogokolwiek)
+it hits an enemy=trafi wroga
+it hits a champion=trafi bohatera
+it kills=zabije
+it kills a champion=zabije bohatera
+it hits a target with {}=trafi cel z efektem {}
+a champion it hit dies within {:.1f} s=trafiony bohater zginie w ciągu {:.1f} s
+Cooldown reset=Odnowienie wyzerowane
+Cooldown {}% shorter=Odnowienie krótsze o {}%
+when=gdy

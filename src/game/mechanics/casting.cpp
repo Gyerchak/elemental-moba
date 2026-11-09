@@ -65,6 +65,43 @@ bool World::steering(const Unit& u, const SkillDef* d) const {
            (u.skill[u.steer_slot] == d || (u.combo_cast == d && u.combo_slot == u.steer_slot));
 }
 
+// [U-621] pct % of the cooldown still left + ms come off this key (a charge skill: its next charge comes that much sooner)
+void World::refund_cooldown(Unit& u, std::size_t sl, std::int32_t pct, std::int32_t ms) {
+    if (sl >= u.ab.size()) return;
+    AbilityRt& a = u.ab[sl];
+    for (std::int64_t* t : {&a.cd_end_ms, &a.charge_next_ms})
+        if (*t > now_ms) *t -= std::min<std::int64_t>(*t - now_ms, (*t - now_ms) * std::clamp(pct, 0, 100) / 100 + std::max(0, ms));
+}
+
+void World::cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot) {
+    for (std::size_t sl = 0; sl < u.ab.size(); ++sl)
+        if (d.cd_reset_slots ? ((d.cd_reset_slots >> sl) & 1) != 0 : sl == own_slot) refund_cooldown(u, sl, d.cd_reset_pct, d.cd_reset_ms);
+}
+
+// [U-621] the skill d of `owner` hit `target` (an enemy; `marked`: it carried cd_reset_mark before the hit): does its reset come?
+void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked) {
+    if (!d.cd_reset_if || target.team == owner.team) return;
+    std::size_t own = owner.skill.size();
+    for (std::size_t sl = 0; sl < owner.skill.size(); ++sl)
+        if (owner.skill[sl] == &d || (owner.combo_cast == &d && owner.combo_slot == sl)) own = sl;
+    if (own >= owner.skill.size()) return;
+    const bool champ = target.kind == UnitKind::Champion;
+    bool pass = false;
+    switch (d.cd_reset_if) {
+        case 1: pass = true; break;
+        case 2: pass = champ; break;
+        case 3: pass = !target.alive; break;
+        case 4: pass = champ && !target.alive; break;
+        case 5: pass = marked; break;
+        case 6:  // a takedown: killed now, or later by anyone (on_kill) within the window
+            pass = champ && !target.alive;
+            if (champ && target.alive) owner.ab[own].reset_on = target.id, owner.ab[own].reset_until = now_ms + d.cd_reset_window_ms;
+            break;
+        default: break;
+    }
+    if (pass) cd_reset(owner, d, own);
+}
+
 void World::start_cast(Unit& u, const Order& o) {
     const ComboOnKey on_key(u, o.slot, combo_def(u, o.combo));  // [U-579]
     const Slot s = Slot(o.slot);
