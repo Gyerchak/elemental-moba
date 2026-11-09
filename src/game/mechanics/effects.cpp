@@ -94,6 +94,17 @@ void World::effect_hits(Effect& e) {
             return;
         }
         mark_hit(e, o.id);
+        if (e.def && o.team != e.team && o.st.has(StatusKind::SpellShield)) {  // [U-614] a spell shield eats the whole skill
+            const std::uint16_t kinds = std::uint16_t((e.cc != StatusKind::Count || e.knock || e.def->pull_to ? kSpellCc : 0) | (e.damage > 0 ? kSpellDamage : 0) |
+                                                      (e.def->ultimate ? kSpellUltimate : 0) | (e.def->targeted ? kSpellTargeted : 0));
+            if (o.st.block_spell(kinds)) {
+                if (!e.pierce && (e.kind == FxKind::Bolt || e.kind == FxKind::Boulder)) {
+                    e.dead = true;
+                    return;
+                }
+                continue;
+            }
+        }
         std::int32_t dmg = e.damage;
         if (e.def && (e.def->pct_current_hp || e.def->pct_max_hp || e.def->pct_missing_hp)) {  // [U-313] % health parts
             const std::int64_t mx = o.stats.health.total(), cur = std::max(0, o.hp);
@@ -193,7 +204,7 @@ void World::effect_hits(Effect& e) {
         }
         const bool pinned = e.def && e.def->pin_range > 0 && o.team != e.team && pin_to_wall(e, o);
         const bool wants_pin = e.def && e.def->pin_range > 0;
-        if (e.cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.has(StatusKind::DebuffImmune) && o.kind != UnitKind::Boss && !o.is_structure()) {
+        if (e.cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.immune_to(kCcHard) && o.kind != UnitKind::Boss && !o.is_structure()) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = e.cc_ms, o.sleep_val = e.cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
@@ -338,7 +349,7 @@ void World::step_effects() {
         const std::int64_t in = std::int64_t(e.def->twist_in) * kSub / cfg.tick_hz;
         const std::int64_t R = std::int64_t(e.radius) * kSub;
         for (Unit& u : units) {
-            if (!u.alive || u.team == e.team || u.is_structure() || u.kind == UnitKind::Boss || u.st.has(StatusKind::DebuffImmune)) continue;
+            if (!u.alive || u.team == e.team || u.is_structure() || u.kind == UnitKind::Boss || u.st.immune_to(kCcDisplace)) continue;
             const std::int64_t dx = std::int64_t(u.x) - e.x, dy = std::int64_t(u.y) - e.y;
             const std::int64_t d = isqrt(dx * dx + dy * dy);
             if (d == 0 || d > R) continue;

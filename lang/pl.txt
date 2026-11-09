@@ -3259,3 +3259,15 @@ Marks the target for {} s (mark {})=Oznacza cel na {} s (znak {})
 Uses up mark {}: +{}% damage{}=Zużywa znak {}: +{}% obrażeń{}
 , dashes to the marked enemy=, doskakuje do oznaczonego wroga
 Cast 1 marks the enemy it hits; cast 2 dashes to the marked enemy for +50 % damage=Rzut 1 oznacza trafionego wroga; rzut 2 doskakuje do oznaczonego za +50 % obrażeń
+Spell shield=Tarcza przed czarami
+blocks the next enemy skill=blokuje następną umiejętność wroga
+Damage reduction=Redukcja obrażeń
+takes less damage=otrzymuje mniej obrażeń
+Groups (immunity / spell shield / less damage)=Grupy (odporność / tarcza przed czarami / mniej obrażeń)
+Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all=Bity. Odporność: 1 twarda, 2 ruch, 4 działania, 8 sterowanie, 16 osłabienia, 32 przemieszczenie. Tarcza przed czarami: 1 z kontrolą, 2 zadające obrażenia, 4 superumiejętności, 8 celowane. Mniej obrażeń: 1 bohaterowie, 2 stwory, 4 potwory, 8 budowle, 16 autoataki, 32 umiejętności, 64 fizyczne, 128 magiczne. 0 = wszystko
+On me when cast=Na mnie przy rzucie
+A status the caster gets (immunity, spell shield, less damage, haste …)=Stan, który dostaje rzucający (odporność, tarcza przed czarami, mniej obrażeń, przyspieszenie …)
+On me lasts (ms)=Na mnie trwa (ms)
+On me strength=Na mnie siła
+Haste / less damage %=Przyspieszenie / mniej obrażeń %
+You get {} for {} s=Dostajesz {} na {} s

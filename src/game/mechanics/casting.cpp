@@ -136,6 +136,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     reveal(u);  // [U-478] casting ends invisibility
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
     if (d.dispel) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned
+    if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
+        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
     if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
         const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
         std::int64_t best = r.range * r.range + 1;
@@ -196,7 +198,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.physical = e.sub == SubElement::Physical;
     e.cc = d.cc;
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
-    e.cc_val = cc_val;
+    e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;
     e.pierce = d.pierce;
     e.group = d.group;
@@ -393,6 +395,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             auto give = [&](Unit& o) {
                 o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
+                if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
+                    apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub);
                 u.stat_shielding += sh / 100;
             };
             if (!d.ally) give(u);

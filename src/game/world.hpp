@@ -629,6 +629,7 @@ public:
     // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
     void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
+    [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
     void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
     void pick_up(Effect& e, Unit& by);                     // [U-599]
     void refund_cooldown(Unit& u, const SkillDef* d, std::int32_t ms);  // [U-599][U-614] −ms of that skill's cooldown (ms < 0: all of it)

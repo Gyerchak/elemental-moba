@@ -34,6 +34,8 @@ constexpr StatusAura kAuras[] = {
     {StatusKind::RegenCut, AuraStyle::Orbit, {150, 90, 60, 220}},      // [U-612]
     {StatusKind::ShieldBreak, AuraStyle::Ring, {220, 210, 120, 220}},
     {StatusKind::Mark, AuraStyle::Sign, {255, 200, 60, 240}},          // [U-622]
+    {StatusKind::SpellShield, AuraStyle::Shell, {180, 140, 255, 200}}, // [U-614]
+    {StatusKind::DamageReduction, AuraStyle::Orbit, {170, 190, 210, 220}},
 };
 
 // [U-223] damage text colour: physical orange, every element its own colour, sweet spot magenta [U-222]

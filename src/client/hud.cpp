@@ -293,6 +293,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         }
         if (d->tether_ms) L.push_back(trf("Chain {} s: still within {} then = pulled {} + hit again", sec1(d->tether_ms), d->tether_radius, d->pull));
         if (d->shield_break) L.push_back(trf("Breaks {}% of the target's shields", d->shield_break));  // [U-612]
+        if (d->self_cc != StatusKind::Count && d->self_cc_ms) L.push_back(trf("You get {} for {} s", tr(status_name(int(d->self_cc))), sec1(d->self_cc_ms)));  // [U-614]
         if (d->mark) L.push_back(trf("Marks the target for {} s (mark {})", sec1(d->mark_ms), d->mark));  // [U-622]
         if (d->mark_use) L.push_back(trf("Uses up mark {}: +{}% damage{}", d->mark_use, d->mark_dmg_pct, d->mark_dash ? tr(", dashes to the marked enemy") : std::string()));
         if (d->drop_ms)  // [U-599]

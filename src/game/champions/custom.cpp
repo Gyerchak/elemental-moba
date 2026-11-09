@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <charconv>
 #include <optional>
+#include <span>
 #include "core/numbers.hpp"
 #include <cmath>
 #include <deque>
@@ -38,7 +39,7 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "None"};
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
@@ -615,6 +616,29 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "mark_ms") ok = num(sk.mark_ms, 0, 60'000);
             else if (f == "mark_dmg_pct") ok = num(sk.mark_dmg_pct, 0, 1'000);
             else if (f == "mark_dash") { std::int32_t b = 0; ok = num(b, 0, 1); sk.mark_dash = b != 0; }
+            else if (f == "self_cc") {  // [U-614]
+                const int e2 = status_index(v);
+                if (e2 < 0) return std::format("line {}: unknown status '{}'", n, v);
+                sk.self_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "self_cc_ms") ok = num(sk.self_cc_ms, 0, 60'000);
+            else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
+            else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
+                std::istringstream ws{std::string(v)};
+                std::string word;
+                sk.cc_groups = 0;
+                while (ws >> word) {
+                    int bit = -1;
+                    for (const auto& list : {std::span<const char* const>(kCcGroupNames), std::span<const char* const>(kSpellGroupNames),
+                                             std::span<const char* const>(kDrGroupNames)})
+                        for (std::size_t i = 0; i < list.size(); ++i)
+                            if (word == list[i]) bit = int(i);
+                    if (bit >= 0) sk.cc_groups |= std::uint16_t(1u << bit);
+                    else if (std::all_of(word.begin(), word.end(), [](char c) { return c >= '0' && c <= '9'; }) && word.size() < 6)
+                        sk.cc_groups |= std::uint16_t(std::stoi(word));
+                    else return std::format("line {}: unknown group '{}'", n, word);
+                }
+            }
             else if (f == "drop_solid" || f == "collects") {
                 std::int32_t b = 0;
                 ok = num(b, 0, 1);

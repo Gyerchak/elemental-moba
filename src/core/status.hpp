@@ -47,6 +47,8 @@ enum class StatusKind : std::uint8_t {
     RegenCut,      // [U-612] HP regeneration reduced by `value` % (Grievous cuts the other healing)
     ShieldBreak,   // [U-612] LoL: shields it GAINS while this lasts lose `value` % (100 = they are destroyed at once)
     Mark,          // [U-622] a mark of `source` (value = the mark's id, SkillDef mark): other skills of that source use it up
+    SpellShield,   // [U-614] blocks the next enemy skill of the kinds in `value` (kSpell… bits, 0 = any), then it is gone
+    DamageReduction, // [U-614] less damage taken: value = % (low 8 bits) | kDr… source bits << 8 (a group of bits 0 = any)
     Count
 };
 
@@ -62,6 +64,34 @@ enum class StatusKind : std::uint8_t {
             return false;
     }
 }
+// [U-614] crowd control groups: DebuffImmune's value is a mask of them (0 = immune to everything, like Dota's BKB)
+inline constexpr std::uint16_t kCcHard = 1, kCcMove = 2, kCcAction = 4, kCcDriven = 8, kCcDebuff = 16, kCcDisplace = 32;
+inline constexpr const char* kCcGroupNames[] = {"Hard", "Movement", "Actions", "Driven", "Debuffs", "Displacement"};
+[[nodiscard]] constexpr std::uint16_t cc_group(StatusKind k) {
+    switch (k) {
+        case StatusKind::Stun: case StatusKind::Airborne: case StatusKind::Frozen: case StatusKind::Sleep: case StatusKind::Bloodbound: return kCcHard;
+        case StatusKind::Root: case StatusKind::Slow: case StatusKind::Drowsy: return kCcMove;
+        case StatusKind::Silence: case StatusKind::Mute: case StatusKind::Disarm: case StatusKind::Subdue: case StatusKind::Hex:
+        case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: return kCcAction;
+        case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: return kCcDriven;
+        case StatusKind::Burn: case StatusKind::Grievous: case StatusKind::Wet: case StatusKind::RegenCut: case StatusKind::ShieldBreak:
+        case StatusKind::Mark: return kCcDebuff;
+        default: return 0;  // buffs
+    }
+}
+// [U-614] spell shield: which enemy skills it blocks (0 = any)
+inline constexpr std::uint16_t kSpellCc = 1, kSpellDamage = 2, kSpellUltimate = 4, kSpellTargeted = 8;
+inline constexpr const char* kSpellGroupNames[] = {"WithCC", "Damaging", "Ultimate", "Targeted"};
+// [U-614] damage reduction: from which sources (in each group of bits, 0 = any): unit kinds, hit kinds, damage types
+inline constexpr std::uint16_t kDrChampion = 1, kDrMinion = 2, kDrMonster = 4, kDrStructure = 8, kDrAuto = 16, kDrSkill = 32, kDrPhysical = 64, kDrMagic = 128;
+inline constexpr const char* kDrGroupNames[] = {"Champions", "Minions", "Monsters", "Structures", "Autoattacks", "Skills", "Physical", "Magic"};
+// [U-614] the value a status is stored with: DamageReduction packs % and sources; immunity and spell shields only a mask
+[[nodiscard]] constexpr std::int32_t status_value(StatusKind k, std::int32_t val, std::uint16_t groups) {
+    if (k == StatusKind::DamageReduction) return std::clamp(val, 0, 100) | std::int32_t(groups) << 8;
+    if (k == StatusKind::DebuffImmune || k == StatusKind::SpellShield) return groups;
+    return val;
+}
+
 [[nodiscard]] constexpr bool ignores_tenacity(StatusKind k) {
     return k == StatusKind::Airborne || k == StatusKind::Bloodbound;  // [X-68]
 }
@@ -105,7 +135,8 @@ public:
         const bool graded = k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy;
         for (int i = 0; i < n_; ++i)
             if (s_[i].kind == k && (k != StatusKind::Burn || s_[i].source == source) &&
-                (k != StatusKind::Mark || (s_[i].source == source && s_[i].value == value))) {  // [U-622] each source's own marks
+                (k != StatusKind::Mark || (s_[i].source == source && s_[i].value == value)) &&  // [U-622] each source's own marks
+                (!keyed(k) || s_[i].value == value)) {  // [U-614] masks do not merge into the biggest number
                 if (graded && s_[i].value != value && (s_[i].value > value) != (s_[i].until_ms > until_ms) && s_[i].until_ms != until_ms)
                     continue;
                 s_[i].until_ms = std::max(s_[i].until_ms, until_ms);
@@ -135,6 +166,25 @@ public:
         n_ = std::uint8_t(w);
     }
     constexpr void clear() { n_ = 0; }
+    [[nodiscard]] static constexpr bool keyed(StatusKind k) {
+        return k == StatusKind::DebuffImmune || k == StatusKind::SpellShield || k == StatusKind::DamageReduction;
+    }
+    // [U-614] immune to a crowd control group (a DebuffImmune with that bit, or with 0 = everything)
+    [[nodiscard]] constexpr bool immune_to(std::uint16_t group) const {
+        if (group == 0) return false;
+        for (int i = 0; i < n_; ++i)
+            if (s_[i].kind == StatusKind::DebuffImmune && (s_[i].value == 0 || (s_[i].value & group))) return true;
+        return false;
+    }
+    // [U-614] a spell shield that blocks a skill of these kinds (kSpell… bits): used up, true
+    constexpr bool block_spell(std::uint16_t kinds) {
+        for (int i = 0; i < n_; ++i)
+            if (s_[i].kind == StatusKind::SpellShield && (s_[i].value == 0 || (s_[i].value & kinds))) {
+                s_[i] = s_[--n_];
+                return true;
+            }
+        return false;
+    }
     // [U-622] this source's status with this value (a mark): has it / takes it away (true when there was one)
     [[nodiscard]] constexpr bool has_from(StatusKind k, std::uint32_t source, std::int32_t value) const {
         for (int i = 0; i < n_; ++i)
@@ -253,6 +303,14 @@ static_assert([] {  // [U-612] a shield gained under a 40 % shield break keeps 6
     s.add(StatusKind::Shield, 1'000, 1'000, 2);
     if (s.value(StatusKind::Shield) != 600 || s.take_broken() != 400) return false;
     return s.break_shields(50) == 300 && s.value(StatusKind::Shield) == 300;
+}());
+static_assert([] {  // [U-614] two immunities keep both groups; a spell shield is used up once
+    StatusSet s;
+    s.add(StatusKind::DebuffImmune, 1'000, kCcHard, 1);
+    s.add(StatusKind::DebuffImmune, 1'000, kCcMove, 1);
+    s.add(StatusKind::SpellShield, 1'000, kSpellCc, 1);
+    return s.immune_to(kCcHard) && s.immune_to(kCcMove) && !s.immune_to(kCcAction) && !s.block_spell(kSpellDamage) &&
+           s.block_spell(kSpellCc | kSpellDamage) && !s.has(StatusKind::SpellShield);
 }());
 static_assert([] {
     StatusSet s;

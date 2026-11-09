@@ -318,6 +318,11 @@ struct SkillDef {
     std::int32_t mark_ms = 0;
     std::int16_t mark_dmg_pct = 0;
     bool mark_dash = false;
+    // [U-614] the groups of cc (and self_cc) when it is DebuffImmune (kCc… bits), SpellShield (kSpell…), DamageReduction
+    // (kDr…, cc_val = the %); self_cc: a status the caster gets when casting it (self_cc_val its strength)
+    std::uint16_t cc_groups = 0;
+    StatusKind self_cc = StatusKind::Count;
+    std::int32_t self_cc_ms = 0, self_cc_val = 0;
 };
 
 // [U-340] does this skill ask for a source first?

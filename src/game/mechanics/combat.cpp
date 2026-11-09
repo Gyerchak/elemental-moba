@@ -19,9 +19,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
                      std::int32_t value, SubElement sub, int rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
-    if (dst.st.has(StatusKind::DebuffImmune) && (is_cc(k) || k == StatusKind::Burn || k == StatusKind::Grievous || k == StatusKind::Wet ||
-                                                 k == StatusKind::RegenCut || k == StatusKind::ShieldBreak))
-        return;  // [U-476] debuff immunity
+    if (dst.st.immune_to(cc_group(k))) return;  // [U-476] debuff immunity ([U-614] or only to some groups)
     if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
@@ -84,7 +82,7 @@ void World::step_tethers() {
 
 void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist, std::uint32_t src_id) {
     if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
-    if (dst.st.has(StatusKind::DebuffImmune) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
     interrupt(dst, kIntKnock);  // [U-337] displacement
     for (Effect& f : fx)  // [U-508] thrown out of a dash: it ends (else the dash pulled the unit back onto its line)
         if (f.owner == dst.id && f.dash) f.dead = true;
@@ -121,7 +119,8 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
-    if (dmg_type_ >= 1) {  // [U-492] TRUE / ABSOLUTE: no defensive stat counts
+    if (dmg_type_ >= 1) {  // [U-492] TRUE / ABSOLUTE: no defensive stat counts ([U-614] true damage still meets damage reduction)
+        if (dmg_type_ == 1) dmg = reduce_damage(src, dst, dmg, physical, is_auto);
         apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
         return;
     }
@@ -151,7 +150,23 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
             });
         }
     }
+    dmg = reduce_damage(src, dst, dmg, physical, is_auto);  // [U-614]
     apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
+}
+
+// [U-614] damage reduction statuses: each one whose sources match takes its % of what is left (they multiply)
+std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const {
+    const std::uint16_t who = !src ? 0 : src->kind == UnitKind::Champion ? kDrChampion : src->kind == UnitKind::Minion ? kDrMinion
+                            : (src->kind == UnitKind::Monster || src->kind == UnitKind::Boss) ? kDrMonster : kDrStructure;
+    const std::uint16_t hit = is_auto ? kDrAuto : kDrSkill, type = physical ? kDrPhysical : kDrMagic;
+    for (int i = 0; i < dst.st.size(); ++i)
+        if (dst.st[i].kind == StatusKind::DamageReduction) {
+            const std::uint16_t g = std::uint16_t(dst.st[i].value >> 8);
+            auto fits = [&](std::uint16_t group, std::uint16_t mine) { return (g & group) == 0 || (g & mine) != 0; };
+            if (fits(kDrChampion | kDrMinion | kDrMonster | kDrStructure, who) && fits(kDrAuto | kDrSkill, hit) && fits(kDrPhysical | kDrMagic, type))
+                dmg = dmg * (100 - (dst.st[i].value & 0xff)) / 100;
+        }
+    return dmg;
 }
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {

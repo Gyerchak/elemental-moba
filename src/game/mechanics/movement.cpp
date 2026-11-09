@@ -511,7 +511,7 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
 // displacement (no tenacity; debuff immune units, structures and bosses do not move).
 void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id) {
     if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
-    if (dst.st.has(StatusKind::DebuffImmune) && src_id != dst.id) return;
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
     const std::int64_t go = std::min<std::int64_t>(isqrt(dist2(dst.ux(), dst.uy(), x, y)) - stop, dist);
     if (go <= 0) return;
     const Dir d = dir_of(std::int64_t(x) - dst.ux(), std::int64_t(y) - dst.uy());
@@ -548,7 +548,7 @@ bool World::step_pull(Unit& u) {
 
 // [U-524] a pin: into the nearest wall within reach (the direction of the skill first): displaced + airborne on the way, then the CC
 bool World::pin_to_wall(const Effect& e, Unit& o) {
-    if (o.is_structure() || o.kind == UnitKind::Boss || o.st.has(StatusKind::DebuffImmune)) return false;  // (cannot be thrown: no airborne either)
+    if (o.is_structure() || o.kind == UnitKind::Boss || o.st.immune_to(kCcDisplace)) return false;  // (cannot be thrown: no airborne either)
     const std::int32_t reach = e.def->pin_range;
     std::int64_t best = -1;
     std::int32_t bx = 0, by = 0;
@@ -583,7 +583,7 @@ void World::grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y) {
     const std::int32_t speed = e.def->grapple_speed;
     const std::int64_t ms = isqrt(dist2(owner->ux(), owner->uy(), x, y)) * 1'000 / std::max<std::int32_t>(1, speed) + 80;
     // a structure, a boss or a debuff immune unit does not move: "pull it to me" does nothing, "meet halfway" pulls only me (like a wall)
-    if (unit && (unit->is_structure() || unit->kind == UnitKind::Boss || unit->st.has(StatusKind::DebuffImmune))) {
+    if (unit && (unit->is_structure() || unit->kind == UnitKind::Boss || unit->st.immune_to(kCcDisplace))) {
         if (mode == 2) return;
         if (mode == 3) unit = nullptr;
     }
