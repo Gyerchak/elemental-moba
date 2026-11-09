@@ -77,6 +77,7 @@ private:
     [[nodiscard]] AnimSlot anim_of(const net::NetUnit& u) const;
     void play_sounds(NetClient& net);  // [U-201]
     void draw_hud(NetClient& net, double now_s, gfx::Ui& ui);
+    void draw_scoreboard(NetClient& net, gfx::Ui& ui);  // [U-583]
     void draw_indicator(NetClient& net);
     void cast_key(NetClient& net, int slot, bool from_click = false);  // [U-408] a click on the icon never quick-casts
     void on_action(Action a, bool ctrl, NetClient& net);

@@ -1099,6 +1099,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     } else {
         mouse_on_hud_ = false;
     }
+    draw_scoreboard(net, ui);  // [U-583] (watching and replays have no panels, but Tab works there too)
     draw_director(net, now_ms, ui);  // [U-549]
     {  // [U-553][U-554] voice: em_voice runs on its own; here: when I talk, who I mute, who speaks
         const bool want = net.voice_port != 0 && !net.spectator && (set_.voice_on || set_.voice_mic != 0);
@@ -1628,67 +1629,6 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         if (bought >= 0) net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(bought)});
         if (hover(ui, shop_x_, shop_y_, sw, sh)) mouse_on_hud_ = true;
     }
-    // scoreboard
-    if (show_score_ && net.winner < 0) {  // [U-389] (at the end the victory screen + post-game stats take over)
-        const float sx = W / 2 - 360, sy = 90;
-        // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
-        std::string epics;
-        for (const auto& c : cur.camps)
-            if (c.epic) {
-                const char* nm = net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)];
-                epics += c.respawn_s == 0 ? std::format("{}: {}    ", tr(nm), tr("up")) : std::format("{}: {}:{:02}    ", tr(nm), c.respawn_s / 60, c.respawn_s % 60);
-            }
-        epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
-        fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
-        text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
-        fill_rect(r_, sx, sy, 720, 40 + 10 * 22.f, {0, 0, 0, 220});
-        fill_rect(r_, sx + 724, sy, 236, 40 + 10 * 22.f, {0, 0, 0, 220});  // [U-553]
-        text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
-        if (hover(ui, sx + 724, sy, 236, 40 + 10 * 22.f)) mouse_on_hud_ = true;
-        text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
-        float ry = sy + 28;
-        for (int team = 0; team < 2; ++team)
-            for (const auto& s : cur.scores) {
-                const auto r = net.roster.find(s.id);
-                if (r == net.roster.end() || r->second.team != team) continue;
-                int items = 0;
-                for (auto i : s.items) items += i >= 0;
-                text(r_, sx + 10, ry, fit_text(r->second.name, 150), team_colour(team));  // [U-389] the name in its own column
-                text(r_, sx + 166, ry, std::format("{:>3}  {:>2} / {:>2} / {:>2}  {:>4}   {:>2}", s.level, s.kills, s.deaths, s.assists, s.cs, items),
-                     team_colour(team));
-                // [U-413] the bounty: gold when it is a shutdown (above 300), grey when lowered by deaths
-                const Rgba bc = s.bounty > 300 ? Rgba{255, 200, 60} : s.bounty < 300 ? Rgba{150, 150, 150} : Rgba{220, 220, 220};
-                const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
-                if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
-                text(r_, sx + 490, ry, bs, bc);
-                if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
-                if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
-                    const std::string& nm = r->second.name;
-                    const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
-                    if (button(r_, ui, sx + 730, ry - 2, 50, 18, mv ? tr("off") : tr("on"), !mv)) {
-                        if (mv) std::erase(set_.voice_muted, nm);
-                        else set_.voice_muted.push_back(nm);
-                        set_.save();
-                    }
-                    if (button(r_, ui, sx + 786, ry - 2, 50, 18, mt ? tr("off") : tr("on"), !mt)) {
-                        if (mt) std::erase(set_.text_muted, nm);
-                        else set_.text_muted.push_back(nm);
-                        set_.save();
-                    }
-                    int g = set_.gain_of(nm);
-                    const int was = g;
-                    fill_rect(r_, sx + 846, ry + 6, 80, 4, {70, 70, 90, 255});
-                    fill_rect(r_, sx + 846 + 80.f * float(g) / 200.f - 3, ry, 6, 16, {240, 240, 240, 255});
-                    if (ui.down && hover(ui, sx + 842, ry - 2, 88, 20)) g = std::clamp(int((ui.mx - (sx + 846)) / 80.f * 200.f), 0, 200);
-                    text(r_, sx + 930, ry, std::format("{}", g), {220, 220, 230});
-                    if (g != was) {
-                        std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
-                        if (g != 100) set_.voice_gain.push_back({nm, g});
-                    }
-                }
-                ry += 20;
-            }
-    }
     // death / end
     if (mu && !mu->alive && net.winner < 0) {
         fill_rect(r_, 0, 0, W, H, {40, 40, 40, 90});
@@ -1745,6 +1685,73 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                                                           c.effective_elevation(), int(c.wall()), int(c.tree()), int(c.bush()), c.raw()), {255, 255, 0});
         }
     }
+}
+
+// [U-583] the scoreboard (Tab held, or the SCORE button): in every mode — playing, practice, watching, replays —
+// and also with the panels switched off in the director. At the end the victory screen + post-game stats take over [U-389].
+void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
+    if (!show_score_ || net.winner >= 0) return;
+    const Snapshot& cur = net.cur;
+    const auto& me = cur.me;
+    const float W = view_.sw;
+    const float sx = W / 2 - 360, sy = 90;
+    // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
+    std::string epics;
+    for (const auto& c : cur.camps)
+        if (c.epic) {
+            const char* nm = net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)];
+            epics += c.respawn_s == 0 ? std::format("{}: {}    ", tr(nm), tr("up")) : std::format("{}: {}:{:02}    ", tr(nm), c.respawn_s / 60, c.respawn_s % 60);
+        }
+    epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
+    fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
+    text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+    fill_rect(r_, sx, sy, 720, 40 + 10 * 22.f, {0, 0, 0, 220});
+    fill_rect(r_, sx + 724, sy, 236, 40 + 10 * 22.f, {0, 0, 0, 220});  // [U-553]
+    text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
+    if (hover(ui, sx + 724, sy, 236, 40 + 10 * 22.f)) mouse_on_hud_ = true;
+    text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
+    float ry = sy + 28;
+    for (int team = 0; team < 2; ++team)
+        for (const auto& s : cur.scores) {
+            const auto r = net.roster.find(s.id);
+            if (r == net.roster.end() || r->second.team != team) continue;
+            int items = 0;
+            for (auto i : s.items) items += i >= 0;
+            text(r_, sx + 10, ry, fit_text(r->second.name, 150), team_colour(team));  // [U-389] the name in its own column
+            text(r_, sx + 166, ry, std::format("{:>3}  {:>2} / {:>2} / {:>2}  {:>4}   {:>2}", s.level, s.kills, s.deaths, s.assists, s.cs, items),
+                 team_colour(team));
+            // [U-413] the bounty: gold when it is a shutdown (above 300), grey when lowered by deaths
+            const Rgba bc = s.bounty > 300 ? Rgba{255, 200, 60} : s.bounty < 300 ? Rgba{150, 150, 150} : Rgba{220, 220, 220};
+            const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
+            if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
+            text(r_, sx + 490, ry, bs, bc);
+            if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
+            if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
+                const std::string& nm = r->second.name;
+                const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
+                if (button(r_, ui, sx + 730, ry - 2, 50, 18, mv ? tr("off") : tr("on"), !mv)) {
+                    if (mv) std::erase(set_.voice_muted, nm);
+                    else set_.voice_muted.push_back(nm);
+                    set_.save();
+                }
+                if (button(r_, ui, sx + 786, ry - 2, 50, 18, mt ? tr("off") : tr("on"), !mt)) {
+                    if (mt) std::erase(set_.text_muted, nm);
+                    else set_.text_muted.push_back(nm);
+                    set_.save();
+                }
+                int g = set_.gain_of(nm);
+                const int was = g;
+                fill_rect(r_, sx + 846, ry + 6, 80, 4, {70, 70, 90, 255});
+                fill_rect(r_, sx + 846 + 80.f * float(g) / 200.f - 3, ry, 6, 16, {240, 240, 240, 255});
+                if (ui.down && hover(ui, sx + 842, ry - 2, 88, 20)) g = std::clamp(int((ui.mx - (sx + 846)) / 80.f * 200.f), 0, 200);
+                text(r_, sx + 930, ry, std::format("{}", g), {220, 220, 230});
+                if (g != was) {
+                    std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
+                    if (g != 100) set_.voice_gain.push_back({nm, g});
+                }
+            }
+            ry += 20;
+        }
 }
 
 // [U-201] sounds from what happened since the last frame. Positional: only what my champion can HEAR
