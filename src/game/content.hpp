@@ -299,6 +299,18 @@ struct SkillDef {
     std::int16_t twist = 0;        // [U-561] Field: the ground turns this many degrees a second (minus: the other way); enemies on it are carried round …
     std::int16_t twist_in = 0;     // … and drawn this many units a second toward the middle
     std::int16_t needs_range = 240;    // [U-406] Boulder: lift the stone right beside the caster (not at the cursor)  // [U-388] segments in a line wall (0 = from the width; metal: 1 — metal is rare)
+    // ---- casting area [U-618] dashes vs units and terrain (see dash_passes_units / dash_passes_terrain in world.hpp)
+    std::int16_t dash_units = -1;    // Dash: unit kinds it goes through (bit per UnitCategory); −1 = the usual: minions pass, the rest stops it (pass_units / burrow: all)
+    std::int8_t dash_terrain = -1;   // Dash: what it goes over, the dasher lands behind it: 1 cliffs / deep water, 2 trees, 4 walls; −1 = the usual (through_walls / burrow: all, else none)
+    // ---- casting area [U-621] a cooldown reset when a condition passes (each enemy it applies to): cd_reset_if
+    //   0 never, 1 this skill hits an enemy, 2 … hits a champion, 3 … kills a unit, 4 … kills a champion, 5 … hits a target
+    //   carrying the status cd_reset_mark, 6 a champion it hit dies within cd_reset_window_ms (a takedown: an assist counts)
+    std::uint8_t cd_reset_if = 0;
+    std::int16_t cd_reset_pct = 100;            // % of the cooldown still left taken away (100 = ready at once) …
+    std::int32_t cd_reset_ms = 0;               // … and this many ms more (a flat refund)
+    std::uint16_t cd_reset_slots = 0;           // which skills (bit per key like lock_slots); 0 = this one
+    StatusKind cd_reset_mark = StatusKind::Count;
+    std::int32_t cd_reset_window_ms = 3'000;
 };
 
 // [U-340] does this skill ask for a source first?
@@ -309,6 +321,19 @@ struct SkillDef {
     if (d.kind == SkillKind::MoveWater) return true;  // [U-398] pick the water, then where it goes
     if (d.kind == SkillKind::StonePush) return true;  // [U-406] pick the lifted stone, then where it flies
     return water && (d.kind == SkillKind::Bolt || d.kind == SkillKind::Wave || d.kind == SkillKind::Cone || d.kind == SkillKind::Wall);
+}
+
+// [U-581] does this skill land at the aimed point? (blasts, fields, heals, walls, pillars, moved water, lights, lifted
+// stones, ally shields in a circle). Aimed out of range it may walk into range first; the others fly / act that way.
+[[nodiscard]] constexpr bool lands_at_point(const SkillDef& d) {
+    if (d.range <= 0 || d.aim == Aim::Facing || d.targeted) return false;
+    switch (d.kind) {
+        case SkillKind::Burst: case SkillKind::Field: case SkillKind::Heal: case SkillKind::Wall: case SkillKind::Pillar:
+        case SkillKind::MoveWater: case SkillKind::Lantern: return true;
+        case SkillKind::Boulder: return !d.lift_beside;
+        case SkillKind::Shield: return d.ally && d.radius > 0;
+        default: return false;
+    }
 }
 
 // [U-291] the highest rank a skill may have at this champion level
@@ -413,6 +438,15 @@ struct ChampionDef {
     // basic set). Predisposed non-benders can have their own set here.
     Element awaken_element = Element::None;
     std::array<std::string_view, 4> awaken_skills{};           // [U-270] this champion's Q options (names); empty = every Q of its element
+    // [U-579] skill combinations: these keys pressed within window_ms (in this order, or in any order) cast `skill` instead
+    // of the last key pressed — on that key (its rank, its cooldown); the first skill is stopped if it is still being cast
+    struct Combo {
+        std::array<std::uint8_t, 3> keys{};  // Slot numbers (1 Q … 8 G), 0 = unused; 2 or 3 keys
+        std::int32_t window_ms = 400;
+        bool any_order = false;
+        SkillDef skill{};                    // kind None = no combination here
+    };
+    std::array<Combo, 3> combos{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

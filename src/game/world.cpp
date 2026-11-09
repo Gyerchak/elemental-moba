@@ -806,6 +806,9 @@ void World::command(std::uint32_t id, const Cmd& c) {
     }
     u.auto_acquired = false;
     u.st.remove(StatusKind::Channel);
+    if (c.kind == CmdKind::Move || c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall || c.kind == CmdKind::AttackMove ||
+        c.kind == CmdKind::Stop || c.kind == CmdKind::CancelCast || c.kind == CmdKind::Recall || c.kind == CmdKind::Portal)
+        u.has_queued = false;  // [U-580] another action replaces the queued skill
     switch (c.kind) {
         case CmdKind::Move:
             u.order = {OrderKind::Move, 0, c.x, c.y};
@@ -834,6 +837,28 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Cast: {
             u.cast_lag_ms = c.lag_ms;  // [X-03]
             const Slot s = Slot(std::min<int>(c.slot, int(Slot::Count) - 1));
+            // [U-579] this press completes a combination: the combined skill on this key (a first skill still being cast stops)
+            if (const std::uint8_t combo = combo_pressed(u, std::uint8_t(s)); combo && combo_def(u, combo)) {
+                const ChampionDef::Combo& k = champions()[std::size_t(u.champ)].combos[combo - 1u];
+                if (u.casting && std::ranges::find(k.keys, u.cast.slot) != k.keys.end()) u.casting = false, u.windup_end_ms = 0;
+                u.has_queued = false;
+                const SkillDef* keep = u.skill[std::size_t(s)];
+                u.skill[std::size_t(s)] = combo_def(u, combo);
+                std::string why;
+                const bool ok = !u.casting && can_cast_now(u, s, &why, c.sx, c.sy);
+                u.skill[std::size_t(s)] = keep;
+                if (!ok) {
+                    refuse(u, std::format("{}: {}", k.skill.name, u.casting ? std::string("already casting") : why));
+                    break;
+                }
+                start_cast(u, {OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy, combo});
+                break;
+            }
+            // [U-580] pressed during a cast: it waits and goes right after it (a later press replaces it)
+            if (const SkillDef* dq = u.skill[std::size_t(s)]; u.casting && !(c.item > 0 && (c.item & kCastNoQueue)) && !(dq && dq->free_cast)) {
+                u.queued = c, u.has_queued = true;
+                break;
+            }
             std::string why;
             if (!can_cast_now(u, s, &why, c.sx, c.sy)) {
                 u.draw_pts.clear();  // [U-383] a refused drawn wall never comes back with the next cast
@@ -853,8 +878,17 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     refuse(u, std::format("{}: click on a visible (or sensed) enemy", d->name));
                     break;
                 }
-                u.order = {OrderKind::Cast, c.target, t->ux(), t->uy(), std::uint8_t(s)};
+                u.order = {OrderKind::Cast, t->id, t->ux(), t->uy(), std::uint8_t(s)};  // (t->id: a sensed enemy came with target 0)
                 break;
+            }
+            // [U-581] the player's switch "walk into range first": a skill that lands at the aimed point, aimed too far
+            if (c.item > 0 && (c.item & kCastWalkIn) && !u.casting && lands_at_point(*d)) {
+                const std::int64_t range = resolved(u, s).range;
+                if (range > 0 && dist2(u.ux(), u.uy(), c.x, c.y) > range * range) {
+                    u.order = {OrderKind::Cast, 0, c.x, c.y, std::uint8_t(s), c.sx, c.sy};
+                    path_to(u, c.x, c.y);
+                    break;
+                }
             }
             if (u.casting) {
                 if (!d->free_cast) {

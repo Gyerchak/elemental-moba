@@ -28,7 +28,7 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
         ms100 = ms100 * (100 - elements::kMudGroundSlowPct) / 100;
     if (u.st.has(StatusKind::Hex)) ms100 = std::min<std::int64_t>(ms100, 14'000);  // [U-476] a critter crawls
     if (u.casting && u.cast.slot < std::uint8_t(Slot::Count)) {
-        const SkillDef* d = u.skill[u.cast.slot];
+        const SkillDef* d = u.cast.combo ? combo_def(u, u.cast.combo) : u.skill[u.cast.slot];  // [U-579]
         if (d && d->move == CastMove::Slowed) ms100 /= 2;  // [U-53]
     }
     return std::int32_t(ms100 * kSub / 100 / cfg.tick_hz);
@@ -96,6 +96,36 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     }
 }
 
+// [U-582] champions walk around the bodies of units they cannot walk through, like around walls (a unit that may pass
+// through units — a ghost dash, no unit collision — does not). Only units near me count: far ones move on before I am there.
+// The unit I walk to (its body holds the goal: an attack, a click on it) is never in the way.
+bool World::body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const {
+    constexpr std::int64_t kNear = 900;
+    if (&o == &u || !o.alive || o.is_structure() || o.kind == UnitKind::Inhibitor || o.flying() || !targetable(o)) return false;  // (structures: in the clearance map)
+    if (!(collide_mask(u) & o.collide & kCollUnit) || dist2(o.ux(), o.uy(), u.ux(), u.uy()) > kNear * kNear) return false;
+    const std::int64_t rr = body_reach(*o.body, size_pct(o)) + body_reach(*u.body, size_pct(u));
+    return dist2(o.ux(), o.uy(), gx, gy) > rr * rr;
+}
+
+// [U-582] those bodies stamped into the clearance map for one search (cell → 0, around it → the distance, like walls);
+// `undo` holds the old values to put back
+void World::stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo) {
+    if (u.kind != UnitKind::Champion || u.flying() || !(collide_mask(u) & kCollUnit)) return;
+    for (const Unit& o : units) {
+        if (!body_in_my_way(u, o, gx, gy)) continue;
+        const int cx = o.ux() / kCellUnits, cy = o.uy() / kCellUnits, rb = int(body_reach(*o.body, size_pct(o)) / kCellUnits);
+        for (int y = cy - rb - 4; y <= cy + rb + 4; ++y)
+            for (int x = cx - rb - 4; x <= cx + rb + 4; ++x) {
+                if (!Grid::in_bounds(x, y)) continue;
+                const int v = std::max(0, std::max(std::abs(x - cx), std::abs(y - cy)) - rb);
+                const std::uint32_t i = std::uint32_t(y) * kGridSize + std::uint32_t(x);
+                if (clearance[i] <= v) continue;
+                undo.push_back({i, clearance[i]});
+                clearance[i] = std::uint8_t(v);
+            }
+    }
+}
+
 void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     u.path_pending = false;
     u.path.clear();
@@ -122,6 +152,18 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
                 break;
             }
         }
+    // [U-582] the bodies in my way, for this search only (put back when it ends; a search that finds no way around
+    // them tries once more without them)
+    struct Unstamp {
+        std::vector<std::uint8_t>& clr;
+        std::vector<std::pair<std::uint32_t, std::uint8_t>> undo;
+        void put_back() {
+            for (auto it = undo.rbegin(); it != undo.rend(); ++it) clr[it->first] = it->second;
+            undo.clear();
+        }
+        ~Unstamp() { put_back(); }
+    } bodies{clearance, {}};
+    stamp_bodies(u, tx, ty, bodies.undo);
     if (u.flying() || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k)) {
         u.path.push_back({std::int16_t(gx), std::int16_t(gy)});
     } else if (path_budget_ <= 2'000) {
@@ -138,6 +180,11 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         const int body_r = int(body_reach(*u.body, size_pct(u)));  // [U-394] thin passes the body fits through
         bool ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r);
         path_budget_ -= used;
+        if (!ok && !bodies.undo.empty() && path_budget_ > 2'000) {  // [U-582] no way around the bodies: as if they were not there
+            bodies.put_back();
+            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r);
+            path_budget_ -= used;
+        }
         // [U-357] the second try is only one size thinner (was: the thinnest, which led bodies into gaps they
         // could not pass → units scraping along walls). The player still reaches the exact spot: the last step
         // walks to the clicked point itself.
@@ -167,9 +214,24 @@ void World::follow_path(Unit& u) {
     if (!u.flying() && u.path.size() > u.path_i + 1) {
         const int k = std::min(3, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
         const int ux_ = u.ux() / kCellUnits, uy_ = u.uy() / kCellUnits;
+        // [U-582] … and no body in my way on that line (the path went around it)
+        const std::int32_t gx = u.path.back().first * kCellUnits + kCellUnits / 2, gy = u.path.back().second * kCellUnits + kCellUnits / 2;
+        auto bodies_clear = [&](int nx, int ny) {
+            if (u.kind != UnitKind::Champion) return true;
+            const std::int64_t ax = u.ux(), ay = u.uy(), bx = nx * kCellUnits + kCellUnits / 2, by = ny * kCellUnits + kCellUnits / 2;
+            const std::int64_t len2 = std::max<std::int64_t>(1, (bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+            for (const Unit& o : units) {
+                if (!body_in_my_way(u, o, gx, gy)) continue;
+                const std::int64_t t = std::clamp<std::int64_t>(((o.ux() - ax) * (bx - ax) + (o.uy() - ay) * (by - ay)) * 1'024 / len2, 0, 1'024);
+                const std::int64_t px = ax + (bx - ax) * t / 1'024, py = ay + (by - ay) * t / 1'024;
+                const std::int64_t rr = body_reach(*o.body, size_pct(o)) + body_reach(*u.body, size_pct(u));
+                if (dist2(std::int32_t(px), std::int32_t(py), o.ux(), o.uy()) < rr * rr) return false;
+            }
+            return true;
+        };
         for (int n = 0; n < 6 && u.path_i + 1 < u.path.size(); ++n) {
             const auto [nx, ny] = u.path[u.path_i + 1];
-            if (!line_walkable(grid, ux_, uy_, nx, ny, clearance.data(), k)) break;
+            if (!line_walkable(grid, ux_, uy_, nx, ny, clearance.data(), k) || !bodies_clear(nx, ny)) break;
             ++u.path_i;
         }
     }
@@ -358,7 +420,7 @@ void World::step_units() {
         if (dashing) continue;
 
         if (u.casting) {
-            const SkillDef* d = u.skill[u.cast.slot];
+            const SkillDef* d = u.cast.combo ? combo_def(u, u.cast.combo) : u.skill[u.cast.slot];  // [U-579]
             const Dir want = dir_of(std::int64_t(u.cast.x) - u.ux(), std::int64_t(u.cast.y) - u.uy());
             const bool turns = !d || d->turns_caster;  // [U-184] some skills cast without turning
             if (turns && (u.cast.x != u.ux() || u.cast.y != u.uy())) turn_towards(u, want);
@@ -367,6 +429,12 @@ void World::step_units() {
             if (!u.st.can_cast() || (d && skill_block_reason(u, *d))) u.casting = false;  // [U-474]
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
+        }
+        if (u.has_queued && !u.casting) {  // [U-580] the cast is over (or broken): the queued skill now
+            u.has_queued = false;
+            const Cmd q = u.queued;
+            command(u.id, q);
+            if (u.casting && u.skill[u.cast.slot] && u.skill[u.cast.slot]->move == CastMove::Rooted) continue;
         }
         if (lol_fear_step(u)) continue;  // [U-472] feared: runs away (lol.cpp)
         if (!u.st.can_move()) {
@@ -408,6 +476,18 @@ void World::step_units() {
                 break;
             }
             case OrderKind::Cast: {  // targeted skill: walk into range, then cast
+                if (u.order.target == 0) {  // [U-581] a point skill: walk into range of the point (to the end of the path at most), then cast
+                    const std::int64_t range = resolved(u, Slot(u.order.slot)).range;
+                    if (dist2(u.ux(), u.uy(), u.order.x, u.order.y) <= range * range || u.path_i >= u.path.size()) {
+                        const Order o = u.order;
+                        u.order = {};
+                        u.path.clear();
+                        start_cast(u, o);
+                    } else {
+                        follow_path(u);
+                    }
+                    break;
+                }
                 Unit* t = find(u.order.target);
                 const SkillDef* od = u.order.slot < u.skill.size() ? u.skill[u.order.slot] : nullptr;
                 if (!t || !t->alive || !od || !can_target(u, *od, *t)) {  // [U-431] seen, or sensed
@@ -556,6 +636,7 @@ void World::respawn(Unit& u) {
     u.order = {};
     u.path.clear();
     u.casting = false;
+    u.has_queued = false;  // [U-580]
     // [U-383] nothing of the last life carries over
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;

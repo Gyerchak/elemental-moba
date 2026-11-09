@@ -8,7 +8,102 @@
 
 namespace em {
 
+namespace {
+// [U-579] a combination is cast on the key of its last skill: while it is cast, that key holds the combined skill
+struct ComboOnKey {
+    Unit& u;
+    std::size_t s;
+    const SkillDef* keep;
+    ComboOnKey(Unit& un, std::uint8_t slot, const SkillDef* combo) : u(un), s(std::min<std::size_t>(slot, un.skill.size() - 1)), keep(un.skill[s]) {
+        if (combo) u.skill[s] = combo;
+    }
+    ~ComboOnKey() { u.skill[s] = keep; }
+    ComboOnKey(const ComboOnKey&) = delete;
+    ComboOnKey& operator=(const ComboOnKey&) = delete;
+};
+}  // namespace
+
+const SkillDef* World::combo_def(const Unit& u, std::uint8_t combo) const {
+    if (combo == 0 || u.kind != UnitKind::Champion || combo > champions()[std::size_t(u.champ)].combos.size()) return nullptr;
+    const SkillDef& d = champions()[std::size_t(u.champ)].combos[combo - 1].skill;
+    return d.kind == SkillKind::None ? nullptr : &d;
+}
+
+// [U-579] remembers this key press; returns 1 + the combination it completes (its keys pressed within its window, in its
+// order unless any order is allowed), 0 = none. A completed combination starts the count again.
+std::uint8_t World::combo_pressed(Unit& u, std::uint8_t slot) {
+    if (u.kind != UnitKind::Champion) return 0;
+    const auto earlier = u.presses;
+    u.presses = {{{slot, now_ms}, earlier[0]}};
+    const ChampionDef& cd = champions()[std::size_t(u.champ)];
+    for (std::size_t ci = 0; ci < cd.combos.size(); ++ci) {
+        const ChampionDef::Combo& k = cd.combos[ci];
+        const int n = int(std::ranges::count_if(k.keys, [](std::uint8_t x) { return x != 0; }));
+        if (k.skill.kind == SkillKind::None || n < 2 || k.keys[std::size_t(n - 1)] == 0) continue;
+        // the last n presses, oldest first: earlier ones (if pressed within the window), then this one
+        std::array<std::uint8_t, 3> seq{};
+        bool fresh = true;
+        for (int j = 0; j < n - 1; ++j) {
+            const auto [key, ms] = earlier[std::size_t(n - 2 - j)];
+            fresh = fresh && key != 0 && now_ms - ms <= k.window_ms;
+            seq[std::size_t(j)] = key;
+        }
+        seq[std::size_t(n - 1)] = slot;
+        if (!fresh) continue;
+        bool match = true;
+        for (int j = 0; j < n; ++j)
+            match = match && (k.any_order ? std::ranges::count(seq.begin(), seq.begin() + n, k.keys[std::size_t(j)]) == 1 : seq[std::size_t(j)] == k.keys[std::size_t(j)]);
+        if (!match) continue;
+        u.presses = {};
+        return std::uint8_t(ci + 1);
+    }
+    return 0;
+}
+
+bool World::steering(const Unit& u, const SkillDef* d) const {
+    return d && u.steer_until > now_ms && u.steer_slot < u.skill.size() &&
+           (u.skill[u.steer_slot] == d || (u.combo_cast == d && u.combo_slot == u.steer_slot));
+}
+
+// [U-621] pct % of the cooldown still left + ms come off this key (a charge skill: its next charge comes that much sooner)
+void World::refund_cooldown(Unit& u, std::size_t sl, std::int32_t pct, std::int32_t ms) {
+    if (sl >= u.ab.size()) return;
+    AbilityRt& a = u.ab[sl];
+    for (std::int64_t* t : {&a.cd_end_ms, &a.charge_next_ms})
+        if (*t > now_ms) *t -= std::min<std::int64_t>(*t - now_ms, (*t - now_ms) * std::clamp(pct, 0, 100) / 100 + std::max(0, ms));
+}
+
+void World::cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot) {
+    for (std::size_t sl = 0; sl < u.ab.size(); ++sl)
+        if (d.cd_reset_slots ? ((d.cd_reset_slots >> sl) & 1) != 0 : sl == own_slot) refund_cooldown(u, sl, d.cd_reset_pct, d.cd_reset_ms);
+}
+
+// [U-621] the skill d of `owner` hit `target` (an enemy; `marked`: it carried cd_reset_mark before the hit): does its reset come?
+void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked) {
+    if (!d.cd_reset_if || target.team == owner.team) return;
+    std::size_t own = owner.skill.size();
+    for (std::size_t sl = 0; sl < owner.skill.size(); ++sl)
+        if (owner.skill[sl] == &d || (owner.combo_cast == &d && owner.combo_slot == sl)) own = sl;
+    if (own >= owner.skill.size()) return;
+    const bool champ = target.kind == UnitKind::Champion;
+    bool pass = false;
+    switch (d.cd_reset_if) {
+        case 1: pass = true; break;
+        case 2: pass = champ; break;
+        case 3: pass = !target.alive; break;
+        case 4: pass = champ && !target.alive; break;
+        case 5: pass = marked; break;
+        case 6:  // a takedown: killed now, or later by anyone (on_kill) within the window
+            pass = champ && !target.alive;
+            if (champ && target.alive) owner.ab[own].reset_on = target.id, owner.ab[own].reset_until = now_ms + d.cd_reset_window_ms;
+            break;
+        default: break;
+    }
+    if (pass) cd_reset(owner, d, own);
+}
+
 void World::start_cast(Unit& u, const Order& o) {
+    const ComboOnKey on_key(u, o.slot, combo_def(u, o.combo));  // [U-579]
     const Slot s = Slot(o.slot);
     if (!can_cast_now(u, s, nullptr, o.sx, o.sy)) return;
     u.casting = true;
@@ -20,9 +115,11 @@ void World::start_cast(Unit& u, const Order& o) {
 
 void World::finish_cast(Unit& u) {
     u.casting = false;
+    const ComboOnKey on_key(u, u.cast.slot, combo_def(u, u.cast.combo));  // [U-579]
     const Slot s = Slot(u.cast.slot);
     if (!can_cast_now(u, s, nullptr, u.cast.sx, u.cast.sy)) return;
     const SkillDef& d = *u.skill[std::size_t(s)];
+    if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
     ResolvedAbility r = resolved(u, s);
     // [U-339] water as numbers: from a source = no carried water; the Avatar pays from its small pool

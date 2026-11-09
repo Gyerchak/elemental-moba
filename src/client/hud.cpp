@@ -299,7 +299,45 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count)
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
-        if (d->pass_units || d->through_walls) L.push_back(d->pass_units && d->through_walls ? "Goes through units and over walls" : d->pass_units ? "Goes through units" : "Goes over walls");
+        if (d->cd_reset_if > 0 && d->cd_reset_if <= 6) {  // [U-621]
+            static constexpr const char* kWhen[] = {"", "it hits an enemy", "it hits a champion", "it kills", "it kills a champion",
+                                                    "it hits a target with {}", "a champion it hit dies within {:.1f} s"};
+            const std::string when = d->cd_reset_if == 5 ? trf(kWhen[5], tr(cc_name(d->cd_reset_mark))) : d->cd_reset_if == 6 ? trf(kWhen[6], d->cd_reset_window_ms / 1000.0)
+                                                                                              : tr(kWhen[d->cd_reset_if]);
+            std::string what = d->cd_reset_pct >= 100 ? tr("Cooldown reset") : trf("Cooldown {}% shorter", d->cd_reset_pct);
+            if (d->cd_reset_ms > 0) what += trf(" (+{:.1f} s)", d->cd_reset_ms / 1000.0);
+            if (d->cd_reset_slots) {
+                std::string keys;
+                for (int s = 0; s < kSkillSlots; ++s)
+                    if ((d->cd_reset_slots >> s) & 1) keys += (keys.empty() ? "" : " ") + std::string(kKeys[s]);
+                what += " [" + keys + "]";
+            }
+            L.push_back(std::format("{} {} {}", what, tr("when"), when));
+        }
+        if (cd)  // [U-579] combinations with this key
+            for (const ChampionDef::Combo& k : cd->combos) {
+                if (k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;
+                std::string keys;
+                for (std::uint8_t s : k.keys)
+                    if (s) keys += (keys.empty() ? "" : " + ") + std::string(kKeys[s]);
+                L.push_back(trf("Combination {} ({} {:.1f} s): {}", keys, k.any_order ? tr("any order, within") : tr("in this order, within"),
+                                k.window_ms / 1000.0, tr(k.skill.name)));
+                if (!k.skill.desc.empty()) L.push_back("   " + tr(k.skill.desc));
+            }
+        if (d->kind == SkillKind::Dash) {  // [U-618] what the dash goes through / over
+            const std::uint16_t pu = dash_passes_units(*d);
+            const std::uint8_t pt = dash_passes_terrain(*d);
+            L.push_back(pu == kAllCategories ? tr("Goes through all units") : pu == kMinionCategories ? tr("Goes through minions; champions and monsters stop it")
+                        : pu == 0 ? tr("Every unit stops it") : tr("Goes through some units"));
+            if (pt) {
+                std::string over;
+                for (const auto [bit, name] : {std::pair{kCollWall, "walls"}, {kCollTree, "trees"}, {kCollTerrain, "cliffs"}})
+                    if (pt & bit) over += (over.empty() ? "" : ", ") + tr(name);
+                L.push_back(std::format("{} {}", tr("Goes over"), over));
+            }
+        } else if (d->through_walls) {
+            L.push_back(tr("Goes over walls"));
+        }
         if (d->aa_reset) L.push_back(tr("Resets your autoattack"));
         if (d->cast_ms > 0) L.push_back(move_name(d->move));
         L.push_back(tr("hold Alt: formulas"));
@@ -363,7 +401,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
 
     // [U-289] items = 4 × 2 square icon slots (44 px), then two columns of icon buttons; on narrow screens the
     // skills move closer (pitch 56 → down to 52) so the whole panel always fits
-    constexpr float kItemPitch = 44, kItemsW = 4 * kItemPitch, kButtonsW = 2 * 42 + 6;
+    constexpr float kItemPitch = 44, kItemsW = 4 * kItemPitch, kButtonsW = 4 * 42 + 6;  // [U-580] four columns of buttons (the third one stood outside)
     const float sp = std::clamp((W - 8 - 250 - 4 - kItemsW - 6 - kButtonsW - 12) / float(kSkillSlots), 52.f, 56.f);
     const float skills_w = float(kSkillSlots) * sp + 12;
     const float panel_w = 250 + skills_w + 4 + kItemsW + 6 + kButtonsW;
@@ -623,6 +661,21 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         on_action(Action::QuickCastAll, false, net);
     if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_))  // [U-494] camera lock
         on_action(Action::CamLock, false, net);
+    // [U-580][U-581] casting switches: skill queueing, and what a point skill aimed out of range does
+    if (icon_button(ui, bx + 126, y0 + 46, 38, set_.cast_queue ? "QUE on" : "QUE off", key_name(Action::CastQueue), set_.cast_queue))
+        on_action(Action::CastQueue, false, net);
+    if (icon_button(ui, bx + 126, y0 + 86, 38, set_.cast_walk_in ? "WALK" : "FAR", key_name(Action::CastRangeMode), set_.cast_walk_in))
+        on_action(Action::CastRangeMode, false, net);
+    for (const auto [by, tip] : {std::pair{y0 + 46, set_.cast_queue ? "Skill queueing ON: a skill pressed during a cast goes right after it"
+                                                                    : "Skill queueing OFF: a skill pressed during a cast is refused"},
+                                 std::pair{y0 + 86, set_.cast_walk_in ? "Out of range: walk into range first, then cast"
+                                                                      : "Out of range: cast at the farthest point in that direction"}})
+        if (hover(ui, bx + 126, by, 38, 38)) {
+            const std::string t = tr(tip);
+            const float tx = std::min(bx + 126, W - text_w(t) - 12);
+            fill_rect(r_, tx, by - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
+            text(r_, tx + 4, by - 15, t, {255, 255, 255});
+        }
     if ((net.practice || net.practice_tools) && icon_button(ui, bx + 84, y0 + 46, 38, set_.dev_mode ? "DEV on" : "DEV off", "C+S+D", set_.dev_mode)) {  // [U-507] practice tool only
         set_.dev_mode = !set_.dev_mode;
         set_.save();

@@ -100,6 +100,7 @@ void World::effect_hits(Effect& e) {
                 }
         }
         hit_flags_ = sweet ? kHitSweet : 0;
+        const bool reset_mark = e.def && e.def->cd_reset_if == 5 && e.def->cd_reset_mark != StatusKind::Count && o.st.has(e.def->cd_reset_mark);  // [U-621] (before the hit)
         if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
             const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
@@ -111,7 +112,7 @@ void World::effect_hits(Effect& e) {
         dmg_tag_ = {e.combo != Combo::None ? DmgFrom::Combo : DmgFrom::Skill};
         if (owner && e.def)
             for (std::size_t sl = 0; sl < owner->skill.size(); ++sl)
-                if (owner->skill[sl] == e.def) dmg_tag_.slot = std::uint8_t(sl);
+                if (owner->skill[sl] == e.def || (owner->combo_cast == e.def && owner->combo_slot == sl)) dmg_tag_.slot = std::uint8_t(sl);  // [U-579]
         if (e.def && e.def->dmg_type) {  // [U-492] this % as true / absolute damage, the rest normal
             const std::int32_t part = dmg * std::clamp<int>(e.def->true_pct, 0, 100) / 100;
             if (dmg - part > 0) deal_damage(owner, o, dmg - part, e.sub, e.physical, false, &e.src);
@@ -121,6 +122,7 @@ void World::effect_hits(Effect& e) {
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
+        if (owner && e.def) skill_hit_resets(*owner, *e.def, o, reset_mark);  // [U-621]
         if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
         if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
@@ -140,7 +142,7 @@ void World::effect_hits(Effect& e) {
                         owner->res = std::min(owner->res_max, owner->res + back);
                         keystone_used(*owner, back / 100, &o);
                     } else {
-                        owner->ab[sl].cd_end_ms -= 500;
+                        refund_cooldown(*owner, sl, 0, 500);  // [U-621]
                         keystone_used(*owner, 1, &o);
                     }
                 }
@@ -370,6 +372,16 @@ void World::step_effects() {
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
         if (e.kind == FxKind::Heal) continue;
         if (e.kind == FxKind::Burst) {
+            // [U-579] a steered blast (control 1): its mark follows the cursor while the key is held, until it hits the ground
+            // (speed = the skill's speed, 600 if none; never farther than its range from the caster)
+            if (now_ms < e.arm_ms && e.def && e.def->control == 1)
+                if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
+                    const std::int64_t dx = so->steer_x - e.ux(), dy = so->steer_y - e.uy(), d = isqrt(dx * dx + dy * dy);
+                    const std::int64_t move = std::min<std::int64_t>(std::int64_t(e.def->speed > 0 ? e.def->speed : 600) * kSub / cfg.tick_hz, d * kSub);
+                    const std::int32_t nx = e.x + std::int32_t(d > 0 ? dx * move / d : 0), ny = e.y + std::int32_t(d > 0 ? dy * move / d : 0);
+                    const std::int64_t reach = std::max(e.def->range, 1);
+                    if (dist2(nx / kSub, ny / kSub, so->ux(), so->uy()) <= reach * reach) e.x = nx, e.y = ny;
+                }
             if (now_ms >= e.arm_ms && e.nhit == 0 && e.next_tick_ms == 0) {
                 e.next_tick_ms = now_ms;
                 effect_hits(e);
@@ -399,7 +411,7 @@ void World::step_effects() {
         const std::int32_t step = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
         // [U-402] steered skills turn towards their caster's cursor while the cast key is held
         if (e.def && e.def->control == 1 && step > 0 && e.travel_left > 0)
-            if (const Unit* so = find(e.owner); so && so->steer_until > now_ms && so->steer_slot < so->skill.size() && so->skill[so->steer_slot] == e.def) {
+            if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
                 const Dir want = dir_of(std::int64_t(so->steer_x) - e.ux(), std::int64_t(so->steer_y) - e.uy());
                 const std::int64_t dot = (std::int64_t(e.dir.x) * want.x + std::int64_t(e.dir.y) * want.y) / kOne;
                 if (dot < kOne - e.def->steer_turn / 8) {
@@ -450,14 +462,18 @@ void World::step_effects() {
         // dash: drag the owner
         Unit* owner = find(e.owner);
         if (e.def && e.def->kind == SkillKind::Dash) {
-            if (owner && e.def->pass_units) owner->ghost_until = now_ms + 100;  // [U-471]
             if (!owner || !owner->alive) {
                 e.dead = true;
                 continue;
             }
+            // [U-471][U-618] the unit kinds it goes through (all of them: no unit collision at all)
+            if (const std::uint16_t pass = dash_passes_units(*e.def); pass == kAllCategories) owner->ghost_until = now_ms + 100;
+            else owner->pass_cats = pass, owner->pass_cats_until = now_ms + 100;
             if (!walkable_at(*owner, e.x, e.y)) {
-                // [U-471] through_walls: the dash goes on over the wall, the dasher lands on the first free spot behind it
-                if ((!e.def->through_walls && !e.def->burrow) || e.travel_left <= 0) e.dead = true;
+                // [U-471][U-618] over what it may pass (walls, trees, cliffs by skill) the dash goes on, the dasher lands on the
+                // first free spot behind it; anything else (a unit it does not pass, a structure) stops it
+                const std::uint8_t over = dash_passes_terrain(*e.def);
+                if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) e.dead = true;
                 if (e.dead) continue;
             } else {
                 owner->x = e.x;
@@ -476,6 +492,7 @@ void World::step_effects() {
         // [U-184] skills marked through_walls ignore walls, objects and trees
         // [U-346] dashes stop at walls too — only air dashes (over the air) and skills marked through_walls pass
         const bool air_dash = e.def && e.def->kind == SkillKind::Dash && (base_element(e.sub) == Element::Air || e.def->burrow);  // ([U-50] under the walls)
+        const std::uint8_t dash_over = e.def && e.def->kind == SkillKind::Dash ? dash_passes_terrain(*e.def) : 0;  // [U-618] walls / trees it goes over
         if (e.kind != FxKind::Lantern && !(e.def && (air_dash || e.def->through_walls))) {
             const Cell c = grid.at(cx, cy);
             if (e.def && e.def->grapple && c.wall() != Wall::None && !c.temp_walkable()) {  // [U-524] it catches the wall
@@ -504,7 +521,7 @@ void World::step_effects() {
             // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)
             if (e.sub == SubElement::Ice && e.kind != FxKind::Steam)
                 condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, owner && owner->source_ice);
-            if (c.wall() != Wall::None && !c.temp_walkable()) {
+            if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall)) {
                 const WallHit h = wall_hit(c.wall() == Wall::Ice ? WallKind::Ice : WallKind::Stone, ai);
                 // [U-288] a skill that does not pass over / through damages the wall cell (HP; fire melts ice fast)
                 if (h == WallHit::Melts || h == WallHit::Stopped) hit_wall(e, owner, cx, cy);
@@ -531,7 +548,7 @@ void World::step_effects() {
                     }
                 }
             }
-            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys) {  // trees stop skills
+            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree)) {  // trees stop skills
                 e.dead = true;
                 continue;
             }

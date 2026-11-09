@@ -36,6 +36,8 @@ enum class Action : std::uint8_t {
     PracticeNoCooldowns, PracticeGold, PracticeLevel, PracticeDevView, PracticeSaveSizes, PracticeResetSizes, PracticeSmaller, PracticeBigger,
     WatchVision, WatchSlower, WatchFaster, WatchPause, Director, RecordVideo,
     WatchReset, WatchBack, WatchForward, WatchFollow, WatchPanels,  // [U-584] camera back to normal, ±10 s, follow the next champion, panels
+    CastQueue,         // [U-580] , : skill queueing on / off
+    CastRangeMode,     // [U-581] . : out of range = cast at the farthest point / walk into range first
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -89,6 +91,8 @@ struct Settings {
     // ---- controls
     bool quick_cast_all = false;           // [U-163] LoL "quick cast all"
     std::array<bool, kSkillSlots> quick_cast{};  // [U-163] per ability slot P…G
+    bool cast_queue = true;                // [U-580] a skill pressed during a cast goes right after it (League)
+    bool cast_walk_in = false;             // [U-581] a point skill aimed out of range: false = cast at the farthest point that way, true = walk into range first
     bool auto_level = false;               // [U-324] spend skill points by my setup's levelling order
     bool auto_attack = true;               // [U-158] idle champion hits enemies in range
     bool pick_by_picture = true;           // [U-616] autoattacks / targeted skills: a click on the unit's picture picks it too (not only its hitbox)

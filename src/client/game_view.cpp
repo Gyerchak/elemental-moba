@@ -408,7 +408,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
 // ------------------------------------------------------------------ input
 void GameView::cast_at_cursor(NetClient& net, int slot) {
     const float wx = view_.wx(ui_ ? ui_->mx : 0), wy = view_.wy(ui_ ? ui_->my : 0);
-    Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
+    Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
     src_x_ = src_y_ = -1;
     const SkillDef* d = skill_of(net, slot);
     if (d && d->targeted) {
@@ -472,16 +472,22 @@ void GameView::update_controls(NetClient& net, double now_s) {
             for (std::size_t i = 0; i < draw_path_.size(); ++i)
                 net.send_cmd({.kind = CmdKind::DrawPoint, .slot = std::uint8_t(drawing_slot_), .item = std::int16_t(i == 0 ? 1 : 0),
                               .x = std::int32_t(draw_path_[i].first), .y = std::int32_t(draw_path_[i].second)});
-            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(drawing_slot_), .x = std::int32_t(draw_path_.back().first),
+            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(drawing_slot_), .item = cast_flags(), .x = std::int32_t(draw_path_.back().first),
                           .y = std::int32_t(draw_path_.back().second)});
             drawing_slot_ = -1;
             draw_path_.clear();
         }
     }
     if (now_s - steer_sent_ < 0.05) return;
+    const auto mine = net.roster.find(net.my_unit);
+    const ChampionDef* cd = mine != net.roster.end() && mine->second.champ >= 0 ? &champions()[std::size_t(mine->second.champ)] : nullptr;
     for (int sl = 1; sl <= 8; ++sl) {
         const SkillDef* d = skill_of(net, sl);
-        if (d && d->control == 1 && held(sl)) {
+        // [U-579] a combination with this key may be steered too (the server knows which one is out)
+        const bool combo_steers = cd && std::ranges::any_of(cd->combos, [&](const ChampionDef::Combo& k) {
+            return k.skill.control == 1 && std::ranges::find(k.keys, std::uint8_t(sl)) != k.keys.end();
+        });
+        if (((d && d->control == 1) || combo_steers) && held(sl)) {
             net.send_cmd({.kind = CmdKind::Steer, .slot = std::uint8_t(sl), .x = std::int32_t(wx), .y = std::int32_t(wy)});
             steer_sent_ = now_s;
             break;
@@ -787,7 +793,7 @@ void GameView::self_cast(NetClient& net, int slot) {
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) me = &d;
     if (!me) return;
-    net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
+    net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
 }
 
 bool GameView::champs_only() const {  // [U-162] X held (or switched on)
@@ -824,6 +830,16 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             set_.quick_cast_all = !set_.quick_cast_all;
             set_.save();
             hint(set_.quick_cast_all ? tr("quick cast: ALL skills") : tr("quick cast: per skill (Options)"));
+            return;
+        case Action::CastQueue:  // [U-580]
+            set_.cast_queue = !set_.cast_queue;
+            set_.save();
+            hint(set_.cast_queue ? tr("skill queueing: ON") : tr("skill queueing: OFF"));
+            return;
+        case Action::CastRangeMode:  // [U-581]
+            set_.cast_walk_in = !set_.cast_walk_in;
+            set_.save();
+            hint(set_.cast_walk_in ? tr("out of range: walk into range first") : tr("out of range: cast at the farthest point"));
             return;
         case Action::Stop: net.send_cmd({.kind = CmdKind::Stop}); pending_ = -1; break;  // [U-265] the cast goes on
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
@@ -1614,7 +1630,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             for (const auto& p : cur.paths)
                 for (int i = 0; i + 1 < p.n; ++i)
                     line(r_, mmx(float(p.pts[i][0] * kCellUnits)), mmy(float(p.pts[i][1] * kCellUnits)), mmx(float(p.pts[i + 1][0] * kCellUnits)),
-                         mmy(float(p.pts[i + 1][1] * kCellUnits)), p.unit == net.my_unit ? Rgba{255, 255, 255, 160} : Rgba{110, 220, 120, 140});
+                         mmy(float(p.pts[i + 1][1] * kCellUnits)), p.unit == net.my_unit ? Rgba{255, 255, 255, 160} : Rgba{110, 220, 120, 45});  // [U-582] allies very faint
         for (const auto& g : cur.ghosts)  // [U-235] falcon report: grey border enemies, green allies
             if (g.kind == std::uint8_t(UnitKind::Champion) && g.champ >= 0) {
                 draw_icon(g.champ, mmx(float(g.x)) - 7, mmy(float(g.y)) - 7, 14, true);

@@ -78,6 +78,9 @@ struct Cmd {
     std::int32_t x = 0, y = 0;   // game units
     std::int32_t sx = -1, sy = -1;  // [U-340] the chosen source (water / rock) for skills that start from one; −1 = none
 };
+// [U-580][U-581] Cmd::item of a Cast: the player's casting switches (−1 or 0 = the defaults: queue on, aim clamped to range)
+inline constexpr std::int16_t kCastNoQueue = 1;  // a skill pressed during a cast is refused instead of queued
+inline constexpr std::int16_t kCastWalkIn = 2;   // a point skill aimed out of range walks into range first
 
 enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall };
 struct Order {
@@ -86,6 +89,7 @@ struct Order {
     std::int32_t x = 0, y = 0;  // game units
     std::uint8_t slot = 0;
     std::int32_t sx = -1, sy = -1;  // [U-340] chosen source
+    std::uint8_t combo = 0;         // [U-579] 1 + the champion's combination cast on this key (0 = the key's own skill)
 };
 
 struct AbilityRt {
@@ -95,6 +99,8 @@ struct AbilityRt {
     std::uint32_t boulder = 0;   // [U-27] raised boulder waiting for its push
     std::uint8_t charges_used = 0;       // [U-433] charges spent (0 = all ready) …
     std::int64_t charge_next_ms = 0;     // … the next one comes back then
+    std::uint32_t reset_on = 0;          // [U-621] a champion this skill hit: its takedown until reset_until resets the cooldown
+    std::int64_t reset_until = 0;
 };
 
 // [X-94] Collision layers. Every check uses the whole body border, not the centre [U-130].
@@ -128,6 +134,16 @@ enum class UnitCategory : std::uint8_t { Champion, Minion, SiegeMinion, SuperMin
 [[nodiscard]] constexpr std::uint16_t cat_bit(UnitCategory c) { return std::uint16_t(1u << int(c)); }
 inline constexpr std::uint16_t kAllCategories = 0x1ff;
 inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion) | cat_bit(UnitCategory::SiegeMinion) | cat_bit(UnitCategory::SuperMinion);
+// [U-618] what a dash goes through: unit kinds (most dashes pass minions; set per skill) …
+[[nodiscard]] constexpr std::uint16_t dash_passes_units(const SkillDef& d) {
+    if (d.pass_units || d.burrow) return kAllCategories;
+    return d.dash_units >= 0 ? std::uint16_t(d.dash_units & kAllCategories) : kMinionCategories;
+}
+// … and the collision layers it goes over (kCollTerrain cliffs / deep water, kCollTree, kCollWall; structures never)
+[[nodiscard]] constexpr std::uint8_t dash_passes_terrain(const SkillDef& d) {
+    constexpr std::uint8_t all = kCollTerrain | kCollTree | kCollWall;
+    return d.dash_terrain >= 0 ? std::uint8_t(d.dash_terrain & all) : d.through_walls || d.burrow ? all : 0;
+}
 
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
@@ -213,6 +229,8 @@ struct Unit {
     std::int64_t tmp_size_until = 0;
     std::uint8_t cast_stage = 0;        // [U-456] which cast of a multicast is being cast (0 = the first)
     std::int64_t ghost_until = 0;       // [U-471] a dash through units: no unit collision until then
+    std::int64_t pass_cats_until = 0;   // [U-618] a dash through SOME units: these kinds (UnitCategory bits) do not block me until then
+    std::uint16_t pass_cats = 0;
     // [U-478] switchable Dota features
     std::int64_t buyback_ready_ms = 0;  // Buyback: its cooldown
     struct Delivery { std::int16_t item = -1; std::int64_t at_ms = 0; };
@@ -329,6 +347,11 @@ struct Unit {
     std::int64_t last_kill_ms = -100'000;
     std::uint8_t emote = 255;  // [U-246] EmoteId playing now (255 = none)
     std::int64_t emote_until = 0;
+    std::array<std::pair<std::uint8_t, std::int64_t>, 2> presses{};  // [U-579] the last skill keys pressed before this one, and when
+    const SkillDef* combo_cast = nullptr;  // [U-579] the last combination cast …
+    std::uint8_t combo_slot = 0;           // … on this key (steering, the recap tag)
+    Cmd queued{};              // [U-580] the skill pressed during a cast: cast right after it …
+    bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
 
@@ -735,7 +758,7 @@ public:
     void step_elevation();         // [U-383] effects made while the effect loop runs (added after it)        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
     bool clearance_dirty = true;
     void rebuild_collision_maps();
-    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub) const;
+    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;
     std::int64_t next_wave_ms = 0;
@@ -754,9 +777,16 @@ public:
     void move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed_sub);
     void follow_path(Unit& u);
     void path_to(Unit& u, std::int32_t tx, std::int32_t ty);
+    // [U-579] skill combinations (casting.cpp): the combination this key press completes (1 + index, 0 = none) …
+    [[nodiscard]] std::uint8_t combo_pressed(Unit& u, std::uint8_t slot);
+    [[nodiscard]] const SkillDef* combo_def(const Unit& u, std::uint8_t combo) const;  // … and its skill
+    [[nodiscard]] bool steering(const Unit& u, const SkillDef* d) const;  // [U-402][U-579] u holds the key of the skill d (steer)
+    // [U-582] a unit whose body my path goes around (blocks me, near me, not what I walk to)
+    [[nodiscard]] bool body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const;
+    void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
-    bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub) const;
+    bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
     void place_on_walkable(Unit& u);
     void resolve_overlaps(Unit& u);  // [X-94] push out of structures / body-blocking units
     void separate_minions();         // [U-299] minions softly keep apart (no stacking, no hard blocking)
@@ -827,6 +857,10 @@ public:
     void attack_on_the_move(Unit& u);
     void start_cast(Unit& u, const Order& o);
     void finish_cast(Unit& u);
+    // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
+    void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
+    void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …
+    void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked);  // … checked on its hit
     void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places

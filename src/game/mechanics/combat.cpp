@@ -578,6 +578,13 @@ void World::on_kill(Unit* killer, Unit& dead) {
             if (o.alive && o.kind == UnitKind::Champion && o.team == t && dist2(o.ux(), o.uy(), x, y) <= r * r) out.push_back(&o);
         return out;
     };
+    if (dead.kind == UnitKind::Champion)  // [U-621] takedowns: a skill that hit this champion lately may reset its cooldown
+        for (Unit& o : units)
+            for (std::size_t sl = 0; sl < o.ab.size() && sl < o.skill.size(); ++sl)
+                if (AbilityRt& a = o.ab[sl]; a.reset_on == dead.id && a.reset_until >= now_ms && o.skill[sl]) {
+                    a.reset_on = 0;
+                    cd_reset(o, *o.skill[sl], sl);
+                }
     switch (dead.kind) {
         case UnitKind::Champion: {
             // [U-300] like LoL: a turret / minion / monster never takes the kill from a champion who hit the victim
