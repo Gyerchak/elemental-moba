@@ -510,8 +510,13 @@ void World::step_bot(Unit& u) {
         const bool enemy_under_turret = turret && turret_unsafe && in_turret_reach(*turret, enemy->ux(), enemy->uy(), 0);
         // (hitting a champion within the turret's call for help makes it shoot me)
         const bool turret_helps = turret && dist2(turret->ux(), turret->uy(), u.ux(), u.uy()) < std::int64_t(turrets::kCallForHelpRange + 60) * (turrets::kCallForHelpRange + 60);
-        const bool go = (hp + 10 * (L.allies_near - L.enemies_near + 1) >= their || their < 30 || (lethal && L.enemies_near <= L.allies_near + 1)) &&
-                        !((enemy_under_turret || turret_helps) && !lethal);
+        // [U-573] all in only with an edge (health, numbers, a kill), when attacked and not losing, or to finish a started
+        // fight; no endless chases of a healthy enemy running away
+        const int adv = hp - their + 15 * (L.allies_near - L.enemies_near);
+        const bool attacked = enemy->order.kind == OrderKind::Attack && enemy->order.target == u.id;
+        const bool want = adv >= 20 || their < 30 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -10) || (u.botm.mode == 2 && adv >= 0);
+        const bool reach = edge_gap(u, *enemy) <= u.attack_range + 250 || their < 30 || lethal;
+        const bool go = want && reach && !((enemy_under_turret || turret_helps) && !lethal);
         if (go) {
             u.botm.mode = 2;
             // [U-573] combo: hold them first (stun, root …), then the skillshots land; ultimates for a low or grouped
@@ -565,7 +570,7 @@ void World::step_bot(Unit& u) {
             return;
         }
         // too strong: back off a bit towards home
-        if (ed < 700LL * 700) {
+        if (adv < -20 && ed < 700LL * 700) {
             const auto [ax, ay] = away_from(enemy->ux(), enemy->uy(), 500);
             move_to(ax, ay, 400);
             return;
@@ -641,13 +646,14 @@ void World::step_bot(Unit& u) {
             attack(*last_hit);
             return;
         }
-        // trade: their champion walks up to last-hit (or stands in my range) and my autoattack is ready
+        // trade: their champion walks up to last-hit (or is much lower than me) and my autoattack is ready
         if (enemy && hp >= 40 && now_ms >= u.attack_ready_ms && !soon) {
             int foes_near_me = 0;
             for (int i = 0; i < L.nfoes; ++i) foes_near_me += dist2(L.foes[std::size_t(i)]->ux(), L.foes[std::size_t(i)]->uy(), u.ux(), u.uy()) < 550LL * 550;
             const Unit* their_target = enemy->order.kind == OrderKind::Attack ? find(enemy->order.target) : nullptr;
             const bool farming = their_target && their_target->kind == UnitKind::Minion;
-            if (edge_gap(u, *enemy) <= u.attack_range + 40 && hp + 15 >= hp_pct(*enemy) && (foes_near_me <= 2 || farming) &&
+            const int their = hp_pct(*enemy);
+            if (edge_gap(u, *enemy) <= u.attack_range + 40 && ((farming && hp + 15 >= their) || hp >= their + 25) && (foes_near_me <= 2 || farming) &&
                 !(turret && dist2(turret->ux(), turret->uy(), u.ux(), u.uy()) < std::int64_t(turrets::kCallForHelpRange + 60) * (turrets::kCallForHelpRange + 60))) {
                 if (farming && enemy->windup_end_ms && (u.res_max == 0 || u.res > u.res_max / 2))  // a poke while they swing
                     for (Slot s : {Slot::Q, Slot::W, Slot::E})
@@ -668,17 +674,22 @@ void World::step_bot(Unit& u) {
                     if (const SkillDef* d = u.skill[std::size_t(s)]; d && (d->kind == SkillKind::Field || d->kind == SkillKind::Cone || d->kind == SkillKind::Burst || d->kind == SkillKind::Wave))
                         if (cast_at(s, *fullest)) break;
         }
-        // nothing to last-hit now: alone → push (hit the fullest: the low ones stay for last hits); else wait
-        if (!soon && !enemy && fullest) {
+        // nothing to last-hit soon: hit the fullest (the low ones stay for last hits) — alone anywhere, with their
+        // champion near only one already in my reach (no walking into their wave)
+        if (!soon && fullest && (!enemy || edge_gap(u, *fullest) <= u.attack_range)) {
             attack(*fullest);
             return;
         }
-        // wait behind my minions, out of their wave: towards my side of the lane from the enemy minions
-        std::int64_t cx = 0, cy = 0;
-        for (int i = 0; i < L.nfoes; ++i) cx += L.foes[std::size_t(i)]->ux(), cy += L.foes[std::size_t(i)]->uy();
-        cx /= L.nfoes, cy /= L.nfoes;
+        // wait behind my minions, out of their wave: at my reach from the minion I wait for (else their nearest one),
+        // on my side of the lane
         const auto& lane = lane_path(u.botm.lane);
         const bool fire = u.team == Team::FireNation;
+        const Unit* f = soon;
+        if (!f)
+            for (int i = 0; i < L.nfoes; ++i)
+                if (!f || dist2(L.foes[std::size_t(i)]->ux(), L.foes[std::size_t(i)]->uy(), u.ux(), u.uy()) < dist2(f->ux(), f->uy(), u.ux(), u.uy()))
+                    f = L.foes[std::size_t(i)];
+        const std::int64_t cx = f->ux(), cy = f->uy();
         std::size_t wi = 0;
         for (std::size_t i = 1; i < lane.size(); ++i)
             if (dist2(cx, cy, lane[i].first * kCellUnits, lane[i].second * kCellUnits) < dist2(cx, cy, lane[wi].first * kCellUnits, lane[wi].second * kCellUnits)) wi = i;
@@ -686,9 +697,9 @@ void World::step_bot(Unit& u) {
         std::int64_t bx = lane[back_i].first * kCellUnits + kCellUnits / 2, by = lane[back_i].second * kCellUnits + kCellUnits / 2;
         if (dist2(cx, cy, bx, by) < 200LL * 200 || dist2(cx, cy, u.ux(), u.uy()) > 2'500LL * 2'500) bx = fx_, by = fy_;
         const Dir back = dir_of(bx - cx, by - cy);
-        const std::int64_t keep = std::max<std::int64_t>(u.attack_range < 200 ? 300 : 360, u.attack_range - 20) + 60;
+        const std::int64_t keep = u.attack_range < 200 ? 220 : u.attack_range + 30;
         const std::int64_t sx = cx + std::int64_t(back.x) * keep / kOne, sy = cy + std::int64_t(back.y) * keep / kOne;
-        if (dist2(sx, sy, u.ux(), u.uy()) > 110LL * 110) move_to(sx, sy, 350);
+        if (dist2(sx, sy, u.ux(), u.uy()) > 160LL * 160) move_to(sx, sy, 400);
         else if (u.order.kind == OrderKind::Attack) send({.kind = CmdKind::Stop});
         return;
     }
