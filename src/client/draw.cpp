@@ -253,6 +253,24 @@ std::string fit_text(std::string s, float max_w, float scale) {
     return s;
 }
 
+std::vector<std::string> wrap_lines(const std::string& s, float max_w) {
+    std::vector<std::string> out;
+    std::string cur, word;
+    auto flush_word = [&] {
+        if (word.empty()) return;
+        if (!cur.empty() && text_w(cur + " " + word) > max_w) out.push_back(cur), cur.clear();
+        cur += (cur.empty() ? "" : " ") + word;
+        word.clear();
+    };
+    for (char c : s) {
+        if (c == ' ') flush_word();
+        else word += c;
+    }
+    flush_word();
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
 namespace {
 struct LaterText {
     float x, y;

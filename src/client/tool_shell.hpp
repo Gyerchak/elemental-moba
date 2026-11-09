@@ -3,7 +3,9 @@
 // immediate-mode UI input of client/draw.hpp, the language, opening another program of the build.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <string>
 
 #include "client/draw.hpp"
@@ -17,6 +19,12 @@ void go_to_game_folder();          // the game may be started from anywhere: wor
 [[nodiscard]] std::string language_of_game();          // `language=` of settings.cfg ("en" if none)
 [[nodiscard]] std::string next_language(const std::string& code);  // the next one of lang/ (cycles)
 bool open_program(const char* name, std::string* error = nullptr);  // starts em_… next to this program; it runs on its own
+// [U-596] how much a row of buttons (these widths, 4 px apart) must shrink to fit between x0 and x1 (1 = it fits as it is)
+[[nodiscard]] inline float fit_row(float x0, float x1, std::initializer_list<float> widths) {
+    float sum = 0;
+    for (const float w : widths) sum += w + 4;
+    return sum > 0 && x1 - x0 < sum ? std::max(0.5f, (x1 - x0) / sum) : 1.f;
+}
 
 // [U-529] what a maker asked for when it was left, when it runs inside the game's window
 struct ToolExit {
@@ -30,6 +38,8 @@ public:
     bool open(const char* title, int w, int h);
     void attach(SDL_Window* w, SDL_Renderer* r);  // [U-529] inside the window of the game: nothing of it is closed at the end
     [[nodiscard]] bool embedded() const { return embedded_; }
+    // [U-596] where a tool's top bar must end: the language button (and in the game the Back button) sit right of it
+    [[nodiscard]] float bar_end() const { return w - (embedded_ ? 290.f : 130.f); }
     void leave() { closing_ = true; }
     ToolExit exit;
     bool dirty = false;                  // unsaved work: Back asks a second click

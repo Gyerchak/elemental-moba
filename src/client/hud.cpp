@@ -10,6 +10,7 @@
 #include "client/item_browser.hpp"
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
+#include "client/skill_text.hpp"
 #include "game/match/layout.hpp"
 
 namespace em {
@@ -708,10 +709,14 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
 // ------------------------------------------------------------------ info panel of the clicked unit [U-161][U-205][U-238]
 // Hovering shows nothing; a left click selects; the panel sits top-left: main part → modifiers → items → stats.
 void GameView::draw_tooltip(NetClient& net, Ui& ui) {
-    (void)ui;
     const DrawUnit* du = nullptr;
     for (const DrawUnit& d : draw_)
         if (d.u.id == selected_) du = &d;
+    // [U-586] a selected champion's panel stays when it leaves my sight (as last seen), until another click / Esc
+    const DrawUnit last{selected_last_, 0, 0};
+    if (du && UnitKind(du->u.kind) == UnitKind::Champion) selected_last_ = du->u;
+    const bool unseen = !du && selected_ && selected_last_.id == selected_;
+    if (unseen) du = &last;
     if (!du) return;
     const auto& u = du->u;
     const UnitKind k = UnitKind(u.kind);
@@ -746,9 +751,14 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     rect(r_, x, y, w, h_main, ally ? Rgba{80, 150, 255} : u.team == 2 ? Rgba{220, 170, 70} : Rgba{230, 80, 70});
     if (k == UnitKind::Champion && u.champ >= 0) draw_icon(u.champ, x + 4, y + 4, 46, false);
     const float tx = x + (k == UnitKind::Champion ? 56 : 6);
-    text(r_, tx, y + 6, std::format("{}  {} {}", title, tr("lvl"), u.level), {255, 230, 150});
+    text(r_, tx, y + 6, fit_text(std::format("{}  {} {}", title, tr("lvl"), u.level), x + w - tx - 6), {255, 230, 150});
+    if (k == UnitKind::Champion && u.id != net.my_unit) {  // [U-586] their loadout at the side (stays until clicked off)
+        if (button(r_, ui, x + w - 84, y + 33, 78, 17, tr("Loadout"), loadout_shown_ == u.id)) loadout_shown_ = loadout_shown_ == u.id ? 0 : u.id;
+        if (hover(ui, x + w - 84, y + 33, 78, 17)) mouse_on_hud_ = true;
+    }
     draw_health_bar(tx, y + 22, w - (tx - x) - 8, 10, u.hp / 100, u.hp_max / 100, u.shield, u.shield_sub, ally ? Rgba{70, 160, 255} : Rgba{230, 60, 50}, true);
-    text(r_, tx, y + 36, std::format("{} / {}{}", u.hp / 100, u.hp_max / 100, u.shield ? std::format("  (+{})", u.shield) : ""), {220, 220, 230});
+    text(r_, tx, y + 36, unseen ? tr("out of sight (as last seen)") : std::format("{} / {}{}", u.hp / 100, u.hp_max / 100, u.shield ? std::format("  (+{})", u.shield) : ""),
+         unseen ? Rgba{150, 150, 165} : Rgba{220, 220, 230});
     y += h_main + 2;
     // modifiers [U-237][U-255]: sky → terrain → statuses, each with its name and what it does
     {
@@ -759,7 +769,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             for (ModView& m : env_modifiers(el, sky))
                 if (!m.minor) mods.push_back(std::move(m));
             const int cx = int(du->x) / kCellUnits, cy = int(du->y) / kCellUnits;
-            if (Grid::in_bounds(cx, cy))
+            if (!unseen && Grid::in_bounds(cx, cy))
                 for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
         }
         status_modifiers(u.status, mods);
@@ -815,6 +825,119 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     fill_rect(r_, x, y, lw, float(L.size()) * 12 + 8, {8, 8, 14, 225});
     for (std::size_t i = 0; i < L.size(); ++i) text(r_, x + 6, y + 5 + float(i) * 12, L[i], {225, 225, 235});
     info_bottom_ = y + float(L.size()) * 12 + 8;  // [U-430] the ally portraits go below this
+}
+
+// ------------------------------------------------------------------ [U-586] loadouts
+void GameView::draw_special_icons(const RosterEntry& e, float x, float y, float size) {
+    const SkillDef* list[] = {e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr,
+                              e.f >= 0 && e.f < int(specials().size()) ? &specials()[std::size_t(e.f)] : nullptr,
+                              e.g >= 0 && e.g < int(specials().size()) ? &specials()[std::size_t(e.g)] : nullptr};
+    const int slot[] = {int(Slot::Q), int(Slot::F), int(Slot::G)};
+    for (int i = 0; i < 3; ++i) {
+        const float ix = x + float(i) * (size + 6);
+        fill_rect(r_, ix - 1, y - 1, size + 2, size + 2, {10, 10, 16, 230});
+        if (const SkillDef* d = list[i]) {
+            if (SDL_Texture* ic = res_.skill_icon(d->name)) {
+                const SDL_FRect dst{ix, y, size, size};
+                SDL_RenderTexture(r_, ic, nullptr, &dst);
+            } else {
+                fill_circle(r_, ix + size / 2, y + size / 2, size * 0.35f, with_alpha(hex(element_colour(base_element(d->sub))), 210), 14);
+            }
+        }
+        text(r_, ix + 2, y + 2, kKeys[slot[i]], {255, 230, 120});  // the key it sits on
+    }
+}
+
+float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally) {
+    const Loadout& lo = e.loadout;
+    const KeystoneDef* ks = lo.keystone >= 0 ? &keystones()[std::size_t(lo.keystone)] : nullptr;
+    // the text first (the height comes from it), then the card
+    std::vector<std::pair<std::string, Rgba>> L;
+    if (ks && !compact)
+        for (const std::string& l : wrap_lines(std::string(ks->desc), w - 16)) L.push_back({l, {200, 200, 215}});
+    if (!compact) {
+        if (lo.tree >= 0) {
+            const SpecTree& t = spec_trees()[std::size_t(lo.tree)];
+            std::string nodes;
+            for (std::size_t i = 0; i < 3; ++i)
+                if (lo.nodes[i] >= 0) nodes += (nodes.empty() ? "" : ", ") + std::string(t.tiers[i][std::size_t(lo.nodes[i])].name);
+            L.push_back({std::format("{}: {}{}", tr("Tree"), t.name, nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
+        }
+        std::string sh;
+        for (std::size_t r = 0; r < 3; ++r)
+            if (lo.runes[r] >= 0) sh += (sh.empty() ? "" : ", ") + std::string(shards()[r][std::size_t(lo.runes[r])].name);
+        if (!sh.empty()) L.push_back({std::format("{}: {}", tr("Shards"), sh), {220, 220, 235}});
+        if (const int mp = mastery_points(lo); mp > 0)
+            L.push_back({std::format("{}: {} / {} / {}", tr("Masteries"), mastery_points_in_tree(lo, 0), mastery_points_in_tree(lo, 1), mastery_points_in_tree(lo, 2)), {220, 220, 235}});
+    }
+    const std::vector<std::string> gives = loadout_stat_lines(lo);
+    L.push_back({gives.empty() ? tr("No stat bonuses") : tr("Gives in total:"), {255, 220, 140}});
+    for (std::size_t i = 0; i < gives.size() && (!compact || i < 6); ++i) L.push_back({"  " + gives[i], {170, 230, 170}});
+    if (compact && gives.size() > 6) L.push_back({std::format("  +{} …", gives.size() - 6), {170, 230, 170}});
+    // classic runes: one icon per kind, with how many
+    std::vector<std::pair<std::string, int>> pics;
+    for (std::size_t sec = 0; sec < std::size_t(kClassicSections); ++sec)
+        for (std::size_t k = 0; k < std::size_t(kClassicKinds); ++k)
+            if (lo.classic[sec][k]) pics.push_back({std::string(classic_runes()[sec][k].name), lo.classic[sec][k]});
+    for (auto q : lo.quints)
+        if (q >= 0) pics.push_back({std::string(quints()[std::size_t(q)].name), 1});
+    const float pic = compact ? 20.f : 26.f, head = compact ? 0.f : 26.f, skills = compact ? 0.f : 34.f;
+    const int per_row = std::max(1, int((w - 12) / (pic + 4)));
+    const float rows = pics.empty() ? 0.f : float((int(pics.size()) + per_row - 1) / per_row) * (pic + 4) + 2;
+    const float h = 8 + head + skills + 18 + rows + float(L.size()) * 13 + 6;
+    fill_rect(r_, x, y, w, h, {10, 10, 18, 238});
+    rect(r_, x, y, w, h, ally ? Rgba{80, 150, 255} : Rgba{230, 80, 70});
+    float ly = y + 6;
+    if (!compact) {
+        draw_icon(e.champ, x + 6, ly, 22, false);
+        text(r_, x + 34, ly + 7, fit_text(std::format("{} - {}", e.name, champions()[std::size_t(std::max<int>(0, e.champ))].name), w - 40), {255, 230, 150});
+        ly += head;
+        draw_special_icons(e, x + 8, ly, 28);
+        ly += skills;
+    }
+    // the keystone: its picture if the pack has one, else a gold mark
+    const float kx = x + 8;
+    if (SDL_Texture* t = ks ? res_.texture(std::format("icons/keystones/{}.png", Resources::slug(ks->name))) : nullptr) {
+        const SDL_FRect d{kx, ly, 16, 16};
+        SDL_RenderTexture(r_, t, nullptr, &d);
+    } else {
+        fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
+    }
+    text(r_, kx + 22, ly + 4, fit_text(ks ? std::string(ks->name) : tr("no keystone"), w - 36), ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160});
+    ly += 18;
+    for (std::size_t i = 0; i < pics.size(); ++i) {
+        const float px = x + 6 + float(int(i) % per_row) * (pic + 4), py = ly + float(int(i) / per_row) * (pic + 4);
+        if (SDL_Texture* t = res_.texture(std::format("icons/runes/{}.png", Resources::slug(pics[i].first)))) {
+            const SDL_FRect d{px, py, pic, pic};
+            SDL_RenderTexture(r_, t, nullptr, &d);
+        } else {
+            fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});
+        }
+        if (pics[i].second > 1) {  // how many of this kind
+            const std::string n = std::to_string(pics[i].second);
+            fill_rect(r_, px + pic - text_w(n) - 2, py + pic - 9, text_w(n) + 2, 9, {0, 0, 0, 200});
+            text(r_, px + pic - text_w(n) - 1, py + pic - 9, n, {255, 255, 255});
+        }
+    }
+    ly += rows;
+    for (const auto& [l, c] : L) {
+        text(r_, x + 8, ly, fit_text(l, w - 14), c);
+        ly += 13;
+    }
+    return h;
+}
+
+void GameView::draw_loadout_side(NetClient& net, Ui& ui) {
+    if (!loadout_shown_) return;
+    const auto it = net.roster.find(loadout_shown_);
+    if (it == net.roster.end()) {
+        loadout_shown_ = 0;
+        return;
+    }
+    const float w = 300, x = view_.sw - 118 - 12 - w, y = 180;  // left of the enemy portraits
+    const float h = draw_loadout_card(it->second, x, y, w, false, it->second.team == net.my_team);
+    if (button(r_, ui, x + w - 24, y + 4, 20, 18, "x")) loadout_shown_ = 0;  // clicked off
+    if (hover(ui, x, y, w, h)) mouse_on_hud_ = true;
 }
 
 // ------------------------------------------------------------------ gold / XP pop-ups [U-159]

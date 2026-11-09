@@ -1005,7 +1005,7 @@ void GameView::draw_companions(NetClient& net, double now_s) {
         // [U-543] snapshots come less often than frames: it glides between them instead of hopping, and it is not fooled by still frames
         auto [sm, new_sm] = companion_smooth_.try_emplace(c.owner, std::pair<float, float>{float(c.x), float(c.y)});
         const float far2 = (float(c.x) - sm->second.first) * (float(c.x) - sm->second.first) + (float(c.y) - sm->second.second) * (float(c.y) - sm->second.second);
-        const float follow = far2 > 900.f * 900.f ? 1.f : std::min(1.f, float(frame_ms_) / 70.f);  // (a jump: at once)
+        const float follow = far2 > 900.f * 900.f ? 1.f : 1.f - float(std::exp(-frame_ms_ / 70.0));  // (a jump: at once) [U-597] the same at every frame rate
         sm->second.first += (float(c.x) - sm->second.first) * follow, sm->second.second += (float(c.y) - sm->second.second) * follow;
         const float wx = sm->second.first, wy = sm->second.second;
         const float sx = view_.sx(wx), gy = view_.sy(wy);
@@ -1107,9 +1107,9 @@ void GameView::draw_camp_timers(NetClient& net) {
 }
 
 void GameView::draw_pings(NetClient& net) {
-    const std::int64_t now_ms = net.cur.now_ms;
+    const double now_ms = std::max(double(net.cur.now_ms), (play_s_ + 0.1) * 1000.0);  // [U-597] the steady clock: the rings grow every frame
     for (const auto& p : net.cur.pings) {
-        const float age = float(now_ms - p.ms) / 1000.f;
+        const float age = float(now_ms - double(p.ms)) / 1000.f;
         if (age > 4.5f) continue;
         static constexpr Rgba kPingCol[] = {{120, 220, 255}, {255, 70, 70}, {255, 220, 60}, {90, 220, 120}, {255, 150, 60}, {200, 120, 255}};
         const Rgba c = kPingCol[std::min<int>(p.kind, 5)];

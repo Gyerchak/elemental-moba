@@ -204,7 +204,11 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     const int row = s.dirs > 1 ? ((dir % s.dirs) + s.dirs) % s.dirs : 0;
     const float size = s.ortho_m * kUnitsPerMetre * scale;  // the frame width on screen
     // [U-389] whole pixels: fractional positions made thin lines shimmer while moving / zoomed out
-    const SDL_FRect dst{std::round(sx - size * s.ax), std::round(sy - size * s.ay), std::round(size), std::round(size)};
+    // [U-608] whole pixels of the TARGET (a lower quality draws into a smaller picture); none under the turning camera, where the ground
+    // under a unit moves by fractions: a rounded picture jumped against it (shaking buildings) and its size popped by a pixel
+    const float px = pixel;
+    auto snap = [px](float v) { return px > 0 ? std::round(v / px) * px : v; };
+    const SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * s.ay), snap(size), snap(size)};
     if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 20'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
     auto frame_rect = [&](int fr) {

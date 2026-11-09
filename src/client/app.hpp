@@ -88,6 +88,8 @@ private:
     // returns the height used; rows wrap inside `w` (no button ever goes past x + w) [U-250]
     float draw_loadout_editor(float x, float y, Loadout& lo, bool editable, float w = 760);
     float pick_scroll_ = 0;
+    float grid_scroll_ = 0;  // [U-596] the champion grid scrolls on its own (it never runs under the pick panel)
+    float pick_panel_h_ = 250;  // [U-596] how tall the pick panel's content was (last frame): the grid gets the rest
     double autotest_select_t_ = -1;
     int filter_avatar_ = 0;        // champion select: 0 any, 1 Avatars, 2 Dark Avatars [U-07]
     int filter_origin_ = 0;        // champion select: 0 all, 1 built-in, 2 own champions [U-305]

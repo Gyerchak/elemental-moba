@@ -3216,3 +3216,6 @@ Map size (cells)=Rozmiar mapy (pola)
 Size=Rozmiar
 The map inside the frame is played; outside it is blocked deep water. Objects must stay inside the frame (the Check tab warns)=Gra toczy się wewnątrz ramki; na zewnątrz jest zablokowana głęboka woda. Obiekty muszą stać wewnątrz ramki (zakładka Sprawdź ostrzega)
 Something stands outside the playable square of the map=Coś stoi poza obszarem gry mapy
+out of sight (as last seen)=poza zasięgiem wzroku (jak widziany ostatnio)
+No stat bonuses=Brak premii do statystyk
+Hover a player: their loadout   ·   hold {}: everyone's=Najedź na gracza: jego zestaw   ·   przytrzymaj {}: zestawy wszystkich

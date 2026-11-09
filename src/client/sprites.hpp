@@ -55,6 +55,7 @@ public:
                      float scale, gfx::Rgba tint = {}, bool hold = false);
     static inline float tilt = 0;       // [U-508] degrees, for the next draw (tumbling in the air)
     static inline bool smooth = false;  // [U-501] blend each frame into the next (much smoother motion, any frame count)
+    static inline float pixel = 1.f;    // [U-608] one pixel of the target in drawing units (positions snap to it); 0 = no snapping (the turning camera)
 
 private:
     Resources* res_ = nullptr;

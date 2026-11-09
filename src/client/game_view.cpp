@@ -207,7 +207,7 @@ void GameView::reset() {
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
     auto_sent_ = false;
-    selected_ = 0;
+    selected_ = 0, selected_last_ = {}, loadout_shown_ = 0;  // [U-586]
     // a new match: sounds, banners and animation memory start over
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
     snd_recall_ = snd_welcome_ = snd_end_ = false;
@@ -941,23 +941,40 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // A late packet then never shows as a freeze-and-jump (the old way blended only the last two and waited).
     draw_.clear();
     my_team_ = net.my_team;
-    const double render_t = now_s - 0.1;  // [U-389] 2 snapshot intervals: one late packet never freezes the picture
+    // [U-608][U-597] the picture runs on a steady clock in the SERVER's time: the snapshots are placed by their own tick, not by when a
+    // packet happened to arrive (that jitter shook every moving unit and, with the camera on my champion, the whole map and its
+    // buildings). The clock follows the newest snapshot 0.1 s behind ([U-389] one late packet never freezes the picture) and keeps its
+    // pace between packets, so every rendered frame (240 Hz too) gets its own position.
+    {
+        const double newest = double(cur.now_ms) / 1000.0 + std::clamp(now_s - cur.arrived, 0.0, 0.25);
+        const double target = newest - 0.1, dt = std::clamp(frame_ms_, 0.0, 100.0) / 1000.0;
+        if (play_rate_ <= 0 || std::abs(target - play_s_) > 0.3) play_s_ = target, play_rate_ = 1;  // (start, a jump in a replay)
+        else {
+            play_s_ += dt * play_rate_;
+            const double err = target - play_s_;  // a gentle second-order follow: the pace (replay speed) and the place
+            play_rate_ = std::clamp(play_rate_ + err * 1.5 * dt, 0.05, 10.0);
+            play_s_ += err * 2.5 * dt;
+        }
+        ping_smooth_ += (net.ping_ms - ping_smooth_) * (1 - std::exp(-dt / 0.5));
+    }
+    const double render_t = play_s_;
     const NetClient::PosFrame* fa = nullptr;
     const NetClient::PosFrame* fb = nullptr;
     for (std::size_t i = 0; i + 1 < net.pos_hist.size(); ++i)
-        if (net.pos_hist[i].arrived <= render_t && render_t <= net.pos_hist[i + 1].arrived) fa = &net.pos_hist[i], fb = &net.pos_hist[i + 1];
-    if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().arrived ? &net.pos_hist.front() : &net.pos_hist.back();
-    const float alpha = fa && fb && fb->arrived > fa->arrived ? float(std::clamp((render_t - fa->arrived) / (fb->arrived - fa->arrived), 0.0, 1.0)) : 1.f;
-    for (const auto& u : cur.units) {
+        if (net.pos_hist[i].t <= render_t && render_t <= net.pos_hist[i + 1].t) fa = &net.pos_hist[i], fb = &net.pos_hist[i + 1];
+    if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().t ? &net.pos_hist.front() : &net.pos_hist.back();
+    const float alpha = fa && fb && fb->t > fa->t ? float(std::clamp((render_t - fa->t) / (fb->t - fa->t), 0.0, 1.0)) : 1.f;
+    for (net::NetUnit u : cur.units) {
         float x = float(u.x), y = float(u.y);
         if (fa && fb) {
             const auto ia = fa->pos.find(u.id), ib = fb->pos.find(u.id);
-            if (ia != fa->pos.end() && ib != fb->pos.end() && std::abs(ia->second.first - ib->second.first) < 400 &&
-                std::abs(ia->second.second - ib->second.second) < 400) {
-                x = float(ia->second.first) + float(ib->second.first - ia->second.first) * alpha;
-                y = float(ia->second.second) + float(ib->second.second - ia->second.second) * alpha;
+            if (ia != fa->pos.end() && ib != fb->pos.end() && std::abs(ia->second.x - ib->second.x) < 400 && std::abs(ia->second.y - ib->second.y) < 400) {
+                x = float(ia->second.x) + float(ib->second.x - ia->second.x) * alpha;
+                y = float(ia->second.y) + float(ib->second.y - ia->second.y) * alpha;
+                // [U-597] the step phase between the two snapshots too (it wraps): the walk pictures change every frame, not 64× a second
+                u.walk = std::uint16_t(ia->second.walk + int(std::lround(float(std::int16_t(std::uint16_t(ib->second.walk - ia->second.walk))) * alpha)));
             } else if (ib != fb->pos.end()) {
-                x = float(ib->second.first), y = float(ib->second.second);
+                x = float(ib->second.x), y = float(ib->second.y);
             }
         }
         // [X-02] my own champion is not shown in the past: it stands where the server says now, carried on by its speed for half the ping and a little
@@ -965,35 +982,46 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (u.id == net.my_unit && set_.predict_move && !net.spectator && u.alive && fa && fb) {
             float nx = float(u.x), ny = float(u.y);
             const auto ia = fa->pos.find(u.id), ib = fb->pos.find(u.id);
-            if (ia != fa->pos.end() && ib != fb->pos.end() && fb->arrived > fa->arrived) {
-                const double dt = fb->arrived - fa->arrived;
-                const float vx = float(double(ib->second.first - ia->second.first) / dt), vy = float(double(ib->second.second - ia->second.second) / dt);
-                const float ahead = float(std::min(0.12, std::max(0.0, now_s - cur.arrived) + net.ping_ms / 2000.0));
+            if (ia != fa->pos.end() && ib != fb->pos.end() && fb->t > fa->t) {
+                const double dt = fb->t - fa->t;
+                const float vx = float(double(ib->second.x - ia->second.x) / dt), vy = float(double(ib->second.y - ia->second.y) / dt);
+                // [U-608] how far past the newest snapshot "now" is, from the steady clock (the arrival time and the raw ping jumped)
+                const double since = std::max(0.0, render_t + 0.1 - double(cur.now_ms) / 1000.0);
+                const float ahead = float(std::min(0.12, since + ping_smooth_ / 2000.0));
                 nx += vx * ahead, ny += vy * ahead;
             }
             if (!pred_on_ || std::hypot(nx - pred_x_, ny - pred_y_) > 260.f) pred_x_ = nx, pred_y_ = ny, pred_on_ = true;
-            const float follow = std::min(1.f, float(frame_ms_) / 45.f);
+            const float follow = 1.f - float(std::exp(-frame_ms_ / 45.0));  // [U-597] the same melt at every frame rate
             pred_x_ += (nx - pred_x_) * follow, pred_y_ += (ny - pred_y_) * follow;
             x = pred_x_, y = pred_y_;
         }
         draw_.push_back({u, x, y});
     }
     // [U-389] effects + companions on the same delayed timeline as the units (they ran ahead of their casters)
-    auto lerp_map = [&](const auto& ma, const auto& mb, std::uint32_t id, std::int32_t& x, std::int32_t& y) {
-        const auto ia = ma.find(id), ib = mb.find(id);
-        if (ib == mb.end()) return;
-        if (ia == ma.end()) {
-            x = ib->second.first, y = ib->second.second;
-            return;
-        }
-        x = ia->second.first + std::int32_t(float(ib->second.first - ia->second.first) * alpha);
-        y = ia->second.second + std::int32_t(float(ib->second.second - ia->second.second) * alpha);
-    };
+    auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
     fx_draw_ = cur.fx;
     comp_draw_ = cur.companions;
     if (fa && fb) {
-        for (auto& f : fx_draw_) lerp_map(fa->fx, fb->fx, f.id, f.x, f.y);
-        for (auto& c : comp_draw_) lerp_map(fa->comp, fb->comp, c.owner, c.x, c.y);
+        for (auto& f : fx_draw_) {  // [U-597] place, size, turn and life of each effect glide every frame (its shape grew in 64 Hz steps)
+            const auto ia = fa->fx.find(f.id), ib = fb->fx.find(f.id);
+            if (ib == fb->fx.end()) continue;
+            const net::NetFx& b = ib->second;
+            if (ia == fa->fx.end()) {
+                f.x = b.x, f.y = b.y;
+                continue;
+            }
+            const net::NetFx& a = ia->second;
+            f.x = mix(a.x, b.x), f.y = mix(a.y, b.y), f.radius = mix(a.radius, b.radius), f.width = mix(a.width, b.width), f.length = mix(a.length, b.length);
+            f.inner = mix(a.inner, b.inner), f.life = mix(a.life, b.life);
+            const float dx = float(mix(a.dx, b.dx)), dy = float(mix(a.dy, b.dy)), n = std::hypot(dx, dy), nb = std::hypot(float(b.dx), float(b.dy));
+            if (n > 1.f) f.dx = std::int16_t(std::lround(dx / n * nb)), f.dy = std::int16_t(std::lround(dy / n * nb));
+        }
+        for (auto& c : comp_draw_) {
+            const auto ia = fa->comp.find(c.owner), ib = fb->comp.find(c.owner);
+            if (ib == fb->comp.end()) continue;
+            if (ia == fa->comp.end()) c.x = ib->second.first, c.y = ib->second.second;
+            else c.x = mix(ia->second.first, ib->second.first), c.y = mix(ia->second.second, ib->second.second);
+        }
     }
     if (!auto_sent_) {  // [U-158] my autoattack setting → server, once per match
         net.send_cmd({.kind = CmdKind::SetAutoAttack, .slot = std::uint8_t(set_.auto_attack)});
@@ -1004,7 +1032,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         hint(net.notice);
     }
     const std::int64_t now_ms = cur.now_ms + std::int64_t((now_s - cur.arrived) * 1000);
-    local_tick_ = std::uint32_t(cur.tick + std::uint64_t(std::max(0.0, now_s - cur.arrived) * net.tick_hz));
+    local_tick_ = std::uint32_t(std::max(double(cur.tick), (render_t + 0.1) * double(net.tick_hz)));  // [U-597] on the steady clock (no arrival jitter)
     // camera [U-174] my base is always bottom-left; [U-175] tilted (game) or top-down (debug) view
     view_.flip = net.my_team == 1 && (set_.map_side == 1 || (set_.map_side == 0 && cur_map().turn_for_team));  // [U-532]
     view_.gy = set_.tilted() ? 0.78f : 1.f;
@@ -1012,6 +1040,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     const DrawUnit* mine = nullptr;
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) mine = &d;
+    if (view_.cx == cam_snap_x_ && view_.cy == cam_snap_y_) view_.cx = cam_exact_x_, view_.cy = cam_exact_y_;  // [U-608] (unless moved since)
     if (mine && !cam_started_) {
         view_.cx = mine->x;
         view_.cy = mine->y;
@@ -1072,6 +1101,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
     }
+    // [U-608] the flat camera stands on whole pixels of the target: the ground (drawn by fractions) and the pictures on it (rounded to
+    // pixels) move together. Before, as the camera slid after my champion, each building jumped by a pixel against the ground under it.
+    Sprites::pixel = cam3d_.on ? 0.f : post_on && rscale < 1.f ? 1.f / rscale : 1.f;
+    if (!cam3d_.on) {
+        const float px = Sprites::pixel;
+        cam_exact_x_ = view_.cx, cam_exact_y_ = view_.cy;
+        const float ox = std::round((view_.sw / 2 - view_.fx(view_.cx) * view_.zoom) / px) * px;
+        const float oy = std::round((view_.sh / 2 - view_.fx(view_.cy) * view_.zoom * view_.gy) / px) * px;
+        view_.cx = view_.fx((view_.sw / 2 - ox) / view_.zoom), view_.cy = view_.fx((view_.sh / 2 - oy) / (view_.zoom * view_.gy));
+        cam_snap_x_ = view_.cx, cam_snap_y_ = view_.cy;
+    }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
     if (cam3d_.on) draw_3d(net, now_s, ui);
@@ -1090,6 +1130,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (set_.fx_sharpen) pp.sharpen = 0.3f;
         post_.end(pp);
     }
+    Sprites::pixel = 1.f;  // [U-608] (the panels draw on the window's own pixels)
     gfx::flush_text(r_);
     play_sounds(net);
     if (!cam3d_.on) draw_indicator(net);  // ([U-552] it lies on the ground there, already drawn)
@@ -1756,6 +1797,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     if (champs_only()) text(r_, ui.mx + 14, ui.my + 26, "CHAMPIONS ONLY", {255, 120, 120});
     draw_portraits(net, ui);
     draw_tooltip(net, ui);
+    draw_loadout_side(net, ui);  // [U-586]
     if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click", {255, 200, 200});
     if (last_frame_ - hint_t_ < 2.5) {
         const float hs = W < 1400 ? 1.5f : 2.f;  // [U-389] never under the minimap / chat

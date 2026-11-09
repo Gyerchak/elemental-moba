@@ -253,14 +253,6 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
 }
 
 void Window::end() {
-    // EM_TOOL_SHOT=<file.bmp>: a picture of the window after a moment, then quit (to check a tool without a person)
-    if (const char* shot = SDL_getenv("EM_TOOL_SHOT"); shot && ++frames_ == 30) {
-        if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
-            SDL_SaveBMP(s, shot);
-            SDL_DestroySurface(s);
-        }
-        closing_ = true;
-    }
     if (embedded_) {  // [U-529] the way back to the menu of the game
         SDL_SetRenderClipRect(ren_, nullptr);
         if (back_armed_ > 0) --back_armed_;
@@ -268,6 +260,14 @@ void Window::end() {
             if (!dirty || back_armed_ > 0) closing_ = true;
             else back_armed_ = 240;
         }
+    }
+    // EM_TOOL_SHOT=<file.bmp>: a picture of the window after a moment, then quit (to check a tool without a person; [U-596] with the Back button)
+    if (const char* shot = SDL_getenv("EM_TOOL_SHOT"); shot && ++frames_ == 30) {
+        if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+            SDL_SaveBMP(s, shot);
+            SDL_DestroySurface(s);
+        }
+        closing_ = true;
     }
     gfx::end_frame_text();
     SDL_RenderPresent(ren_);

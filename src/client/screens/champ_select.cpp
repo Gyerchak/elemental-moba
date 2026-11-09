@@ -192,7 +192,10 @@ void App::champ_select() {
     // ---- header
     const std::string title = banning ? tr("BAN PHASE — choose a champion to ban") : tr("CHOOSE YOUR CHAMPION");
     text(ren_, W / 2 - text_w(title, 2.5f) / 2, 12, title, banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, 2.5f);
-    text(ren_, W / 2 - text_w(net_.server_name) / 2, 40, std::format("{} — {}", net_.server_name, net_.server_motd), {160, 160, 180});
+    {  // [U-596] centred as a whole, never wider than the middle
+        const std::string sub = fit_text(std::format("{} — {}", net_.server_name, net_.server_motd), W - 580);
+        text(ren_, W / 2 - text_w(sub) / 2, 40, sub, {160, 160, 180});
+    }
 
     // [U-276] the pick timer of the server
     if (net_.lobby_timer_s > 0) {
@@ -245,28 +248,30 @@ void App::champ_select() {
     text_field(ren_, ui_, 50, gx, y + 12, 220, search_, tr("Search"));
     // filter buttons wrap inside the middle column (never under the team lists) [U-250]
     float fx = gx + 230, fy = y + 12;
-    auto spot = [&](float bw) {
-        if (fx + bw > gx + gw && fx > gx) fx = gx, fy += 30;
+    // [U-596] each filter button as wide as its word (fixed widths wrapped into six rows at 1280 × 720), all the same height
+    auto filter = [&](const std::string& label, bool on) {
+        const float bw = std::max(46.f, text_w(label) + 18);
+        if (fx + bw > gx + gw && fx > gx) fx = gx, fy += 28;
         const float at = fx;
         fx += bw + 4;
-        return at;
+        return button(ren_, ui_, at, fy, bw, 24, label, on);
     };
-    if (button(ren_, ui_, spot(60), fy, 60, 26, tr("All"), filter_role_ < 0)) filter_role_ = -1;
+    if (filter(tr("All"), filter_role_ < 0)) filter_role_ = -1;
     for (int r = 0; r <= int(Role::Support); ++r)
-        if (button(ren_, ui_, spot(86), fy, 86, 26, tr(role_name(Role(r))), filter_role_ == r)) filter_role_ = filter_role_ == r ? -1 : r;
+        if (filter(tr(role_name(Role(r))), filter_role_ == r)) filter_role_ = filter_role_ == r ? -1 : r;
     static const char* kEl[] = {"Water", "Earth", "Fire", "Air", "Non-bender"};
     for (int e = 0; e < 5; ++e)
-        if (button(ren_, ui_, spot(100), fy, 100, 24, tr(kEl[e]), filter_element_ == e)) filter_element_ = filter_element_ == e ? -1 : e;
-    if (button(ren_, ui_, spot(110), fy, 110, 24, tr("Non-mages"), filter_non_mage_)) filter_non_mage_ = !filter_non_mage_;
-    if (button(ren_, ui_, spot(110), fy, 110, 24, tr("Favourites"), filter_fav_)) filter_fav_ = !filter_fav_;
+        if (filter(tr(kEl[e]), filter_element_ == e)) filter_element_ = filter_element_ == e ? -1 : e;
+    if (filter(tr("Non-mages"), filter_non_mage_)) filter_non_mage_ = !filter_non_mage_;
+    if (filter(tr("Favourites"), filter_fav_)) filter_fav_ = !filter_fav_;
     // [U-07][U-279] Avatars / Dark Avatars (they still count for their native element in the element filters)
-    if (button(ren_, ui_, spot(100), fy, 100, 24, tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
-    if (button(ren_, ui_, spot(120), fy, 120, 24, tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
+    if (filter(tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
+    if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
     // [U-305] built-in / own champions, apart from the other filters (a gap before them)
     fx += 12;
-    if (button(ren_, ui_, spot(90), fy, 90, 24, tr("Built-in"), filter_origin_ == 1)) filter_origin_ = filter_origin_ == 1 ? 0 : 1;
-    if (button(ren_, ui_, spot(140), fy, 140, 24, std::format("{} ({})", tr("Own champions"), int(roster.size()) - builtin_champion_count()),
-               filter_origin_ == 2)) filter_origin_ = filter_origin_ == 2 ? 0 : 2;
+    if (filter(tr("Built-in"), filter_origin_ == 1)) filter_origin_ = filter_origin_ == 1 ? 0 : 1;
+    if (filter(std::format("{} ({})", tr("Own champions"), int(roster.size()) - builtin_champion_count()), filter_origin_ == 2))
+        filter_origin_ = filter_origin_ == 2 ? 0 : 2;
     y = fy + 34;
 
     // ---- the grid, alphabetical
@@ -285,12 +290,24 @@ void App::champ_select() {
         list.push_back(i);
     }
     std::ranges::sort(list, {}, [&](int i) { return roster[std::size_t(i)].name; });
-    const float cell = 76;
+    const float cell = 76, row_h = cell + 26;  // [U-596] room for a name on two lines
     const int cols = std::max(1, int(gw / cell));
+    // [U-596] the grid has its own place: down to the pick panel (which keeps up to ~250 px for itself), clipped, scrolled by the wheel
+    const float grid_rows = float((int(list.size()) + cols - 1) / cols);
+    const bool panel = pick_champ_ >= 0 && !banning;
+    const float grid_bot = std::max(y + row_h, std::min(y + grid_rows * row_h, panel ? H - 52 - std::min({pick_panel_h_, 250.f, H * 0.36f}) : H - 52));
+    const bool over_grid = hover(ui_, gx, y, gw, grid_bot - y);
+    if (over_grid) grid_scroll_ -= ui_.wheel * 50;
+    grid_scroll_ = std::clamp(grid_scroll_, 0.f, std::max(0.f, grid_rows * row_h - (grid_bot - y)));
+    const SDL_Rect gclip{int(gx - 3), int(y - 3), int(gw + 3), int(grid_bot - y + 3)};
+    SDL_SetRenderClipRect(ren_, &gclip);
+    const bool grid_click = ui_.clicked, grid_rclick = ui_.rclicked;
+    if (!over_grid) ui_.clicked = ui_.rclicked = false;  // (icons scrolled out of the place are not clickable)
     for (std::size_t k = 0; k < list.size(); ++k) {
         const int i = list[k];
         const ChampionDef& c = roster[std::size_t(i)];
-        const float cx = gx + float(int(k) % cols) * cell, cy = y + float(int(k) / cols) * (cell + 14);
+        const float cx = gx + float(int(k) % cols) * cell, cy = y + float(int(k) / cols) * row_h - grid_scroll_;
+        if (cy + row_h < y || cy > grid_bot) continue;
         bool taken = false, banned = false;
         for (const auto& s : net_.lobby) {
             if (s.id != net_.my_id && s.champ == i) taken = true;
@@ -306,7 +323,9 @@ void App::champ_select() {
         if (pick_champ_ == i || ban_pick_ == i) rect(ren_, cx - 2, cy - 2, 72, 72, banning ? Rgba{255, 90, 90} : Rgba{255, 220, 120});
         if (set_.prefs(c.name).favourite) text(ren_, cx + 56, cy + 2, "*", {255, 230, 90}, 2);
         if (banned) text(ren_, cx + 6, cy + 30, tr("BANNED"), {255, 90, 90});
-        text(ren_, cx, cy + 70, fit_text(std::string(c.name), cell - 4), {200, 200, 210});
+        const std::vector<std::string> nm = wrap_lines(std::string(c.name), cell - 6);  // [U-596] the whole name (two lines at most)
+        for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
+            text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
@@ -325,7 +344,14 @@ void App::champ_select() {
             }
         }
     }
-    if (banning && button(ren_, ui_, gx, H - 300, 220, 34, tr("Ban this champion"), false, ban_pick_ >= 0)) net_.send_ban(ban_pick_);
+    SDL_SetRenderClipRect(ren_, nullptr);
+    if (!over_grid) ui_.clicked = grid_click, ui_.rclicked = grid_rclick;
+    if (grid_rows * row_h > grid_bot - y) {  // scroll bar
+        const float vis = (grid_bot - y) / (grid_rows * row_h);
+        fill_rect(ren_, gx + gw - 5, y, 4, grid_bot - y, {40, 40, 55, 255});
+        fill_rect(ren_, gx + gw - 5, y + (grid_bot - y) * (grid_scroll_ / (grid_rows * row_h)), 4, (grid_bot - y) * vis, {200, 180, 120, 255});
+    }
+    if (banning && button(ren_, ui_, gx, H - 48, 220, 34, tr("Ban this champion"), false, ban_pick_ >= 0)) net_.send_ban(ban_pick_);
 
     // ---- my picks: Q option [U-11], specials F/G [U-71], skin [U-197], loadout [U-177][U-178]
     // The panel sits under the grid in the middle column. Rows wrap; if it is still taller than the space,
@@ -365,9 +391,10 @@ void App::champ_select() {
         SDL_SetRenderClipRect(ren_, nullptr);
     }
     // it scrolls with the mouse wheel and is clipped to its area → nothing ever leaves the screen [U-250].
-    const float grid_rows = float((int(list.size()) + cols - 1) / cols);
-    const float px0 = gx, pw = gw, ptop = std::min(y + grid_rows * (cell + 14) + 8, H - 260), pbot = H - 52;
-    if (pick_champ_ >= 0 && !banning) {
+    const float px0 = gx, pw = gw, ptop = grid_bot + 10, pbot = H - 52;
+    if (panel) {
+        fill_rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {10, 12, 20, 215});  // [U-596] a panel of its own, readable over the art
+        rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {90, 90, 110, 200});
         const bool in_panel = hover(ui_, px0, ptop, pw, pbot - ptop);
         if (in_panel) pick_scroll_ = std::max(0.f, pick_scroll_ - ui_.wheel * 40);
         // clicks outside the panel must not reach buttons scrolled out of view
@@ -446,6 +473,7 @@ void App::champ_select() {
         (void)pw;  // (the editor is an overlay now [U-432])
         // how far it can scroll
         const float content = py + pick_scroll_ - ptop;
+        pick_panel_h_ = content + 12;
         pick_scroll_ = std::clamp(pick_scroll_, 0.f, std::max(0.f, content - (pbot - ptop)));
         SDL_SetRenderClipRect(ren_, nullptr);
         if (content > pbot - ptop) {  // scroll bar
@@ -505,8 +533,15 @@ void App::champ_select() {
                 }
             }
         }
-        text(ren_, bx, H - 314, fit_text(std::string(md.desc), 250), {150, 160, 180});
-        text(ren_, bx, H - 300, fit_text(tr(kGameModeDescs[std::min<int>(net_.queue_mode ? queue_rules_ : net_.mode, 2)]), 250), {150, 160, 180});
+        {  // [U-596] the map and the mode in words, wrapped (two lines each), just above their buttons
+            std::vector<std::string> d = wrap_lines(std::string(md.desc), 250);
+            d.resize(std::min<std::size_t>(d.size(), 2));
+            std::vector<std::string> m = wrap_lines(tr(kGameModeDescs[std::min<int>(net_.queue_mode ? queue_rules_ : net_.mode, 2)]), 250);
+            m.resize(std::min<std::size_t>(m.size(), 2));
+            float dy = H - 286 - float(d.size() + m.size()) * 13;
+            for (const std::string& l : d) text(ren_, bx, dy, fit_text(l, 250), {170, 180, 200}), dy += 13;
+            for (const std::string& l : m) text(ren_, bx, dy, fit_text(l, 250), {150, 160, 180}), dy += 13;
+        }
         // [U-422] invite: a join link to the clipboard (paste it into Multiplayer → Direct connect)
         if (button(ren_, ui_, bx, H - 186, 120, 30, tr("Invite"))) {
             const bool mine = server_ != nullptr;  // [U-537] my own game: the public address, when there is one
@@ -514,7 +549,7 @@ void App::champ_select() {
             SDL_SetClipboardText(link.c_str());
             status_ = std::format("{} {}", tr("copied:"), link);
         }
-        if (!status_.empty()) text(ren_, 290, H - 20, fit_text(status_, W - 580), {200, 220, 160});
+        if (!status_.empty()) text(ren_, 520, H - 20, fit_text(status_, W - 810), {200, 220, 160});  // ([U-596] beside the ban button)
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
@@ -542,7 +577,7 @@ void App::champ_select() {
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (show_loadout_) {
-        const float ox = 270, oy = 70, ow = W - 540, oh = H - 150;
+        const float ox = W < 1500 ? 16 : 270, oy = 70, ow = W - 2 * ox, oh = H - 150;  // [U-596] the whole width on a small screen
         fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 245});
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
         text(ren_, ox, oy - 24, tr("Loadout for this match (your saved setups stay as they are)"), {255, 220, 140});
