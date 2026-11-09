@@ -275,6 +275,7 @@ void Server::send_snapshot(Player& p) {
             n.vcol = v.colour, n.vfill = v.fill, n.vglow = v.glow, n.vtrail = v.trail, n.vflash = v.flash, n.vpart = v.particles, n.vmark_ms = v.mark_ms;
             n.sfrom = e.def->sweet_from;  // [U-510]
             n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
+            n.vpad = std::uint8_t(std::int8_t(std::clamp(e.def->twist / 3, -120, 120)));  // [U-561] the ground turns: degrees a second / 3
             if (e.geo == std::uint8_t(Geo::Custom)) {
                 NetFxPoly fp{};
                 fp.id = e.id, fp.n = e.def->npoly;

@@ -574,6 +574,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "dent") ok = num(sk.dent, 0, 2);  // [U-352]
             else if (f == "surf") ok = num(sk.surf, 0, 1);  // [U-556]
             else if (f == "follow") ok = num(sk.follow, 0, 1);
+            else if (f == "twist") ok = num(sk.twist, -360, 360);  // [U-561]
+            else if (f == "twist_in") ok = num(sk.twist_in, 0, 400);
             else if (f == "pin_ms") ok = num(sk.pin_ms, 0, 8'000);
             else if (f == "cc_sweet_only") ok = num(sk.cc_sweet_only, 0, 1);  // [U-539]
             else if (f == "heat") ok = num(sk.heat, 0, 9);                // [U-523]

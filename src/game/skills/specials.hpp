@@ -128,6 +128,10 @@ constexpr SpecialRow kSpecialRows[] = {
                       .desc = "Travel under the ground: cannot be seen or hit on the way, passes walls", .needs = kNeedEarth, .burrow = true}},
     {Element::Earth, {.name = "Sinkhole", .kind = K::Pillar, .sub = S::Earth, .range = 650, .radius = 130, .cast_ms = 300, .cd_ms = 24'000, .cost = 45, .dur_ms = 3'000,
                       .desc = "The ground sinks: the middle is too deep to walk out of without a mobility skill", .dent = 2}},
+    // [U-561] from the video: the ground twists round like a millstone
+    {Element::Earth, {.name = "Ground Twist", .kind = K::Field, .sub = S::Earth, .dmg = 18, .dmg_rank = 7, .ep = 10, .range = 650, .radius = 230, .cast_ms = 350, .cd_ms = 20'000, .cost = 50,
+                      .dur_ms = 3'000, .tick_ms = 500, .cc = C::Slow, .cc_ms = 600, .cc_val = 20,
+                      .desc = "The ground turns like a millstone: enemies on it are carried round and drawn to the middle", .twist = 75, .twist_in = 45}},
     // [U-556] from the video: glide on your own ice, a ring at the feet, crystals, a burst of foam
     {Element::Water, {.name = "Ice Surf", .kind = K::IcePath, .sub = S::Ice, .radius = 90, .cast_ms = 0, .cd_ms = 18'000, .cost = 30, .dur_ms = 5'000,
                       .desc = "Glide on a road of ice you make as you go: faster, you slide when you stop; others slide on it too; it crosses water", .surf = true}},

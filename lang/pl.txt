@@ -3161,3 +3161,5 @@ soft=miękki
 Rhino-Lizard=Nosorożcojaszczur
 Running Lizard=Jaszczur biegacz
 Deer-Cat=Kotojeleń
+Ground Twist=Skręt ziemi
+The ground turns like a millstone: enemies on it are carried round and drawn to the middle=Ziemia obraca się jak żarna: wrogowie na niej są obracani i wciągani do środka

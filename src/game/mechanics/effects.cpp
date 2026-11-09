@@ -246,6 +246,23 @@ void World::step_effects() {
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster
         if (e.def && e.def->follow && !e.dead)
             if (const Unit* o = find(e.owner); o && o->alive) e.x = o->x, e.y = o->y;
+    for (const Effect& e : fx) {  // [U-561] twisting ground: enemies standing on it are carried round its middle and drawn in
+        if (e.dead || !e.def || e.def->twist == 0 || now_ms < e.arm_ms) continue;
+        const std::int64_t turn = std::int64_t(e.def->twist) * 1144 / cfg.tick_hz;  // radians a tick, Q16 (π / 180 · 65 536 ≈ 1144)
+        const std::int64_t in = std::int64_t(e.def->twist_in) * kSub / cfg.tick_hz;
+        const std::int64_t R = std::int64_t(e.radius) * kSub;
+        for (Unit& u : units) {
+            if (!u.alive || u.team == e.team || u.is_structure() || u.kind == UnitKind::Boss || u.st.has(StatusKind::DebuffImmune)) continue;
+            const std::int64_t dx = std::int64_t(u.x) - e.x, dy = std::int64_t(u.y) - e.y;
+            const std::int64_t d = isqrt(dx * dx + dy * dy);
+            if (d == 0 || d > R) continue;
+            std::int64_t nx = dx - dy * turn / 65'536, ny = dy + dx * turn / 65'536;
+            const std::int64_t l = std::max<std::int64_t>(1, isqrt(nx * nx + ny * ny)), nd = std::max<std::int64_t>(0, d - in);
+            nx = nx * nd / l, ny = ny * nd / l;
+            const std::int32_t tx = std::int32_t(e.x + nx), ty = std::int32_t(e.y + ny);
+            if (walkable_at(u, tx, ty)) u.x = tx, u.y = ty;
+        }
+    }
     fx.reserve(fx.size() + 256);  // scorch() / glow may add effects while we hold references
     const std::size_t n = fx.size();  // effects spawned this tick start next tick
     for (std::size_t i = 0; i < n; ++i) {

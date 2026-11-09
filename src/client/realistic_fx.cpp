@@ -279,8 +279,9 @@ void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
         } else {
             const int n = std::clamp(int(R / 16), 5, 14);
             const float rise = std::clamp(age * 6.f, 0.f, 1.f);
+            const float turn = float(std::int8_t(f.vpad)) * 3.f * 0.0174533f * age;  // [U-561] the rocks go round with the ground
             for (int i = 0; i < n; ++i) {
-                const float a = rnd01(seed, std::uint32_t(i)) * kTau, d = R * 0.8f * std::sqrt(rnd01(seed, std::uint32_t(i + 40)));
+                const float a = rnd01(seed, std::uint32_t(i)) * kTau + turn, d = R * 0.8f * std::sqrt(rnd01(seed, std::uint32_t(i + 40)));
                 const float h = (24 + rnd01(seed, std::uint32_t(i + 80)) * R * 0.7f) * rise * fade;
                 if (h > 3) real_shard(x + std::cos(a) * d, y + std::sin(a) * d, h, 10 + R * 0.08f, std::cos(a) * h * 0.25f, std::sin(a) * h * 0.25f, lit, dark, edge);
             }

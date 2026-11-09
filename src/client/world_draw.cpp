@@ -1285,6 +1285,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 f.x = std::int32_t(view_.cx + (float(a) - 3.5f) * 250), f.y = std::int32_t(view_.cy + (float(b) - 1.5f) * 250);
                 f.radius = b == 1 ? 26 : 95, f.width = 52, f.length = 300, f.dx = 32'000, f.dy = 0, f.armed = true, f.life = 90, f.vchamp = -1;
                 f.geo = b == 3 ? std::uint8_t(Geo::Ring) : std::uint8_t(Geo::Auto), f.inner = b == 3 ? 50 : 0;
+                if (kS[a] == SubElement::Earth && b == 2) f.vpad = 25;  // [U-561] Ground Twist in the sheet
                 fx_draw_.push_back(f);
             }
     }
@@ -1332,6 +1333,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         }
         const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
         draw_fx_look(f, s, std::uint32_t(col.r) << 16 | std::uint32_t(col.g) << 8 | col.b, now_s);  // [U-459] glow / trail / sparks: under the body
+        if (f.vpad && k == FxKind::Field && !set_.dev_mode) draw_twist(f, now_s);  // [U-561]
         if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
             if (!ground_pass_) draw_real(f, col, now_s);  // ([U-552] the turning camera draws them standing, later)
             if (f.spct > 0 && set_.show_hitboxes_real)

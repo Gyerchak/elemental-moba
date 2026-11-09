@@ -77,6 +77,34 @@ void band(SDL_Renderer* r, const SDL_FPoint* p, const float* w, int n, Rgba c, f
 }
 }  // namespace
 
+// [U-561] the ground turns: spiral cracks and a rim of broken earth that go round with it
+void GameView::draw_twist(const net::NetFx& f, double now_s) {
+    auto [bi, fresh] = fx_born_.try_emplace(f.id, now_s);
+    const float age = float(now_s - bi->second);
+    const float x = float(f.x), y = float(f.y), R = float(std::max<int>(f.radius, 12));
+    const float turn = float(std::int8_t(f.vpad)) * 3.f * 0.0174533f * age;
+    const WorldPt c = world_pt(x, y, 0);
+    if (!c.ok) return;
+    fill_ellipse(r_, c.x, c.y, R * c.s, R * c.s * c.flat, {150, 116, 80, 150}, 40);
+    ellipse(r_, c.x, c.y, R * c.s, R * c.s * c.flat, {60, 42, 28, 230}, 40);
+    for (int arm = 0; arm < 5; ++arm) {
+        WorldPt last = c;
+        for (int i = 1; i <= 14; ++i) {
+            const float q = float(i) / 14, a = turn + float(arm) / 5 * kTau + q * 2.4f;
+            const WorldPt p = world_pt(x + std::cos(a) * R * q, y + std::sin(a) * R * q, 0);
+            if (!p.ok) break;
+            for (int w = -1; w <= 1; ++w) line(r_, last.x + float(w), last.y, p.x + float(w), p.y, {50, 36, 24, 240});
+            line(r_, last.x, last.y + 2, p.x, p.y + 2, {214, 184, 140, 200});
+            last = p;
+        }
+    }
+    for (int i = 0; i < 18; ++i) {  // the rim: lumps of earth carried round
+        const float a = turn + float(i) / 18 * kTau;
+        const WorldPt p = world_pt(x + std::cos(a) * R * 0.97f, y + std::sin(a) * R * 0.97f, 0);
+        if (p.ok) fill_ellipse(r_, p.x, p.y, 6 * p.s + 1, 4 * p.s * p.flat + 1, {96, 72, 50, 220}, 8);
+    }
+}
+
 // What the top level looks like: Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"), drawn without one.
 bool GameView::drawn_fx() {
     if (set_.fx_style == 1) return true;
@@ -406,8 +434,9 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
             }
             struct S { float x, y, h, w, depth; float lx, ly; };
             std::array<S, 12> sh{};
+            const float turn = float(std::int8_t(f.vpad)) * 3.f * 0.0174533f * age;  // [U-561] the ground turns: the rocks go round with it
             for (int i = 0; i < n; ++i) {
-                const float a = rnd01(seed, std::uint32_t(i)) * kTau, d = R * 0.78f * std::sqrt(rnd01(seed, std::uint32_t(i + 40)));
+                const float a = rnd01(seed, std::uint32_t(i)) * kTau + turn, d = R * 0.78f * std::sqrt(rnd01(seed, std::uint32_t(i + 40)));
                 const float h = (40 + rnd01(seed, std::uint32_t(i + 80)) * R * 0.8f) * rise * fade;
                 sh[std::size_t(i)] = {x + std::cos(a) * d, y + std::sin(a) * d, h, 15 + R * 0.12f, P(x + std::cos(a) * d, y + std::sin(a) * d, 0).y, std::cos(a) * h * 0.22f, std::sin(a) * h * 0.22f};
             }
