@@ -73,9 +73,7 @@ void World::step_tethers() {
         if (t.until_ms > now_ms) return false;
         Unit* d = find(t.dst);
         if (d && d->alive && dist2(d->ux(), d->uy(), t.ax, t.ay) <= std::int64_t(t.radius) * t.radius) {
-            const std::int32_t far = std::int32_t(isqrt(dist2(d->ux(), d->uy(), t.ax, t.ay)));
-            if (far > 0 && t.pull > 0)  // a push away from the mirrored point = a pull to the anchor
-                knock(*d, 2 * d->ux() - t.ax, 2 * d->uy() - t.ay, std::min(far, t.pull), t.src);
+            pull_toward(*d, t.ax, t.ay, t.pull, 0, t.def ? t.def->grapple_speed : 1'600, t.src);  // [U-600]
             if (Unit* s = find(t.src); s && t.dmg > 0) deal_damage(s, *d, t.dmg, t.sub, t.physical, false);
             if (t.def && t.def->cc2 != StatusKind::Count && d->alive)
                 if (const Unit* s = find(t.src)) apply_cc(s->stats, t.src, *d, t.def->cc2, t.def->cc2_ms, 0, t.def->sub);
@@ -101,6 +99,10 @@ void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int3
     // [U-368] a displacement is crowd control too: it holds the unit (distance / knock speed); tenacity does not shorten it
     const std::int32_t ms = std::max<std::int32_t>(100, std::max(moved, 8) * 1000 / kKnockSpeed);
     dst.st.add(StatusKind::Stun, now_ms + ms, 0, src_id);
+    note_displaced(dst, src_id, ms);
+}
+
+void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
     if (dst.kind == UnitKind::Champion) {
         const Unit* src = find(src_id);
         TakenHit h{now_ms, src_id, dmg_tag_, 0, 0, 0, false};

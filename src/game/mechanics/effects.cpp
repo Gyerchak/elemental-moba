@@ -176,6 +176,12 @@ void World::effect_hits(Effect& e) {
         if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0))
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
         if (e.knock && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock, e.owner);
+        if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
+            if (e.def->pull_to == 1 && owner)
+                pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
+            else if (e.def->pull_to == 2)
+                pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
+        }
         // [X-58] lightning chains through the connected shallow water the target stands in
         if (e.sub == SubElement::Lightning) {
             const int cx = o.ux() / kCellUnits, cy = o.uy() / kCellUnits;

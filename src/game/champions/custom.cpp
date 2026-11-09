@@ -156,6 +156,12 @@ const std::vector<SkillDef>& skill_templates() {
         add("@charm", "The target walks to you", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 850, s.width = 80, s.speed = 1'500, s.cc = StatusKind::Charm, s.cc_ms = 1'400, s.arcane = true; });
         add("@taunt", "The enemies around you walk to you and attack you", [](SkillDef& s) { s.kind = SkillKind::Burst, s.range = 0, s.radius = 280, s.cc = StatusKind::Taunt, s.cc_ms = 1'500; });
         add("@terrify", "Panic: the target runs away in a zig-zag", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 800, s.width = 90, s.speed = 1'400, s.cc = StatusKind::Terrify, s.cc_ms = 1'300, s.arcane = true; });
+        add("@pull_in", "A blast that draws the enemies in it to its middle", [](SkillDef& s) {  // [U-600]
+            s.kind = SkillKind::Burst, s.range = 700, s.radius = 280, s.delay_ms = 500, s.pull_to = 2, s.pull = 240, s.grapple_speed = 1'400;
+        });
+        add("@hook", "A projectile that pulls the first enemy it hits toward you", [](SkillDef& s) {  // [U-600]
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'800, s.pull_to = 1, s.pull = 900, s.grapple_speed = 1'800;
+        });
         add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
             s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
         });
@@ -585,6 +591,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "pin_ms") ok = num(sk.pin_ms, 0, 8'000);
             else if (f == "cc_sweet_only") ok = num(sk.cc_sweet_only, 0, 1);  // [U-539]
             else if (f == "shield_break") ok = num(sk.shield_break, 0, 100);    // [U-612]
+            else if (f == "pull_to") ok = num(sk.pull_to, 0, 2);                // [U-600]
             else if (f == "heat") ok = num(sk.heat, 0, 9);                // [U-523]
             else if (f == "sweet_heat") ok = num(sk.sweet_heat, 0, 9);
             else if (f == "burrow") { std::int32_t b = 0; ok = num(b, 0, 1); sk.burrow = b != 0; }  // [U-50]

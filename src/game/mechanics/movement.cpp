@@ -506,6 +506,21 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
 }
 
+// [U-600] the general pull (chains, pulling skills — SkillDef pull_to —, grapples that pull a unit): up to `dist` units
+// toward (x, y), `stop` units short of it (the bodies touch), smoothly at `speed`. Airborne on the way like a grapple: a
+// displacement (no tenacity; debuff immune units, structures and bosses do not move).
+void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id) {
+    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
+    if (dst.st.has(StatusKind::DebuffImmune) && src_id != dst.id) return;
+    const std::int64_t go = std::min<std::int64_t>(isqrt(dist2(dst.ux(), dst.uy(), x, y)) - stop, dist);
+    if (go <= 0) return;
+    const Dir d = dir_of(std::int64_t(x) - dst.ux(), std::int64_t(y) - dst.uy());
+    const std::int32_t ms = std::int32_t(go * 1'000 / std::max<std::int32_t>(1, speed) + 60);
+    start_pull(dst, dst.x + std::int32_t(d.x * go / kOne) * kSub, dst.y + std::int32_t(d.y * go / kOne) * kSub, speed);
+    dst.st.add(StatusKind::Airborne, now_ms + ms, 0, src_id);
+    note_displaced(dst, src_id, ms);
+}
+
 bool World::step_pull(Unit& u) {
     if (!u.pulled) return false;
     const std::int64_t dx = u.pull_x - u.x, dy = u.pull_y - u.y, d = isqrt(dx * dx + dy * dy);
@@ -575,9 +590,8 @@ void World::grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y) {
     if (mode == 1 || (mode == 3 && !unit)) {
         owner->ghost_until = now_ms + ms;
         start_pull(*owner, x * kSub, y * kSub, speed);
-    } else if (mode == 2 && unit) {
-        unit->st.add(StatusKind::Airborne, now_ms + ms, 0, e.owner);
-        start_pull(*unit, owner->x, owner->y, speed);
+    } else if (mode == 2 && unit) {  // [U-600] the general pull, all the way (the bodies touch)
+        pull_toward(*unit, owner->ux(), owner->uy(), 1'000'000, body_reach(*owner->body, size_pct(*owner)) + body_reach(*unit->body, size_pct(*unit)), speed, e.owner);
     } else if (mode == 3 && unit) {
         const std::int32_t mx = (owner->x + unit->x) / 2, my = (owner->y + unit->y) / 2;
         owner->ghost_until = now_ms + ms / 2;

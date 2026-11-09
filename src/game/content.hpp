@@ -284,7 +284,7 @@ struct SkillDef {
     std::uint8_t cc_rule = 0;      // the same CC again: 0 keeps the longer time, 1 adds the times, 2 starts the time again
     std::int16_t sleep_delay_ms = 0, drowsy_slow = 40;  // Sleep: first drowsy this long (slowed by this %), then asleep
     std::uint8_t grapple = 0;      // a Bolt that catches the first wall or unit: 1 pulls me to it, 2 pulls it to me (units), 3 both meet
-    std::int16_t grapple_speed = 1'600;
+    std::int16_t grapple_speed = 1'600;  // ([U-600] also the speed of chains' and skills' pulls)
     std::int16_t pin_range = 0;    // on a hit: a wall within this range: the target is thrown into it fast (displaced, airborne) …
     std::int16_t pin_ms = 0;       // … then gets the skill's CC for this long. No wall close: no pin
     // ---- [U-523] heat of a fire skill: 0 = its usual look (orange fire); 1 … 9 = HeatLevel (mechanics + look)
@@ -301,6 +301,8 @@ struct SkillDef {
     std::int16_t needs_range = 240;    // [U-406] Boulder: lift the stone right beside the caster (not at the cursor)  // [U-388] segments in a line wall (0 = from the width; metal: 1 — metal is rare)
     // ---- [U-599 … U-624] mechanics worker
     std::int16_t shield_break = 0;     // [U-612] League section: a hit destroys this % of the target's shields at once (the debuff: cc = ShieldBreak)
+    std::uint8_t pull_to = 0;          // [U-600] a hit pulls the unit `pull` units at once (grapple_speed): 1 toward me, 2 toward the skill's middle
+                                       //         (0: `pull` belongs to a chain, tether_ms)
 };
 
 // [U-340] does this skill ask for a source first?

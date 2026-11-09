@@ -623,6 +623,9 @@ public:
     void animate_hitbox(Effect& e);  // [U-510] SkillDef::keys
     void start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32_t speed);  // [U-524] sub, units per s
     bool step_pull(Unit& u);                                                              // true while it flies
+    // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
+    void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
+    void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
     bool pin_to_wall(const Effect& e, Unit& o);                                           // [U-524]
     void grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y);              // [U-524] x, y in units
     [[nodiscard]] bool rock_source_at(std::int32_t x, std::int32_t y) const;  // a puddle is used up, an ice wall melts a bit
