@@ -526,7 +526,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             prev = have_snapshot ? std::move(cur) : s;
             cur = std::move(s);
             {  // [U-338] position history for the delayed interpolation
-                PosFrame f{now_s, {}};
+                PosFrame f{double(cur.now_ms) / 1000.0, {}};
                 for (const auto& u : cur.units) f.pos[u.id] = {u.x, u.y};
                 for (const auto& e : cur.fx) f.fx[e.id] = {e.x, e.y};               // [U-389] effects and companions
                 for (const auto& c : cur.companions) f.comp[c.owner] = {c.x, c.y};  // ride the same delayed timeline

@@ -124,7 +124,7 @@ public:
     std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), by tick
     // [U-338] unit positions of the last snapshots (arrival time, id → x / y) for smooth, delayed interpolation
     struct PosFrame {
-        double arrived = 0;
+        double t = 0;  // [U-608] the server's time of this snapshot (s): the picture runs on it, not on when the packet arrived
         std::unordered_map<std::uint32_t, std::pair<std::int32_t, std::int32_t>> pos;
         std::unordered_map<std::uint32_t, std::pair<std::int32_t, std::int32_t>> fx, comp;  // [U-389] effects, companions
     };

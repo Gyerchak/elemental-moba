@@ -319,6 +319,8 @@ private:
     VoiceLink voice_;                // [U-553][U-554]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]
     bool pred_on_ = false;
+    double play_s_ = 0, play_rate_ = 0, ping_smooth_ = 0;
+    float cam_exact_x_ = 0, cam_exact_y_ = 0, cam_snap_x_ = -1, cam_snap_y_ = -1;  // [U-608] the camera before / after standing on whole pixels  // [U-608] the steady picture clock (server seconds), its pace, the calm ping
     std::unordered_map<std::uint32_t, std::pair<float, float>> companion_smooth_;  // [U-543]
     std::unordered_map<std::uint32_t, double> companion_moved_;
     std::unordered_map<std::uint32_t, float> companion_last_x_, companion_last_y_;  // facing of the companion models

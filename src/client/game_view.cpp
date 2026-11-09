@@ -937,13 +937,29 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // A late packet then never shows as a freeze-and-jump (the old way blended only the last two and waited).
     draw_.clear();
     my_team_ = net.my_team;
-    const double render_t = now_s - 0.1;  // [U-389] 2 snapshot intervals: one late packet never freezes the picture
+    // [U-608][U-597] the picture runs on a steady clock in the SERVER's time: the snapshots are placed by their own tick, not by when a
+    // packet happened to arrive (that jitter shook every moving unit and, with the camera on my champion, the whole map and its
+    // buildings). The clock follows the newest snapshot 0.1 s behind ([U-389] one late packet never freezes the picture) and keeps its
+    // pace between packets, so every rendered frame (240 Hz too) gets its own position.
+    {
+        const double newest = double(cur.now_ms) / 1000.0 + std::clamp(now_s - cur.arrived, 0.0, 0.25);
+        const double target = newest - 0.1, dt = std::clamp(frame_ms_, 0.0, 100.0) / 1000.0;
+        if (play_rate_ <= 0 || std::abs(target - play_s_) > 0.3) play_s_ = target, play_rate_ = 1;  // (start, a jump in a replay)
+        else {
+            play_s_ += dt * play_rate_;
+            const double err = target - play_s_;  // a gentle second-order follow: the pace (replay speed) and the place
+            play_rate_ = std::clamp(play_rate_ + err * 1.5 * dt, 0.05, 10.0);
+            play_s_ += err * 2.5 * dt;
+        }
+        ping_smooth_ += (net.ping_ms - ping_smooth_) * (1 - std::exp(-dt / 0.5));
+    }
+    const double render_t = play_s_;
     const NetClient::PosFrame* fa = nullptr;
     const NetClient::PosFrame* fb = nullptr;
     for (std::size_t i = 0; i + 1 < net.pos_hist.size(); ++i)
-        if (net.pos_hist[i].arrived <= render_t && render_t <= net.pos_hist[i + 1].arrived) fa = &net.pos_hist[i], fb = &net.pos_hist[i + 1];
-    if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().arrived ? &net.pos_hist.front() : &net.pos_hist.back();
-    const float alpha = fa && fb && fb->arrived > fa->arrived ? float(std::clamp((render_t - fa->arrived) / (fb->arrived - fa->arrived), 0.0, 1.0)) : 1.f;
+        if (net.pos_hist[i].t <= render_t && render_t <= net.pos_hist[i + 1].t) fa = &net.pos_hist[i], fb = &net.pos_hist[i + 1];
+    if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().t ? &net.pos_hist.front() : &net.pos_hist.back();
+    const float alpha = fa && fb && fb->t > fa->t ? float(std::clamp((render_t - fa->t) / (fb->t - fa->t), 0.0, 1.0)) : 1.f;
     for (const auto& u : cur.units) {
         float x = float(u.x), y = float(u.y);
         if (fa && fb) {
@@ -961,14 +977,16 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (u.id == net.my_unit && set_.predict_move && !net.spectator && u.alive && fa && fb) {
             float nx = float(u.x), ny = float(u.y);
             const auto ia = fa->pos.find(u.id), ib = fb->pos.find(u.id);
-            if (ia != fa->pos.end() && ib != fb->pos.end() && fb->arrived > fa->arrived) {
-                const double dt = fb->arrived - fa->arrived;
+            if (ia != fa->pos.end() && ib != fb->pos.end() && fb->t > fa->t) {
+                const double dt = fb->t - fa->t;
                 const float vx = float(double(ib->second.first - ia->second.first) / dt), vy = float(double(ib->second.second - ia->second.second) / dt);
-                const float ahead = float(std::min(0.12, std::max(0.0, now_s - cur.arrived) + net.ping_ms / 2000.0));
+                // [U-608] how far past the newest snapshot "now" is, from the steady clock (the arrival time and the raw ping jumped)
+                const double since = std::max(0.0, render_t + 0.1 - double(cur.now_ms) / 1000.0);
+                const float ahead = float(std::min(0.12, since + ping_smooth_ / 2000.0));
                 nx += vx * ahead, ny += vy * ahead;
             }
             if (!pred_on_ || std::hypot(nx - pred_x_, ny - pred_y_) > 260.f) pred_x_ = nx, pred_y_ = ny, pred_on_ = true;
-            const float follow = std::min(1.f, float(frame_ms_) / 45.f);
+            const float follow = 1.f - float(std::exp(-frame_ms_ / 45.0));  // [U-597] the same melt at every frame rate
             pred_x_ += (nx - pred_x_) * follow, pred_y_ += (ny - pred_y_) * follow;
             x = pred_x_, y = pred_y_;
         }
@@ -1008,6 +1026,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     const DrawUnit* mine = nullptr;
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) mine = &d;
+    if (view_.cx == cam_snap_x_ && view_.cy == cam_snap_y_) view_.cx = cam_exact_x_, view_.cy = cam_exact_y_;  // [U-608] (unless moved since)
     if (mine && !cam_started_) {
         view_.cx = mine->x;
         view_.cy = mine->y;
@@ -1068,6 +1087,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
     }
+    // [U-608] the flat camera stands on whole pixels of the target: the ground (drawn by fractions) and the pictures on it (rounded to
+    // pixels) move together. Before, as the camera slid after my champion, each building jumped by a pixel against the ground under it.
+    Sprites::pixel = cam3d_.on ? 0.f : post_on && rscale < 1.f ? 1.f / rscale : 1.f;
+    if (!cam3d_.on) {
+        const float px = Sprites::pixel;
+        cam_exact_x_ = view_.cx, cam_exact_y_ = view_.cy;
+        const float ox = std::round((view_.sw / 2 - view_.fx(view_.cx) * view_.zoom) / px) * px;
+        const float oy = std::round((view_.sh / 2 - view_.fx(view_.cy) * view_.zoom * view_.gy) / px) * px;
+        view_.cx = view_.fx((view_.sw / 2 - ox) / view_.zoom), view_.cy = view_.fx((view_.sh / 2 - oy) / (view_.zoom * view_.gy));
+        cam_snap_x_ = view_.cx, cam_snap_y_ = view_.cy;
+    }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
     if (cam3d_.on) draw_3d(net, now_s, ui);
@@ -1086,6 +1116,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (set_.fx_sharpen) pp.sharpen = 0.3f;
         post_.end(pp);
     }
+    Sprites::pixel = 1.f;  // [U-608] (the panels draw on the window's own pixels)
     gfx::flush_text(r_);
     play_sounds(net);
     if (!cam3d_.on) draw_indicator(net);  // ([U-552] it lies on the ground there, already drawn)
