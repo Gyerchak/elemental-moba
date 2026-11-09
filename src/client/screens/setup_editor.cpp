@@ -248,11 +248,14 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     SDL_GetRenderOutputSize(ren_, &sw, &sh);
     // ---- tabs
     static const char* kTabs[] = {"Runes", "Masteries", "Specialisation & Keystone", "Build", "Levelling"};
-    const float tab_w[] = {100, 130, 250, 100, 120};
+    // [U-596] each tab as wide as its name; all of them left of the summary panel (narrower together when the room is small)
+    float tab_w[5], sum = 0;
+    for (int t = 0; t < 5; ++t) sum += tab_w[t] = text_w(tr(kTabs[t])) + 30;
+    const float room = w - 270 - 12 - 4 * 6, k = std::min(1.f, room / sum);
     float tx = x;
     for (int t = 0; t < 5; ++t) {
-        if (button(ren_, ui_, tx, y, tab_w[t], 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false;
-        tx += tab_w[t] + 6;
+        if (button(ren_, ui_, tx, y, tab_w[t] * k, 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false;
+        tx += tab_w[t] * k + 6;
     }
     y += 38;
     h -= 38;
