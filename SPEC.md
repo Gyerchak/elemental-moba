@@ -839,3 +839,4 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-622] **Marks over champions** shown graphically when something hit them (e.g. Lee Sin Q1), which other skills can consume; visual signs of effects around champions possible in code, animations and graphics.
 - [U-623] **Accept the match** on servers like League (on by default): a found lobby must be accepted. Option (default yes) to end the champion select if someone did not pick in time; can be turned off: the time stops at 0 and the player who did not pick can still pick.
 - [U-624] **Any stat increasable by %** (attack +10 %, lethality +10 % …) in a calculation order that conflicts with nothing; **check the order of all stat calculations** for bugs or unintended overpowering.
+- [U-625] 2026-11-09 · At the very end, after everything: a folder **laptop-moba** on the Desktop (~/Desktop/laptop-moba) with all the project files copied there, ready to install straight from it.
