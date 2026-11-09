@@ -131,7 +131,7 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "None"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "None"};
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -246,6 +246,7 @@ const std::vector<Page>& skill_pages() {
             SI("pull", "Chain pull", pull, 0, 1500, 10, ""),
             Field{"cc2", "Chain effect", FT::Enum, 0, 0, 0, "When the chain pulls", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},
             SI("cc2_ms", "Chain effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
+            SI("shield_break", "Breaks shields %", shield_break, 0, 100, 5, "League rules: a hit destroys this % of the target's shields at once (the effect ShieldBreak lowers new ones)"),
         }},
         {"Projectile", {
             SB("pierce", "Flies through", pierce, "Goes on after a hit"),

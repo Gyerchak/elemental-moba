@@ -299,6 +299,8 @@ struct SkillDef {
     std::int16_t twist = 0;        // [U-561] Field: the ground turns this many degrees a second (minus: the other way); enemies on it are carried round …
     std::int16_t twist_in = 0;     // … and drawn this many units a second toward the middle
     std::int16_t needs_range = 240;    // [U-406] Boulder: lift the stone right beside the caster (not at the cursor)  // [U-388] segments in a line wall (0 = from the width; metal: 1 — metal is rare)
+    // ---- [U-599 … U-624] mechanics worker
+    std::int16_t shield_break = 0;     // [U-612] League section: a hit destroys this % of the target's shields at once (the debuff: cc = ShieldBreak)
 };
 
 // [U-340] does this skill ask for a source first?

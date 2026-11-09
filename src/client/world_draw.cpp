@@ -19,7 +19,7 @@ namespace em {
 using namespace gfx;
 
 namespace {
-bool has_status(const net::NetUnit& u, StatusKind k) { return ((u.status >> int(k)) & 1) != 0; }
+bool has_status(const net::NetUnit& u, StatusKind k) { return ((net::status_mask(u) >> int(k)) & 1) != 0; }
 
 // [U-223] damage text colour: physical orange, every element its own colour, sweet spot magenta [U-222]
 Rgba damage_colour(const net::NetHit& h) {
@@ -379,7 +379,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
 }
 
 AnimSlot GameView::anim_of(const net::NetUnit& u) const {
-    auto has = [&](StatusKind k) { return ((u.status >> int(k)) & 1) != 0; };
+    auto has = [&](StatusKind k) { return has_status(u, k); };
     if (!u.alive) return AnimSlot::Death;
     if (u.emote != 255) return AnimSlot::Emote;
     if (has(StatusKind::Frozen)) return AnimSlot::Frozen;
@@ -469,18 +469,18 @@ void GameView::draw_units(NetClient& net, double now_s) {
             }
         }
         am.was_casting = u.casting != 0;
-        if (am.seen_status != u.status) {  // [U-525] a crowd control starts: its own sound, where it happens (a pack can replace each one)
+        if (am.seen_status != net::status_mask(u)) {  // [U-525] a crowd control starts: its own sound, where it happens (a pack can replace each one)
             static constexpr std::pair<StatusKind, const char*> kCcSounds[] = {
                 {StatusKind::Sleep, "status/sleep"}, {StatusKind::Drowsy, "status/drowsy"}, {StatusKind::Charm, "status/charm"}, {StatusKind::Taunt, "status/taunt"},
                 {StatusKind::Terrify, "status/terrify"}, {StatusKind::Fear, "status/fear"}, {StatusKind::Hex, "status/hex"}, {StatusKind::Polymorph, "status/polymorph"},
                 {StatusKind::Silence, "status/silence"}, {StatusKind::Mute, "status/chi_block"}, {StatusKind::Disarm, "status/disarm"}, {StatusKind::Subdue, "status/chi_block"}, {StatusKind::Break, "status/break"}};
-            const std::uint32_t fresh = u.status & ~am.seen_status;
+            const std::uint64_t fresh = net::status_mask(u) & ~am.seen_status;
             for (const auto& [k, name] : kCcSounds)
                 if ((fresh >> int(k)) & 1) {
                     if (const DrawUnit* me = me_unit()) audio_.play_at(res_.sound(name), (du.x - me->x) * (view_.flip ? -1.f : 1.f), du.y - me->y, 2'000.f);
                     else audio_.play(res_.sound(name), SoundCat::Effects, 0.7f);
                 }
-            am.seen_status = u.status;
+            am.seen_status = net::status_mask(u);
         }
         // ([U-495] a dead champion's body stays until it respawns: the old rule hid it after 2 s)
         const AnimSlot anim = anim_of(u);
@@ -849,7 +849,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (Grid::in_bounds(cx, cy))
                     for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
             }
-            status_modifiers(u.status, mods);
+            status_modifiers(net::status_mask(u), mods);
             float mx = bx;
             const float chip = 26;
             for (std::size_t i = 0; i < mods.size(); ++i) {

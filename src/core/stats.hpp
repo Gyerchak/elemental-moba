@@ -87,6 +87,9 @@ struct Stats {
     std::int32_t bash_chance = 0, bash_ms = 0, bash_dmg = 0, damage_block = 0, block_chance = 0, true_strike = 0, mana_break = 0;
     std::int32_t heal_amp = 0;
     std::int32_t hp_regen_base_pct = 0;  // [U-613] + this % of the BASE HP regen (hp_regen holds base + every bonus), 100 = 1 %
+    // [U-612] LoL: my hits cut the target's HP regeneration by this % for 3 s (grievous_on_hit cuts the other healing);
+    // destroy this % of its shields at once; shields it gains in the next 3 s lose this % (the strongest of each counts)
+    std::int32_t regen_cut_on_hit = 0, shield_break = 0, shield_break_on_hit = 0;
     std::int32_t true_sight = 0;  // [U-478] sees invisible enemies within this radius (units)
     // [U-463] critical strikes (autoattacks of champions that can crit: ChampionDef::crits), 100 = 1 %
     std::int32_t crit_chance = 0, crit_damage = 17'500;  // 0 % / 175 % of the hit
@@ -112,6 +115,7 @@ enum class StatKey : std::uint8_t {
     Quiet,                                                                                  // [U-345] others hear me less: 100 = 1 %
     Lethality, CcAmplify, SkillSpeed, SkillWidth, SkillLength, SlowResist,                  // [U-624] the item-only stats get names too
     HpRegenBasePct,                                                                         // [U-613] % of the base HP regen
+    GrievousOnHit, RegenCutOnHit, ShieldBreak, ShieldBreakOnHit,                            // [U-612] LoL: healing / regen cut, shield breaking
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -122,7 +126,7 @@ inline constexpr const char* kStatKeyNames[] = {
     "mana_regen", "magic_resist", "evasion", "bash_chance", "bash_ms", "bash_damage", "damage_block", "block_chance",
     "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet",
     "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist",
-    "hp_regen_base_pct"};
+    "hp_regen_base_pct", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -184,6 +188,10 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::SkillLength: s.skill_length += v; break;
         case StatKey::SlowResist: s.slow_resist += v; break;
         case StatKey::HpRegenBasePct: s.hp_regen_base_pct += v; break;  // [U-613]
+        case StatKey::GrievousOnHit: s.grievous_on_hit = std::max(s.grievous_on_hit, v); break;  // [U-612] the strongest counts
+        case StatKey::RegenCutOnHit: s.regen_cut_on_hit = std::max(s.regen_cut_on_hit, v); break;
+        case StatKey::ShieldBreak: s.shield_break += v; break;  // (adds up, max 100 % when used)
+        case StatKey::ShieldBreakOnHit: s.shield_break_on_hit = std::max(s.shield_break_on_hit, v); break;
         case StatKey::Count: break;
     }
 }
@@ -249,6 +257,10 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::SkillLength: return s.skill_length;
         case StatKey::SlowResist: return s.slow_resist;
         case StatKey::HpRegenBasePct: return s.hp_regen_base_pct;
+        case StatKey::GrievousOnHit: return s.grievous_on_hit;
+        case StatKey::RegenCutOnHit: return s.regen_cut_on_hit;
+        case StatKey::ShieldBreak: return s.shield_break;
+        case StatKey::ShieldBreakOnHit: return s.shield_break_on_hit;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -261,7 +273,8 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::SkillAmp: case StatKey::Spellvamp: case StatKey::OnHitMaxHp: case StatKey::MagicPenPct: case StatKey::MagicResist:
         case StatKey::Evasion: case StatKey::BashChance: case StatKey::BlockChance: case StatKey::HealAmp: case StatKey::ModelSize:
         case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
-        case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct: return true;
+        case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
+        case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
         default: return false;
     }
 }

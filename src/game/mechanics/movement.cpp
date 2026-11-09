@@ -231,6 +231,8 @@ void World::step_units() {
             u.prev_x = u.x, u.prev_y = u.y;
         }
         u.moving = false;
+        if (const std::int32_t b = u.st.take_broken(); b > 0)  // [U-612] what a shield-breaking debuff took from new shields
+            if (Unit* s = find(u.st.source_of(StatusKind::ShieldBreak))) lol_credit_cut(*s, 3, b);
         u.st.expire(now_ms);
         if (u.tmp_size_until && u.tmp_size_until <= now_ms) {
             u.tmp_size_until = 0;

@@ -4,6 +4,7 @@
 // [U-125] The eclipse fire mute is NOT a status: the sim asks sky_boost().muted every tick.
 #include <array>
 #include <cstdint>
+#include <utility>
 
 #include "core/stats.hpp"
 
@@ -43,6 +44,8 @@ enum class StatusKind : std::uint8_t {
     Charm,         // [U-524] LoL: walks to the one who charmed it, cannot act
     Taunt,         // [U-524] LoL: walks to the one who taunted it and attacks it, no skills
     Terrify,       // [U-524] LoL: runs around in panic, in changing directions, cannot act
+    RegenCut,      // [U-612] HP regeneration reduced by `value` % (Grievous cuts the other healing)
+    ShieldBreak,   // [U-612] LoL: shields it GAINS while this lasts lose `value` % (100 = they are destroyed at once)
     Count
 };
 
@@ -90,6 +93,12 @@ public:
         add(k, now_ms + ms, value, source);
     }
     constexpr void add(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source) {
+        if (k == StatusKind::Shield && value > 0)  // [U-612] shield breaking: a new shield loses that part at once
+            if (const std::int32_t b = this->value(StatusKind::ShieldBreak); b > 0) {
+                const std::int32_t lost = std::int32_t(std::int64_t(value) * std::min(b, 100) / 100);
+                value -= lost, broken_ += lost;
+                if (value <= 0) return;
+            }
         // [U-508] graded statuses: a strong short one and a weak long one live side by side (the strongest counts, each
         // ends at its own time). Before, they merged, so 99 % for 0.2 s + 10 % for 5 s made 99 % for 5 s.
         const bool graded = k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy;
@@ -157,6 +166,18 @@ public:
         const std::int32_t pct = std::max(10, 100 - std::max({value(StatusKind::Slow), value(StatusKind::Fear), value(StatusKind::Drowsy)}) + value(StatusKind::Haste));  // [U-508] fear's own slow
         return has(StatusKind::Swimming) ? pct / 2 : pct;  // [U-188] swimming is slow
     }
+    // [U-612] destroys `pct` % of every shield now; returns the shield HP destroyed (hundredths)
+    constexpr std::int32_t break_shields(std::int32_t pct) {
+        std::int32_t gone = 0;
+        for (int i = 0; i < n_; ++i)
+            if (s_[i].kind == StatusKind::Shield) {
+                const std::int32_t lost = std::int32_t(std::int64_t(s_[i].value) * std::clamp(pct, 0, 100) / 100);
+                s_[i].value -= lost, gone += lost;
+            }
+        return gone;
+    }
+    // [U-612] shield HP that ShieldBreak took from new shields since the last call (the World credits its source)
+    constexpr std::int32_t take_broken() { return std::exchange(broken_, 0); }
     // Shield soaks damage first. Returns damage left after the shield.
     constexpr std::int32_t soak(std::int32_t dmg) {
         for (int i = 0; i < n_ && dmg > 0; ++i)
@@ -178,6 +199,7 @@ public:
 private:
     std::array<Status, kMax> s_{};
     std::uint8_t n_ = 0;
+    std::int32_t broken_ = 0;  // [U-612]
 };
 
 static_assert([] {
@@ -208,6 +230,13 @@ static_assert([] {
     const std::int32_t left = s.soak(150);
     s.expire(0);
     return left == 50 && !s.has(StatusKind::Shield);
+}());
+static_assert([] {  // [U-612] a shield gained under a 40 % shield break keeps 60 %; breaking half of what is left
+    StatusSet s;
+    s.add(StatusKind::ShieldBreak, 1'000, 40, 1);
+    s.add(StatusKind::Shield, 1'000, 1'000, 2);
+    if (s.value(StatusKind::Shield) != 600 || s.take_broken() != 400) return false;
+    return s.break_shields(50) == 300 && s.value(StatusKind::Shield) == 300;
 }());
 static_assert([] {
     StatusSet s;

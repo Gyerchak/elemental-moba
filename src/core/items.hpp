@@ -195,6 +195,12 @@ inline constexpr std::array kBuiltinItems = {
     // [U-613] health regeneration three ways (Claude ideas): flat, % of the base regen, % of the whole regen
     ItemDef{.name = "Spring Moss", .cost = 300, .more = {{{StatKey::HpRegen, 150}}}},
     ItemDef{.name = "Healer's Herbs", .cost = 450, .health = 5'000, .more = {{{StatKey::HpRegenBasePct, 5'000}}}},
+    // [U-612] League section (the LoL mod): shield breaking, regen cut (Claude ideas)
+    ItemDef{.name = "Shattering Fang", .cost = 2'500, .attack = 3'000, .limit = BuyLimit::One, .from = {"Long Spear"},
+            .more = {{{StatKey::ShieldBreak, 3'500}}}, .mod = "lol"},
+    ItemDef{.name = "Sundering Brand", .cost = 2'300, .elemental_power = 3'500, .limit = BuyLimit::One, .from = {"Spirit Pearl"},
+            .more = {{{StatKey::ShieldBreakOnHit, 5'000}}}, .mod = "lol"},
+    ItemDef{.name = "Withering Root", .cost = 900, .health = 12'000, .classic_only = true, .more = {{{StatKey::RegenCutOnHit, 6'000}}}},
     ItemDef{.name = "Oasis Pendant", .cost = 1'800, .health = 20'000, .limit = BuyLimit::One, .from = {"Healer's Herbs", "Spring Moss"},
             .more = {{{StatKey::HpRegenBasePct, 8'000}, {StatKey::HpRegen, 200}, {StatKey::HpRegen, 2'000, true}}}},
 };
@@ -363,6 +369,14 @@ static_assert([] {
            after_element_resist(1'000, Element::Water, s) == 1'000;
 }());
 static_assert(kBuiltinItems[13].resist_fire == 2'500 && kBuiltinItems[22].unique);
+
+// [U-612] the flat value an item's `more` list gives to one stat
+[[nodiscard]] constexpr std::int32_t item_more(const ItemDef& d, StatKey k) {
+    std::int32_t v = 0;
+    for (const ItemDef::More& m : d.more)
+        if (m.key == k && !m.pct) v += m.value;
+    return v;
+}
 
 // [U-482] the % bonuses of an item ([U-624] summed into `pcts`: applied once, after all flat bonuses)
 constexpr void item_pct_bonuses(StatPcts& pcts, const ItemDef& i) {

@@ -275,6 +275,7 @@ struct Unit {
     std::int64_t stat_dmg_champs = 0, stat_dmg_taken = 0, stat_healing = 0, stat_shielding = 0, stat_gold = 0;
     std::int64_t stat_keystone = 0;  // what the keystone did (see KeystoneDef::impact)
     std::array<std::int64_t, kItemSlots> item_impact{};  // [U-209] what each item's effect did this game
+    std::array<std::int64_t, 4> stat_cut{}, cut_acc{};   // [U-612] HP my healing cut / regen cut / shield breaking (now / debuff) took away (+ hundredths not yet counted)
     std::vector<TakenHit> taken;   // [U-262] champions: hits taken in the last 30 s
     std::int64_t burn_acc = 0;     // [U-254] burn damage gathered since the last burn hit (hundredths)
     std::uint32_t burn_src = 0;
@@ -527,6 +528,7 @@ enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, Count };
 inline constexpr const char* kRuleSetNames[] = {"All systems", "LoL-like only", "Dota-like only"};
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
 [[nodiscard]] constexpr bool denies_allowed(std::uint8_t r) { return r != std::uint8_t(RuleSet::LeagueLike); }  // LoL has no denies
+[[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike); }  // [U-612] the League-only mechanics
 // [U-454] game modes: how the champions are chosen (maps and systems are separate choices)
 enum class GameMode : std::uint8_t { Classic, BlindPick, AllRandom, Count };
 inline constexpr const char* kGameModeNames[] = {"Classic", "Blind Pick", "All Random"};
@@ -656,6 +658,7 @@ public:
     std::vector<HitEvent> hits;            // last 1 s of damage [X-103]
     std::uint8_t hit_flags_ = 0;
     std::uint8_t dmg_type_ = 0;              // [U-492] for the next deal_damage: 0 normal, 1 true, 2 absolute
+    std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
     std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage           // flags for the next HitEvent (set around deal_damage)
     DmgTag dmg_tag_{};                     // [U-254] source of the next hit (set around deal_damage; Other = guess)
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
@@ -776,7 +779,17 @@ public:
     void lol_step_sleep(Unit& u);  // [U-524]
     [[nodiscard]] bool lol_silenced(const Unit& u) const;
     static void lol_modified_power(Stats& s, const ChampionDef& c);  // [U-482] skill / magic power → ability power
-    [[nodiscard]] std::int64_t lol_healing(const Unit& u, std::int64_t hundredths) const;
+    std::int64_t lol_healing(const Unit& u, std::int64_t hundredths, bool regen = false);  // [U-612] regen: the regen cut, else the healing cut
+    void lol_break_shields(Unit* src, Unit& dst);                       // [U-612] shield breaking on a hit
+    void lol_credit_cut(Unit& src, int what, std::int64_t hundredths);  // [U-612] 0 healing cut, 1 regen cut, 2 shields broken, 3 by the debuff
+    // [U-209][U-612] what an item stat did, credited to the items that give it, split by value_of(item)
+    template <class F> void credit_items(Unit& u, std::int64_t amount, F&& value_of) {
+        std::int64_t total = 0;
+        for (std::int16_t it : u.items) total += it >= 0 ? value_of(kItems[std::size_t(it)]) : 0;
+        if (amount > 0 && total > 0)
+            for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+                if (u.items[sl] >= 0) u.item_impact[sl] += amount * value_of(kItems[std::size_t(u.items[sl])]) / total;
+    }
     // [U-484] what a GIVER adds: heal & shield power, self-healing, buff power (from = nullptr: no giver, e.g. regen)
     [[nodiscard]] std::int64_t lol_given_heal(const Unit* from, const Unit& to, std::int64_t hundredths) const;
     [[nodiscard]] std::int32_t lol_given_shield(const Unit* from, std::int32_t hundredths) const;

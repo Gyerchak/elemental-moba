@@ -53,6 +53,8 @@ constexpr Look kStatus[] = {
     {"CHM", "Charmed", "walks to the one who charmed it", {255, 140, 200}, true},
     {"TNT", "Taunted", "walks to the one who taunted it and attacks it", {240, 120, 70}, true},
     {"TRF", "Terrified", "runs around in panic", {160, 70, 120}, true},  // [U-478]
+    {"RGC", "Regen cut", "health regeneration reduced", {150, 80, 60}, true},  // [U-612]
+    {"SBK", "Shield break", "new shields lose part of their strength", {200, 200, 120}, true},
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 
@@ -158,7 +160,7 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     return v;
 }
 
-void status_modifiers(std::uint32_t bits, std::vector<ModView>& out) {
+void status_modifiers(std::uint64_t bits, std::vector<ModView>& out) {
     for (int k = 0; k < int(StatusKind::Count); ++k)
         if ((bits >> k) & 1) out.push_back(view(kStatus[k], 0, -1));
 }

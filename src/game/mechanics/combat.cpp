@@ -19,8 +19,10 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
                      std::int32_t value, SubElement sub, int rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
-    if (dst.st.has(StatusKind::DebuffImmune) && (is_cc(k) || k == StatusKind::Burn || k == StatusKind::Grievous || k == StatusKind::Wet))
+    if (dst.st.has(StatusKind::DebuffImmune) && (is_cc(k) || k == StatusKind::Burn || k == StatusKind::Grievous || k == StatusKind::Wet ||
+                                                 k == StatusKind::RegenCut || k == StatusKind::ShieldBreak))
         return;  // [U-476] debuff immunity
+    if (k == StatusKind::ShieldBreak && !lol_rules(cfg.ruleset)) return;  // [U-612] League section only
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow) return;
@@ -141,16 +143,10 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         // [U-209] credit the prevented damage to the resist items, split by their resist value
         if (before > dmg && dst.kind == UnitKind::Champion) {
             const Element el = base_element(sub);
-            auto resist_of = [&](const ItemDef& d) {
+            credit_items(dst, before - dmg, [el](const ItemDef& d) -> std::int64_t {
                 return el == Element::Fire ? d.resist_fire : el == Element::Water ? d.resist_water
                      : el == Element::Air  ? d.resist_air  : el == Element::Earth ? d.resist_earth : 0;
-            };
-            std::int32_t total = 0;
-            for (std::int16_t it : dst.items) total += it >= 0 ? resist_of(kItems[std::size_t(it)]) : 0;
-            if (total > 0)
-                for (std::size_t sl = 0; sl < dst.items.size(); ++sl)
-                    if (dst.items[sl] >= 0)
-                        dst.item_impact[sl] += (before - dmg) * resist_of(kItems[std::size_t(dst.items[sl])]) / total;
+            });
         }
     }
     apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
@@ -171,6 +167,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         dry(dst);
         dst.dried_ms = now_ms;  // [U-344] this same hit cannot set it on fire
     }
+    if (dmg_tag_.from != DmgFrom::Burn) lol_break_shields(src, dst);  // [U-612] before the shields soak it
     const std::int32_t before_shield = hund;
     hund = dst.st.soak(hund);
     // [U-254][U-262] what dealt it: set by the caller, else guessed from the source
