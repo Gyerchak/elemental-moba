@@ -60,6 +60,8 @@ def main():
         dst = mm.PACK / cid
         if (only and cid not in only) or not (dst / ".from_art").exists() or not (dst / "sheet.txt").exists():
             continue
+        if (dst / ".recast").exists() and not only:  # done already (a stopped run goes on where it was)
+            continue
         px, dirs, wrap, anims = layout((dst / "sheet.txt").read_text())
         want = {a: n for a, _, n in anims if a in ("cast", "attack")}
         if not want:
@@ -87,6 +89,7 @@ def main():
                     sheet.paste(Image.new("RGBA", (px, px), (0, 0, 0, 0)), box)
                     sheet.paste(img, box)
         sheet.save(dst / "sheet.png")
+        (dst / ".recast").write_text(job["style"] + "\n")
         print("recast", cid, job["style"], flush=True)
 
 
