@@ -52,6 +52,8 @@ struct MonsterDef {
     std::int64_t buff_ms = 0;
     TeamReward team_reward = TeamReward::None;
     std::int32_t team_value = 0;  // DragonGold: gold for every champion of the team; LionTurtleStack: % power per stack
+    // [U-564] what its attack does besides damage: slows (%, for hit_ms), heals it (% of the damage), dims the target's sight (%)
+    std::int32_t hit_slow = 0, hit_ms = 0, hit_lifesteal = 0, hit_blind = 0;
 };
 
 inline constexpr std::array kMonsters = {
@@ -77,10 +79,12 @@ inline constexpr std::array kMonsters = {
     MonsterDef{.name = "Knowledge Seeker", .spirit = true, .hp = 220'000, .attack = 5'000, .defence = 2'500, .elemental_defence = 3'500,
                .attack_speed = 60, .attack_range = 350, .range = Range::Ranged, .sight = 700, .gold = 100, .xp = 220,
                .respawn_ms = 150'000, .buff = JungleBuff::Wisdom, .buff_ms = 90'000},
-    // [U-401] dark spirits guard the spirit portals (aggressive, pass through units, curse = slow)
-    MonsterDef{.name = "Dark Spirit", .body = &kSlimBody, .aggressive = true, .spirit = true, .hp = 160'000, .attack = 5'500,
+    // [U-401] dark spirits guard the spirit portals; [U-564] new design: a towering shadow of smoke and ink with a pale mask
+    // and whip-like tendrils — aggressive, pass through units; its lash curses: slows, dims the sight, feeds the spirit
+    MonsterDef{.name = "Dark Spirit", .body = &kSlimBody, .aggressive = true, .spirit = true, .hp = 180'000, .attack = 5'500,
                .defence = 2'000, .elemental_defence = 4'000, .move_speed = 33'000, .attack_speed = 70, .attack_range = 300,
-               .range = Range::Ranged, .model_size = 1'000, .sight = 750, .gold = 90, .xp = 180, .patience = 900, .respawn_ms = 180'000},
+               .range = Range::Ranged, .model_size = 4'000, .sight = 750, .gold = 100, .xp = 200, .patience = 900, .respawn_ms = 180'000,
+               .hit_slow = 25, .hit_ms = 1'200, .hit_lifesteal = 30, .hit_blind = 35},
     // [U-421][U-455] the epic monster of the Foggy Swamp (the vine-suit creature of the swamp's waterbenders, in the pit
     // under the great banyan tree): team gold + the Wisdom buff for the killer
     MonsterDef{.name = "Swamp Monster", .body = &kBeastBody, .boss = true, .aggressive = false, .hp = 800'000, .attack = 11'000,

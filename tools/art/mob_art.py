@@ -30,7 +30,7 @@ MOBS = {
     "face_stealer": "a tall faceless spirit with many masks, long dark body",
     "platypus_bear": "a big platypus bear creature standing on two legs, duck bill, brown fur",
     "knowledge_seeker": "a small fox spirit scholar standing upright carrying scrolls",
-    "dark_spirit": "a dark spirit with purple glowing veins, smoky body",
+    "dark_spirit": "a towering shadow spirit made of black smoke and flowing ink, a pale white mask-like face with glowing violet eyes, long whip-like tendrils instead of arms, violet light in cracks of its body",  # [U-564]
     "swamp_monster": "a monster made of vines, roots and swamp water, huge arms",
     "lion_turtle": "an ancient lion turtle creature standing upright, stone shell, lion mane",
     "sun_dragons": "a red and gold eastern dragon standing upright, coiled, fiery mane",

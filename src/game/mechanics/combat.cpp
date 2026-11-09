@@ -475,6 +475,13 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
 }
 
 void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {
+    if (u.mob >= 0 && std::size_t(u.mob) < std::size(kMonsters)) {  // [U-564] a monster's attack: slow, dimmed sight, life steal
+        const MonsterDef& m = kMonsters[std::size_t(u.mob)];
+        if (primary.alive && m.hit_slow > 0) apply_cc(u.stats, u.id, primary, StatusKind::Slow, m.hit_ms, m.hit_slow);
+        if (primary.alive && m.hit_blind > 0) apply_cc(u.stats, u.id, primary, StatusKind::Blind, m.hit_ms, m.hit_blind);
+        if (m.hit_lifesteal > 0 && dmg > 0) heal(u, dmg * m.hit_lifesteal / 100, &u);
+        return;
+    }
     if (u.kind != UnitKind::Champion) return;
     passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, physical);  // [U-473] on-hit damage (lol.cpp)
