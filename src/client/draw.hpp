@@ -124,6 +124,8 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
 // Drag a value between lo and hi; returns true while it changes. [U-577] The number on the right can be clicked and typed
 // (Enter or a click elsewhere confirms; the value is kept inside lo..hi) — so EVERY slider also takes a typed number.
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label);
+// [U-577] the bar and its typed number box without a label (a bar of `sw` pixels, then a number box `nw` wide); slider() is a label + this
+bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi);
 // Returns true when Enter is pressed in the field.
 bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label);
 [[nodiscard]] inline bool hover(const Ui& ui, float x, float y, float w, float h) {

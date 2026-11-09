@@ -1522,13 +1522,8 @@ void Maker::tab_model(float x, float& y, float w) {
                 const float third = (w - 170) / 3;
                 auto small = [&](const char* id, float sx, int& v, int lo, int hi, const char* lab) {
                     text(r, sx, py + 6, tr(lab), {200, 200, 210});
-                    const float bar = sx + 46, bl = third - 84;  // label, bar, number: each has its own place
-                    if (ui.clicked && hover(ui, bar, py, bl, 22)) ui.drag = id_for(b + id), ui.clicked = false;
-                    if (!ui.down && ui.drag == id_for(b + id)) ui.drag = -1;
-                    if (ui.drag == id_for(b + id)) v = lo + int(std::clamp((ui.mx - bar) / bl, 0.f, 1.f) * float(hi - lo)), dirty_ = true;
-                    fill_rect(r, bar, py + 9, bl, 4, {60, 60, 80, 255});
-                    fill_rect(r, bar + bl * float(v - lo) / float(std::max(1, hi - lo)) - 3, py + 3, 6, 16, {240, 240, 240, 255});
-                    text(r, bar + bl + 6, py + 6, std::to_string(v), {255, 255, 255});
+                    const float bar = sx + 46, bl = third - 90;  // label, bar, typed number: each has its own place [U-577]
+                    if (slider_bar(r, ui, id_for(b + id), bar, py, bl, 34, v, lo, hi)) dirty_ = true;
                 };
                 small("c", x + 136, col, 0, 256, "start");
                 small("n", x + 136 + third, n, 1, 128, "count");

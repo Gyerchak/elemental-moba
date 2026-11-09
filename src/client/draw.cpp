@@ -397,15 +397,18 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
 }
 
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label) {
-    const float h = 22;
     text(r, x, y + 7, label, {210, 210, 220});
-    const float sx = x + 300, sw = w - 360;
+    return slider_bar(r, ui, id, x + 300, y, w - 360, 54, value, lo, hi);
+}
+
+bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi) {
+    const float h = 22;
     fill_rect(r, sx, y + 9, sw, 4, {60, 60, 80, 255});
     const float f = float(value - lo) / float(std::max(1, hi - lo));
     fill_rect(r, sx, y + 9, sw * f, 4, {255, 190, 90, 255});
     fill_rect(r, sx + sw * f - 5, y + 3, 10, 16, {240, 240, 240, 255});
     // [U-577] the typed-number box
-    const float nx = sx + sw + 6, nw = 54;
+    const float nx = sx + sw + 6;
     const bool editing = ui.num_id == id;
     const bool changed_typed = [&] {
         if (!editing) return false;
