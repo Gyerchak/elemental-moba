@@ -531,7 +531,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (!sheet) sheet = sprites_.get(mid);
             }
             // [U-541] minions show their team on the ground; spirits and the great monsters have their own light
-            if (kind == UnitKind::Minion && u.alive) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);
+            if (kind == UnitKind::Minion && u.alive && set_.dev_mode) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);  // [U-576] circles: developer view only
             if ((kind == UnitKind::Monster || kind == UnitKind::Boss) && u.alive && set_.fx_lights) {
                 const std::string mid = model_id(u);
                 if (mob_glows(mid)) {
@@ -545,7 +545,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
             // footprint = the real hitbox on the ground: a grey shadow at the chosen opacity [U-176]
             const std::uint8_t ha = std::uint8_t(std::clamp(set_.hitbox_opacity, 0, 100) * 255 / 100);
             fill_shape(r_, view_, body, {110, 110, 110, ha});  // [U-522] one clean shape
-            if (u.id == net.my_unit) outline_shape(r_, view_, body, {255, 230, 80, std::uint8_t(std::max<int>(ha, 60))}, 1.f);
+            if (u.id == net.my_unit && set_.dev_mode) outline_shape(r_, view_, body, {255, 230, 80, std::uint8_t(std::max<int>(ha, 60))}, 1.f);  // [U-576]
             if (anim == AnimSlot::Swim) ground_ring(r_, view_, du.x, du.y, 50 + 10 * float(std::sin(now_s * 4)), {200, 230, 255, 160}, 24);
             if (sheet) {  // [U-258] the Blender model, as a sprite
                 if (set_.fx_shadows) {  // [U-501] a soft shadow grounds the model; [U-508] it stays on the ground, fainter, when the unit is in the air
@@ -1256,7 +1256,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         text(r_, view_.sx(wxs) - 16, view_.sy(wys) - 30, tr("SHOP"), {255, 230, 140});
     }
     for (const DrawUnit& du : draw_)  // enemy turret ranges, for my safety
-        if (du.u.alive && du.u.kind == std::uint8_t(UnitKind::Turret) && du.u.team != net.my_team)
+        if (set_.dev_mode && du.u.alive && du.u.kind == std::uint8_t(UnitKind::Turret) && du.u.team != net.my_team)  // [U-576] developer view only
             ground_ring(r_, view_, du.x, du.y, 680 + 75, {255, 80, 60, 70}, 64);
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
