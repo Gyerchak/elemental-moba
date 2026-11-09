@@ -231,6 +231,7 @@ private:
     void auto_structures(int lane);
     // draw
     void toolbar();
+    [[nodiscard]] float panel_w() const { return std::min(640.f, win.w * 0.42f); }  // the settings on the left, the map on the right
     void tab_paint(float x, float y, float w);
     void tab_objects(float x, float y, float w);
     void tab_lanes(float x, float y, float w);
@@ -1436,33 +1437,34 @@ void MapMaker::toolbar() {
     Ui& ui = win.ui;
     text(r, 14, 12, tr("Map maker"), {255, 200, 120}, 2);
     float x = std::max(170.f, 14 + text_w(tr("Map maker"), 2) + 16);
-    if (button(r, ui, x, 8, 80, 28, tr("New"))) {
+    const float k = tool::fit_row(x, win.bar_end(), {80, 80, 170, 170, 170, 80});  // [U-596] never under the language / Back buttons
+    if (button(r, ui, x, 8, 80 * k, 28, tr("New"))) {
         open_picker(tr("New map"), {{tr("Three lanes"), "3", tr("Empty land, ready to paint")}, {tr("Two lanes"), "2", ""}, {tr("One lane"), "1", ""}},
                     [this](const std::string& v) { new_map(std::atoi(v.c_str())); });
     }
-    x += 84;
-    if (button(r, ui, x, 8, 80, 28, tr("Open"))) {
+    x += 80 * k + 4;
+    if (button(r, ui, x, 8, 80 * k, 28, tr("Open"))) {
         std::vector<Pick> items;
         for (const MapDef& m : maps()) items.push_back({std::string(m.name), std::string(m.id), std::format("{}{}", is_builtin_map_id(m.id) ? tr("built in") + " - " : "", tr(m.desc))});
         open_picker(tr("Open a map (you can change it and save it as new)"), std::move(items), [this](const std::string& v) { open_map(v); });
     }
-    x += 84;
-    if (hover(ui, x, 8, 170, 28)) tip_ = tr("A new map beside the old one: nothing is overwritten");
-    if (button(r, ui, x, 8, 170, 28, dirty_ || file_id_.empty() ? tr("Save as new *") : tr("Save as new"), dirty_)) {
+    x += 80 * k + 4;
+    if (hover(ui, x, 8, 170 * k, 28)) tip_ = tr("A new map beside the old one: nothing is overwritten");
+    if (button(r, ui, x, 8, 170 * k, 28, dirty_ || file_id_.empty() ? tr("Save as new *") : tr("Save as new"), dirty_)) {
         saving_ = true;
         save_name_ = file_id_.empty() ? d_.name : d_.name + " 2";
         ui.focus = 98;
     }
-    x += 174;
+    x += 170 * k + 4;
     const bool can_over = !file_id_.empty();
-    if (can_over && hover(ui, x, 8, 170, 28)) tip_ = from_builtin_ ? tr("Replaces the built-in map on this computer and on servers you host; remove the file to get the original back") : tr("Writes over the file you opened");
-    if (button(r, ui, x, 8, 170, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
+    if (can_over && hover(ui, x, 8, 170 * k, 28)) tip_ = from_builtin_ ? tr("Replaces the built-in map on this computer and on servers you host; remove the file to get the original back") : tr("Writes over the file you opened");
+    if (button(r, ui, x, 8, 170 * k, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
         if (overwrite_armed_ > 0) overwrite_armed_ = 0, overwrite();
         else overwrite_armed_ = 240;
     }
     if (overwrite_armed_ > 0) --overwrite_armed_;
-    x += 174;
-    if (button(r, ui, x, 8, 170, 28, tr("Test in practice"))) {
+    x += 170 * k + 4;
+    if (button(r, ui, x, 8, 170 * k, 28, tr("Test in practice"))) {
         if (dirty_ || file_id_.empty()) {
             if (file_id_.empty()) save_new(d_.name);
             else overwrite();
@@ -1478,19 +1480,20 @@ void MapMaker::toolbar() {
             else status_ = SDL_GetError();
         }
     }
-    x += 174;
-    if (button(r, ui, x, 8, 80, 28, tr("Undo"), false, !undo_.empty())) do_undo();
+    x += 170 * k + 4;
+    if (button(r, ui, x, 8, 80 * k, 28, tr("Undo"), false, !undo_.empty())) do_undo();
     if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
     const char* const tabs[] = {"Terrain", "Objects", "Lanes", "Settings", "Check"};
     float tx = 14;
+    const float tw = std::min(118.f, (panel_w() - 28 - 4 * 4) / 5);  // [U-596] all five tabs over the left panel
     for (int i = 0; i < 5; ++i) {
         std::string lab = tr(tabs[i]);
         if (i == 4 && !problems_.empty()) lab += std::format(" ({})", problems_.size());
-        if (button(r, ui, tx, 44, 118, 32, lab, tab_ == i)) {
+        if (button(r, ui, tx, 44, tw, 32, lab, tab_ == i)) {
             tab_ = i, scroll_ = 0;
             if (i == 4) check_map();
         }
-        tx += 122;
+        tx += tw + 4;
     }
 }
 
@@ -1508,7 +1511,7 @@ void MapMaker::frame() {
     const bool modal = pick_done_ != nullptr || saving_;
     const bool real_clicked = ui.clicked, real_r = ui.rclicked;
     if (modal) ui.clicked = false, ui.rclicked = false;
-    const float panel = std::min(640.f, win.w * 0.42f);
+    const float panel = panel_w();
     if (!fitted_) {  // the whole map at the start
         fitted_ = true;
         zoom_ = std::min(win.w - panel - 6, win.h - 100) / float(N) * 0.96f;

@@ -822,7 +822,7 @@ void Maker::draw_picker() {
 
 // ---------------------------------------------------------------- one setting of a skill
 void Maker::field_row(const Field& f, float x, float& y, float w) {
-    const float rowh = f.type == FT::Mask ? 56.f : f.type == FT::Text ? 40.f : 28.f;
+    const float rowh = f.type == FT::Mask ? 56.f : f.type == FT::Text ? 46.f : 28.f;  // ([U-596] a gap before the next label)
     if (!in_view(y)) {
         y += rowh;
         return;
@@ -1957,9 +1957,10 @@ void Maker::toolbar() {
     Ui& ui = win.ui;
     text(r, 14, 12, tr("Champion maker"), {255, 200, 120}, 2);
     float x = std::max(240.f, 14 + text_w(tr("Champion maker"), 2) + 16);
-    if (button(r, ui, x, 8, 90, 28, tr("New"))) new_champion();
-    x += 94;
-    if (button(r, ui, x, 8, 90, 28, tr("Open"))) {
+    const float k = tool::fit_row(x, win.bar_end(), {90, 90, 170, 170, 170, 80});  // [U-596] never under the language / Back buttons
+    if (button(r, ui, x, 8, 90 * k, 28, tr("New"))) new_champion();
+    x += 90 * k + 4;
+    if (button(r, ui, x, 8, 90 * k, 28, tr("Open"))) {
         std::vector<Pick> items;
         for (const CustomChampionFile& f : scan_custom_champions()) items.push_back({f.file, "f:" + f.file, f.ok ? f.name : f.error});
         for (int i = 0; i < builtin_champion_count(); ++i) {
@@ -1971,23 +1972,23 @@ void Maker::toolbar() {
             else open_builtin(v.substr(2));
         });
     }
-    x += 94;
-    if (hover(ui, x, 8, 170, 28)) tip_ = tr("A new champion beside the old one: nothing is overwritten");
-    if (button(r, ui, x, 8, 170, 28, dirty_ ? tr("Save as new *") : tr("Save as new"), dirty_)) {
+    x += 90 * k + 4;
+    if (hover(ui, x, 8, 170 * k, 28)) tip_ = tr("A new champion beside the old one: nothing is overwritten");
+    if (button(r, ui, x, 8, 170 * k, 28, dirty_ ? tr("Save as new *") : tr("Save as new"), dirty_)) {
         saving_ = true;
         save_name_ = file_.empty() && opened_builtin_.empty() ? d_.name : unique_name(d_.name);
         ui.focus = 98;
     }
-    x += 174;
+    x += 170 * k + 4;
     const bool can_over = !file_.empty() || !opened_builtin_.empty();
-    if (can_over && hover(ui, x, 8, 170, 28)) tip_ = !opened_builtin_.empty() ? trf("Replaces the built-in {} with this one; remove the file to get the original back", opened_builtin_) : trf("Writes over {}", file_);
-    if (button(r, ui, x, 8, 170, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
+    if (can_over && hover(ui, x, 8, 170 * k, 28)) tip_ = !opened_builtin_.empty() ? trf("Replaces the built-in {} with this one; remove the file to get the original back", opened_builtin_) : trf("Writes over {}", file_);
+    if (button(r, ui, x, 8, 170 * k, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
         if (overwrite_armed_ > 0) overwrite_armed_ = 0, overwrite();
         else overwrite_armed_ = 240;
     }
     if (overwrite_armed_ > 0) --overwrite_armed_;
-    x += 174;
-    if (button(r, ui, x, 8, 170, 28, tr("Test in practice"))) {
+    x += 170 * k + 4;
+    if (button(r, ui, x, 8, 170 * k, 28, tr("Test in practice"))) {
         if (file_.empty() && opened_builtin_.empty()) save_as_new(d_.name);
         else if (dirty_ || file_.empty()) overwrite();
         if (error_.empty() && !file_.empty()) {
@@ -2003,8 +2004,8 @@ void Maker::toolbar() {
             }
         }
     }
-    x += 174;
-    if (button(r, ui, x, 8, 80, 28, tr("Undo"), false, !undo_.empty()) && !undo_.empty()) {
+    x += 170 * k + 4;
+    if (button(r, ui, x, 8, 80 * k, 28, tr("Undo"), false, !undo_.empty()) && !undo_.empty()) {
         d_ = undo_.back();
         undo_.pop_back();
         reparse();
