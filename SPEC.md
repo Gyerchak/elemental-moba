@@ -773,6 +773,32 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-564] **Dark spirits** (reference video) for the aggressive jungle monsters, or a monster-based champion.
 - [U-565] **The comet** (reference: the comet seen at Ba Sing Se): how it looks while it is there.
 - [U-566] Another video file of bending (Downloads/3464f0acf45f01fe88b948b59d677868.mp4).
+- [U-567] **Control by hands** (body movements seen by the camera), on / off; on by default when control by the face is on. **Hands up:** the fingers of the left hand from the thumb = Q W E R T (skills); of the right hand from the thumb = A D F G B. **Hands flat down (and moving):** the left hand's fingers level up those skills; the right hand's fingers from the thumb use items 1 2 3 4 5.
+- [U-568] **For later:** other hand gestures. **Experimental mode (off by default):** gestures of both hands, like the moves of benders in the Avatar world, only cast the skills (bending), levelling is automatic.
+- [U-569] **First:** with "target champions only" OFF, minions are not targeted correctly.
+- [U-570] **First:** some minions still show lines instead of animations outside the developer view.
+- [U-571] **First:** any server can be set up as a practice tool game: every player gets the practice tools. Options list every practice tool shortcut (adjustable) when it is a practice game. A button to reset everything to the defaults, and one per section.
+- [U-572] Bugs and graphics: rare lag (ping jumped to ~100 with much action at once); the ping slowly grows by about 1 ms (progressive slowdown); check every mechanic and combination; graphics maybe not all in place.
+- [U-573] **Better bots** (the logic is old and basic).
+- [U-574] **Classic recall** (like League of Legends) as a map setting.
+- [U-575] **Summoner spells for F / G** in the League of Legends version of the game, working exactly like League's.
+- [U-576] **Circles:** the red circles around minions (and any other circle) are not visible outside the developer view (if they have a function they stay in the developer view).
+- [U-577] **Map maker:** adjustable map size, standard sizes to pick, size by typing or dragging. **In all makers:** numbers can be typed, not only dragged.
+- [U-578] **Map settings:** sky events, day / night, vision range, vision shape … all adjustable in the map maker. Priority: game version changes, then map settings; a game version can list changes for chosen maps.
+- [U-579] **Skill combinations:** two or more skills pressed together (window per combination, adjustable; order may matter: W E and E W differ). Example Aatrox: R and W (dash) together in any order in a long window, the hitbox movable until it hits the ground.
+- [U-580] **Skill queueing** like League (on by default, a switch on the bottom bar with a key): the next skill pressed while one is cast goes right after it, unless another action (moving, another skill) interrupts.
+- [U-581] **Casting out of range:** cast at the farthest point in the same direction (on by default here), or walk into range first (the other way); for every skill that can; a switch on the bottom bar with a key.
+- [U-582] **Pathing:** go around the bodies of other units that cannot be walked through, like walls (unless the unit may walk through them). Paths only on the minimap, not on the main map; a click animation on the spot; allies' paths very faint; in the developer view also on the main map; with ` held faintly visible, otherwise not.
+- [U-583] **The scoreboard is missing.**
+- [U-584] **Spectating everywhere** (even practice: watch bots). Spectator: gold difference, boards, time like in replays, the replay director's camera options and reset, smoother zoom (adjustable), max zoom-out option in the normal game, spectator / replay shortcuts in Options.
+- [U-585] **End-of-game graphs:** a whole team, not only players. Average level on the scoreboard in replays / spectating with two decimals (1.05).
+- [U-586] **Loadouts visible:** on the loading screen hovering a player shows runes (a key shows everyone's); Q / F / G under the splash arts; in the game a button on a selected enemy shows their loadout on the side (stays even out of sight, until clicked off), with icons, summary of stats and effects; the selected player's tooltip stays until another action.
+- [U-587] **Match history** instead of Replays: run the replay from the list, a button for the details like the post-game screen. Post-game also shows loadouts and unique rune effects (damage thanks to them, highest value, times used, gold, XP). Server matches and other versions are included; servers gather that data too.
+- [U-588] **Margonem-like mechanics:** a chance for any effect of any skill (X % chance for an effect); items and loadouts can give such chances like a stat. Evasions: evasion, skill evasion, elemental evasion, non-elemental skill evasion, CC evasion, autoattack evasion, elemental autoattack evasion, ranged attack evasion, ranged elemental attack evasion, melee attack evasion. **Unavoidable** (nothing blocks it: all, part, the CC …); something even higher avoids even unavoidable (as if gone from the map). **"Very"**: all damage, CC duration, CC ×2. Criticals: very critical, critical skill damage, critical CC duration, critical CC, critical CC effect, critical damage, critical autoattack damage, critical critical-strike damage.
+- [U-589] **League-like: stasis** (the look exactly like League's, the most intuitive).
+- [U-590] **Critical skill damage stat** (like Smite): per map rule, per champion modifier, per item, added or fixed. Some skills cannot crit, or have their own modifier (sweet spots can crit too). **Priority of global rules** (e.g. crit damage): 0 game version per champion, 1 game version, 2 the champion's own values, 3 the map, 4 the game. "Very" for all of it.
+- [U-591] **Disallowing stats and mechanics** per map, per version, per version of a map: not shown, not available, not working at all. Now: allow the base game, disallow the rest; a version "elemental + LoL" also allows the unique LoL mechanics. Select whole sections, or expand and disallow single stats / mechanics (even base ones). Interactions between skills and other missing things become options in the champion maker.
+- [U-592] Then a bug hunt again in every part, especially systems, graphics and engine.
 
 ---
 *Hubert continues editing the plan later — new ideas get the next free `[U-xx]` number.*

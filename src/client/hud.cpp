@@ -622,7 +622,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         on_action(Action::QuickCastAll, false, net);
     if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_))  // [U-494] camera lock
         on_action(Action::CamLock, false, net);
-    if (net.practice && icon_button(ui, bx + 84, y0 + 46, 38, set_.dev_mode ? "DEV on" : "DEV off", "C+S+D", set_.dev_mode)) {  // [U-507] practice tool only
+    if ((net.practice || net.practice_tools) && icon_button(ui, bx + 84, y0 + 46, 38, set_.dev_mode ? "DEV on" : "DEV off", "C+S+D", set_.dev_mode)) {  // [U-507] practice tool only
         set_.dev_mode = !set_.dev_mode;
         set_.save();
     }

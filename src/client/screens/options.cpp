@@ -8,6 +8,24 @@ namespace em {
 
 using namespace gfx;
 
+// [U-571] back to the defaults: one page, or everything (generated from the fields each page shows)
+void reset_options_page(Settings& s, int page) {
+    const Settings d;
+    switch (page) {
+        case 0: s.attack_move_cursor = d.attack_move_cursor; s.auto_attack = d.auto_attack; s.auto_buy = d.auto_buy; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
+        case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
+        case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
+        case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
+        case 4: s.default_keys(); break;
+        case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; break;
+        case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
+        case 7: s.fx_animations = d.fx_animations; s.fx_blend = d.fx_blend; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_lights = d.fx_lights; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
+        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; break;
+        case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; break;
+        default: break;
+    }
+}
+
 void App::options(bool in_game) {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(ren_, &w, &h);
@@ -188,12 +206,12 @@ void App::options(bool in_game) {
                  {255, 220, 140}, 1.5f);
             y += 22;
             for (int i = 0; i < kActions; ++i) {
-                const float cx2 = x + float(i % 2) * 324, cy2 = y + float(i / 2) * 24;
+                const float cx2 = x + float(i % 2) * 324, cy2 = y + float(i / 2) * 22;
                 const std::string label = std::format("{:<26} {}", tr(action_name(Action(i))),
                                                       bind_wait_ == i ? "..." : SDL_GetScancodeName(set_.keys[std::size_t(i)]));
                 if (button(ren_, ui_, cx2, cy2, 318, 21, label, bind_wait_ == i)) bind_wait_ = i;
             }
-            y += float((kActions + 1) / 2) * 24 + 6;
+            y += float((kActions + 1) / 2) * 22 + 6;
             if (button(ren_, ui_, x, y, 260, 26, tr("Reset all keys to default"))) set_.default_keys(), changed = true;
             y += 32;
             for (const char* line : {"Ctrl + skill key = learn / rank up.  Alt + skill / item key = cast on yourself.",
@@ -298,6 +316,25 @@ void App::options(bool in_game) {
             break;
         }
         default: break;
+    }
+    {  // [U-571] the defaults again: this page, or everything (a second click confirms everything)
+        const float by = float(h) - 56;
+        if (button(ren_, ui_, x + 220, by, 200, 36, tr("This page: defaults"))) reset_options_page(set_, options_page_), changed = true, window_changed = options_page_ == 1;
+        if (reset_all_armed_ > 0) --reset_all_armed_;
+        if (button(ren_, ui_, x + 430, by, 210, 36, reset_all_armed_ > 0 ? tr("Click again: all defaults") : tr("Everything: defaults"), reset_all_armed_ > 0)) {
+            if (reset_all_armed_ > 0) {
+                const std::string keep_name = set_.name;
+                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds};
+                set_ = Settings{};
+                set_.name = keep_name;
+                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds) = keep_lists;
+                set_.default_keys();
+                changed = window_changed = true;
+                reset_all_armed_ = 0;
+            } else {
+                reset_all_armed_ = 240;
+            }
+        }
     }
     if (changed) set_.save();
     if (window_changed) apply_window();

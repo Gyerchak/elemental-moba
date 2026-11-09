@@ -43,6 +43,20 @@ constexpr ActionInfo kInfo[kActions] = {
     {"item7", "Item 7", SDL_SCANCODE_7}, {"item8", "Item 8", SDL_SCANCODE_8}, {"item9", "Item 9", SDL_SCANCODE_9},
     {"push_to_talk", "Voice chat: hold to talk", SDL_SCANCODE_K},
     {"team_radio", "Voice chat: the team radio (hold)", SDL_SCANCODE_L},
+    {"practice_no_cooldowns", "Practice: no cooldowns (Ctrl+Shift)", SDL_SCANCODE_N},
+    {"practice_gold", "Practice: gold (Ctrl+Shift)", SDL_SCANCODE_G},
+    {"practice_level", "Practice: level up (Ctrl+Shift)", SDL_SCANCODE_L},
+    {"practice_dev_view", "Practice: developer view (Ctrl+Shift)", SDL_SCANCODE_D},
+    {"practice_save_sizes", "Practice: save the sizes (Ctrl+Shift)", SDL_SCANCODE_S},
+    {"practice_reset_sizes", "Practice: sizes back (Ctrl+Shift)", SDL_SCANCODE_R},
+    {"practice_smaller", "Practice: smaller (Ctrl = hitbox)", SDL_SCANCODE_MINUS},
+    {"practice_bigger", "Practice: bigger (Ctrl = hitbox)", SDL_SCANCODE_EQUALS},
+    {"watch_vision", "Watching: the other team's vision", SDL_SCANCODE_O},
+    {"watch_slower", "Replay: slower", SDL_SCANCODE_LEFTBRACKET},
+    {"watch_faster", "Replay: faster", SDL_SCANCODE_RIGHTBRACKET},
+    {"watch_pause", "Replay: pause", SDL_SCANCODE_P},
+    {"director", "Camera and replay director", SDL_SCANCODE_F9},
+    {"record_video", "Record a video", SDL_SCANCODE_F10},
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {

@@ -46,6 +46,7 @@ struct ServerConfig {
     std::int64_t first_wave_ms = 65'000;
     // ---- who may play
     bool practice = false;                // [U-100] cheats on, bots fill
+    bool practice_tools = false;          // [U-571] any game: every player has the practice tools (cheats, sizes, developer view)
     bool loopback_only = false;
     std::uint64_t host_secret = 0;        // the hosting client proves it is the host
     bool allow_duplicate_names = false;   // [U-102]

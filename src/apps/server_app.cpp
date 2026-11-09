@@ -202,6 +202,7 @@ void draw_panel(tool::Window& win, Panel& p) {
     choice(tr("Systems"), tr(kRuleSetNames[std::min<int>(p.cfg.ruleset, 2)]), [&] { p.cfg.ruleset = std::uint8_t((p.cfg.ruleset + 1) % 3); });
     toggle(tr("Soft level cap after 30"), p.cfg.soft_cap);
     toggle(tr("Practice rules (cheats on, bots fill the teams)"), p.cfg.practice);
+    toggle(tr("Practice tools for every player (cheats, sizes, developer view)"), p.cfg.practice_tools);  // [U-571]
     head(tr("Match features (off by default)"));
     for (int i = 0; i < kFeatureCount; ++i) {
         bool f = (p.cfg.features >> i) & 1;

@@ -273,6 +273,11 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
 const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_only, bool champions_only) const {
     const DrawUnit* best = nullptr;
     float best_d = 18.f;
+    // [U-569] a click on what is SEEN counts: in the tilted view a unit stands up from its feet, so the click on its body (above the ground
+    // point) picks it too. Small units (minions) were missed when the click was on their picture and not on their feet.
+    const float msx = view_.sx(wx), msy = view_.sy(wy);
+    float best_px = 1e9f;
+    const DrawUnit* best_seen = nullptr;
     for (const DrawUnit& d : draw_) {
         if (!d.u.alive || (enemies_only && d.u.team == my_team_)) continue;
         if (champions_only && d.u.kind != std::uint8_t(UnitKind::Champion)) continue;  // [U-162]
@@ -281,8 +286,18 @@ const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_onl
             const float dist = std::hypot(wx - float(s.c[i].x), wy - float(s.c[i].y)) - float(s.c[i].r);
             if (dist < best_d) best_d = dist, best = &d;
         }
+        if (view_.hz > 0) {
+            const UnitKind k = UnitKind(d.u.kind);
+            const float H = (k == UnitKind::Champion ? 70.f : k == UnitKind::Minion ? 44.f : k == UnitKind::Boss ? 120.f : k == UnitKind::Monster ? 60.f : 150.f) * float(d.u.model_pct) / 100.f;
+            const float fx = view_.sx(d.x), fy = view_.sy(d.y), top = view_.sy_h(d.y, H);
+            const float half = std::max(10.f, float(body_reach(body_by_index(d.u.body), d.u.size_pct)) * view_.zoom) + 6.f;
+            if (msx > fx - half && msx < fx + half && msy > top - 6 && msy < fy + half * view_.gy) {
+                const float px = std::abs(msx - fx) + std::abs(msy - (fy + top) / 2) * 0.5f;
+                if (px < best_px) best_px = px, best_seen = &d;
+            }
+        }
     }
-    return best;
+    return best ? best : best_seen;
 }
 
 void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force) {
@@ -613,26 +628,28 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         const bool shift = (e.key.mod & SDL_KMOD_SHIFT) != 0;
         const bool alt = (e.key.mod & SDL_KMOD_ALT) != 0;
         const SDL_Scancode sc = e.key.scancode;
-        if (net.spectator || net.practice) {  // [U-549] the director
-            if (sc == SDL_SCANCODE_F9) return void(dir_.open = !dir_.open);
-            if (sc == SDL_SCANCODE_F10) return director_record(net);
+        const auto key = [&](Action a) { return sc == set_.keys[std::size_t(a)]; };  // [U-571] every one of these keys is set in Options
+        const bool tools = net.practice || net.practice_tools;
+        if (net.spectator || tools) {  // [U-549] the director
+            if (key(Action::Director)) return void(dir_.open = !dir_.open);
+            if (key(Action::RecordVideo)) return director_record(net);
         }
-        if (net.spectator) {  // [X-20] watching: O whose vision, [ ] speed, P pause
-            if (sc == SDL_SCANCODE_O) net.spec_team = 1 - net.spec_team, net.my_team = net.spec_team, net.send_spectate(), net.grid_dirty = true;
-            if (sc == SDL_SCANCODE_P) replay_before_pause_ = net.replay_speed ? net.replay_speed : replay_before_pause_, net.replay_speed = net.replay_speed ? 0 : replay_before_pause_, net.send_spectate();
-            if (sc == SDL_SCANCODE_LEFTBRACKET) net.replay_speed = std::max(25, net.replay_speed / 2), net.send_spectate();
-            if (sc == SDL_SCANCODE_RIGHTBRACKET) net.replay_speed = std::min(800, std::max(25, net.replay_speed) * 2), net.send_spectate();
+        if (net.spectator) {  // [X-20] watching: whose vision, speed, pause
+            if (key(Action::WatchVision)) net.spec_team = 1 - net.spec_team, net.my_team = net.spec_team, net.send_spectate(), net.grid_dirty = true;
+            if (key(Action::WatchPause)) replay_before_pause_ = net.replay_speed ? net.replay_speed : replay_before_pause_, net.replay_speed = net.replay_speed ? 0 : std::max(25, replay_before_pause_), net.send_spectate();
+            if (key(Action::WatchSlower)) net.replay_speed = std::max(25, net.replay_speed / 2), net.send_spectate();
+            if (key(Action::WatchFaster)) net.replay_speed = std::min(800, std::max(25, net.replay_speed) * 2), net.send_spectate();
         }
-        // practice cheats [U-100]: Ctrl+Shift+N no cooldowns, +G gold, +L level
-        if (ctrl && shift) {
-            if (sc == SDL_SCANCODE_D && net.practice) {  // [U-507] developer view, in the practice tool only
+        // practice cheats [U-100]: Ctrl+Shift + the keys set in Options
+        if (ctrl && shift && tools) {
+            if (key(Action::PracticeDevView)) {  // [U-507] developer view, in the practice tool only
                 set_.dev_mode = !set_.dev_mode;
                 set_.save();
                 hint(set_.dev_mode ? "developer view on" : "developer view off");
                 return;
             }
-            if (sc == SDL_SCANCODE_S && net.practice) return save_practice_sizes(net);  // [U-517]
-            if (sc == SDL_SCANCODE_R && net.practice) {  // [U-517] back to normal
+            if (key(Action::PracticeSaveSizes)) return save_practice_sizes(net);  // [U-517]
+            if (key(Action::PracticeResetSizes)) {  // [U-517] back to normal
                 for (std::size_t i = 0; i < size_pct_.size(); ++i)
                     if (size_pct_[i]) net.send_cmd({.kind = CmdKind::PracticeSize, .slot = std::uint8_t(i), .y = 1});
                 net.send_cmd({.kind = CmdKind::PracticeSize, .slot = 255, .y = 1});
@@ -641,14 +658,14 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
                 hint(tr("practice sizes: back to normal"));
                 return;
             }
-            if (sc == SDL_SCANCODE_N) net.send_cmd({.kind = CmdKind::CheatNoCooldowns});
-            if (sc == SDL_SCANCODE_G) net.send_cmd({.kind = CmdKind::CheatGold});
-            if (sc == SDL_SCANCODE_L) net.send_cmd({.kind = CmdKind::CheatLevel});
+            if (key(Action::PracticeNoCooldowns)) net.send_cmd({.kind = CmdKind::CheatNoCooldowns});
+            if (key(Action::PracticeGold)) net.send_cmd({.kind = CmdKind::CheatGold});
+            if (key(Action::PracticeLevel)) net.send_cmd({.kind = CmdKind::CheatLevel});
             return;
         }
         // [U-517] practice tool: − / _ smaller, = / + bigger, 5 % at a time: the last skill used; with Ctrl: the model
-        if (net.practice && (sc == SDL_SCANCODE_MINUS || sc == SDL_SCANCODE_EQUALS || sc == SDL_SCANCODE_KP_MINUS || sc == SDL_SCANCODE_KP_PLUS)) {
-            const int step = sc == SDL_SCANCODE_MINUS || sc == SDL_SCANCODE_KP_MINUS ? -5 : 5;
+        if (tools && (key(Action::PracticeSmaller) || key(Action::PracticeBigger) || sc == SDL_SCANCODE_KP_MINUS || sc == SDL_SCANCODE_KP_PLUS)) {
+            const int step = key(Action::PracticeSmaller) || sc == SDL_SCANCODE_KP_MINUS ? -5 : 5;
             if (ctrl) {
                 model_pct_ = std::clamp(model_pct_ + step, -80, 400);  // [U-536] the hitbox alone: the model keeps its size and its animations
                 net.send_cmd({.kind = CmdKind::PracticeSize, .slot = 255, .x = step});
@@ -1083,7 +1100,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     draw_director(net, now_ms, ui);  // [U-549]
     {  // [U-553][U-554] voice: em_voice runs on its own; here: when I talk, who I mute, who speaks
-        const bool want = net.voice_port != 0 && !net.spectator && !net.practice && (set_.voice_on || set_.voice_mic != 0);
+        const bool want = net.voice_port != 0 && !net.spectator && (set_.voice_on || set_.voice_mic != 0);
         if (want && !voice_.running() && net.state == NetClient::State::Match) voice_.start(net.address, net.voice_port, net.my_id, net.voice_token);
         if (!want && voice_.running()) voice_.stop();
         voice_.poll(now_s);

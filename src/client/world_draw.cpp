@@ -1089,7 +1089,7 @@ void GameView::draw_hits(NetClient& net, double now_s) {
         if (lh.h.is_auto && src && t < 0.18f) {  // autoattack slash
             const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
             // [U-545] a line across the screen only in the developer view; in the game only a melee hit, right next to the target
-            if (set_.dev_mode || std::hypot(src->x - dst->x, src->y - dst->y) < 260.f)
+            if (set_.dev_mode)  // [U-570] lines only in the developer view: in the game the attack animation shows it
                 for (int k = -1; k <= 1; ++k) line(r_, sx2 + float(k), sy2, dx + float(k), dy, {255, 255, 255, 220});
             fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
         }

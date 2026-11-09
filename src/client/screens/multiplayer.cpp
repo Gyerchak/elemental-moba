@@ -215,6 +215,7 @@ void App::host(bool dedicated) {
     toggle(tr("Ranked: MMR + LP after every match"), ranked_);  // [U-276]
     if (ranked_) toggle(tr("Skill-based matchmaking (balanced teams)"), matchmaking_);
     if (dedicated) toggle(tr("Pick timer 90 s (no pick = lobby disbanded)"), pick_timer_);
+    toggle(tr("Practice tools for every player (cheats, sizes, developer view)"), practice_tools_);  // [U-571]
     toggle(tr("Voice: the team radio"), voice_team_);  // [U-553] what voice this game allows
     toggle(tr("Voice: near (louder the closer, both teams)"), voice_near_);
     toggle(tr("Voice: one shared channel for everyone"), voice_all_);
@@ -235,6 +236,7 @@ void App::host(bool dedicated) {
         c.password = host_pass_;
         c.bind_ip = set_.host_bind;      // [U-537]
         c.voice_team = voice_team_, c.voice_near = voice_near_, c.voice_all = voice_all_;  // [U-553]
+        c.practice_tools = practice_tools_;  // [U-571]
         c.public_ip = set_.host_public;
         c.port = std::uint16_t(std::clamp(std::atoi(port_.c_str()), 1024, 65'535));
         c.tick_hz = std::uint32_t(std::clamp(std::atoi(tick_.c_str()), 16, 256));

@@ -32,6 +32,9 @@ enum class Action : std::uint8_t {
     Item1, Item2, Item3, Item4, Item5, Item6, Item7, Item8, Item9,  // [U-322] 1 = the special slot
     PushToTalk,        // [X-23] K: voice chat while held (near, or the shared channel)
     TeamRadio,         // [U-553] L: the team radio while held
+    // [U-571] the practice tool (with Ctrl + Shift, except the sizes) and [U-584] watching: every key in Options
+    PracticeNoCooldowns, PracticeGold, PracticeLevel, PracticeDevView, PracticeSaveSizes, PracticeResetSizes, PracticeSmaller, PracticeBigger,
+    WatchVision, WatchSlower, WatchFaster, WatchPause, Director, RecordVideo,
     Count
 };
 inline constexpr int kActions = int(Action::Count);

@@ -102,7 +102,7 @@ public:
     State state = State::Idle;
     std::string reject_reason, server_version, client_version, server_name, server_motd;
     std::uint8_t my_id = 0;
-    bool is_host = false, practice = false;
+    bool is_host = false, practice = false, practice_tools = false;  // [U-571] practice_tools: this server gives everyone the practice tools
     std::uint32_t tick_hz = 128;
     std::vector<net::LobbySlot> lobby;
     bool lobby_in_match = false;

@@ -29,6 +29,7 @@ void each_field(ServerConfig& c, F&& f) {
     f("start_ms", c.start_ms);
     f("first_wave_ms", c.first_wave_ms);
     f("practice", c.practice);
+    f("practice_tools", c.practice_tools);
     f("allow_duplicate_names", c.allow_duplicate_names);
     f("registration", c.registration);
     f("allowed_platforms", c.allowed_platforms);

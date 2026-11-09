@@ -17,7 +17,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 32;  // 32: voice in its own program, Ice Surf, Tide Ring [U-553][U-556]
+inline constexpr std::uint16_t kProtocol = 33;  // 33: practice tools on any server [U-571]
+//inline constexpr std::uint16_t kProtocol = 32;  // 32: voice in its own program, Ice Surf, Tide Ring [U-553][U-556]
 //inline constexpr std::uint16_t kProtocol = 31;  // 31: voice chat, lag compensation, Sinkhole, wall push [X-23][X-03]
 //inline constexpr std::uint16_t kProtocol = 30;  // 30: mud ground, heat of autoattacks [U-527][U-534]
 //inline constexpr std::uint16_t kProtocol = 29;  // 29: versions by content, snapshots [U-525]

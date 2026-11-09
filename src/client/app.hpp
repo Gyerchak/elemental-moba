@@ -140,6 +140,7 @@ private:
     bool queue_mode_ = false; // [U-423] dedicated server option
     bool ranked_ = true, matchmaking_ = true, pick_timer_ = true;  // [U-276]
     bool voice_team_ = true, voice_near_ = true, voice_all_ = false;  // [U-553]
+    bool practice_tools_ = false;  // [U-571]
     std::uint8_t platforms_ = net::kAllPlatforms;
     std::string direct_addr_ = "127.0.0.1:7777", edit_name_, edit_addr_, edit_pass_, host_pass_;  // [U-374]
     // [U-371] post-game
@@ -170,6 +171,7 @@ private:
     int open_maker_ = 0;                // [U-529] 1 champion, 2 map, 3 item, 4 loadout, 5 unit: opens inside this window
     void run_maker();
     int options_page_ = 0;
+    int reset_all_armed_ = 0;  // [U-571]
     FaceTrack face_preview_;  // [U-551] the face, seen in Options before a match
     int bind_wait_ = -1;             // Controls page: waiting for a key for this action
     std::string last_key_ = "none";  // keyboard diagnostics

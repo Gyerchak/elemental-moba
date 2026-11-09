@@ -100,7 +100,7 @@ void Server::receive(int pid, Reader& r) {
             if (r.bad()) break;
             c.lag_ms = 0;  // [X-03] what a client says here does not count: the server measures it
             if (c.kind == CmdKind::Cast && p.peer) c.lag_ms = std::uint8_t(std::min<std::uint32_t>(p.peer->roundTripTime / 2, 100));
-            if (!cfg_.practice && (c.kind == CmdKind::CheatGold || c.kind == CmdKind::CheatLevel || c.kind == CmdKind::CheatNoCooldowns || c.kind == CmdKind::PracticeSize))
+            if (!cfg_.practice && !cfg_.practice_tools && (c.kind == CmdKind::CheatGold || c.kind == CmdKind::CheatLevel || c.kind == CmdKind::CheatNoCooldowns || c.kind == CmdKind::PracticeSize))
                 break;  // [X-24]
             replay_note(0, p.unit, c);  // [X-19]
             world_->command(p.unit, c);
@@ -187,6 +187,7 @@ void Server::on_hello(int pid, Reader& r) {
         w.put<std::uint32_t>(cfg_.tick_hz);
         w.put<std::uint8_t>(cfg_.practice);
         w.put<std::uint8_t>(to.slot.host);
+        w.put<std::uint8_t>(cfg_.practice_tools);  // [U-571]
         w.str(cfg_.name);
         w.str(cfg_.motd);
         w.put<std::uint8_t>(cfg_.ruleset);                  // [U-416]

@@ -282,6 +282,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             tick_hz = r.get<std::uint32_t>();
             practice = r.get<std::uint8_t>() != 0;
             is_host = r.get<std::uint8_t>() != 0;
+            practice_tools = r.get<std::uint8_t>() != 0;  // [U-571]
             server_name = r.str();
             server_motd = r.str();
             ruleset = r.get<std::uint8_t>();          // [U-416]
