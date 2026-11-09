@@ -71,6 +71,7 @@ std::int64_t Server::wall_ms() {
 // everybody picked → the match starts; somebody did not → the lobby is disbanded: they are sent away, picks reset.
 void Server::lobby_timer() {
     if (cfg_.pick_seconds <= 0 && !cfg_.queue_mode) return;
+    if (accept_deadline_ms_ >= 0) return check_accept(false);  // [U-623]
     if (cfg_.queue_mode && lobby_deadline_ms_ < 0) return;  // [U-423] queue mode: the timer runs only after a queue popped
     int humans = 0;
     for (const Player& p : players_) humans += p.connected && p.joined && p.slot.plays;
@@ -88,14 +89,16 @@ void Server::lobby_timer() {
         return;
     }
     if (wall_ms() < lobby_deadline_ms_) return;
-    lobby_deadline_ms_ = -1;
     bool all = true;
     for (const Player& p : players_)
         if (p.connected && p.joined && p.slot.plays && p.slot.champ < 0) all = false;
     if (all) {
+        lobby_deadline_ms_ = -1;
         start_match();
         return;
     }
+    if (!cfg_.pick_timeout_ends) return;  // [U-623] the time stays at 0: whoever has not picked can still pick; it starts when all did
+    lobby_deadline_ms_ = -1;
     for (Player& p : players_) {
         if (!p.connected || !p.joined || !p.slot.plays) continue;
         if (cfg_.queue_mode) {  // [U-423] queue mode: nobody is sent away — back into the lobby (queue again)

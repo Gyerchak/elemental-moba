@@ -86,6 +86,7 @@ enum class Msg : std::uint8_t {
     VoiceUp,       // (unused since [U-554]: voice goes through em_voice)
     VoiceDown,     // (unused)
     VoiceInfo,     // [U-553] server → me: the voice server's port, my key, what it allows (bits: team, near, all)
+    AcceptMatch,   // [U-623] client → server: u8 1 = I accept the found match, 0 = I decline it
 };
 inline constexpr std::size_t kVoiceFrameMax = 1'000;
 
@@ -212,6 +213,7 @@ struct LobbySlot {
     bool queued = false;       // [U-423] queue mode: in the queue for q_map / q_rules …
     std::uint8_t q_map = 0, q_rules = 0;
     bool plays = true;         // … and taking part in the match being prepared (false = waiting in the lobby)
+    std::uint8_t accept = 0;   // [U-623] a found queue match: 0 not in one, 1 asked (no answer yet), 2 accepted
 };
 
 // [U-179] one row of the post-game statistics

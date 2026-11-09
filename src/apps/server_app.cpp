@@ -59,7 +59,7 @@ int run_console(net::ServerConfig cfg) {
 struct Panel {
     net::ServerConfig cfg;
     std::string language;
-    std::string port_s, tick_s, snap_s, wave_s, pick_s, queue_s, start_s;
+    std::string port_s, tick_s, snap_s, wave_s, pick_s, queue_s, start_s, accept_s;
     std::unique_ptr<net::Server> server;
     std::jthread thread;
     std::string status;
@@ -70,6 +70,7 @@ struct Panel {
         port_s = std::to_string(cfg.port), tick_s = std::to_string(cfg.tick_hz), snap_s = std::to_string(cfg.snap_div);
         wave_s = std::to_string(cfg.first_wave_ms / 1000), pick_s = std::to_string(cfg.pick_seconds), queue_s = std::to_string(cfg.queue_min);
         start_s = std::to_string(cfg.start_ms / 60'000);
+        accept_s = std::to_string(cfg.accept_seconds);  // [U-623]
     }
     void apply_text() {
         cfg.port = std::uint16_t(std::clamp(std::atoi(port_s.c_str()), 1024, 65'535));
@@ -79,6 +80,7 @@ struct Panel {
         cfg.pick_seconds = std::clamp(std::atoi(pick_s.c_str()), 0, 600);
         cfg.queue_min = std::clamp(std::atoi(queue_s.c_str()), 1, 10);
         cfg.start_ms = std::int64_t(std::clamp(std::atoi(start_s.c_str()), 0, 600)) * 60'000;
+        cfg.accept_seconds = std::clamp(std::atoi(accept_s.c_str()), 5, 60);  // [U-623]
     }
     void stop() {
         if (thread.joinable()) {
@@ -218,6 +220,8 @@ void draw_panel(tool::Window& win, Panel& p) {
     toggle(tr("Ranked: MMR + LP after every match"), p.cfg.ranked);
     toggle(tr("Skill-based matchmaking (balanced teams)"), p.cfg.matchmaking);
     toggle(tr("Matchmaking queue: players queue for map + mode, random teams"), p.cfg.queue_mode);
+    toggle(tr("Queue: everyone accepts a found match in time (like League)"), p.cfg.match_accept);  // [U-623]
+    toggle(tr("Pick time over with a champion not picked: end the champion select (off: the time stops at 0, they can still pick)"), p.cfg.pick_timeout_ends);
     toggle(tr("Allow duplicate nicknames"), p.cfg.allow_duplicate_names);
     toggle(tr("Unique nicknames with registration + login"), p.cfg.registration);
     toggle(tr("Force server-only textures"), p.cfg.force_server_textures);
@@ -244,6 +248,7 @@ void draw_panel(tool::Window& win, Panel& p) {
     text_field(r, ui, 8, x + 600, y, 130, p.queue_s, tr("Queue: players"));
     y += 44;
     text_field(r, ui, 9, x, y, 130, p.start_s, tr("Sky starts at (min)"));
+    text_field(r, ui, 13, x + 150, y, 130, p.accept_s, tr("Time to accept (s)"));  // [U-623]
     y += 42;
     text(r, x, y, tr("Settings count from the next start. They are kept in server.cfg (also used by elemental_moba --server)."), {150, 150, 170});
     SDL_SetRenderClipRect(r, nullptr);

@@ -69,6 +69,10 @@ struct ServerConfig {
     int map = 0;                          // [U-420] index in maps(); the lobby owner may change it before the match
     bool queue_mode = false;              // [U-423] matchmaking: players queue for a map + mode, the server makes random teams
     int queue_min = 2;                    // [U-423] players in the same queue that start a match (bots fill the teams)
+    bool match_accept = true;             // [U-623] queue: everyone accepts a found match within accept_seconds (like League)
+    int accept_seconds = 12;
+    bool pick_timeout_ends = true;        // [U-623] the pick time ran out and somebody did not pick: the champion select ends
+                                          //         (off: the time stays at 0, they can still pick; the match starts when all did)
     bool allow_own_emotes = true;         // [U-414] players' own emotes are sent to everyone (separate from skins)
 };
 
@@ -193,7 +197,10 @@ private:
     std::int64_t lobby_deadline_ms_ = -1;
     int owner_ = -1;                        // [U-422] the lobby owner (player index): map, rule set, start, hand over
     void pick_owner();                      // after the owner left
-    void try_pop_queue();                   // [U-423]   // [U-276] steady-clock ms when the pick timer ends (−1 = not running)
+    void try_pop_queue();                   // [U-423]
+    void start_queue_match(std::vector<Player*> group);  // [U-423] map + mode of the queue, random teams, the pick timer
+    std::int64_t accept_deadline_ms_ = -1;  // [U-623] a found match waits for every "accept" until then (−1 = none)
+    void check_accept(bool declined);   // [U-276] steady-clock ms when the pick timer ends (−1 = not running)
     void lobby_timer();
     [[nodiscard]] static std::int64_t wall_ms();
 };

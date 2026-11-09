@@ -189,6 +189,13 @@ void App::champ_select() {
     }
     const bool banning = net_.bans_enabled && net_.phase == net::DraftPhase::Banning;
     const auto roster = champions();
+    // [U-623] a found match waits for my answer: the prompt on top is modal (no click reaches the screen under it)
+    std::uint8_t my_accept = 0;
+    for (const auto& s : net_.lobby)
+        if (s.id == net_.my_id) my_accept = s.accept;
+    const bool accept_open = my_accept != 0 && net_.accept_left_s > 0;
+    const bool click_under = ui_.clicked;
+    if (accept_open) ui_.clicked = false;
     // ---- header
     const std::string title = banning ? tr("BAN PHASE — choose a champion to ban") : tr("CHOOSE YOUR CHAMPION");
     text(ren_, W / 2 - text_w(title, 2.5f) / 2, 12, title, banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, 2.5f);
@@ -197,7 +204,9 @@ void App::champ_select() {
     // [U-276] the pick timer of the server
     if (net_.lobby_timer_s > 0) {
         const int left = std::max(0, net_.lobby_timer_s - int(now_s_ - net_.lobby_timer_at));
-        const std::string t = std::format("{} {} s", tr("Pick time left:"), left);
+        // [U-623] a server that lets the time run out without ending the champion select: it stays at 0
+        const std::string t = left == 0 && !net_.pick_timeout_ends ? tr("Pick time is over: the match starts when everyone has picked")
+                                                                   : std::format("{} {} s", tr("Pick time left:"), left);
         text(ren_, W / 2 - text_w(t, 2) / 2, 60, t, left <= 10 ? Rgba{255, 110, 90} : Rgba{255, 230, 150}, 2);
     }
     // [U-422] am I the lobby owner? (the "host" flag of my lobby slot; it can be handed over)
@@ -550,6 +559,35 @@ void App::champ_select() {
         match_setup_.loadout = pick_loadout_;
         setup_editor(ox, oy, ow, oh, match_setup_);
         if (!(match_setup_.loadout == pick_loadout_)) pick_loadout_ = match_setup_.loadout, send_pick();
+    }
+    if (accept_open) {  // [U-623] like League: accept or decline in time; who does not answer leaves the queue
+        ui_.clicked = click_under;
+        const float bw2 = 480, bh2 = 190, ox = (W - bw2) / 2, oy = H / 2 - bh2 / 2;
+        const int left = std::max(0, net_.accept_left_s - int(now_s_ - net_.accept_at));
+        int asked = 0, yes = 0;
+        for (const auto& s : net_.lobby) asked += s.accept != 0, yes += s.accept == 2;
+        fill_rect(ren_, 0, 0, W, H, {0, 0, 0, 150});
+        fill_rect(ren_, ox, oy, bw2, bh2, {22, 24, 36, 250});
+        rect(ren_, ox, oy, bw2, bh2, {255, 200, 110, 255});
+        const std::string head = tr("MATCH FOUND");
+        text(ren_, W / 2 - text_w(head, 3) / 2, oy + 16, head, {255, 215, 130}, 3);
+        std::uint8_t qm = 0, qr = 0;
+        for (const auto& s : net_.lobby)
+            if (s.id == net_.my_id) qm = s.q_map, qr = s.q_rules;
+        const std::string what = std::format("{} — {}", maps()[std::min<std::size_t>(qm, maps().size() - 1)].name, tr(kGameModeNames[std::min<int>(qr, 2)]));
+        text(ren_, W / 2 - text_w(what) / 2, oy + 54, what, {200, 200, 215});
+        fill_rect(ren_, ox + 20, oy + 74, bw2 - 40, 6, {60, 60, 80, 255});
+        fill_rect(ren_, ox + 20, oy + 74, (bw2 - 40) * float(left) / float(std::max(1, net_.accept_left_s)), 6, {255, 200, 110, 255});
+        const std::string st = trf("{} s left   ·   accepted {} / {}", left, yes, asked);
+        text(ren_, W / 2 - text_w(st) / 2, oy + 88, st, {230, 230, 240});
+        if (my_accept == 1) {
+            if (button(ren_, ui_, ox + 20, oy + 116, 260, 54, tr("ACCEPT"), true)) net_.send_accept(true);
+            if (button(ren_, ui_, ox + 296, oy + 116, 164, 54, tr("Decline"))) net_.send_accept(false);
+        } else {
+            const std::string wt = tr("Accepted: waiting for the others");
+            text(ren_, W / 2 - text_w(wt, 1.5f) / 2, oy + 132, wt, {140, 230, 140}, 1.5f);
+        }
+        ui_.clicked = false;
     }
     // autotest: pick and start at once
     if (opt_.autotest_s > 0 && net_.state == NetClient::State::Lobby) {

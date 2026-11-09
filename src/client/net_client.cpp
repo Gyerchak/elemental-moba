@@ -224,6 +224,12 @@ void NetClient::send_transfer_owner(std::uint8_t slot_id) {
     w.put(slot_id);
     send_raw(w, true);
 }
+void NetClient::send_accept(bool yes) {  // [U-623]
+    Writer w;
+    w.put(Msg::AcceptMatch);
+    w.put(std::uint8_t(yes));
+    send_raw(w, true);
+}
 void NetClient::send_queue(bool on, int map_index, int rules) {
     Writer w;
     w.put(Msg::Queue);
@@ -332,6 +338,18 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 mode = r.get<std::uint8_t>();  // [U-454]
                 features = r.get<std::uint16_t>();  // [U-478]
                 if (!r.bad() && state != State::Match && maps()[std::min<std::size_t>(m, maps().size() - 1)].id != map) use_map(m);
+            }
+            {  // [U-623] a found match waiting for answers, and how the pick time ends (an older server sends none of it)
+                const std::uint16_t left = r.get<std::uint16_t>();
+                std::vector<std::uint8_t> acc(lobby.size());
+                for (auto& a : acc) a = r.get<std::uint8_t>();
+                const bool ends = r.get<std::uint8_t>() != 0;
+                if (!r.bad()) {
+                    accept_left_s = left, accept_at = now_s, pick_timeout_ends = ends;
+                    for (std::size_t i = 0; i < acc.size(); ++i) lobby[i].accept = acc[i];
+                } else {
+                    accept_left_s = 0, pick_timeout_ends = true;
+                }
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;
             break;

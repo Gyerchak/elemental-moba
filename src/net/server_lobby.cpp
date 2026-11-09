@@ -80,10 +80,23 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Queue: {  // [U-423] join / leave the queue for a map + mode
             const std::uint8_t on = r.get<std::uint8_t>(), m = r.get<std::uint8_t>(), rs = r.get<std::uint8_t>();
             if (r.bad() || !cfg_.queue_mode || world_ || (p.slot.plays && lobby_deadline_ms_ >= 0)) break;
+            if (p.slot.accept) {  // [U-623] leaving the queue while a match waits for me = declining it
+                if (!on) p.slot.accept = 0, p.slot.queued = false, check_accept(true);
+                break;
+            }
             p.slot.queued = on != 0;
             p.slot.q_map = std::uint8_t(std::min<int>(m, int(maps().size()) - 1));
             p.slot.q_rules = std::uint8_t(std::min<int>(rs, int(GameMode::Count) - 1));  // (the game mode)
             try_pop_queue();
+            send_lobby();
+            break;
+        }
+        case Msg::AcceptMatch: {  // [U-623]
+            const std::uint8_t yes = r.get<std::uint8_t>();
+            if (r.bad() || accept_deadline_ms_ < 0 || p.slot.accept != 1) break;
+            if (yes) p.slot.accept = 2;
+            else p.slot.accept = 0, p.slot.queued = false;
+            check_accept(!yes);
             send_lobby();
             break;
         }
@@ -405,9 +418,10 @@ void Server::pick_owner() {
 }
 
 // [U-423] matchmaking: when queue_min players wait in the SAME queue (map + mode), they get that map / mode and random
-// teams, then pick their champions (pick timer); everyone else keeps waiting in the lobby
+// teams, then pick their champions (pick timer); everyone else keeps waiting in the lobby.
+// [U-623] with match_accept the found players first have to accept it (check_accept); meanwhile nobody else pops.
 void Server::try_pop_queue() {
-    if (!cfg_.queue_mode || world_ || lobby_deadline_ms_ >= 0) return;
+    if (!cfg_.queue_mode || world_ || lobby_deadline_ms_ >= 0 || accept_deadline_ms_ >= 0) return;
     for (const Player& a : players_) {
         if (!a.connected || !a.joined || !a.slot.queued) continue;
         std::vector<Player*> same;
@@ -416,23 +430,58 @@ void Server::try_pop_queue() {
         const int team_cap = 2 * maps()[a.slot.q_map].team_size;
         if (int(same.size()) < std::min(cfg_.queue_min, team_cap)) continue;
         if (int(same.size()) > team_cap) same.resize(std::size_t(team_cap));
-        cfg_.map = a.slot.q_map;
-        cfg_.mode = std::uint8_t(std::min<int>(a.slot.q_rules, int(GameMode::Count) - 1));  // [U-454] the queue is map + game mode
-        set_map(cfg_.map);
-        cfg_.features = cur_map().features;  // [U-478] a queue match: the map's default features
-        std::shuffle(same.begin(), same.end(), std::mt19937{std::random_device{}()});  // random teams
-        for (Player& p : players_) p.slot.plays = false;
-        for (std::size_t i = 0; i < same.size(); ++i) {
-            same[i]->slot.plays = true;
-            same[i]->slot.queued = false;
-            same[i]->slot.team = std::int8_t(i % 2);
-            same[i]->slot.champ = -1;
-        }
-        lobby_deadline_ms_ = wall_ms() + std::int64_t(std::max(cfg_.pick_seconds, 60)) * 1000;
-        send_chat(Chat::System, "server", std::format("Match found: {} — {} ({} players). Pick your champions!", cur_map().name,
-                                                      kGameModeNames[cfg_.mode], same.size()), nullptr, nullptr);
+        if (!cfg_.match_accept) return start_queue_match(std::move(same));
+        for (Player* b : same) b->slot.accept = 1;
+        accept_deadline_ms_ = wall_ms() + std::int64_t(cfg_.accept_seconds) * 1000;
+        send_chat(Chat::System, "server", std::format("Match found: {} — {}. Accept it within {} s!", maps()[a.slot.q_map].name,
+                                                      kGameModeNames[std::min<int>(a.slot.q_rules, int(GameMode::Count) - 1)], cfg_.accept_seconds), nullptr, nullptr);
         return;
     }
+}
+
+void Server::start_queue_match(std::vector<Player*> same) {
+    cfg_.map = same.front()->slot.q_map;
+    cfg_.mode = std::uint8_t(std::min<int>(same.front()->slot.q_rules, int(GameMode::Count) - 1));  // [U-454] the queue is map + game mode
+    set_map(cfg_.map);
+    cfg_.features = cur_map().features;  // [U-478] a queue match: the map's default features
+    std::shuffle(same.begin(), same.end(), std::mt19937{std::random_device{}()});  // random teams
+    for (Player& p : players_) p.slot.plays = false;
+    for (std::size_t i = 0; i < same.size(); ++i) {
+        same[i]->slot.plays = true;
+        same[i]->slot.queued = false;
+        same[i]->slot.team = std::int8_t(i % 2);
+        same[i]->slot.champ = -1;
+    }
+    lobby_deadline_ms_ = wall_ms() + std::int64_t(std::max(cfg_.pick_seconds, 60)) * 1000;
+    send_chat(Chat::System, "server", std::format("Match found: {} — {} ({} players). Pick your champions!", cur_map().name,
+                                                  kGameModeNames[cfg_.mode], same.size()), nullptr, nullptr);
+}
+
+// [U-623] the answers to a found match: everyone accepted → champion select. Somebody declined, left, or the time ran out →
+// whoever did not accept leaves the queue, the others go back to waiting in it (and the queue may pop again at once).
+void Server::check_accept(bool declined) {
+    if (accept_deadline_ms_ < 0) return;
+    std::vector<Player*> group;
+    bool all = true;
+    for (Player& p : players_)
+        if (p.connected && p.joined && p.slot.accept) group.push_back(&p), all = all && p.slot.accept == 2;
+    const bool enough = !group.empty() && int(group.size()) >= std::min(cfg_.queue_min, 2 * maps()[group.front()->slot.q_map].team_size);
+    if (!declined && enough && all) {
+        accept_deadline_ms_ = -1;
+        for (Player* p : group) p->slot.accept = 0;
+        start_queue_match(std::move(group));
+        send_lobby();
+        return;
+    }
+    if (!declined && enough && wall_ms() < accept_deadline_ms_) return;  // still waiting for answers
+    accept_deadline_ms_ = -1;
+    for (Player* p : group) {
+        if (p->slot.accept != 2) p->slot.queued = false;
+        p->slot.accept = 0;
+    }
+    send_chat(Chat::System, "server", "Not everyone accepted the match — back in the queue (who did not accept left it)", nullptr, nullptr);
+    try_pop_queue();
+    send_lobby();
 }
 
 // ---------------------------------------------------------------- lobby state for everyone
@@ -474,6 +523,10 @@ void Server::send_lobby() {
         w.put<std::uint8_t>(std::uint8_t(cfg_.map)), w.put(cfg_.ruleset), w.put<std::uint8_t>(cfg_.queue_mode);  // [U-420][U-422][U-423]
         w.put(cfg_.mode);  // [U-454]
         w.put<std::uint16_t>(cfg_.features);  // [U-478]
+        // [U-623] (at the end: older clients stop reading before it) the accept time left, each slot's answer, how the pick time ends
+        w.put<std::uint16_t>(std::uint16_t(accept_deadline_ms_ < 0 ? 0 : std::max<std::int64_t>(1, (accept_deadline_ms_ - wall_ms() + 999) / 1000)));
+        for (const LobbySlot* s : slots) w.put(s->accept);
+        w.put<std::uint8_t>(cfg_.pick_timeout_ends);
         return w;
     };
     if (!blind) {

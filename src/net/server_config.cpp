@@ -45,6 +45,9 @@ void each_field(ServerConfig& c, F&& f) {
     f("map", c.map);
     f("queue_mode", c.queue_mode);
     f("queue_min", c.queue_min);
+    f("match_accept", c.match_accept);  // [U-623]
+    f("accept_seconds", c.accept_seconds);
+    f("pick_timeout_ends", c.pick_timeout_ends);
     f("allow_own_emotes", c.allow_own_emotes);
     f("allow_spectators", c.allow_spectators);
     f("record_replays", c.record_replays);
@@ -80,6 +83,7 @@ bool load_server_cfg(ServerConfig& c, std::string* language, const std::string& 
     c.port = std::uint16_t(std::clamp<int>(c.port, 1, 65'535));
     c.tick_hz = std::clamp<std::uint32_t>(c.tick_hz, 16, 256);
     c.snap_div = std::clamp(c.snap_div, 1, 16);
+    c.accept_seconds = std::clamp(c.accept_seconds, 5, 60);  // [U-623]
     c.allowed_platforms = c.allowed_platforms ? c.allowed_platforms : kAllPlatforms;
     return true;
 }
