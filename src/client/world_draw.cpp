@@ -889,14 +889,18 @@ void GameView::draw_units(NetClient& net, double now_s) {
 }
 
 // ---------------------------------------------------------------- paths of me + my allies [U-203]
+// [U-582] on the main map only in the developer view, or faintly while ` (the attack range key) is held; always on the minimap
 void GameView::draw_paths(NetClient& net) {
-    if (!set_.show_paths) return;
+    if (!set_.show_paths || chat_open_) return;
+    const bool held = SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::AttackRange)]];
+    if (!set_.dev_mode && !held) return;
+    const std::uint8_t a = set_.dev_mode ? 130 : 60;  // ` held: faint
     for (const auto& p : net.cur.paths) {
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
             if (d.u.id == p.unit) du = &d;
         if (!du) continue;
-        const Rgba c = p.unit == net.my_unit ? Rgba{255, 255, 255, 130} : Rgba{110, 220, 120, 110};
+        const Rgba c = p.unit == net.my_unit ? Rgba{255, 255, 255, a} : Rgba{110, 220, 120, std::uint8_t(a / 3)};  // allies very faint
         float px = du->x, py = du->y;
         for (int i = 0; i < p.n; ++i) {
             const float nx = float(p.pts[i][0] * kCellUnits + 16), ny = float(p.pts[i][1] * kCellUnits + 16);
@@ -1453,7 +1457,18 @@ void GameView::draw_world(NetClient& net, double now_s) {
     for (const auto& f : cur.falcons)  // my team's falcons [U-235]
         fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 160), 6, {240, 230, 200, 255}, 8),
             text(r_, view_.sx(float(f.x)) + 8, view_.sy_h(float(f.y), 160) - 4, tr("falcon"), {240, 230, 200});
-    if (now_s - click_t_ < 0.5) ground_ring(r_, view_, click_x_, click_y_, float(18 * (1 - (now_s - click_t_) * 2)) + 4, {120, 255, 120, 220});
+    if (now_s - click_t_ < 0.5) {  // [U-582] the click on the spot: a ring closing in and four arrows pointing at it
+        const float k = float(now_s - click_t_) * 2, rr = 18 * (1 - k) + 4;
+        const Rgba cc{120, 255, 120, std::uint8_t(220 * (1 - k * 0.6f))};
+        ground_ring(r_, view_, click_x_, click_y_, rr, cc);
+        for (const auto [dx, dy] : {std::pair{1.f, 0.f}, {-1.f, 0.f}, {0.f, 1.f}, {0.f, -1.f}}) {
+            const float tip = rr + 4, tail = rr + 14 + 10 * (1 - k);
+            const float tx = click_x_ + dx * tip, ty = click_y_ + dy * tip;
+            line(r_, view_.sx(click_x_ + dx * tail), view_.sy(click_y_ + dy * tail), view_.sx(tx), view_.sy(ty), cc);
+            line(r_, view_.sx(tx + (dx * 5 - dy * 4)), view_.sy(ty + (dy * 5 + dx * 4)), view_.sx(tx), view_.sy(ty), cc);
+            line(r_, view_.sx(tx + (dx * 5 + dy * 4)), view_.sy(ty + (dy * 5 - dx * 4)), view_.sx(tx), view_.sy(ty), cc);
+        }
+    }
     if (ping_wheel_ && ui_) {  // [U-246][U-414] the wheel while dragging: icons (icons/pings/<kind>.png), the chosen one lit
         const float cx = ping_x_, cy = ping_y_;
         fill_circle(r_, cx, cy, 110, {0, 0, 0, 110}, 40);

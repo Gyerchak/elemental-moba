@@ -740,6 +740,9 @@ public:
     void move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed_sub);
     void follow_path(Unit& u);
     void path_to(Unit& u, std::int32_t tx, std::int32_t ty);
+    // [U-582] a unit whose body my path goes around (blocks me, near me, not what I walk to)
+    [[nodiscard]] bool body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const;
+    void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub) const;

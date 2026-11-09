@@ -1556,7 +1556,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             for (const auto& p : cur.paths)
                 for (int i = 0; i + 1 < p.n; ++i)
                     line(r_, mmx(float(p.pts[i][0] * kCellUnits)), mmy(float(p.pts[i][1] * kCellUnits)), mmx(float(p.pts[i + 1][0] * kCellUnits)),
-                         mmy(float(p.pts[i + 1][1] * kCellUnits)), p.unit == net.my_unit ? Rgba{255, 255, 255, 160} : Rgba{110, 220, 120, 140});
+                         mmy(float(p.pts[i + 1][1] * kCellUnits)), p.unit == net.my_unit ? Rgba{255, 255, 255, 160} : Rgba{110, 220, 120, 45});  // [U-582] allies very faint
         for (const auto& g : cur.ghosts)  // [U-235] falcon report: grey border enemies, green allies
             if (g.kind == std::uint8_t(UnitKind::Champion) && g.champ >= 0) {
                 draw_icon(g.champ, mmx(float(g.x)) - 7, mmy(float(g.y)) - 7, 14, true);
