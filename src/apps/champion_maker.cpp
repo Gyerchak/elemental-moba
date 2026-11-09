@@ -1744,21 +1744,31 @@ void Maker::preview(float x, float y, float w, float h) {
             }
         }
     }
-    {
-        fill_shape(r, v, body, {255, 255, 255, 40});  // [U-522] one clean shape
-        outline_shape(r, v, body, {255, 230, 80, 255}, 1.5f);
-    }
-    if (model_.loaded) {
-        const int dir = tab_ == 2 ? dir_ : sprite_dir(float(aim.x), float(aim.y), false);
-        Sprites::draw(r, model_.view, anim_key_, win.now_s, dir, v.sx(cwx), v.sy(cwy), v.zoom * float(both_pct * cur_.model_scale / 100) / 100.f);
-    }
+    // [U-601] dashes / blinks / teleports: the champion itself moves there (the hitbox and the picture go with it)
+    const bool mover = show_skill && (d.kind == SkillKind::Dash || d.kind == SkillKind::Blink);
+    auto draw_champion = [&](float bx, float by, const std::string& key) {
+        const Shape b = mover ? place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, hit_pct) : body;
+        fill_shape(r, v, b, {255, 255, 255, 40});  // [U-522] one clean shape
+        outline_shape(r, v, b, {255, 230, 80, 255}, 1.5f);
+        if (model_.loaded) {
+            const int dir = tab_ == 2 ? dir_ : sprite_dir(float(aim.x), float(aim.y), false);
+            Sprites::draw(r, model_.view, key, win.now_s, dir, v.sx(bx), v.sy(by), v.zoom * float(both_pct * cur_.model_scale / 100) / 100.f);
+        }
+    };
+    if (!mover) draw_champion(cwx, cwy, anim_key_);
     // ---- the chosen skill over its life
     if (show_skill) {
         float life_s = 0.5f;
         const float range = float(d.range), speed = float(std::max(1, d.speed));
+        const float dist = std::hypot(aim_x_ - float(ux), aim_y_ - float(uy));
+        const float clamped = range > 0 ? std::min(dist, range) : 0;
+        // [U-601] how far the champion goes, as in the engine: a dash at least 120 to its range, a blink to the aim (at most its range)
+        const float travel = d.kind == SkillKind::Dash ? std::min(range, std::max(dist, 120.f)) : clamped;
         FxKind fk = FxKind::Burst;
         switch (d.kind) {
-            case SkillKind::Bolt: case SkillKind::Dash: fk = FxKind::Bolt, life_s = range / speed; break;
+            case SkillKind::Bolt: fk = FxKind::Bolt, life_s = range / speed; break;
+            case SkillKind::Dash: fk = FxKind::Bolt, life_s = travel / speed; break;
+            case SkillKind::Blink: fk = FxKind::Bolt, life_s = d.teleport ? 0.4f : travel / 4'000.f; break;  // (a very fast dash, or a jump)
             case SkillKind::Wave: fk = FxKind::Wave, life_s = range / speed; break;
             case SkillKind::Tornado: fk = FxKind::Tornado, life_s = std::max(0.5f, float(d.dur_ms) / 1000.f); break;
             case SkillKind::Cone: fk = FxKind::Cone, life_s = d.nkeys && d.dur_ms > 0 ? float(d.dur_ms) / 1000.f : 0.25f; break;
@@ -1774,15 +1784,16 @@ void Maker::preview(float x, float y, float w, float h) {
         const HitPose pose = d.nkeys ? hit_pose(d, d.key_loop_ms > 0 ? std::int32_t(std::fmod(q * life_s * 1000.f, float(d.key_loop_ms)) * 1000.f / float(d.key_loop_ms)) : std::int32_t(q * 1000)) : HitPose{};
         const bool moves = fk == FxKind::Bolt || fk == FxKind::Wave;
         const bool caster = from_caster(fk, d.geo);
-        const float dist = std::hypot(aim_x_ - float(ux), aim_y_ - float(uy));
-        const float clamped = range > 0 ? std::min(dist, range) : 0;
         const float afx = float(aim.x) / kOne, afy = float(aim.y) / kOne;
         // where the shape is, as in the engine
         float sx = float(ux), sy = float(uy);
-        if (moves) sx += afx * range * q, sy += afy * range * q;
+        if (mover) {
+            const float qm = d.kind == SkillKind::Blink && d.teleport ? (q >= 0.5f ? 1.f : 0.f) : q;
+            sx += afx * travel * qm, sy += afy * travel * qm;
+        } else if (moves) sx += afx * range * q, sy += afy * range * q;
         else if (!caster) sx += afx * clamped, sy += afy * clamped;
         sx += afx * float(pose.fwd), sy += afy * float(pose.fwd);
-        std::int32_t radius = moves ? std::max(12, d.width / 2) : d.radius;
+        std::int32_t radius = d.kind == SkillKind::Blink ? 20 : moves ? std::max(12, d.width / 2) : d.radius;
         radius = std::max<std::int32_t>(1, radius * pose.size / 100);
         const std::int32_t width = d.width * pose.size / 100;
         const std::int32_t length = (fk == FxKind::Cone || caster ? d.range : d.range) * pose.len / 100;
@@ -1799,12 +1810,12 @@ void Maker::preview(float x, float y, float w, float h) {
         const Poly pl = poly ? fx_poly(fk, std::int32_t(sx), std::int32_t(sy), radius, width, length, sd, d.geo, d.poly.data(), d.npoly) : Poly{};
         // range
         if (range > 0) ground_ring(r, v, float(ux), float(uy), range, {255, 255, 255, 60}, 96);
-        const bool armed = fk != FxKind::Burst || q * life_s * 1000.f >= float(d.delay_ms);
+        const bool armed = (fk != FxKind::Burst || q * life_s * 1000.f >= float(d.delay_ms)) && d.kind != SkillKind::Blink;  // (a blink hurts nobody)
         // its picture: always the size of the hitbox
         bool pictured = false;
         const auto shown = picked_.find("show_picture_" + std::string(1, slot_));
         const std::string pic_rel = shown != picked_.end() ? shown->second : std::string(d.vis.sheet);
-        if (!pic_rel.empty())
+        if (!pic_rel.empty() && !mover)
             if (SDL_Texture* pic = res_->texture("skills/" + pic_rel)) {
                 const float grow = d.vis.mode == 2 ? q : 1.f;
                 const float hf = (caster ? float(length) / 2 : float(radius)) * grow, hs = (width > 0 ? float(width) / 2 : float(radius)) * grow;
@@ -1814,7 +1825,16 @@ void Maker::preview(float x, float y, float w, float h) {
                 ground_picture(r, v, pic, sx + ddx * off, sy + ddy * off, ddx, ddy, hf, hs, frame, d.vis.frames);
                 pictured = true;
             }
-        if (life_ <= 1.f) {
+        if (mover) {  // [U-601] a thin line on the way, an arrow at the end in its direction, the hitbox only outlined; the champion on top
+            const float ex = float(ux) + afx * travel, ey = float(uy) + afy * travel;
+            const Rgba thin = with_alpha(mixc(col, {255, 255, 255, 255}, 40), 200);
+            line(r, v.sx(float(ux)), v.sy(float(uy)), v.sx(ex), v.sy(ey), thin);
+            const float ah = 26.f;  // the arrow's arms, in world units
+            for (const float side : {-1.f, 1.f})
+                line(r, v.sx(ex), v.sy(ey), v.sx(ex - afx * ah + afy * ah * 0.6f * side), v.sy(ey - afy * ah - afx * ah * 0.6f * side), thin);
+            if (life_ <= 1.f && armed) outline_shape(r, v, s, thin, 1.f);
+            draw_champion(sx, sy, q > 0.f && q < 1.f && !d.teleport ? "dash" : anim_key_);
+        } else if (life_ <= 1.f) {
             if (poly) {
                 if (armed && !pictured) fill_poly(r, v, pl, with_alpha(col, alpha));
                 outline_poly(r, v, pl, mixc(col, {255, 255, 255, 255}, 40), 2);
