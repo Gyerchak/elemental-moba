@@ -10,8 +10,6 @@
 
 namespace em {
 
-namespace {
-
 const SavedSetup* my_setup(const NetClient& net, const Settings& set, const ChampionDef*& champ) {
     const auto it = net.roster.find(net.my_unit);
     if (it == net.roster.end()) return nullptr;
@@ -20,6 +18,8 @@ const SavedSetup* my_setup(const NetClient& net, const Settings& set, const Cham
         if (p.champ == champ->name) return p.setup >= 0 && p.setup < int(set.setups.size()) ? &set.setups[std::size_t(p.setup)] : nullptr;
     return nullptr;
 }
+
+namespace {
 
 // the skill in a slot (Q … Y) — the same rules as GameView::skill_of
 const SkillDef* skill_in(const NetClient& net, const ChampionDef& d, int slot) {
@@ -62,7 +62,7 @@ int next_purchase(const Bag& bag, std::array<bool, kItemSlots>& claimed, int ite
 }  // namespace
 
 void run_auto_play(NetClient& net, const Settings& set, double now_s) {
-    if (net.state != NetClient::State::Match || !net.have_snapshot || (!set.auto_buy && !set.auto_level && !(set.face_on && set.hands_on && set.hands_gestures))) return;
+    if (net.state != NetClient::State::Match || !net.have_snapshot) return;
     const ChampionDef* champ = nullptr;
     const SavedSetup* setup = my_setup(net, set, champ);
     if (!setup || !champ) return;
@@ -106,7 +106,7 @@ void run_auto_play(NetClient& net, const Settings& set, double now_s) {
     }
 
     // ---- [U-323] auto-buy: only while I stand in the shop
-    if (set.auto_buy && me.can_shop && now_s - last_buy >= 0.5) {
+    if (setup->auto_buy && me.can_shop && now_s - last_buy >= 0.5) {
         Bag bag{};
         for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
         while (step < setup->build.size() && (setup->build[step].item < 0 || carries(bag, setup->build[step].item))) ++step;

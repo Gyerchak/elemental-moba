@@ -4,6 +4,7 @@
 // players and bots only send Cmds, the World decides everything.
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -28,6 +29,10 @@ inline constexpr std::int32_t kShopRange = 1'700;  // [X-100][U-400] game units 
 enum class UnitKind : std::uint8_t { Champion, Minion, Turret, Inhibitor, Nexus, Monster, Boss };
 enum class MinionType : std::uint8_t { Melee, Ranged, Siege, Super };
 
+// [U-617] the shop is a building beside each fountain (towards the middle of the map); buying / selling works within kShopRange of it
+inline constexpr std::int32_t kShopHitbox = 170;  // units: a click this close to the building (or on its picture) opens the shop
+[[nodiscard]] std::pair<std::int32_t, std::int32_t> shop_point(Team t);  // units
+
 enum class CmdKind : std::uint8_t {
     Move, Attack, AttackMove, Cast, Stop, Buy, Sell, LevelUp, Stance, UseItem, Portal, Recall,
     // practice tool only [U-100]
@@ -45,6 +50,7 @@ enum class CmdKind : std::uint8_t {
     Glyph,          // [U-478] my team's structures invulnerable for 5 s (feature Glyph)
     Talent,         // [U-478] slot = tier × 2 + side (0 left, 1 right) (feature Talents)
     PracticeSize,   // [U-517] practice tool: slot = skill (255 = the model), x = change in %, y = 1: back to normal
+    UndoShop,       // [U-619] take back my last shop buy / sell (only while I am still in the shop range and nothing else changed my items)
 };
 
 // [U-407] travel companions (see struct Companion)
@@ -210,6 +216,9 @@ struct Unit {
     std::int64_t buyback_ready_ms = 0;  // Buyback: its cooldown
     struct Delivery { std::int16_t item = -1; std::int64_t at_ms = 0; };
     std::vector<Delivery> courier;      // Courier: items on their way
+    // [U-619] my last shop buys / sells, newest last: the bag before and after, and the gold the step cost (negative = gained)
+    struct ShopStep { std::array<std::int16_t, kItemSlots> before, after; std::int32_t gold_cost = 0; };
+    std::vector<ShopStep> shop_log;
     std::int8_t neutral = -1;           // Neutral items: index in kNeutralItems
     bool scepter = false;               // Scepter upgrades: carries a scepter item
     std::array<std::uint8_t, 4> talents{};  // Talents at 10 / 15 / 20 / 25: 0 none, 1 left, 2 right
@@ -581,6 +590,7 @@ public:
     [[nodiscard]] std::int64_t edge_gap(const Unit& a, const Unit& b) const;
     [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s) const;
     [[nodiscard]] bool in_base(const Unit& u) const;
+    [[nodiscard]] bool in_shop(const Unit& u) const;  // [U-617] within kShopRange of my team's shop building
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> fountain(Team t) const;  // units
     [[nodiscard]] std::int32_t attack_period_ms(const Unit& u) const;
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
@@ -858,6 +868,8 @@ public:
     void level_up(Unit& u, Slot s);
     void respawn(Unit& u);
     void buy(Unit& u, int item);
+    void shop_step(Unit& u, const std::function<void()>& act);  // [U-619] run a buy / sell and log it for the undo
+    void undo_shop(Unit& u);
     void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0);
     // sim_senses.cpp
     void step_vision(int only_team = -1);  // −1 = every team

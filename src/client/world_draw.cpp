@@ -122,6 +122,45 @@ void GameView::draw_segment(const net::NetWallSeg& s) {
     }
 }
 
+// [U-617] the shop: a small stall with an awning, a counter, a coin sign and a team banner, drawn with shapes (it also stands in the turning cameras)
+void GameView::draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k) {
+    auto quad = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, Rgba col) {
+        const SDL_FColor f{col.r / 255.f, col.g / 255.f, col.b / 255.f, col.a / 255.f};
+        const SDL_Vertex v[4] = {{a, f, {}}, {b, f, {}}, {c, f, {}}, {d, f, {}}};
+        const int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
+    };
+    auto outline = [&](SDL_FPoint a, SDL_FPoint b, Rgba col) { line(r_, a.x, a.y, b.x, b.y, col); };
+    const SDL_FPoint g = pt(0, 0);
+    fill_ellipse(r_, g.x, g.y, 118 * k, 30 * k * view_.gy, {0, 0, 0, 70}, 20);  // shadow
+    quad(pt(-90, 0), pt(90, 0), pt(90, 70), pt(-90, 70), {196, 160, 110, 255});  // walls
+    quad(pt(-90, 0), pt(90, 0), pt(90, 14), pt(-90, 14), {128, 100, 68, 255});   // stone foot
+    quad(pt(-34, 0), pt(34, 0), pt(34, 46), pt(-34, 46), {58, 38, 28, 255});     // the counter opening
+    for (int i = 0; i < 6; ++i) {  // awning stripes
+        const float x0 = -66.f + float(i) * 22.f;
+        quad(pt(x0, 46), pt(x0 + 22, 46), pt(x0 + 26, 64), pt(x0 - 4, 64), i % 2 ? Rgba{240, 225, 190, 255} : Rgba{200, 70, 55, 255});
+    }
+    const SDL_FPoint l = pt(-108, 70), rr = pt(108, 70), peak = pt(0, 136);  // roof
+    quad(l, rr, peak, peak, {150, 72, 58, 255});
+    outline(l, peak, {70, 30, 24, 255}), outline(peak, rr, {70, 30, 24, 255}), outline(l, rr, {70, 30, 24, 255});
+    const SDL_FPoint coin = pt(0, 98);  // coin sign
+    fill_circle(r_, coin.x, coin.y, 15 * k, {255, 205, 70, 255}, 16);
+    circle(r_, coin.x, coin.y, 15 * k, {140, 100, 20, 255}, 16);
+    outline(pt(100, 0), pt(100, 130), {90, 70, 50, 255});  // banner in the team colour
+    quad(pt(100, 130), pt(136, 120), pt(136, 100), pt(100, 108), team_colour(team));
+    if (k >= 0.2f) {
+        const SDL_FPoint t = pt(-text_w(tr("SHOP")) / (2 * k), 150);
+        text(r_, t.x, t.y, tr("SHOP"), {255, 230, 140});
+    }
+}
+
+bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
+    const auto [sx, sy] = shop_point(Team(my_team_));
+    if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox)) return true;  // the ground hitbox
+    const float px = view_.sx(float(sx)), k = view_.zoom;  // and the picture (it stands up from the ground)
+    return std::abs(mx - px) <= 108 * k && my <= view_.sy(float(sy)) && my >= view_.sy_h(float(sy), 150);
+}
+
 void GameView::terrain_until(NetClient& net, float screen_y) {
     if (!terr_on_) return;
     for (; terr_k_ <= terr_y1_ - terr_y0_; ++terr_k_) {
@@ -133,6 +172,12 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
                 if (p.second == y)
                     if (const SpriteSheet* sh = sprites_.get(std::string(model)))
                         Sprites::draw(r_, *sh, "idle", 0, 0, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);
+        for (int team = 0; team < 2; ++team) {  // [U-617] the shops, in their row
+            const auto [sx, sy] = shop_point(Team(team));
+            if (sy / kCellUnits != y) continue;
+            const float wx = float(sx), wy = float(sy), z = view_.zoom, px = view_.sx(wx);
+            draw_shop_building(team, [&](float dx, float h) { return SDL_FPoint{px + dx * z, view_.sy_h(wy, h)}; }, z);
+        }
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
             for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);
     }
@@ -1247,13 +1292,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (mask_dirty_) SDL_UpdateTexture(mask_tex_, nullptr, mask_px_.data(), kGridSize * 4), mask_dirty_ = false;
         post_.draw_water(mask_tex_, src, d, view_.flip, float(std::fmod(now_s, 3'600.0)), float(kGridSize));
     }
-    {  // [U-149] shop territory at my fountain
-        const auto [fx_, fy_] = net.my_team == 0 ? cur_map().fountain : mirror(cur_map().fountain);
-        const float wxs = float(fx_ * kCellUnits + 16), wys = float(fy_ * kCellUnits + 16);
-        ground_fill(r_, view_, wxs, wys, float(kShopRange), {255, 215, 90, 28}, 96);
-        ground_ring(r_, view_, wxs, wys, float(kShopRange), {255, 215, 90, 170}, 96);
-        fill_rect(r_, view_.sx(wxs) - 14, view_.sy(wys) - 14, 28, 28, {200, 160, 60, 255});
-        text(r_, view_.sx(wxs) - 16, view_.sy(wys) - 30, tr("SHOP"), {255, 230, 140});
+    {  // [U-149][U-617] the shop range around my shop building (the building itself is drawn with the terrain rows)
+        const auto [sx, sy] = shop_point(Team(net.my_team));
+        ground_fill(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 28}, 96);
+        ground_ring(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 170}, 96);
     }
     for (const DrawUnit& du : draw_)  // enemy turret ranges, for my safety
         if (set_.dev_mode && du.u.alive && du.u.kind == std::uint8_t(UnitKind::Turret) && du.u.team != net.my_team)  // [U-576] developer view only

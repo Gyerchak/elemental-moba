@@ -139,7 +139,6 @@ bool Settings::load(const std::string& path) {
         else if (k == "ruleset") ruleset = std::clamp(to_int(v, 0), 0, 2);
         else if (k == "map") map = std::max(0, to_int(v, 0));
         else if (k == "show_other_emotes") show_other_emotes = b;
-        else if (k == "auto_buy") auto_buy = b;      // [U-323]
         else if (k == "auto_level") auto_level = b;  // [U-324]
         else if (k == "own_emote" && own_emotes.size() < 4) own_emotes.push_back(v);
         else if (k == "both_buttons_center") both_buttons_center = b;
@@ -272,6 +271,10 @@ bool Settings::load(const std::string& path) {
                 const int it = to_int(p[1]);
                 if (it >= 0 && it < int(kItems.size())) setups[std::size_t(i)].build.push_back({std::int16_t(it), p.size() > 2 ? p[2] : std::string()});
             }
+        } else if (k == "setup_autobuy") {  // [U-620] idx | 0 / 1
+            const auto p = split(v, '|');
+            const int i = p.empty() ? -1 : to_int(p[0]);
+            if (p.size() == 2 && i >= 0 && i < int(setups.size())) setups[std::size_t(i)].auto_buy = to_int(p[1]) != 0;
         } else if (k == "setup_level") {  // [U-324] idx | mode | 6 priorities | 18 exact steps
             const auto p = split(v, '|');
             const int i = p.empty() ? -1 : to_int(p[0]);
@@ -359,7 +362,7 @@ void Settings::save(const std::string& path) const {
         << "\nface_mirror=" << face_mirror << "\nface_up=" << face_up << "\nface_down=" << face_down << "\nface_left=" << face_left << "\nface_right=" << face_right << "\nface_slide=" << face_slide
         << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_gestures=" << (hands_gestures ? 1 : 0) << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
         << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
-        << "\nauto_buy=" << auto_buy << "\nauto_level=" << auto_level << '\n';
+        << "\nauto_level=" << auto_level << '\n';
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
     for (const auto& n : voice_muted) out << "mute_voice=" << n << '\n';  // [U-553]
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
@@ -405,6 +408,7 @@ void Settings::save(const std::string& path) const {
             for (const auto& c : s.champs) out << '|' << c;
             out << '\n';
         }
+        if (s.auto_buy) out << "setup_autobuy=" << i << "|1\n";  // [U-620]
         out << "setup_level=" << i << '|' << s.level_mode;
         for (auto n : s.level_prio) out << '|' << int(n);
         for (auto n : s.level_exact) out << '|' << int(n);

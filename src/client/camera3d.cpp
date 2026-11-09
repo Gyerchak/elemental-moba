@@ -137,9 +137,12 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
         const Upright& u = uprights_[upright_next_];
         const WorldPt p = cam3d_.project(u.x, u.y, 0);
         if (!p.ok) continue;
-        if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
+        if (u.kind == kUprightShop || u.kind == kUprightShop + 1) {  // [U-617]
+            const auto [sx, sy] = shop_point(Team(u.kind - kUprightShop));
+            draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { const WorldPt q = cam3d_.project(float(sx), float(sy), h); return SDL_FPoint{q.x + dx * q.s, q.y}; }, p.s);
+        } else if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
         else if (u.kind == 1 && bush) Sprites::draw(r_, *bush, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
-        else if (u.kind >= 2) {
+        else if (u.kind >= 2 && u.kind < kUprightShop) {
             const auto& decor = cur_map().decor;
             const std::size_t i = std::size_t(u.kind - 2);
             if (i < decor.size())
@@ -233,6 +236,10 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             if (!p.ok || p.x < -300 || p.x > view_.sw + 300) continue;
             uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f});
         }
+    for (int team = 0; team < 2; ++team) {  // [U-617] the shops
+        const auto [sx, sy] = shop_point(Team(team));
+        if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, kUprightShop + team, float(sx), float(sy), 1.f});
+    }
     int di = 0;
     for (const auto& [at, model] : cur_map().decor) {
         for (const CellPt pt : {at, mirror(at)}) {

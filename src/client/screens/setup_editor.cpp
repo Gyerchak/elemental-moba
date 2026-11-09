@@ -311,6 +311,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
             int total = 0;
             for (const BuildStep& st : s.build) total += kItems[std::size_t(st.item)].cost;
             text(ren_, x + 200, y + 8, std::format("{}: {}   ·   {}: {}", tr("Steps"), s.build.size(), tr("Total gold"), total), {255, 215, 80});
+            if (button(ren_, ui_, x + cw - 230, y, 230, 26, std::format("{}: {}", tr("Auto-buy"), s.auto_buy ? tr("ON") : tr("OFF")), s.auto_buy)) s.auto_buy = !s.auto_buy, c.changed = true;  // [U-620]
             y += 32;
             build_sel_ = std::min(build_sel_, int(s.build.size()) - 1);
             int del = -1, swap_with = -1;
@@ -441,8 +442,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         if (s.level_mode == 0)
             for (auto p : s.level_prio) lv += kKeyNames[p];
         row(std::format("{}: {}", tr("Levelling"), lv));
-        row(std::format("{} {} · {} {}", tr("Auto-buy"), set_.auto_buy ? tr("ON") : tr("OFF"), tr("auto-level"), set_.auto_level ? tr("ON") : tr("OFF")), kGrey);
-        row(tr("(switch them in Options → Game)"), kGrey);
+        row(std::format("{} {} · {} {}", tr("Auto-buy"), s.auto_buy ? tr("ON") : tr("OFF"), tr("auto-level"), set_.auto_level ? tr("ON") : tr("OFF")), kGrey);
+        row(tr("(auto-level: Options → Game)"), kGrey);
     }
 
     // ---- tooltip last, next to the mouse, kept on the screen
