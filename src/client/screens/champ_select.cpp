@@ -197,7 +197,8 @@ void App::champ_select() {
     const bool click_under = ui_.clicked;
     if (accept_open) ui_.clicked = false;
     // ---- header
-    const std::string title = banning ? tr("BAN PHASE — choose a champion to ban") : tr("CHOOSE YOUR CHAMPION");
+    const std::string title = net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
+                              : banning      ? tr("BAN PHASE — choose a champion to ban") : tr("CHOOSE YOUR CHAMPION");
     text(ren_, W / 2 - text_w(title, 2.5f) / 2, 12, title, banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, 2.5f);
     text(ren_, W / 2 - text_w(net_.server_name) / 2, 40, std::format("{} — {}", net_.server_name, net_.server_motd), {160, 160, 180});
 
@@ -538,8 +539,10 @@ void App::champ_select() {
     }
     if ((i_own || net_.practice) && !net_.queue_mode &&
         button(ren_, ui_, bx, H - 94, 250, 40, banning ? tr("End the ban phase") : tr("Start (bots fill empty slots)"))) {
-        if (pick_champ_ < 0 && !banning) pick_champ_ = 0, apply_champion_defaults(0);
-        send_pick();
+        if (!net_.spectator) {  // ([U-584] a watching owner only starts it)
+            if (pick_champ_ < 0 && !banning) pick_champ_ = 0, apply_champion_defaults(0);
+            send_pick();
+        }
         set_.save();
         net_.send_start();
     }

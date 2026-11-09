@@ -279,6 +279,7 @@ void Server::on_hello(int pid, Reader& r) {
     send_chat(Chat::System, "server", std::format("{} joined", name), nullptr, nullptr);
     send_lobby();
     if (replaying_ && !world_) start_replay_match();  // [X-19] the first viewer starts it
+    else if (cfg_.practice && p.spectator && p.slot.host && !world_) start_match();  // [U-584] the host only watches the bots: they start at once
 }
 
 bool Server::champion_banned(int champ) const {
@@ -289,7 +290,7 @@ bool Server::champion_banned(int champ) const {
 
 // ---------------------------------------------------------------- picks and bans [U-10][U-181]
 void Server::on_pick(Player& p, Reader& r) {
-    if (world_) return;
+    if (world_ || p.spectator) return;  // ([U-584] a watcher never takes a champion from the others)
     const std::int8_t team = r.get<std::int8_t>(), champ = r.get<std::int8_t>(), q = r.get<std::int8_t>(),
                       f = r.get<std::int8_t>(), g = r.get<std::int8_t>();
     const bool ready = r.get<std::uint8_t>() != 0;

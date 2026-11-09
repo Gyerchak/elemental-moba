@@ -383,7 +383,7 @@ struct NetHit {  // [X-103]
 struct NetScore {
     std::uint32_t id;
     std::uint16_t kills, deaths, assists, cs, level;
-    std::uint8_t alive, pad;
+    std::uint8_t alive, xp_pct;  // [U-585] % of the way to the next level (the average level 6.45 when watching)
     std::int32_t respawn_ms;
     std::int16_t items[kItemSlots];
     // [U-161] skills for the tooltip: ranks, full cooldown, damage; cooldown LEFT only for allies (−1 = hidden)
@@ -391,6 +391,7 @@ struct NetScore {
     std::int32_t cd_total[kSkillSlots], cd_left[kSkillSlots], dmg[kSkillSlots];
     std::int16_t attack, ep, def, edef, ms, as100x, range, size;
     std::int16_t bounty, pad_b;  // [U-413] gold for killing this champion (above 300 = shutdown)
+    std::int32_t gold;           // [U-584] gold earned in the match: to spectators and the own team (−1 = hidden)
 };
 
 struct NetReward {  // [U-159]

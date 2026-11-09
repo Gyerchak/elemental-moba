@@ -140,6 +140,7 @@ private:
     bool queue_mode_ = false; // [U-423] dedicated server option
     bool ranked_ = true, matchmaking_ = true, pick_timer_ = true;  // [U-276]
     bool match_accept_ = true, pick_ends_ = true;  // [U-623] dedicated server options
+    bool host_watch_ = false;                       // [U-584] Host a match: I only watch
     bool voice_team_ = true, voice_near_ = true, voice_all_ = false;  // [U-553]
     bool practice_tools_ = false;  // [U-571]
     std::uint8_t platforms_ = net::kAllPlatforms;

@@ -148,6 +148,10 @@ private:
     } dir_;
     void director_camera(NetClient& net, std::int64_t now_ms);
     void director_reset();
+    void watch_follow_next();
+    void draw_watch_panel(NetClient& net, std::int64_t now_ms, gfx::Ui& ui);  // [U-584] instead of my own panel while watching
+    void watch_panels(bool on);  // [U-584] the camera follows the next champion (after the last one: a free camera again)
+    float zoom_goal_ = -1, zoom_seen_ = 0;  // [U-584] where the smooth zoom goes (−1 = nowhere); the zoom it left last frame
     void draw_director(NetClient& net, std::int64_t now_ms, gfx::Ui& ui);
     void director_record(NetClient& net);
     int replay_before_pause_ = 100;                   // [X-19]

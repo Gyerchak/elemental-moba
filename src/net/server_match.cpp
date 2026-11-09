@@ -502,6 +502,8 @@ void Server::send_snapshot(Player& p) {
             s.range = std::int16_t(u.attack_range);
             s.size = std::int16_t(W.size_pct(u));
             s.bounty = std::int16_t(u.bounty);  // [U-413]
+            s.gold = p.spectator || u.team == team ? std::int32_t(u.stat_gold) : -1;  // [U-584]
+            s.xp_pct = std::uint8_t(std::clamp<std::int64_t>((u.xp - total_xp_to(std::uint32_t(u.level))) * 100 / std::max<std::int64_t>(1, xp_to_next(std::uint32_t(u.level))), 0, 99));  // [U-585]
             sc.push_back(s);
         }
     w.put<std::uint8_t>(std::uint8_t(sc.size()));

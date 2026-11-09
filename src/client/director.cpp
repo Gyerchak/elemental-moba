@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "client/game_view.hpp"
+#include "client/item_browser.hpp"
 #include "client/locale.hpp"
 
 namespace em {
@@ -96,16 +97,26 @@ void GameView::director_reset() {
     cam_started_ = false;
 }
 
+void GameView::watch_follow_next() {
+    std::vector<std::uint32_t> ids;
+    for (const DrawUnit& u : draw_)
+        if (UnitKind(u.u.kind) == UnitKind::Champion && u.u.champ >= 0) ids.push_back(u.u.id);
+    std::ranges::sort(ids);
+    const auto it = std::ranges::upper_bound(ids, dir_.follow);
+    dir_.follow = it == ids.end() ? 0 : *it;
+}
+
 void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
     Director& d = dir_;
     if (!d.open || d.rec) return;
     const float pw = 500, px = view_.sw - pw - 8, py = 40, ph = view_.sh - 110;
     fill_rect(r_, px, py, pw, ph, {16, 18, 28, 235});
     rect(r_, px, py, pw, ph, {255, 190, 110, 255});
-    text(r_, px + 10, py + 8, net.spectator ? tr("Replay director") : tr("Practice camera"), {255, 220, 150}, 2);
+    const bool replay = net.spectator && replay_total_ms > 0;  // [U-584] a live match cannot go back or faster: camera + what is shown
+    text(r_, px + 10, py + 8, replay ? tr("Replay director") : net.spectator ? tr("Camera director") : tr("Practice camera"), {255, 220, 150}, 2);
     if (button(r_, ui, px + pw - 34, py + 6, 26, 24, "x")) d.open = false;
     const char* const tabs[] = {"Camera", "Show", "Time", "Sequence"};
-    const int ntabs = net.spectator ? 4 : 2;
+    const int ntabs = replay ? 4 : 2;
     const float tw = (pw - 16) / float(ntabs);
     for (int i = 0; i < ntabs; ++i)
         if (button(r_, ui, px + 8 + tw * float(i), py + 36, tw - 3, 26, tr(tabs[i]), d.tab == i)) d.tab = i;
@@ -236,6 +247,94 @@ void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
         mouse_on_hud_ = true;
         ui.clicked = ui.rclicked = false;
     }
+}
+
+// [U-584] watching (a live match, the bots of a practice, a replay): no panel of my own. Instead, like the spectator view of other
+// MOBAs: the two teams at the top (kills, gold and its difference, the average level [U-585], the time), both teams' boards at the
+// bottom (level, K / D / A, CS, gold, items), and a line with the watching keys and buttons (director, camera reset, follow, panels).
+void GameView::watch_panels(bool on) {
+    dir_.hud = on;
+    if (!on) hint(trf("Panels hidden: {} shows them again", SDL_GetScancodeName(set_.keys[std::size_t(Action::WatchPanels)])));
+}
+
+void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
+    const Snapshot& cur = net.cur;
+    const float W = view_.sw, H = view_.sh;
+    const bool replay = replay_total_ms > 0;
+    auto key_name = [&](Action a) { return std::string(SDL_GetScancodeName(set_.keys[std::size_t(a)])); };
+    auto kilo = [](std::int64_t g) { return g >= 10'000 ? std::format("{:.1f}k", double(g) / 1000) : std::format("{}", g); };
+    struct Side { int n = 0, kills = 0; std::int64_t gold = 0; double levels = 0; } side[2];
+    for (const auto& s : cur.scores) {
+        const auto r = net.roster.find(s.id);
+        if (r == net.roster.end() || r->second.team > 1) continue;
+        Side& t = side[r->second.team];
+        ++t.n, t.gold += std::max(0, s.gold), t.levels += double(s.level) + double(s.xp_pct) / 100.0;
+    }
+    side[0].kills = cur.kills[0], side[1].kills = cur.kills[1];
+    // ---- the top: Fire | time | Earth
+    const float bw = 560, bx = std::min((W - bw) / 2, W - 480 - bw - 10), by = 4;  // (never under the time / sky box on the right)
+    fill_rect(r_, bx, by, bw, 56, {8, 10, 18, 215});
+    rect(r_, bx, by, bw, 56, {120, 110, 90, 255});
+    const std::int64_t diff = side[0].gold - side[1].gold;
+    for (int t = 0; t < 2; ++t) {
+        const Side& s = side[t];
+        const std::string name = t == 0 ? tr("FIRE NATION") : tr("EARTH NATION");
+        const std::string line = trf("{} kills   {} gold   level {:.2f}", s.kills, kilo(s.gold), s.n ? s.levels / s.n : 0.0);
+        const float x = t == 0 ? bx + 10 : bx + bw - 10;
+        text(r_, t == 0 ? x : x - text_w(name, 1.5f), by + 6, name, team_colour(t), 1.5f);
+        text(r_, t == 0 ? x : x - text_w(line), by + 26, line, {230, 230, 235});
+        if ((t == 0 ? diff : -diff) > 0) {
+            const std::string d = trf("+{} gold", kilo(std::abs(diff)));
+            text(r_, t == 0 ? x : x - text_w(d), by + 40, d, {255, 210, 80});
+        }
+    }
+    const std::string tm = mmss(double(now_ms));
+    text(r_, bx + bw / 2 - text_w(tm, 2) / 2, by + 8, tm, {255, 255, 255}, 2);
+    if (replay) {
+        const std::string tot = std::format("/ {}", mmss(double(std::max<std::int64_t>(replay_total_ms, now_ms))));
+        text(r_, bx + bw / 2 - text_w(tot) / 2, by + 34, tot, {190, 190, 205});
+    }
+    // ---- the bottom: both teams' boards side by side
+    constexpr float kRow = 18, kTab = 486;
+    const int rows = std::max(side[0].n, side[1].n);
+    const float th = 18 + float(rows) * kRow + 4, tx0 = (W - 2 * kTab - 8) / 2, ty = H - 30 - th;
+    for (int t = 0; t < 2; ++t) {
+        const float tx = tx0 + float(t) * (kTab + 8);
+        fill_rect(r_, tx, ty, kTab, th, {8, 10, 18, 215});
+        rect(r_, tx, ty, kTab, th, mixc(team_colour(t), {0, 0, 0, 255}, 60));
+        text(r_, tx + 26, ty + 4, tr("Champion          Lvl   K / D / A   CS   gold"), {200, 200, 210});
+        float ry = ty + 18;
+        for (const auto& s : cur.scores) {
+            const auto r = net.roster.find(s.id);
+            if (r == net.roster.end() || r->second.team != t) continue;
+            draw_icon(r->second.champ, tx + 4, ry, 16, !s.alive);
+            text(r_, tx + 26, ry + 4, fit_text(r->second.name, 104), team_colour(t));
+            text(r_, tx + 134, ry + 4, std::format("{:5.2f}  {:>2} / {:>2} / {:>2}  {:>4}  {:>5}", double(s.level) + double(s.xp_pct) / 100.0, s.kills, s.deaths,
+                                                    s.assists, s.cs, kilo(std::max(0, s.gold))), {230, 230, 235});
+            for (int i = 0; i < kItemSlots; ++i)
+                if (s.items[i] >= 0) draw_item_icon(r_, s.items[i], tx + 326 + float(i) * 16, ry + 1, 15);
+            if (!s.alive) text(r_, tx + 4, ry + 4, std::format("{}", std::max(0, s.respawn_ms / 1000)), {255, 90, 90});
+            ry += kRow;
+        }
+    }
+    // ---- the line under them: what is watched, the keys, the buttons
+    fill_rect(r_, 0, H - 26, W, 26, {0, 0, 0, 170});
+    const std::string line = replay ? trf("Watching: {} side ({})   speed {} % ({} {})   pause {}   10 s {} {}", tr(net.my_team == 0 ? "Fire" : "Earth"), key_name(Action::WatchVision),
+                                          net.replay_speed, key_name(Action::WatchSlower), key_name(Action::WatchFaster), key_name(Action::WatchPause),
+                                          key_name(Action::WatchBack), key_name(Action::WatchForward))
+                                    : trf("Watching: {} side ({})", tr(net.my_team == 0 ? "Fire" : "Earth"), key_name(Action::WatchVision));
+    text(r_, 12, H - 20, fit_text(line, W - 4 * 150 - 30, 1.2f), {235, 235, 240}, 1.2f);
+    float bx2 = W - 4 * 150 - 8;
+    auto btn = [&](const std::string& label, bool on) {
+        const bool hit = button(r_, ui, bx2, H - 24, 146, 22, fit_text(label, 140), on);
+        bx2 += 150;
+        return hit;
+    };
+    if (btn(std::format("{} ({})", tr("Director"), key_name(Action::Director)), dir_.open)) dir_.open = !dir_.open;
+    if (btn(std::format("{} ({})", tr("Camera reset"), key_name(Action::WatchReset)), false)) director_reset();
+    if (btn(std::format("{} ({})", tr("Follow next"), key_name(Action::WatchFollow)), dir_.follow != 0)) watch_follow_next();
+    if (btn(std::format("{} ({})", tr("Hide panels"), key_name(Action::WatchPanels)), false)) watch_panels(false);
+    mouse_on_hud_ = hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty) || (set_.minimap && hover(ui, W - 208, H - 358, 208, 208));
 }
 
 // A video through ffmpeg, if this computer has it (the picture goes in raw, 30 frames a second).

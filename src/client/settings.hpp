@@ -35,6 +35,7 @@ enum class Action : std::uint8_t {
     // [U-571] the practice tool (with Ctrl + Shift, except the sizes) and [U-584] watching: every key in Options
     PracticeNoCooldowns, PracticeGold, PracticeLevel, PracticeDevView, PracticeSaveSizes, PracticeResetSizes, PracticeSmaller, PracticeBigger,
     WatchVision, WatchSlower, WatchFaster, WatchPause, Director, RecordVideo,
+    WatchReset, WatchBack, WatchForward, WatchFollow, WatchPanels,  // [U-584] camera back to normal, ±10 s, follow the next champion, panels
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -136,6 +137,9 @@ struct Settings {
     bool arrow_move = false;               // arrows move the champion (with the turning cameras always)
     bool turn_map = true;                  // turning turns the map (the camera), not only my base directions
     int mouse_look = 100, turn_speed = 120;  // % ; degrees per second with the arrows
+    // [U-584] the wheel zoom glides (0 = at once … 100 = slowest), playing and watching apart; how far a player may zoom out
+    int zoom_smooth = 40, watch_zoom_smooth = 70;
+    int zoom_out_max = 8;                  // the farthest view in a normal game, × the closest normal one (8 = as before)
     // [U-551] control by small movements of the face: off by default; while off the tracking program does not even start
     bool face_on = false, face_move = true, face_mouth_stop = true, face_eyes_reset = true, face_slide_turn = true, face_mirror = true;
     int face_up = 8, face_down = 8, face_left = 10, face_right = 10;  // how many degrees from the base position count

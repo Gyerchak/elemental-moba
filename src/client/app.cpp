@@ -124,8 +124,9 @@ void App::stop_server() {
 }
 
 void App::connect_local(std::uint16_t port) {
-    if (opt_.replay.empty() && !replay_starting_) net_.spectator = false;
-    replay_starting_ = false;
+    net_.spectator = replay_starting_ || watch_next_;  // [X-19] a replay / [U-584] only watching (the bots of a practice, my hosted match)
+    if (view_ && !replay_starting_) view_->replay_total_ms = 0;  // (a live match: no replay time line)
+    replay_starting_ = watch_next_ = false;
     net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.show_other_skins);
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
@@ -162,6 +163,7 @@ void App::connect_to(const std::string& address_in) {
     last_address_ = address_in;  // [U-374]
     net_.spectator = watch_next_ || opt_.spectate;  // [X-20]
     watch_next_ = false;
+    if (view_) view_->replay_total_ms = 0;  // [U-584] a live match
     net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, 0, set_.version, set_.show_other_skins);
     pick_champ_ = -1;
     ready_ = false;
@@ -201,6 +203,7 @@ int App::run() {
             SDL_Log("server: %s", err.c_str());
             return 1;
         }
+        watch_next_ = opt_.spectate;  // [U-584] --spectate: only watch the bots
         connect_local(c.port);
     }
     if ((!opt_.practice_file.empty() || !opt_.practice_map.empty()) && opt_.autotest_s == 0) {  // [U-510][U-518] straight into practice
