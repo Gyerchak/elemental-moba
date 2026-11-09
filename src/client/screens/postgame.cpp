@@ -11,6 +11,33 @@ namespace em {
 
 using namespace gfx;
 
+namespace {
+// [U-587] a player's loadout in one line: Q option · specials · keystone · tree (its nodes) · runes (· classic runes / masteries)
+std::string loadout_line(const net::FinalRow& r) {
+    auto skill = [](std::span<const SkillDef> list, int i) { return i >= 0 && i < int(list.size()) ? std::string(list[std::size_t(i)].name) : std::string("-"); };
+    const Loadout& lo = r.loadout;
+    std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
+                                lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? std::string(keystones()[std::size_t(lo.keystone)].name) : loc::tr("no keystone"));
+    if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
+        const auto& tree = spec_trees()[std::size_t(lo.tree)];
+        std::string nodes;
+        for (int t = 0; t < 3; ++t)
+            if (lo.nodes[std::size_t(t)] >= 0) nodes += (nodes.empty() ? "" : ", ") + std::string(tree.tiers[std::size_t(t)][std::size_t(lo.nodes[std::size_t(t)])].name);
+        s += std::format(" · {} ({})", tree.name, nodes.empty() ? "-" : nodes);
+    }
+    std::string runes;
+    for (int sl = 0; sl < 3; ++sl)
+        if (lo.runes[std::size_t(sl)] >= 0 && lo.runes[std::size_t(sl)] < kMaxShards) runes += (runes.empty() ? "" : ", ") + std::string(shards()[std::size_t(sl)][std::size_t(lo.runes[std::size_t(sl)])].name);
+    if (!runes.empty()) s += " · " + runes;
+    int classic = 0, mastery = 0;
+    for (const auto& sec : lo.classic)
+        for (std::uint8_t n : sec) classic += n;
+    for (std::uint8_t m : lo.masteries) mastery += m;
+    if (classic || mastery) s += " · " + loc::trf("classic runes {}, mastery points {}", classic, mastery);
+    return s;
+}
+}  // namespace
+
 // [U-199] every champion's splash art (skin from the network if allowed, else my pack, else a placeholder)
 void App::loading(double now_s) {
     int w = 0, h = 0;
@@ -66,12 +93,17 @@ void App::postgame() {
     text(ren_, W / 2 - text_w(title, 4) / 2, 20, title, won ? Rgba{255, 220, 100} : Rgba{255, 90, 90}, 4);
     const float x = 30;
     float y = 80;
-    const bool record = (SDL_GetModState() & SDL_KMOD_ALT) != 0;  // [U-520] Alt: the damage record (before defence, stopped by defence)
+    // [U-587] what the table shows: the statistics, the damage record ([U-520] also while Alt is held), the loadouts + keystone effects
+    const bool record = post_view_ == 1 || (SDL_GetModState() & SDL_KMOD_ALT) != 0, loadouts = post_view_ == 2 && !record;
     const std::string head = record ? std::format("{:<22}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>9}{:>9}{:>9}{:>9}", tr("Player"), tr("Dealt"), tr("Before def."), tr("Stopped"), tr("Taken"), tr("Before def."), tr("Stopped"), tr("Best hit"), tr("Best auto"), tr("Minions"), tr("Monsters"))
                                     : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), tr("Lvl"), "K / D / A",
                                          "CS", tr("Gold"), tr("Dmg"), tr("Taken"), tr("Heal"), tr("Shield"), tr("Keystone (impact)"));
-    text(ren_, x + 420, 60, tr("Hold Alt: the damage record (before defence, stopped by defence)"), {170, 170, 190});
-    text(ren_, x, y, head, {255, 255, 255});
+    {
+        constexpr const char* kViews[] = {"Statistics", "Damage record (Alt)", "Loadouts and keystones"};
+        for (int v = 0; v < 3; ++v)
+            if (button(ren_, ui_, x + 420 + float(v) * 214, 52, 208, 22, tr(kViews[v]), post_view_ == v)) post_view_ = v;
+    }
+    text(ren_, x, y, loadouts ? tr("Player                  Loadout  /  what the keystone did: in all · best once · times · gold · XP of kills it helped") : head, {255, 255, 255});
     y += 18;
     for (int team = 0; team < 2; ++team) {
         fill_rect(ren_, x - 6, y - 2, W - 48, 2, team == 0 ? hex(0xd8402a) : hex(0x4f9a35));
@@ -90,7 +122,17 @@ void App::postgame() {
                                             : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", who.substr(0, 21), r.level,
                                                  std::format("{}/{}/{}", r.kills, r.deaths, r.assists), r.cs, r.gold, r.dmg_champs,
                                                  r.dmg_taken, r.healing, r.shielding, ks);
-            text(ren_, x, y, line, r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
+            if (loadouts) {  // [U-587] two lines: the loadout, then what its keystone did
+                text(ren_, x, y, fit_text(std::format("{:<22}{}", who.substr(0, 21), loadout_line(r)), W - 420), r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
+                if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
+                    const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
+                    text(ren_, x + text_w(std::string(22, ' ')), y + 15, fit_text(trf("{}: {} {} · best {} · {} times · {} gold · {} XP", k.name, r.keystone_impact, k.impact, r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp), W - 600),
+                         {170, 210, 255});
+                }
+                y += 16;
+            } else {
+                text(ren_, x, y, line, r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
+            }
             // items (icons) [U-257]
             float ix = W - 360;
             for (std::int16_t it : r.items) {
@@ -224,6 +266,15 @@ void App::postgame() {
                 ty += 14;
             }
         }
+    }
+    if (history_view_) {  // [U-587] a match of the history: only the way back
+        if (button(ren_, ui_, W / 2 - 160, H - 70, 320, 44, tr("Back to the match history"))) {
+            history_view_ = false;
+            net_.final_stats.clear(), net_.timeline.clear(), net_.roster.clear();
+            net_.winner = -1, net_.my_unit = 0, net_.spectator = false;
+            go(Screen::Replays);
+        }
+        return;
     }
     // ---- the chat stays open after the match
     {

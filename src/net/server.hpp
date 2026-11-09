@@ -76,6 +76,18 @@ struct ServerConfig {
     bool allow_own_emotes = true;         // [U-414] players' own emotes are sent to everyone (separate from skins)
 };
 
+// [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
+struct MatchHistory {
+    std::string version, map_id, server;
+    std::uint8_t mode = 0, ruleset = 0, practice = 0, winner = 255;
+    std::int64_t ms = 0;                 // how long it lasted
+    std::vector<FinalRow> rows;
+    std::vector<std::string> names;      // the players' names, in the order of rows
+    std::vector<NetTimeline> timeline;
+};
+// false: not readable here (another build of the game, a damaged file) — why in *error
+bool read_match_history(const std::string& path, MatchHistory& out, std::string* error = nullptr);
+
 class Server {
 public:
     explicit Server(ServerConfig cfg);
@@ -152,6 +164,10 @@ private:
     void replay_note_champion(const ReplayChampion& c);
     void replay_note(std::uint8_t type, std::uint32_t unit, const Cmd& c = {}, std::uint64_t value = 0);
     void save_replay();
+    std::string match_stem_;                 // [U-587] <date>_<map> of this match: its replay (.emr) and its history record (.emh)
+    [[nodiscard]] const std::string& match_stem();
+    void save_history(const std::vector<FinalRow>& rows);
+    void send_match_files();
     bool load_replay(std::string* error);
     void start_replay_match();
     void replay_step();

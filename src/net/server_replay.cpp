@@ -16,6 +16,24 @@ namespace em::net {
 
 namespace {
 constexpr std::uint32_t kReplayMagic = 0x31524d45;  // "EMR1"
+constexpr std::uint32_t kHistoryMagic = 0x31484d45;  // "EMH1" [U-587]
+}
+
+// [U-587] <date>_<map>, the same for this match's replay and its history record
+const std::string& Server::match_stem() {
+    if (match_stem_.empty()) {
+        const std::time_t now = std::time(nullptr);
+        std::tm tm{};
+#if defined(_WIN32)
+        localtime_s(&tm, &now);
+#else
+        localtime_r(&now, &tm);
+#endif
+        char stamp[32] = {};
+        std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
+        match_stem_ = std::format("{}_{}", stamp, cur_map().id);
+    }
+    return match_stem_;
 }
 
 std::uint64_t Server::world_checksum() const {
@@ -54,19 +72,72 @@ void Server::save_replay() {
         w.put(e.tick), w.put(e.type), w.put(e.unit), w.put(e.value);
         if (e.type == 0) w.put(e.cmd);
     }
-    const std::time_t now = std::time(nullptr);
-    std::tm tm{};
-#if defined(_WIN32)
-    localtime_s(&tm, &now);
-#else
-    localtime_r(&now, &tm);
-#endif
-    char stamp[32] = {};
-    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
-    std::ofstream out(std::filesystem::path("replays") / std::format("{}_{}.emr", stamp, cur_map().id), std::ios::binary);
+    std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emr"), std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.buf.data()), std::streamsize(w.buf.size()));
+}
+
+// [U-587] the match history record next to the replay: where and how it was played, who played what with which loadout, the final
+// statistics (with the keystones' effects) and the graphs. Kept even when the server keeps no replays (servers gather it too).
+void Server::save_history(const std::vector<FinalRow>& rows) {
+    if (replaying_ || !world_) return;
+    Writer w;
+    w.put<std::uint32_t>(kHistoryMagic);
+    w.put<std::uint16_t>(kProtocol);
+    w.put<std::uint16_t>(std::uint16_t(sizeof(FinalRow)));  // (a build with other statistics cannot read the rows)
+    w.str(cfg_.version), w.str(std::string(cur_map().id)), w.str(cfg_.name);
+    w.put(cfg_.mode), w.put(cfg_.ruleset), w.put<std::uint8_t>(cfg_.practice), w.put<std::uint8_t>(std::uint8_t(world_->winner));
+    w.put<std::int64_t>(world_->now_ms);
+    w.put<std::uint8_t>(std::uint8_t(rows.size()));
+    for (const FinalRow& r : rows) {
+        w.put(r);
+        const Unit* u = world_->find(r.unit);
+        w.str(u ? u->name : std::string("?"));
+    }
+    w.put<std::uint32_t>(std::uint32_t(world_->timeline.size()));
+    for (const World::TimelinePoint& q : world_->timeline) w.put(NetTimeline{q.unit, q.ms, q.gold, q.xp, q.dealt, q.taken, q.healing, q.cs});
+    std::error_code ec;
+    std::filesystem::create_directories("replays", ec);
+    std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emh"), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(w.buf.data()), std::streamsize(w.buf.size()));
+}
+
+bool read_match_history(const std::string& path, MatchHistory& h, std::string* error) {
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), {});
+    Reader r({data.data(), data.size()});
+    auto fail = [&](std::string_view why) {
+        if (error) *error = std::string(why);
+        return false;
+    };
+    if (data.empty() || r.get<std::uint32_t>() != kHistoryMagic) return fail("this is not a match history file");
+    if (r.get<std::uint16_t>() != kProtocol || r.get<std::uint16_t>() != sizeof(FinalRow)) return fail("recorded with another build of the game");
+    h.version = r.str(), h.map_id = r.str(), h.server = r.str();
+    h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
+    h.ms = r.get<std::int64_t>();
+    const std::uint8_t n = r.get<std::uint8_t>();
+    for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(r.get<FinalRow>()), h.names.push_back(r.str());
+    h.timeline.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 200'000));
+    for (NetTimeline& q : h.timeline) q = r.get<NetTimeline>();
+    return r.bad() ? fail("the file is damaged") : true;
+}
+
+// [U-587] every player (and watcher) gets this match's replay and history record: server matches are in their match history too
+void Server::send_match_files() {
+    Writer w;
+    w.put(Msg::MatchFiles);
+    std::vector<std::pair<std::string, std::string>> files;
+    for (const char* ext : {".emr", ".emh"}) {
+        const std::string name = match_stem() + ext;
+        std::ifstream in(std::filesystem::path("replays") / name, std::ios::binary);
+        if (std::string bytes((std::istreambuf_iterator<char>(in)), {}); in && !bytes.empty() && bytes.size() < kLongStrMax) files.push_back({name, std::move(bytes)});
+    }
+    if (files.empty()) return;
+    w.put<std::uint8_t>(std::uint8_t(files.size()));
+    for (const auto& [name, bytes] : files) w.str(name), w.long_str(bytes);
+    for (Player& p : players_)
+        if (p.connected && p.joined && (p.unit || p.spectator)) send(p.peer, w, true);
 }
 
 bool Server::load_replay(std::string* error) {

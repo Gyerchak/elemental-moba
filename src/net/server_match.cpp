@@ -61,6 +61,7 @@ void Server::start_match() {
     replay_ = {};  // [X-19]
     replay_.config = mc;
     replay_saved_ = false;
+    match_stem_.clear();  // [U-587]
     world_->profile = true;  // [U-469] the watchdog below names the slow part
     // [U-276] skill-based matchmaking: humans are split into two teams of equal strength (snake draft by MMR)
     if (cfg_.ranked && cfg_.matchmaking && !cfg_.practice) {
@@ -819,6 +820,9 @@ void Server::finish_match() {
                 r.healing = std::int32_t(u.stat_healing);
                 r.shielding = std::int32_t(u.stat_shielding);
                 r.keystone_impact = std::int32_t(u.stat_keystone);
+                r.ks_best = std::int32_t(std::min<std::int64_t>(u.stat_ks_best, 2'000'000'000)), r.ks_uses = u.stat_ks_uses;  // [U-587]
+                r.ks_gold = std::int32_t(u.stat_ks_gold), r.ks_xp = std::int32_t(u.stat_ks_xp);
+                r.q = u.q_pick, r.f = u.f_pick, r.g = u.g_pick, r.loadout = u.loadout;
                 for (int i = 0; i < kItemSlots; ++i) r.items[i] = u.items[std::size_t(i)];
                 r.lp_after = -1;
                 for (const auto& rr : rated)
@@ -831,6 +835,8 @@ void Server::finish_match() {
         f.put<std::uint8_t>(std::uint8_t(rows.size()));
         for (const FinalRow& r : rows) f.put(r);
         broadcast(f, true);
+        save_history(rows);  // [U-587]
+        send_match_files();
         return;
     }
     // 5 seconds for everyone to see the result, then everyone is back in the lobby

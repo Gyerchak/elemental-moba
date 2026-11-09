@@ -660,6 +660,20 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (auto& f : final_stats) f = r.get<FinalRow>();
             break;
         }
+        case Msg::MatchFiles: {  // [U-587] the match's replay + history record → replays/ (a file already there stays: my own server wrote it)
+            const std::uint8_t n = r.get<std::uint8_t>();
+            for (int i = 0; i < n && !r.bad(); ++i) {
+                const std::string name = r.str(), bytes = r.long_str();
+                const bool safe = !name.empty() && name.size() < 80 && name.front() != '.' && (name.ends_with(".emr") || name.ends_with(".emh")) &&
+                                  std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'; });
+                std::error_code ec;
+                const std::filesystem::path path = std::filesystem::path("replays") / name;
+                if (r.bad() || !safe || std::filesystem::exists(path, ec)) continue;
+                std::filesystem::create_directories("replays", ec);
+                std::ofstream(path, std::ios::binary).write(bytes.data(), std::streamsize(bytes.size()));
+            }
+            break;
+        }
         case Msg::SkinData: {
             const std::uint32_t unit = r.get<std::uint32_t>();
             const std::uint32_t sz = r.get<std::uint32_t>();

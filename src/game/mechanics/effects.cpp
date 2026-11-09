@@ -138,10 +138,10 @@ void World::effect_hits(Effect& e) {
                     if (owner->res_max > 0 && e.def->cost > 0) {
                         const std::int32_t back = e.def->cost * 10;  // 10 % of cost, in hundredths
                         owner->res = std::min(owner->res_max, owner->res + back);
-                        owner->stat_keystone += back / 100;
+                        keystone_used(*owner, back / 100, &o);
                     } else {
                         owner->ab[sl].cd_end_ms -= 500;
-                        owner->stat_keystone += 1;
+                        keystone_used(*owner, 1, &o);
                     }
                 }
         if (!o.alive) continue;

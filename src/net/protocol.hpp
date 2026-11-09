@@ -87,6 +87,7 @@ enum class Msg : std::uint8_t {
     VoiceDown,     // (unused)
     VoiceInfo,     // [U-553] server → me: the voice server's port, my key, what it allows (bits: team, near, all)
     AcceptMatch,   // [U-623] client → server: u8 1 = I accept the found match, 0 = I decline it
+    MatchFiles,    // [U-587] server → players after a match: u8 n, then n × (file name, bytes): its replay and its match history record
 };
 inline constexpr std::size_t kVoiceFrameMax = 1'000;
 
@@ -228,6 +229,9 @@ struct FinalRow {
     std::int32_t lp_after;        //         LP now (−1 = not rated)
     std::int32_t dealt_pre, taken_pre;  // [U-520] the same damage before any defence
     std::int32_t highest_hit, highest_auto, dmg_minions, dmg_monsters;  // [U-371]
+    std::int32_t ks_best, ks_uses, ks_gold, ks_xp;  // [U-587] the keystone: best single value, times it worked, gold / XP of kills it helped
+    std::int8_t q, f, g, pad4;                       // [U-587] the loadout: Q option, the specials …
+    Loadout loadout;                                 //         … keystone, tree, runes, classic runes, masteries
 };
 
 // [U-371] one point of a champion's graphs

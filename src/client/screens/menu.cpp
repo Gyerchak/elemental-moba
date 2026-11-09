@@ -65,7 +65,7 @@ void App::menu() {
     if (button(ren_, ui_, x0, row(1), bw, bh, tr("Multiplayer"))) back_ = Screen::Menu, go(Screen::Multiplayer);  // [U-101][U-212]
     if (button(ren_, ui_, x0, row(2), bw, bh, tr("Host a match"))) back_ = Screen::Menu, go(Screen::HostMatch);   // [U-102]
     if (button(ren_, ui_, x0, row(3), bw, bh, tr("Host a server"))) back_ = Screen::Menu, go(Screen::HostServer); // [U-103]
-    if (button(ren_, ui_, x0, row(4), bw, bh, tr("Replays"))) back_ = Screen::Menu, go(Screen::Replays);          // [X-19]
+    if (button(ren_, ui_, x0, row(4), bw, bh, tr("Match history"))) back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);  // [X-19][U-587]
     // ---- collection
     if (button(ren_, ui_, x1, row(0), bw, bh, tr("Champions (all numbers)"))) back_ = Screen::Menu, go(Screen::ChampionInfo);  // [U-187]
     if (button(ren_, ui_, x1, row(1), bw, bh, tr("Items and builds"))) back_ = Screen::Menu, go(Screen::Items);  // [U-220]

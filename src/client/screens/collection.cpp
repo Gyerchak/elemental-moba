@@ -4,6 +4,7 @@
 #include <format>
 
 #include "client/app.hpp"
+#include "game/match/maps.hpp"
 #include "game/reference/interactions.hpp"
 #include "client/custom_champions.hpp"
 #include "client/item_browser.hpp"
@@ -224,34 +225,94 @@ void App::custom_champions() {
 }  // namespace em
 
 namespace em {
-// [X-19] the replays on this computer, newest first
+// [X-19][U-587] the match history: every match on this computer, newest first — from this game, from servers (they send their files
+// after a match) and from other game versions. Each one: its replay, and the details like the post-game screen.
 void App::replays_screen() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(ren_, &w, &h);
-    const float H = float(h);
-    text(ren_, 20, 14, tr("Replays"), {255, 200, 120}, 3);
-    text(ren_, 20, 52, tr("Every match is saved in the replays folder. A replay plays only on the same build of the game."), {170, 170, 190});
-    std::vector<std::pair<std::string, std::uintmax_t>> files;
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator("replays", ec))
-        if (e.path().extension() == ".emr") files.push_back({e.path().filename().string(), e.file_size(ec)});
-    std::ranges::sort(files, std::greater<>{});
+    const float W = float(w), H = float(h);
+    if (!history_loaded_) {  // read once when the screen opens (the records are small, but not every frame)
+        history_loaded_ = true;
+        history_.clear();
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator("replays", ec)) {
+            const std::string ext = e.path().extension().string(), stem = e.path().stem().string();
+            if (ext != ".emr" && ext != ".emh") continue;
+            auto it = std::ranges::find(history_, stem, &HistoryEntry::stem);
+            if (it == history_.end()) history_.push_back({stem}), it = history_.end() - 1;
+            if (ext == ".emr") it->replay = true;
+            else it->record = net::read_match_history(e.path().string(), it->h, &it->error);
+        }
+        std::ranges::sort(history_, std::greater<>{}, &HistoryEntry::stem);
+    }
+    text(ren_, 20, 14, tr("Match history"), {255, 200, 120}, 3);
+    text(ren_, 20, 52, fit_text(tr("Every match on this computer and on the servers you played on. A replay plays only on the same build of the game."), W - 40), {170, 170, 190});
     replays_scroll_ = std::max(0.f, replays_scroll_ - ui_.wheel * 40);
-    const float top = 84, bottom = H - 64;
+    const float top = 84, bottom = H - 64, row = 44;
     const SDL_Rect clip{0, int(top), w, int(bottom - top)};
     SDL_SetRenderClipRect(ren_, &clip);
     float y = top - replays_scroll_;
-    std::string chosen;
-    for (const auto& [f, size] : files) {
-        if (y > top - 30 && y < bottom && button(ren_, ui_, 20, y, 560, 28, f) && hover(ui_, 0, top, float(w), bottom - top)) chosen = f;
-        if (y > top - 30 && y < bottom) text(ren_, 590, y + 9, std::format("{} KB", size / 1024), {170, 170, 190});
-        y += 32;
+    const HistoryEntry* replay = nullptr;
+    const HistoryEntry* details = nullptr;
+    const bool in_list = hover(ui_, 0, top, W, bottom - top);
+    for (const HistoryEntry& e : history_) {
+        if (y > top - row && y < bottom) {
+            const float rw = std::min(W - 40, 1200.f);
+            fill_rect(ren_, 20, y, rw, row - 4, {24, 26, 38, 255});
+            // <date>-<time>_<map>: 20261109-222302 → 2026-11-09 22:23
+            const std::string& s = e.stem;
+            const std::string when = s.size() >= 13 ? std::format("{}-{}-{} {}:{}", s.substr(0, 4), s.substr(4, 2), s.substr(6, 2), s.substr(9, 2), s.substr(11, 2)) : s;
+            std::string what, mine;
+            Rgba mine_col{200, 200, 210};
+            if (e.record) {
+                const net::MatchHistory& m = e.h;
+                const int mi = map_index(m.map_id);
+                what = std::format("{} · {} · {} · {}:{:02} · {}", mi >= 0 ? std::string(maps()[std::size_t(mi)].name) : m.map_id, tr(kGameModeNames[std::min<int>(m.mode, 2)]), m.version,
+                                   m.ms / 60'000, m.ms / 1000 % 60, m.practice ? tr("practice") : m.server);
+                for (std::size_t i = 0; i < m.rows.size(); ++i)
+                    if (m.names[i] == set_.name) {
+                        const net::FinalRow& r = m.rows[i];
+                        const bool won = r.team == m.winner;
+                        mine = std::format("{}  {}  {} / {} / {}", won ? tr("Victory") : tr("Defeat"),
+                                           r.champ >= 0 && r.champ < int(champions().size()) ? std::string(champions()[std::size_t(r.champ)].name) : "?", r.kills, r.deaths, r.assists);
+                        mine_col = won ? Rgba{120, 230, 130} : Rgba{255, 120, 110};
+                    }
+                if (mine.empty()) mine = m.winner == 0 ? tr("Fire Nation won") : m.winner == 1 ? tr("Earth Nation won") : tr("not finished");
+            } else {
+                what = e.replay ? tr("a replay only (no record of the statistics)") : tr(e.error);
+            }
+            text(ren_, 30, y + 6, when, {255, 225, 160}, 1.2f);
+            text(ren_, 190, y + 7, fit_text(what, rw - 560), {210, 210, 225});
+            text(ren_, 30, y + 24, fit_text(mine, rw - 300), mine_col);
+            if (button(ren_, ui_, 20 + rw - 250, y + 6, 120, 28, tr("Replay"), false, e.replay) && e.replay && in_list) replay = &e;
+            if (button(ren_, ui_, 20 + rw - 124, y + 6, 120, 28, tr("Details"), false, e.record) && e.record && in_list) details = &e;
+        }
+        y += row;
     }
     SDL_SetRenderClipRect(ren_, nullptr);
-    if (files.empty()) text(ren_, 20, top, tr("No replays yet: play a match first."), {200, 200, 210});
+    if (history_.empty()) text(ren_, 20, top, tr("No matches yet: play a match first."), {200, 200, 210});
     if (!status_.empty()) text(ren_, 20, H - 84, status_, {255, 160, 120});
-    if (!chosen.empty()) start_replay((std::filesystem::path("replays") / chosen).string());
+    if (replay) start_replay((std::filesystem::path("replays") / (replay->stem + ".emr")).string());
+    else if (details) show_history_details(*details);
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
+}
+
+// [U-587] the post-game screen for a match of the history: its record goes where the post-game screen reads (nothing is connected now)
+void App::show_history_details(const HistoryEntry& e) {
+    const net::MatchHistory& m = e.h;
+    net_.final_stats = m.rows;
+    net_.timeline = m.timeline;
+    net_.roster.clear();
+    net_.my_unit = 0;
+    for (std::size_t i = 0; i < m.rows.size(); ++i) {
+        const net::FinalRow& r = m.rows[i];
+        net_.roster[r.unit] = RosterEntry{r.unit, r.team, r.champ, r.q, r.f, r.g, m.names[i]};
+        if (m.names[i] == set_.name && !net_.my_unit) net_.my_unit = r.unit, net_.my_team = r.team;
+    }
+    net_.spectator = net_.my_unit == 0;  // (not in it: "X wins" instead of victory / defeat)
+    net_.winner = m.winner;
+    history_view_ = true;
+    go(Screen::PostGame);
 }
 
 // [U-397] every interaction of the systems, generated from the game's own tables (game/reference/interactions.cpp)

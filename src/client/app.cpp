@@ -417,6 +417,7 @@ void App::frame(double now_s) {
         if (over_since_ < 0) over_since_ = now_s;
         if (now_s - over_since_ > 3) {
             ingame_menu_ = false;
+            history_view_ = false;  // [U-587] this match's own post-game screen
             go(Screen::PostGame);
         }
     }
