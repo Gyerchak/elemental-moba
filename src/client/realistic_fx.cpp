@@ -91,6 +91,7 @@ void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
     const float dt = float(std::min(frame_ms_, 50.0)) / 1000.f;
 
     if (sub == SubElement::Lightning) {  // ------- forks that change every frame
+        if (!f.vcol) col = hex(0x56D1DF);  // [U-558] a skill's lightning glows cyan (a natural strike is warm white)
         const std::uint32_t fr = std::uint32_t(now_s * 28);
         const float len = moving ? std::max(R * 3, 120.f) : R;
         for (int b = 0; b < (moving ? 3 : 7); ++b) {
@@ -226,7 +227,9 @@ void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
         return;
     }
     if (el == Element::Fire) {  // ------- tongues of flame, in the colour of their heat
-        const Rgba outer = col, inner = mixc(col, {255, 250, 225, 255}, 70);
+        const bool comet = comet_q_ >= 1.f;  // [U-558] the comet's power: bigger flames, a whiter heart
+        const float big = comet ? 1.25f : 1.f;
+        const Rgba outer = col, inner = mixc(col, comet ? Rgba{255, 251, 234, 255} : Rgba{255, 250, 225, 255}, comet ? 85 : 70);
         const auto tongue = [&](float px, float py, float h, float w, float phase) {  // stacked soft light, narrowing and swaying as it rises
             for (int q = 0; q < 7; ++q) {
                 const float u2 = float(q) / 6;
@@ -251,8 +254,8 @@ void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
             real_ground(x, y, R * 1.2f, with_alpha(outer, std::uint8_t(90 * fade)), true);
             for (int i = 0; i < n; ++i) {
                 const float a = rnd01(seed, std::uint32_t(i)) * kTau, d = R * std::sqrt(rnd01(seed, std::uint32_t(i + 40)));
-                const float h = (28 + rnd01(seed, std::uint32_t(i + 80)) * R * 0.9f) * (0.75f + 0.25f * std::sin(float(now_s) * 11 + float(i))) * fade;
-                if (h > 4) tongue(x + std::cos(a) * d, y + std::sin(a) * d, h, 8 + R * 0.05f, float(i));
+                const float h = (28 + rnd01(seed, std::uint32_t(i + 80)) * R * 0.9f) * (0.75f + 0.25f * std::sin(float(now_s) * 11 + float(i))) * fade * big;
+                if (h > 4) tongue(x + std::cos(a) * d, y + std::sin(a) * d, h, (8 + R * 0.05f) * big, float(i));
             }
             for (int i = 0; i < 6; ++i) {
                 const float ph = std::fmod(float(now_s) * 0.45f + float(i) / 6, 1.f), a = float(i) * 1.7f;

@@ -291,6 +291,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             const float life = std::clamp(q.life / q.max, 0.f, 1.f);
             real_puff(q.x, q.y, q.h, q.size, with_alpha(q.c, std::uint8_t(float(q.c.a) * life)), q.add);
         }
+    draw_comet_tint();  // [U-558]
     // ---- 5. the cross, and a flat view for everything after this: the panels, and the orders go to what I aim at
     if (cross) {
         const Rgba w{255, 255, 255, 220};

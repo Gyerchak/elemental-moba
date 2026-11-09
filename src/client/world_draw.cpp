@@ -1524,7 +1524,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     update_fog_fade(now_s);  // [U-290]
     if (dir_.fog) draw_layer(fog_tex_, 1.f);
     draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees)
-    if (!cam3d_.on) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s);  // [U-565]
+    if (!cam3d_.on) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s), draw_comet_tint();  // [U-565][U-558]
     for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
     sky_bolts_.clear();
     draw_rewards(net, now_s);
