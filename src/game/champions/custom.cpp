@@ -53,7 +53,9 @@ int enum_of(const std::string_view (&names)[N], std::string_view v) {
         if (names[i] == v) return int(i);
     return -1;
 }
-int status_index(std::string_view v) { return v == "ChiBlock" ? int(StatusKind::Mute) : enum_of(kStatuses, v); }  // [U-474]
+int status_index(std::string_view v) {  // [U-474] ChiBlock = Mute; [U-606] Panic = Terrify
+    return v == "ChiBlock" ? int(StatusKind::Mute) : v == "Panic" ? int(StatusKind::Terrify) : enum_of(kStatuses, v);
+}
 std::string_view keep(const std::string& s) {  // string_view fields need a stable copy
     auto it = std::ranges::find(g_strings, s);
     if (it == g_strings.end()) g_strings.push_back(s.substr(0, 400)), it = std::prev(g_strings.end());
@@ -153,7 +155,10 @@ const std::vector<SkillDef>& skill_templates() {
         });
         add("@charm", "The target walks to you", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 850, s.width = 80, s.speed = 1'500, s.cc = StatusKind::Charm, s.cc_ms = 1'400, s.arcane = true; });
         add("@taunt", "The enemies around you walk to you and attack you", [](SkillDef& s) { s.kind = SkillKind::Burst, s.range = 0, s.radius = 280, s.cc = StatusKind::Taunt, s.cc_ms = 1'500; });
-        add("@terrify", "The target runs around in panic", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 800, s.width = 90, s.speed = 1'400, s.cc = StatusKind::Terrify, s.cc_ms = 1'300, s.arcane = true; });
+        add("@terrify", "Panic: the target runs away in a zig-zag", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 800, s.width = 90, s.speed = 1'400, s.cc = StatusKind::Terrify, s.cc_ms = 1'300, s.arcane = true; });
+        add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;

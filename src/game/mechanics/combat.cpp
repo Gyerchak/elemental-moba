@@ -22,7 +22,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (dst.st.has(StatusKind::DebuffImmune) && (is_cc(k) || k == StatusKind::Burn || k == StatusKind::Grievous || k == StatusKind::Wet ||
                                                  k == StatusKind::RegenCut || k == StatusKind::ShieldBreak))
         return;  // [U-476] debuff immunity
-    if (k == StatusKind::ShieldBreak && !lol_rules(cfg.ruleset)) return;  // [U-612] League section only
+    if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow) return;

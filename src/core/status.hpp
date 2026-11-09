@@ -31,7 +31,7 @@ enum class StatusKind : std::uint8_t {
     Redirect,  // [U-185] lightning redirection window is open
     Wet,       // [U-241] soaked: lightning +25 %; fire or waterbending dries it
     Grievous,  // [U-416] healing reduced by `value` % (classic rule sets only)
-    Fear,      // [U-472] runs away from the one who scared it (slowly, by `value` % slow); cannot act
+    Fear,      // [U-472] runs away from the one who scared it (slowly, by `value` % slow); cannot act. [U-606] core, almost straight
     Disarm,    // [U-474] own: no weapon autoattacks, no non-magical (weapon) skills
     Subdue,    // [U-474] own: both kinds — no bending (all elements, skills + autoattacks) AND disarmed
     Hex,       // [U-476] Dota 2: turned into a critter — no skills, no autoattacks, very slow (can still walk)
@@ -41,9 +41,9 @@ enum class StatusKind : std::uint8_t {
     Invisible,     // [U-478] feature Invisibility: enemies do not see it, except with true sight; attacking / casting ends it
     Sleep,         // [U-524] LoL: cannot act; damage wakes it (the waking hit is `value` % stronger); no tenacity change
     Drowsy,        // [U-524] LoL: slowed by `value` %, then it falls asleep
-    Charm,         // [U-524] LoL: walks to the one who charmed it, cannot act
-    Taunt,         // [U-524] LoL: walks to the one who taunted it and attacks it, no skills
-    Terrify,       // [U-524] LoL: runs around in panic, in changing directions, cannot act
+    Charm,         // [U-524][U-605] League section only: walks to the one who charmed it, cannot act
+    Taunt,         // [U-524][U-604] core: walks to the one who taunted it and attacks it, no skills
+    Terrify,       // [U-524][U-606] core, PANIC: runs away in a zig-zag, cannot act (.champ: Terrify or Panic)
     RegenCut,      // [U-612] HP regeneration reduced by `value` % (Grievous cuts the other healing)
     ShieldBreak,   // [U-612] LoL: shields it GAINS while this lasts lose `value` % (100 = they are destroyed at once)
     Count

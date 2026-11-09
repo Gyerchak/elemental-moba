@@ -370,7 +370,7 @@ void World::step_units() {
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
         }
-        if (lol_fear_step(u)) continue;  // [U-472] feared: runs away (lol.cpp)
+        if (driven_step(u)) continue;  // [U-472][U-604][U-606] taunted, feared, panicking, charmed: only that
         if (!u.st.can_move()) {
             u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
             continue;
@@ -449,6 +449,49 @@ void World::step_units() {
             default: break;
         }
     }
+}
+
+// [U-604][U-606] "driven" crowd control: the unit cannot act, its feet are not its own. Returns true when one holds it
+// (its normal step is skipped). Core: Taunt, Fear, Panic (StatusKind::Terrify); League section: Charm (lol.cpp).
+//   Taunt:  walks to the one who taunted it and attacks it
+//   Fear:   runs away in an ALMOST STRAIGHT line — the way is chosen when the fear starts (away from the one who scared
+//           it), walls make it slide along them (before, it re-aimed at the scarer every tick and curved round him)
+//   Panic:  runs away too, but in a zig-zag: 50° to one side, then the other, every 0.4 s
+//   Charm:  walks to the one who charmed it
+bool World::driven_step(Unit& u) {
+    const bool fleeing = u.st.has(StatusKind::Fear) || u.st.has(StatusKind::Terrify);
+    if (!fleeing) u.flee = {0, 0};
+    if (!u.st.driven() || u.is_structure()) return false;
+    u.casting = false;
+    const bool held = u.st.has(StatusKind::Stun) || u.st.has(StatusKind::Airborne) || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Frozen) ||
+                      u.st.has(StatusKind::Bloodbound) || u.st.has(StatusKind::Sleep);
+    if (u.st.has(StatusKind::Taunt) && !fleeing && !u.st.has(StatusKind::Charm)) {
+        Unit* src = find(u.st.source_of(StatusKind::Taunt));
+        if (src && src->alive && !held) {
+            u.order = {OrderKind::Attack, src->id};
+            update_attack(u);
+        }
+        return true;
+    }
+    u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
+    if (held) return true;
+    const std::int32_t sp = move_speed_sub(u);
+    if (fleeing) {
+        if (u.flee.x == 0 && u.flee.y == 0) {  // it starts: away from the one who scared it (else the way it faces)
+            const Unit* src = find(u.st.source_of(u.st.has(StatusKind::Fear) ? StatusKind::Fear : StatusKind::Terrify));
+            u.flee = src && (src->x != u.x || src->y != u.y) ? dir_of(std::int64_t(u.x) - src->x, std::int64_t(u.y) - src->y) : u.face;
+        }
+        Dir d = u.flee;
+        if (!u.st.has(StatusKind::Fear)) {  // panic: zig-zag round the way away
+            const Dir t = kDirs[std::size_t((now_ms / 400) % 2 == 0 ? 9 : 64 - 9)];
+            d = Dir{std::int32_t((std::int64_t(u.flee.x) * t.x - std::int64_t(u.flee.y) * t.y) / kOne),
+                    std::int32_t((std::int64_t(u.flee.x) * t.y + std::int64_t(u.flee.y) * t.x) / kOne)};
+        }
+        move_towards(u, u.x + d.x * 200 / kOne * kSub, u.y + d.y * 200 / kOne * kSub, sp);
+    } else if (u.st.has(StatusKind::Charm)) {
+        lol_charm_step(u, sp);
+    }
+    return true;
 }
 
 // [U-524] thrown or pulled: straight there, fast; a wall or the end of the way stops it; then what was waiting (a pin's CC)

@@ -223,6 +223,7 @@ struct Unit {
     std::int32_t pend_ms = 0, pend_val = 0;
     std::uint32_t pend_src = 0;
     std::uint8_t pend_sub = 0;
+    Dir flee{0, 0};                 // [U-606] feared / panicking: the way it runs (chosen when it starts; 0, 0 = not running)
     std::int64_t sleep_at = 0;      // [U-524] drowsy until then
     std::int32_t sleep_ms = 0, sleep_val = 0;
     std::uint32_t sleep_src = 0;
@@ -775,7 +776,8 @@ public:
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
     bool lol_crit(const Unit& u, std::int32_t& dmg);
     void lol_on_hit(Unit& u, Unit& target, bool physical);
-    bool lol_fear_step(Unit& u);
+    void lol_charm_step(Unit& u, std::int32_t speed);  // [U-605]
+    bool driven_step(Unit& u);                          // [U-604][U-606] taunt, fear, panic (charm: League) — movement.cpp
     void lol_step_sleep(Unit& u);  // [U-524]
     [[nodiscard]] bool lol_silenced(const Unit& u) const;
     static void lol_modified_power(Stats& s, const ChampionDef& c);  // [U-482] skill / magic power → ability power

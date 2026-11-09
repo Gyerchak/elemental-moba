@@ -52,7 +52,7 @@ constexpr Look kStatus[] = {
     {"DRW", "Drowsy", "slowed, soon falls asleep", {180, 180, 240}, true},
     {"CHM", "Charmed", "walks to the one who charmed it", {255, 140, 200}, true},
     {"TNT", "Taunted", "walks to the one who taunted it and attacks it", {240, 120, 70}, true},
-    {"TRF", "Terrified", "runs around in panic", {160, 70, 120}, true},  // [U-478]
+    {"TRF", "Panic", "runs away in a zig-zag", {160, 70, 120}, true},  // [U-478][U-606]
     {"RGC", "Regen cut", "health regeneration reduced", {150, 80, 60}, true},  // [U-612]
     {"SBK", "Shield break", "new shields lose part of their strength", {200, 200, 120}, true},
 };

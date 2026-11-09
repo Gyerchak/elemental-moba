@@ -1,6 +1,6 @@
 // [U-473] LEAGUE OF LEGENDS MECHANICS — one place for the LoL-style rules of the unified engine:
 //   lifesteal (autoattacks), spellvamp (skills), omnivamp (everything), champion vamp (only damage to champions),
-//   grievous wounds on hit, critical strikes, on-hit damage, fear, silence, polymorph, healing received (every source),
+//   grievous wounds on hit, critical strikes, on-hit damage, charm, silence, polymorph, healing received (every source),
 //   self-healing and heal & shield power [U-484]. LoL-MODIFIED (own): skill / magic power [U-482], buff power [U-484]. Ability power (SkillDef::ap → Scaling::ap_pct)
 //   and magic penetration (flat / %, added to the elemental pens in core elemental_damage) are LoL stats too [U-475].
 // Champions / items / skills only hold the NUMBERS (Stats fields, StatKey names, ChampionDef::crits, StatusKind::Fear);
@@ -65,39 +65,10 @@ void World::lol_on_hit(Unit& u, Unit& target, bool physical) {
     if (extra > 0) deal_damage(&u, target, std::int32_t(extra), physical ? SubElement::Physical : champions()[std::size_t(u.champ)].sub, physical, true);  // (lifesteal counts, like LoL)
 }
 
-// Fear and its kinds: the unit cannot act, its feet are not its own. Returns true when one holds it (its normal step is skipped).
-//   Fear:    runs straight away from the one who scared it
-//   Terrify: runs in panic, the direction changes every half second
-//   Charm:   walks to the one who charmed it
-//   Taunt:   walks to the one who taunted it and attacks it
-bool World::lol_fear_step(Unit& u) {
-    if (!u.st.driven() || u.is_structure()) return false;
-    u.casting = false;
-    const bool held = u.st.has(StatusKind::Stun) || u.st.has(StatusKind::Airborne) || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Frozen) ||
-                      u.st.has(StatusKind::Bloodbound) || u.st.has(StatusKind::Sleep);
-    if (u.st.has(StatusKind::Taunt) && !u.st.has(StatusKind::Fear) && !u.st.has(StatusKind::Terrify) && !u.st.has(StatusKind::Charm)) {
-        Unit* src = find(u.st.source_of(StatusKind::Taunt));
-        if (src && src->alive && !held) {
-            u.order = {OrderKind::Attack, src->id};
-            update_attack(u);
-        }
-        return true;
-    }
-    u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
-    if (held) return true;
-    const std::int32_t sp = move_speed_sub(u);
-    if (u.st.has(StatusKind::Terrify)) {
-        const Dir d = kDirs[std::size_t(mix_hash(u.id + 77, std::uint32_t(now_ms / 500))) & 63];
-        move_towards(u, u.x + d.x * 200 / kOne * kSub, u.y + d.y * 200 / kOne * kSub, sp);
-    } else if (u.st.has(StatusKind::Fear)) {
-        if (const Unit* src = find(u.st.source_of(StatusKind::Fear))) {
-            const Dir away = dir_of(std::int64_t(u.ux()) - src->ux(), std::int64_t(u.uy()) - src->uy());
-            move_towards(u, u.x + away.x * 200 / kOne * kSub, u.y + away.y * 200 / kOne * kSub, sp);
-        }
-    } else if (u.st.has(StatusKind::Charm)) {
-        if (const Unit* src = find(u.st.source_of(StatusKind::Charm)); src && src->alive) move_towards(u, src->x, src->y, sp);
-    }
-    return true;
+// [U-605] Charm (League section only; apply_cc refuses it under other rules): walks to the one who charmed it, cannot
+// act. The other "driven" kinds (fear, panic, taunt) are core: World::driven_step (movement.cpp) calls this.
+void World::lol_charm_step(Unit& u, std::int32_t speed) {
+    if (const Unit* src = find(u.st.source_of(StatusKind::Charm)); src && src->alive) move_towards(u, src->x, src->y, speed);
 }
 
 // Sleep (like Lillia, Zoe): first drowsy, then asleep; a hit wakes it. World::apply_hit does the waking.

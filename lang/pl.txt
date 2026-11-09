@@ -3212,3 +3212,7 @@ healing cut=ucięte leczenie
 regen cut=ucięta regeneracja
 shields broken=zniszczone tarcze
 Breaks {}% of the target's shields=Niszczy {}% tarcz celu
+Panic=Panika
+runs away in a zig-zag=ucieka zygzakiem
+Panic: the target runs away in a zig-zag=Panika: cel ucieka zygzakiem
+The enemies around you run straight away from you=Wrogowie wokół ciebie uciekają od ciebie po prostej
