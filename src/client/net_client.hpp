@@ -125,8 +125,10 @@ public:
     // [U-338] unit positions of the last snapshots (arrival time, id → x / y) for smooth, delayed interpolation
     struct PosFrame {
         double t = 0;  // [U-608] the server's time of this snapshot (s): the picture runs on it, not on when the packet arrived
-        std::unordered_map<std::uint32_t, std::pair<std::int32_t, std::int32_t>> pos;
-        std::unordered_map<std::uint32_t, std::pair<std::int32_t, std::int32_t>> fx, comp;  // [U-389] effects, companions
+        struct At { std::int32_t x, y; std::uint16_t walk; };  // [U-597] with the step phase (the walk pictures glide too)
+        std::unordered_map<std::uint32_t, At> pos;
+        std::unordered_map<std::uint32_t, net::NetFx> fx;  // [U-389] effects; [U-597] whole: their size, turn and life glide between snapshots
+        std::unordered_map<std::uint32_t, std::pair<std::int32_t, std::int32_t>> comp;  // [U-389] companions
     };
     std::deque<PosFrame> pos_hist;
     bool have_snapshot = false;

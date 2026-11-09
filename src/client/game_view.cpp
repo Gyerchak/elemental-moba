@@ -960,16 +960,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (net.pos_hist[i].t <= render_t && render_t <= net.pos_hist[i + 1].t) fa = &net.pos_hist[i], fb = &net.pos_hist[i + 1];
     if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().t ? &net.pos_hist.front() : &net.pos_hist.back();
     const float alpha = fa && fb && fb->t > fa->t ? float(std::clamp((render_t - fa->t) / (fb->t - fa->t), 0.0, 1.0)) : 1.f;
-    for (const auto& u : cur.units) {
+    for (net::NetUnit u : cur.units) {
         float x = float(u.x), y = float(u.y);
         if (fa && fb) {
             const auto ia = fa->pos.find(u.id), ib = fb->pos.find(u.id);
-            if (ia != fa->pos.end() && ib != fb->pos.end() && std::abs(ia->second.first - ib->second.first) < 400 &&
-                std::abs(ia->second.second - ib->second.second) < 400) {
-                x = float(ia->second.first) + float(ib->second.first - ia->second.first) * alpha;
-                y = float(ia->second.second) + float(ib->second.second - ia->second.second) * alpha;
+            if (ia != fa->pos.end() && ib != fb->pos.end() && std::abs(ia->second.x - ib->second.x) < 400 && std::abs(ia->second.y - ib->second.y) < 400) {
+                x = float(ia->second.x) + float(ib->second.x - ia->second.x) * alpha;
+                y = float(ia->second.y) + float(ib->second.y - ia->second.y) * alpha;
+                // [U-597] the step phase between the two snapshots too (it wraps): the walk pictures change every frame, not 64× a second
+                u.walk = std::uint16_t(ia->second.walk + int(std::lround(float(std::int16_t(std::uint16_t(ib->second.walk - ia->second.walk))) * alpha)));
             } else if (ib != fb->pos.end()) {
-                x = float(ib->second.first), y = float(ib->second.second);
+                x = float(ib->second.x), y = float(ib->second.y);
             }
         }
         // [X-02] my own champion is not shown in the past: it stands where the server says now, carried on by its speed for half the ping and a little
@@ -979,7 +980,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             const auto ia = fa->pos.find(u.id), ib = fb->pos.find(u.id);
             if (ia != fa->pos.end() && ib != fb->pos.end() && fb->t > fa->t) {
                 const double dt = fb->t - fa->t;
-                const float vx = float(double(ib->second.first - ia->second.first) / dt), vy = float(double(ib->second.second - ia->second.second) / dt);
+                const float vx = float(double(ib->second.x - ia->second.x) / dt), vy = float(double(ib->second.y - ia->second.y) / dt);
                 // [U-608] how far past the newest snapshot "now" is, from the steady clock (the arrival time and the raw ping jumped)
                 const double since = std::max(0.0, render_t + 0.1 - double(cur.now_ms) / 1000.0);
                 const float ahead = float(std::min(0.12, since + ping_smooth_ / 2000.0));
@@ -993,21 +994,30 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         draw_.push_back({u, x, y});
     }
     // [U-389] effects + companions on the same delayed timeline as the units (they ran ahead of their casters)
-    auto lerp_map = [&](const auto& ma, const auto& mb, std::uint32_t id, std::int32_t& x, std::int32_t& y) {
-        const auto ia = ma.find(id), ib = mb.find(id);
-        if (ib == mb.end()) return;
-        if (ia == ma.end()) {
-            x = ib->second.first, y = ib->second.second;
-            return;
-        }
-        x = ia->second.first + std::int32_t(float(ib->second.first - ia->second.first) * alpha);
-        y = ia->second.second + std::int32_t(float(ib->second.second - ia->second.second) * alpha);
-    };
+    auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
     fx_draw_ = cur.fx;
     comp_draw_ = cur.companions;
     if (fa && fb) {
-        for (auto& f : fx_draw_) lerp_map(fa->fx, fb->fx, f.id, f.x, f.y);
-        for (auto& c : comp_draw_) lerp_map(fa->comp, fb->comp, c.owner, c.x, c.y);
+        for (auto& f : fx_draw_) {  // [U-597] place, size, turn and life of each effect glide every frame (its shape grew in 64 Hz steps)
+            const auto ia = fa->fx.find(f.id), ib = fb->fx.find(f.id);
+            if (ib == fb->fx.end()) continue;
+            const net::NetFx& b = ib->second;
+            if (ia == fa->fx.end()) {
+                f.x = b.x, f.y = b.y;
+                continue;
+            }
+            const net::NetFx& a = ia->second;
+            f.x = mix(a.x, b.x), f.y = mix(a.y, b.y), f.radius = mix(a.radius, b.radius), f.width = mix(a.width, b.width), f.length = mix(a.length, b.length);
+            f.inner = mix(a.inner, b.inner), f.life = mix(a.life, b.life);
+            const float dx = float(mix(a.dx, b.dx)), dy = float(mix(a.dy, b.dy)), n = std::hypot(dx, dy), nb = std::hypot(float(b.dx), float(b.dy));
+            if (n > 1.f) f.dx = std::int16_t(std::lround(dx / n * nb)), f.dy = std::int16_t(std::lround(dy / n * nb));
+        }
+        for (auto& c : comp_draw_) {
+            const auto ia = fa->comp.find(c.owner), ib = fb->comp.find(c.owner);
+            if (ib == fb->comp.end()) continue;
+            if (ia == fa->comp.end()) c.x = ib->second.first, c.y = ib->second.second;
+            else c.x = mix(ia->second.first, ib->second.first), c.y = mix(ia->second.second, ib->second.second);
+        }
     }
     if (!auto_sent_) {  // [U-158] my autoattack setting → server, once per match
         net.send_cmd({.kind = CmdKind::SetAutoAttack, .slot = std::uint8_t(set_.auto_attack)});
@@ -1018,7 +1028,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         hint(net.notice);
     }
     const std::int64_t now_ms = cur.now_ms + std::int64_t((now_s - cur.arrived) * 1000);
-    local_tick_ = std::uint32_t(cur.tick + std::uint64_t(std::max(0.0, now_s - cur.arrived) * net.tick_hz));
+    local_tick_ = std::uint32_t(std::max(double(cur.tick), (render_t + 0.1) * double(net.tick_hz)));  // [U-597] on the steady clock (no arrival jitter)
     // camera [U-174] my base is always bottom-left; [U-175] tilted (game) or top-down (debug) view
     view_.flip = net.my_team == 1 && (set_.map_side == 1 || (set_.map_side == 0 && cur_map().turn_for_team));  // [U-532]
     view_.gy = set_.tilted() ? 0.78f : 1.f;
