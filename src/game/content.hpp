@@ -311,6 +311,19 @@ struct SkillDef {
     return water && (d.kind == SkillKind::Bolt || d.kind == SkillKind::Wave || d.kind == SkillKind::Cone || d.kind == SkillKind::Wall);
 }
 
+// [U-581] does this skill land at the aimed point? (blasts, fields, heals, walls, pillars, moved water, lights, lifted
+// stones, ally shields in a circle). Aimed out of range it may walk into range first; the others fly / act that way.
+[[nodiscard]] constexpr bool lands_at_point(const SkillDef& d) {
+    if (d.range <= 0 || d.aim == Aim::Facing || d.targeted) return false;
+    switch (d.kind) {
+        case SkillKind::Burst: case SkillKind::Field: case SkillKind::Heal: case SkillKind::Wall: case SkillKind::Pillar:
+        case SkillKind::MoveWater: case SkillKind::Lantern: return true;
+        case SkillKind::Boulder: return !d.lift_beside;
+        case SkillKind::Shield: return d.ally && d.radius > 0;
+        default: return false;
+    }
+}
+
 // [U-291] the highest rank a skill may have at this champion level
 [[nodiscard]] constexpr int skill_max_rank(const SkillDef& d, int level) {
     const int step = d.rank_step ? d.rank_step : 6;

@@ -846,8 +846,17 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     refuse(u, std::format("{}: click on a visible (or sensed) enemy", d->name));
                     break;
                 }
-                u.order = {OrderKind::Cast, c.target, t->ux(), t->uy(), std::uint8_t(s)};
+                u.order = {OrderKind::Cast, t->id, t->ux(), t->uy(), std::uint8_t(s)};  // (t->id: a sensed enemy came with target 0)
                 break;
+            }
+            // [U-581] the player's switch "walk into range first": a skill that lands at the aimed point, aimed too far
+            if (c.item > 0 && (c.item & kCastWalkIn) && !u.casting && lands_at_point(*d)) {
+                const std::int64_t range = resolved(u, s).range;
+                if (range > 0 && dist2(u.ux(), u.uy(), c.x, c.y) > range * range) {
+                    u.order = {OrderKind::Cast, 0, c.x, c.y, std::uint8_t(s), c.sx, c.sy};
+                    path_to(u, c.x, c.y);
+                    break;
+                }
             }
             if (u.casting) {
                 if (!d->free_cast) {

@@ -414,6 +414,18 @@ void World::step_units() {
                 break;
             }
             case OrderKind::Cast: {  // targeted skill: walk into range, then cast
+                if (u.order.target == 0) {  // [U-581] a point skill: walk into range of the point (to the end of the path at most), then cast
+                    const std::int64_t range = resolved(u, Slot(u.order.slot)).range;
+                    if (dist2(u.ux(), u.uy(), u.order.x, u.order.y) <= range * range || u.path_i >= u.path.size()) {
+                        const Order o = u.order;
+                        u.order = {};
+                        u.path.clear();
+                        start_cast(u, o);
+                    } else {
+                        follow_path(u);
+                    }
+                    break;
+                }
                 Unit* t = find(u.order.target);
                 const SkillDef* od = u.order.slot < u.skill.size() ? u.skill[u.order.slot] : nullptr;
                 if (!t || !t->alive || !od || !can_target(u, *od, *t)) {  // [U-431] seen, or sensed
