@@ -47,6 +47,9 @@ public:
     [[nodiscard]] bool wants_text() const { return chat_open_; }
     void draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float scale, double now_s, std::uint8_t shade);  // [U-548]
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
+    // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
+    float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally);
+    void draw_special_icons(const RosterEntry& e, float x, float y, float size);  // [U-586] the Q / G / H skills in a row
 
 private:
     struct DrawUnit {
@@ -165,6 +168,9 @@ private:
     bool cam_started_ = false;
     int notice_seen_ = 0;
     std::uint32_t selected_ = 0;   // left-clicked unit → info panel [U-161]
+    net::NetUnit selected_last_{};  // [U-586] the selected champion as last seen: its panel stays out of sight, until another click
+    std::uint32_t loadout_shown_ = 0;  // [U-586] whose loadout is open at the side (stays until clicked off)
+    void draw_loadout_side(NetClient& net, gfx::Ui& ui);
     bool champs_toggle_on_ = false;
     bool auto_sent_ = false;       // autoattack setting sent to the server once per match
     bool both_down_ = false;

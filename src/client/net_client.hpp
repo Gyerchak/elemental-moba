@@ -48,6 +48,7 @@ struct RosterEntry {
     std::uint8_t team = 0;
     std::int8_t champ = 0, q = 0, f = -1, g = -1;
     std::string name;
+    Loadout loadout{};  // [U-586] (a server without it: nothing picked)
 };
 
 struct LocalWave {

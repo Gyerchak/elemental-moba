@@ -30,6 +30,10 @@ void App::loading(double now_s) {
     std::vector<const RosterEntry*> teams[2];
     for (const auto& [id, e] : net_.roster) teams[std::min<int>(e.team, 1)].push_back(&e);
     for (auto& t : teams) std::ranges::sort(t, {}, [](const RosterEntry* e) { return e->id; });
+    // [U-586] hovering a player shows their loadout; holding the scoreboard key shows everyone's
+    const bool all = SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::Score)]];
+    const RosterEntry* hovered = nullptr;
+    float hover_x = 0, hover_y = 0, hover_w = 0;
     for (int team = 0; team < 2; ++team) {
         const float cw = std::min(220.f, (W - 40) / std::max<float>(1, float(teams[team].size())));
         for (std::size_t k = 0; k < teams[team].size(); ++k) {
@@ -47,12 +51,23 @@ void App::loading(double now_s) {
                 view_->draw_icon(e.champ, x + (cw - 10) / 2 - 60, y + ch / 2 - 80, 120, false);
             }
             rect(ren_, x, y, cw - 10, ch, e.team == net_.my_team ? Rgba{90, 200, 110} : Rgba{220, 80, 70});
-            text(ren_, x + 6, y + ch - 30, e.name, {255, 255, 255});
-            text(ren_, x + 6, y + ch - 16, std::string(champions()[std::size_t(e.champ)].name), {200, 200, 220});
+            fill_rect(ren_, x + 1, y + ch - 70, cw - 12, 69, {0, 0, 0, 150});  // (readable over any splash)
+            view_->draw_special_icons(e, x + 6, y + ch - 66, 28);  // [U-586] Q / G / H under the splash
+            text(ren_, x + 6, y + ch - 30, fit_text(e.name, cw - 22), {255, 255, 255});
+            text(ren_, x + 6, y + ch - 16, fit_text(std::string(champions()[std::size_t(e.champ)].name), cw - 22), {200, 200, 220});
+            if (all) view_->draw_loadout_card(e, x + 4, y + 4, cw - 18, true, e.team == net_.my_team);
+            else if (hover(ui_, x, y, cw - 10, ch)) hovered = &e, hover_x = x, hover_y = y, hover_w = cw - 10;
         }
     }
     const std::string t = std::format("{}{}", tr("Loading"), std::string(std::size_t(int(now_s * 3) % 4), '.'));
     text(ren_, W / 2 - text_w(t, 2) / 2, H / 2 - 16, t, {255, 220, 140}, 2);
+    const std::string help = trf("Hover a player: their loadout   ·   hold {}: everyone's", SDL_GetScancodeName(set_.keys[std::size_t(Action::Score)]));
+    fill_rect(ren_, W / 2 - text_w(help) / 2 - 8, H - 26, text_w(help) + 16, 20, {0, 0, 0, 170});
+    text(ren_, W / 2 - text_w(help) / 2, H - 20, help, {220, 220, 230});
+    if (hovered) {  // [U-586] the full card beside the hovered splash (kept on the screen)
+        const float cw = 320, cx = hover_x + hover_w + 8 + cw <= W ? hover_x + hover_w + 8 : std::max(4.f, hover_x - cw - 8);
+        view_->draw_loadout_card(*hovered, cx, std::clamp(hover_y, 4.f, H - 400), cw, false, hovered->team == net_.my_team);
+    }
 }
 
 // [U-179] statistics of the match + what every keystone did

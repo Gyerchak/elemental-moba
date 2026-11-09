@@ -348,6 +348,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             last_break_ms = -1;
             recap = {};
             const std::uint8_t k = r.get<std::uint8_t>();
+            std::vector<std::uint32_t> order;  // [U-586]
             for (int i = 0; i < k && !r.bad(); ++i) {
                 RosterEntry e;
                 e.id = r.get<std::uint32_t>();
@@ -358,7 +359,13 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 e.f = r.get<std::int8_t>();
                 e.g = r.get<std::int8_t>();
                 e.name = r.str();
+                order.push_back(e.id);
                 roster[e.id] = std::move(e);
+            }
+            for (const std::uint32_t id : order) {  // [U-586] everyone's loadout after the list (an older server sends none)
+                const Loadout lo = r.get<Loadout>();
+                if (r.bad()) break;
+                roster[id].loadout = validated(lo);
             }
             grid = map_grid(cur_map());
             prepare_match_grid(grid);

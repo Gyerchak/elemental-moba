@@ -7,6 +7,7 @@
 
 #include "client/app.hpp"
 #include "client/locale.hpp"
+#include "client/skill_text.hpp"
 
 namespace em {
 
@@ -14,42 +15,10 @@ using namespace gfx;
 
 namespace {
 
-// [U-483] any stat: its label = the StatKey name with spaces
-std::string stat_label(StatKey k) {
-    std::string s = k < StatKey::Count ? kStatKeyNames[int(k)] : "?";
-    for (char& c : s) c = c == '_' ? ' ' : c;
-    return s;
-}
 constexpr const char* kKeyNames[] = {"P", "Q", "W", "E", "R", "T", "Y"};
 constexpr Rgba kGold{255, 220, 140}, kGrey{150, 150, 165}, kText{220, 220, 230};
 constexpr Rgba kKindColour[] = {{230, 120, 70, 255}, {220, 190, 80, 255}, {110, 190, 230, 255}, {150, 220, 120, 255}, {200, 140, 230, 255}};
 
-std::string fmt_value(StatKey k, std::int32_t v, bool pct = false) {
-    const std::string num = v % 100 == 0 ? std::format("{:+d}", v / 100) : std::format("{:+.1f}", v / 100.0);
-    return num + (pct || stat_is_pct(k) ? "%" : "");
-}
-std::string fmt_mod(const StatMod& m, int mult = 1) {
-    return std::format("{} {}{}", fmt_value(m.key, m.value * mult, m.pct), m.pct ? "of " : "", tr(stat_label(m.key)));
-}
-
-// greedy word wrap at `max_w` pixels
-std::vector<std::string> wrap_lines(const std::string& s, float max_w) {
-    std::vector<std::string> out;
-    std::string cur, word;
-    auto flush_word = [&] {
-        if (word.empty()) return;
-        if (!cur.empty() && text_w(cur + " " + word) > max_w) out.push_back(cur), cur.clear();
-        cur += (cur.empty() ? "" : " ") + word;
-        word.clear();
-    };
-    for (char c : s) {
-        if (c == ' ') flush_word();
-        else word += c;
-    }
-    flush_word();
-    if (!cur.empty()) out.push_back(cur);
-    return out;
-}
 
 struct Ctx {
     SDL_Renderer* r;
@@ -403,21 +372,12 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         float ly = py + 8;
         text(ren_, px + 10, ly, tr("Gives in total"), kGold, 1.5f);
         ly += 22;
-        std::array<std::int32_t, std::size_t(StatKey::Count) * 2> sum{};  // [U-483] flat + "% of" per stat
-        std::array<int, int(ModSource::Count)> src{};
-        for_each_mod(lo, [&](ModSource so, const StatMod& m) {
-            if (m.key < StatKey::Count) sum[std::size_t(m.key) * 2 + (m.pct ? 1 : 0)] += m.value;
-            ++src[std::size_t(so)];
-        });
-        bool any = false;
-        for (std::size_t k = 0; k < sum.size(); ++k)
-            if (sum[k]) {
-                any = true;
-                const StatMod m{StatKey(k / 2), sum[k], (k & 1) != 0};
-                text(ren_, px + 10, ly, fit_text(fmt_mod(m), panel_w - 20), {170, 230, 170});
-                ly += 14;
-            }
-        if (!any) text(ren_, px + 10, ly, tr("nothing yet"), kGrey), ly += 14;
+        const std::vector<std::string> gives = loadout_stat_lines(lo);  // [U-586] (the same sum the match shows for any player)
+        for (const std::string& g : gives) {
+            text(ren_, px + 10, ly, fit_text(g, panel_w - 20), {170, 230, 170});
+            ly += 14;
+        }
+        if (gives.empty()) text(ren_, px + 10, ly, tr("nothing yet"), kGrey), ly += 14;
         ly += 8;
         line(ren_, px + 10, ly, px + panel_w - 10, ly, {90, 90, 120});
         ly += 8;

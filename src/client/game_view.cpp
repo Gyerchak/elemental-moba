@@ -205,7 +205,7 @@ void GameView::reset() {
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
     auto_sent_ = false;
-    selected_ = 0;
+    selected_ = 0, selected_last_ = {}, loadout_shown_ = 0;  // [U-586]
     // a new match: sounds, banners and animation memory start over
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
     snd_recall_ = snd_welcome_ = snd_end_ = false;
@@ -1769,6 +1769,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     if (champs_only()) text(r_, ui.mx + 14, ui.my + 26, "CHAMPIONS ONLY", {255, 120, 120});
     draw_portraits(net, ui);
     draw_tooltip(net, ui);
+    draw_loadout_side(net, ui);  // [U-586]
     if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click", {255, 200, 200});
     if (last_frame_ - hint_t_ < 2.5) {
         const float hs = W < 1400 ? 1.5f : 2.f;  // [U-389] never under the minimap / chat

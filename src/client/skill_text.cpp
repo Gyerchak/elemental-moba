@@ -1,6 +1,7 @@
 // Readable skill / champion numbers. See skill_text.hpp.
 #include "client/skill_text.hpp"
 
+#include <array>
 #include <format>
 
 #include "client/locale.hpp"
@@ -115,6 +116,34 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
     if (c.autos.move_while_attacking) L.push_back(tr("attacks while moving"));
     L.push_back(std::format("{}: {}   {}: {}", tr("Class"), tr(role_name(c.role)), tr("Scales with"), c.mage ? tr("elemental power") : tr("attack")));
     return L;
+}
+
+namespace {
+// [U-483] any stat: its label = the StatKey name with spaces
+std::string stat_label(StatKey k) {
+    std::string s = k < StatKey::Count ? kStatKeyNames[int(k)] : "?";
+    for (char& c : s) c = c == '_' ? ' ' : c;
+    return s;
+}
+std::string fmt_value(StatKey k, std::int32_t v, bool pct) {
+    const std::string num = v % 100 == 0 ? std::format("{:+d}", v / 100) : std::format("{:+.1f}", v / 100.0);
+    return num + (pct || stat_is_pct(k) ? "%" : "");
+}
+}  // namespace
+
+std::string fmt_mod(const StatMod& m, int mult) {
+    return std::format("{} {}{}", fmt_value(m.key, m.value * mult, m.pct), m.pct ? "of " : "", tr(stat_label(m.key)));
+}
+
+std::vector<std::string> loadout_stat_lines(const Loadout& lo) {
+    std::array<std::int32_t, std::size_t(StatKey::Count) * 2> sum{};  // [U-483] flat + "% of" per stat
+    for_each_mod(lo, [&](ModSource, const StatMod& m) {
+        if (m.key < StatKey::Count) sum[std::size_t(m.key) * 2 + (m.pct ? 1 : 0)] += m.value;
+    });
+    std::vector<std::string> out;
+    for (std::size_t k = 0; k < sum.size(); ++k)
+        if (sum[k]) out.push_back(fmt_mod({StatKey(k / 2), sum[k], (k & 1) != 0}));
+    return out;
 }
 
 }  // namespace em

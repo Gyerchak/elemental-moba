@@ -148,6 +148,7 @@ void Server::send_match_start(Player& p) {
         w.put(u->g_pick);
         w.str(u->name);
     }
+    for (const Unit* u : champs) w.put(u->loadout);  // [U-586] everyone's loadout, in the same order (at the end: older clients stop before it)
     send(p.peer, w, true);
     send_all_cells(p);
 }
