@@ -568,6 +568,35 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
         return;
     }
     if (el == Element::Air) {  // ------- pale curved strokes that thin out, a curl at the end
+        if (k == FxKind::Wave && f.width >= 400) {  // [U-566] a wall of wind: curved strokes across its whole width, dust rolling at its foot
+            const float half = float(f.width) / 2, px = -diry, py = dirx;
+            const Rgba body{238, 246, 250, 230}, rim{150, 190, 215, 210}, dust{205, 185, 150, 190}, dust_lit{232, 218, 190, 200}, dust_edge{140, 115, 85, 190};
+            for (int row = 0; row < 3; ++row) {
+                std::array<SDL_FPoint, 24> p{};
+                std::array<float, 24> w{}, w2{};
+                int m = 0;
+                const float back = float(row) * 45, rise = 20 + float(row) * 26;
+                for (int i = 0; i < 24; ++i) {
+                    const float u = float(i) / 23 * 2 - 1;  // across the wall
+                    const float bow = (1 - u * u) * 50 + std::sin(t * 7 + u * 5 + float(row)) * 10;  // the middle runs ahead
+                    const WorldPt q = P(x + px * u * half + dirx * (bow - back), y + py * u * half + diry * (bow - back), rise);
+                    if (!q.ok) continue;
+                    p[std::size_t(m)] = {q.x, q.y};
+                    const float th = (1 - std::abs(u) * 0.7f) * (5 + float(2 - row) * 2) * q.s;
+                    w[std::size_t(m)] = th + 1.5f, w2[std::size_t(m)] = th;
+                    ++m;
+                }
+                band(r_, p.data(), w.data(), m, rim);
+                band(r_, p.data(), w2.data(), m, body);
+            }
+            for (int i = 0; i < 16; ++i) {  // the dust at its foot: small clouds, scattered, rolling
+                const float u = (rnd01(seed, std::uint32_t(i)) * 2 - 1) * 0.95f, back = 10 + rnd01(seed, std::uint32_t(i + 30)) * 70;
+                const float ph = std::fmod(t * 1.5f + rnd01(seed, std::uint32_t(i + 60)), 1.f);
+                const auto fadec = [&](Rgba c) { return with_alpha(c, std::uint8_t(float(c.a) * 0.75f * (1 - ph))); };
+                blob(x + px * u * half - dirx * back, y + py * u * half - diry * back, 6 + ph * 30, 9 + ph * 12 + rnd01(seed, std::uint32_t(i + 90)) * 6, fadec(dust), fadec(dust_lit), fadec(dust_edge));
+            }
+            return;
+        }
         const float spin = t * 6;
         const int arms = moving ? 3 : 4;
         const Rgba body{238, 246, 250, 235}, rim{150, 190, 215, 220};

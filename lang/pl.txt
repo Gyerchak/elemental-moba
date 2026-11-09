@@ -3178,3 +3178,5 @@ Extra plates slide over the hull: a big shield=Dodatkowe płyty nasuwają się n
 Jet Leap=Skok na odrzutach
 Jets fire, the machine leaps and lands: throws up who is in the way=Odrzuty strzelają, maszyna skacze i ląduje: podrzuca każdego na drodze
 Riveted Hull=Nitowany kadłub
+Gale Wall=Ściana wichru
+Sweep both arms: a wide wall of wind and dust pushes everyone in a line back=Zamach obu rąk: szeroka ściana wiatru i pyłu odpycha całą linię wrogów

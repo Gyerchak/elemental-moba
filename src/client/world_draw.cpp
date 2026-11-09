@@ -1286,6 +1286,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 f.radius = b == 1 ? 26 : 95, f.width = 52, f.length = 300, f.dx = 32'000, f.dy = 0, f.armed = true, f.life = 90, f.vchamp = -1;
                 f.geo = b == 3 ? std::uint8_t(Geo::Ring) : std::uint8_t(Geo::Auto), f.inner = b == 3 ? 50 : 0;
                 if (kS[a] == SubElement::Earth && b == 2) f.vpad = 25;  // [U-561] Ground Twist in the sheet
+                if (kS[a] == SubElement::Air && b == 1) f.kind = std::uint8_t(FxKind::Wave), f.width = 720;  // [U-566] Gale Wall in the sheet
                 fx_draw_.push_back(f);
             }
         net::NetFx bolt{};  // [U-562] a natural strike, below the sheet
