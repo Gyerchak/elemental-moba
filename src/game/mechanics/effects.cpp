@@ -130,6 +130,9 @@ void World::effect_hits(Effect& e) {
                     dmg = dmg * hs->dmg_pct / (hb ? hb->dmg_pct : 100);
                 }
         }
+        // [U-622] my mark on it: this skill uses it up (+ damage)
+        const bool used_mark = e.def && e.def->mark_use && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
+        if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
         hit_flags_ = sweet ? kHitSweet : 0;
         if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
@@ -178,6 +181,8 @@ void World::effect_hits(Effect& e) {
                     }
                 }
         if (!o.alive) continue;
+        if (e.def && e.def->mark && !used_mark && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
+            o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
         // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment
         if (e.def && e.def->grapple) {
             grapple_hit(e, &o, o.ux(), o.uy());
@@ -492,7 +497,7 @@ void World::step_effects() {
         }
         // dash: drag the owner
         Unit* owner = find(e.owner);
-        if (e.def && e.def->kind == SkillKind::Dash) {
+        if (e.def && e.dash) {  // ([U-622] also a multicast's Dash cast)
             if (owner && e.def->pass_units) owner->ghost_until = now_ms + 100;  // [U-471]
             if (!owner || !owner->alive) {
                 e.dead = true;
@@ -518,7 +523,7 @@ void World::step_effects() {
         }
         // [U-184] skills marked through_walls ignore walls, objects and trees
         // [U-346] dashes stop at walls too — only air dashes (over the air) and skills marked through_walls pass
-        const bool air_dash = e.def && e.def->kind == SkillKind::Dash && (base_element(e.sub) == Element::Air || e.def->burrow);  // ([U-50] under the walls)
+        const bool air_dash = e.def && e.dash && (base_element(e.sub) == Element::Air || e.def->burrow);  // ([U-50] under the walls)
         if (e.kind != FxKind::Lantern && !(e.def && (air_dash || e.def->through_walls))) {
             const Cell c = grid.at(cx, cy);
             if (e.def && e.def->grapple && c.wall() != Wall::None && !c.temp_walkable()) {  // [U-524] it catches the wall

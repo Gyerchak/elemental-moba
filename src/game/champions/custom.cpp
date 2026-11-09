@@ -38,7 +38,7 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "None"};
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
@@ -169,6 +169,12 @@ const std::vector<SkillDef>& skill_templates() {
         add("@stone_drop", "A rock that lands at a point and blocks the way for 4 s", [](SkillDef& s) {  // [U-599]
             s.kind = SkillKind::Bolt, s.sub = SubElement::Earth, s.range = 800, s.width = 90, s.speed = 1'400, s.pierce = true, s.drop_ms = 4'000,
             s.drop_radius = 60, s.drop_solid = true, s.drop_pick = 0;
+        });
+        add("@mark_and_dash", "Cast 1 marks the enemy it hits; cast 2 dashes to the marked enemy for +50 % damage", [](SkillDef& s) {  // [U-622]
+            s.kind = SkillKind::Bolt, s.range = 1'100, s.width = 70, s.speed = 1'800, s.casts = 2, s.recast_ms = 3'000, s.mark = 1, s.mark_use = 1,
+            s.mark_ms = 3'000, s.mark_dmg_pct = 50, s.mark_dash = true;
+            s.stages[0] = {.kind = SkillKind::Bolt};
+            s.stages[1] = {.kind = SkillKind::Dash, .range = 1'300, .width = 100};
         });
         add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
             s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
@@ -604,6 +610,11 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "drop_refund_ms") ok = num(sk.drop_refund_ms, -1, 600'000);
             else if (f == "drop_radius") ok = num(sk.drop_radius, 8, 400);
             else if (f == "drop_pick") ok = num(sk.drop_pick, 0, 15);
+            else if (f == "mark") ok = num(sk.mark, 0, 255);                    // [U-622]
+            else if (f == "mark_use") ok = num(sk.mark_use, 0, 255);
+            else if (f == "mark_ms") ok = num(sk.mark_ms, 0, 60'000);
+            else if (f == "mark_dmg_pct") ok = num(sk.mark_dmg_pct, 0, 1'000);
+            else if (f == "mark_dash") { std::int32_t b = 0; ok = num(b, 0, 1); sk.mark_dash = b != 0; }
             else if (f == "drop_solid" || f == "collects") {
                 std::int32_t b = 0;
                 ok = num(b, 0, 1);

@@ -356,7 +356,7 @@ void World::step_units() {
         }
         // dashing: the Dash effect moves the unit
         bool dashing = false;
-        for (const Effect& e : fx) dashing |= !e.dead && e.kind == FxKind::Bolt && e.def && e.def->kind == SkillKind::Dash && e.owner == u.id;
+        for (const Effect& e : fx) dashing |= !e.dead && e.dash && e.owner == u.id;
         if (dashing) continue;
 
         if (u.casting) {
@@ -499,7 +499,7 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     if (u.is_structure() || u.kind == UnitKind::Boss || !u.alive) return;
     interrupt(u, kIntKnock);
     for (Effect& f : fx)
-        if (f.owner == u.id && f.def && f.def->kind == SkillKind::Dash) f.dead = true;
+        if (f.owner == u.id && f.dash) f.dead = true;
     u.casting = false, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
     u.pulled = true;
     u.pull_x = to_x, u.pull_y = to_y;

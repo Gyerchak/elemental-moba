@@ -367,6 +367,7 @@ struct Effect {
     std::int64_t light_until = 0;
     bool dead = false;
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
+    bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast

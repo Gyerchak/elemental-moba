@@ -136,6 +136,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     reveal(u);  // [U-478] casting ends invisibility
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
     if (d.dispel) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned
+    if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
+        const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
+        std::int64_t best = r.range * r.range + 1;
+        for (const Unit& o : units)
+            if (o.alive && o.team != u.team && o.st.has_from(StatusKind::Mark, u.id, id))
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy()); dd < best) best = dd, tx = o.ux(), ty = o.uy();
+    }
     // [U-184] aim: at the cursor (normal) or where the champion faces
     if (d.aim == Aim::Facing) {
         const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, ox, oy)));
@@ -229,6 +236,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         case SkillKind::Dash: {  // the effect drags its owner [U-51] fire jets / charges
             e.kind = FxKind::Bolt;
+            e.dash = true;
             e.radius = std::int32_t(std::max<std::int64_t>(20, r.width / 2));
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
@@ -420,6 +428,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 e.end_ms = now_ms + 1'000;
                 static constexpr SkillDef kFastDash{.name = "fast dash", .kind = SkillKind::Dash};
                 e.def = &kFastDash;
+                e.dash = true;
                 spawn_fx(e);
                 break;
             }

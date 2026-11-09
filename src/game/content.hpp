@@ -311,6 +311,13 @@ struct SkillDef {
     std::int16_t drop_radius = 40;
     bool drop_solid = false, collects = false;
     std::uint8_t drop_pick = 1;
+    // [U-622] marks: a hit puts my mark `mark` (an id 1 … 255) for mark_ms; a hit on a unit with my mark `mark_use` takes it
+    // away for + mark_dmg_pct % damage (that hit puts no new mark); mark_dash: this skill (or its Dash cast) dashes to the
+    // nearest enemy with that mark of mine in range (none: to the cursor). E.g. Q: casts 2, stage 1 Bolt, stage 2 Dash.
+    std::uint8_t mark = 0, mark_use = 0;
+    std::int32_t mark_ms = 0;
+    std::int16_t mark_dmg_pct = 0;
+    bool mark_dash = false;
 };
 
 // [U-340] does this skill ask for a source first?

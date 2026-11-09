@@ -191,7 +191,7 @@ void Server::send_snapshot(Player& p) {
     std::vector<NetUnit> us;
     std::vector<std::uint32_t> dashers;  // [U-486] units dragged by their own dash right now
     for (const Effect& e : W.fx)
-        if (!e.dead && e.def && e.def->kind == SkillKind::Dash) dashers.push_back(e.owner);
+        if (!e.dead && e.dash) dashers.push_back(e.owner);
     for (const Unit& u : W.units) {
         if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor) continue;
         if (!u.alive && u.team != team && u.kind == UnitKind::Champion) continue;

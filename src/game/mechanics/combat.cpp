@@ -87,7 +87,7 @@ void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int3
     if (dst.st.has(StatusKind::DebuffImmune) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
     interrupt(dst, kIntKnock);  // [U-337] displacement
     for (Effect& f : fx)  // [U-508] thrown out of a dash: it ends (else the dash pulled the unit back onto its line)
-        if (f.owner == dst.id && f.def && f.def->kind == SkillKind::Dash) f.dead = true;
+        if (f.owner == dst.id && f.dash) f.dead = true;
     const Dir d = dir_of(std::int64_t(dst.ux()) - from_x, std::int64_t(dst.uy()) - from_y);
     std::int32_t moved = 0;
     for (; moved < dist; moved += 8) {

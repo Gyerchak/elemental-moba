@@ -46,6 +46,7 @@ enum class StatusKind : std::uint8_t {
     Terrify,       // [U-524][U-606] core, PANIC: runs away in a zig-zag, cannot act (.champ: Terrify or Panic)
     RegenCut,      // [U-612] HP regeneration reduced by `value` % (Grievous cuts the other healing)
     ShieldBreak,   // [U-612] LoL: shields it GAINS while this lasts lose `value` % (100 = they are destroyed at once)
+    Mark,          // [U-622] a mark of `source` (value = the mark's id, SkillDef mark): other skills of that source use it up
     Count
 };
 
@@ -103,7 +104,8 @@ public:
         // ends at its own time). Before, they merged, so 99 % for 0.2 s + 10 % for 5 s made 99 % for 5 s.
         const bool graded = k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy;
         for (int i = 0; i < n_; ++i)
-            if (s_[i].kind == k && (k != StatusKind::Burn || s_[i].source == source)) {
+            if (s_[i].kind == k && (k != StatusKind::Burn || s_[i].source == source) &&
+                (k != StatusKind::Mark || (s_[i].source == source && s_[i].value == value))) {  // [U-622] each source's own marks
                 if (graded && s_[i].value != value && (s_[i].value > value) != (s_[i].until_ms > until_ms) && s_[i].until_ms != until_ms)
                     continue;
                 s_[i].until_ms = std::max(s_[i].until_ms, until_ms);
@@ -133,6 +135,20 @@ public:
         n_ = std::uint8_t(w);
     }
     constexpr void clear() { n_ = 0; }
+    // [U-622] this source's status with this value (a mark): has it / takes it away (true when there was one)
+    [[nodiscard]] constexpr bool has_from(StatusKind k, std::uint32_t source, std::int32_t value) const {
+        for (int i = 0; i < n_; ++i)
+            if (s_[i].kind == k && s_[i].source == source && s_[i].value == value) return true;
+        return false;
+    }
+    constexpr bool consume(StatusKind k, std::uint32_t source, std::int32_t value) {
+        for (int i = 0; i < n_; ++i)
+            if (s_[i].kind == k && s_[i].source == source && s_[i].value == value) {
+                s_[i] = s_[--n_];
+                return true;
+            }
+        return false;
+    }
 
     [[nodiscard]] constexpr bool has(StatusKind k) const {
         for (int i = 0; i < n_; ++i)
