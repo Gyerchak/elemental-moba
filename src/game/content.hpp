@@ -429,6 +429,15 @@ struct ChampionDef {
     // basic set). Predisposed non-benders can have their own set here.
     Element awaken_element = Element::None;
     std::array<std::string_view, 4> awaken_skills{};           // [U-270] this champion's Q options (names); empty = every Q of its element
+    // [U-579] skill combinations: these keys pressed within window_ms (in this order, or in any order) cast `skill` instead
+    // of the last key pressed — on that key (its rank, its cooldown); the first skill is stopped if it is still being cast
+    struct Combo {
+        std::array<std::uint8_t, 3> keys{};  // Slot numbers (1 Q … 8 G), 0 = unused; 2 or 3 keys
+        std::int32_t window_ms = 400;
+        bool any_order = false;
+        SkillDef skill{};                    // kind None = no combination here
+    };
+    std::array<Combo, 3> combos{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

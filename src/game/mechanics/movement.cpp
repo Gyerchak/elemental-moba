@@ -28,7 +28,7 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
         ms100 = ms100 * (100 - elements::kMudGroundSlowPct) / 100;
     if (u.st.has(StatusKind::Hex)) ms100 = std::min<std::int64_t>(ms100, 14'000);  // [U-476] a critter crawls
     if (u.casting && u.cast.slot < std::uint8_t(Slot::Count)) {
-        const SkillDef* d = u.skill[u.cast.slot];
+        const SkillDef* d = u.cast.combo ? combo_def(u, u.cast.combo) : u.skill[u.cast.slot];  // [U-579]
         if (d && d->move == CastMove::Slowed) ms100 /= 2;  // [U-53]
     }
     return std::int32_t(ms100 * kSub / 100 / cfg.tick_hz);
@@ -420,7 +420,7 @@ void World::step_units() {
         if (dashing) continue;
 
         if (u.casting) {
-            const SkillDef* d = u.skill[u.cast.slot];
+            const SkillDef* d = u.cast.combo ? combo_def(u, u.cast.combo) : u.skill[u.cast.slot];  // [U-579]
             const Dir want = dir_of(std::int64_t(u.cast.x) - u.ux(), std::int64_t(u.cast.y) - u.uy());
             const bool turns = !d || d->turns_caster;  // [U-184] some skills cast without turning
             if (turns && (u.cast.x != u.ux() || u.cast.y != u.uy())) turn_towards(u, want);

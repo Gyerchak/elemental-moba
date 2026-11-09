@@ -476,9 +476,15 @@ void GameView::update_controls(NetClient& net, double now_s) {
         }
     }
     if (now_s - steer_sent_ < 0.05) return;
+    const auto mine = net.roster.find(net.my_unit);
+    const ChampionDef* cd = mine != net.roster.end() && mine->second.champ >= 0 ? &champions()[std::size_t(mine->second.champ)] : nullptr;
     for (int sl = 1; sl <= 8; ++sl) {
         const SkillDef* d = skill_of(net, sl);
-        if (d && d->control == 1 && held(sl)) {
+        // [U-579] a combination with this key may be steered too (the server knows which one is out)
+        const bool combo_steers = cd && std::ranges::any_of(cd->combos, [&](const ChampionDef::Combo& k) {
+            return k.skill.control == 1 && std::ranges::find(k.keys, std::uint8_t(sl)) != k.keys.end();
+        });
+        if (((d && d->control == 1) || combo_steers) && held(sl)) {
             net.send_cmd({.kind = CmdKind::Steer, .slot = std::uint8_t(sl), .x = std::int32_t(wx), .y = std::int32_t(wy)});
             steer_sent_ = now_s;
             break;

@@ -19,6 +19,10 @@
 //     w.needs = Mud Earth  w.needs_range = 240   (Earth Water Mud Rock Ice Lava Tree Night Day Metal Fire: all must be near)
 //     w.vis.sheet = my_skill.png  w.vis.frames = 8  w.vis.fps = 12  w.vis.mode = 0 | 1 | 2   (resourcepacks/.../skills/: stretched to the hitbox)
 //     Sounds: resourcepacks/<pack>/sounds/champions/<id>/cast_w.wav
+// [U-579] skill combinations (up to 3): keys pressed together cast another skill, on the last key pressed
+//     combo1.keys = R W   combo1.window_ms = 1500   combo1.any_order = 1   combo1 = <a skill to start from>   combo1.kind = Burst …
+//     (e.g. a falling blow: combo1.kind = Burst  combo1.delay_ms = 1200  combo1.control = 1 = movable with the mouse until it lands)
+// [U-618] dashes: w.dash_units = Minion SiegeMinion (the kinds it goes through)   w.dash_terrain = Walls Trees Cliffs (what it goes over)
 //
 // With ANY problem (unknown key, unknown skill, bad number, duplicate name, invalid kit) the file is ignored.
 #include <string>

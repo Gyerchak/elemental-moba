@@ -111,7 +111,7 @@ void World::effect_hits(Effect& e) {
         dmg_tag_ = {e.combo != Combo::None ? DmgFrom::Combo : DmgFrom::Skill};
         if (owner && e.def)
             for (std::size_t sl = 0; sl < owner->skill.size(); ++sl)
-                if (owner->skill[sl] == e.def) dmg_tag_.slot = std::uint8_t(sl);
+                if (owner->skill[sl] == e.def || (owner->combo_cast == e.def && owner->combo_slot == sl)) dmg_tag_.slot = std::uint8_t(sl);  // [U-579]
         if (e.def && e.def->dmg_type) {  // [U-492] this % as true / absolute damage, the rest normal
             const std::int32_t part = dmg * std::clamp<int>(e.def->true_pct, 0, 100) / 100;
             if (dmg - part > 0) deal_damage(owner, o, dmg - part, e.sub, e.physical, false, &e.src);
@@ -370,6 +370,16 @@ void World::step_effects() {
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
         if (e.kind == FxKind::Heal) continue;
         if (e.kind == FxKind::Burst) {
+            // [U-579] a steered blast (control 1): its mark follows the cursor while the key is held, until it hits the ground
+            // (speed = the skill's speed, 600 if none; never farther than its range from the caster)
+            if (now_ms < e.arm_ms && e.def && e.def->control == 1)
+                if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
+                    const std::int64_t dx = so->steer_x - e.ux(), dy = so->steer_y - e.uy(), d = isqrt(dx * dx + dy * dy);
+                    const std::int64_t move = std::min<std::int64_t>(std::int64_t(e.def->speed > 0 ? e.def->speed : 600) * kSub / cfg.tick_hz, d * kSub);
+                    const std::int32_t nx = e.x + std::int32_t(d > 0 ? dx * move / d : 0), ny = e.y + std::int32_t(d > 0 ? dy * move / d : 0);
+                    const std::int64_t reach = std::max(e.def->range, 1);
+                    if (dist2(nx / kSub, ny / kSub, so->ux(), so->uy()) <= reach * reach) e.x = nx, e.y = ny;
+                }
             if (now_ms >= e.arm_ms && e.nhit == 0 && e.next_tick_ms == 0) {
                 e.next_tick_ms = now_ms;
                 effect_hits(e);
@@ -399,7 +409,7 @@ void World::step_effects() {
         const std::int32_t step = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
         // [U-402] steered skills turn towards their caster's cursor while the cast key is held
         if (e.def && e.def->control == 1 && step > 0 && e.travel_left > 0)
-            if (const Unit* so = find(e.owner); so && so->steer_until > now_ms && so->steer_slot < so->skill.size() && so->skill[so->steer_slot] == e.def) {
+            if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
                 const Dir want = dir_of(std::int64_t(so->steer_x) - e.ux(), std::int64_t(so->steer_y) - e.uy());
                 const std::int64_t dot = (std::int64_t(e.dir.x) * want.x + std::int64_t(e.dir.y) * want.y) / kOne;
                 if (dot < kOne - e.def->steer_turn / 8) {

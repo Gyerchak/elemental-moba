@@ -178,6 +178,15 @@ const SkillDef* find_skill(std::string_view name) {
     return nullptr;
 }
 
+// [U-415][U-579] the skill a "w.dmg = …" / "combo1.dmg = …" line sets (nullptr: not a skill line)
+SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
+    if (k.size() > 2 && k[1] == '.' && std::string_view("pwertyqfg").find(k[0]) != std::string_view::npos)
+        return k[0] == 'p' ? &out.p : k[0] == 'w' ? &out.w : k[0] == 'e' ? &out.e : k[0] == 'r' ? &out.r : k[0] == 't' ? &out.t : k[0] == 'y' ? &out.y
+             : k[0] == 'q' ? &out.q_own : k[0] == 'f' ? &out.f_own : &out.g_own;  // [U-520]
+    if (k.size() > 7 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' && k[6] == '.') return &out.combos[std::size_t(k[5] - '1')].skill;
+    return nullptr;
+}
+
 // Parses one file into `out`; returns "" when everything is fine, else the reason.
 std::string parse_text(const std::string& text, ChampionDef& out) {
     if (text.size() > 64'000) return "the file is too big (max 64 000 bytes)";
@@ -337,11 +346,40 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "chain_range") out.autos.chain_range = std::int16_t(std::clamp(x, 0, 2000));
             else if (f == "chain_pct") out.autos.chain_pct = std::int16_t(std::clamp(x, 0, 100));
             else return std::format("line {}: unknown key '{}'", n, k);
-        } else if (k.size() > 2 && k[1] == '.' && std::string("pwertyqfg").find(k[0]) != std::string::npos) {
+        } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' &&
+                   (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order")) {
+            // [U-579] a skill combination: combo1 = <a skill to start from>, combo1.keys = R W (in order), combo1.window_ms = 1500,
+            // combo1.any_order = 1, then any skill field: combo1.kind = Burst, combo1.control = 1 …
+            ChampionDef::Combo& cb = out.combos[std::size_t(k[5] - '1')];
+            const std::string f = k.size() == 6 ? std::string() : k.substr(7);
+            if (f.empty()) {
+                const SkillDef* s = find_skill(v);
+                if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+                cb.skill = *s;
+            } else if (f == "keys") {
+                cb.keys = {};
+                std::size_t at = 0;
+                for (char ch : v) {
+                    if (ch == ' ' || ch == ',' || ch == '+') continue;
+                    const auto pos = std::string_view("pqwertyfg").find(char(std::tolower(static_cast<unsigned char>(ch))));
+                    if (pos == std::string_view::npos || pos == 0 || at >= cb.keys.size())
+                        return std::format("line {}: keys = 2 or 3 of Q W E R T Y F G (the order they are pressed in)", n);
+                    cb.keys[at++] = std::uint8_t(pos);  // (the Slot number: Q 1 … G 8)
+                }
+                if (at < 2) return std::format("line {}: a combination needs 2 or 3 keys", n);
+            } else if (f == "window_ms") {
+                std::int32_t x = cb.window_ms;
+                ok = number(x, 1);
+                cb.window_ms = std::clamp(x, 50, 10'000);
+            } else {
+                std::int32_t x = 0;
+                ok = number(x, 1);
+                cb.any_order = x != 0;
+            }
+        } else if (SkillDef* skp = skill_line_of(k, out)) {
             // [U-415] ANY field of a skill: w.dmg = 80, w.kind = Cone, w.cc = Stun, w.desc = …, w.casts = 3 …
-            SkillDef& sk = k[0] == 'p' ? out.p : k[0] == 'w' ? out.w : k[0] == 'e' ? out.e : k[0] == 'r' ? out.r : k[0] == 't' ? out.t : k[0] == 'y' ? out.y
-                        : k[0] == 'q' ? out.q_own : k[0] == 'f' ? out.f_own : out.g_own;  // [U-520]
-            const std::string f = k.substr(2);
+            SkillDef& sk = *skp;
+            const std::string f = k.substr(k.find('.') + 1);
             std::int32_t x = 0;
             auto num = [&](auto& field, long long lo, long long hi) {  // [U-482] relative to the field's current value
                 const std::optional<NumExpr> e = parse_num_expr(v);
@@ -657,6 +695,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
     if (!has_base) return "no 'base = …'";
     for (auto [letter, sk] : {std::pair{"Q", &out.q_own}, {"F", &out.f_own}, {"G", &out.g_own}})
         if (sk->kind != SkillKind::None && sk->name.empty()) sk->name = keep(std::format("{} {}", name, letter));  // [U-520]
+    for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
+        if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
     if (name.empty()) return "no 'name = …'";
     if (!good_name(name)) return "names: letters, digits, space ' _ - only, at most 24 characters";
     // sane numbers (a file can't break the game) [U-415]

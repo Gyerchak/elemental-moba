@@ -82,6 +82,7 @@ struct Order {
     std::int32_t x = 0, y = 0;  // game units
     std::uint8_t slot = 0;
     std::int32_t sx = -1, sy = -1;  // [U-340] chosen source
+    std::uint8_t combo = 0;         // [U-579] 1 + the champion's combination cast on this key (0 = the key's own skill)
 };
 
 struct AbilityRt {
@@ -328,6 +329,9 @@ struct Unit {
     std::int64_t last_kill_ms = -100'000;
     std::uint8_t emote = 255;  // [U-246] EmoteId playing now (255 = none)
     std::int64_t emote_until = 0;
+    std::array<std::pair<std::uint8_t, std::int64_t>, 2> presses{};  // [U-579] the last skill keys pressed before this one, and when
+    const SkillDef* combo_cast = nullptr;  // [U-579] the last combination cast …
+    std::uint8_t combo_slot = 0;           // … on this key (steering, the recap tag)
     Cmd queued{};              // [U-580] the skill pressed during a cast: cast right after it …
     bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
@@ -752,6 +756,10 @@ public:
     void move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed_sub);
     void follow_path(Unit& u);
     void path_to(Unit& u, std::int32_t tx, std::int32_t ty);
+    // [U-579] skill combinations (casting.cpp): the combination this key press completes (1 + index, 0 = none) …
+    [[nodiscard]] std::uint8_t combo_pressed(Unit& u, std::uint8_t slot);
+    [[nodiscard]] const SkillDef* combo_def(const Unit& u, std::uint8_t combo) const;  // … and its skill
+    [[nodiscard]] bool steering(const Unit& u, const SkillDef* d) const;  // [U-402][U-579] u holds the key of the skill d (steer)
     // [U-582] a unit whose body my path goes around (blocks me, near me, not what I walk to)
     [[nodiscard]] bool body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const;
     void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);

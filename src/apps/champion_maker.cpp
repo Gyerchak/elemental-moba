@@ -60,6 +60,7 @@ void set_kv(Pairs& p, const std::string& k, const std::string& v) {
 }
 
 constexpr std::string_view kSlots = "pwertyqfg";
+constexpr std::string_view kCombos = "123";  // [U-579] the skill combinations: "combo1" … in the file
 
 std::string draft_text(const Draft& d) {
     std::string t = std::format("# made with the champion maker\nbase = {}\nname = {}\n", d.base, d.name);
@@ -68,6 +69,12 @@ std::string draft_text(const Draft& d) {
         if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("{} = {}\n", s, c->second);
         if (auto sk = d.skill.find(s); sk != d.skill.end())
             for (const auto& [k, v] : sk->second) t += k.starts_with("_") ? std::format("{}{} = {}\n", s, k, v) : std::format("{}.{} = {}\n", s, k, v);
+    }
+    for (char s : kCombos) {  // [U-579] (rank rules belong to the key it is cast on: none here)
+        if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("combo{} = {}\n", s, c->second);
+        if (auto sk = d.skill.find(s); sk != d.skill.end())
+            for (const auto& [k, v] : sk->second)
+                if (!k.starts_with("_")) t += std::format("combo{}.{} = {}\n", s, k, v);
     }
     for (const auto& [k, v] : d.other) t += std::format("{} = {}\n", k, v);
     return t;
@@ -96,6 +103,8 @@ Draft draft_from_text(const std::string& text) {
         else if (k.size() == 1 && kSlots.find(k[0]) != std::string_view::npos) d.copy[k[0]] = v;
         else if (k.size() > 2 && k[1] == '.' && kSlots.find(k[0]) != std::string_view::npos) d.skill[k[0]].push_back({k.substr(2), v});
         else if (k.size() > 2 && k[1] == '_' && kSlots.find(k[0]) != std::string_view::npos) d.skill[k[0]].push_back({k.substr(1), v});
+        else if (k.size() == 6 && k.starts_with("combo") && kCombos.find(k[5]) != std::string_view::npos) d.copy[k[5]] = v;  // [U-579]
+        else if (k.size() > 7 && k.starts_with("combo") && kCombos.find(k[5]) != std::string_view::npos && k[6] == '.') d.skill[k[5]].push_back({k.substr(7), v});
         else if (k.starts_with("model.")) d.other.push_back({k, v});
         else d.champ.push_back({k, v});
     }
@@ -344,6 +353,7 @@ const std::vector<ChampField>& champ_fields() {
 }
 
 [[nodiscard]] const SkillDef& slot_skill(const ChampionDef& c, char s) {
+    if (s >= '1' && s <= '3') return c.combos[std::size_t(s - '1')].skill;  // [U-579]
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }
 
@@ -375,7 +385,10 @@ public:
         }
     }
     tool::Window win;
-    void start_at(int tab, int page) { tab_ = std::clamp(tab, 0, 2), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1); }
+    void start_at(int tab, int page, char slot) {
+        tab_ = std::clamp(tab, 0, 2), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
+        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos) && slot) slot_ = slot;
+    }
     // a file dropped on the window: by its kind
     void take_drop(const std::string& path) {
         std::string ext = fs::path(path).extension().string();
@@ -1150,6 +1163,42 @@ void Maker::tab_skills(float x, float& y, float w) {
         text(r, x + cw * float(i) + 6, y + 28, nm, {225, 225, 235});
     }
     y += 50;
+    // [U-579] skill combinations: two or three keys pressed together make another skill
+    const bool combo = kCombos.find(slot_) != std::string_view::npos;
+    auto keys_text = [](const ChampionDef::Combo& k, const char* sep) {
+        std::string t;
+        for (std::uint8_t sl : k.keys)
+            if (sl) t += (t.empty() ? "" : sep) + std::string(1, "PQWERTYFG"[sl]);
+        return t;
+    };
+    {
+        const float bw = (w - 8) / float(kCombos.size());
+        for (std::size_t i = 0; i < kCombos.size(); ++i) {
+            const ChampionDef::Combo& k = cur_.combos[i];
+            const std::string label = k.skill.kind == SkillKind::None ? trf("Combination {}: none", i + 1) : std::format("{}: {}", keys_text(k, " + "), tr(k.skill.name));
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kCombos[i])) slot_ = kCombos[i], scroll_ = 0;
+        }
+        y += 30;
+    }
+    if (combo) {
+        const ChampionDef::Combo& k = cur_.combos[std::size_t(slot_ - '1')];
+        text(r, x, y, fit_text(tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w), {150, 150, 170});
+        y += 30;
+        const std::string tkey = std::string(1, slot_) + "keys", now = keys_text(k, " ");
+        auto [it, fresh] = typed_.try_emplace(tkey, now);
+        if (ui.focus != id_for(tkey)) it->second = now;
+        const std::string before = it->second;
+        text_field(r, ui, id_for(tkey), x, y, w - 210, it->second, tr("Keys in order (2 or 3 of Q W E R T Y F G)"));
+        if (it->second != before) set_skill("keys", it->second);
+        if (button(r, ui, x + w - 200, y, 200, 24, k.any_order ? tr("Any order") : tr("Only in this order"), k.any_order)) set_skill("any_order", k.any_order ? "0" : "1");
+        y += 32;
+        int window = k.window_ms;
+        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)")))
+            set_skill("window_ms", std::to_string(window / 50 * 50));
+        if (button(r, ui, x + w - 52, y, 24, 22, "-")) set_skill("window_ms", std::to_string(std::max(50, k.window_ms - 50)));
+        if (button(r, ui, x + w - 26, y, 24, 22, "+")) set_skill("window_ms", std::to_string(std::min(5'000, k.window_ms + 50)));
+        y += 30;
+    }
     if (slot_ == 'q' || slot_ == 'f' || slot_ == 'g') {
         text(r, x, y, fit_text(tr("Its own skill for this key: only this champion can pick it (empty = it uses the shared ones)."), w), {150, 150, 170});
         y += 18;
@@ -1170,7 +1219,7 @@ void Maker::tab_skills(float x, float& y, float w) {
             changed(before);
         });
     }
-    if (button(r, ui, x + 196, y, 190, 26, tr("Put it on another key"))) {
+    if (!combo && button(r, ui, x + 196, y, 190, 26, tr("Put it on another key"))) {
         std::vector<Pick> items;
         for (char s : kSlots)
             if (s != slot_) items.push_back({std::string(1, char(std::toupper(static_cast<unsigned char>(s)))), std::string(1, s), std::string(slot_skill(cur_, s).name)});
@@ -1192,12 +1241,14 @@ void Maker::tab_skills(float x, float& y, float w) {
             slot_ = other;
         });
     }
-    if (button(r, ui, x + 392, y, 120, 26, tr("Empty this key"))) {
+    if (button(r, ui, x + 392, y, 120, 26, combo ? tr("Remove it") : tr("Empty this key"))) {
         const Draft before = d_;
         d_.copy.erase(slot_);
         d_.skill[slot_].clear();
-        set_kv(d_.skill[slot_], "kind", "None");
-        set_kv(d_.skill[slot_], "name", "Empty");
+        if (!combo) {  // [U-579] a combination is simply gone
+            set_kv(d_.skill[slot_], "kind", "None");
+            set_kv(d_.skill[slot_], "name", "Empty");
+        }
         changed(before);
     }
     y += 34;
@@ -2065,10 +2116,12 @@ int champion_main(int argc, char** argv) {
     tool::go_to_game_folder();
     std::string open_file;
     int start_tab = 0, start_page = 0;
+    char start_slot = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--tab" && i + 1 < argc) start_tab = std::atoi(argv[++i]);       // opens on this tab (0 champion, 1 skills, 2 model)
         else if (a == "--page" && i + 1 < argc) start_page = std::atoi(argv[++i]);  // … and this skill page
+        else if (a == "--slot" && i + 1 < argc) start_slot = argv[++i][0];        // … and this key (w, e … or 1 2 3 = a combination [U-579])
         else open_file = a;
     }
     loc::load(tool::language_of_game());
@@ -2083,7 +2136,7 @@ int champion_main(int argc, char** argv) {
             return 1;
         }
         Maker* m = maker.get();
-        m->start_at(start_tab, start_page);
+        m->start_at(start_tab, start_page, start_slot);
         m->run();
     }
     SDL_Quit();

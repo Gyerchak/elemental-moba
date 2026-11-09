@@ -822,6 +822,23 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Cast: {
             u.cast_lag_ms = c.lag_ms;  // [X-03]
             const Slot s = Slot(std::min<int>(c.slot, int(Slot::Count) - 1));
+            // [U-579] this press completes a combination: the combined skill on this key (a first skill still being cast stops)
+            if (const std::uint8_t combo = combo_pressed(u, std::uint8_t(s)); combo && combo_def(u, combo)) {
+                const ChampionDef::Combo& k = champions()[std::size_t(u.champ)].combos[combo - 1u];
+                if (u.casting && std::ranges::find(k.keys, u.cast.slot) != k.keys.end()) u.casting = false, u.windup_end_ms = 0;
+                u.has_queued = false;
+                const SkillDef* keep = u.skill[std::size_t(s)];
+                u.skill[std::size_t(s)] = combo_def(u, combo);
+                std::string why;
+                const bool ok = !u.casting && can_cast_now(u, s, &why, c.sx, c.sy);
+                u.skill[std::size_t(s)] = keep;
+                if (!ok) {
+                    refuse(u, std::format("{}: {}", k.skill.name, u.casting ? std::string("already casting") : why));
+                    break;
+                }
+                start_cast(u, {OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy, combo});
+                break;
+            }
             // [U-580] pressed during a cast: it waits and goes right after it (a later press replaces it)
             if (const SkillDef* dq = u.skill[std::size_t(s)]; u.casting && !(c.item > 0 && (c.item & kCastNoQueue)) && !(dq && dq->free_cast)) {
                 u.queued = c, u.has_queued = true;

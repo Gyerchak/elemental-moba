@@ -298,6 +298,16 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count)
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
+        if (cd)  // [U-579] combinations with this key
+            for (const ChampionDef::Combo& k : cd->combos) {
+                if (k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;
+                std::string keys;
+                for (std::uint8_t s : k.keys)
+                    if (s) keys += (keys.empty() ? "" : " + ") + std::string(kKeys[s]);
+                L.push_back(trf("Combination {} ({} {:.1f} s): {}", keys, k.any_order ? tr("any order, within") : tr("in this order, within"),
+                                k.window_ms / 1000.0, tr(k.skill.name)));
+                if (!k.skill.desc.empty()) L.push_back("   " + tr(k.skill.desc));
+            }
         if (d->kind == SkillKind::Dash) {  // [U-618] what the dash goes through / over
             const std::uint16_t pu = dash_passes_units(*d);
             const std::uint8_t pt = dash_passes_terrain(*d);
