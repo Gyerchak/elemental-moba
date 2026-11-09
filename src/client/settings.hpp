@@ -126,7 +126,8 @@ struct Settings {
     bool fx_blend = true, fx_shadows = true, fx_glow = true, fx_lights = true, fx_bloom = true, fx_grade = true, fx_vignette = true,
          fx_sharpen = true, fx_water = true;
     int fx_particles = 0;                  // 0 off, 1 low, 2 medium, 3 high
-    int fx_skills = 3;                     // [U-523] skill look: 0 flat, 1 core, 2 + glow, 3 full, [U-556] 4 realistic
+    int fx_skills = 3;                     // [U-523] skill look: 0 flat, 1 core, 2 + glow, 3 full, [U-556] 4 best
+    int fx_style = 0;                      // [U-558] the best look: 0 as the resource pack says, 1 drawn, 2 soft
     bool show_hitboxes_real = false;       // [U-556] a thin line of the real hitbox under the Realistic look
     bool fx_own_pictures = true;           // [U-521] pictures and sounds of own champions' skills
     // [U-550][U-552] camera and arrows

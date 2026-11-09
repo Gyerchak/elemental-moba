@@ -276,6 +276,10 @@ private:
     void real_ripple(float x, float y, float rad, gfx::Rgba c);
     void real_shard(float x, float y, float height, float width, float lean_x, float lean_y, gfx::Rgba lit, gfx::Rgba dark, gfx::Rgba edge);
     void draw_real(const net::NetFx& f, gfx::Rgba col, double now_s);
+    void draw_drawn(const net::NetFx& f, gfx::Rgba col, double now_s);  // [U-558] the drawn look (drawn_fx.cpp)
+    [[nodiscard]] bool drawn_fx();                                        // Options, else the pack's fx/style.txt
+    std::string fx_style_pack_;
+    bool fx_style_drawn_ = true;
     std::unordered_map<std::uint32_t, bool> shard_burst_;
     // [U-552] the camera that can turn (camera3d.cpp)
     struct Cam3D {

@@ -19,7 +19,7 @@ void reset_options_page(Settings& s, int page) {
         case 4: s.default_keys(); break;
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
-        case 7: s.fx_animations = d.fx_animations; s.fx_blend = d.fx_blend; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_lights = d.fx_lights; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
+        case 7: s.fx_animations = d.fx_animations; s.fx_blend = d.fx_blend; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_lights = d.fx_lights; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
         case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; break;
         case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; break;
         default: break;
@@ -161,7 +161,7 @@ void App::options(bool in_game) {
         }
         case 7: {  // [U-502] effects: separate from the quality; a preset, or each one by hand
             text(ren_, x, y + 6, tr("Preset:"), {200, 200, 210});
-            constexpr const char* kP[] = {"None", "Low", "Medium", "High", "Realistic"};  // [U-556]
+            constexpr const char* kP[] = {"None", "Low", "Medium", "High", "Best"};  // [U-556]
             for (int p = 0; p < 5; ++p)
                 if (button(ren_, ui_, x + 90 + float(p) * 110, y, 104, 26, tr(kP[p]), set_.fx_preset == p)) set_.apply_fx_preset(p), changed = true;
             text(ren_, x + 90 + 5 * 110 + 8, y + 6, set_.fx_preset == 5 ? tr("Custom") : "", {255, 220, 120});
@@ -179,9 +179,14 @@ void App::options(bool in_game) {
             fx(tr("Colours (contrast, saturation, day / night tint)"), set_.fx_grade);
             fx(tr("Vignette (darker screen edges)"), set_.fx_vignette);
             fx(tr("Sharpening"), set_.fx_sharpen);
-            constexpr const char* kD[] = {"off", "low", "medium", "high", "realistic"};
+            constexpr const char* kD[] = {"off", "low", "medium", "high", "best"};
             if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Look of skills"), tr(kD[std::clamp(set_.fx_skills, 0, 4)])))) set_.fx_skills = (set_.fx_skills + 1) % 5, set_.fx_preset = 5, changed = true;  // [U-523]
             y += 27;
+            {  // [U-558] what the best look is: hand-drawn or soft
+                constexpr const char* kS[] = {"as the resource pack says", "drawn", "soft"};
+                if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Style of the best look"), tr(kS[std::clamp(set_.fx_style, 0, 2)])))) set_.fx_style = (set_.fx_style + 1) % 3, changed = true;
+                y += 27;
+            }
             fx(tr("Animations of models"), set_.fx_animations);  // [U-521]
             fx(tr("Own pictures and sounds of skills"), set_.fx_own_pictures);
             if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Skill particles"), tr(kD[std::clamp(set_.fx_particles, 0, 4)])), set_.fx_particles > 0))

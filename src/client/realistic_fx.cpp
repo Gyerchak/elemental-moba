@@ -69,6 +69,10 @@ void GameView::real_shard(float x, float y, float height, float width, float lea
 }
 
 void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
+    if (drawn_fx()) {  // [U-558] the drawn look instead of the soft one
+        draw_drawn(f, col, now_s);
+        return;
+    }
     const FxKind k = FxKind(f.kind);
     const SubElement sub = SubElement(f.sub);
     const Element el = base_element(sub);

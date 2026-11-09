@@ -254,9 +254,84 @@ def rigid_pose(v0, height, anim, t):
     return v
 
 
-def pose(v0, w, j, height, anim, t):
+def spin(v, angle):
+    """the whole body turned around the up axis"""
+    c, s = math.cos(angle), math.sin(angle)
+    return np.stack([v[:, 0] * c - v[:, 1] * s, v[:, 0] * s + v[:, 1] * c, v[:, 2]], axis=1)
+
+
+def style_pose(v, w, j, height, anim, t, style):
+    """[U-558] how the body moves while bending, by style (from the martial arts of the shows):
+    water flows (tai chi: arms sweep up in an arc, then push), earth is rooted (hung gar: stomp, then two fists push),
+    fire is quick (northern shaolin: a lunge and a punch), air goes round (baguazhang: a spin, then palms push),
+    lightning circles the arms, then points; without bending: a weapon strike overhead."""
+    r = math.radians
+    ease = lambda q: q * q * (3 - 2 * q)
+    if anim == "cast":
+        if style == "Water":
+            up = ease(min(1.0, t * 1.6))
+            push = ease(max(0.0, (t - 0.55) / 0.45))
+            for side, sg in (("armR", 1), ("armL", -1)):
+                v = rotate(v, w[side], j[side], ax=-r(130) * up + r(70) * push, ay=sg * r(25) * (1 - push))
+            v = rotate(v, w["spine"], j["spine"], ay=r(10) * math.sin(t * math.pi * 2))
+            v[:, 2] -= 0.02 * height * math.sin(t * math.pi)
+        elif style == "Earth":
+            lift = math.sin(min(1.0, t * 2.2) * math.pi)
+            push = ease(max(0.0, (t - 0.45) / 0.55))
+            v = rotate(v, w["legR"], j["legR"], ax=-r(45) * lift)
+            for side in ("armR", "armL"):
+                v = rotate(v, w[side], j[side], ax=r(25) * (1 - push) - r(95) * push)
+            v = rotate(v, w["spine"], j["spine"], ax=-r(12) * push)
+            v[:, 2] -= 0.04 * height * push
+        elif style == "Fire":
+            q = ease(min(1.0, t * 2.5)) * (1 - 0.3 * max(0.0, t - 0.7) / 0.3)
+            v = rotate(v, w["armR"], j["armR"], ax=-r(100) * q)
+            v = rotate(v, w["armL"], j["armL"], ax=r(30) * q)
+            v = rotate(v, w["legL"], j["legL"], ax=-r(25) * q)
+            v = rotate(v, w["legR"], j["legR"], ax=r(18) * q)
+            v = rotate(v, w["spine"], j["spine"], ax=-r(14) * q, ay=-r(16) * q)
+        elif style == "Air":
+            v = rotate(v, w["armR"], j["armR"], ay=-r(75) * math.sin(min(1.0, t * 1.3) * math.pi), ax=-r(60) * max(0.0, (t - 0.6) / 0.4))
+            v = rotate(v, w["armL"], j["armL"], ay=r(75) * math.sin(min(1.0, t * 1.3) * math.pi), ax=-r(60) * max(0.0, (t - 0.6) / 0.4))
+            v = spin(v, 2 * math.pi * ease(min(1.0, t * 1.4)))
+            v[:, 2] += 0.03 * height * math.sin(t * math.pi)
+        elif style == "Lightning":
+            a = t * 2 * math.pi * 1.2
+            q = min(1.0, t * 1.8)
+            v = rotate(v, w["armR"], j["armR"], ax=-r(70) * q + r(40) * math.sin(a), ay=-r(30) * math.cos(a) * (1 - t))
+            v = rotate(v, w["armL"], j["armL"], ax=-r(40) * q + r(40) * math.sin(a + math.pi), ay=r(30) * math.cos(a) * (1 - t))
+            if t > 0.7:
+                v = rotate(v, w["armR"], j["armR"], ax=-r(40) * (t - 0.7) / 0.3)
+        else:  # a weapon from above
+            q = ease(min(1.0, t * 1.5))
+            v = rotate(v, w["armR"], j["armR"], ax=-r(160) * (1 - q) - r(40) * q)
+            v = rotate(v, w["spine"], j["spine"], ax=-r(16) * q)
+        return v
+    # the autoattack, by style
+    q = math.sin(math.pi * min(1.0, t * 1.2))
+    if style == "Water":  # a whip of the arm
+        v = rotate(v, w["armR"], j["armR"], ax=-r(80) * q, ay=-r(40) * math.sin(t * math.pi * 2))
+    elif style == "Earth":  # a heavy punch
+        v = rotate(v, w["armR"], j["armR"], ax=-r(95) * q)
+        v = rotate(v, w["spine"], j["spine"], ax=-r(10) * q)
+    elif style == "Fire":  # two quick punches
+        v = rotate(v, w["armR"], j["armR"], ax=-r(95) * math.sin(math.pi * min(1.0, t * 2)))
+        v = rotate(v, w["armL"], j["armL"], ax=-r(95) * math.sin(math.pi * max(0.0, min(1.0, t * 2 - 1))))
+    elif style == "Air":  # a palm push
+        v = rotate(v, w["armR"], j["armR"], ax=-r(90) * q, ay=-r(20) * q)
+        v = rotate(v, w["armL"], j["armL"], ax=-r(60) * q, ay=r(20) * q)
+    else:
+        return None
+    return v
+
+
+def pose(v0, w, j, height, anim, t, style=""):
     """a pose; forward = −Y, so a positive x rotation lifts a hanging limb forward"""
     v = v0.copy()
+    if style and anim in ("cast", "attack"):
+        styled = style_pose(v, w, j, height, anim, t, style)
+        if styled is not None:
+            return styled
     s = math.sin(2 * math.pi * t)
     r = math.radians
     if anim == "idle":
@@ -391,7 +466,7 @@ def main():
     for anim, n in job["frames"].items():
         for f in range(n):
             t = f / max(1, n - 1) if anim == "death" else f / n
-            co_ = rigid_pose(v0, height, anim, t) if job.get("rigid") else pose(v0, w, j, height, anim, t)
+            co_ = rigid_pose(v0, height, anim, t) if job.get("rigid") else pose(v0, w, j, height, anim, t, job.get("style", ""))
             me.vertices.foreach_set("co", co_.astype(np.float32).reshape(-1))
             me.update()
             for d in ([2] if job.get("rigid") else range(8)):  # (a building always shows its front)
