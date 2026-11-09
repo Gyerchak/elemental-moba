@@ -298,7 +298,20 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count)
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
-        if (d->pass_units || d->through_walls) L.push_back(d->pass_units && d->through_walls ? "Goes through units and over walls" : d->pass_units ? "Goes through units" : "Goes over walls");
+        if (d->kind == SkillKind::Dash) {  // [U-618] what the dash goes through / over
+            const std::uint16_t pu = dash_passes_units(*d);
+            const std::uint8_t pt = dash_passes_terrain(*d);
+            L.push_back(pu == kAllCategories ? tr("Goes through all units") : pu == kMinionCategories ? tr("Goes through minions; champions and monsters stop it")
+                        : pu == 0 ? tr("Every unit stops it") : tr("Goes through some units"));
+            if (pt) {
+                std::string over;
+                for (const auto [bit, name] : {std::pair{kCollWall, "walls"}, {kCollTree, "trees"}, {kCollTerrain, "cliffs"}})
+                    if (pt & bit) over += (over.empty() ? "" : ", ") + tr(name);
+                L.push_back(std::format("{} {}", tr("Goes over"), over));
+            }
+        } else if (d->through_walls) {
+            L.push_back(tr("Goes over walls"));
+        }
         if (d->aa_reset) L.push_back(tr("Resets your autoattack"));
         if (d->cast_ms > 0) L.push_back(move_name(d->move));
         L.push_back(tr("hold Alt: formulas"));

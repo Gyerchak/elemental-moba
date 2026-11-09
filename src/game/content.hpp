@@ -299,6 +299,9 @@ struct SkillDef {
     std::int16_t twist = 0;        // [U-561] Field: the ground turns this many degrees a second (minus: the other way); enemies on it are carried round …
     std::int16_t twist_in = 0;     // … and drawn this many units a second toward the middle
     std::int16_t needs_range = 240;    // [U-406] Boulder: lift the stone right beside the caster (not at the cursor)  // [U-388] segments in a line wall (0 = from the width; metal: 1 — metal is rare)
+    // ---- casting area [U-618] dashes vs units and terrain (see dash_passes_units / dash_passes_terrain in world.hpp)
+    std::int16_t dash_units = -1;    // Dash: unit kinds it goes through (bit per UnitCategory); −1 = the usual: minions pass, the rest stops it (pass_units / burrow: all)
+    std::int8_t dash_terrain = -1;   // Dash: what it goes over, the dasher lands behind it: 1 cliffs / deep water, 2 trees, 4 walls; −1 = the usual (through_walls / burrow: all, else none)
 };
 
 // [U-340] does this skill ask for a source first?

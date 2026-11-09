@@ -450,14 +450,18 @@ void World::step_effects() {
         // dash: drag the owner
         Unit* owner = find(e.owner);
         if (e.def && e.def->kind == SkillKind::Dash) {
-            if (owner && e.def->pass_units) owner->ghost_until = now_ms + 100;  // [U-471]
             if (!owner || !owner->alive) {
                 e.dead = true;
                 continue;
             }
+            // [U-471][U-618] the unit kinds it goes through (all of them: no unit collision at all)
+            if (const std::uint16_t pass = dash_passes_units(*e.def); pass == kAllCategories) owner->ghost_until = now_ms + 100;
+            else owner->pass_cats = pass, owner->pass_cats_until = now_ms + 100;
             if (!walkable_at(*owner, e.x, e.y)) {
-                // [U-471] through_walls: the dash goes on over the wall, the dasher lands on the first free spot behind it
-                if ((!e.def->through_walls && !e.def->burrow) || e.travel_left <= 0) e.dead = true;
+                // [U-471][U-618] over what it may pass (walls, trees, cliffs by skill) the dash goes on, the dasher lands on the
+                // first free spot behind it; anything else (a unit it does not pass, a structure) stops it
+                const std::uint8_t over = dash_passes_terrain(*e.def);
+                if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) e.dead = true;
                 if (e.dead) continue;
             } else {
                 owner->x = e.x;
@@ -476,6 +480,7 @@ void World::step_effects() {
         // [U-184] skills marked through_walls ignore walls, objects and trees
         // [U-346] dashes stop at walls too — only air dashes (over the air) and skills marked through_walls pass
         const bool air_dash = e.def && e.def->kind == SkillKind::Dash && (base_element(e.sub) == Element::Air || e.def->burrow);  // ([U-50] under the walls)
+        const std::uint8_t dash_over = e.def && e.def->kind == SkillKind::Dash ? dash_passes_terrain(*e.def) : 0;  // [U-618] walls / trees it goes over
         if (e.kind != FxKind::Lantern && !(e.def && (air_dash || e.def->through_walls))) {
             const Cell c = grid.at(cx, cy);
             if (e.def && e.def->grapple && c.wall() != Wall::None && !c.temp_walkable()) {  // [U-524] it catches the wall
@@ -504,7 +509,7 @@ void World::step_effects() {
             // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)
             if (e.sub == SubElement::Ice && e.kind != FxKind::Steam)
                 condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, owner && owner->source_ice);
-            if (c.wall() != Wall::None && !c.temp_walkable()) {
+            if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall)) {
                 const WallHit h = wall_hit(c.wall() == Wall::Ice ? WallKind::Ice : WallKind::Stone, ai);
                 // [U-288] a skill that does not pass over / through damages the wall cell (HP; fire melts ice fast)
                 if (h == WallHit::Melts || h == WallHit::Stopped) hit_wall(e, owner, cx, cy);
@@ -531,7 +536,7 @@ void World::step_effects() {
                     }
                 }
             }
-            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys) {  // trees stop skills
+            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree)) {  // trees stop skills
                 e.dead = true;
                 continue;
             }

@@ -124,6 +124,16 @@ enum class UnitCategory : std::uint8_t { Champion, Minion, SiegeMinion, SuperMin
 [[nodiscard]] constexpr std::uint16_t cat_bit(UnitCategory c) { return std::uint16_t(1u << int(c)); }
 inline constexpr std::uint16_t kAllCategories = 0x1ff;
 inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion) | cat_bit(UnitCategory::SiegeMinion) | cat_bit(UnitCategory::SuperMinion);
+// [U-618] what a dash goes through: unit kinds (most dashes pass minions; set per skill) …
+[[nodiscard]] constexpr std::uint16_t dash_passes_units(const SkillDef& d) {
+    if (d.pass_units || d.burrow) return kAllCategories;
+    return d.dash_units >= 0 ? std::uint16_t(d.dash_units & kAllCategories) : kMinionCategories;
+}
+// … and the collision layers it goes over (kCollTerrain cliffs / deep water, kCollTree, kCollWall; structures never)
+[[nodiscard]] constexpr std::uint8_t dash_passes_terrain(const SkillDef& d) {
+    constexpr std::uint8_t all = kCollTerrain | kCollTree | kCollWall;
+    return d.dash_terrain >= 0 ? std::uint8_t(d.dash_terrain & all) : d.through_walls || d.burrow ? all : 0;
+}
 
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
@@ -209,6 +219,8 @@ struct Unit {
     std::int64_t tmp_size_until = 0;
     std::uint8_t cast_stage = 0;        // [U-456] which cast of a multicast is being cast (0 = the first)
     std::int64_t ghost_until = 0;       // [U-471] a dash through units: no unit collision until then
+    std::int64_t pass_cats_until = 0;   // [U-618] a dash through SOME units: these kinds (UnitCategory bits) do not block me until then
+    std::uint16_t pass_cats = 0;
     // [U-478] switchable Dota features
     std::int64_t buyback_ready_ms = 0;  // Buyback: its cooldown
     struct Delivery { std::int16_t item = -1; std::int64_t at_ms = 0; };
@@ -721,7 +733,7 @@ public:
     void step_elevation();         // [U-383] effects made while the effect loop runs (added after it)        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
     bool clearance_dirty = true;
     void rebuild_collision_maps();
-    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub) const;
+    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;
     std::int64_t next_wave_ms = 0;
@@ -745,7 +757,7 @@ public:
     void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
-    bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub) const;
+    bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
     void place_on_walkable(Unit& u);
     void resolve_overlaps(Unit& u);  // [X-94] push out of structures / body-blocking units
     void separate_minions();         // [U-299] minions softly keep apart (no stacking, no hard blocking)

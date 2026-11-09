@@ -73,8 +73,8 @@ void World::rebuild_collision_maps() {
 
 // How many sample points of the body (at a new position) sit on something it collides with.
 // Every circle: centre + 8 points on its border [U-130] → part of the body cannot enter a tree / wall.
-int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys) const {
-    const std::uint8_t m = collide_mask(u);
+int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop) const {
+    const std::uint8_t m = collide_mask(u) & std::uint8_t(~drop);
     const Shape body = place_body(*u.body, xs / kSub, ys / kSub, u.face, u.walk_phase, size_pct(u));
     const int gcx = u.ux() / kCellUnits, gcy = u.uy() / kCellUnits;
     const int ground = Grid::in_bounds(gcx, gcy) ? grid.at(gcx, gcy).effective_elevation() : 0;
@@ -91,7 +91,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys) cons
             const Cell cell = grid.at(px / kCellUnits, py / kCellUnits);
             const bool open = cell.temp_walkable();
             const bool wall_top = open && cell.wall() != Wall::None;  // [U-380] the top of a raised wall: a step like any other
-            if ((m & kCollTerrain) &&
+            if ((m & kCollTerrain) && !((drop & kCollWall) && cell.wall() != Wall::None) &&  // [U-618] over a wall: its height too
                 ((!open && ((cell.walk() == Walk::Blocked && cell.surface() != Surface::DeepWater) ||  // deep water = swim [U-188]
                             cell.walk() == Walk::FlyOnly)) ||
                  ((!open || wall_top) && std::abs(cell.effective_elevation() - ground) > 1)))
@@ -117,6 +117,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys) cons
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
+        if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
         const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
         if (dist2(xs / kSub, ys / kSub, o.ux(), o.uy()) > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(body, hitbox(o));
@@ -125,13 +126,13 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys) cons
     return bad;
 }
 
-bool World::walkable_at(const Unit& u, std::int32_t xs, std::int32_t ys) const {
+bool World::walkable_at(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop) const {
     if (xs < 0 || ys < 0 || xs / kSub >= kMapUnits || ys / kSub >= kMapUnits) return false;
-    const int now_bad = body_violations(u, xs, ys);
+    const int now_bad = body_violations(u, xs, ys, drop);
     if (now_bad == 0) return true;
     // already stuck (wall rose under me, knocked into a tree…): a move out is allowed.
     // Units / structures count by overlap depth (×1000) → never deeper; terrain by sample points → not more.
-    const int cur = body_violations(u, u.x, u.y);
+    const int cur = body_violations(u, u.x, u.y, drop);
     if (cur == 0) return false;
     const int now_deep = now_bad / 1'000, cur_deep = cur / 1'000;
     if (now_deep != cur_deep || cur_deep > 0) return now_deep < cur_deep || (now_deep == cur_deep && now_bad < cur);
@@ -147,6 +148,7 @@ void World::resolve_overlaps(Unit& u) {
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
+        if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
         const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
         if (dist2(u.ux(), u.uy(), o.ux(), o.uy()) > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(me, hitbox(o));

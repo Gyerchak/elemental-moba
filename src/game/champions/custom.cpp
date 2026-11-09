@@ -472,19 +472,26 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 if (f == "geo") sk.geo = Geo(e);
                 else sk.sweet_zone = SweetZone(e);
             }
-            else if (f == "hits") {  // [U-311][U-472] which units it can hit: hits = Minion SiegeMinion SuperMinion (empty = all)
+            else if (f == "hits" || f == "dash_units" || f == "dash_terrain") {
+                // [U-311][U-472] which units it can hit: hits = Minion SiegeMinion SuperMinion (empty = all)
+                // [U-618] which units a dash goes through: dash_units = Minion Champion (empty = none); what it goes over: dash_terrain = Walls Trees Cliffs
                 constexpr std::string_view kCats[] = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
-                sk.hits = 0;
+                constexpr std::string_view kLayers[] = {"Cliffs", "Trees", "Walls"};  // kCollTerrain, kCollTree, kCollWall
+                const bool terrain = f == "dash_terrain";
+                int bits = 0;
                 std::string word;
                 std::istringstream ws(std::string{v});
                 while (ws >> word) {
                     if (!word.empty() && word.back() == ',') word.pop_back();
-                    int e = -1;
-                    for (int i = 0; i < int(std::size(kCats)); ++i)
-                        if (kCats[i] == word) e = i;
-                    if (e < 0) return std::format("line {}: unknown unit kind '{}' (Champion Minion SiegeMinion SuperMinion Monster EpicMonster Turret Inhibitor Shrine)", n, word);
-                    sk.hits |= std::uint16_t(1u << e);
+                    const int e = terrain ? enum_of(kLayers, word) : enum_of(kCats, word);
+                    if (e < 0)
+                        return terrain ? std::format("line {}: unknown terrain '{}' (Cliffs Trees Walls)", n, word)
+                                       : std::format("line {}: unknown unit kind '{}' (Champion Minion SiegeMinion SuperMinion Monster EpicMonster Turret Inhibitor Shrine)", n, word);
+                    bits |= 1 << e;
                 }
+                if (f == "hits") sk.hits = std::uint16_t(bits);
+                else if (terrain) sk.dash_terrain = std::int8_t(bits);
+                else sk.dash_units = std::int16_t(bits);
             }
             else if (f == "inner") ok = num(sk.inner, 0, 2'000);
             else if (f == "ap") ok = num(sk.ap, 0, 1'000);        // [U-475] % of ability power

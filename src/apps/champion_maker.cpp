@@ -255,6 +255,8 @@ const std::vector<Page>& skill_pages() {
             SB("through_walls", "Through walls", through_walls, "Passes walls, objects and trees"),
             SB("pass_units", "Dash through units", pass_units, "A dash does not stop at units"),
             SB("burrow", "Dash under the ground", burrow, "Cannot be seen or hit on the way, passes walls and units"),
+            Field{"dash_units", "Dash goes through", FT::Mask, 0, 0, 0, "Unit kinds the dash passes (usual: minions)", [](const SkillDef& s) { return int(dash_passes_units(s)); }, kCatNames},  // [U-618]
+            Field{"dash_terrain", "Dash goes over", FT::Mask, 0, 0, 0, "The dasher lands behind it (usual: none; through walls: all)", [](const SkillDef& s) { return int(dash_passes_terrain(s)); }, {"Cliffs", "Trees", "Walls"}},
             SB("teleport", "Real teleport", teleport, "Blink: a teleport instead of a very fast dash"),
             SI("control", "Mouse control", control, 0, 2, 1, "While the key is held: 1 steer the projectile, 2 draw a wall"),
             SI("steer_turn", "Steering speed", steer_turn, 0, 8000, 100, ""),
