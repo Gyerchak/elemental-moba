@@ -342,7 +342,7 @@ void App::options(bool in_game) {
         default: break;
     }
     {  // [U-571] the defaults again: this page, or everything (a second click confirms everything)
-        const float by = float(h) - 56;
+        const float by = float(h) - (in_game ? 80 : 56);  // [U-610] in the game menu: inside its panel
         if (button(ren_, ui_, x + 220, by, 200, 36, tr("This page: defaults"))) reset_options_page(set_, options_page_), changed = true, window_changed = options_page_ == 1;
         if (reset_all_armed_ > 0) --reset_all_armed_;
         if (button(ren_, ui_, x + 430, by, 210, 36, reset_all_armed_ > 0 ? tr("Click again: all defaults") : tr("Everything: defaults"), reset_all_armed_ > 0)) {

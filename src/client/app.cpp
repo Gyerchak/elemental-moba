@@ -480,6 +480,7 @@ void App::frame(double now_s) {
                 view_->wants_menu = false;
                 ingame_menu_ = true;
             }
+            if (SDL_getenv("EM_INGAME_MENU")) ingame_menu_ = true;  // (a test: the menu over a running match)
             if (ingame_menu_) ingame_menu();
             if (set_.dev_mode) text(ren_, 8, 80, std::format("keys: {}  last: {}  renderer: {}", key_count_, last_key_, renderer_name_), {150, 255, 150});
             if (view_->replay_restart) {  // [U-549] going back: from the beginning, then it runs fast to the moment
@@ -504,13 +505,14 @@ void App::ingame_menu() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(ren_, &w, &h);
     fill_rect(ren_, 0, 0, float(w), float(h), {0, 0, 0, 140});
-    const float x = float(w) / 2 - 330, y = 40;
-    fill_rect(ren_, x - 10, y - 10, 680, float(h) - 80, {14, 16, 26, 245});
-    rect(ren_, x - 10, y - 10, 680, float(h) - 80, {150, 130, 90});
-    text(ren_, x, y, tr("Game menu"), {255, 200, 120}, 3);
-    if (button(ren_, ui_, x + 420, y, 220, 34, tr("Resume (Esc)"))) ingame_menu_ = false;
+    // [U-610] wide enough for the Options tabs (940 px); every button inside the panel, none on another
+    const float px = std::max(4.f, float(w) / 2 - 480), pw = std::min(960.f, float(w) - 8), y = 40;
+    fill_rect(ren_, px, 30, pw, float(h) - 60, {14, 16, 26, 245});
+    rect(ren_, px, 30, pw, float(h) - 60, {150, 130, 90});
+    text(ren_, px + 20, y, tr("Game menu"), {255, 200, 120}, 3);
+    if (button(ren_, ui_, px + pw - 240, y, 220, 34, tr("Resume (Esc)"))) ingame_menu_ = false;
     options(true);
-    if (button(ren_, ui_, x, float(h) - 80, 260, 36, tr("Leave the match"))) {
+    if (button(ren_, ui_, px + 12, float(h) - 80, 200, 36, tr("Leave the match"))) {
         ingame_menu_ = false;
         net_.disconnect();
         stop_server();
