@@ -106,6 +106,13 @@ struct BotMem {
     std::uint8_t mode = 0;  // 0 lane, 1 retreat, 2 fight
     std::int64_t next_think_ms = 0;
     std::int64_t next_path_ms = 0;
+    // [U-573] the slow plan (team and map, once a second) and what it chose
+    std::int64_t next_plan_ms = 0;
+    std::uint8_t goal = 0;        // BotGoal (bots.cpp): 0 my lane, 1 defend, 2 join a fight, 3 epic monster, 4 push
+    std::uint32_t goal_unit = 0;  // the structure / ally / monster of the goal (0 = only the point)
+    std::int32_t goal_x = 0, goal_y = 0;
+    bool recall_to_shop = false;  // going home to spend gold
+    bool autos_off = false;       // the bot picks every autoattack itself (auto-acquire off: no pushing by accident)
 };
 
 // [U-254][U-262] WHAT dealt a hit: autoattack, a skill (slot), an item, a burn (damage over time) …

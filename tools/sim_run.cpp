@@ -58,6 +58,10 @@ int main(int argc, char** argv) {
     }
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t feed_seen = 0;
+    // [U-573] bot quality: champion deaths near an enemy turret (dives), and the worst bots part of one tick
+    std::vector<char> was_alive(w.units.size(), 1);
+    int tower_deaths = 0, deaths = 0;
+    double bots_max = 0;
     double minute_ms = 0;  // [U-572] the tick time of each minute: does the match get slower as it goes on?
     while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
         const auto s0 = std::chrono::steady_clock::now();
@@ -73,6 +77,22 @@ int main(int argc, char** argv) {
             }
         }
         for (; feed_seen < w.feed.size(); ++feed_seen) {}
+        if (profile) bots_max = std::max(bots_max, w.prof_ms[1]);
+        was_alive.resize(w.units.size(), 1);
+        for (std::size_t i = 0; i < w.units.size(); ++i) {
+            const Unit& u = w.units[i];
+            if (u.kind != UnitKind::Champion) continue;
+            if (was_alive[i] && !u.alive) {
+                ++deaths;
+                for (const Unit& t : w.units)
+                    if (t.alive && (t.kind == UnitKind::Turret || t.kind == UnitKind::Nexus) && t.team != u.team &&
+                        dist2(t.ux(), t.uy(), u.ux(), u.uy()) < 900LL * 900) {
+                        ++tower_deaths;
+                        break;
+                    }
+            }
+            was_alive[i] = u.alive;
+        }
         if (w.tick % (128 * 60) == 0) {
             int st[2] = {}, lvl[2] = {}, units = 0;
             for (const Unit& u : w.units) {
@@ -100,6 +120,13 @@ int main(int argc, char** argv) {
                 if (slow[i].parts[std::size_t(k)] > 0.3) parts += std::format(" {} {:.1f}", World::kProfNames[k], slow[i].parts[std::size_t(k)]);
             std::println("  tick {:>7} ({:>5.1f} s)  {:6.2f} ms:{}", slow[i].tick, double(slow[i].tick) / 128.0, slow[i].ms, parts);
         }
+    }
+    {  // [U-573] summary for comparing bot versions
+        int cs = 0;
+        for (const Unit& u : w.units) cs += u.kind == UnitKind::Champion ? u.cs : 0;
+        const double mins = double(w.now_ms) / 60'000.0;
+        std::println("summary: length {:.1f} min  deaths {}  under enemy towers {}  cs/min per champion {:.2f}  bots max {:.2f} ms",
+                     mins, deaths, tower_deaths, cs / std::max(0.01, mins) / double(2 * ts), bots_max);
     }
     std::println("result: {}", !w.over ? "no winner yet" : w.winner == Team::FireNation ? "FIRE NATION WINS" : "EARTH NATION WINS");
     for (const Unit& u : w.units)
