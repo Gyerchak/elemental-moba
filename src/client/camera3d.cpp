@@ -190,6 +190,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
         SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
         fill_rect(r_, 0, std::max(0.f, horizon), view_.sw, view_.sh, {14, 40, 84, 255});
     }
+    draw_comet(sky.real_ms, std::max(0.f, horizon), now_s);  // [U-565] in the sky, one direction of the world
     const auto mesh = [&](SDL_Texture* tex, float x0, float y0, float size, float u0, float v0, float uvs, int n, bool fade) {
         if (!tex) return;
         std::vector<SDL_Vertex> vs(std::size_t((n + 1) * (n + 1)));

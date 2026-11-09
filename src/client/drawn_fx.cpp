@@ -7,11 +7,14 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <cstdlib>
 #include <string>
 
 #include "client/game_view.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "core/sky_effects.hpp"
+#include "core/world_clock.hpp"
 #include "core/elements.hpp"
 
 namespace em {
@@ -167,6 +170,57 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
                      std::abs(w) >= 3 ? Rgba{120, 160, 255, std::uint8_t(110 * fade)} : std::abs(w) == 2 ? Rgba{190, 215, 255, std::uint8_t(220 * fade)} : Rgba{255, 255, 255, std::uint8_t(255 * fade)});
         }
         last = p;
+    }
+}
+
+// [U-565] the comet: it comes for three minutes before it lands (29:00), burns over the world while its power lasts, then fades.
+// A white-hot head, a long tail of red, orange and yellow flame, ink edges; the sky glows red under it.
+void GameView::draw_comet(std::int64_t real_ms, float horizon, double now_s) {
+    constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
+    if (const char* t = SDL_getenv("EM_SKY_MS")) real_ms = std::atoll(t);  // (a test: look at the comet without playing 29 minutes)
+    const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
+    if (real_ms < land - kApproach || real_ms > gone + kFade) return;
+    const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
+                                   : real_ms < gone ? 1.f : 1.f - float(real_ms - gone) / float(kFade);
+    const float W = float(view_.sw), Hh = float(view_.sh);
+    // the sky glows red under the comet (wherever it is)
+    const float gy = horizon >= 0 ? std::max(0.f, horizon) : Hh * 0.35f;
+    if (gy > 1) {
+        const SDL_FColor a{0.75f, 0.12f, 0.05f, 0.30f * q}, b{0.9f, 0.35f, 0.08f, 0.f};
+        const SDL_Vertex v[4] = {{{0, 0}, a, {}}, {{W, 0}, a, {}}, {{W, gy}, b, {}}, {{0, gy}, b, {}}};
+        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
+    }
+    float hx = W * 0.72f, hy = Hh * 0.13f;  // the classic view: always up there, as if the sky were behind the screen
+    if (horizon >= 0) {  // the turning camera: it hangs high over the middle of the map (the camera's own projection places it)
+        const float dist = std::hypot(float(kMapUnits / 2) - cam3d_.ex, float(kMapUnits / 2) - cam3d_.ey);
+        const WorldPt p = cam3d_.project(float(kMapUnits / 2), float(kMapUnits / 2), std::max(800.f, dist * 0.12f));
+        if (!p.ok || p.x < -W * 0.2f || p.x > W * 1.2f) return;
+        hx = p.x, hy = std::max(Hh * 0.08f, std::min(p.y, horizon - 40));
+    }
+    const float R = (12 + 22 * q) * std::min(W, Hh) / 1080.f, L = (160 + 420 * q) * std::min(W, Hh) / 1080.f;
+    const float tx = 0.86f, ty = -0.5f;  // the tail points up and to the right (where it came from)
+    const auto layer = [&](float rr, float ll, float wob, Rgba c, bool with_ink) {  // a teardrop: round at the head, a long point back along the tail
+        Pts s;
+        const float ex = hx + tx * ll + std::sin(float(now_s) * 3 + wob) * rr * 0.4f, ey = hy + ty * ll;
+        s.add(ex, ey);
+        for (int i = 0; i <= 14; ++i) {
+            const float a = 1.5708f + float(i) / 14 * 3.14159f;
+            const float ux = tx, uy = ty, nx = -ty, ny = tx;
+            s.add(hx + rr * (std::cos(a) * ux + std::sin(a) * nx), hy + rr * (std::cos(a) * uy + std::sin(a) * ny));
+        }
+        fill_fan(r_, s, c);
+        if (with_ink) ink(r_, s, {90, 16, 8, std::uint8_t(230 * q)});
+    };
+    soft_disc(r_, hx, hy, R * 5, R * 5, {255, 120, 60, std::uint8_t(90 * q)}, true);
+    layer(R * 1.7f, L, 0, {200, 40, 20, std::uint8_t(235 * q)}, true);
+    layer(R * 1.3f, L * 0.72f, 1.3f, {255, 130, 30, std::uint8_t(240 * q)}, false);
+    layer(R * 0.95f, L * 0.45f, 2.1f, {255, 225, 110, std::uint8_t(250 * q)}, false);
+    fill_circle(r_, hx, hy, R * 0.7f, {255, 252, 235, std::uint8_t(255 * q)}, 20);
+    for (int i = 0; i < 10; ++i) {  // sparks falling off the tail
+        const float ph = std::fmod(float(now_s) * 0.7f + float(i) * 0.1f, 1.f), along = L * (0.2f + 0.8f * float(i) / 10);
+        const float sx = hx + tx * along + (rnd01(std::uint32_t(i), 5) - 0.5f) * R * 3, sy = hy + ty * along + ph * R * 4;
+        fill_circle(r_, sx, sy, 1.5f + R * 0.06f, {255, 200, 90, std::uint8_t(220 * q * (1 - ph))}, 6);
     }
 }
 
