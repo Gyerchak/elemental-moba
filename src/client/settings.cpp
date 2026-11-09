@@ -193,6 +193,10 @@ bool Settings::load(const std::string& path) {
         else if (k == "face_slide") face_slide = std::clamp(to_int(v, 25), 5, 100);
         else if (k == "face_mouth") face_mouth = std::clamp(to_int(v, 40), 5, 100);
         else if (k == "face_camera") face_camera = std::clamp(to_int(v, 0), 0, 9);
+        else if (k == "hands_on") hands_on = v == "1";  // [U-567]
+        else if (k == "hands_gestures") hands_gestures = v == "1";
+        else if (k == "hands_swap") hands_swap = v == "1";
+        else if (k == "hands_python") hands_python = v;
         else if (k == "eyes_first") eyes_first = v == "1";
         else if (k == "eyes_third") eyes_third = v == "1";
         else if (k == "predict_move") predict_move = v == "1";
@@ -352,7 +356,7 @@ void Settings::save(const std::string& path) const {
         << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed
         << "\nface_on=" << face_on << "\nface_move=" << face_move << "\nface_mouth_stop=" << face_mouth_stop << "\nface_eyes_reset=" << face_eyes_reset << "\nface_slide_turn=" << face_slide_turn
         << "\nface_mirror=" << face_mirror << "\nface_up=" << face_up << "\nface_down=" << face_down << "\nface_left=" << face_left << "\nface_right=" << face_right << "\nface_slide=" << face_slide
-        << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
+        << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_gestures=" << (hands_gestures ? 1 : 0) << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
         << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_buy=" << auto_buy << "\nauto_level=" << auto_level << '\n';
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';

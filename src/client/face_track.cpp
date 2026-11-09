@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <utility>
 #include <vector>
 
 namespace em {
@@ -19,28 +21,78 @@ void FaceTrack::stop() {
     buf_.clear();
 }
 
-void FaceTrack::start(int camera) {
+void FaceTrack::start(const Settings& s) {
+    const int camera = s.face_camera;
+    camera_ = camera, hands_mode_ = s.hands_on, gestures_mode_ = s.hands_gestures;
     const char* base = SDL_GetBasePath();
-    std::filesystem::path p = std::filesystem::path(base ? base : "") / "em_face";
-#if defined(_WIN32)
-    p += ".exe";
-#endif
     std::error_code ec;
-    if (!std::filesystem::exists(p, ec)) {
-        problem_ = "The program em_face is not here: this build has no face tracking";
-        return;
+    std::vector<std::string> argv;
+    if (s.hands_on) {  // [U-567] the hands program (Python + MediaPipe) sends the face as well: one program owns the camera
+        std::filesystem::path script = "hands/em_hands.py", models = "hand_models";
+        if (!std::filesystem::exists(script, ec)) script = std::filesystem::path(base ? base : "") / "hands" / "em_hands.py", models = std::filesystem::path(base ? base : "") / "hand_models";
+        if (!std::filesystem::exists(script, ec)) {
+            problem_ = "hands/em_hands.py is not here";
+            return;
+        }
+        std::string py = s.hands_python;
+        if (py.empty())
+            if (const char* e = SDL_getenv("EM_HANDS_PYTHON")) py = e;
+        if (py.empty())
+            if (const char* home = SDL_getenv("HOME"))
+                if (const auto p = std::filesystem::path(home) / "ai-tools" / "mediapipe" / "bin" / "python"; std::filesystem::exists(p, ec)) py = p.string();
+#if defined(_WIN32)
+        if (py.empty()) py = "python";
+#else
+        if (py.empty()) py = "python3";
+#endif
+        argv = {py, script.string(), "--camera", std::to_string(camera), "--face", "1", "--gestures", s.hands_gestures ? "1" : "0", "--models", models.string()};
+    } else {
+        std::filesystem::path p = std::filesystem::path(base ? base : "") / "em_face";
+#if defined(_WIN32)
+        p += ".exe";
+#endif
+        if (!std::filesystem::exists(p, ec)) {
+            problem_ = "The program em_face is not here: this build has no face tracking";
+            return;
+        }
+        argv = {p.string(), "--camera", std::to_string(camera)};
     }
-    const std::string path = p.string(), cam = std::to_string(camera);
-    const char* args[] = {path.c_str(), "--camera", cam.c_str(), nullptr};
+    std::vector<const char*> args;
+    for (const auto& a : argv) args.push_back(a.c_str());
+    args.push_back(nullptr);
     SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char**>(args));
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char**>(args.data()));
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
     proc_ = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
     if (!proc_) problem_ = SDL_GetError();
     else problem_.clear();
-    camera_ = camera;
+}
+
+// [U-567] one hand: a finger that folds (and stays folded for 2 lines) presses its key once — only while at least two
+// other fingers are open (a fist presses nothing). [U-568] with gestures on, only the gestures count.
+void FaceTrack::hand_line(const Settings& s, const std::string& line, double now_s) {
+    char side = 0, pose = 0;
+    int f[5]{};
+    float x = 0, y = 0;
+    if (std::sscanf(line.c_str(), "H %c %c %d %d %d %d %d %f %f", &side, &pose, &f[0], &f[1], &f[2], &f[3], &f[4], &x, &y) != 9) return;
+    int h = side == 'L' ? 0 : 1;
+    if (s.hands_swap) h = 1 - h;
+    Hand& hd = hand[std::size_t(h)];
+    hd.pose = pose, hd.seen = true, hd.at = now_s;
+    int open = 0;
+    for (int i = 0; i < 5; ++i) open += f[i] == 0;
+    static constexpr Action kUp[2][5] = {{Action::Q, Action::W, Action::E, Action::R, Action::T},
+                                         {Action::AttackMoveChamp, Action::AttackMoveAny, Action::F, Action::G, Action::Recall}};
+    static constexpr Action kFlat[2][5] = {{Action::Q, Action::W, Action::E, Action::R, Action::T}, {Action::Item1, Action::Item2, Action::Item3, Action::Item4, Action::Item5}};
+    for (int i = 0; i < 5; ++i) {
+        hd.folded[std::size_t(i)] = f[i] != 0;
+        int& n = fold_frames_[std::size_t(h)][std::size_t(i)];
+        n = f[i] ? n + 1 : 0;
+        if (n == 2 && open >= 2 && !s.hands_gestures && (pose == 'U' || pose == 'F'))
+            presses_.push_back({pose == 'U' ? kUp[h][i] : kFlat[h][i], pose == 'F' && h == 0});
+    }
 }
 
 FaceTrack::Pads FaceTrack::step(const Settings& s, double now_s) {
@@ -49,10 +101,10 @@ FaceTrack::Pads FaceTrack::step(const Settings& s, double now_s) {
         if (proc_) stop();
         return out;
     }
-    if (proc_ && camera_ != s.face_camera) stop();
+    if (proc_ && (camera_ != s.face_camera || hands_mode_ != s.hands_on || gestures_mode_ != s.hands_gestures)) stop();
     if (!proc_ && now_s >= retry_at_) {
         retry_at_ = now_s + 3;
-        start(s.face_camera);
+        start(s);
     }
     if (!proc_) return out;
     if (SDL_IOStream* io = SDL_GetProcessOutput(proc_)) {
@@ -73,6 +125,16 @@ FaceTrack::Pads FaceTrack::step(const Settings& s, double now_s) {
             problem_ = line.substr(2);
             continue;
         }
+        if (line.starts_with("H ")) {  // [U-567]
+            hand_line(s, line, now_s);
+            continue;
+        }
+        if (line.starts_with("G ") && s.hands_gestures) {  // [U-568] bending moves: push Q, sweep W, rise E, slam R, both hands push Y
+            const std::string g = line.substr(2);
+            const Action a = g == "push" ? Action::Q : g == "sweep" ? Action::W : g == "rise" ? Action::E : g == "slam" ? Action::R : g == "push2" ? Action::Y : Action::Count;
+            if (a != Action::Count) presses_.push_back({a, false});
+            continue;
+        }
         int face = 0;
         float v[11]{};
         if (std::sscanf(line.c_str(), "F %d %f %f %f %f %f %f %f %f %f %f", &face, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9]) == 11) {
@@ -84,6 +146,8 @@ FaceTrack::Pads FaceTrack::step(const Settings& s, double now_s) {
         }
     }
     if (now_s - last_line_ > 1) ok_ = false;
+    for (Hand& hd : hand)
+        if (now_s - hd.at > 0.5) hd.seen = false;
     if (!ok_) {
         had_face_ = false;
         eyes_closed_at_ = -1;

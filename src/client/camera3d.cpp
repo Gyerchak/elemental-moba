@@ -78,6 +78,8 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     if (const char* m = SDL_getenv("EM_CAMERA_MODE")) set_.camera_mode = std::atoi(m);  // (to look at it without a person)
     const bool* ks = SDL_GetKeyboardState(nullptr);
     const FaceTrack::Pads face = face_.step(set_, now_s);  // [U-551] the face holds the same arrows (nothing here when it is off)
+    for (const FaceTrack::Press& p : face_.take_presses())  // [U-567] fingers fold = keys; [U-568] bending gestures
+        if (!chat_open_ && !net.spectator && net.state == NetClient::State::Match) on_action(p.a, p.ctrl, net);
     if (!chat_open_ && !net.spectator && (set_.arrow_move || set_.camera_mode >= 1 || set_.face_on)) {
         const bool keys = set_.arrow_move || set_.camera_mode >= 1;
         arrow_control(net, now_s, face.up || (keys && ks[SDL_SCANCODE_UP]), face.down || (keys && ks[SDL_SCANCODE_DOWN]), face.left || (keys && ks[SDL_SCANCODE_LEFT]),

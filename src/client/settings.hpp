@@ -138,7 +138,11 @@ struct Settings {
     // [U-551] control by small movements of the face: off by default; while off the tracking program does not even start
     bool face_on = false, face_move = true, face_mouth_stop = true, face_eyes_reset = true, face_slide_turn = true, face_mirror = true;
     int face_up = 8, face_down = 8, face_left = 10, face_right = 10;  // how many degrees from the base position count
-    int face_slide = 25, face_mouth = 40, face_camera = 0;             // sideways % of the face's width; how open the mouth is; which camera
+    int face_slide = 25, face_mouth = 40, face_camera = 0;
+    // [U-567] the hands (with the face: on by default when the face is on): up = skill keys Q W E R T (left) and A D F G B (right),
+    // flat = level up Q … T (left) and items 1 … 5 (right); fold one finger, thumb first. [U-568] gestures: only bending moves, levels by itself
+    bool hands_on = true, hands_gestures = false, hands_swap = false;
+    std::string hands_python;  // empty = found by itself             // sideways % of the face's width; how open the mouth is; which camera
     bool eyes_first = true, eyes_third = false;                        // [U-555] skills go where my eyes look
     [[nodiscard]] bool aim_eyes(int mode) const { return face_on && (mode == 3 ? eyes_first : mode == 2 ? eyes_third : false); }
     bool predict_move = true;              // [X-02] my champion moves at once, the server corrects it

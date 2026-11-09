@@ -300,7 +300,9 @@ int App::run() {
             if (++shots_taken_ >= std::max(1, opt_.shots)) shot_done_ = true, quit_ = true;
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && screen_ == Screen::Menu && ++menu_frames_ == 20) {  // (a picture of the menu, then quit)
+        if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
+            screen_ = Screen::Options, options_page_ = std::atoi(pg);
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options) && ++menu_frames_ == 20) {  // (a picture of the menu, then quit)
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
                 SDL_DestroySurface(s);

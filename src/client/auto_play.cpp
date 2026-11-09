@@ -62,7 +62,7 @@ int next_purchase(const Bag& bag, std::array<bool, kItemSlots>& claimed, int ite
 }  // namespace
 
 void run_auto_play(NetClient& net, const Settings& set, double now_s) {
-    if (net.state != NetClient::State::Match || !net.have_snapshot || (!set.auto_buy && !set.auto_level)) return;
+    if (net.state != NetClient::State::Match || !net.have_snapshot || (!set.auto_buy && !set.auto_level && !(set.face_on && set.hands_on && set.hands_gestures))) return;
     const ChampionDef* champ = nullptr;
     const SavedSetup* setup = my_setup(net, set, champ);
     if (!setup || !champ) return;
@@ -73,7 +73,7 @@ void run_auto_play(NetClient& net, const Settings& set, double now_s) {
     if (match_start != net.start_ms) match_start = net.start_ms, step = 0, last_level = last_buy = -1;  // a new match
 
     // ---- [U-324] auto-levelling: one rank per call (the server answers with the next snapshot)
-    if (set.auto_level && me.skill_points > 0 && now_s - last_level >= 0.25) {
+    if ((set.auto_level || (set.face_on && set.hands_on && set.hands_gestures)) && me.skill_points > 0 && now_s - last_level >= 0.25) {
         int level = 1;
         for (const net::NetUnit& u : net.cur.units)
             if (u.id == net.my_unit) level = u.level;
