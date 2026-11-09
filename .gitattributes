@@ -1,0 +1,3 @@
+lang/pl.txt merge=union
+SPEC.md merge=union
+ENGINE-EXTRAS.md merge=union
