@@ -32,6 +32,7 @@ std::vector<MapDef> make_maps() {
         .epic_islands = true,
         .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
         .decor = {{{215, 395}, "air_temple"}},
+        .storms = {{100, 200}},  // [U-562] a stormy wood between the top and middle lanes (and its mirror)
     });
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of

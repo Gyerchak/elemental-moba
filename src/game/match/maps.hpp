@@ -52,6 +52,10 @@ struct MapDef {
     std::vector<std::pair<CellPt, std::string_view>> decor;  // [U-350] models that only stand there (also at the mirror point); the terrain under them is the map's
     bool turn_for_team = true;       // [U-532] the Earth side sees the map turned 180 degrees: each team has its base at the bottom
     bool exact_terrain = false;      // [U-518] the terrain is exactly as painted: no automatic clearings, ponds, fords
+    // [U-562] stormy places (also at the mirror point): lightning strikes at a random place inside, at random times, from a random side
+    std::vector<CellPt> storms;
+    int storm_radius = 12;           // cells
+    int storm_every_ms = 7'000;      // on average, per place
 };
 
 [[nodiscard]] std::span<const MapDef> maps();

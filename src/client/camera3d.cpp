@@ -266,6 +266,10 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             const FxKind k = FxKind(f.kind);
             if (k == FxKind::Steam || k == FxKind::Lantern) continue;
             const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
+            if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
+                draw_sky_bolt(f, now_s);
+                continue;
+            }
             if (set_.fx_skills >= 4 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Heal) draw_real(f, col, now_s);
             else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder) real_puff(float(f.x), float(f.y), k == FxKind::TowerShot ? 240.f : 40.f, std::max(10.f, float(f.radius) * 0.8f), with_alpha(mixc(col, {255, 255, 255, 255}, 30), 235), true);
         }

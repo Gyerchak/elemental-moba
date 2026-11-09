@@ -10,6 +10,8 @@
 #include <string>
 
 #include "client/game_view.hpp"
+#include "game/match/layout.hpp"
+#include "game/match/maps.hpp"
 #include "core/elements.hpp"
 
 namespace em {
@@ -102,6 +104,69 @@ void GameView::draw_twist(const net::NetFx& f, double now_s) {
         const float a = turn + float(i) / 18 * kTau;
         const WorldPt p = world_pt(x + std::cos(a) * R * 0.97f, y + std::sin(a) * R * 0.97f, 0);
         if (p.ok) fill_ellipse(r_, p.x, p.y, 6 * p.s + 1, 4 * p.s * p.flat + 1, {96, 72, 50, 220}, 8);
+    }
+}
+
+// [U-562] stormy places: a dark patch of cloud shadow and slanting rain (every look level, so everyone sees where it is)
+void GameView::draw_storms(double now_s) {
+    const MapDef& m = cur_map();
+    if (m.storms.empty()) return;
+    const float R = float(m.storm_radius * kCellUnits);
+    for (std::size_t i = 0; i < m.storms.size() * 2; ++i) {
+        const CellPt c = i % 2 == 0 ? m.storms[i / 2] : mirror(m.storms[i / 2]);
+        const float x = float(c.first * kCellUnits + kCellUnits / 2), y = float(c.second * kCellUnits + kCellUnits / 2);
+        const WorldPt g = world_pt(x, y, 0);
+        if (!g.ok) continue;
+        if (g.x < -R * g.s * 2 || g.x > float(view_.sw) + R * g.s * 2 || g.y < -R * g.s * 2 || g.y > float(view_.sh) + R * g.s * 2) continue;
+        soft_disc(r_, g.x, g.y, R * g.s * 1.15f, R * g.s * 1.15f * g.flat, {20, 26, 44, 120}, false);
+        const std::uint32_t fr = std::uint32_t(now_s * 30);
+        for (int k = 0; k < 70; ++k) {  // rain: short slanting lines falling through the air
+            const float rx = (rnd01(std::uint32_t(i * 977 + k), 1) * 2 - 1) * R, ry = (rnd01(std::uint32_t(i * 977 + k), 2) * 2 - 1) * R;
+            if (rx * rx + ry * ry > R * R) continue;
+            const float ph = std::fmod(float(now_s) * 1.6f + rnd01(std::uint32_t(k), 3), 1.f), h = 260 * (1 - ph);
+            const WorldPt a = world_pt(x + rx, y + ry, h), b = world_pt(x + rx - 10, y + ry, h - 40);
+            if (a.ok && b.ok) line(r_, a.x, a.y - h * 0.4f * view_.zoom * (cam3d_.on ? 0 : 1), b.x, b.y - (h - 40) * 0.4f * view_.zoom * (cam3d_.on ? 0 : 1), {170, 190, 225, 110});
+        }
+        (void)fr;
+    }
+}
+
+// [U-562] a natural strike: a jagged white line from high in the sky (from its side) to the ground, a flash, a scorch; thunder once
+void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
+    auto [bi, fresh] = fx_born_.try_emplace(f.id, now_s);
+    const float age = float(now_s - bi->second);
+    if (!thunder_heard_[f.id]) {
+        thunder_heard_[f.id] = true;
+        if (thunder_heard_.size() > 500) thunder_heard_.clear(), thunder_heard_[f.id] = true;
+        audio_.play(res_.sound("hit_Lightning"), SoundCat::Effects, 1.f);
+    }
+    const float x = float(f.x), y = float(f.y), R = float(std::max<int>(f.radius, 40));
+    const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy)));
+    const float sx = x - float(f.dx) / dl * 500, sy = y - float(f.dy) / dl * 500;  // where in the sky it comes from
+    const float lift = cam3d_.on && !ground_pass_ ? 0.f : std::max(0.f, 0.6f - view_.hz) * view_.zoom;
+    const float fade = std::clamp(1.2f - age * 1.8f, 0.f, 1.f);
+    const WorldPt g = world_pt(x, y, 0);
+    if (g.ok) {
+        soft_disc(r_, g.x, g.y, R * g.s * 1.6f, R * g.s * 1.6f * g.flat, {200, 220, 255, std::uint8_t(160 * fade)}, true);
+        fill_ellipse(r_, g.x, g.y, R * 0.5f * g.s, R * 0.5f * g.s * g.flat, {30, 26, 24, std::uint8_t(150 * std::clamp(1.5f - age, 0.f, 1.f))}, 20);
+    }
+    if (fade <= 0) return;
+    const std::uint32_t seed = f.seed + f.id * 31u, fr = std::uint32_t(now_s * 16);
+    WorldPt last{};
+    for (int s = 0; s <= 12; ++s) {
+        const float q = float(s) / 12, jig = s == 0 || s == 12 ? 0.f : (rnd01(seed + fr, std::uint32_t(s)) - 0.5f) * 90;
+        const float h = 1100 * (1 - q);
+        WorldPt p = world_pt(sx + (x - sx) * q + jig, sy + (y - sy) * q - jig * 0.5f, h);
+        p.y -= h * lift;
+        if (s && last.ok && p.ok) {  // thick across its own direction: a glow, then the white core
+            float nx = -(p.y - last.y), ny = p.x - last.x;
+            const float l = std::max(0.001f, std::hypot(nx, ny));
+            nx /= l, ny /= l;
+            for (int w = -4; w <= 4; ++w)
+                line(r_, last.x + nx * float(w), last.y + ny * float(w), p.x + nx * float(w), p.y + ny * float(w),
+                     std::abs(w) >= 3 ? Rgba{120, 160, 255, std::uint8_t(110 * fade)} : std::abs(w) == 2 ? Rgba{190, 215, 255, std::uint8_t(220 * fade)} : Rgba{255, 255, 255, std::uint8_t(255 * fade)});
+        }
+        last = p;
     }
 }
 

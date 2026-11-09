@@ -47,6 +47,7 @@ MapDef def_of(const MapDoc& d) {
     for (const auto& [c, name] : d.epics) m.epics.push_back({c, keep(name)});
     for (const MapDoc::Spot& s : d.spots) m.spots.push_back({s.cell, keep(s.monster), s.mirrored});
     m.epic_islands = d.epic_islands, m.exact_terrain = d.exact_terrain, m.turn_for_team = d.turn_for_team;
+    m.storms = d.storms, m.storm_radius = d.storm_radius, m.storm_every_ms = d.storm_every_ms;  // [U-562]
     m.minions = d.minions;
     m.features = d.features;
     m.cells = std::make_shared<const std::vector<std::uint32_t>>(d.cells);
@@ -75,6 +76,7 @@ MapDoc doc_of(const MapDef& m) {
     for (const EpicSpot& e : m.epics) d.epics.push_back({e.cell, std::string(e.monster)});
     for (const MonsterSpot& s : m.spots) d.spots.push_back({s.cell, std::string(s.monster), s.mirrored});
     d.epic_islands = m.epic_islands, d.exact_terrain = m.exact_terrain, d.turn_for_team = m.turn_for_team;
+    d.storms = m.storms, d.storm_radius = m.storm_radius, d.storm_every_ms = m.storm_every_ms;  // [U-562]
     d.minions = m.minions;
     d.features = m.features;
     const Grid g = map_grid(m);
@@ -105,6 +107,8 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const CellPt& p : d.aggro_camps) line_pt(t, "aggro_camp", p);
     for (const CellPt& p : d.buff_camps) line_pt(t, "buff_camp", p);
     for (const CellPt& p : d.dark_spirits) line_pt(t, "dark_spirit", p);
+    for (const CellPt& p : d.storms) line_pt(t, "storm", p);  // [U-562]
+    if (!d.storms.empty()) t += std::format("storm_radius {}\nstorm_every_ms {}\n", d.storm_radius, d.storm_every_ms);
     for (const auto& [c, n] : d.epics) t += std::format("epic {} {} {}\n", c.first, c.second, n);
     for (const MapDoc::Spot& s : d.spots) t += std::format("spot {} {} {} {}\n", s.cell.first, s.cell.second, s.mirrored ? 1 : 0, s.monster);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
@@ -175,6 +179,9 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "aggro_camp") pts(d.aggro_camps);
         else if (key == "buff_camp") pts(d.buff_camps);
         else if (key == "dark_spirit") pts(d.dark_spirits);
+        else if (key == "storm") pts(d.storms);  // [U-562]
+        else if (key == "storm_radius") { in >> d.storm_radius; d.storm_radius = std::clamp(d.storm_radius, 2, 120); }
+        else if (key == "storm_every_ms") { in >> d.storm_every_ms; d.storm_every_ms = std::clamp(d.storm_every_ms, 1'000, 600'000); }
         else if (key == "epic") {
             CellPt p;
             pt(p);

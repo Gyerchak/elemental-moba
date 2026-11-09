@@ -3163,3 +3163,6 @@ Running Lizard=Jaszczur biegacz
 Deer-Cat=Kotojeleń
 Ground Twist=Skręt ziemi
 The ground turns like a millstone: enemies on it are carried round and drawn to the middle=Ziemia obraca się jak żarna: wrogowie na niej są obracani i wciągani do środka
+Storm places=Miejsca burzy
+Storm size (cells)=Rozmiar burzy (pola)
+A strike about every (s)=Uderzenie średnio co (s)

@@ -102,7 +102,7 @@ constexpr const char* kToolNames[] = {"Brush", "Rectangle", "Line", "Fill", "Sca
 constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "Drag a line (brush size = width)", "Fills the connected area of the same kind", "Paints only some cells: for forests and bushes", "Click a cell: its value becomes the current one"};
 
 // ---- what can be placed
-enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Waypoint, T1, T2, T3, Inhib };
+enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Waypoint, T1, T2, T3, Inhib };
 struct ObjLook { Obj kind; const char* name; const char* tip; const char* tag; Rgba col; };
 constexpr ObjLook kObjs[] = {
     {Obj::Base, "Base centre", "The middle of the base of the Fire side (the Earth side is its mirror)", "BASE", {255, 190, 90}},
@@ -118,6 +118,7 @@ constexpr ObjLook kObjs[] = {
     {Obj::DarkSpirit, "Dark spirit", "", "DRK", {150, 90, 170}},
     {Obj::Epic, "Epic monster", "One on the map, not mirrored", "EPC", {255, 90, 200}},
     {Obj::Spot, "Any monster", "Any monster anywhere; mirrored by default", "MON", {255, 230, 120}},
+    {Obj::Storm, "Storm", "A stormy place: lightning strikes there at random times (mirrored)", "STM", {150, 170, 230}},  // [U-562]
 };
 [[nodiscard]] const ObjLook& look_of(Obj k) {
     for (const ObjLook& o : kObjs)
@@ -427,7 +428,7 @@ void MapMaker::rotate_doc(MapDoc& d, int quarters) {
         for (CellPt& p : lane) turn(p);
     for (LaneStructs& l : d.lane_structs)
         for (CellPt* p : {&l.t1, &l.t2, &l.t3, &l.inhib}) turn(*p);
-    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits})
+    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits, &d.storms})
         for (CellPt& p : *list) turn(p);
     for (auto& [p, name] : d.epics) turn(p);
     for (MapDoc::Spot& sp : d.spots) turn(sp.cell);
@@ -578,7 +579,7 @@ bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
             if (near(v[std::size_t(n)])) return kind = k, i = n, true;
         return false;
     };
-    if (list(d_.nexus_turrets, Obj::NexusTurret) || list(d_.camps, Obj::Camp) || list(d_.aggro_camps, Obj::AggroCamp) || list(d_.buff_camps, Obj::BuffCamp) || list(d_.dark_spirits, Obj::DarkSpirit)) return true;
+    if (list(d_.nexus_turrets, Obj::NexusTurret) || list(d_.camps, Obj::Camp) || list(d_.aggro_camps, Obj::AggroCamp) || list(d_.buff_camps, Obj::BuffCamp) || list(d_.dark_spirits, Obj::DarkSpirit) || list(d_.storms, Obj::Storm)) return true;
     for (int n = 0; n < int(d_.epics.size()); ++n)
         if (near(d_.epics[std::size_t(n)].first)) return kind = Obj::Epic, i = n, true;
     for (int n = 0; n < int(d_.spots.size()); ++n)
@@ -599,6 +600,7 @@ void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
         case Obj::AggroCamp: d_.aggro_camps[std::size_t(i)] = to; break;
         case Obj::BuffCamp: d_.buff_camps[std::size_t(i)] = to; break;
         case Obj::DarkSpirit: d_.dark_spirits[std::size_t(i)] = to; break;
+        case Obj::Storm: d_.storms[std::size_t(i)] = to; break;
         case Obj::Epic: d_.epics[std::size_t(i)].first = to; break;
         case Obj::Spot: d_.spots[std::size_t(i)].cell = to; break;
         case Obj::Waypoint: d_.lanes[std::size_t(i)][std::size_t(j)] = to; break;
@@ -623,6 +625,7 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
         case Obj::AggroCamp: del(d_.aggro_camps); break;
         case Obj::BuffCamp: del(d_.buff_camps); break;
         case Obj::DarkSpirit: del(d_.dark_spirits); break;
+        case Obj::Storm: del(d_.storms); break;
         case Obj::Epic: d_.epics.erase(d_.epics.begin() + i); break;
         case Obj::Spot: d_.spots.erase(d_.spots.begin() + i); break;
         case Obj::Waypoint:
@@ -649,6 +652,7 @@ void MapMaker::place_object(CellPt at) {
         case Obj::AggroCamp: d_.aggro_camps.push_back(at); break;
         case Obj::BuffCamp: d_.buff_camps.push_back(at); break;
         case Obj::DarkSpirit: d_.dark_spirits.push_back(at); break;
+        case Obj::Storm: if (d_.storms.size() < 16) d_.storms.push_back(at); break;
         case Obj::Epic: d_.epics.push_back({at, place_monster_}); break;
         case Obj::Spot: d_.spots.push_back({at, place_monster_, place_mirrored_}); break;
         default: break;
@@ -1015,6 +1019,7 @@ void MapMaker::tab_objects(float x, float y0, float w) {
             case Obj::AggroCamp: return int(d_.aggro_camps.size());
             case Obj::BuffCamp: return int(d_.buff_camps.size());
             case Obj::DarkSpirit: return int(d_.dark_spirits.size());
+            case Obj::Storm: return int(d_.storms.size());
             case Obj::Epic: return int(d_.epics.size());
             case Obj::Spot: return int(d_.spots.size());
             default: return -1;
@@ -1062,6 +1067,22 @@ void MapMaker::tab_objects(float x, float y0, float w) {
     if (!d_.exact_terrain && button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Epics on sea islands with a ford"), d_.epic_islands ? tr("ON") : tr("OFF")), d_.epic_islands)) {
         push_undo();
         d_.epic_islands = !d_.epic_islands;
+    }
+    y += 30;
+    {  // [U-562] the stormy places (Objects: Storm): how big, how often
+        static constexpr int kR[] = {6, 9, 12, 16, 24, 32}, kE[] = {3'000, 5'000, 7'000, 10'000, 15'000, 30'000};
+        if (button(r, ui, x, y, bw, 26, std::format("{}: {}", tr("Storm size (cells)"), d_.storm_radius))) {
+            push_undo();
+            int i = 0;
+            while (i < 6 && kR[i] <= d_.storm_radius) ++i;
+            d_.storm_radius = kR[i % 6];
+        }
+        if (button(r, ui, x + bw + 8, y, bw, 26, std::format("{}: {}", tr("A strike about every (s)"), d_.storm_every_ms / 1000))) {
+            push_undo();
+            int i = 0;
+            while (i < 6 && kE[i] <= d_.storm_every_ms) ++i;
+            d_.storm_every_ms = kE[i % 6];
+        }
     }
 }
 
@@ -1248,6 +1269,11 @@ void MapMaker::draw_objects() {
     for (const CellPt& c : d_.aggro_camps) mark(c, look_of(Obj::AggroCamp));
     for (const CellPt& c : d_.buff_camps) mark(c, look_of(Obj::BuffCamp));
     for (const CellPt& c : d_.dark_spirits) mark(c, look_of(Obj::DarkSpirit));
+    for (const CellPt& c : d_.storms) {  // [U-562] with how far it reaches (and at the mirror point)
+        mark(c, look_of(Obj::Storm));
+        for (const CellPt p : {c, mirror(c)})
+            circle(r, sxf(float(p.first)), syf(float(p.second)), float(d_.storm_radius) * (syf(1.f) - syf(0.f)), look_of(Obj::Storm).col, 40);
+    }
     for (const auto& [c, n] : d_.epics) {  // not mirrored
         fill_circle(r, sxf(float(c.first)), syf(float(c.second)), 7, look_of(Obj::Epic).col, 12);
         if (zoom_ > 0.7f) text(r, sxf(float(c.first)) + 9, syf(float(c.second)) - 4, n, {255, 255, 255});

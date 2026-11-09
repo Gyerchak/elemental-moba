@@ -810,6 +810,8 @@ public:
     void finish_cast(Unit& u);
     void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
     void step_effects();
+    void step_storms();                    // [U-562] natural lightning in the map's stormy places
+    std::vector<std::int64_t> storm_next_;  // when each place (and its mirror) strikes next
     void effect_hits(Effect& e);
     void effect_interactions(Effect& e, std::size_t i);  // mechanics/interactions.cpp
     void on_kill(Unit* killer, Unit& dead);

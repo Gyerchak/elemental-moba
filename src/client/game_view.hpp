@@ -277,7 +277,11 @@ private:
     void real_shard(float x, float y, float height, float width, float lean_x, float lean_y, gfx::Rgba lit, gfx::Rgba dark, gfx::Rgba edge);
     void draw_real(const net::NetFx& f, gfx::Rgba col, double now_s);
     void draw_drawn(const net::NetFx& f, gfx::Rgba col, double now_s);
-    void draw_twist(const net::NetFx& f, double now_s);  // [U-561] the turning ground: spiral cracks going round (every look level)  // [U-558] the drawn look (drawn_fx.cpp)
+    void draw_twist(const net::NetFx& f, double now_s);
+    void draw_storms(double now_s);                         // [U-562] dark rainy patches over the map's stormy places
+    void draw_sky_bolt(const net::NetFx& f, double now_s);  // [U-562] a natural strike: from high in the sky, from its side
+    std::unordered_map<std::uint32_t, bool> thunder_heard_;
+    std::vector<net::NetFx> sky_bolts_;  // this frame's strikes  // [U-561] the turning ground: spiral cracks going round (every look level)  // [U-558] the drawn look (drawn_fx.cpp)
     [[nodiscard]] bool drawn_fx();                                        // Options, else the pack's fx/style.txt
     std::string fx_style_pack_;
     bool fx_style_drawn_ = true;

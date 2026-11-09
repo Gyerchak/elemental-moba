@@ -1288,6 +1288,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 if (kS[a] == SubElement::Earth && b == 2) f.vpad = 25;  // [U-561] Ground Twist in the sheet
                 fx_draw_.push_back(f);
             }
+        net::NetFx bolt{};  // [U-562] a natural strike, below the sheet
+        bolt.id = 899'000 + std::uint32_t(now_s / 0.3), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning), bolt.team = std::uint8_t(Team::Neutral);
+        bolt.x = std::int32_t(view_.cx + 500), bolt.y = std::int32_t(view_.cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000, bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
+        fx_draw_.push_back(bolt);
     }
     for (const auto& real : fx_draw_) {
         if (!dir_.effects) break;  // [U-549]
@@ -1334,6 +1338,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
         const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
         draw_fx_look(f, s, std::uint32_t(col.r) << 16 | std::uint32_t(col.g) << 8 | col.b, now_s);  // [U-459] glow / trail / sparks: under the body
         if (f.vpad && k == FxKind::Field && !set_.dev_mode) draw_twist(f, now_s);  // [U-561]
+        if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lightning) {  // [U-562] lightning from the sky: drawn over the night (below)
+            if (!ground_pass_ && sky_bolts_.size() < 32) sky_bolts_.push_back(f);
+            continue;
+        }
         if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
             if (!ground_pass_) draw_real(f, col, now_s);  // ([U-552] the turning camera draws them standing, later)
             if (f.spct > 0 && set_.show_hitboxes_real)
@@ -1436,6 +1444,9 @@ void GameView::draw_world(NetClient& net, double now_s) {
     // fog + night on top [U-75][U-108][U-115][U-117]
     update_fog_fade(now_s);  // [U-290]
     if (dir_.fog) draw_layer(fog_tex_, 1.f);
+    draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees)
+    for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
+    sky_bolts_.clear();
     draw_rewards(net, now_s);
     for (const auto& f : cur.falcons)  // my team's falcons [U-235]
         fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 160), 6, {240, 230, 200, 255}, 8),

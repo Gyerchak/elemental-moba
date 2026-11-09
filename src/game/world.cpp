@@ -983,6 +983,7 @@ void World::step() {
     step_tethers();     // [U-456]
     separate_minions();  // [U-299]
     lap(3);
+    step_storms();
     step_effects();
     lap(4);
     step_terrain();

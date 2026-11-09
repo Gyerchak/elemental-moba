@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 #include "game/match/layout.hpp"
+#include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
 
@@ -239,6 +240,47 @@ void World::animate_hitbox(Effect& e) {
         e.x += std::int32_t(e.base_dir.x * step / kOne * kSub);
         e.y += std::int32_t(e.base_dir.y * step / kOne * kSub);
         e.key_fwd = std::int32_t(fwd);
+    }
+}
+
+// [U-562] natural lightning: in each stormy place (and at its mirror point) a strike now and then — a random place inside,
+// a random side it comes from; first a warning on the ground (0.8 s), then it hits everyone there (not the jungle's monsters)
+void World::step_storms() {
+    const MapDef& m = cur_map();
+    const std::size_t n = m.storms.size() * 2;
+    if (n == 0) return;
+    const std::int64_t every = std::max(1'000, m.storm_every_ms);
+    if (storm_next_.size() != n) {
+        storm_next_.assign(n, 0);
+        for (auto& t : storm_next_) t = now_ms + every / 2 + std::int64_t(random() % std::uint32_t(every));
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (now_ms < storm_next_[i]) continue;
+        storm_next_[i] = now_ms + every / 2 + std::int64_t(random() % std::uint32_t(every));  // half to one and a half times the average
+        const CellPt c = i % 2 == 0 ? m.storms[i / 2] : mirror(m.storms[i / 2]);
+        const std::int64_t R = std::int64_t(m.storm_radius) * kCellUnits;
+        std::int64_t ox = 0, oy = 0;  // a random point in the disc (integers only: a replay strikes the same on every machine)
+        for (int tries = 0; tries < 8; ++tries) {
+            ox = std::int64_t(random() % std::uint32_t(2 * R + 1)) - R, oy = std::int64_t(random() % std::uint32_t(2 * R + 1)) - R;
+            if (ox * ox + oy * oy <= R * R) break;
+        }
+        const std::int32_t px = std::int32_t(c.first * kCellUnits + kCellUnits / 2 + ox), py = std::int32_t(c.second * kCellUnits + kCellUnits / 2 + oy);
+        if (px < 0 || py < 0 || px >= kMapUnits || py >= kMapUnits) continue;
+        Effect e{};
+        e.team = Team::Neutral;
+        e.owner = 0;
+        e.kind = FxKind::Burst;
+        e.sub = SubElement::Lightning;
+        e.flow = flow_of(e.sub);
+        e.x = px * kSub, e.y = py * kSub;
+        e.dir = dir_of(std::int64_t(random() % 2001) - 1000, std::int64_t(random() % 2001) - 1000);  // the side it comes from
+        if (e.dir.x == 0 && e.dir.y == 0) e.dir = Dir{kOne, 0};
+        e.radius = 120;
+        e.damage = std::int32_t(110 + now_ms / 60'000 * 8);  // a little stronger as the match goes on
+        e.cc = StatusKind::Stun, e.cc_ms = 400;
+        e.arm_ms = now_ms + 800;
+        e.end_ms = e.arm_ms + 450;  // (seen a moment longer; it hits once, when it lands)
+        spawn_fx(e);
     }
 }
 
