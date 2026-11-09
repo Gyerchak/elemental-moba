@@ -8,6 +8,7 @@
 #include <array>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "client/draw.hpp"
 #include "core/items.hpp"
@@ -31,12 +32,26 @@ struct ItemBrowser {
     std::uint16_t features = 0xFFFF;  // [U-478] the match's switched-on features (menus: all)
     bool classic = true;        // [U-416] show the classic-only items (LoL- / Dota-like rule sets; menus show all)  // [U-261] my items (in the match): prices count the parts I carry
 
+    // [U-619] League-like shop extras. In: `recommended` (filled by the caller, in the order to show) and `in_range` (selling / undo allowed).
+    // The class filter (−1 = all) uses the same Role values as champions. Out (per draw): `sell_slot` (−1 = none) and `undo`.
+    bool recommended_on = false;
+    std::vector<int> recommended;
+    std::string recommended_why;  // "Your build: …" / "For a Mage"
+    int role = -1;                // class filter: Role, −1 = all classes
+    float scroll = 0;             // grid scroll (px)
+    bool in_range = false;
+    int sell_slot = -1;
+    bool undo = false;
+    int bag_sel = -1;             // my clicked slot (for selling)
+
     // Draws the browser in (x, y, w, h). `action` is the button under the tooltip ("Buy", "Add to build");
     // `can` says if it is allowed now; returns the item when the button is pressed, else −1.
     int draw(SDL_Renderer* r, gfx::Ui& ui, float x, float y, float w, float h, std::string_view action,
              const std::function<bool(int)>& can, int gold = -1);
 };
 
+// [U-619] the items a class buys (League-like "Recommended"): the best value per tier by the class's core stats, boots first.
+[[nodiscard]] std::vector<int> recommended_items(int role, std::uint16_t features, bool classic);
 // Item icon: the resource pack picture if there is one [U-257], else colour by main stat + two letters [U-236].
 void draw_item_icon(SDL_Renderer* r, int item, float x, float y, float size);
 // Where item pictures come from (set once by the app; returns nullptr when a pack has none).

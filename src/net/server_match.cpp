@@ -643,7 +643,7 @@ void Server::send_snapshot(Player& p) {
     m.stolen_slot = me->stolen_slot;
     m.stance_b = me->stance_b;
     m.no_cd = me->no_cooldowns;
-    m.can_shop = W.in_base(*me) || !me->alive;
+    m.can_shop = W.in_shop(*me) || !me->alive;
     m.attack_range = me->attack_range;
     m.move_speed = me->stats.move_speed.total() / 100;
     m.attack = me->stats.attack.total() / 100;

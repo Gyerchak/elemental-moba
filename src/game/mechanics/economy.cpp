@@ -58,8 +58,8 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
 
 void World::buy(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
-    const bool by_courier = !in_base(u) && u.alive && feature(kFeatCourier);  // [U-478]
-    if (!in_base(u) && u.alive && !by_courier) return refuse(u, "stand inside the shop ring at your fountain");  // [X-100]
+    const bool by_courier = !in_shop(u) && u.alive && feature(kFeatCourier);  // [U-478]
+    if (!in_shop(u) && u.alive && !by_courier) return refuse(u, "stand inside the shop ring at your shop");  // [X-100][U-617]
     const ItemDef& d = kItems[std::size_t(item)];
     if (!item_available(d, cfg.features, cfg.ruleset)) return refuse(u, "this item is switched off in this match / version");  // [U-416][U-478]
     // [U-261] parts I carry are used up; I pay only the rest
@@ -108,6 +108,29 @@ void World::buy(Unit& u, int item) {
     u.items[std::size_t(free_slot)] = std::int16_t(item);
     u.gold -= plan.price;
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
+}
+
+// [U-619] a buy / sell inside the shop range is remembered, so it can be undone (a courier order is not)
+void World::shop_step(Unit& u, const std::function<void()>& act) {
+    const auto before = u.items;
+    const std::int32_t gold = u.gold;
+    const bool here = in_shop(u) && u.alive;
+    act();
+    if (!here || before == u.items) return;
+    u.shop_log.push_back({before, u.items, gold - u.gold});
+    if (u.shop_log.size() > 20) u.shop_log.erase(u.shop_log.begin());
+}
+
+void World::undo_shop(Unit& u) {
+    if (!in_shop(u) || !u.alive || u.shop_log.empty()) return;
+    const Unit::ShopStep st = u.shop_log.back();
+    u.shop_log.pop_back();
+    if (st.after != u.items) return u.shop_log.clear();  // something else changed my items (a used consumable, a courier delivery): the history is stale
+    for (std::size_t s = 0; s < u.items.size(); ++s)
+        if (u.items[s] != st.before[s]) u.item_impact[s] = 0;
+    u.items = st.before;
+    u.gold += st.gold_cost;
+    recompute_stats(u);
 }
 
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y) {

@@ -63,6 +63,9 @@ private:
     std::unordered_map<int, std::vector<std::size_t>> seg_rows_;         // row → segments centred there
     void draw_segment(const net::NetWallSeg& s);
     void terrain_until(NetClient& net, float screen_y);
+    // [U-617] the shop building of a team; pt(dx, h) = the screen point at a sideways offset (world units) and a height; k = pixels per unit
+    void draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k);
+    [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
     void draw_terrain_row(NetClient& net, int y);
     bool terr_on_ = false;
     int terr_x0_ = 0, terr_x1_ = 0, terr_y0_ = 0, terr_y1_ = 0, terr_k_ = 0;
@@ -195,6 +198,7 @@ private:
     void save_practice_sizes(NetClient& net);
     [[nodiscard]] std::string key_of_slot(int slot) const;
     void hint(std::string h);
+    bool shop_opened_ = false;  // [U-619] (the shop opens on "Recommended" the first time)
     bool show_shop_ = false, show_score_ = false, chat_open_ = false;
     std::string chat_text_;
     float click_x_ = 0, click_y_ = 0;
@@ -306,6 +310,7 @@ private:
     bool mouth_was_ = false;
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
+    static constexpr int kUprightShop = 1000;  // [U-617] Upright::kind of the shops (+ team); smaller: 0 tree, 1 bush, 2+ decor of the map
     struct Upright { float s; int kind; float x, y; float size; };
     std::vector<Upright> uprights_;
     std::size_t upright_next_ = 0;

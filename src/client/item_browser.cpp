@@ -219,7 +219,62 @@ struct StatAmount { std::string name; double points; };
         if (counts(chosen, a.name)) worth += a.points * stat_price(a.name);
     return worth * 100.0 / double(d.cost);
 }
+
+// ---------------------------------------------------------------- [U-619] classes (League: Mage, Marksman …) and "Recommended"
+// The stats a class cares about (names as in kItemStats). An item belongs to a class when those stats are most of what it gives (by worth).
+const std::vector<const char*>& class_stats(int role) {
+    static const std::vector<const char*> k[] = {
+        {"elemental power", "elemental penetration", "elemental haste", "cast speed", "skill damage (all)", "spellvamp"},                    // Mage
+        {"attack", "attack speed", "crit chance", "crit damage", "lifesteal", "on-hit damage"},                                              // Marksman
+        {"attack", "health", "non-elemental haste", "omnivamp", "lifesteal"},                                                               // Fighter
+        {"health", "defence", "elemental defence", "tenacity", "resistance to slows"},                                                       // Tank
+        {"attack", "elemental lethality", "elemental penetration", "move speed", "non-elemental haste"},                                      // Assassin
+        {"elemental haste", "health", "elemental defence", "move speed", "skill range"},                                                     // Support
+    };
+    return k[std::clamp(role, 0, 5)];
+}
+[[nodiscard]] double class_worth(const ItemDef& d, int role, double& total) {  // worth (gold) of the class's stats / of all stats
+    double mine = 0;
+    total = 0;
+    for (const StatAmount& a : stats_of(d)) {
+        const double w = a.points * stat_price(a.name);
+        total += w;
+        for (const char* n : class_stats(role))
+            if (a.name == n) mine += w;
+    }
+    return mine;
+}
+[[nodiscard]] bool in_class(const ItemDef& d, int role) {
+    double total = 0;
+    const double mine = class_worth(d, role, total);
+    if (total <= 0) return role == int(Role::Support) && d.active != ItemActive::None;
+    return mine * 100 >= total * 55;
+}
 }  // namespace
+
+std::vector<int> recommended_items(int role, std::uint16_t features, bool classic) {
+    std::vector<int> out;
+    int boots = -1;
+    double boots_worth = -1;
+    std::array<std::vector<std::pair<double, int>>, 3> tiers;
+    for (int i = 0; i < int(kItems.size()); ++i) {
+        const ItemDef& d = kItems[std::size_t(i)];
+        if ((!classic && d.classic_only) || !item_available(d, features, 0) || d.cost <= 0 || !in_class(d, role)) continue;
+        double total = 0;
+        const double w = class_worth(d, role, total);
+        if (d.group == ItemGroup::Boots) {
+            if (w > boots_worth) boots = i, boots_worth = w;
+            continue;
+        }
+        tiers[std::size_t(item_tier(d))].push_back({w, i});
+    }
+    if (boots >= 0) out.push_back(boots);
+    for (auto& t : tiers) {
+        std::ranges::stable_sort(t, std::greater<>{}, [](const auto& p) { return p.first; });
+        for (std::size_t k = 0; k < t.size() && k < 4; ++k) out.push_back(t[k].second);
+    }
+    return out;
+}
 
 int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view action,
                       const std::function<bool(int)>& can, int gold) {
@@ -238,47 +293,83 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     for (int t = -1; t < 3; ++t) {
         if (button(r, ui, x + 8 + float((t + 1) % 2) * 86, cy + float((t + 1) / 2) * 25, 84, 22, tr(tiers[t + 1]), tier == t)) tier = t;
     }
-    // top: sorting (no "recommended" — on purpose [U-220])
+    // top: sorting ("Recommended" is its own button next to the classes [U-619])
     const char* sorts[] = {"Name A–Z", "Price low–high", "Price high–low", "Most stats", "Gold efficiency"};
     const float sort_w = std::min(134.f, (w - 190 - 150 - 170) / 5);
     for (int s = 0; s < 5; ++s)
         if (button(r, ui, x + 190 + float(s) * (sort_w + 4), y + 8, sort_w, 22, fit_text(tr(sorts[s]), sort_w - 8), sort == s)) sort = s;
     if (button(r, ui, x + 190 + 5 * (sort_w + 4), y + 8, 166, 22, fit_text(sort_stats.empty() ? tr("Stats: all") : trf("Stats: {} chosen", sort_stats.size()), 158), choosing_stats)) choosing_stats = !choosing_stats;
     if (gold >= 0) text(r, x + w - 150, y + 14, std::format("{} {}", tr("gold"), gold), {255, 215, 80}, 1.5f);
+    // [U-619] League-like row: Recommended + the classes
+    sell_slot = -1;
+    undo = false;
+    const float gx = x + 190, tip_w = 340, gw = w - 200 - tip_w;
+    {
+        const char* names[] = {"Recommended", "All classes", "Mage", "Marksman", "Fighter", "Tank", "Assassin", "Support"};
+        const float bw = (gw - 7 * 4) / 8;
+        for (int b = 0; b < 8; ++b) {
+            const bool on = b == 0 ? recommended_on : (!recommended_on && role == b - 2);
+            if (button(r, ui, gx + float(b) * (bw + 4), y + 36, bw, 22, fit_text(tr(names[b]), bw - 8), on)) {
+                recommended_on = b == 0;
+                if (b >= 1) role = b - 2;
+            }
+        }
+        if (recommended_on && !recommended_why.empty()) text(r, gx, y + 62, fit_text(recommended_why, gw), {200, 200, 160});
+    }
+    const float gy = y + (recommended_on ? 80 : 64), grid_bottom = bag ? y + h - 62 : y + h - 8, gh = grid_bottom - gy;
     // grid
     std::vector<int> list;
-    for (int i = 0; i < int(kItems.size()); ++i)
-        if ((classic || !kItems[std::size_t(i)].classic_only) && item_available(kItems[std::size_t(i)], features, 0) && in_category(kItems[std::size_t(i)], ItemCategory(category)) && (tier < 0 || int(item_tier(kItems[std::size_t(i)])) == tier) &&
-            (search.empty() || lower(kItems[std::size_t(i)].name).find(lower(search)) != std::string::npos))
+    if (recommended_on) {
+        for (int i : recommended)
+            if ((classic || !kItems[std::size_t(i)].classic_only) && item_available(kItems[std::size_t(i)], features, 0) &&
+                (search.empty() || lower(kItems[std::size_t(i)].name).find(lower(search)) != std::string::npos))
+                list.push_back(i);
+    } else {
+        for (int i = 0; i < int(kItems.size()); ++i) {
+            const ItemDef& d = kItems[std::size_t(i)];
+            if ((role >= 0 && !in_class(d, role)) || (!classic && d.classic_only) || !item_available(d, features, 0) || !in_category(d, ItemCategory(category)) ||
+                (tier >= 0 && int(item_tier(d)) != tier) || (!search.empty() && lower(d.name).find(lower(search)) == std::string::npos))
+                continue;
             list.push_back(i);
-    if (sort == 0) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].name; });
-    if (sort == 1) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].cost; });
-    if (sort == 2) std::ranges::sort(list, std::greater<>{}, [](int i) { return kItems[std::size_t(i)].cost; });
-    if (sort == 3) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return stat_amount(kItems[std::size_t(i)], sort_stats); });
-    if (sort == 4) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return gold_efficiency(kItems[std::size_t(i)], sort_stats); });
-    const float gx = x + 190, gy = y + 40, tip_w = 340, gw = w - 200 - tip_w;
+        }
+    }
+    if (!recommended_on && sort == 0) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].name; });
+    if (!recommended_on && sort == 1) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].cost; });
+    if (!recommended_on && sort == 2) std::ranges::sort(list, std::greater<>{}, [](int i) { return kItems[std::size_t(i)].cost; });
+    if (!recommended_on && sort == 3) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return stat_amount(kItems[std::size_t(i)], sort_stats); });
+    if (!recommended_on && sort == 4) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return gold_efficiency(kItems[std::size_t(i)], sort_stats); });
     const int cols = std::max(1, int(gw / 64));
+    const float row_h = !recommended_on && sort >= 3 ? 88 : 76;
+    const bool in_grid = hover(ui, gx, gy, gw, gh);
+    const float rows_h = float((int(list.size()) + cols - 1) / cols) * row_h;
+    if (in_grid && !choosing_stats) scroll -= ui.wheel * 60;  // [U-619] the grid scrolls (there are more items than fit)
+    scroll = std::clamp(scroll, 0.f, std::max(0.f, rows_h - gh));
+    const SDL_Rect clip{int(gx), int(gy), int(gw), int(gh)};
+    SDL_SetRenderClipRect(r, &clip);
     for (std::size_t k = 0; k < list.size(); ++k) {
         const int i = list[k];
-        const float ix = gx + float(int(k) % cols) * 64, iy = gy + float(int(k) / cols) * (sort >= 3 ? 88 : 76);
+        const float ix = gx + float(int(k) % cols) * 64, iy = gy - scroll + float(int(k) / cols) * row_h;
+        if (iy + row_h < gy || iy > gy + gh) continue;
         draw_item_icon(r, i, ix, iy, 52);
         const int price = bag ? plan_buy(*bag, i).price : kItems[std::size_t(i)].cost;  // [U-261] parts I carry count
         text(r, ix, iy + 55, std::format("{}", price), gold < 0 || gold >= price ? Rgba{255, 215, 80} : Rgba{150, 120, 80});
-        if (sort == 3) text(r, ix, iy + 67, std::format("{:.0f}", stat_amount(kItems[std::size_t(i)], sort_stats)), {170, 230, 255});  // [U-547]
-        if (sort == 4) text(r, ix, iy + 67, std::format("{:.0f} %", gold_efficiency(kItems[std::size_t(i)], sort_stats)), {170, 230, 255});
+        if (!recommended_on && sort == 3) text(r, ix, iy + 67, std::format("{:.0f}", stat_amount(kItems[std::size_t(i)], sort_stats)), {170, 230, 255});  // [U-547]
+        if (!recommended_on && sort == 4) text(r, ix, iy + 67, std::format("{:.0f} %", gold_efficiency(kItems[std::size_t(i)], sort_stats)), {170, 230, 255});
         if (selected == i) rect(r, ix - 2, iy - 2, 56, 56, {255, 255, 255});
-        if (hover(ui, ix, iy, 52, 52) && ui.clicked) {
+        if (in_grid && hover(ui, ix, iy, 52, 52) && ui.clicked) {
             selected = i;
+            bag_sel = -1;
             ui.clicked = false;
         }
     }
+    SDL_SetRenderClipRect(r, nullptr);
     if (choosing_stats) {  // [U-547] the stats that count for both sorts
         std::vector<std::string> names;
         for (const ItemDef& d : kItems)
             for (const StatAmount& a2 : stats_of(d))
                 if (std::ranges::find(names, a2.name) == names.end()) names.push_back(a2.name);
         std::ranges::sort(names);
-        const float px = gx, py = gy, pw = gw, ph = h - 48;
+        const float px = gx, py = gy, pw = gw, ph = gh;
         fill_rect(r, px, py, pw, ph, {22, 24, 34, 250});
         rect(r, px, py, pw, ph, {255, 190, 110, 255});
         if (button(r, ui, px + 8, py + 8, 150, 24, tr("All of them"), sort_stats.empty())) sort_stats.clear();
@@ -291,6 +382,24 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 else sort_stats.push_back(names[k]);
             }
         }
+    }
+    if (bag) {  // [U-619] my items: click one, then Sell (70 %); Undo takes back my last buy / sell while I am in the shop
+        const float sy = y + h - 56;
+        fill_rect(r, gx, sy - 4, gw, 58, {12, 12, 20, 255});
+        const float isz = std::min(40.f, (gw - 180) / float(kItemSlots) - 4);
+        for (int s = 0; s < kItemSlots; ++s) {
+            const float ix = gx + float(s) * (isz + 4);
+            const int it = (*bag)[std::size_t(s)];
+            rect(r, ix, sy, isz, isz, bag_sel == s ? Rgba{255, 255, 255} : Rgba{70, 70, 90});
+            if (it < 0) continue;
+            draw_item_icon(r, it, ix + 1, sy + 1, isz - 2);
+            if (hover(ui, ix, sy, isz, isz) && ui.clicked) bag_sel = s, selected = it, ui.clicked = false;
+        }
+        const bool have = bag_sel >= 0 && (*bag)[std::size_t(bag_sel)] >= 0;
+        const std::string sl = have ? trf("Sell for {} gold", kItems[std::size_t((*bag)[std::size_t(bag_sel)])].cost * 70 / 100) : std::string(tr("Sell"));
+        const float bx = gx + float(kItemSlots) * (isz + 4) + 6, bw = gx + gw - bx;
+        if (button(r, ui, bx, sy, bw, 22, fit_text(sl, bw - 8), false, have && in_range)) sell_slot = bag_sel;
+        if (button(r, ui, bx, sy + 26, bw, 22, tr("Undo"), false, in_range)) undo = true;
     }
     // tooltip of the CLICKED item, price at the bottom [U-245]
     int result = -1;

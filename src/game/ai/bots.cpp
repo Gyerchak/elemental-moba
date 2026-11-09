@@ -53,7 +53,7 @@ void World::step_bot(Unit& u) {
     auto send = [&](Cmd c) { command(u.id, c); };
 
     // shopping (also while dead)
-    if (in_base(u) || !u.alive) {
+    if (in_shop(u) || !u.alive) {
         // [U-136] one element-defensive item against the strongest enemy element
         int count[5] = {};
         for (const Unit& o : units)

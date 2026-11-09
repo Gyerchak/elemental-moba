@@ -201,6 +201,8 @@ void GameView::reset() {
     set_ground_quality();
     pending_ = -1;
     show_shop_ = show_score_ = chat_open_ = false;
+    shop_opened_ = false;
+    if (std::getenv("EM_OPEN_SHOP")) show_shop_ = true;  // [U-619] (a test: the shop open from the start)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
@@ -592,6 +594,7 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, -0.5f, 1.2f);
         return;
     }
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && show_shop_ && mouse_on_hud_) return;  // [U-619] the shop list scrolls
     if (e.type == SDL_EVENT_MOUSE_WHEEL && set_.camera_mode >= 1 && !set_.dev_mode) {  // [U-552] closer or farther
         cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), 0.35f, 2.8f);
         return;
@@ -1156,6 +1159,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         } else if (pending_ >= 0) {
             cast_at_cursor(net, pending_);
             pending_ = -1;
+        } else if (!attack_move_ && shop_clicked(wx, wy, ui.mx, ui.my)) {  // [U-617] the shop building: a click opens the shop
+            show_shop_ = true;
+            selected_ = 0;
         } else if (!attack_move_) {  // [U-161] left click = select → info panel
             const DrawUnit* t = unit_at(wx, wy, false);
             selected_ = t ? t->u.id : 0;
@@ -1610,6 +1616,11 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         rect(r_, shop_x_, bar_y, sw, 24, {150, 130, 90});
         text(r_, shop_x_ + 8, bar_y + 8, tr("Shop — drag to move"), {255, 225, 150});
         if (button(r_, ui, shop_x_ + sw - 26, bar_y + 2, 22, 20, "X")) show_shop_ = false;
+        const ChampionDef* my_champ = nullptr;
+        if (const SavedSetup* st = my_setup(net, set_, my_champ)) {  // [U-620] auto-buy belongs to the item set (setup) I use
+            SavedSetup& mine = set_.setups[std::size_t(st - set_.setups.data())];
+            if (button(r_, ui, shop_x_ + sw - 236, bar_y + 2, 204, 20, fit_text(std::format("{}: {}", tr("Auto-buy"), mine.auto_buy ? tr("ON") : tr("OFF")), 196), mine.auto_buy)) mine.auto_buy = !mine.auto_buy, set_.save();
+        }
         if (ui.clicked && hover(ui, shop_x_, bar_y, sw - 30, 24)) shop_drag_ = true, shop_dx_ = ui.mx - shop_x_, shop_dy_ = ui.my - shop_y_, ui.clicked = false;
         if (!ui.down) shop_drag_ = false;
         if (shop_drag_) shop_x_ = ui.mx - shop_dx_, shop_y_ = ui.my - shop_dy_;
@@ -1622,10 +1633,26 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         shop_.bag = &bag;
         shop_.classic = classic_rules(net.ruleset);  // [U-416]
         shop_.features = net.features;               // [U-478]
+        {  // [U-619] "Recommended": the build of my chosen setup if it has one, else what my champion's class buys
+            const ChampionDef* champ = nullptr;
+            const SavedSetup* st = my_setup(net, set_, champ);
+            if (!shop_opened_) shop_opened_ = true, shop_.recommended_on = true;
+            shop_.recommended.clear();
+            if (st && !st->build.empty()) {
+                for (const BuildStep& b : st->build) shop_.recommended.push_back(b.item);
+                shop_.recommended_why = trf("Your build: {}", st->name);
+            } else if (champ) {
+                shop_.recommended = recommended_items(int(champ->role), net.features, shop_.classic);
+                shop_.recommended_why = trf("For the class: {}", tr(role_name(champ->role)));
+            }
+        }
+        shop_.in_range = me.can_shop;
         const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, me.can_shop ? tr("Buy") : tr("Stand in the shop ring to buy"),
                                       [&](int it2) { return me.can_shop && me.gold >= plan_buy(bag, it2).price; }, me.gold);
         shop_.bag = nullptr;
         if (bought >= 0) net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(bought)});
+        if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]
+        if (shop_.undo) net.send_cmd({.kind = CmdKind::UndoShop});
         if (hover(ui, shop_x_, shop_y_, sw, sh)) mouse_on_hud_ = true;
     }
     // scoreboard

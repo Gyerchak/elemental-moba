@@ -55,6 +55,7 @@ struct SavedSetup {     // [U-178] everything prepared before a game: runes, mas
     int level_mode = 0;
     std::array<std::int8_t, 6> level_prio{1, 2, 3, 4, 5, 6};  // Slot values Q W E R T Y, most wanted first
     std::array<std::int8_t, 18> level_exact{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};  // Slot per level-up
+    bool auto_buy = false;            // [U-620] buy the next item of THIS build when I stand in the shop (was one switch for all)
     std::vector<std::string> champs;  // [U-432] the champions this setup is for: picked FIRST for them in champion select
 };
 struct ChampPrefs {     // [U-178][U-180] per champion (by name, so the roster order can change)
@@ -87,7 +88,6 @@ struct Settings {
     // ---- controls
     bool quick_cast_all = false;           // [U-163] LoL "quick cast all"
     std::array<bool, kSkillSlots> quick_cast{};  // [U-163] per ability slot P…G
-    bool auto_buy = false;                 // [U-323] buy the next item of my setup's build when I stand in the shop
     bool auto_level = false;               // [U-324] spend skill points by my setup's levelling order
     bool auto_attack = true;               // [U-158] idle champion hits enemies in range
     bool pick_by_picture = true;           // [U-616] autoattacks / targeted skills: a click on the unit's picture picks it too (not only its hitbox)

@@ -429,6 +429,19 @@ std::pair<std::int32_t, std::int32_t> World::fountain(Team t) const {
     return {cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2};
 }
 
+// [U-617] beside the fountain, a few cells towards the middle of the map (the point mirror gives the other team's)
+std::pair<std::int32_t, std::int32_t> shop_point(Team t) {
+    const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);
+    const int mid = kGridSize / 2, side = cy < mid ? 1 : -1;
+    return {(cx + (cx < mid ? 7 : -7)) * kCellUnits + kCellUnits / 2, (cy + side * 7) * kCellUnits + kCellUnits / 2};
+}
+
+bool World::in_shop(const Unit& u) const {
+    if (u.team == Team::Neutral) return false;
+    const auto [sx, sy] = shop_point(u.team);
+    return dist2(u.ux(), u.uy(), sx, sy) <= std::int64_t(kShopRange) * kShopRange;
+}
+
 // [X-100] the shop stands at the fountain and has a range (buy only inside it)
 bool World::in_base(const Unit& u) const {
     if (u.team == Team::Neutral) return false;
@@ -739,17 +752,19 @@ void World::command(std::uint32_t id, const Cmd& c) {
         return;
     // [X-24] the server validates everything; bad input is ignored
     switch (c.kind) {
-        case CmdKind::Buy: buy(u, c.item); return;
+        case CmdKind::Buy: shop_step(u, [&] { buy(u, c.item); }); return;
+        case CmdKind::UndoShop: undo_shop(u); return;  // [U-619]
         case CmdKind::Buyback: dota_buyback(u); return;  // [U-478]
         case CmdKind::Glyph: dota_glyph(u); return;
         case CmdKind::Talent: dota_talent(u, c.slot / 2, c.slot % 2); return;
         case CmdKind::Sell:
-            if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_base(u) || !u.alive)) {
-                u.gold += kItems[std::size_t(u.items[c.slot])].cost * 70 / 100;
-                u.items[c.slot] = -1;
-                u.item_impact[c.slot] = 0;
-                recompute_stats(u);
-            }
+            if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
+                shop_step(u, [&] {
+                    u.gold += kItems[std::size_t(u.items[c.slot])].cost * 70 / 100;
+                    u.items[c.slot] = -1;
+                    u.item_impact[c.slot] = 0;
+                    recompute_stats(u);
+                });
             return;
         case CmdKind::LevelUp: level_up(u, Slot(std::min<int>(c.slot, int(Slot::Count) - 1))); return;
         case CmdKind::CheatGold:
