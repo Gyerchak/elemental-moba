@@ -100,6 +100,13 @@ def manifest():
         {"id": "companion_monkey_cat", "kind": "quad", "size": 0.9, "colour": "c88a48", "accent": "f0d0a0", "px": 112, "ortho": 2.4, "anims": ["idle", "walk"]},
         {"id": "companion_shirshu", "kind": "quad", "size": 1.7, "colour": "7a6a90", "accent": "e05080", "px": 144, "ortho": 3.8, "anims": ["idle", "walk"]},
         {"id": "companion_badgermole", "kind": "quad", "size": 1.5, "colour": "6a5440", "accent": "e8e0d0", "px": 144, "ortho": 3.6, "anims": ["idle", "walk"]},
+        # [U-560] three more, original designs: a horned rhino-lizard, a fast running lizard, a deer-cat with antlers
+        {"id": "companion_rhino_lizard", "kind": "quad", "size": 1.8, "colour": "66755a", "accent": "dccb8e", "px": 160, "ortho": 4.2, "anims": ["idle", "walk"],
+         "body": [0.5, 1.3, 0.46], "legs": 0.75, "tail": 0.9, "parts": ["nose_horn", "spines"]},
+        {"id": "companion_running_lizard", "kind": "quad", "size": 1.3, "colour": "b8743c", "accent": "3a2a20", "px": 144, "ortho": 3.4, "anims": ["idle", "walk"],
+         "body": [0.3, 1.15, 0.3], "legs": 1.3, "tail": 1.1, "parts": ["frill"]},
+        {"id": "companion_deer_cat", "kind": "quad", "size": 1.2, "colour": "c49868", "accent": "f2e8d2", "px": 144, "ortho": 3.4, "anims": ["idle", "walk"],
+         "body": [0.32, 0.85, 0.36], "legs": 1.35, "tail": 0.35, "parts": ["antlers", "ears"]},
         {"id": "companion_dragon", "kind": "quad", "size": 2.1, "colour": "c02818", "accent": "e8b030", "px": 176, "ortho": 5.0, "anchor": 0.7, "anims": ["idle", "walk"]},
         # structures + nature (1 direction, 1 frame)
         {"id": "turret", "kind": "turret", "colour": "8a8a90", "accent": "c8a050", "px": 256, "ortho": 6.0, "anchor": 0.85, "dirs": 1, "anims": ["idle", "death"]},

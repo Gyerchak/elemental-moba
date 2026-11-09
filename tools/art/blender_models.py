@@ -224,19 +224,39 @@ def quadruped(m, root, size=1.0):
     fur = material("fur", col)
     eye = material("eye", acc, emit=3.0)
     J = {}
-    body = empty("body", (0, 0, 0.55 * size), root)
+    # [U-560] proportions and add-ons: "body" = [width, length, height], "legs" = leg length, "parts" = nose_horn spines frill antlers ears
+    bw, bl, bh = m.get("body", [0.42, 1.0, 0.42])
+    lf = m.get("legs", 1.0)
+    parts = m.get("parts", [])
+    horn = material("horn", acc) if parts else fur
+    body = empty("body", (0, 0, (0.13 + 0.42 * lf) * size), root)
     J["hip"] = body
-    part("cube", "trunk", body, (0, 0, 0), scale=(0.42 * size, 1.0 * size, 0.42 * size), mat=fur)
-    neck = empty("neck", (0, -0.5 * size, 0.15 * size), body)
+    part("cube", "trunk", body, (0, 0, 0), scale=(bw * size, bl * size, bh * size), mat=fur)
+    neck = empty("neck", (0, -0.5 * bl * size, 0.15 * size), body)
     J["neck"] = neck
     part("cube", "head", neck, (0, -0.2 * size, 0.08 * size), scale=(0.3 * size, 0.38 * size, 0.28 * size), mat=fur)
     for ex in (-0.08, 0.08):
         part("sphere", "eye", neck, (ex * size, -0.39 * size, 0.14 * size), mat=eye, r=0.035 * size)
+    if "nose_horn" in parts:
+        part("cyl", "nosehorn", neck, (0, -0.4 * size, 0.2 * size), rot=(math.radians(-25), 0, 0), mat=horn, r1=0.0, r2=0.07 * size, d=0.26 * size)
+    if "antlers" in parts:
+        for sx in (-1, 1):
+            part("cyl", f"antler{sx}", neck, (sx * 0.1 * size, -0.12 * size, 0.38 * size), rot=(0, math.radians(sx * 28), 0), mat=horn, r1=0.012 * size, r2=0.025 * size, d=0.42 * size)
+            part("cyl", f"tine{sx}", neck, (sx * 0.2 * size, -0.2 * size, 0.42 * size), rot=(math.radians(35), math.radians(sx * 50), 0), mat=horn, r1=0.01 * size, r2=0.02 * size, d=0.22 * size)
+    if "ears" in parts:
+        for sx in (-1, 1):
+            part("cyl", f"ear{sx}", neck, (sx * 0.12 * size, -0.1 * size, 0.27 * size), rot=(0, math.radians(sx * 20), 0), mat=fur, r1=0.0, r2=0.05 * size, d=0.16 * size)
+    if "frill" in parts:
+        part("cube", "frill", neck, (0, 0.02 * size, 0.12 * size), rot=(math.radians(20), 0, 0), scale=(0.5 * size, 0.04 * size, 0.34 * size), mat=horn)
+    if "spines" in parts:
+        for i in range(5):
+            part("cyl", f"spine{i}", body, (0, (-0.35 + i * 0.18) * bl * size, bh * 0.5 * size + 0.04 * size), mat=horn, r1=0.0, r2=0.05 * size, d=0.16 * size)
     for name, x, y in (("legFR", -0.15, -0.38), ("legFL", 0.15, -0.38), ("legBR", -0.15, 0.38), ("legBL", 0.15, 0.38)):
-        lg = empty(name, (x * size, y * size, -0.15 * size), body)
+        lg = empty(name, (x * size * bw / 0.42, y * size * bl, -0.15 * size), body)
         J[name] = lg
-        part("cyl", name + "m", lg, (0, 0, -0.2 * size), mat=fur, r1=0.06 * size, r2=0.08 * size, d=0.42 * size)
-    part("cyl", "tail", body, (0, 0.6 * size, 0.1 * size), rot=(math.radians(-60), 0, 0), mat=fur, r1=0.02, r2=0.07 * size, d=0.5 * size)
+        part("cyl", name + "m", lg, (0, 0, -0.2 * size * lf), mat=fur, r1=0.06 * size, r2=0.08 * size, d=0.42 * size * lf)
+    tl = m.get("tail", 0.5)
+    part("cyl", "tail", body, (0, (0.5 * bl + tl * 0.2) * size, 0.1 * size), rot=(math.radians(-60 if tl < 0.8 else -80), 0, 0), mat=fur, r1=0.02, r2=0.07 * size, d=tl * size)
     return J
 
 

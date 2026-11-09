@@ -408,8 +408,17 @@ def effects():
     save(SND / "companion_4.wav", finish(room(lp(noise(n(1.2), 8), 300) * env(n(1.2), 0.05, 2)), 0.8))  # badgermole digging
     save(SND / "companion_5.wav", finish(room(tone(n(1.5), 180, 90, "square") * env(n(1.5), 0.05, 2) * 0.4
                                               + bp(noise(n(1.5), 2), 800, 4000) * env(n(1.5), 0.2, 2) * 0.5), 0.7))  # dragon roar
+    companions_new(n, low)
     status_sounds(n)
     print("effects done", flush=True)
+
+
+def companions_new(n, low):
+    """[U-560] the three new companions: a deep hiss and grunt, a quick chirping trill, a soft bleat with a purr"""
+    save(SND / "companion_6.wav", finish(room(bp(noise(n(0.7), 4), 1500, 5000) * env(n(0.7), 0.03, 4) * 0.6) + low(110, 85, 0.7) * 0.6, 0.7))  # rhino-lizard
+    save(SND / "companion_7.wav", finish(np.concatenate([tone(n(0.07), 1800, 2400) * env(n(0.07), 0.004, 14) for _ in range(5)]) * 0.5, 0.5))  # running lizard
+    purr = tone(n(0.6), 70, 70, "square") * env(n(0.6), 0.05, 3) * 0.25
+    save(SND / "companion_8.wav", finish(room(tone(n(0.6), 520, 380) * env(n(0.6), 0.03, 4) * 0.5 + purr), 0.5))  # deer-cat
 
 
 if __name__ == "__main__":

@@ -48,8 +48,9 @@ enum class CmdKind : std::uint8_t {
 };
 
 // [U-407] travel companions (see struct Companion)
-enum class CompanionKind : std::uint8_t { SkyBison, PolarBearDog, MonkeyCat, Shirshu, Badgermole, Dragon, Count };
-inline constexpr const char* kCompanionNames[] = {"Sky Bison", "Polar Bear-Dog", "Monkey-Cat", "Shirshu", "Badgermole", "Dragon"};
+enum class CompanionKind : std::uint8_t { SkyBison, PolarBearDog, MonkeyCat, Shirshu, Badgermole, Dragon, RhinoLizard, RunningLizard, DeerCat, Count };  // [U-560] +3
+inline constexpr const char* kCompanionNames[] = {"Sky Bison", "Polar Bear-Dog", "Monkey-Cat", "Shirshu", "Badgermole", "Dragon", "Rhino-Lizard", "Running Lizard", "Deer-Cat"};
+static_assert(std::size(kCompanionNames) == std::size_t(CompanionKind::Count));
 
 // [U-246] emotes (Ctrl+1…6) and pings (like LoL + the bait ping)
 enum class EmoteId : std::uint8_t { Laugh, Taunt, Dance, Joke, Wave, Cheer, Count };

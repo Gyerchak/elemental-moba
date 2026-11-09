@@ -938,7 +938,7 @@ void GameView::draw_companions(NetClient& net, double now_s) {
         ground_fill(r_, view_, wx, wy, flies ? 60.f : 40.f, {0, 0, 0, 70}, 18);  // shadow
         // the model (tools/art/make_models.py: companion_<name>) — the drawn shapes below are the fallback
         static const char* kModel[] = {"companion_sky_bison", "companion_polar_bear_dog", "companion_monkey_cat", "companion_shirshu",
-                                       "companion_badgermole", "companion_dragon"};
+                                       "companion_badgermole", "companion_dragon", "companion_rhino_lizard", "companion_running_lizard", "companion_deer_cat"};
         if (const SpriteSheet* sh = view_.hz > 0 ? sprites_.get(kModel[std::size_t(k)]) : nullptr) {
             // [U-389] the facing changes only when it really moved (it stood still = keep the last direction)
             auto [lx, fresh] = companion_last_x_.try_emplace(c.owner, float(c.x));
@@ -978,6 +978,26 @@ void GameView::draw_companions(NetClient& net, double now_s) {
                 fill_ellipse(r_, sx, top - 10 * z, 40 * z, 18 * z, {110, 90, 70, 255}, 20);
                 fill_ellipse(r_, sx + 30 * z, top - 18 * z, 14 * z, 11 * z, {90, 75, 60, 255}, 14);
                 for (int d = 0; d < 4; ++d) fill_circle(r_, sx - 30 * z - float(d) * 10 * z, gy - float(d % 2) * 4 * z, 4 * z, {130, 110, 85, 200}, 6);
+                break;
+            case CompanionKind::RhinoLizard:  // [U-560] wide, low, a horn on the nose, spines on the back
+                fill_ellipse(r_, sx, top - 16 * z, 50 * z, 19 * z, {102, 117, 90, 255}, 22);
+                fill_ellipse(r_, sx + 44 * z, top - 20 * z, 16 * z, 12 * z, {110, 125, 96, 255}, 14);
+                line(r_, sx + 56 * z, top - 26 * z, sx + 66 * z, top - 40 * z, {220, 203, 142, 255});
+                for (int s = 0; s < 4; ++s) line(r_, sx - 24 * z + float(s) * 14 * z, top - 33 * z, sx - 20 * z + float(s) * 14 * z, top - 42 * z, {220, 203, 142, 255});
+                break;
+            case CompanionKind::RunningLizard:  // [U-560] thin, high legs, a frill behind the head, a long tail
+                fill_ellipse(r_, sx, top - 28 * z, 30 * z, 10 * z, {184, 116, 60, 255}, 18);
+                fill_ellipse(r_, sx + 30 * z, top - 34 * z, 11 * z, 8 * z, {190, 122, 66, 255}, 12);
+                fill_ellipse(r_, sx + 22 * z, top - 38 * z, 4 * z, 11 * z, {58, 42, 32, 255}, 10);
+                line(r_, sx - 28 * z, top - 28 * z, sx - 58 * z, top - 20 * z + bob, {184, 116, 60, 255});
+                for (int l = 0; l < 2; ++l) line(r_, sx - 10 * z + float(l) * 20 * z, top - 20 * z, sx - 12 * z + float(l) * 20 * z + bob, top, {160, 100, 50, 255});
+                break;
+            case CompanionKind::DeerCat:  // [U-560] slim, long legs, antlers and pointed ears
+                fill_ellipse(r_, sx, top - 32 * z, 26 * z, 12 * z, {196, 152, 104, 255}, 18);
+                fill_circle(r_, sx + 26 * z, top - 44 * z, 9 * z, {200, 158, 110, 255}, 12);
+                line(r_, sx + 24 * z, top - 52 * z, sx + 18 * z, top - 70 * z, {242, 232, 210, 255});
+                line(r_, sx + 30 * z, top - 52 * z, sx + 36 * z, top - 70 * z, {242, 232, 210, 255});
+                for (int l = 0; l < 4; ++l) fill_rect(r_, sx - 18 * z + float(l) * 11 * z, top - 22 * z, 3 * z, 22 * z, {180, 138, 92, 255});
                 break;
             default:  // Dragon: long red body with gold, wings
                 fill_ellipse(r_, sx, top, 54 * z, 14 * z, {190, 40, 30, 255}, 22);

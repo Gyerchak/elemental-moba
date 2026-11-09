@@ -234,7 +234,7 @@ void App::champ_select() {
     draw_team(1 - pick_team_, W - 266);
     if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = 1 - pick_team_, send_pick();
     // [U-429] the travel companion (recall) — also in Options → Game; sent when the match starts
-    if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, 5))])), false))
+    if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, int(CompanionKind::Count) - 1))])), false))
         set_.companion = (std::clamp(set_.companion, 0, 5) + 1) % int(CompanionKind::Count), set_.save();
 
     // ---- filters [U-180]

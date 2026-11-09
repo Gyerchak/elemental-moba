@@ -3158,3 +3158,6 @@ Style of the best look=Styl najlepszego wyglądu
 as the resource pack says=jak mówi paczka zasobów
 drawn=rysowany
 soft=miękki
+Rhino-Lizard=Nosorożcojaszczur
+Running Lizard=Jaszczur biegacz
+Deer-Cat=Kotojeleń
