@@ -791,6 +791,9 @@ void World::command(std::uint32_t id, const Cmd& c) {
     }
     u.auto_acquired = false;
     u.st.remove(StatusKind::Channel);
+    if (c.kind == CmdKind::Move || c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall || c.kind == CmdKind::AttackMove ||
+        c.kind == CmdKind::Stop || c.kind == CmdKind::CancelCast || c.kind == CmdKind::Recall || c.kind == CmdKind::Portal)
+        u.has_queued = false;  // [U-580] another action replaces the queued skill
     switch (c.kind) {
         case CmdKind::Move:
             u.order = {OrderKind::Move, 0, c.x, c.y};
@@ -819,6 +822,11 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Cast: {
             u.cast_lag_ms = c.lag_ms;  // [X-03]
             const Slot s = Slot(std::min<int>(c.slot, int(Slot::Count) - 1));
+            // [U-580] pressed during a cast: it waits and goes right after it (a later press replaces it)
+            if (const SkillDef* dq = u.skill[std::size_t(s)]; u.casting && !(c.item > 0 && (c.item & kCastNoQueue)) && !(dq && dq->free_cast)) {
+                u.queued = c, u.has_queued = true;
+                break;
+            }
             std::string why;
             if (!can_cast_now(u, s, &why, c.sx, c.sy)) {
                 u.draw_pts.clear();  // [U-383] a refused drawn wall never comes back with the next cast

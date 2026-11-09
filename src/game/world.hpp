@@ -71,6 +71,9 @@ struct Cmd {
     std::int32_t x = 0, y = 0;   // game units
     std::int32_t sx = -1, sy = -1;  // [U-340] the chosen source (water / rock) for skills that start from one; −1 = none
 };
+// [U-580][U-581] Cmd::item of a Cast: the player's casting switches (−1 or 0 = the defaults: queue on, aim clamped to range)
+inline constexpr std::int16_t kCastNoQueue = 1;  // a skill pressed during a cast is refused instead of queued
+inline constexpr std::int16_t kCastWalkIn = 2;   // a point skill aimed out of range walks into range first
 
 enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall };
 struct Order {
@@ -313,6 +316,8 @@ struct Unit {
     std::int64_t last_kill_ms = -100'000;
     std::uint8_t emote = 255;  // [U-246] EmoteId playing now (255 = none)
     std::int64_t emote_until = 0;
+    Cmd queued{};              // [U-580] the skill pressed during a cast: cast right after it …
+    bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
 

@@ -362,7 +362,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
 
     // [U-289] items = 4 × 2 square icon slots (44 px), then two columns of icon buttons; on narrow screens the
     // skills move closer (pitch 56 → down to 52) so the whole panel always fits
-    constexpr float kItemPitch = 44, kItemsW = 4 * kItemPitch, kButtonsW = 2 * 42 + 6;
+    constexpr float kItemPitch = 44, kItemsW = 4 * kItemPitch, kButtonsW = 4 * 42 + 6;  // [U-580] four columns of buttons (the third one stood outside)
     const float sp = std::clamp((W - 8 - 250 - 4 - kItemsW - 6 - kButtonsW - 12) / float(kSkillSlots), 52.f, 56.f);
     const float skills_w = float(kSkillSlots) * sp + 12;
     const float panel_w = 250 + skills_w + 4 + kItemsW + 6 + kButtonsW;
@@ -622,6 +622,21 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         on_action(Action::QuickCastAll, false, net);
     if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_))  // [U-494] camera lock
         on_action(Action::CamLock, false, net);
+    // [U-580][U-581] casting switches: skill queueing, and what a point skill aimed out of range does
+    if (icon_button(ui, bx + 126, y0 + 46, 38, set_.cast_queue ? "QUE on" : "QUE off", key_name(Action::CastQueue), set_.cast_queue))
+        on_action(Action::CastQueue, false, net);
+    if (icon_button(ui, bx + 126, y0 + 86, 38, set_.cast_walk_in ? "WALK" : "FAR", key_name(Action::CastRangeMode), set_.cast_walk_in))
+        on_action(Action::CastRangeMode, false, net);
+    for (const auto [by, tip] : {std::pair{y0 + 46, set_.cast_queue ? "Skill queueing ON: a skill pressed during a cast goes right after it"
+                                                                    : "Skill queueing OFF: a skill pressed during a cast is refused"},
+                                 std::pair{y0 + 86, set_.cast_walk_in ? "Out of range: walk into range first, then cast"
+                                                                      : "Out of range: cast at the farthest point in that direction"}})
+        if (hover(ui, bx + 126, by, 38, 38)) {
+            const std::string t = tr(tip);
+            const float tx = std::min(bx + 126, W - text_w(t) - 12);
+            fill_rect(r_, tx, by - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
+            text(r_, tx + 4, by - 15, t, {255, 255, 255});
+        }
     if ((net.practice || net.practice_tools) && icon_button(ui, bx + 84, y0 + 46, 38, set_.dev_mode ? "DEV on" : "DEV off", "C+S+D", set_.dev_mode)) {  // [U-507] practice tool only
         set_.dev_mode = !set_.dev_mode;
         set_.save();

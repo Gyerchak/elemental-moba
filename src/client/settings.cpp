@@ -58,6 +58,8 @@ constexpr ActionInfo kInfo[kActions] = {
     {"watch_pause", "Replay: pause", SDL_SCANCODE_P},
     {"director", "Camera and replay director", SDL_SCANCODE_F9},
     {"record_video", "Record a video", SDL_SCANCODE_F10},
+    {"cast_queue", "Skill queueing on / off", SDL_SCANCODE_COMMA},                                  // [U-580]
+    {"cast_range_mode", "Out of range: cast at the farthest point / walk into range", SDL_SCANCODE_PERIOD},  // [U-581]
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -127,6 +129,8 @@ bool Settings::load(const std::string& path) {
         else if (k == "voice_follows_text") voice_follows_text = b;
         else if (k == "voice_language") voice_language = v;
         else if (k == "quick_cast_all") quick_cast_all = b;
+        else if (k == "cast_queue") cast_queue = b;      // [U-580]
+        else if (k == "cast_walk_in") cast_walk_in = b;  // [U-581]
         else if (k.starts_with("quick_cast_") && k.size() == 12) {
             const int s = k[11] - '0';
             if (s >= 0 && s < kSkillSlots) quick_cast[std::size_t(s)] = b;
@@ -350,7 +354,7 @@ void Settings::save(const std::string& path) const {
     out << "settings_version=5\n# ---- player\nname=" << name << '\n';
     out << "# ---- language\nlanguage=" << language << "\nvoice_follows_text=" << voice_follows_text
         << "\nvoice_language=" << voice_language << '\n';
-    out << "# ---- controls\nquick_cast_all=" << quick_cast_all << '\n';
+    out << "# ---- controls\nquick_cast_all=" << quick_cast_all << "\ncast_queue=" << cast_queue << "\ncast_walk_in=" << cast_walk_in << '\n';  // [U-580][U-581]
     for (int s = 0; s < kSkillSlots; ++s) out << "quick_cast_" << s << '=' << quick_cast[std::size_t(s)] << '\n';
     out << "auto_attack=" << auto_attack << "\npick_by_picture=" << pick_by_picture << "\nchamps_only_toggle=" << champs_only_toggle
         << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes

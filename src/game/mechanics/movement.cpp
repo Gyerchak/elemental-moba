@@ -368,6 +368,12 @@ void World::step_units() {
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
         }
+        if (u.has_queued && !u.casting) {  // [U-580] the cast is over (or broken): the queued skill now
+            u.has_queued = false;
+            const Cmd q = u.queued;
+            command(u.id, q);
+            if (u.casting && u.skill[u.cast.slot] && u.skill[u.cast.slot]->move == CastMove::Rooted) continue;
+        }
         if (lol_fear_step(u)) continue;  // [U-472] feared: runs away (lol.cpp)
         if (!u.st.can_move()) {
             u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
@@ -556,6 +562,7 @@ void World::respawn(Unit& u) {
     u.order = {};
     u.path.clear();
     u.casting = false;
+    u.has_queued = false;  // [U-580]
     // [U-383] nothing of the last life carries over
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;

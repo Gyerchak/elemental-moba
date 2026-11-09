@@ -35,6 +35,8 @@ enum class Action : std::uint8_t {
     // [U-571] the practice tool (with Ctrl + Shift, except the sizes) and [U-584] watching: every key in Options
     PracticeNoCooldowns, PracticeGold, PracticeLevel, PracticeDevView, PracticeSaveSizes, PracticeResetSizes, PracticeSmaller, PracticeBigger,
     WatchVision, WatchSlower, WatchFaster, WatchPause, Director, RecordVideo,
+    CastQueue,         // [U-580] , : skill queueing on / off
+    CastRangeMode,     // [U-581] . : out of range = cast at the farthest point / walk into range first
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -87,6 +89,8 @@ struct Settings {
     // ---- controls
     bool quick_cast_all = false;           // [U-163] LoL "quick cast all"
     std::array<bool, kSkillSlots> quick_cast{};  // [U-163] per ability slot P…G
+    bool cast_queue = true;                // [U-580] a skill pressed during a cast goes right after it (League)
+    bool cast_walk_in = false;             // [U-581] a point skill aimed out of range: false = cast at the farthest point that way, true = walk into range first
     bool auto_buy = false;                 // [U-323] buy the next item of my setup's build when I stand in the shop
     bool auto_level = false;               // [U-324] spend skill points by my setup's levelling order
     bool auto_attack = true;               // [U-158] idle champion hits enemies in range

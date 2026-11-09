@@ -405,7 +405,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
 // ------------------------------------------------------------------ input
 void GameView::cast_at_cursor(NetClient& net, int slot) {
     const float wx = view_.wx(ui_ ? ui_->mx : 0), wy = view_.wy(ui_ ? ui_->my : 0);
-    Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
+    Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
     src_x_ = src_y_ = -1;
     const SkillDef* d = skill_of(net, slot);
     if (d && d->targeted) {
@@ -469,7 +469,7 @@ void GameView::update_controls(NetClient& net, double now_s) {
             for (std::size_t i = 0; i < draw_path_.size(); ++i)
                 net.send_cmd({.kind = CmdKind::DrawPoint, .slot = std::uint8_t(drawing_slot_), .item = std::int16_t(i == 0 ? 1 : 0),
                               .x = std::int32_t(draw_path_[i].first), .y = std::int32_t(draw_path_[i].second)});
-            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(drawing_slot_), .x = std::int32_t(draw_path_.back().first),
+            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(drawing_slot_), .item = cast_flags(), .x = std::int32_t(draw_path_.back().first),
                           .y = std::int32_t(draw_path_.back().second)});
             drawing_slot_ = -1;
             draw_path_.clear();
@@ -774,7 +774,7 @@ void GameView::self_cast(NetClient& net, int slot) {
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) me = &d;
     if (!me) return;
-    net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
+    net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
 }
 
 bool GameView::champs_only() const {  // [U-162] X held (or switched on)
@@ -811,6 +811,16 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             set_.quick_cast_all = !set_.quick_cast_all;
             set_.save();
             hint(set_.quick_cast_all ? tr("quick cast: ALL skills") : tr("quick cast: per skill (Options)"));
+            return;
+        case Action::CastQueue:  // [U-580]
+            set_.cast_queue = !set_.cast_queue;
+            set_.save();
+            hint(set_.cast_queue ? tr("skill queueing: ON") : tr("skill queueing: OFF"));
+            return;
+        case Action::CastRangeMode:  // [U-581]
+            set_.cast_walk_in = !set_.cast_walk_in;
+            set_.save();
+            hint(set_.cast_walk_in ? tr("out of range: walk into range first") : tr("out of range: cast at the farthest point"));
             return;
         case Action::Stop: net.send_cmd({.kind = CmdKind::Stop}); pending_ = -1; break;  // [U-265] the cast goes on
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
