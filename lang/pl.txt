@@ -3197,3 +3197,4 @@ Clicking a unit's picture picks it too (autoattacks, targeted skills)=Kliknięci
 lethality=przebicie stałe
 cc amplify=wzmocnienie kontroli
 slow resist=odporność na spowolnienia
+hp regen base pct=% podstawowej regeneracji zdrowia

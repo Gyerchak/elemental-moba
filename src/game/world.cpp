@@ -614,6 +614,8 @@ void World::recompute_stats(Unit& u) {
     s.turn_rate.base = 400;  // [U-74][X-88] 4 turns / s: faster than Dota, not instant like LoL
     s.range = d.range;
     s.resource = d.resource;
+    const std::int32_t base_regen = 600 + u.level * 60;  // [X-11] hundredths / s
+    s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
     for (std::int16_t it : u.items)
@@ -648,6 +650,7 @@ void World::recompute_stats(Unit& u) {
     apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
     dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
     lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
+    s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     u.scepter = false;
     for (std::int16_t it : u.items)

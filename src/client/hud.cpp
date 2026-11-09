@@ -417,7 +417,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                         stats.push_back(std::format("INT {}", me.intel / 100));
                 if (me.mres) stats.push_back(std::format("MRES {}%", me.mres / 100));
                 if (me.eva) stats.push_back(std::format("EVA  {}%", me.eva / 100));
-                if (me.hp_regen) stats.push_back(std::format("HP5  +{:.1f}/s", me.hp_regen / 100.0));
+                if (me.hp_regen) stats.push_back(std::format("HPRG {:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
             }
         }
         for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), 12); ++k)

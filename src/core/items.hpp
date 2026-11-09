@@ -192,6 +192,11 @@ inline constexpr std::array kBuiltinItems = {
     ItemDef{.name = "Sentry Lantern", .cost = 100, .feature = kFeatInvisBit, .true_sight = 900},
     ItemDef{.name = "Shade Blade", .cost = 3'000, .attack = 2'500, .attack_speed = 1'500, .active = ItemActive::Shadow, .active_cd_ms = 25'000,
             .limit = BuyLimit::One, .feature = kFeatInvisBit},
+    // [U-613] health regeneration three ways (Claude ideas): flat, % of the base regen, % of the whole regen
+    ItemDef{.name = "Spring Moss", .cost = 300, .more = {{{StatKey::HpRegen, 150}}}},
+    ItemDef{.name = "Healer's Herbs", .cost = 450, .health = 5'000, .more = {{{StatKey::HpRegenBasePct, 5'000}}}},
+    ItemDef{.name = "Oasis Pendant", .cost = 1'800, .health = 20'000, .limit = BuyLimit::One, .from = {"Healer's Herbs", "Spring Moss"},
+            .more = {{{StatKey::HpRegenBasePct, 8'000}, {StatKey::HpRegen, 200}, {StatKey::HpRegen, 2'000, true}}}},
 };
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).

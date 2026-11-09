@@ -86,6 +86,7 @@ struct Stats {
     std::int32_t hp_regen = 0, mana_regen = 0, magic_resist = 0, evasion = 0;
     std::int32_t bash_chance = 0, bash_ms = 0, bash_dmg = 0, damage_block = 0, block_chance = 0, true_strike = 0, mana_break = 0;
     std::int32_t heal_amp = 0;
+    std::int32_t hp_regen_base_pct = 0;  // [U-613] + this % of the BASE HP regen (hp_regen holds base + every bonus), 100 = 1 %
     std::int32_t true_sight = 0;  // [U-478] sees invisible enemies within this radius (units)
     // [U-463] critical strikes (autoattacks of champions that can crit: ChampionDef::crits), 100 = 1 %
     std::int32_t crit_chance = 0, crit_damage = 17'500;  // 0 % / 175 % of the hit
@@ -110,6 +111,7 @@ enum class StatKey : std::uint8_t {
     SelfHeal, HealShieldPower, BuffPower,                                                   // [U-484]
     Quiet,                                                                                  // [U-345] others hear me less: 100 = 1 %
     Lethality, CcAmplify, SkillSpeed, SkillWidth, SkillLength, SlowResist,                  // [U-624] the item-only stats get names too
+    HpRegenBasePct,                                                                         // [U-613] % of the base HP regen
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -119,7 +121,8 @@ inline constexpr const char* kStatKeyNames[] = {
     "on_hit_max_hp", "ability_power", "magic_pen", "magic_pen_pct", "strength", "agility", "intelligence", "hp_regen",
     "mana_regen", "magic_resist", "evasion", "bash_chance", "bash_ms", "bash_damage", "damage_block", "block_chance",
     "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet",
-    "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist"};
+    "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist",
+    "hp_regen_base_pct"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -180,6 +183,7 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::SkillWidth: s.skill_width += v; break;
         case StatKey::SkillLength: s.skill_length += v; break;
         case StatKey::SlowResist: s.slow_resist += v; break;
+        case StatKey::HpRegenBasePct: s.hp_regen_base_pct += v; break;  // [U-613]
         case StatKey::Count: break;
     }
 }
@@ -244,6 +248,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::SkillWidth: return s.skill_width;
         case StatKey::SkillLength: return s.skill_length;
         case StatKey::SlowResist: return s.slow_resist;
+        case StatKey::HpRegenBasePct: return s.hp_regen_base_pct;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -256,7 +261,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::SkillAmp: case StatKey::Spellvamp: case StatKey::OnHitMaxHp: case StatKey::MagicPenPct: case StatKey::MagicResist:
         case StatKey::Evasion: case StatKey::BashChance: case StatKey::BlockChance: case StatKey::HealAmp: case StatKey::ModelSize:
         case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
-        case StatKey::CcAmplify: case StatKey::SlowResist: return true;
+        case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct: return true;
         default: return false;
     }
 }
