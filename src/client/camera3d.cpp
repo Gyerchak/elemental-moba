@@ -182,7 +182,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     }
     view_ = keep;
     // ---- 2. sky and the far land
-    const SkyState sky = WorldClock::at_ms(net.start_ms + net.cur.now_ms);
+    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
     const Rgba top = sky.is_day ? Rgba{88, 150, 220, 255} : Rgba{10, 14, 36, 255}, low = sky.is_day ? Rgba{205, 225, 240, 255} : Rgba{34, 42, 74, 255};
     const float horizon = std::clamp(c.cy - std::tan(c.pitch) * c.f, -c.cy, view_.sh * 2);
     {

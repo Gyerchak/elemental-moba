@@ -422,7 +422,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         return 50.f;
     };
-    const SkyState sky = WorldClock::at_ms(net.start_ms + net.cur.now_ms);
+    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
     if (anim_mem_.size() > 3'000) anim_mem_.clear();  // old minions / monsters (ids are never reused)
     if (fx_born_.size() > 2'000) fx_born_.clear();  // [U-399]
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
@@ -1261,7 +1261,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
     if (set_.fx_lights && dir_.lights && !cam3d_.on) {  // ([U-552] not under the turning camera: up close a pool fills the screen) [U-501] warm pools of light (stronger at night), under the fog layer
-        const bool dark = !WorldClock::at_ms(net.start_ms + cur.now_ms).is_day;
+        const bool dark = !map_sky(net.start_ms + cur.now_ms).is_day;
         int n = 0;
         for (const auto& l : cur.lights) {
             if (++n > 96) break;
@@ -1446,7 +1446,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     update_fog_fade(now_s);  // [U-290]
     if (dir_.fog) draw_layer(fog_tex_, 1.f);
     draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees)
-    if (!cam3d_.on) draw_comet(WorldClock::at_ms(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s);  // [U-565]
+    if (!cam3d_.on) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s);  // [U-565]
     for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
     sky_bolts_.clear();
     draw_rewards(net, now_s);

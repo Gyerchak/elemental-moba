@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/grid.hpp"
+#include "core/world_clock.hpp"
 #include "game/match/layout.hpp"
 
 namespace em {
@@ -32,6 +33,29 @@ struct MonsterSpot {
     std::string_view monster;
     bool mirrored = true;
 };
+
+// [U-574][U-578] the rules a map sets for the match (the map maker edits them, a game version can change them per map)
+enum class VisionShape : std::uint8_t { Eyes, Circle, Cone, Count };  // 210-degree eyes (the default), all around, a narrow 120-degree cone
+inline constexpr std::uint8_t kSkyEclipse = 1, kSkyFullMoon = 2, kSkyComet = 4, kSkyAlignment = 8, kSkyAll = 15;  // sky events (bits)
+struct MapRules {
+    bool classic_recall = false;     // [U-574] recall = an 8 s channel home (broken by damage or moving) instead of the travel companion
+    std::uint8_t sky_events = kSkyAll;  // [U-578] which sky events happen
+    bool day_night = true;           // [U-578] off = always day
+    int day_seconds = 120;           // [U-578] real seconds of one day + night (all the sky runs at this speed; 120 = the normal game)
+    int vision_pct = 100;            // [U-578] every sight range in %
+    VisionShape vision_shape = VisionShape::Eyes;  // [U-578]
+    bool operator==(const MapRules&) const = default;
+};
+// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape" ← text (the map file and version.txt). false = bad key / value
+bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
+struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value
+    std::string map_id, key, value;
+};
+void set_map_overrides(std::vector<MapOverride> o);  // the active version's changes (they win over the map's own rules)
+[[nodiscard]] MapRules cur_rules();                  // the current map's rules with the version's changes applied
+// [U-578] the sky of the current map at a match time (day / night, the day's length and the events as the map sets them)
+[[nodiscard]] SkyState map_sky(std::int64_t ms);
 
 struct MapDef {
     std::string_view id, name, desc;
@@ -56,6 +80,7 @@ struct MapDef {
     std::vector<CellPt> storms;
     int storm_radius = 12;           // cells
     int storm_every_ms = 7'000;      // on average, per place
+    MapRules rules;                  // [U-574][U-578]
 };
 
 [[nodiscard]] std::span<const MapDef> maps();

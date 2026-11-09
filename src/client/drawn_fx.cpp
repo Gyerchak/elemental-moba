@@ -177,6 +177,7 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
 // A white-hot head, a long tail of red, orange and yellow flame, ink edges; the sky glows red under it.
 void GameView::draw_comet(std::int64_t real_ms, float horizon, double now_s) {
     constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
+    if (!(cur_rules().sky_events & kSkyComet)) return;  // [U-578] this map has no comet
     if (const char* t = SDL_getenv("EM_SKY_MS")) real_ms = std::atoll(t);  // (a test: look at the comet without playing 29 minutes)
     const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
     if (real_ms < land - kApproach || real_ms > gone + kFade) return;

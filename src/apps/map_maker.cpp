@@ -1189,6 +1189,33 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         if (i % 2) y += 28;
     }
     y += 34;
+    {  // [U-574][U-578] rules of the match on this map (a game version can change them per map)
+        MapRules& ru = d_.rules;
+        text(r, x, y, tr("Rules on this map"), {255, 220, 150}, 2);
+        y += 26;
+        auto toggle = [&](float bx, const char* label, bool on, const char* tip, auto&& flip) {
+            if (hover(ui, bx, y, w / 2, 26)) tip_ = tr(tip);
+            if (button(r, ui, bx, y, w / 2 - 4, 24, std::format("{}: {}", tr(label), on ? tr("ON") : tr("OFF")), on)) flip(), dirty_ = true;
+        };
+        toggle(x, "Classic recall", ru.classic_recall, "ON: B channels 8 s and teleports home (damage or moving breaks it), like League of Legends. OFF: the travel companion comes",
+               [&] { ru.classic_recall = !ru.classic_recall; });
+        toggle(x + w / 2, "Day and night", ru.day_night, "OFF: it is always day", [&] { ru.day_night = !ru.day_night; });
+        y += 28;
+        static constexpr struct { std::uint8_t bit; const char* name; } kSky[] = {{kSkyEclipse, "Solar eclipse"}, {kSkyFullMoon, "Full moon"}, {kSkyComet, "Comet"}, {kSkyAlignment, "Planetary alignment"}};
+        for (int i = 0; i < 4; ++i) {
+            toggle(x + (w / 2) * float(i % 2), kSky[i].name, ru.sky_events & kSky[i].bit, "Sky event: ON = it happens on this map", [&] { ru.sky_events ^= kSky[i].bit; });
+            if (i % 2) y += 28;
+        }
+        int ds = ru.day_seconds;
+        if (slider(r, ui, 49, x, y, w, ds, 30, 600, tr("Length of a day (s)"))) ru.day_seconds = ds, dirty_ = true;
+        y += 26;
+        int vp = ru.vision_pct;
+        if (slider(r, ui, 50, x, y, w, vp, 30, 300, tr("Vision range %"))) ru.vision_pct = vp, dirty_ = true;
+        y += 28;
+        static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
+        if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
+        y += 34;
+    }
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
     y += 26;
     text(r, x, y, fit_text(trf("Pack: {} (these files are used first while this map is played)", d_.pack.empty() ? "map_" + map_id_of(d_.name) : d_.pack), w), {150, 150, 170});

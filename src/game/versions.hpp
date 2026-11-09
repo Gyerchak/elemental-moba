@@ -11,6 +11,9 @@
 //                                                 #   ultimate (0/1), unlock_level, rank_step, rank_cap  [U-291]
 //
 //       mods = lol                                # [U-478] content that exists ONLY in this version (items with .mod = "lol")
+//       map.<map id>.<key> = value                # [U-578] a change for ONE map (wins over the map's own setting): classic_recall (0/1),
+//                                                 #   sky_events (bits: 1 eclipse, 2 full moon, 4 comet, 8 alignment; 15 = all),
+//                                                 #   day_night (0/1), day_seconds (30..600), vision_pct (30..300), vision_shape (0 eyes, 1 circle, 2 cone)
 //       resource_pack = my_pack                   # [U-478] a pack from resourcepacks/ that comes with the version
 //   versions/<name>/pack/                         # [U-478] the version's OWN assets (a resource pack: icons/items/…)
 //

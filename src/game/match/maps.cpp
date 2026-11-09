@@ -2,6 +2,8 @@
 #include "game/match/maps.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <format>
 
 #include "map/default_map.hpp"
 
@@ -56,6 +58,15 @@ std::vector<MapDef> make_maps() {
     return m;
 }
 int g_map = 0;
+std::vector<MapOverride> g_overrides;  // [U-578] the active game version's per-map changes
+
+bool read_int(std::string_view v, int& out, int lo, int hi) {
+    int x = 0;
+    const auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), x);
+    if (ec != std::errc() || p != v.data() + v.size() || x < lo || x > hi) return false;
+    out = x;
+    return true;
+}
 constexpr std::size_t kMaxMaps = 60;
 std::vector<MapDef>& store() {
     static std::vector<MapDef> all = [] {
@@ -93,6 +104,38 @@ bool add_map(MapDef m) {
     if (v.size() >= kMaxMaps) return false;
     v.push_back(std::move(m));
     return true;
+}
+bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  // [U-574][U-578]
+    int x = 0;
+    if (key == "classic_recall") return read_int(value, x, 0, 1) && ((r.classic_recall = x != 0), true);
+    if (key == "day_night") return read_int(value, x, 0, 1) && ((r.day_night = x != 0), true);
+    if (key == "sky_events") return read_int(value, x, 0, kSkyAll) && ((r.sky_events = std::uint8_t(x)), true);
+    if (key == "day_seconds") return read_int(value, x, 30, 600) && ((r.day_seconds = x), true);
+    if (key == "vision_pct") return read_int(value, x, 30, 300) && ((r.vision_pct = x), true);
+    if (key == "vision_shape") return read_int(value, x, 0, int(VisionShape::Count) - 1) && ((r.vision_shape = VisionShape(x)), true);
+    return false;
+}
+std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
+    return {{"classic_recall", std::to_string(r.classic_recall)}, {"sky_events", std::to_string(r.sky_events)},
+            {"day_night", std::to_string(r.day_night)},           {"day_seconds", std::to_string(r.day_seconds)},
+            {"vision_pct", std::to_string(r.vision_pct)},         {"vision_shape", std::to_string(int(r.vision_shape))}};
+}
+void set_map_overrides(std::vector<MapOverride> o) { g_overrides = std::move(o); }
+MapRules cur_rules() {
+    MapRules r = cur_map().rules;
+    for (const MapOverride& o : g_overrides)  // a game version's change wins over the map's own setting
+        if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
+    return r;
+}
+SkyState map_sky(std::int64_t ms) {
+    const MapRules r = cur_rules();
+    SkyState s = WorldClock::at_ms(ms * 120 / std::clamp(r.day_seconds, 30, 600));  // the whole sky runs at the map's speed
+    if (!(r.sky_events & kSkyEclipse)) s.solar_eclipse = false;
+    if (!(r.sky_events & kSkyFullMoon)) s.full_moon = false;
+    if (!(r.sky_events & kSkyComet)) s.comet_landed = false;
+    if (!(r.sky_events & kSkyAlignment)) s.planetary_alignment = false;
+    if (!r.day_night) s.is_day = true, s.minute_of_day = 12 * 60, s.second_of_day = 12 * 3600, s.solar_eclipse = false;  // always noon
+    return s;
 }
 const MapDef& cur_map() { return maps()[std::size_t(std::clamp(g_map, 0, int(maps().size()) - 1))]; }
 void set_map(int index) { g_map = std::clamp(index, 0, int(maps().size()) - 1); }

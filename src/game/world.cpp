@@ -17,7 +17,7 @@ std::int32_t isqrt32(std::int64_t v) { return std::int32_t(isqrt(v)); }
 
 World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
     prepare_match_grid(grid);
-    sky = WorldClock::at_ms(cfg.start_ms);
+    sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
     setup_match();
     rebuild_collision_maps();
@@ -930,13 +930,15 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.companion = CompanionKind(std::min<int>(c.slot, int(CompanionKind::Count) - 1));
             break;
         case CmdKind::Recall:  // [X-87] 6 s channel home — [U-407] by default the companion comes instead
-            if (!cfg.classic_recall) {
+            if (!classic_recall()) {
                 call_companion(u);
                 break;
             }
+            if (!u.alive || u.kind != UnitKind::Champion || u.channel_end_ms) break;  // [U-574] a second press does nothing
+            if (in_base(u)) return refuse(u, "you are already at home");
             u.order = {OrderKind::Recall};
             u.path.clear();
-            u.channel_end_ms = now_ms + kRecallMs;
+            u.channel_end_ms = now_ms + kClassicRecallMs;  // [U-574] League's 8 s
             u.channel_interrupt = kIntRecall;  // [U-337]
             u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
             break;
@@ -964,7 +966,7 @@ void World::step() {
     now_ms = std::int64_t(tick * 1'000 / cfg.tick_hz);
     path_budget_ = kPathCellsPerTick;  // [U-287]
     const bool was_full = sky.full_moon;
-    sky = WorldClock::at_ms(cfg.start_ms + now_ms);
+    sky = map_sky(cfg.start_ms + now_ms);
     if (sky.full_moon != was_full)  // [U-370] the full moon starts / ends: autoattack ranges change
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion) recompute_stats(u);

@@ -1,5 +1,6 @@
 // [U-237][U-253][U-255] See modifiers.hpp.
 #include "client/modifiers.hpp"
+#include "game/match/maps.hpp"
 
 #include <format>
 #include <iterator>
@@ -163,18 +164,21 @@ void status_modifiers(std::uint32_t bits, std::vector<ModView>& out) {
         if ((bits >> k) & 1) out.push_back(view(kStatus[k], 0, -1));
 }
 
-NextEvent next_sky_event(std::int64_t ms) {
+NextEvent next_sky_event(std::int64_t real_ms) {
+    const MapRules rules = cur_rules();  // [U-578] the map's day length and the events it has
+    const std::int64_t ms = real_ms * 120 / std::clamp(rules.day_seconds, 30, 600);
     // event starts in real time [U-515]: new moon + eclipse 25:00 (every 60:00), full moon 55:00, comet 29:00, alignment 60:00
     NextEvent best{"", 0};
     auto consider = [&](const char* name, std::int64_t at) {
         if (at > ms && (best.name.empty() || at - ms < best.in_ms)) best = {tr(name), at - ms};
     };
     for (int c = 0; c < 4; ++c) {
-        consider("Solar eclipse", WorldClock::kNewMoonMs + c * WorldClock::kMoonCycleMs);
-        consider("Full moon", WorldClock::kNewMoonMs + WorldClock::kMoonCycleMs / 2 + c * WorldClock::kMoonCycleMs);
+        if ((rules.sky_events & kSkyEclipse) && rules.day_night) consider("Solar eclipse", WorldClock::kNewMoonMs + c * WorldClock::kMoonCycleMs);
+        if (rules.sky_events & kSkyFullMoon) consider("Full moon", WorldClock::kNewMoonMs + WorldClock::kMoonCycleMs / 2 + c * WorldClock::kMoonCycleMs);
     }
-    consider("Comet", WorldClock::kCometMs);
-    consider("Planetary alignment", WorldClock::kAlignStartMs);
+    if (rules.sky_events & kSkyComet) consider("Comet", WorldClock::kCometMs);
+    if (rules.sky_events & kSkyAlignment) consider("Planetary alignment", WorldClock::kAlignStartMs);
+    best.in_ms = best.in_ms * std::clamp(rules.day_seconds, 30, 600) / 120;  // back to real time
     return best;
 }
 

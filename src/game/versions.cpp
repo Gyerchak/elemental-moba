@@ -11,6 +11,7 @@
 #include "core/numbers.hpp"
 #include "game/content.hpp"
 #include "game/loadout/loadout.hpp"
+#include "game/match/maps.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/unit_tweaks.hpp"
 #include <span>
@@ -514,12 +515,14 @@ std::string apply_version(const std::string& name, int* changes) {
     restore_official_numbers();
     g_current = kOfficialVersion;
     g_mods.clear(), g_linked_pack.clear();  // [U-478]
+    set_map_overrides({});                  // [U-578]
     if (changes) *changes = 0;
     if (name == kOfficialVersion) return {};
     std::ifstream in(fs::path("versions") / name / "version.txt");
     if (!in) return std::format("versions/{}/version.txt not found", name);
     int n = 0, line_no = 0;
     std::string error;
+    std::vector<MapOverride> map_changes;  // [U-578]
     for (std::string line; std::getline(in, line) && error.empty();) {
         ++line_no;
         if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
@@ -576,6 +579,16 @@ std::string apply_version(const std::string& name, int* changes) {
             ++n;
             continue;
         }
+        if (kind == "map") {  // [U-578] map.<map id>.<key> = value (classic_recall, sky_events, day_night, day_seconds, vision_pct, vision_shape)
+            MapRules probe;
+            if (!set_map_rule(probe, key, v)) {
+                error = std::format("line {}: bad map setting '{}' = '{}'", line_no, key, v);
+                break;
+            }
+            map_changes.push_back({what, key, v});
+            ++n;
+            continue;
+        }
         if (kind == "item") {  // [U-535] item.<name>.<key>
             if (const std::string e = item_line(what, key, v); !e.empty()) {
                 error = std::format("line {}: {}", line_no, e);
@@ -602,7 +615,7 @@ std::string apply_version(const std::string& name, int* changes) {
             for (SkillDef& s : specials_mut())
                 if (s.name == what) found = true, key_ok = key_ok && set_skill(s, key, *value);
         } else {
-            error = std::format("line {}: unknown '{}' (champion / skill / item / setup)", line_no, kind);
+            error = std::format("line {}: unknown '{}' (champion / skill / item / setup / unit / map)", line_no, kind);
             break;
         }
         if (!found) error = std::format("line {}: no {} named '{}'", line_no, kind, what);
@@ -614,6 +627,7 @@ std::string apply_version(const std::string& name, int* changes) {
         g_mods.clear(), g_linked_pack.clear();
         return error;
     }
+    set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings
     g_current = name;
     if (changes) *changes = n;
     return {};

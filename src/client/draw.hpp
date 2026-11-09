@@ -113,10 +113,14 @@ struct Ui {
     int focus = -1;      // focused text field id
     int drag = -1;       // slider being dragged
     float wheel = 0;     // mouse wheel this frame (+ = up)
+    int num_id = -1;     // [U-577] slider whose number box is being typed into (focus = kNumFocus + id)
+    std::string num_buf;
 };
+inline constexpr int kNumFocus = 100'000;  // [U-577] ui.focus of a typed slider number (>= 0, so text input stays on)
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active = false,
             bool enabled = true);
-// Drag a value between lo and hi; returns true while it changes.
+// Drag a value between lo and hi; returns true while it changes. [U-577] The number on the right can be clicked and typed
+// (Enter or a click elsewhere confirms; the value is kept inside lo..hi) — so EVERY slider also takes a typed number.
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label);
 // Returns true when Enter is pressed in the field.
 bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label);
