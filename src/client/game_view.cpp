@@ -1724,13 +1724,18 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
     fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
     text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
-    fill_rect(r_, sx, sy, 720, 40 + 10 * 22.f, {0, 0, 0, 220});
-    fill_rect(r_, sx + 724, sy, 236, 40 + 10 * 22.f, {0, 0, 0, 220});  // [U-553]
+    // [U-585] watching / replays: under each team its average level (two decimals: 6.45 = level 6, 45 % to 7), gold and kills
+    const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? 2 : 0)) * 20);
+    fill_rect(r_, sx, sy, 720, bh, {0, 0, 0, 220});
+    fill_rect(r_, sx + 724, sy, 236, bh, {0, 0, 0, 220});  // [U-553]
     text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
-    if (hover(ui, sx + 724, sy, 236, 40 + 10 * 22.f)) mouse_on_hud_ = true;
+    if (hover(ui, sx + 724, sy, 236, bh)) mouse_on_hud_ = true;
     text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
     float ry = sy + 28;
-    for (int team = 0; team < 2; ++team)
+    for (int team = 0; team < 2; ++team) {
+        int n = 0;
+        double levels = 0;
+        std::int64_t gold = 0;
         for (const auto& s : cur.scores) {
             const auto r = net.roster.find(s.id);
             if (r == net.roster.end() || r->second.team != team) continue;
@@ -1745,6 +1750,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
             text(r_, sx + 490, ry, bs, bc);
             if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
+            ++n, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
             if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
                 const std::string& nm = r->second.name;
                 const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
@@ -1771,6 +1777,13 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             }
             ry += 20;
         }
+        if (net.spectator && n > 0) {
+            const std::string sum = trf("{}: average level {:.2f}   gold {}   kills {}", tr(team == 0 ? "Fire Nation" : "Earth Nation"), levels / n, gold, cur.kills[team]);
+            fill_rect(r_, sx + 6, ry - 3, 708, 18, mixc(team_colour(team), {0, 0, 0, 255}, 75));
+            text(r_, sx + 10, ry, sum, {255, 255, 255});
+            ry += 20;
+        }
+    }
 }
 
 // [U-201] sounds from what happened since the last frame. Positional: only what my champion can HEAR

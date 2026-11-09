@@ -3228,3 +3228,6 @@ Replay: 10 s back=Powtórka: 10 s do tyłu
 Replay: 10 s forward=Powtórka: 10 s do przodu
 Watching: follow the next champion=Oglądanie: śledź następnego bohatera
 Watching: panels on / off=Oglądanie: panele wł. / wył.
+Whole teams=Całe drużyny
+Each player=Każdy gracz
+{}: average level {:.2f}   gold {}   kills {}={}: średni poziom {:.2f}   złoto {}   zabójstwa {}

@@ -147,6 +147,7 @@ private:
     std::string direct_addr_ = "127.0.0.1:7777", edit_name_, edit_addr_, edit_pass_, host_pass_;  // [U-374]
     // [U-371] post-game
     int graph_kind_ = 0;
+    bool graph_teams_ = false;  // [U-585] the graphs: one line per team (sums) instead of one per player
     std::string post_chat_;
     int edit_index_ = -1, selected_server_ = -1;
     std::vector<std::future<ServerInfo>> pings_;

@@ -60,8 +60,9 @@ void App::postgame() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(ren_, &w, &h);
     const float W = float(w), H = float(h);
-    const bool won = net_.winner == net_.my_team;
-    const std::string title = won ? tr("VICTORY") : tr("DEFEAT");
+    const bool won = net_.winner == net_.my_team || net_.spectator;
+    const std::string title = net_.spectator ? std::format("{} {}", net_.winner == 0 ? tr("Fire Nation") : tr("Earth Nation"), tr("wins"))  // [U-584] watched
+                                             : won ? tr("VICTORY") : tr("DEFEAT");
     text(ren_, W / 2 - text_w(title, 4) / 2, 20, title, won ? Rgba{255, 220, 100} : Rgba{255, 90, 90}, 4);
     const float x = 30;
     float y = 80;
@@ -108,6 +109,7 @@ void App::postgame() {
     static constexpr const char* kKinds[] = {"Gold", "XP", "Gold lead", "Damage dealt", "Damage taken", "Healing", "CS"};
     for (int k = 0; k < 7; ++k)
         if (button(ren_, ui_, x + float(k) * 104, y, 100, 22, tr(kKinds[k]), graph_kind_ == k)) graph_kind_ = k;
+    if (button(ren_, ui_, x + 7 * 104 + 12, y, 150, 22, graph_teams_ ? tr("Whole teams") : tr("Each player"), graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
     if (!net_.timeline.empty() && gh > 60) {
         auto value = [&](const net::NetTimeline& q) -> std::int64_t {
             switch (graph_kind_) {
@@ -119,12 +121,20 @@ void App::postgame() {
                 default: return q.gold;
             }
         };
+        auto team_of = [&](std::uint32_t unit) {
+            const auto f = std::ranges::find_if(net_.final_stats, [&](const net::FinalRow& r) { return r.unit == unit; });
+            return f != net_.final_stats.end() ? int(f->team) : 1;
+        };
+        // one line per player (key = unit), or [U-585] per team (key = team: the sum of its players at each moment)
         std::int64_t maxv = 1, minv = 0, end_ms = 1;
-        std::map<std::uint32_t, std::vector<const net::NetTimeline*>> lines;
+        std::map<std::uint32_t, std::map<std::int32_t, std::int64_t>> lines;
         for (const net::NetTimeline& q : net_.timeline) {
-            lines[q.unit].push_back(&q);
+            lines[graph_teams_ ? std::uint32_t(team_of(q.unit)) : q.unit][q.ms] += value(q);
             end_ms = std::max<std::int64_t>(end_ms, q.ms);
         }
+        int my_side = net_.my_team;
+        for (const net::FinalRow& r : net_.final_stats)
+            if (r.unit == net_.my_unit) my_side = r.team;
         std::map<std::int32_t, std::int64_t> lead;  // Gold lead: Fire minus Earth, one line
         if (graph_kind_ == 2) {
             for (const net::NetTimeline& q : net_.timeline) {
@@ -134,7 +144,8 @@ void App::postgame() {
             for (const auto& [ms, v] : lead) maxv = std::max(maxv, std::abs(v));
             minv = -maxv;
         } else {
-            for (const net::NetTimeline& q : net_.timeline) maxv = std::max(maxv, value(q));
+            for (const auto& [key, pts] : lines)
+                for (const auto& [ms, v] : pts) maxv = std::max(maxv, v);
         }
         auto px = [&](std::int64_t ms) { return gx + gw * float(ms) / float(end_ms); };
         auto py = [&](std::int64_t v) { return gtop + gh - gh * float(v - minv) / float(std::max<std::int64_t>(1, maxv - minv)); };
@@ -148,24 +159,33 @@ void App::postgame() {
         const Rgba kFire = hex(0xD8622A), kEarth = hex(0x3F8FE0);  // (checked for colour blindness and on the dark surface)
         const float lx = gx + gw + 16;
         std::uint32_t hot = 0;
+        auto line_name = [&](std::uint32_t key) {
+            if (graph_teams_) return key == 0 ? tr("Fire Nation") : tr("Earth Nation");
+            const auto e = net_.roster.find(key);
+            return e != net_.roster.end() ? e->second.name : std::string("?");
+        };
         if (graph_kind_ != 2) {  // the legend: every name with its line's colour; pointing at one lifts its line
             float ly = gtop;
-            for (const net::FinalRow& r : net_.final_stats) {
-                const auto e = net_.roster.find(r.unit);
-                fill_rect(ren_, lx, ly + 3, 14, 3, r.team == 0 ? kFire : kEarth);
-                text(ren_, lx + 20, ly, fit_text(e != net_.roster.end() ? e->second.name : "?", 170), r.unit == net_.my_unit ? Rgba{255, 255, 255} : Rgba{190, 190, 200});
-                if (hover(ui_, lx, ly - 2, 190, 15)) hot = r.unit;
+            for (const auto& [key, pts] : lines) {
+                const bool mine = graph_teams_ ? int(key) == my_side : key == net_.my_unit;
+                fill_rect(ren_, lx, ly + 3, 14, 3, (graph_teams_ ? int(key) : team_of(key)) == 0 ? kFire : kEarth);
+                text(ren_, lx + 20, ly, fit_text(line_name(key), 170), mine ? Rgba{255, 255, 255} : Rgba{190, 190, 200});
+                if (hover(ui_, lx, ly - 2, 190, 15)) hot = key + 1;  // (+1: team 0 is a key too)
                 ly += 15;
             }
-            for (const auto& [unit, pts] : lines) {
-                const auto f = std::ranges::find_if(net_.final_stats, [&, u = unit](const net::FinalRow& r) { return r.unit == u; });
-                const bool mine = unit == net_.my_unit, lifted = unit == hot;
-                Rgba c = f != net_.final_stats.end() && f->team == 0 ? kFire : kEarth;
+            for (const auto& [key, pts] : lines) {
+                const bool mine = graph_teams_ ? int(key) == my_side : key == net_.my_unit, lifted = key + 1 == hot;
+                Rgba c = (graph_teams_ ? int(key) : team_of(key)) == 0 ? kFire : kEarth;
                 c = with_alpha(c, mine || lifted ? 255 : hot ? 60 : 150);
-                for (std::size_t i = 1; i < pts.size(); ++i) {
-                    const float x0 = px(pts[i - 1]->ms), y0 = py(value(*pts[i - 1])), x1 = px(pts[i]->ms), y1 = py(value(*pts[i]));
-                    line(ren_, x0, y0, x1, y1, c), line(ren_, x0, y0 + 1, x1, y1 + 1, c);
-                    if (mine || lifted) line(ren_, x0, y0 - 1, x1, y1 - 1, mixc(c, {255, 255, 255, 255}, 40));
+                std::int32_t pm = -1;
+                std::int64_t pv = 0;
+                for (const auto& [ms, v] : pts) {
+                    if (pm >= 0) {
+                        const float x0 = px(pm), y0 = py(pv), x1 = px(ms), y1 = py(v);
+                        line(ren_, x0, y0, x1, y1, c), line(ren_, x0, y0 + 1, x1, y1 + 1, c);
+                        if (mine || lifted) line(ren_, x0, y0 - 1, x1, y1 - 1, mixc(c, {255, 255, 255, 255}, 40));
+                    }
+                    pm = ms, pv = v;
                 }
             }
         } else {
@@ -190,12 +210,8 @@ void App::postgame() {
             if (graph_kind_ == 2) {
                 if (auto it = lead.find(std::int32_t(snap)); it != lead.end()) rows.push_back({0, std::format("{}", it->second)});
             } else {
-                for (const auto& [unit, pts] : lines)
-                    for (const net::NetTimeline* q : pts)
-                        if (q->ms == snap) {
-                            const auto e = net_.roster.find(unit);
-                            rows.push_back({value(*q), std::format("{:>7}  {}", value(*q), e != net_.roster.end() ? e->second.name : "?")});
-                        }
+                for (const auto& [key, pts] : lines)
+                    if (const auto q = pts.find(std::int32_t(snap)); q != pts.end()) rows.push_back({q->second, std::format("{:>7}  {}", q->second, line_name(key))});
                 std::ranges::sort(rows, std::greater<>{}, [](const auto& a) { return a.first; });
             }
             const float tw = 230, th = 18 + float(rows.size()) * 14;
