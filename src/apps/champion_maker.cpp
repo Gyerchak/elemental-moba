@@ -356,6 +356,13 @@ const std::vector<Page>& skill_pages() {
             Field{"pass_walls", "Passes through", FT::Mask, 0, 0, 0, "This projectile or dash is not stopped by these (its range goes through them)", [](const SkillDef& s) { return int(s.pass_walls); }, {"Stone walls", "Ice walls", "Metal walls", "Trees", "Barriers"}, {}, false},
             SI("phase_ms", "Walk through walls (ms)", phase_ms, 0, 10000, 100, "After the cast you walk through walls and trees (those in 'Dash goes over', else all) this long"),
             SI("wall_hit_pct", "Damage to walls %", wall_hit_pct, 0, 1000, 10, "Of the usual (0 = usual); area skills with it hit every wall piece they cover"),
+            SI("summon", "Summons", summon, 0, 8, 1, "Own minions at the aimed point (range 0: beside you): they follow you and attack what you attack"),
+            SI("summon_ms", "Summons live (ms)", summon_ms, 0, 60000, 500, ""),
+            SI("summon_hp", "Summon HP", summon_hp, 0, 5000, 10, "0 = Summon % of your HP"),
+            SI("summon_atk", "Summon attack", summon_atk, 0, 500, 1, "0 = Summon % of your attack"),
+            SI("summon_pct", "Summon %", summon_pct, 1, 200, 5, "Of your HP / attack / defence"),
+            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"}, {}, false},
+            SB("clone", "Clones of me", clone, "The summons are copies of you (your picture and name; enemies see a champion): a decoy"),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

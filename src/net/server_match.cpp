@@ -201,7 +201,7 @@ void Server::send_snapshot(Player& p) {
         if (u.alive && !W.visible_to(team, u)) continue;
         NetUnit n{};
         n.id = u.id;
-        n.kind = std::uint8_t(u.kind);
+        n.kind = std::uint8_t(u.clone ? UnitKind::Champion : u.kind);  // [U-614] a clone looks like a champion to everyone
         n.team = std::uint8_t(u.team);
         n.champ = u.champ;
         n.mtype = std::uint8_t(u.mtype);

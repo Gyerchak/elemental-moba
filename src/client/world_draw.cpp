@@ -461,6 +461,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
     switch (UnitKind(u.kind)) {
         case UnitKind::Champion: return Resources::champion_id(u.champ);
         case UnitKind::Minion: {
+            if (u.name_id > 0) return Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);  // [U-614] a summoned spirit / animal
             static const char* kM[] = {"minion_melee", "minion_ranged", "minion_siege", "minion_super"};
             return kM[std::min<int>(u.mtype, 3)];
         }

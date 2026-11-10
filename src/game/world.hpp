@@ -379,6 +379,9 @@ struct Unit {
     const SkillDef* held = nullptr;  // the thing I hold (SkillDef hold_ms) …
     std::uint8_t held_n = 0;         // … how many …
     std::int64_t held_until = 0;     // … until then
+    std::uint32_t master = 0;        // a summon or clone of this unit (SkillDef summon) …
+    std::int64_t expire_ms = 0;      // … it vanishes then
+    bool clone = false;              // … a copy of its master (enemies see a champion)
     std::int64_t phase_until = 0;    // walks through terrain until then (SkillDef phase_ms) …
     std::uint8_t phase_layers = 0;   // … these collision layers
     std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
@@ -713,6 +716,9 @@ public:
     void step_barrier(Effect& b);                          // [U-614] SkillDef barrier: follow the owner, destroy what it blocks
     [[nodiscard]] bool barrier_blocks(const Effect& b, const Effect& f) const;
     void hit_walls_in(Effect& e, const Shape& sh);         // [U-614] an area skill with wall_hit_pct hits the wall cells it covers
+    void summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms);  // [U-614] units: x, y
+    void step_summon(Unit& s);
+    std::vector<Unit> units_pending_;  // [U-614] made while the units step: added after it
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]

@@ -389,6 +389,14 @@ struct SkillDef {
     std::uint8_t pass_walls = 0;
     std::int32_t phase_ms = 0;   // a state: after the cast I walk through walls and trees (those in dash_terrain, else all) this long
     std::int16_t wall_hit_pct = 0;  // damage to walls: this % of the usual (0 = usual); area skills with it hit the wall cells they cover
+    // summons: `summon` own minions (spirits, animals) at the aimed point (range 0: beside me) for summon_ms: they follow me,
+    // attack what I attack (else the nearest enemy close to me) and vanish when the time ends or I die. summon_hp / summon_atk:
+    // their HP / attack (0 = summon_pct % of mine); summon_look: 0 a minion of my team, 1 … 13 a spirit / animal look (the
+    // monster names). clone: they are copies of me (my picture, name, attack range; enemies see a champion) — a decoy
+    std::uint8_t summon = 0, summon_look = 0;
+    std::int32_t summon_ms = 0, summon_hp = 0, summon_atk = 0;
+    std::int16_t summon_pct = 40;
+    bool clone = false;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

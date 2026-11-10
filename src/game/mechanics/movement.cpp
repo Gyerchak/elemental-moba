@@ -389,7 +389,7 @@ void World::step_units() {
         if (step_carried(u)) continue;  // [U-614]
         if (!u.st.driven())  // [U-472][U-524] a feared, charmed … unit only does that (below)
         switch (u.kind) {
-            case UnitKind::Minion: step_minion(u); break;
+            case UnitKind::Minion: u.master ? step_summon(u) : step_minion(u); break;  // [U-614]
             case UnitKind::Turret:
             case UnitKind::Nexus: step_turret(u); break;
             case UnitKind::Monster:

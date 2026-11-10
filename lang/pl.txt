@@ -3586,3 +3586,19 @@ Hold up a stone shield in front of you for 4 s: it stops enemy projectiles and a
 Wind Barrier: a wall of wind across your aim for 4 s; enemy projectiles and autoattacks die in it, everyone walks through=Bariera Wiatru: ściana wiatru w poprzek celu na 4 s; wrogie pociski i ataki podstawowe w niej giną, każdy przez nią przechodzi
 For 3 s you walk through walls and trees, a little faster=Przez 3 s przechodzisz przez ściany i drzewa, trochę szybciej
 A slam that hits walls four times as hard and breaks every wall piece it covers=Uderzenie, które bije ściany cztery razy mocniej i kruszy każdy kawałek ściany, który pokrywa
+Summons=Przywołańcy
+Own minions at the aimed point (range 0: beside you): they follow you and attack what you attack=Własne sługi w miejscu celu (zasięg 0: obok ciebie): idą za tobą i atakują to, co ty
+Summons live (ms)=Przywołańcy żyją (ms)
+Summon HP=PŻ przywołańca
+0 = Summon % of your HP=0 = Przywołaniec % twoich PŻ
+Summon attack=Atak przywołańca
+Summon %=Przywołaniec %
+Of your HP / attack / defence=Twoich PŻ / ataku / obrony
+Summon look=Wygląd przywołańca
+A minion of your team, or a spirit / animal=Sługa twojej drużyny albo duch / zwierzę
+Clones of me=Moje klony
+The summons are copies of you (your picture and name; enemies see a champion): a decoy=Przywołańcy są twoimi kopiami (twój wygląd i imię; wrogowie widzą bohatera): przynęta
+Makes {} copies of you for {} s (a decoy)=Tworzy {} twoich kopii na {} s (przynęta)
+Summons {} helpers for {} s: they follow you and attack what you attack=Przywołuje {} pomocników na {} s: idą za tobą i atakują to, co ty
+Calls two spirit wolves beside you for 12 s: they follow you and bite what you attack=Wzywa obok ciebie dwa duchowe wilki na 12 s: idą za tobą i gryzą to, co atakujesz
+You vanish for 1 s and leave a copy of yourself that fights for 6 s (enemies see a champion)=Znikasz na 1 s i zostawiasz swoją kopię, która walczy przez 6 s (wrogowie widzą bohatera)

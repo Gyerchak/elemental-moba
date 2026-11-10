@@ -711,6 +711,10 @@ void World::on_kill(Unit* killer, Unit& dead) {
             break;
         }
         case UnitKind::Minion: {
+            if (dead.master) {  // [U-614] a summon or a clone gives nothing
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
             static constexpr std::int32_t kGold[] = {21, 14, 60, 60}, kXp[] = {60, 30, 93, 97};
             const auto t = std::size_t(dead.mtype);
             if (k && k->team == dead.team) {  // [U-416] a deny (Dota-like): no gold; the enemies nearby get half the XP

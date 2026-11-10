@@ -1102,6 +1102,8 @@ void World::step() {
         index.clear();
         for (std::size_t i = 0; i < units.size(); ++i) index[units[i].id] = i;
     }
+    for (Unit& p : units_pending_) spawn_unit(std::move(p));  // [U-614] summons
+    units_pending_.clear();
     std::erase_if(waves, [&](const WaveOut& w) { return now_ms - w.ms > 2'000; });
     std::erase_if(hits, [&](const HitEvent& h) { return now_ms - h.ms > 1'000; });
     std::erase_if(wall_breaks, [&](const WallBreak& b) { return now_ms - b.ms > 1'000; });

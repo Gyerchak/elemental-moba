@@ -337,6 +337,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         spawn_fx(b);
         if (kind == SkillKind::Wall) return;
     }
+    if (d.summon > 0 && d.summon_ms > 0)  // [U-614] own minions (spirits, animals) or clones
+        summon(u, d, r.range > 0 ? px : u.ux(), r.range > 0 ? py : u.uy(), std::int32_t(std::int64_t(d.summon_ms) * r.dur_pct / 100));
     if (d.trail_ms > 0) {  // [U-614] a trail: pieces of this skill's field on my way for dur_ms (a Field skill is only the trail)
         Effect p = e;
         p.kind = FxKind::Field, p.vx = p.vy = 0, p.travel_left = 0;

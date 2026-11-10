@@ -264,6 +264,14 @@ const std::vector<SkillDef>& skill_templates() {
         add("@wall_breaker", "A slam that hits walls four times as hard and breaks every wall piece it covers", [](SkillDef& s) {  // [U-614]
             s.kind = SkillKind::Burst, s.sub = SubElement::Earth, s.range = 600, s.radius = 160, s.delay_ms = 300, s.wall_hit_pct = 400, s.cd_ms = 10'000;
         });
+        add("@spirit_wolves", "Calls two spirit wolves beside you for 12 s: they follow you and bite what you attack", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 250, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 30'000, s.summon = 2,
+            s.summon_ms = 12'000, s.summon_look = 1, s.summon_pct = 30, s.arcane = true;
+        });
+        add("@decoy", "You vanish for 1 s and leave a copy of yourself that fights for 6 s (enemies see a champion)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 1'000, s.cc_val = 20, s.cd_ms = 20'000, s.summon = 1,
+            s.summon_ms = 6'000, s.clone = true, s.summon_pct = 50, s.self_cc = StatusKind::Invisible, s.self_cc_ms = 1'000, s.arcane = true;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -822,6 +830,13 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "pass_walls") ok = num(sk.pass_walls, 0, 31);
             else if (f == "phase_ms") ok = num(sk.phase_ms, 0, 30'000);
             else if (f == "wall_hit_pct") ok = num(sk.wall_hit_pct, 0, 2'000);
+            else if (f == "summon") ok = num(sk.summon, 0, 8);
+            else if (f == "summon_look") ok = num(sk.summon_look, 0, 13);
+            else if (f == "summon_ms") ok = num(sk.summon_ms, 0, 120'000);
+            else if (f == "summon_hp") ok = num(sk.summon_hp, 0, 100'000);
+            else if (f == "summon_atk") ok = num(sk.summon_atk, 0, 10'000);
+            else if (f == "summon_pct") ok = num(sk.summon_pct, 1, 200);
+            else if (f == "clone") ok = num(sk.clone, 0, 1);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
