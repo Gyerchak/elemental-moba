@@ -47,12 +47,6 @@ class Pen:
             x, y = x * s + 50 + dx, y * s + 50 + dy
         return x * N / 100, y * N / 100
 
-    def scale(self):
-        s = 1.0
-        for t in self.tf:
-            s *= t[2]
-        return s
-
     def poly(self, pts, v=255):
         self.d.polygon([self.map(p) for p in pts], fill=v)
 
@@ -98,11 +92,6 @@ def ellipse_pts(c, rx, ry, rot=0.0, n=48):
         x, y = rx * math.cos(t), ry * math.sin(t)
         out.append((c[0] + x * math.cos(a) - y * math.sin(a), c[1] + x * math.sin(a) + y * math.cos(a)))
     return out
-
-
-def rot_pts(pts, deg, c=(50, 50)):
-    a = math.radians(deg)
-    return [(c[0] + (x - c[0]) * math.cos(a) - (y - c[1]) * math.sin(a), c[1] + (x - c[0]) * math.sin(a) + (y - c[1]) * math.cos(a)) for x, y in pts]
 
 
 def bez(p0, p1, p2, n=16):
