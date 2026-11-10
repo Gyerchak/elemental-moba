@@ -528,6 +528,73 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
         });
+        // [U-614] Dota-like / Smite-like sections (worker dota); each works only where its section is allowed
+        add("@steal_last", "Dota-like: a bolt; the enemy champion it hits loses nothing, but you get its last cast skill on T (or Y) for 60 s", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.range = 800, s.width = 70, s.speed = 2'000, s.dmg = 40, s.dmg_rank = 20, s.cd_ms = 20'000, s.ultimate = true,
+            s.arcane = true, s.steal = 1, s.steal_ms = 60'000;
+        });
+        add("@steal_pick", "Dota-like: a bolt; then press the key of the hit champion's skill you want (not its ultimate) within 3 s: it is yours for 45 s", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.range = 800, s.width = 70, s.speed = 2'000, s.dmg = 40, s.dmg_rank = 20, s.cd_ms = 24'000, s.arcane = true,
+            s.steal = 2, s.steal_ms = 45'000;
+        });
+        add("@steal_ultimate", "A bolt; then press the key of any skill of the hit champion, its ultimate too, within 3 s: you keep it until your next steal", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'800, s.dmg = 60, s.dmg_rank = 40, s.cd_ms = 60'000, s.ultimate = true,
+            s.arcane = true, s.steal = 3;
+        });
+        add("@chaos_bolt", "Dota-like: a bolt whose damage rolls 50 … 200 %; a weak roll stuns longer (1 … 4 s)", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.range = 750, s.width = 80, s.speed = 1'400, s.dmg = 100, s.dmg_rank = 50, s.cc = StatusKind::Stun, s.cc_ms = 2'000,
+            s.cd_ms = 12'000, s.arcane = true, s.roll_lo = 50, s.roll_hi = 200, s.roll_cc = 2;
+        });
+        add("@wild_magic", "Dota-like: a blast with one random effect each cast: a stun, a slow, a push or double damage", [&](SkillDef& s) {
+            s.kind = SkillKind::Burst, s.range = 700, s.radius = 220, s.delay_ms = 300, s.cc_ms = 1'500, s.cd_ms = 10'000, s.arcane = true;
+            s.conds[0] = row(If::Random, 1, Do::Cc, int(StatusKind::Stun)), s.conds[1] = row(If::Random, 1, Do::Cc, int(StatusKind::Slow) | 50 << 8);
+            s.conds[2] = row(If::Random, 1, Do::Knock, 300), s.conds[3] = row(If::Random, 1, Do::Damage, 100);
+        });
+        add("@multicast", "Dota-like passive: each of your skills has a 30 % chance to be cast again (rolled again, up to 3 more)", [](SkillDef& s) {
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.multicast_pct = 30, s.multicast_max = 3;
+        });
+        add("@spell_immunity", "Dota-like: 8 s immune to magic damage, enemy debuffs and enemy targeted skills; each cast lasts 1 s less (at least 4 s)", [](SkillDef& s) {
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 1, s.cc_val = 0, s.cd_ms = 70'000, s.immune_ms = 8'000,
+            s.immune_less_ms = 1'000, s.immune_min_ms = 4'000;
+        });
+        add("@skill_ward", "For 4 s you take 40 % less damage from skills", [](SkillDef& s) {
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.cd_ms = 20'000, s.self_cc = StatusKind::DamageReduction,
+            s.self_cc_ms = 4'000, s.self_cc_val = 40, s.cc_groups = kDrSkill;
+        });
+        add("@break_strike", "A strike that switches off the target's passives for 4 s", [](SkillDef& s) {
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 300, s.width = 120, s.melee = true, s.cc = StatusKind::Break, s.cc_ms = 4'000, s.cd_ms = 14'000;
+        });
+        add("@ride_ally", "League- and Dota-like: you ride inside the ally nearest the point (nobody can hit you, you move with them, you can cast) and heal them; cast again to jump off", [](SkillDef& s) {
+            s.kind = SkillKind::Heal, s.ally = true, s.range = 600, s.radius = 120, s.dmg = 40, s.dmg_rank = 20, s.ep = 20, s.ad = 0, s.cast_ms = 0,
+            s.cd_ms = 10'000, s.attach = 1, s.attach_share = 0, s.arcane = true;
+        });
+        add("@tether", "League- and Dota-like: a tether to the ally nearest the point for 12 s: you follow them, half of your healing goes to them too", [](SkillDef& s) {
+            s.kind = SkillKind::Haste, s.ally = true, s.range = 700, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 12'000, s.cc_val = 15,
+            s.cd_ms = 14'000, s.attach = 2, s.attach_range = 500, s.attach_share = 50, s.arcane = true;
+        });
+        add("@war_aura", "Dota-like passive: you and your allies within 900 get +10 attack and +10 % attack speed", [](SkillDef& s) {
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.aura = 900;
+            s.learned[0] = {StatKey::Attack, 1'000, 500}, s.learned[1] = {StatKey::AttackSpeed, 1'000, 500};
+        });
+        add("@mana_burn", "Dota-like: burns 80 mana of the target and deals the burned mana as damage", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.targeted = true, s.range = 650, s.width = 60, s.speed = 1'800, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 14'000,
+            s.arcane = true, s.mana_burn = 80, s.mana_burn_pct = 100;
+        });
+        add("@mirror_images", "Two copies of you for 18 s with 30 % of your attack, health and defence (illusions)", [](SkillDef& s) {
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 500, s.cc_val = 10, s.cd_ms = 30'000, s.summon = 2,
+            s.summon_ms = 18'000, s.clone = true, s.summon_pct = 30, s.arcane = true;
+        });
+        add("@watcher", "Dota- and Smite-like: places a hidden watcher at the point for 90 s: it sees 1 000 around (true sight shows it)", [](SkillDef& s) {
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 500, s.radius = 1'000, s.cast_ms = 0, s.dur_ms = 1, s.cd_ms = 45'000,
+            s.summon = 1, s.summon_ms = 90'000, s.ward = true;
+        });
+        add("@leap", "Smite-like: a leap to a point over walls and units; it lands with a blast", [](SkillDef& s) {
+            s.kind = SkillKind::Dash, s.range = 650, s.width = 200, s.speed = 1'600, s.cast_ms = 0, s.cd_ms = 14'000, s.pass_units = true, s.dash_terrain = 1 | 2 | 4,
+            s.cc = StatusKind::Slow, s.cc_ms = 1'000, s.cc_val = 30;
+        });
+        add("@global_strike", "Smite-like: a strike that falls anywhere on the map after 1.5 s", [](SkillDef& s) {
+            s.kind = SkillKind::Burst, s.range = 30'000, s.radius = 260, s.delay_ms = 1'500, s.dmg = 200, s.dmg_rank = 100, s.cd_ms = 100'000, s.ultimate = true;
+        });
         return v;
     }();
     return t;
@@ -810,6 +877,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "range_add") ad.range_add = std::int16_t(std::clamp(x, -1000, 2000));
             else if (f == "range_pct") ad.range_pct = std::int16_t(std::clamp(x, -90, 500));
             else if (f == "ammo") ad.ammo = std::uint8_t(std::clamp(x, 0, 200));
+            else if (f.size() == 5 && f.starts_with("prog") && f[4] >= '1' && f[4] <= '4') ad.prog[std::size_t(f[4] - '1')] = std::int16_t(std::clamp(x, 0, 1000));  // [U-614] Smite-like
+            else if (f == "prog_reset_ms") ad.prog_reset_ms = std::int16_t(std::clamp(x, 0, 10'000));
             else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' &&
                    (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order")) {
@@ -1249,6 +1318,25 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "revive") ok = num(sk.revive, 0, 2);
             else if (f == "revive_ms") ok = num(sk.revive_ms, 0, 30'000);
             else if (f == "revive_hp_pct") ok = num(sk.revive_hp_pct, 1, 100);
+            // [U-614] Dota-like / Smite-like sections (worker dota)
+            else if (f == "steal") ok = num(sk.steal, 0, 3);
+            else if (f == "steal_to") ok = num(sk.steal_to, 0, 8);
+            else if (f == "steal_ms") ok = num(sk.steal_ms, 0, 600'000);
+            else if (f == "roll_lo") ok = num(sk.roll_lo, 0, 1'000);
+            else if (f == "roll_hi") ok = num(sk.roll_hi, 0, 1'000);
+            else if (f == "roll_cc") ok = num(sk.roll_cc, 0, 2);
+            else if (f == "multicast_pct") ok = num(sk.multicast_pct, 0, 100);
+            else if (f == "multicast_max") ok = num(sk.multicast_max, 0, 5);
+            else if (f == "immune_ms") ok = num(sk.immune_ms, 0, 30'000);
+            else if (f == "immune_less_ms") ok = num(sk.immune_less_ms, 0, 30'000);
+            else if (f == "immune_min_ms") ok = num(sk.immune_min_ms, 0, 30'000);
+            else if (f == "attach") ok = num(sk.attach, 0, 2);
+            else if (f == "attach_range") ok = num(sk.attach_range, 100, 3'000);
+            else if (f == "attach_share") ok = num(sk.attach_share, 0, 100);
+            else if (f == "aura") ok = num(sk.aura, 0, 3'000);
+            else if (f == "mana_burn") ok = num(sk.mana_burn, 0, 5'000);
+            else if (f == "mana_burn_pct") ok = num(sk.mana_burn_pct, 0, 1'000);
+            else if (f == "ward") { std::int32_t b = 0; ok = num(b, 0, 1); sk.ward = b != 0; }
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);

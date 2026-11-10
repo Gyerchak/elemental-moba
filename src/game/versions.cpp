@@ -206,7 +206,8 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
 // ---------------------------------------------------------------- [U-535] own items
 //   item.<name>.<key> = value    a name not there yet makes a new item (at the end of the table).
 //   keys: cost; every number of ItemDef below (points as in the shop: 25 = +25); group = None / Boots / ElementWard / Special;
-//   limit = Many / One / OnePerGroup; from = part, part, part; unique, ghost, classic_only, removed = 0 / 1;
+//   limit = Many / One / OnePerGroup; from = part, part, part; unique, ghost, classic_only, removed, consumed = 0 / 1;
+//   [U-614] aura = a range (its other stats go to allies around too), mech = a kMechs name (sold only where it is allowed);
 //   any other stat by its name (kStatKeyNames), pct_<stat> for "+x % of it".
 namespace {
 struct ItemNumber { const char* key; std::int32_t ItemDef::*field; int scale; };
@@ -262,10 +263,18 @@ std::string item_line(const std::string& name, const std::string& key, const std
         return std::format("limit '{}': Many / One / OnePerGroup", v);
     }
     if (key == "active") {
-        constexpr const char* n[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow"};
-        for (int i = 0; i < 5; ++i)
+        constexpr const char* n[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal"};  // ([U-614])
+        for (int i = 0; i < int(std::size(n)); ++i)
             if (v == n[i]) return d.active = ItemActive(i), std::string();
-        return std::format("active '{}': None / LotusTile / SpiritFlask / Falcon / Shadow", v);
+        return std::format("active '{}': None / LotusTile / SpiritFlask / Falcon / Shadow / SpellImmunity / Ward / SentryWard / Cleanse / Sprint / Reveal", v);
+    }
+    if (key == "consumed") return flag(d.consumed), std::string();  // [U-614] used up by its active
+    if (key == "aura") return d.aura = std::int16_t(std::clamp(std::atoi(v.c_str()), 0, 3'000)), std::string();  // [U-614] its other stats for allies around
+    if (key == "mech") {  // [U-614] sold only where this mechanic is allowed (a kMechs name; none = always)
+        if (v.empty() || v == "none") return d.mech = 255, std::string();
+        for (std::size_t i = 0; i < std::size(kMechs); ++i)
+            if (v == kMechs[i].key) return d.mech = std::uint8_t(i), std::string();
+        return std::format("mech '{}': a mechanic name (e.g. wards, relics, auras)", v);
     }
     if (key == "from") {
         d.from = {};

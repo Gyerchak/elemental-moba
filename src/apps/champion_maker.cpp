@@ -471,6 +471,30 @@ const std::vector<Page>& skill_pages() {
             SB("cuts_bushes", "Cuts bushes", cuts_bushes, "Its hitbox cuts the bushes it touches (they grow back)"),
             Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
         }},
+        {"Dota & Smite", {  // [U-614] Dota-like / Smite-like sections (worker dota): each works only where its section is allowed
+            Field{"steal", "Skill stealing", FT::Enum, 0, 0, 0, "A hit on an enemy champion takes one of its skills onto one of your keys (the rank of this skill)",
+                  [](const SkillDef& s) { return int(s.steal); }, {"No", "Its last cast skill", "Press a key: not its ultimate", "Press a key: its ultimate too"}, {}, false},
+            Field{"steal_to", "Stolen skill goes to", FT::Enum, 0, 0, 0, "Auto: T, else Y when it has no skill of its own, else this key",
+                  [](const SkillDef& s) { return int(s.steal_to); }, {"Auto", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
+            SI("steal_ms", "Stolen skill lasts (ms)", steal_ms, 0, 300000, 1000, "0 = until your next steal"),
+            SI("roll_lo", "Random damage: from %", roll_lo, 0, 500, 5, "Each cast rolls its damage between these two (both 0 = no roll)"),
+            SI("roll_hi", "Random damage: to %", roll_hi, 0, 500, 5, ""),
+            Field{"roll_cc", "Random: crowd-control time", FT::Enum, 0, 0, 0, "Random effects: condition rows 'random' (Conditions page), one is rolled each cast",
+                  [](const SkillDef& s) { return int(s.roll_cc); }, {"Not rolled", "Rolls with the damage", "The other way (weak = longer)"}, {}, false},
+            SI("multicast_pct", "Multicast chance %", multicast_pct, 0, 100, 1, "The cast comes once more (rolled again for each). On a passive: for every skill"),
+            SI("multicast_max", "Multicast: at most more", multicast_max, 0, 5, 1, "0 = 3"),
+            SI("immune_ms", "Spell immunity (ms)", immune_ms, 0, 15000, 250, "Immune to magic damage, enemy debuffs and enemy targeted skills"),
+            SI("immune_less_ms", "Spell immunity: shorter each cast (ms)", immune_less_ms, 0, 5000, 250, ""),
+            SI("immune_min_ms", "Spell immunity: at least (ms)", immune_min_ms, 0, 15000, 250, ""),
+            Field{"attach", "Attach to an ally", FT::Enum, 0, 0, 0, "The ally nearest the point; cast again to end it (also League-like)",
+                  [](const SkillDef& s) { return int(s.attach); }, {"No", "Ride inside them", "A tether"}, {}, false},
+            SI("attach_range", "Tether length", attach_range, 100, 2000, 10, "Farther: you are pulled after them; twice as far: it breaks"),
+            SI("attach_share", "Attached: healing shared %", attach_share, 0, 100, 5, "Of all the healing you get, they get this % too"),
+            SI("aura", "Aura range", aura, 0, 2000, 10, "Its stats while learned (Ranks & passive) also go to allied champions this close"),
+            SI("mana_burn", "Mana burn", mana_burn, 0, 1000, 5, "A hit burns this much of the target's mana"),
+            SI("mana_burn_pct", "Mana burn: damage %", mana_burn_pct, 0, 300, 5, "Of the burned mana, dealt as damage"),
+            SB("ward", "Summons are watchers", ward, "Its summons stand still, never attack, are hidden from enemies and see Radius around (Detection: true sight radius > 0: they see invisible enemies too)"),
+        }},
     };
     return pages;
 }
@@ -1659,6 +1683,10 @@ void Maker::tab_champion(float x, float& y, float w) {
         as(pre + "range_add", "Range + flat", a.range_add, -300, 1000);
         as(pre + "range_pct", "Range + %", a.range_pct, -90, 300);
         as(pre + "ammo", "Ammo", a.ammo, 0, 100, "Shots in this mode; empty: the next mode comes (0 = no ammo)");
+        for (int k = 0; k < 4; ++k)  // [U-614] Smite-like autoattack progression
+            as(pre + "prog" + char('1' + k), k == 0 ? "Progression: autoattack 1 %" : k == 1 ? "Progression: autoattack 2 %" : k == 2 ? "Progression: autoattack 3 %" : "Progression: autoattack 4 %",
+               a.prog[std::size_t(k)], 0, 500, k == 0 ? "Smite-like: each autoattack in a row deals its % (0 = the chain starts again there; all 0 = none)" : "");
+        as(pre + "prog_reset_ms", "Progression resets after (ms)", a.prog_reset_ms, 0, 10000);
     }
     py += 8;
     {   // [U-614] the second form: size, look, stats

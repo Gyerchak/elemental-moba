@@ -831,6 +831,9 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 }
 
 [[nodiscard]] std::span<const ChampionDef> champions();
+// [U-614] a skill as a number and back (a stolen skill on the wire): Q options, specials, then each champion's own skills; −1 / nullptr = none
+[[nodiscard]] int skill_ref(const SkillDef* d);
+[[nodiscard]] const SkillDef* skill_by_ref(int ref);
 
 // [U-11][U-183] Q options of every element in one table (index = "Q id").
 [[nodiscard]] std::span<const SkillDef> q_options();

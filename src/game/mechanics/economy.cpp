@@ -78,6 +78,9 @@ void World::level_up(Unit& u, Slot s) {
     --u.skill_points;
 }
 
+static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
+              kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics));  // [U-614]
+
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.active != ItemActive::None || d.scepter || d.true_sight) return true;
     Stats z;

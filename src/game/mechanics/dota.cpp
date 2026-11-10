@@ -178,6 +178,32 @@ namespace em {
 
 bool World::keystone_on(const Unit& u, KeystoneId k) const { return has_keystone(u.loadout, k) && !u.st.has(StatusKind::Break); }
 
+namespace {
+// every skill a champion can have, in one fixed order (f returns true to stop)
+template <class F> void each_skill(F&& f) {
+    int i = 0;
+    for (const SkillDef& s : q_options())
+        if (f(&s, i++)) return;
+    for (const SkillDef& s : specials())
+        if (f(&s, i++)) return;
+    for (const ChampionDef& c : champions()) {
+        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3],
+                                  &c.combos[0].skill, &c.combos[1].skill, &c.combos[2].skill})
+            if (f(s, i++)) return;
+    }
+}
+}  // namespace
+int skill_ref(const SkillDef* d) {
+    int ref = -1;
+    each_skill([&](const SkillDef* s, int i) { return s == d ? (ref = i, true) : false; });
+    return ref;
+}
+const SkillDef* skill_by_ref(int ref) {
+    const SkillDef* out = nullptr;
+    each_skill([&](const SkillDef* s, int i) { return i == ref ? (out = s, true) : false; });
+    return out;
+}
+
 // ---------------------------------------------------------------- skill stealing (Rubick-like; a Sylas-like ultimate steal
 // is the same with steal 3 on the ultimate)
 namespace {
@@ -203,11 +229,10 @@ void World::dota_steal(Unit& u, Unit& from, const SkillDef* skill, const SkillDe
     const std::size_t own = slot_of(u, &by);
     if (own >= u.skill.size()) return;
     const std::size_t k = steal_key(u, by, own);
-    u.steal_keep = u.skill[k], u.steal_keep_rank = u.ab[k].rank;
+    u.steal_keep = u.skill[k], u.steal_keep_rank = u.ab[k].rank, u.steal_keep_cd = u.ab[k].cd_end_ms;
     u.skill[k] = skill;
-    u.ab[k].rank = std::max<std::uint8_t>(1, u.ab[own].rank);  // the stealer's rank …
-    u.ab[k].mc = {}, u.ab[k].charges_used = 0;                   // … and the key's own cooldown
-    if (k != own) u.ab[k].cd_end_ms = std::min(u.ab[k].cd_end_ms, now_ms);
+    u.ab[k].rank = std::max<std::uint8_t>(1, u.ab[own].rank);  // the stealer's rank; ready at once, then the key's cooldown rules
+    u.ab[k].mc = {}, u.ab[k].charges_used = 0, u.ab[k].cd_end_ms = now_ms;
     u.steal_slot = std::uint8_t(k), u.steal_until = by.steal_ms > 0 ? now_ms + by.steal_ms : 0;
     u.steal_pick_until = 0, u.steal_from = 0;
     add_feed(std::format("{} steals {} from {}", u.name, skill->name, from.name));
@@ -219,7 +244,7 @@ void World::dota_steal_end(Unit& u) {
     const std::size_t k = u.steal_slot;
     if (u.casting && u.cast.slot == k) u.casting = false, u.windup_end_ms = 0;
     if (u.mc_left && u.mc_slot == k) u.mc_left = 0;
-    u.skill[k] = u.steal_keep, u.ab[k].rank = u.steal_keep_rank, u.ab[k].mc = {};
+    u.skill[k] = u.steal_keep, u.ab[k].rank = u.steal_keep_rank, u.ab[k].mc = {}, u.ab[k].cd_end_ms = u.steal_keep_cd;  // (its own cooldown ran on)
     u.steal_slot = 0, u.steal_until = 0, u.steal_keep = nullptr;
     recompute_stats(u);
 }
@@ -257,7 +282,7 @@ bool World::dota_on_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t x, 
                 dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(range + 100) * (range + 100))
                 if (const std::int64_t dd = dist2(o.ux(), o.uy(), x, y); !clicked && dd < bd) bd = dd, best = &o;
         if (!best) {
-            refuse(u, std::format("{}: no ally to attach to there", d.name));
+            refuse(u, "no ally to attach to there");
             a.cd_end_ms = now_ms + 1'000;
             return true;
         }

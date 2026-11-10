@@ -127,6 +127,18 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.for_range) L.push_back(stat_icon(StatIcon::AttackRange) + tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
     if (d.true_sight) L.push_back(std::format("{}{} {}", stat_icon(StatIcon::TrueSight), tr("True sight: sees invisible enemies within"), d.true_sight));
     if (d.active == ItemActive::Shadow) L.push_back(tr("Active: invisible for 10 s, +20% speed (attacking or casting ends it). Cooldown 25 s."));
+    // [U-614] worker dota: the Dota-like / Smite-like actives, auras, used-up items
+    const std::string cd = d.active_cd_ms > 1'000 ? " " + trf("Cooldown {} s.", d.active_cd_ms / 1'000) : std::string();
+    if (d.active == ItemActive::SpellImmunity)
+        L.push_back(tr("Active: immune to magic damage, enemy debuffs and enemy targeted skills for 10 s; 1 s shorter each use (at least 5 s).") + cd);
+    if (d.active == ItemActive::Ward) L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: places a hidden watcher (within 600) that sees 1400 around for 6 min."));
+    if (d.active == ItemActive::SentryWard)
+        L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: places a hidden watcher (within 600) that sees invisible enemies within 900 for 7 min."));
+    if (d.active == ItemActive::Reveal) L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: invisible enemies within 1050 are shown for 12 s."));
+    if (d.active == ItemActive::Cleanse) L.push_back(tr("Active: removes every crowd control, then none can land for 2 s.") + cd);
+    if (d.active == ItemActive::Sprint) L.push_back(stat_icon(StatKey::MoveSpeed) + tr("Active: +40% move speed for 5 s.") + cd);
+    if (d.consumed) L.push_back(tr("Used up when used."));
+    if (d.aura) L.push_back(trf("Aura: its other stats also go to allied champions within {}.", d.aura));
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));
     if (!d.mod.empty()) L.push_back(std::format("{} '{}'", tr("Mod item: only in game versions with the mod"), d.mod));
     if (d.limit == BuyLimit::One || d.unique) L.push_back(tr("Limit: only one."));

@@ -6,6 +6,7 @@
 #include "client/net_client.hpp"
 #include "client/settings.hpp"
 #include "core/items.hpp"
+#include "core/modifiers.hpp"
 #include "game/content.hpp"
 
 namespace em {
@@ -24,6 +25,9 @@ namespace {
 // the skill in a slot (Q … Y) — the same rules as GameView::skill_of
 const SkillDef* skill_in(const NetClient& net, const ChampionDef& d, int slot) {
     const RosterEntry& e = net.roster.at(net.my_unit);
+    for (int i = 0; i < net.cur.me.nstatus && i < int(std::size(net.cur.me.status)); ++i)  // [U-614] a stolen skill on this key
+        if (const auto& st = net.cur.me.status[i]; st.kind == kModWireBase + std::uint8_t(ModKind::StolenSkill) && (st.value & 15) == slot)
+            if (const SkillDef* s = skill_by_ref(st.value >> 4)) return s;
     if (slot >= 1 && slot <= 4)  // [U-296] awakened non-benders
         for (const LocalAnnounce& la : net.announces)
             if (la.a.kind == std::uint8_t(AnnounceKind::Awakened) && la.a.a == net.my_unit)

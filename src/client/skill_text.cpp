@@ -87,6 +87,10 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::OverGround: when = tr("it goes over your marked ground"); break;
         case CondIf::InField: when = tr("the target is inside your field"); break;
         case CondIf::Alone: when = tr("the skill reaches only this one enemy"); break;  // [U-614]
+        case CondIf::Random:  // [U-614] Dota-like random effects
+            if (!allows(Mech::RandomRolls)) return {};
+            when = trf("the random roll picks it (weight {})", std::max(1, v));
+            break;
         default: return {};
     }
     const int a = c.amount;
@@ -215,6 +219,14 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
         if (a.land_ms) t += std::format(" {} {:.1f} s", tr("lands after"), a.land_ms / 1000.0);
         if (a.range_add || a.range_pct) t += std::format(" {}{} {:+} / {:+}%", stat_icon(StatIcon::AttackRange), tr("range"), a.range_add, a.range_pct);  // ([U-626])
         if (a.ammo) t += std::format(" {} {}", tr("ammo"), a.ammo);
+        if (a.prog[0] > 0 && allows(Mech::AttackProgression)) {  // [U-614] Smite-like progression: 100 / 100 / 200 %
+            std::string chain;
+            for (const std::int16_t p : a.prog) {
+                if (p <= 0) break;
+                chain += (chain.empty() ? "" : " / ") + std::to_string(p);
+            }
+            t += std::format(" {} {}%", tr("progression"), chain);
+        }
         if (!t.empty() || c.modes > 1) L.push_back(c.modes > 1 ? std::format("{} {} {}:{}", tr("Autoattack"), tr("mode"), m + 1, t) : tr("Autoattack") + ":" + t);
     }
     L.push_back(std::format("{}: {}   {}: {}", tr("Class"), tr(role_name(c.role)), tr("Scales with"), c.mage ? tr("elemental power") : tr("attack")));

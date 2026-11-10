@@ -660,6 +660,14 @@ void Server::send_snapshot(Player& p) {
             extra(ModKind::DangerZone, W.now_ms + 1'000'000, o.high_pct);
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].own.at_full == 1 && me->res_max > 0 && me->res >= me->res_max)
         extra(ModKind::SkillEmpowered, W.now_ms + 1'000'000, 1);  // a full own bar: the next skill
+    // [U-614] worker dota: a stolen skill (which and on which key), picking one, spell immunity, attached, an extra life, Smite CC immunity
+    if (const int ref = me->steal_slot ? skill_ref(me->skill[me->steal_slot]) : -1; ref >= 0 && ref < 2'000)
+        extra(ModKind::StolenSkill, me->steal_until ? me->steal_until : W.now_ms + 1'000'000, ref * 16 + me->steal_slot);
+    extra(ModKind::StealPick, me->steal_pick_until);
+    extra(ModKind::SpellImmune, me->immune_until);
+    if (me->attached_to) extra(ModKind::Attached, me->attach_until ? me->attach_until : W.now_ms + 1'000'000);
+    extra(ModKind::ExtraLife, me->aegis_until);
+    extra(ModKind::CcImmune, me->cc_immune_until);
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
