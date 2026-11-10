@@ -329,7 +329,15 @@ int App::run() {
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
             screen_ = Screen::Options, options_page_ = std::atoi(pg);
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options) && ++menu_frames_ == 20) {  // (a picture of the menu, then quit)
+        if (const char* st = SDL_getenv("EM_SETUP_TAB"); st && screen_ == Screen::Menu && menu_frames_ == 0) {  // [U-626] (a picture of a setup editor tab)
+            if (set_.setups.empty()) {  // (only in memory: a picture run holds its saves)
+                Loadout lo;
+                lo.keystone = 0, lo.tree = 0, lo.nodes = {0, 1, 0}, lo.runes = {0, 1, 2}, lo.classic[0] = {3, 3, 3, 0, 0}, lo.quints = {0, 2, -1};
+                set_.setups.push_back({"Test", lo});
+            }
+            back_ = Screen::Menu, go(Screen::Setups), setup_tab_ = std::atoi(st), setup_selected_ = 0;
+        }
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups) && ++menu_frames_ == 20) {  // (a picture of the menu, then quit)
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
                 SDL_DestroySurface(s);

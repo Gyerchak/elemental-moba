@@ -982,14 +982,20 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     if (!compact) {
         if (lo.tree >= 0) {
             const SpecTree& t = spec_trees()[std::size_t(lo.tree)];
-            std::string nodes;
+            std::string nodes;  // [U-626] the tree, its nodes and the shards with their icons
             for (std::size_t i = 0; i < 3; ++i)
-                if (lo.nodes[i] >= 0) nodes += (nodes.empty() ? "" : ", ") + std::string(t.tiers[i][std::size_t(lo.nodes[i])].name);
-            L.push_back({std::format("{}: {}{}", tr("Tree"), t.name, nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
+                if (lo.nodes[i] >= 0) {
+                    const SpecNode& n = t.tiers[i][std::size_t(lo.nodes[i])];
+                    nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + std::string(n.name);
+                }
+            L.push_back({std::format("{}: {}{}{}", tr("Tree"), loadout_icon("loadout", t.name, StatKey::Count), t.name, nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
         }
         std::string sh;
         for (std::size_t r = 0; r < 3; ++r)
-            if (lo.runes[r] >= 0) sh += (sh.empty() ? "" : ", ") + std::string(shards()[r][std::size_t(lo.runes[r])].name);
+            if (lo.runes[r] >= 0) {
+                const RuneDef& d = shards()[r][std::size_t(lo.runes[r])];
+                sh += (sh.empty() ? "" : ", ") + stat_icon(d.mod.key) + std::string(d.name);
+            }
         if (!sh.empty()) L.push_back({std::format("{}: {}", tr("Shards"), sh), {220, 220, 235}});
         if (const int mp = mastery_points(lo); mp > 0)
             L.push_back({std::format("{}: {} / {} / {}", tr("Masteries"), mastery_points_in_tree(lo, 0), mastery_points_in_tree(lo, 1), mastery_points_in_tree(lo, 2)), {220, 220, 235}});
@@ -999,12 +1005,12 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     for (std::size_t i = 0; i < gives.size() && (!compact || i < 6); ++i) L.push_back({"  " + gives[i], {170, 230, 170}});
     if (compact && gives.size() > 6) L.push_back({std::format("  +{} …", gives.size() - 6), {170, 230, 170}});
     // classic runes: one icon per kind, with how many
-    std::vector<std::pair<std::string, int>> pics;
+    std::vector<std::pair<std::string, int>> pics;  // [U-626] icon tag (its own picture, else its stat's) + how many
     for (std::size_t sec = 0; sec < std::size_t(kClassicSections); ++sec)
         for (std::size_t k = 0; k < std::size_t(kClassicKinds); ++k)
-            if (lo.classic[sec][k]) pics.push_back({std::string(classic_runes()[sec][k].name), lo.classic[sec][k]});
+            if (lo.classic[sec][k]) pics.push_back({loadout_icon("runes", classic_runes()[sec][k].name, classic_runes()[sec][k].mod.key), lo.classic[sec][k]});
     for (auto q : lo.quints)
-        if (q >= 0) pics.push_back({std::string(quints()[std::size_t(q)].name), 1});
+        if (q >= 0) pics.push_back({loadout_icon("runes", quints()[std::size_t(q)].name, quints()[std::size_t(q)].mod.key), 1});
     const float pic = compact ? 20.f : 26.f, head = compact ? 0.f : 26.f, skills = compact ? 0.f : 34.f;
     const int per_row = std::max(1, int((w - 12) / (pic + 4)));
     const float rows = pics.empty() ? 0.f : float((int(pics.size()) + per_row - 1) / per_row) * (pic + 4) + 2;
@@ -1019,24 +1025,16 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
         draw_special_icons(e, x + 8, ly, 28);
         ly += skills;
     }
-    // the keystone: its picture if the pack has one, else a gold mark
+    // the keystone: its picture if the pack has one ([U-626] else the icon of its stat), else a gold mark
     const float kx = x + 8;
-    if (SDL_Texture* t = ks ? res_.texture(std::format("icons/keystones/{}.png", Resources::slug(ks->name))) : nullptr) {
-        const SDL_FRect d{kx, ly, 16, 16};
-        SDL_RenderTexture(r_, t, nullptr, &d);
-    } else {
+    if (!ks || !tag_picture(r_, loadout_icon("keystones", ks->name, ks->mod.key), kx, ly, 16)) {
         fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
     }
     text(r_, kx + 22, ly + 4, fit_text(ks ? std::string(ks->name) : tr("no keystone"), w - 36), ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160});
     ly += 18;
     for (std::size_t i = 0; i < pics.size(); ++i) {
         const float px = x + 6 + float(int(i) % per_row) * (pic + 4), py = ly + float(int(i) / per_row) * (pic + 4);
-        if (SDL_Texture* t = res_.texture(std::format("icons/runes/{}.png", Resources::slug(pics[i].first)))) {
-            const SDL_FRect d{px, py, pic, pic};
-            SDL_RenderTexture(r_, t, nullptr, &d);
-        } else {
-            fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});
-        }
+        if (!tag_picture(r_, pics[i].first, px, py, pic)) fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});
         if (pics[i].second > 1) {  // how many of this kind
             const std::string n = std::to_string(pics[i].second);
             fill_rect(r_, px + pic - text_w(n) - 2, py + pic - 9, text_w(n) + 2, 9, {0, 0, 0, 200});
