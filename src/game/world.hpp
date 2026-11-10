@@ -145,6 +145,16 @@ inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion)
     return d.dash_terrain >= 0 ? std::uint8_t(d.dash_terrain & all) : d.through_walls || d.burrow ? all : 0;
 }
 
+// [U-614] the nearest of n (4 or 8) base directions (SkillDef base_dirs); other n: d itself
+[[nodiscard]] inline Dir snap_dir(Dir d, std::uint8_t n) {
+    if ((n != 4 && n != 8) || (d.x == 0 && d.y == 0)) return d;
+    Dir best = d;
+    std::int64_t bd = -1;
+    for (int i = 0; i < 64; i += 64 / n)
+        if (const std::int64_t dot = std::int64_t(kDirs[std::size_t(i)].x) * d.x + std::int64_t(kDirs[std::size_t(i)].y) * d.y; bd < 0 || dot > bd) bd = dot, best = kDirs[std::size_t(i)];
+    return best;
+}
+
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
 struct TakenHit {

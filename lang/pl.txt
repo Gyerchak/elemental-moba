@@ -3550,3 +3550,7 @@ Into a wall: lasts (ms)=W ścianę: trwa (ms)
 Into a wall: + damage %=W ścianę: + obrażenia %
 Into a wall: {} {} s, +{}% damage=W ścianę: {} {} s, +{}% obrażeń
 A bolt that pushes the enemy back 420; if a wall stops it, it is stunned 1.5 s and takes half the hit again=Pocisk, który odpycha wroga o 420; jeśli zatrzyma go ściana, zostaje ogłuszony na 1,5 s i dostaje jeszcze połowę trafienia
+Base directions=Kierunki podstawowe
+The skill's way snaps to the nearest base direction (the map's sides), its push goes straight that way=Kierunek umiejętności przeskakuje do najbliższego kierunku podstawowego (boki mapy), jej odepchnięcie idzie prosto w tę stronę
+Goes toward the nearest of {} base directions=Idzie w stronę najbliższego z {} kierunków podstawowych
+A hammer blow toward the nearest map side (4 directions): enemies hit are knocked 900 that way=Uderzenie młotem w stronę najbliższego boku mapy (4 kierunki): trafieni wrogowie są odrzucani o 900 w tę stronę

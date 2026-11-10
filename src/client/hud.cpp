@@ -329,6 +329,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                             d->kick, d->kick_pct, sec1(d->kick_up_ms)));
         if (d->wall_cc != StatusKind::Count || d->wall_dmg_pct)
             L.push_back(trf("Into a wall: {} {} s, +{}% damage", tr(cc_name(d->wall_cc)), sec1(d->wall_cc_ms), d->wall_dmg_pct));
+        if (d->base_dirs) L.push_back(trf("Goes toward the nearest of {} base directions", d->base_dirs));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

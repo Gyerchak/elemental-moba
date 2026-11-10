@@ -246,6 +246,10 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Bolt, s.range = 650, s.width = 80, s.speed = 2'000, s.knock = 420, s.wall_cc = StatusKind::Stun, s.wall_cc_ms = 1'500,
             s.wall_dmg_pct = 50, s.cd_ms = 14'000;
         });
+        add("@sides_hammer", "A hammer blow toward the nearest map side (4 directions): enemies hit are knocked 900 that way", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 350, s.width = 180, s.melee = true, s.cast_ms = 400, s.cd_ms = 100'000, s.dmg = 180,
+            s.dmg_rank = 100, s.knock = 900, s.base_dirs = 4, s.ultimate = true;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -798,6 +802,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             }
             else if (f == "wall_cc_ms") ok = num(sk.wall_cc_ms, 0, 10'000);
             else if (f == "wall_dmg_pct") ok = num(sk.wall_dmg_pct, 0, 1'000);
+            else if (f == "base_dirs") {
+                ok = num(sk.base_dirs, 0, 8);
+                if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
+            }
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

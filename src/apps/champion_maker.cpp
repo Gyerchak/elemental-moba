@@ -349,6 +349,7 @@ const std::vector<Page>& skill_pages() {
             Field{"wall_cc", "Into a wall: effect", FT::Enum, 0, 0, 0, "A unit this skill pushes, pulls or kicks that a wall stops gets this (a wall slam)", [](const SkillDef& s) { return int(s.wall_cc); }, kCcNames},
             SI("wall_cc_ms", "Into a wall: lasts (ms)", wall_cc_ms, 0, 5000, 50, ""),
             SI("wall_dmg_pct", "Into a wall: + damage %", wall_dmg_pct, 0, 300, 5, "Of this skill's hit"),
+            Field{"base_dirs", "Base directions", FT::Enum, 0, 0, 0, "The skill's way snaps to the nearest base direction (the map's sides), its push goes straight that way", [](const SkillDef& s) { return s.base_dirs == 8 ? 2 : s.base_dirs == 4 ? 1 : 0; }, {"0", "4", "8"}},
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

@@ -259,9 +259,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         tx = ox + std::int32_t(u.face.x * len / kOne);
         ty = oy + std::int32_t(u.face.y * len / kOne);
     }
-    const Dir dir = (tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
+    const Dir dir = snap_dir((tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy), d.base_dirs);  // [U-614]
     if (d.turns_caster) u.face = dir;
     const std::int64_t dist = isqrt(dist2(tx, ty, ox, oy));
+    if (d.base_dirs) tx = ox + std::int32_t(std::int64_t(dir.x) * dist / kOne), ty = oy + std::int32_t(std::int64_t(dir.y) * dist / kOne);  // the point too
     // point casts are clamped to range
     std::int32_t px = tx, py = ty;
     if (r.range > 0 && dist > r.range) {

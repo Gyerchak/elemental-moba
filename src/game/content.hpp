@@ -379,6 +379,7 @@ struct SkillDef {
     StatusKind wall_cc = StatusKind::Count;
     std::int32_t wall_cc_ms = 0;
     std::int16_t wall_dmg_pct = 0;
+    std::uint8_t base_dirs = 0;  // 4 / 8: its way snaps to the nearest of the 4 (map sides) / 8 base directions; its push goes straight that way
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

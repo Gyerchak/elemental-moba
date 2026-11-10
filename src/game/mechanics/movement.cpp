@@ -727,7 +727,7 @@ void World::kick_unit(Unit& dst, const Effect& e) {
     if (dst.alive && dst.st.immune_to(kCcDisplace)) return;
     const std::int32_t speed = std::max<std::int32_t>(100, e.def->grapple_speed);
     Dir d = e.dir;
-    if (const Unit* o = find(e.owner); o && (o->x != dst.x || o->y != dst.y) && e.kind != FxKind::Bolt && e.kind != FxKind::Wave)
+    if (const Unit* o = find(e.owner); o && (o->x != dst.x || o->y != dst.y) && e.kind != FxKind::Bolt && e.kind != FxKind::Wave && !e.def->base_dirs)
         d = dir_of(std::int64_t(dst.x) - o->x, std::int64_t(dst.y) - o->y);  // a strike: away from me
     Kick k{dst.id, e.owner, e.team, e.def, d.x * speed / kOne * kSub / std::int32_t(cfg.tick_hz), d.y * speed / kOne * kSub / std::int32_t(cfg.tick_hz),
            e.def->kick * kSub, e.damage * e.def->kick_pct / 100, e.sub, {dst.id}};

@@ -278,6 +278,7 @@ void World::effect_hits(Effect& e) {
             std::int32_t kx = e.ux() - e.dir.x * 60 / kOne, ky = e.uy() - e.dir.y * 60 / kOne;
             if (e.def && e.def->knock_from == 1 && (o.ux() != e.ux() || o.uy() != e.uy())) kx = e.ux(), ky = e.uy();  // [U-614] out from the middle
             if (e.def && e.def->knock_from == 2 && owner && (o.ux() != owner->ux() || o.uy() != owner->uy())) kx = owner->ux(), ky = owner->uy();  // away from me
+            if (e.def && e.def->base_dirs && e.def->knock_from == 0) kx = o.ux() - e.dir.x * 60 / kOne, ky = o.uy() - e.dir.y * 60 / kOne;  // straight the base way
             if (knock(o, kx, ky, e.knock, e.owner) && e.def) wall_stop(o, e, true);  // [U-614]
         }
         if (e.def && e.def->carry_ms > 0 && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
