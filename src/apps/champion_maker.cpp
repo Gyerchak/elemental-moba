@@ -363,6 +363,7 @@ const std::vector<Page>& skill_pages() {
             SI("summon_pct", "Summon %", summon_pct, 1, 200, 5, "Of your HP / attack / defence"),
             Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"}, {}, false},
             SB("clone", "Clones of me", clone, "The summons are copies of you (your picture and name; enemies see a champion): a decoy"),
+            Field{"ball", "Controlled ball", FT::Mask, 0, 0, 0, "Your own ball that lasts: this skill moves it to the point, is cast from it, or sends it onto an ally (it follows them)", [](const SkillDef& s) { return int(s.ball); }, {"Moves it", "Cast from it", "Onto an ally"}, {}, false},
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

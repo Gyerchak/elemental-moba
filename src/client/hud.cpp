@@ -341,6 +341,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->wall_hit_pct) L.push_back(trf("Damage to walls {}%", d->wall_hit_pct));
         if (d->summon && d->summon_ms)
             L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
+        if (d->ball & 1) L.push_back(tr("Moves your ball to the point"));
+        if (d->ball & 2) L.push_back(tr("Cast from your ball"));
+        if (d->ball & 4) L.push_back(tr("Sends your ball onto an ally: it follows them"));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

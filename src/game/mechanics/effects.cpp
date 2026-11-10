@@ -74,6 +74,31 @@ bool World::barrier_blocks(const Effect& b, const Effect& f) const {
     return b.def->barrier_elems == 0 || (b.def->barrier_elems & eb);
 }
 
+// [U-614] my ball (SkillDef ball): it flies to its goal, or follows the unit it is attached to; too far from me it comes back
+Effect* World::ball_of(std::uint32_t owner) {
+    for (Effect& f : fx)
+        if (!f.dead && f.kind == FxKind::Orb && f.owner == owner) return &f;
+    return nullptr;
+}
+
+void World::step_orb(Effect& b) {
+    const Unit* o = find(b.owner);
+    if (!o) {
+        b.dead = true;
+        return;
+    }
+    if (o->alive && b.target != o->id && dist2(b.ux(), b.uy(), o->ux(), o->uy()) > std::int64_t(kBallLeash) * kBallLeash) b.target = o->id;
+    if (b.target) {
+        const Unit* t = find(b.target);
+        if (!t || !t->alive) b.target = 0;
+        else b.gx = t->x, b.gy = t->y - 30 * kSub;  // (a little over the carrier)
+    }
+    const std::int64_t dx = b.gx - b.x, dy = b.gy - b.y, dd = isqrt(dx * dx + dy * dy);
+    if (dd <= b.gspeed || b.gspeed <= 0) b.x = b.gx, b.y = b.gy;
+    else b.x += std::int32_t(dx * b.gspeed / dd), b.y += std::int32_t(dy * b.gspeed / dd);
+    if (dd > 0) b.dir = dir_of(dx, dy);
+}
+
 // [U-614] an area skill with wall_hit_pct hits every wall cell it covers (once per hit of the skill)
 void World::hit_walls_in(Effect& e, const Shape& sh) {
     if (!e.def || e.def->wall_hit_pct <= 0) return;
@@ -540,6 +565,10 @@ void World::step_effects() {
         }
         if (e.kind == FxKind::Barrier) {  // [U-614]
             step_barrier(e);
+            continue;
+        }
+        if (e.kind == FxKind::Orb) {  // [U-614]
+            step_orb(e);
             continue;
         }
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved

@@ -3603,3 +3603,14 @@ Summons {} helpers for {} s: they follow you and attack what you attack=Przywoł
 Calls two spirit wolves beside you for 12 s: they follow you and bite what you attack=Wzywa obok ciebie dwa duchowe wilki na 12 s: idą za tobą i gryzą to, co atakujesz
 You vanish for 1 s and leave a copy of yourself that fights for 6 s (enemies see a champion)=Znikasz na 1 s i zostawiasz swoją kopię, która walczy przez 6 s (wrogowie widzą bohatera)
 0 \= Summon % of your attack=0 = Przywołaniec % twojego ataku
+Controlled ball=Sterowana kula
+Your own ball that lasts: this skill moves it to the point, is cast from it, or sends it onto an ally (it follows them)=Twoja własna, trwała kula: ta umiejętność przesuwa ją do punktu, jest z niej rzucana albo wysyła ją na sojusznika (idzie za nim)
+Moves it=Przesuwa ją
+Cast from it=Rzucana z niej
+Onto an ally=Na sojusznika
+Moves your ball to the point=Przesuwa twoją kulę do punktu
+Cast from your ball=Rzucana z twojej kuli
+Sends your ball onto an ally: it follows them=Wysyła twoją kulę na sojusznika: idzie za nim
+Your ball flies from where it is to the point and stays there, hitting on the way (the first cast makes it)=Twoja kula leci tam, gdzie celujesz, i tam zostaje, trafiając po drodze (pierwsze użycie ją tworzy)
+A blast around your ball=Wybuch wokół twojej kuli
+Sends your ball to the ally nearest the point: it follows them, and they get a shield=Wysyła twoją kulę do sojusznika najbliżej punktu: idzie za nim, a on dostaje tarczę

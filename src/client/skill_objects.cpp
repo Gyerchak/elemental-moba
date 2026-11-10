@@ -95,6 +95,18 @@ void GameView::draw_skill_objects_over(NetClient& /*net*/, double now_s) {
             spinner(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 40.f + 260.f * (1.f - q)), view_.rx(float(std::max<int>(f.radius, 18))) * 0.8f,
                     float(now_s * 14.0), c);
         }
+    for (const net::NetFx& f : fx_draw_)  // a controlled ball: a glowing sphere floating over its shadow, a ring turning round it
+        if (FxKind(f.kind) == FxKind::Orb) {
+            const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
+            const float x = float(f.x), y = float(f.y), rad = float(std::max<int>(f.radius, 16)), bob = 46.f + 6.f * float(std::sin(now_s * 3.0));
+            ground_fill(r_, view_, x, y, rad * 0.8f, Rgba{0, 0, 0, 80}, 16);
+            const float sx = view_.sx(x), sy = view_.sy_h(y, bob), rr = view_.rx(rad);
+            soft_disc(r_, sx, sy, rr * 1.8f, rr * 1.8f, with_alpha(c, 90), true);
+            fill_circle(r_, sx, sy, rr * 0.75f, with_alpha(mixc(c, {255, 255, 255, 255}, 35), 235), 20);
+            fill_circle(r_, sx - rr * 0.25f, sy - rr * 0.25f, rr * 0.25f, Rgba{255, 255, 255, 200}, 10);
+            const float a = float(now_s * 2.5);
+            ellipse(r_, sx, sy, rr * 1.2f, rr * 0.45f + rr * 0.2f * std::sin(a), with_alpha(c, 200), 24);
+        }
     for (const DrawUnit& du : draw_)  // a held thing spins over the hand
         if (du.u.alive && (du.u.anim_flags & 8))
             spinner(r_, view_.sx(du.x + 18), view_.sy_h(du.y, 70.f), view_.rx(16.f), float(now_s * 16.0), Rgba{230, 230, 240, 255});

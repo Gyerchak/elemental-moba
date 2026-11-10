@@ -36,7 +36,7 @@ void World::effect_interactions(Effect& e, std::size_t i) {
     for (std::size_t j = 0; j < fx.size() && !e.dead; ++j) {
         if (j == i) continue;
         Effect& o = fx[j];
-        if (o.dead || o.kind == FxKind::Steam || o.kind == FxKind::Auto || o.kind == FxKind::TowerShot || o.kind == FxKind::Dropped || o.kind == FxKind::Barrier) continue;  // ([U-599][U-614])
+        if (o.dead || o.kind == FxKind::Steam || o.kind == FxKind::Auto || o.kind == FxKind::TowerShot || o.kind == FxKind::Dropped || o.kind == FxKind::Barrier || o.kind == FxKind::Orb) continue;  // ([U-599][U-614])
         if (o.dash) continue;
         const Element other = base_element(o.sub);
         const bool o_moving = o.kind == FxKind::Bolt || o.kind == FxKind::Wave;

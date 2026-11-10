@@ -141,6 +141,7 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
         case FxKind::Heal:
         case FxKind::Steam:
         case FxKind::Dropped:  // [U-599]
+        case FxKind::Orb:      // [U-614]
             return fluid_blob(ux, uy, radius, flow, seed, t);
         case FxKind::Wave:     // wide front, across the direction of travel
         case FxKind::Barrier: {  // [U-614] the same line, standing

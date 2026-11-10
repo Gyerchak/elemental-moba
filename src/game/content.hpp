@@ -397,6 +397,10 @@ struct SkillDef {
     std::int32_t summon_ms = 0, summon_hp = 0, summon_atk = 0;
     std::int16_t summon_pct = 40;
     bool clone = false;
+    // a controlled ball (an object of mine that lasts): 1 this skill moves it (it flies to the aimed point at the skill's speed;
+    // made there from me if I have none), 2 this skill is cast FROM the ball, 4 it attaches the ball to the ally nearest the
+    // aimed point (it follows them). Too far from me (1 300), it comes back to me.
+    std::uint8_t ball = 0;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

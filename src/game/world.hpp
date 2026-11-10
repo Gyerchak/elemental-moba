@@ -398,14 +398,15 @@ struct Unit {
 
 enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
                                    Dropped,   // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
-                                   Barrier }; // [U-614] a walkable wall that destroys what it blocks (SkillDef barrier)
+                                   Barrier,   // [U-614] a walkable wall that destroys what it blocks (SkillDef barrier)
+                                   Orb };     // [U-614] a controlled ball: skills are cast from it, it is moved, attached to an ally (SkillDef ball)
 
 struct Effect {
     std::uint32_t id = 0;
     FxKind kind = FxKind::Bolt;
     Team team = Team::Neutral;
     std::uint32_t owner = 0;
-    std::uint32_t target = 0;  // homing (autos, tower shots)
+    std::uint32_t target = 0;  // homing (autos, tower shots); [U-614] Orb: the unit it is attached to
     const SkillDef* def = nullptr;
     bool crit = false;        // [U-463] a critical autoattack on its way
     std::uint8_t heat = 0, sweet_heat = 0;  // [U-523]
@@ -438,6 +439,7 @@ struct Effect {
     bool dead = false;
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
+    std::int32_t gx = 0, gy = 0, gspeed = 0;  // [U-614] Orb: where it flies to (sub) and how fast (sub per tick)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
@@ -718,6 +720,9 @@ public:
     void hit_walls_in(Effect& e, const Shape& sh);         // [U-614] an area skill with wall_hit_pct hits the wall cells it covers
     void summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms);  // [U-614] units: x, y
     void step_summon(Unit& s);
+    static constexpr std::int32_t kBallLeash = 1'300;  // [U-614] the ball comes back to its owner when farther
+    [[nodiscard]] Effect* ball_of(std::uint32_t owner);
+    void step_orb(Effect& b);
     std::vector<Unit> units_pending_;  // [U-614] made while the units step: added after it
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }

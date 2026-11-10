@@ -272,6 +272,17 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 1'000, s.cc_val = 20, s.cd_ms = 20'000, s.summon = 1,
             s.summon_ms = 6'000, s.clone = true, s.summon_pct = 50, s.self_cc = StatusKind::Invisible, s.self_cc_ms = 1'000, s.arcane = true;
         });
+        add("@ball_throw", "Your ball flies from where it is to the point and stays there, hitting on the way (the first cast makes it)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 820, s.width = 100, s.speed = 1'400, s.pierce = true, s.cd_ms = 4'000, s.ball = 1 | 2, s.arcane = true;
+        });
+        add("@ball_shock", "A blast around your ball", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 230, s.delay_ms = 100, s.cd_ms = 7'000, s.ball = 2, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
+            s.cc_val = 30, s.arcane = true;
+        });
+        add("@ball_guard", "Sends your ball to the ally nearest the point: it follows them, and they get a shield", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Shield, s.ally = true, s.range = 1'100, s.dmg = 80, s.dmg_rank = 40, s.ad = 0, s.dur_ms = 3'000, s.cast_ms = 0, s.speed = 1'800,
+            s.cd_ms = 9'000, s.ball = 4, s.arcane = true;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -837,6 +848,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "summon_atk") ok = num(sk.summon_atk, 0, 10'000);
             else if (f == "summon_pct") ok = num(sk.summon_pct, 1, 200);
             else if (f == "clone") ok = num(sk.clone, 0, 1);
+            else if (f == "ball") ok = num(sk.ball, 0, 7);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);

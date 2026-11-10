@@ -227,7 +227,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     const bool mud_water = from_source && water_source_at(u.cast.sx, u.cast.sy) == WaterSource::Mud;  // [U-513]
     if (from_source || from_rock)
         r.range = r.range * (mud_water ? 100 + (elements::kSourceRangePct - 100) * elements::kMudWaterPct / 100 : elements::kSourceRangePct) / 100;
-    std::int32_t ox = starts_at_source ? u.cast.sx : u.ux(), oy = starts_at_source ? u.cast.sy : u.uy();
+    const Effect* ball = d.ball & 2 ? ball_of(u.id) : nullptr;  // [U-614] cast from my ball
+    const std::int32_t bx = ball ? ball->ux() : 0, by = ball ? ball->uy() : 0;
+    std::int32_t ox = starts_at_source ? u.cast.sx : ball ? bx : u.ux(), oy = starts_at_source ? u.cast.sy : ball ? by : u.uy();
     if (from_rock) {  // the rock leaves its place (the whole segment / rock breaks) and flies from just beyond it
         const Dir rd = dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
         damage_wall(ox / kCellUnits, oy / kCellUnits, 1'000'000, rd);
@@ -270,8 +272,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         py = oy + std::int32_t(std::int64_t(dir.y) * r.range / kOne);
     }
     if (r.range == 0) {
-        px = u.ux();
-        py = u.uy();
+        px = ball ? bx : u.ux();
+        py = ball ? by : u.uy();
     }
     Effect e;
     e.team = u.team;
@@ -290,8 +292,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     e.sub = skill_sub(u, d);  // [U-264]
     e.flow = flow_of(e.sub);
-    e.x = starts_at_source ? ox * kSub : u.x;
-    e.y = starts_at_source ? oy * kSub : u.y;
+    e.x = starts_at_source || ball ? ox * kSub : u.x;
+    e.y = starts_at_source || ball ? oy * kSub : u.y;
     e.dir = dir;
     e.damage = std::int32_t(r.damage * (u.rage_boost ? 100 + kRageBoostPct : 100) / 100 * (u.cycle_boost ? 140 : 100) / 100);  // [U-268][U-279]
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_wall(u, e.sub)) / 100;  // [U-288] a wall nearby as the source
@@ -336,6 +338,25 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         else step_barrier(b);
         spawn_fx(b);
         if (kind == SkillKind::Wall) return;
+    }
+    if (d.ball & (1 | 4)) {  // [U-614] move my ball to the point, or onto an ally
+        Effect* b = ball_of(u.id);
+        if (!b) {
+            Effect nb = e;
+            nb.kind = FxKind::Orb, nb.vx = nb.vy = 0, nb.travel_left = 0, nb.damage = 0, nb.cc = StatusKind::Count, nb.knock = 0, nb.light = 0;
+            nb.x = u.x, nb.y = u.y, nb.radius = 26, nb.end_ms = std::numeric_limits<std::int64_t>::max() / 2;
+            b = &spawn_fx(nb);
+        }
+        b->def = &d, b->sub = e.sub, b->flow = e.flow, b->target = 0, b->gx = px * kSub, b->gy = py * kSub;
+        b->gspeed = std::int32_t(std::max<std::int64_t>(600, r.speed) * kSub / cfg.tick_hz);
+        if (d.ball & 4) {  // the ally nearest the point, within range (myself if none)
+            const Unit* best = &u;
+            std::int64_t bd = dist2(u.ux(), u.uy(), px, py);
+            for (const Unit& o : units)
+                if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(r.range) * r.range + 1)
+                    if (const std::int64_t dd = dist2(o.ux(), o.uy(), px, py); dd < bd) bd = dd, best = &o;
+            b->target = best->id;
+        }
     }
     if (d.summon > 0 && d.summon_ms > 0)  // [U-614] own minions (spirits, animals) or clones
         summon(u, d, r.range > 0 ? px : u.ux(), r.range > 0 ? py : u.uy(), std::int32_t(std::int64_t(d.summon_ms) * r.dur_pct / 100));
