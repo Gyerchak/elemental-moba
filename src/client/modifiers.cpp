@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "client/locale.hpp"
+#include "client/skill_text.hpp"
 #include "core/modifiers.hpp"
 #include "core/sky_effects.hpp"
 #include "core/status.hpp"
@@ -163,7 +164,7 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     if ((k == int(ModKind::StatUp) || k == int(ModKind::StatDown)) && value >= 0 && value < int(StatKey::Count)) {  // [U-614] which stat
         std::string n(kStatKeyNames[value]);
         std::ranges::replace(n, '_', ' ');
-        v.detail = std::format("{} — {}", tr(n), v.detail);
+        v.detail = std::format("{}{} — {}", stat_icon(StatKey(value)), tr(n), v.detail);  // [U-626] with its icon
     }
     if (k == int(ModKind::Cycle)) {
         v.detail = value >= 4 ? tr("READY: the next skill deals +40 %") : std::format("{} / 4 {}", value, tr("elements used"));

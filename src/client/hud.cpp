@@ -772,7 +772,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                     text(r_, tx, ty - 14, std::format("{} {}:", tr("Talent at level"), 10 + 5 * t), {255, 220, 120});
                     for (int side = 0; side < 2; ++side) {
                         const SkillDef::Learned& l = talent_of(cdef, t, side);
-                        const std::string lab = std::format("+{} {}", l.base / 100, kStatKeyNames[int(l.key)]);
+                        const std::string lab = std::format("{}+{} {}", stat_icon(l.key), l.base / 100, kStatKeyNames[int(l.key)]);  // [U-626]
                         if (button(r_, ui, tx + float(side) * 206, ty, 200, 24, lab)) net.send_cmd({.kind = CmdKind::Talent, .slot = std::uint8_t(t * 2 + side)});
                     }
                     break;  // one at a time
@@ -918,9 +918,11 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             ix += 27;
         }
         y += 28;
-        L.push_back(std::format("ATK {}  EP {}  DEF {}  EDEF {}  AS {:.2f}  MS {}", sc->attack, sc->ep, sc->def, sc->edef, sc->as100x / 100.0, sc->ms));
+        L.push_back(std::format("{}{}  {}{}  {}{}  {}{}  {}{:.2f}  {}{}", stat_icon(StatKey::Attack), sc->attack, stat_icon(StatKey::ElementalPower), sc->ep,  // [U-626] icons
+                                stat_icon(StatKey::Defence), sc->def, stat_icon(StatKey::ElementalDefence), sc->edef, stat_icon(StatKey::AttackSpeed), sc->as100x / 100.0,
+                                stat_icon(StatKey::MoveSpeed), sc->ms));
         if (stats_open()) {
-            L.push_back(std::format("{} {}  {} {}%", tr("range"), sc->range, tr("size"), sc->size));
+            L.push_back(std::format("{}{} {}  {}{} {}%", stat_icon(StatIcon::AttackRange), tr("range"), sc->range, stat_icon(StatKey::ModelSize), tr("size"), sc->size));
             const auto r = net.roster.find(u.id);
             const ChampionDef& c = champions()[std::size_t(std::max<int>(0, u.champ))];
             for (int i = 1; i < kSkillSlots; ++i) {
@@ -942,7 +944,8 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             L.push_back(tr("C = all stats, skills and cooldowns"));
         }
     } else {
-        L.push_back(std::format("{} {}  {} {}  DEF {}  EDEF {}", tr("attack"), u.atk, tr("range"), u.range, u.def, u.edef));
+        L.push_back(std::format("{}{}  {}{}  {}{}  {}{}", stat_icon(StatKey::Attack), u.atk, stat_icon(StatIcon::AttackRange), u.range,  // [U-626] icons
+                                stat_icon(StatKey::Defence), u.def, stat_icon(StatKey::ElementalDefence), u.edef));
     }
     float lw = w;
     for (const auto& l : L) lw = std::max(lw, text_w(l) + 12);
