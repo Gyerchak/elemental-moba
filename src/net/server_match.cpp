@@ -249,7 +249,7 @@ void Server::send_snapshot(Player& p) {
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
-                                    (u.st.has(StatusKind::Haste) ? 4 : 0));
+                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.held && u.held_n && u.held_until > W.now_ms ? 8 : 0));  // [U-614] 8 holds a thing
         us.push_back(n);
     }
     // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
@@ -305,7 +305,7 @@ void Server::send_snapshot(Player& p) {
         n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
         n.feeds = std::uint8_t(e.feeds);
         n.combo = std::uint8_t(e.combo);
-        n.armed = e.kind != FxKind::Burst || W.now_ms >= e.arm_ms;
+        n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
         n.ally = e.ally;
         n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
         n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
@@ -321,8 +321,10 @@ void Server::send_snapshot(Player& p) {
                 for (std::size_t q = 0; q < e.def->npoly && q < std::size(fp.pts); ++q) fp.pts[q] = e.def->poly[q];
                 fpolys.push_back(fp);
             }
+            const bool falling = e.kind == FxKind::Dropped && W.now_ms < e.arm_ms;  // [U-614] life = how far its flight is
             const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 255 / e.travel_total
-                                                         : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
+                                    : falling ? (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
+                                              : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
             n.life = std::uint8_t(std::clamp<std::int64_t>(life, 0, 255));
             n.vchamp = -1;
             if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {

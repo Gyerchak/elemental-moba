@@ -12,7 +12,7 @@ namespace em {
 
 // [U-599] a thing a skill left on the ground: the one who may takes it by walking over it (touching it)
 void World::step_dropped(Effect& e) {
-    if (!e.def) return;
+    if (!e.def || now_ms < e.arm_ms) return;  // [U-614] still in the air
     Shape c;
     c.add(Circle{e.ux(), e.uy(), e.radius});
     for (Unit& u : units) {
@@ -30,6 +30,43 @@ void World::pick_up(Effect& e, Unit& by) {
     if (Unit* o = find(e.owner); o && by.id == o->id && e.def->drop_refund_ms)
         for (std::size_t sl = 0; sl < o->skill.size(); ++sl)  // (−1: all of it)
             if (o->skill[sl] == e.def) refund_cooldown(*o, sl, e.def->drop_refund_ms < 0 ? 100 : 0, std::max(0, e.def->drop_refund_ms));
+    if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again
+    if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
+        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub);
+    if (e.def->hold_ms > 0) hold(by, *e.def);
+}
+
+// [U-599][U-614] a skill's thing onto the ground (after its flight)
+void World::drop_thing(const SkillDef& d, Team team, std::uint32_t owner, std::int32_t x, std::int32_t y, Dir dir, SubElement sub, const Stats& src) {
+    Effect t;
+    t.kind = FxKind::Dropped, t.team = team, t.owner = owner, t.def = &d, t.sub = sub, t.flow = flow_of(sub), t.dir = dir, t.src = src;
+    t.x = std::clamp(x + std::int32_t(std::int64_t(dir.x) * d.drop_ahead / kOne) * kSub, 0, (kMapUnits - 1) * kSub);
+    t.y = std::clamp(y + std::int32_t(std::int64_t(dir.y) * d.drop_ahead / kOne) * kSub, 0, (kMapUnits - 1) * kSub);
+    t.radius = std::max<std::int32_t>(8, d.drop_radius), t.arm_ms = now_ms + d.drop_fly_ms, t.end_ms = t.arm_ms + d.drop_ms;
+    fx_pending_.push_back(t);
+}
+
+// [U-614] holding a thing: one more (up to hold_max), the time starts again
+void World::hold(Unit& u, const SkillDef& d) {
+    if (u.held != &d || u.held_until <= now_ms) u.held = &d, u.held_n = 0;
+    u.held_n = std::uint8_t(std::min<int>(u.held_n + 1, std::max<int>(1, d.hold_max)));
+    u.held_until = now_ms + d.hold_ms;
+}
+
+// [U-614] an autoattack hit while holding: + hold_pct % damage, one used; with drop_ms it flies up and lands by the target
+void World::held_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical) {
+    if (!u.held || u.held_n == 0 || u.held_until <= now_ms) return;
+    const SkillDef& d = *u.held;
+    if (--u.held_n == 0) u.held = nullptr;
+    if (d.hold_pct > 0 && target.alive) {
+        const DmgTag keep = dmg_tag_;
+        dmg_tag_ = {DmgFrom::Skill};
+        for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
+            if (u.skill[sl] == &d) dmg_tag_.slot = std::uint8_t(sl);
+        deal_damage(&u, target, dmg * d.hold_pct / 100, sub, physical, false);
+        dmg_tag_ = keep;
+    }
+    if (d.drop_ms > 0) drop_thing(d, u.team, u.id, target.x, target.y, dir_of(std::int64_t(target.x) - u.x, std::int64_t(target.y) - u.y), d.sub, u.stats);
 }
 
 void World::effect_hits(Effect& e) {

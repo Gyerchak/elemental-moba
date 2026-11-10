@@ -354,6 +354,18 @@ struct SkillDef {
     // a Field where enemies (bit 16: everybody) cannot use these movement skills, and their dashes stop on entering it:
     // 1 dashes, 2 blinks and teleports, 4 flights (Flight, Avatar State, Water Spout), 8 grapples that pull the caster
     std::uint8_t no_dash = 0;
+    // catchable things (the [U-599] drops): the thing first flies drop_fly_ms and lands drop_ahead units further along the
+    // skill's way (minus: back toward me); where and when is shown; it can be caught only after landing. Catching it gives
+    // me drop_buff for drop_buff_ms (strength drop_buff_val) and, with hold_ms, holds it again
+    std::int32_t drop_fly_ms = 0;
+    std::int16_t drop_ahead = 0;
+    StatusKind drop_buff = StatusKind::Count;
+    std::int32_t drop_buff_ms = 0, drop_buff_val = 0;
+    // holding: casting it (or catching its thing) = I hold it for hold_ms (up to hold_max at once): each autoattack hit
+    // does + hold_pct % damage and uses one; with drop_ms that hit throws the thing up again (it lands near the target)
+    std::int32_t hold_ms = 0;
+    std::int16_t hold_pct = 0;
+    std::uint8_t hold_max = 1;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

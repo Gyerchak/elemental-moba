@@ -279,7 +279,8 @@ private:
     void draw_fx_marks(double now_s);
     void draw_tethers(NetClient& net, double now_s);
     // [U-614] coreA looks (skill_objects.cpp): the walked path, trails, catchable things, barriers, balls, summons …
-    void draw_skill_objects(NetClient& net, double now_s);
+    void draw_skill_objects(NetClient& net, double now_s);       // on the ground (under the units)
+    void draw_skill_objects_over(NetClient& net, double now_s);  // over the units
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;

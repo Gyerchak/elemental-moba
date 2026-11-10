@@ -225,6 +225,11 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Field, s.sub = SubElement::Mud, s.range = 750, s.radius = 260, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.dur_ms = 4'000,
             s.tick_ms = 250, s.cc = StatusKind::Slow, s.cc_ms = 500, s.cc_val = 30, s.cd_ms = 16'000, s.no_dash = kMoveDash | kMoveBlink | kMoveFlight | kMoveGrapple;
         });
+        add("@spinning_axe", "Hold a spinning axe for 6 s (2 at most): autoattacks +45 %, each throws it up; catch it where it lands to hold it again", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 12'000, s.hold_ms = 6'000,
+            s.hold_pct = 45, s.hold_max = 2, s.drop_ms = 1'500, s.drop_fly_ms = 1'100, s.drop_ahead = 140, s.drop_radius = 55, s.drop_buff = StatusKind::Haste,
+            s.drop_buff_ms = 1'000, s.drop_buff_val = 15;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -752,6 +757,18 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "path_use") ok = num(sk.path_use, 0, 2);
             else if (f == "trail_ms") ok = num(sk.trail_ms, 0, 60'000);
             else if (f == "no_dash") ok = num(sk.no_dash, 0, 31);
+            else if (f == "drop_fly_ms") ok = num(sk.drop_fly_ms, 0, 10'000);
+            else if (f == "drop_ahead") ok = num(sk.drop_ahead, -2'000, 2'000);
+            else if (f == "drop_buff") {
+                const int e2 = status_index(v);
+                if (e2 < 0) return std::format("line {}: unknown status '{}'", n, v);
+                sk.drop_buff = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "drop_buff_ms") ok = num(sk.drop_buff_ms, 0, 60'000);
+            else if (f == "drop_buff_val") ok = num(sk.drop_buff_val, 0, 100'000);
+            else if (f == "hold_ms") ok = num(sk.hold_ms, 0, 120'000);
+            else if (f == "hold_pct") ok = num(sk.hold_pct, 0, 1'000);
+            else if (f == "hold_max") ok = num(sk.hold_max, 1, 9);
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

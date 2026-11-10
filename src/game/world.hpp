@@ -364,6 +364,9 @@ struct Unit {
     // ---- [U-614] coreA: movement / terrain / objects
     struct PathPt { std::int32_t x, y; std::int64_t ms; };  // units
     std::vector<PathPt> walked;  // champions: where they were, every kPathStepMs for the last kPathKeepMs (SkillDef path_*)
+    const SkillDef* held = nullptr;  // the thing I hold (SkillDef hold_ms) …
+    std::uint8_t held_n = 0;         // … how many …
+    std::int64_t held_until = 0;     // … until then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -689,6 +692,10 @@ public:
     void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units
     void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
     void pick_up(Effect& e, Unit& by);                     // [U-599]
+    // [U-614] a skill's thing goes onto the ground at (x, y) sub (flying drop_fly_ms first, drop_ahead further along dir)
+    void drop_thing(const SkillDef& d, Team team, std::uint32_t owner, std::int32_t x, std::int32_t y, Dir dir, SubElement sub, const Stats& src);
+    void hold(Unit& u, const SkillDef& d);                  // [U-614] SkillDef hold_ms
+    void held_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);  // [U-614] an autoattack hit with a held thing
     bool pin_to_wall(const Effect& e, Unit& o);                                           // [U-524]
     void grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y);              // [U-524] x, y in units
     [[nodiscard]] bool rock_source_at(std::int32_t x, std::int32_t y) const;  // a puddle is used up, an ice wall melts a bit

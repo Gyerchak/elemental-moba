@@ -316,6 +316,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                 if ((d->no_dash >> b) & 1) what += (what.empty() ? "" : ", ") + tr(std::array{"dashes", "blinks", "flights", "grapples"}[std::size_t(b)]);
             L.push_back(trf(d->no_dash & kNoDashAllies ? "Nobody inside can use: {}" : "Enemies inside cannot use: {}", what));
         }
+        if (d->drop_fly_ms) L.push_back(trf("It flies {} s before it lands; catch it after it lands", sec1(d->drop_fly_ms)));
+        if (d->drop_buff != StatusKind::Count && d->drop_buff_ms) L.push_back(trf("Caught: you get {} for {} s", tr(status_name(int(d->drop_buff))), sec1(d->drop_buff_ms)));
+        if (d->hold_ms)
+            L.push_back(trf(d->hold_max > 1 ? "Held {0} s (up to {1}): autoattacks +{2}%, each uses one" : "Held {0} s: autoattacks +{2}%, each uses one", sec1(d->hold_ms), d->hold_max, d->hold_pct));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

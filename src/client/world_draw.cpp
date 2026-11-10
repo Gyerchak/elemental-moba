@@ -1440,6 +1440,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (f.combo == std::uint8_t(Combo::Firestorm)) col = hex(0xff7a20);
         const FxKind k = FxKind(f.kind);
         if (k == FxKind::Steam) continue;
+        if (k == FxKind::Dropped && !f.armed) continue;  // [U-614] still in the air: draw_skill_objects shows where and when it lands
         const std::int8_t* corners_pts = nullptr;  // [U-510] Geo::Custom
         int corners_n = 0;
         if (Geo(f.geo) == Geo::Custom)
@@ -1558,6 +1559,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_ghosts(net);
     draw_companions(net, now_s);  // [U-407] under the riders
     if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
+    if (!ground_pass_) draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
     draw_wall_damage(net);  // [U-288][U-341] falling pieces fly over everything
     particles_.step(float(std::clamp(now_s - particles_t_, 0.0, 0.1)));  // [U-503]
     particles_t_ = now_s;

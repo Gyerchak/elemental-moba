@@ -1085,11 +1085,8 @@ void World::step() {
                      e.def && e.def->light_ms > 0 ? e.def->light_ms : elements::kFireEmberMs);
         // [U-599] a skill with drop_ms leaves its thing where it ended, however it ended (not when it was picked up: `picked`)
         if (e.dead && e.def && e.def->drop_ms > 0 && e.kind != FxKind::Dropped && e.kind != FxKind::Auto && !e.picked) {
-            Effect d;
-            d.kind = FxKind::Dropped, d.team = e.team, d.owner = e.owner, d.def = e.def, d.sub = e.sub, d.flow = e.flow, d.dir = e.dir;
-            d.x = e.x, d.y = e.y, d.radius = std::max<std::int32_t>(8, e.def->drop_radius), d.arm_ms = now_ms, d.end_ms = now_ms + e.def->drop_ms;
-            d.heat = e.heat, d.src = e.src;
-            fx_pending_.push_back(d);
+            drop_thing(*e.def, e.team, e.owner, e.x, e.y, e.dir, e.sub, e.src);
+            fx_pending_.back().heat = e.heat;
         }
     }
     std::erase_if(fx, [](const Effect& e) { return e.dead; });

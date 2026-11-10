@@ -311,7 +311,7 @@ struct NetUnit {
     std::int16_t atk, def, edef, range;  // for the info panel [U-161]
     std::uint8_t cc_kind, emote;         // strongest crowd control now [U-193] (255 = none); emote [U-246]
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
-    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed, 2 dashing, 4 hasted
+    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed, 2 dashing, 4 hasted; [U-614] 8 holds a thing
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
 };
 [[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) { return u.status | std::uint64_t(u.status_hi) << 32; }

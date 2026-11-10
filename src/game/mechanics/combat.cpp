@@ -508,6 +508,7 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
         return;
     }
     if (u.kind != UnitKind::Champion) return;
+    held_hit(u, primary, dmg, sub, physical);  // [U-614]
     passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, physical);  // [U-473] on-hit damage (lol.cpp)
     dota_on_hit(u, primary);           // [U-476] bash, mana break (dota.cpp)

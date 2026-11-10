@@ -255,7 +255,7 @@ void World::step_units() {
     const std::int32_t tick_ms = std::int32_t(1'000 / cfg.tick_hz);
     rock_bodies_.clear();  // [U-386]
     for (const Effect& f : fx)
-        if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
+        if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid && now_ms >= f.arm_ms))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& u = units[i];
         if (!u.alive) {
@@ -794,7 +794,7 @@ void World::respawn(Unit& u) {
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
-    u.walked.clear();  // [U-614]
+    u.walked.clear(), u.held = nullptr;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);

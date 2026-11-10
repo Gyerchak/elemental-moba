@@ -308,6 +308,14 @@ const std::vector<Page>& skill_pages() {
             Field{"drop_pick", "Who picks it up", FT::Mask, 0, 0, 0, "By walking over it (enemies only remove it); my collecting skills", [](const SkillDef& s) { return int(s.drop_pick); }, {"Me", "Allies", "Enemies", "Skills"}, {}, false},
             SI("drop_refund_ms", "Picked up: cooldown back (ms)", drop_refund_ms, -1, 60000, 250, "When I take it: this much of the cooldown back (-1 = all)"),
             SB("collects", "Collects my things", collects, "This skill's hitbox picks up the things my skills left on the ground"),
+            SI("drop_fly_ms", "Thing flies first (ms)", drop_fly_ms, 0, 5000, 50, "It lands after this long (where and when is shown); it can be caught only after landing"),  // [U-614]
+            SI("drop_ahead", "Thing lands further", drop_ahead, -1000, 1000, 10, "This far along the skill's way from where it ended (minus: back toward you)"),
+            Field{"drop_buff", "Caught: I get", FT::Enum, 0, 0, 0, "A status for me when I catch it (haste, shield …)", [](const SkillDef& s) { return int(s.drop_buff); }, kCcNames},
+            SI("drop_buff_ms", "Caught: lasts (ms)", drop_buff_ms, 0, 10000, 100, ""),
+            SI("drop_buff_val", "Caught: strength", drop_buff_val, 0, 1000, 5, "Haste %, shield HP …"),
+            SI("hold_ms", "Held for (ms)", hold_ms, 0, 30000, 250, "Casting it (or catching its thing) = you hold it: autoattacks hit harder and use it; with a thing on the ground they throw it up again"),
+            SI("hold_pct", "Held: autoattack + %", hold_pct, 0, 300, 5, ""),
+            SI("hold_max", "Held at most", hold_max, 1, 9, 1, ""),
         }},
         {"Terrain & resources", {
             Field{"needs", "Relies on", FT::Mask, 0, 0, 0, "All marked things must be near the caster, or it cannot be cast", [](const SkillDef& s) { return int(s.needs); }, kNeeds},

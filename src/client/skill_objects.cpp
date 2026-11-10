@@ -27,9 +27,8 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
     }
     for (const net::NetFx& f : fx_draw_) {
         const SkillDef* d = fx_def(f);
-        if (!d) continue;
         const float x = float(f.x), y = float(f.y), rad = float(f.radius);
-        if (d->no_dash && FxKind(f.kind) == FxKind::Field) {  // a no-dash area: a ring of crossed-out arrows on its edge
+        if (d && d->no_dash && FxKind(f.kind) == FxKind::Field) {  // a no-dash area: a ring of crossed-out arrows on its edge
             const Rgba c{255, 200, 120, 200};
             ground_ring(r_, view_, x, y, rad, c, 64);
             const int n = std::clamp(int(rad / 45), 6, 24);
@@ -39,6 +38,13 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
                 line(r_, view_.sx(px - k), view_.sy(py - k), view_.sx(px + k), view_.sy(py + k), c);
                 line(r_, view_.sx(px - k), view_.sy(py + k), view_.sx(px + k), view_.sy(py - k), c);
             }
+        }
+        if (FxKind(f.kind) == FxKind::Dropped && !f.armed) {  // a thing in the air: where it lands, a ring closing in as it comes
+            const float q = float(f.life) / 255.f;
+            const Rgba c = f.vcol ? hex(f.vcol, 220) : hex(element_colour(base_element(SubElement(f.sub))), 220);
+            ground_ring(r_, view_, x, y, rad, c, 32);
+            ground_ring(r_, view_, x, y, rad + (1.f - q) * 60.f, with_alpha(c, std::uint8_t(90 + 120 * q)), 32);
+            ground_fill(r_, view_, x, y, rad * q, Rgba{0, 0, 0, 70}, 16);  // its shadow grows
         }
     }
     for (int slot = 0; slot < kSkillSlots && me; ++slot) {
@@ -58,6 +64,31 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
             }
         }
     }
+}
+
+namespace {
+// a spinning thing (an axe, a disc): two crossing blades
+void spinner(SDL_Renderer* r, float sx, float sy, float size, float turn, Rgba c) {
+    for (int k = 0; k < 2; ++k) {
+        const float a = turn + float(k) * 1.5707963f, ca = std::cos(a) * size, sa = std::sin(a) * size * 0.6f;
+        line(r, sx - ca, sy - sa, sx + ca, sy + sa, c);
+        line(r, sx - ca, sy - sa + 1, sx + ca, sy + sa + 1, c);
+        fill_circle(r, sx + ca, sy + sa, 2.5f, c, 8);
+    }
+}
+}  // namespace
+
+void GameView::draw_skill_objects_over(NetClient& /*net*/, double now_s) {
+    for (const net::NetFx& f : fx_draw_)  // a falling thing: it comes down onto its landing ring
+        if (FxKind(f.kind) == FxKind::Dropped && !f.armed) {
+            const float q = float(f.life) / 255.f;
+            const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
+            spinner(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 40.f + 260.f * (1.f - q)), view_.rx(float(std::max<int>(f.radius, 18))) * 0.8f,
+                    float(now_s * 14.0), c);
+        }
+    for (const DrawUnit& du : draw_)  // a held thing spins over the hand
+        if (du.u.alive && (du.u.anim_flags & 8))
+            spinner(r_, view_.sx(du.x + 18), view_.sy_h(du.y, 70.f), view_.rx(16.f), float(now_s * 16.0), Rgba{230, 230, 240, 255});
 }
 
 }  // namespace em
