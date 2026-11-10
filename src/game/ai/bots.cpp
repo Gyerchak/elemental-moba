@@ -336,7 +336,8 @@ void World::step_bot(Unit& u) {
             }
             // 3. [U-573] the team plays together: after a won fight / an enemy death (more of us alive), or from 20 min on
             // (not fewer of us): an epic monster near, else all push the same structure (the one nearest to my team)
-            const bool edge = allies_alive > enemies_alive, late = now_ms >= 20 * 60'000 && allies_alive >= enemies_alive;
+            const bool edge = allies_alive > enemies_alive,
+                       late = now_ms >= 20 * 60'000 && (allies_alive >= enemies_alive || now_ms >= 30 * 60'000);
             if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late)) {
                 best = 6'000LL * 6'000;
                 for (const Unit& m : units)
@@ -382,7 +383,12 @@ void World::step_bot(Unit& u) {
         for (int i = 0; i < L.nhitters; ++i)
             my_minions_at_turret += L.hitters[std::size_t(i)]->kind == UnitKind::Minion &&
                                     in_turret_reach(*turret, L.hitters[std::size_t(i)]->ux(), L.hitters[std::size_t(i)]->uy(), 0);
-    const bool turret_unsafe = turret && !tanked(*this, *turret, my_minions_at_turret);
+    bool turret_unsafe = turret && !tanked(*this, *turret, my_minions_at_turret);
+    // [U-573] the late siege (30 min on, pushing with 3+ of us, no enemy champion near): a healthy ally the turret shoots
+    // tanks it for the others
+    if (turret_unsafe && now_ms >= 30 * 60'000 && u.botm.goal == kGoalPush && L.allies_near >= 2 && L.enemies_near == 0 &&
+        turret->order.kind == OrderKind::Attack && turret->order.target != u.id)
+        if (const Unit* t = find(turret->order.target); t && t->kind == UnitKind::Champion && t->team == u.team && hp_pct(*t) > 50) turret_unsafe = false;
     const bool in_unsafe_reach = turret_unsafe && in_turret_reach(*turret, u.ux(), u.uy(), 40);
     auto away_from = [&](std::int64_t ox, std::int64_t oy, std::int64_t far) -> std::pair<std::int64_t, std::int64_t> {
         Dir a = dir_of(std::int64_t(u.ux()) - ox, std::int64_t(u.uy()) - oy);
