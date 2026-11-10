@@ -746,6 +746,16 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             }
             else if (f == "auto_mode") ok = num(sk.auto_mode, 0, 5);            // [U-614] attacks / states / resources (coreB)
             else if (f == "auto_mode_ms") ok = num(sk.auto_mode_ms, 0, 120'000);
+            else if (f == "proc_every") ok = num(sk.proc_every, 0, 20);
+            else if (f == "proc_counts") ok = num(sk.proc_counts, 0, 3);
+            else if (f == "proc_window_ms") ok = num(sk.proc_window_ms, 0, 60'000);
+            else if (f == "proc_same_target") { std::int32_t b = 0; ok = num(b, 0, 1); sk.proc_same_target = b != 0; }
+            else if (f == "empower_hits") ok = num(sk.empower_hits, 0, 20);
+            else if (f == "empower_pct") ok = num(sk.empower_pct, 0, 1'000);
+            else if (f == "empower_dmg") ok = num(sk.empower_dmg, 0, 10'000);
+            else if (f == "empower_ms") ok = num(sk.empower_ms, 0, 60'000);
+            else if (f == "empower_range") ok = num(sk.empower_range, 0, 1'000);
+            else if (f == "empower_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.empower_cc = b != 0; }
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

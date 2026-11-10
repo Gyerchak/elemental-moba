@@ -248,6 +248,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         set_auto_mode(u, d.auto_mode == 1 ? (u.auto_mode + 1) % n : d.auto_mode - 2);
     }
+    if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks
     if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
         const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
         std::int64_t best = r.range * r.range + 1;

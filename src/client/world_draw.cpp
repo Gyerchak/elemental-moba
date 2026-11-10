@@ -832,6 +832,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             break;
                     }
                 }
+                if (u.anim_flags & 8) {  // [U-614] empowered autoattacks wait: a pulsing glow in the striking hand
+                    const float hx = du.x + float(u.fx) / kOne * (rb + 6), hy = du.y + float(u.fy) / kOne * (rb + 6);
+                    const float pr = (5 + 2 * std::sin(float(now_s) * 9)) * z;
+                    fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr + 3 * z, {255, 190, 70, 90}, 10);
+                    fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr, {255, 235, 150, 230}, 10);
+                }
                 if (has_status(u, StatusKind::Airborne))  // dust where it was thrown up
                     ground_fill(r_, view_, du.x, du.y, rb + 10, {150, 130, 100, 70}, 18);
                 // [U-399] an earthbender lifts the rock out of the ground first: it rises in front during the cast

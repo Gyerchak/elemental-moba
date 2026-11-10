@@ -395,6 +395,7 @@ void World::step_effects() {
                     e.dead = true;
                     continue;
                 }
+                if (e.cc != StatusKind::Count && t->alive) apply_cc(e.src, e.owner, *t, e.cc, e.cc_ms, e.cc_val, e.sub);  // [U-614] an empowered one's cc
                 if (owner && owner->kind == UnitKind::Champion) {
                     if (has_passive(*owner, PassiveId::Static)) {  // [X-58] autos chain on water
                         e.sub = SubElement::Lightning;

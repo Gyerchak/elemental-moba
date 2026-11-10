@@ -688,7 +688,8 @@ void World::recompute_stats(Unit& u) {
     }
     {  // [U-614] the autoattack mode's range: + flat, + %
         const AutoAttackDef& am = auto_def(u);
-        u.attack_range = std::max(0, d.attack_range + am.range_add) * (100 + am.range_pct) / 100;
+        const std::int32_t emp = u.emp_hits && u.emp_def ? u.emp_def->empower_range : 0;  // and the empowered autoattacks' reach
+        u.attack_range = std::max(0, d.attack_range + am.range_add + emp) * (100 + am.range_pct) / 100;
     }
     u.attack_range = u.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)

@@ -315,7 +315,13 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count)
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
-        if (d->auto_mode)  // [U-614] coreB
+        if (d->proc_every > 1)  // [U-614] coreB
+            L.push_back(trf("Works on every {}. hit{}", d->proc_every, d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string()));
+        if (d->empower_hits)
+            L.push_back(trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
+                            d->empower_range ? " " + trf("(+{} range)", d->empower_range) : std::string()));
+        if (d->aa_reset) L.push_back(tr("An autoattack comes right after it"));
+        if (d->auto_mode)
             L.push_back((d->auto_mode == 1 ? tr("Switches to the next autoattack mode") : trf("Switches the autoattacks to mode {}", d->auto_mode - 1)) +
                         (d->auto_mode_ms > 0 ? " " + trf("for {} s", sec1(d->auto_mode_ms)) : std::string()));
         if (d->cd_reset_if > 0 && d->cd_reset_if <= 6) {  // [U-621]

@@ -356,6 +356,16 @@ const std::vector<Page>& skill_pages() {
             Field{"auto_mode", "Switch the autoattack mode", FT::Enum, 0, 0, 0, "Casting it changes the autoattack mode (the champion's Autoattack modes)", [](const SkillDef& s) { return int(s.auto_mode); },
                   {"No", "The next mode", "Mode 1", "Mode 2", "Mode 3", "Mode 4"}, {}, false},
             SI("auto_mode_ms", "Mode lasts (ms)", auto_mode_ms, 0, 60000, 250, "Then the mode before comes back (0 = it stays)"),
+            SI("proc_every", "Passive on every N-th hit", proc_every, 0, 20, 1, "The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 = a three-hit passive"),
+            Field{"proc_counts", "Hits that count", FT::Mask, 0, 0, 0, "Empty = the trigger's own kind", [](const SkillDef& s) { return int(s.proc_counts); }, {"Autoattacks", "Skills"}, {}, false},
+            SI("proc_window_ms", "Count resets after (ms)", proc_window_ms, 0, 20000, 250, "Without a counted hit this long the count starts again (0 = never)"),
+            SB("proc_same_target", "Same target only", proc_same_target, "Hits on another unit start the count again"),
+            SI("empower_hits", "Empowers the next autoattacks", empower_hits, 0, 10, 1, "How many (1 = the next one). With 'Resets the autoattack' it comes at once"),
+            SI("empower_pct", "Empowered: + damage %", empower_pct, 0, 500, 5, ""),
+            SI("empower_dmg", "Empowered: + damage", empower_dmg, 0, 2000, 5, ""),
+            SI("empower_ms", "Empowered: wait (ms)", empower_ms, 0, 30000, 250, "They are lost after this long (0 = 6 s)"),
+            SI("empower_range", "Empowered: + range", empower_range, 0, 800, 10, "More autoattack reach while they wait (a leap)"),
+            SB("empower_cc", "Empowered: put the effect", empower_cc, "The empowered autoattacks put this skill's crowd control"),
         }},
     };
     return pages;

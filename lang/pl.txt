@@ -3509,3 +3509,31 @@ mode=tryb
 pellets=śrucin
 lands after=spada po
 ammo=amunicja
+Passive on every N-th hit=Bierna co N-te trafienie
+The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 \= a three-hit passive=Bierna (wyzwalacz 1 lub 2) działa tylko co N-te liczone trafienie, np. 3 = bierna na trzecie trafienie
+Hits that count=Liczone trafienia
+Empty \= the trigger's own kind=Puste = rodzaj samego wyzwalacza
+Autoattacks=Autoataki
+Count resets after (ms)=Licznik zeruje się po (ms)
+Without a counted hit this long the count starts again (0 \= never)=Bez liczonego trafienia przez tyle czasu licznik startuje od nowa (0 = nigdy)
+Same target only=Tylko ten sam cel
+Hits on another unit start the count again=Trafienia w inną jednostkę zaczynają liczenie od nowa
+Empowers the next autoattacks=Wzmacnia następne autoataki
+How many (1 \= the next one). With 'Resets the autoattack' it comes at once=Ile (1 = następny). Z „Resetuje autoatak” przychodzi od razu
+Empowered: + damage %=Wzmocnione: + obrażenia %
+Empowered: + damage=Wzmocnione: + obrażenia
+Empowered: wait (ms)=Wzmocnione: czekają (ms)
+They are lost after this long (0 \= 6 s)=Przepadają po takim czasie (0 = 6 s)
+Empowered: + range=Wzmocnione: + zasięg
+More autoattack reach while they wait (a leap)=Większy zasięg autoataku, póki czekają (skok)
+Empowered: put the effect=Wzmocnione: nakładają efekt
+The empowered autoattacks put this skill's crowd control=Wzmocnione autoataki nakładają kontrolę tłumu tej umiejętności
+Hit count=Licznik trafień
+the passive works on the last one=bierna działa przy ostatnim
+Empowered=Wzmocniony
+the next autoattacks are stronger=następne autoataki są silniejsze
+Works on every {}. hit{}=Działa co {}. trafienie{}
+(the count resets after {} s)=(licznik zeruje się po {} s)
+Empowers the next {} autoattacks: +{}% +{} damage{}=Wzmacnia następne autoataki ({}): +{}% +{} obrażeń{}
+(+{} range)=(+{} zasięgu)
+An autoattack comes right after it=Zaraz po niej przychodzi autoatak

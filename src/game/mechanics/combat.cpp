@@ -441,7 +441,14 @@ void World::fire_auto(Unit& u, Unit& target) {
         sub = SubElement(a.sub != 255 ? a.sub : u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
     }
+    const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
+    if (emp) dmg = dmg * (100 + emp->empower_pct) / 100;
     const bool crit = lol_crit(u, dmg);  // [U-463] (lol.cpp)
+    if (emp) {
+        dmg += emp->empower_dmg;
+        if (emp->empower_cc && emp->cc != StatusKind::Count) next_auto_cc_ = {emp->cc, emp->cc_ms, emp->cc_val};
+        if (--u.emp_hits == 0) u.emp_def = nullptr, recompute_stats(u);  // (its range bonus ends)
+    }
     // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
     const std::int32_t each = dmg * a.hit_pct / 100;
     release_auto(u, *t, each, sub, crit);
@@ -457,7 +464,12 @@ void World::fire_auto(Unit& u, Unit& target) {
 void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (u.kind != UnitKind::Champion || !u.alive || now_ms < u.proc_ready_ms || u.st.has(StatusKind::Break)) return;  // [U-476]
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
-    if (!p || p->proc != trigger) return;
+    if (!p) return;
+    if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
+        if (!count_hit(u, target, trigger)) return;
+    } else if (p->proc != trigger) {
+        return;
+    }
     if (trigger == 4 && u.hp * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
     u.proc_ready_ms = now_ms + p->proc_cd_ms;  // first: the hits below can never trigger it again
     std::int64_t dealt = 0;

@@ -25,6 +25,8 @@ enum class ModKind : std::uint8_t {
     StatDown,       // [U-614] … down (debuff, shred, stolen)
     AutoMode,       // [U-614] coreB: the autoattack mode in use (value = 1 … 4)
     Ammo,           // [U-614] coreB: shots left in this autoattack mode
+    HitCount,       // [U-614] coreB: hits counted for a passive (value = count)
+    Empowered,      // [U-614] coreB: empowered autoattacks left (value)
     Count
 };
 

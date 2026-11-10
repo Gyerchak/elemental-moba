@@ -28,9 +28,12 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     const bool ranged = u.stats.range == Range::Ranged || u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ||
                         (u.kind == UnitKind::Minion && u.mtype != MinionType::Melee && u.mtype != MinionType::Super);
     const bool projectile = ranged && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
+    const AutoCc cc = next_auto_cc_;  // an empowered hit's crowd control (fire_auto) goes with it
+    next_auto_cc_ = {};
     Effect e;
     e.team = u.team;
     e.owner = u.id;
+    e.cc = cc.kind, e.cc_ms = cc.ms, e.cc_val = cc.val;
     e.sub = sub;
     e.flow = sub != SubElement::Physical ? flow_of(sub) : Flow::Plain;
     e.x = u.x, e.y = u.y;
@@ -74,7 +77,8 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
         return;
     }
     if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats);
+        if (land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats) && cc.kind != StatusKind::Count)
+            apply_cc(u.stats, u.id, t, cc.kind, cc.ms, cc.val, sub);
         return;
     }
     e.kind = u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ? FxKind::TowerShot : FxKind::Auto;
@@ -120,11 +124,37 @@ void World::step_kit() {
         release_auto(*u, *t, h.dmg, h.sub, h.crit);
         return true;
     });
-    for (Unit& u : units)
+    for (Unit& u : units) {
         if (u.auto_mode_until && u.auto_mode_until <= now_ms) {
             u.auto_mode_until = 0;
             set_auto_mode(u, u.auto_mode_back);
         }
+        if (u.emp_hits && u.emp_until <= now_ms) {  // the empowered autoattacks were not used in time
+            u.emp_hits = 0, u.emp_def = nullptr;
+            recompute_stats(u);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- hit counters, empowered autoattacks
+// A hit (kind 1 autoattack, 2 skill) the passive counts (SkillDef proc_counts; 0 = its trigger's own kind): true on the
+// proc_every-th one. A window without hits, or another target (proc_same_target), starts the count again.
+bool World::count_hit(Unit& u, const Unit* target, std::uint8_t kind) {
+    const SkillDef* p = u.skill[std::size_t(Slot::P)];
+    if (!p || !((p->proc_counts ? p->proc_counts : p->proc) & kind)) return false;
+    const std::uint32_t on = target ? target->id : 0;
+    if ((p->proc_window_ms > 0 && now_ms - u.hit_count_ms > p->proc_window_ms) || (p->proc_same_target && on != u.hit_count_on)) u.hit_count = 0;
+    u.hit_count_on = on, u.hit_count_ms = now_ms;
+    if (++u.hit_count < p->proc_every) return false;
+    u.hit_count = 0;
+    return true;
+}
+
+void World::empower_autos(Unit& u, const SkillDef& d) {
+    u.emp_hits = d.empower_hits;
+    u.emp_def = &d;
+    u.emp_until = now_ms + (d.empower_ms > 0 ? d.empower_ms : 6'000);
+    recompute_stats(u);  // its range
 }
 
 }  // namespace em

@@ -346,6 +346,18 @@ struct SkillDef {
     // ---- [U-614] attacks / states / resources worker (coreB)
     std::uint8_t auto_mode = 0;      // casting it switches the autoattack mode: 1 the next one, 2 … 5 = mode 1 … 4 (ChampionDef autos / auto_modes)
     std::int32_t auto_mode_ms = 0;   // … for this long, then the mode before comes back (0 = it stays)
+    // [U-614] hit counters: the passive (proc) fires on every proc_every-th counted hit (three-hit passives) …
+    std::uint8_t proc_every = 0;     // … 0 / 1 = on every hit of its trigger
+    std::uint8_t proc_counts = 0;    // what counts: 1 autoattack hits, 2 skill hits (bits; 0 = the trigger's own kind)
+    std::int32_t proc_window_ms = 0; // the count starts again after this long without a counted hit (0 = it waits)
+    bool proc_same_target = false;   // only hits on the same unit count (a new target starts again)
+    // [U-614] the next N autoattacks are empowered (a skill that empowers the next one: 1; with aa_reset it comes at once)
+    std::uint8_t empower_hits = 0;
+    std::int16_t empower_pct = 0;    // + % damage of each empowered autoattack …
+    std::int32_t empower_dmg = 0;    // … + flat damage
+    std::int32_t empower_ms = 0;     // they wait this long (0 = 6 s)
+    std::int16_t empower_range = 0;  // + autoattack range while they wait
+    bool empower_cc = false;         // the empowered autoattacks put this skill's crowd control (cc, cc_ms, cc_val)
 };
 
 // [U-340] does this skill ask for a source first?

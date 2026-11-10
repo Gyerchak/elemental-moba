@@ -364,6 +364,12 @@ struct Unit {
     std::uint8_t auto_mode = 0, auto_mode_back = 0;  // the autoattack mode now (0 = autos); a skill's mode goes back to auto_mode_back …
     std::int64_t auto_mode_until = 0;                // … then (0 = it stays)
     std::int16_t auto_ammo = -1;                     // shots left in this mode (−1 = full)
+    std::uint8_t hit_count = 0;                      // hits counted for a passive with proc_every …
+    std::uint32_t hit_count_on = 0;                  // … on this unit (proc_same_target) …
+    std::int64_t hit_count_ms = 0;                   // … the last one then
+    std::uint8_t emp_hits = 0;                       // empowered autoattacks left (SkillDef empower_hits) …
+    std::int64_t emp_until = 0;                      // … until then …
+    const SkillDef* emp_def = nullptr;               // … from this skill
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -853,6 +859,9 @@ public:
     struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
     std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks
     void step_kit();                     // every tick: split hits, timers of modes
+    bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
+    void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger
+    struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
     bool lol_crit(const Unit& u, std::int32_t& dmg);

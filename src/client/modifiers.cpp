@@ -81,6 +81,8 @@ constexpr Look kExtra[] = {
     {"DWN", "Stat down", "for a while", {230, 130, 110}, true},
     {"MOD", "Autoattack mode", "the autoattacks of this mode", {255, 200, 120}, false},  // [U-614]
     {"AMO", "Ammo", "shots left; empty: the next mode", {220, 220, 160}, false},
+    {"CNT", "Hit count", "the passive works on the last one", {255, 230, 140}, false},
+    {"EMP", "Empowered", "the next autoattacks are stronger", {255, 200, 80}, false},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -168,7 +170,7 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
         v.detail = std::format("{} — {}", tr(n), v.detail);
     }
     if (k == int(ModKind::AutoMode)) v.detail = std::format("{} {} — {}", tr("Mode"), value, v.detail);  // [U-614]
-    if (k == int(ModKind::Ammo)) v.detail = std::format("{} — {}", value, v.detail);
+    if (k == int(ModKind::Ammo) || k == int(ModKind::HitCount) || k == int(ModKind::Empowered)) v.detail = std::format("{} — {}", value, v.detail);
     if (v.left_ms > 900'000) v.left_ms = -1;  // (no timer: shown while it holds)
     if (k == int(ModKind::Cycle)) {
         v.detail = value >= 4 ? tr("READY: the next skill deals +40 %") : std::format("{} / 4 {}", value, tr("elements used"));

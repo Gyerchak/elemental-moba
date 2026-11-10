@@ -249,7 +249,7 @@ void Server::send_snapshot(Player& p) {
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
-                                    (u.st.has(StatusKind::Haste) ? 4 : 0));
+                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? 8 : 0));  // [U-614] 8 = empowered autoattacks
         us.push_back(n);
     }
     // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
@@ -636,6 +636,9 @@ void Server::send_snapshot(Player& p) {
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].modes > 1)  // [U-614] the autoattack mode, its ammo
         extra(ModKind::AutoMode, me->auto_mode_until ? me->auto_mode_until : W.now_ms + 1'000'000, me->auto_mode + 1);
     if (const AutoAttackDef& am = W.auto_def(*me); am.ammo > 0) extra(ModKind::Ammo, W.now_ms + 1'000'000, me->auto_ammo < 0 ? am.ammo : me->auto_ammo);
+    if (const SkillDef* pp = me->skill[std::size_t(Slot::P)]; pp && pp->proc_every > 1 && me->hit_count > 0)
+        extra(ModKind::HitCount, pp->proc_window_ms > 0 ? me->hit_count_ms + pp->proc_window_ms : W.now_ms + 1'000'000, me->hit_count);
+    if (me->emp_hits) extra(ModKind::Empowered, me->emp_until, me->emp_hits);
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
