@@ -318,6 +318,12 @@ bool World::visible_to(Team t, const Unit& u) const {
 bool World::visible_to(Team t, const Effect& e) const {
     if (e.team == t) return true;
     if (t == Team::Neutral) return false;
+    if (e.trap && e.def && e.def->trap_hidden) {  // [U-614] a hidden trap: only true sight in reach shows it
+        for (const Unit& u : units)
+            if (u.alive && u.team == t && u.stats.true_sight > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= std::int64_t(u.stats.true_sight) * u.stats.true_sight)
+                return true;
+        return false;
+    }
     const Shape s = shape_of(e);
     for (int i = 0; i < s.n; ++i)
         if (vision[std::size_t(t)].at_units(s.c[i].x, s.c[i].y)) return true;  // [U-141] normal vision
@@ -541,6 +547,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
+    if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
                         has_passive(caster, PassiveId::WindSense);

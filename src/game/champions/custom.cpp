@@ -190,6 +190,16 @@ const std::vector<SkillDef>& skill_templates() {
             s.stat_changes[0] = {.key = StatKey::AttackSpeed, .value = -3'000, .pct = true, .ms = 3'000};
             s.stat_changes[1] = {.key = StatKey::Haste, .value = -2'000, .ms = 3'000};
         });
+        add("@trap", "A hidden trap: the first enemy that steps on it is rooted and hurt (it waits 60 s)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 500, s.radius = 90, s.delay_ms = 0, s.cc = StatusKind::Root, s.cc_ms = 1'500, s.trap_ms = 60'000,
+            s.trap_hidden = true, s.cd_ms = 12'000;
+        });
+        add("@shelter", "A mist on the ground: your team inside cannot be hit from outside for 4 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Field, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 0, s.radius = 380, s.dur_ms = 4'000, s.zone = 1, s.cd_ms = 22'000;
+        });
+        add("@grove", "Grows brush where you aim for 12 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.sub = SubElement::Wood, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 700, s.radius = 200, s.delay_ms = 250, s.bush_ms = 12'000;
+        });
         add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
             s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
         });
@@ -657,6 +667,12 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                     else return std::format("line {}: unknown word '{}' (hit, self, steal, xN)", n, word);
             }
             else if (f == "self_cc_ms") ok = num(sk.self_cc_ms, 0, 60'000);
+            else if (f == "refund_ms") ok = num(sk.refund_ms, -1, 600'000);   // [U-614]
+            else if (f == "refund_on") ok = num(sk.refund_on, 0, 2);
+            else if (f == "zone") ok = num(sk.zone, 0, 2);
+            else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
+            else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
+            else if (f == "trap_hidden") { std::int32_t b = 0; ok = num(b, 0, 1); sk.trap_hidden = b != 0; }
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

@@ -2,6 +2,7 @@
 #include "core/wall_rules.hpp"
 #include <algorithm>
 #include <format>
+#include <limits>
 #include "game/match/layout.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
@@ -264,6 +265,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.radius = std::int32_t(r.radius);
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
+            if (d.trap_ms > 0) {  // [U-614] it waits for an enemy (step_effects arms it)
+                e.trap = true;
+                e.arm_ms = std::numeric_limits<std::int64_t>::max() / 2;
+                e.end_ms = now_ms + d.trap_ms;
+            }
+            if (d.bush_ms > 0) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614]
             spawn_fx(e);
             break;
         }
@@ -280,6 +287,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             Effect& f = spawn_fx(e);
             if (d.sub == SubElement::Lava) lava_pool(px, py, f.radius, dur);  // [X-56]
             if (kind == SkillKind::Field) scorch(f);                        // [U-227][U-244]
+            if (d.bush_ms > 0) grow_bushes(px, py, f.radius, d.bush_ms);   // [U-614]
             if (d.cc == StatusKind::Blind)  // smoke / ash / mist / sand: a cloud that blocks vision [U-241]
                 add_cloud(d.sub == SubElement::Steam ? CloudKind::Steam : base_element(d.sub) == Element::Earth ? CloudKind::Sand : CloudKind::Smoke,
                           px, py, f.radius, dur);

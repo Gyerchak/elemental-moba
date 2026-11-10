@@ -298,6 +298,12 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (c.key != StatKey::Count)
                 L.push_back(trf("{} {:+g}{} {} for {} s{}{}", c.how == 1 ? tr("You:") : c.how == 2 ? tr("Steals:") : tr("Target:"), (c.how == 2 ? std::abs(c.value) : c.value) / 100.0,
                                 c.pct ? "%" : "", kStatKeyNames[int(c.key)], sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
+        if (d->refund_ms)  // [U-614]
+            L.push_back(d->refund_ms < 0 ? trf("The whole cooldown comes back when it {}", tr(d->refund_on == 0 ? "hits an enemy" : d->refund_on == 1 ? "hits a champion" : "kills"))
+                                         : trf("{} s of the cooldown back when it {}", sec1(d->refund_ms), tr(d->refund_on == 0 ? "hits an enemy" : d->refund_on == 1 ? "hits a champion" : "kills")));
+        if (d->zone) L.push_back(tr(d->zone == 1 ? "Your team inside cannot be hit from outside" : "Your team inside takes no damage"));
+        if (d->bush_ms) L.push_back(trf("Grows brush for {} s", sec1(d->bush_ms)));
+        if (d->trap_ms) L.push_back(trf(d->trap_hidden ? "A hidden trap: waits {} s for an enemy" : "A trap: waits {} s for an enemy", sec1(d->trap_ms)));
         if (d->mark) L.push_back(trf("Marks the target for {} s (mark {})", sec1(d->mark_ms), d->mark));  // [U-622]
         if (d->mark_use) L.push_back(trf("Uses up mark {}: +{}% damage{}", d->mark_use, d->mark_dmg_pct, d->mark_dash ? tr(", dashes to the marked enemy") : std::string()));
         if (d->drop_ms)  // [U-599]

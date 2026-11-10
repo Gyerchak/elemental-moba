@@ -116,6 +116,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
                         const Stats* src_stats) {
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
     if (dst.is_structure() && !vulnerable(dst)) return;
+    if (zone_protects(src, dst)) return;  // [U-614]
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
@@ -152,6 +153,16 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     }
     dmg = reduce_damage(src, dst, dmg, physical, is_auto);  // [U-614]
     apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
+}
+
+// [U-614] zones (Field skills with `zone`): my team inside cannot be hit from outside (1) / at all (2)
+bool World::zone_protects(const Unit* src, const Unit& dst) const {
+    for (const Effect& e : fx)
+        if (!e.dead && e.kind == FxKind::Field && e.def && e.def->zone && e.team == dst.team &&
+            dist2(dst.ux(), dst.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius &&
+            (e.def->zone == 2 || (src && dist2(src->ux(), src->uy(), e.ux(), e.uy()) > std::int64_t(e.radius) * e.radius)))
+            return true;
+    return false;
 }
 
 // [U-614] damage reduction statuses: each one whose sources match takes its % of what is left (they multiply)
@@ -306,7 +317,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
 void World::update_attack(Unit& u) {
     Unit* t = find(u.order.target);
     if (!t || !t->alive || !targetable(*t) || (u.team != Team::Neutral && !visible_to(u.team, *t)) ||
-        (t->is_structure() && !vulnerable(*t))) {
+        (t->is_structure() && !vulnerable(*t)) || zone_protects(&u, *t)) {  // ([U-614] a zone: not from outside)
         u.order = {};
         u.windup_end_ms = 0;
         return;

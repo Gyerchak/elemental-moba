@@ -371,6 +371,8 @@ struct Effect {
     std::int64_t light_until = 0;
     bool dead = false;
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
+    bool trap = false;              // [U-614] a trap still waiting for an enemy
+    bool refunded = false;          // [U-614] its refund_ms was given already
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
@@ -637,6 +639,8 @@ public:
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
     void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);
     void step_timed_stats(Unit& u);
+    [[nodiscard]] bool zone_protects(const Unit* src, const Unit& dst) const;  // [U-614] Field zones (SkillDef zone)
+    void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units
     void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
     void pick_up(Effect& e, Unit& by);                     // [U-599]
     void refund_cooldown(Unit& u, const SkillDef* d, std::int32_t ms);  // [U-599][U-614] −ms of that skill's cooldown (ms < 0: all of it)

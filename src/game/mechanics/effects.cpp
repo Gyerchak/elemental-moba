@@ -168,6 +168,12 @@ void World::effect_hits(Effect& e) {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
+        // [U-614] cooldown back for a hit / a champion hit / a kill (once a cast)
+        if (e.def && e.def->refund_ms && !e.refunded && owner && o.team != e.team &&
+            (e.def->refund_on == 0 || (e.def->refund_on == 1 && o.kind == UnitKind::Champion) || (e.def->refund_on == 2 && !o.alive))) {
+            e.refunded = true;
+            refund_cooldown(*owner, e.def, e.def->refund_ms);
+        }
         if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
         if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
@@ -434,6 +440,17 @@ void World::step_effects() {
         }
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
         if (e.kind == FxKind::Heal) continue;
+        if (e.kind == FxKind::Burst && e.trap) {  // [U-614] a trap: the first enemy that touches it sets it off
+            const Shape sh = shape_of(e);
+            for (const Unit& o : units)
+                if (o.alive && o.team != e.team && o.team != Team::Neutral && !o.is_structure() && !o.flying() && targetable(o) && touches(sh, hitbox(o))) {
+                    e.trap = false;
+                    e.arm_ms = now_ms + (e.def ? e.def->delay_ms : 0);
+                    e.end_ms = e.arm_ms + 300;
+                    break;
+                }
+            continue;
+        }
         if (e.kind == FxKind::Burst) {
             if (now_ms >= e.arm_ms && e.nhit == 0 && e.next_tick_ms == 0) {
                 e.next_tick_ms = now_ms;

@@ -327,6 +327,13 @@ struct SkillDef {
     // how 0 = on the unit hit, 1 = on me when cast, 2 = stolen: the unit hit loses it, I gain it; stacks = up to this many
     struct StatChange { StatKey key = StatKey::Count; std::int32_t value = 0; bool pct = false; std::uint8_t how = 0, stacks = 1; std::int32_t ms = 0; };
     std::array<StatChange, 2> stat_changes{};
+    // [U-614] refund_ms of its own cooldown back (−1 = all) on: refund_on 0 an enemy hit, 1 a champion hit, 2 a kill (once a cast)
+    std::int32_t refund_ms = 0;
+    std::uint8_t refund_on = 0;
+    std::uint8_t zone = 0;      // [U-614] Field: 1 my team inside cannot be hit from outside (Gwen W), 2 my team inside takes no damage
+    std::int32_t bush_ms = 0;   // [U-614] Burst / Field: grows bushes on the free ground under it for this long (Ivern W)
+    std::int32_t trap_ms = 0;   // [U-614] Burst: a trap — it waits this long until an enemy touches it, then goes off (after delay_ms) …
+    bool trap_hidden = false;   // … unseen by enemies (true sight within its range shows it)
 };
 
 // [U-340] does this skill ask for a source first?
