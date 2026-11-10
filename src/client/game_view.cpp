@@ -203,6 +203,8 @@ void GameView::reset() {
     show_shop_ = show_score_ = chat_open_ = false;
     shop_opened_ = false;
     if (std::getenv("EM_OPEN_SHOP")) show_shop_ = true;  // [U-619] (a test: the shop open from the start)
+    if (const char* it = std::getenv("EM_SHOP_ITEM")) shop_.selected = item_index(it);  // [U-626] (a test: that item's tooltip in the shop)
+    if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
@@ -1772,6 +1774,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             if (button(r_, ui, W / 2 - 110, H * 0.3f - 10, 220, 30, bl, false, ready)) net.send_cmd({.kind = CmdKind::Buyback});
         }
         draw_death_recap(net, now_s);  // [U-262]
+    } else if (std::getenv("EM_DEATH_RECAP") && net.winner < 0) {  // [U-626] (a test: a made-up death recap while alive)
+        test_recap(net);
+        show_recap_ = true;
+        draw_death_recap(net, now_s);
     } else {
         show_recap_ = false;
     }

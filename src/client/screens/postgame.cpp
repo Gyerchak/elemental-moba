@@ -6,6 +6,7 @@
 
 #include "client/app.hpp"
 #include "client/locale.hpp"
+#include "client/skill_text.hpp"
 
 namespace em {
 
@@ -16,18 +17,26 @@ namespace {
 std::string loadout_line(const net::FinalRow& r) {
     auto skill = [](std::span<const SkillDef> list, int i) { return i >= 0 && i < int(list.size()) ? std::string(list[std::size_t(i)].name) : std::string("-"); };
     const Loadout& lo = r.loadout;
+    // [U-626] the keystone, tree, nodes and shards each with their icon
+    const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
-                                lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? std::string(keystones()[std::size_t(lo.keystone)].name) : loc::tr("no keystone"));
+                                ks ? loadout_icon("keystones", ks->name, ks->mod.key) + std::string(ks->name) : loc::tr("no keystone"));
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
         const auto& tree = spec_trees()[std::size_t(lo.tree)];
         std::string nodes;
         for (int t = 0; t < 3; ++t)
-            if (lo.nodes[std::size_t(t)] >= 0) nodes += (nodes.empty() ? "" : ", ") + std::string(tree.tiers[std::size_t(t)][std::size_t(lo.nodes[std::size_t(t)])].name);
-        s += std::format(" · {} ({})", tree.name, nodes.empty() ? "-" : nodes);
+            if (lo.nodes[std::size_t(t)] >= 0) {
+                const SpecNode& n = tree.tiers[std::size_t(t)][std::size_t(lo.nodes[std::size_t(t)])];
+                nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + std::string(n.name);
+            }
+        s += std::format(" · {}{} ({})", loadout_icon("loadout", tree.name, StatKey::Count), tree.name, nodes.empty() ? "-" : nodes);
     }
     std::string runes;
     for (int sl = 0; sl < 3; ++sl)
-        if (lo.runes[std::size_t(sl)] >= 0 && lo.runes[std::size_t(sl)] < kMaxShards) runes += (runes.empty() ? "" : ", ") + std::string(shards()[std::size_t(sl)][std::size_t(lo.runes[std::size_t(sl)])].name);
+        if (lo.runes[std::size_t(sl)] >= 0 && lo.runes[std::size_t(sl)] < kMaxShards) {
+            const RuneDef& sh = shards()[std::size_t(sl)][std::size_t(lo.runes[std::size_t(sl)])];
+            runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + std::string(sh.name);
+        }
     if (!runes.empty()) s += " · " + runes;
     int classic = 0, mastery = 0;
     for (const auto& sec : lo.classic)
@@ -110,9 +119,20 @@ void App::postgame() {
     float y = 80;
     // [U-587] what the table shows: the statistics, the damage record ([U-520] also while Alt is held), the loadouts + keystone effects
     const bool record = post_view_ == 1 || (SDL_GetModState() & SDL_KMOD_ALT) != 0, loadouts = post_view_ == 2 && !record;
-    const std::string head = record ? std::format("{:<22}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>9}{:>9}{:>9}{:>9}", tr("Player"), tr("Dealt"), tr("Before def."), tr("Stopped"), tr("Taken"), tr("Before def."), tr("Stopped"), tr("Best hit"), tr("Best auto"), tr("Minions"), tr("Monsters"))
-                                    : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), tr("Lvl"), "K / D / A",
-                                         "CS", tr("Gold"), tr("Dmg"), tr("Taken"), tr("Heal"), tr("Shield"), tr("Keystone (impact)"));
+    // [U-626] a column title with its icon when there is room for it (a long translation keeps only the word)
+    auto col = [](const std::string& icon, const std::string& word, std::size_t width) {
+        std::size_t chars = 0;
+        for (unsigned char c : word) chars += (c & 0xC0) != 0x80;
+        return chars + 3 <= width ? icon + word : word;
+    };
+    const std::string head = record ? std::format("{:<22}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>9}{:>9}{:>9}{:>9}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 10),
+                                                  tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 10),
+                                                  tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), tr("Best hit"), tr("Best auto"),
+                                                  col(stat_icon(StatIcon::Minions), tr("Minions"), 9), tr("Monsters"))
+                                    : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), col(stat_icon(StatIcon::Experience), tr("Lvl"), 5), "K / D / A",
+                                         col(stat_icon(StatIcon::Minions), "CS", 6), col(stat_icon(StatIcon::Gold), tr("Gold"), 8), col(stat_icon(StatKey::Attack), tr("Dmg"), 9),
+                                         col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 9), col(stat_icon(StatIcon::Healing), tr("Heal"), 9),
+                                         col(stat_icon(StatIcon::Shield), tr("Shield"), 9), tr("Keystone (impact)"));
     {
         constexpr const char* kViews[] = {"Statistics", "Damage record (Alt)", "Loadouts and keystones"};
         for (int v = 0; v < 3; ++v)
@@ -130,7 +150,7 @@ void App::postgame() {
             std::string ks = "-";
             if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
                 const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
-                ks = std::format("{} ({} {})", k.name, r.keystone_impact, k.impact);
+                ks = std::format("{}{} ({} {})", loadout_icon("keystones", k.name, k.mod.key), k.name, r.keystone_impact, k.impact);  // [U-626]
             }
             const std::string line = record ? std::format("{:<22}{:>10}{:>10}{:>10}{:>10}{:>10}{:>10}{:>9}{:>9}{:>9}{:>9}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
                                                           r.dmg_taken, r.taken_pre, std::max(0, r.taken_pre - r.dmg_taken), r.highest_hit, r.highest_auto, r.dmg_minions, r.dmg_monsters)

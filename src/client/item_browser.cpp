@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "client/locale.hpp"
+#include "client/skill_text.hpp"
 #include "core/stat_rules.hpp"
 #include "game/world.hpp"
 
@@ -18,6 +19,23 @@ namespace {
 const char* kCatNames[] = {"All", "Attack", "Elemental power", "Attack speed", "Health", "Defence", "Elemental defence",
                            "Move speed", "Haste", "Skill size", "Element resist", "Slow resist", "Actives"};
 static_assert(std::size(kCatNames) == std::size_t(ItemCategory::Count));
+// [U-626] the stat icon of each category ("" for All / Actives)
+std::string cat_icon(int c) {
+    switch (ItemCategory(c)) {
+        case ItemCategory::Attack: return stat_icon(StatKey::Attack);
+        case ItemCategory::ElementalPower: return stat_icon(StatKey::ElementalPower);
+        case ItemCategory::AttackSpeed: return stat_icon(StatKey::AttackSpeed);
+        case ItemCategory::Health: return stat_icon(StatKey::Health);
+        case ItemCategory::Defence: return stat_icon(StatKey::Defence);
+        case ItemCategory::ElementalDefence: return stat_icon(StatKey::ElementalDefence);
+        case ItemCategory::MoveSpeed: return stat_icon(StatKey::MoveSpeed);
+        case ItemCategory::Haste: return stat_icon(StatKey::Haste);
+        case ItemCategory::SkillSize: return stat_icon(StatKey::SkillRadius);
+        case ItemCategory::ElementResist: return stat_icon(StatIcon::ResistFire);
+        case ItemCategory::SlowResist: return stat_icon(StatKey::SlowResist);
+        default: return {};
+    }
+}
 
 bool in_category(const ItemDef& d, ItemCategory c) {
     switch (c) {
@@ -47,66 +65,67 @@ std::string lower(std::string_view s) {
 
 std::vector<std::string> item_lines(const ItemDef& d) {
     std::vector<std::string> L;
-    auto add = [&](std::int32_t v, std::string_view what, std::string_view stack, bool pct = false, StatKey k = StatKey::Count) {
+    // [U-626] icon: the stat's icon, left of the value
+    auto add = [&](auto icon, std::int32_t v, std::string_view what, std::string_view stack, bool pct = false, StatKey k = StatKey::Count) {
         if (!v || (k != StatKey::Count && !allows(k))) return;  // [U-591] a stat not allowed here is not shown
-        L.push_back(std::format("{:+}{} {}   ({})", v / 100, pct ? "%" : "", tr(what), tr(stacking_text(stack))));
+        L.push_back(std::format("{}{:+}{} {}   ({})", stat_icon(icon), v / 100, pct ? "%" : "", tr(what), tr(stacking_text(stack))));
     };
-    add(d.health, "health", "health");
-    add(d.attack, "attack", "attack");
-    add(d.elemental_power, "elemental power", "");
-    add(d.attack_speed, "attack speed", "attack speed", true);
-    add(d.defence, "defence", "defence");
-    add(d.elemental_defence, "elemental defence", "elemental defence");
-    add(d.move_speed, "move speed", "move speed");
-    add(d.move_speed_pct, "move speed", "move speed %", true);
-    add(d.wall_damage, "damage to walls", "", true);  // [U-288]
-    add(d.wall_damage_stone, "damage to stone walls", "", true);
-    add(d.wall_damage_ice, "damage to ice walls", "", true);
-    add(d.wall_damage_metal, "damage to metal walls", "", true);
-    add(d.elemental_haste, "elemental haste", "haste");
-    add(d.non_elemental_haste, "non-elemental haste", "haste");
-    add(d.cast_speed, "cast speed", "cast speed");
-    add(d.skill_range, "skill range", "");
-    add(d.skill_speed, "skill speed", "");
-    add(d.skill_width, "skill width", "");
-    add(d.skill_length, "skill length", "");
-    add(d.skill_radius, "skill radius", "");
-    add(d.elemental_penetration, "elemental penetration", "penetration", true);
-    add(d.elemental_lethality, "elemental lethality", "penetration");
-    add(d.tenacity, "tenacity", "tenacity", true);
-    add(d.cc_amplify, "crowd-control duration", "", true);
-    add(d.model_size, "model size (bigger hitbox)", "model size", true);
-    add(d.slow_resist, "resistance to non-ice slows", "slow resist", true);
-    add(d.slow_resist_ice, "resistance to ice slows", "slow resist", true);
-    if (d.resist_fire) L.push_back(std::format("−{}% {}", d.resist_fire / 100, tr("fire damage taken")));
-    if (d.resist_water) L.push_back(std::format("−{}% {}", d.resist_water / 100, tr("water damage taken")));
-    if (d.resist_air) L.push_back(std::format("−{}% {}", d.resist_air / 100, tr("air damage taken")));
-    if (d.resist_earth) L.push_back(std::format("−{}% {}", d.resist_earth / 100, tr("earth damage taken")));
+    add(StatKey::Health, d.health, "health", "health");
+    add(StatKey::Attack, d.attack, "attack", "attack");
+    add(StatKey::ElementalPower, d.elemental_power, "elemental power", "");
+    add(StatKey::AttackSpeed, d.attack_speed, "attack speed", "attack speed", true);
+    add(StatKey::Defence, d.defence, "defence", "defence");
+    add(StatKey::ElementalDefence, d.elemental_defence, "elemental defence", "elemental defence");
+    add(StatKey::MoveSpeed, d.move_speed, "move speed", "move speed");
+    add(StatKey::MoveSpeedPct, d.move_speed_pct, "move speed", "move speed %", true);
+    add(StatIcon::WallDamage, d.wall_damage, "damage to walls", "", true);  // [U-288]
+    add(StatIcon::WallDamageStone, d.wall_damage_stone, "damage to stone walls", "", true);
+    add(StatIcon::WallDamageIce, d.wall_damage_ice, "damage to ice walls", "", true);
+    add(StatIcon::WallDamageMetal, d.wall_damage_metal, "damage to metal walls", "", true);
+    add(StatKey::ElementalHaste, d.elemental_haste, "elemental haste", "haste");
+    add(StatKey::NonElementalHaste, d.non_elemental_haste, "non-elemental haste", "haste");
+    add(StatKey::CastSpeed, d.cast_speed, "cast speed", "cast speed");
+    add(StatKey::SkillRange, d.skill_range, "skill range", "");
+    add(StatKey::SkillSpeed, d.skill_speed, "skill speed", "");
+    add(StatKey::SkillWidth, d.skill_width, "skill width", "");
+    add(StatKey::SkillLength, d.skill_length, "skill length", "");
+    add(StatKey::SkillRadius, d.skill_radius, "skill radius", "");
+    add(StatKey::ElementalPenetration, d.elemental_penetration, "elemental penetration", "penetration", true);
+    add(StatKey::Lethality, d.elemental_lethality, "elemental lethality", "penetration");
+    add(StatKey::Tenacity, d.tenacity, "tenacity", "tenacity", true);
+    add(StatKey::CcAmplify, d.cc_amplify, "crowd-control duration", "", true);
+    add(StatKey::ModelSize, d.model_size, "model size (bigger hitbox)", "model size", true);
+    add(StatKey::SlowResist, d.slow_resist, "resistance to non-ice slows", "slow resist", true);
+    add(StatIcon::SlowResistIce, d.slow_resist_ice, "resistance to ice slows", "slow resist", true);
+    if (d.resist_fire) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistFire), d.resist_fire / 100, tr("fire damage taken")));
+    if (d.resist_water) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistWater), d.resist_water / 100, tr("water damage taken")));
+    if (d.resist_air) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistAir), d.resist_air / 100, tr("air damage taken")));
+    if (d.resist_earth) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistEarth), d.resist_earth / 100, tr("earth damage taken")));
     if (d.unit_collision) L.push_back(tr("Your body blocks other units (unit collision)."));
     if (d.active == ItemActive::LotusTile) L.push_back(tr("Active: +40 cast speed for 5 s. Cooldown 60 s."));
     if (d.active == ItemActive::SpiritFlask)
         L.push_back(tr("Active: 60 s strong healing + you cannot die; if you would, 3 s down, then 5 × 5 % max HP. Cooldown 6 min."));
     // [U-416..U-482] the newer numbers: vamp, crits, powers, on-hit, ANY stat by name (flat or +%)
-    add(d.lifesteal, "lifesteal", "", true, StatKey::Lifesteal);
-    add(d.omnivamp, "omnivamp", "", true, StatKey::Omnivamp);
-    add(d.spellvamp, "spellvamp", "", true, StatKey::Spellvamp);
-    add(d.grievous_on_hit, "grievous wounds on hit (less healing)", "", true, StatKey::GrievousOnHit);
-    add(d.crit_chance, "crit chance (champions that crit)", "", true, StatKey::CritChance);
-    add(d.crit_damage, "crit damage", "", true, StatKey::CritDamage);
-    add(d.arcane_power, "arcane skill damage", "", true);
-    add(d.martial_power, "martial skill damage", "", true);
-    add(d.skill_amp, "skill damage (all)", "", true);
-    add(d.on_hit_dmg, "on-hit damage", "", false, StatKey::OnHitDamage);
-    add(d.on_hit_max_hp, "on-hit % of the target's max HP", "", true, StatKey::OnHitMaxHp);
+    add(StatKey::Lifesteal, d.lifesteal, "lifesteal", "", true, StatKey::Lifesteal);
+    add(StatKey::Omnivamp, d.omnivamp, "omnivamp", "", true, StatKey::Omnivamp);
+    add(StatKey::Spellvamp, d.spellvamp, "spellvamp", "", true, StatKey::Spellvamp);
+    add(StatKey::GrievousOnHit, d.grievous_on_hit, "grievous wounds on hit (less healing)", "", true, StatKey::GrievousOnHit);
+    add(StatKey::CritChance, d.crit_chance, "crit chance (champions that crit)", "", true, StatKey::CritChance);
+    add(StatKey::CritDamage, d.crit_damage, "crit damage", "", true, StatKey::CritDamage);
+    add(StatKey::ArcanePower, d.arcane_power, "arcane skill damage", "", true);
+    add(StatKey::MartialPower, d.martial_power, "martial skill damage", "", true);
+    add(StatKey::SkillAmp, d.skill_amp, "skill damage (all)", "", true);
+    add(StatKey::OnHitDamage, d.on_hit_dmg, "on-hit damage", "", false, StatKey::OnHitDamage);
+    add(StatKey::OnHitMaxHp, d.on_hit_max_hp, "on-hit % of the target's max HP", "", true, StatKey::OnHitMaxHp);
     for (const ItemDef::More& m : d.more) {
         if (m.key == StatKey::Count || !allows(m.key)) continue;  // ([U-591])
         std::string nm(kStatKeyNames[int(m.key)]);
         std::ranges::replace(nm, '_', ' ');
-        L.push_back(m.pct ? std::format("+{:g}% {}", m.value / 100.0, nm) : std::format("{:+g} {}", m.value / 100.0, nm));
+        L.push_back(m.pct ? std::format("{}+{:g}% {}", stat_icon(m.key), m.value / 100.0, nm) : std::format("{}{:+g} {}", stat_icon(m.key), m.value / 100.0, nm));
     }
     if (d.scepter) L.push_back(tr("Upgrades your ultimate: +30% damage, -20% cooldown, +15% size."));
-    if (d.for_range) L.push_back(tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
-    if (d.true_sight) L.push_back(std::format("{} {}", tr("True sight: sees invisible enemies within"), d.true_sight));
+    if (d.for_range) L.push_back(stat_icon(StatIcon::AttackRange) + tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
+    if (d.true_sight) L.push_back(std::format("{}{} {}", stat_icon(StatIcon::TrueSight), tr("True sight: sees invisible enemies within"), d.true_sight));
     if (d.active == ItemActive::Shadow) L.push_back(tr("Active: invisible for 10 s, +20% speed (attacking or casting ends it). Cooldown 25 s."));
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));
     if (!d.mod.empty()) L.push_back(std::format("{} '{}'", tr("Mod item: only in game versions with the mod"), d.mod));
@@ -150,18 +169,35 @@ void draw_item_icon(SDL_Renderer* r, int item, float x, float y, float s) {
 
 // ---------------------------------------------------------------- [U-547] what an item gives, as numbers, and what that is worth
 namespace {
-struct ItemStat { const char* name; std::int32_t ItemDef::*field; };
+struct ItemStat { const char* name; std::int32_t ItemDef::*field; std::uint16_t icon; };  // [U-626] icon: a StatKey or StatIcon
+constexpr std::uint16_t ic(StatKey k) { return std::uint16_t(k); }
+constexpr std::uint16_t ic(StatIcon k) { return std::uint16_t(k); }
 constexpr ItemStat kItemStats[] = {
-    {"health", &ItemDef::health}, {"attack", &ItemDef::attack}, {"elemental power", &ItemDef::elemental_power}, {"defence", &ItemDef::defence},
-    {"elemental defence", &ItemDef::elemental_defence}, {"attack speed", &ItemDef::attack_speed}, {"move speed", &ItemDef::move_speed}, {"move speed %", &ItemDef::move_speed_pct},
-    {"elemental haste", &ItemDef::elemental_haste}, {"non-elemental haste", &ItemDef::non_elemental_haste}, {"cast speed", &ItemDef::cast_speed}, {"skill speed", &ItemDef::skill_speed},
-    {"skill width", &ItemDef::skill_width}, {"skill length", &ItemDef::skill_length}, {"skill range", &ItemDef::skill_range}, {"skill radius", &ItemDef::skill_radius},
-    {"elemental lethality", &ItemDef::elemental_lethality}, {"elemental penetration", &ItemDef::elemental_penetration}, {"tenacity", &ItemDef::tenacity},
-    {"crowd-control duration", &ItemDef::cc_amplify}, {"fire damage taken", &ItemDef::resist_fire}, {"water damage taken", &ItemDef::resist_water},
-    {"air damage taken", &ItemDef::resist_air}, {"earth damage taken", &ItemDef::resist_earth}, {"resistance to slows", &ItemDef::slow_resist},
-    {"damage to walls", &ItemDef::wall_damage}, {"lifesteal", &ItemDef::lifesteal}, {"omnivamp", &ItemDef::omnivamp}, {"spellvamp", &ItemDef::spellvamp},
-    {"crit chance", &ItemDef::crit_chance}, {"crit damage", &ItemDef::crit_damage}, {"on-hit damage", &ItemDef::on_hit_dmg}, {"skill damage (all)", &ItemDef::skill_amp},
+    {"health", &ItemDef::health, ic(StatKey::Health)}, {"attack", &ItemDef::attack, ic(StatKey::Attack)}, {"elemental power", &ItemDef::elemental_power, ic(StatKey::ElementalPower)},
+    {"defence", &ItemDef::defence, ic(StatKey::Defence)}, {"elemental defence", &ItemDef::elemental_defence, ic(StatKey::ElementalDefence)},
+    {"attack speed", &ItemDef::attack_speed, ic(StatKey::AttackSpeed)}, {"move speed", &ItemDef::move_speed, ic(StatKey::MoveSpeed)}, {"move speed %", &ItemDef::move_speed_pct, ic(StatKey::MoveSpeedPct)},
+    {"elemental haste", &ItemDef::elemental_haste, ic(StatKey::ElementalHaste)}, {"non-elemental haste", &ItemDef::non_elemental_haste, ic(StatKey::NonElementalHaste)},
+    {"cast speed", &ItemDef::cast_speed, ic(StatKey::CastSpeed)}, {"skill speed", &ItemDef::skill_speed, ic(StatKey::SkillSpeed)}, {"skill width", &ItemDef::skill_width, ic(StatKey::SkillWidth)},
+    {"skill length", &ItemDef::skill_length, ic(StatKey::SkillLength)}, {"skill range", &ItemDef::skill_range, ic(StatKey::SkillRange)}, {"skill radius", &ItemDef::skill_radius, ic(StatKey::SkillRadius)},
+    {"elemental lethality", &ItemDef::elemental_lethality, ic(StatKey::Lethality)}, {"elemental penetration", &ItemDef::elemental_penetration, ic(StatKey::ElementalPenetration)},
+    {"tenacity", &ItemDef::tenacity, ic(StatKey::Tenacity)}, {"crowd-control duration", &ItemDef::cc_amplify, ic(StatKey::CcAmplify)},
+    {"fire damage taken", &ItemDef::resist_fire, ic(StatIcon::ResistFire)}, {"water damage taken", &ItemDef::resist_water, ic(StatIcon::ResistWater)},
+    {"air damage taken", &ItemDef::resist_air, ic(StatIcon::ResistAir)}, {"earth damage taken", &ItemDef::resist_earth, ic(StatIcon::ResistEarth)},
+    {"resistance to slows", &ItemDef::slow_resist, ic(StatKey::SlowResist)}, {"damage to walls", &ItemDef::wall_damage, ic(StatIcon::WallDamage)},
+    {"lifesteal", &ItemDef::lifesteal, ic(StatKey::Lifesteal)}, {"omnivamp", &ItemDef::omnivamp, ic(StatKey::Omnivamp)}, {"spellvamp", &ItemDef::spellvamp, ic(StatKey::Spellvamp)},
+    {"crit chance", &ItemDef::crit_chance, ic(StatKey::CritChance)}, {"crit damage", &ItemDef::crit_damage, ic(StatKey::CritDamage)},
+    {"on-hit damage", &ItemDef::on_hit_dmg, ic(StatKey::OnHitDamage)}, {"skill damage (all)", &ItemDef::skill_amp, ic(StatKey::SkillAmp)},
 };
+// [U-626] the icon of a stat by its name in stats_of ("" = none)
+std::string icon_of(const std::string& name) {
+    for (const ItemStat& st : kItemStats)
+        if (name == st.name) return st.icon < std::uint16_t(StatKey::Count) ? stat_icon(StatKey(st.icon)) : stat_icon(StatIcon(st.icon));
+    std::string key = name.ends_with(" %") ? name.substr(0, name.size() - 2) : name;
+    std::ranges::replace(key, ' ', '_');
+    for (int k = 0; k < int(StatKey::Count); ++k)
+        if (key == kStatKeyNames[k]) return stat_icon(StatKey(k));
+    return {};
+}
 struct StatAmount { std::string name; double points; };
 [[nodiscard]] std::vector<StatAmount> stats_of(const ItemDef& d) {
     std::vector<StatAmount> out;
@@ -285,7 +321,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     text_field(r, ui, 70, x + 8, y + 22, 170, search, tr("Search"));
     float cy = y + 60;
     for (int c = 0; c < int(ItemCategory::Count); ++c) {
-        if (button(r, ui, x + 8, cy, 170, 22, tr(kCatNames[c]), category == c)) category = c;
+        if (button(r, ui, x + 8, cy, 170, 22, cat_icon(c) + tr(kCatNames[c]), category == c)) category = c;
         cy += 25;
     }
     // [U-261] tiers: basic → epic → legendary
@@ -378,7 +414,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         for (std::size_t k = 0; k < names.size(); ++k) {
             const float bx = px + 8 + float(int(k) % ncol) * 200, by = py + 40 + float(int(k) / ncol) * 26;
             const bool on = std::ranges::find(sort_stats, names[k]) != sort_stats.end();
-            if (button(r, ui, bx, by, 194, 24, fit_text(tr(names[k]), 186), on)) {
+            if (button(r, ui, bx, by, 194, 24, fit_text(icon_of(names[k]) + tr(names[k]), 186), on)) {  // [U-626]
                 if (on) std::erase(sort_stats, names[k]);
                 else sort_stats.push_back(names[k]);
             }

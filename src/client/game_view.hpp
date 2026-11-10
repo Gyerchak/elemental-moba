@@ -104,6 +104,7 @@ private:
     // announce.cpp [U-262][U-263]
     void draw_announcements(NetClient& net, double now_s);
     void draw_death_recap(NetClient& net, double now_s);
+    void test_recap(NetClient& net);  // [U-626] EM_DEATH_RECAP: hits from the first enemy champion (to look at the window)
     void announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const;
     [[nodiscard]] std::string unit_label(NetClient& net, std::uint32_t id) const;
     [[nodiscard]] std::string recap_source(NetClient& net, const net::NetRecapHit& h) const;

@@ -8,6 +8,7 @@
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
+#include "client/skill_text.hpp"
 #include "game/world.hpp"
 
 namespace em {
@@ -253,6 +254,28 @@ std::string GameView::recap_who(NetClient& net, const net::NetRecapHit& h) const
     }
 }
 
+// [U-626] (a test) a recap of hits by the first enemy champion: autoattacks, skills, a burn and a stun
+void GameView::test_recap(NetClient& net) {
+    if (!net.recap.hits.empty()) return;
+    for (const auto& [id, e] : net.roster) {
+        if (e.team == net.my_team) continue;
+        net.recap.killer = id;
+        net.recap.born = 0;
+        for (int i = 0; i < 9; ++i) {
+            net::NetRecapHit h{};
+            h.before_ms = 4'000 - i * 450, h.src = id, h.src_kind = std::uint8_t(UnitKind::Champion), h.src_extra = std::uint8_t(e.champ), h.cc = 255;
+            h.from = std::uint8_t(i % 3 == 0 ? DmgFrom::Auto : i % 3 == 1 ? DmgFrom::Skill : DmgFrom::Burn);
+            h.slot = std::uint8_t(1 + i % 4), h.physical = i % 3 == 0, h.sub = std::uint8_t(champions()[std::size_t(e.champ)].w.sub);
+            h.amount = 60 + i * 15, h.pre = h.amount * 3 / 2, h.pre_pen = h.amount * 4 / 3, h.shielded = i == 4 ? 40 : 0, h.item = -1;
+            net.recap.hits.push_back(h);
+        }
+        net::NetRecapHit cc{};
+        cc.before_ms = 2'000, cc.src = id, cc.src_kind = std::uint8_t(UnitKind::Champion), cc.src_extra = std::uint8_t(e.champ), cc.cc = 0, cc.cc_cs = 150, cc.item = -1;
+        net.recap.hits.push_back(cc);
+        return;
+    }
+}
+
 void GameView::draw_death_recap(NetClient& net, double now_s) {
     (void)now_s;
     const DeathRecapView& rc = net.recap;
@@ -277,8 +300,10 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         if (h.src == rc.killer) killer_name = recap_who(net, h), killer_hit = true;
     if (!killer_hit && !net.roster.contains(rc.killer)) killer_name = recap_who(net, rc.hits.back());  // [U-363] never "unknown": the last hit's source
     // short line under "respawn in"
-    const std::string line = std::format("{} {} — {} {} {:.1f} s ({} {}, {} {}, {} {})", tr("Killed by"), killer_name, total,
-                                         tr("damage in"), span_s, phys, tr("physical"), total - phys, tr("elemental"), dot, tr("over time"));
+    // [U-626] each kind of damage with its icon
+    const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", tr("Killed by"), killer_name, total, tr("damage in"), span_s,
+                                         stat_icon(StatKey::Attack), phys, tr("physical"), stat_icon(StatKey::ElementalPower), total - phys, tr("elemental"),
+                                         stat_icon(StatIcon::DamageOverTime), dot, tr("over time"));
     text(r_, (W - text_w(line, 1.5f)) / 2, H * 0.3f - 18, line, {255, 220, 200}, 1.5f);
     if (button(r_, ui, W / 2 - 90, H * 0.3f + 2, 180, 22, show_recap_ ? tr("Hide death recap") : tr("Death recap ▸"), show_recap_)) show_recap_ = !show_recap_;
     if (!show_recap_) return;
@@ -315,12 +340,12 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     const float h_total = 40 + rows_h + 110 + cc_h;
     fill_rect(r_, x, y, w, h_total, {6, 6, 12, 240});
     rect(r_, x, y, w, h_total, {200, 120, 100});
-    text(r_, x + 10, y + 8, std::format("{} — {} {}  ({} {})", tr("Death recap"), total, tr("damage taken"), shielded, tr("absorbed by shields")),
+    text(r_, x + 10, y + 8, std::format("{} — {}{} {}  ({}{} {})", tr("Death recap"), stat_icon(StatIcon::DamageTaken), total, tr("damage taken"), stat_icon(StatIcon::Shield), shielded, tr("absorbed by shields")),
          {255, 230, 200}, 1.4f);
     y += 32;
     // [U-492] LoL-style: before defences → what penetration added → after (+ true / absolute damage)
-    text(r_, x + 10, y - 6, std::format("{} {}   {} {}   {} {}   {} {}   {} {}", tr("pre-mitigation"), pre, tr("without penetration"), pre_pen,
-                                        tr("post-mitigation"), total, tr("mitigated"), std::max<std::int64_t>(0, pre - total), tr("true / absolute"), truedmg),
+    text(r_, x + 10, y - 6, std::format("{} {}   {} {}{}   {} {}   {} {}{}   {} {}{}", tr("pre-mitigation"), pre, tr("without penetration"), stat_icon(StatKey::ElementalPenetration), pre_pen,
+                                        tr("post-mitigation"), total, tr("mitigated"), stat_icon(StatIcon::Mitigated), std::max<std::int64_t>(0, pre - total), tr("true / absolute"), stat_icon(StatIcon::TrueDamage), truedmg),
          {200, 200, 220});
     y += 12;
     auto colour_of = [](bool physical, std::uint8_t sub) {
@@ -344,7 +369,9 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         text(r_, x + 204, y + 5, fit_text(r.what, 152), {210, 210, 220});
         const float bw = 200.f * float(r.dmg) / float(top);
         fill_rect(r_, x + 362, y + 3, bw, 13, colour_of(r.physical, r.sub));
-        text(r_, x + 368 + bw, y + 5, std::format("{}  ({}×){}", r.dmg, r.hits, r.shield ? std::format(" +{} {}", r.shield, tr("shield")) : ""), {255, 255, 255});
+        text(r_, x + 368 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
+                                                  : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
+                                                  r.shield ? std::format(" +{}{} {}", stat_icon(StatIcon::Shield), r.shield, tr("shield")) : ""), {255, 255, 255});
         y += 20;
     }
     if (!ccs.empty()) {  // [U-343]

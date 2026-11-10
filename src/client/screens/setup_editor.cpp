@@ -25,17 +25,11 @@ struct Ctx {
     Ui& ui;
     std::vector<std::string> tip;  // the hover tooltip, drawn last
     bool changed = false;
-    Resources* res = nullptr;  // [U-432] icons of runes / masteries (icons/runes/<name>.png, icons/masteries/<name>.png)
     bool left(float x, float y, float w, float h) const { return ui.clicked && hover(ui, x, y, w, h); }
-    // a square icon; returns how much room it took (0 when the pack has no picture yet)
-    float icon(const char* folder, std::string_view name, float x, float y, float s, bool dim) const {
-        SDL_Texture* t = res ? res->texture(std::format("icons/{}/{}.png", folder, Resources::slug(name))) : nullptr;
-        if (!t) return 0;
-        const SDL_FRect d{x, y, s, s};
-        if (dim) SDL_SetTextureColorMod(t, 110, 110, 110);
-        SDL_RenderTexture(r, t, nullptr, &d);
-        if (dim) SDL_SetTextureColorMod(t, 255, 255, 255);
-        return s + 4;
+    // [U-432] a square icon of a rune / mastery (icons/runes/<name>.png, icons/masteries/<name>.png; [U-626] else the
+    // icon of its stat); returns how much room it took (0 = no picture at all)
+    float icon(const char* folder, std::string_view name, StatKey stat, float x, float y, float s, bool dim) const {
+        return tag_picture(r, loadout_icon(folder, name, stat), x, y, s, dim) ? s + 4 : 0;
     }
     bool right(float x, float y, float w, float h) const { return ui.rclicked && hover(ui, x, y, w, h); }
 };
@@ -70,7 +64,7 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
             fill_rect(c.r, cx, y, cw, 46, n ? Rgba{70, 50, 30, 235} : hv ? Rgba{60, 60, 80, 235} : Rgba{34, 34, 46, 225});
             rect(c.r, cx, y, cw, 46, n ? kKindColour[k] : Rgba{100, 100, 130});
             fill_rect(c.r, cx, y, 4, 46, kKindColour[k]);
-            const float ic = c.icon("runes", d.name, cx + 7, y + 3, 40, n == 0);  // [U-432]
+            const float ic = c.icon("runes", d.name, d.mod.key, cx + 7, y + 3, 40, n == 0);  // [U-432]
             text(c.r, cx + 9 + ic, y + 5, fit_text(tr(d.name), cw - 44 - ic), {235, 235, 240});
             text(c.r, cx + 9 + ic, y + 24, fit_text(fmt_mod(d.mod), cw - 14 - ic), {170, 210, 170});
             if (n) text(c.r, cx + cw - 30, y + 5, std::format("x{}", n), {255, 220, 120});
@@ -95,6 +89,7 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
             std::string nm = std::string(tr(quints()[std::size_t(k)].name));
             const auto of = nm.find(" of ");
             if (of != std::string::npos) nm = nm.substr(of + 4);
+            nm = loadout_icon("runes", quints()[std::size_t(k)].name, quints()[std::size_t(k)].mod.key) + nm;  // [U-626]
             if (button(c.r, c.ui, bx, y, bw, 24, fit_text(nm, bw - 8), lo.quints[std::size_t(q)] == k)) lo.quints[std::size_t(q)] = std::int8_t(lo.quints[std::size_t(q)] == k ? -1 : k), c.changed = true;
             if (hover(c.ui, bx, y, bw, 24)) c.tip = {std::string(tr(quints()[std::size_t(k)].name)), fmt_mod(quints()[std::size_t(k)].mod)};
         }
@@ -137,7 +132,7 @@ float tab_masteries(Ctx& c, float x, float y, float w, Loadout& lo, int& tree) {
             Rgba bg = !open ? Rgba{24, 24, 28, 230} : rank ? Rgba{75, 52, 28, 235} : hv ? Rgba{62, 62, 84, 235} : Rgba{40, 40, 56, 230};
             fill_rect(c.r, nx, y, nw, nh, bg);
             rect(c.r, nx, y, nw, nh, !open ? Rgba{55, 55, 62} : rank ? Rgba{255, 190, 90} : Rgba{110, 110, 140});
-            const float ic = c.icon("masteries", d.name, nx + 4, y + 4, 38, !open || rank == 0);  // [U-432]
+            const float ic = c.icon("masteries", d.name, d.mod.key, nx + 4, y + 4, 38, !open || rank == 0);  // [U-432]
             text(c.r, nx + 6 + ic, y + 5, fit_text(tr(d.name), nw - 56 - ic), open ? Rgba{235, 235, 240} : Rgba{100, 100, 108});
             text(c.r, nx + 6 + ic, y + 26, fit_text(fmt_mod(d.mod), nw - 60 - ic), open ? Rgba{170, 210, 170} : Rgba{90, 100, 90});
             for (int p = 0; p < d.max_rank; ++p) {  // pips + the number
@@ -183,7 +178,9 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
     for (int k = 0, at = 0; k < int(keystones().size()); ++k) {
         if (keystones()[std::size_t(k)].name.empty()) continue;
         const float kx = x + float(at++) * (kw + 6);
-        if (button(c.r, c.ui, kx, y, kw, 26, fit_text(tr(keystones()[std::size_t(k)].name), kw - 8), lo.keystone == k)) lo.keystone = std::int8_t(lo.keystone == k ? -1 : k), c.changed = true;
+        const KeystoneDef& kd = keystones()[std::size_t(k)];
+        if (button(c.r, c.ui, kx, y, kw, 26, fit_text(loadout_icon("keystones", kd.name, kd.mod.key) + tr(kd.name), kw - 8), lo.keystone == k))  // [U-626]
+            lo.keystone = std::int8_t(lo.keystone == k ? -1 : k), c.changed = true;
         if (hover(c.ui, kx, y, kw, 26)) c.tip = {std::string(tr(keystones()[std::size_t(k)].name)), std::string(tr(keystones()[std::size_t(k)].desc))};
     }
     y += 32;
@@ -197,7 +194,8 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
     for (int t = 0, at = 0; t < int(spec_trees().size()); ++t) {
         if (spec_trees()[std::size_t(t)].name.empty()) continue;
         const float tx = x + float(at++) * (tw + 6);
-        if (button(c.r, c.ui, tx, y, tw, 26, fit_text(std::format("{} · {}", tr(spec_trees()[std::size_t(t)].name), tr(spec_trees()[std::size_t(t)].theme)), tw - 8), lo.tree == t))
+        if (button(c.r, c.ui, tx, y, tw, 26, fit_text(std::format("{}{} · {}", loadout_icon("loadout", spec_trees()[std::size_t(t)].name, StatKey::Count),  // [U-626]
+                                                              tr(spec_trees()[std::size_t(t)].name), tr(spec_trees()[std::size_t(t)].theme)), tw - 8), lo.tree == t))
             lo.tree = std::int8_t(lo.tree == t ? -1 : t), lo.nodes = {-1, -1, -1}, c.changed = true;
     }
     y += 34;
@@ -213,7 +211,8 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
             }
             const SpecNode& node = spec_trees()[std::size_t(lo.tree)].tiers[std::size_t(tier)][std::size_t(n)];
             if (node.name.empty()) continue;  // [U-483]
-            if (button(c.r, c.ui, nx, y, nw, 30, fit_text(std::format("{}  {}", tr(node.name), fmt_mod(node.mod)), nw - 8), lo.nodes[std::size_t(tier)] == n))
+            if (button(c.r, c.ui, nx, y, nw, 30, fit_text(std::format("{}{}  {}", loadout_icon("loadout", node.name, node.mod.key), tr(node.name), fmt_mod(node.mod)), nw - 8),  // [U-626]
+                       lo.nodes[std::size_t(tier)] == n))
                 lo.nodes[std::size_t(tier)] = std::int8_t(lo.nodes[std::size_t(tier)] == n ? -1 : n), c.changed = true;
             if (hover(c.ui, nx, y, nw, 30)) c.tip = {std::string(tr(node.name)), fmt_mod(node.mod)};
         }
@@ -231,7 +230,8 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
         for (int r = 0, at = 0; r < kMaxShards; ++r) {
             if (shards()[std::size_t(slot)][std::size_t(r)].name.empty()) continue;
             const float bx = x + 80 + float(at++) * (bw + 6);
-            if (button(c.r, c.ui, bx, y, bw, 24, fit_text(tr(shards()[std::size_t(slot)][std::size_t(r)].name), bw - 8), lo.runes[std::size_t(slot)] == r))
+            const RuneDef& sd = shards()[std::size_t(slot)][std::size_t(r)];
+            if (button(c.r, c.ui, bx, y, bw, 24, fit_text(stat_icon(sd.mod.key) + tr(sd.name), bw - 8), lo.runes[std::size_t(slot)] == r))  // [U-626] a shard = its stat
                 lo.runes[std::size_t(slot)] = std::int8_t(lo.runes[std::size_t(slot)] == r ? -1 : r), c.changed = true;
         }
         y += 28;
@@ -243,7 +243,7 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
 
 // ---------------------------------------------------------------- tab 3 + 4 are App members (they use the item browser / shop_)
 void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
-    Ctx c{ren_, ui_, {}, false, &res_};
+    Ctx c{ren_, ui_, {}, false};
     int sw = 0, sh = 0;
     SDL_GetRenderOutputSize(ren_, &sw, &sh);
     // ---- tabs

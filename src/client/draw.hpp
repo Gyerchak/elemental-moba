@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,14 @@ void ring_arc(SDL_Renderer* r, float cx, float cy, float rad, float progress, Rg
     return std::string(s.substr(0, std::min(i, s.size())));
 }
 void end_frame_text();            // once per frame: drops strings not drawn for a while
+// [U-626] small pictures inside text (stat icons): icon_tag("icons/stats/attack.png") = two private-use characters that
+// text() draws as that picture (square, text height, two character cells wide, so monospace columns stay in line);
+// text_w / fit_text / wrap_lines count it the same way. `fallback` = the picture to use when the first one is missing.
+[[nodiscard]] std::string icon_tag(std::string_view picture, std::string_view fallback = {});
+// how a picture is found: resource path → file path ("" = none). Set once by the app (resource packs).
+void set_icon_source(std::function<std::string(const std::string&)> find);
+// the picture of a tag at any size, without text (loadout cards); false = no picture
+bool tag_picture(SDL_Renderer* r, std::string_view tag, float x, float y, float size, bool dim = false);
 
 // World → screen transform [U-174][U-175].
 //  flip: the Earth Nation sees the map turned 180°, so EVERY team has its base bottom-left.

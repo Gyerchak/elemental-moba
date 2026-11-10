@@ -254,7 +254,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             }
         for (const SkillDef::Learned& l : d->learned)
             if (l.key != StatKey::Count && l.per_rank) {
-                L.push_back(trf("  {} {:+.1f}%", kStatKeyNames[int(l.key)], l.per_rank / 100.0));
+                L.push_back(trf("  {} {:+.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], l.per_rank / 100.0));  // [U-626] with its icon
                 any = true;
             }
         if (!any) L.push_back(tr("  rank counts for scaling only"));
@@ -263,7 +263,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         L.push_back(tr("Passive: always on."));
     } else if (!alt) {  // the important numbers, only the ones this skill has
         const char* what = d->kind == SkillKind::Heal ? "Heal" : d->kind == SkillKind::Shield ? "Shield" : "Damage";
-        if (me.s_dmg[i] > 0) L.push_back(trf("{} {}", what, me.s_dmg[i]));
+        if (me.s_dmg[i] > 0) {  // [U-626] + what it grows with, each ratio with its stat's icon
+            const std::string sc = scaling_text(*d);
+            L.push_back(trf("{} {}", what, me.s_dmg[i]) + (sc.empty() ? "" : "  (" + sc + ")"));
+        }
         L.push_back(trf("Cooldown {} s   Cast time {}", sec1(me.cd_total_ms[i]), me.s_cast_ms[i] > 0 ? trf("{} ms", me.s_cast_ms[i]) : "instant"));
         if (me.s_cost[i] > 0 && cd) L.push_back(trf("Cost {} {}", me.s_cost[i], res_name(cd->resource)));
         std::string geo;
@@ -313,7 +316,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         for (const SkillDef::StatChange& c : d->stat_changes)  // [U-614]
             if (c.key != StatKey::Count && allows(c.key))  // ([U-591])
                 L.push_back(trf("{} {:+g}{} {} for {} s{}{}", c.how == 1 ? tr("You:") : c.how == 2 ? tr("Steals:") : tr("Target:"), (c.how == 2 ? std::abs(c.value) : c.value) / 100.0,
-                                c.pct ? "%" : "", kStatKeyNames[int(c.key)], sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
+                                c.pct ? "%" : "", stat_icon(c.key) + kStatKeyNames[int(c.key)], sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
         if (d->zone) L.push_back(tr(d->zone == 1 ? "Your team inside cannot be hit from outside" : "Your team inside takes no damage"));
         if (d->bush_ms) L.push_back(trf("Grows brush for {} s", sec1(d->bush_ms)));
         if (d->trap_ms) L.push_back(trf(d->trap_hidden ? "A hidden trap: waits {} s for an enemy" : "A trap: waits {} s for an enemy", sec1(d->trap_ms)));
@@ -357,7 +360,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         }
         if (d->pass_walls) L.push_back(tr("Goes through some walls (its range is not cut by them)"));
         if (d->phase_ms) L.push_back(trf("You walk through walls and trees for {} s", sec1(d->phase_ms)));
-        if (d->wall_hit_pct) L.push_back(trf("Damage to walls {}%", d->wall_hit_pct));
+        if (d->wall_hit_pct) L.push_back(stat_icon(StatIcon::WallDamage) + trf("Damage to walls {}%", d->wall_hit_pct));  // ([U-626] icons)
         if (d->summon && d->summon_ms)
             L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
         if (d->ball & 1) L.push_back(tr("Moves your ball to the point"));
@@ -367,7 +370,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf(d->enter ? "Goes into a unit for {} s, out within {} (recast or move click: where)" : "Vanishes for {} s, out within {} (recast or move click: where)",
                             sec1(d->vanish_ms), d->vanish_range));
         if (d->revive) L.push_back(trf(d->revive == 2 ? "Dying: you come back where you fell after {} s with {}% HP" : "Dying: you come back at your base after {} s with {}% HP",
-                                       sec1(d->revive_ms), d->revive_hp_pct));
+                                       sec1(d->revive_ms), stat_icon(StatKey::Health) + std::to_string(d->revive_hp_pct)));
         if (d->ground_elem)
             L.push_back(d->ground_elem_ms ? trf("Takes the element of the ground where you aim (kept {} s)", sec1(d->ground_elem_ms)) : tr("Takes the element of the ground where you aim"));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
@@ -378,13 +381,13 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Form: +{}% attack, +{}% ALL healing received, +{}% speed", d->buff_attack_pct, d->buff_heal_pct, cc_val));
         for (const SkillDef::Learned& l : d->learned)  // [U-468]
             if (l.key != StatKey::Count && allows(l.key))  // ([U-591])
-                L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
+                L.push_back(trf("While learned: {} {:.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
         if (d->proc_every > 1)  // [U-614] coreB
             L.push_back(trf("Works on every {}. hit{}", d->proc_every, d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string()));
         if (d->empower_hits)
-            L.push_back(trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
-                            d->empower_range ? " " + trf("(+{} range)", d->empower_range) : std::string()) +
+            L.push_back(stat_icon(StatKey::Attack) + trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
+                                                         d->empower_range ? " " + trf("(+{} range)", stat_icon(StatIcon::AttackRange) + std::to_string(d->empower_range)) : std::string()) +
                         (d->empower_max > 1 ? " " + trf("(up to {} at once)", d->empower_max) : std::string()));
         if (d->aa_reset) L.push_back(tr("An autoattack comes right after it"));
         if (d->charges && d->charge_on) {
@@ -398,16 +401,18 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Hold to charge up to {} s: range up to {}%, damage up to {}%{}", sec1(d->charge_up_ms), d->charge_range_pct, d->charge_dmg_pct,
                             d->charge_cc_full ? " " + tr("(its effect only when full)") : std::string()));
         if (d->upgrade_max)  // [U-614]
-            L.push_back(trf("Shop upgrades: {}/{} ({} coins each: +{}% damage, -{}% cooldown)", me.upgrades[i], d->upgrade_max, d->upgrade_cost, d->upgrade_pct, d->upgrade_cd_pct));
+            L.push_back(trf("Shop upgrades: {}/{} ({} coins each: +{}% damage, -{}% cooldown)", me.upgrades[i], d->upgrade_max, d->upgrade_cost,
+                            stat_icon(StatKey::SkillAmp) + std::to_string(d->upgrade_pct), stat_icon(StatKey::Haste) + std::to_string(d->upgrade_cd_pct)));
         if (d->coins_on_kill) L.push_back(trf("A kill by it gives {} more coins", d->coins_on_kill));
-        if (d->gold_give) L.push_back(trf(d->gold_own ? "Gives {} of your gold to every ally it reaches" : "Gives {} gold for every champion it reaches", d->gold_give));
-        if (d->xp_on_hit) L.push_back(trf("+{} XP for every enemy champion it hits", d->xp_on_hit));
+        if (d->gold_give) L.push_back(trf(d->gold_own ? "Gives {} of your gold to every ally it reaches" : "Gives {} gold for every champion it reaches", stat_icon(StatIcon::Gold) + std::to_string(d->gold_give)));
+        if (d->xp_on_hit) L.push_back(trf("+{} XP for every enemy champion it hits", stat_icon(StatIcon::Experience) + std::to_string(d->xp_on_hit)));
         if (d->echo_pct)
             L.push_back(trf("Marks for {} s: then {}% of your damage to it in that time hits again{}", sec1(d->echo_ms), d->echo_pct, d->echo_pop ? " " + tr("(or when cast again)") : std::string()));
-        if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", d->true_sight, sec1(d->true_sight_ms)));
-        if (d->reveal_ms) L.push_back(trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
+        if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", stat_icon(StatIcon::TrueSight) + std::to_string(d->true_sight), sec1(d->true_sight_ms)));
+        if (d->reveal_ms) L.push_back(stat_icon(StatIcon::TrueSight) + trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
         if (d->empower_skills)
-            L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, d->empower_skill_pct, d->empower_skill_size));
+            L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, stat_icon(StatKey::SkillAmp) + std::to_string(d->empower_skill_pct),
+                            stat_icon(StatKey::ModelSize) + std::to_string(d->empower_skill_size)));
         if (d->auto_mode)
             L.push_back((d->auto_mode == 1 ? tr("Switches to the next autoattack mode") : trf("Switches the autoattacks to mode {}", d->auto_mode - 1)) +
                         (d->auto_mode_ms > 0 ? " " + trf("for {} s", sec1(d->auto_mode_ms)) : std::string()));
@@ -457,9 +462,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->dmg || d->dmg_rank || d->ep || d->ad || d->bonus_ad) {
             std::string f = trf("Damage = {}", d->dmg);
             if (d->dmg_rank) f += trf(" + {}×(rank−1) [{}]", d->dmg_rank, d->dmg_rank * (rank - 1));
-            if (d->ep) f += trf(" + {}% EP [{:.0f}]", d->ep, ep * d->ep / 100);
-            if (d->ad) f += trf(" + {}% ATK [{:.0f}]", d->ad, atk * d->ad / 100);
-            if (d->bonus_ad) f += trf(" + {}% bonus ATK [{:.0f}]", d->bonus_ad, bon * d->bonus_ad / 100);
+            // [U-626] each ratio with its stat's icon
+            if (d->ep) f += std::format(" + {}% {} [{:.0f}]", d->ep, stat_icon(StatKey::ElementalPower), ep * d->ep / 100);
+            if (d->ad) f += std::format(" + {}% {} [{:.0f}]", d->ad, stat_icon(StatKey::Attack), atk * d->ad / 100);
+            if (d->bonus_ad) f += trf(" + {}% bonus {} [{:.0f}]", d->bonus_ad, stat_icon(StatKey::Attack), bon * d->bonus_ad / 100);
             L.push_back(f);
             L.push_back(trf("   × sky power {:.1f}%{} = {}", me.power_pct / 10.0, d->sub == SubElement::Ice || d->sub == SubElement::Steam ? " × 80% (state change)" : "", me.s_dmg[i]));
         }
@@ -478,11 +484,12 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         // [U-464] what multiplies the skill's damage by its kind
         const bool martial = !d->arcane && d->sub == SubElement::Physical;
         if (d->dmg && (me.skill_amp || (d->arcane && me.arcane_power) || (martial && me.martial_power)))
-            L.push_back(trf("   × (1 + skill amp {}%{})", me.skill_amp / 100,
-                                    d->arcane ? trf(" + arcane {}%", me.arcane_power / 100) : martial ? trf(" + martial {}%", me.martial_power / 100) : ""));
+            L.push_back(trf("   × (1 + skill amp {}%{})", stat_icon(StatKey::SkillAmp) + std::to_string(me.skill_amp / 100),
+                                    d->arcane ? trf(" + arcane {}%", stat_icon(StatKey::ArcanePower) + std::to_string(me.arcane_power / 100))
+                                    : martial ? trf(" + martial {}%", stat_icon(StatKey::MartialPower) + std::to_string(me.martial_power / 100)) : ""));
         for (const SkillDef::Learned& l : d->learned)
             if (l.key != StatKey::Count)
-                L.push_back(trf("{} = {:.1f}%{} = {:.1f}%", kStatKeyNames[int(l.key)], l.base / 100.0,
+                L.push_back(trf("{} = {:.1f}%{} = {:.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], l.base / 100.0,
                                         l.per_rank ? trf(" + {:.1f}%×(rank−1)", l.per_rank / 100.0) : "", (l.base + l.per_rank * rk) / 100.0));
     }
     float w = 0;
@@ -538,50 +545,68 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     if (button(r_, ui, sx0, y0 - 20, 70, 18, tr("Stats"), panel_page_ == 0)) panel_page_ = 0;
     if (button(r_, ui, sx0 + 74, y0 - 20, 80, 18, tr("Loadout"), panel_page_ == 1)) panel_page_ = 1;
     if (panel_page_ == 0) {
-        std::vector<std::string> stats = {
-            std::format("ATK  {}", me.attack), std::format("EP   {}", me.ep), std::format("DEF  {}", me.def),
-            std::format("EDEF {}", me.edef), std::format("AS   {:.2f}", me.as100x / 100.0), std::format("MS   {}", me.move_speed),
-        };
-        if (stats_open())
-            for (std::string extra : {std::format("RNG  {}", me.attack_range), std::format("HST  {}", me.haste), std::format("TEN  {}%", me.tenacity),
-                                      std::format("SIZE {}%", me.model_size), std::format("CAST {}", me.cast_speed / 100)})
-                stats.push_back(extra);
-        // [U-463][U-464] only what this champion can use: crits (champions that crit), the skill power of its kinds of skills
+        // [U-626] like LoL: the stat's icon, then its value; hovering one shows its name
+        std::vector<std::pair<std::string, const char*>> stats;
+        auto put = [&](auto icon, const char* name, std::string value) { stats.push_back({stat_icon(icon) + " " + value, name}); };
+        put(StatKey::Attack, "Attack", std::format("{}", me.attack));
+        put(StatKey::ElementalPower, "Elemental power", std::format("{}", me.ep));
+        put(StatKey::Defence, "Defence", std::format("{}", me.def));
+        put(StatKey::ElementalDefence, "Elemental defence", std::format("{}", me.edef));
+        put(StatKey::AttackSpeed, "Attack speed", std::format("{:.2f}", me.as100x / 100.0));
+        put(StatKey::MoveSpeed, "Move speed", std::format("{}", me.move_speed));
         if (stats_open()) {
-            if (me.uses & 1) stats.push_back(std::format("CRIT {}%", me.crit_chance / 100)), stats.push_back(std::format("CDMG {}%", me.crit_damage / 100));
-            if (stats_open()) {
-                if (me.uses & 2) stats.push_back(std::format("ARC  +{}%", me.arcane_power / 100));
-                if (me.uses & 4) stats.push_back(std::format("MAR  +{}%", me.martial_power / 100));
-                if (me.skill_amp) stats.push_back(std::format("AMP  +{}%", me.skill_amp / 100));
-                if (me.vamp) stats.push_back(std::format("VAMP {}%", me.vamp / 100));
-                if (me.heal_amp) stats.push_back(std::format("HEAL {:+}%", me.heal_amp / 100));  // [U-481] healing received
-                if (me.self_heal) stats.push_back(std::format("SELF {:+}%", me.self_heal / 100));  // [U-484] self-healing
-                if (me.heal_shield_power) stats.push_back(std::format("H&SP {:+}%", me.heal_shield_power / 100));
-                if (me.buff_power) stats.push_back(std::format("BUFF {:+}%", me.buff_power / 100));
-                // [U-475] LoL: ability power / magic pen — only when this champion has AP skills or the stats
-                if ((me.uses & 8) || me.ap) stats.push_back(std::format("AP   {}", me.ap / 100));
-                if (me.mpen || me.mpen_pct) stats.push_back(std::format("MPEN {}|{}%", me.mpen / 100, me.mpen_pct / 100));
-                // [U-476] Dota: attributes, magic resistance, evasion, regen — only when present
-                if (me.str || me.agi || me.intel)
-                    stats.push_back(std::format("STR {}", me.str / 100)), stats.push_back(std::format("AGI {}", me.agi / 100)),
-                        stats.push_back(std::format("INT {}", me.intel / 100));
-                if (me.mres) stats.push_back(std::format("MRES {}%", me.mres / 100));
-                if (me.eva) stats.push_back(std::format("EVA  {}%", me.eva / 100));
-                if (me.hp_regen) stats.push_back(std::format("HPRG {:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
-                // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
-                if (me.heal_cut || me.cut_total[0]) stats.push_back(std::format("GRV {}% {}", me.heal_cut / 100, me.cut_total[0]));
-                if (me.regen_cut || me.cut_total[1]) stats.push_back(std::format("RGC {}% {}", me.regen_cut / 100, me.cut_total[1]));
-                if (me.shield_break || me.cut_total[2]) stats.push_back(std::format("SBK {}% {}", me.shield_break / 100, me.cut_total[2]));
-                if (me.shield_break_hit || me.cut_total[3]) stats.push_back(std::format("SBD {}% {}", me.shield_break_hit / 100, me.cut_total[3]));
-            }
+            put(StatIcon::AttackRange, "Attack range", std::format("{}", me.attack_range));
+            put(StatKey::Haste, "Haste", std::format("{}", me.haste));
+            put(StatKey::Tenacity, "Tenacity", std::format("{}%", me.tenacity));
+            put(StatKey::ModelSize, "Size", std::format("{}%", me.model_size));
+            put(StatKey::CastSpeed, "Cast speed", std::format("{}", me.cast_speed / 100));
+            // [U-463][U-464] only what this champion can use: crits (champions that crit), the skill power of its kinds of skills
+            if (me.uses & 1) put(StatKey::CritChance, "Crit chance", std::format("{}%", me.crit_chance / 100)), put(StatKey::CritDamage, "Crit damage", std::format("{}%", me.crit_damage / 100));
+            if (me.uses & 2) put(StatKey::ArcanePower, "Arcane skill damage", std::format("+{}%", me.arcane_power / 100));
+            if (me.uses & 4) put(StatKey::MartialPower, "Martial skill damage", std::format("+{}%", me.martial_power / 100));
+            if (me.skill_amp) put(StatKey::SkillAmp, "Skill damage (all)", std::format("+{}%", me.skill_amp / 100));
+            if (me.vamp) put(StatKey::Omnivamp, "Healing from damage (all vamps)", std::format("{}%", me.vamp / 100));
+            if (me.heal_amp) put(StatKey::HealAmp, "Healing received", std::format("{:+}%", me.heal_amp / 100));  // [U-481]
+            if (me.self_heal) put(StatKey::SelfHeal, "Self-healing", std::format("{:+}%", me.self_heal / 100));  // [U-484]
+            if (me.heal_shield_power) put(StatKey::HealShieldPower, "Heal and shield power", std::format("{:+}%", me.heal_shield_power / 100));
+            if (me.buff_power) put(StatKey::BuffPower, "Buff power", std::format("{:+}%", me.buff_power / 100));
+            // [U-475] LoL: ability power / magic pen — only when this champion has AP skills or the stats
+            if ((me.uses & 8) || me.ap) put(StatKey::AbilityPower, "Ability power", std::format("{}", me.ap / 100));
+            if (me.mpen || me.mpen_pct) put(StatKey::MagicPen, "Magic penetration", std::format("{}|{}%", me.mpen / 100, me.mpen_pct / 100));
+            // [U-476] Dota: attributes, magic resistance, evasion, regen — only when present
+            if (me.str || me.agi || me.intel)
+                put(StatKey::Strength, "Strength", std::format("{}", me.str / 100)), put(StatKey::Agility, "Agility", std::format("{}", me.agi / 100)),
+                    put(StatKey::Intelligence, "Intelligence", std::format("{}", me.intel / 100));
+            if (me.mres) put(StatKey::MagicResist, "Magic resistance", std::format("{}%", me.mres / 100));
+            if (me.eva) put(StatKey::Evasion, "Evasion", std::format("{}%", me.eva / 100));
+            if (me.hp_regen) put(StatKey::HpRegen, "Health regeneration", std::format("{:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
+            // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
+            if (me.heal_cut || me.cut_total[0]) put(StatKey::GrievousOnHit, "Healing cut on hit (HP it took away)", std::format("{}% {}", me.heal_cut / 100, me.cut_total[0]));
+            if (me.regen_cut || me.cut_total[1]) put(StatKey::RegenCutOnHit, "Regeneration cut on hit (HP it took away)", std::format("{}% {}", me.regen_cut / 100, me.cut_total[1]));
+            if (me.shield_break || me.cut_total[2]) put(StatKey::ShieldBreak, "Shield breaking (shield it took away)", std::format("{}% {}", me.shield_break / 100, me.cut_total[2]));
+            if (me.shield_break_hit || me.cut_total[3]) put(StatKey::ShieldBreakOnHit, "Shield breaking on hit (shield it took away)", std::format("{}% {}", me.shield_break_hit / 100, me.cut_total[3]));
         }
-        for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), 12); ++k)
-            text(r_, sx0 + float(k / 6) * 78, y0 + 10 + float(k % 6) * 12, stats[k], {205, 205, 215});
+        const char* hovered_stat = nullptr;
+        for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), 12); ++k) {
+            const float tx = sx0 + float(k / 6) * 78, ty = y0 + 10 + float(k % 6) * 12;
+            text(r_, tx, ty, stats[k].first, {205, 205, 215});
+            if (hover(ui, tx, ty - 2, 76, 12)) hovered_stat = stats[k].second;
+        }
         if (stats.size() > 12) {  // [U-476] more stats than fit beside the skills: a panel above the bar
             const std::size_t more = stats.size() - 12, cols = (more + 5) / 6;
             const float px = sx0, py = y0 - 28 - 6 * 12;
             fill_rect(r_, px - 4, py - 4, float(cols) * 92 + 6, 6 * 12 + 8, {8, 8, 14, 225});
-            for (std::size_t k = 0; k < more; ++k) text(r_, px + float(k / 6) * 92, py + float(k % 6) * 12, stats[12 + k], {205, 205, 215});
+            for (std::size_t k = 0; k < more; ++k) {
+                const float tx = px + float(k / 6) * 92, ty = py + float(k % 6) * 12;
+                text(r_, tx, ty, stats[12 + k].first, {205, 205, 215});
+                if (hover(ui, tx, ty - 2, 90, 12)) hovered_stat = stats[12 + k].second;
+            }
+        }
+        if (hovered_stat) {  // [U-626] the name of the stat under the mouse
+            const std::string t = tr(hovered_stat);
+            const float tx = std::min(ui.mx + 12, W - text_w(t) - 12);
+            fill_rect(r_, tx, ui.my - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
+            text(r_, tx + 4, ui.my - 15, t, {255, 255, 255});
         }
         if (!stats_open()) text(r_, sx0 + 78, y0 + 10, tr("C = all"), {130, 130, 150});  // (beside the stats, not on them)
     } else {
@@ -825,13 +850,16 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                     text(r_, tx, ty - 14, std::format("{} {}:", tr("Talent at level"), 10 + 5 * t), {255, 220, 120});
                     for (int side = 0; side < 2; ++side) {
                         const SkillDef::Learned& l = talent_of(cdef, t, side);
-                        const std::string lab = std::format("+{} {}", l.base / 100, kStatKeyNames[int(l.key)]);
+                        const std::string lab = std::format("{}+{} {}", stat_icon(l.key), l.base / 100, kStatKeyNames[int(l.key)]);  // [U-626]
                         if (button(r_, ui, tx + float(side) * 206, ty, 200, 24, lab)) net.send_cmd({.kind = CmdKind::Talent, .slot = std::uint8_t(t * 2 + side)});
                     }
                     break;  // one at a time
                 }
     }
-    if (hover_slot >= 0) draw_skill_tooltip(net, hover_slot, kx + float(hover_slot) * sp, above - 54, alt, hover_plus);  // [U-238]
+    bool alt_tip = alt;
+    if (const char* t = std::getenv("EM_SKILL_TIP"); t && hover_slot < 0)  // [U-626] (a test: that slot's tooltip, "2a" = with Alt)
+        hover_slot = std::clamp(std::atoi(t), 0, kSkillSlots - 1), alt_tip |= std::string_view(t).ends_with('a');
+    if (hover_slot >= 0) draw_skill_tooltip(net, hover_slot, kx + float(hover_slot) * sp, above - 54, alt_tip, hover_plus);  // [U-238]
 }
 
 // ------------------------------------------------------------------ portraits: allies left, enemies right [U-171]
@@ -968,9 +996,11 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             ix += 27;
         }
         y += 28;
-        L.push_back(std::format("ATK {}  EP {}  DEF {}  EDEF {}  AS {:.2f}  MS {}", sc->attack, sc->ep, sc->def, sc->edef, sc->as100x / 100.0, sc->ms));
+        L.push_back(std::format("{}{}  {}{}  {}{}  {}{}  {}{:.2f}  {}{}", stat_icon(StatKey::Attack), sc->attack, stat_icon(StatKey::ElementalPower), sc->ep,  // [U-626] icons
+                                stat_icon(StatKey::Defence), sc->def, stat_icon(StatKey::ElementalDefence), sc->edef, stat_icon(StatKey::AttackSpeed), sc->as100x / 100.0,
+                                stat_icon(StatKey::MoveSpeed), sc->ms));
         if (stats_open()) {
-            L.push_back(std::format("{} {}  {} {}%", tr("range"), sc->range, tr("size"), sc->size));
+            L.push_back(std::format("{}{} {}  {}{} {}%", stat_icon(StatIcon::AttackRange), tr("range"), sc->range, stat_icon(StatKey::ModelSize), tr("size"), sc->size));
             const auto r = net.roster.find(u.id);
             const ChampionDef& c = champions()[std::size_t(std::max<int>(0, u.champ))];
             for (int i = 1; i < kSkillSlots; ++i) {
@@ -992,7 +1022,8 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             L.push_back(tr("C = all stats, skills and cooldowns"));
         }
     } else {
-        L.push_back(std::format("{} {}  {} {}  DEF {}  EDEF {}", tr("attack"), u.atk, tr("range"), u.range, u.def, u.edef));
+        L.push_back(std::format("{}{}  {}{}  {}{}  {}{}", stat_icon(StatKey::Attack), u.atk, stat_icon(StatIcon::AttackRange), u.range,  // [U-626] icons
+                                stat_icon(StatKey::Defence), u.def, stat_icon(StatKey::ElementalDefence), u.edef));
     }
     float lw = w;
     for (const auto& l : L) lw = std::max(lw, text_w(l) + 12);
@@ -1032,14 +1063,20 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     if (!compact) {
         if (lo.tree >= 0) {
             const SpecTree& t = spec_trees()[std::size_t(lo.tree)];
-            std::string nodes;
+            std::string nodes;  // [U-626] the tree, its nodes and the shards with their icons
             for (std::size_t i = 0; i < 3; ++i)
-                if (lo.nodes[i] >= 0) nodes += (nodes.empty() ? "" : ", ") + std::string(t.tiers[i][std::size_t(lo.nodes[i])].name);
-            L.push_back({std::format("{}: {}{}", tr("Tree"), t.name, nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
+                if (lo.nodes[i] >= 0) {
+                    const SpecNode& n = t.tiers[i][std::size_t(lo.nodes[i])];
+                    nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + std::string(n.name);
+                }
+            L.push_back({std::format("{}: {}{}{}", tr("Tree"), loadout_icon("loadout", t.name, StatKey::Count), t.name, nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
         }
         std::string sh;
         for (std::size_t r = 0; r < 3; ++r)
-            if (lo.runes[r] >= 0) sh += (sh.empty() ? "" : ", ") + std::string(shards()[r][std::size_t(lo.runes[r])].name);
+            if (lo.runes[r] >= 0) {
+                const RuneDef& d = shards()[r][std::size_t(lo.runes[r])];
+                sh += (sh.empty() ? "" : ", ") + stat_icon(d.mod.key) + std::string(d.name);
+            }
         if (!sh.empty()) L.push_back({std::format("{}: {}", tr("Shards"), sh), {220, 220, 235}});
         if (const int mp = mastery_points(lo); mp > 0)
             L.push_back({std::format("{}: {} / {} / {}", tr("Masteries"), mastery_points_in_tree(lo, 0), mastery_points_in_tree(lo, 1), mastery_points_in_tree(lo, 2)), {220, 220, 235}});
@@ -1049,12 +1086,12 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     for (std::size_t i = 0; i < gives.size() && (!compact || i < 6); ++i) L.push_back({"  " + gives[i], {170, 230, 170}});
     if (compact && gives.size() > 6) L.push_back({std::format("  +{} …", gives.size() - 6), {170, 230, 170}});
     // classic runes: one icon per kind, with how many
-    std::vector<std::pair<std::string, int>> pics;
+    std::vector<std::pair<std::string, int>> pics;  // [U-626] icon tag (its own picture, else its stat's) + how many
     for (std::size_t sec = 0; sec < std::size_t(kClassicSections); ++sec)
         for (std::size_t k = 0; k < std::size_t(kClassicKinds); ++k)
-            if (lo.classic[sec][k]) pics.push_back({std::string(classic_runes()[sec][k].name), lo.classic[sec][k]});
+            if (lo.classic[sec][k]) pics.push_back({loadout_icon("runes", classic_runes()[sec][k].name, classic_runes()[sec][k].mod.key), lo.classic[sec][k]});
     for (auto q : lo.quints)
-        if (q >= 0) pics.push_back({std::string(quints()[std::size_t(q)].name), 1});
+        if (q >= 0) pics.push_back({loadout_icon("runes", quints()[std::size_t(q)].name, quints()[std::size_t(q)].mod.key), 1});
     const float pic = compact ? 20.f : 26.f, head = compact ? 0.f : 26.f, skills = compact ? 0.f : 34.f;
     const int per_row = std::max(1, int((w - 12) / (pic + 4)));
     const float rows = pics.empty() ? 0.f : float((int(pics.size()) + per_row - 1) / per_row) * (pic + 4) + 2;
@@ -1069,24 +1106,16 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
         draw_special_icons(e, x + 8, ly, 28);
         ly += skills;
     }
-    // the keystone: its picture if the pack has one, else a gold mark
+    // the keystone: its picture if the pack has one ([U-626] else the icon of its stat), else a gold mark
     const float kx = x + 8;
-    if (SDL_Texture* t = ks ? res_.texture(std::format("icons/keystones/{}.png", Resources::slug(ks->name))) : nullptr) {
-        const SDL_FRect d{kx, ly, 16, 16};
-        SDL_RenderTexture(r_, t, nullptr, &d);
-    } else {
+    if (!ks || !tag_picture(r_, loadout_icon("keystones", ks->name, ks->mod.key), kx, ly, 16)) {
         fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
     }
     text(r_, kx + 22, ly + 4, fit_text(ks ? std::string(ks->name) : tr("no keystone"), w - 36), ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160});
     ly += 18;
     for (std::size_t i = 0; i < pics.size(); ++i) {
         const float px = x + 6 + float(int(i) % per_row) * (pic + 4), py = ly + float(int(i) / per_row) * (pic + 4);
-        if (SDL_Texture* t = res_.texture(std::format("icons/runes/{}.png", Resources::slug(pics[i].first)))) {
-            const SDL_FRect d{px, py, pic, pic};
-            SDL_RenderTexture(r_, t, nullptr, &d);
-        } else {
-            fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});
-        }
+        if (!tag_picture(r_, pics[i].first, px, py, pic)) fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});
         if (pics[i].second > 1) {  // how many of this kind
             const std::string n = std::to_string(pics[i].second);
             fill_rect(r_, px + pic - text_w(n) - 2, py + pic - 9, text_w(n) + 2, 9, {0, 0, 0, 200});
