@@ -71,6 +71,7 @@ def art():
             time.sleep(2)
             found = sorted(out_dir.glob(prefix + "*.png"))
             if found:
+                time.sleep(0.5)  # (ComfyUI may still be writing it)
                 shutil.move(str(found[0]), dst)
                 print("art", mid, flush=True)
                 break

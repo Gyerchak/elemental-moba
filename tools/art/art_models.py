@@ -14,7 +14,9 @@ from pathlib import Path
 
 os.environ["EM_HD"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+saved, sys.argv = sys.argv, sys.argv[:1]  # (make_models reads argv[1] as its work folder: the id list is ours)
 import make_models as mm  # noqa: E402  (pack(), the HD folders + frame counts)
+sys.argv = saved
 
 ROOT = Path(__file__).resolve().parents[2]
 ORTHO, PX, ANCHOR, HEIGHT = 2.6, 192, 0.85, 1.9

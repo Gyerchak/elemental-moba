@@ -195,7 +195,7 @@ def main():
                                          "iron_warden": "a squat two-legged walking machine of riveted grey steel plates, an engineer in goggles in the open cockpit on top, two big piston arms with claws, pipes on the back"}.items()):
             dst = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
             if not dst.exists():
-                make(RAW / "front" / f"{cid}.png", f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white background, even lighting, no text, hand painted fantasy game art", 768, 1024, 6000 + i)
+                make(RAW / "front" / f"{cid}.png", f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art", 768, 1024, 6000 + i)
                 shutil.copy(RAW / "front" / f"{cid}.png", dst)
     if "structures" in what:  # [U-541] the buildings of the two nations (tools/art/structure_models.py makes the models)
         looks = {"fire": "red and gold fire nation style, dark iron, burning brazier on top", "earth": "green and bronze earth kingdom style, carved stone, glowing green crystal on top"}
