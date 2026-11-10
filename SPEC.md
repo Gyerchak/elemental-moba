@@ -841,3 +841,7 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-624] **Any stat increasable by %** (attack +10 %, lethality +10 % …) in a calculation order that conflicts with nothing; **check the order of all stat calculations** for bugs or unintended overpowering.
 - [U-625] 2026-11-09 · At the very end, after everything: a folder **laptop-moba** on the Desktop (~/Desktop/laptop-moba) with all the project files copied there, ready to install straight from it.
 - [U-626] 2026-11-10 · **Every stat has its own icon, and every thing in a loadout too** — the standard wherever stats show: items, champion stats, the death recap, scaling. Stat icons: small, partly transparent, one light colour (like League of Legends' stat icons — the user's example: a cream axe on transparent for attack damage).
+- [U-627] 2026-11-10 · Clicking a **champion's animation / picture** (like minions) also targets them for targeted spells and autoattacks.
+- [U-628] **Targeting someone follows them** (the champion keeps chasing the target), for every kind of attack order, attack-move too.
+- [U-629] **Sizes:** all structures wider and bigger, both the picture and the hitbox ×2; minions ×2; characters (champions) ×3; jungle monsters ×3, and those whose picture does not match the hitbox get fixed.
+- [U-630] **Animations are cut off** by an invisible barrier: a spell / emote / any animation must be drawn as far as it goes, never cut sharply.
