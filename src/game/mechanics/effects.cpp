@@ -344,6 +344,7 @@ void World::step_storms() {
 }
 
 void World::step_effects() {
+    step_trails();  // [U-614]
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster
         if (e.def && e.def->follow && !e.dead)
             if (const Unit* o = find(e.owner); o && o->alive) e.x = o->x, e.y = o->y;

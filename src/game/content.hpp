@@ -343,6 +343,13 @@ struct SkillDef {
     std::int32_t bush_ms = 0;   // [U-614] Burst / Field: grows bushes on the free ground under it for this long (Ivern W)
     std::int32_t trap_ms = 0;   // [U-614] Burst: a trap — it waits this long until an enemy touches it, then goes off (after delay_ms) …
     bool trap_hidden = false;   // … unseen by enemies (true sight within its range shows it)
+    // ---- [U-614] core, worker coreA: movement / terrain / objects
+    // the walked path: every champion's last 10 s of positions are kept. path_use 1 = a Wall raises its segments along the
+    // path I walked in the last path_ms (up to its width long; e.g. cast 1 a haste, cast 2 the wall); 2 = it takes me back
+    // to where I was path_ms ago (then the skill acts there, e.g. a Burst with range 0)
+    std::int32_t path_ms = 0;
+    std::uint8_t path_use = 0;
+    std::int32_t trail_ms = 0;  // a trail: for dur_ms I leave pieces of this skill's field (radius) on my way, each stays trail_ms
 };
 
 // [U-340] does this skill ask for a source first?

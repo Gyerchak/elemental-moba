@@ -89,6 +89,27 @@ void World::raise_wall(std::int32_t x, std::int32_t y, Dir along, std::int32_t l
     }
 }
 
+// [U-402] a drawn wall, [U-614] a wall along the walked path: a segment centre every 100 units of the path
+void World::raise_along(const Unit& u, const std::vector<std::pair<std::int32_t, std::int32_t>>& pts, std::int64_t length, std::int64_t reach,
+                        Wall kind, std::int32_t life, bool earthbending, const WallSpec& ws) {
+    std::int64_t left = length, carry = kWallSegLen / 2;
+    for (std::size_t i = 1; i < pts.size() && left > 0; ++i) {
+        const auto [ax, ay] = pts[i - 1];
+        const auto [bx, by] = pts[i];
+        const std::int64_t len = isqrt(dist2(ax, ay, bx, by));
+        if (len == 0) continue;
+        const Dir along = dir_of(std::int64_t(bx) - ax, std::int64_t(by) - ay);
+        std::int64_t at = carry;
+        for (; at <= len && left > 0; at += kWallSegLen) {
+            const std::int32_t cx = ax + std::int32_t((bx - ax) * at / len), cy = ay + std::int32_t((by - ay) * at / len);
+            if (reach <= 0 || dist2(cx, cy, u.ux(), u.uy()) <= reach * reach)  // only within reach
+                raise_segment(cx, cy, along, kind, life, u.team, earthbending, ws);
+            left -= kWallSegLen;
+        }
+        carry = at - len;  // how far into the next piece of the path the next centre lies
+    }
+}
+
 void World::raise_ring(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, Team by_team, Wall kind,
                        const WallSpec& ws) {
     // [U-380] a ring of segments, each along the tangent; as many as fit on the circle (at least 4)

@@ -269,6 +269,7 @@ void World::step_units() {
             }
             continue;
         }
+        if (u.kind == UnitKind::Champion) record_path(u);  // [U-614]
         {  // [U-52] ice: what stops walking slides on for a moment (glaciers, ice patches; not in the air)
             const int icx = u.ux() / kCellUnits, icy = u.uy() / kCellUnits;
             if (u.surf_until > now_ms && u.moving && !u.flying() && dist2(u.ux(), u.uy(), u.surf_x, u.surf_y) > 70LL * 70) {  // [U-556] the road of ice
@@ -575,6 +576,40 @@ bool World::driven_step(Unit& u) {
     return true;
 }
 
+// [U-614] the walked path: a point every kPathStepMs, the last kPathKeepMs kept
+void World::record_path(Unit& u) {
+    if (!u.walked.empty() && now_ms - u.walked.back().ms < kPathStepMs) return;
+    if (!u.walked.empty() && now_ms - u.walked.front().ms > kPathKeepMs) u.walked.erase(u.walked.begin());
+    u.walked.push_back({u.ux(), u.uy(), now_ms});
+}
+
+std::vector<std::pair<std::int32_t, std::int32_t>> World::walked_path(const Unit& u, std::int32_t ms) const {
+    std::vector<std::pair<std::int32_t, std::int32_t>> out;
+    for (const Unit::PathPt& p : u.walked) {
+        if (now_ms - p.ms > ms) continue;
+        if (!out.empty() && dist2(out.back().first, out.back().second, p.x, p.y) > 400LL * 400) out.clear();  // a teleport: the path starts again
+        out.push_back({p.x, p.y});
+    }
+    if (!out.empty() && dist2(out.back().first, out.back().second, u.ux(), u.uy()) > 400LL * 400) out.clear();
+    out.push_back({u.ux(), u.uy()});
+    return out;
+}
+
+// [U-614] trails: a piece of the field each time the owner has moved two thirds of its radius
+void World::step_trails() {
+    std::erase_if(trails_, [&](TrailRun& t) {
+        const Unit* o = find(t.owner);
+        if (!o || !o->alive || now_ms >= t.until) return true;
+        const std::int64_t gap = std::max(16, t.proto.radius * 2 / 3);
+        if (!t.first && dist2(o->ux(), o->uy(), t.lx, t.ly) < gap * gap) return false;
+        t.first = false, t.lx = o->ux(), t.ly = o->uy();
+        Effect p = t.proto;
+        p.x = o->x, p.y = o->y, p.end_ms = now_ms + t.piece_ms, p.next_tick_ms = now_ms;
+        fx_pending_.push_back(p);
+        return false;
+    });
+}
+
 // [U-524] thrown or pulled: straight there, fast; a wall or the end of the way stops it; then what was waiting (a pin's CC)
 void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32_t speed) {
     if (u.is_structure() || u.kind == UnitKind::Boss || !u.alive) return;
@@ -730,6 +765,7 @@ void World::respawn(Unit& u) {
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
+    u.walked.clear();  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);

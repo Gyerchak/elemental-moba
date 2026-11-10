@@ -1554,6 +1554,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
             ++it;
         }
     draw_tethers(net, now_s);
+    draw_skill_objects(net, now_s);  // [U-614]
     draw_ghosts(net);
     draw_companions(net, now_s);  // [U-407] under the riders
     if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)

@@ -278,6 +278,11 @@ private:
     void draw_fx_look(const net::NetFx& f, const Shape& s, std::uint32_t col, double now_s);
     void draw_fx_marks(double now_s);
     void draw_tethers(NetClient& net, double now_s);
+    // [U-614] coreA looks (skill_objects.cpp): the walked path, trails, catchable things, barriers, balls, summons …
+    void draw_skill_objects(NetClient& net, double now_s);
+    [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
+    struct WalkedPt { double t; float x, y; };
+    std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]
     bool force_quick_ = false; // [U-452] Ctrl + skill with nothing to level
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …

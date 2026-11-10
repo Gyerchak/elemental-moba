@@ -307,6 +307,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->drop_ms)  // [U-599]
             L.push_back(d->drop_refund_ms ? trf("Stays on the ground {} s; picking it up gives {} s of the cooldown back", sec1(d->drop_ms), d->drop_refund_ms < 0 ? sec1(d->cd_ms) : sec1(d->drop_refund_ms))
                                           : trf("Stays on the ground {} s", sec1(d->drop_ms)));
+        // [U-614] coreA: movement / terrain / objects
+        if (d->path_use == 1 && d->path_ms) L.push_back(trf("The wall rises along the way you walked in the last {} s", sec1(d->path_ms)));
+        if (d->path_use == 2 && d->path_ms) L.push_back(trf("Takes you back to where you were {} s ago", sec1(d->path_ms)));
+        if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : trf("Pulls the target {} toward its middle", d->pull));
         if (d->kind == SkillKind::Transform)

@@ -328,6 +328,11 @@ const std::vector<Page>& skill_pages() {
             SI("light", "Light radius", light, 0, 1500, 10, "Gives light while it lasts; fire leaves embers"),
             SI("light_ms", "Embers last (ms)", light_ms, 0, 20000, 100, "How long the light stays after it ends (0 = usual)"),
         }},
+        {"Movement & objects", {  // [U-614] coreA
+            SI("path_ms", "Walked path: time (ms)", path_ms, 0, 10000, 250, "How far back the walked path counts (the last 10 s are kept)"),
+            Field{"path_use", "Walked path is used for", FT::Enum, 0, 0, 0, "Wall: its segments rise along the way you walked (up to its width long). Going back: you return to where you were, then it acts there", [](const SkillDef& s) { return int(s.path_use); }, {"Nothing", "A wall along it", "Going back in time"}, {}, false},
+            SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
+        }},
         {"Look & sound", {}},  // own page: colour, picture, sound
         {"Ranks & passive", {
             Field{"_ultimate", "Ultimate", FT::Bool, 0, 1, 1, "Rank 1 at level 6, then every 6 levels", [](const SkillDef& s) { return int(s.ultimate); }},

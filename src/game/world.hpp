@@ -360,6 +360,9 @@ struct Unit {
     bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
+    // ---- [U-614] coreA: movement / terrain / objects
+    struct PathPt { std::int32_t x, y; std::int64_t ms; };  // units
+    std::vector<PathPt> walked;  // champions: where they were, every kPathStepMs for the last kPathKeepMs (SkillDef path_*)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -776,6 +779,17 @@ public:
     std::vector<ElevLayer> elev_layers_;     // [U-440]
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
+    // ---- [U-614] coreA: the walked path and trails (movement.cpp)
+    static constexpr std::int64_t kPathStepMs = 100, kPathKeepMs = 10'000;
+    void record_path(Unit& u);
+    // the walked path of the last `ms` (oldest first, ending where u stands now), units
+    [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> walked_path(const Unit& u, std::int32_t ms) const;
+    struct TrailRun { std::uint32_t owner = 0; std::int64_t until = 0, piece_ms = 0; Effect proto; std::int32_t lx = 0, ly = 0; bool first = true; };
+    std::vector<TrailRun> trails_;  // SkillDef trail_ms: a field left piece by piece on the owner's way
+    void step_trails();
+    // [U-402][U-614] wall segments along a path (units) up to `length` long; reach > 0: only those within reach of u
+    void raise_along(const Unit& u, const std::vector<std::pair<std::int32_t, std::int32_t>>& pts, std::int64_t length, std::int64_t reach,
+                     Wall kind, std::int32_t life, bool earthbending, const WallSpec& ws);
     void raise_ground(int cx, int cy, int amount, std::int64_t until_ms);  // adds a layer
     void apply_elevation(int cx, int cy);    // the cell's height = its ground + every active layer
     void step_elevation();         // [U-383] effects made while the effect loop runs (added after it)        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)

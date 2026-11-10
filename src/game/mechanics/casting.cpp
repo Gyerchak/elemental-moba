@@ -208,6 +208,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (st.radius) r.radius = d.radius ? st.radius * r.radius / d.radius : st.radius;
         r.damage = r.damage * st.dmg_pct / 100;
     }
+    if (d.path_use == 2 && d.path_ms > 0)  // [U-614] back to where I was path_ms ago; the skill then acts there
+        if (const auto back = walked_path(u, d.path_ms); back.size() > 1) {
+            u.x = back.front().first * kSub, u.y = back.front().second * kSub;
+            place_on_walkable(u);
+            u.order = {}, u.path.clear();
+            tx = u.ux(), ty = u.uy();
+        }
     // [U-340] source first: a water skill bent from a chosen source starts there, +25 % range
     const bool from_source = water_skill(d) && u.cast.sx >= 0 && u.cast.slot == std::uint8_t(slot) &&
                              water_source_at(u.cast.sx, u.cast.sy) != WaterSource::None && water_sourced(u, d, u.cast.sx, u.cast.sy);
@@ -315,6 +322,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (e.light > 0) e.light_until = 0;  // set when the effect ends
     if (e.geo != std::uint8_t(Geo::Auto)) e.width = std::int32_t(r.width), e.length = std::int32_t(r.range);  // [U-462][U-510] a chosen shape uses its own numbers at every kind
     const std::int32_t speed_sub = std::int32_t(std::max<std::int64_t>(1, r.speed) * kSub / cfg.tick_hz);
+    if (d.trail_ms > 0) {  // [U-614] a trail: pieces of this skill's field on my way for dur_ms (a Field skill is only the trail)
+        Effect p = e;
+        p.kind = FxKind::Field, p.vx = p.vy = 0, p.travel_left = 0;
+        p.radius = std::int32_t(std::max<std::int64_t>(24, r.radius > 0 ? r.radius : r.width / 2));
+        trails_.push_back({u.id, now_ms + std::max(dur_ms, 500), d.trail_ms, p});
+        if (kind == SkillKind::Field) return;
+    }
     switch (kind) {
         case SkillKind::Bolt:
         case SkillKind::Wave: {
@@ -424,28 +438,14 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                               .hp = (d.wall_hp ? d.wall_hp : d.sub == SubElement::Ice ? kIceWallSegHp : metal ? kMetalSegHp : kWallSegHp) +
                                     d.wall_hp_rank * (rank - 1)};
             const std::int32_t wall_len = d.wall_segs ? d.wall_segs * kWallSegLen : metal ? kWallSegLen : std::int32_t(r.width);
+            const std::int32_t life = wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms;
             if (d.control == 2 && u.draw_pts.size() >= 2 && u.draw_slot == std::uint8_t(slot)) {  // [U-402] the drawn path
-                const std::int32_t life = wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms;
-                std::int64_t left = r.width, carry = kWallSegLen / 2;  // a segment centre every 100 units of the path
-                for (std::size_t i = 1; i < u.draw_pts.size() && left > 0; ++i) {
-                    const auto [ax, ay] = u.draw_pts[i - 1];
-                    const auto [bx, by] = u.draw_pts[i];
-                    const std::int64_t len = isqrt(dist2(ax, ay, bx, by));
-                    if (len == 0) continue;
-                    const Dir along = dir_of(std::int64_t(bx) - ax, std::int64_t(by) - ay);
-                    std::int64_t at = carry;
-                    for (; at <= len && left > 0; at += kWallSegLen) {
-                        const std::int32_t cx = ax + std::int32_t((bx - ax) * at / len), cy = ay + std::int32_t((by - ay) * at / len);
-                        if (dist2(cx, cy, u.ux(), u.uy()) <= (r.range + 50) * (r.range + 50))  // only within reach
-                            raise_segment(cx, cy, along, wall_kind_of(d.sub), life, u.team, base_element(d.sub) == Element::Earth, ws);
-                        left -= kWallSegLen;
-                    }
-                    carry = at - len;  // how far into the next piece of the path the next centre lies
-                }
+                raise_along(u, u.draw_pts, r.width, r.range + 50, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
                 u.draw_pts.clear();
+            } else if (d.path_use == 1 && d.path_ms > 0) {  // [U-614] along the path I walked (up to its width long)
+                raise_along(u, walked_path(u, d.path_ms), r.width, 0, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
             } else if (d.radius > 0) {  // ring [Iron Prison]
-                raise_ring(px, py, std::int32_t(r.radius), wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms, u.team,
-                           wall_kind_of(d.sub), ws);
+                raise_ring(px, py, std::int32_t(r.radius), life, u.team, wall_kind_of(d.sub), ws);
                 e.kind = FxKind::Burst;
                 e.x = px * kSub;
                 e.y = py * kSub;
@@ -455,9 +455,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 spawn_fx(e);
             } else {
                 const Dir along{-dir.y, dir.x};
-                raise_wall(px, py, along, wall_len, wall_kind_of(d.sub),
-                           wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms, u.team,
-                           base_element(d.sub) == Element::Earth, ws);
+                raise_wall(px, py, along, wall_len, wall_kind_of(d.sub), life, u.team, base_element(d.sub) == Element::Earth, ws);
             }
             break;
         }

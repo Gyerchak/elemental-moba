@@ -203,6 +203,20 @@ const std::vector<SkillDef>& skill_templates() {
         add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
             s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
         });
+        add("@path_wall", "Cast 1: run faster; cast 2 within 4 s: a stone wall rises along the way you ran", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.sub = SubElement::Earth, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.cc_val = 25,
+            s.casts = 2, s.recast_ms = 4'000, s.cd_ms = 16'000, s.width = 800, s.path_use = 1, s.path_ms = 4'000;
+            s.stages[0] = {.kind = SkillKind::Haste};
+            s.stages[1] = {.kind = SkillKind::Wall};
+        });
+        add("@rewind", "You go back to where you were 4 s ago and hit everything around you there", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cast_ms = 0, s.cd_ms = 90'000, s.dmg = 150, s.dmg_rank = 100, s.path_use = 2,
+            s.path_ms = 4'000, s.ultimate = true, s.arcane = true;
+        });
+        add("@poison_trail", "For 6 s you leave a trail of poison behind you; each piece stays 3 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Field, s.sub = SubElement::Physical, s.range = 0, s.radius = 70, s.dmg = 12, s.dmg_rank = 6, s.ad = 0, s.ep = 10,
+            s.dur_ms = 6'000, s.tick_ms = 500, s.trail_ms = 3'000, s.cast_ms = 0, s.cd_ms = 12'000, s.arcane = true, s.vis.colour = 0x7ac040;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -725,6 +739,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
             else if (f == "trap_hidden") { std::int32_t b = 0; ok = num(b, 0, 1); sk.trap_hidden = b != 0; }
+            // [U-614] coreA: movement / terrain / objects
+            else if (f == "path_ms") ok = num(sk.path_ms, 0, 10'000);  // (the walked path is kept 10 s)
+            else if (f == "path_use") ok = num(sk.path_use, 0, 2);
+            else if (f == "trail_ms") ok = num(sk.trail_ms, 0, 60'000);
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};
