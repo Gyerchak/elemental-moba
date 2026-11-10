@@ -1748,6 +1748,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             if (button(r_, ui, W / 2 - 110, H * 0.3f - 10, 220, 30, bl, false, ready)) net.send_cmd({.kind = CmdKind::Buyback});
         }
         draw_death_recap(net, now_s);  // [U-262]
+    } else if (std::getenv("EM_DEATH_RECAP") && net.winner < 0) {  // [U-626] (a test: a made-up death recap while alive)
+        test_recap(net);
+        show_recap_ = true;
+        draw_death_recap(net, now_s);
     } else {
         show_recap_ = false;
     }
