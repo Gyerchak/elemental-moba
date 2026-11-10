@@ -39,6 +39,15 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
                 line(r_, view_.sx(px - k), view_.sy(py + k), view_.sx(px + k), view_.sy(py - k), c);
             }
         }
+        if (FxKind(f.kind) == FxKind::Barrier) {  // a barrier: a shimmering band of its element with a bright edge
+            const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
+            const Shape s = fx_shape(FxKind::Barrier, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, local_tick_);
+            fill_shape(r_, view_, s, with_alpha(c, std::uint8_t(90 + 40 * std::sin(now_s * 6.0))));
+            const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), side_x = -float(f.dy) / dl, side_y = float(f.dx) / dl, half = float(f.width) / 2;
+            for (int h = 0; h < 3; ++h)  // standing: the top edge a little above the ground
+                line(r_, view_.sx(x - side_x * half), view_.sy_h(y - side_y * half, float(10 + 20 * h)), view_.sx(x + side_x * half),
+                     view_.sy_h(y + side_y * half, float(10 + 20 * h)), with_alpha(mixc(c, {255, 255, 255, 255}, 40), std::uint8_t(220 - 60 * h)));
+        }
         if (FxKind(f.kind) == FxKind::Dropped && !f.armed) {  // a thing in the air: where it lands, a ring closing in as it comes
             const float q = float(f.life) / 255.f;
             const Rgba c = f.vcol ? hex(f.vcol, 220) : hex(element_colour(base_element(SubElement(f.sub))), 220);

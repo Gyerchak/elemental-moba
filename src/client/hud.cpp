@@ -330,6 +330,15 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->wall_cc != StatusKind::Count || d->wall_dmg_pct)
             L.push_back(trf("Into a wall: {} {} s, +{}% damage", tr(cc_name(d->wall_cc)), sec1(d->wall_cc_ms), d->wall_dmg_pct));
         if (d->base_dirs) L.push_back(trf("Goes toward the nearest of {} base directions", d->base_dirs));
+        if (d->barrier) {
+            std::string what;
+            for (int b = 0; b < 3; ++b)
+                if ((d->barrier_blocks >> b) & 1) what += (what.empty() ? "" : ", ") + tr(std::array{"projectiles", "autoattacks", "dashes"}[std::size_t(b)]);
+            L.push_back(trf(d->barrier == 1 ? "A barrier held in front of you {} s: stops {}" : "A barrier {} s where you aim: stops {}", sec1(std::max(d->dur_ms, 500)), what));
+        }
+        if (d->pass_walls) L.push_back(tr("Goes through some walls (its range is not cut by them)"));
+        if (d->phase_ms) L.push_back(trf("You walk through walls and trees for {} s", sec1(d->phase_ms)));
+        if (d->wall_hit_pct) L.push_back(trf("Damage to walls {}%", d->wall_hit_pct));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

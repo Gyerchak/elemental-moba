@@ -46,6 +46,54 @@ void World::drop_thing(const SkillDef& d, Team team, std::uint32_t owner, std::i
     fx_pending_.push_back(t);
 }
 
+// [U-614] a barrier: held in front of its owner (barrier 1) or standing; what it blocks is destroyed on touching it
+void World::step_barrier(Effect& b) {
+    if (b.def && b.def->barrier == 1) {
+        const Unit* o = find(b.owner);
+        if (!o || !o->alive) {
+            b.dead = true;
+            return;
+        }
+        const std::int64_t reach = body_reach(*o->body, size_pct(*o)) + 30;
+        b.dir = o->face;
+        b.x = o->x + std::int32_t(std::int64_t(o->face.x) * reach / kOne) * kSub, b.y = o->y + std::int32_t(std::int64_t(o->face.y) * reach / kOne) * kSub;
+    }
+    const Shape sh = shape_of(b);
+    for (Effect& f : fx)
+        if (barrier_blocks(b, f) && touches(sh, Circle{f.ux(), f.uy(), std::max<std::int32_t>(8, f.radius)})) f.dead = true;
+}
+
+bool World::barrier_blocks(const Effect& b, const Effect& f) const {
+    if (f.dead || f.id == b.id || !b.def || (f.team == b.team && !(b.def->barrier_blocks & 8))) return false;
+    if (f.def && (f.def->pass_walls & 16)) return false;  // it passes barriers
+    const bool shot = (f.kind == FxKind::Bolt || f.kind == FxKind::Wave || f.kind == FxKind::Tornado || (f.kind == FxKind::Boulder && (f.vx || f.vy))) && !f.dash;
+    const std::uint8_t what = f.dash ? 4 : (f.kind == FxKind::Auto || f.kind == FxKind::TowerShot) ? 2 : shot ? 1 : 0;
+    if (!(b.def->barrier_blocks & what)) return false;
+    const Element el = base_element(f.sub);
+    const std::uint8_t eb = el == Element::Water ? 1 : el == Element::Earth ? 2 : el == Element::Fire ? 4 : el == Element::Air ? 8 : 16;
+    return b.def->barrier_elems == 0 || (b.def->barrier_elems & eb);
+}
+
+// [U-614] an area skill with wall_hit_pct hits every wall cell it covers (once per hit of the skill)
+void World::hit_walls_in(Effect& e, const Shape& sh) {
+    if (!e.def || e.def->wall_hit_pct <= 0) return;
+    const Unit* owner = find(e.owner);
+    std::vector<std::pair<int, int>> cells;
+    for (int i = 0; i < sh.n; ++i) {
+        const Circle& c = sh.c[i];
+        for (int y = (c.y - c.r) / kCellUnits; y <= (c.y + c.r) / kCellUnits; ++y)
+            for (int x = (c.x - c.r) / kCellUnits; x <= (c.x + c.r) / kCellUnits; ++x)
+                if (Grid::in_bounds(x, y) && grid.at(x, y).wall() != Wall::None && !grid.at(x, y).temp_walkable() &&
+                    dist2(x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, c.x, c.y) <= std::int64_t(c.r) * c.r &&
+                    std::ranges::find(cells, std::pair{x, y}) == cells.end())
+                    cells.push_back({x, y});
+    }
+    for (const auto& [x, y] : cells) {
+        e.last_wall_cell = ~0u;
+        hit_wall(e, owner, x, y);
+    }
+}
+
 // [U-614] holding a thing: one more (up to hold_max), the time starts again
 void World::hold(Unit& u, const SkillDef& d) {
     if (u.held != &d || u.held_until <= now_ms) u.held = &d, u.held_n = 0;
@@ -84,6 +132,7 @@ void World::effect_hits(Effect& e) {
                 mark_hit(e, b.id);
                 kick_unit(b, e);
             }
+    if (e.kind == FxKind::Burst || e.kind == FxKind::Field || e.kind == FxKind::Cone) hit_walls_in(e, sh);  // [U-614]
     // [U-513] fire on mud: at once it is normal ground
     if ((fire_family(e.sub) && e.sub != SubElement::Lightning) || e.sub == SubElement::Lava)
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && touches(sh, Circle{c.x, c.y, c.radius}); });
@@ -489,6 +538,10 @@ void World::step_effects() {
             step_dropped(e);
             continue;
         }
+        if (e.kind == FxKind::Barrier) {  // [U-614]
+            step_barrier(e);
+            continue;
+        }
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
         if (e.kind == FxKind::Heal) continue;
         if (e.kind == FxKind::Burst && e.trap) {  // [U-614] a trap: the first enemy that touches it sets it off
@@ -657,7 +710,9 @@ void World::step_effects() {
             // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)
             if (e.sub == SubElement::Ice && e.kind != FxKind::Steam)
                 condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, owner && owner->source_ice);
-            if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall)) {
+            const std::uint8_t pw = e.def ? e.def->pass_walls : 0;  // [U-614] the wall kinds / trees this skill passes
+            const bool passes_wall = (c.wall() == Wall::Stone && (pw & 1)) || (c.wall() == Wall::Ice && (pw & 2)) || (c.wall() == Wall::Metal && (pw & 4));
+            if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall) && !passes_wall) {
                 const WallHit h = wall_hit(c.wall() == Wall::Ice ? WallKind::Ice : WallKind::Stone, ai);
                 // [U-288] a skill that does not pass over / through damages the wall cell (HP; fire melts ice fast)
                 if (h == WallHit::Melts || h == WallHit::Stopped) hit_wall(e, owner, cx, cy);
@@ -684,7 +739,7 @@ void World::step_effects() {
                     }
                 }
             }
-            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree)) {  // trees stop skills
+            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
                 e.dead = true;
                 continue;
             }

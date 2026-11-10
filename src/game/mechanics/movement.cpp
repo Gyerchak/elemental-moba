@@ -164,7 +164,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         ~Unstamp() { put_back(); }
     } bodies{clearance, {}};
     stamp_bodies(u, tx, ty, bodies.undo);
-    if (u.flying() || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k)) {
+    if (u.flying() || u.phase_until > now_ms || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k)) {  // ([U-614] phasing: straight)
         u.path.push_back({std::int16_t(gx), std::int16_t(gy)});
     } else if (path_budget_ <= 2'000) {
         // [U-287] too many searches this tick: walk straight for now, the real path comes next tick
@@ -270,6 +270,7 @@ void World::step_units() {
             continue;
         }
         if (u.kind == UnitKind::Champion) record_path(u);  // [U-614]
+        if (u.phase_until && u.phase_until <= now_ms) u.phase_until = 0, place_on_walkable(u);  // [U-614] out of the wall
         {  // [U-52] ice: what stops walking slides on for a moment (glaciers, ice patches; not in the air)
             const int icx = u.ux() / kCellUnits, icy = u.uy() / kCellUnits;
             if (u.surf_until > now_ms && u.moving && !u.flying() && dist2(u.ux(), u.uy(), u.surf_x, u.surf_y) > 70LL * 70) {  // [U-556] the road of ice
@@ -894,7 +895,7 @@ void World::respawn(Unit& u) {
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
-    u.walked.clear(), u.held = nullptr, u.carried_by = 0;  // [U-614]
+    u.walked.clear(), u.held = nullptr, u.carried_by = 0, u.phase_until = 0;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);

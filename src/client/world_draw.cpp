@@ -1441,6 +1441,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         const FxKind k = FxKind(f.kind);
         if (k == FxKind::Steam) continue;
         if (k == FxKind::Dropped && !f.armed) continue;  // [U-614] still in the air: draw_skill_objects shows where and when it lands
+        if (k == FxKind::Barrier) continue;              // [U-614] its own look (skill_objects.cpp)
         const std::int8_t* corners_pts = nullptr;  // [U-510] Geo::Custom
         int corners_n = 0;
         if (Geo(f.geo) == Geo::Custom)

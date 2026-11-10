@@ -661,6 +661,7 @@ void World::hit_wall(Effect& e, const Unit* owner, int cx, int cy) {
         pct = pct * (10'000 + s.wall_damage + kind_bonus) / 10'000;
     }
     if (const HeatLevel* hl = heat_of(e.heat); hl && w == Wall::Ice) pct = pct * hl->melt_pct / 100;  // [U-523] hotter fire melts ice faster
+    if (e.def && e.def->wall_hit_pct > 0) pct = pct * e.def->wall_hit_pct / 100;  // [U-614]
     damage_wall(cx, cy, std::int32_t(std::max<std::int64_t>(1, e.damage) * pct / 100), e.dir);
 }
 

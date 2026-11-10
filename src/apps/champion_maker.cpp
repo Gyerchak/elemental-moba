@@ -350,6 +350,12 @@ const std::vector<Page>& skill_pages() {
             SI("wall_cc_ms", "Into a wall: lasts (ms)", wall_cc_ms, 0, 5000, 50, ""),
             SI("wall_dmg_pct", "Into a wall: + damage %", wall_dmg_pct, 0, 300, 5, "Of this skill's hit"),
             Field{"base_dirs", "Base directions", FT::Enum, 0, 0, 0, "The skill's way snaps to the nearest base direction (the map's sides), its push goes straight that way", [](const SkillDef& s) { return s.base_dirs == 8 ? 2 : s.base_dirs == 4 ? 1 : 0; }, {"0", "4", "8"}},
+            Field{"barrier", "Barrier", FT::Enum, 0, 0, 0, "A walkable wall of the skill's element, Width long, for its time: held in front of you, or standing where cast. A Wall skill with it raises only the barrier", [](const SkillDef& s) { return int(s.barrier); }, {"No", "Held in front of me", "Standing where cast"}, {}, false},
+            Field{"barrier_blocks", "Barrier stops", FT::Mask, 0, 0, 0, "What dies in it (enemy things; My team's too: everybody's)", [](const SkillDef& s) { return int(s.barrier_blocks); }, {"Projectiles", "Autoattacks", "Dashes", "My team's too"}, {}, false},
+            Field{"barrier_elems", "Barrier: only elements", FT::Mask, 0, 0, 0, "Only things of these elements (none marked = all)", [](const SkillDef& s) { return int(s.barrier_elems); }, {"Water", "Earth", "Fire", "Air", "No element"}, {}, false},
+            Field{"pass_walls", "Passes through", FT::Mask, 0, 0, 0, "This projectile or dash is not stopped by these (its range goes through them)", [](const SkillDef& s) { return int(s.pass_walls); }, {"Stone walls", "Ice walls", "Metal walls", "Trees", "Barriers"}, {}, false},
+            SI("phase_ms", "Walk through walls (ms)", phase_ms, 0, 10000, 100, "After the cast you walk through walls and trees (those in 'Dash goes over', else all) this long"),
+            SI("wall_hit_pct", "Damage to walls %", wall_hit_pct, 0, 1000, 10, "Of the usual (0 = usual); area skills with it hit every wall piece they cover"),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

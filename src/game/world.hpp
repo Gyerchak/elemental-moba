@@ -379,6 +379,8 @@ struct Unit {
     const SkillDef* held = nullptr;  // the thing I hold (SkillDef hold_ms) …
     std::uint8_t held_n = 0;         // … how many …
     std::int64_t held_until = 0;     // … until then
+    std::int64_t phase_until = 0;    // walks through terrain until then (SkillDef phase_ms) …
+    std::uint8_t phase_layers = 0;   // … these collision layers
     std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
     std::int64_t carry_until = 0;    // … until then
 
@@ -392,7 +394,8 @@ struct Unit {
 };
 
 enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
-                                   Dropped };  // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
+                                   Dropped,   // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
+                                   Barrier }; // [U-614] a walkable wall that destroys what it blocks (SkillDef barrier)
 
 struct Effect {
     std::uint32_t id = 0;
@@ -707,6 +710,9 @@ public:
     void kick_unit(Unit& dst, const Effect& e);
     void wall_stop(Unit& dst, const Effect& e, bool now);  // [U-614] SkillDef wall_cc: now (a push stopped) or when its pull is stopped
     void wall_flash(const Unit& u, SubElement sub);        // the hit on the wall (seen)
+    void step_barrier(Effect& b);                          // [U-614] SkillDef barrier: follow the owner, destroy what it blocks
+    [[nodiscard]] bool barrier_blocks(const Effect& b, const Effect& f) const;
+    void hit_walls_in(Effect& e, const Shape& sh);         // [U-614] an area skill with wall_hit_pct hits the wall cells it covers
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]

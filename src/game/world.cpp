@@ -142,7 +142,8 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
         case FxKind::Steam:
         case FxKind::Dropped:  // [U-599]
             return fluid_blob(ux, uy, radius, flow, seed, t);
-        case FxKind::Wave: {  // wide front, across the direction of travel
+        case FxKind::Wave:     // wide front, across the direction of travel
+        case FxKind::Barrier: {  // [U-614] the same line, standing
             const Dir side{-dir.y, dir.x};
             const std::int32_t half = width / 2;
             return fluid_line(ux - side.x * half / kOne, uy - side.y * half / kOne, side, width, std::max(40, width / 4),

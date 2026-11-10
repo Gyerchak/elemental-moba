@@ -380,6 +380,15 @@ struct SkillDef {
     std::int32_t wall_cc_ms = 0;
     std::int16_t wall_dmg_pct = 0;
     std::uint8_t base_dirs = 0;  // 4 / 8: its way snaps to the nearest of the 4 (map sides) / 8 base directions; its push goes straight that way
+    // walls of every kind: a barrier (a walkable line, `width` long, of the skill's element) for dur_ms: 1 held in front of me
+    // (it moves with me), 2 standing where cast, across the aim. It destroys what it blocks (barrier_blocks): 1 enemy skill
+    // projectiles, 2 enemy autoattacks and tower shots, 4 enemy dashes (they stop), 8 also my team's; barrier_elems: only
+    // these elements (1 water, 2 earth, 4 fire, 8 air, 16 no element; 0 = all). A Wall skill with a barrier raises only it.
+    std::uint8_t barrier = 0, barrier_blocks = 1, barrier_elems = 0;
+    // what this projectile / dash passes: 1 stone walls and rocks, 2 ice walls, 4 metal walls, 8 trees, 16 barriers
+    std::uint8_t pass_walls = 0;
+    std::int32_t phase_ms = 0;   // a state: after the cast I walk through walls and trees (those in dash_terrain, else all) this long
+    std::int16_t wall_hit_pct = 0;  // damage to walls: this % of the usual (0 = usual); area skills with it hit the wall cells they cover
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

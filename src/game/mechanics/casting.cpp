@@ -324,6 +324,19 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (e.light > 0) e.light_until = 0;  // set when the effect ends
     if (e.geo != std::uint8_t(Geo::Auto)) e.width = std::int32_t(r.width), e.length = std::int32_t(r.range);  // [U-462][U-510] a chosen shape uses its own numbers at every kind
     const std::int32_t speed_sub = std::int32_t(std::max<std::int64_t>(1, r.speed) * kSub / cfg.tick_hz);
+    if (d.phase_ms > 0) {  // [U-614] walk through terrain for a while
+        u.phase_until = now_ms + d.phase_ms;
+        u.phase_layers = d.dash_terrain >= 0 ? dash_passes_terrain(d) : std::uint8_t(kCollTerrain | kCollTree | kCollWall);
+    }
+    if (d.barrier) {  // [U-614] a walkable wall: held in front of me, or standing where cast
+        Effect b = e;
+        b.kind = FxKind::Barrier, b.vx = b.vy = 0, b.travel_left = 0, b.damage = 0, b.cc = StatusKind::Count, b.knock = 0;
+        b.width = std::int32_t(std::max<std::int64_t>(100, r.width)), b.radius = 20, b.end_ms = now_ms + std::max(dur_ms, 500);
+        if (d.barrier == 2) b.x = px * kSub, b.y = py * kSub;
+        else step_barrier(b);
+        spawn_fx(b);
+        if (kind == SkillKind::Wall) return;
+    }
     if (d.trail_ms > 0) {  // [U-614] a trail: pieces of this skill's field on my way for dur_ms (a Field skill is only the trail)
         Effect p = e;
         p.kind = FxKind::Field, p.vx = p.vy = 0, p.travel_left = 0;
