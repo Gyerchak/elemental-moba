@@ -261,10 +261,11 @@ void World::step_bot(Unit& u) {
     if (now_ms >= u.botm.next_plan_ms) {
         u.botm.next_plan_ms = now_ms + kPlanMs;
         int count[5] = {}, enemies_alive = 0, allies_alive = 0;
+        std::int64_t gx = 0, gy = 0;  // [U-573] where my team is (the middle of the living)
         for (const Unit& o : units) {
             if (o.kind != UnitKind::Champion) continue;
             if (o.team != u.team) ++count[std::size_t(champions()[std::size_t(o.champ)].element)], enemies_alive += o.alive;
-            else allies_alive += o.alive;
+            else if (o.alive) ++allies_alive, gx += o.ux(), gy += o.uy();
         }
         if (in_base(u) || !u.alive) {
             // [U-136] one element-defensive item against the strongest enemy element
@@ -333,18 +334,20 @@ void World::step_bot(Unit& u) {
                         }
                 }
             }
-            // 3. a won fight (they have two more down): an epic monster near, else push the closest structure
-            if (u.botm.goal == kGoalLane && allies_alive >= 3 && allies_alive - enemies_alive >= 2) {
+            // 3. [U-573] the team plays together: after a won fight / an enemy death (more of us alive), or from 20 min on
+            // (not fewer of us): an epic monster near, else all push the same structure (the one nearest to my team)
+            const bool edge = allies_alive > enemies_alive, late = now_ms >= 20 * 60'000 && allies_alive >= enemies_alive;
+            if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late)) {
                 best = 6'000LL * 6'000;
                 for (const Unit& m : units)
                     if (m.alive && m.kind == UnitKind::Boss && dist2(m.ux(), m.uy(), u.ux(), u.uy()) < best)
                         best = dist2(m.ux(), m.uy(), u.ux(), u.uy()), u.botm.goal = kGoalEpic, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();
                 if (u.botm.goal == kGoalLane) {
                     best = INT64_MAX;
+                    gx /= allies_alive, gy /= allies_alive;
                     for (const Unit& s : units)
-                        if (s.alive && s.team != u.team && (s.is_structure() || s.kind == UnitKind::Inhibitor) && vulnerable(s) &&
-                            dist2(s.ux(), s.uy(), u.ux(), u.uy()) < best)
-                            best = dist2(s.ux(), s.uy(), u.ux(), u.uy()), u.botm.goal = kGoalPush, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
+                        if (s.alive && s.team != u.team && (s.is_structure() || s.kind == UnitKind::Inhibitor) && vulnerable(s) && dist2(s.ux(), s.uy(), gx, gy) < best)
+                            best = dist2(s.ux(), s.uy(), gx, gy), u.botm.goal = kGoalPush, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
                 }
             }
         }
@@ -536,7 +539,7 @@ void World::step_bot(Unit& u) {
         // fight; no endless chases of a healthy enemy running away
         const int adv = hp - their + 15 * (L.allies_near - L.enemies_near);
         const bool attacked = enemy->order.kind == OrderKind::Attack && enemy->order.target == u.id;
-        const bool want = adv >= 10 || their < 35 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -10) || (u.botm.mode == 2 && adv >= 0);
+        const bool want = adv >= 0 || their < 35 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -15);
         const bool reach = edge_gap(u, *enemy) <= u.attack_range + 250 || their < 30 || lethal;
         const bool go = want && reach && !((enemy_under_turret || turret_helps) && !lethal);
         if (go) {
@@ -664,10 +667,32 @@ void World::step_bot(Unit& u) {
             }
             if (!fullest || m.hp > fullest->hp) fullest = &m;
         }
+        // [U-573] two of us in a lane: the one with fewer last hits supports — it leaves the wave to the carry (while
+        // the carry is there) and harasses instead
+        bool support = false;
+        if (u.botm.goal == kGoalLane && now_ms < 20 * 60'000)
+            for (const Unit& a : units)
+                if (a.alive && a.kind == UnitKind::Champion && a.team == u.team && a.id != u.id && a.botm.lane == u.botm.lane &&
+                    (a.cs > u.cs || (a.cs == u.cs && a.id < u.id)) && dist2(a.ux(), a.uy(), u.ux(), u.uy()) < 1'000LL * 1'000)
+                    support = true;
+        if (support) last_hit = soon = fullest = nullptr;
         if (last_hit) {
             attack(*last_hit);
             return;
         }
+        // [U-573] my minions tank their turret: hit it (pushing with the team, or nobody to fight)
+        if (turret && !turret_unsafe && vulnerable(*turret) && !soon && (u.botm.goal == kGoalPush || !enemy) && !support) {
+            attack(*turret);
+            return;
+        }
+        // [U-573] poke: a damage skill on their champion in reach, with resource to spare (not next to their turret)
+        const bool turret_near = turret && dist2(turret->ux(), turret->uy(), u.ux(), u.uy()) < std::int64_t(turrets::kCallForHelpRange + 60) * (turrets::kCallForHelpRange + 60);
+        if (enemy && !soon && !turret_near && (u.res_max == 0 || u.res > u.res_max * 2 / 5))
+            for (Slot s : {Slot::Q, Slot::W, Slot::E})
+                if (const SkillDef* d = u.skill[std::size_t(s)];
+                    d && !d->ultimate && !escape(*d) && (d->kind == SkillKind::Bolt || d->kind == SkillKind::Burst || d->kind == SkillKind::Wave || d->kind == SkillKind::Cone) &&
+                    cast_at(s, *enemy))
+                    return;
         // trade: their champion walks up to last-hit (or is much lower than me) and my autoattack is ready
         if (enemy && hp >= 40 && now_ms >= u.attack_ready_ms && !soon) {
             int foes_near_me = 0;
@@ -675,14 +700,8 @@ void World::step_bot(Unit& u) {
             const Unit* their_target = enemy->order.kind == OrderKind::Attack ? find(enemy->order.target) : nullptr;
             const bool farming = their_target && their_target->kind == UnitKind::Minion;
             const int their = hp_pct(*enemy);
-            if (edge_gap(u, *enemy) <= u.attack_range + 40 && ((farming && hp + 15 >= their) || hp >= their + 25) && (foes_near_me <= 2 || farming) &&
-                !(turret && dist2(turret->ux(), turret->uy(), u.ux(), u.uy()) < std::int64_t(turrets::kCallForHelpRange + 60) * (turrets::kCallForHelpRange + 60))) {
-                if (farming && enemy->windup_end_ms && (u.res_max == 0 || u.res > u.res_max / 2))  // a poke while they swing
-                    for (Slot s : {Slot::Q, Slot::W, Slot::E})
-                        if (const SkillDef* d = u.skill[std::size_t(s)];
-                            d && !d->ultimate && (d->kind == SkillKind::Bolt || d->kind == SkillKind::Burst || d->kind == SkillKind::Wave || d->kind == SkillKind::Cone) &&
-                            cast_at(s, *enemy))
-                            break;
+            if (edge_gap(u, *enemy) <= u.attack_range + 40 && ((farming && hp + 15 >= their) || hp >= their + 10 || support) && (foes_near_me <= 2 || farming) &&
+                !turret_near) {
                 attack(*enemy);
                 return;
             }
