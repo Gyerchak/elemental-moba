@@ -19,6 +19,9 @@ namespace em {
 void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
     const std::int32_t lv = std::max(0, u.level - 1);
     s.strength += d.str + d.str_lvl * lv, s.agility += d.agi + d.agi_lvl * lv, s.intelligence += d.intel + d.int_lvl * lv;
+    if (!allows(StatKey::Strength)) s.strength = 0;  // [U-591] a disallowed attribute gives nothing either
+    if (!allows(StatKey::Agility)) s.agility = 0;
+    if (!allows(StatKey::Intelligence)) s.intelligence = 0;
     if (s.strength + s.agility + s.intelligence == 0) return;
     s.health.bonus += s.strength * 22;          // 22 HP (2 200 hundredths) per point
     s.hp_regen += s.strength / 10;              // 0.1 / s per point

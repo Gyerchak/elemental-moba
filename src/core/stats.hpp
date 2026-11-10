@@ -349,6 +349,16 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590] every one of them is a %
     }
 }
+// [U-591] a stat back to its value in `base` (a stat that is not allowed: nothing adds to it; base stats keep their base)
+constexpr void reset_stat(Stats& s, const Stats& base, StatKey k) {
+    switch (k) {
+        case StatKey::GrievousOnHit: s.grievous_on_hit = base.grievous_on_hit; return;  // (they keep the strongest: add_stat cannot lower them)
+        case StatKey::RegenCutOnHit: s.regen_cut_on_hit = base.regen_cut_on_hit; return;
+        case StatKey::ShieldBreakOnHit: s.shield_break_on_hit = base.shield_break_on_hit; return;
+        case StatKey::Haste: s.elemental_haste = base.elemental_haste, s.non_elemental_haste = base.non_elemental_haste; return;
+        default: add_stat(s, k, std::int32_t(std::clamp<std::int64_t>(stat_value(base, k) - stat_value(s, k), -2'000'000'000, 2'000'000'000)));
+    }
+}
 // "+30 %" of a stat (pct: 100 = 1 %), of its value now
 constexpr void add_stat_pct(Stats& s, StatKey k, std::int32_t pct) {
     add_stat(s, k, std::int32_t(std::clamp<std::int64_t>(stat_value(s, k) * pct / 10'000, -1'000'000'000, 1'000'000'000)));

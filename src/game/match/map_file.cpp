@@ -204,7 +204,7 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "exact_terrain") d.exact_terrain = rest == "1";
         else if (key == "turn_for_team") d.turn_for_team = rest == "1";
         else if (key == "classic_recall" || key == "sky_events" || key == "day_night" || key == "day_seconds" || key == "vision_pct" || key == "vision_shape" ||
-                 key.starts_with("rule."))  // [U-590]
+                 key.starts_with("rule.") || key.starts_with("allow."))  // [U-590][U-591]
             set_map_rule(d.rules, key, rest);  // [U-574][U-578]
         else if (key == "melee") { in >> d.minions.melee; d.minions.melee = std::clamp(d.minions.melee, 0, 12); }
         else if (key == "ranged") { in >> d.minions.ranged; d.minions.ranged = std::clamp(d.minions.ranged, 0, 12); }

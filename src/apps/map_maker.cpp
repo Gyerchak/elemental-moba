@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "client/locale.hpp"
+#include "apps/maker_ui.hpp"
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
 #include "core/surface_rules.hpp"
@@ -242,6 +243,15 @@ private:
     void tab_objects(float x, float y, float w);
     void tab_lanes(float x, float y, float w);
     void tab_settings(float x, float y, float w);
+    // [U-590][U-591] rule values and allowed stats / mechanics, at a level: 0 this map (its file), 1 a game version for
+    // every map, 2 a game version for this map (version.txt lines rule. / allow. / map.<id>.rule. / map.<id>.allow.)
+    void rules_and_allowed(float x, float& y, float w);
+    void load_version_level();
+    void set_version_line(const std::string& key, const std::string& value);  // "" = remove the line
+    int level_ = 0;
+    std::string level_version_;
+    MapRules level_rules_;          // what the chosen version level sets (rule values, allow list)
+    std::uint8_t sections_open_ = 0;
     void tab_check(float x, float y, float w);
     void map_view();
     void draw_objects();
@@ -1191,6 +1201,117 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
 }
 
 // ---------------------------------------------------------------- tab: settings
+// [U-590][U-591] the version level: read what the chosen game version sets (for every map / for this map)
+void MapMaker::load_version_level() {
+    level_rules_ = {};
+    if (level_version_.empty()) return;
+    const std::string pre = level_ == 1 ? "" : std::format("map.{}.", d_.id);
+    for (const char* kind : {"rule.", "allow."}) {
+        makers::VersionDoc doc;
+        doc.prefix = pre + kind;
+        doc.load(level_version_);
+        for (const auto& l : doc.lines) set_map_rule(level_rules_, l.key.substr(pre.size()), l.value);
+    }
+}
+void MapMaker::set_version_line(const std::string& key, const std::string& value) {
+    const std::string pre = level_ == 1 ? "" : std::format("map.{}.", d_.id);
+    makers::VersionDoc doc;
+    doc.prefix = pre + key;  // (only this line is the doc's: every other line stays as it is)
+    doc.load(level_version_);
+    if (value.empty()) std::erase_if(doc.lines, [&](const auto& l) { return l.key == pre + key; });
+    else doc.set(pre + key, value);
+    std::string err;
+    status_ = doc.save(&err) ? trf("saved in versions/{}/version.txt (used when that version is played)", level_version_) : err;
+    load_version_level();
+}
+
+void MapMaker::rules_and_allowed(float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    text(r, x, y, tr("Rule values and what is allowed"), {255, 220, 150}, 2);
+    y += 26;
+    static constexpr const char* kLevels[] = {"This map", "A game version: every map", "A game version: this map"};
+    for (int i = 0; i < 3; ++i) {
+        if (hover(ui, x + (w / 3) * float(i), y, w / 3, 26))
+            tip_ = tr("Where the changes go. The later wins: the game, this map, a game version for every map, a game version for this map");
+        if (button(r, ui, x + (w / 3) * float(i), y, w / 3 - 4, 24, fit_text(tr(kLevels[i]), w / 3 - 12), level_ == i) && level_ != i) {
+            level_ = i;
+            if (level_ > 0 && level_version_.empty())
+                for (const std::string& v : list_versions())
+                    if (v != kOfficialVersion && level_version_.empty()) level_version_ = v;
+            load_version_level();
+        }
+    }
+    y += 28;
+    if (level_ > 0) {
+        if (level_version_.empty()) {
+            text(r, x, y + 6, fit_text(tr("No own game version yet (make one with the item maker or in versions/)"), w), {255, 160, 140});
+            y += 28;
+            return;
+        }
+        if (button(r, ui, x, y, w, 24, fit_text(std::format("{}: {}", tr("Game version"), level_version_), w - 8))) {
+            const auto all = list_versions();  // the next own version
+            auto it = std::ranges::find(all, level_version_);
+            do it = it == all.end() || std::next(it) == all.end() ? all.begin() : std::next(it);
+            while (*it == kOfficialVersion && all.size() > 1);
+            if (*it != kOfficialVersion) level_version_ = *it;
+            load_version_level();
+        }
+        y += 30;
+    }
+    MapRules& ru = level_ == 0 ? d_.rules : level_rules_;
+    // [U-590] rule values (a champion's own value wins over the map; a game version wins over both)
+    for (std::size_t k = 0; k < std::size(kRules); ++k) {
+        const RuleInfo& ri = kRules[k];
+        const bool set = ru.values.v[k] != kRuleUnset;
+        int v = (set ? ru.values.v[k] : ri.def) / 100;
+        if (hover(ui, x, y, w, 24)) tip_ = tr("Unset = the game's value. A champion's own value and a game version win over the map");
+        if (slider(r, ui, 2200 + int(k), x, y, w - 60, v, ri.lo / 100, ri.hi / 100, set ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)"))) {
+            if (level_ == 0) ru.values.v[k] = v * 100, dirty_ = true;
+            else set_version_line(std::string("rule.") + ri.key, std::to_string(v));
+        }
+        if (set && button(r, ui, x + w - 56, y, 54, 22, tr("Unset"))) {
+            if (level_ == 0) ru.values.v[k] = kRuleUnset, dirty_ = true;
+            else set_version_line(std::string("rule.") + ri.key, "");
+        }
+        y += 26;
+    }
+    y += 6;
+    // [U-591] allowed sections, stats and mechanics: a click goes unset → allowed → not allowed → unset
+    const AllowList none;
+    const AllowList* lv[] = {&d_.rules.allow, level_ == 0 ? &none : &level_rules_.allow};  // (shown: the game, this map, the chosen level)
+    const Allowed now = resolve_allowed(lv);
+    auto next = [](std::int8_t v) -> std::string { return v < 0 ? "1" : v == 1 ? "0" : ""; };
+    auto set = [&](const std::string& name, std::int8_t cur) {
+        if (level_ == 0) set_allow(ru.allow, name, next(cur)), dirty_ = true;
+        else set_version_line("allow." + name, next(cur));
+    };
+    auto state = [&](std::int8_t v, bool on) { return std::format("{}{}", on ? tr("ON") : tr("OFF"), v < 0 ? " " + tr("(not set)") : std::string()); };
+    for (std::size_t sI = 0; sI < std::size(kSectionKeys); ++sI) {
+        const bool open = (sections_open_ >> sI) & 1;
+        if (button(r, ui, x, y, 26, 24, open ? "-" : "+", open)) sections_open_ ^= std::uint8_t(1u << sI);
+        if (hover(ui, x + 30, y, w - 30, 26)) tip_ = tr("Not allowed: not shown, not available, not working at all. Items and champions that use it do not show or use it");
+        if (button(r, ui, x + 30, y, w - 30, 24, fit_text(std::format("{}: {}", tr(kSectionTitles[sI]), state(ru.allow.section[sI], now.section[sI])), w - 40), now.section[sI]))
+            set(kSectionKeys[sI], ru.allow.section[sI]);
+        y += 28;
+        if (!open) continue;
+        int col = 0;
+        for (int t = 0; t < kAllowThings; ++t) {
+            if (!(thing_sections(t) & (1 << sI))) continue;
+            std::string label = t < int(StatKey::Count) ? std::string(kStatKeyNames[t]) : std::string(kMechs[std::size_t(t - int(StatKey::Count))].title);
+            if (t < int(StatKey::Count)) std::ranges::replace(label, '_', ' ');
+            const std::int8_t v = ru.allow.thing[std::size_t(t)];
+            const float bx = x + 30 + ((w - 30) / 2) * float(col);
+            if (button(r, ui, bx, y, (w - 30) / 2 - 4, 22, fit_text(std::format("{}: {}", tr(label), state(v, now.on[std::size_t(t)])), (w - 30) / 2 - 12), now.on[std::size_t(t)]))
+                set(thing_key(t), v);
+            if (++col == 2) col = 0, y += 24;
+        }
+        if (col) y += 24;
+        y += 4;
+    }
+    y += 10;
+}
+
 void MapMaker::tab_settings(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
@@ -1276,19 +1397,8 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
         if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
         y += 34;
-        // [U-590] rule values on this map (level 3: a champion's own values and a game version win over them)
-        for (std::size_t k = 0; k < std::size(kRules); ++k) {
-            const RuleInfo& ri = kRules[k];
-            const bool set = ru.values.v[k] != kRuleUnset;
-            int v = (set ? ru.values.v[k] : ri.def) / 100;
-            if (hover(ui, x, y, w, 24)) tip_ = tr("Unset = the game's value. A champion's own value and a game version win over the map");
-            if (slider(r, ui, 2200 + int(k), x, y, w - 60, v, ri.lo / 100, ri.hi / 100, set ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)")))
-                ru.values.v[k] = v * 100, dirty_ = true;
-            if (set && button(r, ui, x + w - 56, y, 54, 22, tr("Unset"))) ru.values.v[k] = kRuleUnset, dirty_ = true;
-            y += 26;
-        }
-        y += 8;
     }
+    rules_and_allowed(x, y, w);  // [U-590][U-591]
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
     y += 26;
     text(r, x, y, fit_text(trf("Pack: {} (these files are used first while this map is played)", d_.pack.empty() ? "map_" + map_id_of(d_.name) : d_.pack), w), {150, 150, 170});

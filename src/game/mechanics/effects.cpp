@@ -118,7 +118,7 @@ void World::effect_hits(Effect& e) {
         // [U-222] sweet spot: a better hit in the best part of the hitbox (not a crit [U-221])
         bool sweet = false;
         const std::int32_t sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;  // [U-456] per cast stage
-        if (e.def && sweet_pct > 0) {  // [U-461] one rule for every shape (see SweetZone)
+        if (e.def && sweet_pct > 0 && allows(Mech::SweetSpots)) {  // [U-461] one rule for every shape (see SweetZone) ([U-591])
             const SweetZone z = sweet_zone_for(e.kind, Geo(e.geo), SweetZone(e.sweet_zone));
             const std::int64_t sz = sweet_size_for(z, e.sweet_size);
             const std::int64_t rx = o.ux() - e.ux(), ry = o.uy() - e.uy();

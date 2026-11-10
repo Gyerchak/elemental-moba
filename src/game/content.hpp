@@ -349,6 +349,7 @@ struct SkillDef {
     // whether the effects in `on` happen (kFx… bits: damage, crowd control, movement, stat changes, marks, dispel)
     struct Chance { std::uint8_t pct = 0, on = 0; };
     std::array<Chance, 2> chances{};
+    std::uint8_t chance_off = 0;  // [U-591] where chances are not allowed, those effects: 0 never happen, 1 always happen
     // [U-588] unavoidable: this % of the damage lands even when the unit evades (100 = it cannot be evaded at all) …
     std::int16_t unavoidable = 0;
     bool unavoidable_cc = false;  // … its crowd control lands even when the unit evades (CC evasion too)

@@ -298,6 +298,8 @@ const std::vector<Page>& skill_pages() {
             Field{"chance1_on", "Chance 1: effects", FT::Mask, 0, 0, 0, "Which effects of a hit need the roll", [](const SkillDef& s) { return int(s.chances[0].on); }, kFxList, {}, false},
             SI("chance2", "Chance 2 %", chances[1].pct, 0, 100, 5, "A second roll of its own for other effects"),
             Field{"chance2_on", "Chance 2: effects", FT::Mask, 0, 0, 0, "Which effects of a hit need the second roll", [](const SkillDef& s) { return int(s.chances[1].on); }, kFxList, {}, false},
+            Field{"chance_off", "Where chances are not allowed", FT::Enum, 0, 0, 0, "A map or game version without Margonem-like chances: the effects with a chance …", [](const SkillDef& s) { return int(s.chance_off); },
+                  {"Never happen", "Always happen"}, {}, false},  // [U-591]
             SI("unavoidable", "Unavoidable damage %", unavoidable, 0, 100, 5, "This % of the damage lands even when the target evades (100 = it cannot be evaded at all)"),
             SB("unavoidable_cc", "Unavoidable effect", unavoidable_cc, "Its crowd control lands even when the target evades"),
         }},

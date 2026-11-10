@@ -567,6 +567,7 @@ inline constexpr int kFeatureCount = 7;
 // [U-478] an item can be bought in this match: its feature is on, its version mod is active, its rule set allows it.
 // features = 0xFFFF in menus (show everything the version has).
 [[nodiscard]] bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset);
+[[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -888,7 +889,7 @@ public:
     std::int32_t very_ = 10'000;  // [U-588] the hit being dealt is "very": × this on its CC's duration and strength
     bool unavoid_cc_ = false;     // [U-588] the CC being applied cannot be evaded
     // ---- [U-478] switchable Dota features (dota.cpp)
-    [[nodiscard]] bool feature(std::uint16_t f) const { return (cfg.features & f) != 0; }
+    [[nodiscard]] bool feature(std::uint16_t f) const { return (cfg.features & allowed_features() & f) != 0; }  // ([U-591] allowed here)
     std::array<std::int64_t, 2> glyph_until{}, glyph_ready{};
     [[nodiscard]] std::int32_t buyback_cost(const Unit& u) const;
     void dota_buyback(Unit& u);

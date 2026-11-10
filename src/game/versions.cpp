@@ -517,6 +517,7 @@ std::string apply_version(const std::string& name, int* changes) {
     g_mods.clear(), g_linked_pack.clear();  // [U-478]
     set_map_overrides({});                  // [U-578]
     set_version_rule_values({}, {});        // [U-590]
+    set_version_allow({});                  // [U-591]
     if (changes) *changes = 0;
     if (name == kOfficialVersion) return {};
     std::ifstream in(fs::path("versions") / name / "version.txt");
@@ -526,6 +527,7 @@ std::string apply_version(const std::string& name, int* changes) {
     std::vector<MapOverride> map_changes;  // [U-578]
     RuleValues rules;                                          // [U-590] rule.<key> …
     std::vector<std::pair<std::string, RuleValues>> champ_rules;  // … rule.<champion>.<key>
+    AllowList allow;                                           // [U-591] allow.<name>
     for (std::string line; std::getline(in, line) && error.empty();) {
         ++line_no;
         if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
@@ -552,6 +554,14 @@ std::string apply_version(const std::string& name, int* changes) {
         }
         if (k == "resource_pack") {
             g_linked_pack = v;
+            continue;
+        }
+        if (k.starts_with("allow.")) {  // [U-591] allow.<section / stat / mechanic> = 0 / 1 (every map)
+            if (!set_allow(allow, k.substr(6), v)) {
+                error = std::format("line {}: bad allow line '{}' = '{}' (a section, stat or mechanic; 0 or 1)", line_no, k, v);
+                break;
+            }
+            ++n;
             continue;
         }
         if (k.starts_with("rule.")) {  // [U-590] rule.<key> = value (every map) / rule.<champion>.<key> = value (one champion)
@@ -656,6 +666,7 @@ std::string apply_version(const std::string& name, int* changes) {
     }
     set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings
     set_version_rule_values(rules, std::move(champ_rules));  // [U-590]
+    set_version_allow(allow);                                // [U-591]
     g_current = name;
     if (changes) *changes = n;
     return {};

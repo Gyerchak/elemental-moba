@@ -17,6 +17,8 @@
 //                                                 #   [U-590] rule.<key> (a rule value only for that map)
 //       rule.<key> = value                        # [U-590] a rule value for every map (game/match/game_rules.hpp: crit_damage,
 //       rule.<champion>.<key> = value             #   skill_crit_damage, very_damage, cc_crit_damage, evasion_cap; in %) / for one champion
+//       allow.<name> = 0 / 1                      # [U-591] allow / disallow a section (core league dota smite margonem), a stat or a
+//                                                 #   mechanic for every map (map.<map id>.allow.<name>: for one map); game_rules.hpp
 //       resource_pack = my_pack                   # [U-478] a pack from resourcepacks/ that comes with the version
 //   versions/<name>/pack/                         # [U-478] the version's OWN assets (a resource pack: icons/items/…)
 //

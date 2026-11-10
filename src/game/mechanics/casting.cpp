@@ -33,7 +33,7 @@ const SkillDef* World::combo_def(const Unit& u, std::uint8_t combo) const {
 // [U-579] remembers this key press; returns 1 + the combination it completes (its keys pressed within its window, in its
 // order unless any order is allowed), 0 = none. A completed combination starts the count again.
 std::uint8_t World::combo_pressed(Unit& u, std::uint8_t slot) {
-    if (u.kind != UnitKind::Champion) return 0;
+    if (u.kind != UnitKind::Champion || !allows(Mech::Combos)) return 0;  // ([U-591])
     const auto earlier = u.presses;
     u.presses = {{{slot, now_ms}, earlier[0]}};
     const ChampionDef& cd = champions()[std::size_t(u.champ)];
@@ -233,12 +233,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     const std::int32_t dur_ms = std::int32_t(std::int64_t(d.dur_ms + d.dur_ms_rank * rk) * (dot_skill ? r.dot_pct : r.dur_pct) / 100);
     reveal(u);  // [U-478] casting ends invisibility
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
-    if (d.dispel) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned
+    if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
     if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
         apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
         if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
-    if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
+    if (d.mark_dash && kind == SkillKind::Dash && allows(Mech::Marks)) {  // ([U-591])  // [U-622] to the nearest enemy with my mark, in range
         const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
         std::int64_t best = r.range * r.range + 1;
         for (const Unit& o : units)
@@ -362,12 +362,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.radius = std::int32_t(r.radius);
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
-            if (d.trap_ms > 0) {  // [U-614] it waits for an enemy (step_effects arms it)
+            if (d.trap_ms > 0 && allows(Mech::Traps)) {  // [U-614] it waits for an enemy (step_effects arms it) ([U-591])
                 e.trap = true;
                 e.arm_ms = std::numeric_limits<std::int64_t>::max() / 2;
                 e.end_ms = now_ms + d.trap_ms;
             }
-            if (d.bush_ms > 0) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614]
+            if (d.bush_ms > 0 && allows(Mech::Bushes)) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614] ([U-591])
             spawn_fx(e);
             break;
         }
@@ -384,7 +384,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             Effect& f = spawn_fx(e);
             if (d.sub == SubElement::Lava) lava_pool(px, py, f.radius, dur);  // [X-56]
             if (kind == SkillKind::Field) scorch(f);                        // [U-227][U-244]
-            if (d.bush_ms > 0) grow_bushes(px, py, f.radius, d.bush_ms);   // [U-614]
+            if (d.bush_ms > 0 && allows(Mech::Bushes)) grow_bushes(px, py, f.radius, d.bush_ms);   // [U-614] ([U-591])
             if (d.cc == StatusKind::Blind)  // smoke / ash / mist / sand: a cloud that blocks vision [U-241]
                 add_cloud(d.sub == SubElement::Steam ? CloudKind::Steam : base_element(d.sub) == Element::Earth ? CloudKind::Sand : CloudKind::Smoke,
                           px, py, f.radius, dur);

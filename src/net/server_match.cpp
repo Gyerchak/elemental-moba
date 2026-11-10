@@ -689,7 +689,7 @@ void Server::send_snapshot(Player& p) {
         m.shield_break = me->stats.shield_break, m.shield_break_hit = me->stats.shield_break_on_hit;
         for (std::size_t k = 0; k < 4; ++k) m.cut_total[k] = std::int32_t(std::min<std::int64_t>(me->stat_cut[k], 2'000'000'000));
     }
-    m.uses = champions()[std::size_t(me->champ)].crits ? 1 : 0;
+    m.uses = champions()[std::size_t(me->champ)].crits && allows(StatKey::CritChance) ? 1 : 0;  // ([U-591] crits allowed here)
     for (const SkillDef* k : me->skill)
         if (k) m.uses |= std::uint8_t((k->arcane ? 2 : k->sub == SubElement::Physical && k->dmg > 0 ? 4 : 0) | (k->ap ? 8 : 0));  // 8 = AP skills
     w.put<std::uint8_t>(base ? 1 : 0);  // [U-572]

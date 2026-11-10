@@ -116,6 +116,7 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "vision_pct") return read_int(value, x, 30, 300) && ((r.vision_pct = x), true);
     if (key == "vision_shape") return read_int(value, x, 0, int(VisionShape::Count) - 1) && ((r.vision_shape = VisionShape(x)), true);
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
+    if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
     return false;
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
@@ -124,6 +125,7 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"day_night", std::to_string(r.day_night)},           {"day_seconds", std::to_string(r.day_seconds)},
         {"vision_pct", std::to_string(r.vision_pct)},         {"vision_shape", std::to_string(int(r.vision_shape))}};
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
+    for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
     return out;
 }
 void set_map_overrides(std::vector<MapOverride> o) {

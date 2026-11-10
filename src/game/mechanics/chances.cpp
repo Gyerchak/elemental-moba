@@ -42,10 +42,12 @@ bool World::auto_evaded(const Unit& attacker, const Unit& target, SubElement sub
 // What a skill hit on o does (on = kFx… bits): its chances first, then the unit's evasion. An evasion leaves only the
 // unavoidable part (land_pct % of the damage, the CC if unavoidable_cc). false = dodged: nothing happens (a bolt flies on).
 bool World::skill_hit_effects(const Effect& e, const Unit* owner, const Unit& o, std::uint8_t& on, std::int32_t& land_pct) {
-    on = kFxAll, land_pct = 100;
+    on = std::uint8_t(kFxAll & ~(allows(Mech::Marks) ? 0 : kFxMark) & ~(allows(Mech::Dispel) ? 0 : kFxDispel));  // [U-591]
+    land_pct = 100;
     if (!e.def || o.team == e.team) return true;
+    const bool chances_on = allows(Mech::EffectChances);  // [U-591] not allowed: the skill's chance_off decides
     for (const SkillDef::Chance& c : e.def->chances)
-        if (c.pct > 0 && c.on && !chance(std::int64_t(c.pct) * 100 + (owner ? owner->stats.effect_chance : e.src.effect_chance)))
+        if (c.pct > 0 && c.on && (chances_on ? !chance(std::int64_t(c.pct) * 100 + (owner ? owner->stats.effect_chance : e.src.effect_chance)) : e.def->chance_off == 0))
             on &= std::uint8_t(~c.on);
     const bool elemental = !e.def->arcane && (!e.physical || base_element(e.sub) != Element::None);
     const std::uint8_t ev = evade(o, std::uint8_t(kEvSkill | (elemental ? kEvElemental : 0)), e.def->unavoidable >= 100);

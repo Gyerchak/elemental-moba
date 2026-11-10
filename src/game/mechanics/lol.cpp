@@ -27,7 +27,7 @@ void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_au
 
 // [U-612] shield breaking on a hit, before the shields soak it: the attacker's shield_break % (items) + the skill's own
 void World::lol_break_shields(Unit* src, Unit& dst) {
-    if (!src || src->team == dst.team || !lol_rules(cfg.ruleset)) return;
+    if (!src || src->team == dst.team || !lol_rules(cfg.ruleset) || !allows(Mech::ShieldBreaking)) return;  // ([U-591])
     const std::int32_t pct = std::min(100, src->stats.shield_break / 100 + skill_break_);
     if (pct > 0) lol_credit_cut(*src, 2, dst.st.break_shields(pct));
 }

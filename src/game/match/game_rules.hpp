@@ -8,13 +8,26 @@
 //   3 the map                               map file      rule.<key> value   (the map maker: Settings)
 //   4 the game                              kRules        (the default)
 // Values are written in % (175 = × 1.75); kept in hundredths like every stat (17'500).
+//
+// [U-591] ALLOW LISTS: which stats and mechanics exist in a match. Every stat (StatKey) and mechanic (Mech) belongs to
+// one or more sections. A disallowed one is not shown, not available and does not work at all: a stat gets nothing
+// from items, skills, loadouts (World::recompute_stats), items that give only disallowed stats are not sold, the code of
+// a mechanic does nothing. Levels, the later one wins: the game (core allowed, the rest not), the map, the game version
+// for every map, the game version for this map. In each level a section comes first, then single stats / mechanics.
+//   map file: allow.<name> 0|1       version.txt: allow.<name> = 0|1 / map.<map id>.allow.<name> = 0|1
+//   <name> = a section (kSectionKeys), a stat (kStatKeyNames) or a mechanic (kMechs)
 #include <array>
+#include <bitset>
 #include <climits>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "core/stats.hpp"
+#include "core/status.hpp"
 
 namespace em {
 
@@ -27,7 +40,7 @@ struct RuleInfo {
 inline constexpr RuleInfo kRules[] = {
     {"crit_damage", "Critical autoattack damage %", 17'500, 10'000, 50'000},
     {"skill_crit_damage", "Critical skill damage %", 15'000, 10'000, 50'000},
-    {"very_damage", "\"Very\" hits: damage and crowd control %", 20'000, 10'000, 50'000},
+    {"very_damage", "\"Very\" hits %", 20'000, 10'000, 50'000},
     {"cc_crit_damage", "Critical crowd control %", 15'000, 10'000, 50'000},
     {"evasion_cap", "Highest evasion %", 9'000, 0, 10'000},
 };
@@ -47,5 +60,74 @@ void set_version_rule_values(RuleValues all, std::vector<std::pair<std::string, 
 // the value for a champion (index in champions(); −1 = no champion: levels 1, 3, 4)
 [[nodiscard]] std::int32_t rule_value(RuleKey k, int champ = -1);
 void rules_changed();  // the map, its rules or the version changed (maps.cpp, versions.cpp): the cached levels are built again
+
+// ---- [U-591] allow lists
+enum class Section : std::uint8_t { Core, League, Dota, Smite, Margonem, Count };
+inline constexpr const char* kSectionKeys[] = {"core", "league", "dota", "smite", "margonem"};
+inline constexpr const char* kSectionTitles[] = {"Core (the base game)", "League-like", "Dota-like", "Smite-like", "Margonem-like"};
+inline constexpr std::uint8_t kSecCore = 1, kSecLeague = 2, kSecDota = 4, kSecSmite = 8, kSecMargonem = 16;
+// the mechanics that are not a stat (Buyback … Glyph: the Feature bits in their order)
+enum class Mech : std::uint8_t {
+    SweetSpots, Combos, Marks, Traps, Zones, GroundDrops, Bushes,
+    Charm, ShieldBreaking, Sleep, Polymorph,
+    Denies, Buyback, Courier, NeutralItems, Scepter, Talents, Invisibility, Glyph, Hex, Break, DebuffImmunity, Dispel,
+    EffectChances,
+    Count
+};
+struct MechInfo {
+    const char* key;
+    const char* title;
+    std::uint8_t sections;
+};
+inline constexpr MechInfo kMechs[] = {
+    {"sweet_spots", "Sweet spots", kSecCore}, {"skill_combinations", "Skill combinations", kSecCore}, {"marks", "Marks on units", kSecCore},
+    {"traps", "Traps", kSecCore}, {"zones", "Protecting zones", kSecCore}, {"ground_drops", "Things left on the ground", kSecCore},
+    {"temporary_bushes", "Temporary bushes", kSecCore},
+    {"charm", "Charm", kSecLeague}, {"shield_breaking", "Shield breaking", kSecLeague}, {"sleep", "Sleep", kSecLeague},
+    {"polymorph", "Polymorph", kSecLeague},
+    {"denies", "Denies", kSecDota}, {"buyback", "Buyback", kSecDota}, {"courier", "Courier", kSecDota}, {"neutral_items", "Neutral items", kSecDota},
+    {"scepter", "Scepter upgrades", kSecDota}, {"talents", "Talents", kSecDota}, {"invisibility", "Invisibility", kSecDota}, {"glyph", "Glyph", kSecDota},
+    {"hex", "Hex", kSecDota}, {"break", "Break", kSecDota}, {"debuff_immunity", "Debuff immunity", kSecDota}, {"dispel", "Dispel", kSecDota},
+    {"effect_chances", "Chances of skill effects", kSecMargonem},
+};
+static_assert(std::size(kMechs) == std::size_t(Mech::Count));
+inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
+[[nodiscard]] std::uint8_t stat_sections(StatKey k);
+[[nodiscard]] std::uint8_t thing_sections(int thing);
+[[nodiscard]] std::string thing_key(int thing);  // the name in the files
+struct AllowList {  // what ONE level sets (−1: nothing)
+    std::array<std::int8_t, std::size_t(Section::Count)> section{};
+    std::array<std::int8_t, std::size_t(kAllowThings)> thing{};
+    constexpr AllowList() { section.fill(-1), thing.fill(-1); }
+    bool operator==(const AllowList&) const = default;
+};
+bool set_allow(AllowList& a, std::string_view name, std::string_view value);  // value 0 / 1 / "" or "-" (unset). false = unknown
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> allow_lines(const AllowList& a);  // the set ones: name, 0/1
+void set_version_allow(AllowList a);  // the active game version's list for every map (versions.cpp)
+struct Allowed {
+    std::bitset<std::size_t(kAllowThings)> on;
+    std::array<bool, std::size_t(Section::Count)> section{};
+    [[nodiscard]] bool stat(StatKey k) const { return k < StatKey::Count && on[std::size_t(k)]; }
+    [[nodiscard]] bool mech(Mech m) const { return on[std::size_t(StatKey::Count) + std::size_t(m)]; }
+};
+[[nodiscard]] Allowed resolve_allowed(std::span<const AllowList* const> levels);  // after the game's default, lowest first
+[[nodiscard]] const Allowed& allowed();  // now: the current map and game version
+[[nodiscard]] inline bool allows(StatKey k) { return allowed().stat(k); }
+[[nodiscard]] inline bool allows(Mech m) { return allowed().mech(m); }
+[[nodiscard]] std::uint16_t allowed_features();  // the Feature bits whose mechanic is allowed
+// the mechanic a status belongs to (Count: none of its own — it is always there)
+[[nodiscard]] constexpr Mech status_mech(StatusKind k) {
+    switch (k) {
+        case StatusKind::Charm: return Mech::Charm;
+        case StatusKind::ShieldBreak: return Mech::ShieldBreaking;
+        case StatusKind::Sleep: case StatusKind::Drowsy: return Mech::Sleep;
+        case StatusKind::Polymorph: return Mech::Polymorph;
+        case StatusKind::Hex: return Mech::Hex;
+        case StatusKind::Break: return Mech::Break;
+        case StatusKind::DebuffImmune: return Mech::DebuffImmunity;
+        case StatusKind::Invisible: return Mech::Invisibility;
+        default: return Mech::Count;
+    }
+}
 
 }  // namespace em

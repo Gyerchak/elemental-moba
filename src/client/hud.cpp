@@ -293,9 +293,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(ln);
         }
         if (d->tether_ms) L.push_back(trf("Chain {} s: still within {} then = pulled {} + hit again", sec1(d->tether_ms), d->tether_radius, d->pull));
-        if (d->shield_break) L.push_back(trf("Breaks {}% of the target's shields", d->shield_break));  // [U-612]
-        for (const SkillDef::Chance& c : d->chances)  // [U-588]
-            if (c.pct > 0 && c.on) {
+        if (d->shield_break && allows(Mech::ShieldBreaking)) L.push_back(trf("Breaks {}% of the target's shields", d->shield_break));  // [U-612] ([U-591])
+        for (const SkillDef::Chance& c : d->chances)  // [U-588] ([U-591] only where chances are allowed)
+            if (c.pct > 0 && c.on && allows(Mech::EffectChances)) {
                 std::string what;
                 for (int b = 0; b < int(std::size(kFxNames)); ++b)
                     if (c.on & (1 << b)) what += (what.empty() ? "" : ", ") + tr(kFxNames[b]);
@@ -304,12 +304,14 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->unavoidable >= 100) L.push_back(tr("Cannot be evaded"));
         else if (d->unavoidable > 0) L.push_back(trf("{}% of its damage cannot be evaded", d->unavoidable));
         if (d->unavoidable_cc) L.push_back(tr("Its crowd control cannot be evaded"));
-        if (d->crit == 1) L.push_back(tr("Cannot crit"));  // [U-590]
-        else if (d->crit == 2) L.push_back(tr("Crits only with its sweet spot"));
-        if (d->crit != 1 && d->crit_pct > 0) L.push_back(trf("Its crits deal {}%", d->crit_pct));
+        if (allows(StatKey::SkillCritChance)) {  // [U-590] ([U-591] skill crits allowed here)
+            if (d->crit == 1) L.push_back(tr("Cannot crit"));
+            else if (d->crit == 2) L.push_back(tr("Crits only with its sweet spot"));
+            if (d->crit != 1 && d->crit_pct > 0) L.push_back(trf("Its crits deal {}%", d->crit_pct));
+        }
         if (d->self_cc != StatusKind::Count && d->self_cc_ms) L.push_back(trf("You get {} for {} s", tr(status_name(int(d->self_cc))), sec1(d->self_cc_ms)));  // [U-614]
         for (const SkillDef::StatChange& c : d->stat_changes)  // [U-614]
-            if (c.key != StatKey::Count)
+            if (c.key != StatKey::Count && allows(c.key))  // ([U-591])
                 L.push_back(trf("{} {:+g}{} {} for {} s{}{}", c.how == 1 ? tr("You:") : c.how == 2 ? tr("Steals:") : tr("Target:"), (c.how == 2 ? std::abs(c.value) : c.value) / 100.0,
                                 c.pct ? "%" : "", kStatKeyNames[int(c.key)], sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
         if (d->zone) L.push_back(tr(d->zone == 1 ? "Your team inside cannot be hit from outside" : "Your team inside takes no damage"));
@@ -325,7 +327,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->kind == SkillKind::Transform)
             L.push_back(trf("Form: +{}% attack, +{}% ALL healing received, +{}% speed", d->buff_attack_pct, d->buff_heal_pct, cc_val));
         for (const SkillDef::Learned& l : d->learned)  // [U-468]
-            if (l.key != StatKey::Count)
+            if (l.key != StatKey::Count && allows(l.key))  // ([U-591])
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
         if (d->cd_reset_if > 0 && d->cd_reset_if <= 6) {  // [U-621]
