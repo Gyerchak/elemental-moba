@@ -199,6 +199,22 @@ void World::own_gain(Unit& u, std::int32_t amount) {
     }
 }
 
+// ---------------------------------------------------------------- gold as a skill effect
+// An ally it reaches gets the gold; an enemy it reaches gives it to me. gold_own: it comes out of my purse (a gift / a transfer).
+void World::give_gold(Unit& from, Unit& to, const SkillDef& d) {
+    Unit& gets = to.team == from.team ? to : from;
+    std::int32_t g = d.gold_give;
+    if (d.gold_own) {
+        if (&gets == &from) return;  // (my own gold to myself: nothing)
+        g = std::min(g, from.gold);
+        from.gold -= g;
+    }
+    if (g <= 0) return;
+    gets.gold += g;
+    gets.stat_gold += g;
+    rewards.push_back({gets.id, to.ux(), to.uy(), g, 0, now_ms});  // the "+g" text where it happened
+}
+
 // ---------------------------------------------------------------- the second form
 void World::set_form(Unit& u, bool on) {
     if (u.kind != UnitKind::Champion || u.form_on == on) return;

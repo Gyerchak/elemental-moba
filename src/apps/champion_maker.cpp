@@ -395,6 +395,14 @@ const std::vector<Page>& skill_pages() {
             SI("true_sight", "Detection: true sight radius", true_sight, 0, 2000, 10, "When cast you see invisible enemies this close"),
             SI("true_sight_ms", "Detection: lasts (ms)", true_sight_ms, 0, 60000, 250, ""),
             SI("reveal_ms", "Reveals what it hits (ms)", reveal_ms, 0, 20000, 250, "A hit unit is seen even when invisible for this long"),
+            SI("upgrade_max", "Shop upgrades", upgrade_max, 0, 10, 1, "Bought with the champion's own currency in the shop"),
+            SI("upgrade_cost", "Upgrade costs (coins)", upgrade_cost, 0, 2000, 5, ""),
+            SI("upgrade_pct", "Each upgrade: + damage %", upgrade_pct, 0, 200, 5, ""),
+            SI("upgrade_cd_pct", "Each upgrade: - cooldown %", upgrade_cd_pct, 0, 50, 1, ""),
+            SI("coins_on_kill", "Kill by it: + coins", coins_on_kill, 0, 100, 1, "A kill by this skill gives this many more coins"),
+            SI("gold_give", "Gives gold", gold_give, 0, 2000, 5, "To every ally champion it reaches (on enemies: to you)"),
+            SB("gold_own", "Gold from my purse", gold_own, "The gold it gives comes out of your own gold"),
+            SI("xp_on_hit", "XP per champion hit", xp_on_hit, 0, 1000, 5, ""),
             Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
         }},
     };
@@ -432,6 +440,10 @@ const std::vector<ChampField>& champ_fields() {
         {"agility_per_level", "Agility per level", 0, 1000, 5, true, "", [](const ChampionDef& c) { return c.agi_lvl; }},
         {"intelligence", "Intelligence", 0, 10000, 10, true, "", [](const ChampionDef& c) { return c.intel; }},
         {"intelligence_per_level", "Intelligence per level", 0, 1000, 5, true, "", [](const ChampionDef& c) { return c.int_lvl; }},
+        {"coin_last_hit", "Own currency per last hit", 0, 50, 1, false, "Coins that upgrade its skills in the shop", [](const ChampionDef& c) { return int(c.coin_last_hit); }},  // [U-614]
+        {"coin_takedown", "Own currency per takedown", 0, 200, 1, false, "", [](const ChampionDef& c) { return int(c.coin_takedown); }},
+        {"xp_pct", "XP +%", -90, 200, 5, false, "More (or less) XP from everything", [](const ChampionDef& c) { return int(c.xp_pct); }},
+        {"xp_keep_pct", "XP kept when shared %", 0, 100, 5, false, "Of what sharing a kill's XP takes away (100 = always the full XP)", [](const ChampionDef& c) { return int(c.xp_keep_pct); }},
         // [U-614] its own resource bar rules (any of them on: no regeneration, the bar starts empty)
         {"own.per_cast", "Own bar: + per skill cast", 0, 10000, 100, true, "Heat rises with skills, ferocity grows …", [](const ChampionDef& c) { return c.own.per_cast; }},
         {"own.per_auto", "Own bar: + per autoattack hit", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_auto; }},

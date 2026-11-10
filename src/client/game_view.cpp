@@ -1735,6 +1735,29 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]
         if (shop_.undo) net.send_cmd({.kind = CmdKind::UndoShop});
         if (hover(ui, shop_x_, shop_y_, sw, sh)) mouse_on_hud_ = true;
+        {   // [U-614] skill upgrades bought with the champion's own currency
+            const auto it = net.roster.find(net.my_unit);
+            const ChampionDef* cd = it != net.roster.end() && it->second.champ >= 0 ? &champions()[std::size_t(it->second.champ)] : nullptr;
+            bool any = false;
+            for (int i = 0; i < kSkillSlots; ++i) any |= skill_of(net, i) && skill_of(net, i)->upgrade_max > 0;
+            if (cd && any) {
+                const float uy = shop_y_ + sh + 4;
+                fill_rect(r_, shop_x_, uy, sw, 30, {20, 20, 30, 230});
+                const std::string cn = cd->coin_name.empty() ? tr("Coins") : std::string(cd->coin_name);
+                text(r_, shop_x_ + 8, uy + 8, std::format("{}: {}", cn, me.coins), {255, 225, 120});
+                float bx = shop_x_ + 180;
+                for (int i = 0; i < kSkillSlots; ++i) {
+                    const SkillDef* d = skill_of(net, i);
+                    if (!d || d->upgrade_max == 0) continue;
+                    const bool full = me.upgrades[i] >= d->upgrade_max, can = !full && me.coins >= d->upgrade_cost && me.can_shop;
+                    const std::string lb = full ? trf("{} upgraded {}/{}", key_of_slot(i), me.upgrades[i], d->upgrade_max)
+                                                : trf("{} upgrade {}/{} ({})", key_of_slot(i), me.upgrades[i], d->upgrade_max, d->upgrade_cost);
+                    if (button(r_, ui, bx, uy + 3, 170, 24, fit_text(lb, 162), can) && can) net.send_cmd({.kind = CmdKind::UpgradeSkill, .slot = std::uint8_t(i)});
+                    bx += 176;
+                }
+                if (hover(ui, shop_x_, uy, sw, 30)) mouse_on_hud_ = true;
+            }
+        }
     }
     // death / end
     if (mu && !mu->alive && net.winner < 0) {

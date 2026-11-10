@@ -223,6 +223,10 @@ void World::effect_hits(Effect& e) {
                     add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
                     if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
                 }
+        if (owner && e.def && o.kind == UnitKind::Champion && &o != owner) {  // [U-614] gold and XP as skill effects
+            if (e.def->gold_give) give_gold(*owner, o, *e.def);
+            if (e.def->xp_on_hit && o.team != e.team) give_xp(*owner, e.def->xp_on_hit);
+        }
         if (e.def && e.def->reveal_ms > 0 && o.team != e.team) apply_cc(e.src, e.owner, o, StatusKind::Revealed, e.def->reveal_ms, 0, e.sub);  // [U-614]
         if (e.def && e.def->mark && !used_mark && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
             o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);

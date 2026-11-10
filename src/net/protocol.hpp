@@ -460,6 +460,9 @@ struct NetMe {
     // [U-612] my healing cut / regen cut on hit, shield breaking now / as a debuff (100 = 1 %), and the HP each took away
     std::int32_t heal_cut, regen_cut, shield_break, shield_break_hit;
     std::int32_t cut_total[4];  // healing cut, regen cut, shields broken at once, shields lost to the debuff
+    std::int32_t coins;                  // [U-614] the champion's own currency …
+    std::uint8_t upgrades[kSkillSlots];  // … and the skill upgrades bought with it
+    std::uint8_t pad12[3];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

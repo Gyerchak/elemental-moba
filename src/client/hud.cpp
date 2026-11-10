@@ -336,6 +336,11 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(d->isolated == 1 ? trf("Isolated target (no allies within {}): +{}% damage{}", d->isolated_range > 0 ? d->isolated_range : 450, d->isolated_pct, also)
                                          : trf("Hitting only one unit: +{}% damage{}", d->isolated_pct, also));
         }
+        if (d->upgrade_max)  // [U-614]
+            L.push_back(trf("Shop upgrades: {}/{} ({} coins each: +{}% damage, -{}% cooldown)", me.upgrades[i], d->upgrade_max, d->upgrade_cost, d->upgrade_pct, d->upgrade_cd_pct));
+        if (d->coins_on_kill) L.push_back(trf("A kill by it gives {} more coins", d->coins_on_kill));
+        if (d->gold_give) L.push_back(trf(d->gold_own ? "Gives {} of your gold to every ally it reaches" : "Gives {} gold for every champion it reaches", d->gold_give));
+        if (d->xp_on_hit) L.push_back(trf("+{} XP for every enemy champion it hits", d->xp_on_hit));
         if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", d->true_sight, sec1(d->true_sight_ms)));
         if (d->reveal_ms) L.push_back(trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
         if (d->empower_skills)

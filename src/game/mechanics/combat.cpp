@@ -592,6 +592,8 @@ void World::on_kill(Unit* killer, Unit& dead) {
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
     Team kt = k ? k->team : (dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
+    if (k && k->kind == UnitKind::Champion && dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < k->skill.size() && k->skill[dmg_tag_.slot])
+        k->coins += k->skill[dmg_tag_.slot]->coins_on_kill;  // [U-614] a kill by this skill gives more of the own currency
     auto champs_near = [&](Team t, std::int32_t x, std::int32_t y, std::int64_t r) {
         std::vector<Unit*> out;
         for (Unit& o : units)
@@ -652,10 +654,12 @@ void World::on_kill(Unit* killer, Unit& dead) {
                     if (std::ranges::find(share, x) == share.end()) share.push_back(x);
                 if (k && k->kind == UnitKind::Champion && std::ranges::find(share, k) == share.end()) share.push_back(k);
                 const std::int64_t each = rules::champion_kill_xp(dead.level) / std::int64_t(std::max<std::size_t>(1, share.size()));
-                for (Unit* x : share) reward(*x, dead, 0, each);
+                for (Unit* x : share) reward(*x, dead, 0, kept_xp(*x, each, rules::champion_kill_xp(dead.level)));  // ([U-614] less sharing loss)
             }
-            for (Unit* x : helpers) gain_charge(*x, 8), own_gain(*x, champions()[std::size_t(x->champ)].own.per_takedown);  // [U-614] charges, the own bar by takedowns
+            for (Unit* x : helpers) gain_charge(*x, 8), own_gain(*x, champions()[std::size_t(x->champ)].own.per_takedown);  // [U-614] charges, the own bar,
             if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8), own_gain(*k, champions()[std::size_t(k->champ)].own.per_takedown);
+            for (Unit* x : helpers) x->coins += champions()[std::size_t(x->champ)].coin_takedown;  // … the own currency by takedowns
+            if (k && k->kind == UnitKind::Champion) k->coins += champions()[std::size_t(k->champ)].coin_takedown;
             if (k && k->kind == UnitKind::Champion) {
                 ++k->kills;
                 reward(*k, dead, bounty, 0);
@@ -710,10 +714,11 @@ void World::on_kill(Unit* killer, Unit& dead) {
             }
             const auto near = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);  // [U-195] XP range 1 000
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
-            for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, share);  // gold: last hit only
+            for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4));  // gold: last hit only ([U-614] XP kept)
             if (k && k->kind == UnitKind::Champion) {
                 ++k->cs;
-                gain_charge(*k, 16);  // [U-614] charges by last hits
+                gain_charge(*k, 16);  // [U-614] charges, the own currency by last hits
+                k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
                 if (std::ranges::find(near, k) == near.end()) reward(*k, dead, kGold[t], 0);
             }
             dead.respawn_ms = now_ms + 600;  // corpse time
@@ -740,7 +745,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             for (Unit* c : near)
                 reward(*c, dead, c == kc || !kc ? gold : gold / 2,
                        c == kc ? rules::jungle_killer_xp(xp, n) : kc ? rules::jungle_helper_xp(xp, n) : xp / std::max(1, n));
-            if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16);  // ([U-614] charges by last hits)
+            if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16), k->coins += champions()[std::size_t(k->champ)].coin_last_hit;  // ([U-614] charges, coins)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
             dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000);
             ++dead.deaths;  // [U-365] the next one grows

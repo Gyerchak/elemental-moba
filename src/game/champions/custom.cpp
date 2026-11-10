@@ -417,6 +417,13 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 if (!e) return std::format("line {}: '{}' is not a number", n, val);
                 l.base = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));  // (100 = 1 point / 1 %)
             }
+        } else if (k == "coin_last_hit" || k == "coin_takedown" || k == "xp_pct" || k == "xp_keep_pct") {  // [U-614]
+            std::int32_t x = k == "coin_last_hit" ? out.coin_last_hit : k == "coin_takedown" ? out.coin_takedown : k == "xp_pct" ? out.xp_pct : out.xp_keep_pct;
+            ok = number(x, 1);
+            (k == "coin_last_hit" ? out.coin_last_hit : k == "coin_takedown" ? out.coin_takedown : k == "xp_pct" ? out.xp_pct : out.xp_keep_pct) =
+                std::int16_t(std::clamp(x, k == "xp_pct" ? -90 : 0, k == "xp_keep_pct" ? 100 : 1'000));
+        } else if (k == "coin_name") {  // [U-614] what its own currency is called
+            out.coin_name = keep(v.substr(0, 24));
         } else if (k.starts_with("own.")) {  // [U-614] its own resource rules: own.per_cast = 10, own.at_full = 1 …
             const std::string f = k.substr(4);
             ChampionDef::OwnResource& o = out.own;
@@ -838,6 +845,14 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "true_sight") ok = num(sk.true_sight, 0, 3'000);
             else if (f == "true_sight_ms") ok = num(sk.true_sight_ms, 0, 120'000);
             else if (f == "reveal_ms") ok = num(sk.reveal_ms, 0, 60'000);
+            else if (f == "coins_on_kill") ok = num(sk.coins_on_kill, 0, 1'000);
+            else if (f == "upgrade_cost") ok = num(sk.upgrade_cost, 0, 10'000);
+            else if (f == "upgrade_max") ok = num(sk.upgrade_max, 0, 10);
+            else if (f == "upgrade_pct") ok = num(sk.upgrade_pct, 0, 500);
+            else if (f == "upgrade_cd_pct") ok = num(sk.upgrade_cd_pct, 0, 50);
+            else if (f == "gold_give") ok = num(sk.gold_give, 0, 5'000);
+            else if (f == "gold_own") { std::int32_t b = 0; ok = num(b, 0, 1); sk.gold_own = b != 0; }
+            else if (f == "xp_on_hit") ok = num(sk.xp_on_hit, 0, 5'000);
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

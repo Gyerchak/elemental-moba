@@ -381,6 +381,16 @@ struct SkillDef {
     // [U-614] detection: the caster sees invisible enemies within true_sight for true_sight_ms; a hit reveals the unit for reveal_ms
     std::int16_t true_sight = 0;
     std::int32_t true_sight_ms = 0, reveal_ms = 0;
+    // [U-614] the champion's own currency (ChampionDef coins): a kill by this skill gives coins_on_kill more; in the shop the skill
+    // can be upgraded up to upgrade_max times for upgrade_cost coins each: + upgrade_pct % damage, − upgrade_cd_pct % cooldown each
+    std::int16_t coins_on_kill = 0, upgrade_cost = 0;
+    std::uint8_t upgrade_max = 0;
+    std::int16_t upgrade_pct = 0, upgrade_cd_pct = 0;
+    // [U-614] gold as a skill effect: every champion it reaches gets gold_give (allies of an ally skill; on enemies: I get it);
+    // gold_own: the gold comes out of my own purse (a gift; nothing when I do not have it). xp_on_hit: XP for every enemy champion hit
+    std::int16_t gold_give = 0;
+    bool gold_own = false;
+    std::int16_t xp_on_hit = 0;
 };
 
 // [U-340] does this skill ask for a source first?
@@ -555,6 +565,11 @@ struct ChampionDef {
     std::array<SkillDef::Learned, 3> form_stats{};
     std::int32_t form_size = 0;     // + model and hitbox size (100 = 1 %)
     std::string_view form_look{};
+    // its own currency (upgrades skills in the shop, SkillDef upgrade_…): coins for each last hit / takedown; and XP rules:
+    // + xp_pct % of all XP, xp_keep_pct % of what sharing a kill's XP would take away is kept (100 = always the full XP)
+    std::int16_t coin_last_hit = 0, coin_takedown = 0;
+    std::string_view coin_name{};
+    std::int16_t xp_pct = 0, xp_keep_pct = 0;
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

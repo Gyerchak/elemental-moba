@@ -346,6 +346,10 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.cd_pct = b.cd_pct * (100 - (d->scepter_cd_pct ? d->scepter_cd_pct : 20)) / 100;
         b.size_pct += 15, b.radius_pct += 15;
     }
+    if (const int up = u.upgrades[std::size_t(s)]) {  // [U-614] upgrades bought with the own currency
+        b.power_pct += d->upgrade_pct * up;
+        b.cd_pct = b.cd_pct * std::max(10, 100 - d->upgrade_cd_pct * up) / 100;
+    }
     const int extra = has_passive(u, PassiveId::MistForm) ? 10 : 0;
     // [U-464] skill power for every skill + the power of its kind (arcane / martial); elemental = elemental power
     b.power_pct += (u.stats.skill_amp + (d->arcane ? u.stats.arcane_power : skill_sub(u, *d) == SubElement::Physical ? u.stats.martial_power : 0)) / 100;
@@ -786,6 +790,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     switch (c.kind) {
         case CmdKind::Buy: shop_step(u, [&] { buy(u, c.item); }); return;
         case CmdKind::UndoShop: undo_shop(u); return;  // [U-619]
+        case CmdKind::UpgradeSkill: upgrade_skill(u, c.slot); return;  // [U-614]
         case CmdKind::Buyback: dota_buyback(u); return;  // [U-478]
         case CmdKind::Glyph: dota_glyph(u); return;
         case CmdKind::Talent: dota_talent(u, c.slot / 2, c.slot % 2); return;

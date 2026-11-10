@@ -52,6 +52,7 @@ enum class CmdKind : std::uint8_t {
     Talent,         // [U-478] slot = tier × 2 + side (0 left, 1 right) (feature Talents)
     PracticeSize,   // [U-517] practice tool: slot = skill (255 = the model), x = change in %, y = 1: back to normal
     UndoShop,       // [U-619] take back my last shop buy / sell (only while I am still in the shop range and nothing else changed my items)
+    UpgradeSkill,   // [U-614] slot = skill: buy one upgrade with the champion's own currency (in the shop range, or dead)
 };
 
 // [U-407] travel companions (see struct Companion)
@@ -383,6 +384,8 @@ struct Unit {
     std::int64_t form_until = 0;                     // … until then (0 = until a form skill switches back)
     std::array<const SkillDef*, 4> form_keep{};      // … the normal ones wait here …
     std::array<std::int64_t, 4> form_cd{};           // … and the other form's cooldowns
+    std::int32_t coins = 0;                          // the champion's own currency (ChampionDef coin_…)
+    std::array<std::uint8_t, std::size_t(Slot::Count)> upgrades{};  // skill upgrades bought with it
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -878,6 +881,9 @@ public:
     void skill_boost(Unit& u, std::size_t slot);           // finish_cast: is this cast empowered (next-skill empowerment, a full own bar, heat)?
     void own_gain(Unit& u, std::int32_t amount);           // the own resource bar fills (ChampionDef own)
     void set_form(Unit& u, bool on);                       // into / out of the second form (ChampionDef form)
+    void upgrade_skill(Unit& u, std::size_t slot);         // a skill upgrade bought with the own currency
+    void give_gold(Unit& from, Unit& to, const SkillDef& d);  // a skill's gold effect (SkillDef gold_give)
+    [[nodiscard]] std::int64_t kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const;  // ChampionDef xp_keep_pct
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
