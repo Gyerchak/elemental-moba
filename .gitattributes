@@ -1,3 +1,7 @@
 lang/pl.txt merge=union
 SPEC.md merge=union
 ENGINE-EXTRAS.md merge=union
+# [U-593] the install scripts and the lists they read keep Linux line ends everywhere (also in a Windows checkout)
+*.sh text eol=lf
+install/game-files.txt text eol=lf
+install/linux/elemental-moba.desktop text eol=lf

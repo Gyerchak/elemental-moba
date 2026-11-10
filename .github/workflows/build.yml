@@ -1,8 +1,13 @@
 # [U-213][U-520] Windows builds are made here, because development runs on Linux. The ready programs are under the run's Artifacts.
+# [U-593] Also the installers, all from one commit (= one network protocol: they play together):
+#   Windows: elemental-moba-setup-<version>.exe (Inno Setup)   macOS: elemental-moba-<version>-macos.dmg (the .app)
+#   Linux: elemental-moba-<version>-x86_64.AppImage and elemental-moba-<version>-linux-x86_64.tar.gz (bash install.sh)
+# A tag v* (git tag v1.0.0 && git push origin v1.0.0) also puts them on a GitHub release.
 name: build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 jobs:
   windows:
@@ -11,12 +16,17 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
+      - run: git config --global core.autocrlf false  # the scripts keep their Linux line ends (bash needs them)
+        shell: pwsh
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the version counts the commits
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
           install: >-
+            git
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
@@ -26,29 +36,48 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
       - name: Build
         run: |
+          git config --global --add safe.directory '*'
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target elemental_moba em_server em_champion_maker em_map_maker em_item_maker em_loadout_maker em_unit_maker em_voice
+          cmake --build build --target $(bash install/stage.sh --programs)
       - name: Collect
         run: |
           mkdir -p dist
-          cp build/elemental_moba.exe build/em_server.exe build/em_champion_maker.exe build/em_map_maker.exe build/em_item_maker.exe build/em_loadout_maker.exe build/em_unit_maker.exe build/em_voice.exe dist/
-          ldd build/elemental_moba.exe | grep -i ucrt64 | awk '{print $3}' | xargs -I{} cp {} dist/
+          for p in $(bash install/stage.sh --programs); do cp "build/$p.exe" dist/; done
+          for f in dist/*.exe; do ldd "$f"; done | grep -i ucrt64 | awk '{print $3}' | sort -u | xargs -I{} cp {} dist/
+          bash install/stage.sh build game
+          cp dist/*.dll game/
+          bash install/version.sh >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
           name: elemental-moba-windows-programs
           path: dist/
+      - name: Setup program (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" "/DVersionLine=$env:VERSION_LINE" "/DSourceDir=$pwd\game" "/O$pwd\out" install\windows\elemental-moba.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-windows-setup
+          path: out/*.exe
+          compression-level: 0
+          retention-days: 30
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Tools
-        run: brew install cmake ninja llvm sdl3 sdl3_ttf enet pkgconf
+        run: brew install cmake ninja llvm sdl3 sdl3_ttf enet pkgconf dylibbundler
       - name: Build
         run: |
           export CXX="$(brew --prefix llvm)/bin/clang++"
           export LDFLAGS="-L$(brew --prefix llvm)/lib/c++ -Wl,-rpath,$(brew --prefix llvm)/lib/c++"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target elemental_moba em_server em_champion_maker em_map_maker em_item_maker em_loadout_maker em_unit_maker em_voice
+          cmake --build build --target $(bash install/stage.sh --programs)
       - uses: actions/upload-artifact@v4
         with:
           name: elemental-moba-macos-programs
@@ -61,3 +90,80 @@ jobs:
             build/em_loadout_maker
             build/em_unit_maker
             build/em_voice
+      - name: App and disk image
+        timeout-minutes: 30
+        run: bash install/macos/make_app.sh build out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-macos-dmg
+          path: out/*.dmg
+          compression-level: 0
+          retention-days: 30
+  linux:
+    runs-on: ubuntu-24.04  # glibc 2.39: the AppImage runs on this and newer Linux systems
+    env:
+      SDL_TAG: release-3.4.0
+      SDL_TTF_TAG: release-3.2.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tools
+        run: |
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get update
+          sudo apt-get install -y g++-15 || sudo apt-get install -y g++-14
+          sudo apt-get install -y cmake ninja-build pkg-config patchelf libenet-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libgles-dev \
+            libegl-dev libdbus-1-dev libibus-1.0-dev libudev-dev libwayland-dev wayland-protocols libdecor-0-dev liburing-dev
+      - name: SDL3 and SDL3_ttf (Ubuntu 24.04 has no packages of them)
+        run: |
+          git clone --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git sdl
+          cmake -S sdl -B sdl/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+          cmake --build sdl/build && sudo cmake --install sdl/build
+          git clone --depth 1 --branch "$SDL_TTF_TAG" --recurse-submodules --shallow-submodules https://github.com/libsdl-org/SDL_ttf.git sdl_ttf
+          cmake -S sdl_ttf -B sdl_ttf/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDLTTF_VENDORED=ON -DSDLTTF_SAMPLES=OFF -DSDLTTF_PLUTOSVG=OFF
+          cmake --build sdl_ttf/build && sudo cmake --install sdl_ttf/build
+          sudo ldconfig
+      - name: Build
+        run: |
+          CXX="$(command -v g++-15 || command -v g++-14)"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build build --target $(bash install/stage.sh --programs)
+      - name: AppImage and package
+        run: |
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O "$RUNNER_TEMP/appimagetool"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          APPIMAGETOOL="$RUNNER_TEMP/appimagetool" bash install/linux/make_packages.sh build out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-linux
+          path: |
+            out/*.AppImage
+            out/*.tar.gz
+          compression-level: 0
+          retention-days: 30
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: elemental-moba-windows-setup
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: elemental-moba-macos-dmg
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: elemental-moba-linux
+          path: release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

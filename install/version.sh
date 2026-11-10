@@ -11,7 +11,10 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
     TAG="$(git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null || true)"
     if [ -n "$TAG" ]; then VERSION="${TAG#v}"; else VERSION="0.$PROTOCOL.$(git rev-list --count HEAD)"; fi
     [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || COMMIT="$COMMIT+changes"
-else  # a copy without git (e.g. a source archive)
+elif [ -f VERSION.txt ]; then  # a copy without git that knows its version (tools/make_bundle.sh puts it there)
+    read -r _ _ VERSION _ _ _ COMMIT < VERSION.txt
+    COMMIT="${COMMIT%)}"
+else
     COMMIT="unknown"
     VERSION="0.$PROTOCOL.0"
 fi

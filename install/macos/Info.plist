@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- [U-593] Elemental MOBA.app; @VERSION@, @VERSION_LINE@ and @MIN_MACOS@ are filled in by .github/workflows/build.yml -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Elemental MOBA</string>
+  <key>CFBundleDisplayName</key><string>Elemental MOBA</string>
+  <key>CFBundleIdentifier</key><string>io.github.gyerchak.elemental-moba</string>
+  <key>CFBundleExecutable</key><string>elemental-moba</string>
+  <key>CFBundleIconFile</key><string>elemental-moba</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleGetInfoString</key><string>@VERSION_LINE@</string>
+  <key>NSHumanReadableCopyright</key><string>@VERSION_LINE@</string>
+  <key>LSMinimumSystemVersion</key><string>@MIN_MACOS@</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Voice chat with the other players.</string>
+  <key>NSCameraUsageDescription</key><string>Control by face or hands, when you turn it on in the options.</string>
+</dict>
+</plist>

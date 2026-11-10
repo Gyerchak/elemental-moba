@@ -1,44 +1,27 @@
 #!/usr/bin/env bash
-# Elemental MOBA — install from this folder (pendrive) on Linux. Needs no internet for the game itself;
-# only the build tools come from your package manager.
-#     bash install-linux.sh            installs into ~/elemental-moba
-#     bash install-linux.sh ~/Games    installs into ~/Games/elemental-moba
+# Elemental MOBA — install from this folder (pendrive) on Linux, like any game: a menu entry with the icon, a desktop
+# shortcut (it asks), an uninstaller. [U-593]
+#     bash install-linux.sh [--desktop | --no-desktop] [--system]     (all options: bash install-linux.sh --help)
+# Uses the ready package from this folder (nothing to build); without it (or not on x86-64) it builds the source.
 # An older copy is updated in place: your settings, replays and own champions stay.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PARENT="${1:-$HOME}"
-GAME="$PARENT/elemental-moba"
-
-echo "== 1/4 build tools (asks for your password)"
-if command -v pacman >/dev/null; then sudo pacman -S --needed cmake ninja clang sdl3 sdl3_ttf enet
-elif command -v apt-get >/dev/null; then sudo apt-get update && sudo apt-get install -y cmake ninja-build clang libsdl3-dev libsdl3-ttf-dev libenet-dev
-elif command -v dnf >/dev/null; then sudo dnf install -y cmake ninja-build clang SDL3-devel SDL3_ttf-devel enet-devel
-elif command -v zypper >/dev/null; then sudo zypper install -y cmake ninja clang SDL3-devel SDL3_ttf-devel enet-devel
-else echo "Unknown package manager: install cmake, ninja, a C++23 compiler, SDL3, SDL3_ttf and enet yourself, then run this again."; fi
-
-echo "== 2/4 game files -> $GAME"
-mkdir -p "$PARENT"
-tar xzf "$HERE/elemental-moba-source.tar.gz" -C "$PARENT"
-
-echo "== 3/4 local champions (not on GitHub)"
-if [ -f "$HERE/elemental-moba-local.tar.gz" ]; then tar xzf "$HERE/elemental-moba-local.tar.gz" -C "$GAME"; else echo "   none here, skipped"; fi
-
-echo "== 4/4 build (a few minutes)"
-cd "$GAME"
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-
-mkdir -p "$HOME/.local/share/applications"
-cat > "$HOME/.local/share/applications/elemental-moba.desktop" <<DESK
-[Desktop Entry]
-Type=Application
-Name=Elemental MOBA
-Exec="$GAME/build/elemental_moba"
-Path=$GAME
-Terminal=false
-Categories=Game;
-DESK
-
-echo
-echo "Done. Start:  $GAME/build/elemental_moba   (also in your application menu)"
-echo "Public server: Multiplayer -> Direct connect -> $(cat "$GAME/SERVER.txt")"
+WORK="${XDG_CACHE_HOME:-$HOME/.cache}/elemental-moba-install"
+mkdir -p "$WORK"
+PKG="$(ls "$HERE"/elemental-moba-*-linux-x86_64.tar.gz 2>/dev/null | tail -n 1 || true)"
+if [ -n "$PKG" ] && [ "$(uname -m)" = x86_64 ]; then
+    echo "== ready package: $(basename "$PKG")"
+    tar xzf "$PKG" -C "$WORK"
+    DIR="$WORK/$(basename "$PKG" -x86_64.tar.gz)"
+    SCRIPT="$DIR/install.sh"
+else
+    echo "== no ready package for this computer here: building the source (a few minutes)"
+    tar xzf "$HERE/elemental-moba-source.tar.gz" -C "$WORK"
+    DIR="$WORK/elemental-moba/install"
+    SCRIPT="$DIR/linux.sh"
+fi
+[ -f "$HERE/elemental-moba-local.tar.gz" ] && cp "$HERE/elemental-moba-local.tar.gz" "$DIR/"  # local champions (not on GitHub)
+bash "$SCRIPT" "$@"
+if [ "$SCRIPT" = "$DIR/install.sh" ]; then  # the unpacked package is not needed any more (a source copy stays: its build is reused)
+    gio trash "$DIR" 2>/dev/null || rm -rf "$DIR"
+fi

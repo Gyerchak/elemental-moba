@@ -32,7 +32,23 @@ Search everything outside the plan: `grep -rn "\[X-" .`
 | `docs/time-and-sky.md`   | Day/night, moon, eclipses, comet — exact timings.     |
 | `CMakeLists.txt`, `src/`, `tools/` | C++23 game (SDL3 + enet). Mechanics by origin: `src/game/mechanics/lol.cpp`, `dota.cpp`, `bending_cc.cpp`. |
 
-## Install (one script per system) [U-499]
+## Install [U-593]
+
+Ready installers (no build tools needed), all from one commit so they play together — GitHub *Actions → build →
+Artifacts*, or the *Releases* page for a tag `v*`:
+
+| System | Installer |
+|---|---|
+| Windows 10 / 11 | `elemental-moba-setup-<version>.exe`: Start menu entry with the icon, desktop icon (checkbox), server and makers, uninstaller. Not signed: *More info → Run anyway*. |
+| macOS (Apple Silicon) | `elemental-moba-<version>-macos.dmg`: drag *Elemental MOBA* onto *Applications*; the first time right-click → *Open* (macOS 15: *System Settings → Privacy & Security → Open Anyway*). |
+| Linux (x86-64) | `elemental-moba-<version>-x86_64.AppImage` (one file), or unpack `elemental-moba-<version>-linux-x86_64.tar.gz` and `bash install.sh` (menu entry, desktop shortcut, `uninstall.sh`). |
+
+The installers show the version: `Elemental MOBA 0.<protocol>.<commits> (protocol N, commit abc1234)` (`bash install/version.sh --line`).
+Icons: `python3 tools/make_icons.py` → `install/icons/`. A pendrive folder with everything: `bash tools/make_bundle.sh <folder>`.
+
+### From the source (one script per system) [U-499]
+
+`install/linux.sh` builds and then installs like the package above (`--desktop`, `--no-desktop`, `--system`, `--help`).
 
 | System | Command |
 |---|---|
