@@ -39,7 +39,7 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis", "None"};
 static_assert(std::size(kStatuses) == std::size_t(StatusKind::Count) + 1);  // every status by name, then "None"
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
@@ -127,7 +127,7 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
         case CondIf::Sky:
             if (std::string r = named(enum_of(kSkyNames, val), "day night full_moon new_moon eclipse comet alignment"); !r.empty()) return r;
             break;
-        case CondIf::UnitIs: {
+        case CondIf::UnitIs: case CondIf::AllyUnit: {  // ([U-614] ally_unit: empty = champions)
             std::istringstream ws(val);
             while (ws >> word) {
                 const int e = enum_of(kUnitCats, word);
@@ -1424,7 +1424,7 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
         case CondIf::Role: case CondIf::AllyRole: val = std::string(kRoles[std::size_t(std::clamp(c.value, 0, 5))]); break;
         case CondIf::Group: val = std::string(kChampGroupNames[std::size_t(std::clamp(c.value, 0, 15))]); break;
         case CondIf::Sky: val = std::string(kSkyNames[std::size_t(std::clamp(c.value, 0, int(SkyIs::Count) - 1))]); break;
-        case CondIf::UnitIs:
+        case CondIf::UnitIs: case CondIf::AllyUnit:
             for (std::size_t i = 0; i < std::size(kUnitCats); ++i)
                 if ((c.value >> i) & 1) val += (val.empty() ? "" : " ") + std::string(kUnitCats[i]);
             break;

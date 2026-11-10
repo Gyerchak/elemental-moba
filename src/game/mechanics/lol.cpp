@@ -6,6 +6,7 @@
 // Champions / items / skills only hold the NUMBERS (Stats fields, StatKey names, ChampionDef::crits, StatusKind::Fear);
 // the rules live here ([U-588] critical strikes: the one crit system, World::roll_crit in chances.cpp). Dota-style rules stay in their own places (denies, …).
 #include <algorithm>
+#include <format>
 
 #include "game/content.hpp"
 #include "game/world.hpp"
@@ -13,10 +14,13 @@
 namespace em {
 
 // After damage landed on dst (hund = hundredths of HP lost): the source heals by its vamp, the target gets grievous wounds.
-void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto) {
+void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical) {
+    if (hund > 0 && src != &dst) lol_hit_taken(src, dst, hund, is_auto);  // [U-614] grit, a disguise, style, brittle
     if (!src || src == &dst || src->kind != UnitKind::Champion || !classic_rules(cfg.ruleset) || hund <= 0) return;
     const Stats& s = src->stats;
-    const std::int64_t vamp = s.omnivamp + (is_auto ? s.lifesteal : s.spellvamp) + (dst.kind == UnitKind::Champion ? s.champion_vamp : 0);
+    // ([U-614] + the vamp of this damage type: physical, magic (non-physical), true)
+    const std::int64_t vamp = s.omnivamp + (is_auto ? s.lifesteal : s.spellvamp) + (dst.kind == UnitKind::Champion ? s.champion_vamp : 0) +
+                              (dmg_type_ >= 1 ? s.true_vamp : physical ? s.physical_vamp : s.magic_vamp);
     if (vamp > 0) heal(*src, std::int32_t(std::int64_t(hund) * vamp / 10'000), src);  // (a self-heal [U-484])
     if (s.grievous_on_hit > 0 && !dst.is_structure())
         dst.st.add(StatusKind::Grievous, now_ms + 3'000, std::int16_t(s.grievous_on_hit / 100), src->id);
@@ -51,10 +55,29 @@ void World::lol_credit_cut(Unit& src, int what, std::int64_t hundredths) {
 }
 
 // On-hit: every autoattack that lands adds flat damage + % of the target's max HP (same damage type as the auto).
-void World::lol_on_hit(Unit& u, Unit& target, bool physical) {
-    if (!target.alive || (u.stats.on_hit_dmg <= 0 && u.stats.on_hit_max_hp <= 0)) return;
+// [U-614] then the League extras of an autoattack: a picked card, charged lightning (every 4th), a double hit (every 3rd)
+void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical) {
+    if (!target.alive) return;
     const std::int64_t extra = u.stats.on_hit_dmg / 100 + std::int64_t(target.stats.health.total()) / 100 * u.stats.on_hit_max_hp / 10'000;
     if (extra > 0) deal_damage(&u, target, std::int32_t(extra), physical ? SubElement::Physical : champions()[std::size_t(u.champ)].sub, physical, true);  // (lifesteal counts, like LoL)
+    if (u.card && u.cycle_def && allows(Mech::Cards)) lol_play_card(u, target);
+    if (u.stats.chain_dmg > 0 && target.alive && ++u.chain_n >= 4) {  // a charged autoattack: lightning jumps on
+        u.chain_n = 0;
+        const DmgTag keep = dmg_tag_;
+        dmg_tag_ = {DmgFrom::Chain};
+        deal_damage(&u, target, u.stats.chain_dmg / 100, SubElement::Lightning, false, false);
+        chain_hits(u, target, u.stats.chain_dmg / 100, 4, 500, 100, SubElement::Lightning, false);
+        dmg_tag_ = keep;
+    }
+    if (u.stats.double_hit > 0 && !double_hit_ && target.alive && ++u.double_n >= 3) {  // every 3rd autoattack hits once more (with its on-hits)
+        u.double_n = 0;
+        double_hit_ = true;
+        if (const std::int32_t again = std::int32_t(std::int64_t(dmg) * u.stats.double_hit / 10'000); again > 0) {
+            deal_damage(&u, target, again, sub, physical, true);
+            lol_on_hit(u, target, again, sub, physical);
+        }
+        double_hit_ = false;
+    }
 }
 
 // [U-605] Charm (League section only; apply_cc refuses it under other rules): walks to the one who charmed it, cannot
@@ -117,5 +140,416 @@ std::int32_t World::lol_buff(const Unit* from, std::int32_t value) const {
 
 // Silence: no abilities at all (bending or not); autoattacks still work.
 bool World::lol_silenced(const Unit& u) const { return u.st.has(StatusKind::Silence); }
+
+// ======================================================================== [U-589 … U-614] League section worker
+// Every block works only where its League mechanic (Mech::…) is allowed: EM_RULESET 0 (the base game) has none of them.
+namespace {
+std::int64_t hp_pct100(const Unit& u) { return std::int64_t(std::max(0, u.hp)) * 10'000 / std::max<std::int64_t>(1, u.stats.health.total()); }
+constexpr std::int32_t kBrittle = 1 << 16;  // a Mark value with this bit = brittle (low bits: the % of max HP)
+}  // namespace
+
+// [U-614] what any hit on dst does here: grit is stored, a disguise ends on a champion's hit, the hitter's style grows, brittle breaks
+void World::lol_hit_taken(Unit* src, Unit& dst, std::int32_t hund, bool is_auto) {
+    if (const SkillDef* p = dst.skill[std::size_t(Slot::P)]; p && p->grit_pct > 0 && dst.kind == UnitKind::Champion && allows(Mech::Grit))
+        dst.grit = std::min(dst.grit + hund * p->grit_pct / 100, dst.stats.health.total() / 4);  // (gone 4 s after the last hit: lol_step)
+    if (!src || src->team == dst.team) return;
+    if (dst.look_champ >= 0 && !dst.look_all && src->kind == UnitKind::Champion) dst.look_champ = -1, dst.look_until = 0;  // seen through
+    if (const SkillDef* p = src->kind == UnitKind::Champion ? src->skill[std::size_t(Slot::P)] : nullptr; p && p->style_max > 0 && allows(Mech::Style)) {
+        const std::uint8_t key = is_auto ? 9 : dmg_tag_.from == DmgFrom::Skill ? dmg_tag_.slot : 255;
+        if (key != 255) {
+            if (now_ms - src->style_at > std::max(500, p->style_ms)) src->style = 0, src->style_key = 255;
+            if (key != src->style_key) src->style = std::uint8_t(std::min<int>(src->style + 1, p->style_max));
+            src->style_key = key, src->style_at = now_ms;
+        }
+    }
+    for (int i = 0; i < dst.st.size(); ++i)  // brittle: my next hit breaks it for + % of its max HP
+        if (const Status& m = dst.st[i]; m.kind == StatusKind::Mark && m.source == src->id && (m.value & kBrittle) && allows(Mech::Brittle)) {
+            const std::int32_t pct = m.value & 0xffff, val = m.value;
+            dst.st.consume(StatusKind::Mark, src->id, val);
+            const std::int64_t pts = std::int64_t(dst.stats.health.total()) / 100 * pct / 100;
+            const DmgTag keep = dmg_tag_;
+            dmg_tag_ = {DmgFrom::Passive};
+            deal_damage(src, dst, std::int32_t(std::min<std::int64_t>(pts, 1'000'000)), SubElement::Ice, false, false);
+            dmg_tag_ = keep;
+            wall_flash(dst, SubElement::Ice);
+            break;
+        }
+}
+
+// [U-614] a unit becomes brittle for me (my crowd control holds it)
+void World::lol_brittle(const Unit& src, Unit& o, std::int32_t pct, std::int32_t ms) {
+    if (pct <= 0 || !o.alive || o.team == src.team || !allows(Mech::Brittle)) return;
+    o.st.add(StatusKind::Mark, now_ms + std::max(0, ms) + 2'000, kBrittle | std::clamp(pct, 1, 0xffff), src.id);
+}
+
+// [U-594] execution: an enemy champion under the threshold falls at once (what keeps it alive still does: invulnerable, undying,
+// stasis, a bailout)
+void World::lol_execute(Unit* by, Unit& o) {
+    if (!o.alive || o.st.has(StatusKind::Invulnerable) || o.st.has(StatusKind::Undying) || o.st.has(StatusKind::Stasis) || o.bailout_until > now_ms) return;
+    if (by) o.last_hitter = by->id;
+    add_feed(std::format("{} was executed", o.name));
+    o.hp = 0;
+    on_kill(by, o);
+}
+
+// A skill hit landed on o (effects.cpp, after its damage, before its crowd control)
+void World::lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int32_t hp_before) {
+    if (!e.def || !owner || e.auto_shot) return;
+    const SkillDef& d = *e.def;
+    const bool foe = o.team != owner->team;
+    if (d.drain_pct > 0 && foe && hp_before > o.hp && allows(Mech::Drain))  // I heal a part of what it lost
+        heal(*owner, std::int32_t(std::int64_t(hp_before - std::max(0, o.hp)) * d.drain_pct / 100), owner);
+    if (!o.alive || !foe) return;
+    if (owner->stats.on_hit_skills > 0 && owner->kind == UnitKind::Champion) {  // an item lets my on-hit effects work on skills
+        const std::int64_t extra = (owner->stats.on_hit_dmg / 100 + std::int64_t(o.stats.health.total()) / 100 * owner->stats.on_hit_max_hp / 10'000) *
+                                   owner->stats.on_hit_skills / 10'000;
+        if (extra > 0) deal_damage(owner, o, std::int32_t(extra), e.sub, e.physical, false);
+        if (!o.alive) return;
+    }
+    if (d.execute_pct > 0 && o.kind == UnitKind::Champion && (!d.execute_sweet || sweet) && allows(Mech::Execution) && hp_pct100(o) < d.execute_pct * 100)
+        return lol_execute(owner, o);
+    if (d.brittle_pct > 0 && e.cc != StatusKind::Count) lol_brittle(*owner, o, d.brittle_pct, e.cc_ms);
+    if (d.steal == 1 && o.kind == UnitKind::Champion && allows(Mech::BorrowedSkills))  // its ultimate is lent to me on this key
+        if (const SkillDef* ult = o.skill[std::size_t(Slot::R)]; ult && ult->kind != SkillKind::Passive && ult->kind != SkillKind::None)
+            if (const std::size_t sl = slot_of(*owner, &d); sl < owner->skill.size()) {
+                lol_borrow(*owner, sl, ult, now_ms + (d.steal_ms > 0 ? d.steal_ms : 60'000), true);
+                add_feed(std::format("{} took the ultimate of {}", owner->name, o.name));
+            }
+}
+
+// ---------------------------------------------------------------- borrowed skills (stolen ultimates, forms, picked-up skills)
+void World::lol_borrow(Unit& u, std::size_t sl, const SkillDef* d, std::int64_t until, bool once) {
+    if (sl >= u.skill.size() || !d) return;
+    Unit::Lent& l = u.lent[sl];
+    if (!l.on) l.keep = u.skill[sl], l.keep_rank = u.ab[sl].rank, l.keep_cd = u.ab[sl].cd_end_ms, l.on = true;
+    u.skill[sl] = d, l.until = until, l.once = once;
+    u.ab[sl].mc = {}, u.ab[sl].cd_end_ms = now_ms, u.ab[sl].rank = std::max<std::uint8_t>(1, u.ab[sl].rank);  // ready at once
+}
+
+void World::lol_give_back(Unit& u, std::size_t sl) {
+    if (sl >= u.skill.size() || !u.lent[sl].on) return;
+    const Unit::Lent l = u.lent[sl];
+    u.skill[sl] = l.keep, u.ab[sl].rank = l.keep_rank, u.ab[sl].mc = {};
+    u.ab[sl].cd_end_ms = std::max(u.ab[sl].cd_end_ms, l.keep_cd);
+    u.lent[sl] = {};
+}
+
+// after a cast (finish_cast): a borrowed one-cast skill goes back; the key is remembered for a mimic
+void World::lol_finished(Unit& u, std::size_t slot) {
+    if (slot >= u.skill.size()) return;
+    if (u.lent[slot].on && u.lent[slot].once) lol_give_back(u, slot);
+    else if (const SkillDef* d = u.skill[slot]; d && d->steal != 3) u.last_cast = std::uint8_t(slot);
+}
+
+// ---------------------------------------------------------------- casts
+bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std::int32_t py, std::uint32_t target, std::int32_t range, std::int32_t dur_ms,
+                     std::int32_t dmg) {
+    const auto fail = [&](const char* why) {
+        refuse(u, std::format("{}: {}", d.name, why));
+        u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
+        return false;
+    };
+    // the unit nearest the point (the clicked one first) within range of me
+    const auto nearest = [&](auto&& ok) -> Unit* {
+        if (Unit* t = find(target); t && ok(*t)) return t;
+        Unit* best = nullptr;
+        std::int64_t bd = -1;
+        for (Unit& o : units)
+            if (ok(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(range + 150) * (range + 150))
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), px, py); bd < 0 || dd < bd) bd = dd, best = &o;
+        return best;
+    };
+    if (d.devour && allows(Mech::Devour)) {  // [U-594] someone goes inside me
+        Unit* o = nearest([&](const Unit& o) {
+            const bool ally = o.team == u.team;
+            return o.alive && o.id != u.id && targetable(o) && o.vanish_until <= now_ms && ((ally && (d.devour & 2) && o.kind == UnitKind::Champion) ||
+                   (!ally && (d.devour & 1) && visible_to(u.team, o) && (o.kind == UnitKind::Champion || (o.kind == UnitKind::Minion && !o.master))));
+        });
+        if (!o) return fail("nobody to devour there");
+        if (o->team != u.team && dmg > 0) {
+            dmg_tag_ = {DmgFrom::Skill, std::uint8_t(slot)};
+            deal_damage(&u, *o, dmg, d.sub, d.sub == SubElement::Physical, false);
+            dmg_tag_ = {};
+        }
+        if (o->alive) lol_devour(u, *o, d, std::int32_t(std::int64_t(d.devour_ms > 0 ? d.devour_ms : 3'000)));
+    }
+    if (d.steal == 2 && allows(Mech::BorrowedSkills)) {  // [U-614] the form of a fallen enemy champion
+        Unit* body = nearest([&](const Unit& o) {
+            return !o.alive && o.kind == UnitKind::Champion && o.team != u.team && o.champ >= 0 && now_ms - o.killed_ms <= 10'000;
+        });
+        if (!body) return fail("no fallen enemy champion close by");
+        const std::int64_t until = now_ms + (d.steal_ms > 0 ? d.steal_ms : 10'000);
+        for (const Slot k : {Slot::Q, Slot::W, Slot::E})
+            if (const SkillDef* s = body->skill[std::size_t(k)]; s && s->kind != SkillKind::None) lol_borrow(u, std::size_t(k), s, until, false);
+        u.look_champ = body->champ, u.look_all = true, u.look_until = until;
+        u.x = body->x, u.y = body->y;  // into the body
+        place_on_walkable(u);
+        u.order = {}, u.path.clear();
+        body->killed_ms = -100'000;  // (taken once)
+        add_feed(std::format("{} takes the form of {}", u.name, body->name));
+    }
+    if (d.disguise_ms > 0 && allows(Mech::Disguise))  // [U-614] enemies see me as an ally champion
+        if (const Unit* a = nearest([&](const Unit& o) { return o.alive && o.id != u.id && o.team == u.team && o.kind == UnitKind::Champion && o.champ >= 0; }))
+            u.look_champ = a->champ, u.look_all = false, u.look_until = now_ms + d.disguise_ms;
+    if (d.reveal_all_ms > 0 && allows(Mech::Teleports) && u.team != Team::Neutral)  // [U-614] every enemy champion is seen
+        for (Unit& o : units)
+            if (o.alive && o.kind == UnitKind::Champion && o.team != u.team) o.shown_until[std::size_t(u.team) & 1] = now_ms + d.reveal_all_ms;
+    if (d.cycle_ms > 0 && allows(Mech::Cards)) u.cycle_def = &d, u.cycle_from = now_ms, u.card = 0;  // [U-614] the cards start turning
+    if (d.forge && allows(Mech::Forging))  // [U-614] one item of mine and of every ally around becomes its masterwork
+        for (Unit& o : units)
+            if (o.alive && o.kind == UnitKind::Champion && o.team == u.team &&
+                (o.id == u.id || dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(std::max(d.radius, 600)) * std::max(d.radius, 600)))
+                for (std::size_t sl = 0; sl < o.items.size(); ++sl)
+                    if (const int up = o.items[sl] >= 0 ? item_index(kItems[std::size_t(o.items[sl])].upgrade) : -1; up >= 0) {
+                        o.items[sl] = std::int16_t(up), o.item_impact[sl] = 0;
+                        recompute_stats(o);
+                        add_feed(std::format("{} forged {}", u.name, kItems[std::size_t(up)].name));
+                        break;
+                    }
+    if (d.portal && allows(Mech::Portals)) {  // [U-614] the start where I stand, the end at the point (drawn as two fields)
+        Effect p;
+        p.kind = FxKind::Field, p.team = u.team, p.owner = u.id, p.def = &d, p.sub = skill_sub(u, d), p.flow = flow_of(p.sub);
+        p.radius = std::max(60, d.radius), p.end_ms = now_ms + std::max(dur_ms, 1'000), p.next_tick_ms = std::numeric_limits<std::int64_t>::max() / 2;
+        p.x = u.x, p.y = u.y, p.gx = px, p.gy = py;
+        spawn_fx(p);
+        p.x = px * kSub, p.y = py * kSub, p.gx = p.gy = -1;
+        spawn_fx(p);
+    }
+    if (d.untargetable_ms > 0 && allows(Mech::Shroud)) u.untargetable_until = std::max(u.untargetable_until, now_ms + d.untargetable_ms);  // [U-614]
+    if (d.heal_taken_pct > 0 && allows(Mech::Drain)) {  // [U-614] a rewind: back some of what I took lately
+        std::int64_t took = 0;
+        for (const TakenHit& h : u.taken)
+            if (now_ms - h.ms <= (d.path_ms > 0 ? d.path_ms : 4'000)) took += h.amount;
+        if (took > 0) heal(u, std::int32_t(std::min<std::int64_t>(took * 100 * d.heal_taken_pct / 100, 100'000'000)), &u);
+    }
+    if (d.grit_use > 0 && u.grit > 0 && allows(Mech::Grit)) {  // [U-614] grit becomes a shield
+        u.st.add(StatusKind::Shield, now_ms + 2'000, lol_given_shield(&u, u.grit * d.grit_use / 100), u.id);
+        u.grit = 0;
+    }
+    return true;
+}
+
+// [U-614] after the skill acted: a team teleport brings my allies from where I was
+void World::lol_after_cast(Unit& u, const SkillDef& d, std::int32_t from_x, std::int32_t from_y) {
+    if (d.team_radius <= 0 || !allows(Mech::Teleports)) return;
+    int n = 0;
+    for (Unit& o : units)
+        if (o.alive && o.id != u.id && o.team == u.team && o.kind == UnitKind::Champion && !o.riding &&
+            dist2(o.ux(), o.uy(), from_x, from_y) <= std::int64_t(d.team_radius) * d.team_radius) {
+            const Dir at = kDirs[std::size_t(++n * 13) & 63];
+            o.x = u.x + at.x * 90 / kOne * kSub, o.y = u.y + at.y * 90 / kOne * kSub;
+            place_on_walkable(o);
+            o.order = {}, o.path.clear(), o.casting = false, o.channel_end_ms = 0;
+        }
+}
+
+// [U-594] o goes inside the eater: an ally rides safe, an enemy is swallowed (both cannot act); the vanish code carries them
+void World::lol_devour(Unit& eater, Unit& o, const SkillDef& d, std::int32_t ms) {
+    o.vanish_until = now_ms + ms, o.vanish_def = &d, o.vanish_host = eater.id, o.vanish_dmg = 0;
+    o.vanish_x = eater.ux(), o.vanish_y = eater.uy();
+    o.untargetable_until = std::max(o.untargetable_until, o.vanish_until);
+    o.st.add(StatusKind::Invisible, o.vanish_until, 0, o.id);
+    o.casting = false, o.order = {}, o.path.clear(), o.channel_end_ms = 0;
+    o.eaten_by = eater.id;
+    add_feed(o.team == eater.team ? std::format("{} carries {} inside", eater.name, o.name) : std::format("{} devoured {}", eater.name, o.name));
+}
+
+bool World::lol_recast_ready(const Unit& u, const SkillDef& d) const {
+    if (u.cycle_def == &d && u.card == 0 && u.cycle_from > 0) return true;  // pick the card shown
+    return d.devour && std::ranges::any_of(units, [&](const Unit& o) { return o.eaten_by == u.id && o.vanish_def == &d && o.vanish_until > now_ms; });
+}
+
+bool World::lol_recast(Unit& u, const SkillDef& d) {
+    if (!lol_recast_ready(u, d)) return false;
+    if (u.cycle_def == &d && u.card == 0 && u.cycle_from > 0) {
+        u.card = std::uint8_t((now_ms - u.cycle_from) / std::max(100, d.cycle_ms) % 3 + 1);
+        u.cycle_from = now_ms;  // (the card waits 6 s for an autoattack)
+        return true;
+    }
+    for (Unit& o : units)  // spat out toward the point
+        if (o.eaten_by == u.id && o.vanish_def == &d && o.vanish_until > now_ms) {
+            o.eaten_by = 0;
+            come_out(o, u.cast.x, u.cast.y);
+        }
+    return true;
+}
+
+const char* World::lol_refuses(const Unit& u, const SkillDef& d) const {
+    if (d.style_need && allows(Mech::Style))
+        if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->style_max > 0 && u.style < p->style_max) return "needs the full style grade";
+    return nullptr;
+}
+
+// [U-614] the picked card on this autoattack: 1 the skill's cost back, 2 a hit all around (+ cc2), 3 its crowd control
+void World::lol_play_card(Unit& u, Unit& target) {
+    const SkillDef& d = *u.cycle_def;
+    const int card = u.card;
+    u.card = 0, u.cycle_def = nullptr, u.cycle_from = 0;
+    const std::size_t sl = slot_of(u, &d);
+    if (sl >= u.skill.size()) return;
+    const ResolvedAbility r = resolved(u, Slot(sl));
+    const std::int32_t dmg = std::int32_t(r.damage * d.stages[std::size_t(card - 1)].dmg_pct / 100);
+    const DmgTag keep = dmg_tag_;
+    dmg_tag_ = {DmgFrom::Skill, std::uint8_t(sl)};
+    if (card == 2) {
+        const std::int64_t rad = std::max<std::int64_t>(120, r.radius);
+        for (Unit& o : units)
+            if (o.alive && o.team != u.team && targetable(o) && dist2(o.ux(), o.uy(), target.ux(), target.uy()) <= rad * rad) {
+                deal_damage(&u, o, dmg, d.sub, d.sub == SubElement::Physical, false);
+                if (o.alive) apply_cc(u.stats, u.id, o, d.cc2, d.cc2_ms, 30, d.sub);
+            }
+    } else {
+        deal_damage(&u, target, dmg, d.sub, d.sub == SubElement::Physical, false);
+        if (card == 1) u.res = std::min(u.res_max, u.res + std::int32_t(r.cost * 100));
+        if (card == 3 && target.alive) apply_cc(u.stats, u.id, target, d.cc, d.cc_ms, d.cc_val, d.sub);
+    }
+    dmg_tag_ = keep;
+}
+
+// ---------------------------------------------------------------- death, takedowns
+// [U-614] it would die now: saved by a bailout (given by an ally, or its own passive) — full health that drains away
+bool World::lol_bailout(Unit& u) {
+    if (u.kind != UnitKind::Champion || u.drain_until > now_ms || !allows(Mech::Bailout)) return false;
+    std::int64_t ms = 0;
+    if (u.bailout_until > now_ms) ms = 3'000;
+    else if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->bailout_ms > 0 && u.ab[std::size_t(Slot::P)].cd_end_ms <= now_ms && !u.st.has(StatusKind::Break))
+        ms = p->bailout_ms, u.ab[std::size_t(Slot::P)].cd_end_ms = now_ms + p->cd_ms;
+    if (ms <= 0) return false;
+    u.bailout_until = 0;
+    u.hp = u.stats.health.total();
+    u.drain_from = now_ms, u.drain_until = now_ms + ms;
+    for (int k = 0; k < int(StatusKind::Count); ++k)  // cleansed
+        if (is_cc(StatusKind(k))) u.st.remove(StatusKind(k));
+    add_feed(std::format("{} is saved from death for a moment", u.name));
+    return true;
+}
+
+void World::lol_on_death(Unit& dead, Unit*& killer) {
+    if (killer && killer != &dead && killer->team == dead.team)  // a berserk ally's kill: the one who set it berserk gets it
+        if (Unit* by = find(killer->st.source_of(StatusKind::Frenzy)); by && by->team != dead.team) killer = by;
+    if (killer && killer->kind == UnitKind::Champion && killer->team != dead.team && allows(Mech::Stacks)) {  // a kill by a stacking skill
+        const SkillDef* by = dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < killer->skill.size() ? killer->skill[dmg_tag_.slot] : nullptr;
+        if (!by || by->stack_key == StatKey::Count) by = killer->skill[std::size_t(Slot::P)];  // (a passive: any kill of mine)
+        if (by && (by->stack_key != StatKey::Count || by->stack_size) && (by != killer->skill[std::size_t(Slot::P)] || by->proc < 5)) lol_add_stack(*killer, *by);
+    }
+    if (dead.kind == UnitKind::Champion) dead.killed_by = killer && killer->kind == UnitKind::Champion ? killer->id : 0, dead.killed_ms = now_ms;
+    for (std::size_t sl = 0; sl < dead.lent.size(); ++sl) lol_give_back(dead, sl);
+    dead.look_champ = -1, dead.look_until = 0, dead.cycle_def = nullptr, dead.cycle_from = 0, dead.card = 0;
+    dead.style = 0, dead.style_key = 255, dead.grit = 0, dead.bailout_until = dead.drain_until = 0, dead.eaten_by = 0;
+    dead.chain_n = dead.double_n = 0;
+}
+
+void World::lol_add_stack(Unit& u, const SkillDef& d) {
+    if (u.kind != UnitKind::Champion) return;
+    if (d.stack_key != StatKey::Count) {
+        const auto it = std::ranges::find(u.stacks, d.stack_key, &std::pair<StatKey, std::int32_t>::first);
+        if (it != u.stacks.end()) it->second += d.stack_value;
+        else u.stacks.push_back({d.stack_key, d.stack_value});
+    }
+    u.stack_size += d.stack_size;
+    recompute_stats(u);
+}
+
+void World::lol_stacks(Stats& s, const Unit& u) const {
+    for (const auto& [k, v] : u.stacks) add_stat(s, k, v);
+    s.model_size += u.stack_size;
+}
+
+// a champion takedown: k the killer (a champion or not), helpers the assisting champions
+void World::lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead) {
+    std::vector<Unit*> all = helpers;
+    if (k && k->kind == UnitKind::Champion && std::ranges::find(all, k) == all.end()) all.push_back(k);
+    for (Unit* x : all) {
+        x->last_takedown_ms = now_ms;
+        if (x->drain_until > now_ms) x->drain_until = 0, add_feed(std::format("{} is saved", x->name));  // a takedown saves it
+        passive_proc(*x, &dead, 5);
+    }
+    if (!k || k->kind != UnitKind::Champion) return;
+    passive_proc(*k, &dead, 6);
+    if (const SkillDef* p = k->skill[std::size_t(Slot::P)]; p && p->avenge && allows(Mech::Avenge))  // the fallen ally it avenged comes back
+        for (Unit& a : units)
+            if (!a.alive && a.kind == UnitKind::Champion && a.team == k->team && a.killed_by == dead.id && now_ms - a.killed_ms <= 60'000) {
+                std::erase_if(companions, [&](const Companion& c) { return c.owner == a.id; });
+                respawn(a);
+                add_feed(std::format("{} avenged {}", k->name, a.name));
+            }
+}
+
+// a takedown passive (proc 5 / 6): its own buffs ("self" stat changes), the reset of cd_reset_slots, a permanent stack
+void World::lol_proc_self(Unit& u, const SkillDef& p) {
+    for (const SkillDef::StatChange& c : p.stat_changes)
+        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+    for (std::size_t sl = 0; sl < u.ab.size(); ++sl)
+        if ((p.cd_reset_slots >> sl) & 1) refund_cooldown(u, sl, p.cd_reset_pct, p.cd_reset_ms);
+    if ((p.stack_key != StatKey::Count || p.stack_size) && allows(Mech::Stacks)) lol_add_stack(u, p);
+}
+
+bool World::lol_forge_here(const Unit& u) const {
+    const SkillDef* p = u.skill[std::size_t(Slot::P)];
+    return p && p->forge_anywhere && u.alive && now_ms - u.last_hurt_ms > 3'000 && allows(Mech::Forging);
+}
+
+void World::lol_picked(const Effect& e, Unit& by) {
+    if (!e.def) return;
+    if (e.def->drop_heal_pct > 0 && allows(Mech::Drain)) heal(by, by.stats.health.total() * e.def->drop_heal_pct / 100, &by);
+    if (e.def->grant_ms > 0 && allows(Mech::BorrowedSkills)) {  // a random special skill on a free key
+        const std::size_t sl = !by.skill[std::size_t(Slot::T)] ? std::size_t(Slot::T) : !by.skill[std::size_t(Slot::Y)] ? std::size_t(Slot::Y) : by.skill.size();
+        std::vector<const SkillDef*> pool;
+        for (const SkillDef& s : specials())
+            if (s.kind != SkillKind::None && s.kind != SkillKind::Passive) pool.push_back(&s);
+        if (sl < by.skill.size() && !pool.empty()) lol_borrow(by, sl, pool[random() % pool.size()], now_ms + e.def->grant_ms, true);
+    }
+}
+
+// ---------------------------------------------------------------- every tick
+void World::lol_step() {
+    for (Unit& u : units) {
+        if (!u.alive) continue;
+        for (std::size_t sl = 0; sl < u.lent.size(); ++sl)
+            if (u.lent[sl].on && u.lent[sl].until <= now_ms && !(u.casting && u.cast.slot == sl)) lol_give_back(u, sl);
+        if (u.look_champ >= 0 && u.look_until <= now_ms) u.look_champ = -1;
+        if (u.eaten_by && u.vanish_until <= now_ms) u.eaten_by = 0;
+        if (u.cycle_from > 0 && now_ms - u.cycle_from > 6'000) u.cycle_def = nullptr, u.cycle_from = 0, u.card = 0;  // not picked / not used
+        if (u.drain_until > now_ms) {  // saved for a while: the health drains away (damage still counts)
+            const std::int64_t cap = std::int64_t(u.stats.health.total()) * (u.drain_until - now_ms) / std::max<std::int64_t>(1, u.drain_until - u.drain_from);
+            u.hp = std::int32_t(std::min<std::int64_t>(u.hp, std::max<std::int64_t>(1, cap)));
+        } else if (u.drain_until > 0) {
+            u.drain_until = 0, u.hp = 0;
+            on_kill(find(u.last_hitter), u);
+            continue;
+        }
+        if (u.grit > 0 && now_ms - u.last_hurt_ms > 4'000) u.grit = 0;
+        const SkillDef* p = u.kind == UnitKind::Champion ? u.skill[std::size_t(Slot::P)] : nullptr;
+        if (!p || u.st.has(StatusKind::Break)) continue;
+        if (u.style && now_ms - u.style_at > std::max(500, p->style_ms)) u.style = 0, u.style_key = 255;
+        if (u.style && p->style_pct && allows(Mech::Style)) u.st.add(StatusKind::Haste, now_ms + 200, u.style * p->style_pct, u.id);
+        if (p->seek_pct > 0 && p->seek_who && now_ms >= u.seek_next_ms && allows(Mech::Seeking)) {  // the wounded: sensed, and I run to them
+            u.seek_next_ms = now_ms + 250;
+            for (Unit& o : units)
+                if (o.alive && o.id != u.id && o.kind == UnitKind::Champion && (p->seek_who == 2) == (o.team == u.team) && hp_pct100(o) < p->seek_pct * 100 &&
+                    dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 2'500LL * 2'500) {
+                    if (o.team != u.team && u.team != Team::Neutral) o.sensed_until[std::size_t(u.team) & 1] = now_ms + 300;
+                    const bool toward = u.moving && (std::int64_t(o.x - u.x) * u.face.x + std::int64_t(o.y - u.y) * u.face.y) > 0;
+                    if (toward && p->seek_haste) u.st.add(StatusKind::Haste, now_ms + 300, p->seek_haste, u.id);
+                }
+        }
+    }
+    const bool portals = allows(Mech::Portals), shrouds = allows(Mech::Shroud);
+    for (const Effect& e : fx) {
+        if (e.dead || e.kind != FxKind::Field || !e.def) continue;
+        if (e.def->portal && portals && e.gx >= 0)  // walked into the start: out at the end
+            for (Unit& o : units)
+                if (o.alive && o.kind == UnitKind::Champion && !o.pulled && o.vanish_until <= now_ms &&
+                    dist2(o.ux(), o.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius) {
+                    o.x = std::clamp(e.gx, 0, kMapUnits - 1) * kSub, o.y = std::clamp(e.gy, 0, kMapUnits - 1) * kSub;
+                    place_on_walkable(o);
+                    o.path.clear();
+                }
+        if (e.def->shroud && shrouds)  // my team inside is hidden
+            for (Unit& o : units)
+                if (o.alive && o.team == e.team && o.kind == UnitKind::Champion && dist2(o.ux(), o.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius)
+                    o.st.add(StatusKind::Invisible, now_ms + 150, 0, o.id);
+    }
+}
 
 }  // namespace em

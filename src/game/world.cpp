@@ -273,7 +273,7 @@ int body_index(const BodyDef* b) {
     return -1;
 }
 
-bool World::targetable(const Unit& u) const { return u.alive && u.untargetable_until <= now_ms; }
+bool World::targetable(const Unit& u) const { return u.alive && u.untargetable_until <= now_ms && !u.st.has(StatusKind::Stasis); }  // ([U-589] a statue)
 
 bool World::vulnerable(const Unit& u) const {
     if (!u.is_structure()) return true;
@@ -478,6 +478,8 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (a.rank == 0) return no("not learned");
     if (!u.st.can_cast()) return no("can't cast (CC)");
     if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
+    if (lol_recast_ready(u, *d)) return true;                                          // [U-614] League: spit out, pick a card (no cooldown)
+    if (const char* why_not = lol_refuses(u, *d)) return no(why_not);                  // [U-614] League: style grade
     if (const char* why_not = skill_block_reason(u, *d)) return no(why_not);  // [U-474] silence / chi block / disarm / subdue
     if (u.stolen_until > now_ms && u.stolen_slot == std::uint8_t(s)) return no("stolen by the Face Stealer");
     const Element el = base_element(d->sub);
@@ -695,6 +697,7 @@ void World::recompute_stats(Unit& u) {
     for (const Unit::TimedStat& t : u.tstats)  // [U-614] debuffs, shred, stolen stats: flat here, % in step 3
         if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
         else add_stat(s, t.key, t.value * t.stacks);
+    lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
@@ -1085,6 +1088,7 @@ void World::step() {
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
     step_kit();         // [U-614]
+    lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_kicks();       // [U-614]
     separate_minions();  // [U-299]
     lap(3);

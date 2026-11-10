@@ -69,6 +69,7 @@ constexpr Look kStatus[] = {
     {"GRD", "Guard", "blocks the damage coming from its front", {170, 200, 255}, false},  // [U-614] coreB
     {"RFL", "Reflect", "enemy projectiles fly back", {255, 170, 240}, false},  // [U-614] coreB
     {"NSG", "Nearsighted", "sees less far", {100, 90, 120}, true},  // [U-614] coreB
+    {"STS", "Stasis", "a golden statue: cannot act, cannot be targeted or hurt", {255, 205, 70}, false},  // [U-589]
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 

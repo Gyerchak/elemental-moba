@@ -72,6 +72,9 @@ enum class Mech : std::uint8_t {
     Charm, ShieldBreaking, Sleep, Polymorph,
     Denies, Buyback, Courier, NeutralItems, Scepter, Talents, Invisibility, Glyph, Hex, Break, DebuffImmunity, Dispel,
     EffectChances,
+    // [U-589 … U-614] League section worker (mechanics/lol.cpp)
+    Execution, Devour, Takedowns, Stasis, BorrowedSkills, Disguise, Brittle, Bailout, Berserk, Teleports, Cards, Style, Forging,
+    Portals, Shroud, Stacks, Drain, Seeking, Grit, Avenge, AllyTargets,
     Count
 };
 struct MechInfo {
@@ -89,6 +92,14 @@ inline constexpr MechInfo kMechs[] = {
     {"scepter", "Scepter upgrades", kSecDota}, {"talents", "Talents", kSecDota}, {"invisibility", "Invisibility", kSecDota}, {"glyph", "Glyph", kSecDota},
     {"hex", "Hex", kSecDota}, {"break", "Break", kSecDota}, {"debuff_immunity", "Debuff immunity", kSecDota}, {"dispel", "Dispel", kSecDota},
     {"effect_chances", "Chances of skill effects", kSecMargonem},
+    {"execution", "Execution", kSecLeague}, {"devour", "Devouring a unit", kSecLeague}, {"takedown_effects", "Takedown effects", kSecLeague},
+    {"stasis", "Stasis", kSecLeague}, {"borrowed_skills", "Borrowed skills (stolen ultimates, forms of the fallen, mimicry, picked-up skills)", kSecLeague},
+    {"disguise", "Disguise", kSecLeague}, {"brittle", "Brittle", kSecLeague}, {"bailout", "Saved from death (bailout)", kSecLeague},
+    {"berserk", "Berserk (attacking own allies)", kSecLeague}, {"team_teleports", "Team teleports and map reveal", kSecLeague},
+    {"cards", "Cycling cards", kSecLeague}, {"style", "Style grades", kSecLeague}, {"forging", "Item forging", kSecLeague},
+    {"portals", "Portals", kSecLeague}, {"shroud", "Shrouds", kSecLeague}, {"permanent_stacks", "Permanent stacks", kSecLeague},
+    {"drain", "Skill drain", kSecLeague}, {"seeking", "Seeking the wounded", kSecLeague}, {"grit", "Grit", kSecLeague},
+    {"avenge", "Avenging allies", kSecLeague}, {"ally_targets", "Skills aimed at allies", kSecLeague},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
@@ -126,6 +137,7 @@ struct Allowed {
         case StatusKind::Hex: return Mech::Hex;
         case StatusKind::Break: return Mech::Break;
         case StatusKind::DebuffImmune: return Mech::DebuffImmunity;
+        case StatusKind::Stasis: return Mech::Stasis;  // [U-589]
         // ([U-614] the status Invisible from skills is core, like Unsensed / Revealed: Mech::Invisibility is the Dota-like
         //  feature around it — its items and their actives)
         default: return Mech::Count;

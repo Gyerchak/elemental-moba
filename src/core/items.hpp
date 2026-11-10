@@ -12,7 +12,7 @@
 
 namespace em {
 
-enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow };  // Shadow [U-478]: invisible
+enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow, Stasis };  // Shadow [U-478]: invisible; Stasis [U-589] (League section)
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -68,6 +68,10 @@ struct ItemDef {
     // [U-614] a revive on death (like SkillDef revive): 1 at the base, 2 where one died; after revive_ms, with revive_hp_pct % HP,
     // then the item waits revive_cd_ms
     std::int32_t revive = 0, revive_ms = 0, revive_cd_ms = 300'000, revive_hp_pct = 30;
+    // [U-614] League section, forging: `upgrade` = the name of its masterwork (a forging skill turns it into that); a masterwork is
+    // never sold, only forged
+    std::string_view upgrade{};
+    bool masterwork = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -207,6 +211,19 @@ inline constexpr std::array kBuiltinItems = {
     ItemDef{.name = "Withering Root", .cost = 900, .health = 12'000, .classic_only = true, .more = {{{StatKey::RegenCutOnHit, 6'000}}}},
     ItemDef{.name = "Oasis Pendant", .cost = 1'800, .health = 20'000, .limit = BuyLimit::One, .from = {"Healer's Herbs", "Spring Moss"},
             .more = {{{StatKey::HpRegenBasePct, 8'000}, {StatKey::HpRegen, 200}, {StatKey::HpRegen, 2'000, true}}}},
+    // [U-589][U-614] League section (the LoL mod): stasis, the new on-hit / vamp stats, a masterwork to forge (Claude ideas)
+    ItemDef{.name = "Statue Charm", .cost = 2'900, .elemental_power = 6'000, .defence = 4'000, .active = ItemActive::Stasis, .active_cd_ms = 120'000,
+            .limit = BuyLimit::One, .from = {"Spirit Pearl"}, .mod = "lol", .upgrade = "Gilded Statue Charm"},
+    ItemDef{.name = "Gilded Statue Charm", .cost = 2'900, .elemental_power = 8'000, .defence = 5'500, .active = ItemActive::Stasis, .active_cd_ms = 100'000,
+            .limit = BuyLimit::One, .mod = "lol", .masterwork = true},
+    ItemDef{.name = "Storm Edge", .cost = 2'700, .attack_speed = 3'500, .limit = BuyLimit::One, .crit_chance = 2'000,
+            .more = {{{StatKey::ChainDamage, 9'000}}}, .mod = "lol"},
+    ItemDef{.name = "Twin Fang Blade", .cost = 2'800, .attack = 2'000, .attack_speed = 2'500, .limit = BuyLimit::One, .on_hit_dmg = 1'500,
+            .more = {{{StatKey::DoubleHit, 5'000}}}, .mod = "lol"},
+    ItemDef{.name = "Spellstrike Gauntlet", .cost = 2'600, .health = 15'000, .elemental_power = 3'000, .limit = BuyLimit::One, .on_hit_dmg = 4'000,
+            .more = {{{StatKey::OnHitSkills, 10'000}}}, .mod = "lol"},
+    ItemDef{.name = "Thirsting Chalice", .cost = 2'400, .attack = 1'500, .elemental_power = 2'500, .limit = BuyLimit::One,
+            .more = {{{StatKey::PhysicalVamp, 800}, {StatKey::MagicVamp, 800}, {StatKey::TrueVamp, 1'500}}}, .mod = "lol"},
 };
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).

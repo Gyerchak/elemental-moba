@@ -31,6 +31,7 @@ void World::pick_up(Effect& e, Unit& by) {
         for (std::size_t sl = 0; sl < o->skill.size(); ++sl)  // (−1: all of it)
             if (o->skill[sl] == e.def) refund_cooldown(*o, sl, e.def->drop_refund_ms < 0 ? 100 : 0, std::max(0, e.def->drop_refund_ms));
     if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again (empowered autoattacks)
+    lol_picked(e, by);              // [U-614] League: healing, a picked-up skill
     if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
         apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub);
     if (e.def->empower_hits > 0) empower_autos(by, *e.def);
@@ -282,6 +283,7 @@ void World::effect_hits(Effect& e) {
             if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) dmg_tag_.slot = std::uint8_t(sl);  // [U-579]
         const std::uint8_t key = dmg_tag_.slot;  // [U-602] for the target's recent hits (after the hit)
         skill_break_ = e.def ? e.def->shield_break : 0;  // [U-612]
+        const std::int32_t hp_before = o.hp;              // [U-614] (drain)
         if (e.def && e.def->dmg_type) {  // [U-492] this % as true / absolute damage, the rest normal
             const std::int32_t part = dmg * std::clamp<int>(e.def->true_pct, 0, 100) / 100;
             if (dmg - part > 0) deal_damage(owner, o, dmg - part, e.sub, e.physical, false, &e.src);
@@ -330,6 +332,7 @@ void World::effect_hits(Effect& e) {
             kick_unit(o, e);
             if (o.alive && o.pulled) wall_stop(o, e, false);
         }
+        lol_skill_hit(e, owner, o, sweet, hp_before);  // [U-594][U-614] League: drain, execution, brittle, a stolen ultimate (lol.cpp)
         if (!o.alive) continue;
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)

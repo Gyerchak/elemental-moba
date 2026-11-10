@@ -57,6 +57,7 @@ enum class StatusKind : std::uint8_t {
     Guard,         // [U-614] blocks all damage coming from the front: value = the arc in degrees round guard_dir (0 = from every side)
     Reflect,       // [U-614] enemy projectiles (skills and autoattacks) that reach it fly back to their owner
     Nearsight,     // [U-614] sight shrunk by value % (it can still attack, unlike Blind)
+    Stasis,        // [U-589] League section: a golden statue — cannot act, cannot be targeted, takes no damage, no new effects land
     Count
 };
 
@@ -233,7 +234,7 @@ public:
     }
     [[nodiscard]] constexpr bool locked() const {  // everything except the taunted (they still attack)
         return has(StatusKind::Stun) || has(StatusKind::Airborne) || has(StatusKind::Frozen) || has(StatusKind::Bloodbound) || has(StatusKind::Fear) ||
-               has(StatusKind::Sleep) || has(StatusKind::Charm) || has(StatusKind::Terrify);
+               has(StatusKind::Sleep) || has(StatusKind::Charm) || has(StatusKind::Terrify) || has(StatusKind::Stasis);  // ([U-589])
     }
     [[nodiscard]] constexpr bool driven() const {  // [U-524] its feet are not its own (lol.cpp)
         return has(StatusKind::Fear) || has(StatusKind::Charm) || has(StatusKind::Taunt) || has(StatusKind::Terrify) || has(StatusKind::Frenzy);

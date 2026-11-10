@@ -433,6 +433,30 @@ struct Unit {
     std::uint8_t phase_layers = 0;   // … these collision layers
     std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
     std::int64_t carry_until = 0;    // … until then
+    // ---- [U-589 … U-614] League section worker (mechanics/lol.cpp)
+    std::int64_t last_takedown_ms = -100'000;  // my last champion takedown (a kill or an assist) [U-594]
+    std::uint32_t eaten_by = 0;                // devoured: inside this unit (the vanish fields carry it) [U-594]
+    struct Lent { const SkillDef* keep = nullptr; std::int64_t until = 0, keep_cd = 0; std::uint8_t keep_rank = 0; bool once = false, on = false; };
+    std::array<Lent, std::size_t(Slot::Count)> lent{};  // borrowed skills: what the key held before, until when (once: one cast)
+    std::int8_t look_champ = -1;               // seen as this champion (a form taken from the fallen: by all; a disguise: by enemies) …
+    bool look_all = false;
+    std::int64_t look_until = 0;               // … until then
+    std::uint8_t last_cast = 0;                // the key of my last cast (a mimic casts it again)
+    const SkillDef* cycle_def = nullptr;       // cards: this skill's cycle runs since cycle_from …
+    std::int64_t cycle_from = 0;
+    std::uint8_t card = 0;                     // … the card picked (1 … 3) waits for the next autoattack
+    std::uint8_t style = 0, style_key = 255;   // style grades, the key of the last hit, when
+    std::int64_t style_at = 0;
+    std::int64_t bailout_until = 0;            // saved from death until then (then: draining from drain_from to drain_until)
+    std::int64_t drain_from = 0, drain_until = 0;
+    std::vector<std::pair<StatKey, std::int32_t>> stacks;  // permanent stacks (SkillDef stack_key)
+    std::int32_t stack_size = 0;
+    std::int32_t grit = 0;                     // stored grit (hundredths)
+    std::uint32_t killed_by = 0;               // the champion that killed me last … (avenge)
+    std::int64_t killed_ms = -100'000;
+    std::uint8_t chain_n = 0, double_n = 0;    // autoattacks toward the next charged one / the next double hit
+    std::array<std::int64_t, 2> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal)
+    std::int64_t seek_next_ms = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -969,6 +993,8 @@ public:
     void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);
     void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
+    // [U-217][U-614] jumps from `from` to up to `count` more enemies within `range` of the last one, each pct % of the one before
+    void chain_hits(Unit& u, Unit& from, std::int32_t dmg, int count, std::int32_t range, int pct, SubElement sub, bool physical);
     // ---- [U-614] attacks / states / resources worker (coreB): mechanics/kit.cpp
     [[nodiscard]] const AutoAttackDef& auto_def(const Unit& u) const;  // the autoattack mode in use
     void set_auto_mode(Unit& u, int mode);
@@ -993,8 +1019,36 @@ public:
     [[nodiscard]] std::int64_t kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const;  // ChampionDef xp_keep_pct
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
-    void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
-    void lol_on_hit(Unit& u, Unit& target, bool physical);
+    void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
+    void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);
+    // ---- [U-589 … U-614] League section worker (lol.cpp)
+    static constexpr std::int32_t kBrittleMark = 255;  // the Mark id of brittle
+    void lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int32_t hp_before);  // a skill hit landed (effects.cpp)
+    void lol_execute(Unit* by, Unit& o);
+    // a cast's League parts (casting.cpp); false: the cast ends here (e.g. nobody to devour)
+    bool lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std::int32_t py, std::uint32_t target, std::int32_t range, std::int32_t dur_ms,
+                  std::int32_t dmg);
+    void lol_after_cast(Unit& u, const SkillDef& d, std::int32_t from_x, std::int32_t from_y);  // after it acted (a team teleport follows a blink)
+    [[nodiscard]] bool lol_recast_ready(const Unit& u, const SkillDef& d) const;  // a recast that needs no cooldown (spit out, pick a card)
+    bool lol_recast(Unit& u, const SkillDef& d);                                  // … done
+    [[nodiscard]] const char* lol_refuses(const Unit& u, const SkillDef& d) const;  // style_need …
+    void lol_finished(Unit& u, std::size_t slot);                                  // after a cast: a borrowed one-cast skill goes back
+    void lol_borrow(Unit& u, std::size_t slot, const SkillDef* d, std::int64_t until, bool once);
+    void lol_give_back(Unit& u, std::size_t slot);
+    [[nodiscard]] bool lol_bailout(Unit& u);                 // it would die now: saved? (apply_hit)
+    void lol_on_death(Unit& dead, Unit*& killer);            // on_kill: what the League mechanics end; the berserk kill's credit
+    void lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead);
+    void lol_step();                                         // every tick
+    void lol_stacks(Stats& s, const Unit& u) const;          // recompute_stats: permanent stacks
+    [[nodiscard]] bool lol_forge_here(const Unit& u) const;  // buying out of the shop (forge_anywhere)
+    void lol_picked(const Effect& e, Unit& by);              // my thing on the ground picked up
+    void lol_proc_self(Unit& u, const SkillDef& p);          // a takedown passive: its own buffs, reset, stacks
+    void lol_devour(Unit& eater, Unit& o, const SkillDef& d, std::int32_t ms);
+    void lol_hit_taken(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);  // grit, a disguise seen through, style, brittle
+    void lol_brittle(const Unit& src, Unit& o, std::int32_t pct, std::int32_t ms);
+    void lol_play_card(Unit& u, Unit& target);
+    void lol_add_stack(Unit& u, const SkillDef& d);
+    bool double_hit_ = false;  // a double hit is being dealt (no third one)
     void lol_charm_step(Unit& u, std::int32_t speed);  // [U-605]
     bool driven_step(Unit& u);                          // [U-604][U-606] taunt, fear, panic (charm: League) — movement.cpp
     void lol_step_sleep(Unit& u);  // [U-524]

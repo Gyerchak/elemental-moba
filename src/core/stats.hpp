@@ -110,6 +110,10 @@ struct Stats {
     std::int32_t cc_crit_chance = 0, cc_dur_crit_chance = 0, cc_eff_crit_chance = 0, cc_crit_damage = 15'000;
     // [U-590] Smite-like critical SKILL damage: chance and multiplier (champions: the base comes from the rule values)
     std::int32_t skill_crit_chance = 0, skill_crit_damage = 15'000;
+    // [U-614] League section (mechanics/lol.cpp), 100 = 1 %: damage dealt (minus = an Exhaust-like weakness); vamp of physical / magic
+    // (non-physical) / true damage; skills apply this % of my on-hit effects; charged autoattacks (every 4th) throw lightning of
+    // chain_dmg (hundredths) to up to 5 enemies; every 3rd autoattack hits again for double_hit % of it (its on-hits too)
+    std::int32_t damage_dealt = 0, physical_vamp = 0, magic_vamp = 0, true_vamp = 0, on_hit_skills = 0, chain_dmg = 0, double_hit = 0;
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -137,6 +141,7 @@ enum class StatKey : std::uint8_t {
     AnyCritChance, DoubleCritChance, VeryChance, VeryDamage,                                // … and the criticals
     CcCritChance, CcDurCritChance, CcEffCritChance, CcCritDamage,
     SkillCritChance, SkillCritDamage,                                                       // [U-590] Smite-like
+    DamageDealt, PhysicalVamp, MagicVamp, TrueVamp, OnHitSkills, ChainDamage, DoubleHit,   // [U-614] League section
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -151,7 +156,8 @@ inline constexpr const char* kStatKeyNames[] = {
     "skill_evasion", "elemental_evasion", "non_elemental_skill_evasion", "cc_evasion", "auto_evasion", "elemental_auto_evasion",
     "ranged_evasion", "ranged_elemental_evasion", "melee_evasion", "untouchable", "effect_chance", "any_crit_chance",
     "double_crit_chance", "very_chance", "very_damage", "cc_crit_chance", "cc_duration_crit_chance", "cc_effect_crit_chance",
-    "cc_crit_damage", "skill_crit_chance", "skill_crit_damage"};
+    "cc_crit_damage", "skill_crit_chance", "skill_crit_damage", "damage_dealt", "physical_vamp", "magic_vamp", "true_vamp",
+    "on_hit_skills", "chain_damage", "double_hit"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -239,6 +245,13 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::CcCritDamage: s.cc_crit_damage += v; break;
         case StatKey::SkillCritChance: s.skill_crit_chance += v; break;  // [U-590]
         case StatKey::SkillCritDamage: s.skill_crit_damage += v; break;
+        case StatKey::DamageDealt: s.damage_dealt += v; break;  // [U-614]
+        case StatKey::PhysicalVamp: s.physical_vamp += v; break;
+        case StatKey::MagicVamp: s.magic_vamp += v; break;
+        case StatKey::TrueVamp: s.true_vamp += v; break;
+        case StatKey::OnHitSkills: s.on_hit_skills += v; break;
+        case StatKey::ChainDamage: s.chain_dmg += v; break;
+        case StatKey::DoubleHit: s.double_hit += v; break;
         case StatKey::Count: break;
     }
 }
@@ -332,6 +345,13 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::CcCritDamage: return s.cc_crit_damage;
         case StatKey::SkillCritChance: return s.skill_crit_chance;  // [U-590]
         case StatKey::SkillCritDamage: return s.skill_crit_damage;
+        case StatKey::DamageDealt: return s.damage_dealt;  // [U-614]
+        case StatKey::PhysicalVamp: return s.physical_vamp;
+        case StatKey::MagicVamp: return s.magic_vamp;
+        case StatKey::TrueVamp: return s.true_vamp;
+        case StatKey::OnHitSkills: return s.on_hit_skills;
+        case StatKey::ChainDamage: return s.chain_dmg;
+        case StatKey::DoubleHit: return s.double_hit;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -346,7 +366,8 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
         case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
         case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
-        default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590] every one of them is a %
+        case StatKey::ChainDamage: return false;  // [U-614] flat damage
+        default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590][U-614] every one of them is a %
     }
 }
 // [U-591] a stat back to its value in `base` (a stat that is not allowed: nothing adds to it; base stats keep their base)

@@ -22,7 +22,7 @@ std::int32_t hp_pct(const Unit& u) { return std::int32_t(std::int64_t(std::max(0
 // conditions about the caster and the world only (no target needed)
 bool about_me(CondIf c) {
     return c == CondIf::Ally || c == CondIf::AllyElement || c == CondIf::AllyRole || c == CondIf::Sky || c == CondIf::Level || c == CondIf::MyHpBelow ||
-           c == CondIf::MeOnGround;
+           c == CondIf::MeOnGround || c == CondIf::Takedown || c == CondIf::Kill;
 }
 }  // namespace
 
@@ -118,6 +118,12 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
                        return !f.dead && f.kind == FxKind::Field && f.owner == me.id && dist2(f.ux(), f.uy(), t->ux(), t->uy()) <= std::int64_t(f.radius) * f.radius;
                    });
         case CondIf::Alone: return t && e && effect_targets(*e) <= 1;  // [U-614]
+        // [U-594][U-614] League section: takedowns, an ally as the target
+        case CondIf::Takedown: return allows(Mech::Takedowns) && now_ms - me.last_takedown_ms <= (c.value > 0 ? c.value : 10'000);
+        case CondIf::Kill: return allows(Mech::Takedowns) && now_ms - me.last_kill_ms <= (c.value > 0 ? c.value : 10'000);
+        case CondIf::AllyUnit:
+            return t && t->id != me.id && t->team == me.team && allows(Mech::AllyTargets) &&
+                   (c.value ? (c.value & cat_bit(t->category())) != 0 : t->kind == UnitKind::Champion);
         case CondIf::Count: break;
     }
     return false;
@@ -163,16 +169,23 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
         at(u.ux(), u.uy());
         return cond_passes(c, u, nullptr, nullptr, tx, ty) != c.negate;
     }
-    // about a unit: the clicked one, else the nearest enemy to me within range for which it passes
-    if (const Unit* t = target ? find(target) : nullptr) {
+    // about a unit: the clicked one, else the nearest enemy to me within range for which it passes ([U-614] an ally: the ally nearest
+    // the aimed point, within range of me)
+    if (const Unit* t = target ? find(target) : nullptr; t && (what != CondIf::AllyUnit || cond_passes(c, u, t, nullptr, tx, ty) != c.negate)) {
         at(t->ux(), t->uy());
         return cond_passes(c, u, t, nullptr, tx, ty) != c.negate;
     }
+    const bool ally = what == CondIf::AllyUnit;
     const Unit* best = nullptr;
-    std::int64_t bd = range * range + 1;
+    std::int64_t bd = ally ? -1 : range * range + 1;
     for (const Unit& o : units)
-        if (o.alive && o.team != u.team && cond_passes(c, u, &o, nullptr, tx, ty) != c.negate)
-            if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 < bd) best = &o, bd = d2;
+        if (o.alive && (ally ? o.team == u.team : o.team != u.team) && cond_passes(c, u, &o, nullptr, tx, ty) != c.negate) {
+            if (!ally) {
+                if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 < bd) best = &o, bd = d2;
+            } else if (dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= range * range) {
+                if (const std::int64_t d2 = dist2(o.ux(), o.uy(), tx, ty); bd < 0 || d2 < bd) best = &o, bd = d2;
+            }
+        }
     if (best) at(best->ux(), best->uy());
     return best != nullptr;
 }

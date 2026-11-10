@@ -844,6 +844,14 @@ STATS = {
     "cc_crit_damage": make(burst, "chain", ("up", "tr")),
     "skill_crit_chance": make(burst, "star"),
     "skill_crit_damage": make(burst, "star", ("up", "tr")),
+    # [U-614] League section
+    "damage_dealt": make(blade, ("down", "tr")),
+    "physical_vamp": make(fang, ("fist", "tr")),
+    "magic_vamp": make(fang, ("swirl", "tr")),
+    "true_vamp": make(fang, ("diamond", "tr")),
+    "on_hit_skills": make(blade, ("star", "tr")),
+    "chain_damage": make(blade, ("chain", "tr")),
+    "double_hit": make(blade, ("plus", "tr")),
     # the extra numbers (kStatIconExtras)
     "resist_fire": shield_cut(flame, 0.5),
     "resist_water": shield_cut(lambda p, v=255: drop(p, v), 0.5),
