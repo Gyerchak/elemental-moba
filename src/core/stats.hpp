@@ -2,6 +2,7 @@
 // [U-39, U-40, U-53..U-58, U-60..U-64, U-127] Stats, resources, damage.
 // All values are integers in hundredths (100 = 1.00) — deterministic [X-04].
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace em {
@@ -85,6 +86,10 @@ struct Stats {
     std::int32_t hp_regen = 0, mana_regen = 0, magic_resist = 0, evasion = 0;
     std::int32_t bash_chance = 0, bash_ms = 0, bash_dmg = 0, damage_block = 0, block_chance = 0, true_strike = 0, mana_break = 0;
     std::int32_t heal_amp = 0;
+    std::int32_t hp_regen_base_pct = 0;  // [U-613] + this % of the BASE HP regen (hp_regen holds base + every bonus), 100 = 1 %
+    // [U-612] LoL: my hits cut the target's HP regeneration by this % for 3 s (grievous_on_hit cuts the other healing);
+    // destroy this % of its shields at once; shields it gains in the next 3 s lose this % (the strongest of each counts)
+    std::int32_t regen_cut_on_hit = 0, shield_break = 0, shield_break_on_hit = 0;
     std::int32_t true_sight = 0;  // [U-478] sees invisible enemies within this radius (units)
     // [U-463] critical strikes (autoattacks of champions that can crit: ChampionDef::crits), 100 = 1 %
     std::int32_t crit_chance = 0, crit_damage = 17'500;  // 0 % / 175 % of the hit
@@ -108,6 +113,10 @@ enum class StatKey : std::uint8_t {
     ModelSize, ElementalPenetration,                                                        // [U-483] (setup tables)
     SelfHeal, HealShieldPower, BuffPower,                                                   // [U-484]
     Quiet,                                                                                  // [U-345] others hear me less: 100 = 1 %
+    Lethality, CcAmplify, SkillSpeed, SkillWidth, SkillLength, SlowResist,                  // [U-624] the item-only stats get names too
+    HpRegenBasePct,                                                                         // [U-613] % of the base HP regen
+    GrievousOnHit, RegenCutOnHit, ShieldBreak, ShieldBreakOnHit,                            // [U-612] LoL: healing / regen cut, shield breaking
+    Haste,                                                                                  // [U-614] both hastes at once (cooldown buffs / debuffs)
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -116,7 +125,9 @@ inline constexpr const char* kStatKeyNames[] = {
     "crit_damage", "arcane_power", "martial_power", "skill_amp", "skill_range", "skill_radius", "spellvamp", "on_hit_damage",
     "on_hit_max_hp", "ability_power", "magic_pen", "magic_pen_pct", "strength", "agility", "intelligence", "hp_regen",
     "mana_regen", "magic_resist", "evasion", "bash_chance", "bash_ms", "bash_damage", "damage_block", "block_chance",
-    "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet"};
+    "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet",
+    "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist",
+    "hp_regen_base_pct", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit", "haste"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -171,6 +182,18 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::HealShieldPower: s.heal_shield_power += v; break;
         case StatKey::Quiet: s.quiet += v; break;
         case StatKey::BuffPower: s.buff_power += v; break;
+        case StatKey::Lethality: s.elemental_lethality += v; break;  // [U-624]
+        case StatKey::CcAmplify: s.cc_amplify += v; break;
+        case StatKey::SkillSpeed: s.skill_speed += v; break;
+        case StatKey::SkillWidth: s.skill_width += v; break;
+        case StatKey::SkillLength: s.skill_length += v; break;
+        case StatKey::SlowResist: s.slow_resist += v; break;
+        case StatKey::HpRegenBasePct: s.hp_regen_base_pct += v; break;  // [U-613]
+        case StatKey::GrievousOnHit: s.grievous_on_hit = std::max(s.grievous_on_hit, v); break;  // [U-612] the strongest counts
+        case StatKey::RegenCutOnHit: s.regen_cut_on_hit = std::max(s.regen_cut_on_hit, v); break;
+        case StatKey::ShieldBreak: s.shield_break += v; break;  // (adds up, max 100 % when used)
+        case StatKey::ShieldBreakOnHit: s.shield_break_on_hit = std::max(s.shield_break_on_hit, v); break;
+        case StatKey::Haste: s.elemental_haste += v, s.non_elemental_haste += v; break;  // [U-614]
         case StatKey::Count: break;
     }
 }
@@ -183,7 +206,9 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ElementalPower: return s.elemental_power.total();
         case StatKey::Defence: return s.defence.total();
         case StatKey::ElementalDefence: return s.elemental_defence.total();
-        case StatKey::AttackSpeed: return s.attack_speed.total();
+        // [U-624] the attack speed multiplier (100 % + bonus %): base holds attacks / s, bonus holds % — their sum meant nothing,
+        // so "+10 % attack speed" gave about +0.1 % of the bonus instead of +10 %
+        case StatKey::AttackSpeed: return 10'000 + s.attack_speed.bonus;
         case StatKey::MoveSpeed: return s.move_speed.total();
         case StatKey::MoveSpeedPct: return s.move_speed_pct;
         case StatKey::ElementalHaste: return s.elemental_haste;
@@ -229,6 +254,18 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::HealShieldPower: return s.heal_shield_power;
         case StatKey::Quiet: return s.quiet;
         case StatKey::BuffPower: return s.buff_power;
+        case StatKey::Lethality: return s.elemental_lethality;  // [U-624]
+        case StatKey::CcAmplify: return s.cc_amplify;
+        case StatKey::SkillSpeed: return s.skill_speed;
+        case StatKey::SkillWidth: return s.skill_width;
+        case StatKey::SkillLength: return s.skill_length;
+        case StatKey::SlowResist: return s.slow_resist;
+        case StatKey::HpRegenBasePct: return s.hp_regen_base_pct;
+        case StatKey::GrievousOnHit: return s.grievous_on_hit;
+        case StatKey::RegenCutOnHit: return s.regen_cut_on_hit;
+        case StatKey::ShieldBreak: return s.shield_break;
+        case StatKey::ShieldBreakOnHit: return s.shield_break_on_hit;
+        case StatKey::Haste: return std::max(s.elemental_haste, s.non_elemental_haste);
         case StatKey::Count: return 0;
     }
     return 0;
@@ -240,14 +277,35 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ChampionVamp: case StatKey::CritChance: case StatKey::CritDamage: case StatKey::ArcanePower: case StatKey::MartialPower:
         case StatKey::SkillAmp: case StatKey::Spellvamp: case StatKey::OnHitMaxHp: case StatKey::MagicPenPct: case StatKey::MagicResist:
         case StatKey::Evasion: case StatKey::BashChance: case StatKey::BlockChance: case StatKey::HealAmp: case StatKey::ModelSize:
-        case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower: return true;
+        case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
+        case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
+        case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
         default: return false;
     }
 }
-// "+30 %" of a stat (pct: 100 = 1 %); applied after every flat bonus
+// "+30 %" of a stat (pct: 100 = 1 %), of its value now
 constexpr void add_stat_pct(Stats& s, StatKey k, std::int32_t pct) {
     add_stat(s, k, std::int32_t(std::clamp<std::int64_t>(stat_value(s, k) * pct / 10'000, -1'000'000'000, 1'000'000'000)));
 }
+// [U-624] every "+x %" of one stat calculation, summed per stat: they ADD UP (two +10 % = +20 %, not +21 %) and are
+// applied ONCE, on the value after every flat bonus (ENGINE-EXTRAS [X-287]). Before, each one was taken of the value the
+// earlier ones had already raised, so they multiplied, and the loadout's ones came before half of the flat bonuses.
+using StatPcts = std::array<std::int32_t, std::size_t(StatKey::Count)>;
+constexpr void apply_pcts(Stats& s, const StatPcts& p) {
+    for (std::size_t k = 0; k < p.size(); ++k)
+        if (p[k]) add_stat_pct(s, StatKey(k), p[k]);
+}
+static_assert([] {
+    Stats s;
+    s.attack.base = 10'000;
+    StatPcts p{};
+    p[std::size_t(StatKey::Attack)] += 1'000, p[std::size_t(StatKey::Attack)] += 1'000;  // two +10 % items
+    apply_pcts(s, p);
+    Stats a;
+    a.attack_speed.base = 65, a.attack_speed.bonus = 2'000;  // +20 %, then +10 % of the whole 120 % = +12 %
+    add_stat_pct(a, StatKey::AttackSpeed, 1'000);
+    return s.attack.total() == 12'000 && a.attack_speed.bonus == 3'200;
+}());
 
 // [U-54] Radius-only skills get width/length stats at 1/3 value.
 [[nodiscard]] constexpr std::int32_t radius_bonus(const Stats& s) {
@@ -289,13 +347,23 @@ static_assert([] {
 // [U-129] Model size in % (100 = normal). [X-82] never below 50 %.
 [[nodiscard]] constexpr std::int32_t model_size_pct(const Stats& s) { return std::max(50, 100 + s.model_size / 100); }
 
-// [X-15] Elemental damage after defence. Order: % pen, then flat lethality.
+// [U-624] damage left after a defence value (hundredths): × 100 / (100 + def). A defence shredded below 0 means MORE
+// damage, like LoL: × (2 − 100 / (100 − def)) (stat_rules.hpp promised it; the code used to stop at 0).
+[[nodiscard]] constexpr std::int64_t mitigate(std::int64_t dmg, std::int64_t def) {
+    return def >= 0 ? dmg * 10'000 / (10'000 + def) : dmg * 2 - dmg * 10'000 / (10'000 - def);
+}
+static_assert(mitigate(1'000, 10'000) == 500 && mitigate(1'000, 0) == 1'000 && mitigate(1'000, -10'000) == 1'500);
+
+// [X-15] Elemental damage after defence. Order: melee bonus, % pen, then flat lethality — only on a defence above 0
+// ([U-624] penetration never turns a defence negative and does nothing to a shredded one, like LoL).
 [[nodiscard]] constexpr std::int32_t elemental_damage(std::int32_t raw, const Stats& attacker, const Stats& target) {
     std::int64_t def = target.elemental_defence.total();
-    if (target.range == Range::Melee) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-    def = def * std::max<std::int64_t>(0, 10'000 - attacker.elemental_penetration - attacker.magic_pen_pct) / 10'000;  // [U-475] + LoL % magic pen
-    def = std::max<std::int64_t>(0, def - attacker.elemental_lethality - attacker.magic_pen);                         // [U-475] + LoL flat magic pen
-    return std::int32_t(std::int64_t(raw) * 10'000 / (10'000 + def));  // def in hundredths
+    if (def > 0) {
+        if (target.range == Range::Melee) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+        def = def * std::max<std::int64_t>(0, 10'000 - attacker.elemental_penetration - attacker.magic_pen_pct) / 10'000;  // [U-475] + LoL % magic pen
+        def = std::max<std::int64_t>(0, def - attacker.elemental_lethality - attacker.magic_pen);                         // [U-475] + LoL flat magic pen
+    }
+    return std::int32_t(mitigate(raw, def));  // def in hundredths
 }
 
 }  // namespace em

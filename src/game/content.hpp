@@ -284,7 +284,7 @@ struct SkillDef {
     std::uint8_t cc_rule = 0;      // the same CC again: 0 keeps the longer time, 1 adds the times, 2 starts the time again
     std::int16_t sleep_delay_ms = 0, drowsy_slow = 40;  // Sleep: first drowsy this long (slowed by this %), then asleep
     std::uint8_t grapple = 0;      // a Bolt that catches the first wall or unit: 1 pulls me to it, 2 pulls it to me (units), 3 both meet
-    std::int16_t grapple_speed = 1'600;
+    std::int16_t grapple_speed = 1'600;  // ([U-600] also the speed of chains' and skills' pulls)
     std::int16_t pin_range = 0;    // on a hit: a wall within this range: the target is thrown into it fast (displaced, airborne) …
     std::int16_t pin_ms = 0;       // … then gets the skill's CC for this long. No wall close: no pin
     // ---- [U-523] heat of a fire skill: 0 = its usual look (orange fire); 1 … 9 = HeatLevel (mechanics + look)
@@ -311,6 +311,38 @@ struct SkillDef {
     std::uint16_t cd_reset_slots = 0;           // which skills (bit per key like lock_slots); 0 = this one
     StatusKind cd_reset_mark = StatusKind::Count;
     std::int32_t cd_reset_window_ms = 3'000;
+    // ---- [U-599 … U-624] mechanics worker
+    std::int16_t shield_break = 0;     // [U-612] League section: a hit destroys this % of the target's shields at once (the debuff: cc = ShieldBreak)
+    std::uint8_t pull_to = 0;          // [U-600] a hit pulls the unit `pull` units at once (grapple_speed): 1 toward me, 2 toward the skill's middle
+                                       //         (0: `pull` belongs to a chain, tether_ms)
+    // [U-599] it leaves a thing on the ground where it ends (like an axe), for drop_ms: drop_radius big; drop_solid = units
+    // cannot walk through it; drop_pick (bits) who takes it by walking over it: 1 me, 2 allies, 4 enemies (they only
+    // remove it), 8 my skills with `collects`. When I (or my collecting skill) take it: −drop_refund_ms of this skill's
+    // cooldown (−1 = all of it)
+    std::int32_t drop_ms = 0, drop_refund_ms = 0;
+    std::int16_t drop_radius = 40;
+    bool drop_solid = false, collects = false;
+    std::uint8_t drop_pick = 1;
+    // [U-622] marks: a hit puts my mark `mark` (an id 1 … 255) for mark_ms; a hit on a unit with my mark `mark_use` takes it
+    // away for + mark_dmg_pct % damage (that hit puts no new mark); mark_dash: this skill (or its Dash cast) dashes to the
+    // nearest enemy with that mark of mine in range (none: to the cursor). E.g. Q: casts 2, stage 1 Bolt, stage 2 Dash.
+    std::uint8_t mark = 0, mark_use = 0;
+    std::int32_t mark_ms = 0;
+    std::int16_t mark_dmg_pct = 0;
+    bool mark_dash = false;
+    // [U-614] the groups of cc (and self_cc) when it is DebuffImmune (kCc… bits), SpellShield (kSpell…), DamageReduction
+    // (kDr…, cc_val = the %); self_cc: a status the caster gets when casting it (self_cc_val its strength)
+    std::uint16_t cc_groups = 0;
+    StatusKind self_cc = StatusKind::Count;
+    std::int32_t self_cc_ms = 0, self_cc_val = 0;
+    // [U-614] stat changes for a time (attack / attack speed / cooldown debuffs, defence shred flat or %, stealing, buffs):
+    // how 0 = on the unit hit, 1 = on me when cast, 2 = stolen: the unit hit loses it, I gain it; stacks = up to this many
+    struct StatChange { StatKey key = StatKey::Count; std::int32_t value = 0; bool pct = false; std::uint8_t how = 0, stacks = 1; std::int32_t ms = 0; };
+    std::array<StatChange, 2> stat_changes{};
+    std::uint8_t zone = 0;      // [U-614] Field: 1 my team inside cannot be hit from outside (Gwen W), 2 my team inside takes no damage
+    std::int32_t bush_ms = 0;   // [U-614] Burst / Field: grows bushes on the free ground under it for this long (Ivern W)
+    std::int32_t trap_ms = 0;   // [U-614] Burst: a trap — it waits this long until an enemy touches it, then goes off (after delay_ms) …
+    bool trap_hidden = false;   // … unseen by enemies (true sight within its range shows it)
 };
 
 // [U-340] does this skill ask for a source first?

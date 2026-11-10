@@ -2,6 +2,7 @@
 #include "core/wall_rules.hpp"
 #include <algorithm>
 #include <format>
+#include <limits>
 #include "game/match/layout.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
@@ -233,6 +234,17 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     reveal(u);  // [U-478] casting ends invisibility
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
     if (d.dispel) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned
+    if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
+        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
+    for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
+        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+    if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
+        const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
+        std::int64_t best = r.range * r.range + 1;
+        for (const Unit& o : units)
+            if (o.alive && o.team != u.team && o.st.has_from(StatusKind::Mark, u.id, id))
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy()); dd < best) best = dd, tx = o.ux(), ty = o.uy();
+    }
     // [U-184] aim: at the cursor (normal) or where the champion faces
     if (d.aim == Aim::Facing) {
         const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, ox, oy)));
@@ -286,7 +298,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.physical = e.sub == SubElement::Physical;
     e.cc = d.cc;
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
-    e.cc_val = cc_val;
+    e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;
     e.pierce = d.pierce;
     e.group = d.group;
@@ -326,6 +338,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         case SkillKind::Dash: {  // the effect drags its owner [U-51] fire jets / charges
             e.kind = FxKind::Bolt;
+            e.dash = true;
             e.radius = std::int32_t(std::max<std::int64_t>(20, r.width / 2));
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
@@ -349,6 +362,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.radius = std::int32_t(r.radius);
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
+            if (d.trap_ms > 0) {  // [U-614] it waits for an enemy (step_effects arms it)
+                e.trap = true;
+                e.arm_ms = std::numeric_limits<std::int64_t>::max() / 2;
+                e.end_ms = now_ms + d.trap_ms;
+            }
+            if (d.bush_ms > 0) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614]
             spawn_fx(e);
             break;
         }
@@ -365,6 +384,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             Effect& f = spawn_fx(e);
             if (d.sub == SubElement::Lava) lava_pool(px, py, f.radius, dur);  // [X-56]
             if (kind == SkillKind::Field) scorch(f);                        // [U-227][U-244]
+            if (d.bush_ms > 0) grow_bushes(px, py, f.radius, d.bush_ms);   // [U-614]
             if (d.cc == StatusKind::Blind)  // smoke / ash / mist / sand: a cloud that blocks vision [U-241]
                 add_cloud(d.sub == SubElement::Steam ? CloudKind::Steam : base_element(d.sub) == Element::Earth ? CloudKind::Sand : CloudKind::Smoke,
                           px, py, f.radius, dur);
@@ -482,6 +502,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             auto give = [&](Unit& o) {
                 o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
+                if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
+                    apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub);
                 u.stat_shielding += sh / 100;
             };
             if (!d.ally) give(u);
@@ -517,6 +539,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 e.end_ms = now_ms + 1'000;
                 static constexpr SkillDef kFastDash{.name = "fast dash", .kind = SkillKind::Dash};
                 e.def = &kFastDash;
+                e.dash = true;
                 spawn_fx(e);
                 break;
             }

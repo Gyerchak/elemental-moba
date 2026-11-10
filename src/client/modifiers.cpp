@@ -2,6 +2,7 @@
 #include "client/modifiers.hpp"
 #include "game/match/maps.hpp"
 
+#include <algorithm>
 #include <format>
 #include <iterator>
 
@@ -53,7 +54,12 @@ constexpr Look kStatus[] = {
     {"DRW", "Drowsy", "slowed, soon falls asleep", {180, 180, 240}, true},
     {"CHM", "Charmed", "walks to the one who charmed it", {255, 140, 200}, true},
     {"TNT", "Taunted", "walks to the one who taunted it and attacks it", {240, 120, 70}, true},
-    {"TRF", "Terrified", "runs around in panic", {160, 70, 120}, true},  // [U-478]
+    {"TRF", "Panic", "runs away in a zig-zag", {160, 70, 120}, true},  // [U-478][U-606]
+    {"RGC", "Regen cut", "health regeneration reduced", {150, 80, 60}, true},  // [U-612]
+    {"SBK", "Shield break", "new shields lose part of their strength", {200, 200, 120}, true},
+    {"MRK", "Marked", "another skill of the one who marked it uses the mark up", {255, 200, 60}, true},  // [U-622]
+    {"SPS", "Spell shield", "blocks the next enemy skill", {180, 140, 255}, false},  // [U-614]
+    {"DRD", "Damage reduction", "takes less damage", {170, 190, 210}, false},
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 
@@ -71,6 +77,8 @@ constexpr Look kExtra[] = {
     {"CYC", "Elemental Cycle", "elements used in a row (4 = next skill +40 %)", {200, 255, 230}, false},
     {"MAG", "Magic stance", "your skills and autoattacks are elemental magic now", {200, 160, 255}, false},
     {"ICE", "Ice form", "water from puddles / steam comes as ice (K switches)", {200, 240, 255}, false},
+    {"UP", "Stat up", "for a while", {150, 230, 150}, false},  // [U-614]
+    {"DWN", "Stat down", "for a while", {230, 130, 110}, true},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -152,6 +160,11 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     if (k == int(ModKind::SurgeStacks)) v.detail = std::format("{} / 3 — {}", value, v.detail);
     if (k == int(ModKind::Bigger)) v.detail += std::format(" (+{} %)", value);
     if (k == int(ModKind::SourceIce)) v.left_ms = -1;
+    if ((k == int(ModKind::StatUp) || k == int(ModKind::StatDown)) && value >= 0 && value < int(StatKey::Count)) {  // [U-614] which stat
+        std::string n(kStatKeyNames[value]);
+        std::ranges::replace(n, '_', ' ');
+        v.detail = std::format("{} — {}", tr(n), v.detail);
+    }
     if (k == int(ModKind::Cycle)) {
         v.detail = value >= 4 ? tr("READY: the next skill deals +40 %") : std::format("{} / 4 {}", value, tr("elements used"));
         v.left_ms = -1;
@@ -159,7 +172,7 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     return v;
 }
 
-void status_modifiers(std::uint32_t bits, std::vector<ModView>& out) {
+void status_modifiers(std::uint64_t bits, std::vector<ModView>& out) {
     for (int k = 0; k < int(StatusKind::Count); ++k)
         if ((bits >> k) & 1) out.push_back(view(kStatus[k], 0, -1));
 }

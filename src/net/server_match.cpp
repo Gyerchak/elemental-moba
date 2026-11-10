@@ -36,10 +36,10 @@ Loadout bot_loadout(int champ) {
 }  // namespace
 
 namespace {
-std::uint32_t status_bits(const StatusSet& s) {
-    std::uint32_t b = 0;
-    for (int i = 0; i < s.size(); ++i)
-        if (int(s[i].kind) < 32) b |= 1u << int(s[i].kind);
+std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 48 kinds (NetUnit status + status_hi)
+    static_assert(int(StatusKind::Count) <= 48);
+    std::uint64_t b = 0;
+    for (int i = 0; i < s.size(); ++i) b |= std::uint64_t(1) << int(s[i].kind);
     return b;
 }
 }  // namespace
@@ -193,7 +193,7 @@ void Server::send_snapshot(Player& p) {
     std::vector<NetUnit> us;
     std::vector<std::uint32_t> dashers;  // [U-486] units dragged by their own dash right now
     for (const Effect& e : W.fx)
-        if (!e.dead && e.def && e.def->kind == SkillKind::Dash) dashers.push_back(e.owner);
+        if (!e.dead && e.dash) dashers.push_back(e.owner);
     for (const Unit& u : W.units) {
         if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor) continue;
         if (!u.alive && u.team != team && u.kind == UnitKind::Champion) continue;
@@ -220,7 +220,8 @@ void Server::send_snapshot(Player& p) {
         n.res = u.res;  // resource bars are visible for everyone (like mana in LoL)
         n.res_max = u.res_max;
         n.level = std::uint16_t(u.level);
-        n.status = status_bits(u.st);
+        const std::uint64_t sb = status_bits(u.st);
+        n.status = std::uint32_t(sb), n.status_hi = std::uint16_t(sb >> 32);
         n.casting = u.casting ? std::uint8_t(u.cast.slot + 1) : 0;
         for (std::uint8_t k = 1; k < std::size(kMobNames); ++k)
             if (u.name == kMobNames[k]) n.name_id = k;
@@ -631,6 +632,7 @@ void Server::send_snapshot(Player& p) {
     extra(ModKind::AvatarState, me->avatar_until);
     extra(ModKind::MagicStance, me->magic_until, me->magic_sub);
     if (me->source_ice) extra(ModKind::SourceIce, W.now_ms + 1'000'000);
+    for (const Unit::TimedStat& t : me->tstats) extra(t.value > 0 ? ModKind::StatUp : ModKind::StatDown, t.until, int(t.key));  // [U-614]
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
@@ -682,6 +684,9 @@ void Server::send_snapshot(Player& p) {
         for (const Companion& c : W.companions)
             if (c.owner == me->id && !c.revive && !c.carrying) m.companion_coming = 1;
         m.self_heal = me->stats.self_heal, m.heal_shield_power = me->stats.heal_shield_power, m.buff_power = me->stats.buff_power;  // [U-484]
+        m.heal_cut = me->stats.grievous_on_hit, m.regen_cut = me->stats.regen_cut_on_hit;  // [U-612]
+        m.shield_break = me->stats.shield_break, m.shield_break_hit = me->stats.shield_break_on_hit;
+        for (std::size_t k = 0; k < 4; ++k) m.cut_total[k] = std::int32_t(std::min<std::int64_t>(me->stat_cut[k], 2'000'000'000));
     }
     m.uses = champions()[std::size_t(me->champ)].crits ? 1 : 0;
     for (const SkillDef* k : me->skill)

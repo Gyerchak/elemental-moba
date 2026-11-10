@@ -293,6 +293,22 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(ln);
         }
         if (d->tether_ms) L.push_back(trf("Chain {} s: still within {} then = pulled {} + hit again", sec1(d->tether_ms), d->tether_radius, d->pull));
+        if (d->shield_break) L.push_back(trf("Breaks {}% of the target's shields", d->shield_break));  // [U-612]
+        if (d->self_cc != StatusKind::Count && d->self_cc_ms) L.push_back(trf("You get {} for {} s", tr(status_name(int(d->self_cc))), sec1(d->self_cc_ms)));  // [U-614]
+        for (const SkillDef::StatChange& c : d->stat_changes)  // [U-614]
+            if (c.key != StatKey::Count)
+                L.push_back(trf("{} {:+g}{} {} for {} s{}{}", c.how == 1 ? tr("You:") : c.how == 2 ? tr("Steals:") : tr("Target:"), (c.how == 2 ? std::abs(c.value) : c.value) / 100.0,
+                                c.pct ? "%" : "", kStatKeyNames[int(c.key)], sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
+        if (d->zone) L.push_back(tr(d->zone == 1 ? "Your team inside cannot be hit from outside" : "Your team inside takes no damage"));
+        if (d->bush_ms) L.push_back(trf("Grows brush for {} s", sec1(d->bush_ms)));
+        if (d->trap_ms) L.push_back(trf(d->trap_hidden ? "A hidden trap: waits {} s for an enemy" : "A trap: waits {} s for an enemy", sec1(d->trap_ms)));
+        if (d->mark) L.push_back(trf("Marks the target for {} s (mark {})", sec1(d->mark_ms), d->mark));  // [U-622]
+        if (d->mark_use) L.push_back(trf("Uses up mark {}: +{}% damage{}", d->mark_use, d->mark_dmg_pct, d->mark_dash ? tr(", dashes to the marked enemy") : std::string()));
+        if (d->drop_ms)  // [U-599]
+            L.push_back(d->drop_refund_ms ? trf("Stays on the ground {} s; picking it up gives {} s of the cooldown back", sec1(d->drop_ms), d->drop_refund_ms < 0 ? sec1(d->cd_ms) : sec1(d->drop_refund_ms))
+                                          : trf("Stays on the ground {} s", sec1(d->drop_ms)));
+        if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
+            L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : trf("Pulls the target {} toward its middle", d->pull));
         if (d->kind == SkillKind::Transform)
             L.push_back(trf("Form: +{}% attack, +{}% ALL healing received, +{}% speed", d->buff_attack_pct, d->buff_heal_pct, cc_val));
         for (const SkillDef::Learned& l : d->learned)  // [U-468]
@@ -456,7 +472,12 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                         stats.push_back(std::format("INT {}", me.intel / 100));
                 if (me.mres) stats.push_back(std::format("MRES {}%", me.mres / 100));
                 if (me.eva) stats.push_back(std::format("EVA  {}%", me.eva / 100));
-                if (me.hp_regen) stats.push_back(std::format("HP5  +{:.1f}/s", me.hp_regen / 100.0));
+                if (me.hp_regen) stats.push_back(std::format("HPRG {:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
+                // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
+                if (me.heal_cut || me.cut_total[0]) stats.push_back(std::format("GRV {}% {}", me.heal_cut / 100, me.cut_total[0]));
+                if (me.regen_cut || me.cut_total[1]) stats.push_back(std::format("RGC {}% {}", me.regen_cut / 100, me.cut_total[1]));
+                if (me.shield_break || me.cut_total[2]) stats.push_back(std::format("SBK {}% {}", me.shield_break / 100, me.cut_total[2]));
+                if (me.shield_break_hit || me.cut_total[3]) stats.push_back(std::format("SBD {}% {}", me.shield_break_hit / 100, me.cut_total[3]));
             }
         }
         for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), 12); ++k)
@@ -635,6 +656,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                     if (d.resist_fire || d.resist_water || d.resist_air || d.resist_earth) impact = std::format(" — {} {}", tr("prevented"), me.item_impact[i]);
                     else if (d.active == ItemActive::SpiritFlask) impact = std::format(" — {} {} HP", tr("healed"), me.item_impact[i]);
                     else if (d.active != ItemActive::None) impact = std::format(" — {} {}×", tr("used"), me.item_impact[i]);
+                    else if (item_more(d, StatKey::ShieldBreak) || item_more(d, StatKey::ShieldBreakOnHit)) impact = std::format(" — {} {}", tr("shields broken"), me.item_impact[i]);  // [U-612]
+                    else if (item_more(d, StatKey::RegenCutOnHit)) impact = std::format(" — {} {}", tr("regen cut"), me.item_impact[i]);
+                    else if (d.grievous_on_hit || item_more(d, StatKey::GrievousOnHit)) impact = std::format(" — {} {}", tr("healing cut"), me.item_impact[i]);
                 }
                 const std::string t = std::format("{} ({} g){}{}", d.name, d.cost,
                                                   d.active != ItemActive::None ? std::format(" — {} {}", tr("active, key"), i + 1) : "", impact);
@@ -826,7 +850,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             if (!unseen && Grid::in_bounds(cx, cy))
                 for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
         }
-        status_modifiers(u.status, mods);
+        status_modifiers(net::status_mask(u), mods);
         if (!mods.empty()) {
             fill_rect(r_, x, y, w, float(mods.size()) * 14 + 4, {8, 8, 14, 225});
             for (const ModView& m : mods) {

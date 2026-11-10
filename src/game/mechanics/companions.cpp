@@ -53,7 +53,7 @@ void World::step_companions() {
                 u->windup_end_ms = 0;
                 u->st.remove(StatusKind::Channel);
                 for (Effect& f : fx)  // [U-383] a dash in progress ends: the companion carries now
-                    if (f.owner == u->id && f.def && f.def->kind == SkillKind::Dash) f.dead = true;
+                    if (f.owner == u->id && f.dash) f.dead = true;
             } else {  // home
                 u->riding = false;
                 u->x = tx * kSub, u->y = ty * kSub;

@@ -311,8 +311,10 @@ struct NetUnit {
     std::int16_t atk, def, edef, range;  // for the info panel [U-161]
     std::uint8_t cc_kind, emote;         // strongest crowd control now [U-193] (255 = none); emote [U-246]
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
-    std::uint8_t cast_stage, anim_flags, pad9[2];  // [U-486] multicast cast now (0 = first); bit 1 transformed, 2 dashing, 4 hasted
+    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed, 2 dashing, 4 hasted
+    std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
 };
+[[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) { return u.status | std::uint64_t(u.status_hi) << 32; }
 inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
 
 struct NetFx {
@@ -455,6 +457,9 @@ struct NetMe {
     std::int32_t self_heal, heal_shield_power, buff_power;  // [U-484]
     std::int32_t companion_left_ms;                         // [U-508] its 3 min cooldown
     std::uint8_t companion_coming, pad10[3];                // [U-508] it is on its way (the key cancels it)
+    // [U-612] my healing cut / regen cut on hit, shield breaking now / as a debuff (100 = 1 %), and the HP each took away
+    std::int32_t heal_cut, regen_cut, shield_break, shield_break_hit;
+    std::int32_t cut_total[4];  // healing cut, regen cut, shields broken at once, shields lost to the debuff
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

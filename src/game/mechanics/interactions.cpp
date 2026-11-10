@@ -30,14 +30,14 @@ void flood_water(const Grid& g, int sx, int sy, std::vector<std::uint8_t>& mark,
 // a 2nd earthbender pushing a raised boulder [U-27]. Called for every moving effect, every tick.
 void World::effect_interactions(Effect& e, std::size_t i) {
     // [U-508] a dash is the body moving, not a thrown skill: it neither clashes with nor is stopped by skills
-    if (e.def && e.def->kind == SkillKind::Dash) return;
+    if (e.dash) return;
     const Shape me = shape_of(e);
     const Element my = base_element(e.sub);
     for (std::size_t j = 0; j < fx.size() && !e.dead; ++j) {
         if (j == i) continue;
         Effect& o = fx[j];
-        if (o.dead || o.kind == FxKind::Steam || o.kind == FxKind::Auto || o.kind == FxKind::TowerShot) continue;
-        if (o.def && o.def->kind == SkillKind::Dash) continue;
+        if (o.dead || o.kind == FxKind::Steam || o.kind == FxKind::Auto || o.kind == FxKind::TowerShot || o.kind == FxKind::Dropped) continue;  // ([U-599])
+        if (o.dash) continue;
         const Element other = base_element(o.sub);
         const bool o_moving = o.kind == FxKind::Bolt || o.kind == FxKind::Wave;
         const bool o_zone = o.kind == FxKind::Field || o.kind == FxKind::Tornado || o.kind == FxKind::Burst;

@@ -236,7 +236,7 @@ private:
     // [U-258] model sprites: animation state per unit (walking = its walk phase changed lately; attack = it just hit)
     Sprites sprites_;
     struct AnimMem {
-        std::uint32_t seen_status = 0;  // [U-525]
+        std::uint64_t seen_status = 0;  // [U-525] ([U-612] 48 kinds)
         std::uint16_t walk = 0;
         double moved = -10, attacked = -10, died = -10, cast_from = -10;
         bool was_alive = true, was_casting = false;

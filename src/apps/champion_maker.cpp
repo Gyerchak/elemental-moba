@@ -140,7 +140,7 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "None"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "None"};
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -171,6 +171,13 @@ struct Page {
     const char* title;
     std::vector<Field> fields;
 };
+
+// [U-614] a timed stat change as the .champ writes it: "defence -8% 4000 hit x4"
+std::string stat_change_text(const SkillDef::StatChange& c) {
+    if (c.key == StatKey::Count) return "";
+    return std::format("{} {:g}{} {} {}{}", kStatKeyNames[int(c.key)], c.value / 100.0, c.pct ? "%" : "", c.ms, c.how == 1 ? "self" : c.how == 2 ? "steal" : "hit",
+                       c.stacks > 1 ? std::format(" x{}", c.stacks) : "");
+}
 
 const std::vector<Page>& skill_pages() {
     static const std::vector<Page> pages = {
@@ -260,9 +267,27 @@ const std::vector<Page>& skill_pages() {
             SI("dispel", "Dispel", dispel, 0, 2, 1, "1 basic, 2 strong: cleans the caster, strips buffs from enemies hit"),
             SI("tether_ms", "Chain time (ms)", tether_ms, 0, 8000, 50, "A chain holds what it hit; still close when it ends = pulled"),
             SI("tether_radius", "Chain radius", tether_radius, 0, 1500, 10, ""),
-            SI("pull", "Chain pull", pull, 0, 1500, 10, ""),
+            SI("pull", "Pull distance", pull, 0, 1500, 10, "A chain pulls this far when it ends; with 'Pull toward': at once on the hit"),
+            Field{"pull_to", "Pull toward", FT::Enum, 0, 0, 0, "A hit pulls the unit (Pull distance, at the grapple speed)", [](const SkillDef& s) { return int(s.pull_to); }, {"Only a chain", "Me", "The skill's middle"}},
             Field{"cc2", "Chain effect", FT::Enum, 0, 0, 0, "When the chain pulls", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},
             SI("cc2_ms", "Chain effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
+            SI("cc_groups", "Groups (immunity / spell shield / less damage)", cc_groups, 0, 255, 1,
+               "Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all"),
+            Field{"self_cc", "On me when cast", FT::Enum, 0, 0, 0, "A status the caster gets (immunity, spell shield, less damage, haste …)", [](const SkillDef& s) { return int(s.self_cc); }, kCcNames},
+            SI("self_cc_ms", "On me lasts (ms)", self_cc_ms, 0, 20000, 100, ""),
+            SI("self_cc_val", "On me strength", self_cc_val, 0, 100, 1, "Haste / less damage %"),
+            Field{"stat1", "Stat change 1", FT::Text, 0, 0, 0, "stat value[%] ms [hit|self|steal] [xN], e.g. defence -8% 4000 hit x4", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[0]); }},
+            Field{"stat2", "Stat change 2", FT::Text, 0, 0, 0, "e.g. attack_speed -30% 3000 / attack 15 5000 steal / haste 20 4000 self", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[1]); }},
+            Field{"zone", "Zone (Field)", FT::Enum, 0, 0, 0, "Your team inside the field", [](const SkillDef& s) { return int(s.zone); }, {"No", "Cannot be hit from outside", "Takes no damage"}},
+            SI("bush_ms", "Grows brush (ms)", bush_ms, 0, 60000, 500, "Burst / Field: brush grows on the free ground under it for this long"),
+            SI("trap_ms", "Trap waits (ms)", trap_ms, 0, 300000, 1000, "Burst: a trap that goes off when an enemy touches it (after its delay)"),
+            SB("trap_hidden", "Hidden trap", trap_hidden, "Enemies do not see it (true sight in reach does)"),
+            SI("mark", "Puts mark", mark, 0, 255, 1, "A hit puts your mark with this number (0 = none); your other skills can use it up"),
+            SI("mark_ms", "Mark lasts (ms)", mark_ms, 0, 20000, 250, ""),
+            SI("mark_use", "Uses mark", mark_use, 0, 255, 1, "A hit on a unit with your mark of this number takes it away for more damage"),
+            SI("mark_dmg_pct", "Marked: + damage %", mark_dmg_pct, 0, 500, 5, ""),
+            SB("mark_dash", "Dash to the marked", mark_dash, "This skill (or its dash cast) dashes to the nearest enemy with your mark"),
+            SI("shield_break", "Breaks shields %", shield_break, 0, 100, 5, "League rules: a hit destroys this % of the target's shields at once (the effect ShieldBreak lowers new ones)"),
         }},
         {"Projectile", {
             SB("pierce", "Flies through", pierce, "Goes on after a hit"),
@@ -277,6 +302,12 @@ const std::vector<Page>& skill_pages() {
             SB("teleport", "Real teleport", teleport, "Blink: a teleport instead of a very fast dash"),
             SI("control", "Mouse control", control, 0, 2, 1, "While the key is held: 1 steer the projectile, 2 draw a wall"),
             SI("steer_turn", "Steering speed", steer_turn, 0, 8000, 100, ""),
+            SI("drop_ms", "Stays on the ground (ms)", drop_ms, 0, 60000, 250, "It leaves a thing where it ends (like an axe) for this long"),
+            SI("drop_radius", "Thing's size", drop_radius, 8, 300, 2, "The radius of the thing on the ground"),
+            SB("drop_solid", "Thing blocks the way", drop_solid, "Nobody walks through it (else it is a small stone everybody passes)"),
+            Field{"drop_pick", "Who picks it up", FT::Mask, 0, 0, 0, "By walking over it (enemies only remove it); my collecting skills", [](const SkillDef& s) { return int(s.drop_pick); }, {"Me", "Allies", "Enemies", "Skills"}, {}, false},
+            SI("drop_refund_ms", "Picked up: cooldown back (ms)", drop_refund_ms, -1, 60000, 250, "When I take it: this much of the cooldown back (-1 = all)"),
+            SB("collects", "Collects my things", collects, "This skill's hitbox picks up the things my skills left on the ground"),
         }},
         {"Terrain & resources", {
             Field{"needs", "Relies on", FT::Mask, 0, 0, 0, "All marked things must be near the caster, or it cannot be cast", [](const SkillDef& s) { return int(s.needs); }, kNeeds},

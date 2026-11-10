@@ -251,6 +251,11 @@ struct Unit {
     std::int32_t pend_ms = 0, pend_val = 0;
     std::uint32_t pend_src = 0;
     std::uint8_t pend_sub = 0;
+    // [U-614] stat changes for a time (debuffs, shred, buffs, stolen stats): flat ones join step 2, % ones step 3 of the stat
+    // order (recompute_stats); units without recompute (minions, monsters) get `applied` added at once and taken back after
+    struct TimedStat { StatKey key; std::int32_t value; bool pct; std::uint8_t stacks; std::int64_t until; std::uint32_t source; std::int32_t applied; };
+    std::vector<TimedStat> tstats;
+    Dir flee{0, 0};                 // [U-606] feared / panicking: the way it runs (chosen when it starts; 0, 0 = not running)
     std::int64_t sleep_at = 0;      // [U-524] drowsy until then
     std::int32_t sleep_ms = 0, sleep_val = 0;
     std::uint32_t sleep_src = 0;
@@ -309,6 +314,7 @@ struct Unit {
     std::uint32_t ks_hit_by = 0;
     std::int64_t ks_hit_ms = -1;
     std::array<std::int64_t, kItemSlots> item_impact{};  // [U-209] what each item's effect did this game
+    std::array<std::int64_t, 4> stat_cut{}, cut_acc{};   // [U-612] HP my healing cut / regen cut / shield breaking (now / debuff) took away (+ hundredths not yet counted)
     std::vector<TakenHit> taken;   // [U-262] champions: hits taken in the last 30 s
     std::int64_t burn_acc = 0;     // [U-254] burn damage gathered since the last burn hit (hundredths)
     std::uint32_t burn_src = 0;
@@ -364,7 +370,8 @@ struct Unit {
     [[nodiscard]] bool flying() const { return st.has(StatusKind::Flying); }
 };
 
-enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam };
+enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
+                                   Dropped };  // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
 
 struct Effect {
     std::uint32_t id = 0;
@@ -402,6 +409,9 @@ struct Effect {
     std::int32_t light = 0;
     std::int64_t light_until = 0;
     bool dead = false;
+    bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
+    bool trap = false;              // [U-614] a trap still waiting for an enemy
+    bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -566,6 +576,7 @@ enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, Count };
 inline constexpr const char* kRuleSetNames[] = {"All systems", "LoL-like only", "Dota-like only"};
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
 [[nodiscard]] constexpr bool denies_allowed(std::uint8_t r) { return r != std::uint8_t(RuleSet::LeagueLike); }  // LoL has no denies
+[[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike); }  // [U-612] the League-only mechanics
 // [U-454] game modes: how the champions are chosen (maps and systems are separate choices)
 enum class GameMode : std::uint8_t { Classic, BlindPick, AllRandom, Count };
 inline constexpr const char* kGameModeNames[] = {"Classic", "Blind Pick", "All Random"};
@@ -661,6 +672,17 @@ public:
     void animate_hitbox(Effect& e);  // [U-510] SkillDef::keys
     void start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32_t speed);  // [U-524] sub, units per s
     bool step_pull(Unit& u);                                                              // true while it flies
+    // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
+    void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
+    void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
+    [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
+    // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
+    void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);
+    void step_timed_stats(Unit& u);
+    [[nodiscard]] bool zone_protects(const Unit* src, const Unit& dst) const;  // [U-614] Field zones (SkillDef zone)
+    void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units
+    void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
+    void pick_up(Effect& e, Unit& by);                     // [U-599]
     bool pin_to_wall(const Effect& e, Unit& o);                                           // [U-524]
     void grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y);              // [U-524] x, y in units
     [[nodiscard]] bool rock_source_at(std::int32_t x, std::int32_t y) const;  // a puddle is used up, an ice wall melts a bit
@@ -697,6 +719,7 @@ public:
     std::vector<HitEvent> hits;            // last 1 s of damage [X-103]
     std::uint8_t hit_flags_ = 0;
     std::uint8_t dmg_type_ = 0;              // [U-492] for the next deal_damage: 0 normal, 1 true, 2 absolute
+    std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
     std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage           // flags for the next HitEvent (set around deal_damage)
     DmgTag dmg_tag_{};                     // [U-254] source of the next hit (set around deal_damage; Other = guess)
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
@@ -821,11 +844,22 @@ public:
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
     bool lol_crit(const Unit& u, std::int32_t& dmg);
     void lol_on_hit(Unit& u, Unit& target, bool physical);
-    bool lol_fear_step(Unit& u);
+    void lol_charm_step(Unit& u, std::int32_t speed);  // [U-605]
+    bool driven_step(Unit& u);                          // [U-604][U-606] taunt, fear, panic (charm: League) — movement.cpp
     void lol_step_sleep(Unit& u);  // [U-524]
     [[nodiscard]] bool lol_silenced(const Unit& u) const;
     static void lol_modified_power(Stats& s, const ChampionDef& c);  // [U-482] skill / magic power → ability power
-    [[nodiscard]] std::int64_t lol_healing(const Unit& u, std::int64_t hundredths) const;
+    std::int64_t lol_healing(const Unit& u, std::int64_t hundredths, bool regen = false);  // [U-612] regen: the regen cut, else the healing cut
+    void lol_break_shields(Unit* src, Unit& dst);                       // [U-612] shield breaking on a hit
+    void lol_credit_cut(Unit& src, int what, std::int64_t hundredths);  // [U-612] 0 healing cut, 1 regen cut, 2 shields broken, 3 by the debuff
+    // [U-209][U-612] what an item stat did, credited to the items that give it, split by value_of(item)
+    template <class F> void credit_items(Unit& u, std::int64_t amount, F&& value_of) {
+        std::int64_t total = 0;
+        for (std::int16_t it : u.items) total += it >= 0 ? value_of(kItems[std::size_t(it)]) : 0;
+        if (amount > 0 && total > 0)
+            for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+                if (u.items[sl] >= 0) u.item_impact[sl] += amount * value_of(kItems[std::size_t(u.items[sl])]) / total;
+    }
     // [U-484] what a GIVER adds: heal & shield power, self-healing, buff power (from = nullptr: no giver, e.g. regen)
     [[nodiscard]] std::int64_t lol_given_heal(const Unit* from, const Unit& to, std::int64_t hundredths) const;
     [[nodiscard]] std::int32_t lol_given_shield(const Unit* from, std::int32_t hundredths) const;

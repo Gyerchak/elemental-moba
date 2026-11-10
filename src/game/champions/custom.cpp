@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <charconv>
 #include <optional>
+#include <span>
 #include "core/numbers.hpp"
 #include <cmath>
 #include <deque>
@@ -37,7 +38,8 @@ constexpr std::string_view kZones[] = {"Auto", "Centre", "Edge", "Tip", "Band"};
 constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "EarthArmor",
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
-                                          "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "None"};
+                                          "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "None"};
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
@@ -52,7 +54,9 @@ int enum_of(const std::string_view (&names)[N], std::string_view v) {
         if (names[i] == v) return int(i);
     return -1;
 }
-int status_index(std::string_view v) { return v == "ChiBlock" ? int(StatusKind::Mute) : enum_of(kStatuses, v); }  // [U-474]
+int status_index(std::string_view v) {  // [U-474] ChiBlock = Mute; [U-606] Panic = Terrify
+    return v == "ChiBlock" ? int(StatusKind::Mute) : v == "Panic" ? int(StatusKind::Terrify) : enum_of(kStatuses, v);
+}
 std::string_view keep(const std::string& s) {  // string_view fields need a stable copy
     auto it = std::ranges::find(g_strings, s);
     if (it == g_strings.end()) g_strings.push_back(s.substr(0, 400)), it = std::prev(g_strings.end());
@@ -152,7 +156,53 @@ const std::vector<SkillDef>& skill_templates() {
         });
         add("@charm", "The target walks to you", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 850, s.width = 80, s.speed = 1'500, s.cc = StatusKind::Charm, s.cc_ms = 1'400, s.arcane = true; });
         add("@taunt", "The enemies around you walk to you and attack you", [](SkillDef& s) { s.kind = SkillKind::Burst, s.range = 0, s.radius = 280, s.cc = StatusKind::Taunt, s.cc_ms = 1'500; });
-        add("@terrify", "The target runs around in panic", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 800, s.width = 90, s.speed = 1'400, s.cc = StatusKind::Terrify, s.cc_ms = 1'300, s.arcane = true; });
+        add("@terrify", "Panic: the target runs away in a zig-zag", [](SkillDef& s) { s.kind = SkillKind::Bolt, s.range = 800, s.width = 90, s.speed = 1'400, s.cc = StatusKind::Terrify, s.cc_ms = 1'300, s.arcane = true; });
+        add("@pull_in", "A blast that draws the enemies in it to its middle", [](SkillDef& s) {  // [U-600]
+            s.kind = SkillKind::Burst, s.range = 700, s.radius = 280, s.delay_ms = 500, s.pull_to = 2, s.pull = 240, s.grapple_speed = 1'400;
+        });
+        add("@hook", "A projectile that pulls the first enemy it hits toward you", [](SkillDef& s) {  // [U-600]
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'800, s.pull_to = 1, s.pull = 900, s.grapple_speed = 1'800;
+        });
+        add("@axe", "Thrown to a point, it stays on the ground; walk over it to get most of the cooldown back", [](SkillDef& s) {  // [U-599]
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 90, s.speed = 1'600, s.pierce = true, s.cd_ms = 9'000, s.drop_ms = 7'000,
+            s.drop_refund_ms = 6'000, s.drop_radius = 45;
+        });
+        add("@stone_drop", "A rock that lands at a point and blocks the way for 4 s", [](SkillDef& s) {  // [U-599]
+            s.kind = SkillKind::Bolt, s.sub = SubElement::Earth, s.range = 800, s.width = 90, s.speed = 1'400, s.pierce = true, s.drop_ms = 4'000,
+            s.drop_radius = 60, s.drop_solid = true, s.drop_pick = 0;
+        });
+        add("@mark_and_dash", "Cast 1 marks the enemy it hits; cast 2 dashes to the marked enemy for +50 % damage", [](SkillDef& s) {  // [U-622]
+            s.kind = SkillKind::Bolt, s.range = 1'100, s.width = 70, s.speed = 1'800, s.casts = 2, s.recast_ms = 3'000, s.mark = 1, s.mark_use = 1,
+            s.mark_ms = 3'000, s.mark_dmg_pct = 50, s.mark_dash = true;
+            s.stages[0] = {.kind = SkillKind::Bolt};
+            s.stages[1] = {.kind = SkillKind::Dash, .range = 1'300, .width = 100};
+        });
+        add("@shred", "A strike that lowers the target's defence by 8 % for 4 s, up to 4 times", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 350, s.width = 120, s.melee = true;
+            s.stat_changes[0] = {.key = StatKey::Defence, .value = -800, .pct = true, .stacks = 4, .ms = 4'000};
+        });
+        add("@siphon", "Steals 15 attack from the target for 5 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 700, s.width = 80, s.speed = 1'700;
+            s.stat_changes[0] = {.key = StatKey::Attack, .value = 1'500, .how = 2, .ms = 5'000};
+        });
+        add("@exhaust_bolt", "The target attacks 30 % slower and its cooldowns run 20 % slower for 3 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 800, s.width = 80, s.speed = 1'600, s.arcane = true;
+            s.stat_changes[0] = {.key = StatKey::AttackSpeed, .value = -3'000, .pct = true, .ms = 3'000};
+            s.stat_changes[1] = {.key = StatKey::Haste, .value = -2'000, .ms = 3'000};
+        });
+        add("@trap", "A hidden trap: the first enemy that steps on it is rooted and hurt (it waits 60 s)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 500, s.radius = 90, s.delay_ms = 0, s.cc = StatusKind::Root, s.cc_ms = 1'500, s.trap_ms = 60'000,
+            s.trap_hidden = true, s.cd_ms = 12'000;
+        });
+        add("@shelter", "A mist on the ground: your team inside cannot be hit from outside for 4 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Field, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 0, s.radius = 380, s.dur_ms = 4'000, s.zone = 1, s.cd_ms = 22'000;
+        });
+        add("@grove", "Grows brush where you aim for 12 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.sub = SubElement::Wood, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 700, s.radius = 200, s.delay_ms = 250, s.bush_ms = 12'000;
+        });
+        add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -623,6 +673,80 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "twist_in") ok = num(sk.twist_in, 0, 400);
             else if (f == "pin_ms") ok = num(sk.pin_ms, 0, 8'000);
             else if (f == "cc_sweet_only") ok = num(sk.cc_sweet_only, 0, 1);  // [U-539]
+            else if (f == "shield_break") ok = num(sk.shield_break, 0, 100);    // [U-612]
+            else if (f == "pull_to") ok = num(sk.pull_to, 0, 2);                // [U-600]
+            else if (f == "drop_ms") ok = num(sk.drop_ms, 0, 120'000);          // [U-599] things left on the ground
+            else if (f == "drop_refund_ms") ok = num(sk.drop_refund_ms, -1, 600'000);
+            else if (f == "drop_radius") ok = num(sk.drop_radius, 8, 400);
+            else if (f == "drop_pick") ok = num(sk.drop_pick, 0, 15);
+            else if (f == "mark") ok = num(sk.mark, 0, 255);                    // [U-622]
+            else if (f == "mark_use") ok = num(sk.mark_use, 0, 255);
+            else if (f == "mark_ms") ok = num(sk.mark_ms, 0, 60'000);
+            else if (f == "mark_dmg_pct") ok = num(sk.mark_dmg_pct, 0, 1'000);
+            else if (f == "mark_dash") { std::int32_t b = 0; ok = num(b, 0, 1); sk.mark_dash = b != 0; }
+            else if (f == "self_cc") {  // [U-614]
+                const int e2 = status_index(v);
+                if (e2 < 0) return std::format("line {}: unknown status '{}'", n, v);
+                sk.self_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "stat1" || f == "stat2") {  // [U-614] w.stat1 = defence -20% 4000 [hit|self|steal] [x3]
+                SkillDef::StatChange& c = sk.stat_changes[std::size_t(f[4] - '1')];
+                std::istringstream ws{std::string(v)};
+                std::string stat, val, word;
+                std::int32_t ms = 0;
+                if (!(ws >> stat >> val >> ms)) return std::format("line {}: write stat value[%] ms [hit|self|steal] [xN]", n);
+                c = {};
+                for (int i = 0; i < int(StatKey::Count); ++i)
+                    if (stat == kStatKeyNames[i]) c.key = StatKey(i);
+                if (c.key == StatKey::Count) return std::format("line {}: unknown stat '{}'", n, stat);
+                c.pct = !val.empty() && val.back() == '%';
+                const std::optional<NumExpr> e = parse_num_expr(c.pct ? val.substr(0, val.size() - 1) : val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                c.value = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));
+                c.ms = std::clamp(ms, 0, 120'000);
+                while (ws >> word)
+                    if (word == "hit") c.how = 0;
+                    else if (word == "self") c.how = 1;
+                    else if (word == "steal") c.how = 2;
+                    else if (word.size() > 1 && word[0] == 'x') c.stacks = std::uint8_t(std::clamp(std::atoi(word.c_str() + 1), 1, 50));
+                    else return std::format("line {}: unknown word '{}' (hit, self, steal, xN)", n, word);
+            }
+            else if (f == "self_cc_ms") ok = num(sk.self_cc_ms, 0, 60'000);
+            else if (f == "refund_ms") {  // [U-614] older key: the same as the cooldown reset of [U-621] (−1 = all of it)
+                std::int32_t ms = 0;
+                ok = num(ms, -1, 600'000);
+                if (ok) sk.cd_reset_pct = std::int16_t(ms < 0 ? 100 : 0), sk.cd_reset_ms = std::max(0, ms), sk.cd_reset_if = sk.cd_reset_if ? sk.cd_reset_if : 1;
+            } else if (f == "refund_on") {  // … 0 an enemy hit, 1 a champion hit, 2 a kill
+                int on = 0;
+                ok = num(on, 0, 2);
+                if (ok) sk.cd_reset_if = std::uint8_t(on + 1);
+            }
+            else if (f == "zone") ok = num(sk.zone, 0, 2);
+            else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
+            else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
+            else if (f == "trap_hidden") { std::int32_t b = 0; ok = num(b, 0, 1); sk.trap_hidden = b != 0; }
+            else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
+            else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
+                std::istringstream ws{std::string(v)};
+                std::string word;
+                sk.cc_groups = 0;
+                while (ws >> word) {
+                    int bit = -1;
+                    for (const auto& list : {std::span<const char* const>(kCcGroupNames), std::span<const char* const>(kSpellGroupNames),
+                                             std::span<const char* const>(kDrGroupNames)})
+                        for (std::size_t i = 0; i < list.size(); ++i)
+                            if (word == list[i]) bit = int(i);
+                    if (bit >= 0) sk.cc_groups |= std::uint16_t(1u << bit);
+                    else if (std::all_of(word.begin(), word.end(), [](char c) { return c >= '0' && c <= '9'; }) && word.size() < 6)
+                        sk.cc_groups |= std::uint16_t(std::stoi(word));
+                    else return std::format("line {}: unknown group '{}'", n, word);
+                }
+            }
+            else if (f == "drop_solid" || f == "collects") {
+                std::int32_t b = 0;
+                ok = num(b, 0, 1);
+                (f == "drop_solid" ? sk.drop_solid : sk.collects) = b != 0;
+            }
             else if (f == "heat") ok = num(sk.heat, 0, 9);                // [U-523]
             else if (f == "sweet_heat") ok = num(sk.sweet_heat, 0, 9);
             else if (f == "burrow") { std::int32_t b = 0; ok = num(b, 0, 1); sk.burrow = b != 0; }  // [U-50]

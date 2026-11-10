@@ -25,9 +25,10 @@ struct StatMod {
     std::int32_t value = 0;
     bool pct = false;
 };
-inline void apply_mod(Stats& s, const StatMod& m) {
+// [U-624] a "+x %" joins `pcts` (applied once, after every flat bonus: apply_pcts)
+inline void apply_mod(Stats& s, StatPcts& pcts, const StatMod& m) {
     if (m.key == StatKey::Count || !m.value) return;
-    if (m.pct) add_stat_pct(s, m.key, m.value);
+    if (m.pct) pcts[std::size_t(m.key)] += m.value;
     else add_stat(s, m.key, m.value);
 }
 
@@ -292,8 +293,8 @@ void for_each_mod(const Loadout& l, F&& f) {
 }
 
 // All stat bonuses of a loadout.
-inline void apply_loadout(Stats& s, const Loadout& l) {
-    for_each_mod(l, [&](ModSource, const StatMod& m) { apply_mod(s, m); });
+inline void apply_loadout(Stats& s, StatPcts& pcts, const Loadout& l) {
+    for_each_mod(l, [&](ModSource, const StatMod& m) { apply_mod(s, pcts, m); });
 }
 
 [[nodiscard]] inline bool has_keystone(const Loadout& l, KeystoneId k) {

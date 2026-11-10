@@ -17,7 +17,7 @@ std::int64_t per_tick(std::int64_t per_s, std::uint64_t tick, std::uint32_t hz) 
 void World::regen(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
     const std::int32_t max_hp = u.stats.health.total();
-    std::int64_t hp_rate = 600 + u.level * 60 + u.stats.hp_regen;  // hundredths / s [X-11]; [U-476] + HP regen (Strength, items)
+    std::int64_t hp_rate = u.stats.hp_regen;  // hundredths / s: base [X-11] + Strength, items … [U-476][U-613] (recompute_stats)
     const auto [fx_, fy_] = fountain(u.team);
     if (dist2(u.ux(), u.uy(), fx_, fy_) < 700LL * 700) hp_rate += max_hp / 8;  // fountain [X-12]
     if (u.flask_until > now_ms) {  // [U-81] intense flat heal; [U-209] counted on the flask
@@ -26,7 +26,7 @@ void World::regen(Unit& u) {
             if (u.items[sl] >= 0 && kItems[std::size_t(u.items[sl])].active == ItemActive::SpiritFlask && tick % cfg.tick_hz == 0)
                 u.item_impact[sl] += 30;  // 30 HP per second
     }
-    if (!u.st.has(StatusKind::Frozen) || u.untargetable_until <= now_ms) u.hp = std::min<std::int64_t>(max_hp, u.hp + lol_healing(u, per_tick(hp_rate, tick, cfg.tick_hz)));  // [U-481] regen is healing too
+    if (!u.st.has(StatusKind::Frozen) || u.untargetable_until <= now_ms) u.hp = std::min<std::int64_t>(max_hp, u.hp + lol_healing(u, per_tick(hp_rate, tick, cfg.tick_hz), true));  // [U-481] regen is healing too ([U-612] its own cut)
     // [U-81] revive: 5 × 5 % max HP, one per second
     if (u.flask_revive > 0 && now_ms >= u.flask_next_ms) {
         heal(u, max_hp * 5 / 100, &u);  // (the flask's revive: my item heals me)

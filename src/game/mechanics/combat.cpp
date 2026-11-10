@@ -19,8 +19,8 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
                      std::int32_t value, SubElement sub, int rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
-    if (dst.st.has(StatusKind::DebuffImmune) && (is_cc(k) || k == StatusKind::Burn || k == StatusKind::Grievous || k == StatusKind::Wet))
-        return;  // [U-476] debuff immunity
+    if (dst.st.immune_to(cc_group(k))) return;  // [U-476] debuff immunity ([U-614] or only to some groups)
+    if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow) return;
@@ -71,9 +71,7 @@ void World::step_tethers() {
         if (t.until_ms > now_ms) return false;
         Unit* d = find(t.dst);
         if (d && d->alive && dist2(d->ux(), d->uy(), t.ax, t.ay) <= std::int64_t(t.radius) * t.radius) {
-            const std::int32_t far = std::int32_t(isqrt(dist2(d->ux(), d->uy(), t.ax, t.ay)));
-            if (far > 0 && t.pull > 0)  // a push away from the mirrored point = a pull to the anchor
-                knock(*d, 2 * d->ux() - t.ax, 2 * d->uy() - t.ay, std::min(far, t.pull), t.src);
+            pull_toward(*d, t.ax, t.ay, t.pull, 0, t.def ? t.def->grapple_speed : 1'600, t.src);  // [U-600]
             if (Unit* s = find(t.src); s && t.dmg > 0) deal_damage(s, *d, t.dmg, t.sub, t.physical, false);
             if (t.def && t.def->cc2 != StatusKind::Count && d->alive)
                 if (const Unit* s = find(t.src)) apply_cc(s->stats, t.src, *d, t.def->cc2, t.def->cc2_ms, 0, t.def->sub);
@@ -84,10 +82,10 @@ void World::step_tethers() {
 
 void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist, std::uint32_t src_id) {
     if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
-    if (dst.st.has(StatusKind::DebuffImmune) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
     interrupt(dst, kIntKnock);  // [U-337] displacement
     for (Effect& f : fx)  // [U-508] thrown out of a dash: it ends (else the dash pulled the unit back onto its line)
-        if (f.owner == dst.id && f.def && f.def->kind == SkillKind::Dash) f.dead = true;
+        if (f.owner == dst.id && f.dash) f.dead = true;
     const Dir d = dir_of(std::int64_t(dst.ux()) - from_x, std::int64_t(dst.uy()) - from_y);
     std::int32_t moved = 0;
     for (; moved < dist; moved += 8) {
@@ -99,6 +97,10 @@ void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int3
     // [U-368] a displacement is crowd control too: it holds the unit (distance / knock speed); tenacity does not shorten it
     const std::int32_t ms = std::max<std::int32_t>(100, std::max(moved, 8) * 1000 / kKnockSpeed);
     dst.st.add(StatusKind::Stun, now_ms + ms, 0, src_id);
+    note_displaced(dst, src_id, ms);
+}
+
+void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
     if (dst.kind == UnitKind::Champion) {
         const Unit* src = find(src_id);
         TakenHit h{now_ms, src_id, dmg_tag_, 0, 0, 0, false};
@@ -114,17 +116,19 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
                         const Stats* src_stats) {
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
     if (dst.is_structure() && !vulnerable(dst)) return;
+    if (zone_protects(src, dst)) return;  // [U-614]
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
-    if (dmg_type_ >= 1) {  // [U-492] TRUE / ABSOLUTE: no defensive stat counts
+    if (dmg_type_ >= 1) {  // [U-492] TRUE / ABSOLUTE: no defensive stat counts ([U-614] true damage still meets damage reduction)
+        if (dmg_type_ == 1) dmg = reduce_damage(src, dst, dmg, physical, is_auto);
         apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
         return;
     }
     if (physical) {  // [X-15] same formula with defence; no physical lethality [U-40]
         std::int64_t def = dst.stats.defence.total();
-        if (dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        dmg = dmg * 10'000 / (10'000 + std::max<std::int64_t>(0, def));
+        if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+        dmg = mitigate(dmg, def);  // [U-624] a shredded (negative) defence: more damage
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
         last_pre_pen_ = std::int32_t(dmg);  // (no physical penetration)
     } else {
@@ -141,19 +145,39 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         // [U-209] credit the prevented damage to the resist items, split by their resist value
         if (before > dmg && dst.kind == UnitKind::Champion) {
             const Element el = base_element(sub);
-            auto resist_of = [&](const ItemDef& d) {
+            credit_items(dst, before - dmg, [el](const ItemDef& d) -> std::int64_t {
                 return el == Element::Fire ? d.resist_fire : el == Element::Water ? d.resist_water
                      : el == Element::Air  ? d.resist_air  : el == Element::Earth ? d.resist_earth : 0;
-            };
-            std::int32_t total = 0;
-            for (std::int16_t it : dst.items) total += it >= 0 ? resist_of(kItems[std::size_t(it)]) : 0;
-            if (total > 0)
-                for (std::size_t sl = 0; sl < dst.items.size(); ++sl)
-                    if (dst.items[sl] >= 0)
-                        dst.item_impact[sl] += (before - dmg) * resist_of(kItems[std::size_t(dst.items[sl])]) / total;
+            });
         }
     }
+    dmg = reduce_damage(src, dst, dmg, physical, is_auto);  // [U-614]
     apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
+}
+
+// [U-614] zones (Field skills with `zone`): my team inside cannot be hit from outside (1) / at all (2)
+bool World::zone_protects(const Unit* src, const Unit& dst) const {
+    for (const Effect& e : fx)
+        if (!e.dead && e.kind == FxKind::Field && e.def && e.def->zone && e.team == dst.team &&
+            dist2(dst.ux(), dst.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius &&
+            (e.def->zone == 2 || (src && dist2(src->ux(), src->uy(), e.ux(), e.uy()) > std::int64_t(e.radius) * e.radius)))
+            return true;
+    return false;
+}
+
+// [U-614] damage reduction statuses: each one whose sources match takes its % of what is left (they multiply)
+std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const {
+    const std::uint16_t who = !src ? 0 : src->kind == UnitKind::Champion ? kDrChampion : src->kind == UnitKind::Minion ? kDrMinion
+                            : (src->kind == UnitKind::Monster || src->kind == UnitKind::Boss) ? kDrMonster : kDrStructure;
+    const std::uint16_t hit = is_auto ? kDrAuto : kDrSkill, type = physical ? kDrPhysical : kDrMagic;
+    for (int i = 0; i < dst.st.size(); ++i)
+        if (dst.st[i].kind == StatusKind::DamageReduction) {
+            const std::uint16_t g = std::uint16_t(dst.st[i].value >> 8);
+            auto fits = [&](std::uint16_t group, std::uint16_t mine) { return (g & group) == 0 || (g & mine) != 0; };
+            if (fits(kDrChampion | kDrMinion | kDrMonster | kDrStructure, who) && fits(kDrAuto | kDrSkill, hit) && fits(kDrPhysical | kDrMagic, type))
+                dmg = dmg * (100 - (dst.st[i].value & 0xff)) / 100;
+        }
+    return dmg;
 }
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {
@@ -171,6 +195,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         dry(dst);
         dst.dried_ms = now_ms;  // [U-344] this same hit cannot set it on fire
     }
+    if (dmg_tag_.from != DmgFrom::Burn) lol_break_shields(src, dst);  // [U-612] before the shields soak it
     const std::int32_t before_shield = hund;
     hund = dst.st.soak(hund);
     // [U-254][U-262] what dealt it: set by the caller, else guessed from the source
@@ -292,7 +317,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
 void World::update_attack(Unit& u) {
     Unit* t = find(u.order.target);
     if (!t || !t->alive || !targetable(*t) || (u.team != Team::Neutral && !visible_to(u.team, *t)) ||
-        (t->is_structure() && !vulnerable(*t))) {
+        (t->is_structure() && !vulnerable(*t)) || zone_protects(&u, *t)) {  // ([U-614] a zone: not from outside)
         u.order = {};
         u.windup_end_ms = 0;
         return;
@@ -562,6 +587,9 @@ void World::on_kill(Unit* killer, Unit& dead) {
     dead.casting = false;
     // [U-508] the body keeps no shields, burns, hastes … (they were drawn on it), a channel dies with its channeller
     dead.st.clear();
+    for (const Unit::TimedStat& t : dead.tstats)  // [U-614] (champions: recompute_stats when they come back)
+        if (dead.kind != UnitKind::Champion) add_stat(dead.stats, t.key, -t.applied);
+    dead.tstats.clear();
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
     dead.burn_acc = 0;
     dead.windup_end_ms = 0;

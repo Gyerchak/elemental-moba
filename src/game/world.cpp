@@ -140,6 +140,7 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
         case FxKind::Tornado:
         case FxKind::Heal:
         case FxKind::Steam:
+        case FxKind::Dropped:  // [U-599]
             return fluid_blob(ux, uy, radius, flow, seed, t);
         case FxKind::Wave: {  // wide front, across the direction of travel
             const Dir side{-dir.y, dir.x};
@@ -317,6 +318,12 @@ bool World::visible_to(Team t, const Unit& u) const {
 bool World::visible_to(Team t, const Effect& e) const {
     if (e.team == t) return true;
     if (t == Team::Neutral) return false;
+    if (e.trap && e.def && e.def->trap_hidden) {  // [U-614] a hidden trap: only true sight in reach shows it
+        for (const Unit& u : units)
+            if (u.alive && u.team == t && u.stats.true_sight > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= std::int64_t(u.stats.true_sight) * u.stats.true_sight)
+                return true;
+        return false;
+    }
     const Shape s = shape_of(e);
     for (int i = 0; i < s.n; ++i)
         if (vision[std::size_t(t)].at_units(s.c[i].x, s.c[i].y)) return true;  // [U-141] normal vision
@@ -553,6 +560,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
+    if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
                         has_passive(caster, PassiveId::WindSense);
@@ -600,14 +608,24 @@ std::string_view World::nothing_to_act_on(const Unit& u, const SkillDef& d, std:
     }
 }
 
+// [U-624] THE ORDER OF EVERY STAT (ENGINE-EXTRAS [X-287]):
+//   1 base + growth per level (the knives stance cuts the base attack here)
+//   2 every FLAT bonus: items, the neutral item, passives, learned skills, talents, the loadout, Dota attributes,
+//     LoL-modified power, timed stat changes [U-614]
+//   3 every "+x %" (items, the neutral item, the loadout, learned skills, talents) summed per stat, applied ONCE on the
+//     value after step 2 (apply_pcts)
+//   4 timed things on top: Lotus cast speed, temporary size, a Transform form (+% of the BASE attack)
+// Statuses (slows, hastes …), penetration, defence, crits, shields and healing come later, when they are used.
 void World::recompute_stats(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
     const ChampionDef& d = champions()[std::size_t(u.champ)];
     const std::int64_t gl = growth_levels(std::uint32_t(u.level), cfg.soft_cap);  // [X-45]
     const std::int32_t old_max = u.stats.health.total();
     Stats s;
+    StatPcts pcts{};  // [U-624] step 3
     s.health.base = std::int32_t(d.hp + d.hp_lvl * gl / 100);
     s.attack.base = std::int32_t(d.attack + d.attack_lvl * gl / 100);
+    if (d.stance && u.stance_b) s.attack.base = s.attack.base * 80 / 100;  // [U-72] knives stance: weaker hits ([U-624] before any % bonus)
     s.elemental_power.base = std::int32_t(d.ep_lvl * gl / 100);
     s.defence.base = std::int32_t(d.def + d.def_lvl * gl / 100);
     s.elemental_defence.base = std::int32_t(d.edef + d.edef_lvl * gl / 100);
@@ -617,44 +635,47 @@ void World::recompute_stats(Unit& u) {
     s.turn_rate.base = 400;  // [U-74][X-88] 4 turns / s: faster than Dota, not instant like LoL
     s.range = d.range;
     s.resource = d.resource;
+    const std::int32_t base_regen = 600 + u.level * 60;  // [X-11] hundredths / s
+    s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
     for (std::int16_t it : u.items)
         if (it >= 0) {
             add_item(s, kItems[std::size_t(it)]);
+            item_pct_bonuses(pcts, kItems[std::size_t(it)]);
             if (kItems[std::size_t(it)].ghost) u.collide &= std::uint8_t(~kCollUnit);  // [U-367]
         }
+    if (feature(kFeatNeutralItems) && u.neutral >= 0) {  // [U-478] ([U-624] with the other items: its flat part used to miss every %)
+        add_item(s, kNeutralItems[std::size_t(u.neutral)].item);
+        item_pct_bonuses(pcts, kNeutralItems[std::size_t(u.neutral)].item);
+    }
     if (has_passive(u, PassiveId::MistForm)) u.collide &= std::uint8_t(~kCollUnit);
     if (has_passive(u, PassiveId::Rooted)) s.tenacity += 2'000;
     if (has_passive(u, PassiveId::MetalSkin)) s.defence.bonus += 1'500;
     if (has_passive(u, PassiveId::LightFeet)) s.move_speed.bonus += 1'500;
     for (std::size_t sl = 0; sl < u.skill.size() && !u.st.has(StatusKind::Break); ++sl)  // [U-468] learned skills' own passives ([U-476] not under Break)
         if (const SkillDef* k = u.skill[sl]; k && (sl == 0 || u.ab[sl].rank > 0))
-            for (const SkillDef::Learned& l : k->learned)
-                if (l.key != StatKey::Count && !l.pct) add_stat(s, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1));
-    apply_loadout(s, u.loadout);                                   // [U-177] runes + specialisation
-    dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
-    lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
-    // [U-482] "+x %" bonuses LAST (of the stat after every flat bonus): items, the neutral item, learned skills, talents
-    for (std::int16_t it : u.items)
-        if (it >= 0) item_pct_bonuses(s, kItems[std::size_t(it)]);
-    if (feature(kFeatNeutralItems) && u.neutral >= 0) item_pct_bonuses(s, kNeutralItems[std::size_t(u.neutral)].item);
-    for (std::size_t sl = 0; sl < u.skill.size() && !u.st.has(StatusKind::Break); ++sl)
-        if (const SkillDef* k = u.skill[sl]; k && (sl == 0 || u.ab[sl].rank > 0))
-            for (const SkillDef::Learned& l : k->learned)
-                if (l.key != StatKey::Count && l.pct) add_stat_pct(s, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1));
-    if (feature(kFeatTalents))
+            for (const SkillDef::Learned& l : k->learned) {
+                if (l.key == StatKey::Count) continue;
+                const std::int32_t v = l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1);
+                if (l.pct) pcts[std::size_t(l.key)] += v;
+                else add_stat(s, l.key, v);
+            }
+    if (feature(kFeatTalents))  // [U-478] ([U-624] the flat ones used to come after every %)
         for (int t = 0; t < 4; ++t)
             if (u.talents[std::size_t(t)])
-                if (const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1); l.pct) add_stat_pct(s, l.key, l.base);
-    // [U-478] switchable features: talents, the neutral item, a scepter
-    if (feature(kFeatTalents))
-        for (int t = 0; t < 4; ++t)
-            if (u.talents[std::size_t(t)]) {
-                const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1);
-                if (!l.pct) add_stat(s, l.key, l.base);
-            }
-    if (feature(kFeatNeutralItems) && u.neutral >= 0) add_item(s, kNeutralItems[std::size_t(u.neutral)].item);
+                if (const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1); l.key != StatKey::Count) {
+                    if (l.pct) pcts[std::size_t(l.key)] += l.base;
+                    else add_stat(s, l.key, l.base);
+                }
+    apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
+    dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
+    lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
+    for (const Unit::TimedStat& t : u.tstats)  // [U-614] debuffs, shred, stolen stats: flat here, % in step 3
+        if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
+        else add_stat(s, t.key, t.value * t.stacks);
+    s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
+    apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     u.scepter = false;
     for (std::int16_t it : u.items)
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
@@ -666,9 +687,8 @@ void World::recompute_stats(Unit& u) {
         s.heal_amp += u.transform_heal_pct * 100;
     }
     u.attack_range = d.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
-    if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged, weaker hits
+    if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
-        s.attack.base = s.attack.base * 80 / 100;
         u.attack_range = 420 * sky_boost(d.element, sky).auto_range_pct / 100;
     }
     u.as100 = d.as;
@@ -1054,10 +1074,19 @@ void World::step() {
     // drop dead effects and dead non-champions (after a short corpse time)
     // [U-256][U-514] every fire skill leaves embers where it ended, however it ended. (The old afterglow was an effect that
     // made a new afterglow when it ended: the light never went out, and the effects piled up.)
-    for (const Effect& e : fx)
+    for (const Effect& e : fx) {
         if (e.dead && e.light > 0 && e.kind != FxKind::Lantern)
             add_glow(e.ux(), e.uy(), e.def && e.def->light_ms > 0 ? e.light : e.light * 3 / 4, 80,
                      e.def && e.def->light_ms > 0 ? e.def->light_ms : elements::kFireEmberMs);
+        // [U-599] a skill with drop_ms leaves its thing where it ended, however it ended (not when it was picked up: `picked`)
+        if (e.dead && e.def && e.def->drop_ms > 0 && e.kind != FxKind::Dropped && e.kind != FxKind::Auto && !e.picked) {
+            Effect d;
+            d.kind = FxKind::Dropped, d.team = e.team, d.owner = e.owner, d.def = e.def, d.sub = e.sub, d.flow = e.flow, d.dir = e.dir;
+            d.x = e.x, d.y = e.y, d.radius = std::max<std::int32_t>(8, e.def->drop_radius), d.arm_ms = now_ms, d.end_ms = now_ms + e.def->drop_ms;
+            d.heat = e.heat, d.src = e.src;
+            fx_pending_.push_back(d);
+        }
+    }
     std::erase_if(fx, [](const Effect& e) { return e.dead; });
     for (const Effect& p : fx_pending_) spawn_fx(p);  // [U-383] with real ids / seeds
     fx_pending_.clear();

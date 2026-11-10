@@ -19,7 +19,24 @@ namespace em {
 using namespace gfx;
 
 namespace {
-bool has_status(const net::NetUnit& u, StatusKind k) { return ((u.status >> int(k)) & 1) != 0; }
+bool has_status(const net::NetUnit& u, StatusKind k) { return ((net::status_mask(u) >> int(k)) & 1) != 0; }
+
+// [U-622] THE GENERAL WAY to show an effect around a unit: one row per status, a style and a colour (draw_units draws every
+// row the unit has). New statuses only need a row here.
+enum class AuraStyle : std::uint8_t {
+    Ring,    // a ring at the feet that pulses outwards
+    Sign,    // a turning diamond sign above the head (marks)
+    Orbit,   // dots circling at chest height
+    Shell,   // a see-through shell around the body
+};
+struct StatusAura { StatusKind kind; AuraStyle style; Rgba colour; };
+constexpr StatusAura kAuras[] = {
+    {StatusKind::RegenCut, AuraStyle::Orbit, {150, 90, 60, 220}},      // [U-612]
+    {StatusKind::ShieldBreak, AuraStyle::Ring, {220, 210, 120, 220}},
+    {StatusKind::Mark, AuraStyle::Sign, {255, 200, 60, 240}},          // [U-622]
+    {StatusKind::SpellShield, AuraStyle::Shell, {180, 140, 255, 200}}, // [U-614]
+    {StatusKind::DamageReduction, AuraStyle::Orbit, {170, 190, 210, 220}},
+};
 
 // [U-223] damage text colour: physical orange, every element its own colour, sweet spot magenta [U-222]
 Rgba damage_colour(const net::NetHit& h) {
@@ -460,7 +477,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
 }
 
 AnimSlot GameView::anim_of(const net::NetUnit& u) const {
-    auto has = [&](StatusKind k) { return ((u.status >> int(k)) & 1) != 0; };
+    auto has = [&](StatusKind k) { return has_status(u, k); };
     if (!u.alive) return AnimSlot::Death;
     if (u.emote != 255) return AnimSlot::Emote;
     if (has(StatusKind::Frozen)) return AnimSlot::Frozen;
@@ -550,18 +567,18 @@ void GameView::draw_units(NetClient& net, double now_s) {
             }
         }
         am.was_casting = u.casting != 0;
-        if (am.seen_status != u.status) {  // [U-525] a crowd control starts: its own sound, where it happens (a pack can replace each one)
+        if (am.seen_status != net::status_mask(u)) {  // [U-525] a crowd control starts: its own sound, where it happens (a pack can replace each one)
             static constexpr std::pair<StatusKind, const char*> kCcSounds[] = {
                 {StatusKind::Sleep, "status/sleep"}, {StatusKind::Drowsy, "status/drowsy"}, {StatusKind::Charm, "status/charm"}, {StatusKind::Taunt, "status/taunt"},
                 {StatusKind::Terrify, "status/terrify"}, {StatusKind::Fear, "status/fear"}, {StatusKind::Hex, "status/hex"}, {StatusKind::Polymorph, "status/polymorph"},
                 {StatusKind::Silence, "status/silence"}, {StatusKind::Mute, "status/chi_block"}, {StatusKind::Disarm, "status/disarm"}, {StatusKind::Subdue, "status/chi_block"}, {StatusKind::Break, "status/break"}};
-            const std::uint32_t fresh = u.status & ~am.seen_status;
+            const std::uint64_t fresh = net::status_mask(u) & ~am.seen_status;
             for (const auto& [k, name] : kCcSounds)
                 if ((fresh >> int(k)) & 1) {
                     if (const DrawUnit* me = me_unit()) audio_.play_at(res_.sound(name), (du.x - me->x) * (view_.flip ? -1.f : 1.f), du.y - me->y, 2'000.f);
                     else audio_.play(res_.sound(name), SoundCat::Effects, 0.7f);
                 }
-            am.seen_status = u.status;
+            am.seen_status = net::status_mask(u);
         }
         // ([U-495] a dead champion's body stays until it respawns: the old rule hid it after 2 s)
         const AnimSlot anim = anim_of(u);
@@ -791,6 +808,30 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     }
                 if (has_status(u, StatusKind::DebuffImmune))  // [U-508] a golden shell
                     fill_ellipse(r_, sx0, view_.sy_h(du.y, lift + H * 0.5f), (rb + 16) * z, (H * 0.5f + 18) * z * view_.hz + 6 * z, {255, 215, 90, std::uint8_t(60 + 25 * std::sin(now_s * 3))}, 20);
+                for (const StatusAura& a : kAuras) {  // [U-622] the general status looks
+                    if (!has_status(u, a.kind)) continue;
+                    switch (a.style) {
+                        case AuraStyle::Ring: ground_ring(r_, view_, du.x, du.y, rb + 6 + 10 * ph, with_alpha(a.colour, std::uint8_t(a.colour.a * (1 - ph))), 24); break;
+                        case AuraStyle::Sign: {
+                            const float cy = view_.sy_h(du.y, lift + H + 30), s = (7 + 2 * std::sin(float(now_s) * 5)) * z, t = float(now_s) * 2;
+                            const float c = std::cos(t) * s, sn = std::sin(t) * s;
+                            const float px[4] = {sx0 + c, sx0 - sn * 0.6f, sx0 - c, sx0 + sn * 0.6f}, py[4] = {cy, cy - s, cy, cy + s};
+                            for (int k = 0; k < 4; ++k) line(r_, px[k], py[k], px[(k + 1) % 4], py[(k + 1) % 4], a.colour);
+                            fill_circle(r_, sx0, cy, 2 * z + 1, a.colour, 8);
+                            break;
+                        }
+                        case AuraStyle::Orbit:
+                            for (int k = 0; k < 3; ++k) {
+                                const float an = float(now_s * 3) + float(k) * 2.09f;
+                                fill_circle(r_, sx0 + std::cos(an) * (rb + 6) * z, view_.sy_h(du.y, lift + H * 0.5f) + std::sin(an) * 5 * z, 2.5f * z + 1, a.colour, 8);
+                            }
+                            break;
+                        case AuraStyle::Shell:
+                            fill_ellipse(r_, sx0, view_.sy_h(du.y, lift + H * 0.5f), (rb + 14) * z, (H * 0.5f + 16) * z * view_.hz + 6 * z,
+                                         with_alpha(a.colour, std::uint8_t(a.colour.a / 3 + 20 * std::sin(now_s * 3))), 20);
+                            break;
+                    }
+                }
                 if (has_status(u, StatusKind::Airborne))  // dust where it was thrown up
                     ground_fill(r_, view_, du.x, du.y, rb + 10, {150, 130, 100, 70}, 18);
                 // [U-399] an earthbender lifts the rock out of the ground first: it rises in front during the cast
@@ -930,7 +971,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (Grid::in_bounds(cx, cy))
                     for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
             }
-            status_modifiers(u.status, mods);
+            status_modifiers(net::status_mask(u), mods);
             float mx = bx;
             const float chip = 26;
             for (std::size_t i = 0; i < mods.size(); ++i) {

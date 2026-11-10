@@ -108,7 +108,8 @@ inline constexpr std::int64_t kFireLightRadius = 192;
     const Stats& st = c.stats;
     auto pos = [](std::int64_t v) { return std::max<std::int64_t>(v, 0); };
     // [X-47] Haste-style: 100.00 points = half time, never reaches 0.
-    auto hasted = [](std::int64_t v, std::int32_t haste) { return v * 10'000 / (10'000 + std::max(haste, 0)); };
+    // [U-624] a haste below 0 (a cooldown / cast-speed debuff): longer, by the same rule turned round
+    auto hasted = [](std::int64_t v, std::int32_t haste) { return haste >= 0 ? v * 10'000 / (10'000 + haste) : v * (10'000 - haste) / 10'000; };
     // [U-28] 20 % worse in every aspect (cast time / cooldown not touched [X-48]).
     auto nerf = [&](std::int64_t v) { return a.changes_water_state ? v * (100 - kStateChangeNerfPct) / 100 : v; };
     auto big = [&](std::int64_t v, int pct) { return nerf(v * std::max(pct, 0) / 100); };  // [U-123][U-264]

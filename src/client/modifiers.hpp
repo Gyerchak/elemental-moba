@@ -36,7 +36,7 @@ struct ModView {
 // One status / extra buff from the wire (kind < kModWireBase = StatusKind, else ModKind).
 [[nodiscard]] ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms);
 // Status bits of a NetUnit (no timers).
-void status_modifiers(std::uint32_t bits, std::vector<ModView>& out);
+void status_modifiers(std::uint64_t bits, std::vector<ModView>& out);
 // Colour of a status (CC timer bar, icons).
 [[nodiscard]] Rgba status_colour(int status_kind);
 [[nodiscard]] const char* status_name(int status_kind);

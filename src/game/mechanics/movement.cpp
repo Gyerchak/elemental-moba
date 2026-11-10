@@ -255,7 +255,7 @@ void World::step_units() {
     const std::int32_t tick_ms = std::int32_t(1'000 / cfg.tick_hz);
     rock_bodies_.clear();  // [U-386]
     for (const Effect& f : fx)
-        if (!f.dead && f.kind == FxKind::Boulder) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});
+        if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& u = units[i];
         if (!u.alive) {
@@ -293,6 +293,8 @@ void World::step_units() {
             u.prev_x = u.x, u.prev_y = u.y;
         }
         u.moving = false;
+        if (const std::int32_t b = u.st.take_broken(); b > 0)  // [U-612] what a shield-breaking debuff took from new shields
+            if (Unit* s = find(u.st.source_of(StatusKind::ShieldBreak))) lol_credit_cut(*s, 3, b);
         u.st.expire(now_ms);
         if (u.tmp_size_until && u.tmp_size_until <= now_ms) {
             u.tmp_size_until = 0;
@@ -302,6 +304,7 @@ void World::step_units() {
             u.transform_until = 0;
             recompute_stats(u);
         }
+        if (!u.tstats.empty()) step_timed_stats(u);  // [U-614]
         if (u.lotus_until && u.lotus_until <= now_ms) {
             u.lotus_until = 0;
             recompute_stats(u);
@@ -416,7 +419,7 @@ void World::step_units() {
         }
         // dashing: the Dash effect moves the unit
         bool dashing = false;
-        for (const Effect& e : fx) dashing |= !e.dead && e.kind == FxKind::Bolt && e.def && e.def->kind == SkillKind::Dash && e.owner == u.id;
+        for (const Effect& e : fx) dashing |= !e.dead && e.dash && e.owner == u.id;
         if (dashing) continue;
 
         if (u.casting) {
@@ -436,7 +439,7 @@ void World::step_units() {
             command(u.id, q);
             if (u.casting && u.skill[u.cast.slot] && u.skill[u.cast.slot]->move == CastMove::Rooted) continue;
         }
-        if (lol_fear_step(u)) continue;  // [U-472] feared: runs away (lol.cpp)
+        if (driven_step(u)) continue;  // [U-472][U-604][U-606] taunted, feared, panicking, charmed: only that
         if (!u.st.can_move()) {
             u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
             continue;
@@ -529,16 +532,103 @@ void World::step_units() {
     }
 }
 
+// [U-604][U-606] "driven" crowd control: the unit cannot act, its feet are not its own. Returns true when one holds it
+// (its normal step is skipped). Core: Taunt, Fear, Panic (StatusKind::Terrify); League section: Charm (lol.cpp).
+//   Taunt:  walks to the one who taunted it and attacks it
+//   Fear:   runs away in an ALMOST STRAIGHT line — the way is chosen when the fear starts (away from the one who scared
+//           it), walls make it slide along them (before, it re-aimed at the scarer every tick and curved round him)
+//   Panic:  runs away too, but in a zig-zag: 50° to one side, then the other, every 0.4 s
+//   Charm:  walks to the one who charmed it
+bool World::driven_step(Unit& u) {
+    const bool fleeing = u.st.has(StatusKind::Fear) || u.st.has(StatusKind::Terrify);
+    if (!fleeing) u.flee = {0, 0};
+    if (!u.st.driven() || u.is_structure()) return false;
+    u.casting = false;
+    const bool held = u.st.has(StatusKind::Stun) || u.st.has(StatusKind::Airborne) || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Frozen) ||
+                      u.st.has(StatusKind::Bloodbound) || u.st.has(StatusKind::Sleep);
+    if (u.st.has(StatusKind::Taunt) && !fleeing && !u.st.has(StatusKind::Charm)) {
+        Unit* src = find(u.st.source_of(StatusKind::Taunt));
+        if (src && src->alive && !held) {
+            u.order = {OrderKind::Attack, src->id};
+            update_attack(u);
+        }
+        return true;
+    }
+    u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
+    if (held) return true;
+    const std::int32_t sp = move_speed_sub(u);
+    if (fleeing) {
+        if (u.flee.x == 0 && u.flee.y == 0) {  // it starts: away from the one who scared it (else the way it faces)
+            const Unit* src = find(u.st.source_of(u.st.has(StatusKind::Fear) ? StatusKind::Fear : StatusKind::Terrify));
+            u.flee = src && (src->x != u.x || src->y != u.y) ? dir_of(std::int64_t(u.x) - src->x, std::int64_t(u.y) - src->y) : u.face;
+        }
+        Dir d = u.flee;
+        if (!u.st.has(StatusKind::Fear)) {  // panic: zig-zag round the way away
+            const Dir t = kDirs[std::size_t((now_ms / 400) % 2 == 0 ? 9 : 64 - 9)];
+            d = Dir{std::int32_t((std::int64_t(u.flee.x) * t.x - std::int64_t(u.flee.y) * t.y) / kOne),
+                    std::int32_t((std::int64_t(u.flee.x) * t.y + std::int64_t(u.flee.y) * t.x) / kOne)};
+        }
+        move_towards(u, u.x + d.x * 200 / kOne * kSub, u.y + d.y * 200 / kOne * kSub, sp);
+    } else if (u.st.has(StatusKind::Charm)) {
+        lol_charm_step(u, sp);
+    }
+    return true;
+}
+
 // [U-524] thrown or pulled: straight there, fast; a wall or the end of the way stops it; then what was waiting (a pin's CC)
 void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32_t speed) {
     if (u.is_structure() || u.kind == UnitKind::Boss || !u.alive) return;
     interrupt(u, kIntKnock);
     for (Effect& f : fx)
-        if (f.owner == u.id && f.def && f.def->kind == SkillKind::Dash) f.dead = true;
+        if (f.owner == u.id && f.dash) f.dead = true;
     u.casting = false, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
     u.pulled = true;
     u.pull_x = to_x, u.pull_y = to_y;
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
+}
+
+// [U-614] a stat change for a time. The same source, stat and sign again: one more stack (up to max_stacks) and the time
+// starts again. Champions: recompute_stats takes them in the stat order; other units get the amount added now.
+void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source) {
+    if (key == StatKey::Count || value == 0 || ms <= 0 || !u.alive || u.is_structure()) return;
+    auto it = std::ranges::find_if(u.tstats, [&](const Unit::TimedStat& t) { return t.source == source && t.key == key && t.pct == pct && (t.value < 0) == (value < 0); });
+    const bool more = it == u.tstats.end() || it->stacks < std::max<std::uint8_t>(1, max_stacks);
+    if (it == u.tstats.end()) it = u.tstats.insert(u.tstats.end(), {key, value, pct, 0, 0, source, 0});
+    it->until = now_ms + ms;
+    if (!more) return;
+    ++it->stacks;
+    if (u.kind == UnitKind::Champion) {
+        recompute_stats(u);
+    } else {
+        const std::int32_t amount = pct ? std::int32_t(stat_value(u.stats, key) * value / 10'000) : value;
+        add_stat(u.stats, key, amount);
+        it->applied += amount;
+    }
+}
+
+void World::step_timed_stats(Unit& u) {
+    bool gone = false;
+    std::erase_if(u.tstats, [&](const Unit::TimedStat& t) {
+        if (t.until > now_ms && u.alive) return false;
+        if (u.kind != UnitKind::Champion) add_stat(u.stats, t.key, -t.applied);
+        return gone = true;
+    });
+    if (gone && u.kind == UnitKind::Champion) recompute_stats(u);
+}
+
+// [U-600] the general pull (chains, pulling skills — SkillDef pull_to —, grapples that pull a unit): up to `dist` units
+// toward (x, y), `stop` units short of it (the bodies touch), smoothly at `speed`. Airborne on the way like a grapple: a
+// displacement (no tenacity; debuff immune units, structures and bosses do not move).
+void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id) {
+    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
+    const std::int64_t go = std::min<std::int64_t>(isqrt(dist2(dst.ux(), dst.uy(), x, y)) - stop, dist);
+    if (go <= 0) return;
+    const Dir d = dir_of(std::int64_t(x) - dst.ux(), std::int64_t(y) - dst.uy());
+    const std::int32_t ms = std::int32_t(go * 1'000 / std::max<std::int32_t>(1, speed) + 60);
+    start_pull(dst, dst.x + std::int32_t(d.x * go / kOne) * kSub, dst.y + std::int32_t(d.y * go / kOne) * kSub, speed);
+    dst.st.add(StatusKind::Airborne, now_ms + ms, 0, src_id);
+    note_displaced(dst, src_id, ms);
 }
 
 bool World::step_pull(Unit& u) {
@@ -568,7 +658,7 @@ bool World::step_pull(Unit& u) {
 
 // [U-524] a pin: into the nearest wall within reach (the direction of the skill first): displaced + airborne on the way, then the CC
 bool World::pin_to_wall(const Effect& e, Unit& o) {
-    if (o.is_structure() || o.kind == UnitKind::Boss || o.st.has(StatusKind::DebuffImmune)) return false;  // (cannot be thrown: no airborne either)
+    if (o.is_structure() || o.kind == UnitKind::Boss || o.st.immune_to(kCcDisplace)) return false;  // (cannot be thrown: no airborne either)
     const std::int32_t reach = e.def->pin_range;
     std::int64_t best = -1;
     std::int32_t bx = 0, by = 0;
@@ -603,16 +693,15 @@ void World::grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y) {
     const std::int32_t speed = e.def->grapple_speed;
     const std::int64_t ms = isqrt(dist2(owner->ux(), owner->uy(), x, y)) * 1'000 / std::max<std::int32_t>(1, speed) + 80;
     // a structure, a boss or a debuff immune unit does not move: "pull it to me" does nothing, "meet halfway" pulls only me (like a wall)
-    if (unit && (unit->is_structure() || unit->kind == UnitKind::Boss || unit->st.has(StatusKind::DebuffImmune))) {
+    if (unit && (unit->is_structure() || unit->kind == UnitKind::Boss || unit->st.immune_to(kCcDisplace))) {
         if (mode == 2) return;
         if (mode == 3) unit = nullptr;
     }
     if (mode == 1 || (mode == 3 && !unit)) {
         owner->ghost_until = now_ms + ms;
         start_pull(*owner, x * kSub, y * kSub, speed);
-    } else if (mode == 2 && unit) {
-        unit->st.add(StatusKind::Airborne, now_ms + ms, 0, e.owner);
-        start_pull(*unit, owner->x, owner->y, speed);
+    } else if (mode == 2 && unit) {  // [U-600] the general pull, all the way (the bodies touch)
+        pull_toward(*unit, owner->ux(), owner->uy(), 1'000'000, body_reach(*owner->body, size_pct(*owner)) + body_reach(*unit->body, size_pct(*unit)), speed, e.owner);
     } else if (mode == 3 && unit) {
         const std::int32_t mx = (owner->x + unit->x) / 2, my = (owner->y + unit->y) / 2;
         owner->ghost_until = now_ms + ms / 2;
