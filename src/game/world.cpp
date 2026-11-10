@@ -14,7 +14,7 @@
 namespace em {
 
 
-World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
+World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)

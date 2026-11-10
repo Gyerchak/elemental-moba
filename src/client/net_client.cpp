@@ -1,4 +1,5 @@
 // Client networking. See net_client.hpp.
+#include "game/match/game_rules.hpp"
 #include "game/champions/custom.hpp"
 #include <cctype>
 #include <filesystem>
@@ -292,6 +293,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             server_name = r.str();
             server_motd = r.str();
             ruleset = r.get<std::uint8_t>();          // [U-416]
+            set_match_ruleset(ruleset);               // [U-591] the client hides what is not allowed, as the server does
             own_emotes_allowed = r.get<std::uint8_t>() != 0;  // [U-414]
             use_map(r.get<std::uint8_t>());                   // [U-420]
             if (state != State::Match) state = State::Lobby;
@@ -334,6 +336,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             {  // [U-420][U-422][U-423] the lobby's map / rules / queue mode (the owner may change them)
                 const std::uint8_t m = r.get<std::uint8_t>();
                 ruleset = r.get<std::uint8_t>();
+                set_match_ruleset(ruleset);  // [U-591]
                 queue_mode = r.get<std::uint8_t>() != 0;
                 mode = r.get<std::uint8_t>();  // [U-454]
                 features = r.get<std::uint16_t>();  // [U-478]

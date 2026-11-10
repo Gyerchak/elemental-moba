@@ -3690,3 +3690,6 @@ self heal=samoleczenie
 heal shield power=moc leczenia i tarcz
 buff power=moc wzmocnień
 quiet=cichość
+As the map and version say=Jak mówi mapa i wersja
+LoL-like=Jak LoL
+Dota-like=Jak Dota

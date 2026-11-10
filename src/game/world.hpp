@@ -589,7 +589,7 @@ inline constexpr const char* kFeatureDescs[] = {
     "a scepter item upgrades your ultimate", "levels 10 / 15 / 20 / 25: pick one of two bonuses",
     "invisibility + true sight (turrets, wards)", "make your team's structures invulnerable for 5 s"};
 enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, Count };
-inline constexpr const char* kRuleSetNames[] = {"All systems", "LoL-like only", "Dota-like only"};
+inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like"};  // [U-591] what is allowed: game_rules
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
 [[nodiscard]] constexpr bool denies_allowed(std::uint8_t r) { return r != std::uint8_t(RuleSet::LeagueLike); }  // LoL has no denies
 [[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike); }  // [U-612] the League-only mechanics

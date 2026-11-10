@@ -103,7 +103,8 @@ struct AllowList {  // what ONE level sets (−1: nothing)
 };
 bool set_allow(AllowList& a, std::string_view name, std::string_view value);  // value 0 / 1 / "" or "-" (unset). false = unknown
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> allow_lines(const AllowList& a);  // the set ones: name, 0/1
-void set_version_allow(AllowList a);  // the active game version's list for every map (versions.cpp)
+void set_version_allow(AllowList a);
+void set_match_ruleset(std::uint8_t ruleset);  // [U-591] the lobby's rule set: 1 League-like, 2 Dota-like (0: the map and version decide)  // the active game version's list for every map (versions.cpp)
 struct Allowed {
     std::bitset<std::size_t(kAllowThings)> on;
     std::array<bool, std::size_t(Section::Count)> section{};

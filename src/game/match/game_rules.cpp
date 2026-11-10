@@ -14,6 +14,7 @@ namespace {
 RuleValues g_version;                                         // level 1, every map
 std::vector<std::pair<std::string, RuleValues>> g_version_champ;  // level 0
 AllowList g_version_allow;                                    // [U-591]
+AllowList g_match_allow;                                      // [U-591] the lobby's rule set (lowest: the map and version may still say no)
 unsigned g_gen = 1;
 // levels 1 (the version for this map, then for every map) and 3 + 4 (the map, the game), built once per map / version
 struct Levels {
@@ -32,7 +33,7 @@ const Levels& levels() {
             c.upper.v[k] = vm.values.v[k] != kRuleUnset ? vm.values.v[k] : g_version.v[k];
             c.lower.v[k] = m->rules.values.v[k] != kRuleUnset ? m->rules.values.v[k] : kRules[k].def;
         }
-        const AllowList* lv[] = {&m->rules.allow, &g_version_allow, &vm.allow};  // [U-591] the map, the version, the version for the map
+        const AllowList* lv[] = {&g_match_allow, &m->rules.allow, &g_version_allow, &vm.allow};  // [U-591] the lobby's rule set, the map, the version, the version for the map
         c.allowed = resolve_allowed(lv);
     }
     return c;
@@ -120,6 +121,15 @@ std::vector<std::pair<std::string, std::string>> allow_lines(const AllowList& a)
     for (int t = 0; t < kAllowThings; ++t)
         if (a.thing[std::size_t(t)] >= 0) out.push_back({thing_key(t), std::to_string(a.thing[std::size_t(t)])});
     return out;
+}
+
+void set_match_ruleset(std::uint8_t ruleset) {  // [U-591] LoL-like switches the League section on, Dota-like the Dota one
+    AllowList a;
+    if (ruleset == 1) a.section[std::size_t(Section::League)] = 1;
+    if (ruleset == 2) a.section[std::size_t(Section::Dota)] = 1;
+    if (a == g_match_allow) return;
+    g_match_allow = a;
+    rules_changed();
 }
 
 void set_version_allow(AllowList a) {
