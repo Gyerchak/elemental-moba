@@ -144,7 +144,7 @@ private:
         float gy = 0.78f, hz = 0.62f;
         std::uint32_t follow = 0;
         bool hud = true, bars = true, names = true, fog = true, champions = true, minions = true, monsters = true, structures = true,
-             effects = true, clouds = true, lights = true, particles = true, post = true;
+             effects = true, clouds = true, particles = true, post = true;
         std::vector<Key> keys;
         bool seq_play = false, seq_loop = false, seeking = false;
         double target_ms = -1;

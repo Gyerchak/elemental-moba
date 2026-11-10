@@ -173,7 +173,6 @@ bool Settings::load(const std::string& path) {
         else if (k == "fx_blend") fx_blend = b;
         else if (k == "fx_shadows") fx_shadows = b;
         else if (k == "fx_glow") fx_glow = b;
-        else if (k == "fx_lights") fx_lights = b;
         else if (k == "fx_bloom") fx_bloom = b;
         else if (k == "fx_grade") fx_grade = b;
         else if (k == "fx_vignette") fx_vignette = b;
@@ -386,7 +385,7 @@ void Settings::save(const std::string& path) const {
         << "\ndamage_numbers=" << damage_numbers << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind
         << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_blend=" << fx_blend << "\nfx_shadows=" << fx_shadows
-        << "\nfx_glow=" << fx_glow << "\nfx_lights=" << fx_lights << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette
+        << "\nfx_glow=" << fx_glow << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette
         << "\nfx_sharpen=" << fx_sharpen << "\nfx_water=" << fx_water << "\nfx_particles=" << fx_particles << "\nfx_skills=" << fx_skills << "\nfx_style=" << fx_style << "\nfx_own_pictures=" << (fx_own_pictures ? 1 : 0) << "\nfx_animations=" << (fx_animations ? 1 : 0) << '\n';
     out << "# ---- skins / resource packs\nresource_pack=" << resource_pack << "\nshow_other_skins=" << show_other_skins
         << "\nforce_own_skins=" << force_own_skins << "\nserver_skins_only=" << server_skins_only << '\n';

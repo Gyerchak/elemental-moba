@@ -614,7 +614,6 @@ Highest (100 %, the original)=Najwyższa (100 %, oryginał)
 Smooth animation (frames blend)=Płynna animacja (mieszanie klatek)
 Soft shadows under units=Miękkie cienie pod postaciami
 Glow around skills=Poświata wokół umiejętności
-Pools of light=Plamy światła
 Animated water and lava=Animowana woda i lawa
 Bloom (bright things glow)=Bloom (jasne rzeczy świecą)
 Colours (contrast, saturation, day / night tint)=Kolory (kontrast, nasycenie, odcień dnia / nocy)
