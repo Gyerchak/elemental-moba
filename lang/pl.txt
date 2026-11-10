@@ -3512,7 +3512,7 @@ Caught: lasts (ms)=Złapana: trwa (ms)
 Caught: strength=Złapana: siła
 Haste %, shield HP …=Przyspieszenie %, PŻ tarczy …
 Held for (ms)=Trzymana przez (ms)
-Casting it (or catching its thing) = you hold it: autoattacks hit harder and use it; with a thing on the ground they throw it up again=Użycie jej (lub złapanie jej rzeczy) = trzymasz ją: ataki podstawowe biją mocniej i ją zużywają; gdy zostawia rzecz na ziemi, podrzucają ją znowu
+Casting it (or catching its thing) \= you hold it: autoattacks hit harder and use it; with a thing on the ground they throw it up again=Użycie jej (lub złapanie jej rzeczy) = trzymasz ją: ataki podstawowe biją mocniej i ją zużywają; gdy zostawia rzecz na ziemi, podrzucają ją znowu
 Held: autoattack + %=Trzymana: atak podstawowy + %
 Held at most=Najwięcej trzymanych
 It flies {} s before it lands; catch it after it lands=Leci {} s, zanim wyląduje; złap ją po wylądowaniu
@@ -3564,7 +3564,7 @@ Projectiles=Pociski
 Autoattacks=Ataki podstawowe
 My team's too=Też mojej drużyny
 Barrier: only elements=Bariera: tylko żywioły
-Only things of these elements (none marked = all)=Tylko rzeczy z tych żywiołów (nic nie zaznaczone = wszystkie)
+Only things of these elements (none marked \= all)=Tylko rzeczy z tych żywiołów (nic nie zaznaczone = wszystkie)
 No element=Bez żywiołu
 Passes through=Przechodzi przez
 This projectile or dash is not stopped by these (its range goes through them)=Ten pocisk lub doskok nie jest przez nie zatrzymywany (jego zasięg przez nie przechodzi)
@@ -3574,7 +3574,7 @@ Metal walls=Metalowe ściany
 Barriers=Bariery
 Walk through walls (ms)=Przechodzenie przez ściany (ms)
 After the cast you walk through walls and trees (those in 'Dash goes over', else all) this long=Po użyciu przechodzisz przez ściany i drzewa (te z „Doskok przechodzi nad”, inaczej wszystkie) tak długo
-Of the usual (0 = usual); area skills with it hit every wall piece they cover=Ze zwykłych (0 = zwykłe); umiejętności obszarowe z tym trafiają każdy kawałek ściany, który pokrywają
+Of the usual (0 \= usual); area skills with it hit every wall piece they cover=Ze zwykłych (0 = zwykłe); umiejętności obszarowe z tym trafiają każdy kawałek ściany, który pokrywają
 projectiles=pociski
 autoattacks=ataki podstawowe
 A barrier held in front of you {} s: stops {}=Bariera trzymana przed tobą przez {} s: zatrzymuje {}
@@ -3590,7 +3590,7 @@ Summons=Przywołańcy
 Own minions at the aimed point (range 0: beside you): they follow you and attack what you attack=Własne sługi w miejscu celu (zasięg 0: obok ciebie): idą za tobą i atakują to, co ty
 Summons live (ms)=Przywołańcy żyją (ms)
 Summon HP=PŻ przywołańca
-0 = Summon % of your HP=0 = Przywołaniec % twoich PŻ
+0 \= Summon % of your HP=0 = Przywołaniec % twoich PŻ
 Summon attack=Atak przywołańca
 Summon %=Przywołaniec %
 Of your HP / attack / defence=Twoich PŻ / ataku / obrony
@@ -3602,3 +3602,4 @@ Makes {} copies of you for {} s (a decoy)=Tworzy {} twoich kopii na {} s (przyn�
 Summons {} helpers for {} s: they follow you and attack what you attack=Przywołuje {} pomocników na {} s: idą za tobą i atakują to, co ty
 Calls two spirit wolves beside you for 12 s: they follow you and bite what you attack=Wzywa obok ciebie dwa duchowe wilki na 12 s: idą za tobą i gryzą to, co atakujesz
 You vanish for 1 s and leave a copy of yourself that fights for 6 s (enemies see a champion)=Znikasz na 1 s i zostawiasz swoją kopię, która walczy przez 6 s (wrogowie widzą bohatera)
+0 \= Summon % of your attack=0 = Przywołaniec % twojego ataku
