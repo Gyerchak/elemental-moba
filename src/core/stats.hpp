@@ -312,13 +312,10 @@ static_assert([] {
     return (s.skill_width + s.skill_length) / 2 / 3;
 }
 
-// [U-55] Elemental autoattack speed = mainly AS + a little elemental haste.
+// [U-55] Elemental autoattack speed = mainly AS + a little elemental haste (World::attack_period_ms).
 // [U-56] Elemental autoattack damage = mainly attack + a little elemental power.
 // [X-34] The ratios below are placeholders.
 inline constexpr int kEAutoHastePct = 10, kEAutoPowerPct = 15;
-[[nodiscard]] constexpr std::int32_t elemental_auto_speed(const Stats& s) {
-    return s.attack_speed.total() + s.elemental_haste * kEAutoHastePct / 100;
-}
 [[nodiscard]] constexpr std::int32_t elemental_auto_damage(const Stats& s) {
     return s.attack.total() + s.elemental_power.total() * kEAutoPowerPct / 100;
 }

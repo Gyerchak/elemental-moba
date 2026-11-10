@@ -466,7 +466,7 @@ private:
     float life_ = 0;   // 0 … 1 of the skill
     int speed_ = 100;
     float aim_x_ = 4400, aim_y_ = 3900;
-    bool top_down_ = false, edit_corners_ = false;
+    bool edit_corners_ = false;
     int tilt_ = 72;                 // [U-531] how the camera looks at it: 100 = from above
     int turn_from_ = 0;             // [U-531] dragging on the preview turns the model
     float turn_mx_ = -1;
@@ -477,7 +477,7 @@ private:
     void finish_body_drawing(Dir facing, float cx, float cy, int scale_pct);
     void finish_skill_drawing(Dir facing, float cx, float cy);
     float zooms_[3] = {2.6f, 0.6f, 2.6f};  // each tab keeps its own (a model close, a skill from afar)
-    int anim_i_ = 0, dir_ = 2;
+    int dir_ = 2;
     double last_t_ = 0;
     std::string anim_key_ = "idle";
     // resources

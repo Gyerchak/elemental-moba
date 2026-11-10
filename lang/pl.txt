@@ -3565,3 +3565,6 @@ Avatar=Awatar
 Dark=Mroczny
 Groups=Grupy
 Skill conditions can ask for a group (e.g. +damage against Spirits)=Warunki umiejętności mogą pytać o grupę (np. +obrażenia przeciw Duchom)
+magic stance=postawa magii
+push a lifted stone=pchnij uniesiony kamień
+move water=przenieś wodę

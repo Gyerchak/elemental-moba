@@ -26,6 +26,19 @@ void flood_water(const Grid& g, int sx, int sy, std::vector<std::uint8_t>& mark,
     }
 }
 
+std::vector<Unit*> World::in_linked_water(const Unit& o, Team not_of) {
+    std::vector<Unit*> out;
+    const int cx = o.ux() / kCellUnits, cy = o.uy() / kCellUnits;
+    if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy).surface() != Surface::Water) return out;
+    std::vector<std::uint8_t> mark(std::size_t(kGridSize) * kGridSize, 0);
+    std::vector<std::pair<int, int>> cells;
+    flood_water(grid, cx, cy, mark, cells);
+    for (Unit& w : units)
+        if (w.alive && w.team != not_of && w.id != o.id && !w.flying() && mark[std::size_t(w.uy() / kCellUnits) * kGridSize + std::size_t(w.ux() / kCellUnits)])
+            out.push_back(&w);
+    return out;
+}
+
 // Skill vs skill: blocking [U-17][U-20][U-38], combos [U-134][X-72], group bending [U-135][X-73],
 // a 2nd earthbender pushing a raised boulder [U-27]. Called for every moving effect, every tick.
 void World::effect_interactions(Effect& e, std::size_t i) {
@@ -44,12 +57,11 @@ void World::effect_interactions(Effect& e, std::size_t i) {
         if (!touches(me, shape_of(o))) continue;
         // [U-241] fire meets fire (ally or enemy, different casters): they clash at the middle; the stronger
         // caster (elemental power) keeps part of its fire, the weaker one is gone; equal = both gone
-        if (my == Element::Fire && other == Element::Fire && e.owner != o.owner && o_moving &&
-            (e.kind == FxKind::Bolt || e.kind == FxKind::Wave)) {
-            const std::int64_t ep_me = e.src.elemental_power.total() + e.damage * 100, ep_o = o.src.elemental_power.total() + o.damage * 100;
-            Effect& strong = ep_me >= ep_o ? e : o;
-            Effect& weak = ep_me >= ep_o ? o : e;
-            const std::int32_t left = elements::clash_left_pct(std::max(ep_me, ep_o), std::min(ep_me, ep_o));
+        // ([U-352] the same clash for both: the stronger one goes on with what is left, the weaker one is gone; a puff of smoke)
+        const auto clash = [&](std::int64_t power_me, std::int64_t power_o, std::int32_t smoke_r, std::int32_t smoke_ms) {
+            Effect& strong = power_me >= power_o ? e : o;
+            Effect& weak = power_me >= power_o ? o : e;
+            const std::int32_t left = elements::clash_left_pct(std::max(power_me, power_o), std::min(power_me, power_o));
             weak.dead = true;
             if (left <= 0) strong.dead = true;
             else {
@@ -57,24 +69,17 @@ void World::effect_interactions(Effect& e, std::size_t i) {
                 strong.width = std::max(16, strong.width * left / 100);
                 strong.damage = strong.damage * left / 100;
             }
-            add_cloud(CloudKind::Smoke, (e.ux() + o.ux()) / 2, (e.uy() + o.uy()) / 2, 60, 1'500);
+            add_cloud(CloudKind::Smoke, (e.ux() + o.ux()) / 2, (e.uy() + o.uy()) / 2, smoke_r, smoke_ms);
+        };
+        if (my == Element::Fire && other == Element::Fire && e.owner != o.owner && o_moving &&
+            (e.kind == FxKind::Bolt || e.kind == FxKind::Wave)) {
+            clash(e.src.elemental_power.total() + e.damage * 100, o.src.elemental_power.total() + o.damage * 100, 60, 1'500);
             continue;
         }
         // [U-352] thrown rocks collide, like the fire clash: the bigger stone goes on, smaller and weaker, the other breaks
         const auto thrown_rock = [](const Effect& x) { return (x.kind == FxKind::Boulder && (x.vx != 0 || x.vy != 0)) || (x.kind == FxKind::Bolt && (x.sub == SubElement::Earth || x.sub == SubElement::Metal)); };
         if (e.owner != o.owner && thrown_rock(e) && thrown_rock(o)) {
-            const std::int64_t size_me = std::int64_t(e.radius) * e.radius + e.damage, size_o = std::int64_t(o.radius) * o.radius + o.damage;
-            Effect& strong = size_me >= size_o ? e : o;
-            Effect& weak = size_me >= size_o ? o : e;
-            const std::int32_t left = elements::clash_left_pct(std::max(size_me, size_o), std::min(size_me, size_o));
-            weak.dead = true;
-            if (left <= 0) strong.dead = true;
-            else {
-                strong.radius = std::max(8, strong.radius * left / 100);
-                strong.width = std::max(16, strong.width * left / 100);
-                strong.damage = strong.damage * left / 100;
-            }
-            add_cloud(CloudKind::Smoke, (e.ux() + o.ux()) / 2, (e.uy() + o.uy()) / 2, 50, 900);
+            clash(std::int64_t(e.radius) * e.radius + e.damage, std::int64_t(o.radius) * o.radius + o.damage, 50, 900);
             continue;
         }
         if (o.team != e.team) {

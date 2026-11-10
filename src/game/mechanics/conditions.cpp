@@ -82,8 +82,9 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
         case CondIf::Status: return t && c.value >= 0 && c.value < int(StatusKind::Count) && t->st.has(StatusKind(c.value));
         case CondIf::Mark:
             if (!t) return false;
-            for (int i = 0; i < t->st.size(); ++i)
-                if (t->st[i].kind == StatusKind::Mark && t->st[i].source == me.id && (c.value == 0 || t->st[i].value == c.value)) return true;
+            if (c.value) return t->st.has_from(StatusKind::Mark, me.id, c.value);
+            for (int i = 0; i < t->st.size(); ++i)  // any of my marks
+                if (t->st[i].kind == StatusKind::Mark && t->st[i].source == me.id) return true;
             return false;
         case CondIf::HitBy: return t && recent_hits_from(*t, me.id, c.value == 0 ? -1 : c.value) > (c.value == 0 ? recent_hits_from(*t, me.id, 9) : 0);
         case CondIf::Hits: return t && recent_hits_from(*t, me.id) >= std::max(1, c.value);

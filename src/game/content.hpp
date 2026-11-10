@@ -149,7 +149,6 @@ struct SkillDef {
     // [U-216] how high the skill's hitbox reaches (game units above the caster's ground). −1 = default for its kind
     // (melee / ground / dash 40, everything else 160). Raise it to hit flyers, airborne units, raised terrain.
     std::int16_t reach_height = -1;
-    bool aim_high = false;       // [U-216] may be aimed upwards (mechanic ready, no skill uses it yet)
     // [U-222] sweet spot: +this % damage in the best part of the hitbox (blast centre 40 % of the radius,
     // cone tip = outer 25 %, bolt = last 20 % of its flight). 0 = no sweet spot. NOT a crit [U-221].
     std::int16_t sweet_pct = 0;
@@ -614,7 +613,6 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot);
 [[nodiscard]] bool special_allowed(int special, Element e);
 [[nodiscard]] bool special_allowed(int special, const ChampionDef& c);  // [U-279] the Avatar may take any bender special
-[[nodiscard]] int find_special(std::string_view name);
 
 [[nodiscard]] constexpr const char* element_name(Element e) {
     switch (e) {

@@ -656,7 +656,6 @@ public:
     [[nodiscard]] bool sensed_by(Team t, const Unit& o) const { return t != Team::Neutral && o.sensed_until[std::size_t(t) & 1] > now_ms; }
     [[nodiscard]] bool can_target(const Unit& caster, const SkillDef& d, const Unit& t) const;  // [U-431] seen, or sensed if allowed
     [[nodiscard]] std::string_view nothing_to_act_on(const Unit& u, const SkillDef& d, std::int32_t sx, std::int32_t sy) const;
-    [[nodiscard]] PassiveId special_passive(const Unit& u) const;  // seismic / heat sense from F/G
     [[nodiscard]] bool has_passive(const Unit& u, PassiveId p) const;
     // ---- water and elevation [U-188..U-191]
     [[nodiscard]] bool on_deep_water(const Unit& u) const;  // centre on unfrozen deep water
@@ -732,10 +731,10 @@ public:
     std::vector<CellChange> cell_changes;  // for the network (cleared by the server)
     std::vector<FeedLine> feed;            // kill feed / events
     std::vector<HitEvent> hits;            // last 1 s of damage [X-103]
-    std::uint8_t hit_flags_ = 0;
+    std::uint8_t hit_flags_ = 0;             // flags for the next HitEvent (set around deal_damage)
     std::uint8_t dmg_type_ = 0;              // [U-492] for the next deal_damage: 0 normal, 1 true, 2 absolute
     std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
-    std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage           // flags for the next HitEvent (set around deal_damage)
+    std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage
     DmgTag dmg_tag_{};                     // [U-254] source of the next hit (set around deal_damage; Other = guess)
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
     std::vector<DeathRecap> recaps;        // [U-262] (the server sends and clears them)
@@ -786,14 +785,14 @@ public:
     // [X-94] collision helpers
     std::vector<std::uint8_t> struct_block;  // cells under alive structures (never bendable) [X-95]
     std::vector<std::uint8_t> clearance;     // cells to the nearest blocker (Chebyshev, max 7) for A*
-    std::vector<Circle> rock_bodies_;
-    std::vector<Effect> fx_pending_;
+    std::vector<Circle> rock_bodies_;        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
+    std::vector<Effect> fx_pending_;         // [U-383] effects made while the effect loop runs (added after it)
     std::vector<ElevLayer> elev_layers_;     // [U-440]
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
     void raise_ground(int cx, int cy, int amount, std::int64_t until_ms);  // adds a layer
     void apply_elevation(int cx, int cy);    // the cell's height = its ground + every active layer
-    void step_elevation();         // [U-383] effects made while the effect loop runs (added after it)        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
+    void step_elevation();
     bool clearance_dirty = true;
     void rebuild_collision_maps();
     [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
@@ -819,6 +818,8 @@ public:
     [[nodiscard]] std::uint8_t combo_pressed(Unit& u, std::uint8_t slot);
     [[nodiscard]] const SkillDef* combo_def(const Unit& u, std::uint8_t combo) const;  // … and its skill
     [[nodiscard]] bool steering(const Unit& u, const SkillDef* d) const;  // [U-402][U-579] u holds the key of the skill d (steer)
+    // [U-579][U-621] the key that holds skill d (or the combination cast on it; the last one); u.skill.size() = none
+    [[nodiscard]] std::size_t slot_of(const Unit& u, const SkillDef* d) const;
     // [U-582] a unit whose body my path goes around (blocks me, near me, not what I walk to)
     [[nodiscard]] bool body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const;
     void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
@@ -938,6 +939,8 @@ public:
     std::vector<std::int64_t> storm_next_;  // when each place (and its mirror) strikes next
     void effect_hits(Effect& e);
     void effect_interactions(Effect& e, std::size_t i);  // mechanics/interactions.cpp
+    // [X-58] the units in the shallow water connected to o's cell (not o, not flying, not of team `not_of`); none off water
+    [[nodiscard]] std::vector<Unit*> in_linked_water(const Unit& o, Team not_of);
     void on_kill(Unit* killer, Unit& dead);
     // sim_terrain.cpp
     // [U-288] walls with HP
@@ -993,8 +996,6 @@ public:
     void step_bot(Unit& u);
 };
 
-[[nodiscard]] std::int32_t isqrt32(std::int64_t v);
-
 // Small shared helpers for effects.
 [[nodiscard]] constexpr bool fire_family(SubElement s) { return base_element(s) == Element::Fire; }
 [[nodiscard]] inline bool already_hit(const Effect& e, std::uint32_t id) {
@@ -1004,6 +1005,12 @@ public:
 }
 inline void mark_hit(Effect& e, std::uint32_t id) {
     if (e.nhit < e.hit.size()) e.hit[e.nhit++] = id;
+}
+
+// [U-313] a skill's % of the unit's current / max / missing health (100 = 1 %), in hundredths of HP
+[[nodiscard]] inline std::int64_t pct_hp_part(const SkillDef& d, const Unit& o) {
+    const std::int64_t mx = o.stats.health.total(), cur = std::max(0, o.hp);
+    return (cur * d.pct_current_hp + mx * d.pct_max_hp + (mx - cur) * d.pct_missing_hp) / 10'000;
 }
 
 // [X-58] mark every connected shallow-water cell from (sx, sy) (mechanics/interactions.cpp)
@@ -1031,8 +1038,5 @@ struct HitPose { std::int32_t size = 100, len = 100, rot = 0, fwd = 0; };
 [[nodiscard]] const BodyDef& body_by_index(int i);
 [[nodiscard]] int body_index(const BodyDef* b);  // −1: not one of the standard bodies
 [[nodiscard]] int unit_body_index(const Unit& u);  // [U-510]
-[[nodiscard]] inline std::int64_t dist_units(const Unit& a, std::int32_t x, std::int32_t y) {
-    return isqrt(dist2(a.ux(), a.uy(), x, y));
-}
 
 }  // namespace em

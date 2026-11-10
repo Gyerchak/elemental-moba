@@ -650,10 +650,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 const int e = enum_of(kSubs, v);
                 if (e < 0) return std::format("line {}: unknown sub-element '{}'", n, v);
                 sk.sub = SubElement(e);
-            } else if (f == "cc") {
+            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc)
                 const int e = status_index(v);
-                if (e < 0) return std::format("line {}: unknown crowd control '{}'", n, v);
-                sk.cc = v == "None" ? StatusKind::Count : StatusKind(e);
+                if (e < 0) return std::format("line {}: unknown status '{}'", n, v);
+                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
             } else if (f == "move") sk.move = v == "Free" ? CastMove::Free : v == "Slowed" ? CastMove::Slowed : CastMove::Rooted;
             else if (f == "aim") sk.aim = v == "Facing" ? Aim::Facing : Aim::Cursor;
             else if (f == "dmg") ok = num(sk.dmg, 0, 100'000);
@@ -796,13 +796,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "tether_ms") ok = num(sk.tether_ms, 0, 10'000);  // [U-456] chains
             else if (f == "tether_radius") ok = num(sk.tether_radius, 0, 3'000);
             else if (f == "pull") ok = num(sk.pull, 0, 3'000);
-            else if (f == "cc2") {
-                const int e = status_index(v);
-                if (e < 0) return std::format("line {}: unknown crowd control '{}'", n, v);
-                sk.cc2 = v == "None" ? StatusKind::Count : StatusKind(e);
-            }
             else if (f == "cc2_ms") ok = num(sk.cc2_ms, 0, 20'000);
-            else if (f == "free_cast") { std::int32_t b = 0; ok = num(b, 0, 1); sk.free_cast = b != 0; }
             else if (f == "buff_attack_pct") ok = num(sk.buff_attack_pct, 0, 500);  // [U-456] Transform
             else if (f == "buff_heal_pct") ok = num(sk.buff_heal_pct, 0, 500);
             // [U-459] the look on the exact hitbox: vis.colour = ff3020, vis.glow / fill / particles 0..255, trail 0..11 …
@@ -899,11 +893,6 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "ground_ms") ok = num(sk.ground_ms, 0, 600'000);
             else if (f == "ground_ms_rank") ok = num(sk.ground_ms_rank, -60'000, 60'000);
             else if (f == "ground_radius") ok = num(sk.ground_radius, 0, 2'000);
-            else if (f == "self_cc") {  // [U-614]
-                const int e2 = status_index(v);
-                if (e2 < 0) return std::format("line {}: unknown status '{}'", n, v);
-                sk.self_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
-            }
             else if (f == "stat1" || f == "stat2") {  // [U-614] w.stat1 = defence -20% 4000 [hit|self|steal] [x3]
                 SkillDef::StatChange& c = sk.stat_changes[std::size_t(f[4] - '1')];
                 std::istringstream ws{std::string(v)};
@@ -939,7 +928,6 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
-            else if (f == "trap_hidden") { std::int32_t b = 0; ok = num(b, 0, 1); sk.trap_hidden = b != 0; }
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};
@@ -957,14 +945,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                     else return std::format("line {}: unknown group '{}'", n, word);
                 }
             }
-            else if (f == "drop_solid" || f == "collects") {
-                std::int32_t b = 0;
-                ok = num(b, 0, 1);
-                (f == "drop_solid" ? sk.drop_solid : sk.collects) = b != 0;
-            }
             else if (f == "heat") ok = num(sk.heat, 0, 9);                // [U-523]
             else if (f == "sweet_heat") ok = num(sk.sweet_heat, 0, 9);
-            else if (f == "burrow") { std::int32_t b = 0; ok = num(b, 0, 1); sk.burrow = b != 0; }  // [U-50]
             else if (f == "lock_ms") ok = num(sk.lock_ms, 0, 60'000);    // [U-347]
             else if (f == "lock_slots") ok = num(sk.lock_slots, 0, 511);
             else if (f == "cd_reset_if") ok = num(sk.cd_reset_if, 0, 6);        // [U-621]
@@ -1004,18 +986,16 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "proc_hp_pct") ok = num(sk.proc_hp_pct, 1, 100);
             else if (f == "proc_shield") ok = num(sk.proc_shield, 0, 100'000);
             else if (f == "proc_cc_ms") ok = num(sk.proc_cc_ms, 0, 20'000);
-            else if (f == "proc_cc") {
-                const int e2 = status_index(v);
-                if (e2 < 0) return std::format("line {}: unknown crowd control '{}'", n, v);
-                sk.proc_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
-            }
             else if (f == "steer_turn") ok = num(sk.steer_turn, 0, 16'000);
             else if (f == "source_first") ok = num(sk.source_first, -1, 1);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
-                     f == "arcane" || f == "aa_reset" || f == "pass_units") {
+                     f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "drop_solid" ||
+                     f == "collects" || f == "burrow") {
                 if (!number(x, 1)) return std::format("line {}: '{}' must be 0 or 1", n, v);
                 bool& b = f == "arcane" ? sk.arcane : f == "aa_reset" ? sk.aa_reset : f == "pass_units" ? sk.pass_units  // [U-464][U-465][U-471]
+                        : f == "free_cast" ? sk.free_cast : f == "trap_hidden" ? sk.trap_hidden : f == "drop_solid" ? sk.drop_solid  // [U-456][U-614][U-599]
+                        : f == "collects" ? sk.collects : f == "burrow" ? sk.burrow  // [U-599][U-50]
                         : f == "pierce" ? sk.pierce : f == "targeted" ? sk.targeted : f == "ally" ? sk.ally : f == "group" ? sk.group
                         : f == "melee" ? sk.melee : f == "ground" ? sk.ground : f == "through_walls" ? sk.through_walls
                         : f == "turns_caster" ? sk.turns_caster : f == "teleport" ? sk.teleport : f == "env_bend" ? sk.env_bend

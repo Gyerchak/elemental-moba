@@ -13,7 +13,6 @@
 
 namespace em {
 
-std::int32_t isqrt32(std::int64_t v) { return std::int32_t(isqrt(v)); }
 
 World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
     prepare_match_grid(grid);
@@ -415,11 +414,6 @@ std::int32_t World::effect_reach(const Effect& e) const {
 }
 bool World::reaches(const Effect& e, const Unit& t) const { return unit_height(t) <= effect_reach(e); }
 
-PassiveId World::special_passive(const Unit& u) const {
-    for (const SkillDef* d : {u.skill[std::size_t(Slot::F)], u.skill[std::size_t(Slot::G)]})
-        if (d && d->kind == SkillKind::Passive) return d->passive;
-    return PassiveId::None;
-}
 bool World::has_passive(const Unit& u, PassiveId p) const {
     // passive skills (P, passive specials) always; [U-291] an active skill's own passive once the skill is learned
     if (u.st.has(StatusKind::Break)) return false;  // [U-476] Dota break: passives off

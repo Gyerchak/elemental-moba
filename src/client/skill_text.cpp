@@ -37,13 +37,12 @@ const char* kind_name(SkillKind k) {
         case SkillKind::WaterSpout: return "ride water";
         case SkillKind::IcePath: return "freeze water";
         case SkillKind::Redirect: return "redirect lightning";
+        case SkillKind::AvatarState: return "Avatar State";
+        case SkillKind::MagicStance: return "magic stance";
+        case SkillKind::StonePush: return "push a lifted stone";
+        case SkillKind::MoveWater: return "move water";
     }
     return "?";
-}
-const char* cc_name(StatusKind k) {
-    static const char* n[] = {"stun", "root", "slow", "silence", "mute", "airborne", "frozen", "blind", "burn", "shield",
-                              "haste", "flying", "bloodbound", "channel", "swimming", "water ride", "redirect", "wet"};
-    return int(k) < int(std::size(n)) ? n[int(k)] : "";
 }
 }  // namespace
 
@@ -146,7 +145,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (!geo.empty()) L.push_back(geo);
     if (s.dur_ms) L.push_back(std::format("{} {} ms   {} {} ms", tr("lasts"), s.dur_ms, tr("ticks every"), s.tick_ms));
     if (s.delay_ms) L.push_back(std::format("{} {} ms", tr("delay"), s.delay_ms));
-    if (s.cc != StatusKind::Count) L.push_back(std::format("{} {} ms{}", tr(cc_name(s.cc)), s.cc_ms, s.cc_val ? std::format(" ({})", s.cc_val) : ""));
+    if (s.cc != StatusKind::Count) L.push_back(std::format("{} {} ms{}", tr(status_name(int(s.cc))), s.cc_ms, s.cc_val ? std::format(" ({})", s.cc_val) : ""));
     if (s.knock) L.push_back(std::format("{} {}", tr("knock back"), s.knock));
     if (s.casts > 1) L.push_back(std::format("{} {} / {} ms", tr("recasts"), s.casts, s.recast_ms));
     if (s.pierce) L.push_back(tr("pierces"));

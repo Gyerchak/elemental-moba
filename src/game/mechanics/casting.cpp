@@ -61,6 +61,13 @@ std::uint8_t World::combo_pressed(Unit& u, std::uint8_t slot) {
     return 0;
 }
 
+std::size_t World::slot_of(const Unit& u, const SkillDef* d) const {
+    std::size_t own = u.skill.size();
+    for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
+        if (u.skill[sl] == d || (u.combo_cast == d && u.combo_slot == sl)) own = sl;
+    return own;
+}
+
 bool World::steering(const Unit& u, const SkillDef* d) const {
     return d && u.steer_until > now_ms && u.steer_slot < u.skill.size() &&
            (u.skill[u.steer_slot] == d || (u.combo_cast == d && u.combo_slot == u.steer_slot));
@@ -83,9 +90,7 @@ void World::cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot) {
 // condition row {Status → CdReset}, effects.cpp)
 void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target) {
     if (!d.cd_reset_if || target.team == owner.team) return;
-    std::size_t own = owner.skill.size();
-    for (std::size_t sl = 0; sl < owner.skill.size(); ++sl)
-        if (owner.skill[sl] == &d || (owner.combo_cast == &d && owner.combo_slot == sl)) own = sl;
+    const std::size_t own = slot_of(owner, &d);
     if (own >= owner.skill.size()) return;
     const bool champ = target.kind == UnitKind::Champion;
     bool pass = false;
@@ -353,6 +358,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (e.light > 0) e.light_until = 0;  // set when the effect ends
     if (e.geo != std::uint8_t(Geo::Auto)) e.width = std::int32_t(r.width), e.length = std::int32_t(r.range);  // [U-462][U-510] a chosen shape uses its own numbers at every kind
     const std::int32_t speed_sub = std::int32_t(std::max<std::int64_t>(1, r.speed) * kSub / cfg.tick_hz);
+    const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id); };  // the speed of hastes, flights, forms
     switch (kind) {
         case SkillKind::Bolt:
         case SkillKind::Wave: {
@@ -432,10 +438,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 const Shape sh = shape_of(f);
                 for (Unit& o : units)
                     if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && touches(sh, hitbox(o))) {
-                        // [U-313] + % of the ally's current / max / missing health
-                        const std::int64_t mx = o.stats.health.total(), cur = std::max(0, o.hp);
-                        const std::int32_t heal_here = amount + std::int32_t((cur * d.pct_current_hp + mx * d.pct_max_hp +
-                                                                              (mx - cur) * d.pct_missing_hp) / 10'000);
+                        const std::int32_t heal_here = amount + std::int32_t(pct_hp_part(d, o));  // [U-313] + % of the ally's health
                         u.stat_healing += std::max(0, std::min(heal_here, o.stats.health.total() - o.hp)) / 100;
                         heal(o, heal_here, &u);  // [U-484] my heal power
                     }
@@ -462,8 +465,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                               .hp = (d.wall_hp ? d.wall_hp : d.sub == SubElement::Ice ? kIceWallSegHp : metal ? kMetalSegHp : kWallSegHp) +
                                     d.wall_hp_rank * (rank - 1)};
             const std::int32_t wall_len = d.wall_segs ? d.wall_segs * kWallSegLen : metal ? kWallSegLen : std::int32_t(r.width);
+            const std::int32_t life = metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms;
             if (d.control == 2 && u.draw_pts.size() >= 2 && u.draw_slot == std::uint8_t(slot)) {  // [U-402] the drawn path
-                const std::int32_t life = wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms;
                 std::int64_t left = r.width, carry = kWallSegLen / 2;  // a segment centre every 100 units of the path
                 for (std::size_t i = 1; i < u.draw_pts.size() && left > 0; ++i) {
                     const auto [ax, ay] = u.draw_pts[i - 1];
@@ -482,7 +485,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 }
                 u.draw_pts.clear();
             } else if (d.radius > 0) {  // ring [Iron Prison]
-                raise_ring(px, py, std::int32_t(r.radius), wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms, u.team,
+                raise_ring(px, py, std::int32_t(r.radius), life, u.team,
                            wall_kind_of(d.sub), ws);
                 e.kind = FxKind::Burst;
                 e.x = px * kSub;
@@ -494,7 +497,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             } else {
                 const Dir along{-dir.y, dir.x};
                 raise_wall(px, py, along, wall_len, wall_kind_of(d.sub),
-                           wall_kind_of(d.sub) == Wall::Metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms, u.team,
+                           life, u.team,
                            base_element(d.sub) == Element::Earth, ws);
             }
             break;
@@ -563,7 +566,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             }
             break;
         }
-        case SkillKind::Haste: u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id); break;
+        case SkillKind::Haste: haste(); break;
         case SkillKind::Blink: {
             if (!d.teleport) {  // [U-229] no dash teleports for now: a very fast dash instead
                 e.kind = FxKind::Bolt;
@@ -612,7 +615,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.fly_height = d.reach_height > 0 ? std::int32_t(40 + (d.reach_height - 40) * std::min<std::int64_t>(dist, std::max(1, d.range)) /
                                                                   std::max(1, d.range))
                                               : 120;
-            u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id);
+            haste();
             break;
         case SkillKind::MagicStance:  // [U-264]
             u.magic_until = now_ms + dur_ms;
@@ -623,7 +626,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.st.add(StatusKind::Flying, now_ms + dur_ms, 0, u.id);
             u.lifted_by = kAirSelf;
             u.fly_height = 120;
-            u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id);
+            haste();
             add_feed(std::format("{} enters the Avatar State!", u.name));
             break;
         case SkillKind::SelfFreeze:  // [U-143] frozen self: untouchable, no heat
@@ -680,7 +683,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             }
             u.st.remove(StatusKind::Swimming);
             u.st.add(StatusKind::WaterRide, now_ms + dur_ms, 0, u.id);
-            u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id);
+            haste();
             break;
         case SkillKind::StonePush: {  // [U-406] push a lifted stone: the chosen one, else the nearest within range
             Effect* rock = nullptr;
@@ -718,7 +721,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.transform_until = now_ms + dur_ms;
             u.transform_attack_pct = std::int16_t(lol_buff(&u, d.buff_attack_pct));  // [U-484] buff power
             u.transform_heal_pct = std::int16_t(lol_buff(&u, d.buff_heal_pct));
-            if (cc_val > 0) u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id);
+            if (cc_val > 0) haste();
             if (d.size_bonus > 0) u.tmp_size = d.size_bonus, u.tmp_size_until = now_ms + dur_ms;
             recompute_stats(u);
             if (d.cc != StatusKind::Count && r.radius > 0)  // [U-472] the form's entrance: crowd control around (e.g. fear minions away)
