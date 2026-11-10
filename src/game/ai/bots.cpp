@@ -55,6 +55,7 @@ bool offensive(SkillKind k) {
 // ---- [U-573]
 enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush };
 constexpr std::int64_t kThinkMs = 125, kPlanMs = 1'000;
+constexpr int kBotPathCells = 6'000;  // explored cells of one bot path search in its think (World::kPathCellsPerTick = all)
 
 // a skill that holds the target in place (or throws it): the start of a combo
 bool holds(const SkillDef& d) {
@@ -238,7 +239,12 @@ void World::step_bot(Unit& u) {
             return;
         }
         u.botm.next_path_ms = now_ms + every_ms;
+        // a long way is searched in parts: the first part now (a small share of the tick's search budget), the rest
+        // when the unit walks on (World::follow_path asks again)
+        const int budget = path_budget_, share = std::min(budget, kBotPathCells);
+        path_budget_ = share;
         send({.kind = kind, .slot = std::uint8_t(kind == CmdKind::AttackMove ? 1 : 0), .x = std::int32_t(x), .y = std::int32_t(y)});
+        path_budget_ = budget - (share - path_budget_);
     };
     auto move_to = [&](std::int64_t x, std::int64_t y, std::int64_t every_ms) { walk(CmdKind::Move, x, y, every_ms); };
     auto attack = [&](const Unit& t) {
