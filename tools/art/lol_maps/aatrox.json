@@ -1,5 +1,5 @@
 {
- "_about": "[U-485][U-486] Old Aatrox mod (Runeforge, by lavei3 / Scrafty, CC-BY-NC-4.0) -> Aatrox skins. Only FILE NAMES here; the mod itself stays local. Keys: client/anim.hpp. Game keys: W = LoL Q (Darkin Blade, 3 stages), E = LoL W, R = LoL E (dash), T = LoL R (World Ender = form_*).",
+ "_about": "[U-485][U-486] Old Aatrox mod (Runeforge, by lavei3 / Scrafty, CC-BY-NC-4.0) -> Aatrox skins. Only FILE NAMES here; the mod itself stays local. Keys: client/anim.hpp. Game keys: W = LoL Q (Darkin Blade, 3 stages), E = LoL W, R = LoL E (dash), T = LoL R (World Ender = form_*). [U-595][U-597] rate / max_frames for the game keys, extras = every other animation as lol_<name>, times = play a key over N s (the game shows an attack only 0.32 s: at real speed the swing never lands), max_sheet 16384 = the game renderer's texture limit.",
  "champion": "aatrox",
  "dir": "ASSETS/Characters/Aatrox/Skins",
  "credit": "Old Aatrox mod by lavei3 / Scrafty (runeforge.dev, CC-BY-NC-4.0, non-commercial). League of Legends assets (c) Riot Games. Local use only.",
@@ -7,9 +7,22 @@
  "ortho": 3.9,
  "px": 176,
  "anchor": 0.86,
- "max_frames": 6,
- "max_sheet": 8192,
- "wrap": 16,
+ "max_frames": 24,
+ "rate": 12,
+ "extras": "all",
+ "extra_rate": 5,
+ "extra_max_frames": 10,
+ "base_skin": "old_aatrox",
+ "times": {
+  "attack": 1.0,
+  "attack2": 1.0,
+  "crit": 1.0,
+  "form_attack": 1.0,
+  "form_attack2": 1.0,
+  "cast_e": 1.0,
+  "form_cast_e": 1.0
+ },
+ "max_sheet": 16384,
  "skins": {
   "old_aatrox": {
    "mesh": "Base/Aatrox",

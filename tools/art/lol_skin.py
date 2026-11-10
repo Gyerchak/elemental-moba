@@ -196,6 +196,19 @@ def scene(job):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
+    if os.environ.get("EM_GPU"):  # [U-597] render on the graphics card (as tools/art/art_model_blender.py)
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("OPTIX", "CUDA"):
+            try:
+                prefs.compute_device_type = kind
+                prefs.get_devices()
+                if any(d.type == kind for d in prefs.devices):
+                    for d in prefs.devices:
+                        d.use = d.type == kind
+                    sc.cycles.device = "GPU"
+                    break
+            except TypeError:
+                pass
     sc.cycles.samples = job.get("samples", 12)
     sc.cycles.use_denoising = True
     sc.render.film_transparent = True
@@ -278,13 +291,16 @@ def main():
     os.makedirs(out, exist_ok=True)
     done = {}  # key → (frames, fps), for packing
     for anim, spec in job["anims"].items():
-        path = spec["file"] if isinstance(spec, dict) else spec
-        dur, tracks = read_anm(path)
-        # frames: by length (about 5 per second), at least 2, at most job["max_frames"]; fps so it plays at real speed
-        n = FRAMES.get(anim) if job.get("fixed_frames") else max(2, min(job.get("max_frames", 5), round(dur * 5)))
+        sp = spec if isinstance(spec, dict) else {"file": spec}
+        dur, tracks = read_anm(sp["file"])
+        # frames: by length (`rate` per second, default 5), at least 2, at most `max` (job["max_frames"]); fps so it plays at
+        # real speed, or over `time` seconds when given [U-597]
+        n = FRAMES.get(anim) if job.get("fixed_frames") else max(2, min(sp.get("max", job.get("max_frames", 5)), round(dur * sp.get("rate", 5))))
         hold = anim in ("death",) or anim.startswith("cast") or anim.startswith("form_cast") or "attack" in anim or anim == "crit"
-        done[anim] = (n, max(1, round(n / max(0.1, dur))))
+        done[anim] = (n, max(1, round(n / max(0.1, sp.get("time") or dur))))
         for f in range(n):
+            if all(os.path.exists(os.path.join(out, f"{anim}_{d}_{f}.png")) for d in range(8)):
+                continue  # [U-597] rendered by a stopped run already
             t = dur * (f / max(1, n - 1) if hold else f / n)  # one-shot animations end on their last pose
             skin = pose(joints, tracks, t)
             v4 = np.concatenate([pos, np.ones((len(pos), 1))], axis=1)
