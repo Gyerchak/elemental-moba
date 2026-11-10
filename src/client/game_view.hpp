@@ -299,6 +299,8 @@ private:
     void draw_storms(double now_s);
     void draw_comet(std::int64_t real_ms, float horizon, double now_s);  // [U-565] the comet in the sky (horizon < 0: the classic view, no sky)                         // [U-562] dark rainy patches over the map's stormy places
     void draw_sky_bolt(const net::NetFx& f, double now_s);  // [U-562] a natural strike: from high in the sky, from its side
+    void draw_comet_tint();  // [U-558] the red wash over the scene while the comet is near
+    float comet_q_ = 0;      // [U-558] how near the comet is (0 none … 1 its power is on), set by draw_comet each frame
     std::unordered_map<std::uint32_t, bool> thunder_heard_;
     std::vector<net::NetFx> sky_bolts_;  // this frame's strikes  // [U-561] the turning ground: spiral cracks going round (every look level)  // [U-558] the drawn look (drawn_fx.cpp)
     [[nodiscard]] bool drawn_fx();                                        // Options, else the pack's fx/style.txt

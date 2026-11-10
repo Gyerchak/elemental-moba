@@ -24,12 +24,15 @@ ROOT = Path(__file__).resolve().parents[2]
 def styles():
     out = {}
     dump = subprocess.run([str(ROOT / "build" / "dump_content")], capture_output=True, text=True, check=True).stdout
+    champ = ""
     for line in dump.splitlines():
         f = line.split("\t")
         if f[0] == "champion":
-            out[f[1]] = f[2] if f[2] in ("Water", "Earth", "Fire", "Air") else "None"
-        if f[0] == "skill" and len(f) > 3 and "Lightning" in line and f[1] in out:
-            pass
+            champ = f[1]
+            out[champ] = f[2] if f[2] in ("Water", "Earth", "Fire", "Air") else "None"
+        # [U-558] a champion's skills follow its line: a firebender with a lightning skill casts in the Lightning style
+        elif f[0] == "skill" and out.get(champ) == "Fire" and "lightning" in line.lower():
+            out[champ] = "Lightning"
     return out
 
 
