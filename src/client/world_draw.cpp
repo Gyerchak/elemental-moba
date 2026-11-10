@@ -1417,6 +1417,15 @@ void GameView::draw_world(NetClient& net, double now_s) {
         bolt.id = 899'000 + std::uint32_t(now_s / 0.3), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning), bolt.team = std::uint8_t(Team::Neutral);
         bolt.x = std::int32_t(view_.cx + 500), bolt.y = std::int32_t(view_.cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000, bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
         fx_draw_.push_back(bolt);
+        for (int q = 0; q < 3; ++q) {  // [U-614] a barrier, a controlled ball, a thing falling onto its landing ring
+            net::NetFx o{};
+            o.id = 898'000 + std::uint32_t(q), o.seed = 5u + std::uint32_t(q), o.vchamp = -1, o.armed = q != 2, o.dx = 0, o.dy = 32'000;
+            o.kind = std::uint8_t(q == 0 ? FxKind::Barrier : q == 1 ? FxKind::Orb : FxKind::Dropped);
+            o.sub = std::uint8_t(q == 0 ? SubElement::Air : q == 1 ? SubElement::Water : SubElement::Physical);
+            o.x = std::int32_t(view_.cx - 250 + 250 * q), o.y = std::int32_t(view_.cy - 540), o.radius = q == 1 ? 26 : 50, o.width = 420;
+            o.life = std::uint8_t(int(now_s * 120) % 256);
+            fx_draw_.push_back(o);
+        }
     }
     for (const auto& real : fx_draw_) {
         if (!dir_.effects) break;  // [U-549]
