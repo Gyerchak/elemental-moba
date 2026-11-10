@@ -233,7 +233,10 @@ void World::effect_hits(Effect& e) {
                         keystone_used(*owner, 1, &o);
                     }
                 }
-        if (e.def && e.def->kick > 0 && o.team != e.team && (o.alive || (e.def->kick_bodies & 1))) kick_unit(o, e);  // [U-614] (a body too)
+        if (e.def && e.def->kick > 0 && o.team != e.team && (o.alive || (e.def->kick_bodies & 1))) {  // [U-614] (a body too)
+            kick_unit(o, e);
+            if (o.alive && o.pulled) wall_stop(o, e, false);
+        }
         if (!o.alive) continue;
         if (e.def)  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
@@ -275,7 +278,7 @@ void World::effect_hits(Effect& e) {
             std::int32_t kx = e.ux() - e.dir.x * 60 / kOne, ky = e.uy() - e.dir.y * 60 / kOne;
             if (e.def && e.def->knock_from == 1 && (o.ux() != e.ux() || o.uy() != e.uy())) kx = e.ux(), ky = e.uy();  // [U-614] out from the middle
             if (e.def && e.def->knock_from == 2 && owner && (o.ux() != owner->ux() || o.uy() != owner->uy())) kx = owner->ux(), ky = owner->uy();  // away from me
-            knock(o, kx, ky, e.knock, e.owner);
+            if (knock(o, kx, ky, e.knock, e.owner) && e.def) wall_stop(o, e, true);  // [U-614]
         }
         if (e.def && e.def->carry_ms > 0 && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
@@ -285,6 +288,7 @@ void World::effect_hits(Effect& e) {
                 pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 3 && owner)  // [U-614]
                 flip_over(o, *owner, e.def->pull, e.def->grapple_speed, e.owner);
+            if (e.def->pull_to != 3 && o.pulled) wall_stop(o, e, false);  // [U-614]
         }
         // [X-58] lightning chains through the connected shallow water the target stands in
         if (e.sub == SubElement::Lightning) {

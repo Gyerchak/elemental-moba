@@ -629,7 +629,7 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     for (Effect& f : fx)
         if (f.owner == u.id && f.dash) f.dead = true;
     u.casting = false, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
-    u.pulled = true, u.pull_over = 0;
+    u.pulled = true, u.pull_over = 0, u.pend_wall = false;
     u.pull_x = to_x, u.pull_y = to_y;
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
 }
@@ -774,26 +774,50 @@ void World::step_kicks() {
 bool World::step_pull(Unit& u) {
     if (!u.pulled) return false;
     const std::int64_t dx = u.pull_x - u.x, dy = u.pull_y - u.y, d = isqrt(dx * dx + dy * dy);
-    bool done = d <= u.pull_step;
+    bool done = d <= u.pull_step, walled = false;
     if (!done) {
         const std::int32_t nx = u.x + std::int32_t(dx * u.pull_step / d), ny = u.y + std::int32_t(dy * u.pull_step / d);
         if (walkable_at(u, nx, ny, u.pull_over)) u.x = nx, u.y = ny, u.moving = true;
-        else done = true;  // the wall itself: it stops right there
+        else done = true, walled = !walkable_at(u, nx, ny, std::uint8_t(u.pull_over | kCollUnit));  // the wall itself: it stops right there
     }
     if (done) {
         u.pulled = false, u.pull_over = 0;
-        if (u.pend_cc != StatusKind::Count) {
+        const bool wall_only = u.pend_wall;
+        u.pend_wall = false;
+        if (u.pend_cc != StatusKind::Count && (walled || !wall_only)) {  // ([U-614] a wall slam only when a wall stopped it)
             const StatusKind k = u.pend_cc;
             u.pend_cc = StatusKind::Count;
-            if (const Unit* s = find(u.pend_src)) apply_cc(s->stats, u.pend_src, u, k, u.pend_ms, u.pend_val, SubElement(u.pend_sub));
-            Effect flash;  // the hit on the wall
-            flash.kind = FxKind::Burst, flash.team = u.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
-            flash.sub = SubElement(u.pend_sub), flash.flow = flow_of(flash.sub);
-            flash.x = u.x, flash.y = u.y, flash.radius = 70, flash.arm_ms = now_ms, flash.end_ms = now_ms + 250;
-            fx_pending_.push_back(flash);
+            Unit* s = find(u.pend_src);
+            if (s) apply_cc(s->stats, u.pend_src, u, k, u.pend_ms, u.pend_val, SubElement(u.pend_sub));
+            if (u.pend_dmg > 0) deal_damage(s, u, u.pend_dmg, SubElement(u.pend_sub), SubElement(u.pend_sub) == SubElement::Physical, false);
+            wall_flash(u, SubElement(u.pend_sub));
         }
+        u.pend_cc = StatusKind::Count, u.pend_dmg = 0;
     }
     return true;
+}
+
+void World::wall_flash(const Unit& u, SubElement sub) {
+    Effect flash;  // the hit on the wall
+    flash.kind = FxKind::Burst, flash.team = u.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+    flash.sub = sub, flash.flow = flow_of(flash.sub);
+    flash.x = u.x, flash.y = u.y, flash.radius = 70, flash.arm_ms = now_ms, flash.end_ms = now_ms + 250;
+    fx_pending_.push_back(flash);
+}
+
+// [U-614] a wall slam (SkillDef wall_cc / wall_dmg_pct): at once (a push a wall stopped), or armed on a pull (only a wall that stops it counts)
+void World::wall_stop(Unit& dst, const Effect& e, bool now) {
+    if (e.def->wall_cc == StatusKind::Count && e.def->wall_dmg_pct <= 0) return;
+    const std::int32_t dmg = e.damage * e.def->wall_dmg_pct / 100;
+    if (!now) {
+        dst.pend_cc = e.def->wall_cc != StatusKind::Count ? e.def->wall_cc : StatusKind::Stun, dst.pend_ms = e.def->wall_cc != StatusKind::Count ? e.def->wall_cc_ms : 0;
+        dst.pend_val = e.cc_val, dst.pend_src = e.owner, dst.pend_sub = std::uint8_t(e.sub), dst.pend_wall = true, dst.pend_dmg = dmg;
+        return;
+    }
+    Unit* src = find(e.owner);
+    if (e.def->wall_cc != StatusKind::Count) apply_cc(e.src, e.owner, dst, e.def->wall_cc, e.def->wall_cc_ms, e.cc_val, e.sub);
+    if (dmg > 0) deal_damage(src, dst, dmg, e.sub, e.physical, false, &e.src);
+    wall_flash(dst, e.sub);
 }
 
 // [U-524] a pin: into the nearest wall within reach (the direction of the skill first): displaced + airborne on the way, then the CC

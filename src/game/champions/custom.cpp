@@ -242,6 +242,10 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 220, s.width = 140, s.melee = true, s.cd_ms = 85'000, s.dmg = 175, s.dmg_rank = 125,
             s.kick = 700, s.grapple_speed = 1'400, s.kick_pct = 100, s.kick_up_ms = 1'000, s.kick_bodies = 1, s.ultimate = true;
         });
+        add("@wall_slam", "A bolt that pushes the enemy back 420; if a wall stops it, it is stunned 1.5 s and takes half the hit again", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 650, s.width = 80, s.speed = 2'000, s.knock = 420, s.wall_cc = StatusKind::Stun, s.wall_cc_ms = 1'500,
+            s.wall_dmg_pct = 50, s.cd_ms = 14'000;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -787,6 +791,13 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "kick_pct") ok = num(sk.kick_pct, 0, 1'000);
             else if (f == "kick_up_ms") ok = num(sk.kick_up_ms, 0, 5'000);
             else if (f == "kick_bodies") ok = num(sk.kick_bodies, 0, 3);
+            else if (f == "wall_cc") {
+                const int e2 = status_index(v);
+                if (e2 < 0) return std::format("line {}: unknown crowd control '{}'", n, v);
+                sk.wall_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "wall_cc_ms") ok = num(sk.wall_cc_ms, 0, 10'000);
+            else if (f == "wall_dmg_pct") ok = num(sk.wall_dmg_pct, 0, 1'000);
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

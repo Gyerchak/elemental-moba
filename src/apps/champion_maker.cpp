@@ -346,6 +346,9 @@ const std::vector<Page>& skill_pages() {
             SI("kick_pct", "Kick: damage to those passed %", kick_pct, 0, 300, 5, "Of this skill's hit"),
             SI("kick_up_ms", "Kick: knocked up (ms)", kick_up_ms, 0, 3000, 50, ""),
             Field{"kick_bodies", "Kick: bodies", FT::Mask, 0, 0, 0, "Killed by the hit: its body flies on. Dead bodies: the skill also kicks the dead bodies it touches", [](const SkillDef& s) { return int(s.kick_bodies); }, {"Killed by the hit", "Dead bodies"}, {}, false},
+            Field{"wall_cc", "Into a wall: effect", FT::Enum, 0, 0, 0, "A unit this skill pushes, pulls or kicks that a wall stops gets this (a wall slam)", [](const SkillDef& s) { return int(s.wall_cc); }, kCcNames},
+            SI("wall_cc_ms", "Into a wall: lasts (ms)", wall_cc_ms, 0, 5000, 50, ""),
+            SI("wall_dmg_pct", "Into a wall: + damage %", wall_dmg_pct, 0, 300, 5, "Of this skill's hit"),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

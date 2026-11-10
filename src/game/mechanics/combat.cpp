@@ -80,17 +80,21 @@ void World::step_tethers() {
     });
 }
 
-void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist, std::uint32_t src_id) {
-    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
-    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
+bool World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist, std::uint32_t src_id) {
+    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return false;
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return false;  // [U-508] a displacement is crowd control too
     interrupt(dst, kIntKnock);  // [U-337] displacement
     for (Effect& f : fx)  // [U-508] thrown out of a dash: it ends (else the dash pulled the unit back onto its line)
         if (f.owner == dst.id && f.dash) f.dead = true;
     const Dir d = dir_of(std::int64_t(dst.ux()) - from_x, std::int64_t(dst.uy()) - from_y);
     std::int32_t moved = 0;
+    bool walled = false;
     for (; moved < dist; moved += 8) {
         const std::int32_t nx = dst.x + d.x * 8 / kOne * kSub, ny = dst.y + d.y * 8 / kOne * kSub;
-        if (!walkable_at(dst, nx, ny)) break;
+        if (!walkable_at(dst, nx, ny)) {
+            walled = !walkable_at(dst, nx, ny, kCollUnit);  // [U-614] not only a body in the way
+            break;
+        }
         dst.x = nx;
         dst.y = ny;
     }
@@ -98,6 +102,7 @@ void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int3
     const std::int32_t ms = std::max<std::int32_t>(100, std::max(moved, 8) * 1000 / kKnockSpeed);
     dst.st.add(StatusKind::Stun, now_ms + ms, 0, src_id);
     note_displaced(dst, src_id, ms);
+    return walled;
 }
 
 void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {

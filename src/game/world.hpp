@@ -252,6 +252,8 @@ struct Unit {
     std::int32_t pend_ms = 0, pend_val = 0;
     std::uint32_t pend_src = 0;
     std::uint8_t pend_sub = 0;
+    bool pend_wall = false;   // [U-614] pend_cc only if a wall stops it (SkillDef wall_cc) …
+    std::int32_t pend_dmg = 0;  // … with this damage
     // [U-614] stat changes for a time (debuffs, shred, buffs, stolen stats): flat ones join step 2, % ones step 3 of the stat
     // order (recompute_stats); units without recompute (minions, monsters) get `applied` added at once and taken back after
     struct TimedStat { StatKey key; std::int32_t value; bool pct; std::uint8_t stacks; std::int64_t until; std::uint32_t source; std::int32_t applied; };
@@ -693,6 +695,8 @@ public:
                   SubElement sub = SubElement::Physical; std::vector<std::uint32_t> hit; };
     std::vector<Kick> kicks_;
     void kick_unit(Unit& dst, const Effect& e);
+    void wall_stop(Unit& dst, const Effect& e, bool now);  // [U-614] SkillDef wall_cc: now (a push stopped) or when its pull is stopped
+    void wall_flash(const Unit& u, SubElement sub);        // the hit on the wall (seen)
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
@@ -866,7 +870,7 @@ public:
     void heal(Unit& u, std::int32_t hundredths, const Unit* from = nullptr);  // [U-484] from = who gives it
     void apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
                   std::int32_t value, SubElement sub = SubElement::Physical, int rule = 0);
-    void knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist_units, std::uint32_t src_id = 0);
+    bool knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist_units, std::uint32_t src_id = 0);  // [U-614] true: a wall stopped it
     static constexpr std::int32_t kKnockSpeed = 1'200;  // [U-368] units / s: a displacement holds the unit dist / speed
     static constexpr std::uint8_t kCcDisplaced = 254;   // [U-368] TakenHit::cc marker for a displacement
     void interrupt(Unit& u, std::uint32_t event);  // [U-337] break the cast / channel if its rules say so

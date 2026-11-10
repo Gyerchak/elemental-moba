@@ -374,6 +374,11 @@ struct SkillDef {
     std::int16_t kick = 0, kick_pct = 100;
     std::int32_t kick_up_ms = 1'000;
     std::uint8_t kick_bodies = 0;
+    // a condition on its displacements (push, pull, kick): a unit that a wall stops on the way gets wall_cc for wall_cc_ms
+    // (strength cc_val) and + wall_dmg_pct % of the hit as damage (a wall slam)
+    StatusKind wall_cc = StatusKind::Count;
+    std::int32_t wall_cc_ms = 0;
+    std::int16_t wall_dmg_pct = 0;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)
