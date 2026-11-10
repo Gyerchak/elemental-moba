@@ -238,6 +238,16 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
         if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+    if (d.auto_mode && u.kind == UnitKind::Champion) {  // [U-614] another autoattack mode (for a while, or for good)
+        const int n = std::max<int>(1, champions()[std::size_t(u.champ)].modes);
+        if (d.auto_mode_ms > 0) {
+            if (!u.auto_mode_until) u.auto_mode_back = u.auto_mode;
+            u.auto_mode_until = now_ms + d.auto_mode_ms;
+        } else {
+            u.auto_mode_until = 0;
+        }
+        set_auto_mode(u, d.auto_mode == 1 ? (u.auto_mode + 1) % n : d.auto_mode - 2);
+    }
     if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
         const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
         std::int64_t best = r.range * r.range + 1;

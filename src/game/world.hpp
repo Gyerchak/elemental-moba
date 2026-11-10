@@ -360,6 +360,10 @@ struct Unit {
     bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
+    // ---- [U-614] attacks / states / resources worker (coreB), see mechanics/kit.cpp
+    std::uint8_t auto_mode = 0, auto_mode_back = 0;  // the autoattack mode now (0 = autos); a skill's mode goes back to auto_mode_back …
+    std::int64_t auto_mode_until = 0;                // … then (0 = it stays)
+    std::int16_t auto_ammo = -1;                     // shots left in this mode (−1 = full)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -412,6 +416,7 @@ struct Effect {
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
+    bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -840,6 +845,14 @@ public:
     void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);
     void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
+    // ---- [U-614] attacks / states / resources worker (coreB): mechanics/kit.cpp
+    [[nodiscard]] const AutoAttackDef& auto_def(const Unit& u) const;  // the autoattack mode in use
+    void set_auto_mode(Unit& u, int mode);
+    void release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit);  // one hit leaves: melee lands, else a projectile / pellets / a landing shot
+    bool land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src);  // an autoattack hit arrives (false: evaded)
+    struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
+    std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks
+    void step_kit();                     // every tick: split hits, timers of modes
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
     bool lol_crit(const Unit& u, std::int32_t& dmg);

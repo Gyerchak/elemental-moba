@@ -431,48 +431,25 @@ void World::fire_auto(Unit& u, Unit& target) {
         keystone_used(u, dmg * 30 / 100, t);
         dmg = dmg * 130 / 100;
     }
+    const AutoAttackDef& a = auto_def(u);  // [U-614] the autoattack mode in use (kit.cpp)
     SubElement sub = SubElement::Physical;
     if (elemental) {
-        sub = champions()[std::size_t(u.champ)].sub;
+        sub = a.sub != 255 ? SubElement(a.sub) : champions()[std::size_t(u.champ)].sub;  // ([U-614] the mode's own element)
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
         if (const HeatLevel* hl = heat_of(champions()[std::size_t(u.champ)].auto_heat)) dmg = dmg * hl->dmg_pct / 100;  // [U-534]
-    } else if (u.magic_until > now_ms) {  // [U-264] a non-bender in a magic stance: the auto becomes magic
-        sub = SubElement(u.magic_sub);
+    } else if (a.sub != 255 || u.magic_until > now_ms) {  // [U-264] a non-bender in a magic stance ([U-614] or a mode with an element)
+        sub = SubElement(a.sub != 255 ? a.sub : u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
     }
     const bool crit = lol_crit(u, dmg);  // [U-463] (lol.cpp)
-    const bool ranged = u.stats.range == Range::Ranged || u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ||
-                        (u.kind == UnitKind::Minion && u.mtype != MinionType::Melee && u.mtype != MinionType::Super);
-    const bool projectile = ranged && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
-    if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        if (dota_evaded(u, *t)) return;  // [U-476] evasion
-        hit_flags_ = crit ? kHitCrit : 0;
-        deal_damage(&u, *t, dmg, sub, sub == SubElement::Physical, true);
-        hit_flags_ = 0;
-        auto_extras(u, *t, dmg, sub, sub == SubElement::Physical);
-        if (u.kind == UnitKind::Champion && has_passive(u, PassiveId::Frostbite))
-            apply_cc(u.stats, u.id, *t, StatusKind::Slow, 1'000, 15);
-        return;
+    // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
+    const std::int32_t each = dmg * a.hit_pct / 100;
+    release_auto(u, *t, each, sub, crit);
+    for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
+    if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
+        if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
+        if (--u.auto_ammo <= 0) set_auto_mode(u, (u.auto_mode + 1) % std::max<int>(1, champions()[std::size_t(u.champ)].modes));
     }
-    Effect e;
-    e.kind = u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ? FxKind::TowerShot : FxKind::Auto;
-    e.team = u.team;
-    e.owner = u.id;
-    e.target = t->id;
-    e.sub = sub;
-    if (elemental && u.kind == UnitKind::Champion) e.heat = champions()[std::size_t(u.champ)].auto_heat;  // [U-534] its colour
-    e.flow = sub != SubElement::Physical ? flow_of(sub) : Flow::Plain;
-    e.x = u.x;
-    e.y = u.y;
-    e.radius = e.kind == FxKind::TowerShot ? 26 : 14;
-    e.damage = dmg;
-    e.crit = crit;
-    e.physical = sub == SubElement::Physical;
-    e.end_ms = now_ms + 3'000;
-    e.src = u.stats;
-    e.length = e.kind == FxKind::TowerShot ? 1'400 : 1'800;  // speed units/s
-    if (fire_family(sub)) e.light = 96;
-    spawn_fx(e);
 }
 
 // [U-217] the special shapes of an autoattack, after the main hit: splash around the target, a line behind it,

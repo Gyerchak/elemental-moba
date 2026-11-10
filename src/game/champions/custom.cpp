@@ -378,23 +378,46 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             if (!known) return std::format("line {}: '{}' is not a Q option", n, v);
             out.q_pool[std::size_t(k[1] - '1')] = keep(v);
         } else if (k.starts_with("model.")) {  // [U-460] read by tools/art/make_models.py (the game uses the made sprite sheet)
-        } else if (k.starts_with("autos.")) {  // [U-217][U-393] autoattack shape
-            const std::string f = k.substr(6);
+        } else if (k.starts_with("autos.") || (k.size() > 7 && k.starts_with("autos") && k[5] >= '2' && k[5] <= '4' && k[6] == '.')) {
+            // [U-217][U-393] autoattack shape; [U-614] autos2. … autos4. = the other autoattack modes (a skill or empty ammo switches)
+            const int mode = k[5] == '.' ? 1 : k[5] - '0';
+            AutoAttackDef& ad = mode == 1 ? out.autos : out.auto_modes[std::size_t(mode - 2)];
+            if (mode > 1 && out.modes < mode) {  // a new mode starts as a copy of the first one
+                for (int m = out.modes; m < mode; ++m) out.auto_modes[std::size_t(m - 1)] = out.autos;
+                out.modes = std::uint8_t(mode);
+            }
+            const std::string f = k.substr(mode == 1 ? 6 : 7);
             std::int32_t x = 0;
             if (f == "shape") {
                 const int e = enum_of(kShapes, v);
                 if (e < 0) return std::format("line {}: shape must be Single / Splash / Line / Chain", n);
-                out.autos.shape = AutoShape(e);
+                ad.shape = AutoShape(e);
+            } else if (f == "sub" || f == "sub2") {  // [U-614] the element of the autoattack (Usual / None = the champion's own)
+                const int e = enum_of(kSubs, v);
+                if (e < 0 && v != "Usual" && v != "None") return std::format("line {}: unknown sub-element '{}'", n, v);
+                (f == "sub" ? ad.sub : ad.sub2) = std::uint8_t(e < 0 ? 255 : e);
             } else if (!number(x, 1)) return std::format("line {}: '{}' is not a valid number", n, v);
-            else if (f == "move_while_attacking") out.autos.move_while_attacking = x != 0;
-            else if (f == "hits_walls") out.autos.hits_walls = x != 0;
-            else if (f == "wall_pct") out.autos.wall_pct = std::int16_t(std::clamp(x, 0, 1000));
-            else if (f == "splash_radius") out.autos.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
-            else if (f == "splash_pct") out.autos.splash_pct = std::int16_t(std::clamp(x, 0, 100));
-            else if (f == "line_length") out.autos.line_length = std::int16_t(std::clamp(x, 0, 2000));
-            else if (f == "chain_count") out.autos.chain_count = std::int8_t(std::clamp(x, 0, 10));
-            else if (f == "chain_range") out.autos.chain_range = std::int16_t(std::clamp(x, 0, 2000));
-            else if (f == "chain_pct") out.autos.chain_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "move_while_attacking") ad.move_while_attacking = x != 0;
+            else if (f == "hits_walls") ad.hits_walls = x != 0;
+            else if (f == "wall_pct") ad.wall_pct = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "splash_radius") ad.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "splash_pct") ad.splash_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "line_length") ad.line_length = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "chain_count") ad.chain_count = std::int8_t(std::clamp(x, 0, 10));
+            else if (f == "chain_range") ad.chain_range = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "chain_pct") ad.chain_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "hits") ad.hits = std::uint8_t(std::clamp(x, 1, 10));  // [U-614]
+            else if (f == "hit_pct") ad.hit_pct = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "hit_gap_ms") ad.hit_gap_ms = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "period_pct") ad.period_pct = std::int16_t(std::clamp(x, 10, 1000));
+            else if (f == "sub2_pct") ad.sub2_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "pellets") ad.pellets = std::uint8_t(std::clamp(x, 0, 12));
+            else if (f == "spread") ad.spread = std::int16_t(std::clamp(x, 0, 180));
+            else if (f == "land_ms") ad.land_ms = std::int16_t(std::clamp(x, 0, 5000));
+            else if (f == "land_radius") ad.land_radius = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "range_add") ad.range_add = std::int16_t(std::clamp(x, -1000, 2000));
+            else if (f == "range_pct") ad.range_pct = std::int16_t(std::clamp(x, -90, 500));
+            else if (f == "ammo") ad.ammo = std::uint8_t(std::clamp(x, 0, 200));
             else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' &&
                    (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order")) {
@@ -721,6 +744,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 ok = num(on, 0, 2);
                 if (ok) sk.cd_reset_if = std::uint8_t(on + 1);
             }
+            else if (f == "auto_mode") ok = num(sk.auto_mode, 0, 5);            // [U-614] attacks / states / resources (coreB)
+            else if (f == "auto_mode_ms") ok = num(sk.auto_mode_ms, 0, 120'000);
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

@@ -23,6 +23,8 @@ enum class ModKind : std::uint8_t {
     SourceIce,      // [U-293] waterbender: water from sources comes as ice
     StatUp,         // [U-614] a timed stat change up (value = StatKey)
     StatDown,       // [U-614] … down (debuff, shred, stolen)
+    AutoMode,       // [U-614] coreB: the autoattack mode in use (value = 1 … 4)
+    Ammo,           // [U-614] coreB: shots left in this autoattack mode
     Count
 };
 

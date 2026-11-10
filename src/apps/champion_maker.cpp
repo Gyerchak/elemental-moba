@@ -352,6 +352,11 @@ const std::vector<Page>& skill_pages() {
             SI("scepter_dmg_pct", "Scepter: damage %", scepter_dmg_pct, 0, 300, 5, "0 = usual"),
             SI("scepter_cd_pct", "Scepter: cooldown %", scepter_cd_pct, 0, 90, 5, "0 = usual"),
         }},
+        {"Attacks & states", {  // [U-614] attacks / states / resources (coreB)
+            Field{"auto_mode", "Switch the autoattack mode", FT::Enum, 0, 0, 0, "Casting it changes the autoattack mode (the champion's Autoattack modes)", [](const SkillDef& s) { return int(s.auto_mode); },
+                  {"No", "The next mode", "Mode 1", "Mode 2", "Mode 3", "Mode 4"}, {}, false},
+            SI("auto_mode_ms", "Mode lasts (ms)", auto_mode_ms, 0, 60000, 250, "Then the mode before comes back (0 = it stays)"),
+        }},
     };
     return pages;
 }
@@ -447,6 +452,7 @@ private:
     bool dirty_ = false;
     // ---- view
     int tab_ = 0, page_ = 0;
+    int auto_mode_ = 1;  // [U-614] which autoattack mode the Autoattack section edits (1 … 4)
     char slot_ = 'w';
     float scroll_ = 0;
     std::string tip_, status_;
@@ -1429,23 +1435,50 @@ void Maker::tab_champion(float x, float& y, float w) {
     text(r, x, py, fit_text(tr("Autoattack"), w, 2), {255, 220, 150}, 2);
     py += 26;
     {
+        // [U-614] up to 4 autoattack modes: mode 1 = autos.*, mode 2 … 4 = autos2.* … (a skill or empty ammo switches between them)
+        const float mw = (w - 8) / 5;
+        for (int m = 1; m <= 4; ++m)
+            if (button(r, ui, x + mw * float(m - 1), py, mw - 4, 24, m <= cur_.modes ? std::format("{} {}", tr("Mode"), m) : std::format("+ {} {}", tr("Mode"), m), auto_mode_ == m))
+                auto_mode_ = std::min<int>(m, cur_.modes + 1);
+        if (hover(ui, x, py, w, 24)) tip_ = tr("Autoattack modes: a skill switches them (Switch the autoattack mode) or the ammo of one runs out");
+        py += 28;
+        const std::string pre = auto_mode_ == 1 ? "autos." : std::format("autos{}.", auto_mode_);
+        const AutoAttackDef& a = auto_mode_ == 1 || auto_mode_ > cur_.modes ? cur_.autos : cur_.auto_modes[std::size_t(auto_mode_ - 2)];
         const std::vector<std::string_view> shapes{"Single", "Splash", "Line", "Chain"};
-        choose("autos.shape", "Shape", shapes[std::size_t(cur_.autos.shape)], shapes);
-        auto as = [&](const char* key, const char* label, int v, int lo, int hi) {
-            if (in_view(py) && slider(r, ui, id_for(std::string("a") + key), x, py, w - 56, v, lo, hi, tr(label))) set_champ(key, std::to_string(v));
+        choose((pre + "shape").c_str(), "Shape", shapes[std::size_t(a.shape)], shapes);
+        auto as = [&](const std::string& key, const char* label, int v, int lo, int hi, const char* tip = "") {
+            if (in_view(py) && hover(ui, x, py, w, 26) && *tip) tip_ = tr(tip);
+            if (in_view(py) && slider(r, ui, id_for("a" + key), x, py, w - 56, v, lo, hi, tr(label))) set_champ(key, std::to_string(v));
             py += 26;
         };
-        const AutoAttackDef& a = cur_.autos;
-        if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ("autos.move_while_attacking", a.move_while_attacking ? "0" : "1");
-        if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can hit walls"), a.hits_walls ? tr("ON") : tr("OFF")), a.hits_walls)) set_champ("autos.hits_walls", a.hits_walls ? "0" : "1");
+        if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ(pre + "move_while_attacking", a.move_while_attacking ? "0" : "1");
+        if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can hit walls"), a.hits_walls ? tr("ON") : tr("OFF")), a.hits_walls)) set_champ(pre + "hits_walls", a.hits_walls ? "0" : "1");
         py += 28;
-        as("autos.splash_radius", "Splash radius", a.splash_radius, 0, 1000);
-        as("autos.splash_pct", "Splash %", a.splash_pct, 0, 100);
-        as("autos.line_length", "Line length", a.line_length, 0, 2000);
-        as("autos.chain_count", "Chain jumps", a.chain_count, 0, 10);
-        as("autos.chain_range", "Chain range", a.chain_range, 0, 2000);
-        as("autos.chain_pct", "Chain %", a.chain_pct, 0, 100);
-        as("autos.wall_pct", "Damage to walls %", a.wall_pct, 0, 1000);
+        as(pre + "splash_radius", "Splash radius", a.splash_radius, 0, 1000);
+        as(pre + "splash_pct", "Splash %", a.splash_pct, 0, 100);
+        as(pre + "line_length", "Line length", a.line_length, 0, 2000);
+        as(pre + "chain_count", "Chain jumps", a.chain_count, 0, 10);
+        as(pre + "chain_range", "Chain range", a.chain_range, 0, 2000);
+        as(pre + "chain_pct", "Chain %", a.chain_pct, 0, 100);
+        as(pre + "wall_pct", "Damage to walls %", a.wall_pct, 0, 1000);
+        // [U-614] split / merged hits, elements, heavy shots, range, ammo
+        auto sub_name = [](int s) { return s == 255 ? std::string_view("Usual") : kSubNames[std::size_t(std::min(s, int(kSubNames.size()) - 1))]; };
+        std::vector<std::string_view> subs{"Usual"};
+        subs.insert(subs.end(), kSubNames.begin(), kSubNames.end());
+        choose((pre + "sub").c_str(), "Autoattack made of", sub_name(a.sub), subs);
+        choose((pre + "sub2").c_str(), "Second element", sub_name(a.sub2), subs);
+        as(pre + "sub2_pct", "Second element %", a.sub2_pct, 0, 100, "This % of every hit is the second element (an Avatar marksman)");
+        as(pre + "hits", "Hits per autoattack", a.hits, 1, 10, "One autoattack lands as this many hits");
+        as(pre + "hit_pct", "Each hit %", a.hit_pct, 0, 500, "3 hits x 35 % = split; 1 hit x 150 % with 200 % time = two merged into one");
+        as(pre + "hit_gap_ms", "Between the hits (ms)", a.hit_gap_ms, 0, 1000);
+        as(pre + "period_pct", "Time between autoattacks %", a.period_pct, 10, 500, "200 = as slow as two autoattacks");
+        as(pre + "pellets", "Heavy shot: pellets", a.pellets, 0, 12, "A fan of straight shots, each stops on the first enemy (0 = a normal autoattack)");
+        as(pre + "spread", "Heavy shot: fan degrees", a.spread, 0, 180);
+        as(pre + "land_ms", "Lands as an area after (ms)", a.land_ms, 0, 3000, "The shot lands where the target stood, after this long (0 = no)");
+        as(pre + "land_radius", "Landing area radius", a.land_radius, 0, 600);
+        as(pre + "range_add", "Range + flat", a.range_add, -300, 1000);
+        as(pre + "range_pct", "Range + %", a.range_pct, -90, 300);
+        as(pre + "ammo", "Ammo", a.ammo, 0, 100, "Shots in this mode; empty: the next mode comes (0 = no ammo)");
     }
     py += 8;
     {   // [U-535] its very own skills for these keys

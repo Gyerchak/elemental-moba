@@ -22,6 +22,7 @@ bool World::chi_blocked(const Unit& u, Element el) const {
 SubElement World::auto_sub(const Unit& u) const {
     if (u.kind != UnitKind::Champion) return SubElement::Physical;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
+    if (const AutoAttackDef& a = auto_def(u); a.sub != 255) return SubElement(a.sub);  // [U-614] the mode's own element
     if (c.element != Element::None) return c.sub;
     if (u.magic_until > now_ms) return SubElement(u.magic_sub);  // [U-264] a non-bender in a magic stance
     return SubElement::Physical;

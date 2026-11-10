@@ -3468,3 +3468,44 @@ A trap: waits {} s for an enemy=Pułapka: czeka {} s na wroga
 A hidden trap: the first enemy that steps on it is rooted and hurt (it waits 60 s)=Ukryta pułapka: pierwszy wróg, który na nią wejdzie, zostaje unieruchomiony i zraniony (czeka 60 s)
 A mist on the ground: your team inside cannot be hit from outside for 4 s=Mgła na ziemi: twojej drużyny wewnątrz nie można trafić z zewnątrz przez 4 s
 Grows brush where you aim for 12 s=Wyrasta zarośla tam, gdzie celujesz, na 12 s
+Autoattack modes: a skill switches them (Switch the autoattack mode) or the ammo of one runs out=Tryby autoataku: przełącza je umiejętność (Przełącz tryb autoataku) albo koniec amunicji jednego z nich
+Autoattack made of=Z czego jest autoatak
+Second element=Drugi żywioł
+Second element %=Drugi żywioł %
+This % of every hit is the second element (an Avatar marksman)=Taki % każdego trafienia to drugi żywioł (strzelec Awatar)
+Hits per autoattack=Trafienia na autoatak
+One autoattack lands as this many hits=Jeden autoatak trafia tyle razy
+Each hit %=Każde trafienie %
+3 hits x 35 % \= split; 1 hit x 150 % with 200 % time \= two merged into one=3 trafienia x 35 % = podział; 1 trafienie x 150 % przy 200 % czasu = dwa połączone w jedno
+Between the hits (ms)=Między trafieniami (ms)
+Time between autoattacks %=Czas między autoatakami %
+200 \= as slow as two autoattacks=200 = tak wolno jak dwa autoataki
+Heavy shot: pellets=Ciężki strzał: śruciny
+A fan of straight shots, each stops on the first enemy (0 \= a normal autoattack)=Wachlarz prostych pocisków, każdy zatrzymuje się na pierwszym wrogu (0 = zwykły autoatak)
+Heavy shot: fan degrees=Ciężki strzał: kąt wachlarza
+Lands as an area after (ms)=Spada jako obszar po (ms)
+The shot lands where the target stood, after this long (0 \= no)=Strzał spada tam, gdzie stał cel, po takim czasie (0 = nie)
+Landing area radius=Promień obszaru upadku
+Range + flat=Zasięg + stały
+Range + %=Zasięg + %
+Shots in this mode; empty: the next mode comes (0 \= no ammo)=Strzały w tym trybie; gdy się skończą, przychodzi następny tryb (0 = bez amunicji)
+Attacks & states=Ataki i stany
+Switch the autoattack mode=Przełącz tryb autoataku
+Casting it changes the autoattack mode (the champion's Autoattack modes)=Rzucenie zmienia tryb autoataku (tryby autoataku bohatera)
+The next mode=Następny tryb
+Mode 1=Tryb 1
+Mode 2=Tryb 2
+Mode 3=Tryb 3
+Mode 4=Tryb 4
+Mode lasts (ms)=Tryb trwa (ms)
+Then the mode before comes back (0 \= it stays)=Potem wraca poprzedni tryb (0 = zostaje)
+Autoattack mode=Tryb autoataku
+the autoattacks of this mode=autoataki tego trybu
+shots left; empty: the next mode=pozostałe strzały; gdy się skończą: następny tryb
+Switches to the next autoattack mode=Przełącza na następny tryb autoataku
+Switches the autoattacks to mode {}=Przełącza autoataki na tryb {}
+for {} s=na {} s
+mode=tryb
+pellets=śrucin
+lands after=spada po
+ammo=amunicja

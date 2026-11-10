@@ -633,6 +633,9 @@ void Server::send_snapshot(Player& p) {
     extra(ModKind::MagicStance, me->magic_until, me->magic_sub);
     if (me->source_ice) extra(ModKind::SourceIce, W.now_ms + 1'000'000);
     for (const Unit::TimedStat& t : me->tstats) extra(t.value > 0 ? ModKind::StatUp : ModKind::StatDown, t.until, int(t.key));  // [U-614]
+    if (me->champ >= 0 && champions()[std::size_t(me->champ)].modes > 1)  // [U-614] the autoattack mode, its ammo
+        extra(ModKind::AutoMode, me->auto_mode_until ? me->auto_mode_until : W.now_ms + 1'000'000, me->auto_mode + 1);
+    if (const AutoAttackDef& am = W.auto_def(*me); am.ammo > 0) extra(ModKind::Ammo, W.now_ms + 1'000'000, me->auto_ammo < 0 ? am.ammo : me->auto_ammo);
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {

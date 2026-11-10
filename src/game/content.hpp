@@ -343,6 +343,9 @@ struct SkillDef {
     std::int32_t bush_ms = 0;   // [U-614] Burst / Field: grows bushes on the free ground under it for this long (Ivern W)
     std::int32_t trap_ms = 0;   // [U-614] Burst: a trap — it waits this long until an enemy touches it, then goes off (after delay_ms) …
     bool trap_hidden = false;   // … unseen by enemies (true sight within its range shows it)
+    // ---- [U-614] attacks / states / resources worker (coreB)
+    std::uint8_t auto_mode = 0;      // casting it switches the autoattack mode: 1 the next one, 2 … 5 = mode 1 … 4 (ChampionDef autos / auto_modes)
+    std::int32_t auto_mode_ms = 0;   // … for this long, then the mode before comes back (0 = it stays)
 };
 
 // [U-340] does this skill ask for a source first?
@@ -396,6 +399,20 @@ struct AutoAttackDef {
     std::int16_t chain_range = 0, chain_pct = 60;     // … within this range, each jump this % of the last
     bool hits_walls = false;   // [U-393] right click on a wall cell attacks the wall (bent walls, map rocks)
     std::int16_t wall_pct = 100;  // … with this % of the autoattack damage
+    // ---- [U-614] attacks worker (coreB): one autoattack as several hits or one big hit, its element(s), heavy shots, range, ammo
+    std::uint8_t hits = 1;           // one autoattack lands as this many hits …
+    std::int16_t hit_pct = 100;      // … each this % of the autoattack (3 × 35 = split; 1 × 150 = two merged into one)
+    std::int16_t hit_gap_ms = 90;    // time between the split hits
+    std::int16_t period_pct = 100;   // time between autoattacks, % (200 = the time of two: use it for a merged hit)
+    std::uint8_t sub = 255;          // what the autoattack is made of (SubElement; 255 = the champion's usual)
+    std::uint8_t sub2 = 255;         // divided: this second element (255 = none) …
+    std::int16_t sub2_pct = 0;       // … takes this % of every hit
+    std::uint8_t pellets = 0;        // heavy shot: 0 = a normal autoattack; N = N straight projectiles in a fan, each stops on the first enemy
+    std::int16_t spread = 0;         // the fan in degrees
+    std::int16_t land_ms = 0;        // > 0: the shot lands as an area (land_radius) where the target stood, this long after it leaves
+    std::int16_t land_radius = 0;
+    std::int16_t range_add = 0, range_pct = 0;  // autoattack range + flat / + %
+    std::uint8_t ammo = 0;           // shots in this mode (0 = no ammo); empty: the next mode comes, full
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].
@@ -479,6 +496,9 @@ struct ChampionDef {
         SkillDef skill{};                    // kind None = no combination here
     };
     std::array<Combo, 3> combos{};
+    // ---- [U-614] attacks / states / resources worker (coreB)
+    std::array<AutoAttackDef, 3> auto_modes{};  // autoattack modes 2 … 4 (mode 1 = autos); a skill (SkillDef auto_mode) or empty ammo switches
+    std::uint8_t modes = 1;                      // how many modes it has (1 = only autos)
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

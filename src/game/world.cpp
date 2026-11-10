@@ -461,7 +461,7 @@ std::int32_t World::attack_period_ms(const Unit& u) const {
     if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None)
         bonus += u.stats.elemental_haste * kEAutoHastePct / 100;  // [U-55]
     const std::int64_t per_s100 = std::max<std::int64_t>(20, u.as100 * (10'000 + bonus) / 10'000);
-    return std::int32_t(std::max<std::int64_t>(200, 100'000 / std::min<std::int64_t>(per_s100, 500)));
+    return std::int32_t(std::max<std::int64_t>(200, 100'000 / std::min<std::int64_t>(per_s100, 500)) * std::max<int>(10, auto_def(u).period_pct) / 100);  // [U-614] a merged hit: slower
 }
 
 bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t sx, std::int32_t sy) const {
@@ -686,7 +686,11 @@ void World::recompute_stats(Unit& u) {
         s.attack.bonus += s.attack.base * u.transform_attack_pct / 100;
         s.heal_amp += u.transform_heal_pct * 100;
     }
-    u.attack_range = d.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
+    {  // [U-614] the autoattack mode's range: + flat, + %
+        const AutoAttackDef& am = auto_def(u);
+        u.attack_range = std::max(0, d.attack_range + am.range_add) * (100 + am.range_pct) / 100;
+    }
+    u.attack_range = u.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
         u.attack_range = 420 * sky_boost(d.element, sky).auto_range_pct / 100;
@@ -1052,6 +1056,7 @@ void World::step() {
     step_units();
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
+    step_kit();         // [U-614]
     separate_minions();  // [U-299]
     lap(3);
     step_storms();

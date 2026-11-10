@@ -1,0 +1,130 @@
+// [U-614] Core (everywhere) champion-kit mechanics a champion maker sets as data: autoattack modes (split / merged hits,
+// elements, heavy shots, ammo, range). Hooks live where the old code is (combat.cpp fire_auto, effects.cpp, casting.cpp).
+#include <algorithm>
+#include "game/world.hpp"
+
+namespace em {
+
+// ---------------------------------------------------------------- autoattack modes
+const AutoAttackDef& World::auto_def(const Unit& u) const {
+    static const AutoAttackDef kPlain{};
+    if (u.kind != UnitKind::Champion || u.champ < 0) return kPlain;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    return u.auto_mode == 0 || u.auto_mode > c.auto_modes.size() || u.auto_mode >= c.modes ? c.autos : c.auto_modes[u.auto_mode - 1];
+}
+
+void World::set_auto_mode(Unit& u, int mode) {
+    if (u.kind != UnitKind::Champion) return;
+    const int n = std::clamp<int>(champions()[std::size_t(u.champ)].modes, 1, 4);
+    u.auto_mode = std::uint8_t(std::clamp(mode, 0, n - 1));
+    u.auto_ammo = -1;    // the new mode comes full
+    recompute_stats(u);  // its range
+}
+
+// One hit of an autoattack leaves: a melee hit lands now; a ranged one flies (a homing projectile, a fan of pellets, or a
+// shot that lands as an area later).
+void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit) {
+    const AutoAttackDef& a = auto_def(u);
+    const bool ranged = u.stats.range == Range::Ranged || u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ||
+                        (u.kind == UnitKind::Minion && u.mtype != MinionType::Melee && u.mtype != MinionType::Super);
+    const bool projectile = ranged && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
+    Effect e;
+    e.team = u.team;
+    e.owner = u.id;
+    e.sub = sub;
+    e.flow = sub != SubElement::Physical ? flow_of(sub) : Flow::Plain;
+    e.x = u.x, e.y = u.y;
+    e.damage = dmg;
+    e.crit = crit;
+    e.physical = sub == SubElement::Physical;
+    e.src = u.stats;
+    if (fire_family(sub)) e.light = 96;
+    if (a.land_ms > 0) {  // [U-614] a heavy shot: it lands where the target stands now, as an area
+        e.kind = FxKind::Burst;
+        e.auto_shot = true;
+        e.x = t.x, e.y = t.y;
+        e.radius = std::max<std::int32_t>(30, a.land_radius);
+        e.arm_ms = now_ms + a.land_ms;
+        e.end_ms = e.arm_ms + 300;
+        spawn_fx(e);
+        return;
+    }
+    if (a.pellets > 0) {  // [U-614] a shotgun: pellets in a fan, straight, each stops on the first enemy (walls stop them)
+        const Dir to = dir_of(std::int64_t(t.x) - u.x, std::int64_t(t.y) - u.y);
+        const std::int64_t reach = isqrt(dist2(u.ux(), u.uy(), t.ux(), t.uy())) + body_reach(*t.body, size_pct(t)) + 120;
+        const std::int32_t speed_sub = 2'400 * kSub / std::int32_t(cfg.tick_hz);
+        const int n = a.pellets;
+        for (int k = 0; k < n; ++k) {
+            // the fan: kDirs has 64 steps of 5.625°; pellet k turns from −spread / 2 to +spread / 2
+            const int deg = n > 1 ? a.spread * k / (n - 1) - a.spread / 2 : 0;
+            const Dir r = kDirs[std::size_t((deg * 64 / 360 + 64) & 63)];
+            const Dir d{std::int32_t((std::int64_t(to.x) * r.x - std::int64_t(to.y) * r.y) / kOne),
+                        std::int32_t((std::int64_t(to.x) * r.y + std::int64_t(to.y) * r.x) / kOne)};
+            Effect p = e;
+            p.kind = FxKind::Bolt;
+            p.auto_shot = true;
+            p.dir = d;
+            p.radius = 12, p.width = 24;
+            p.vx = d.x * speed_sub / kOne, p.vy = d.y * speed_sub / kOne;
+            p.travel_left = std::int32_t(reach * kSub);
+            p.travel_total = p.travel_left;
+            p.end_ms = now_ms + 2'000;
+            spawn_fx(p);
+        }
+        return;
+    }
+    if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
+        land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats);
+        return;
+    }
+    e.kind = u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ? FxKind::TowerShot : FxKind::Auto;
+    e.target = t.id;
+    if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None)
+        e.heat = champions()[std::size_t(u.champ)].auto_heat;  // [U-534] its colour
+    e.radius = e.kind == FxKind::TowerShot ? 26 : 14;
+    e.end_ms = now_ms + 3'000;
+    e.length = e.kind == FxKind::TowerShot ? 1'400 : 1'800;  // speed units/s
+    spawn_fx(e);
+}
+
+// An autoattack hit arrives (melee at once, a projectile when it lands): evasion, the damage (a divided auto: part of it
+// as its second element), the on-hit extras.
+bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src) {
+    if (u && dota_evaded(*u, t)) return false;  // [U-476] evasion
+    hit_flags_ = crit ? kHitCrit : 0;     // [U-463]
+    std::int32_t part = 0;
+    if (u) {
+        const AutoAttackDef& a = auto_def(*u);
+        if (a.sub2 != 255 && a.sub2_pct > 0) {  // [U-614] the second element's share
+            part = dmg * std::clamp<int>(a.sub2_pct, 0, 100) / 100;
+            deal_damage(u, t, part, SubElement(a.sub2), SubElement(a.sub2) == SubElement::Physical, true, src);
+        }
+    }
+    deal_damage(u, t, dmg - part, sub, physical, true, src);
+    hit_flags_ = 0;
+    if (!u) return true;
+    auto_extras(*u, t, dmg, sub, physical);  // [U-217]
+    if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Slow, 1'000, 15);
+    return true;
+}
+
+// Every tick: the later hits of split autoattacks, the end of a skill's autoattack mode.
+void World::step_kit() {
+    std::erase_if(auto_hits_, [&](const PendingHit& h) {
+        if (h.at_ms > now_ms) return false;
+        Unit* u = find(h.owner);
+        Unit* t = find(h.target);
+        if (!u || !t || !u->alive || !t->alive || !targetable(*t)) return true;
+        const bool melee = u->stats.range != Range::Ranged;
+        if (melee && edge_gap(*u, *t) > u->attack_range + 60) return true;  // it stepped away from the swing
+        release_auto(*u, *t, h.dmg, h.sub, h.crit);
+        return true;
+    });
+    for (Unit& u : units)
+        if (u.auto_mode_until && u.auto_mode_until <= now_ms) {
+            u.auto_mode_until = 0;
+            set_auto_mode(u, u.auto_mode_back);
+        }
+}
+
+}  // namespace em

@@ -161,6 +161,9 @@ void World::effect_hits(Effect& e) {
             dmg_type_ = e.def->dmg_type;
             deal_damage(owner, o, part, e.sub, e.physical, false, &e.src);
             dmg_type_ = 0;
+        } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
+            dmg_tag_ = {DmgFrom::Auto};
+            land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
@@ -169,7 +172,7 @@ void World::effect_hits(Effect& e) {
         if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
         if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
-        if (owner && o.team != owner->team) {  // [U-416] passives that trigger on a skill hit
+        if (owner && o.team != owner->team && !e.auto_shot) {  // [U-416] passives that trigger on a skill hit
             const DmgTag keep = dmg_tag_;
             passive_proc(*owner, &o, 2);
             dmg_tag_ = keep;
@@ -224,7 +227,7 @@ void World::effect_hits(Effect& e) {
         if (e.sub == SubElement::Ice && o.st.has(StatusKind::Swimming))  // [U-190] ice on a swimmer = icing stun
             apply_cc(e.src, e.owner, o, StatusKind::Frozen, 600, 0);
         if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
-        if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0))
+        if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0 && !e.auto_shot))  // ([U-614] skill hits only)
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
         if (e.knock && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock, e.owner);
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
@@ -388,16 +391,11 @@ void World::step_effects() {
             const std::int64_t sp = std::int64_t(e.length) * kSub / cfg.tick_hz;
             if (d <= sp || touches(shape_of(e), hitbox(*t))) {
                 Unit* owner = find(e.owner);
-                if (owner && dota_evaded(*owner, *t)) {  // [U-476] evasion
+                if (!land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
                     e.dead = true;
                     continue;
                 }
-                hit_flags_ = e.crit ? kHitCrit : 0;  // [U-463]
-                deal_damage(owner, *t, e.damage, e.sub, e.physical, true, &e.src);
-                hit_flags_ = 0;
-                if (owner && t->alive) auto_extras(*owner, *t, e.damage, e.sub, e.physical);  // [U-217]
                 if (owner && owner->kind == UnitKind::Champion) {
-                    if (has_passive(*owner, PassiveId::Frostbite)) apply_cc(e.src, e.owner, *t, StatusKind::Slow, 1'000, 15);
                     if (has_passive(*owner, PassiveId::Static)) {  // [X-58] autos chain on water
                         e.sub = SubElement::Lightning;
                         e.damage = e.damage / 2;
