@@ -34,7 +34,8 @@ inline constexpr std::int32_t kBodySense = 160;     // [X-101] units seen / felt
 // Puddle [U-292]: water lying on the ground (cooled steam). It is NOT a cloud for the eyes — it never blocks vision.
 // IcePatch [U-293]: frozen water on the ground (slippery), also never blocks vision.
 // Arrival [U-350]: the light at the far portal while someone channels towards it (never blocks vision).
-enum class CloudKind : std::uint8_t { Steam, Smoke, Sand, Snow, Puddle, IcePatch, Arrival, Mud };  // [U-513] Mud: a puddle drying into the ground
+// Marked [U-603]: only on the wire / the client: a marked ground (World::ground_marks), NetCloud.pad = its SubElement.
+enum class CloudKind : std::uint8_t { Steam, Smoke, Sand, Snow, Puddle, IcePatch, Arrival, Mud, Marked };  // [U-513] Mud: a puddle drying into the ground
 struct Cloud {
     std::int32_t x = 0, y = 0, radius = 0;  // game units
     std::int64_t until_ms = 0;

@@ -239,11 +239,10 @@ const std::vector<Page>& skill_pages() {
             Field{"lock_slots", "Which ones it locks", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.lock_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
             // [U-621] a cooldown reset when a condition passes
             Field{"cd_reset_if", "Cooldown reset when", FT::Enum, 0, 0, 0, "The condition that must pass (checked for each enemy it hits)", [](const SkillDef& s) { return int(s.cd_reset_if); },
-                  {"Never", "It hits an enemy", "It hits a champion", "It kills", "It kills a champion", "It hits a marked target", "A champion it hit dies soon"}, {}, false},
+                  {"Never", "It hits an enemy", "It hits a champion", "It kills", "It kills a champion", "(a condition row: status : cd_reset)", "A champion it hit dies soon"}, {}, false},
             SI("cd_reset_pct", "Reset: % of what is left", cd_reset_pct, 0, 100, 5, "100 = ready at once"),
             SI("cd_reset_ms", "Reset: and this many ms", cd_reset_ms, 0, 60000, 250, "A flat refund"),
             Field{"cd_reset_slots", "Reset: which skills", FT::Mask, 0, 0, 0, "Empty = this one", [](const SkillDef& s) { return int(s.cd_reset_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
-            Field{"cd_reset_mark", "Reset: the mark", FT::Enum, 0, 0, 0, "A marked target = it carries this status", [](const SkillDef& s) { return int(s.cd_reset_mark); }, kCcNames},
             SI("cd_reset_window_ms", "Reset: dies within (ms)", cd_reset_window_ms, 0, 20000, 250, "A champion it hit dies this soon (anyone's kill)"),
         }},
         {"Shape", {}},  // own page: the shape buttons
@@ -286,8 +285,19 @@ const std::vector<Page>& skill_pages() {
             SI("mark_ms", "Mark lasts (ms)", mark_ms, 0, 20000, 250, ""),
             SI("mark_use", "Uses mark", mark_use, 0, 255, 1, "A hit on a unit with your mark of this number takes it away for more damage"),
             SI("mark_dmg_pct", "Marked: + damage %", mark_dmg_pct, 0, 500, 5, ""),
-            SB("mark_dash", "Dash to the marked", mark_dash, "This skill (or its dash cast) dashes to the nearest enemy with your mark"),
             SI("shield_break", "Breaks shields %", shield_break, 0, 100, 5, "League rules: a hit destroys this % of the target's shields at once (the effect ShieldBreak lowers new ones)"),
+        }},
+        // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
+        {"Conditions", {
+            Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size %", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
+            Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
+            Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
+            SI("ground_mark", "Marks the ground", ground_mark, 0, 255, 1, "Leaves a faint mark with this number on the ground (0 = none); your skills' conditions react to it"),
+            SI("ground_ms", "Ground mark lasts (ms)", ground_ms, 0, 120000, 500, ""),
+            SI("ground_ms_rank", "Ground mark per rank (ms)", ground_ms_rank, -20000, 20000, 250, ""),
+            SI("ground_radius", "Ground mark radius", ground_radius, 0, 1500, 10, "0 = the skill's radius (150 if none)"),
         }},
         {"Projectile", {
             SB("pierce", "Flies through", pierce, "Goes on after a hit"),
@@ -456,7 +466,7 @@ private:
     float life_ = 0;   // 0 … 1 of the skill
     int speed_ = 100;
     float aim_x_ = 4400, aim_y_ = 3900;
-    bool top_down_ = false, edit_corners_ = false;
+    bool edit_corners_ = false;
     int tilt_ = 72;                 // [U-531] how the camera looks at it: 100 = from above
     int turn_from_ = 0;             // [U-531] dragging on the preview turns the model
     float turn_mx_ = -1;
@@ -467,7 +477,7 @@ private:
     void finish_body_drawing(Dir facing, float cx, float cy, int scale_pct);
     void finish_skill_drawing(Dir facing, float cx, float cy);
     float zooms_[3] = {2.6f, 0.6f, 2.6f};  // each tab keeps its own (a model close, a skill from afar)
-    int anim_i_ = 0, dir_ = 2;
+    int dir_ = 2;
     double last_t_ = 0;
     std::string anim_key_ = "idle";
     // resources
@@ -1407,6 +1417,24 @@ void Maker::tab_champion(float x, float& y, float w) {
     if (hover(ui, x, py, w, 24)) tip_ = tr("Mages scale with elemental power, others with attack or ability power");
     if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Mage"), cur_.mage ? tr("ON") : tr("OFF")), cur_.mage)) set_champ("mage", cur_.mage ? "0" : "1");
     if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can crit"), cur_.crits ? tr("ON") : tr("OFF")), cur_.crits)) set_champ("crits", cur_.crits ? "0" : "1");
+    py += 28;
+    {  // [U-607] the groups conditions can ask for: a pick turns one group on / off
+        std::string shown;
+        for (std::size_t i = 0; i < std::size(kChampGroupNames); ++i)
+            if ((cur_.groups >> i) & 1) shown += (shown.empty() ? "" : " ") + tr(kChampGroupNames[i]);
+        if (hover(ui, x, py, w, 24)) tip_ = tr("Skill conditions can ask for a group (e.g. +damage against Spirits)");
+        if (button(r, ui, x, py, w, 24, fit_text(std::format("{}: {}", tr("Groups"), shown.empty() ? tr("(none)") : shown), w - 8))) {
+            std::vector<Pick> items;
+            for (std::string_view n : kChampGroupNames) items.push_back({tr(n), std::string(n), ""});
+            const std::uint16_t had = cur_.groups;
+            open_picker(tr("Groups"), std::move(items), [this, had](const std::string& v) {
+                std::string list;
+                for (std::size_t i = 0; i < std::size(kChampGroupNames); ++i)
+                    if ((((had >> i) & 1) != 0) != (kChampGroupNames[i] == v)) list += (list.empty() ? "" : " ") + std::string(kChampGroupNames[i]);
+                set_champ("groups", list);
+            });
+        }
+    }
     py += 34;
     text(r, x, py, fit_text(tr("Stats"), w, 2), {255, 220, 150}, 2);
     py += 26;

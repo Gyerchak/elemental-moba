@@ -37,14 +37,6 @@ public:
     static constexpr std::int64_t kAlignStartMs = 60 * 60'000;  // [U-128] late game
     static constexpr std::int64_t kAlignEndMs = 66 * 60'000;    // [U-33] 3 game days
 
-    constexpr explicit WorldClock(std::uint32_t tick_hz = 128) : hz_{tick_hz} {}  // [U-102]
-
-    [[nodiscard]] constexpr std::uint32_t tick_hz() const { return hz_; }
-
-    [[nodiscard]] constexpr SkyState at_tick(std::uint64_t tick) const {
-        return at_ms(std::int64_t(tick * 1000 / hz_));
-    }
-
     [[nodiscard]] static constexpr SkyState at_ms(std::int64_t ms) {
         SkyState s;
         s.real_ms = ms;
@@ -70,9 +62,6 @@ public:
         s.planetary_alignment = ms >= kAlignStartMs && ms < kAlignEndMs;
         return s;
     }
-
-private:
-    std::uint32_t hz_;
 };
 
 // [U-108] Night vision range depends on the moon phase. [U-115] New moon ≈ 0.

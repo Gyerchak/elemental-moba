@@ -13,7 +13,6 @@
 
 namespace em {
 
-std::int32_t isqrt32(std::int64_t v) { return std::int32_t(isqrt(v)); }
 
 World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
     prepare_match_grid(grid);
@@ -415,11 +414,6 @@ std::int32_t World::effect_reach(const Effect& e) const {
 }
 bool World::reaches(const Effect& e, const Unit& t) const { return unit_height(t) <= effect_reach(e); }
 
-PassiveId World::special_passive(const Unit& u) const {
-    for (const SkillDef* d : {u.skill[std::size_t(Slot::F)], u.skill[std::size_t(Slot::G)]})
-        if (d && d->kind == SkillKind::Passive) return d->passive;
-    return PassiveId::None;
-}
 bool World::has_passive(const Unit& u, PassiveId p) const {
     // passive skills (P, passive specials) always; [U-291] an active skill's own passive once the skill is learned
     if (u.st.has(StatusKind::Break)) return false;  // [U-476] Dota break: passives off
@@ -480,7 +474,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (u.stolen_until > now_ms && u.stolen_slot == std::uint8_t(s)) return no("stolen by the Face Stealer");
     const Element el = base_element(d->sub);
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
-    if (d->full_moon_only && !bloodbending_allowed(sky)) return no("only at full moon");    // [U-78]
+    if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
     if (d->targeted && u.st.has(StatusKind::Blind)) return no("blinded: no targeted skills");  // [U-160]
     if (u.flying()) {  // [U-249] lifted into the air: only skills allowed for this kind of lift
         const bool melee_like = d->melee || d->kind == SkillKind::Dash;
@@ -501,6 +495,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
         return no("swimming: no spells (only water mobility skills)");  // [U-188]
     const bool recast = d->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d->casts && now_ms <= a.mc.window_end_ms;
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
+    if (const std::string_view w = cond_refuses(u, *d, recast); !w.empty()) return no(w.data());  // [U-602]
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
     const std::int64_t cost = water_free && u.stats.resource == ResourceKind::Water ? (only_mud_source(u, sx, sy) ? resolved(u, s).cost * elements::kMudWaterPct : 0)
                                                                                      : resolved(u, s).cost * 100;  // [U-513] from mud: half
@@ -549,8 +544,8 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
     if ((d.needs & kNeedLava) && !near_cell([](Cell c) { return c.surface() == Surface::Magma; })) return "needs lava nearby";
     if ((d.needs & kNeedTree) && !near_cell([](Cell c) { return c.tree() == Tree::Alive; })) return "needs a tree nearby";
     if ((d.needs & kNeedMetal) && !near_cell([](Cell c) { return c.wall() == Wall::Metal || c.surface() == Surface::Metal; })) return "needs metal nearby";
-    if ((d.needs & kNeedNight) && sky.is_day) return "only at night";
-    if ((d.needs & kNeedDay) && !sky.is_day) return "only by day";
+    if ((d.needs & kNeedNight) && !sky_is(int(SkyIs::Night))) return "only at night";  // ([U-602] the same sky test as the conditions)
+    if ((d.needs & kNeedDay) && !sky_is(int(SkyIs::Day))) return "only by day";
     if (d.needs & kNeedFire) {
         const bool fire = std::ranges::any_of(glows, [&](const TimedLight& g) { return dist2(g.l.x, g.l.y, u.ux(), u.uy()) <= std::int64_t(range) * range; }) ||
                           std::ranges::any_of(fx, [&](const Effect& e) { return !e.dead && e.light > 0 && fire_family(e.sub) && dist2(e.ux(), e.uy(), u.ux(), u.uy()) <= std::int64_t(range) * range; });
@@ -1056,6 +1051,7 @@ void World::step() {
     lap(3);
     step_storms();
     step_effects();
+    step_ground_marks();  // [U-603]
     lap(4);
     step_terrain();
     lap(5);

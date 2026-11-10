@@ -207,6 +207,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
                  : (src->kind == UnitKind::Monster || src->kind == UnitKind::Boss) ? DmgFrom::Monster : DmgFrom::Other;
         if (tag.from == DmgFrom::Other && is_auto) tag.from = DmgFrom::Auto;
     }
+    if (src && tag.from == DmgFrom::Auto && src->team != dst.team) note_hit(dst, src->id, 9);  // [U-602] (skill hits: effects.cpp)
     if (dst.kind == UnitKind::Champion) {
         std::erase_if(dst.taken, [&](const TakenHit& h) { return now_ms - h.ms > 30'000; });
         if (dst.taken.size() < 400) {

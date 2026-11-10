@@ -149,7 +149,6 @@ struct SkillDef {
     // [U-216] how high the skill's hitbox reaches (game units above the caster's ground). −1 = default for its kind
     // (melee / ground / dash 40, everything else 160). Raise it to hit flyers, airborne units, raised terrain.
     std::int16_t reach_height = -1;
-    bool aim_high = false;       // [U-216] may be aimed upwards (mechanic ready, no skill uses it yet)
     // [U-222] sweet spot: +this % damage in the best part of the hitbox (blast centre 40 % of the radius,
     // cone tip = outer 25 %, bolt = last 20 % of its flight). 0 = no sweet spot. NOT a crit [U-221].
     std::int16_t sweet_pct = 0;
@@ -298,18 +297,18 @@ struct SkillDef {
     std::uint16_t lock_slots = 0;  // … only these (bit per key: 1 P, 2 Q, 4 W, 8 E, 16 R, 32 T, 64 Y, 128 F, 256 G; 0 = all others)
     std::int16_t twist = 0;        // [U-561] Field: the ground turns this many degrees a second (minus: the other way); enemies on it are carried round …
     std::int16_t twist_in = 0;     // … and drawn this many units a second toward the middle
-    std::int16_t needs_range = 240;    // [U-406] Boulder: lift the stone right beside the caster (not at the cursor)  // [U-388] segments in a line wall (0 = from the width; metal: 1 — metal is rare)
+    std::int16_t needs_range = 240;    // [U-510] how near the things in `needs` must be
     // ---- casting area [U-618] dashes vs units and terrain (see dash_passes_units / dash_passes_terrain in world.hpp)
     std::int16_t dash_units = -1;    // Dash: unit kinds it goes through (bit per UnitCategory); −1 = the usual: minions pass, the rest stops it (pass_units / burrow: all)
     std::int8_t dash_terrain = -1;   // Dash: what it goes over, the dasher lands behind it: 1 cliffs / deep water, 2 trees, 4 walls; −1 = the usual (through_walls / burrow: all, else none)
     // ---- casting area [U-621] a cooldown reset when a condition passes (each enemy it applies to): cd_reset_if
-    //   0 never, 1 this skill hits an enemy, 2 … hits a champion, 3 … kills a unit, 4 … kills a champion, 5 … hits a target
-    //   carrying the status cd_reset_mark, 6 a champion it hit dies within cd_reset_window_ms (a takedown: an assist counts)
+    //   0 never, 1 this skill hits an enemy, 2 … hits a champion, 3 … kills a unit, 4 … kills a champion, 5 (old: "hits a
+    //   target carrying a status" is now the condition row {Status → CdReset}; .champ cd_reset_if = 5 + cd_reset_mark still
+    //   load as that row), 6 a champion it hit dies within cd_reset_window_ms (a takedown: an assist counts)
     std::uint8_t cd_reset_if = 0;
     std::int16_t cd_reset_pct = 100;            // % of the cooldown still left taken away (100 = ready at once) …
     std::int32_t cd_reset_ms = 0;               // … and this many ms more (a flat refund)
     std::uint16_t cd_reset_slots = 0;           // which skills (bit per key like lock_slots); 0 = this one
-    StatusKind cd_reset_mark = StatusKind::Count;
     std::int32_t cd_reset_window_ms = 3'000;
     // ---- [U-599 … U-624] mechanics worker
     std::int16_t shield_break = 0;     // [U-612] League section: a hit destroys this % of the target's shields at once (the debuff: cc = ShieldBreak)
@@ -324,12 +323,11 @@ struct SkillDef {
     bool drop_solid = false, collects = false;
     std::uint8_t drop_pick = 1;
     // [U-622] marks: a hit puts my mark `mark` (an id 1 … 255) for mark_ms; a hit on a unit with my mark `mark_use` takes it
-    // away for + mark_dmg_pct % damage (that hit puts no new mark); mark_dash: this skill (or its Dash cast) dashes to the
-    // nearest enemy with that mark of mine in range (none: to the cursor). E.g. Q: casts 2, stage 1 Bolt, stage 2 Dash.
+    // away for + mark_dmg_pct % damage (that hit puts no new mark). ([U-602] "dash to the marked" is a condition row:
+    // {Mark id → DashTo}; the .champ key mark_dash = 1 still loads as that row.) E.g. Q: casts 2, stage 1 Bolt, stage 2 Dash.
     std::uint8_t mark = 0, mark_use = 0;
     std::int32_t mark_ms = 0;
     std::int16_t mark_dmg_pct = 0;
-    bool mark_dash = false;
     // [U-614] the groups of cc (and self_cc) when it is DebuffImmune (kCc… bits), SpellShield (kSpell…), DamageReduction
     // (kDr…, cc_val = the %); self_cc: a status the caster gets when casting it (self_cc_val its strength)
     std::uint16_t cc_groups = 0;
@@ -343,7 +341,113 @@ struct SkillDef {
     std::int32_t bush_ms = 0;   // [U-614] Burst / Field: grows bushes on the free ground under it for this long (Ivern W)
     std::int32_t trap_ms = 0;   // [U-614] Burst: a trap — it waits this long until an enemy touches it, then goes off (after delay_ms) …
     bool trap_hidden = false;   // … unseen by enemies (true sight within its range shows it)
+    // ---- [U-602][U-607][U-603] conditions worker: "if … then …" rows, scaling, marked ground (mechanics/conditions.cpp)
+    // A row: if `what` (CondIf, with its `value`) passes — or does NOT pass when `negate` — then `then` (CondDo, with its
+    // `amount`). Two rows with the same condition, one negated, give "if … else …". Unused rows: what = None.
+    struct Cond {
+        std::uint8_t what = 0;    // CondIf
+        std::int32_t value = 0;   // what the condition compares with (see Cond)
+        std::uint8_t then = 0;    // CondDo
+        std::int32_t amount = 0;  // how much (see CondDo)
+        bool negate = false;
+    };
+    std::array<Cond, 4> conds{};
+    // [U-607] scaling beyond ranks and stats: + scale_pm ‰ damage per step of scale_by (ScaleBy), at most + scale_max %
+    std::uint8_t scale_by = 0;
+    std::int16_t scale_pm = 0, scale_max = 100;
+    // [U-603] marked ground: the skill leaves a faint mark on the ground (id ground_mark 1 … 255) for ground_ms
+    // (+ ground_ms_rank per rank above 1, stretched like durations by the sky), ground_radius big (0 = the skill's radius,
+    // else 150). It lies where the skill lands (point skills) or where the caster stands (all other skills).
+    // Other skills react to it with the conditions OnGround / MeOnGround / OverGround.
+    std::uint8_t ground_mark = 0;
+    std::int32_t ground_ms = 0, ground_ms_rank = 0;
+    std::int16_t ground_radius = 0;
 };
+
+// [U-602][U-607] what a condition row checks. "Target" = the unit the skill hits (on a cast: the clicked unit, else any
+// enemy in range that passes); "me" = the caster.
+enum class CondIf : std::uint8_t {
+    None,
+    Status,       // the target carries the status `value` (StatusKind)
+    Mark,         // the target carries my mark `value` (0 = any of my marks)
+    HitBy,        // the target was hit by my key `value` in the last kRecentHitMs (1 Q … 8 G, 9 my autoattack, 0 any of my skills)
+    Hits,         // the target took at least `value` hits from me (skills + autoattacks) in the last kRecentHitMs, before this one
+    Facing,       // the target faces me (within 60°); negate = it does not (sideways or its back)
+    Element,      // the target champion's element is `value` (Element)
+    Role,         // the target champion's class is `value` (Role)
+    Group,        // the target champion is in group `value` (bit index of kChampGroupNames)
+    UnitIs,       // the target is one of the unit kinds in `value` (bits per UnitCategory)
+    Ranged,       // the target is ranged
+    Ally,         // the ally champion `value` (champion index) is within kAllyNear of me
+    AllyElement,  // an ally champion of element `value` is within kAllyNear of me
+    AllyRole,     // an ally champion of class `value` is within kAllyNear of me
+    Sky,          // the sky now: `value` SkyIs (day, night, full moon, new moon, eclipse, comet, alignment)
+    Level,        // my level is at least `value`
+    TargetLevel,  // the target's level is at least `value`
+    HpBelow,      // the target's health is below `value` %
+    HpAbove,      // the target's health is above `value` %
+    MyHpBelow,    // my health is below `value` %
+    Isolated,     // no other unit of the target's team within `value` of it (0 = 400)
+    Grouped,      // at least `value` other units of the target's team within 400 of it (0 = 2)
+    Farther,      // the target is farther than `value` from me (negate = closer)
+    OnGround,     // the target (on a cast without one: the aimed point) stands on my marked ground `value` (0 = any of mine)
+    MeOnGround,   // I stand on my marked ground `value`
+    OverGround,   // the skill goes over my marked ground `value`: in flight it passed it; a cast that lands at a point lands on
+                  // it; other casts: the aimed line (range) crosses it
+    InField,      // the target is inside one of my Field skills now
+    Count
+};
+// [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
+enum class CondDo : std::uint8_t {
+    None,
+    Damage,   // hit: + amount % damage (negative = less)
+    Cc,       // hit: the crowd control becomes amount & 255 (StatusKind; Count = none), strength amount >> 8 (0 = the skill's)
+    CcTime,   // hit: + amount % crowd-control time
+    Knock,    // hit: + amount units of push
+    CdReset,  // hit (enemies): the skill's cooldown reset (cd_reset_pct / cd_reset_ms / cd_reset_slots)
+    Kind,     // cast: it acts as SkillKind amount this time (e.g. a spear that becomes a dash to the flag)
+    Skill,    // cast: the skill of my key `amount` (1 Q … 8 G) is cast instead, on this key's rank and cooldown
+    DashTo,   // cast: a dash goes to the nearest thing in range that passes (the unit, or the marked ground)
+    Recast,   // cast: its 2nd, 3rd … cast only when something in range passes (e.g. a mark from the 1st cast)
+    Refuse,   // cast: it cannot be cast while it passes (checked at the caster: my level, the sky, my ground …)
+    Copies,   // cast: amount more copies of a projectile / blast, fanned out (e.g. more stones on worked ground)
+    Speed,    // flight: + amount % speed (and the same % more way to fly)
+    Size,     // flight: + amount % size (radius and width)
+    Count
+};
+// [U-607] what a skill's damage scales with (SkillDef::scale_by); the step:
+enum class ScaleBy : std::uint8_t {
+    None,
+    Moon,          // per 10 % of the moon's light (0 new … 10 full)
+    Sun,           // per 10 % of the sun's height (0 night … 10 noon)
+    Hits,          // per hit the target took from me in the last kRecentHitMs (before this one)
+    Level,         // per my level above 1
+    Marks,         // per mark of mine on the target
+    MissingHp,     // per 1 % of the target's missing health
+    MyMissingHp,   // per 1 % of my missing health
+    Count
+};
+enum class SkyIs : std::uint8_t { Day, Night, FullMoon, NewMoon, Eclipse, Comet, Alignment, Count };
+inline constexpr std::int32_t kRecentHitMs = 4'000;  // [U-602] how long a hit counts for HitBy / Hits / ScaleBy::Hits
+inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present" = this close to me
+// names in the .champ file (and the champion maker), index = the enum value
+inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
+                                                  "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
+                                                  "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
+                                                  "over_ground", "in_field"};
+inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
+                                                    "recast", "refuse", "copies", "speed", "size"};
+inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp"};
+inline constexpr std::string_view kSkyNames[] = {"day", "night", "full_moon", "new_moon", "eclipse", "comet", "alignment"};
+// [U-607] champion groups (ChampionDef::groups bits) a condition can ask for
+inline constexpr std::string_view kChampGroupNames[] = {"Monk", "Noble", "Soldier", "Spirit", "Pirate", "Bandit", "Sage", "Hunter",
+                                                        "Healer", "Warrior", "Rebel", "Scholar", "Beast", "Machine", "Avatar", "Dark"};
+static_assert(std::size(kCondNames) == std::size_t(CondIf::Count) && std::size(kCondDoNames) == std::size_t(CondDo::Count) &&
+              std::size(kScaleNames) == std::size_t(ScaleBy::Count) && std::size(kSkyNames) == std::size_t(SkyIs::Count));
+// [U-602] when a row's effect works
+[[nodiscard]] constexpr bool cond_on_cast(CondDo d) { return d >= CondDo::Kind && d <= CondDo::Copies; }
+[[nodiscard]] constexpr bool cond_in_flight(CondDo d) { return d == CondDo::Speed || d == CondDo::Size; }
+[[nodiscard]] constexpr bool cond_uses_ground(CondIf c) { return c == CondIf::OnGround || c == CondIf::MeOnGround || c == CondIf::OverGround; }
 
 // [U-340] does this skill ask for a source first?
 [[nodiscard]] constexpr bool source_first(const SkillDef& d) {
@@ -459,6 +563,7 @@ struct ChampionDef {
     bool replaces = false;                              // [U-519] an own file that replaces the built-in champion of the same name
     std::uint32_t colour = 0xffffff;
     Role role = Role::Mage;                             // [U-180]
+    std::uint16_t groups = 0;                           // [U-607] bits of kChampGroupNames (conditions can ask for them)
     bool auto_projectile = true;                        // [U-186] ranged autos fly as projectiles (melee: never)
     AutoAttackDef autos{};                              // [U-217]
     bool avatar = false;                                 // [U-279][U-07] Avatar type: max one per team
@@ -508,7 +613,6 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot);
 [[nodiscard]] bool special_allowed(int special, Element e);
 [[nodiscard]] bool special_allowed(int special, const ChampionDef& c);  // [U-279] the Avatar may take any bender special
-[[nodiscard]] int find_special(std::string_view name);
 
 [[nodiscard]] constexpr const char* element_name(Element e) {
     switch (e) {

@@ -5,6 +5,7 @@
 #include <format>
 
 #include "client/locale.hpp"
+#include "client/modifiers.hpp"
 
 namespace em {
 
@@ -36,15 +37,81 @@ const char* kind_name(SkillKind k) {
         case SkillKind::WaterSpout: return "ride water";
         case SkillKind::IcePath: return "freeze water";
         case SkillKind::Redirect: return "redirect lightning";
+        case SkillKind::AvatarState: return "Avatar State";
+        case SkillKind::MagicStance: return "magic stance";
+        case SkillKind::StonePush: return "push a lifted stone";
+        case SkillKind::MoveWater: return "move water";
     }
     return "?";
 }
-const char* cc_name(StatusKind k) {
-    static const char* n[] = {"stun", "root", "slow", "silence", "mute", "airborne", "frozen", "blind", "burn", "shield",
-                              "haste", "flying", "bloodbound", "channel", "swimming", "water ride", "redirect", "wet"};
-    return int(k) < int(std::size(n)) ? n[int(k)] : "";
-}
 }  // namespace
+
+// [U-602] one condition row in words: "If the target faces you: Stun instead"
+std::string cond_line(const SkillDef::Cond& c) {
+    static constexpr const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // (F / G show as G / H)
+    const int v = c.value;
+    std::string when;
+    switch (CondIf(c.what)) {
+        case CondIf::Status: when = trf("the target has {}", tr(status_name(v))); break;
+        case CondIf::Mark: when = v ? trf("the target has your mark {}", v) : tr("the target has a mark of yours"); break;
+        case CondIf::HitBy: when = v == 0 ? tr("your skill hit the target in the last 4 s") : v == 9 ? tr("your autoattack hit the target in the last 4 s")
+                                                                                              : trf("your {} hit the target in the last 4 s", kKeys[std::clamp(v, 1, 8)]); break;
+        case CondIf::Hits: when = trf("the target took {} of your hits in the last 4 s", v); break;
+        case CondIf::Facing: when = tr("the target faces you"); break;
+        case CondIf::Element: when = trf("the target is a {} champion", tr(element_name(Element(std::clamp(v, 0, 4))))); break;
+        case CondIf::Role: when = trf("the target is a {}", tr(role_name(Role(std::clamp(v, 0, 5))))); break;
+        case CondIf::Group: when = trf("the target is a {}", tr(kChampGroupNames[std::size_t(std::clamp(v, 0, 15))])); break;
+        case CondIf::UnitIs: when = tr("the target is one of the chosen unit kinds"); break;
+        case CondIf::Ranged: when = tr("the target is ranged"); break;
+        case CondIf::Ally: when = trf("{} is near you", v >= 0 && std::size_t(v) < champions().size() ? std::string(champions()[std::size_t(v)].name) : "?"); break;
+        case CondIf::AllyElement: when = trf("an ally {} champion is near you", tr(element_name(Element(std::clamp(v, 0, 4))))); break;
+        case CondIf::AllyRole: when = trf("an ally {} is near you", tr(role_name(Role(std::clamp(v, 0, 5))))); break;
+        case CondIf::Sky: {
+            static constexpr const char* kSky[] = {"it is day", "it is night", "it is full moon", "it is new moon", "the sun is eclipsed", "the comet burns", "the planets align"};
+            when = tr(kSky[std::clamp(v, 0, 6)]);
+            break;
+        }
+        case CondIf::Level: when = trf("you are level {} or more", v); break;
+        case CondIf::TargetLevel: when = trf("the target is level {} or more", v); break;
+        case CondIf::HpBelow: when = trf("the target is under {}% health", v); break;
+        case CondIf::HpAbove: when = trf("the target is over {}% health", v); break;
+        case CondIf::MyHpBelow: when = trf("you are under {}% health", v); break;
+        case CondIf::Isolated: when = tr("the target is alone (no unit of its team close by)"); break;
+        case CondIf::Grouped: when = trf("the target has {} or more of its team close by", v > 0 ? v : 2); break;
+        case CondIf::Farther: when = trf("the target is farther than {}", v); break;
+        case CondIf::OnGround: when = tr("the target stands on your marked ground"); break;
+        case CondIf::MeOnGround: when = tr("you stand on your marked ground"); break;
+        case CondIf::OverGround: when = tr("it goes over your marked ground"); break;
+        case CondIf::InField: when = tr("the target is inside your field"); break;
+        default: return {};
+    }
+    const int a = c.amount;
+    std::string what;
+    switch (CondDo(c.then)) {
+        case CondDo::Damage: what = trf("{:+}% damage", a); break;
+        case CondDo::Cc: what = (a & 255) < int(StatusKind::Count) ? trf("{} instead", tr(status_name(a & 255))) : tr("no crowd control"); break;
+        case CondDo::CcTime: what = trf("{:+}% crowd-control time", a); break;
+        case CondDo::Knock: what = trf("{:+} knock back", a); break;
+        case CondDo::CdReset: what = tr("cooldown reset"); break;
+        case CondDo::Kind: what = trf("it becomes a {}", tr(kind_name(SkillKind(std::clamp(a, 0, int(SkillKind::MoveWater)))))); break;
+        case CondDo::Skill: what = trf("casts {} instead", kKeys[std::clamp(a, 1, 8)]); break;
+        case CondDo::DashTo: what = tr("the dash goes to it"); break;
+        case CondDo::Recast: what = tr("only then it can be cast again"); break;
+        case CondDo::Refuse: what = tr("it cannot be cast"); break;
+        case CondDo::Copies: what = trf("{} more", a); break;
+        case CondDo::Speed: what = trf("{:+}% speed", a); break;
+        case CondDo::Size: what = trf("{:+}% size", a); break;
+        default: return {};
+    }
+    return trf(c.negate ? "Unless {}: {}" : "If {}: {}", when, what);
+}
+
+std::string scale_line(const SkillDef& d) {  // [U-607]
+    if (!d.scale_by || d.scale_by >= std::size(kScaleNames)) return {};
+    static constexpr const char* kPer[] = {"", "per 10% of the moon", "per 10% of the sun's height", "per hit you landed on the target in the last 4 s",
+                                           "per level above 1", "per mark of yours on the target", "per 1% of the target's missing health", "per 1% of your missing health"};
+    return trf("{:+g}% damage {} (at most {}%)", d.scale_pm / 10.0, tr(kPer[d.scale_by]), d.scale_max);
+}
 
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
@@ -78,7 +145,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (!geo.empty()) L.push_back(geo);
     if (s.dur_ms) L.push_back(std::format("{} {} ms   {} {} ms", tr("lasts"), s.dur_ms, tr("ticks every"), s.tick_ms));
     if (s.delay_ms) L.push_back(std::format("{} {} ms", tr("delay"), s.delay_ms));
-    if (s.cc != StatusKind::Count) L.push_back(std::format("{} {} ms{}", tr(cc_name(s.cc)), s.cc_ms, s.cc_val ? std::format(" ({})", s.cc_val) : ""));
+    if (s.cc != StatusKind::Count) L.push_back(std::format("{} {} ms{}", tr(status_name(int(s.cc))), s.cc_ms, s.cc_val ? std::format(" ({})", s.cc_val) : ""));
     if (s.knock) L.push_back(std::format("{} {}", tr("knock back"), s.knock));
     if (s.casts > 1) L.push_back(std::format("{} {} / {} ms", tr("recasts"), s.casts, s.recast_ms));
     if (s.pierce) L.push_back(tr("pierces"));
@@ -91,6 +158,10 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.melee) L.push_back(tr("melee: can't reach units in the air"));
     if (s.ground) L.push_back(tr("ground skill: can't reach units in the air"));
     if (s.reach_height >= 0) L.push_back(std::format("{} {}", tr("reaches height"), s.reach_height));
+    for (const SkillDef::Cond& c : s.conds)  // [U-602]
+        if (std::string ln = c.what ? cond_line(c) : std::string(); !ln.empty()) L.push_back(ln);
+    if (std::string ln = scale_line(s); !ln.empty()) L.push_back(ln);  // [U-607]
+    if (s.ground_mark && s.ground_ms) L.push_back(trf("Marks the ground for {} s (mark {})", std::format("{:.1f}", s.ground_ms / 1000.0), s.ground_mark));  // [U-603]
     L.push_back(std::format("{}: {}", tr("moving while casting"),
                             s.move == CastMove::Free ? tr("free") : s.move == CastMove::Slowed ? tr("slowed") : tr("rooted")));
     return L;

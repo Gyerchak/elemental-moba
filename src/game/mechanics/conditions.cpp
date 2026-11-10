@@ -1,0 +1,262 @@
+// [U-602][U-607] Conditions ("if … then …") on any skill, scaling beyond ranks and stats, and [U-603] marked ground.
+// One place for every check: hits (effects.cpp), casts (casting.cpp), moving skills (step_effects) all ask here.
+#include <algorithm>
+#include "game/world.hpp"
+
+namespace em {
+
+namespace {
+// the element a unit bends now (an awakened non-bender: its new element)
+Element element_of(const Unit& u) {
+    if (u.kind != UnitKind::Champion || u.champ < 0) return Element::None;
+    return u.awakened != 255 ? Element(u.awakened) : champions()[std::size_t(u.champ)].element;
+}
+// squared distance of (px, py) from the segment a → b (units)
+std::int64_t seg_dist2(std::int64_t ax, std::int64_t ay, std::int64_t bx, std::int64_t by, std::int64_t px, std::int64_t py) {
+    const std::int64_t vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy;
+    const std::int64_t t = l2 > 0 ? std::clamp<std::int64_t>(((px - ax) * vx + (py - ay) * vy) * 1'000 / l2, 0, 1'000) : 0;
+    const std::int64_t cx = ax + vx * t / 1'000, cy = ay + vy * t / 1'000;
+    return (px - cx) * (px - cx) + (py - cy) * (py - cy);
+}
+std::int32_t hp_pct(const Unit& u) { return std::int32_t(std::int64_t(std::max(0, u.hp)) * 100 / std::max<std::int64_t>(1, u.stats.health.total())); }
+// conditions about the caster and the world only (no target needed)
+bool about_me(CondIf c) {
+    return c == CondIf::Ally || c == CondIf::AllyElement || c == CondIf::AllyRole || c == CondIf::Sky || c == CondIf::Level || c == CondIf::MyHpBelow ||
+           c == CondIf::MeOnGround;
+}
+}  // namespace
+
+bool World::sky_is(int what) const {
+    switch (SkyIs(what)) {
+        case SkyIs::Day: return sky.is_day;
+        case SkyIs::Night: return !sky.is_day;
+        case SkyIs::FullMoon: return bloodbending_allowed(sky);
+        case SkyIs::NewMoon: return sky.new_moon;
+        case SkyIs::Eclipse: return sky.solar_eclipse;
+        case SkyIs::Comet: return unlimited_fuel(sky);  // the comet's window (its buffs)
+        case SkyIs::Alignment: return sky.planetary_alignment;
+        case SkyIs::Count: break;
+    }
+    return false;
+}
+
+void World::note_hit(Unit& t, std::uint32_t from, std::uint8_t key) {
+    t.recent_hits[t.recent_next] = {from, key, now_ms};
+    t.recent_next = std::uint8_t((t.recent_next + 1) % t.recent_hits.size());
+}
+
+int World::recent_hits_from(const Unit& t, std::uint32_t from, int key) const {
+    return int(std::ranges::count_if(t.recent_hits, [&](const Unit::RecentHit& h) {
+        return h.from == from && now_ms - h.ms <= kRecentHitMs && (key < 0 || h.key == key);
+    }));
+}
+
+const GroundMark* World::my_ground(const Unit& me, int id, std::int32_t x, std::int32_t y, std::int32_t reach) const {
+    const GroundMark* best = nullptr;
+    std::int64_t bd = 0;
+    for (const GroundMark& g : ground_marks) {
+        if (g.owner != me.id || (id && g.id != id)) continue;
+        const std::int64_t d2 = dist2(g.x, g.y, x, y), r = reach < 0 ? g.radius : std::int64_t(reach);
+        if (d2 <= r * r && (!best || d2 < bd)) best = &g, bd = d2;
+    }
+    return best;
+}
+
+bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, const Effect* e, std::int32_t px, std::int32_t py) const {
+    const CondIf what = CondIf(c.what);
+    const bool champ = t && t->kind == UnitKind::Champion && t->champ >= 0;
+    const ChampionDef* tc = champ ? &champions()[std::size_t(t->champ)] : nullptr;
+    auto ally_near = [&](auto&& pred) {
+        return std::ranges::any_of(units, [&](const Unit& a) {
+            return a.alive && a.id != me.id && a.team == me.team && a.kind == UnitKind::Champion && a.champ >= 0 &&
+                   dist2(a.ux(), a.uy(), me.ux(), me.uy()) <= std::int64_t(kAllyNear) * kAllyNear && pred(a);
+        });
+    };
+    auto team_near = [&](std::int32_t r) {  // other units of the target's team around it
+        return int(std::ranges::count_if(units, [&](const Unit& o) {
+            return o.alive && o.id != t->id && o.team == t->team && !o.is_structure() && dist2(o.ux(), o.uy(), t->ux(), t->uy()) <= std::int64_t(r) * r;
+        }));
+    };
+    switch (what) {
+        case CondIf::None: return true;
+        case CondIf::Status: return t && c.value >= 0 && c.value < int(StatusKind::Count) && t->st.has(StatusKind(c.value));
+        case CondIf::Mark:
+            if (!t) return false;
+            if (c.value) return t->st.has_from(StatusKind::Mark, me.id, c.value);
+            for (int i = 0; i < t->st.size(); ++i)  // any of my marks
+                if (t->st[i].kind == StatusKind::Mark && t->st[i].source == me.id) return true;
+            return false;
+        case CondIf::HitBy: return t && recent_hits_from(*t, me.id, c.value == 0 ? -1 : c.value) > (c.value == 0 ? recent_hits_from(*t, me.id, 9) : 0);
+        case CondIf::Hits: return t && recent_hits_from(*t, me.id) >= std::max(1, c.value);
+        case CondIf::Facing: {
+            if (!t) return false;
+            const Dir to_me = dir_of(std::int64_t(me.ux()) - t->ux(), std::int64_t(me.uy()) - t->uy());
+            return (std::int64_t(t->face.x) * to_me.x + std::int64_t(t->face.y) * to_me.y) / kOne >= kOne / 2;  // within 60°
+        }
+        case CondIf::Element: return champ && int(element_of(*t)) == c.value;
+        case CondIf::Role: return tc && int(tc->role) == c.value;
+        case CondIf::Group: return tc && c.value >= 0 && c.value < 16 && ((tc->groups >> c.value) & 1);
+        case CondIf::UnitIs: return t && (c.value & cat_bit(t->category()));
+        case CondIf::Ranged: return t && t->stats.range == Range::Ranged;
+        case CondIf::Ally: return ally_near([&](const Unit& a) { return a.champ == c.value; });
+        case CondIf::AllyElement: return ally_near([&](const Unit& a) { return int(element_of(a)) == c.value; });
+        case CondIf::AllyRole: return ally_near([&](const Unit& a) { return int(champions()[std::size_t(a.champ)].role) == c.value; });
+        case CondIf::Sky: return sky_is(c.value);
+        case CondIf::Level: return me.level >= c.value;
+        case CondIf::TargetLevel: return t && t->level >= c.value;
+        case CondIf::HpBelow: return t && hp_pct(*t) < c.value;
+        case CondIf::HpAbove: return t && hp_pct(*t) > c.value;
+        case CondIf::MyHpBelow: return hp_pct(me) < c.value;
+        case CondIf::Isolated: return t && team_near(c.value > 0 ? c.value : 400) == 0;
+        case CondIf::Grouped: return t && team_near(400) >= (c.value > 0 ? c.value : 2);
+        case CondIf::Farther: return t && dist2(t->ux(), t->uy(), me.ux(), me.uy()) > std::int64_t(c.value) * c.value;
+        case CondIf::OnGround: return my_ground(me, c.value, t ? t->ux() : px, t ? t->uy() : py) != nullptr;
+        case CondIf::MeOnGround: return my_ground(me, c.value, me.ux(), me.uy()) != nullptr;
+        case CondIf::OverGround: return my_ground(me, c.value, e ? e->ux() : px, e ? e->uy() : py) != nullptr;
+        case CondIf::InField:
+            return t && std::ranges::any_of(fx, [&](const Effect& f) {
+                       return !f.dead && f.kind == FxKind::Field && f.owner == me.id && dist2(f.ux(), f.uy(), t->ux(), t->uy()) <= std::int64_t(f.radius) * f.radius;
+                   });
+        case CondIf::Count: break;
+    }
+    return false;
+}
+
+bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
+                      std::int32_t* to_x, std::int32_t* to_y) const {
+    const CondIf what = CondIf(c.what);
+    auto at = [&](std::int32_t x, std::int32_t y) {
+        if (to_x) *to_x = x, *to_y = y;
+    };
+    range = std::max<std::int64_t>(range, 300);
+    if (cond_uses_ground(what) && !(what == CondIf::OnGround && target)) {
+        // marked ground: under me / at the aimed point / crossed by the aimed line (the nearest such mark)
+        const GroundMark* hit = nullptr;
+        std::int64_t bd = 0;
+        const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, u.ux(), u.uy())));
+        const std::int64_t ex = u.ux() + (tx - u.ux()) * range / len, ey = u.uy() + (ty - u.uy()) * range / len;  // the aimed line, range long
+        for (const GroundMark& g : ground_marks) {
+            if (g.owner != u.id || (c.value && g.id != c.value)) continue;
+            const std::int64_t r2 = std::int64_t(g.radius) * g.radius;
+            const bool on = what == CondIf::MeOnGround ? dist2(g.x, g.y, u.ux(), u.uy()) <= r2
+                          : what == CondIf::OnGround  ? dist2(g.x, g.y, tx, ty) <= r2
+                                                      : seg_dist2(u.ux(), u.uy(), ex, ey, g.x, g.y) <= r2;
+            const std::int64_t d2 = dist2(g.x, g.y, u.ux(), u.uy());
+            if (on && (!hit || d2 < bd)) hit = &g, bd = d2;
+        }
+        if (hit) at(hit->x, hit->y);
+        return (hit != nullptr) != c.negate;
+    }
+    if (about_me(what)) {
+        at(u.ux(), u.uy());
+        return cond_passes(c, u, nullptr, nullptr, tx, ty) != c.negate;
+    }
+    // about a unit: the clicked one, else the nearest enemy to me within range for which it passes
+    if (const Unit* t = target ? find(target) : nullptr) {
+        at(t->ux(), t->uy());
+        return cond_passes(c, u, t, nullptr, tx, ty) != c.negate;
+    }
+    const Unit* best = nullptr;
+    std::int64_t bd = range * range + 1;
+    for (const Unit& o : units)
+        if (o.alive && o.team != u.team && cond_passes(c, u, &o, nullptr, tx, ty) != c.negate)
+            if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 < bd) best = &o, bd = d2;
+    if (best) at(best->ux(), best->uy());
+    return best != nullptr;
+}
+
+std::string_view World::cond_refuses(const Unit& u, const SkillDef& d, bool recast) const {
+    for (const SkillDef::Cond& c : d.conds) {
+        if (!c.what) continue;
+        const std::int64_t range = d.range > 0 ? d.range : d.radius;
+        if (CondDo(c.then) == CondDo::Refuse && cast_cond(c, u, u.ux(), u.uy(), range, 0)) return "not now: its condition stops it";
+        if (CondDo(c.then) == CondDo::Recast && recast && !cast_cond(c, u, u.ux(), u.uy(), std::max(range, std::int64_t(d.stages[1].range)), 0))
+            return "the recast needs its condition";
+    }
+    return {};
+}
+
+World::CondHit World::cond_hit(const Effect& e, const Unit& me, const Unit& t) const {
+    CondHit h;
+    h.dmg_pct = scale_pct(*e.def, me, t);
+    for (std::size_t i = 0; i < e.def->conds.size(); ++i) {
+        const SkillDef::Cond& c = e.def->conds[i];
+        const CondDo then = CondDo(c.then);
+        if (!c.what || cond_on_cast(then) || cond_in_flight(then)) continue;
+        // OverGround of a skill: decided at the cast or as it flew (cond_on), or where it is now
+        const bool pass = (CondIf(c.what) == CondIf::OverGround && ((e.cond_on >> i) & 1)) ? !c.negate
+                        : cond_passes(c, me, &t, &e, e.ux(), e.uy()) != c.negate;
+        if (!pass) continue;
+        switch (then) {
+            case CondDo::Damage: h.dmg_pct += c.amount; break;
+            case CondDo::Cc: {
+                const int k = c.amount & 255;
+                h.cc_set = true, h.cc = k < int(StatusKind::Count) ? StatusKind(k) : StatusKind::Count;
+                if (c.amount >> 8) h.cc_val = c.amount >> 8;
+                break;
+            }
+            case CondDo::CcTime: h.cc_time_pct += c.amount; break;
+            case CondDo::Knock: h.knock += c.amount; break;
+            case CondDo::CdReset: h.reset = h.reset || t.team != me.team; break;
+            default: break;
+        }
+    }
+    h.dmg_pct = std::max(-100, h.dmg_pct);
+    return h;
+}
+
+// [U-603] ---------------------------------------------------------------- marked ground
+void World::leave_ground_mark(const Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t radius, int rank, int dur_pct) {
+    const std::int64_t ms = std::int64_t(d.ground_ms + d.ground_ms_rank * std::max(0, rank - 1)) * dur_pct / 100;
+    if (ms <= 0) return;
+    if (ground_marks.size() >= 96) ground_marks.erase(ground_marks.begin());  // the oldest goes
+    GroundMark g{x, y, std::max(16, radius), now_ms + ms, u.id, u.team, d.ground_mark, skill_sub(u, d), 0};
+    if (u.team != Team::Neutral) g.seen = std::uint8_t(1u << (int(u.team) & 1));  // my team always knows it
+    ground_marks.push_back(g);
+}
+
+void World::step_ground_marks() {
+    std::erase_if(ground_marks, [&](const GroundMark& g) { return now_ms >= g.until_ms; });
+    for (GroundMark& g : ground_marks)  // a team that sees the place once keeps seeing the mark
+        for (int t = 0; t < kTeams; ++t)
+            if (vision[std::size_t(t)].at_units(g.x, g.y)) g.seen |= std::uint8_t(1u << t);
+}
+
+// [U-602] a moving skill over my marked ground: its OverGround rows pass from now on; Speed / Size once
+void World::cond_flight(Effect& e) {
+    const Unit* me = find(e.owner);
+    if (!me) return;
+    for (std::size_t i = 0; i < e.def->conds.size(); ++i) {
+        const SkillDef::Cond& c = e.def->conds[i];
+        if (CondIf(c.what) != CondIf::OverGround || c.negate || ((e.cond_on >> i) & 1) || !my_ground(*me, c.value, e.ux(), e.uy())) continue;
+        e.cond_on = std::uint8_t(e.cond_on | (1u << i));
+        const std::int64_t pct = std::max(-90, c.amount) + 100;
+        if (CondDo(c.then) == CondDo::Speed) {
+            e.vx = std::int32_t(e.vx * pct / 100), e.vy = std::int32_t(e.vy * pct / 100);
+            e.travel_left = std::int32_t(e.travel_left * pct / 100);
+        } else if (CondDo(c.then) == CondDo::Size) {
+            e.radius = std::int32_t(e.radius * pct / 100), e.width = std::int32_t(e.width * pct / 100);
+            e.base_radius = std::int32_t(e.base_radius * pct / 100), e.base_width = std::int32_t(e.base_width * pct / 100);
+        }
+    }
+}
+
+// [U-607] ---------------------------------------------------------------- scaling
+std::int32_t World::scale_pct(const SkillDef& d, const Unit& me, const Unit& t) const {
+    std::int64_t steps = 0;
+    switch (ScaleBy(d.scale_by)) {
+        case ScaleBy::None: case ScaleBy::Count: return 0;
+        case ScaleBy::Moon: steps = sky.moon_light_pct / 10; break;
+        case ScaleBy::Sun: steps = sun_height_pct(sky) / 10; break;
+        case ScaleBy::Hits: steps = recent_hits_from(t, me.id); break;
+        case ScaleBy::Level: steps = me.level - 1; break;
+        case ScaleBy::Marks:
+            for (int i = 0; i < t.st.size(); ++i) steps += t.st[i].kind == StatusKind::Mark && t.st[i].source == me.id;
+            break;
+        case ScaleBy::MissingHp: steps = 100 - hp_pct(t); break;
+        case ScaleBy::MyMissingHp: steps = 100 - hp_pct(me); break;
+    }
+    return std::int32_t(std::min<std::int64_t>(steps * d.scale_pm / 10, d.scale_max));
+}
+
+}  // namespace em

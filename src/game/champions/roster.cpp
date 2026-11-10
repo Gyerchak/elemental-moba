@@ -191,12 +191,6 @@ bool special_allowed(int special, const ChampionDef& c) {
     if (c.avatar) return data::kSpecialRows[std::size_t(special)].element != Element::None;  // [U-279] any bender special
     return special_allowed(special, c.element);
 }
-int find_special(std::string_view name) {
-    for (int i = 0; i < int(specials_store().size()); ++i)
-        if (specials_store()[std::size_t(i)].name == name) return i;
-    return -1;
-}
-
 }  // namespace em
 
 namespace em {

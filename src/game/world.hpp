@@ -360,6 +360,11 @@ struct Unit {
     bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
+    // [U-602][U-607] the last hits I took (skills and autoattacks) for the conditions HitBy / Hits and ScaleBy::Hits:
+    // who, with which key (Slot number, 9 = autoattack), when. A ring: the oldest is replaced.
+    struct RecentHit { std::uint32_t from = 0; std::uint8_t key = 0; std::int64_t ms = -100'000; };
+    std::array<RecentHit, 8> recent_hits{};
+    std::uint8_t recent_next = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -412,6 +417,7 @@ struct Effect {
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
+    std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -452,6 +458,15 @@ struct Tether {  // [U-456] a chain from a skill hit: still in the area at `unti
     SubElement sub = SubElement::Physical;
     bool physical = true;
     bool to_anchor = false;  // [U-524] only a line (a grapple): from the caster to the anchor
+};
+struct GroundMark {  // [U-603] marked ground a skill left (SkillDef ground_mark): faint, seen by every team that saw it
+    std::int32_t x = 0, y = 0, radius = 0;  // units
+    std::int64_t until_ms = 0;
+    std::uint32_t owner = 0;
+    Team team = Team::Neutral;
+    std::uint8_t id = 0;                     // SkillDef::ground_mark
+    SubElement sub = SubElement::Physical;   // its look (the element's colour)
+    std::uint8_t seen = 0;                   // bit per team that has seen it (they keep seeing it until it ends)
 };
 struct ElevLayer {  // [U-440] one raise of the ground on one cell: they ADD UP and each ends on its own
     std::int16_t x = 0, y = 0;
@@ -641,7 +656,6 @@ public:
     [[nodiscard]] bool sensed_by(Team t, const Unit& o) const { return t != Team::Neutral && o.sensed_until[std::size_t(t) & 1] > now_ms; }
     [[nodiscard]] bool can_target(const Unit& caster, const SkillDef& d, const Unit& t) const;  // [U-431] seen, or sensed if allowed
     [[nodiscard]] std::string_view nothing_to_act_on(const Unit& u, const SkillDef& d, std::int32_t sx, std::int32_t sy) const;
-    [[nodiscard]] PassiveId special_passive(const Unit& u) const;  // seismic / heat sense from F/G
     [[nodiscard]] bool has_passive(const Unit& u, PassiveId p) const;
     // ---- water and elevation [U-188..U-191]
     [[nodiscard]] bool on_deep_water(const Unit& u) const;  // centre on unfrozen deep water
@@ -717,10 +731,10 @@ public:
     std::vector<CellChange> cell_changes;  // for the network (cleared by the server)
     std::vector<FeedLine> feed;            // kill feed / events
     std::vector<HitEvent> hits;            // last 1 s of damage [X-103]
-    std::uint8_t hit_flags_ = 0;
+    std::uint8_t hit_flags_ = 0;             // flags for the next HitEvent (set around deal_damage)
     std::uint8_t dmg_type_ = 0;              // [U-492] for the next deal_damage: 0 normal, 1 true, 2 absolute
     std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
-    std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage           // flags for the next HitEvent (set around deal_damage)
+    std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage
     DmgTag dmg_tag_{};                     // [U-254] source of the next hit (set around deal_damage; Other = guess)
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
     std::vector<DeathRecap> recaps;        // [U-262] (the server sends and clears them)
@@ -771,14 +785,14 @@ public:
     // [X-94] collision helpers
     std::vector<std::uint8_t> struct_block;  // cells under alive structures (never bendable) [X-95]
     std::vector<std::uint8_t> clearance;     // cells to the nearest blocker (Chebyshev, max 7) for A*
-    std::vector<Circle> rock_bodies_;
-    std::vector<Effect> fx_pending_;
+    std::vector<Circle> rock_bodies_;        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
+    std::vector<Effect> fx_pending_;         // [U-383] effects made while the effect loop runs (added after it)
     std::vector<ElevLayer> elev_layers_;     // [U-440]
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
     void raise_ground(int cx, int cy, int amount, std::int64_t until_ms);  // adds a layer
     void apply_elevation(int cx, int cy);    // the cell's height = its ground + every active layer
-    void step_elevation();         // [U-383] effects made while the effect loop runs (added after it)        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
+    void step_elevation();
     bool clearance_dirty = true;
     void rebuild_collision_maps();
     [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
@@ -804,6 +818,8 @@ public:
     [[nodiscard]] std::uint8_t combo_pressed(Unit& u, std::uint8_t slot);
     [[nodiscard]] const SkillDef* combo_def(const Unit& u, std::uint8_t combo) const;  // … and its skill
     [[nodiscard]] bool steering(const Unit& u, const SkillDef* d) const;  // [U-402][U-579] u holds the key of the skill d (steer)
+    // [U-579][U-621] the key that holds skill d (or the combination cast on it; the last one); u.skill.size() = none
+    [[nodiscard]] std::size_t slot_of(const Unit& u, const SkillDef* d) const;
     // [U-582] a unit whose body my path goes around (blocks me, near me, not what I walk to)
     [[nodiscard]] bool body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const;
     void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
@@ -894,13 +910,37 @@ public:
     // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
     void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
     void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …
-    void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked);  // … checked on its hit
+    void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target);  // … checked on its hit
+    // ---- [U-602][U-607][U-603] conditions, scaling, marked ground (mechanics/conditions.cpp)
+    std::vector<GroundMark> ground_marks;
+    // does the row's condition pass (before its `negate`)? t = the target (nullptr: none), e = the skill's effect (OverGround
+    // in flight), px / py = the point for ground conditions without a target (units)
+    [[nodiscard]] bool cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, const Effect* e, std::int32_t px, std::int32_t py) const;
+    [[nodiscard]] bool sky_is(int what) const;  // SkyIs (also the needs Night / Day and full_moon_only)
+    // my marked ground `id` (0 = any of mine) under (x, y), or nearest to it within `reach` (−1: under it only)
+    [[nodiscard]] const GroundMark* my_ground(const Unit& me, int id, std::int32_t x, std::int32_t y, std::int32_t reach = -1) const;
+    void leave_ground_mark(const Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t radius, int rank, int dur_pct);
+    void step_ground_marks();
+    // a cast-time row: passes for the cast aimed at (tx, ty) within `range`? to_x / to_y: where the thing that passes is
+    bool cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
+                   std::int32_t* to_x = nullptr, std::int32_t* to_y = nullptr) const;
+    [[nodiscard]] std::string_view cond_refuses(const Unit& u, const SkillDef& d, bool recast) const;  // CondDo::Refuse / Recast ("" = may cast)
+    // the hit-time rows for the target t of e (checked BEFORE the hit) + the scaling
+    struct CondHit { std::int32_t dmg_pct = 0, cc_time_pct = 0, knock = 0, cc_val = -1; StatusKind cc = StatusKind::Count; bool cc_set = false, reset = false; };
+    [[nodiscard]] CondHit cond_hit(const Effect& e, const Unit& me, const Unit& t) const;
+    std::uint8_t cond_depth_ = 0;  // CondDo::Skill casts another skill: at most one level deep
+    void cond_flight(Effect& e);                                  // CondDo::Speed / Size as a moving skill passes the ground
+    [[nodiscard]] std::int32_t scale_pct(const SkillDef& d, const Unit& me, const Unit& t) const;  // [U-607] + % damage
+    void note_hit(Unit& t, std::uint32_t from, std::uint8_t key);  // [U-602] remember a hit (Unit::recent_hits)
+    [[nodiscard]] int recent_hits_from(const Unit& t, std::uint32_t from, int key = -1) const;  // −1 any key
     void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places
     std::vector<std::int64_t> storm_next_;  // when each place (and its mirror) strikes next
     void effect_hits(Effect& e);
     void effect_interactions(Effect& e, std::size_t i);  // mechanics/interactions.cpp
+    // [X-58] the units in the shallow water connected to o's cell (not o, not flying, not of team `not_of`); none off water
+    [[nodiscard]] std::vector<Unit*> in_linked_water(const Unit& o, Team not_of);
     void on_kill(Unit* killer, Unit& dead);
     // sim_terrain.cpp
     // [U-288] walls with HP
@@ -956,8 +996,6 @@ public:
     void step_bot(Unit& u);
 };
 
-[[nodiscard]] std::int32_t isqrt32(std::int64_t v);
-
 // Small shared helpers for effects.
 [[nodiscard]] constexpr bool fire_family(SubElement s) { return base_element(s) == Element::Fire; }
 [[nodiscard]] inline bool already_hit(const Effect& e, std::uint32_t id) {
@@ -967,6 +1005,12 @@ public:
 }
 inline void mark_hit(Effect& e, std::uint32_t id) {
     if (e.nhit < e.hit.size()) e.hit[e.nhit++] = id;
+}
+
+// [U-313] a skill's % of the unit's current / max / missing health (100 = 1 %), in hundredths of HP
+[[nodiscard]] inline std::int64_t pct_hp_part(const SkillDef& d, const Unit& o) {
+    const std::int64_t mx = o.stats.health.total(), cur = std::max(0, o.hp);
+    return (cur * d.pct_current_hp + mx * d.pct_max_hp + (mx - cur) * d.pct_missing_hp) / 10'000;
 }
 
 // [X-58] mark every connected shallow-water cell from (sx, sy) (mechanics/interactions.cpp)
@@ -994,8 +1038,5 @@ struct HitPose { std::int32_t size = 100, len = 100, rot = 0, fwd = 0; };
 [[nodiscard]] const BodyDef& body_by_index(int i);
 [[nodiscard]] int body_index(const BodyDef* b);  // −1: not one of the standard bodies
 [[nodiscard]] int unit_body_index(const Unit& u);  // [U-510]
-[[nodiscard]] inline std::int64_t dist_units(const Unit& a, std::int32_t x, std::int32_t y) {
-    return isqrt(dist2(a.ux(), a.uy(), x, y));
-}
 
 }  // namespace em

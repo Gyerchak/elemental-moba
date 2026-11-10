@@ -303,7 +303,13 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->bush_ms) L.push_back(trf("Grows brush for {} s", sec1(d->bush_ms)));
         if (d->trap_ms) L.push_back(trf(d->trap_hidden ? "A hidden trap: waits {} s for an enemy" : "A trap: waits {} s for an enemy", sec1(d->trap_ms)));
         if (d->mark) L.push_back(trf("Marks the target for {} s (mark {})", sec1(d->mark_ms), d->mark));  // [U-622]
-        if (d->mark_use) L.push_back(trf("Uses up mark {}: +{}% damage{}", d->mark_use, d->mark_dmg_pct, d->mark_dash ? tr(", dashes to the marked enemy") : std::string()));
+        if (d->mark_use) L.push_back(trf("Uses up mark {}: +{}% damage", d->mark_use, d->mark_dmg_pct));
+        for (const SkillDef::Cond& c : d->conds)  // [U-602]
+            if (c.what)
+                if (std::string ln = cond_line(c); !ln.empty()) L.push_back(ln);
+        if (std::string ln = scale_line(*d); !ln.empty()) L.push_back(ln);  // [U-607]
+        if (d->ground_mark && d->ground_ms)  // [U-603]
+            L.push_back(trf("Marks the ground for {} s (mark {})", sec1(d->ground_ms + d->ground_ms_rank * rk), d->ground_mark));
         if (d->drop_ms)  // [U-599]
             L.push_back(d->drop_refund_ms ? trf("Stays on the ground {} s; picking it up gives {} s of the cooldown back", sec1(d->drop_ms), d->drop_refund_ms < 0 ? sec1(d->cd_ms) : sec1(d->drop_refund_ms))
                                           : trf("Stays on the ground {} s", sec1(d->drop_ms)));
@@ -315,11 +321,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count)
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
-        if (d->cd_reset_if > 0 && d->cd_reset_if <= 6) {  // [U-621]
+        if (d->cd_reset_if > 0 && d->cd_reset_if <= 6 && d->cd_reset_if != 5) {  // [U-621] ([U-602] 5 is a condition row now)
             static constexpr const char* kWhen[] = {"", "it hits an enemy", "it hits a champion", "it kills", "it kills a champion",
-                                                    "it hits a target with {}", "a champion it hit dies within {:.1f} s"};
-            const std::string when = d->cd_reset_if == 5 ? trf(kWhen[5], tr(cc_name(d->cd_reset_mark))) : d->cd_reset_if == 6 ? trf(kWhen[6], d->cd_reset_window_ms / 1000.0)
-                                                                                              : tr(kWhen[d->cd_reset_if]);
+                                                    "", "a champion it hit dies within {:.1f} s"};
+            const std::string when = d->cd_reset_if == 6 ? trf(kWhen[6], d->cd_reset_window_ms / 1000.0) : tr(kWhen[d->cd_reset_if]);
             std::string what = d->cd_reset_pct >= 100 ? tr("Cooldown reset") : trf("Cooldown {}% shorter", d->cd_reset_pct);
             if (d->cd_reset_ms > 0) what += trf(" (+{:.1f} s)", d->cd_reset_ms / 1000.0);
             if (d->cd_reset_slots) {
