@@ -340,6 +340,12 @@ const std::vector<Page>& skill_pages() {
             SI("path_ms", "Walked path: time (ms)", path_ms, 0, 10000, 250, "How far back the walked path counts (the last 10 s are kept)"),
             Field{"path_use", "Walked path is used for", FT::Enum, 0, 0, 0, "Wall: its segments rise along the way you walked (up to its width long). Going back: you return to where you were, then it acts there", [](const SkillDef& s) { return int(s.path_use); }, {"Nothing", "A wall along it", "Going back in time"}, {}, false},
             Field{"no_dash", "No-dash area (Field)", FT::Mask, 0, 0, 0, "Inside this field enemies cannot use these, and their dashes stop at its edge (Also allies: everybody)", [](const SkillDef& s) { return int(s.no_dash); }, {"Dashes", "Blinks", "Flights", "Grapples", "Also allies"}, {}, false},
+            Field{"knock_from", "Push direction", FT::Enum, 0, 0, 0, "Where the push (Push distance) throws units", [](const SkillDef& s) { return int(s.knock_from); }, {"The skill's way", "Out from its middle", "Away from me"}, {}, false},
+            SI("carry_ms", "Carry the enemy (ms)", carry_ms, 0, 5000, 50, "A hit enemy is carried along beside you this long and cannot act"),
+            SI("kick", "Kick distance", kick, 0, 1500, 10, "The unit hit flies this far (at the grapple speed); enemies it passes are hit and knocked up"),
+            SI("kick_pct", "Kick: damage to those passed %", kick_pct, 0, 300, 5, "Of this skill's hit"),
+            SI("kick_up_ms", "Kick: knocked up (ms)", kick_up_ms, 0, 3000, 50, ""),
+            Field{"kick_bodies", "Kick: bodies", FT::Mask, 0, 0, 0, "Killed by the hit: its body flies on. Dead bodies: the skill also kicks the dead bodies it touches", [](const SkillDef& s) { return int(s.kick_bodies); }, {"Killed by the hit", "Dead bodies"}, {}, false},
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

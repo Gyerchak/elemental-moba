@@ -385,6 +385,7 @@ void World::step_units() {
         }
         lol_step_sleep(u);  // [U-524]
         if (step_pull(u)) continue;  // [U-524] thrown or pulled: only that happens
+        if (step_carried(u)) continue;  // [U-614]
         if (!u.st.driven())  // [U-472][U-524] a feared, charmed … unit only does that (below)
         switch (u.kind) {
             case UnitKind::Minion: step_minion(u); break;
@@ -695,6 +696,81 @@ void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t
     note_displaced(dst, src_id, ms);
 }
 
+// [U-614] carried along beside `by` (held: cannot act; no tenacity, like a pull)
+void World::carry(Unit& dst, const Unit& by, std::int32_t ms) {
+    if (!dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss || dst.st.immune_to(kCcDisplace) || dst.pulled) return;
+    interrupt(dst, kIntKnock);
+    dst.casting = false, dst.order = {}, dst.path.clear();
+    dst.carried_by = by.id, dst.carry_until = now_ms + ms;
+    dst.st.add(StatusKind::Stun, dst.carry_until, 0, by.id);
+    note_displaced(dst, by.id, ms);
+}
+
+bool World::step_carried(Unit& u) {
+    if (!u.carried_by) return false;
+    const Unit* by = find(u.carried_by);
+    if (!by || !by->alive || now_ms >= u.carry_until || !by->st.can_move()) {  // the carrier fell or was stopped: let go
+        u.carried_by = 0;
+        place_on_walkable(u);
+        return false;
+    }
+    const std::int64_t reach = body_reach(*by->body, size_pct(*by)) + body_reach(*u.body, size_pct(u));
+    u.x = by->x + std::int32_t(std::int64_t(by->face.x) * reach / kOne) * kSub, u.y = by->y + std::int32_t(std::int64_t(by->face.y) * reach / kOne) * kSub;
+    u.ghost_until = now_ms + 100;
+    u.moving = by->moving;
+    return true;
+}
+
+// [U-614] a kick: the unit (or its body) flies along the skill's way; what it passes is hit and knocked up
+void World::kick_unit(Unit& dst, const Effect& e) {
+    if (dst.is_structure() || dst.kind == UnitKind::Boss || kicked(dst.id)) return;
+    if (dst.alive && dst.st.immune_to(kCcDisplace)) return;
+    const std::int32_t speed = std::max<std::int32_t>(100, e.def->grapple_speed);
+    Dir d = e.dir;
+    if (const Unit* o = find(e.owner); o && (o->x != dst.x || o->y != dst.y) && e.kind != FxKind::Bolt && e.kind != FxKind::Wave)
+        d = dir_of(std::int64_t(dst.x) - o->x, std::int64_t(dst.y) - o->y);  // a strike: away from me
+    Kick k{dst.id, e.owner, e.team, e.def, d.x * speed / kOne * kSub / std::int32_t(cfg.tick_hz), d.y * speed / kOne * kSub / std::int32_t(cfg.tick_hz),
+           e.def->kick * kSub, e.damage * e.def->kick_pct / 100, e.sub, {dst.id}};
+    if (dst.alive) {
+        const std::int32_t ms = e.def->kick * 1'000 / speed + 60;
+        start_pull(dst, dst.x + std::int32_t(std::int64_t(d.x) * e.def->kick / kOne) * kSub, dst.y + std::int32_t(std::int64_t(d.y) * e.def->kick / kOne) * kSub, speed);
+        dst.pull_over = kCollUnit;  // through the units it knocks up
+        dst.st.add(StatusKind::Airborne, now_ms + ms, 0, e.owner);
+        note_displaced(dst, e.owner, ms);
+    }
+    kicks_.push_back(std::move(k));
+}
+
+void World::step_kicks() {
+    std::erase_if(kicks_, [&](Kick& k) {
+        Unit* u = find(k.unit);
+        if (!u) return true;
+        if (!u->alive) {  // a body: moved here (dead units do not step); a wall stops it
+            if (k.left <= 0) return true;
+            const std::int32_t nx = u->x + k.vx, ny = u->y + k.vy, cx = nx / kSub / kCellUnits, cy = ny / kSub / kCellUnits;
+            if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy).wall() != Wall::None || grid.at(cx, cy).tree() == Tree::Alive) return true;
+            u->x = nx, u->y = ny;
+            k.left -= std::max(1, std::abs(k.vx) + std::abs(k.vy));
+        } else if (!u->pulled) {
+            return true;  // landed (or a wall stopped it)
+        } else {  // (what is left of the way, if it dies on it: the body flies on)
+            k.left = std::int32_t(isqrt(std::int64_t(u->pull_x - u->x) * (u->pull_x - u->x) + std::int64_t(u->pull_y - u->y) * (u->pull_y - u->y)));
+        }
+        const Unit* src = find(k.src);
+        for (Unit& o : units) {  // the units it passes
+            if (!o.alive || o.team == k.team || o.is_structure() || std::ranges::find(k.hit, o.id) != k.hit.end()) continue;
+            const std::int64_t r = body_reach(*o.body, size_pct(o)) + body_reach(*u->body, size_pct(*u));
+            if (dist2(o.ux(), o.uy(), u->ux(), u->uy()) > r * r) continue;
+            k.hit.push_back(o.id);
+            dmg_tag_ = {DmgFrom::Skill};
+            if (k.dmg > 0) deal_damage(find(k.src), o, k.dmg, k.sub, k.sub == SubElement::Physical, false);
+            dmg_tag_ = {};
+            if (o.alive && src) apply_cc(src->stats, k.src, o, StatusKind::Airborne, k.def->kick_up_ms, 0, k.sub);
+        }
+        return false;
+    });
+}
+
 bool World::step_pull(Unit& u) {
     if (!u.pulled) return false;
     const std::int64_t dx = u.pull_x - u.x, dy = u.pull_y - u.y, d = isqrt(dx * dx + dy * dy);
@@ -794,7 +870,7 @@ void World::respawn(Unit& u) {
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
-    u.walked.clear(), u.held = nullptr;  // [U-614]
+    u.walked.clear(), u.held = nullptr, u.carried_by = 0;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);

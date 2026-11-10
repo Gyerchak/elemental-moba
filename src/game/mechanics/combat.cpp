@@ -592,6 +592,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
         if (dead.kind != UnitKind::Champion) add_stat(dead.stats, t.key, -t.applied);
     dead.tstats.clear();
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
+    dead.carried_by = 0;  // [U-614]
     dead.burn_acc = 0;
     dead.windup_end_ms = 0;
     if (dead.channel_end_ms) {

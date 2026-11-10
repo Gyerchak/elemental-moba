@@ -367,6 +367,8 @@ struct Unit {
     const SkillDef* held = nullptr;  // the thing I hold (SkillDef hold_ms) …
     std::uint8_t held_n = 0;         // … how many …
     std::int64_t held_until = 0;     // … until then
+    std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
+    std::int64_t carry_until = 0;    // … until then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -684,6 +686,15 @@ public:
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
     void flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id);  // [U-614] thrown over `by`
     [[nodiscard]] bool grounded(const Unit& u, std::uint8_t moves) const;  // [U-614] u stands in a field that forbids these kMove… skills
+    // [U-614] carried along (SkillDef carry_ms); kicked units and bodies (SkillDef kick)
+    void carry(Unit& dst, const Unit& by, std::int32_t ms);
+    bool step_carried(Unit& u);  // true while carried
+    struct Kick { std::uint32_t unit = 0, src = 0; Team team = Team::Neutral; const SkillDef* def = nullptr; std::int32_t vx = 0, vy = 0, left = 0, dmg = 0;
+                  SubElement sub = SubElement::Physical; std::vector<std::uint32_t> hit; };
+    std::vector<Kick> kicks_;
+    void kick_unit(Unit& dst, const Effect& e);
+    void step_kicks();
+    [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
     void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);

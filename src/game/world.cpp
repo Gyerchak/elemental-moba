@@ -1057,6 +1057,7 @@ void World::step() {
     step_units();
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
+    step_kicks();       // [U-614]
     separate_minions();  // [U-299]
     lap(3);
     step_storms();

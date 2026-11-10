@@ -366,6 +366,14 @@ struct SkillDef {
     std::int32_t hold_ms = 0;
     std::int16_t hold_pct = 0;
     std::uint8_t hold_max = 1;
+    std::uint8_t knock_from = 0;  // the push (knock) goes: 0 the usual way, 1 out from the skill's middle (all directions), 2 away from me
+    std::int32_t carry_ms = 0;    // a hit enemy is carried along beside me this long (held, cannot act), like a scorpion's grab
+    // a kick: the unit hit flies `kick` units along the skill's way (grapple_speed); enemies it passes take kick_pct % of the
+    // hit and are knocked up kick_up_ms. kick_bodies: 1 a unit the hit kills flies on as a body, 2 the skill also kicks the
+    // dead bodies it touches (moving bodies)
+    std::int16_t kick = 0, kick_pct = 100;
+    std::int32_t kick_up_ms = 1'000;
+    std::uint8_t kick_bodies = 0;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

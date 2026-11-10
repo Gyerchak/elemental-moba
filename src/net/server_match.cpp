@@ -195,8 +195,9 @@ void Server::send_snapshot(Player& p) {
     for (const Effect& e : W.fx)
         if (!e.dead && e.dash) dashers.push_back(e.owner);
     for (const Unit& u : W.units) {
-        if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor) continue;
-        if (!u.alive && u.team != team && u.kind == UnitKind::Champion) continue;
+        const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vision[std::size_t(team) & 1].at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
+        if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor && !flying_body) continue;
+        if (!u.alive && u.team != team && u.kind == UnitKind::Champion && !flying_body) continue;
         if (u.alive && !W.visible_to(team, u)) continue;
         NetUnit n{};
         n.id = u.id;

@@ -77,6 +77,13 @@ void World::effect_hits(Effect& e) {
             if (!d.dead && d.kind == FxKind::Dropped && d.owner == e.owner && d.def && (d.def->drop_pick & 8) &&
                 touches(sh, Circle{d.ux(), d.uy(), d.radius}))
                 pick_up(d, *owner);
+    if (e.def && e.def->kick > 0 && (e.def->kick_bodies & 2))  // [U-614] dead bodies it touches are kicked too
+        for (Unit& b : units)
+            if (!b.alive && b.id != e.owner && !b.is_structure() && b.kind != UnitKind::Inhibitor && !already_hit(e, b.id) && !kicked(b.id) &&
+                touches(sh, hitbox(b))) {
+                mark_hit(e, b.id);
+                kick_unit(b, e);
+            }
     // [U-513] fire on mud: at once it is normal ground
     if ((fire_family(e.sub) && e.sub != SubElement::Lightning) || e.sub == SubElement::Lava)
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && touches(sh, Circle{c.x, c.y, c.radius}); });
@@ -226,6 +233,7 @@ void World::effect_hits(Effect& e) {
                         keystone_used(*owner, 1, &o);
                     }
                 }
+        if (e.def && e.def->kick > 0 && o.team != e.team && (o.alive || (e.def->kick_bodies & 1))) kick_unit(o, e);  // [U-614] (a body too)
         if (!o.alive) continue;
         if (e.def)  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
@@ -263,7 +271,13 @@ void World::effect_hits(Effect& e) {
         if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
         if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0))
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
-        if (e.knock && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock, e.owner);
+        if (e.knock && !(e.def && e.def->cc_sweet_only && !sweet)) {
+            std::int32_t kx = e.ux() - e.dir.x * 60 / kOne, ky = e.uy() - e.dir.y * 60 / kOne;
+            if (e.def && e.def->knock_from == 1 && (o.ux() != e.ux() || o.uy() != e.uy())) kx = e.ux(), ky = e.uy();  // [U-614] out from the middle
+            if (e.def && e.def->knock_from == 2 && owner && (o.ux() != owner->ux() || o.uy() != owner->uy())) kx = owner->ux(), ky = owner->uy();  // away from me
+            knock(o, kx, ky, e.knock, e.owner);
+        }
+        if (e.def && e.def->carry_ms > 0 && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
             if (e.def->pull_to == 1 && owner)
                 pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
