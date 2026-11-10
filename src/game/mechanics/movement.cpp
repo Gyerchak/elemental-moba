@@ -617,7 +617,7 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     for (Effect& f : fx)
         if (f.owner == u.id && f.dash) f.dead = true;
     u.casting = false, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
-    u.pulled = true;
+    u.pulled = true, u.pull_over = 0;
     u.pull_x = to_x, u.pull_y = to_y;
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
 }
@@ -666,17 +666,35 @@ void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t 
     note_displaced(dst, src_id, ms);
 }
 
+// [U-614] a flip: thrown over `by` to the other side, landing `dist` behind it (the first free spot from there back toward
+// it); airborne on the way, over units and terrain (a displacement like a pull)
+void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id) {
+    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
+    Dir d = dir_of(std::int64_t(by.ux()) - dst.ux(), std::int64_t(by.uy()) - dst.uy());
+    if (d.x == 0 && d.y == 0) d = by.face;
+    std::int32_t s = dist;
+    for (; s > 0; s -= 16)
+        if (walkable_at(dst, (by.ux() + std::int32_t(std::int64_t(d.x) * s / kOne)) * kSub, (by.uy() + std::int32_t(std::int64_t(d.y) * s / kOne)) * kSub)) break;
+    const std::int32_t tx = by.ux() + std::int32_t(std::int64_t(d.x) * s / kOne), ty = by.uy() + std::int32_t(std::int64_t(d.y) * s / kOne);
+    const std::int32_t ms = std::int32_t(isqrt(dist2(dst.ux(), dst.uy(), tx, ty)) * 1'000 / std::max<std::int32_t>(1, speed) + 60);
+    start_pull(dst, tx * kSub, ty * kSub, speed);
+    dst.pull_over = kCollTerrain | kCollTree | kCollWall | kCollUnit;
+    dst.st.add(StatusKind::Airborne, now_ms + ms, 0, src_id);
+    note_displaced(dst, src_id, ms);
+}
+
 bool World::step_pull(Unit& u) {
     if (!u.pulled) return false;
     const std::int64_t dx = u.pull_x - u.x, dy = u.pull_y - u.y, d = isqrt(dx * dx + dy * dy);
     bool done = d <= u.pull_step;
     if (!done) {
         const std::int32_t nx = u.x + std::int32_t(dx * u.pull_step / d), ny = u.y + std::int32_t(dy * u.pull_step / d);
-        if (walkable_at(u, nx, ny)) u.x = nx, u.y = ny, u.moving = true;
+        if (walkable_at(u, nx, ny, u.pull_over)) u.x = nx, u.y = ny, u.moving = true;
         else done = true;  // the wall itself: it stops right there
     }
     if (done) {
-        u.pulled = false;
+        u.pulled = false, u.pull_over = 0;
         if (u.pend_cc != StatusKind::Count) {
             const StatusKind k = u.pend_cc;
             u.pend_cc = StatusKind::Count;

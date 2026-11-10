@@ -247,6 +247,7 @@ struct Unit {
     // [U-524] thrown / pulled somewhere (grapple, grab, pin): nothing else moves it until it arrives; then pend_cc
     bool pulled = false;
     std::int32_t pull_x = 0, pull_y = 0, pull_step = 0;  // sub, sub per tick
+    std::uint8_t pull_over = 0;                          // [U-614] collision layers it flies over (a flip)
     StatusKind pend_cc = StatusKind::Count;
     std::int32_t pend_ms = 0, pend_val = 0;
     std::uint32_t pend_src = 0;
@@ -678,6 +679,7 @@ public:
     // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
     void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
+    void flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id);  // [U-614] thrown over `by`
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
     void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);

@@ -232,6 +232,8 @@ void World::effect_hits(Effect& e) {
                 pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 2)
                 pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
+            else if (e.def->pull_to == 3 && owner)  // [U-614]
+                flip_over(o, *owner, e.def->pull, e.def->grapple_speed, e.owner);
         }
         // [X-58] lightning chains through the connected shallow water the target stands in
         if (e.sub == SubElement::Lightning) {

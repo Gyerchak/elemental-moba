@@ -217,6 +217,10 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Field, s.sub = SubElement::Physical, s.range = 0, s.radius = 70, s.dmg = 12, s.dmg_rank = 6, s.ad = 0, s.ep = 10,
             s.dur_ms = 6'000, s.tick_ms = 500, s.trail_ms = 3'000, s.cast_ms = 0, s.cd_ms = 12'000, s.arcane = true, s.vis.colour = 0x7ac040;
         });
+        add("@flip", "Grabs the enemy in front of you and throws it over you: it lands 350 behind you", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 200, s.width = 140, s.melee = true, s.cd_ms = 10'000, s.pull_to = 3, s.pull = 350,
+            s.grapple_speed = 1'300, s.dmg = 50, s.dmg_rank = 30;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -688,7 +692,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "pin_ms") ok = num(sk.pin_ms, 0, 8'000);
             else if (f == "cc_sweet_only") ok = num(sk.cc_sweet_only, 0, 1);  // [U-539]
             else if (f == "shield_break") ok = num(sk.shield_break, 0, 100);    // [U-612]
-            else if (f == "pull_to") ok = num(sk.pull_to, 0, 2);                // [U-600]
+            else if (f == "pull_to") ok = num(sk.pull_to, 0, 3);                // [U-600] ([U-614] 3 = a flip over me)
             else if (f == "drop_ms") ok = num(sk.drop_ms, 0, 120'000);          // [U-599] things left on the ground
             else if (f == "drop_refund_ms") ok = num(sk.drop_refund_ms, -1, 600'000);
             else if (f == "drop_radius") ok = num(sk.drop_radius, 8, 400);

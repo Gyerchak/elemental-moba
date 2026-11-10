@@ -3484,3 +3484,6 @@ Leaves a trail behind you for {} s; each piece stays {} s=Zostawia za tobą śla
 Cast 1: run faster; cast 2 within 4 s: a stone wall rises along the way you ran=Użycie 1: biegniesz szybciej; użycie 2 w ciągu 4 s: kamienna ściana wyrasta wzdłuż drogi, którą przebiegłeś
 You go back to where you were 4 s ago and hit everything around you there=Wracasz tam, gdzie byłeś 4 s temu, i trafiasz wszystko wokół siebie
 For 6 s you leave a trail of poison behind you; each piece stays 3 s=Przez 6 s zostawiasz za sobą ślad trucizny; każdy kawałek zostaje 3 s
+Over me (flip)=Nade mną (przerzut)
+Throws the target over you: it lands {} behind you=Przerzuca cel nad tobą: ląduje {} za tobą
+Grabs the enemy in front of you and throws it over you: it lands 350 behind you=Chwyta wroga przed tobą i przerzuca go nad sobą: ląduje 350 za tobą

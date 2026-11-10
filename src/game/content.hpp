@@ -314,7 +314,8 @@ struct SkillDef {
     // ---- [U-599 … U-624] mechanics worker
     std::int16_t shield_break = 0;     // [U-612] League section: a hit destroys this % of the target's shields at once (the debuff: cc = ShieldBreak)
     std::uint8_t pull_to = 0;          // [U-600] a hit pulls the unit `pull` units at once (grapple_speed): 1 toward me, 2 toward the skill's middle
-                                       //         (0: `pull` belongs to a chain, tether_ms)
+                                       //         (0: `pull` belongs to a chain, tether_ms); [U-614] 3 a flip: thrown over me, it lands
+                                       //         `pull` units behind me (over walls too)
     // [U-599] it leaves a thing on the ground where it ends (like an axe), for drop_ms: drop_radius big; drop_solid = units
     // cannot walk through it; drop_pick (bits) who takes it by walking over it: 1 me, 2 allies, 4 enemies (they only
     // remove it), 8 my skills with `collects`. When I (or my collecting skill) take it: −drop_refund_ms of this skill's

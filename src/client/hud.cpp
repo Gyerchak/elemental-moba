@@ -312,7 +312,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->path_use == 2 && d->path_ms) L.push_back(trf("Takes you back to where you were {} s ago", sec1(d->path_ms)));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
-            L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : trf("Pulls the target {} toward its middle", d->pull));
+            L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]
+                                        : trf("Pulls the target {} toward its middle", d->pull));
         if (d->kind == SkillKind::Transform)
             L.push_back(trf("Form: +{}% attack, +{}% ALL healing received, +{}% speed", d->buff_attack_pct, d->buff_heal_pct, cc_val));
         for (const SkillDef::Learned& l : d->learned)  // [U-468]
