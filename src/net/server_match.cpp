@@ -672,7 +672,8 @@ void Server::send_snapshot(Player& p) {
     m.vamp = me->stats.omnivamp + me->stats.champion_vamp + me->stats.spellvamp + me->stats.lifesteal;
     m.ap = me->stats.ability_power, m.mpen = me->stats.magic_pen, m.mpen_pct = me->stats.magic_pen_pct;  // [U-475][U-476]
     m.str = me->stats.strength, m.agi = me->stats.agility, m.intel = me->stats.intelligence;
-    m.mres = me->stats.magic_resist, m.eva = me->stats.evasion, m.hp_regen = me->stats.hp_regen;
+    m.mres = me->stats.magic_resist, m.hp_regen = me->stats.hp_regen;
+    m.eva = me->stats.evasion + me->stats.auto_evasion;  // [U-588] what an autoattack meets
     {  // [U-478]
         const std::size_t tm = std::size_t(me->team) & 1;
         m.buyback_cost = W.buyback_cost(*me);
@@ -695,7 +696,7 @@ void Server::send_snapshot(Player& p) {
         m.shield_break = me->stats.shield_break, m.shield_break_hit = me->stats.shield_break_on_hit;
         for (std::size_t k = 0; k < 4; ++k) m.cut_total[k] = std::int32_t(std::min<std::int64_t>(me->stat_cut[k], 2'000'000'000));
     }
-    m.uses = champions()[std::size_t(me->champ)].crits ? 1 : 0;
+    m.uses = champions()[std::size_t(me->champ)].crits && allows(StatKey::CritChance) ? 1 : 0;  // ([U-591] crits allowed here)
     for (const SkillDef* k : me->skill)
         if (k) m.uses |= std::uint8_t((k->arcane ? 2 : k->sub == SubElement::Physical && k->dmg > 0 ? 4 : 0) | (k->ap ? 8 : 0));  // 8 = AP skills
     w.put<std::uint8_t>(base ? 1 : 0);  // [U-572]

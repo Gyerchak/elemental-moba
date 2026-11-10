@@ -610,6 +610,7 @@ std::string_view World::nothing_to_act_on(const Unit& u, const SkillDef& d, std:
 //   3 every "+x %" (items, the neutral item, the loadout, learned skills, talents) summed per stat, applied ONCE on the
 //     value after step 2 (apply_pcts)
 //   4 timed things on top: Lotus cast speed, temporary size, a Transform form (+% of the BASE attack)
+//   [U-591] after 3: a stat that is not allowed in this match goes back to its value after step 1
 // Statuses (slows, hastes …), penetration, defence, crits, shields and healing come later, when they are used.
 void World::recompute_stats(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
@@ -632,6 +633,10 @@ void World::recompute_stats(Unit& u) {
     s.resource = d.resource;
     const std::int32_t base_regen = 600 + u.level * 60;  // [X-11] hundredths / s
     s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
+    // [U-590] the multipliers' bases come from the rule values (version / champion / map / game: game_rules.hpp)
+    s.crit_damage = rule_value(RuleKey::CritDamage, u.champ), s.skill_crit_damage = rule_value(RuleKey::SkillCritDamage, u.champ);
+    s.very_damage = rule_value(RuleKey::VeryDamage, u.champ), s.cc_crit_damage = rule_value(RuleKey::CcCritDamage, u.champ);
+    const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
     for (std::int16_t it : u.items)
@@ -671,6 +676,9 @@ void World::recompute_stats(Unit& u) {
         else add_stat(s, t.key, t.value * t.stacks);
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
+    const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
+    for (int k = 0; k < int(StatKey::Count); ++k)
+        if (!allow.stat(StatKey(k))) reset_stat(s, base, StatKey(k));
     u.scepter = false;
     for (std::int16_t it : u.items)
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
@@ -832,7 +840,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Attack: {
             const Unit* t = find(c.target);
             // [U-416] Dota-like: an own minion under 50 % HP may be attacked (a deny: no gold, less XP for the enemy)
-            const bool deny = t && t->team == u.team && t->kind == UnitKind::Minion && denies_allowed(cfg.ruleset) &&
+            const bool deny = t && t->team == u.team && t->kind == UnitKind::Minion && denies_allowed(cfg.ruleset) && allows(Mech::Denies) &&  // [U-591]
                               t->hp * 2 < t->stats.health.total();
             if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) u.order = {OrderKind::Attack, c.target};
             else refuse(u, "can't attack that (not visible / ally)");
@@ -1075,7 +1083,7 @@ void World::step() {
             add_glow(e.ux(), e.uy(), e.def && e.def->light_ms > 0 ? e.light : e.light * 3 / 4, 80,
                      e.def && e.def->light_ms > 0 ? e.def->light_ms : elements::kFireEmberMs);
         // [U-599] a skill with drop_ms leaves its thing where it ended, however it ended (not when it was picked up: `picked`)
-        if (e.dead && e.def && e.def->drop_ms > 0 && e.kind != FxKind::Dropped && e.kind != FxKind::Auto && !e.picked) {
+        if (e.dead && e.def && e.def->drop_ms > 0 && e.kind != FxKind::Dropped && e.kind != FxKind::Auto && !e.picked && allows(Mech::GroundDrops)) {  // ([U-591])
             Effect d;
             d.kind = FxKind::Dropped, d.team = e.team, d.owner = e.owner, d.def = e.def, d.sub = e.sub, d.flow = e.flow, d.dir = e.dir;
             d.x = e.x, d.y = e.y, d.radius = std::max<std::int32_t>(8, e.def->drop_radius), d.arm_ms = now_ms, d.end_ms = now_ms + e.def->drop_ms;

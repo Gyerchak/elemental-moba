@@ -1,10 +1,10 @@
 // [U-473] LEAGUE OF LEGENDS MECHANICS — one place for the LoL-style rules of the unified engine:
 //   lifesteal (autoattacks), spellvamp (skills), omnivamp (everything), champion vamp (only damage to champions),
-//   grievous wounds on hit, critical strikes, on-hit damage, charm, silence, polymorph, healing received (every source),
+//   grievous wounds on hit, on-hit damage, charm, silence, polymorph, healing received (every source),
 //   self-healing and heal & shield power [U-484]. LoL-MODIFIED (own): skill / magic power [U-482], buff power [U-484]. Ability power (SkillDef::ap → Scaling::ap_pct)
 //   and magic penetration (flat / %, added to the elemental pens in core elemental_damage) are LoL stats too [U-475].
 // Champions / items / skills only hold the NUMBERS (Stats fields, StatKey names, ChampionDef::crits, StatusKind::Fear);
-// the rules live here. Dota-style rules stay in their own places (denies, …).
+// the rules live here ([U-588] critical strikes: the one crit system, World::roll_crit in chances.cpp). Dota-style rules stay in their own places (denies, …).
 #include <algorithm>
 
 #include "game/content.hpp"
@@ -27,7 +27,7 @@ void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_au
 
 // [U-612] shield breaking on a hit, before the shields soak it: the attacker's shield_break % (items) + the skill's own
 void World::lol_break_shields(Unit* src, Unit& dst) {
-    if (!src || src->team == dst.team || !lol_rules(cfg.ruleset)) return;
+    if (!src || src->team == dst.team || !lol_rules(cfg.ruleset) || !allows(Mech::ShieldBreaking)) return;  // ([U-591])
     const std::int32_t pct = std::min(100, src->stats.shield_break / 100 + skill_break_);
     if (pct > 0) lol_credit_cut(*src, 2, dst.st.break_shields(pct));
 }
@@ -48,14 +48,6 @@ void World::lol_credit_cut(Unit& src, int what, std::int64_t hundredths) {
              : what == 2 ? item_more(d, StatKey::ShieldBreak)
                          : item_more(d, StatKey::ShieldBreakOnHit);
     });
-}
-
-// Critical strike of an autoattack: champions that can crit (ChampionDef::crits), crit_chance 100 = 1 % → × crit_damage.
-bool World::lol_crit(const Unit& u, std::int32_t& dmg) {
-    if (u.kind != UnitKind::Champion || !champions()[std::size_t(u.champ)].crits || u.stats.crit_chance <= 0) return false;
-    if (std::int32_t(random() % 10'000) >= u.stats.crit_chance) return false;
-    dmg = std::int32_t(std::int64_t(dmg) * u.stats.crit_damage / 10'000);
-    return true;
 }
 
 // On-hit: every autoattack that lands adds flat damage + % of the target's max HP (same damage type as the auto).

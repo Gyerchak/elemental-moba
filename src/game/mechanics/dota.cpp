@@ -1,8 +1,9 @@
 // [U-476] DOTA 2 MECHANICS — one place for the Dota-style rules of the unified engine:
 //   attributes (Strength / Agility / Intelligence, a primary attribute), mana, HP / mana regeneration, magic
-//   resistance %, evasion + true strike, damage block, bash, mana break, hex, break, debuff immunity, dispels.
+//   resistance %, damage block, bash, mana break, hex, break, debuff immunity, dispels.
 // Champions / items / skills only hold the NUMBERS (Stats fields, StatKey names, ChampionDef::attr, SkillDef::dispel).
 // Units: attribute points in hundredths (1 point = 100); % stats 100 = 1 %.
+// [U-588] Evasion (auto_evasion) and true strike live in the one evasion system: World::auto_evaded (chances.cpp).
 #include <algorithm>
 #include <format>
 #include <vector>
@@ -18,6 +19,9 @@ namespace em {
 void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
     const std::int32_t lv = std::max(0, u.level - 1);
     s.strength += d.str + d.str_lvl * lv, s.agility += d.agi + d.agi_lvl * lv, s.intelligence += d.intel + d.int_lvl * lv;
+    if (!allows(StatKey::Strength)) s.strength = 0;  // [U-591] a disallowed attribute gives nothing either
+    if (!allows(StatKey::Agility)) s.agility = 0;
+    if (!allows(StatKey::Intelligence)) s.intelligence = 0;
     if (s.strength + s.agility + s.intelligence == 0) return;
     s.health.bonus += s.strength * 22;          // 22 HP (2 200 hundredths) per point
     s.hp_regen += s.strength / 10;              // 0.1 / s per point
@@ -32,12 +36,6 @@ void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
 // Magic resistance: non-physical damage × (1 − resistance), after the elemental defence; max 90 %.
 std::int64_t World::dota_magic_resist(std::int64_t dmg, const Unit& dst) const {
     return dmg * (10'000 - std::clamp(dst.stats.magic_resist, -10'000, 9'000)) / 10'000;
-}
-
-// Evasion: an autoattack misses by chance, unless the attacker has true strike.
-bool World::dota_evaded(const Unit& attacker, const Unit& target) {
-    if (target.stats.evasion <= 0 || attacker.stats.true_strike > 0) return false;
-    return std::int32_t(random() % 10'000) < std::min(target.stats.evasion, 9'000);
 }
 
 // Damage block: physical autoattacks taken lose a flat amount (with block_chance; 0 = always).

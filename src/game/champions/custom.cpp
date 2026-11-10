@@ -546,6 +546,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         else if (k == "strength_per_level") ok = decimal(out.str_lvl);
         else if (k == "agility_per_level") ok = decimal(out.agi_lvl);
         else if (k == "intelligence_per_level") ok = decimal(out.int_lvl);
+        else if (k.starts_with("rule.")) {  // [U-590] its own rule values: rule.skill_crit_damage = 200 (%)
+            if (!set_rule_value(out.rules, k.substr(5), v)) return std::format("line {}: bad rule '{}' = '{}'", n, k, v);
+        }
         else if (k == "crits") {  // [U-463] its autoattacks can crit (crit stats shown)
             out.crits = v == "1" || v == "yes";
         } else if (k == "model_size") {  // [U-510][U-517] +% model and hitbox size
@@ -928,6 +931,12 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
+            else if (f == "chance1" || f == "chance2") ok = num(sk.chances[std::size_t(f[6] - '1')].pct, 0, 100);  // [U-588] % chance …
+            else if (f == "chance1_on" || f == "chance2_on") ok = num(sk.chances[std::size_t(f[6] - '1')].on, 0, kFxAll);  // … of these effects (kFx… bits)
+            else if (f == "chance_off") ok = num(sk.chance_off, 0, 1);  // [U-591] chances not allowed: 0 never, 1 always
+            else if (f == "unavoidable") ok = num(sk.unavoidable, 0, 100);  // [U-588] % of the damage that cannot be evaded
+            else if (f == "crit") ok = num(sk.crit, 0, 2);            // [U-590] 0 can crit, 1 never, 2 only the sweet spot
+            else if (f == "crit_pct") ok = num(sk.crit_pct, 0, 1'000);  // [U-590] its own crit damage % (0 = the caster's)
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};
@@ -990,11 +999,11 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "source_first") ok = num(sk.source_first, -1, 1);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
-                     f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "drop_solid" ||
+                     f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "unavoidable_cc" || f == "drop_solid" ||
                      f == "collects" || f == "burrow") {
                 if (!number(x, 1)) return std::format("line {}: '{}' must be 0 or 1", n, v);
                 bool& b = f == "arcane" ? sk.arcane : f == "aa_reset" ? sk.aa_reset : f == "pass_units" ? sk.pass_units  // [U-464][U-465][U-471]
-                        : f == "free_cast" ? sk.free_cast : f == "trap_hidden" ? sk.trap_hidden : f == "drop_solid" ? sk.drop_solid  // [U-456][U-614][U-599]
+                        : f == "free_cast" ? sk.free_cast : f == "trap_hidden" ? sk.trap_hidden : f == "unavoidable_cc" ? sk.unavoidable_cc : f == "drop_solid" ? sk.drop_solid  // [U-456][U-614][U-599]
                         : f == "collects" ? sk.collects : f == "burrow" ? sk.burrow  // [U-599][U-50]
                         : f == "pierce" ? sk.pierce : f == "targeted" ? sk.targeted : f == "ally" ? sk.ally : f == "group" ? sk.group
                         : f == "melee" ? sk.melee : f == "ground" ? sk.ground : f == "through_walls" ? sk.through_walls

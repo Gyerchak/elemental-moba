@@ -6,3 +6,4 @@ description = LoL mod: ability power + magic penetration items (Arcane Codex, Ho
 base = official-0.1
 
 mods = lol                 # items with .mod = "lol" exist only here
+allow.league = 1            # [U-591] "elemental + LoL": the League-like stats and mechanics are allowed in this version

@@ -81,7 +81,7 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
         case CondIf::None: return true;
         case CondIf::Status: return t && c.value >= 0 && c.value < int(StatusKind::Count) && t->st.has(StatusKind(c.value));
         case CondIf::Mark:
-            if (!t) return false;
+            if (!t || !allows(Mech::Marks)) return false;  // [U-591] marks not allowed here: nothing reacts to them
             if (c.value) return t->st.has_from(StatusKind::Mark, me.id, c.value);
             for (int i = 0; i < t->st.size(); ++i)  // any of my marks
                 if (t->st[i].kind == StatusKind::Mark && t->st[i].source == me.id) return true;

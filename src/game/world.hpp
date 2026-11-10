@@ -582,6 +582,7 @@ inline constexpr int kFeatureCount = 7;
 // [U-478] an item can be bought in this match: its feature is on, its version mod is active, its rule set allows it.
 // features = 0xFFFF in menus (show everything the version has).
 [[nodiscard]] bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset);
+[[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -858,7 +859,6 @@ public:
     void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
-    bool lol_crit(const Unit& u, std::int32_t& dmg);
     void lol_on_hit(Unit& u, Unit& target, bool physical);
     void lol_charm_step(Unit& u, std::int32_t speed);  // [U-605]
     bool driven_step(Unit& u);                          // [U-604][U-606] taunt, fear, panic (charm: League) — movement.cpp
@@ -888,12 +888,24 @@ public:
     // ---- [U-476] Dota 2 mechanics (game/mechanics/dota.cpp)
     void dota_attributes(Stats& s, Unit& u, const ChampionDef& d);
     [[nodiscard]] std::int64_t dota_magic_resist(std::int64_t dmg, const Unit& dst) const;
-    [[nodiscard]] bool dota_evaded(const Unit& attacker, const Unit& target);
     [[nodiscard]] std::int64_t dota_block(const Unit& dst, std::int64_t dmg);
     void dota_on_hit(Unit& u, Unit& target);
     void dota_dispel(Unit& u, bool strong, bool debuffs);
+    // ---- [U-588][U-590] chances, evasions, criticals: ONE system for every section (game/mechanics/chances.cpp)
+    [[nodiscard]] bool chance(std::int64_t pct100);  // a roll, 100 = 1 % (0 or less: no roll, never)
+    static constexpr std::uint8_t kEvSkill = 1, kEvAuto = 2, kEvElemental = 4, kEvRanged = 8;  // the kind of a hit
+    static constexpr std::uint8_t kEvaded = 1, kUntouched = 2;  // evade(): dodged / dodged even though unavoidable
+    [[nodiscard]] std::uint8_t evade(const Unit& target, std::uint8_t kind, bool unavoidable);
+    [[nodiscard]] bool auto_evaded(const Unit& attacker, const Unit& target, SubElement sub, bool ranged);
+    // what of a skill hit happens: on = kFx… bits, land_pct = % of the damage that lands; false = dodged, nothing happens
+    [[nodiscard]] bool skill_hit_effects(const Effect& e, const Unit* owner, const Unit& o, std::uint8_t& on, std::int32_t& land_pct);
+    bool roll_crit(const Unit& u, std::int32_t& dmg, const SkillDef* skill, bool sweet);  // autoattacks: skill = nullptr
+    [[nodiscard]] std::int32_t roll_very(const Unit& u, std::int32_t& dmg);  // × very_damage, or 10'000
+    bool enemy_cc(const Stats& src, const Unit& dst, StatusKind k, std::int32_t& ms, std::int32_t& value);  // false: dodged
+    std::int32_t very_ = 10'000;  // [U-588] the hit being dealt is "very": × this on its CC's duration and strength
+    bool unavoid_cc_ = false;     // [U-588] the CC being applied cannot be evaded
     // ---- [U-478] switchable Dota features (dota.cpp)
-    [[nodiscard]] bool feature(std::uint16_t f) const { return (cfg.features & f) != 0; }
+    [[nodiscard]] bool feature(std::uint16_t f) const { return (cfg.features & allowed_features() & f) != 0; }  // ([U-591] allowed here)
     std::array<std::int64_t, 2> glyph_until{}, glyph_ready{};
     [[nodiscard]] std::int32_t buyback_cost(const Unit& u) const;
     void dota_buyback(Unit& u);

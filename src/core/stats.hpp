@@ -80,7 +80,7 @@ struct Stats {
     std::int32_t self_heal = 0, heal_shield_power = 0, buff_power = 0;
     std::int32_t quiet = 0;  // [U-345] others hear me less: 100 = 1 %
     // [U-476] Dota 2 (dota.cpp): attributes (hundredths of a point), regen per second (hundredths), magic resistance
-    // and evasion (100 = 1 %), bash (chance / stun ms / damage), damage block (flat hundredths, chance), true strike,
+    // and evasion (100 = 1 %; [U-588] evasion = every hit, Dota's autoattack evasion is auto_evasion), bash (chance / stun ms / damage), damage block (flat hundredths, chance), true strike,
     // mana break (mana burned per hit, hundredths), heal amplification
     std::int32_t strength = 0, agility = 0, intelligence = 0;
     std::int32_t hp_regen = 0, mana_regen = 0, magic_resist = 0, evasion = 0;
@@ -96,6 +96,20 @@ struct Stats {
     // [U-464] skill power by kind of skill, % more skill damage (100 = 1 %), on top of elemental power:
     //   arcane = non-elemental magic skills, martial = non-magic (physical) skills, skill = every skill
     std::int32_t arcane_power = 0, martial_power = 0, skill_amp = 0;
+    // [U-588] Margonem-like (game/mechanics/chances.cpp), 100 = 1 %. The evasions that fit a hit add up (evasion = every
+    // hit, the others only their kind of hit; "attack" = autoattack), capped by the rule evasion_cap; cc_evasion dodges
+    // only the crowd control. untouchable dodges even an unavoidable hit (as if gone from the map). effect_chance: + this
+    // many % points on every "X % chance" of my skills' effects.
+    std::int32_t skill_evasion = 0, elemental_evasion = 0, nonelem_skill_evasion = 0, cc_evasion = 0, auto_evasion = 0,
+                 elemental_auto_evasion = 0, ranged_evasion = 0, ranged_elemental_evasion = 0, melee_evasion = 0, untouchable = 0;
+    std::int32_t effect_chance = 0;
+    // [U-588] criticals (chances 100 = 1 %; damages are multipliers, 15'000 = × 1.5): any hit may crit (autoattacks and
+    // skills: "critical damage"), a crit crits once more ("critical critical strike"), "very" (× very_damage: all damage,
+    // the CC's duration and strength), critical CC (duration and strength / only the duration / only the strength)
+    std::int32_t any_crit_chance = 0, double_crit_chance = 0, very_chance = 0, very_damage = 20'000;
+    std::int32_t cc_crit_chance = 0, cc_dur_crit_chance = 0, cc_eff_crit_chance = 0, cc_crit_damage = 15'000;
+    // [U-590] Smite-like critical SKILL damage: chance and multiplier (champions: the base comes from the rule values)
+    std::int32_t skill_crit_chance = 0, skill_crit_damage = 15'000;
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -117,6 +131,12 @@ enum class StatKey : std::uint8_t {
     HpRegenBasePct,                                                                         // [U-613] % of the base HP regen
     GrievousOnHit, RegenCutOnHit, ShieldBreak, ShieldBreakOnHit,                            // [U-612] LoL: healing / regen cut, shield breaking
     Haste,                                                                                  // [U-614] both hastes at once (cooldown buffs / debuffs)
+    SkillEvasion, ElementalEvasion, NonElemSkillEvasion, CcEvasion, AutoEvasion,            // [U-588] Margonem-like evasions …
+    ElementalAutoEvasion, RangedEvasion, RangedElementalEvasion, MeleeEvasion, Untouchable,
+    EffectChance,                                                                           // … the chance of skill effects …
+    AnyCritChance, DoubleCritChance, VeryChance, VeryDamage,                                // … and the criticals
+    CcCritChance, CcDurCritChance, CcEffCritChance, CcCritDamage,
+    SkillCritChance, SkillCritDamage,                                                       // [U-590] Smite-like
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -127,7 +147,11 @@ inline constexpr const char* kStatKeyNames[] = {
     "mana_regen", "magic_resist", "evasion", "bash_chance", "bash_ms", "bash_damage", "damage_block", "block_chance",
     "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet",
     "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist",
-    "hp_regen_base_pct", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit", "haste"};
+    "hp_regen_base_pct", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit", "haste",
+    "skill_evasion", "elemental_evasion", "non_elemental_skill_evasion", "cc_evasion", "auto_evasion", "elemental_auto_evasion",
+    "ranged_evasion", "ranged_elemental_evasion", "melee_evasion", "untouchable", "effect_chance", "any_crit_chance",
+    "double_crit_chance", "very_chance", "very_damage", "cc_crit_chance", "cc_duration_crit_chance", "cc_effect_crit_chance",
+    "cc_crit_damage", "skill_crit_chance", "skill_crit_damage"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -194,6 +218,27 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::ShieldBreak: s.shield_break += v; break;  // (adds up, max 100 % when used)
         case StatKey::ShieldBreakOnHit: s.shield_break_on_hit = std::max(s.shield_break_on_hit, v); break;
         case StatKey::Haste: s.elemental_haste += v, s.non_elemental_haste += v; break;  // [U-614]
+        case StatKey::SkillEvasion: s.skill_evasion += v; break;  // [U-588]
+        case StatKey::ElementalEvasion: s.elemental_evasion += v; break;
+        case StatKey::NonElemSkillEvasion: s.nonelem_skill_evasion += v; break;
+        case StatKey::CcEvasion: s.cc_evasion += v; break;
+        case StatKey::AutoEvasion: s.auto_evasion += v; break;
+        case StatKey::ElementalAutoEvasion: s.elemental_auto_evasion += v; break;
+        case StatKey::RangedEvasion: s.ranged_evasion += v; break;
+        case StatKey::RangedElementalEvasion: s.ranged_elemental_evasion += v; break;
+        case StatKey::MeleeEvasion: s.melee_evasion += v; break;
+        case StatKey::Untouchable: s.untouchable += v; break;
+        case StatKey::EffectChance: s.effect_chance += v; break;
+        case StatKey::AnyCritChance: s.any_crit_chance += v; break;
+        case StatKey::DoubleCritChance: s.double_crit_chance += v; break;
+        case StatKey::VeryChance: s.very_chance += v; break;
+        case StatKey::VeryDamage: s.very_damage += v; break;
+        case StatKey::CcCritChance: s.cc_crit_chance += v; break;
+        case StatKey::CcDurCritChance: s.cc_dur_crit_chance += v; break;
+        case StatKey::CcEffCritChance: s.cc_eff_crit_chance += v; break;
+        case StatKey::CcCritDamage: s.cc_crit_damage += v; break;
+        case StatKey::SkillCritChance: s.skill_crit_chance += v; break;  // [U-590]
+        case StatKey::SkillCritDamage: s.skill_crit_damage += v; break;
         case StatKey::Count: break;
     }
 }
@@ -266,6 +311,27 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ShieldBreak: return s.shield_break;
         case StatKey::ShieldBreakOnHit: return s.shield_break_on_hit;
         case StatKey::Haste: return std::max(s.elemental_haste, s.non_elemental_haste);
+        case StatKey::SkillEvasion: return s.skill_evasion;  // [U-588]
+        case StatKey::ElementalEvasion: return s.elemental_evasion;
+        case StatKey::NonElemSkillEvasion: return s.nonelem_skill_evasion;
+        case StatKey::CcEvasion: return s.cc_evasion;
+        case StatKey::AutoEvasion: return s.auto_evasion;
+        case StatKey::ElementalAutoEvasion: return s.elemental_auto_evasion;
+        case StatKey::RangedEvasion: return s.ranged_evasion;
+        case StatKey::RangedElementalEvasion: return s.ranged_elemental_evasion;
+        case StatKey::MeleeEvasion: return s.melee_evasion;
+        case StatKey::Untouchable: return s.untouchable;
+        case StatKey::EffectChance: return s.effect_chance;
+        case StatKey::AnyCritChance: return s.any_crit_chance;
+        case StatKey::DoubleCritChance: return s.double_crit_chance;
+        case StatKey::VeryChance: return s.very_chance;
+        case StatKey::VeryDamage: return s.very_damage;
+        case StatKey::CcCritChance: return s.cc_crit_chance;
+        case StatKey::CcDurCritChance: return s.cc_dur_crit_chance;
+        case StatKey::CcEffCritChance: return s.cc_eff_crit_chance;
+        case StatKey::CcCritDamage: return s.cc_crit_damage;
+        case StatKey::SkillCritChance: return s.skill_crit_chance;  // [U-590]
+        case StatKey::SkillCritDamage: return s.skill_crit_damage;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -280,7 +346,17 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
         case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
         case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
-        default: return false;
+        default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590] every one of them is a %
+    }
+}
+// [U-591] a stat back to its value in `base` (a stat that is not allowed: nothing adds to it; base stats keep their base)
+constexpr void reset_stat(Stats& s, const Stats& base, StatKey k) {
+    switch (k) {
+        case StatKey::GrievousOnHit: s.grievous_on_hit = base.grievous_on_hit; return;  // (they keep the strongest: add_stat cannot lower them)
+        case StatKey::RegenCutOnHit: s.regen_cut_on_hit = base.regen_cut_on_hit; return;
+        case StatKey::ShieldBreakOnHit: s.shield_break_on_hit = base.shield_break_on_hit; return;
+        case StatKey::Haste: s.elemental_haste = base.elemental_haste, s.non_elemental_haste = base.non_elemental_haste; return;
+        default: add_stat(s, k, std::int32_t(std::clamp<std::int64_t>(stat_value(base, k) - stat_value(s, k), -2'000'000'000, 2'000'000'000)));
     }
 }
 // "+30 %" of a stat (pct: 100 = 1 %), of its value now

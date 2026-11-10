@@ -47,8 +47,8 @@ std::string lower(std::string_view s) {
 
 std::vector<std::string> item_lines(const ItemDef& d) {
     std::vector<std::string> L;
-    auto add = [&](std::int32_t v, std::string_view what, std::string_view stack, bool pct = false) {
-        if (!v) return;
+    auto add = [&](std::int32_t v, std::string_view what, std::string_view stack, bool pct = false, StatKey k = StatKey::Count) {
+        if (!v || (k != StatKey::Count && !allows(k))) return;  // [U-591] a stat not allowed here is not shown
         L.push_back(std::format("{:+}{} {}   ({})", v / 100, pct ? "%" : "", tr(what), tr(stacking_text(stack))));
     };
     add(d.health, "health", "health");
@@ -87,19 +87,19 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::SpiritFlask)
         L.push_back(tr("Active: 60 s strong healing + you cannot die; if you would, 3 s down, then 5 × 5 % max HP. Cooldown 6 min."));
     // [U-416..U-482] the newer numbers: vamp, crits, powers, on-hit, ANY stat by name (flat or +%)
-    add(d.lifesteal, "lifesteal", "", true);
-    add(d.omnivamp, "omnivamp", "", true);
-    add(d.spellvamp, "spellvamp", "", true);
-    add(d.grievous_on_hit, "grievous wounds on hit (less healing)", "", true);
-    add(d.crit_chance, "crit chance (champions that crit)", "", true);
-    add(d.crit_damage, "crit damage", "", true);
+    add(d.lifesteal, "lifesteal", "", true, StatKey::Lifesteal);
+    add(d.omnivamp, "omnivamp", "", true, StatKey::Omnivamp);
+    add(d.spellvamp, "spellvamp", "", true, StatKey::Spellvamp);
+    add(d.grievous_on_hit, "grievous wounds on hit (less healing)", "", true, StatKey::GrievousOnHit);
+    add(d.crit_chance, "crit chance (champions that crit)", "", true, StatKey::CritChance);
+    add(d.crit_damage, "crit damage", "", true, StatKey::CritDamage);
     add(d.arcane_power, "arcane skill damage", "", true);
     add(d.martial_power, "martial skill damage", "", true);
     add(d.skill_amp, "skill damage (all)", "", true);
-    add(d.on_hit_dmg, "on-hit damage", "");
-    add(d.on_hit_max_hp, "on-hit % of the target's max HP", "", true);
+    add(d.on_hit_dmg, "on-hit damage", "", false, StatKey::OnHitDamage);
+    add(d.on_hit_max_hp, "on-hit % of the target's max HP", "", true, StatKey::OnHitMaxHp);
     for (const ItemDef::More& m : d.more) {
-        if (m.key == StatKey::Count) continue;
+        if (m.key == StatKey::Count || !allows(m.key)) continue;  // ([U-591])
         std::string nm(kStatKeyNames[int(m.key)]);
         std::ranges::replace(nm, '_', ' ');
         L.push_back(m.pct ? std::format("+{:g}% {}", m.value / 100.0, nm) : std::format("{:+g} {}", m.value / 100.0, nm));

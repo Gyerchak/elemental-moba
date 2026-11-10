@@ -33,6 +33,10 @@ void World::pick_up(Effect& e, Unit& by) {
 }
 
 void World::effect_hits(Effect& e) {
+    struct HitState {  // [U-588] a "very" hit / an unavoidable CC never outlives the skill's hits (every return)
+        World& w;
+        ~HitState() { w.very_ = 10'000, w.unavoid_cc_ = false; }
+    } hit_state{*this};
     Unit* owner = find(e.owner);
     const Shape sh = shape_of(e);
     if (e.def && e.def->collects && owner)  // [U-599] a collecting skill takes my things off the ground
@@ -101,12 +105,17 @@ void World::effect_hits(Effect& e) {
                 continue;
             }
         }
+        // [U-588] the skill's chances and the unit's evasion (chances.cpp): which effects of this hit happen
+        std::uint8_t on = kFxAll;
+        std::int32_t land_pct = 100;
+        very_ = 10'000, unavoid_cc_ = false;
+        if (!skill_hit_effects(e, owner, o, on, land_pct)) continue;  // dodged: nothing happens (a bolt flies on)
         std::int32_t dmg = e.damage;
         if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o) / 100);  // [U-313] % health parts
         // [U-222] sweet spot: a better hit in the best part of the hitbox (not a crit [U-221])
         bool sweet = false;
         const std::int32_t sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;  // [U-456] per cast stage
-        if (e.def && sweet_pct > 0) {  // [U-461] one rule for every shape (see SweetZone)
+        if (e.def && sweet_pct > 0 && allows(Mech::SweetSpots)) {  // [U-461] one rule for every shape (see SweetZone) ([U-591])
             const SweetZone z = sweet_zone_for(e.kind, Geo(e.geo), SweetZone(e.sweet_zone));
             const std::int64_t sz = sweet_size_for(z, e.sweet_size);
             const std::int64_t rx = o.ux() - e.ux(), ry = o.uy() - e.uy();
@@ -140,9 +149,8 @@ void World::effect_hits(Effect& e) {
         const StatusKind cc = ch.cc_set ? ch.cc : e.cc;
         const std::int32_t cc_val = ch.cc_val >= 0 ? ch.cc_val : e.cc_val, cc_ms = e.cc_ms * std::max(0, 100 + ch.cc_time_pct) / 100;
         // [U-622] my mark on it: this skill uses it up (+ damage)
-        const bool used_mark = e.def && e.def->mark_use && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
+        const bool used_mark = e.def && e.def->mark_use && (on & kFxMark) && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
-        hit_flags_ = sweet ? kHitSweet : 0;
         if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
             const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
@@ -150,6 +158,13 @@ void World::effect_hits(Effect& e) {
             dmg = dmg * (100 + (o.st.has(StatusKind::Wet) ? elements::kLightningVsWetPct : 0) + (iron ? elements::kLightningVsIronPct : 0)) / 100;
         }
         dmg = dmg * group_damage_pct(e.feeds) / 100;  // [U-135]
+        dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
+        bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
+        if (owner && e.def && o.team != e.team) {
+            crit = dmg > 0 && roll_crit(*owner, dmg, e.def, sweet);
+            very_ = roll_very(*owner, dmg);
+        }
+        hit_flags_ = std::uint8_t((sweet ? kHitSweet : 0) | (crit || very_ > 10'000 ? kHitCrit : 0));
         // [U-254][U-262] tag the hit with the skill that made it (its slot on the owner) or the combo
         dmg_tag_ = {e.combo != Combo::None ? DmgFrom::Combo : DmgFrom::Skill};
         if (owner && e.def)
@@ -170,8 +185,8 @@ void World::effect_hits(Effect& e) {
         if (owner && e.def) skill_hit_resets(*owner, *e.def, o);  // [U-621]
         if (owner && e.def && ch.reset)  // [U-602] a condition row resets the cooldown
             if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) cd_reset(*owner, *e.def, sl);
-        if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
-        if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
+        if (e.def && e.def->dispel && (on & kFxDispel) && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
+        if (e.def && e.def->tether_ms > 0 && (on & kFxMove) && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
         if (owner && o.team != owner->team) {  // [U-416] passives that trigger on a skill hit
             const DmgTag keep = dmg_tag_;
@@ -194,16 +209,16 @@ void World::effect_hits(Effect& e) {
                     }
                 }
         if (!o.alive) continue;
-        if (e.def)  // [U-614] stat changes on the unit hit (stolen: I gain them too)
+        if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
                 if (c.key != StatKey::Count && c.how != 1 && !(o.team != e.team && o.st.immune_to(kCcDebuff) && c.value < 0)) {
                     add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
                     if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
                 }
-        if (e.def && e.def->mark && !used_mark && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
+        if (e.def && e.def->mark && !used_mark && (on & kFxMark) && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
             o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
         // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment
-        if (e.def && e.def->grapple) {
+        if (e.def && e.def->grapple && (on & kFxMove)) {
             grapple_hit(e, &o, o.ux(), o.uy());
             if (!e.pierce) {
                 e.dead = true;
@@ -211,13 +226,16 @@ void World::effect_hits(Effect& e) {
             }
         }
         const bool wants_pin = e.def && e.def->pin_range > 0;
-        if (wants_pin && o.team != e.team) pin_to_wall(e, o);
-        if (cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.immune_to(kCcHard) && o.kind != UnitKind::Boss && !o.is_structure()) {
+        if (wants_pin && (on & kFxMove) && o.team != e.team) pin_to_wall(e, o);
+        unavoid_cc_ = e.def && e.def->unavoidable_cc;  // [U-588]
+        if (!(on & kFxCc)) {  // [U-588] a chance / an evasion took its crowd control
+        } else if (cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.immune_to(kCcHard) && o.kind != UnitKind::Boss && !o.is_structure()) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
             apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? e.def->cc_rule : 0);
         }
+        unavoid_cc_ = false;
         // [U-241] water soaks, fire dries
         if (fire_family(e.sub)) {
             if (e.sub != SubElement::Lightning) dry(o);  // ([U-286][U-508] water conducts lightning: it stays wet)
@@ -229,8 +247,8 @@ void World::effect_hits(Effect& e) {
         if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
         if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0))
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
-        if (e.knock + ch.knock != 0 && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock + ch.knock, e.owner);
-        if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
+        if (e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock + ch.knock, e.owner);
+        if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && (on & kFxMove) && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
             if (e.def->pull_to == 1 && owner)
                 pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 2)
@@ -383,7 +401,7 @@ void World::step_effects() {
             const std::int64_t sp = std::int64_t(e.length) * kSub / cfg.tick_hz;
             if (d <= sp || touches(shape_of(e), hitbox(*t))) {
                 Unit* owner = find(e.owner);
-                if (owner && dota_evaded(*owner, *t)) {  // [U-476] evasion
+                if (owner && auto_evaded(*owner, *t, e.sub, true)) {  // [U-476][U-588] evasion (chances.cpp)
                     e.dead = true;
                     continue;
                 }

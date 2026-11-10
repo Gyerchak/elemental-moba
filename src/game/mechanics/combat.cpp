@@ -21,9 +21,14 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (dst.is_structure()) return;
     if (dst.st.immune_to(cc_group(k))) return;  // [U-476] debuff immunity ([U-614] or only to some groups)
     if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
+    if (const Mech m = status_mech(k); m != Mech::Count && !allows(m)) return;  // [U-591] not allowed in this match
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow) return;
+    if (is_cc(k) && src_id != dst.id) {  // [U-588] an enemy's crowd control: CC evasion, then critical CC and "very" (chances.cpp)
+        const Unit* src = find(src_id);
+        if ((!src || src->team != dst.team) && !enemy_cc(src_stats, dst, k, ms, value)) return;
+    }
     // [U-218] slow resistance: ice slows and other slows are resisted separately (cap 80 %)
     if (k == StatusKind::Slow) {
         const std::int32_t res = sub == SubElement::Ice ? dst.stats.slow_resist_ice : dst.stats.slow_resist;
@@ -157,6 +162,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
 
 // [U-614] zones (Field skills with `zone`): my team inside cannot be hit from outside (1) / at all (2)
 bool World::zone_protects(const Unit* src, const Unit& dst) const {
+    if (!allows(Mech::Zones)) return false;  // [U-591]
     for (const Effect& e : fx)
         if (!e.dead && e.kind == FxKind::Field && e.def && e.def->zone && e.team == dst.team &&
             dist2(dst.ux(), dst.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius &&
@@ -441,12 +447,12 @@ void World::fire_auto(Unit& u, Unit& target) {
         sub = SubElement(u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
     }
-    const bool crit = lol_crit(u, dmg);  // [U-463] (lol.cpp)
+    const bool crit = roll_crit(u, dmg, nullptr, false) | (roll_very(u, dmg) > 10'000);  // [U-463][U-588] (chances.cpp)
     const bool ranged = u.stats.range == Range::Ranged || u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ||
                         (u.kind == UnitKind::Minion && u.mtype != MinionType::Melee && u.mtype != MinionType::Super);
     const bool projectile = ranged && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
     if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        if (dota_evaded(u, *t)) return;  // [U-476] evasion
+        if (auto_evaded(u, *t, sub, ranged)) return;  // [U-476][U-588] evasion (chances.cpp)
         hit_flags_ = crit ? kHitCrit : 0;
         deal_damage(&u, *t, dmg, sub, sub == SubElement::Physical, true);
         hit_flags_ = 0;

@@ -59,8 +59,28 @@ void World::level_up(Unit& u, Slot s) {
     --u.skill_points;
 }
 
+bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
+    if (d.active != ItemActive::None || d.scepter || d.true_sight) return true;
+    Stats z;
+    add_item(z, d);
+    bool gives = false;
+    for (int k = 0; k < int(StatKey::Count); ++k)
+        if (stat_value(z, StatKey(k)) != stat_value(Stats{}, StatKey(k))) {
+            if (allows(StatKey(k))) return true;
+            gives = true;
+        }
+    for (const ItemDef::More& m : d.more)
+        if (m.key != StatKey::Count && m.pct) {
+            if (allows(m.key)) return true;
+            gives = true;
+        }
+    return !gives;
+}
+
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
+    if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
+    features &= allowed_features();     // [U-591]
     if ((d.feature & features) != d.feature) return false;
     return d.mod.empty() || mod_enabled(d.mod);
 }

@@ -14,6 +14,11 @@
 //       map.<map id>.<key> = value                # [U-578] a change for ONE map (wins over the map's own setting): classic_recall (0/1),
 //                                                 #   sky_events (bits: 1 eclipse, 2 full moon, 4 comet, 8 alignment; 15 = all),
 //                                                 #   day_night (0/1), day_seconds (30..600), vision_pct (30..300), vision_shape (0 eyes, 1 circle, 2 cone)
+//                                                 #   [U-590] rule.<key> (a rule value only for that map)
+//       rule.<key> = value                        # [U-590] a rule value for every map (game/match/game_rules.hpp: crit_damage,
+//       rule.<champion>.<key> = value             #   skill_crit_damage, very_damage, cc_crit_damage, evasion_cap; in %) / for one champion
+//       allow.<name> = 0 / 1                      # [U-591] allow / disallow a section (core league dota smite margonem), a stat or a
+//                                                 #   mechanic for every map (map.<map id>.allow.<name>: for one map); game_rules.hpp
 //       resource_pack = my_pack                   # [U-478] a pack from resourcepacks/ that comes with the version
 //   versions/<name>/pack/                         # [U-478] the version's OWN assets (a resource pack: icons/items/…)
 //
