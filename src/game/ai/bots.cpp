@@ -527,7 +527,7 @@ void World::step_bot(Unit& u) {
         // fight; no endless chases of a healthy enemy running away
         const int adv = hp - their + 15 * (L.allies_near - L.enemies_near);
         const bool attacked = enemy->order.kind == OrderKind::Attack && enemy->order.target == u.id;
-        const bool want = adv >= 20 || their < 30 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -10) || (u.botm.mode == 2 && adv >= 0);
+        const bool want = adv >= 10 || their < 35 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -10) || (u.botm.mode == 2 && adv >= 0);
         const bool reach = edge_gap(u, *enemy) <= u.attack_range + 250 || their < 30 || lethal;
         const bool go = want && reach && !((enemy_under_turret || turret_helps) && !lethal);
         if (go) {
