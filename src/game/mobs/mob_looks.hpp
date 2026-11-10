@@ -16,9 +16,5 @@ namespace em {
         if (r.id == id) return r.colour;
     return 0;
 }
-[[nodiscard]] constexpr bool mob_glows(std::string_view id) {  // spirits and the great ones have a light of their own
-    return id == "wandering_spirit" || id == "spirit_wolf" || id == "cursed_spirit" || id == "dark_spirit" || id == "face_stealer" || id == "knowledge_seeker" ||
-           id == "lion_turtle" || id == "sun_dragons";
-}
 
 }  // namespace em

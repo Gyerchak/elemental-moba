@@ -647,16 +647,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus) sheet = sprites_.get(mid + (u.team == 1 ? "_earth" : "_fire"));
                 if (!sheet) sheet = sprites_.get(mid);
             }
-            // [U-541] minions show their team on the ground; spirits and the great monsters have their own light
+            // [U-541] minions show their team on the ground (developer view)
             if (kind == UnitKind::Minion && u.alive && set_.dev_mode) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);  // [U-576] circles: developer view only
-            if ((kind == UnitKind::Monster || kind == UnitKind::Boss) && u.alive && set_.fx_lights) {
-                const std::string mid = model_id(u);
-                if (mob_glows(mid)) {
-                    const float pulse = 0.85f + 0.15f * float(std::sin(now_s * 2.4 + double(u.id)));
-                    const float gr = (kind == UnitKind::Boss ? 190.f : 80.f) * pulse;
-                    soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(gr), view_.ry(gr), with_alpha(hex(mob_colour(mid)), kind == UnitKind::Boss ? 90 : 60), true);
-                }
-            }
         }
         if (view_.hz > 0) {
             // footprint = the real hitbox on the ground: a grey shadow at the chosen opacity [U-176]
@@ -1402,15 +1394,6 @@ void GameView::draw_world(NetClient& net, double now_s) {
             ground_ring(r_, view_, du.x, du.y, 680 + 75, {255, 80, 60, 70}, 64);
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
-    if (set_.fx_lights && dir_.lights && !cam3d_.on) {  // ([U-552] not under the turning camera: up close a pool fills the screen) [U-501] warm pools of light (stronger at night), under the fog layer
-        const bool dark = !map_sky(net.start_ms + cur.now_ms).is_day;
-        int n = 0;
-        for (const auto& l : cur.lights) {
-            if (++n > 96) break;
-            const std::uint8_t a = std::uint8_t(std::min<int>(dark ? 80 : 26, 12 + l.strength / 2));
-            soft_disc(r_, view_.sx(float(l.x)), view_.sy(float(l.y)), view_.rx(float(l.radius)), view_.ry(float(l.radius)), {255, 190, 110, a}, true);
-        }
-    }
     draw_fx_marks(now_s);  // [U-459] scorch marks / impact rings of skills that ended
     // skills [U-131]: fluid body + exact edge
     if (const char* show = SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)

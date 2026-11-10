@@ -170,7 +170,6 @@ void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
         toggle("Structures", d.structures);
         toggle("Skills and hits", d.effects);
         toggle("Clouds, puddles, mud", d.clouds);
-        toggle("Lights", d.lights);
         toggle("Particles", d.particles);
         toggle("Screen effects", d.post);
     } else if (d.tab == 2) {
