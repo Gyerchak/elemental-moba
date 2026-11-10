@@ -372,6 +372,11 @@ const std::vector<Page>& skill_pages() {
             SI("charge_range_pct", "Charge up: full range %", charge_range_pct, 10, 500, 5, "Range when fully charged, % of the normal"),
             SI("charge_dmg_pct", "Charge up: full damage %", charge_dmg_pct, 0, 500, 5, "Damage when fully charged, % of the normal"),
             SB("charge_cc_full", "Charge up: effect only when full", charge_cc_full, "Its crowd control only when fully charged"),
+            SI("empower_skills", "Empowers my next skills", empower_skills, 0, 10, 1, "How many next casts get stronger (an empowering ultimate)"),
+            SI("empower_skill_pct", "Empowered skills: + damage %", empower_skill_pct, 0, 500, 5, ""),
+            SI("empower_skill_size", "Empowered skills: + size %", empower_skill_size, 0, 300, 5, "Range, width and radius"),
+            SI("empower_skill_ms", "Empowered skills: wait (ms)", empower_skill_ms, 0, 30000, 250, "Lost after this long (0 = 8 s)"),
+            Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
         }},
     };
     return pages;
@@ -408,6 +413,18 @@ const std::vector<ChampField>& champ_fields() {
         {"agility_per_level", "Agility per level", 0, 1000, 5, true, "", [](const ChampionDef& c) { return c.agi_lvl; }},
         {"intelligence", "Intelligence", 0, 10000, 10, true, "", [](const ChampionDef& c) { return c.intel; }},
         {"intelligence_per_level", "Intelligence per level", 0, 1000, 5, true, "", [](const ChampionDef& c) { return c.int_lvl; }},
+        // [U-614] its own resource bar rules (any of them on: no regeneration, the bar starts empty)
+        {"own.per_cast", "Own bar: + per skill cast", 0, 10000, 100, true, "Heat rises with skills, ferocity grows …", [](const ChampionDef& c) { return c.own.per_cast; }},
+        {"own.per_auto", "Own bar: + per autoattack hit", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_auto; }},
+        {"own.per_skill_hit", "Own bar: + per skill hit", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_skill_hit; }},
+        {"own.per_takedown", "Own bar: + per takedown", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_takedown; }},
+        {"own.decay", "Own bar: - per second", 0, 10000, 100, true, "It drains after the wait below", [](const ChampionDef& c) { return c.own.decay; }},
+        {"own.decay_ms", "Own bar: drains after (ms)", 0, 20000, 250, false, "Without gaining this long", [](const ChampionDef& c) { return c.own.decay_ms; }},
+        {"own.at_full", "Own bar: when full", 0, 2, 1, false, "0 nothing, 1 the next skill is empowered (the bar is spent), 2 overheat: silenced, then empty", [](const ChampionDef& c) { return int(c.own.at_full); }},
+        {"own.full_pct", "Own bar full: + damage %", 0, 500, 5, false, "1: the empowered skill; 2: autoattacks while overheated", [](const ChampionDef& c) { return int(c.own.full_pct); }},
+        {"own.full_ms", "Own bar full: lasts (ms)", 0, 20000, 250, false, "Overheat: silenced this long", [](const ChampionDef& c) { return c.own.full_ms; }},
+        {"own.high_from", "Own bar: danger zone from %", 0, 100, 5, false, "From this much of the bar skills are stronger", [](const ChampionDef& c) { return int(c.own.high_from); }},
+        {"own.high_pct", "Own bar: danger zone + damage %", 0, 300, 5, false, "", [](const ChampionDef& c) { return int(c.own.high_pct); }},
     };
     return f;
 }

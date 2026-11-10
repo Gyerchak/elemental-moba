@@ -757,7 +757,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.face = dir_of(team == Team::FireNation ? 1 : -1, team == Team::FireNation ? -1 : 1);
     recompute_stats(u);
     u.hp = u.stats.health.total();
-    u.res = u.stats.resource == ResourceKind::Rage ? 0 : u.res_max;  // [U-268] rage starts empty
+    u.res = u.stats.resource == ResourceKind::Rage || d.own.on() ? 0 : u.res_max;  // [U-268] rage starts empty ([U-614] an own bar too)
     // count champions per team → bot lane: 0 top, 1 mid, 2 bot, 2 bot (duo), 0 top …
     int n = 0;
     for (const Unit& o : units) n += o.kind == UnitKind::Champion && o.team == team;

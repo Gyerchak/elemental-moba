@@ -168,7 +168,10 @@ void World::finish_cast(Unit& u) {
     const bool cycle_bonus = u.cycle_ready && d.kind != SkillKind::AvatarState;
     if (cycle_bonus) u.cycle_ready = false;
     u.cycle_boost = cycle_bonus;
+    skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);
+    u.boost_pct = u.boost_size = 0;
+    if (u.kind == UnitKind::Champion) own_gain(u, champions()[std::size_t(u.champ)].own.per_cast);  // [U-614] the own bar fills by casting
     if (d.lock_ms > 0)  // [U-347] the others wait
         for (std::size_t sl = 0; sl < u.ab.size() && sl < u.skill.size(); ++sl)
             if (sl != std::size_t(s) && (d.lock_slots == 0 || (d.lock_slots >> sl) & 1))
@@ -211,6 +214,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (st.width) r.width = d.width ? st.width * r.width / d.width : st.width;
         if (st.radius) r.radius = d.radius ? st.radius * r.radius / d.radius : st.radius;
         r.damage = r.damage * st.dmg_pct / 100;
+    }
+    if (u.boost_pct || u.boost_size) {  // [U-614] an empowered cast (skill_boost): stronger and bigger
+        r.damage = r.damage * (100 + u.boost_pct) / 100;
+        r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
     }
     std::int64_t charged = 1'000;  // [U-614] a charge-up skill: how full (0 … 1 000) — range and damage grow with it
     if (d.charge_up_ms > 0 && u.charge_from_ms > 0) {
@@ -259,7 +266,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         set_auto_mode(u, d.auto_mode == 1 ? (u.auto_mode + 1) % n : d.auto_mode - 2);
     }
-    if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks
+    if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
+    if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
     if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
         const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
         std::int64_t best = r.range * r.range + 1;

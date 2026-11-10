@@ -371,6 +371,11 @@ struct Unit {
     std::int64_t emp_until = 0;                      // … until then …
     const SkillDef* emp_def = nullptr;               // … from this skill
     std::int64_t charge_from_ms = 0;                 // a charge-up skill (SkillDef charge_up_ms) is held since then
+    std::uint8_t esk_n = 0;                          // my next skills empowered (SkillDef empower_skills) …
+    std::int64_t esk_until = 0;
+    const SkillDef* esk_def = nullptr;               // … by this skill
+    std::int16_t boost_pct = 0, boost_size = 0;      // the skill being cast now: + % damage, + % size (empowered, own bar)
+    std::int64_t own_gain_ms = 0;                    // the own resource bar (ChampionDef own) last filled then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -863,6 +868,8 @@ public:
     bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
     void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger
     void gain_charge(Unit& u, std::uint8_t why, const SkillDef* by = nullptr);  // a charge comes back (SkillDef charge_on bits; by = the skill that hit)
+    void skill_boost(Unit& u, std::size_t slot);           // finish_cast: is this cast empowered (next-skill empowerment, a full own bar, heat)?
+    void own_gain(Unit& u, std::int32_t amount);           // the own resource bar fills (ChampionDef own)
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);

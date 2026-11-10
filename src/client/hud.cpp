@@ -331,6 +331,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->charge_up_ms)
             L.push_back(trf("Hold to charge up to {} s: range up to {}%, damage up to {}%{}", sec1(d->charge_up_ms), d->charge_range_pct, d->charge_dmg_pct,
                             d->charge_cc_full ? " " + tr("(its effect only when full)") : std::string()));
+        if (d->empower_skills)
+            L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, d->empower_skill_pct, d->empower_skill_size));
         if (d->auto_mode)
             L.push_back((d->auto_mode == 1 ? tr("Switches to the next autoattack mode") : trf("Switches the autoattacks to mode {}", d->auto_mode - 1)) +
                         (d->auto_mode_ms > 0 ? " " + trf("for {} s", sec1(d->auto_mode_ms)) : std::string()));

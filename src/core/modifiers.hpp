@@ -27,6 +27,7 @@ enum class ModKind : std::uint8_t {
     Ammo,           // [U-614] coreB: shots left in this autoattack mode
     HitCount,       // [U-614] coreB: hits counted for a passive (value = count)
     Empowered,      // [U-614] coreB: empowered autoattacks left (value)
+    SkillEmpowered, // [U-614] coreB: my next skills are empowered (value = how many)
     Count
 };
 

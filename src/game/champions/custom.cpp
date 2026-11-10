@@ -369,6 +369,23 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             if (!custom_body_active) g_bodies.push_back(b), custom_body_active = true;
             else g_bodies.back() = b;
             out.body = &g_bodies.back();
+        } else if (k.starts_with("own.")) {  // [U-614] its own resource rules: own.per_cast = 10, own.at_full = 1 …
+            const std::string f = k.substr(4);
+            ChampionDef::OwnResource& o = out.own;
+            std::int32_t x = 0;
+            if (f == "per_cast") ok = decimal(o.per_cast);
+            else if (f == "per_auto") ok = decimal(o.per_auto);
+            else if (f == "per_skill_hit") ok = decimal(o.per_skill_hit);
+            else if (f == "per_takedown") ok = decimal(o.per_takedown);
+            else if (f == "decay") ok = decimal(o.decay);
+            else if (!number(x, 1)) return std::format("line {}: '{}' is not a valid number", n, v);
+            else if (f == "decay_ms") o.decay_ms = std::clamp(x, 0, 60'000);
+            else if (f == "at_full") o.at_full = std::uint8_t(std::clamp(x, 0, 2));
+            else if (f == "full_pct") o.full_pct = std::int16_t(std::clamp(x, 0, 1'000));
+            else if (f == "full_ms") o.full_ms = std::clamp(x, 0, 60'000);
+            else if (f == "high_from") o.high_from = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "high_pct") o.high_pct = std::int16_t(std::clamp(x, 0, 1'000));
+            else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k == "resource_max") ok = number(out.res_max, 100);
         else if (k == "resource_regen") ok = number(out.res_regen, 100);
         else if (k == "hp_per_level") ok = number(out.hp_lvl, 100);
@@ -761,6 +778,11 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "charge_range_pct") ok = num(sk.charge_range_pct, 10, 1'000);
             else if (f == "charge_dmg_pct") ok = num(sk.charge_dmg_pct, 0, 1'000);
             else if (f == "charge_cc_full") { std::int32_t b = 0; ok = num(b, 0, 1); sk.charge_cc_full = b != 0; }
+            else if (f == "empower_skills") ok = num(sk.empower_skills, 0, 10);
+            else if (f == "empower_skill_pct") ok = num(sk.empower_skill_pct, 0, 1'000);
+            else if (f == "empower_skill_size") ok = num(sk.empower_skill_size, 0, 500);
+            else if (f == "empower_skill_ms") ok = num(sk.empower_skill_ms, 0, 60'000);
+            else if (f == "empower_slots") ok = num(sk.empower_slots, 0, 511);
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

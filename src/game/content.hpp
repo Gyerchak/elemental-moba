@@ -366,6 +366,13 @@ struct SkillDef {
     std::int32_t charge_up_ms = 0;
     std::int16_t charge_range_pct = 100, charge_dmg_pct = 100;
     bool charge_cc_full = false;     // its crowd control only when fully charged
+    // [U-614] casting it empowers my next skills (an empowering ultimate): the next empower_skills casts (keys empower_slots,
+    // bit per key like lock_slots; 0 = all the others) within empower_skill_ms (0 = 8 s) deal + empower_skill_pct % damage
+    // and are empower_skill_size % bigger (range, width, radius)
+    std::uint8_t empower_skills = 0;
+    std::int16_t empower_skill_pct = 0, empower_skill_size = 0;
+    std::int32_t empower_skill_ms = 0;
+    std::uint16_t empower_slots = 0;
 };
 
 // [U-340] does this skill ask for a source first?
@@ -519,6 +526,19 @@ struct ChampionDef {
     // ---- [U-614] attacks / states / resources worker (coreB)
     std::array<AutoAttackDef, 3> auto_modes{};  // autoattack modes 2 … 4 (mode 1 = autos); a skill (SkillDef auto_mode) or empty ammo switches
     std::uint8_t modes = 1;                      // how many modes it has (1 = only autos)
+    // its own resource rules for the bar (res / res_max): what fills it (hundredths of a point) and what a full bar does.
+    // Any of them on: the normal regeneration stops (a decay instead) and the bar starts empty
+    struct OwnResource {
+        std::int32_t per_cast = 0, per_auto = 0, per_skill_hit = 0, per_takedown = 0;
+        std::int32_t decay = 0;      // lost per second …
+        std::int32_t decay_ms = 0;   // … after this long without gaining
+        std::uint8_t at_full = 0;    // 0 nothing, 1 the next skill is empowered (it uses the bar up), 2 overheat: silenced full_ms, then empty
+        std::int16_t full_pct = 0;   // 1: the empowered skill + % damage; 2: autoattacks + % damage while overheated
+        std::int32_t full_ms = 0;
+        std::int16_t high_from = 0;  // from this % of the bar …
+        std::int16_t high_pct = 0;   // … skills deal + % damage (a danger zone, like heat)
+        [[nodiscard]] constexpr bool on() const { return per_cast || per_auto || per_skill_hit || per_takedown || at_full || high_pct; }
+    } own{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

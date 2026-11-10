@@ -107,7 +107,7 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     deal_damage(u, t, dmg - part, sub, physical, true, src);
     hit_flags_ = 0;
     if (!u) return true;
-    if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1);
+    if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
     auto_extras(*u, t, dmg, sub, physical);  // [U-217]
     if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Slow, 1'000, 15);
     return true;
@@ -164,6 +164,32 @@ void World::gain_charge(Unit& u, std::uint8_t why, const SkillDef* by) {
         if (a.charges_used == 0) a.charge_next_ms = 0;
         a.cd_end_ms = std::min(a.cd_end_ms, now_ms + d->charge_gap_ms);  // a charge is ready (after the gap)
     }
+}
+
+// ---------------------------------------------------------------- empowered skills, the own resource bar
+// Before a cast: an empowerment of my next skills (SkillDef empower_skills) is used up on it, a full own bar that empowers
+// (ChampionDef own.at_full 1) is spent on it, and the danger zone of the bar (own.high_from) adds its %.
+void World::skill_boost(Unit& u, std::size_t slot) {
+    u.boost_pct = u.boost_size = 0;
+    if (u.kind != UnitKind::Champion) return;
+    if (u.esk_n && now_ms < u.esk_until && u.esk_def && u.skill[slot] != u.esk_def &&
+        (u.esk_def->empower_slots == 0 || ((u.esk_def->empower_slots >> slot) & 1))) {
+        u.boost_pct = std::int16_t(u.boost_pct + u.esk_def->empower_skill_pct), u.boost_size = std::int16_t(u.boost_size + u.esk_def->empower_skill_size);
+        if (--u.esk_n == 0) u.esk_def = nullptr;
+    }
+    const ChampionDef::OwnResource& o = champions()[std::size_t(u.champ)].own;
+    if (o.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) {  // Rengar-like: the full bar empowers this cast and is spent
+        u.boost_pct = std::int16_t(u.boost_pct + o.full_pct);
+        u.res = 0;
+    } else if (o.high_pct && u.res_max > 0 && std::int64_t(u.res) * 100 >= std::int64_t(u.res_max) * o.high_from) {
+        u.boost_pct = std::int16_t(u.boost_pct + o.high_pct);
+    }
+}
+
+void World::own_gain(Unit& u, std::int32_t amount) {
+    if (amount <= 0 || u.res_max <= 0) return;
+    u.res = std::min(u.res_max, u.res + amount);
+    u.own_gain_ms = now_ms;
 }
 
 void World::empower_autos(Unit& u, const SkillDef& d) {

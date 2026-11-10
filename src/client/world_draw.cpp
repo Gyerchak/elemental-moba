@@ -838,6 +838,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr + 3 * z, {255, 190, 70, 90}, 10);
                     fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr, {255, 235, 150, 230}, 10);
                 }
+                if (u.anim_flags & 16)  // [U-614] the next skill is empowered: a golden ring that turns at the feet
+                    for (int k = 0; k < 6; ++k) {
+                        const float an = float(now_s * 1.6) + float(k) * 1.047f;
+                        ground_fill(r_, view_, du.x + std::cos(an) * (rb + 9), du.y + std::sin(an) * (rb + 9), 4, {255, 190, 60, 200}, 8);
+                    }
                 if (has_status(u, StatusKind::Airborne))  // dust where it was thrown up
                     ground_fill(r_, view_, du.x, du.y, rb + 10, {150, 130, 100, 70}, 18);
                 // [U-399] an earthbender lifts the rock out of the ground first: it rises in front during the cast

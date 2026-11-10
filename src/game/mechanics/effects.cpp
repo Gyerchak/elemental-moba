@@ -169,7 +169,10 @@ void World::effect_hits(Effect& e) {
         }
         skill_break_ = 0;
         if (owner && e.def) skill_hit_resets(*owner, *e.def, o, reset_mark);  // [U-621]
-        if (owner && e.def && !e.auto_shot && o.team != owner->team) gain_charge(*owner, 2 | 4, e.def);  // [U-614] charges by skill hits
+        if (owner && e.def && !e.auto_shot && o.team != owner->team && owner->kind == UnitKind::Champion) {  // [U-614] charges, the own bar by skill hits
+            gain_charge(*owner, 2 | 4, e.def);
+            own_gain(*owner, champions()[std::size_t(owner->champ)].own.per_skill_hit);
+        }
         if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
         if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});

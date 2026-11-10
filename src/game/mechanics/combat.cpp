@@ -651,8 +651,8 @@ void World::on_kill(Unit* killer, Unit& dead) {
                 const std::int64_t each = rules::champion_kill_xp(dead.level) / std::int64_t(std::max<std::size_t>(1, share.size()));
                 for (Unit* x : share) reward(*x, dead, 0, each);
             }
-            if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8);  // [U-614] charges by takedowns
-            for (Unit* h : helpers) gain_charge(*h, 8);
+            for (Unit* x : helpers) gain_charge(*x, 8), own_gain(*x, champions()[std::size_t(x->champ)].own.per_takedown);  // [U-614] charges, the own bar by takedowns
+            if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8), own_gain(*k, champions()[std::size_t(k->champ)].own.per_takedown);
             if (k && k->kind == UnitKind::Champion) {
                 ++k->kills;
                 reward(*k, dead, bounty, 0);
