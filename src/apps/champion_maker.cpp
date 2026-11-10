@@ -166,6 +166,7 @@ constexpr ElementChoice kFireChoices[] = {
     return out;
 }
 const std::vector<std::string_view> kNeeds(std::begin(kNeedNames), std::end(kNeedNames));
+const std::vector<std::string_view> kFxList(std::begin(kFxNames), std::end(kFxNames));  // [U-588]
 
 struct Page {
     const char* title;
@@ -288,6 +289,13 @@ const std::vector<Page>& skill_pages() {
             SI("mark_dmg_pct", "Marked: + damage %", mark_dmg_pct, 0, 500, 5, ""),
             SB("mark_dash", "Dash to the marked", mark_dash, "This skill (or its dash cast) dashes to the nearest enemy with your mark"),
             SI("shield_break", "Breaks shields %", shield_break, 0, 100, 5, "League rules: a hit destroys this % of the target's shields at once (the effect ShieldBreak lowers new ones)"),
+            // [U-588] Margonem-like: chances for effects, unavoidable hits
+            SI("chance1", "Chance 1 %", chances[0].pct, 0, 100, 5, "Margonem rules: the effects marked below happen only with this % chance (+ the caster's effect chance). 0 = always"),
+            Field{"chance1_on", "Chance 1: effects", FT::Mask, 0, 0, 0, "Which effects of a hit need the roll", [](const SkillDef& s) { return int(s.chances[0].on); }, kFxList, {}, false},
+            SI("chance2", "Chance 2 %", chances[1].pct, 0, 100, 5, "A second roll of its own for other effects"),
+            Field{"chance2_on", "Chance 2: effects", FT::Mask, 0, 0, 0, "Which effects of a hit need the second roll", [](const SkillDef& s) { return int(s.chances[1].on); }, kFxList, {}, false},
+            SI("unavoidable", "Unavoidable damage %", unavoidable, 0, 100, 5, "This % of the damage lands even when the target evades (100 = it cannot be evaded at all)"),
+            SB("unavoidable_cc", "Unavoidable effect", unavoidable_cc, "Its crowd control lands even when the target evades"),
         }},
         {"Projectile", {
             SB("pierce", "Flies through", pierce, "Goes on after a hit"),

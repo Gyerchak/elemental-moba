@@ -343,7 +343,18 @@ struct SkillDef {
     std::int32_t bush_ms = 0;   // [U-614] Burst / Field: grows bushes on the free ground under it for this long (Ivern W)
     std::int32_t trap_ms = 0;   // [U-614] Burst: a trap — it waits this long until an enemy touches it, then goes off (after delay_ms) …
     bool trap_hidden = false;   // … unseen by enemies (true sight within its range shows it)
+    // ---- [U-588 … U-591] rules worker: chances, evasions, criticals (game/mechanics/chances.cpp)
+    // [U-588] "X % chance for an effect": each roll (pct 1 … 100, + the caster's effect_chance) decides, per unit hit,
+    // whether the effects in `on` happen (kFx… bits: damage, crowd control, movement, stat changes, marks, dispel)
+    struct Chance { std::uint8_t pct = 0, on = 0; };
+    std::array<Chance, 2> chances{};
+    // [U-588] unavoidable: this % of the damage lands even when the unit evades (100 = it cannot be evaded at all) …
+    std::int16_t unavoidable = 0;
+    bool unavoidable_cc = false;  // … its crowd control lands even when the unit evades (CC evasion too)
 };
+// [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
+inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
+inline constexpr const char* kFxNames[] = {"Damage", "CC", "Movement", "Stats", "Mark", "Dispel"};
 
 // [U-340] does this skill ask for a source first?
 [[nodiscard]] constexpr bool source_first(const SkillDef& d) {

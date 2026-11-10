@@ -24,6 +24,10 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow) return;
+    if (is_cc(k) && src_id != dst.id) {  // [U-588] an enemy's crowd control: CC evasion, then critical CC and "very" (chances.cpp)
+        const Unit* src = find(src_id);
+        if ((!src || src->team != dst.team) && !enemy_cc(src_stats, dst, k, ms, value)) return;
+    }
     // [U-218] slow resistance: ice slows and other slows are resisted separately (cap 80 %)
     if (k == StatusKind::Slow) {
         const std::int32_t res = sub == SubElement::Ice ? dst.stats.slow_resist_ice : dst.stats.slow_resist;
@@ -440,12 +444,12 @@ void World::fire_auto(Unit& u, Unit& target) {
         sub = SubElement(u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
     }
-    const bool crit = lol_crit(u, dmg);  // [U-463] (lol.cpp)
+    const bool crit = roll_crit(u, dmg, nullptr, false) | (roll_very(u, dmg) > 10'000);  // [U-463][U-588] (chances.cpp)
     const bool ranged = u.stats.range == Range::Ranged || u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ||
                         (u.kind == UnitKind::Minion && u.mtype != MinionType::Melee && u.mtype != MinionType::Super);
     const bool projectile = ranged && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
     if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        if (dota_evaded(u, *t)) return;  // [U-476] evasion
+        if (auto_evaded(u, *t, sub, ranged)) return;  // [U-476][U-588] evasion (chances.cpp)
         hit_flags_ = crit ? kHitCrit : 0;
         deal_damage(&u, *t, dmg, sub, sub == SubElement::Physical, true);
         hit_flags_ = 0;

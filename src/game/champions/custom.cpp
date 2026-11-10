@@ -725,6 +725,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
             else if (f == "trap_hidden") { std::int32_t b = 0; ok = num(b, 0, 1); sk.trap_hidden = b != 0; }
+            else if (f == "chance1" || f == "chance2") ok = num(sk.chances[std::size_t(f[6] - '1')].pct, 0, 100);  // [U-588] % chance …
+            else if (f == "chance1_on" || f == "chance2_on") ok = num(sk.chances[std::size_t(f[6] - '1')].on, 0, kFxAll);  // … of these effects (kFx… bits)
+            else if (f == "unavoidable") ok = num(sk.unavoidable, 0, 100);  // [U-588] % of the damage that cannot be evaded
+            else if (f == "unavoidable_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.unavoidable_cc = b != 0; }
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

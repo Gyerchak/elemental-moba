@@ -1,0 +1,104 @@
+// [U-588][U-590] CHANCES, EVASIONS, CRITICALS — one system for every section of the unified engine:
+//   evasion: Dota-like autoattack evasion + true strike, Margonem-like evasions of every kind of hit, unavoidable hits,
+//            untouchable units (they dodge even an unavoidable hit, as if gone from the map)
+//   criticals: League-like autoattack crits (ChampionDef::crits), Margonem-like crits of any hit, crits of crits, "very"
+//            hits (× very_damage: all damage, the CC's duration and strength), critical crowd control
+//   chances: "X % chance for an effect" of any skill (SkillDef::chances), + the caster's effect_chance
+// Champions / items / skills only hold the NUMBERS (Stats fields, StatKey names, SkillDef fields); the rules live here.
+// A roll is made only when its chance is above 0: matches without these stats use the random numbers as before.
+#include <algorithm>
+
+#include "game/content.hpp"
+#include "game/world.hpp"
+
+namespace em {
+
+inline constexpr std::int32_t kEvasionCap = 9'000;  // at most 90 % to dodge
+
+bool World::chance(std::int64_t pct100) {
+    if (pct100 <= 0) return false;
+    return pct100 >= 10'000 || std::int64_t(random() % 10'000) < pct100;
+}
+
+// The evasions that fit this kind of hit add up (kEv… bits). An untouchable roll first: it dodges even what is unavoidable.
+std::uint8_t World::evade(const Unit& target, std::uint8_t kind, bool unavoidable) {
+    const Stats& t = target.stats;
+    if (chance(std::min(t.untouchable, kEvasionCap))) return kUntouched;
+    if (unavoidable) return 0;
+    const bool elemental = kind & kEvElemental, ranged = kind & kEvRanged;
+    std::int64_t c = t.evasion + (elemental ? t.elemental_evasion : 0);
+    if (kind & kEvSkill) c += t.skill_evasion + (elemental ? 0 : t.nonelem_skill_evasion);
+    if (kind & kEvAuto)
+        c += t.auto_evasion + (elemental ? t.elemental_auto_evasion : 0) +
+             (ranged ? t.ranged_evasion + (elemental ? t.ranged_elemental_evasion : 0) : t.melee_evasion);
+    return chance(std::min<std::int64_t>(c, kEvasionCap)) ? kEvaded : 0;
+}
+
+// An autoattack misses by evasion, unless the attacker has true strike (Dota: its autoattacks are unavoidable).
+bool World::auto_evaded(const Unit& attacker, const Unit& target, SubElement sub, bool ranged) {
+    const std::uint8_t kind = std::uint8_t(kEvAuto | (sub != SubElement::Physical ? kEvElemental : 0) | (ranged ? kEvRanged : 0));
+    return evade(target, kind, attacker.stats.true_strike > 0) != 0;
+}
+
+// What a skill hit on o does (on = kFx… bits): its chances first, then the unit's evasion. An evasion leaves only the
+// unavoidable part (land_pct % of the damage, the CC if unavoidable_cc). false = dodged: nothing happens (a bolt flies on).
+bool World::skill_hit_effects(const Effect& e, const Unit* owner, const Unit& o, std::uint8_t& on, std::int32_t& land_pct) {
+    on = kFxAll, land_pct = 100;
+    if (!e.def || o.team == e.team) return true;
+    for (const SkillDef::Chance& c : e.def->chances)
+        if (c.pct > 0 && c.on && !chance(std::int64_t(c.pct) * 100 + (owner ? owner->stats.effect_chance : e.src.effect_chance)))
+            on &= std::uint8_t(~c.on);
+    const bool elemental = !e.def->arcane && (!e.physical || base_element(e.sub) != Element::None);
+    const std::uint8_t ev = evade(o, std::uint8_t(kEvSkill | (elemental ? kEvElemental : 0)), e.def->unavoidable >= 100);
+    if (ev == kUntouched) return false;
+    if (ev == kEvaded) {
+        land_pct = std::clamp<std::int32_t>(e.def->unavoidable, 0, 100);
+        on &= std::uint8_t((land_pct > 0 ? kFxDamage : 0) | (e.def->unavoidable_cc ? kFxCc : 0));
+        return on != 0;
+    }
+    return true;
+}
+
+// A hit's critical roll; dmg is multiplied. Autoattacks (skill = nullptr): League-like crits of champions that can crit
+// (crit_chance × crit_damage) + any_crit_chance. A crit may crit once more (double_crit_chance).
+bool World::roll_crit(const Unit& u, std::int32_t& dmg, const SkillDef* skill, bool sweet) {
+    (void)sweet;  // ([U-590] skill crits: sweet spots)
+    if (u.kind != UnitKind::Champion) return false;
+    const Stats& s = u.stats;
+    std::int64_t c = s.any_crit_chance, mult = s.crit_damage;
+    if (!skill && champions()[std::size_t(u.champ)].crits) c += s.crit_chance;
+    if (!chance(c)) return false;
+    std::int64_t d = std::int64_t(dmg) * mult / 10'000;
+    if (chance(s.double_crit_chance)) d = d * mult / 10'000;
+    dmg = std::int32_t(std::min<std::int64_t>(d, 100'000'000));
+    return true;
+}
+
+// "Very": all damage, the CC's duration and its strength × very_damage. Returns the multiplier (10'000 = not very).
+std::int32_t World::roll_very(const Unit& u, std::int32_t& dmg) {
+    if (!chance(u.stats.very_chance)) return 10'000;
+    const std::int32_t mult = std::max(10'000, u.stats.very_damage);
+    dmg = std::int32_t(std::min<std::int64_t>(std::int64_t(dmg) * mult / 10'000, 100'000'000));
+    return mult;
+}
+
+// An enemy's crowd control on dst. false = dst dodged it (CC evasion; an unavoidable CC cannot be dodged). Else critical
+// CC (the attacker's stats): duration and strength, only the duration, only the strength; then "very". Strength = the %
+// of slows, blinds, fear and drowsiness, the waking bonus of sleep (masks and ids stay as they are).
+bool World::enemy_cc(const Stats& src, const Unit& dst, StatusKind k, std::int32_t& ms, std::int32_t& value) {
+    if (!unavoid_cc_ && chance(std::min(dst.stats.cc_evasion, kEvasionCap))) return false;
+    std::int64_t m_ms = very_, m_val = very_;
+    if (chance(src.cc_crit_chance)) {
+        m_ms = m_ms * src.cc_crit_damage / 10'000, m_val = m_val * src.cc_crit_damage / 10'000;
+    } else {
+        if (chance(src.cc_dur_crit_chance)) m_ms = m_ms * src.cc_crit_damage / 10'000;
+        if (chance(src.cc_eff_crit_chance)) m_val = m_val * src.cc_crit_damage / 10'000;
+    }
+    if (m_ms != 10'000) ms = std::int32_t(std::clamp<std::int64_t>(std::int64_t(ms) * m_ms / 10'000, 0, 60'000));
+    const bool pct = k == StatusKind::Slow || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy;
+    if (m_val != 10'000 && (pct || k == StatusKind::Sleep))
+        value = std::int32_t(std::clamp<std::int64_t>(std::int64_t(value) * m_val / 10'000, 0, pct ? 99 : 1'000));
+    return true;
+}
+
+}  // namespace em

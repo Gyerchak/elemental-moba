@@ -665,7 +665,8 @@ void Server::send_snapshot(Player& p) {
     m.vamp = me->stats.omnivamp + me->stats.champion_vamp + me->stats.spellvamp + me->stats.lifesteal;
     m.ap = me->stats.ability_power, m.mpen = me->stats.magic_pen, m.mpen_pct = me->stats.magic_pen_pct;  // [U-475][U-476]
     m.str = me->stats.strength, m.agi = me->stats.agility, m.intel = me->stats.intelligence;
-    m.mres = me->stats.magic_resist, m.eva = me->stats.evasion, m.hp_regen = me->stats.hp_regen;
+    m.mres = me->stats.magic_resist, m.hp_regen = me->stats.hp_regen;
+    m.eva = me->stats.evasion + me->stats.auto_evasion;  // [U-588] what an autoattack meets
     {  // [U-478]
         const std::size_t tm = std::size_t(me->team) & 1;
         m.buyback_cost = W.buyback_cost(*me);

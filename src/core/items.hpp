@@ -175,7 +175,7 @@ inline constexpr std::array kBuiltinItems = {
     ItemDef{.name = "Sage Circlet", .cost = 450, .more = {{{StatKey::Intelligence, 600}}}},
     ItemDef{.name = "Triad Bracer", .cost = 1'100, .more = {{{StatKey::Strength, 500}, {StatKey::Agility, 500}, {StatKey::Intelligence, 500}}}},
     ItemDef{.name = "Mist Cloak", .cost = 1'500, .more = {{{StatKey::MagicResist, 1'500}, {StatKey::HpRegen, 400}}}},
-    ItemDef{.name = "Dancer's Veil", .cost = 1'400, .more = {{{StatKey::Evasion, 2'000}}}},
+    ItemDef{.name = "Dancer's Veil", .cost = 1'400, .more = {{{StatKey::AutoEvasion, 2'000}}}},  // [U-588] Dota evasion: autoattacks only
     ItemDef{.name = "Stout Buckler", .cost = 900, .health = 6'000, .more = {{{StatKey::DamageBlock, 2'000}, {StatKey::BlockChance, 5'000}}}},
     ItemDef{.name = "Skull Mace", .cost = 2'800, .attack = 2'500, .limit = BuyLimit::One,
             .more = {{{StatKey::BashChance, 1'500}, {StatKey::BashMs, 1'200}, {StatKey::BashDamage, 6'000}}}},
@@ -296,7 +296,7 @@ inline constexpr std::array kNeutralItems = {
     NeutralItem{ItemDef{.name = "Mossy Charm", .health = 6'000, .more = {{{StatKey::HpRegen, 200}}}}, 1},
     NeutralItem{ItemDef{.name = "Fang Trinket", .attack = 800, .attack_speed = 1'000}, 1},
     NeutralItem{ItemDef{.name = "Glowing Pebble", .elemental_power = 1'500, .more = {{{StatKey::ManaRegen, 100}}}}, 1},
-    NeutralItem{ItemDef{.name = "Swamp Boots", .move_speed = 1'500, .more = {{{StatKey::Evasion, 800}}}}, 2},
+    NeutralItem{ItemDef{.name = "Swamp Boots", .move_speed = 1'500, .more = {{{StatKey::AutoEvasion, 800}}}}, 2},  // [U-588]
     NeutralItem{ItemDef{.name = "Spirit Bell", .elemental_power = 2'500, .tenacity = 1'000}, 2},
     NeutralItem{ItemDef{.name = "Bark Shield", .health = 12'000, .defence = 1'000}, 2},
     NeutralItem{ItemDef{.name = "Storm Feather", .attack_speed = 3'000, .more = {{{StatKey::BashChance, 800}, {StatKey::BashMs, 600}}}}, 3},

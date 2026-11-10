@@ -1,8 +1,9 @@
 // [U-476] DOTA 2 MECHANICS — one place for the Dota-style rules of the unified engine:
 //   attributes (Strength / Agility / Intelligence, a primary attribute), mana, HP / mana regeneration, magic
-//   resistance %, evasion + true strike, damage block, bash, mana break, hex, break, debuff immunity, dispels.
+//   resistance %, damage block, bash, mana break, hex, break, debuff immunity, dispels.
 // Champions / items / skills only hold the NUMBERS (Stats fields, StatKey names, ChampionDef::attr, SkillDef::dispel).
 // Units: attribute points in hundredths (1 point = 100); % stats 100 = 1 %.
+// [U-588] Evasion (auto_evasion) and true strike live in the one evasion system: World::auto_evaded (chances.cpp).
 #include <algorithm>
 #include <format>
 #include <vector>
@@ -32,12 +33,6 @@ void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
 // Magic resistance: non-physical damage × (1 − resistance), after the elemental defence; max 90 %.
 std::int64_t World::dota_magic_resist(std::int64_t dmg, const Unit& dst) const {
     return dmg * (10'000 - std::clamp(dst.stats.magic_resist, -10'000, 9'000)) / 10'000;
-}
-
-// Evasion: an autoattack misses by chance, unless the attacker has true strike.
-bool World::dota_evaded(const Unit& attacker, const Unit& target) {
-    if (target.stats.evasion <= 0 || attacker.stats.true_strike > 0) return false;
-    return std::int32_t(random() % 10'000) < std::min(target.stats.evasion, 9'000);
 }
 
 // Damage block: physical autoattacks taken lose a flat amount (with block_chance; 0 = always).

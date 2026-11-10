@@ -294,6 +294,16 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         }
         if (d->tether_ms) L.push_back(trf("Chain {} s: still within {} then = pulled {} + hit again", sec1(d->tether_ms), d->tether_radius, d->pull));
         if (d->shield_break) L.push_back(trf("Breaks {}% of the target's shields", d->shield_break));  // [U-612]
+        for (const SkillDef::Chance& c : d->chances)  // [U-588]
+            if (c.pct > 0 && c.on) {
+                std::string what;
+                for (int b = 0; b < int(std::size(kFxNames)); ++b)
+                    if (c.on & (1 << b)) what += (what.empty() ? "" : ", ") + tr(kFxNames[b]);
+                L.push_back(trf("{}% chance: {}", c.pct, what));
+            }
+        if (d->unavoidable >= 100) L.push_back(tr("Cannot be evaded"));
+        else if (d->unavoidable > 0) L.push_back(trf("{}% of its damage cannot be evaded", d->unavoidable));
+        if (d->unavoidable_cc) L.push_back(tr("Its crowd control cannot be evaded"));
         if (d->self_cc != StatusKind::Count && d->self_cc_ms) L.push_back(trf("You get {} for {} s", tr(status_name(int(d->self_cc))), sec1(d->self_cc_ms)));  // [U-614]
         for (const SkillDef::StatChange& c : d->stat_changes)  // [U-614]
             if (c.key != StatKey::Count)
