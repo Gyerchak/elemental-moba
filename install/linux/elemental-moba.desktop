@@ -1,0 +1,43 @@
+[Desktop Entry]
+Type=Application
+Name=Elemental MOBA
+Comment=A MOBA of the four elements
+Comment[pl]=MOBA czterech żywiołów
+Exec=elemental-moba
+Icon=elemental-moba
+Terminal=false
+Categories=Game;StrategyGame;
+Keywords=moba;game;elements;avatar;
+Keywords[pl]=moba;gra;żywioły;avatar;
+StartupWMClass=elemental_moba
+Actions=server;champion-maker;map-maker;item-maker;loadout-maker;unit-maker;
+
+[Desktop Action server]
+Name=Server
+Name[pl]=Serwer
+Exec=elemental-moba --app=em_server
+
+[Desktop Action champion-maker]
+Name=Champion maker
+Name[pl]=Kreator bohaterów
+Exec=elemental-moba --app=em_champion_maker
+
+[Desktop Action map-maker]
+Name=Map maker
+Name[pl]=Twórca mapy
+Exec=elemental-moba --app=em_map_maker
+
+[Desktop Action item-maker]
+Name=Item maker
+Name[pl]=Kreator przedmiotów
+Exec=elemental-moba --app=em_item_maker
+
+[Desktop Action loadout-maker]
+Name=Loadout maker
+Name[pl]=Kreator zestawów
+Exec=elemental-moba --app=em_loadout_maker
+
+[Desktop Action unit-maker]
+Name=Unit maker
+Name[pl]=Kreator jednostek
+Exec=elemental-moba --app=em_unit_maker

@@ -1,0 +1,14 @@
+# [U-593] What an installed game needs next to its programs (one path per line, from the game folder).
+# Used by every installer: install/linux.sh, the Windows setup, the macOS app, the AppImage, install/launcher.sh.
+resourcepacks
+lang
+custom_champions
+custom_emotes
+versions
+face_models
+hand_models
+hands
+SERVER.txt
+SERVER-README.txt
+LICENSE
+README.md

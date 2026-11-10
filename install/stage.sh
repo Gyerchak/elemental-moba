@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# [U-593] Puts one ready game folder together (for the installers made in .github/workflows/build.yml):
+#   bash install/stage.sh <build folder> <out folder> [--linux]   programs + game files + VERSION.txt
+#                                                                  --linux: + install.sh, the launcher, icons, menu entry
+#   bash install/stage.sh --programs                                the programs every installer carries
+set -euo pipefail
+PROGRAMS=(elemental_moba em_server em_champion_maker em_map_maker em_item_maker em_loadout_maker em_unit_maker em_voice)
+if [ "${1:-}" = "--programs" ]; then echo "${PROGRAMS[@]}"; exit 0; fi
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD="$(cd "${1:?usage: stage.sh <build folder> <out folder> [--linux]}" && pwd)"
+OUT="${2:?usage: stage.sh <build folder> <out folder> [--linux]}"
+mkdir -p "$OUT"
+for p in "${PROGRAMS[@]}"; do
+    if [ -f "$BUILD/$p.exe" ]; then cp "$BUILD/$p.exe" "$OUT/"; else cp "$BUILD/$p" "$OUT/"; fi
+done
+while IFS= read -r f; do
+    case "$f" in '' | '#'*) continue ;; esac
+    cp -R "$SRC/$f" "$OUT/"
+done < "$SRC/install/game-files.txt"
+cp "$SRC/install/game-files.txt" "$OUT/"
+bash "$SRC/install/version.sh" --line > "$OUT/VERSION.txt"
+if [ "${3:-}" = "--linux" ]; then
+    cp "$SRC/install/linux.sh" "$OUT/install.sh"
+    mkdir -p "$OUT/install/icons" "$OUT/install/linux"
+    cp "$SRC/install/launcher.sh" "$OUT/install/"
+    cp "$SRC/install/launcher.sh" "$OUT/elemental-moba"  # also runs straight from the unpacked folder
+    cp "$SRC"/install/icons/*.png "$OUT/install/icons/"
+    cp "$SRC/install/linux/elemental-moba.desktop" "$OUT/install/linux/"
+fi
+echo "staged $(cat "$OUT/VERSION.txt") in $OUT"
