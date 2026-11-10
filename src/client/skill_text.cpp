@@ -8,6 +8,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/resources.hpp"
+#include "game/match/game_rules.hpp"
 
 namespace em {
 
@@ -115,6 +116,21 @@ std::string scale_line(const SkillDef& d) {  // [U-607]
     return trf("{:+g}% damage {} (at most {}%)", d.scale_pm / 10.0, tr(kPer[d.scale_by]), d.scale_max);
 }
 
+std::string scaling_text(const SkillDef& d) {  // [U-626]
+    std::string out;
+    auto add = [&](double pct, const std::string& what) {
+        if (pct != 0) out += std::format("{}{:+g}% {}", out.empty() ? "" : " ", pct, what);
+    };
+    add(d.ep, stat_icon(StatKey::ElementalPower));
+    add(d.ad, stat_icon(StatKey::Attack));
+    add(d.bonus_ad, trf("bonus {}", stat_icon(StatKey::Attack)));
+    if (allows(StatKey::AbilityPower)) add(d.ap, stat_icon(StatKey::AbilityPower));  // ([U-591] LoL only where allowed)
+    add(d.pct_current_hp / 100.0, stat_icon(StatKey::Health) + tr("target's current health"));
+    add(d.pct_max_hp / 100.0, stat_icon(StatKey::Health) + tr("target's max health"));
+    add(d.pct_missing_hp / 100.0, stat_icon(StatKey::Health) + tr("target's missing health"));
+    return out;
+}
+
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
     L.push_back(std::format("{} — {} ({}){}", s.name, tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
@@ -131,9 +147,9 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.dmg || s.dmg_rank || s.ep || s.ad || s.bonus_ad) {
         std::string f = std::format("{} = {}", tr("Damage"), s.dmg);
         if (s.dmg_rank) f += std::format(" + {} × ({} − 1)", s.dmg_rank, tr("rank"));
-        if (s.ep) f += std::format(" + {}% {}", s.ep, tr("elemental power"));
-        if (s.ad) f += std::format(" + {}% {}", s.ad, tr("attack"));
-        if (s.bonus_ad) f += std::format(" + {}% {}", s.bonus_ad, tr("bonus attack"));
+        if (s.ep) f += std::format(" + {}% {}{}", s.ep, stat_icon(StatKey::ElementalPower), tr("elemental power"));  // [U-626] with the icons
+        if (s.ad) f += std::format(" + {}% {}{}", s.ad, stat_icon(StatKey::Attack), tr("attack"));
+        if (s.bonus_ad) f += std::format(" + {}% {}{}", s.bonus_ad, stat_icon(StatKey::Attack), tr("bonus attack"));
         L.push_back(f + std::format("   × {}", tr("sky power %")));
     }
     L.push_back(std::format("{} {} ms{}   {} {} ms", tr("Cooldown"), s.cd_ms, s.cd_rank ? std::format(" ({:+} {})", s.cd_rank, tr("per rank")) : "",
@@ -171,18 +187,19 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
 
 std::vector<std::string> champion_lines(const ChampionDef& c) {
     std::vector<std::string> L;
-    auto stat = [&](std::string_view n, std::int32_t base, std::int32_t lvl, std::int32_t div = 100) {
-        L.push_back(lvl ? std::format("{:<22} {:>7.2f}  (+{:.2f} {})", tr(n), base / double(div), lvl / double(div), tr("per level"))
-                        : std::format("{:<22} {:>7.2f}", tr(n), base / double(div)));
+    // [U-626] each row starts with its stat's icon
+    auto stat = [&](StatKey k, std::string_view n, std::int32_t base, std::int32_t lvl, std::int32_t div = 100) {
+        L.push_back(lvl ? std::format("{}{:<22} {:>7.2f}  (+{:.2f} {})", stat_icon(k), tr(n), base / double(div), lvl / double(div), tr("per level"))
+                        : std::format("{}{:<22} {:>7.2f}", stat_icon(k), tr(n), base / double(div)));
     };
-    stat("Health", c.hp, c.hp_lvl);
-    stat("Attack", c.attack, c.attack_lvl);
-    stat("Elemental power", 0, c.ep_lvl);
-    stat("Defence", c.def, c.def_lvl);
-    stat("Elemental defence", c.edef, c.edef_lvl);
-    L.push_back(std::format("{:<22} {:>7.2f}  (+{:.2f}% {})", tr("Attack speed"), c.as / 100.0, c.as_lvl / 100.0, tr("per level")));
-    stat("Move speed", c.ms, 0);
-    L.push_back(std::format("{:<22} {:>7}  ({})", tr("Attack range"), c.attack_range, tr("edge to edge")));
+    stat(StatKey::Health, "Health", c.hp, c.hp_lvl);
+    stat(StatKey::Attack, "Attack", c.attack, c.attack_lvl);
+    stat(StatKey::ElementalPower, "Elemental power", 0, c.ep_lvl);
+    stat(StatKey::Defence, "Defence", c.def, c.def_lvl);
+    stat(StatKey::ElementalDefence, "Elemental defence", c.edef, c.edef_lvl);
+    L.push_back(std::format("{}{:<22} {:>7.2f}  (+{:.2f}% {})", stat_icon(StatKey::AttackSpeed), tr("Attack speed"), c.as / 100.0, c.as_lvl / 100.0, tr("per level")));
+    stat(StatKey::MoveSpeed, "Move speed", c.ms, 0);
+    L.push_back(std::format("{}{:<22} {:>7}  ({})", stat_icon(StatIcon::AttackRange), tr("Attack range"), c.attack_range, tr("edge to edge")));
     if (c.res_max) L.push_back(std::format("{:<22} {:>7}  (+{:.1f}/s)", tr("Resource"), c.res_max / 100, c.res_regen / 100.0));
     L.push_back(std::format("{}: {}{}", tr("Autoattack"), c.range == Range::Ranged ? tr("ranged") : tr("melee"),
                             c.range == Range::Ranged && c.auto_projectile ? std::format(", {}", tr("projectile")) : ""));

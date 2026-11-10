@@ -12,6 +12,7 @@ namespace em {
 std::vector<std::string> skill_lines(const SkillDef& s);      // all fields that are not default, + the damage formula
 std::string cond_line(const SkillDef::Cond& c);               // [U-602] one "if … then …" row in words ("" = none)
 std::string scale_line(const SkillDef& s);                    // [U-607] its scaling in words ("" = none)
+std::string scaling_text(const SkillDef& s);                  // [U-626] its damage ratios with the stats' icons ("+60% ⟨EP⟩ +40% ⟨ATK⟩")
 std::vector<std::string> champion_lines(const ChampionDef& c); // base stats, growth per level, autoattack, body
 // [U-483][U-586] one stat bonus as text ("+12 Attack", "+5% of Health"); mult = how many pieces / ranks
 std::string fmt_mod(const StatMod& m, int mult = 1);
