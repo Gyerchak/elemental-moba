@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Elemental MOBA — install on macOS (Homebrew). bash install/macos.sh
+# [U-593] The ready app (no Homebrew, no build): elemental-moba-<version>-macos.dmg from the GitHub release / Actions. This builds the source.
 set -euo pipefail
 echo "NOTE: macOS runs on Metal: everything works, without the post effects (bloom, water shader) there."
 command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }

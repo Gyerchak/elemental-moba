@@ -1,5 +1,6 @@
 # Elemental MOBA — install on Windows (MSYS2 UCRT64). Run in PowerShell:
 #   powershell -ExecutionPolicy Bypass -File install\windows.ps1
+# [U-593] The ready setup (no MSYS2, no build): elemental-moba-setup-<version>.exe from the GitHub release / Actions. This builds the source.
 # Needs MSYS2 (https://www.msys2.org) installed in C:\msys64.
 $msys = "C:\msys64\usr\bin\bash.exe"
 if (!(Test-Path $msys)) { Write-Host "Install MSYS2 first: https://www.msys2.org (default folder C:\msys64)"; exit 1 }
