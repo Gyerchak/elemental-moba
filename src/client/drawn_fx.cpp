@@ -96,16 +96,18 @@ void quad(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint 
     SDL_RenderGeometry(r, nullptr, v, 4, idx, 6);
 }
 // a band along a line of screen points, its width per point (a ribbon of water, a stroke of wind)
+// [U-558] each point's own normal (the mean of its two segments), so the pieces join without gaps at the bends
 void band(SDL_Renderer* r, const SDL_FPoint* p, const float* w, int n, Rgba c, float shift = 0) {
+    const auto normal = [&](int i) {
+        const SDL_FPoint a = p[std::max(0, i - 1)], b = p[std::min(n - 1, i + 1)];
+        const float dx = b.x - a.x, dy = b.y - a.y, l = std::max(0.001f, std::hypot(dx, dy));
+        return SDL_FPoint{-dy / l, dx / l};
+    };
     for (int i = 0; i + 1 < n; ++i) {
-        const SDL_FPoint a = p[i], b = p[i + 1];
-        float dx = b.x - a.x, dy = b.y - a.y;
-        const float l = std::max(0.001f, std::hypot(dx, dy));
-        dx /= l, dy /= l;
-        const float nx = -dy, ny = dx;
+        const SDL_FPoint a = p[i], b = p[i + 1], na = normal(i), nb = normal(i + 1);
         const float wa = w[i], wb = w[i + 1];
-        quad(r, {a.x + nx * (wa + shift * wa), a.y + ny * (wa + shift * wa)}, {b.x + nx * (wb + shift * wb), b.y + ny * (wb + shift * wb)},
-             {b.x - nx * (wb - shift * wb), b.y - ny * (wb - shift * wb)}, {a.x - nx * (wa - shift * wa), a.y - ny * (wa - shift * wa)}, c);
+        quad(r, {a.x + na.x * (wa + shift * wa), a.y + na.y * (wa + shift * wa)}, {b.x + nb.x * (wb + shift * wb), b.y + nb.y * (wb + shift * wb)},
+             {b.x - nb.x * (wb - shift * wb), b.y - nb.y * (wb - shift * wb)}, {a.x - na.x * (wa - shift * wa), a.y - na.y * (wa - shift * wa)}, c);
     }
 }
 // [U-558] one band of a lightning segment, across its own direction: the lines lo ≤ |offset| ≤ hi px (glow, then the core, in passes)
@@ -113,8 +115,10 @@ void bolt_seg(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, int lo, int hi, Rgba 
     float nx = -(b.y - a.y), ny = b.x - a.x;
     const float l = std::max(0.001f, std::hypot(nx, ny));
     nx /= l, ny /= l;
-    for (int w = -hi; w <= hi; ++w)
-        if (std::abs(w) >= lo) line(r, a.x + nx * float(w), a.y + ny * float(w), b.x + nx * float(w), b.y + ny * float(w), c);
+    for (int k = -2 * hi; k <= 2 * hi; ++k) {  // half-pixel steps: no gaps on slanted segments
+        const float w = float(k) / 2;
+        if (std::abs(w) >= (lo ? float(lo) - 0.5f : 0.f)) line(r, a.x + nx * w, a.y + ny * w, b.x + nx * w, b.y + ny * w, c);
+    }
 }
 }  // namespace
 

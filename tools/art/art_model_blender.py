@@ -260,73 +260,94 @@ def spin(v, angle):
     return np.stack([v[:, 0] * c - v[:, 1] * s, v[:, 0] * s + v[:, 1] * c, v[:, 2]], axis=1)
 
 
+def twist(v, weight, joint, az):
+    """[U-558] turn around the up axis by weight × angle around a joint (the waist); positive turns the right shoulder back,
+    away from the target"""
+    j = np.array(joint)
+    p = v - j
+    a = -weight * az
+    c, s = np.cos(a), np.sin(a)
+    return np.stack([p[:, 0] * c - p[:, 1] * s, p[:, 0] * s + p[:, 1] * c, p[:, 2]], axis=1) + j
+
+
+# [U-558] three key poses per style (degrees; from the reference videos, work notes fx-spec.md M2): K0 gather, K1 release, K2 hold.
+# arms: (ax, out) — ax negative = forward / up, out = away from the body; legs: ax; spine: forward bend (negative) and waist twist;
+# spin: the whole body; dz: up / down in fractions of the height
+STYLE_KEYS = {
+    # (the back arm opens 40° / 50°, not 60° / 80°: on wide sleeves and robes a bigger swing turns the sleeve into a wing)
+    "Water": [((-25, -15), (-25, -15), 10, -10, 0, 25, 0, -0.03), ((-95, 15), (25, 40), 20, -30, -8, -20, 0, -0.05), ((-75, 35), (-10, 50), 14, -21, -4, -10, 0, -0.03)],
+    "Earth": [((30, 0), (30, 0), -60, 0, 6, 0, 0, 0.01), ((-90, 5), (-90, 5), 15, -15, -12, 0, 0, -0.06), ((-85, 5), (-85, 5), 15, -15, -10, 0, 0, -0.06)],
+    "Fire": [((35, 0), (-70, 0), 10, -10, 6, 30, 0, -0.02), ((-100, 0), (35, 10), 22, -32, -14, -25, 0, -0.04), ((-85, 0), (30, 10), 19, -27, -12, -20, 0, -0.04)],
+    # (air K1: the right arm crosses in by 25°, not 40°, so it does not go through the chest)
+    "Air": [((-160, 10), (-20, 20), -15, 0, 4, 0, -60, 0.01), ((-80, -25), (-30, 70), 0, -10, -4, 0, 30, 0.03), ((-90, 10), (-90, 10), 10, -15, -6, 0, 0, 0.01)],
+    "Lightning": [((-30, 60), (-150, 20), 0, -55, 0, 20, 0, 0), ((-150, 20), (-30, 60), 15, -20, -4, -10, 0, -0.04), ((-90, 0), (40, 20), 20, -30, -10, -25, 0, -0.04)],
+    "None": [((-160, 0), (0, 0), 0, 0, 6, 0, 0, 0), ((-40, 0), (10, 0), 10, -15, -16, 0, 0, -0.02), ((-45, 0), (10, 0), 10, -15, -14, 0, 0, -0.02)],
+}
+# the autoattack: a small version of the style (60 %); fire keeps its two quick punches (right out, then left out)
+ATTACK_KEYS = {
+    "Fire": [((35, 0), (-40, 0), 6, -6, 4, 18, 0, -0.01), ((-95, 0), (25, 0), 13, -19, -8, -15, 0, -0.02), ((35, 0), (-95, 0), 13, -19, -8, 15, 0, -0.02)],
+}
+
+
+def _scale(key, f):
+    return tuple((k[0] * f, k[1] * f) if isinstance(k, tuple) else k * f for k in key)
+
+
+def _mix(a, b, q):
+    return tuple((x[0] + (y[0] - x[0]) * q, x[1] + (y[1] - x[1]) * q) if isinstance(x, tuple) else x + (y - x) * q for x, y in zip(a, b))
+
+
+def key_at(keys, t, recover):
+    """K0 → K1 slow then snapping (q = (3t)²), K1 → K2 smoothly, then K2 eases `recover` of the way back to neutral"""
+    k0, k1, k2 = keys
+    sm = lambda q: q * q * (3 - 2 * q)
+    if t < 1 / 3:
+        return _mix(k0, k1, (3 * t) ** 2)
+    if t < 2 / 3:
+        return _mix(k1, k2, sm(3 * t - 1))
+    return _mix(k2, _scale(k2, 1 - recover), sm(min(1.0, 3 * t - 2)))
+
+
 def style_pose(v, w, j, height, anim, t, style):
-    """[U-558] how the body moves while bending, by style (from the martial arts of the shows):
-    water flows (tai chi: arms sweep up in an arc, then push), earth is rooted (hung gar: stomp, then two fists push),
-    fire is quick (northern shaolin: a lunge and a punch), air goes round (baguazhang: a spin, then palms push),
-    lightning circles the arms, then points; without bending: a weapon strike overhead."""
-    r = math.radians
-    ease = lambda q: q * q * (3 - 2 * q)
+    """[U-558] how the body moves while bending, by style (from the martial arts of the shows and the reference videos):
+    water flows (crossed arms low, then one arm pushes, the other opens), earth is rooted (knee up, stomp, two fists, held),
+    fire is quick (chamber, a punch with a lunge, a little recoil), air goes round (arm overhead, a turning sweep, both palms push),
+    lightning circles the arms (crane stance), then points; without bending: a weapon strike from overhead.
+    Every style = three key poses (gather, release, hold), so even three frames read."""
     if anim == "cast":
-        if style == "Water":
-            up = ease(min(1.0, t * 1.6))
-            push = ease(max(0.0, (t - 0.55) / 0.45))
-            for side, sg in (("armR", 1), ("armL", -1)):
-                v = rotate(v, w[side], j[side], ax=-r(130) * up + r(70) * push, ay=sg * r(25) * (1 - push))
-            v = rotate(v, w["spine"], j["spine"], ay=r(10) * math.sin(t * math.pi * 2))
-            v[:, 2] -= 0.02 * height * math.sin(t * math.pi)
-        elif style == "Earth":
-            lift = math.sin(min(1.0, t * 2.2) * math.pi)
-            push = ease(max(0.0, (t - 0.45) / 0.55))
-            v = rotate(v, w["legR"], j["legR"], ax=-r(45) * lift)
-            for side in ("armR", "armL"):
-                v = rotate(v, w[side], j[side], ax=r(25) * (1 - push) - r(95) * push)
-            v = rotate(v, w["spine"], j["spine"], ax=-r(12) * push)
-            v[:, 2] -= 0.04 * height * push
-        elif style == "Fire":
-            q = ease(min(1.0, t * 2.5)) * (1 - 0.3 * max(0.0, t - 0.7) / 0.3)
-            v = rotate(v, w["armR"], j["armR"], ax=-r(100) * q)
-            v = rotate(v, w["armL"], j["armL"], ax=r(30) * q)
-            v = rotate(v, w["legL"], j["legL"], ax=-r(25) * q)
-            v = rotate(v, w["legR"], j["legR"], ax=r(18) * q)
-            v = rotate(v, w["spine"], j["spine"], ax=-r(14) * q, ay=-r(16) * q)
-        elif style == "Air":
-            v = rotate(v, w["armR"], j["armR"], ay=-r(75) * math.sin(min(1.0, t * 1.3) * math.pi), ax=-r(60) * max(0.0, (t - 0.6) / 0.4))
-            v = rotate(v, w["armL"], j["armL"], ay=r(75) * math.sin(min(1.0, t * 1.3) * math.pi), ax=-r(60) * max(0.0, (t - 0.6) / 0.4))
-            v = spin(v, 2 * math.pi * ease(min(1.0, t * 1.4)))
-            v[:, 2] += 0.03 * height * math.sin(t * math.pi)
-        elif style == "Lightning":
-            a = t * 2 * math.pi * 1.2
-            q = min(1.0, t * 1.8)
-            v = rotate(v, w["armR"], j["armR"], ax=-r(70) * q + r(40) * math.sin(a), ay=-r(30) * math.cos(a) * (1 - t))
-            v = rotate(v, w["armL"], j["armL"], ax=-r(40) * q + r(40) * math.sin(a + math.pi), ay=r(30) * math.cos(a) * (1 - t))
-            if t > 0.7:
-                v = rotate(v, w["armR"], j["armR"], ax=-r(40) * (t - 0.7) / 0.3)
-        else:  # a weapon from above
-            q = ease(min(1.0, t * 1.5))
-            v = rotate(v, w["armR"], j["armR"], ax=-r(160) * (1 - q) - r(40) * q)
-            v = rotate(v, w["spine"], j["spine"], ax=-r(16) * q)
-        return v
-    # the autoattack, by style
-    q = math.sin(math.pi * min(1.0, t * 1.2))
-    if style == "Water":  # a whip of the arm
-        v = rotate(v, w["armR"], j["armR"], ax=-r(80) * q, ay=-r(40) * math.sin(t * math.pi * 2))
-    elif style == "Earth":  # a heavy punch
-        v = rotate(v, w["armR"], j["armR"], ax=-r(95) * q)
-        v = rotate(v, w["spine"], j["spine"], ax=-r(10) * q)
-    elif style == "Fire":  # two quick punches
-        v = rotate(v, w["armR"], j["armR"], ax=-r(95) * math.sin(math.pi * min(1.0, t * 2)))
-        v = rotate(v, w["armL"], j["armL"], ax=-r(95) * math.sin(math.pi * max(0.0, min(1.0, t * 2 - 1))))
-    elif style == "Air":  # a palm push
-        v = rotate(v, w["armR"], j["armR"], ax=-r(90) * q, ay=-r(20) * q)
-        v = rotate(v, w["armL"], j["armL"], ax=-r(60) * q, ay=r(20) * q)
+        keys = STYLE_KEYS.get(style, STYLE_KEYS["None"])
+    elif style in ATTACK_KEYS:
+        keys = ATTACK_KEYS[style]
+    elif style in ("Water", "Earth", "Air"):
+        keys = [_scale(k, 0.6) for k in STYLE_KEYS[style]]
     else:
         return None
+    armR, armL, legR, legL, bend, waist, turn, dz = key_at(keys, t, 0.0 if style == "Earth" else 0.3)
+    r = math.radians
+    z0 = v[:, 2].copy()
+    for side, ax in (("legR", r(legR)), ("legL", r(legL))):
+        v = rotate(v, w[side], j[side], ax=ax)
+        if ax < 0:  # a leg lifted forward bends at the knee: the shin hangs down (a straight leg would be a kick, out of the frame)
+            knee = rotate(np.array([[j[side][0], 0.0, 0.27 * height]]), np.ones(1), j[side], ax=ax)[0]
+            v = rotate(v, w[side] * (1 - smooth(0.22 * height, 0.32 * height, z0)), knee, ax=-0.9 * ax)
+    # the arms are set against the torso, then carried by its bend and twist (the bend is added back first, so the table's arm
+    # angles stay angles in the world); the arm parts follow the torso as a whole from the shoulder
+    for side, sg, (ax, out) in (("armR", 1, armR), ("armL", -1, armL)):
+        a = r(ax + bend)
+        # "out": a hanging arm swings out to the side (about the forward axis), a raised one opens sideways (about the up axis)
+        v = rotate(v, w[side], j[side], ax=a, ay=sg * r(out) * math.cos(a))
+        v = twist(v, w[side], j[side], -sg * r(out) * math.sin(a))
+    torso = np.maximum(w["spine"], np.maximum(w["armR"], w["armL"]))
+    v = rotate(v, torso, j["spine"], ax=-r(bend))  # (a positive x rotation tips what is above the joint forward)
+    v = twist(v, torso, j["spine"], r(waist))
+    v = spin(v, r(turn))
+    # down into the stance (or up), but the lowest foot stays on the ground: a lunge lowers the hips, nothing sinks into the floor
+    v[:, 2] += max(dz * height, -float(v[:, 2].min()))
     return v
 
 
 def pose(v0, w, j, height, anim, t, style=""):
-    """a pose; forward = −Y, so a positive x rotation lifts a hanging limb forward"""
+    """a pose; forward = −Y, so a negative x rotation lifts a hanging limb forward"""
     v = v0.copy()
     if style and anim in ("cast", "attack"):
         styled = style_pose(v, w, j, height, anim, t, style)
