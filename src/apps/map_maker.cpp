@@ -1383,6 +1383,9 @@ void MapMaker::tab_settings(float x, float y0, float w) {
                [&] { ru.classic_recall = !ru.classic_recall; });
         toggle(x + w / 2, "Day and night", ru.day_night, "OFF: it is always day", [&] { ru.day_night = !ru.day_night; });
         y += 28;
+        toggle(x, "Skills hit structures", ru.skills_hit_structures, "OFF: skills do not hurt turrets, inhibitors and shrines (autoattacks still do)",  // [U-614]
+               [&] { ru.skills_hit_structures = !ru.skills_hit_structures; });
+        y += 28;
         static constexpr struct { std::uint8_t bit; const char* name; } kSky[] = {{kSkyEclipse, "Solar eclipse"}, {kSkyFullMoon, "Full moon"}, {kSkyComet, "Comet"}, {kSkyAlignment, "Planetary alignment"}};
         for (int i = 0; i < 4; ++i) {
             toggle(x + (w / 2) * float(i % 2), kSky[i].name, ru.sky_events & kSky[i].bit, "Sky event: ON = it happens on this map", [&] { ru.sky_events ^= kSky[i].bit; });

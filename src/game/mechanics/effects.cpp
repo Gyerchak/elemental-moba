@@ -53,6 +53,7 @@ void World::effect_hits(Effect& e) {
                 if (c.kind == CloudKind::IcePatch) c.kind = CloudKind::Puddle;
                 else c.kind = CloudKind::Steam, c.until_ms = now_ms + elements::kSteamMs;
             }
+    if (e.def && e.def->cuts_bushes) cut_bushes(e.ux(), e.uy(), std::max(e.radius, e.width / 2));  // [U-614]
     const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
     const Poly pl = is_poly ? fx_poly(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, Geo(e.geo), e.def ? e.def->poly.data() : nullptr,
                                       e.def ? e.def->npoly : 0) : Poly{};
@@ -93,6 +94,16 @@ void World::effect_hits(Effect& e) {
             add_feed(std::format("{} redirected the lightning!", o.name));
             return;
         }
+        if (o.team != e.team && o.st.has(StatusKind::Reflect) && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && !e.dash) {
+            // [U-614] reflected (Mel-like): the projectile turns round and flies back as the reflector's, as far as it came
+            e.team = o.team, e.owner = o.id, e.src = o.stats;
+            e.dir = Dir{-e.dir.x, -e.dir.y}, e.vx = -e.vx, e.vy = -e.vy;
+            e.travel_left = std::max(e.travel_total - e.travel_left, 400 * kSub);
+            e.nhit = 0;
+            mark_hit(e, o.id);
+            return;
+        }
+        if (o.is_structure() && e.def && !e.auto_shot && !cur_rules().skills_hit_structures) continue;  // [U-614] a map rule
         mark_hit(e, o.id);
         if (e.def && o.team != e.team && o.st.has(StatusKind::SpellShield)) {  // [U-614] a spell shield eats the whole skill
             const std::uint16_t kinds = std::uint16_t((e.cc != StatusKind::Count || e.knock || e.def->pull_to ? kSpellCc : 0) | (e.damage > 0 ? kSpellDamage : 0) |
@@ -110,6 +121,11 @@ void World::effect_hits(Effect& e) {
         std::int32_t land_pct = 100;
         very_ = 10'000, unavoid_cc_ = false;
         if (!skill_hit_effects(e, owner, o, on, land_pct)) continue;  // dodged: nothing happens (a bolt flies on)
+        if (e.def && e.def->echo_pct > 0 && e.def->echo_ms > 0 && o.team != e.team &&  // [U-614] the mark that repeats the damage (this hit counts too)
+            std::ranges::none_of(echoes_, [&](const Echo& ec) { return ec.src == e.owner && ec.dst == o.id && ec.def == e.def; })) {
+            echoes_.push_back({e.owner, o.id, now_ms + e.def->echo_ms, e.def->echo_pct, 0, e.def, e.sub});
+            o.st.add(StatusKind::Mark, now_ms + e.def->echo_ms, 0, e.owner);  // (its sign over the head)
+        }
         std::int32_t dmg = e.damage;
         if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o) / 100);  // [U-313] % health parts
         // [U-222] sweet spot: a better hit in the best part of the hitbox (not a crit [U-221])
@@ -177,18 +193,25 @@ void World::effect_hits(Effect& e) {
             dmg_type_ = e.def->dmg_type;
             deal_damage(owner, o, part, e.sub, e.physical, false, &e.src);
             dmg_type_ = 0;
+        } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
+            dmg_tag_ = {DmgFrom::Auto};
+            land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
-        if (owner && o.team != e.team) note_hit(o, owner->id, key);  // [U-602]
+        if (owner && o.team != e.team && !e.auto_shot) note_hit(o, owner->id, key);  // [U-602] (an autoattack shot: apply_hit)
         if (owner && e.def) skill_hit_resets(*owner, *e.def, o);  // [U-621]
         if (owner && e.def && ch.reset)  // [U-602] a condition row resets the cooldown
             if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) cd_reset(*owner, *e.def, sl);
         if (e.def && e.def->dispel && (on & kFxDispel) && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
+        if (owner && e.def && !e.auto_shot && o.team != owner->team && owner->kind == UnitKind::Champion) {  // [U-614] charges, the own bar by skill hits
+            gain_charge(*owner, 2 | 4, e.def);
+            own_gain(*owner, champions()[std::size_t(owner->champ)].own.per_skill_hit);
+        }
         if (e.def && e.def->tether_ms > 0 && (on & kFxMove) && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
-        if (owner && o.team != owner->team) {  // [U-416] passives that trigger on a skill hit
+        if (owner && o.team != owner->team && !e.auto_shot) {  // [U-416] passives that trigger on a skill hit
             const DmgTag keep = dmg_tag_;
             passive_proc(*owner, &o, 2);
             dmg_tag_ = keep;
@@ -215,6 +238,11 @@ void World::effect_hits(Effect& e) {
                     add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
                     if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
                 }
+        if (owner && e.def && o.kind == UnitKind::Champion && &o != owner) {  // [U-614] gold and XP as skill effects
+            if (e.def->gold_give) give_gold(*owner, o, *e.def);
+            if (e.def->xp_on_hit && o.team != e.team) give_xp(*owner, e.def->xp_on_hit);
+        }
+        if (e.def && e.def->reveal_ms > 0 && o.team != e.team) apply_cc(e.src, e.owner, o, StatusKind::Revealed, e.def->reveal_ms, 0, e.sub);  // [U-614]
         if (e.def && e.def->mark && !used_mark && (on & kFxMark) && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
             o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
         // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment
@@ -245,7 +273,7 @@ void World::effect_hits(Effect& e) {
         if (e.sub == SubElement::Ice && o.st.has(StatusKind::Swimming))  // [U-190] ice on a swimmer = icing stun
             apply_cc(e.src, e.owner, o, StatusKind::Frozen, 600, 0);
         if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
-        if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0))
+        if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0 && !e.auto_shot))  // ([U-614] skill hits only)
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
         if (e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock + ch.knock, e.owner);
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && (on & kFxMove) && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
@@ -401,16 +429,16 @@ void World::step_effects() {
             const std::int64_t sp = std::int64_t(e.length) * kSub / cfg.tick_hz;
             if (d <= sp || touches(shape_of(e), hitbox(*t))) {
                 Unit* owner = find(e.owner);
-                if (owner && auto_evaded(*owner, *t, e.sub, true)) {  // [U-476][U-588] evasion (chances.cpp)
+                if (t->st.has(StatusKind::Reflect) && owner && owner->alive && owner->team != t->team) {  // [U-614] it flies back at the attacker
+                    e.target = owner->id, e.owner = t->id, e.team = t->team, e.src = t->stats;
+                    continue;
+                }
+                if (!land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
                     e.dead = true;
                     continue;
                 }
-                hit_flags_ = e.crit ? kHitCrit : 0;  // [U-463]
-                deal_damage(owner, *t, e.damage, e.sub, e.physical, true, &e.src);
-                hit_flags_ = 0;
-                if (owner && t->alive) auto_extras(*owner, *t, e.damage, e.sub, e.physical);  // [U-217]
+                if (e.cc != StatusKind::Count && t->alive) apply_cc(e.src, e.owner, *t, e.cc, e.cc_ms, e.cc_val, e.sub);  // [U-614] an empowered one's cc
                 if (owner && owner->kind == UnitKind::Champion) {
-                    if (has_passive(*owner, PassiveId::Frostbite)) apply_cc(e.src, e.owner, *t, StatusKind::Slow, 1'000, 15);
                     if (has_passive(*owner, PassiveId::Static)) {  // [X-58] autos chain on water
                         e.sub = SubElement::Lightning;
                         e.damage = e.damage / 2;

@@ -60,6 +60,14 @@ constexpr Look kStatus[] = {
     {"MRK", "Marked", "another skill of the one who marked it uses the mark up", {255, 200, 60}, true},  // [U-622]
     {"SPS", "Spell shield", "blocks the next enemy skill", {180, 140, 255}, false},  // [U-614]
     {"DRD", "Damage reduction", "takes less damage", {170, 190, 210}, false},
+    {"IVL", "Invulnerable", "takes no damage at all", {255, 235, 150}, false},  // [U-614] coreB
+    {"UND", "Undying", "health cannot drop below 1", {230, 60, 60}, false},  // [U-614] coreB
+    {"FNZ", "Frenzy", "attacks the closest enemy, nothing else", {255, 90, 40}, false},  // [U-614] coreB
+    {"UNS", "Unsensed", "enemy senses (hearing, seismic, heat, wind) miss it", {150, 160, 190}, false},  // [U-614] coreB
+    {"RVL", "Revealed", "seen even when invisible", {255, 240, 120}, true},  // [U-614] coreB
+    {"GRD", "Guard", "blocks the damage coming from its front", {170, 200, 255}, false},  // [U-614] coreB
+    {"RFL", "Reflect", "enemy projectiles fly back", {255, 170, 240}, false},  // [U-614] coreB
+    {"NSG", "Nearsighted", "sees less far", {100, 90, 120}, true},  // [U-614] coreB
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 
@@ -79,6 +87,13 @@ constexpr Look kExtra[] = {
     {"ICE", "Ice form", "water from puddles / steam comes as ice (K switches)", {200, 240, 255}, false},
     {"UP", "Stat up", "for a while", {150, 230, 150}, false},  // [U-614]
     {"DWN", "Stat down", "for a while", {230, 130, 110}, true},
+    {"MOD", "Autoattack mode", "the autoattacks of this mode", {255, 200, 120}, false},  // [U-614]
+    {"AMO", "Ammo", "shots left; empty: the next mode", {220, 220, 160}, false},
+    {"CNT", "Hit count", "the passive works on the last one", {255, 230, 140}, false},
+    {"EMP", "Empowered", "the next autoattacks are stronger", {255, 200, 80}, false},
+    {"ESK", "Empowered skills", "the next skills are stronger", {255, 170, 60}, false},
+    {"OVH", "Overheated", "silenced; the autoattacks burn hotter; then the bar is empty", {255, 80, 30}, true},
+    {"DNG", "Danger zone", "skills are stronger", {255, 140, 40}, false},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -165,6 +180,10 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
         std::ranges::replace(n, '_', ' ');
         v.detail = std::format("{} — {}", tr(n), v.detail);
     }
+    if (k == int(ModKind::DangerZone)) v.detail = std::format("+{} % — {}", value, v.detail);
+    if (k == int(ModKind::AutoMode)) v.detail = std::format("{} {} — {}", tr("Mode"), value, v.detail);  // [U-614]
+    if (k == int(ModKind::Ammo) || k == int(ModKind::HitCount) || k == int(ModKind::Empowered) || k == int(ModKind::SkillEmpowered)) v.detail = std::format("{} — {}", value, v.detail);
+    if (v.left_ms > 900'000) v.left_ms = -1;  // (no timer: shown while it holds)
     if (k == int(ModKind::Cycle)) {
         v.detail = value >= 4 ? tr("READY: the next skill deals +40 %") : std::format("{} / 4 {}", value, tr("elements used"));
         v.left_ms = -1;

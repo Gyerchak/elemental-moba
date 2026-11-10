@@ -39,7 +39,8 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
+static_assert(std::size(kStatuses) == std::size_t(StatusKind::Count) + 1);  // every status by name, then "None"
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
@@ -141,7 +142,7 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
             c.value = std::int32_t(it - champions().begin());
             break;
         }
-        case CondIf::Facing: case CondIf::Ranged: case CondIf::InField:
+        case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone:
             if (!val.empty()) return std::format("{} takes no value", word);
             break;
         default:
@@ -391,6 +392,41 @@ const std::vector<SkillDef>& skill_templates() {
             s.scale_by = std::uint8_t(ScaleBy::Moon), s.scale_pm = 30, s.scale_max = 30;
             s.conds[0] = row(If::Sky, int(SkyIs::Night), Do::Damage, 20);
         });
+        add("@invulnerable", "Takes no damage at all for 2.5 s (it can still be crowd-controlled)", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 90'000, s.dur_ms = 2'500, s.ultimate = true,
+            s.self_cc = StatusKind::Invulnerable, s.self_cc_ms = 2'500;
+        });
+        add("@undying", "For 5 s your health cannot drop below 1", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 110'000, s.dur_ms = 5'000, s.ultimate = true,
+            s.self_cc = StatusKind::Undying, s.self_cc_ms = 5'000;
+        });
+        add("@frenzy", "4 s of frenzy: +50 % attack speed, you attack the closest enemy (champions first) and nothing else", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 14'000, s.dur_ms = 4'000, s.cc_val = 15,
+            s.self_cc = StatusKind::Frenzy, s.self_cc_ms = 4'000, s.self_cc_val = 1;
+            s.stat_changes[0].key = StatKey::AttackSpeed, s.stat_changes[0].value = 5'000, s.stat_changes[0].pct = true, s.stat_changes[0].how = 1, s.stat_changes[0].ms = 4'000;
+        });
+        add("@vanish", "Invisible and silent for 3 s (attacking or casting ends the invisibility)", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 20'000, s.dur_ms = 3'000, s.cc_val = 10,
+            s.self_cc = StatusKind::Invisible, s.self_cc_ms = 3'000;
+            s.stat_changes[0].key = StatKey::Quiet, s.stat_changes[0].value = 10'000, s.stat_changes[0].how = 1, s.stat_changes[0].ms = 3'000;
+        });
+        add("@detect", "You see invisible enemies within 900 for 6 s", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 30'000, s.dur_ms = 1, s.true_sight = 900, s.true_sight_ms = 6'000;
+        });
+        add("@death_mark", "Marks the target: 3 s later 40 % of all your damage to it in that time hits it again", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Bolt, s.range = 700, s.width = 90, s.speed = 2'200, s.ultimate = true, s.cd_ms = 80'000, s.echo_pct = 40, s.echo_ms = 3'000;
+        });
+        add("@guard", "1.5 s: you block all damage from the front (120°) and stand still", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 14'000, s.dur_ms = 1'500, s.range = 300,
+            s.self_cc = StatusKind::Guard, s.self_cc_ms = 1'500, s.self_cc_val = 120, s.self_root_ms = 1'500;
+        });
+        add("@reflect", "1 s: enemy projectiles that reach you fly back at their owner", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 20'000, s.dur_ms = 1'000,
+            s.self_cc = StatusKind::Reflect, s.self_cc_ms = 1'000;
+        });
+        add("@nearsight", "The target sees 70 % less far for 2 s", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'600, s.cc = StatusKind::Nearsight, s.cc_ms = 2'000, s.cc_val = 70;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -422,6 +458,8 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
         return k[0] == 'p' ? &out.p : k[0] == 'w' ? &out.w : k[0] == 'e' ? &out.e : k[0] == 'r' ? &out.r : k[0] == 't' ? &out.t : k[0] == 'y' ? &out.y
              : k[0] == 'q' ? &out.q_own : k[0] == 'f' ? &out.f_own : &out.g_own;  // [U-520]
     if (k.size() > 7 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' && k[6] == '.') return &out.combos[std::size_t(k[5] - '1')].skill;
+    if (k.size() > 7 && k.starts_with("form.") && k[6] == '.' && std::string_view("qwer").find(k[5]) != std::string_view::npos)  // [U-614] form.w.dmg = …
+        return &out.form[std::string_view("qwer").find(k[5])];
     return nullptr;
 }
 
@@ -434,6 +472,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
     // [U-602] older keys that are condition rows now (mark_dash, cd_reset_mark): turned into rows after the last line
     struct OldRow { SkillDef* sk; bool dash; StatusKind status; };
     std::vector<OldRow> old_rows;
+    // [U-614] isolated, isolated_pct, isolated_range, isolated_cc (older keys): the rows {Isolated / Alone → Damage} and
+    // {not Isolated / Alone → Cc None}
+    struct OldIso { SkillDef* sk; std::int32_t mode = 0, pct = 0, range = 0, cc = 0; };
+    std::vector<OldIso> old_iso;
     int n = 0;
     while (std::getline(in, line)) {
         ++n;
@@ -572,6 +614,55 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             if (!custom_body_active) g_bodies.push_back(b), custom_body_active = true;
             else g_bodies.back() = b;
             out.body = &g_bodies.back();
+        } else if (k.size() == 6 && k.starts_with("form.") && std::string_view("qwer").find(k[5]) != std::string_view::npos) {  // [U-614] form.q = <a skill>
+            const SkillDef* s = find_skill(v);
+            if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+            out.form[std::string_view("qwer").find(k[5])] = *s;
+        } else if (k == "form.size") {  // [U-614] + % model size in the form
+            std::int32_t x = out.form_size / 100;
+            ok = number(x, 1);
+            out.form_size = std::clamp(x, -50, 300) * 100;
+        } else if (k == "form.look") {  // [U-614] another champion's model in the form (empty = its own form_ animations)
+            out.form_look = v.empty() ? std::string_view{} : keep(v);
+        } else if (k == "form.stats") {  // [U-614] form.stats = attack +20% defence 15 (up to 3)
+            out.form_stats = {};
+            std::istringstream ws{std::string(v)};
+            std::string stat, val;
+            for (std::size_t i = 0; ws >> stat >> val; ++i) {
+                if (i >= out.form_stats.size()) return std::format("line {}: max 3 form stats", n);
+                SkillDef::Learned& l = out.form_stats[i];
+                for (int s = 0; s < int(StatKey::Count); ++s)
+                    if (stat == kStatKeyNames[s]) l.key = StatKey(s);
+                if (l.key == StatKey::Count) return std::format("line {}: unknown stat '{}'", n, stat);
+                l.pct = !val.empty() && val.back() == '%';
+                const std::optional<NumExpr> e = parse_num_expr(l.pct ? val.substr(0, val.size() - 1) : val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                l.base = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));  // (100 = 1 point / 1 %)
+            }
+        } else if (k == "coin_last_hit" || k == "coin_takedown" || k == "xp_pct" || k == "xp_keep_pct") {  // [U-614]
+            std::int32_t x = k == "coin_last_hit" ? out.coin_last_hit : k == "coin_takedown" ? out.coin_takedown : k == "xp_pct" ? out.xp_pct : out.xp_keep_pct;
+            ok = number(x, 1);
+            (k == "coin_last_hit" ? out.coin_last_hit : k == "coin_takedown" ? out.coin_takedown : k == "xp_pct" ? out.xp_pct : out.xp_keep_pct) =
+                std::int16_t(std::clamp(x, k == "xp_pct" ? -90 : 0, k == "xp_keep_pct" ? 100 : 1'000));
+        } else if (k == "coin_name") {  // [U-614] what its own currency is called
+            out.coin_name = keep(v.substr(0, 24));
+        } else if (k.starts_with("own.")) {  // [U-614] its own resource rules: own.per_cast = 10, own.at_full = 1 …
+            const std::string f = k.substr(4);
+            ChampionDef::OwnResource& o = out.own;
+            std::int32_t x = 0;
+            if (f == "per_cast") ok = decimal(o.per_cast);
+            else if (f == "per_auto") ok = decimal(o.per_auto);
+            else if (f == "per_skill_hit") ok = decimal(o.per_skill_hit);
+            else if (f == "per_takedown") ok = decimal(o.per_takedown);
+            else if (f == "decay") ok = decimal(o.decay);
+            else if (!number(x, 1)) return std::format("line {}: '{}' is not a valid number", n, v);
+            else if (f == "decay_ms") o.decay_ms = std::clamp(x, 0, 60'000);
+            else if (f == "at_full") o.at_full = std::uint8_t(std::clamp(x, 0, 3));
+            else if (f == "full_pct") o.full_pct = std::int16_t(std::clamp(x, 0, 1'000));
+            else if (f == "full_ms") o.full_ms = std::clamp(x, 0, 60'000);
+            else if (f == "high_from") o.high_from = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "high_pct") o.high_pct = std::int16_t(std::clamp(x, 0, 1'000));
+            else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k == "resource_max") ok = number(out.res_max, 100);
         else if (k == "resource_regen") ok = number(out.res_regen, 100);
         else if (k == "hp_per_level") ok = number(out.hp_lvl, 100);
@@ -581,23 +672,47 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             if (!known) return std::format("line {}: '{}' is not a Q option", n, v);
             out.q_pool[std::size_t(k[1] - '1')] = keep(v);
         } else if (k.starts_with("model.")) {  // [U-460] read by tools/art/make_models.py (the game uses the made sprite sheet)
-        } else if (k.starts_with("autos.")) {  // [U-217][U-393] autoattack shape
-            const std::string f = k.substr(6);
+        } else if (k.starts_with("autos.") || (k.size() > 7 && k.starts_with("autos") && k[5] >= '2' && k[5] <= '4' && k[6] == '.')) {
+            // [U-217][U-393] autoattack shape; [U-614] autos2. … autos4. = the other autoattack modes (a skill or empty ammo switches)
+            const int mode = k[5] == '.' ? 1 : k[5] - '0';
+            AutoAttackDef& ad = mode == 1 ? out.autos : out.auto_modes[std::size_t(mode - 2)];
+            if (mode > 1 && out.modes < mode) {  // a new mode starts as a copy of the first one
+                for (int m = out.modes; m < mode; ++m) out.auto_modes[std::size_t(m - 1)] = out.autos;
+                out.modes = std::uint8_t(mode);
+            }
+            const std::string f = k.substr(mode == 1 ? 6 : 7);
             std::int32_t x = 0;
             if (f == "shape") {
                 const int e = enum_of(kShapes, v);
                 if (e < 0) return std::format("line {}: shape must be Single / Splash / Line / Chain", n);
-                out.autos.shape = AutoShape(e);
+                ad.shape = AutoShape(e);
+            } else if (f == "sub" || f == "sub2") {  // [U-614] the element of the autoattack (Usual / None = the champion's own)
+                const int e = enum_of(kSubs, v);
+                if (e < 0 && v != "Usual" && v != "None") return std::format("line {}: unknown sub-element '{}'", n, v);
+                (f == "sub" ? ad.sub : ad.sub2) = std::uint8_t(e < 0 ? 255 : e);
             } else if (!number(x, 1)) return std::format("line {}: '{}' is not a valid number", n, v);
-            else if (f == "move_while_attacking") out.autos.move_while_attacking = x != 0;
-            else if (f == "hits_walls") out.autos.hits_walls = x != 0;
-            else if (f == "wall_pct") out.autos.wall_pct = std::int16_t(std::clamp(x, 0, 1000));
-            else if (f == "splash_radius") out.autos.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
-            else if (f == "splash_pct") out.autos.splash_pct = std::int16_t(std::clamp(x, 0, 100));
-            else if (f == "line_length") out.autos.line_length = std::int16_t(std::clamp(x, 0, 2000));
-            else if (f == "chain_count") out.autos.chain_count = std::int8_t(std::clamp(x, 0, 10));
-            else if (f == "chain_range") out.autos.chain_range = std::int16_t(std::clamp(x, 0, 2000));
-            else if (f == "chain_pct") out.autos.chain_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "move_while_attacking") ad.move_while_attacking = x != 0;
+            else if (f == "hits_walls") ad.hits_walls = x != 0;
+            else if (f == "hits_bushes") ad.hits_bushes = x != 0;  // [U-614]
+            else if (f == "wall_pct") ad.wall_pct = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "splash_radius") ad.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "splash_pct") ad.splash_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "line_length") ad.line_length = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "chain_count") ad.chain_count = std::int8_t(std::clamp(x, 0, 10));
+            else if (f == "chain_range") ad.chain_range = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "chain_pct") ad.chain_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "hits") ad.hits = std::uint8_t(std::clamp(x, 1, 10));  // [U-614]
+            else if (f == "hit_pct") ad.hit_pct = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "hit_gap_ms") ad.hit_gap_ms = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "period_pct") ad.period_pct = std::int16_t(std::clamp(x, 10, 1000));
+            else if (f == "sub2_pct") ad.sub2_pct = std::int16_t(std::clamp(x, 0, 100));
+            else if (f == "pellets") ad.pellets = std::uint8_t(std::clamp(x, 0, 12));
+            else if (f == "spread") ad.spread = std::int16_t(std::clamp(x, 0, 180));
+            else if (f == "land_ms") ad.land_ms = std::int16_t(std::clamp(x, 0, 5000));
+            else if (f == "land_radius") ad.land_radius = std::int16_t(std::clamp(x, 0, 1000));
+            else if (f == "range_add") ad.range_add = std::int16_t(std::clamp(x, -1000, 2000));
+            else if (f == "range_pct") ad.range_pct = std::int16_t(std::clamp(x, -90, 500));
+            else if (f == "ammo") ad.ammo = std::uint8_t(std::clamp(x, 0, 200));
             else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' &&
                    (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order")) {
@@ -632,7 +747,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         } else if (SkillDef* skp = skill_line_of(k, out)) {
             // [U-415] ANY field of a skill: w.dmg = 80, w.kind = Cone, w.cc = Stun, w.desc = …, w.casts = 3 …
             SkillDef& sk = *skp;
-            const std::string f = k.substr(k.find('.') + 1);
+            const std::string f = k.substr(k.starts_with("form.") ? 7 : k.find('.') + 1);
             std::int32_t x = 0;
             auto num = [&](auto& field, long long lo, long long hi) {  // [U-482] relative to the field's current value
                 const std::optional<NumExpr> e = parse_num_expr(v);
@@ -928,6 +1043,52 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 ok = num(on, 0, 2);
                 if (ok) sk.cd_reset_if = std::uint8_t(on + 1);
             }
+            else if (f == "auto_mode") ok = num(sk.auto_mode, 0, 5);            // [U-614] attacks / states / resources (coreB)
+            else if (f == "auto_mode_ms") ok = num(sk.auto_mode_ms, 0, 120'000);
+            else if (f == "proc_every") ok = num(sk.proc_every, 0, 20);
+            else if (f == "proc_counts") ok = num(sk.proc_counts, 0, 3);
+            else if (f == "proc_window_ms") ok = num(sk.proc_window_ms, 0, 60'000);
+            else if (f == "proc_same_target") { std::int32_t b = 0; ok = num(b, 0, 1); sk.proc_same_target = b != 0; }
+            else if (f == "empower_hits") ok = num(sk.empower_hits, 0, 20);
+            else if (f == "empower_pct") ok = num(sk.empower_pct, 0, 1'000);
+            else if (f == "empower_dmg") ok = num(sk.empower_dmg, 0, 10'000);
+            else if (f == "empower_ms") ok = num(sk.empower_ms, 0, 60'000);
+            else if (f == "empower_range") ok = num(sk.empower_range, 0, 1'000);
+            else if (f == "empower_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.empower_cc = b != 0; }
+            else if (f == "charge_on") ok = num(sk.charge_on, 0, 31);
+            else if (f == "charge_up_ms") ok = num(sk.charge_up_ms, 0, 10'000);
+            else if (f == "charge_range_pct") ok = num(sk.charge_range_pct, 10, 1'000);
+            else if (f == "charge_dmg_pct") ok = num(sk.charge_dmg_pct, 0, 1'000);
+            else if (f == "charge_cc_full") { std::int32_t b = 0; ok = num(b, 0, 1); sk.charge_cc_full = b != 0; }
+            else if (f == "empower_skills") ok = num(sk.empower_skills, 0, 10);
+            else if (f == "empower_skill_pct") ok = num(sk.empower_skill_pct, 0, 1'000);
+            else if (f == "empower_skill_size") ok = num(sk.empower_skill_size, 0, 500);
+            else if (f == "empower_skill_ms") ok = num(sk.empower_skill_ms, 0, 60'000);
+            else if (f == "empower_slots") ok = num(sk.empower_slots, 0, 511);
+            else if (f.starts_with("isolated")) {  // [U-614] older keys: condition rows (after the last line)
+                auto it = std::ranges::find(old_iso, &sk, &OldIso::sk);
+                if (it == old_iso.end()) it = old_iso.insert(old_iso.end(), OldIso{&sk});
+                if (f == "isolated") ok = num(it->mode, 0, 2);
+                else if (f == "isolated_pct") ok = num(it->pct, 0, 1'000);
+                else if (f == "isolated_range") ok = num(it->range, 0, 3'000);
+                else if (f == "isolated_cc") ok = num(it->cc, 0, 1);
+                else return std::format("line {}: unknown key '{}'", n, k);
+            }
+            else if (f == "true_sight") ok = num(sk.true_sight, 0, 3'000);
+            else if (f == "true_sight_ms") ok = num(sk.true_sight_ms, 0, 120'000);
+            else if (f == "reveal_ms") ok = num(sk.reveal_ms, 0, 60'000);
+            else if (f == "coins_on_kill") ok = num(sk.coins_on_kill, 0, 1'000);
+            else if (f == "upgrade_cost") ok = num(sk.upgrade_cost, 0, 10'000);
+            else if (f == "upgrade_max") ok = num(sk.upgrade_max, 0, 10);
+            else if (f == "upgrade_pct") ok = num(sk.upgrade_pct, 0, 500);
+            else if (f == "upgrade_cd_pct") ok = num(sk.upgrade_cd_pct, 0, 50);
+            else if (f == "gold_give") ok = num(sk.gold_give, 0, 5'000);
+            else if (f == "gold_own") { std::int32_t b = 0; ok = num(b, 0, 1); sk.gold_own = b != 0; }
+            else if (f == "xp_on_hit") ok = num(sk.xp_on_hit, 0, 5'000);
+            else if (f == "echo_pct") ok = num(sk.echo_pct, 0, 1'000);
+            else if (f == "echo_ms") ok = num(sk.echo_ms, 0, 30'000);
+            else if (f == "echo_pop") { std::int32_t b = 0; ok = num(b, 0, 1); sk.echo_pop = b != 0; }
+            else if (f == "cuts_bushes") { std::int32_t b = 0; ok = num(b, 0, 1); sk.cuts_bushes = b != 0; }
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
@@ -945,7 +1106,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 while (ws >> word) {
                     int bit = -1;
                     for (const auto& list : {std::span<const char* const>(kCcGroupNames), std::span<const char* const>(kSpellGroupNames),
-                                             std::span<const char* const>(kDrGroupNames)})
+                                             std::span<const char* const>(kDrGroupNames), std::span<const char* const>(kSenseGroupNames)})  // ([U-614] senses)
                         for (std::size_t i = 0; i < list.size(); ++i)
                             if (word == list[i]) bit = int(i);
                     if (bit >= 0) sk.cc_groups |= std::uint16_t(1u << bit);
@@ -1041,10 +1202,25 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         if (free == sk.conds.end()) return std::format("{}: no free condition row for mark_dash / cd_reset_mark (4 at most)", sk.name);
         *free = row;
     }
-    for (SkillDef* sk : {&out.p, &out.w, &out.e, &out.r, &out.t, &out.y, &out.q_own, &out.f_own, &out.g_own, &out.combos[0].skill, &out.combos[1].skill, &out.combos[2].skill})
+    for (const OldIso& o : old_iso) {  // [U-614] isolated 1: no unit of its team within the range (0 = 450); 2: the skill hits only it
+        if (o.mode == 0) continue;
+        const std::uint8_t what = std::uint8_t(o.mode == 1 ? CondIf::Isolated : CondIf::Alone);
+        const std::int32_t value = o.mode == 1 ? (o.range > 0 ? o.range : 450) : 0;
+        for (const SkillDef::Cond& row : {SkillDef::Cond{what, value, std::uint8_t(o.pct ? CondDo::Damage : CondDo::None), o.pct, false},
+                                          SkillDef::Cond{what, value, std::uint8_t(o.cc ? CondDo::Cc : CondDo::None), int(StatusKind::Count), true}}) {
+            if (!row.then) continue;
+            const auto free = std::ranges::find_if(o.sk->conds, [](const SkillDef::Cond& c) { return c.what == 0; });
+            if (free == o.sk->conds.end()) return std::format("{}: no free condition row for isolated (4 at most)", o.sk->name);
+            *free = row;
+        }
+    }
+    for (SkillDef* sk : {&out.p, &out.w, &out.e, &out.r, &out.t, &out.y, &out.q_own, &out.f_own, &out.g_own, &out.combos[0].skill, &out.combos[1].skill, &out.combos[2].skill,
+                         &out.form[0], &out.form[1], &out.form[2], &out.form[3]})  // ([U-614] the second form's skills)
         if (sk->cd_reset_if == 5) sk->cd_reset_if = 0;  // (now a row)
     for (auto [letter, sk] : {std::pair{"Q", &out.q_own}, {"F", &out.f_own}, {"G", &out.g_own}})
         if (sk->kind != SkillKind::None && sk->name.empty()) sk->name = keep(std::format("{} {}", name, letter));  // [U-520]
+    for (std::size_t i = 0; i < out.form.size(); ++i)  // [U-614]
+        if (out.form[i].kind != SkillKind::None && out.form[i].name.empty()) out.form[i].name = keep(std::format("{} form {}", name, "QWER"[i]));
     for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
         if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
     if (name.empty()) return "no 'name = …'";
@@ -1056,8 +1232,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
     // [U-480] the same kit rules as register_champion(), with the reason (a refused kit used to vanish silently)
     {
         int targeted = 0;
-        for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own}}) {
-            targeted += sk->targeted;
+        for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own},
+                                {"form.q", &out.form[0]}, {"form.w", &out.form[1]}, {"form.e", &out.form[2]}, {"form.r", &out.form[3]}}) {
+            targeted += std::string_view(slot).starts_with("form") ? 0 : sk->targeted;  // ([U-614] a form skill replaces one)
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;
             if (!out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
                 return std::format("{} = {}: a non-mage's damaging skill must scale with attack or ability power (add {}.ad / {}.bonus_ad / {}.ap = …, or mage = 1)",
@@ -1097,7 +1274,7 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
                 if ((c.value >> i) & 1) val += (val.empty() ? "" : " ") + std::string(kUnitCats[i]);
             break;
         case CondIf::Ally: val = c.value >= 0 && std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
-        case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: break;
+        case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: break;
         default: val = c.value ? std::to_string(c.value) : ""; break;
     }
     std::string amt;

@@ -52,6 +52,7 @@ enum class CmdKind : std::uint8_t {
     Talent,         // [U-478] slot = tier × 2 + side (0 left, 1 right) (feature Talents)
     PracticeSize,   // [U-517] practice tool: slot = skill (255 = the model), x = change in %, y = 1: back to normal
     UndoShop,       // [U-619] take back my last shop buy / sell (only while I am still in the shop range and nothing else changed my items)
+    UpgradeSkill,   // [U-614] slot = skill: buy one upgrade with the champion's own currency (in the shop range, or dead)
 };
 
 // [U-407] travel companions (see struct Companion)
@@ -365,6 +366,33 @@ struct Unit {
     struct RecentHit { std::uint32_t from = 0; std::uint8_t key = 0; std::int64_t ms = -100'000; };
     std::array<RecentHit, 8> recent_hits{};
     std::uint8_t recent_next = 0;
+    // ---- [U-614] attacks / states / resources worker (coreB), see mechanics/kit.cpp
+    std::uint8_t auto_mode = 0, auto_mode_back = 0;  // the autoattack mode now (0 = autos); a skill's mode goes back to auto_mode_back …
+    std::int64_t auto_mode_until = 0;                // … then (0 = it stays)
+    std::int16_t auto_ammo = -1;                     // shots left in this mode (−1 = full)
+    std::uint8_t hit_count = 0;                      // hits counted for a passive with proc_every …
+    std::uint32_t hit_count_on = 0;                  // … on this unit (proc_same_target) …
+    std::int64_t hit_count_ms = 0;                   // … the last one then
+    std::uint8_t emp_hits = 0;                       // empowered autoattacks left (SkillDef empower_hits) …
+    std::int64_t emp_until = 0;                      // … until then …
+    const SkillDef* emp_def = nullptr;               // … from this skill
+    std::int64_t charge_from_ms = 0;                 // a charge-up skill (SkillDef charge_up_ms) is held since then
+    std::uint8_t esk_n = 0;                          // my next skills empowered (SkillDef empower_skills) …
+    std::int64_t esk_until = 0;
+    const SkillDef* esk_def = nullptr;               // … by this skill
+    std::int16_t boost_pct = 0, boost_size = 0;      // the skill being cast now: + % damage, + % size (empowered, own bar)
+    std::int64_t own_gain_ms = 0;                    // the own resource bar (ChampionDef own) last filled then
+    Dir guard_dir{kOne, 0};                          // StatusKind::Guard: the side it blocks
+    std::int64_t overheat_until = 0;                 // own bar at_full 2: overheated (silenced, stronger autoattacks) until then, then empty
+    std::uint32_t frenzy_on = 0;                     // frenzied (StatusKind::Frenzy): the chosen target
+    std::int32_t tsight = 0;                         // true sight from a skill (SkillDef true_sight) …
+    std::int64_t tsight_until = 0;                   // … until then
+    bool form_on = false;                            // in the second form (ChampionDef form): its skills are on Q W E R …
+    std::int64_t form_until = 0;                     // … until then (0 = until a form skill switches back)
+    std::array<const SkillDef*, 4> form_keep{};      // … the normal ones wait here …
+    std::array<std::int64_t, 4> form_cd{};           // … and the other form's cooldowns
+    std::int32_t coins = 0;                          // the champion's own currency (ChampionDef coin_…)
+    std::array<std::uint8_t, std::size_t(Slot::Count)> upgrades{};  // skill upgrades bought with it
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -418,6 +446,7 @@ struct Effect {
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
+    bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -857,6 +886,29 @@ public:
     void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);
     void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
+    // ---- [U-614] attacks / states / resources worker (coreB): mechanics/kit.cpp
+    [[nodiscard]] const AutoAttackDef& auto_def(const Unit& u) const;  // the autoattack mode in use
+    void set_auto_mode(Unit& u, int mode);
+    void release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit);  // one hit leaves: melee lands, else a projectile / pellets / a landing shot
+    bool land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src);  // an autoattack hit arrives (false: evaded)
+    struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
+    std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks
+    struct Echo { std::uint32_t src = 0, dst = 0; std::int64_t until = 0; std::int16_t pct = 0; std::int64_t sum = 0; const SkillDef* def = nullptr; SubElement sub = SubElement::Physical; };
+    std::vector<Echo> echoes_;           // marks that repeat damage later (SkillDef echo_pct)
+    bool echo_pop_ = false;              // (an echo's own damage is not recorded again)
+    void step_kit();                     // every tick: split hits, timers of modes
+    bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
+    void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger
+    void gain_charge(Unit& u, std::uint8_t why, const SkillDef* by = nullptr);  // a charge comes back (SkillDef charge_on bits; by = the skill that hit)
+    void skill_boost(Unit& u, std::size_t slot);           // finish_cast: is this cast empowered (next-skill empowerment, a full own bar, heat)?
+    void own_gain(Unit& u, std::int32_t amount);           // the own resource bar fills (ChampionDef own)
+    void set_form(Unit& u, bool on);                       // into / out of the second form (ChampionDef form)
+    void upgrade_skill(Unit& u, std::size_t slot);         // a skill upgrade bought with the own currency
+    [[nodiscard]] bool guarded(const Unit* src, const Unit& dst) const;  // StatusKind::Guard blocks a hit from src
+    void cut_bushes(std::int32_t x, std::int32_t y, std::int32_t radius);  // terrain.cpp: bushes there are cut (they grow back)
+    void give_gold(Unit& from, Unit& to, const SkillDef& d);  // a skill's gold effect (SkillDef gold_give)
+    [[nodiscard]] std::int64_t kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const;  // ChampionDef xp_keep_pct
+    struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
     void lol_on_hit(Unit& u, Unit& target, bool physical);
@@ -914,6 +966,7 @@ public:
     void dota_courier_step(Unit& u);
     void dota_neutral_drop(Unit& killer, const Unit& monster);
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;
+    [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats or a detection skill (turrets: 700)
     void reveal(Unit& u) { u.st.remove(StatusKind::Invisible); }
     void add_glow(std::int32_t x, std::int32_t y, std::int32_t radius, std::uint8_t strength, std::int64_t ms);  // [U-514]
     void attack_on_the_move(Unit& u);
@@ -945,6 +998,7 @@ public:
     [[nodiscard]] std::int32_t scale_pct(const SkillDef& d, const Unit& me, const Unit& t) const;  // [U-607] + % damage
     void note_hit(Unit& t, std::uint32_t from, std::uint8_t key);  // [U-602] remember a hit (Unit::recent_hits)
     [[nodiscard]] int recent_hits_from(const Unit& t, std::uint32_t from, int key = -1) const;  // −1 any key
+    [[nodiscard]] int effect_targets(const Effect& e) const;  // [U-614] CondIf::Alone: the enemies e hit + the ones it touches now
     void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places

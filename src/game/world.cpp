@@ -301,7 +301,7 @@ std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::ed
 bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure()) return true;
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
-    if (u.st.has(StatusKind::Invisible) && !true_sighted(t, u)) return false;  // [U-478]
+    if (u.st.has(StatusKind::Invisible) && !u.st.has(StatusKind::Revealed) && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
     const VisionMap& v = vision[std::size_t(t)];
     // [U-140] one sample point of the hitbox on a seen cell = seen
     const Shape s = hitbox(u);
@@ -319,7 +319,7 @@ bool World::visible_to(Team t, const Effect& e) const {
     if (t == Team::Neutral) return false;
     if (e.trap && e.def && e.def->trap_hidden) {  // [U-614] a hidden trap: only true sight in reach shows it
         for (const Unit& u : units)
-            if (u.alive && u.team == t && u.stats.true_sight > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= std::int64_t(u.stats.true_sight) * u.stats.true_sight)
+            if (const std::int64_t ts = true_sight_of(u); u.alive && u.team == t && ts > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= ts * ts)  // ([U-614] a detection skill too)
                 return true;
         return false;
     }
@@ -344,6 +344,10 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += d->scepter_dmg_pct ? d->scepter_dmg_pct : 30;
         b.cd_pct = b.cd_pct * (100 - (d->scepter_cd_pct ? d->scepter_cd_pct : 20)) / 100;
         b.size_pct += 15, b.radius_pct += 15;
+    }
+    if (const int up = u.upgrades[std::size_t(s)]) {  // [U-614] upgrades bought with the own currency
+        b.power_pct += d->upgrade_pct * up;
+        b.cd_pct = b.cd_pct * std::max(10, 100 - d->upgrade_cd_pct * up) / 100;
     }
     const int extra = has_passive(u, PassiveId::MistForm) ? 10 : 0;
     // [U-464] skill power for every skill + the power of its kind (arcane / martial); elemental = elemental power
@@ -455,7 +459,7 @@ std::int32_t World::attack_period_ms(const Unit& u) const {
     if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None)
         bonus += u.stats.elemental_haste * kEAutoHastePct / 100;  // [U-55]
     const std::int64_t per_s100 = std::max<std::int64_t>(20, u.as100 * (10'000 + bonus) / 10'000);
-    return std::int32_t(std::max<std::int64_t>(200, 100'000 / std::min<std::int64_t>(per_s100, 500)));
+    return std::int32_t(std::max<std::int64_t>(200, 100'000 / std::min<std::int64_t>(per_s100, 500)) * std::max<int>(10, auto_def(u).period_pct) / 100);  // [U-614] a merged hit: slower
 }
 
 bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t sx, std::int32_t sy) const {
@@ -545,6 +549,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
     if ((d.needs & kNeedTree) && !near_cell([](Cell c) { return c.tree() == Tree::Alive; })) return "needs a tree nearby";
     if ((d.needs & kNeedMetal) && !near_cell([](Cell c) { return c.wall() == Wall::Metal || c.surface() == Surface::Metal; })) return "needs metal nearby";
     if ((d.needs & kNeedNight) && !sky_is(int(SkyIs::Night))) return "only at night";  // ([U-602] the same sky test as the conditions)
+    if ((d.needs & kNeedBush) && !(Grid::in_bounds(cx, cy) && grid.at(cx, cy).bush() == Bush::Alive)) return "only inside a bush";  // [U-614]
     if ((d.needs & kNeedDay) && !sky_is(int(SkyIs::Day))) return "only by day";
     if (d.needs & kNeedFire) {
         const bool fire = std::ranges::any_of(glows, [&](const TimedLight& g) { return dist2(g.l.x, g.l.y, u.ux(), u.uy()) <= std::int64_t(range) * range; }) ||
@@ -641,6 +646,7 @@ void World::recompute_stats(Unit& u) {
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
     for (std::int16_t it : u.items)
         if (it >= 0) {
+            if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
             add_item(s, kItems[std::size_t(it)]);
             item_pct_bonuses(pcts, kItems[std::size_t(it)]);
             if (kItems[std::size_t(it)].ghost) u.collide &= std::uint8_t(~kCollUnit);  // [U-367]
@@ -671,6 +677,12 @@ void World::recompute_stats(Unit& u) {
     apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
     dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
     lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
+    if (u.form_on)  // [U-614] the second form's stats (flat here, % in step 3)
+        for (const SkillDef::Learned& l : d.form_stats)
+            if (l.key != StatKey::Count) {
+                if (l.pct) pcts[std::size_t(l.key)] += l.base;
+                else add_stat(s, l.key, l.base);
+            }
     for (const Unit::TimedStat& t : u.tstats)  // [U-614] debuffs, shred, stolen stats: flat here, % in step 3
         if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
         else add_stat(s, t.key, t.value * t.stacks);
@@ -685,11 +697,17 @@ void World::recompute_stats(Unit& u) {
     if (u.lotus_until > now_ms) s.cast_speed += kLotusCastSpeed * std::max(0, 10'000 + s.buff_power) / 10'000;  // [X-46][U-114] ([U-484] buff power)
     if (u.tmp_size_until > now_ms) s.model_size += u.tmp_size;     // [U-129]
     s.model_size += d.model_size + u.practice_model;               // [U-510][U-517]
+    if (u.form_on) s.model_size += d.form_size;                    // [U-614]
     if (u.transform_until > now_ms) {  // [U-456] the form: + attack %, + healing received % [U-481] (every source)
         s.attack.bonus += s.attack.base * u.transform_attack_pct / 100;
         s.heal_amp += u.transform_heal_pct * 100;
     }
-    u.attack_range = d.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
+    {  // [U-614] the autoattack mode's range: + flat, + %
+        const AutoAttackDef& am = auto_def(u);
+        const std::int32_t emp = u.emp_hits && u.emp_def ? u.emp_def->empower_range : 0;  // and the empowered autoattacks' reach
+        u.attack_range = std::max(0, d.attack_range + am.range_add + emp) * (100 + am.range_pct) / 100;
+    }
+    u.attack_range = u.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
         u.attack_range = 420 * sky_boost(d.element, sky).auto_range_pct / 100;
@@ -755,7 +773,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.face = dir_of(team == Team::FireNation ? 1 : -1, team == Team::FireNation ? -1 : 1);
     recompute_stats(u);
     u.hp = u.stats.health.total();
-    u.res = u.stats.resource == ResourceKind::Rage ? 0 : u.res_max;  // [U-268] rage starts empty
+    u.res = u.stats.resource == ResourceKind::Rage || d.own.on() ? 0 : u.res_max;  // [U-268] rage starts empty ([U-614] an own bar too)
     // count champions per team → bot lane: 0 top, 1 mid, 2 bot, 2 bot (duo), 0 top …
     int n = 0;
     for (const Unit& o : units) n += o.kind == UnitKind::Champion && o.team == team;
@@ -777,6 +795,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     switch (c.kind) {
         case CmdKind::Buy: shop_step(u, [&] { buy(u, c.item); }); return;
         case CmdKind::UndoShop: undo_shop(u); return;  // [U-619]
+        case CmdKind::UpgradeSkill: upgrade_skill(u, c.slot); return;  // [U-614]
         case CmdKind::Buyback: dota_buyback(u); return;  // [U-478]
         case CmdKind::Glyph: dota_glyph(u); return;
         case CmdKind::Talent: dota_talent(u, c.slot / 2, c.slot % 2); return;
@@ -1055,6 +1074,7 @@ void World::step() {
     step_units();
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
+    step_kit();         // [U-614]
     separate_minions();  // [U-299]
     lap(3);
     step_storms();

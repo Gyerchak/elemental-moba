@@ -126,7 +126,8 @@ struct Allowed {
         case StatusKind::Hex: return Mech::Hex;
         case StatusKind::Break: return Mech::Break;
         case StatusKind::DebuffImmune: return Mech::DebuffImmunity;
-        case StatusKind::Invisible: return Mech::Invisibility;
+        // ([U-614] the status Invisible from skills is core, like Unsensed / Revealed: Mech::Invisibility is the Dota-like
+        //  feature around it — its items and their actives)
         default: return Mech::Count;
     }
 }

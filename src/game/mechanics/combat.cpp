@@ -122,6 +122,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
     if (dst.is_structure() && !vulnerable(dst)) return;
     if (zone_protects(src, dst)) return;  // [U-614]
+    if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
@@ -188,6 +189,7 @@ std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {
     if (!dst.alive || hund <= 0) return;
+    if (dst.st.has(StatusKind::Invulnerable)) return;  // [U-614] no damage of any type (burns too)
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
     if (dst.st.has(StatusKind::Sleep) && dmg_tag_.from != DmgFrom::Burn) {
         hund = std::int32_t(std::int64_t(hund) * (100 + dst.st.value(StatusKind::Sleep)) / 100);
@@ -251,6 +253,9 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
+    if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
+        for (Echo& ec : echoes_)
+            if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
     lol_after_damage(src, dst, hund, is_auto);  // [U-416][U-473] vamp + grievous wounds (lol.cpp)
     if (dst.kind == UnitKind::Champion && dst.hp > 0) passive_proc(dst, src, 4);  // [U-416] low-HP passives
     // [U-268] rage fills by fighting
@@ -306,6 +311,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     if (hund > 0)  // (a hit fully eaten by a shield shows no number)
         hits.push_back({src ? src->id : 0, dst.id, std::max(1, hund / 100), now_ms, std::uint8_t(is_auto), std::uint8_t(sub),
                     std::uint8_t(hit_flags_ | (physical ? kHitPhysical : 0) | (tag.from == DmgFrom::Burn ? kHitDot : 0))});
+    if (dst.hp <= 0 && dst.st.has(StatusKind::Undying)) dst.hp = 1;  // [U-614] it cannot fall below 1 HP while it lasts
     if (dst.hp > 0) return;
     // [U-81] Spiritual Water Flask: immortal while drinking → 3 s "dead", then 5 × 5 % heals
     if (dst.flask_until > now_ms) {
@@ -385,7 +391,8 @@ void World::update_attack(Unit& u) {
 // autoattack speed with wall_pct % of the autoattack, by the element rules of walls (wall_effect_pct).
 void World::update_attack_wall(Unit& u) {
     const int cx = u.order.x / kCellUnits, cy = u.order.y / kCellUnits;
-    if (u.kind != UnitKind::Champion || !Grid::in_bounds(cx, cy) || grid.at(cx, cy).wall() == Wall::None) {
+    const bool bush = Grid::in_bounds(cx, cy) && grid.at(cx, cy).wall() == Wall::None && grid.at(cx, cy).bush() == Bush::Alive && auto_def(u).hits_bushes;  // [U-614]
+    if (u.kind != UnitKind::Champion || !Grid::in_bounds(cx, cy) || (grid.at(cx, cy).wall() == Wall::None && !bush)) {
         u.order = {};
         u.windup_end_ms = 0;
         return;
@@ -411,6 +418,11 @@ void World::update_attack_wall(Unit& u) {
     if (now_ms < u.windup_end_ms) return;
     u.windup_end_ms = 0;
     u.attack_ready_ms = now_ms + period * 70 / 100;
+    if (bush) {  // [U-614] the hit cuts the bush (and the ones touching it)
+        cut_bushes(wx, wy, kCellUnits);
+        u.order = {};
+        return;
+    }
     const SubElement sub = elemental ? champions()[std::size_t(u.champ)].sub : SubElement::Physical;
     const std::int64_t dmg = std::int64_t(u.stats.attack.total()) / 100 * a.wall_pct / 100 * wall_effect_pct(grid.at(cx, cy).wall(), sub) / 100;
     damage_wall(cx, cy, std::int32_t(std::max<std::int64_t>(1, dmg)), dir_of(std::int64_t(wx) - u.ux(), std::int64_t(wy) - u.uy()));
@@ -438,48 +450,34 @@ void World::fire_auto(Unit& u, Unit& target) {
         keystone_used(u, dmg * 30 / 100, t);
         dmg = dmg * 130 / 100;
     }
+    const AutoAttackDef& a = auto_def(u);  // [U-614] the autoattack mode in use (kit.cpp)
     SubElement sub = SubElement::Physical;
     if (elemental) {
-        sub = champions()[std::size_t(u.champ)].sub;
+        sub = a.sub != 255 ? SubElement(a.sub) : champions()[std::size_t(u.champ)].sub;  // ([U-614] the mode's own element)
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
         if (const HeatLevel* hl = heat_of(champions()[std::size_t(u.champ)].auto_heat)) dmg = dmg * hl->dmg_pct / 100;  // [U-534]
-    } else if (u.magic_until > now_ms) {  // [U-264] a non-bender in a magic stance: the auto becomes magic
-        sub = SubElement(u.magic_sub);
+    } else if (a.sub != 255 || u.magic_until > now_ms) {  // [U-264] a non-bender in a magic stance ([U-614] or a mode with an element)
+        sub = SubElement(a.sub != 255 ? a.sub : u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
     }
-    const bool crit = roll_crit(u, dmg, nullptr, false) | (roll_very(u, dmg) > 10'000);  // [U-463][U-588] (chances.cpp)
-    const bool ranged = u.stats.range == Range::Ranged || u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ||
-                        (u.kind == UnitKind::Minion && u.mtype != MinionType::Melee && u.mtype != MinionType::Super);
-    const bool projectile = ranged && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
-    if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        if (auto_evaded(u, *t, sub, ranged)) return;  // [U-476][U-588] evasion (chances.cpp)
-        hit_flags_ = crit ? kHitCrit : 0;
-        deal_damage(&u, *t, dmg, sub, sub == SubElement::Physical, true);
-        hit_flags_ = 0;
-        auto_extras(u, *t, dmg, sub, sub == SubElement::Physical);
-        if (u.kind == UnitKind::Champion && has_passive(u, PassiveId::Frostbite))
-            apply_cc(u.stats, u.id, *t, StatusKind::Slow, 1'000, 15);
-        return;
+    if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
+    const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
+    if (emp) dmg = dmg * (100 + emp->empower_pct) / 100;
+    const bool crit_roll = roll_crit(u, dmg, nullptr, false);  // [U-463][U-588] (chances.cpp): both rolls always
+    const bool crit = roll_very(u, dmg) > 10'000 || crit_roll;
+    if (emp) {
+        dmg += emp->empower_dmg;
+        if (emp->empower_cc && emp->cc != StatusKind::Count) next_auto_cc_ = {emp->cc, emp->cc_ms, emp->cc_val};
+        if (--u.emp_hits == 0) u.emp_def = nullptr, recompute_stats(u);  // (its range bonus ends)
     }
-    Effect e;
-    e.kind = u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ? FxKind::TowerShot : FxKind::Auto;
-    e.team = u.team;
-    e.owner = u.id;
-    e.target = t->id;
-    e.sub = sub;
-    if (elemental && u.kind == UnitKind::Champion) e.heat = champions()[std::size_t(u.champ)].auto_heat;  // [U-534] its colour
-    e.flow = sub != SubElement::Physical ? flow_of(sub) : Flow::Plain;
-    e.x = u.x;
-    e.y = u.y;
-    e.radius = e.kind == FxKind::TowerShot ? 26 : 14;
-    e.damage = dmg;
-    e.crit = crit;
-    e.physical = sub == SubElement::Physical;
-    e.end_ms = now_ms + 3'000;
-    e.src = u.stats;
-    e.length = e.kind == FxKind::TowerShot ? 1'400 : 1'800;  // speed units/s
-    if (fire_family(sub)) e.light = 96;
-    spawn_fx(e);
+    // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
+    const std::int32_t each = dmg * a.hit_pct / 100;
+    release_auto(u, *t, each, sub, crit);
+    for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
+    if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
+        if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
+        if (--u.auto_ammo <= 0) set_auto_mode(u, (u.auto_mode + 1) % std::max<int>(1, champions()[std::size_t(u.champ)].modes));
+    }
 }
 
 // [U-217] the special shapes of an autoattack, after the main hit: splash around the target, a line behind it,
@@ -487,7 +485,12 @@ void World::fire_auto(Unit& u, Unit& target) {
 void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (u.kind != UnitKind::Champion || !u.alive || now_ms < u.proc_ready_ms || u.st.has(StatusKind::Break)) return;  // [U-476]
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
-    if (!p || p->proc != trigger) return;
+    if (!p) return;
+    if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
+        if (!count_hit(u, target, trigger)) return;
+    } else if (p->proc != trigger) {
+        return;
+    }
     if (trigger == 4 && u.hp * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
     u.proc_ready_ms = now_ms + p->proc_cd_ms;  // first: the hits below can never trigger it again
     std::int64_t dealt = 0;
@@ -597,6 +600,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
     for (const Unit::TimedStat& t : dead.tstats)  // [U-614] (champions: recompute_stats when they come back)
         if (dead.kind != UnitKind::Champion) add_stat(dead.stats, t.key, -t.applied);
     dead.tstats.clear();
+    if (dead.form_on) set_form(dead, false);  // [U-614] back to the normal form
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
     dead.burn_acc = 0;
     dead.windup_end_ms = 0;
@@ -607,6 +611,8 @@ void World::on_kill(Unit* killer, Unit& dead) {
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
     Team kt = k ? k->team : (dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
+    if (k && k->kind == UnitKind::Champion && dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < k->skill.size() && k->skill[dmg_tag_.slot])
+        k->coins += k->skill[dmg_tag_.slot]->coins_on_kill;  // [U-614] a kill by this skill gives more of the own currency
     auto champs_near = [&](Team t, std::int32_t x, std::int32_t y, std::int64_t r) {
         std::vector<Unit*> out;
         for (Unit& o : units)
@@ -667,8 +673,12 @@ void World::on_kill(Unit* killer, Unit& dead) {
                     if (std::ranges::find(share, x) == share.end()) share.push_back(x);
                 if (k && k->kind == UnitKind::Champion && std::ranges::find(share, k) == share.end()) share.push_back(k);
                 const std::int64_t each = rules::champion_kill_xp(dead.level) / std::int64_t(std::max<std::size_t>(1, share.size()));
-                for (Unit* x : share) reward(*x, dead, 0, each);
+                for (Unit* x : share) reward(*x, dead, 0, kept_xp(*x, each, rules::champion_kill_xp(dead.level)));  // ([U-614] less sharing loss)
             }
+            for (Unit* x : helpers) gain_charge(*x, 8), own_gain(*x, champions()[std::size_t(x->champ)].own.per_takedown);  // [U-614] charges, the own bar,
+            if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8), own_gain(*k, champions()[std::size_t(k->champ)].own.per_takedown);
+            for (Unit* x : helpers) x->coins += champions()[std::size_t(x->champ)].coin_takedown;  // … the own currency by takedowns
+            if (k && k->kind == UnitKind::Champion) k->coins += champions()[std::size_t(k->champ)].coin_takedown;
             if (k && k->kind == UnitKind::Champion) {
                 ++k->kills;
                 reward(*k, dead, bounty, 0);
@@ -723,9 +733,11 @@ void World::on_kill(Unit* killer, Unit& dead) {
             }
             const auto near = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);  // [U-195] XP range 1 000
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
-            for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, share);  // gold: last hit only
+            for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4));  // gold: last hit only ([U-614] XP kept)
             if (k && k->kind == UnitKind::Champion) {
                 ++k->cs;
+                gain_charge(*k, 16);  // [U-614] charges, the own currency by last hits
+                k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
                 if (std::ranges::find(near, k) == near.end()) reward(*k, dead, kGold[t], 0);
             }
             dead.respawn_ms = now_ms + 600;  // corpse time
@@ -752,7 +764,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             for (Unit* c : near)
                 reward(*c, dead, c == kc || !kc ? gold : gold / 2,
                        c == kc ? rules::jungle_killer_xp(xp, n) : kc ? rules::jungle_helper_xp(xp, n) : xp / std::max(1, n));
-            if (k && k->kind == UnitKind::Champion) ++k->cs;
+            if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16), k->coins += champions()[std::size_t(k->champ)].coin_last_hit;  // ([U-614] charges, coins)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
             dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000);
             ++dead.deaths;  // [U-365] the next one grows

@@ -23,6 +23,13 @@ enum class ModKind : std::uint8_t {
     SourceIce,      // [U-293] waterbender: water from sources comes as ice
     StatUp,         // [U-614] a timed stat change up (value = StatKey)
     StatDown,       // [U-614] … down (debuff, shred, stolen)
+    AutoMode,       // [U-614] coreB: the autoattack mode in use (value = 1 … 4)
+    Ammo,           // [U-614] coreB: shots left in this autoattack mode
+    HitCount,       // [U-614] coreB: hits counted for a passive (value = count)
+    Empowered,      // [U-614] coreB: empowered autoattacks left (value)
+    SkillEmpowered, // [U-614] coreB: my next skills are empowered (value = how many)
+    Overheated,     // [U-614] coreB: the own bar overheated (silenced, stronger autoattacks)
+    DangerZone,     // [U-614] coreB: the own bar is in its danger zone (value = + % skill damage)
     Count
 };
 

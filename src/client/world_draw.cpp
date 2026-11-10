@@ -36,6 +36,13 @@ constexpr StatusAura kAuras[] = {
     {StatusKind::Mark, AuraStyle::Sign, {255, 200, 60, 240}},          // [U-622]
     {StatusKind::SpellShield, AuraStyle::Shell, {180, 140, 255, 200}}, // [U-614]
     {StatusKind::DamageReduction, AuraStyle::Orbit, {170, 190, 210, 220}},
+    {StatusKind::Invulnerable, AuraStyle::Shell, {255,235,150,210}},  // [U-614] coreB
+    {StatusKind::Undying, AuraStyle::Ring, {235,60,50,230}},  // [U-614] coreB
+    {StatusKind::Frenzy, AuraStyle::Ring, {255,80,40,230}},  // [U-614] coreB
+    {StatusKind::Unsensed, AuraStyle::Orbit, {150,160,190,180}},  // [U-614] coreB
+    {StatusKind::Revealed, AuraStyle::Sign, {255,240,120,220}},  // [U-614] coreB
+    {StatusKind::Guard, AuraStyle::Shell, {160,190,255,190}},  // [U-614] coreB
+    {StatusKind::Reflect, AuraStyle::Shell, {255,160,235,180}},  // [U-614] coreB
 };
 
 // [U-223] damage text colour: physical orange, every element its own colour, sweet spot magenta [U-222]
@@ -549,6 +556,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
             am.attacked = std::max(am.attacked, h.born);
         }
     std::vector<std::function<void()>> deferred;  // [U-389]
+    std::int32_t iso_range = 0;  // [U-614] I have a skill with an "isolated" condition row: lonely enemies get a mark
+    for (int sl = 1; sl < kSkillSlots; ++sl)
+        if (const SkillDef* sd = skill_of(net, sl))
+            for (const SkillDef::Cond& c : sd->conds)
+                if (CondIf(c.what) == CondIf::Isolated && !c.negate) iso_range = std::max<std::int32_t>(iso_range, c.value > 0 ? c.value : 400);
+    const DrawUnit* me_du = me_unit();
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
         if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
@@ -642,6 +655,9 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 const std::string& skin = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
                 if (!skin.empty()) sheet = sprites_.get_dir("champions/" + Resources::champion_id(u.champ) + "/skins/" + skin + "/model");
             }
+            if (!sheet && (u.anim_flags & 1) && u.champ >= 0 && u.champ < int(champions().size()) && !champions()[std::size_t(u.champ)].form_look.empty())
+                for (std::size_t c = 0; c < champions().size() && !sheet; ++c)  // [U-614] the second form looks like another champion
+                    if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) sheet = sprites_.get(Resources::champion_id(int(c)));
             if (!sheet) {  // [U-541] the buildings have a look for each nation
                 const std::string mid = model_id(u);
                 if (kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus) sheet = sprites_.get(mid + (u.team == 1 ? "_earth" : "_fire"));
@@ -851,6 +867,23 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             break;
                     }
                 }
+                if (u.anim_flags & 8) {  // [U-614] empowered autoattacks wait: a pulsing glow in the striking hand
+                    const float hx = du.x + float(u.fx) / kOne * (rb + 6), hy = du.y + float(u.fy) / kOne * (rb + 6);
+                    const float pr = (5 + 2 * std::sin(float(now_s) * 9)) * z;
+                    fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr + 3 * z, {255, 190, 70, 90}, 10);
+                    fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr, {255, 235, 150, 230}, 10);
+                }
+                if (iso_range && me_du && u.team != me_du->u.team && UnitKind(u.kind) == UnitKind::Champion &&  // [U-614] isolated: a violet ring
+                    std::ranges::none_of(draw_, [&](const DrawUnit& o) {
+                        return o.u.id != u.id && o.u.alive && o.u.team == u.team && UnitKind(o.u.kind) != UnitKind::Turret && UnitKind(o.u.kind) != UnitKind::Inhibitor && UnitKind(o.u.kind) != UnitKind::Nexus &&
+                               (o.x - du.x) * (o.x - du.x) + (o.y - du.y) * (o.y - du.y) <= float(iso_range) * float(iso_range);
+                    }))
+                    ground_ring(r_, view_, du.x, du.y, rb + 14, {190, 90, 255, 230}, 24);
+                if (u.anim_flags & 16)  // [U-614] the next skill is empowered: a golden ring that turns at the feet
+                    for (int k = 0; k < 6; ++k) {
+                        const float an = float(now_s * 1.6) + float(k) * 1.047f;
+                        ground_fill(r_, view_, du.x + std::cos(an) * (rb + 9), du.y + std::sin(an) * (rb + 9), 4, {255, 190, 60, 200}, 8);
+                    }
                 if (has_status(u, StatusKind::Airborne))  // dust where it was thrown up
                     ground_fill(r_, view_, du.x, du.y, rb + 10, {150, 130, 100, 70}, 18);
                 // [U-399] an earthbender lifts the rock out of the ground first: it rises in front during the cast

@@ -336,6 +336,36 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count && allows(l.key))  // ([U-591])
                 L.push_back(trf("While learned: {} {:.1f}%", kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
+        if (d->proc_every > 1)  // [U-614] coreB
+            L.push_back(trf("Works on every {}. hit{}", d->proc_every, d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string()));
+        if (d->empower_hits)
+            L.push_back(trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
+                            d->empower_range ? " " + trf("(+{} range)", d->empower_range) : std::string()));
+        if (d->aa_reset) L.push_back(tr("An autoattack comes right after it"));
+        if (d->charges && d->charge_on) {
+            static constexpr const char* kOn[] = {"your autoattack hits", "it hits", "any of your skills hits", "a takedown", "a last hit"};
+            std::string on;
+            for (int b = 0; b < 5; ++b)
+                if ((d->charge_on >> b) & 1) on += (on.empty() ? "" : ", ") + tr(kOn[b]);
+            L.push_back(trf("A charge comes back when: {}", on));
+        }
+        if (d->charge_up_ms)
+            L.push_back(trf("Hold to charge up to {} s: range up to {}%, damage up to {}%{}", sec1(d->charge_up_ms), d->charge_range_pct, d->charge_dmg_pct,
+                            d->charge_cc_full ? " " + tr("(its effect only when full)") : std::string()));
+        if (d->upgrade_max)  // [U-614]
+            L.push_back(trf("Shop upgrades: {}/{} ({} coins each: +{}% damage, -{}% cooldown)", me.upgrades[i], d->upgrade_max, d->upgrade_cost, d->upgrade_pct, d->upgrade_cd_pct));
+        if (d->coins_on_kill) L.push_back(trf("A kill by it gives {} more coins", d->coins_on_kill));
+        if (d->gold_give) L.push_back(trf(d->gold_own ? "Gives {} of your gold to every ally it reaches" : "Gives {} gold for every champion it reaches", d->gold_give));
+        if (d->xp_on_hit) L.push_back(trf("+{} XP for every enemy champion it hits", d->xp_on_hit));
+        if (d->echo_pct)
+            L.push_back(trf("Marks for {} s: then {}% of your damage to it in that time hits again{}", sec1(d->echo_ms), d->echo_pct, d->echo_pop ? " " + tr("(or when cast again)") : std::string()));
+        if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", d->true_sight, sec1(d->true_sight_ms)));
+        if (d->reveal_ms) L.push_back(trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
+        if (d->empower_skills)
+            L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, d->empower_skill_pct, d->empower_skill_size));
+        if (d->auto_mode)
+            L.push_back((d->auto_mode == 1 ? tr("Switches to the next autoattack mode") : trf("Switches the autoattacks to mode {}", d->auto_mode - 1)) +
+                        (d->auto_mode_ms > 0 ? " " + trf("for {} s", sec1(d->auto_mode_ms)) : std::string()));
         if (d->cd_reset_if > 0 && d->cd_reset_if <= 6 && d->cd_reset_if != 5) {  // [U-621] ([U-602] 5 is a condition row now)
             static constexpr const char* kWhen[] = {"", "it hits an enemy", "it hits a champion", "it kills", "it kills a champion",
                                                     "", "a champion it hit dies within {:.1f} s"};
@@ -593,6 +623,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 ring_arc(r_, sx + 41, sy + 40, 9, 1.f - float(me.charge_left_ms[i]) / float(me.charge_total_ms[i]), {140, 230, 255, 255}, 2);
             const std::string cs = std::format("{}", me.charges[i]);
             text(r_, sx + 41 - text_w(cs) / 2, sy + 36, cs, me.charges[i] > 0 ? Rgba{140, 230, 255} : Rgba{150, 150, 150});
+            if (me.charges[i] == 0 && me.charge_total_ms[i] == 0) fill_rect(r_, sx, sy, 50, 50, {0, 0, 0, 150});  // [U-614] waits for a charge by a hit / takedown
         }
         if (d && me.s_cost[i] > 0 && me.res < me.s_cost[i] * 100 && cd.resource != ResourceKind::Rage)  // no resource
             fill_rect(r_, sx, sy, 50, 50, cd.resource == ResourceKind::Fuel ? Rgba{140, 30, 30, 90} : Rgba{20, 40, 140, 90});  // fuel: HP pays

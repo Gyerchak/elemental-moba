@@ -248,8 +248,9 @@ void Server::send_snapshot(Player& p) {
         n.cast_stage = 0;
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
-        n.anim_flags = std::uint8_t((u.transform_until > W.now_ms ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
-                                    (u.st.has(StatusKind::Haste) ? 4 : 0));
+        n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
+                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? 8 : 0) |  // [U-614] 8 = empowered autoattacks,
+                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills
         us.push_back(n);
     }
     // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
@@ -585,6 +586,7 @@ void Server::send_snapshot(Player& p) {
             m.charges[i] = cd && cd->charges ? std::uint8_t(cd->charges - a.charges_used) : 255;
             m.charge_total_ms[i] = cd ? cd->charge_ms : 0;
             m.charge_left_ms[i] = cd && cd->charges && a.charges_used > 0 ? std::int32_t(std::max<std::int64_t>(0, a.charge_next_ms - W.now_ms)) : 0;
+            if (cd && cd->charges && cd->charge_ms == 0 && a.charges_used >= cd->charges) m.cd_left_ms[i] = 0, m.charge_left_ms[i] = 0;  // [U-614] it waits for charge_on, not for time
         }
         if (me->skill[std::size_t(i)]) {
             const ResolvedAbility ra = W.resolved(*me, Slot(i));
@@ -640,6 +642,20 @@ void Server::send_snapshot(Player& p) {
     extra(ModKind::MagicStance, me->magic_until, me->magic_sub);
     if (me->source_ice) extra(ModKind::SourceIce, W.now_ms + 1'000'000);
     for (const Unit::TimedStat& t : me->tstats) extra(t.value > 0 ? ModKind::StatUp : ModKind::StatDown, t.until, int(t.key));  // [U-614]
+    if (me->champ >= 0 && champions()[std::size_t(me->champ)].modes > 1)  // [U-614] the autoattack mode, its ammo
+        extra(ModKind::AutoMode, me->auto_mode_until ? me->auto_mode_until : W.now_ms + 1'000'000, me->auto_mode + 1);
+    if (const AutoAttackDef& am = W.auto_def(*me); am.ammo > 0) extra(ModKind::Ammo, W.now_ms + 1'000'000, me->auto_ammo < 0 ? am.ammo : me->auto_ammo);
+    if (const SkillDef* pp = me->skill[std::size_t(Slot::P)]; pp && pp->proc_every > 1 && me->hit_count > 0)
+        extra(ModKind::HitCount, pp->proc_window_ms > 0 ? me->hit_count_ms + pp->proc_window_ms : W.now_ms + 1'000'000, me->hit_count);
+    if (me->emp_hits) extra(ModKind::Empowered, me->emp_until, me->emp_hits);
+    if (me->esk_n) extra(ModKind::SkillEmpowered, me->esk_until, me->esk_n);
+    extra(ModKind::Overheated, me->overheat_until);
+    if (me->champ >= 0)
+        if (const ChampionDef::OwnResource& o = champions()[std::size_t(me->champ)].own;
+            o.high_pct && me->res_max > 0 && me->overheat_until <= W.now_ms && std::int64_t(me->res) * 100 >= std::int64_t(me->res_max) * o.high_from)
+            extra(ModKind::DangerZone, W.now_ms + 1'000'000, o.high_pct);
+    if (me->champ >= 0 && champions()[std::size_t(me->champ)].own.at_full == 1 && me->res_max > 0 && me->res >= me->res_max)
+        extra(ModKind::SkillEmpowered, W.now_ms + 1'000'000, 1);  // a full own bar: the next skill
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
@@ -647,8 +663,12 @@ void Server::send_snapshot(Player& p) {
         m.item_impact[i] = std::int32_t(std::min<std::int64_t>(me->item_impact[std::size_t(i)], 2'000'000'000));
         m.item_cd_ms[i] = std::int32_t(std::max<std::int64_t>(0, me->item_cd_ms[std::size_t(i)] - W.now_ms));
     }
+    m.coins = me->coins;  // [U-614]
+    for (int i = 0; i < kSkillSlots; ++i) m.upgrades[i] = me->upgrades[std::size_t(i)];
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;
+    if (const SkillDef* cd = me->casting && me->charge_from_ms > 0 ? me->skill[me->cast.slot] : nullptr; cd && cd->charge_up_ms > 0)
+        m.cast_total_ms = cd->charge_up_ms;  // [U-614] the bar fills while it charges
     m.channel_left_ms = me->channel_end_ms ? std::int32_t(me->channel_end_ms - W.now_ms) : 0;
     m.respawn_ms = me->alive ? 0 : std::int32_t(me->respawn_ms - W.now_ms);
     m.wind_sense_ms = std::int32_t(std::max<std::int64_t>(0, me->wind_sense_until - W.now_ms));

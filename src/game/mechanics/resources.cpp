@@ -43,6 +43,10 @@ void World::regen(Unit& u) {
         u.water = std::int32_t(std::min<std::int64_t>(u.water_max, u.water + per_tick(wr, tick, cfg.tick_hz)));
     }
     // resources
+    if (const ChampionDef::OwnResource& o = champions()[std::size_t(u.champ)].own; o.on()) {  // [U-614] its own rules: no regeneration, a decay
+        if (o.decay > 0 && now_ms - u.own_gain_ms >= o.decay_ms) u.res = std::int32_t(std::max<std::int64_t>(0, u.res - per_tick(o.decay, tick, cfg.tick_hz)));
+        return;
+    }
     std::int64_t r = u.res_regen;
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms) r = r * (100 + lol_buff(&u, kWisdomRegenPct - 100)) / 100;  // [U-366][U-484]
     switch (u.stats.resource) {

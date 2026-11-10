@@ -83,6 +83,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::MeOnGround: when = tr("you stand on your marked ground"); break;
         case CondIf::OverGround: when = tr("it goes over your marked ground"); break;
         case CondIf::InField: when = tr("the target is inside your field"); break;
+        case CondIf::Alone: when = tr("the skill reaches only this one enemy"); break;  // [U-614]
         default: return {};
     }
     const int a = c.amount;
@@ -185,6 +186,18 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
     L.push_back(std::format("{}: {}{}", tr("Autoattack"), c.range == Range::Ranged ? tr("ranged") : tr("melee"),
                             c.range == Range::Ranged && c.auto_projectile ? std::format(", {}", tr("projectile")) : ""));
     if (c.autos.move_while_attacking) L.push_back(tr("attacks while moving"));
+    for (int m = 0; m < std::max<int>(1, c.modes); ++m) {  // [U-614] coreB: every autoattack mode
+        const AutoAttackDef& a = m == 0 ? c.autos : c.auto_modes[std::size_t(m - 1)];
+        std::string t;
+        if (a.hits > 1 || a.hit_pct != 100) t += std::format(" {} × {}%", a.hits, a.hit_pct);
+        if (a.sub != 255) t += std::format(" {}", tr(element_name(base_element(SubElement(a.sub)))));
+        if (a.sub2 != 255 && a.sub2_pct > 0) t += std::format(" + {}% {}", a.sub2_pct, tr(element_name(base_element(SubElement(a.sub2)))));
+        if (a.pellets) t += std::format(" {} {}", a.pellets, tr("pellets"));
+        if (a.land_ms) t += std::format(" {} {:.1f} s", tr("lands after"), a.land_ms / 1000.0);
+        if (a.range_add || a.range_pct) t += std::format(" {} {:+} / {:+}%", tr("range"), a.range_add, a.range_pct);
+        if (a.ammo) t += std::format(" {} {}", tr("ammo"), a.ammo);
+        if (!t.empty() || c.modes > 1) L.push_back(c.modes > 1 ? std::format("{} {} {}:{}", tr("Autoattack"), tr("mode"), m + 1, t) : tr("Autoattack") + ":" + t);
+    }
     L.push_back(std::format("{}: {}   {}: {}", tr("Class"), tr(role_name(c.role)), tr("Scales with"), c.mage ? tr("elemental power") : tr("attack")));
     return L;
 }

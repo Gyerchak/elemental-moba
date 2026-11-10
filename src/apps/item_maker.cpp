@@ -229,6 +229,8 @@ private:
         choice("limit", "How many one champion may carry", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
         choice("active", "Use (key)", kActives[std::size_t(d.active)], {kActives, kActives + 5});
         if (d.active != ItemActive::None) number("active_cd_ms", "Use: cooldown (ms)", d.active_cd_ms, 0, 300000, 1001);
+        constexpr const char* kRanges[] = {"Both", "Melee", "Ranged"};  // [U-614]
+        choice("for_range", "Its stats count for", kRanges[std::min<std::size_t>(d.for_range, 2)], {kRanges, kRanges + 3});
         const float half = w / 2;
         if (py > y - 30 && py < y + h) {
             if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Walks through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");

@@ -256,6 +256,9 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
         for (const LocalAnnounce& la : net.announces)
             if (la.a.kind == std::uint8_t(AnnounceKind::Awakened) && la.a.a == net.my_unit)
                 if (const SkillDef* s = awakened_skill(d, Element(std::min<std::uint32_t>(la.a.b, 4)), slot)) return s;
+    if (slot >= int(Slot::Q) && slot <= int(Slot::R) && d.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)  // [U-614] in the second form
+        for (const net::NetUnit& u : net.cur.units)
+            if (u.id == net.my_unit && (u.anim_flags & 1)) return &d.form[std::size_t(slot - int(Slot::Q))];
     switch (Slot(slot)) {
         case Slot::P: return &d.p;
         case Slot::Q: return e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr;
@@ -487,7 +490,7 @@ void GameView::update_controls(NetClient& net, double now_s) {
         const bool combo_steers = cd && std::ranges::any_of(cd->combos, [&](const ChampionDef::Combo& k) {
             return k.skill.control == 1 && std::ranges::find(k.keys, std::uint8_t(sl)) != k.keys.end();
         });
-        if (((d && d->control == 1) || combo_steers) && held(sl)) {
+        if (((d && (d->control == 1 || d->charge_up_ms > 0)) || combo_steers) && held(sl)) {  // ([U-614] a charge-up skill: held = charging)
             net.send_cmd({.kind = CmdKind::Steer, .slot = std::uint8_t(sl), .x = std::int32_t(wx), .y = std::int32_t(wy)});
             steer_sent_ = now_s;
             break;
@@ -1257,9 +1260,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         } else if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
             net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
         } else if (const auto mine = net.roster.find(net.my_unit);  // [U-393] a wall under the cursor + autos that hit walls
-                   mine != net.roster.end() && mine->second.champ >= 0 && champions()[std::size_t(mine->second.champ)].autos.hits_walls &&
-                   wx >= 0 && wy >= 0 && Grid::in_bounds(int(wx) / kCellUnits, int(wy) / kCellUnits) &&
-                   net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).wall() != Wall::None) {
+                   mine != net.roster.end() && mine->second.champ >= 0 && wx >= 0 && wy >= 0 && Grid::in_bounds(int(wx) / kCellUnits, int(wy) / kCellUnits) &&
+                   ((champions()[std::size_t(mine->second.champ)].autos.hits_walls && net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).wall() != Wall::None) ||
+                    (champions()[std::size_t(mine->second.champ)].autos.hits_bushes && net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).bush() == Bush::Alive))) {  // ([U-614] or a bush)
             net.send_cmd({.kind = CmdKind::AttackWall, .x = std::int32_t(wx), .y = std::int32_t(wy)});
         } else {
             net.send_cmd({.kind = CmdKind::Move, .x = std::int32_t(wx), .y = std::int32_t(wy)});
@@ -1732,6 +1735,29 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]
         if (shop_.undo) net.send_cmd({.kind = CmdKind::UndoShop});
         if (hover(ui, shop_x_, shop_y_, sw, sh)) mouse_on_hud_ = true;
+        {   // [U-614] skill upgrades bought with the champion's own currency
+            const auto it = net.roster.find(net.my_unit);
+            const ChampionDef* cd = it != net.roster.end() && it->second.champ >= 0 ? &champions()[std::size_t(it->second.champ)] : nullptr;
+            bool any = false;
+            for (int i = 0; i < kSkillSlots; ++i) any |= skill_of(net, i) && skill_of(net, i)->upgrade_max > 0;
+            if (cd && any) {
+                const float uy = shop_y_ + sh + 4;
+                fill_rect(r_, shop_x_, uy, sw, 30, {20, 20, 30, 230});
+                const std::string cn = cd->coin_name.empty() ? tr("Coins") : std::string(cd->coin_name);
+                text(r_, shop_x_ + 8, uy + 8, std::format("{}: {}", cn, me.coins), {255, 225, 120});
+                float bx = shop_x_ + 180;
+                for (int i = 0; i < kSkillSlots; ++i) {
+                    const SkillDef* d = skill_of(net, i);
+                    if (!d || d->upgrade_max == 0) continue;
+                    const bool full = me.upgrades[i] >= d->upgrade_max, can = !full && me.coins >= d->upgrade_cost && me.can_shop;
+                    const std::string lb = full ? trf("{} upgraded {}/{}", key_of_slot(i), me.upgrades[i], d->upgrade_max)
+                                                : trf("{} upgrade {}/{} ({})", key_of_slot(i), me.upgrades[i], d->upgrade_max, d->upgrade_cost);
+                    if (button(r_, ui, bx, uy + 3, 170, 24, fit_text(lb, 162), can) && can) net.send_cmd({.kind = CmdKind::UpgradeSkill, .slot = std::uint8_t(i)});
+                    bx += 176;
+                }
+                if (hover(ui, shop_x_, uy, sw, 30)) mouse_on_hud_ = true;
+            }
+        }
     }
     // death / end
     if (mu && !mu->alive && net.winner < 0) {

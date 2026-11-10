@@ -504,6 +504,24 @@ void World::grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std
         }
 }
 
+// [U-614] bushes cut by a hit (an autoattack on a bush, a skill with cuts_bushes): gone, they grow back like burned ones
+void World::cut_bushes(std::int32_t x, std::int32_t y, std::int32_t radius) {
+    const int r = radius / kCellUnits + 1, cx0 = x / kCellUnits, cy0 = y / kCellUnits;
+    for (int cy = cy0 - r; cy <= cy0 + r; ++cy)
+        for (int cx = cx0 - r; cx <= cx0 + r; ++cx) {
+            if (!Grid::in_bounds(cx, cy) || dist2(cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2, x, y) > std::int64_t(radius + kCellUnits / 2) * (radius + kCellUnits / 2))
+                continue;
+            Cell c = grid.at(cx, cy);
+            if (c.bush() != Bush::Alive) continue;
+            remember(cell_timers, cx, cy, c.raw(), now_ms + elements::kBushRegrowMs, CellTimerKind::Regrow);
+            c.set_bush(Bush::Burned);
+            c.set_vision_fog(SenseBlock::None);
+            cell_public_ = true;
+            set_cell(cx, cy, c);
+            cell_public_ = false;
+        }
+}
+
 // [U-359] one cell of rock where a thrown rock landed (only on free, walkable ground); a magma rock glows a moment
 void World::drop_rock(std::int32_t x, std::int32_t y, bool magma) {
     if (x < 0 || y < 0) return;  // [U-383] (−31 / 32 would be cell 0)

@@ -116,6 +116,10 @@ void World::start_cast(Unit& u, const Order& o) {
     u.cast = o;
     u.windup_end_ms = 0;
     u.cast_end_ms = now_ms + resolved(u, s).cast_time_ms;
+    if (const SkillDef* d = u.skill[o.slot]; d && d->charge_up_ms > 0) {  // [U-614] charge-up: held until let go (or full)
+        u.charge_from_ms = now_ms;
+        u.cast_end_ms = now_ms + d->charge_up_ms;
+    }
     if (u.cast_end_ms <= now_ms) finish_cast(u);
 }
 
@@ -158,7 +162,7 @@ void World::finish_cast(Unit& u) {
         a.cd_end_ms = a.mc.casts_used >= d.casts ? now_ms + r.cooldown_ms : now_ms + d.recast_ms + r.cooldown_ms;
         if (a.mc.casts_used >= d.casts) a.mc = {};
     } else if (d.charges > 0) {  // [U-433] one charge used; empty → wait for the next charge
-        if (a.charges_used == 0) a.charge_next_ms = now_ms + d.charge_ms;
+        if (a.charges_used == 0) a.charge_next_ms = d.charge_ms > 0 ? now_ms + d.charge_ms : std::numeric_limits<std::int64_t>::max() / 2;  // ([U-614] 0: only by charge_on)
         a.charges_used = std::uint8_t(std::min<int>(a.charges_used + 1, d.charges));
         a.cd_end_ms = a.charges_used < d.charges ? now_ms + d.charge_gap_ms : a.charge_next_ms;
     } else {
@@ -169,7 +173,10 @@ void World::finish_cast(Unit& u) {
     const bool cycle_bonus = u.cycle_ready && d.kind != SkillKind::AvatarState;
     if (cycle_bonus) u.cycle_ready = false;
     u.cycle_boost = cycle_bonus;
+    skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);
+    u.boost_pct = u.boost_size = 0;
+    if (u.kind == UnitKind::Champion) own_gain(u, champions()[std::size_t(u.champ)].own.per_cast);  // [U-614] the own bar fills by casting
     if (d.lock_ms > 0)  // [U-347] the others wait
         for (std::size_t sl = 0; sl < u.ab.size() && sl < u.skill.size(); ++sl)
             if (sl != std::size_t(s) && (d.lock_slots == 0 || (d.lock_slots >> sl) & 1))
@@ -213,6 +220,17 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (st.radius) r.radius = d.radius ? st.radius * r.radius / d.radius : st.radius;
         r.damage = r.damage * st.dmg_pct / 100;
     }
+    if (u.boost_pct || u.boost_size) {  // [U-614] an empowered cast (skill_boost): stronger and bigger
+        r.damage = r.damage * (100 + u.boost_pct) / 100;
+        r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
+    }
+    std::int64_t charged = 1'000;  // [U-614] a charge-up skill: how full (0 … 1 000) — range and damage grow with it
+    if (d.charge_up_ms > 0 && u.charge_from_ms > 0) {
+        charged = std::clamp<std::int64_t>((now_ms - u.charge_from_ms) * 1'000 / d.charge_up_ms, 0, 1'000);
+        r.range = r.range * (100'000 + (d.charge_range_pct - 100) * charged) / 100'000;
+        r.damage = r.damage * (100'000 + (d.charge_dmg_pct - 100) * charged) / 100'000;
+        u.charge_from_ms = 0;
+    }
     // [U-340] source first: a water skill bent from a chosen source starts there, +25 % range
     const bool from_source = water_skill(d) && u.cast.sx >= 0 && u.cast.slot == std::uint8_t(slot) &&
                              water_source_at(u.cast.sx, u.cast.sy) != WaterSource::None && water_sourced(u, d, u.cast.sx, u.cast.sy);
@@ -239,6 +257,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     reveal(u);  // [U-478] casting ends invisibility
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
     if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
+    if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
     if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
         apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
@@ -272,6 +291,22 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (then == CondDo::Copies) copies += std::max(0, c.amount);
         }
     if (dash_to && kind == SkillKind::Dash) tx = dash_x, ty = dash_y;
+    if (d.auto_mode && u.kind == UnitKind::Champion) {  // [U-614] another autoattack mode (for a while, or for good)
+        const int n = std::max<int>(1, champions()[std::size_t(u.champ)].modes);
+        if (d.auto_mode_ms > 0) {
+            if (!u.auto_mode_until) u.auto_mode_back = u.auto_mode;
+            u.auto_mode_until = now_ms + d.auto_mode_ms;
+        } else {
+            u.auto_mode_until = 0;
+        }
+        set_auto_mode(u, d.auto_mode == 1 ? (u.auto_mode + 1) % n : d.auto_mode - 2);
+    }
+    if (d.echo_pop)  // [U-614] cast again: my marks of this skill go off now
+        for (Echo& ec : echoes_)
+            if (ec.src == u.id && ec.def == &d) ec.until = std::min(ec.until, now_ms);
+    if (d.true_sight > 0) u.tsight = d.true_sight, u.tsight_until = now_ms + std::max(500, d.true_sight_ms);  // [U-614] detection
+    if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
+    if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
     // [U-184] aim: at the cursor (normal) or where the champion faces
     if (d.aim == Aim::Facing) {
         const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, ox, oy)));
@@ -280,6 +315,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     const Dir dir = (tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
     if (d.turns_caster) u.face = dir;
+    if (d.self_cc == StatusKind::Guard) u.guard_dir = dir;  // [U-614] the guarded side: where it aims
     const std::int64_t dist = isqrt(dist2(tx, ty, ox, oy));
     // point casts are clamped to range
     std::int32_t px = tx, py = ty;
@@ -339,7 +375,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         e.damage = e.damage * (100 + wb) / 100;
     }
     e.physical = e.sub == SubElement::Physical;
-    e.cc = d.cc;
+    e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;
@@ -541,7 +577,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         case SkillKind::Shield: {
             const std::int32_t sh = lol_given_shield(&u, std::int32_t(r.damage * 100));  // [U-484]
             auto give = [&](Unit& o) {
-                o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);
+                if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally)
+                if (d.gold_give && &o != &u) give_gold(u, o, d);  // [U-614]
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
                 if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
                     apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub);
@@ -723,6 +760,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.transform_heal_pct = std::int16_t(lol_buff(&u, d.buff_heal_pct));
             if (cc_val > 0) haste();
             if (d.size_bonus > 0) u.tmp_size = d.size_bonus, u.tmp_size_until = now_ms + dur_ms;
+            if (u.kind == UnitKind::Champion) {  // [U-614] the second form's skills: for dur_ms, or (0 ms) a switch there and back
+                u.form_until = dur_ms > 0 ? now_ms + dur_ms : 0;
+                set_form(u, dur_ms > 0 || !u.form_on);
+            }
             recompute_stats(u);
             if (d.cc != StatusKind::Count && r.radius > 0)  // [U-472] the form's entrance: crowd control around (e.g. fear minions away)
                 for (Unit& o : units)

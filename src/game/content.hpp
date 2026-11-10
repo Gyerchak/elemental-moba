@@ -42,8 +42,9 @@ inline constexpr HeatLevel kHeat[] = {
 
 // [U-510] what a skill relies on near the caster (SkillDef::needs, all marked ones must be there within needs_range):
 inline constexpr std::uint16_t kNeedEarth = 1, kNeedWater = 2, kNeedMud = 4, kNeedRock = 8, kNeedIce = 16, kNeedLava = 32, kNeedTree = 64,
-                               kNeedNight = 128, kNeedDay = 256, kNeedMetal = 512, kNeedFire = 1024;
-inline constexpr std::string_view kNeedNames[] = {"Earth", "Water", "Mud", "Rock", "Ice", "Lava", "Tree", "Night", "Day", "Metal", "Fire"};
+                               kNeedNight = 128, kNeedDay = 256, kNeedMetal = 512, kNeedFire = 1024,
+                               kNeedBush = 2048;  // [U-614] the caster stands in a bush
+inline constexpr std::string_view kNeedNames[] = {"Earth", "Water", "Mud", "Rock", "Ice", "Lava", "Tree", "Night", "Day", "Metal", "Fire", "Bush"};
 
 // What a skill does in the world. One behaviour = one code path in sim_skills.cpp.
 enum class SkillKind : std::uint8_t {
@@ -376,6 +377,57 @@ struct SkillDef {
     // own crit damage % (0 = the caster's skill_crit_damage)
     std::uint8_t crit = 0;
     std::int16_t crit_pct = 0;
+    // ---- [U-614] attacks / states / resources worker (coreB)
+    std::uint8_t auto_mode = 0;      // casting it switches the autoattack mode: 1 the next one, 2 … 5 = mode 1 … 4 (ChampionDef autos / auto_modes)
+    std::int32_t auto_mode_ms = 0;   // … for this long, then the mode before comes back (0 = it stays)
+    // [U-614] hit counters: the passive (proc) fires on every proc_every-th counted hit (three-hit passives) …
+    std::uint8_t proc_every = 0;     // … 0 / 1 = on every hit of its trigger
+    std::uint8_t proc_counts = 0;    // what counts: 1 autoattack hits, 2 skill hits (bits; 0 = the trigger's own kind)
+    std::int32_t proc_window_ms = 0; // the count starts again after this long without a counted hit (0 = it waits)
+    bool proc_same_target = false;   // only hits on the same unit count (a new target starts again)
+    // [U-614] the next N autoattacks are empowered (a skill that empowers the next one: 1; with aa_reset it comes at once)
+    std::uint8_t empower_hits = 0;
+    std::int16_t empower_pct = 0;    // + % damage of each empowered autoattack …
+    std::int32_t empower_dmg = 0;    // … + flat damage
+    std::int32_t empower_ms = 0;     // they wait this long (0 = 6 s)
+    std::int16_t empower_range = 0;  // + autoattack range while they wait
+    bool empower_cc = false;         // the empowered autoattacks put this skill's crowd control (cc, cc_ms, cc_val)
+    // [U-614] charges (`charges`) also come back when (bits): 1 my autoattack hits, 2 this skill hits an enemy, 4 any of my
+    // skills hits, 8 a champion takedown, 16 a last hit on a minion / monster. charge_ms 0 = ONLY that way
+    std::uint8_t charge_on = 0;
+    // [U-614] charge-up: the key is HELD up to charge_up_ms (the cast goes when it is let go, or when full); range and damage
+    // grow from the skill's own to charge_range_pct / charge_dmg_pct % of it. While charging the cast's `move` rule holds
+    std::int32_t charge_up_ms = 0;
+    std::int16_t charge_range_pct = 100, charge_dmg_pct = 100;
+    bool charge_cc_full = false;     // its crowd control only when fully charged
+    // [U-614] casting it empowers my next skills (an empowering ultimate): the next empower_skills casts (keys empower_slots,
+    // bit per key like lock_slots; 0 = all the others) within empower_skill_ms (0 = 8 s) deal + empower_skill_pct % damage
+    // and are empower_skill_size % bigger (range, width, radius)
+    std::uint8_t empower_skills = 0;
+    std::int16_t empower_skill_pct = 0, empower_skill_size = 0;
+    std::int32_t empower_skill_ms = 0;
+    std::uint16_t empower_slots = 0;
+    // ([U-614] isolated targets are condition rows: {Isolated / Alone → Damage}, {not Isolated / Alone → Cc None}; the .champ
+    // keys isolated, isolated_pct, isolated_range, isolated_cc still load as those rows)
+    // [U-614] detection: the caster sees invisible enemies within true_sight for true_sight_ms; a hit reveals the unit for reveal_ms
+    std::int16_t true_sight = 0;
+    std::int32_t true_sight_ms = 0, reveal_ms = 0;
+    // [U-614] the champion's own currency (ChampionDef coins): a kill by this skill gives coins_on_kill more; in the shop the skill
+    // can be upgraded up to upgrade_max times for upgrade_cost coins each: + upgrade_pct % damage, − upgrade_cd_pct % cooldown each
+    std::int16_t coins_on_kill = 0, upgrade_cost = 0;
+    std::uint8_t upgrade_max = 0;
+    std::int16_t upgrade_pct = 0, upgrade_cd_pct = 0;
+    // [U-614] gold as a skill effect: every champion it reaches gets gold_give (allies of an ally skill; on enemies: I get it);
+    // gold_own: the gold comes out of my own purse (a gift; nothing when I do not have it). xp_on_hit: XP for every enemy champion hit
+    std::int16_t gold_give = 0;
+    bool gold_own = false;
+    std::int16_t xp_on_hit = 0;
+    // [U-614] repeated damage later: a hit marks the unit; echo_pct % of all the damage I deal to it for echo_ms is dealt again
+    // (as true damage) when the time ends — or at once when this skill is cast again (echo_pop)
+    std::int16_t echo_pct = 0;
+    std::int32_t echo_ms = 0;
+    bool echo_pop = false;
+    bool cuts_bushes = false;        // [U-614] its hitbox cuts the bushes it touches (they grow back later)
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -412,6 +464,7 @@ enum class CondIf : std::uint8_t {
     OverGround,   // the skill goes over my marked ground `value`: in flight it passed it; a cast that lands at a point lands on
                   // it; other casts: the aimed line (range) crosses it
     InField,      // the target is inside one of my Field skills now
+    Alone,        // [U-614] the skill reaches only this one enemy (with the ones it already hit)
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -451,7 +504,7 @@ inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present
 inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
-                                                  "over_ground", "in_field"};
+                                                  "over_ground", "in_field", "alone"};
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size"};
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp"};
@@ -517,6 +570,21 @@ struct AutoAttackDef {
     std::int16_t chain_range = 0, chain_pct = 60;     // … within this range, each jump this % of the last
     bool hits_walls = false;   // [U-393] right click on a wall cell attacks the wall (bent walls, map rocks)
     std::int16_t wall_pct = 100;  // … with this % of the autoattack damage
+    // ---- [U-614] attacks worker (coreB): one autoattack as several hits or one big hit, its element(s), heavy shots, range, ammo
+    std::uint8_t hits = 1;           // one autoattack lands as this many hits …
+    std::int16_t hit_pct = 100;      // … each this % of the autoattack (3 × 35 = split; 1 × 150 = two merged into one)
+    std::int16_t hit_gap_ms = 90;    // time between the split hits
+    std::int16_t period_pct = 100;   // time between autoattacks, % (200 = the time of two: use it for a merged hit)
+    std::uint8_t sub = 255;          // what the autoattack is made of (SubElement; 255 = the champion's usual)
+    std::uint8_t sub2 = 255;         // divided: this second element (255 = none) …
+    std::int16_t sub2_pct = 0;       // … takes this % of every hit
+    std::uint8_t pellets = 0;        // heavy shot: 0 = a normal autoattack; N = N straight projectiles in a fan, each stops on the first enemy
+    std::int16_t spread = 0;         // the fan in degrees
+    std::int16_t land_ms = 0;        // > 0: the shot lands as an area (land_radius) where the target stood, this long after it leaves
+    std::int16_t land_radius = 0;
+    std::int16_t range_add = 0, range_pct = 0;  // autoattack range + flat / + %
+    std::uint8_t ammo = 0;           // shots in this mode (0 = no ammo); empty: the next mode comes, full
+    bool hits_bushes = false;        // right click on a bush attacks it: every hit cuts it (it grows back later)
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].
@@ -602,6 +670,35 @@ struct ChampionDef {
     };
     std::array<Combo, 3> combos{};
     RuleValues rules{};  // [U-590] its own rule values (level 2 of game_rules.hpp): .champ rule.<key> = value
+    // ---- [U-614] attacks / states / resources worker (coreB)
+    std::array<AutoAttackDef, 3> auto_modes{};  // autoattack modes 2 … 4 (mode 1 = autos); a skill (SkillDef auto_mode) or empty ammo switches
+    std::uint8_t modes = 1;                      // how many modes it has (1 = only autos)
+    // its own resource rules for the bar (res / res_max): what fills it (hundredths of a point) and what a full bar does.
+    // Any of them on: the normal regeneration stops (a decay instead) and the bar starts empty
+    struct OwnResource {
+        std::int32_t per_cast = 0, per_auto = 0, per_skill_hit = 0, per_takedown = 0;
+        std::int32_t decay = 0;      // lost per second …
+        std::int32_t decay_ms = 0;   // … after this long without gaining
+        std::uint8_t at_full = 0;    // 0 nothing, 1 the next skill is empowered (it uses the bar up), 2 overheat: silenced full_ms, then empty,
+                                     // 3 the second form (below) for full_ms (the bar empties)
+        std::int16_t full_pct = 0;   // 1: the empowered skill + % damage; 2: autoattacks + % damage while overheated
+        std::int32_t full_ms = 0;
+        std::int16_t high_from = 0;  // from this % of the bar …
+        std::int16_t high_pct = 0;   // … skills deal + % damage (a danger zone, like heat)
+        [[nodiscard]] constexpr bool on() const { return per_cast || per_auto || per_skill_hit || per_takedown || at_full || high_pct; }
+    } own{};
+    // a second form (Transform skills, or a full own bar with at_full 3): its own Q W E R (kind None = the normal one; the
+    // cooldowns of each form are kept apart), stats while in it, a bigger / smaller model, and its look: another champion's
+    // model (empty = its own `form_` animations)
+    std::array<SkillDef, 4> form{};
+    std::array<SkillDef::Learned, 3> form_stats{};
+    std::int32_t form_size = 0;     // + model and hitbox size (100 = 1 %)
+    std::string_view form_look{};
+    // its own currency (upgrades skills in the shop, SkillDef upgrade_…): coins for each last hit / takedown; and XP rules:
+    // + xp_pct % of all XP, xp_keep_pct % of what sharing a kill's XP would take away is kept (100 = always the full XP)
+    std::int16_t coin_last_hit = 0, coin_takedown = 0;
+    std::string_view coin_name{};
+    std::int16_t xp_pct = 0, xp_keep_pct = 0;
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

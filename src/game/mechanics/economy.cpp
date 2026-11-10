@@ -11,6 +11,7 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     if (u.kind != UnitKind::Champion || xp <= 0) return 0;
     const Element el = champions()[std::size_t(u.champ)].element;
     xp = xp * sky_boost(el, sky).xp_pct / 100;  // [U-122] full moon / comet benders level faster
+    xp = xp * (100 + champions()[std::size_t(u.champ)].xp_pct) / 100;  // [U-614] its own XP rule
     u.xp += xp;
     const std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap
     if (lvl > u.level) {
@@ -40,6 +41,24 @@ void World::reward(Unit& c, const Unit& dead, std::int32_t gold, std::int64_t xp
     const std::int64_t got = give_xp(c, xp);
     if (dead.ks_hit_by == c.id && now_ms - dead.ks_hit_ms <= 10'000) c.stat_ks_gold += gold, c.stat_ks_xp += got;  // [U-587] thanks to the keystone
     if (gold > 0 || got > 0) rewards.push_back({c.id, dead.ux(), dead.uy(), gold, std::int32_t(got), now_ms});
+}
+
+// [U-614] the champion's own currency buys skill upgrades in the shop (SkillDef upgrade_…)
+void World::upgrade_skill(Unit& u, std::size_t slot) {
+    if (slot >= u.skill.size() || !u.skill[slot]) return;
+    const SkillDef& d = *u.skill[slot];
+    if (d.upgrade_max == 0) return refuse(u, "this skill has no upgrades");
+    if (!in_shop(u) && u.alive) return refuse(u, "upgrades are bought in the shop");
+    if (u.upgrades[slot] >= d.upgrade_max) return refuse(u, "fully upgraded");
+    if (u.coins < d.upgrade_cost) return refuse(u, "not enough coins");
+    u.coins -= d.upgrade_cost;
+    ++u.upgrades[slot];
+}
+
+// [U-614] how much XP a sharer gets: its share, plus xp_keep_pct % of what the sharing took away
+std::int64_t World::kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const {
+    if (u.kind != UnitKind::Champion || solo <= shared) return shared;
+    return shared + (solo - shared) * std::clamp<int>(champions()[std::size_t(u.champ)].xp_keep_pct, 0, 100) / 100;
 }
 
 void World::level_up(Unit& u, Slot s) {

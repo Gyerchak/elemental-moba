@@ -105,6 +105,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
         L.push_back(m.pct ? std::format("+{:g}% {}", m.value / 100.0, nm) : std::format("{:+g} {}", m.value / 100.0, nm));
     }
     if (d.scepter) L.push_back(tr("Upgrades your ultimate: +30% damage, -20% cooldown, +15% size."));
+    if (d.for_range) L.push_back(tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
     if (d.true_sight) L.push_back(std::format("{} {}", tr("True sight: sees invisible enemies within"), d.true_sight));
     if (d.active == ItemActive::Shadow) L.push_back(tr("Active: invisible for 10 s, +20% speed (attacking or casting ends it). Cooldown 25 s."));
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));

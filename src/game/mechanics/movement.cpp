@@ -429,7 +429,11 @@ void World::step_units() {
             if (turns && (u.cast.x != u.ux() || u.cast.y != u.uy())) turn_towards(u, want);
             const bool facing = !turns || (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne >= kOne / 2;
             if (!facing) u.cast_end_ms += tick_ms;  // [U-74] turn first, then the cast time runs
-            if (!u.st.can_cast() || (d && skill_block_reason(u, *d))) u.casting = false;  // [U-474]
+            if (d && d->charge_up_ms > 0 && u.charge_from_ms > 0) {  // [U-614] charge-up: the aim follows the cursor; letting go casts it
+                if (steering(u, d)) u.cast.x = u.steer_x, u.cast.y = u.steer_y;
+                else if (now_ms - u.charge_from_ms >= 250) u.cast_end_ms = std::min(u.cast_end_ms, now_ms);
+            }
+            if (!u.st.can_cast() || (d && skill_block_reason(u, *d))) u.casting = false, u.charge_from_ms = 0;  // [U-474]
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
         }
@@ -550,6 +554,31 @@ bool World::driven_step(Unit& u) {
         Unit* src = find(u.st.source_of(StatusKind::Taunt));
         if (src && src->alive && !held) {
             u.order = {OrderKind::Attack, src->id};
+            update_attack(u);
+        }
+        return true;
+    }
+    if (u.st.has(StatusKind::Frenzy) && !fleeing && !u.st.has(StatusKind::Charm)) {  // [U-614] frenzy: attack, nothing else
+        const std::int32_t how = u.st.value(StatusKind::Frenzy);  // 1 champions first, 2 the chosen one first
+        Unit* t = how & 2 ? find(u.frenzy_on) : nullptr;
+        if (!t || !t->alive || !targetable(*t) || !visible_to(u.team, *t)) {  // the closest one it sees (within its sight)
+            t = nullptr;
+            std::int64_t best = std::int64_t(u.sight) * u.sight + 1;
+            bool champ = false;
+            for (Unit& o : units) {
+                if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || !vulnerable(o) || !visible_to(u.team, o)) continue;
+                const bool oc = o.kind == UnitKind::Champion;
+                const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy());
+                if (dd > std::int64_t(u.sight) * u.sight || ((how & 1) && champ && !oc)) continue;
+                if (dd < best || ((how & 1) && oc && !champ)) best = dd, t = &o, champ = oc;
+            }
+        }
+        if (!t) {  // nobody to attack: the frenzy is over
+            u.st.remove(StatusKind::Frenzy);
+            return false;
+        }
+        if (!held) {
+            u.order = {OrderKind::Attack, t->id};
             update_attack(u);
         }
         return true;

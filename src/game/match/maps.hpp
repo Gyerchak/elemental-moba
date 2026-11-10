@@ -47,10 +47,11 @@ struct MapRules {
     VisionShape vision_shape = VisionShape::Eyes;  // [U-578]
     RuleValues values;               // [U-590] level 3 of the rule values (game_rules.hpp): "rule.<key>"
     AllowList allow;                 // [U-591] what the map allows / disallows (game_rules.hpp): "allow.<name>"
+    bool skills_hit_structures = true;  // [U-614] off: skills do not hurt turrets, inhibitors, shrines (autoattacks still do)
     bool operator==(const MapRules&) const = default;
 };
-// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "rule.<key>" [U-590], "allow.<name>" [U-591] ← text
-// (the map file and version.txt). false = bad key / value
+// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
+// "rule.<key>" [U-590], "allow.<name>" [U-591] ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
 struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value

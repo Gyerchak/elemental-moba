@@ -117,9 +117,21 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
             return t && std::ranges::any_of(fx, [&](const Effect& f) {
                        return !f.dead && f.kind == FxKind::Field && f.owner == me.id && dist2(f.ux(), f.uy(), t->ux(), t->uy()) <= std::int64_t(f.radius) * f.radius;
                    });
+        case CondIf::Alone: return t && e && effect_targets(*e) <= 1;  // [U-614]
         case CondIf::Count: break;
     }
     return false;
+}
+
+int World::effect_targets(const Effect& e) const {
+    const Shape sh = shape_of(e);
+    const bool is_poly = geo_is_poly(Geo(e.geo));
+    const Poly pl = is_poly ? fx_poly(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, Geo(e.geo), e.def ? e.def->poly.data() : nullptr,
+                                      e.def ? e.def->npoly : 0) : Poly{};
+    return e.nhit + int(std::ranges::count_if(units, [&](const Unit& o) {
+               return o.alive && targetable(o) && o.team != e.team && !already_hit(e, o.id) && !o.is_structure() &&
+                      (is_poly ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)));
+           }));
 }
 
 bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,

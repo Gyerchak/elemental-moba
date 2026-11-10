@@ -61,6 +61,7 @@ void set_kv(Pairs& p, const std::string& k, const std::string& v) {
 
 constexpr std::string_view kSlots = "pwertyqfg";
 constexpr std::string_view kCombos = "123";  // [U-579] the skill combinations: "combo1" … in the file
+constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
 
 std::string draft_text(const Draft& d) {
     std::string t = std::format("# made with the champion maker\nbase = {}\nname = {}\n", d.base, d.name);
@@ -75,6 +76,13 @@ std::string draft_text(const Draft& d) {
         if (auto sk = d.skill.find(s); sk != d.skill.end())
             for (const auto& [k, v] : sk->second)
                 if (!k.starts_with("_")) t += std::format("combo{}.{} = {}\n", s, k, v);
+    }
+    for (std::size_t i = 0; i < kForms.size(); ++i) {  // [U-614]
+        const char s = kForms[i], key = "qwer"[i];
+        if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("form.{} = {}\n", key, c->second);
+        if (auto sk = d.skill.find(s); sk != d.skill.end())
+            for (const auto& [k, v] : sk->second)
+                if (!k.starts_with("_")) t += std::format("form.{}.{} = {}\n", key, k, v);
     }
     for (const auto& [k, v] : d.other) t += std::format("{} = {}\n", k, v);
     return t;
@@ -105,6 +113,9 @@ Draft draft_from_text(const std::string& text) {
         else if (k.size() > 2 && k[1] == '_' && kSlots.find(k[0]) != std::string_view::npos) d.skill[k[0]].push_back({k.substr(1), v});
         else if (k.size() == 6 && k.starts_with("combo") && kCombos.find(k[5]) != std::string_view::npos) d.copy[k[5]] = v;  // [U-579]
         else if (k.size() > 7 && k.starts_with("combo") && kCombos.find(k[5]) != std::string_view::npos && k[6] == '.') d.skill[k[5]].push_back({k.substr(7), v});
+        else if (k.size() == 6 && k.starts_with("form.") && std::string_view("qwer").find(k[5]) != std::string_view::npos) d.copy[kForms[std::string_view("qwer").find(k[5])]] = v;  // [U-614]
+        else if (k.size() > 7 && k.starts_with("form.") && k[6] == '.' && std::string_view("qwer").find(k[5]) != std::string_view::npos)
+            d.skill[kForms[std::string_view("qwer").find(k[5])]].push_back({k.substr(7), v});
         else if (k.starts_with("model.")) d.other.push_back({k, v});
         else d.champ.push_back({k, v});
     }
@@ -140,7 +151,7 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "None"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -276,10 +287,10 @@ const std::vector<Page>& skill_pages() {
             Field{"cc2", "Chain effect", FT::Enum, 0, 0, 0, "When the chain pulls", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},
             SI("cc2_ms", "Chain effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
             SI("cc_groups", "Groups (immunity / spell shield / less damage)", cc_groups, 0, 255, 1,
-               "Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all"),
+               "Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Not sensed: 1 hearing, 2 seismic, 4 heat, 8 wind. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all"),
             Field{"self_cc", "On me when cast", FT::Enum, 0, 0, 0, "A status the caster gets (immunity, spell shield, less damage, haste …)", [](const SkillDef& s) { return int(s.self_cc); }, kCcNames},
             SI("self_cc_ms", "On me lasts (ms)", self_cc_ms, 0, 20000, 100, ""),
-            SI("self_cc_val", "On me strength", self_cc_val, 0, 100, 1, "Haste / less damage %"),
+            SI("self_cc_val", "On me strength", self_cc_val, 0, 100, 1, "Haste / less damage %; Frenzy: 1 champions first, 2 the chosen target first, 3 both"),  // ([U-614])
             Field{"stat1", "Stat change 1", FT::Text, 0, 0, 0, "stat value[%] ms [hit|self|steal] [xN], e.g. defence -8% 4000 hit x4", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[0]); }},
             Field{"stat2", "Stat change 2", FT::Text, 0, 0, 0, "e.g. attack_speed -30% 3000 / attack 15 5000 steal / haste 20 4000 self", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[1]); }},
             Field{"zone", "Zone (Field)", FT::Enum, 0, 0, 0, "Your team inside the field", [](const SkillDef& s) { return int(s.zone); }, {"No", "Cannot be hit from outside", "Takes no damage"}},
@@ -304,7 +315,7 @@ const std::vector<Page>& skill_pages() {
         // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
         {"Conditions", {
             Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
-            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
             Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size %", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
             Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
             Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
@@ -376,6 +387,47 @@ const std::vector<Page>& skill_pages() {
             SI("scepter_dmg_pct", "Scepter: damage %", scepter_dmg_pct, 0, 300, 5, "0 = usual"),
             SI("scepter_cd_pct", "Scepter: cooldown %", scepter_cd_pct, 0, 90, 5, "0 = usual"),
         }},
+        {"Attacks & states", {  // [U-614] attacks / states / resources (coreB)
+            Field{"auto_mode", "Switch the autoattack mode", FT::Enum, 0, 0, 0, "Casting it changes the autoattack mode (the champion's Autoattack modes)", [](const SkillDef& s) { return int(s.auto_mode); },
+                  {"No", "The next mode", "Mode 1", "Mode 2", "Mode 3", "Mode 4"}, {}, false},
+            SI("auto_mode_ms", "Mode lasts (ms)", auto_mode_ms, 0, 60000, 250, "Then the mode before comes back (0 = it stays)"),
+            SI("proc_every", "Passive on every N-th hit", proc_every, 0, 20, 1, "The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 = a three-hit passive"),
+            Field{"proc_counts", "Hits that count", FT::Mask, 0, 0, 0, "Empty = the trigger's own kind", [](const SkillDef& s) { return int(s.proc_counts); }, {"Autoattacks", "Skills"}, {}, false},
+            SI("proc_window_ms", "Count resets after (ms)", proc_window_ms, 0, 20000, 250, "Without a counted hit this long the count starts again (0 = never)"),
+            SB("proc_same_target", "Same target only", proc_same_target, "Hits on another unit start the count again"),
+            SI("empower_hits", "Empowers the next autoattacks", empower_hits, 0, 10, 1, "How many (1 = the next one). With 'Resets the autoattack' it comes at once"),
+            SI("empower_pct", "Empowered: + damage %", empower_pct, 0, 500, 5, ""),
+            SI("empower_dmg", "Empowered: + damage", empower_dmg, 0, 2000, 5, ""),
+            SI("empower_ms", "Empowered: wait (ms)", empower_ms, 0, 30000, 250, "They are lost after this long (0 = 6 s)"),
+            SI("empower_range", "Empowered: + range", empower_range, 0, 800, 10, "More autoattack reach while they wait (a leap)"),
+            SB("empower_cc", "Empowered: put the effect", empower_cc, "The empowered autoattacks put this skill's crowd control"),
+            Field{"charge_on", "A charge comes back when", FT::Mask, 0, 0, 0, "Charges (Numbers page) also come back this way; with no charge time only this way",
+                  [](const SkillDef& s) { return int(s.charge_on); }, {"My autoattack hits", "This skill hits", "Any skill hits", "A takedown", "A last hit"}, {}, false},
+            SI("charge_up_ms", "Charge up: hold up to (ms)", charge_up_ms, 0, 6000, 50, "Hold the key: it grows, letting go casts it (0 = a normal cast)"),
+            SI("charge_range_pct", "Charge up: full range %", charge_range_pct, 10, 500, 5, "Range when fully charged, % of the normal"),
+            SI("charge_dmg_pct", "Charge up: full damage %", charge_dmg_pct, 0, 500, 5, "Damage when fully charged, % of the normal"),
+            SB("charge_cc_full", "Charge up: effect only when full", charge_cc_full, "Its crowd control only when fully charged"),
+            SI("empower_skills", "Empowers my next skills", empower_skills, 0, 10, 1, "How many next casts get stronger (an empowering ultimate)"),
+            SI("empower_skill_pct", "Empowered skills: + damage %", empower_skill_pct, 0, 500, 5, ""),
+            SI("empower_skill_size", "Empowered skills: + size %", empower_skill_size, 0, 300, 5, "Range, width and radius"),
+            SI("empower_skill_ms", "Empowered skills: wait (ms)", empower_skill_ms, 0, 30000, 250, "Lost after this long (0 = 8 s)"),
+            SI("true_sight", "Detection: true sight radius", true_sight, 0, 2000, 10, "When cast you see invisible enemies this close"),
+            SI("true_sight_ms", "Detection: lasts (ms)", true_sight_ms, 0, 60000, 250, ""),
+            SI("reveal_ms", "Reveals what it hits (ms)", reveal_ms, 0, 20000, 250, "A hit unit is seen even when invisible for this long"),
+            SI("upgrade_max", "Shop upgrades", upgrade_max, 0, 10, 1, "Bought with the champion's own currency in the shop"),
+            SI("upgrade_cost", "Upgrade costs (coins)", upgrade_cost, 0, 2000, 5, ""),
+            SI("upgrade_pct", "Each upgrade: + damage %", upgrade_pct, 0, 200, 5, ""),
+            SI("upgrade_cd_pct", "Each upgrade: - cooldown %", upgrade_cd_pct, 0, 50, 1, ""),
+            SI("coins_on_kill", "Kill by it: + coins", coins_on_kill, 0, 100, 1, "A kill by this skill gives this many more coins"),
+            SI("gold_give", "Gives gold", gold_give, 0, 2000, 5, "To every ally champion it reaches (on enemies: to you)"),
+            SB("gold_own", "Gold from my purse", gold_own, "The gold it gives comes out of your own gold"),
+            SI("xp_on_hit", "XP per champion hit", xp_on_hit, 0, 1000, 5, ""),
+            SI("echo_pct", "Repeats my damage %", echo_pct, 0, 300, 5, "A hit marks the unit: this % of all your damage to it while marked hits it again at the end"),
+            SI("echo_ms", "Repeat mark lasts (ms)", echo_ms, 0, 10000, 250, ""),
+            SB("echo_pop", "Cast again: the mark goes off", echo_pop, "Casting this skill again sets the marks off at once"),
+            SB("cuts_bushes", "Cuts bushes", cuts_bushes, "Its hitbox cuts the bushes it touches (they grow back)"),
+            Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
+        }},
     };
     return pages;
 }
@@ -411,12 +463,29 @@ const std::vector<ChampField>& champ_fields() {
         {"agility_per_level", "Agility per level", 0, 1000, 5, true, "", [](const ChampionDef& c) { return c.agi_lvl; }},
         {"intelligence", "Intelligence", 0, 10000, 10, true, "", [](const ChampionDef& c) { return c.intel; }},
         {"intelligence_per_level", "Intelligence per level", 0, 1000, 5, true, "", [](const ChampionDef& c) { return c.int_lvl; }},
+        {"coin_last_hit", "Own currency per last hit", 0, 50, 1, false, "Coins that upgrade its skills in the shop", [](const ChampionDef& c) { return int(c.coin_last_hit); }},  // [U-614]
+        {"coin_takedown", "Own currency per takedown", 0, 200, 1, false, "", [](const ChampionDef& c) { return int(c.coin_takedown); }},
+        {"xp_pct", "XP +%", -90, 200, 5, false, "More (or less) XP from everything", [](const ChampionDef& c) { return int(c.xp_pct); }},
+        {"xp_keep_pct", "XP kept when shared %", 0, 100, 5, false, "Of what sharing a kill's XP takes away (100 = always the full XP)", [](const ChampionDef& c) { return int(c.xp_keep_pct); }},
+        // [U-614] its own resource bar rules (any of them on: no regeneration, the bar starts empty)
+        {"own.per_cast", "Own bar: + per skill cast", 0, 10000, 100, true, "Heat rises with skills, ferocity grows …", [](const ChampionDef& c) { return c.own.per_cast; }},
+        {"own.per_auto", "Own bar: + per autoattack hit", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_auto; }},
+        {"own.per_skill_hit", "Own bar: + per skill hit", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_skill_hit; }},
+        {"own.per_takedown", "Own bar: + per takedown", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_takedown; }},
+        {"own.decay", "Own bar: - per second", 0, 10000, 100, true, "It drains after the wait below", [](const ChampionDef& c) { return c.own.decay; }},
+        {"own.decay_ms", "Own bar: drains after (ms)", 0, 20000, 250, false, "Without gaining this long", [](const ChampionDef& c) { return c.own.decay_ms; }},
+        {"own.at_full", "Own bar: when full", 0, 3, 1, false, "0 nothing, 1 the next skill is empowered (the bar is spent), 2 overheat: silenced, then empty, 3 the second form", [](const ChampionDef& c) { return int(c.own.at_full); }},
+        {"own.full_pct", "Own bar full: + damage %", 0, 500, 5, false, "1: the empowered skill; 2: autoattacks while overheated", [](const ChampionDef& c) { return int(c.own.full_pct); }},
+        {"own.full_ms", "Own bar full: lasts (ms)", 0, 20000, 250, false, "Overheat: silenced this long", [](const ChampionDef& c) { return c.own.full_ms; }},
+        {"own.high_from", "Own bar: danger zone from %", 0, 100, 5, false, "From this much of the bar skills are stronger", [](const ChampionDef& c) { return int(c.own.high_from); }},
+        {"own.high_pct", "Own bar: danger zone + damage %", 0, 300, 5, false, "", [](const ChampionDef& c) { return int(c.own.high_pct); }},
     };
     return f;
 }
 
 [[nodiscard]] const SkillDef& slot_skill(const ChampionDef& c, char s) {
     if (s >= '1' && s <= '3') return c.combos[std::size_t(s - '1')].skill;  // [U-579]
+    if (s >= 'A' && s <= 'D') return c.form[std::size_t(s - 'A')];        // [U-614]
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }
 
@@ -450,7 +519,7 @@ public:
     tool::Window win;
     void start_at(int tab, int page, char slot) {
         tab_ = std::clamp(tab, 0, 2), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
-        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos) && slot) slot_ = slot;
+        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos) && slot) slot_ = slot;
     }
     // a file dropped on the window: by its kind
     void take_drop(const std::string& path) {
@@ -471,6 +540,7 @@ private:
     bool dirty_ = false;
     // ---- view
     int tab_ = 0, page_ = 0;
+    int auto_mode_ = 1;  // [U-614] which autoattack mode the Autoattack section edits (1 … 4)
     char slot_ = 'w';
     float scroll_ = 0;
     std::string tip_, status_;
@@ -1249,6 +1319,19 @@ void Maker::tab_skills(float x, float& y, float w) {
         }
         y += 30;
     }
+    {   // [U-614] the second form's own Q W E R (a Transform skill or a full own bar switches)
+        const float bw = (w - 8) / float(kForms.size());
+        for (std::size_t i = 0; i < kForms.size(); ++i) {
+            const SkillDef& f = cur_.form[i];
+            const std::string label = f.kind == SkillKind::None ? trf("Form {}: the normal one", "QWER"[i]) : std::format("{} {}: {}", tr("Form"), "QWER"[i], tr(f.name));
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kForms[i])) slot_ = kForms[i], scroll_ = 0;
+        }
+        y += 30;
+        if (kForms.find(slot_) != std::string_view::npos) {
+            text(r, x, y, fit_text(tr("In the second form this skill is on the key (a Transform skill or a full own bar switches the form)."), w), {150, 150, 170});
+            y += 22;
+        }
+    }
     if (combo) {
         const ChampionDef::Combo& k = cur_.combos[std::size_t(slot_ - '1')];
         text(r, x, y, fit_text(tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w), {150, 150, 170});
@@ -1487,25 +1570,77 @@ void Maker::tab_champion(float x, float& y, float w) {
     text(r, x, py, fit_text(tr("Autoattack"), w, 2), {255, 220, 150}, 2);
     py += 26;
     {
+        // [U-614] up to 4 autoattack modes: mode 1 = autos.*, mode 2 … 4 = autos2.* … (a skill or empty ammo switches between them)
+        const float mw = (w - 8) / 5;
+        for (int m = 1; m <= 4; ++m)
+            if (button(r, ui, x + mw * float(m - 1), py, mw - 4, 24, m <= cur_.modes ? std::format("{} {}", tr("Mode"), m) : std::format("+ {} {}", tr("Mode"), m), auto_mode_ == m))
+                auto_mode_ = std::min<int>(m, cur_.modes + 1);
+        if (hover(ui, x, py, w, 24)) tip_ = tr("Autoattack modes: a skill switches them (Switch the autoattack mode) or the ammo of one runs out");
+        py += 28;
+        const std::string pre = auto_mode_ == 1 ? "autos." : std::format("autos{}.", auto_mode_);
+        const AutoAttackDef& a = auto_mode_ == 1 || auto_mode_ > cur_.modes ? cur_.autos : cur_.auto_modes[std::size_t(auto_mode_ - 2)];
         const std::vector<std::string_view> shapes{"Single", "Splash", "Line", "Chain"};
-        choose("autos.shape", "Shape", shapes[std::size_t(cur_.autos.shape)], shapes);
-        auto as = [&](const char* key, const char* label, int v, int lo, int hi) {
-            if (in_view(py) && slider(r, ui, id_for(std::string("a") + key), x, py, w - 56, v, lo, hi, tr(label))) set_champ(key, std::to_string(v));
+        choose((pre + "shape").c_str(), "Shape", shapes[std::size_t(a.shape)], shapes);
+        auto as = [&](const std::string& key, const char* label, int v, int lo, int hi, const char* tip = "") {
+            if (in_view(py) && hover(ui, x, py, w, 26) && *tip) tip_ = tr(tip);
+            if (in_view(py) && slider(r, ui, id_for("a" + key), x, py, w - 56, v, lo, hi, tr(label))) set_champ(key, std::to_string(v));
             py += 26;
         };
-        const AutoAttackDef& a = cur_.autos;
-        if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ("autos.move_while_attacking", a.move_while_attacking ? "0" : "1");
-        if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can hit walls"), a.hits_walls ? tr("ON") : tr("OFF")), a.hits_walls)) set_champ("autos.hits_walls", a.hits_walls ? "0" : "1");
+        if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ(pre + "move_while_attacking", a.move_while_attacking ? "0" : "1");
+        if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can hit walls"), a.hits_walls ? tr("ON") : tr("OFF")), a.hits_walls)) set_champ(pre + "hits_walls", a.hits_walls ? "0" : "1");
         py += 28;
-        as("autos.splash_radius", "Splash radius", a.splash_radius, 0, 1000);
-        as("autos.splash_pct", "Splash %", a.splash_pct, 0, 100);
-        as("autos.line_length", "Line length", a.line_length, 0, 2000);
-        as("autos.chain_count", "Chain jumps", a.chain_count, 0, 10);
-        as("autos.chain_range", "Chain range", a.chain_range, 0, 2000);
-        as("autos.chain_pct", "Chain %", a.chain_pct, 0, 100);
-        as("autos.wall_pct", "Damage to walls %", a.wall_pct, 0, 1000);
+        if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can cut bushes"), a.hits_bushes ? tr("ON") : tr("OFF")), a.hits_bushes)) set_champ(pre + "hits_bushes", a.hits_bushes ? "0" : "1");  // [U-614]
+        py += 28;
+        as(pre + "splash_radius", "Splash radius", a.splash_radius, 0, 1000);
+        as(pre + "splash_pct", "Splash %", a.splash_pct, 0, 100);
+        as(pre + "line_length", "Line length", a.line_length, 0, 2000);
+        as(pre + "chain_count", "Chain jumps", a.chain_count, 0, 10);
+        as(pre + "chain_range", "Chain range", a.chain_range, 0, 2000);
+        as(pre + "chain_pct", "Chain %", a.chain_pct, 0, 100);
+        as(pre + "wall_pct", "Damage to walls %", a.wall_pct, 0, 1000);
+        // [U-614] split / merged hits, elements, heavy shots, range, ammo
+        auto sub_name = [](int s) { return s == 255 ? std::string_view("Usual") : kSubNames[std::size_t(std::min(s, int(kSubNames.size()) - 1))]; };
+        std::vector<std::string_view> subs{"Usual"};
+        subs.insert(subs.end(), kSubNames.begin(), kSubNames.end());
+        choose((pre + "sub").c_str(), "Autoattack made of", sub_name(a.sub), subs);
+        choose((pre + "sub2").c_str(), "Second element", sub_name(a.sub2), subs);
+        as(pre + "sub2_pct", "Second element %", a.sub2_pct, 0, 100, "This % of every hit is the second element (an Avatar marksman)");
+        as(pre + "hits", "Hits per autoattack", a.hits, 1, 10, "One autoattack lands as this many hits");
+        as(pre + "hit_pct", "Each hit %", a.hit_pct, 0, 500, "3 hits x 35 % = split; 1 hit x 150 % with 200 % time = two merged into one");
+        as(pre + "hit_gap_ms", "Between the hits (ms)", a.hit_gap_ms, 0, 1000);
+        as(pre + "period_pct", "Time between autoattacks %", a.period_pct, 10, 500, "200 = as slow as two autoattacks");
+        as(pre + "pellets", "Heavy shot: pellets", a.pellets, 0, 12, "A fan of straight shots, each stops on the first enemy (0 = a normal autoattack)");
+        as(pre + "spread", "Heavy shot: fan degrees", a.spread, 0, 180);
+        as(pre + "land_ms", "Lands as an area after (ms)", a.land_ms, 0, 3000, "The shot lands where the target stood, after this long (0 = no)");
+        as(pre + "land_radius", "Landing area radius", a.land_radius, 0, 600);
+        as(pre + "range_add", "Range + flat", a.range_add, -300, 1000);
+        as(pre + "range_pct", "Range + %", a.range_pct, -90, 300);
+        as(pre + "ammo", "Ammo", a.ammo, 0, 100, "Shots in this mode; empty: the next mode comes (0 = no ammo)");
     }
     py += 8;
+    {   // [U-614] the second form: size, look, stats
+        text(r, x, py, fit_text(tr("Second form"), w, 2), {255, 220, 150}, 2);
+        py += 26;
+        int fs = cur_.form_size / 100;
+        if (in_view(py) && slider(r, ui, id_for("cform.size"), x, py, w - 56, fs, -50, 200, tr("Form: model size +%"))) set_champ("form.size", std::to_string(fs));
+        py += 26;
+        if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Form: look"), cur_.form_look.empty() ? tr("its own form animations") : std::string(cur_.form_look)))) {
+            std::vector<Pick> items{{tr("its own form animations"), "", ""}};
+            for (const ChampionDef& c : champions()) items.push_back({std::string(c.name), std::string(c.name), ""});
+            open_picker(tr("Form: look"), std::move(items), [this](const std::string& v) { set_champ("form.look", v); });
+        }
+        if (hover(ui, x, py, w, 24)) tip_ = tr("Another champion's model while in the form");
+        py += 28;
+        std::string now;
+        for (const SkillDef::Learned& l : cur_.form_stats)
+            if (l.key != StatKey::Count) now += std::format("{}{} {:g}{}", now.empty() ? "" : " ", kStatKeyNames[int(l.key)], l.base / 100.0, l.pct ? "%" : "");
+        auto [it, fresh] = typed_.try_emplace("form.stats", now);
+        if (ui.focus != id_for("form.stats")) it->second = now;
+        const std::string before = it->second;
+        text_field(r, ui, id_for("form.stats"), x, py, w, it->second, tr("Form stats, e.g. attack 20% defence 15"));
+        if (it->second != before) set_champ("form.stats", it->second);
+        py += 30;
+    }
     {   // [U-535] its very own skills for these keys
         text(r, x, py, fit_text(tr("Its own Q, F and G: only this champion can pick them"), w, 2), {255, 220, 150}, 2);
         py += 26;
