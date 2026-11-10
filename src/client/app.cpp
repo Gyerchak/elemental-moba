@@ -68,6 +68,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     SDL_StopTextInput(win_);  // only on while typing: with an IME (Wayland) letters would never reach the game
     res_.init(ren_, set_.resource_pack);
     set_item_icon_source([this](int i) { return res_.item_icon(kItems[std::size_t(i)].name); });  // [U-257]
+    gfx::set_icon_source([this](const std::string& rel) { return res_.file(rel); });  // [U-626] stat icons in text
     audio_.init();
     audio_.set_volumes(set_);
     view_ = std::make_unique<GameView>(ren_, set_, res_, audio_);

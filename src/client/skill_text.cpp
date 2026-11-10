@@ -4,8 +4,10 @@
 #include <array>
 #include <format>
 
+#include "client/draw.hpp"
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
+#include "client/resources.hpp"
 
 namespace em {
 
@@ -202,8 +204,19 @@ std::string fmt_value(StatKey k, std::int32_t v, bool pct) {
 }
 }  // namespace
 
-std::string fmt_mod(const StatMod& m, int mult) {
-    return std::format("{} {}{}", fmt_value(m.key, m.value * mult, m.pct), m.pct ? "of " : "", tr(stat_label(m.key)));
+std::string fmt_mod(const StatMod& m, int mult) {  // [U-626] its icon left of the value
+    return std::format("{}{} {}{}", stat_icon(m.key), fmt_value(m.key, m.value * mult, m.pct), m.pct ? "of " : "", tr(stat_label(m.key)));
+}
+
+// [U-626]
+std::string stat_icon(StatKey k) { return k < StatKey::Count ? gfx::icon_tag(std::format("icons/stats/{}.png", kStatKeyNames[int(k)])) : std::string(); }
+std::string stat_icon(StatIcon k) {
+    const std::size_t i = std::size_t(k) - std::size_t(StatKey::Count);
+    return i < std::size(kStatIconExtras) ? gfx::icon_tag(std::format("icons/stats/{}.png", kStatIconExtras[i])) : std::string();
+}
+std::string loadout_icon(std::string_view folder, std::string_view name, StatKey fallback) {
+    return gfx::icon_tag(std::format("icons/{}/{}.png", folder, Resources::slug(name)),
+                         fallback < StatKey::Count ? std::format("icons/stats/{}.png", kStatKeyNames[int(fallback)]) : std::string());
 }
 
 std::vector<std::string> loadout_stat_lines(const Loadout& lo) {
