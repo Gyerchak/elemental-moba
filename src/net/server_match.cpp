@@ -578,6 +578,7 @@ void Server::send_snapshot(Player& p) {
             m.charges[i] = cd && cd->charges ? std::uint8_t(cd->charges - a.charges_used) : 255;
             m.charge_total_ms[i] = cd ? cd->charge_ms : 0;
             m.charge_left_ms[i] = cd && cd->charges && a.charges_used > 0 ? std::int32_t(std::max<std::int64_t>(0, a.charge_next_ms - W.now_ms)) : 0;
+            if (cd && cd->charges && cd->charge_ms == 0 && a.charges_used >= cd->charges) m.cd_left_ms[i] = 0, m.charge_left_ms[i] = 0;  // [U-614] it waits for charge_on, not for time
         }
         if (me->skill[std::size_t(i)]) {
             const ResolvedAbility ra = W.resolved(*me, Slot(i));
@@ -648,6 +649,8 @@ void Server::send_snapshot(Player& p) {
     }
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;
+    if (const SkillDef* cd = me->casting && me->charge_from_ms > 0 ? me->skill[me->cast.slot] : nullptr; cd && cd->charge_up_ms > 0)
+        m.cast_total_ms = cd->charge_up_ms;  // [U-614] the bar fills while it charges
     m.channel_left_ms = me->channel_end_ms ? std::int32_t(me->channel_end_ms - W.now_ms) : 0;
     m.respawn_ms = me->alive ? 0 : std::int32_t(me->respawn_ms - W.now_ms);
     m.wind_sense_ms = std::int32_t(std::max<std::int64_t>(0, me->wind_sense_until - W.now_ms));

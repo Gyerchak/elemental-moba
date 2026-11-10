@@ -651,6 +651,8 @@ void World::on_kill(Unit* killer, Unit& dead) {
                 const std::int64_t each = rules::champion_kill_xp(dead.level) / std::int64_t(std::max<std::size_t>(1, share.size()));
                 for (Unit* x : share) reward(*x, dead, 0, each);
             }
+            if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8);  // [U-614] charges by takedowns
+            for (Unit* h : helpers) gain_charge(*h, 8);
             if (k && k->kind == UnitKind::Champion) {
                 ++k->kills;
                 reward(*k, dead, bounty, 0);
@@ -708,6 +710,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, share);  // gold: last hit only
             if (k && k->kind == UnitKind::Champion) {
                 ++k->cs;
+                gain_charge(*k, 16);  // [U-614] charges by last hits
                 if (std::ranges::find(near, k) == near.end()) reward(*k, dead, kGold[t], 0);
             }
             dead.respawn_ms = now_ms + 600;  // corpse time
@@ -734,7 +737,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             for (Unit* c : near)
                 reward(*c, dead, c == kc || !kc ? gold : gold / 2,
                        c == kc ? rules::jungle_killer_xp(xp, n) : kc ? rules::jungle_helper_xp(xp, n) : xp / std::max(1, n));
-            if (k && k->kind == UnitKind::Champion) ++k->cs;
+            if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16);  // ([U-614] charges by last hits)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
             dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000);
             ++dead.deaths;  // [U-365] the next one grows

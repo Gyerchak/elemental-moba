@@ -111,6 +111,10 @@ void World::start_cast(Unit& u, const Order& o) {
     u.cast = o;
     u.windup_end_ms = 0;
     u.cast_end_ms = now_ms + resolved(u, s).cast_time_ms;
+    if (const SkillDef* d = u.skill[o.slot]; d && d->charge_up_ms > 0) {  // [U-614] charge-up: held until let go (or full)
+        u.charge_from_ms = now_ms;
+        u.cast_end_ms = now_ms + d->charge_up_ms;
+    }
     if (u.cast_end_ms <= now_ms) finish_cast(u);
 }
 
@@ -153,7 +157,7 @@ void World::finish_cast(Unit& u) {
         a.cd_end_ms = a.mc.casts_used >= d.casts ? now_ms + r.cooldown_ms : now_ms + d.recast_ms + r.cooldown_ms;
         if (a.mc.casts_used >= d.casts) a.mc = {};
     } else if (d.charges > 0) {  // [U-433] one charge used; empty → wait for the next charge
-        if (a.charges_used == 0) a.charge_next_ms = now_ms + d.charge_ms;
+        if (a.charges_used == 0) a.charge_next_ms = d.charge_ms > 0 ? now_ms + d.charge_ms : std::numeric_limits<std::int64_t>::max() / 2;  // ([U-614] 0: only by charge_on)
         a.charges_used = std::uint8_t(std::min<int>(a.charges_used + 1, d.charges));
         a.cd_end_ms = a.charges_used < d.charges ? now_ms + d.charge_gap_ms : a.charge_next_ms;
     } else {
@@ -207,6 +211,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (st.width) r.width = d.width ? st.width * r.width / d.width : st.width;
         if (st.radius) r.radius = d.radius ? st.radius * r.radius / d.radius : st.radius;
         r.damage = r.damage * st.dmg_pct / 100;
+    }
+    std::int64_t charged = 1'000;  // [U-614] a charge-up skill: how full (0 … 1 000) — range and damage grow with it
+    if (d.charge_up_ms > 0 && u.charge_from_ms > 0) {
+        charged = std::clamp<std::int64_t>((now_ms - u.charge_from_ms) * 1'000 / d.charge_up_ms, 0, 1'000);
+        r.range = r.range * (100'000 + (d.charge_range_pct - 100) * charged) / 100'000;
+        r.damage = r.damage * (100'000 + (d.charge_dmg_pct - 100) * charged) / 100'000;
+        u.charge_from_ms = 0;
     }
     // [U-340] source first: a water skill bent from a chosen source starts there, +25 % range
     const bool from_source = water_skill(d) && u.cast.sx >= 0 && u.cast.slot == std::uint8_t(slot) &&
@@ -307,7 +318,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         e.damage = e.damage * (100 + wb) / 100;
     }
     e.physical = e.sub == SubElement::Physical;
-    e.cc = d.cc;
+    e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;

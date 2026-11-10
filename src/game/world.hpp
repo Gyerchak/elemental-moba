@@ -370,6 +370,7 @@ struct Unit {
     std::uint8_t emp_hits = 0;                       // empowered autoattacks left (SkillDef empower_hits) …
     std::int64_t emp_until = 0;                      // … until then …
     const SkillDef* emp_def = nullptr;               // … from this skill
+    std::int64_t charge_from_ms = 0;                 // a charge-up skill (SkillDef charge_up_ms) is held since then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -861,6 +862,7 @@ public:
     void step_kit();                     // every tick: split hits, timers of modes
     bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
     void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger
+    void gain_charge(Unit& u, std::uint8_t why, const SkillDef* by = nullptr);  // a charge comes back (SkillDef charge_on bits; by = the skill that hit)
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);

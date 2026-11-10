@@ -321,6 +321,16 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
                             d->empower_range ? " " + trf("(+{} range)", d->empower_range) : std::string()));
         if (d->aa_reset) L.push_back(tr("An autoattack comes right after it"));
+        if (d->charges && d->charge_on) {
+            static constexpr const char* kOn[] = {"your autoattack hits", "it hits", "any of your skills hits", "a takedown", "a last hit"};
+            std::string on;
+            for (int b = 0; b < 5; ++b)
+                if ((d->charge_on >> b) & 1) on += (on.empty() ? "" : ", ") + tr(kOn[b]);
+            L.push_back(trf("A charge comes back when: {}", on));
+        }
+        if (d->charge_up_ms)
+            L.push_back(trf("Hold to charge up to {} s: range up to {}%, damage up to {}%{}", sec1(d->charge_up_ms), d->charge_range_pct, d->charge_dmg_pct,
+                            d->charge_cc_full ? " " + tr("(its effect only when full)") : std::string()));
         if (d->auto_mode)
             L.push_back((d->auto_mode == 1 ? tr("Switches to the next autoattack mode") : trf("Switches the autoattacks to mode {}", d->auto_mode - 1)) +
                         (d->auto_mode_ms > 0 ? " " + trf("for {} s", sec1(d->auto_mode_ms)) : std::string()));
@@ -582,6 +592,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 ring_arc(r_, sx + 41, sy + 40, 9, 1.f - float(me.charge_left_ms[i]) / float(me.charge_total_ms[i]), {140, 230, 255, 255}, 2);
             const std::string cs = std::format("{}", me.charges[i]);
             text(r_, sx + 41 - text_w(cs) / 2, sy + 36, cs, me.charges[i] > 0 ? Rgba{140, 230, 255} : Rgba{150, 150, 150});
+            if (me.charges[i] == 0 && me.charge_total_ms[i] == 0) fill_rect(r_, sx, sy, 50, 50, {0, 0, 0, 150});  // [U-614] waits for a charge by a hit / takedown
         }
         if (d && me.s_cost[i] > 0 && me.res < me.s_cost[i] * 100 && cd.resource != ResourceKind::Rage)  // no resource
             fill_rect(r_, sx, sy, 50, 50, cd.resource == ResourceKind::Fuel ? Rgba{140, 30, 30, 90} : Rgba{20, 40, 140, 90});  // fuel: HP pays

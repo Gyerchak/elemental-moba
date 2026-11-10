@@ -366,6 +366,12 @@ const std::vector<Page>& skill_pages() {
             SI("empower_ms", "Empowered: wait (ms)", empower_ms, 0, 30000, 250, "They are lost after this long (0 = 6 s)"),
             SI("empower_range", "Empowered: + range", empower_range, 0, 800, 10, "More autoattack reach while they wait (a leap)"),
             SB("empower_cc", "Empowered: put the effect", empower_cc, "The empowered autoattacks put this skill's crowd control"),
+            Field{"charge_on", "A charge comes back when", FT::Mask, 0, 0, 0, "Charges (Numbers page) also come back this way; with no charge time only this way",
+                  [](const SkillDef& s) { return int(s.charge_on); }, {"My autoattack hits", "This skill hits", "Any skill hits", "A takedown", "A last hit"}, {}, false},
+            SI("charge_up_ms", "Charge up: hold up to (ms)", charge_up_ms, 0, 6000, 50, "Hold the key: it grows, letting go casts it (0 = a normal cast)"),
+            SI("charge_range_pct", "Charge up: full range %", charge_range_pct, 10, 500, 5, "Range when fully charged, % of the normal"),
+            SI("charge_dmg_pct", "Charge up: full damage %", charge_dmg_pct, 0, 500, 5, "Damage when fully charged, % of the normal"),
+            SB("charge_cc_full", "Charge up: effect only when full", charge_cc_full, "Its crowd control only when fully charged"),
         }},
     };
     return pages;

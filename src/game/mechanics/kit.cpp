@@ -107,6 +107,7 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     deal_damage(u, t, dmg - part, sub, physical, true, src);
     hit_flags_ = 0;
     if (!u) return true;
+    if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1);
     auto_extras(*u, t, dmg, sub, physical);  // [U-217]
     if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Slow, 1'000, 15);
     return true;
@@ -148,6 +149,21 @@ bool World::count_hit(Unit& u, const Unit* target, std::uint8_t kind) {
     if (++u.hit_count < p->proc_every) return false;
     u.hit_count = 0;
     return true;
+}
+
+// ---------------------------------------------------------------- charges that come back by what happens
+void World::gain_charge(Unit& u, std::uint8_t why, const SkillDef* by) {
+    if (u.kind != UnitKind::Champion) return;
+    for (std::size_t sl = 0; sl < u.skill.size(); ++sl) {
+        const SkillDef* d = u.skill[sl];
+        AbilityRt& a = u.ab[sl];
+        if (!d || d->charges == 0 || a.charges_used == 0) continue;
+        const std::uint8_t on = d->charge_on & why;
+        if (!on || (on == 2 && d != by)) continue;  // bit 2: only this skill's own hits
+        --a.charges_used;
+        if (a.charges_used == 0) a.charge_next_ms = 0;
+        a.cd_end_ms = std::min(a.cd_end_ms, now_ms + d->charge_gap_ms);  // a charge is ready (after the gap)
+    }
 }
 
 void World::empower_autos(Unit& u, const SkillDef& d) {

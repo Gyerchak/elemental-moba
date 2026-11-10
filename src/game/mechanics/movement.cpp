@@ -429,7 +429,11 @@ void World::step_units() {
             if (turns && (u.cast.x != u.ux() || u.cast.y != u.uy())) turn_towards(u, want);
             const bool facing = !turns || (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne >= kOne / 2;
             if (!facing) u.cast_end_ms += tick_ms;  // [U-74] turn first, then the cast time runs
-            if (!u.st.can_cast() || (d && skill_block_reason(u, *d))) u.casting = false;  // [U-474]
+            if (d && d->charge_up_ms > 0 && u.charge_from_ms > 0) {  // [U-614] charge-up: the aim follows the cursor; letting go casts it
+                if (steering(u, d)) u.cast.x = u.steer_x, u.cast.y = u.steer_y;
+                else if (now_ms - u.charge_from_ms >= 250) u.cast_end_ms = std::min(u.cast_end_ms, now_ms);
+            }
+            if (!u.st.can_cast() || (d && skill_block_reason(u, *d))) u.casting = false, u.charge_from_ms = 0;  // [U-474]
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
         }

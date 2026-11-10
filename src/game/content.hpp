@@ -358,6 +358,14 @@ struct SkillDef {
     std::int32_t empower_ms = 0;     // they wait this long (0 = 6 s)
     std::int16_t empower_range = 0;  // + autoattack range while they wait
     bool empower_cc = false;         // the empowered autoattacks put this skill's crowd control (cc, cc_ms, cc_val)
+    // [U-614] charges (`charges`) also come back when (bits): 1 my autoattack hits, 2 this skill hits an enemy, 4 any of my
+    // skills hits, 8 a champion takedown, 16 a last hit on a minion / monster. charge_ms 0 = ONLY that way
+    std::uint8_t charge_on = 0;
+    // [U-614] charge-up: the key is HELD up to charge_up_ms (the cast goes when it is let go, or when full); range and damage
+    // grow from the skill's own to charge_range_pct / charge_dmg_pct % of it. While charging the cast's `move` rule holds
+    std::int32_t charge_up_ms = 0;
+    std::int16_t charge_range_pct = 100, charge_dmg_pct = 100;
+    bool charge_cc_full = false;     // its crowd control only when fully charged
 };
 
 // [U-340] does this skill ask for a source first?
