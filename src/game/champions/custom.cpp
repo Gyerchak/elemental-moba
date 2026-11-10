@@ -177,6 +177,19 @@ const std::vector<SkillDef>& skill_templates() {
             s.stages[0] = {.kind = SkillKind::Bolt};
             s.stages[1] = {.kind = SkillKind::Dash, .range = 1'300, .width = 100};
         });
+        add("@shred", "A strike that lowers the target's defence by 8 % for 4 s, up to 4 times", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 350, s.width = 120, s.melee = true;
+            s.stat_changes[0] = {.key = StatKey::Defence, .value = -800, .pct = true, .stacks = 4, .ms = 4'000};
+        });
+        add("@siphon", "Steals 15 attack from the target for 5 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 700, s.width = 80, s.speed = 1'700;
+            s.stat_changes[0] = {.key = StatKey::Attack, .value = 1'500, .how = 2, .ms = 5'000};
+        });
+        add("@exhaust_bolt", "The target attacks 30 % slower and its cooldowns run 20 % slower for 3 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 800, s.width = 80, s.speed = 1'600, s.arcane = true;
+            s.stat_changes[0] = {.key = StatKey::AttackSpeed, .value = -3'000, .pct = true, .ms = 3'000};
+            s.stat_changes[1] = {.key = StatKey::Haste, .value = -2'000, .ms = 3'000};
+        });
         add("@fear", "The enemies around you run straight away from you", [](SkillDef& s) {  // [U-606]
             s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cc = StatusKind::Fear, s.cc_ms = 1'200, s.cc_val = 20, s.arcane = true;
         });
@@ -620,6 +633,28 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 const int e2 = status_index(v);
                 if (e2 < 0) return std::format("line {}: unknown status '{}'", n, v);
                 sk.self_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "stat1" || f == "stat2") {  // [U-614] w.stat1 = defence -20% 4000 [hit|self|steal] [x3]
+                SkillDef::StatChange& c = sk.stat_changes[std::size_t(f[4] - '1')];
+                std::istringstream ws{std::string(v)};
+                std::string stat, val, word;
+                std::int32_t ms = 0;
+                if (!(ws >> stat >> val >> ms)) return std::format("line {}: write stat value[%] ms [hit|self|steal] [xN]", n);
+                c = {};
+                for (int i = 0; i < int(StatKey::Count); ++i)
+                    if (stat == kStatKeyNames[i]) c.key = StatKey(i);
+                if (c.key == StatKey::Count) return std::format("line {}: unknown stat '{}'", n, stat);
+                c.pct = !val.empty() && val.back() == '%';
+                const std::optional<NumExpr> e = parse_num_expr(c.pct ? val.substr(0, val.size() - 1) : val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                c.value = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));
+                c.ms = std::clamp(ms, 0, 120'000);
+                while (ws >> word)
+                    if (word == "hit") c.how = 0;
+                    else if (word == "self") c.how = 1;
+                    else if (word == "steal") c.how = 2;
+                    else if (word.size() > 1 && word[0] == 'x') c.stacks = std::uint8_t(std::clamp(std::atoi(word.c_str() + 1), 1, 50));
+                    else return std::format("line {}: unknown word '{}' (hit, self, steal, xN)", n, word);
             }
             else if (f == "self_cc_ms") ok = num(sk.self_cc_ms, 0, 60'000);
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);

@@ -116,6 +116,7 @@ enum class StatKey : std::uint8_t {
     Lethality, CcAmplify, SkillSpeed, SkillWidth, SkillLength, SlowResist,                  // [U-624] the item-only stats get names too
     HpRegenBasePct,                                                                         // [U-613] % of the base HP regen
     GrievousOnHit, RegenCutOnHit, ShieldBreak, ShieldBreakOnHit,                            // [U-612] LoL: healing / regen cut, shield breaking
+    Haste,                                                                                  // [U-614] both hastes at once (cooldown buffs / debuffs)
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -126,7 +127,7 @@ inline constexpr const char* kStatKeyNames[] = {
     "mana_regen", "magic_resist", "evasion", "bash_chance", "bash_ms", "bash_damage", "damage_block", "block_chance",
     "true_strike", "mana_break", "heal_amp", "skill_power", "magic_power", "model_size", "elemental_penetration", "self_heal", "heal_shield_power", "buff_power", "quiet",
     "lethality", "cc_amplify", "skill_speed", "skill_width", "skill_length", "slow_resist",
-    "hp_regen_base_pct", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit"};
+    "hp_regen_base_pct", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit", "haste"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -192,6 +193,7 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::RegenCutOnHit: s.regen_cut_on_hit = std::max(s.regen_cut_on_hit, v); break;
         case StatKey::ShieldBreak: s.shield_break += v; break;  // (adds up, max 100 % when used)
         case StatKey::ShieldBreakOnHit: s.shield_break_on_hit = std::max(s.shield_break_on_hit, v); break;
+        case StatKey::Haste: s.elemental_haste += v, s.non_elemental_haste += v; break;  // [U-614]
         case StatKey::Count: break;
     }
 }
@@ -204,7 +206,9 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ElementalPower: return s.elemental_power.total();
         case StatKey::Defence: return s.defence.total();
         case StatKey::ElementalDefence: return s.elemental_defence.total();
-        case StatKey::AttackSpeed: return s.attack_speed.total();
+        // [U-624] the attack speed multiplier (100 % + bonus %): base holds attacks / s, bonus holds % — their sum meant nothing,
+        // so "+10 % attack speed" gave about +0.1 % of the bonus instead of +10 %
+        case StatKey::AttackSpeed: return 10'000 + s.attack_speed.bonus;
         case StatKey::MoveSpeed: return s.move_speed.total();
         case StatKey::MoveSpeedPct: return s.move_speed_pct;
         case StatKey::ElementalHaste: return s.elemental_haste;
@@ -261,6 +265,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::RegenCutOnHit: return s.regen_cut_on_hit;
         case StatKey::ShieldBreak: return s.shield_break;
         case StatKey::ShieldBreakOnHit: return s.shield_break_on_hit;
+        case StatKey::Haste: return std::max(s.elemental_haste, s.non_elemental_haste);
         case StatKey::Count: return 0;
     }
     return 0;
@@ -296,7 +301,10 @@ static_assert([] {
     StatPcts p{};
     p[std::size_t(StatKey::Attack)] += 1'000, p[std::size_t(StatKey::Attack)] += 1'000;  // two +10 % items
     apply_pcts(s, p);
-    return s.attack.total() == 12'000;
+    Stats a;
+    a.attack_speed.base = 65, a.attack_speed.bonus = 2'000;  // +20 %, then +10 % of the whole 120 % = +12 %
+    add_stat_pct(a, StatKey::AttackSpeed, 1'000);
+    return s.attack.total() == 12'000 && a.attack_speed.bonus == 3'200;
 }());
 
 // [U-54] Radius-only skills get width/length stats at 1/3 value.

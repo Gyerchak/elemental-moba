@@ -192,6 +192,12 @@ void World::effect_hits(Effect& e) {
                     }
                 }
         if (!o.alive) continue;
+        if (e.def)  // [U-614] stat changes on the unit hit (stolen: I gain them too)
+            for (const SkillDef::StatChange& c : e.def->stat_changes)
+                if (c.key != StatKey::Count && c.how != 1 && !(o.team != e.team && o.st.immune_to(kCcDebuff) && c.value < 0)) {
+                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
+                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
+                }
         if (e.def && e.def->mark && !used_mark && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
             o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
         // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment

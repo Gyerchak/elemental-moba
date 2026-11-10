@@ -242,6 +242,7 @@ void World::step_units() {
             u.transform_until = 0;
             recompute_stats(u);
         }
+        if (!u.tstats.empty()) step_timed_stats(u);  // [U-614]
         if (u.lotus_until && u.lotus_until <= now_ms) {
             u.lotus_until = 0;
             recompute_stats(u);
@@ -504,6 +505,35 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     u.pulled = true;
     u.pull_x = to_x, u.pull_y = to_y;
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
+}
+
+// [U-614] a stat change for a time. The same source, stat and sign again: one more stack (up to max_stacks) and the time
+// starts again. Champions: recompute_stats takes them in the stat order; other units get the amount added now.
+void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source) {
+    if (key == StatKey::Count || value == 0 || ms <= 0 || !u.alive || u.is_structure()) return;
+    auto it = std::ranges::find_if(u.tstats, [&](const Unit::TimedStat& t) { return t.source == source && t.key == key && t.pct == pct && (t.value < 0) == (value < 0); });
+    const bool more = it == u.tstats.end() || it->stacks < std::max<std::uint8_t>(1, max_stacks);
+    if (it == u.tstats.end()) it = u.tstats.insert(u.tstats.end(), {key, value, pct, 0, 0, source, 0});
+    it->until = now_ms + ms;
+    if (!more) return;
+    ++it->stacks;
+    if (u.kind == UnitKind::Champion) {
+        recompute_stats(u);
+    } else {
+        const std::int32_t amount = pct ? std::int32_t(stat_value(u.stats, key) * value / 10'000) : value;
+        add_stat(u.stats, key, amount);
+        it->applied += amount;
+    }
+}
+
+void World::step_timed_stats(Unit& u) {
+    bool gone = false;
+    std::erase_if(u.tstats, [&](const Unit::TimedStat& t) {
+        if (t.until > now_ms && u.alive) return false;
+        if (u.kind != UnitKind::Champion) add_stat(u.stats, t.key, -t.applied);
+        return gone = true;
+    });
+    if (gone && u.kind == UnitKind::Champion) recompute_stats(u);
 }
 
 // [U-600] the general pull (chains, pulling skills — SkillDef pull_to —, grapples that pull a unit): up to `dist` units

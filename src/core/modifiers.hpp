@@ -21,6 +21,8 @@ enum class ModKind : std::uint8_t {
     Cycle,          // [U-279] Elemental Cycle: elements used (value = count), or READY (value = 4)
     MagicStance,    // [U-264] non-bender magic stance (value = SubElement)
     SourceIce,      // [U-293] waterbender: water from sources comes as ice
+    StatUp,         // [U-614] a timed stat change up (value = StatKey)
+    StatDown,       // [U-614] … down (debuff, shred, stolen)
     Count
 };
 

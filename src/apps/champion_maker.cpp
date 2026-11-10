@@ -163,6 +163,13 @@ struct Page {
     std::vector<Field> fields;
 };
 
+// [U-614] a timed stat change as the .champ writes it: "defence -8% 4000 hit x4"
+std::string stat_change_text(const SkillDef::StatChange& c) {
+    if (c.key == StatKey::Count) return "";
+    return std::format("{} {:g}{} {} {}{}", kStatKeyNames[int(c.key)], c.value / 100.0, c.pct ? "%" : "", c.ms, c.how == 1 ? "self" : c.how == 2 ? "steal" : "hit",
+                       c.stacks > 1 ? std::format(" x{}", c.stacks) : "");
+}
+
 const std::vector<Page>& skill_pages() {
     static const std::vector<Page> pages = {
         {"What it is", {
@@ -252,6 +259,8 @@ const std::vector<Page>& skill_pages() {
             Field{"self_cc", "On me when cast", FT::Enum, 0, 0, 0, "A status the caster gets (immunity, spell shield, less damage, haste …)", [](const SkillDef& s) { return int(s.self_cc); }, kCcNames},
             SI("self_cc_ms", "On me lasts (ms)", self_cc_ms, 0, 20000, 100, ""),
             SI("self_cc_val", "On me strength", self_cc_val, 0, 100, 1, "Haste / less damage %"),
+            Field{"stat1", "Stat change 1", FT::Text, 0, 0, 0, "stat value[%] ms [hit|self|steal] [xN], e.g. defence -8% 4000 hit x4", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[0]); }},
+            Field{"stat2", "Stat change 2", FT::Text, 0, 0, 0, "e.g. attack_speed -30% 3000 / attack 15 5000 steal / haste 20 4000 self", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[1]); }},
             SI("mark", "Puts mark", mark, 0, 255, 1, "A hit puts your mark with this number (0 = none); your other skills can use it up"),
             SI("mark_ms", "Mark lasts (ms)", mark_ms, 0, 20000, 250, ""),
             SI("mark_use", "Uses mark", mark_use, 0, 255, 1, "A hit on a unit with your mark of this number takes it away for more damage"),

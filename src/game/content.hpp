@@ -323,6 +323,10 @@ struct SkillDef {
     std::uint16_t cc_groups = 0;
     StatusKind self_cc = StatusKind::Count;
     std::int32_t self_cc_ms = 0, self_cc_val = 0;
+    // [U-614] stat changes for a time (attack / attack speed / cooldown debuffs, defence shred flat or %, stealing, buffs):
+    // how 0 = on the unit hit, 1 = on me when cast, 2 = stolen: the unit hit loses it, I gain it; stacks = up to this many
+    struct StatChange { StatKey key = StatKey::Count; std::int32_t value = 0; bool pct = false; std::uint8_t how = 0, stacks = 1; std::int32_t ms = 0; };
+    std::array<StatChange, 2> stat_changes{};
 };
 
 // [U-340] does this skill ask for a source first?

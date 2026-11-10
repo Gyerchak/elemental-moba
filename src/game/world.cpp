@@ -591,7 +591,7 @@ std::string_view World::nothing_to_act_on(const Unit& u, const SkillDef& d, std:
 // [U-624] THE ORDER OF EVERY STAT (ENGINE-EXTRAS [X-287]):
 //   1 base + growth per level (the knives stance cuts the base attack here)
 //   2 every FLAT bonus: items, the neutral item, passives, learned skills, talents, the loadout, Dota attributes,
-//     LoL-modified power
+//     LoL-modified power, timed stat changes [U-614]
 //   3 every "+x %" (items, the neutral item, the loadout, learned skills, talents) summed per stat, applied ONCE on the
 //     value after step 2 (apply_pcts)
 //   4 timed things on top: Lotus cast speed, temporary size, a Transform form (+% of the BASE attack)
@@ -651,6 +651,9 @@ void World::recompute_stats(Unit& u) {
     apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
     dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
     lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
+    for (const Unit::TimedStat& t : u.tstats)  // [U-614] debuffs, shred, stolen stats: flat here, % in step 3
+        if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
+        else add_stat(s, t.key, t.value * t.stacks);
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     u.scepter = false;

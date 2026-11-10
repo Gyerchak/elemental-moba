@@ -223,6 +223,10 @@ struct Unit {
     std::int32_t pend_ms = 0, pend_val = 0;
     std::uint32_t pend_src = 0;
     std::uint8_t pend_sub = 0;
+    // [U-614] stat changes for a time (debuffs, shred, buffs, stolen stats): flat ones join step 2, % ones step 3 of the stat
+    // order (recompute_stats); units without recompute (minions, monsters) get `applied` added at once and taken back after
+    struct TimedStat { StatKey key; std::int32_t value; bool pct; std::uint8_t stacks; std::int64_t until; std::uint32_t source; std::int32_t applied; };
+    std::vector<TimedStat> tstats;
     Dir flee{0, 0};                 // [U-606] feared / panicking: the way it runs (chosen when it starts; 0, 0 = not running)
     std::int64_t sleep_at = 0;      // [U-524] drowsy until then
     std::int32_t sleep_ms = 0, sleep_val = 0;
@@ -630,6 +634,9 @@ public:
     void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
+    // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
+    void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);
+    void step_timed_stats(Unit& u);
     void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
     void pick_up(Effect& e, Unit& by);                     // [U-599]
     void refund_cooldown(Unit& u, const SkillDef* d, std::int32_t ms);  // [U-599][U-614] −ms of that skill's cooldown (ms < 0: all of it)

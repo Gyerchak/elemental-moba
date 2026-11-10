@@ -628,6 +628,7 @@ void Server::send_snapshot(Player& p) {
     extra(ModKind::AvatarState, me->avatar_until);
     extra(ModKind::MagicStance, me->magic_until, me->magic_sub);
     if (me->source_ice) extra(ModKind::SourceIce, W.now_ms + 1'000'000);
+    for (const Unit::TimedStat& t : me->tstats) extra(t.value > 0 ? ModKind::StatUp : ModKind::StatDown, t.until, int(t.key));  // [U-614]
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {

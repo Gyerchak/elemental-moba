@@ -576,6 +576,9 @@ void World::on_kill(Unit* killer, Unit& dead) {
     dead.casting = false;
     // [U-508] the body keeps no shields, burns, hastes … (they were drawn on it), a channel dies with its channeller
     dead.st.clear();
+    for (const Unit::TimedStat& t : dead.tstats)  // [U-614] (champions: recompute_stats when they come back)
+        if (dead.kind != UnitKind::Champion) add_stat(dead.stats, t.key, -t.applied);
+    dead.tstats.clear();
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
     dead.burn_acc = 0;
     dead.windup_end_ms = 0;
