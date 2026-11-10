@@ -125,6 +125,21 @@ void World::step_kit() {
         release_auto(*u, *t, h.dmg, h.sub, h.crit);
         return true;
     });
+    std::erase_if(echoes_, [&](const Echo& ec) {  // [U-614] repeated damage: the marks go off
+        if (ec.until > now_ms) return false;
+        Unit* d = find(ec.dst);
+        Unit* s = find(ec.src);
+        if (d && d->alive) {
+            d->st.consume(StatusKind::Mark, ec.src, 0);
+            if (const std::int64_t pts = ec.sum * ec.pct / 100 / 100; pts > 0) {
+                echo_pop_ = true, dmg_type_ = 1, dmg_tag_ = {DmgFrom::Skill};
+                if (s) for (std::size_t sl = 0; sl < s->skill.size(); ++sl) if (s->skill[sl] == ec.def) dmg_tag_.slot = std::uint8_t(sl);
+                deal_damage(s, *d, std::int32_t(std::min<std::int64_t>(pts, 1'000'000)), ec.sub, ec.sub == SubElement::Physical, false);
+                echo_pop_ = false, dmg_type_ = 0, dmg_tag_ = {};
+            }
+        }
+        return true;
+    });
     for (Unit& u : units) {
         if (u.auto_mode_until && u.auto_mode_until <= now_ms) {
             u.auto_mode_until = 0;

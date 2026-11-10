@@ -391,6 +391,11 @@ struct SkillDef {
     std::int16_t gold_give = 0;
     bool gold_own = false;
     std::int16_t xp_on_hit = 0;
+    // [U-614] repeated damage later: a hit marks the unit; echo_pct % of all the damage I deal to it for echo_ms is dealt again
+    // (as true damage) when the time ends — or at once when this skill is cast again (echo_pop)
+    std::int16_t echo_pct = 0;
+    std::int32_t echo_ms = 0;
+    bool echo_pop = false;
 };
 
 // [U-340] does this skill ask for a source first?

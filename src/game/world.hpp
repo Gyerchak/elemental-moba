@@ -875,6 +875,9 @@ public:
     bool land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src);  // an autoattack hit arrives (false: evaded)
     struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
     std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks
+    struct Echo { std::uint32_t src = 0, dst = 0; std::int64_t until = 0; std::int16_t pct = 0; std::int64_t sum = 0; const SkillDef* def = nullptr; SubElement sub = SubElement::Physical; };
+    std::vector<Echo> echoes_;           // marks that repeat damage later (SkillDef echo_pct)
+    bool echo_pop_ = false;              // (an echo's own damage is not recorded again)
     void step_kit();                     // every tick: split hits, timers of modes
     bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
     void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger

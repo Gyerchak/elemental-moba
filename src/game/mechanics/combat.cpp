@@ -245,6 +245,9 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
+    if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
+        for (Echo& ec : echoes_)
+            if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
     lol_after_damage(src, dst, hund, is_auto);  // [U-416][U-473] vamp + grievous wounds (lol.cpp)
     if (dst.kind == UnitKind::Champion && dst.hp > 0) passive_proc(dst, src, 4);  // [U-416] low-HP passives
     // [U-268] rage fills by fighting

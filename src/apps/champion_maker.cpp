@@ -403,6 +403,9 @@ const std::vector<Page>& skill_pages() {
             SI("gold_give", "Gives gold", gold_give, 0, 2000, 5, "To every ally champion it reaches (on enemies: to you)"),
             SB("gold_own", "Gold from my purse", gold_own, "The gold it gives comes out of your own gold"),
             SI("xp_on_hit", "XP per champion hit", xp_on_hit, 0, 1000, 5, ""),
+            SI("echo_pct", "Repeats my damage %", echo_pct, 0, 300, 5, "A hit marks the unit: this % of all your damage to it while marked hits it again at the end"),
+            SI("echo_ms", "Repeat mark lasts (ms)", echo_ms, 0, 10000, 250, ""),
+            SB("echo_pop", "Cast again: the mark goes off", echo_pop, "Casting this skill again sets the marks off at once"),
             Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
         }},
     };

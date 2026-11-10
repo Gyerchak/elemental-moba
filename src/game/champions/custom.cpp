@@ -224,6 +224,9 @@ const std::vector<SkillDef>& skill_templates() {
         add("@detect", "You see invisible enemies within 900 for 6 s", [](SkillDef& s) {  // [U-614] coreB
             s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 30'000, s.dur_ms = 1, s.true_sight = 900, s.true_sight_ms = 6'000;
         });
+        add("@death_mark", "Marks the target: 3 s later 40 % of all your damage to it in that time hits it again", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Bolt, s.range = 700, s.width = 90, s.speed = 2'200, s.ultimate = true, s.cd_ms = 80'000, s.echo_pct = 40, s.echo_ms = 3'000;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -853,6 +856,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "gold_give") ok = num(sk.gold_give, 0, 5'000);
             else if (f == "gold_own") { std::int32_t b = 0; ok = num(b, 0, 1); sk.gold_own = b != 0; }
             else if (f == "xp_on_hit") ok = num(sk.xp_on_hit, 0, 5'000);
+            else if (f == "echo_pct") ok = num(sk.echo_pct, 0, 1'000);
+            else if (f == "echo_ms") ok = num(sk.echo_ms, 0, 30'000);
+            else if (f == "echo_pop") { std::int32_t b = 0; ok = num(b, 0, 1); sk.echo_pop = b != 0; }
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

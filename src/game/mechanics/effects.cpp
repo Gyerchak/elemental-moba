@@ -109,6 +109,11 @@ void World::effect_hits(Effect& e) {
                 continue;
             }
         }
+        if (e.def && e.def->echo_pct > 0 && e.def->echo_ms > 0 && o.team != e.team &&  // [U-614] the mark that repeats the damage (this hit counts too)
+            std::ranges::none_of(echoes_, [&](const Echo& ec) { return ec.src == e.owner && ec.dst == o.id && ec.def == e.def; })) {
+            echoes_.push_back({e.owner, o.id, now_ms + e.def->echo_ms, e.def->echo_pct, 0, e.def, e.sub});
+            o.st.add(StatusKind::Mark, now_ms + e.def->echo_ms, 0, e.owner);  // (its sign over the head)
+        }
         std::int32_t dmg = e.damage;
         if (e.def && (e.def->pct_current_hp || e.def->pct_max_hp || e.def->pct_missing_hp)) {  // [U-313] % health parts
             const std::int64_t mx = o.stats.health.total(), cur = std::max(0, o.hp);

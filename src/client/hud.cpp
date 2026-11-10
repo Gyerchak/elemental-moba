@@ -341,6 +341,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->coins_on_kill) L.push_back(trf("A kill by it gives {} more coins", d->coins_on_kill));
         if (d->gold_give) L.push_back(trf(d->gold_own ? "Gives {} of your gold to every ally it reaches" : "Gives {} gold for every champion it reaches", d->gold_give));
         if (d->xp_on_hit) L.push_back(trf("+{} XP for every enemy champion it hits", d->xp_on_hit));
+        if (d->echo_pct)
+            L.push_back(trf("Marks for {} s: then {}% of your damage to it in that time hits again{}", sec1(d->echo_ms), d->echo_pct, d->echo_pop ? " " + tr("(or when cast again)") : std::string()));
         if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", d->true_sight, sec1(d->true_sight_ms)));
         if (d->reveal_ms) L.push_back(trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
         if (d->empower_skills)

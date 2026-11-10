@@ -267,6 +267,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         set_auto_mode(u, d.auto_mode == 1 ? (u.auto_mode + 1) % n : d.auto_mode - 2);
     }
+    if (d.echo_pop)  // [U-614] cast again: my marks of this skill go off now
+        for (Echo& ec : echoes_)
+            if (ec.src == u.id && ec.def == &d) ec.until = std::min(ec.until, now_ms);
     if (d.true_sight > 0) u.tsight = d.true_sight, u.tsight_until = now_ms + std::max(500, d.true_sight_ms);  // [U-614] detection
     if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
     if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
