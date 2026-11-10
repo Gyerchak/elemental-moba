@@ -203,6 +203,7 @@ void GameView::reset() {
     show_shop_ = show_score_ = chat_open_ = false;
     shop_opened_ = false;
     if (std::getenv("EM_OPEN_SHOP")) show_shop_ = true;  // [U-619] (a test: the shop open from the start)
+    if (const char* it = std::getenv("EM_SHOP_ITEM")) shop_.selected = item_index(it);  // [U-626] (a test: that item's tooltip in the shop)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
