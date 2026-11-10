@@ -507,8 +507,11 @@ void World::step_bot(Unit& u) {
         }
     }
     if (u.botm.recall_to_shop && !enemy && now_ms >= u.companion_ready_ms) {  // [U-573] safe: go and spend
-        if (u.order.kind != OrderKind::Recall && std::ranges::none_of(companions, [&](const Companion& c) { return c.owner == u.id; }))
+        auto coming = [&] { return std::ranges::any_of(companions, [&](const Companion& c) { return c.owner == u.id; }); };
+        if (u.order.kind != OrderKind::Recall && !coming()) {
             send({.kind = CmdKind::Recall});
+            if (!coming() && !u.channel_end_ms) u.botm.recall_to_shop = false;  // (refused: keep playing)
+        }
         return;
     }
     // [U-573] the turret shoots me and nobody tanks it: out at once
