@@ -226,14 +226,14 @@ void World::step_bot(Unit& u) {
     auto send = [&](Cmd c) { command(u.id, c); };
     // a Move / AttackMove is a path search: [U-573] not again to the same place, not too often, and at most one
     // search by the bots per tick (the others wait a tick); never the rebuild of the collision maps (World::step does it
-    // every 8 ticks). Urgent (dodges, a turret shooting me) skips only the "not too often".
+    // every 8 ticks). Urgent (dodges, a turret shooting me): not "not too often" and not "one per tick" (short steps).
     auto walk = [&](CmdKind kind, std::int64_t x, std::int64_t y, std::int64_t every_ms, bool urgent = false) {
         x = std::clamp<std::int64_t>(x, 0, kMapUnits - 1), y = std::clamp<std::int64_t>(y, 0, kMapUnits - 1);
         const OrderKind ok = kind == CmdKind::Move ? OrderKind::Move : OrderKind::AttackMove;
         const std::int64_t near = std::max<std::int64_t>(90, isqrt(dist2(u.ux(), u.uy(), x, y)) / 4);  // (far away: roughly there is fine)
         if (u.order.kind == ok && dist2(u.order.x, u.order.y, x, y) < near * near && (u.path_i < u.path.size() || u.path_pending)) return;
         if (now_ms < u.botm.next_path_ms && u.order.kind == ok && !urgent) return;
-        if (clearance_dirty || path_budget_ < kPathCellsPerTick) {
+        if (clearance_dirty || (path_budget_ < kPathCellsPerTick && !urgent)) {
             u.botm.next_think_ms = now_ms + 1;  // (the next tick)
             return;
         }
@@ -379,36 +379,49 @@ void World::step_bot(Unit& u) {
     // skillshots flying at me)
     if (u.st.can_move() && !u.casting) {
         const std::int64_t body = body_reach(*u.body, size_pct(u));
-        std::int64_t need = 0, tx = 0, ty = 0;
+        // the worst threat: from where (a circle's middle, or a point on the projectile's line), which way out, how far
+        std::int64_t need = 0, ox = 0, oy = 0, far = 0;
+        Dir out{};
+        bool line = false;
         for (const Effect& e : fx) {
             if (e.dead || e.team == u.team || e.kind == FxKind::Auto || e.kind == FxKind::TowerShot || e.kind == FxKind::Heal || e.kind == FxKind::Lantern) continue;
             const std::int64_t dx = std::int64_t(u.ux()) - e.ux(), dy = std::int64_t(u.uy()) - e.uy();
             if (std::abs(dx) > 1'500 || std::abs(dy) > 1'500) continue;
-            std::int64_t n = 0, ax = 0, ay = 0;  // how far to step, and where to
             if ((e.kind == FxKind::Burst && now_ms < e.arm_ms) || (e.kind == FxKind::Field && e.def && (e.def->twist || e.damage > 0 || e.cc != StatusKind::Count))) {
                 const std::int64_t r = e.radius + body + 50, d = isqrt(dx * dx + dy * dy);
-                if (d >= r) continue;
-                n = r - d;
-                std::tie(ax, ay) = away_from(e.ux(), e.uy(), n + 40);
+                if (d >= r || r - d <= need || !visible_to(u.team, e)) continue;
+                need = r - d, ox = e.ux(), oy = e.uy(), far = r + 40, line = false;
+                out = d > 0 ? dir_of(dx, dy) : dir_of(std::int64_t(fx_) - u.ux(), std::int64_t(fy_) - u.uy());
             } else if ((e.kind == FxKind::Bolt || e.kind == FxKind::Wave || e.kind == FxKind::Tornado || e.kind == FxKind::Boulder) && (e.vx || e.vy)) {
                 // closest pass: time along its flight, then how far to the side of me it goes
                 const std::int64_t vx = e.vx, vy = e.vy, v2 = vx * vx + vy * vy;  // sub per tick
                 const std::int64_t t = (dx * kSub * vx + dy * kSub * vy) / v2;  // ticks
                 if (t <= 0 || t > std::int64_t(cfg.tick_hz) * 3 / 4) continue;
-                const std::int64_t side = (dx * vy - dy * vx) / std::max<std::int64_t>(1, isqrt(v2));  // signed distance to its line (units)
+                const std::int64_t l = std::max<std::int64_t>(1, isqrt(v2));
+                const std::int64_t side = (dx * vy - dy * vx) / l;  // signed distance to its line (units)
                 const std::int64_t r = std::max(e.radius, e.width / 2) + body + 40;
-                if (std::abs(side) >= r) continue;
-                n = r - std::abs(side);
-                const std::int64_t sgn = side >= 0 ? 1 : -1, l = std::max<std::int64_t>(1, isqrt(v2));  // step to my side of its line
-                ax = u.ux() + sgn * vy * (n + 40) / l, ay = u.uy() - sgn * vx * (n + 40) / l;
-            } else {
-                continue;
+                if (std::abs(side) >= r || r - std::abs(side) <= need || !visible_to(u.team, e)) continue;
+                need = r - std::abs(side), far = r + 40, line = true;
+                const std::int64_t sgn = side >= 0 ? 1 : -1;  // my side of its line first
+                out = dir_of(sgn * vy, -sgn * vx);
+                ox = u.ux() - std::int64_t(out.x) * std::abs(side) / kOne, oy = u.uy() - std::int64_t(out.y) * std::abs(side) / kOne;
             }
-            if (n > need && visible_to(u.team, e)) need = n, tx = ax, ty = ay;
         }
         if (need > 0) {
-            walk(CmdKind::Move, tx, ty, 150, true);
-            return;
+            // [U-573] the straight way out may be a wall or the map edge: turn until a walkable way is found
+            static constexpr int kTurns[] = {0, 8, -8, 16, -16, 24, -24, 32};
+            for (int k : kTurns) {
+                if (line && k != 0 && k != 32) continue;  // (a line: only my side or the other side)
+                const Dir t = kDirs[std::size_t((k + 64) % 64)];
+                const Dir d{std::int32_t((std::int64_t(out.x) * t.x - std::int64_t(out.y) * t.y) / kOne),
+                            std::int32_t((std::int64_t(out.x) * t.y + std::int64_t(out.y) * t.x) / kOne)};
+                const std::int64_t tx = ox + std::int64_t(d.x) * far / kOne, ty = oy + std::int64_t(d.y) * far / kOne;
+                if (tx < 0 || ty < 0 || tx >= kMapUnits || ty >= kMapUnits || !walkable_at(u, std::int32_t(tx * kSub), std::int32_t(ty * kSub)) ||
+                    !walkable_at(u, std::int32_t((tx + u.ux()) / 2 * kSub), std::int32_t((ty + u.uy()) / 2 * kSub)))
+                    continue;
+                walk(CmdKind::Move, tx, ty, 150, true);
+                return;
+            }
         }
     }
 
