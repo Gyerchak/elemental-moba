@@ -443,6 +443,7 @@ void World::fire_auto(Unit& u, Unit& target) {
         sub = SubElement(a.sub != 255 ? a.sub : u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
     }
+    if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
     if (emp) dmg = dmg * (100 + emp->empower_pct) / 100;
     const bool crit = lol_crit(u, dmg);  // [U-463] (lol.cpp)

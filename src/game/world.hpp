@@ -377,6 +377,7 @@ struct Unit {
     const SkillDef* esk_def = nullptr;               // … by this skill
     std::int16_t boost_pct = 0, boost_size = 0;      // the skill being cast now: + % damage, + % size (empowered, own bar)
     std::int64_t own_gain_ms = 0;                    // the own resource bar (ChampionDef own) last filled then
+    std::int64_t overheat_until = 0;                 // own bar at_full 2: overheated (silenced, stronger autoattacks) until then, then empty
     std::uint32_t frenzy_on = 0;                     // frenzied (StatusKind::Frenzy): the chosen target
     std::int32_t tsight = 0;                         // true sight from a skill (SkillDef true_sight) …
     std::int64_t tsight_until = 0;                   // … until then

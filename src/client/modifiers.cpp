@@ -89,6 +89,8 @@ constexpr Look kExtra[] = {
     {"CNT", "Hit count", "the passive works on the last one", {255, 230, 140}, false},
     {"EMP", "Empowered", "the next autoattacks are stronger", {255, 200, 80}, false},
     {"ESK", "Empowered skills", "the next skills are stronger", {255, 170, 60}, false},
+    {"OVH", "Overheated", "silenced; the autoattacks burn hotter; then the bar is empty", {255, 80, 30}, true},
+    {"DNG", "Danger zone", "skills are stronger", {255, 140, 40}, false},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -175,6 +177,7 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
         std::ranges::replace(n, '_', ' ');
         v.detail = std::format("{} — {}", tr(n), v.detail);
     }
+    if (k == int(ModKind::DangerZone)) v.detail = std::format("+{} % — {}", value, v.detail);
     if (k == int(ModKind::AutoMode)) v.detail = std::format("{} {} — {}", tr("Mode"), value, v.detail);  // [U-614]
     if (k == int(ModKind::Ammo) || k == int(ModKind::HitCount) || k == int(ModKind::Empowered) || k == int(ModKind::SkillEmpowered)) v.detail = std::format("{} — {}", value, v.detail);
     if (v.left_ms > 900'000) v.left_ms = -1;  // (no timer: shown while it holds)

@@ -642,6 +642,11 @@ void Server::send_snapshot(Player& p) {
         extra(ModKind::HitCount, pp->proc_window_ms > 0 ? me->hit_count_ms + pp->proc_window_ms : W.now_ms + 1'000'000, me->hit_count);
     if (me->emp_hits) extra(ModKind::Empowered, me->emp_until, me->emp_hits);
     if (me->esk_n) extra(ModKind::SkillEmpowered, me->esk_until, me->esk_n);
+    extra(ModKind::Overheated, me->overheat_until);
+    if (me->champ >= 0)
+        if (const ChampionDef::OwnResource& o = champions()[std::size_t(me->champ)].own;
+            o.high_pct && me->res_max > 0 && me->overheat_until <= W.now_ms && std::int64_t(me->res) * 100 >= std::int64_t(me->res_max) * o.high_from)
+            extra(ModKind::DangerZone, W.now_ms + 1'000'000, o.high_pct);
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].own.at_full == 1 && me->res_max > 0 && me->res >= me->res_max)
         extra(ModKind::SkillEmpowered, W.now_ms + 1'000'000, 1);  // a full own bar: the next skill
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts

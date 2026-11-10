@@ -3666,3 +3666,7 @@ upgrades are bought in the shop=ulepszenia kupuje się w sklepie
 this skill has no upgrades=ta umiejętność nie ma ulepszeń
 fully upgraded=w pełni ulepszona
 not enough coins=za mało monet
+Overheated=Przegrzany
+silenced; the autoattacks burn hotter; then the bar is empty=uciszony; autoataki parzą mocniej; potem pasek jest pusty
+Danger zone=Strefa zagrożenia
+skills are stronger=umiejętności są silniejsze

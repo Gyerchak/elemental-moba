@@ -28,6 +28,8 @@ enum class ModKind : std::uint8_t {
     HitCount,       // [U-614] coreB: hits counted for a passive (value = count)
     Empowered,      // [U-614] coreB: empowered autoattacks left (value)
     SkillEmpowered, // [U-614] coreB: my next skills are empowered (value = how many)
+    Overheated,     // [U-614] coreB: the own bar overheated (silenced, stronger autoattacks)
+    DangerZone,     // [U-614] coreB: the own bar is in its danger zone (value = + % skill damage)
     Count
 };
 

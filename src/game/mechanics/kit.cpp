@@ -131,6 +131,7 @@ void World::step_kit() {
             set_auto_mode(u, u.auto_mode_back);
         }
         if (u.form_on && u.form_until && u.form_until <= now_ms) set_form(u, false);  // the form is over
+        if (u.overheat_until && u.overheat_until <= now_ms) u.overheat_until = 0, u.res = 0;  // cooled down: empty
         if (u.emp_hits && u.emp_until <= now_ms) {  // the empowered autoattacks were not used in time
             u.emp_hits = 0, u.emp_def = nullptr;
             recompute_stats(u);
@@ -188,7 +189,7 @@ void World::skill_boost(Unit& u, std::size_t slot) {
 }
 
 void World::own_gain(Unit& u, std::int32_t amount) {
-    if (amount <= 0 || u.res_max <= 0) return;
+    if (amount <= 0 || u.res_max <= 0 || u.overheat_until > now_ms) return;
     u.res = std::min(u.res_max, u.res + amount);
     u.own_gain_ms = now_ms;
     const ChampionDef::OwnResource& o = champions()[std::size_t(u.champ)].own;
@@ -196,6 +197,11 @@ void World::own_gain(Unit& u, std::int32_t amount) {
         u.res = 0;
         u.form_until = now_ms + std::max(1'000, o.full_ms);
         set_form(u, true);
+    }
+    if (o.at_full == 2 && u.res >= u.res_max) {  // overheat (like Rumble): silenced, the autoattacks burn hotter; then the bar is empty
+        u.overheat_until = now_ms + std::max(500, o.full_ms);
+        u.st.add(StatusKind::Silence, u.overheat_until, 0, u.id);
+        interrupt(u, kIntSilence);
     }
 }
 
