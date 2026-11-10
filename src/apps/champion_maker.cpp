@@ -376,6 +376,11 @@ const std::vector<Page>& skill_pages() {
             SI("empower_skill_pct", "Empowered skills: + damage %", empower_skill_pct, 0, 500, 5, ""),
             SI("empower_skill_size", "Empowered skills: + size %", empower_skill_size, 0, 300, 5, "Range, width and radius"),
             SI("empower_skill_ms", "Empowered skills: wait (ms)", empower_skill_ms, 0, 30000, 250, "Lost after this long (0 = 8 s)"),
+            Field{"isolated", "Isolated target", FT::Enum, 0, 0, 0, "When is a target alone", [](const SkillDef& s) { return int(s.isolated); },
+                  {"No", "No allies of it near", "It hits only this one"}, {}, false},
+            SI("isolated_pct", "Isolated: + damage %", isolated_pct, 0, 500, 5, ""),
+            SI("isolated_range", "Isolated: no allies within", isolated_range, 0, 1500, 10, "0 = 450"),
+            SB("isolated_cc", "Isolated: the effect only then", isolated_cc, "Its crowd control only on an isolated target"),
             Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
         }},
     };

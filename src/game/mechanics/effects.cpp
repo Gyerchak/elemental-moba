@@ -52,6 +52,14 @@ void World::effect_hits(Effect& e) {
     const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
     const Poly pl = is_poly ? fx_poly(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, Geo(e.geo), e.def ? e.def->poly.data() : nullptr,
                                       e.def ? e.def->npoly : 0) : Poly{};
+    int touching = 0;  // [U-614] isolated 2: how many enemies this hit reaches (now + the ones it already hit)
+    if (e.def && e.def->isolated == 2) {
+        touching = e.nhit;
+        for (const Unit& o : units)
+            if (o.alive && targetable(o) && o.team != e.team && !already_hit(e, o.id) && !o.is_structure() &&
+                (is_poly ? touches(pl, hitbox(o)) : touches(sh, hitbox(o))))
+                ++touching;
+    }
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& o = units[i];
         if (!o.alive || !targetable(o) || already_hit(e, o.id)) continue;
@@ -140,6 +148,18 @@ void World::effect_hits(Effect& e) {
         // [U-622] my mark on it: this skill uses it up (+ damage)
         const bool used_mark = e.def && e.def->mark_use && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
+        bool isolated = false;  // [U-614] alone: + damage (and the crowd control, if only then)
+        if (e.def && e.def->isolated && o.team != e.team) {
+            if (e.def->isolated == 2) {
+                isolated = touching <= 1;
+            } else {
+                const std::int64_t r = e.def->isolated_range > 0 ? e.def->isolated_range : 450;
+                isolated = std::ranges::none_of(units, [&](const Unit& m) {
+                    return &m != &o && m.alive && m.team == o.team && !m.is_structure() && dist2(m.ux(), m.uy(), o.ux(), o.uy()) <= r * r;
+                });
+            }
+            if (isolated) dmg = dmg * (100 + e.def->isolated_pct) / 100;
+        }
         hit_flags_ = sweet ? kHitSweet : 0;
         const bool reset_mark = e.def && e.def->cd_reset_if == 5 && e.def->cd_reset_mark != StatusKind::Count && o.st.has(e.def->cd_reset_mark);  // [U-621] (before the hit)
         if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
@@ -218,7 +238,7 @@ void World::effect_hits(Effect& e) {
         if (e.cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.immune_to(kCcHard) && o.kind != UnitKind::Boss && !o.is_structure()) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = e.cc_ms, o.sleep_val = e.cc_val, o.sleep_src = e.owner;
-        } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
+        } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet) && !(e.def && e.def->isolated_cc && !isolated)) {  // [U-539] ([U-614] isolated only)
             apply_cc(e.src, e.owner, o, e.cc, e.cc_ms, e.cc_val, e.sub, e.def ? e.def->cc_rule : 0);
         }
         (void)pinned;

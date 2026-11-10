@@ -373,6 +373,11 @@ struct SkillDef {
     std::int16_t empower_skill_pct = 0, empower_skill_size = 0;
     std::int32_t empower_skill_ms = 0;
     std::uint16_t empower_slots = 0;
+    // [U-614] an isolated target takes + isolated_pct % damage (and only then the crowd control, isolated_cc):
+    // isolated 1 = no other unit of its team within isolated_range (0 = 450) of it, 2 = the skill hits only this one unit
+    std::uint8_t isolated = 0;
+    std::int16_t isolated_pct = 0, isolated_range = 0;
+    bool isolated_cc = false;
 };
 
 // [U-340] does this skill ask for a source first?

@@ -532,6 +532,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
             am.attacked = std::max(am.attacked, h.born);
         }
     std::vector<std::function<void()>> deferred;  // [U-389]
+    std::int32_t iso_range = 0;  // [U-614] I have a skill stronger on isolated targets: they get a mark
+    for (int sl = 1; sl < kSkillSlots; ++sl)
+        if (const SkillDef* sd = skill_of(net, sl); sd && sd->isolated == 1) iso_range = std::max<std::int32_t>(iso_range, sd->isolated_range > 0 ? sd->isolated_range : 450);
+    const DrawUnit* me_du = me_unit();
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
         if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
@@ -840,6 +844,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr + 3 * z, {255, 190, 70, 90}, 10);
                     fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr, {255, 235, 150, 230}, 10);
                 }
+                if (iso_range && me_du && u.team != me_du->u.team && UnitKind(u.kind) == UnitKind::Champion &&  // [U-614] isolated: a violet ring
+                    std::ranges::none_of(draw_, [&](const DrawUnit& o) {
+                        return o.u.id != u.id && o.u.alive && o.u.team == u.team && UnitKind(o.u.kind) != UnitKind::Turret && UnitKind(o.u.kind) != UnitKind::Inhibitor && UnitKind(o.u.kind) != UnitKind::Nexus &&
+                               (o.x - du.x) * (o.x - du.x) + (o.y - du.y) * (o.y - du.y) <= float(iso_range) * float(iso_range);
+                    }))
+                    ground_ring(r_, view_, du.x, du.y, rb + 14, {190, 90, 255, 230}, 24);
                 if (u.anim_flags & 16)  // [U-614] the next skill is empowered: a golden ring that turns at the feet
                     for (int k = 0; k < 6; ++k) {
                         const float an = float(now_s * 1.6) + float(k) * 1.047f;

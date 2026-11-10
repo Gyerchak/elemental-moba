@@ -331,6 +331,11 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->charge_up_ms)
             L.push_back(trf("Hold to charge up to {} s: range up to {}%, damage up to {}%{}", sec1(d->charge_up_ms), d->charge_range_pct, d->charge_dmg_pct,
                             d->charge_cc_full ? " " + tr("(its effect only when full)") : std::string()));
+        if (d->isolated) {
+            const std::string also = d->isolated_cc ? " " + tr("and its effect") : std::string();
+            L.push_back(d->isolated == 1 ? trf("Isolated target (no allies within {}): +{}% damage{}", d->isolated_range > 0 ? d->isolated_range : 450, d->isolated_pct, also)
+                                         : trf("Hitting only one unit: +{}% damage{}", d->isolated_pct, also));
+        }
         if (d->empower_skills)
             L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, d->empower_skill_pct, d->empower_skill_size));
         if (d->auto_mode)

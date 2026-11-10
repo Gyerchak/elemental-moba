@@ -791,6 +791,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "empower_skill_size") ok = num(sk.empower_skill_size, 0, 500);
             else if (f == "empower_skill_ms") ok = num(sk.empower_skill_ms, 0, 60'000);
             else if (f == "empower_slots") ok = num(sk.empower_slots, 0, 511);
+            else if (f == "isolated") ok = num(sk.isolated, 0, 2);
+            else if (f == "isolated_pct") ok = num(sk.isolated_pct, 0, 1'000);
+            else if (f == "isolated_range") ok = num(sk.isolated_range, 0, 3'000);
+            else if (f == "isolated_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.isolated_cc = b != 0; }
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

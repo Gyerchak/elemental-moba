@@ -3595,3 +3595,15 @@ Undying=Nieśmiertelny
 health cannot drop below 1=zdrowie nie może spaść poniżej 1
 Takes no damage at all for 2.5 s (it can still be crowd-controlled)=Przez 2,5 s nie otrzymuje żadnych obrażeń (nadal działa na niego kontrola tłumu)
 For 5 s your health cannot drop below 1=Przez 5 s twoje zdrowie nie może spaść poniżej 1
+Isolated target=Odizolowany cel
+When is a target alone=Kiedy cel jest sam
+No allies of it near=Brak jego sojuszników w pobliżu
+It hits only this one=Trafia tylko ten jeden
+Isolated: + damage %=Odizolowany: + obrażenia %
+Isolated: no allies within=Odizolowany: brak sojuszników w promieniu
+0 \= 450=0 = 450
+Isolated: the effect only then=Odizolowany: efekt tylko wtedy
+Its crowd control only on an isolated target=Jej kontrola tłumu tylko na odizolowanym celu
+and its effect=i jej efekt
+Isolated target (no allies within {}): +{}% damage{}=Odizolowany cel (brak sojuszników w promieniu {}): +{}% obrażeń{}
+Hitting only one unit: +{}% damage{}=Gdy trafia tylko jedną jednostkę: +{}% obrażeń{}
