@@ -412,6 +412,12 @@ struct SkillDef {
     std::uint8_t revive = 0;
     std::int32_t revive_ms = 0;
     std::int16_t revive_hp_pct = 30;
+    // taking an element from the ground at the aimed point (within needs_range): water / a puddle → Water, ice → Ice, lava →
+    // Lava, fire nearby → Fire, a tree → Wood, mud → Mud, metal → Metal, rock / stone → Earth. The skill becomes that element
+    // (with its rules) and, without its own crowd control, gets the element's effect (water slows, ice / wood roots, mud
+    // slows more, fire / lava burn, earth / metal hit harder). ground_ms > 0: I keep the element that long for these skills
+    bool ground_elem = false;
+    std::int32_t ground_ms = 0;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

@@ -370,6 +370,8 @@ const std::vector<Page>& skill_pages() {
             Field{"revive", "Revive", FT::Enum, 0, 0, 0, "Dying with this learned and ready: you come back (then its cooldown runs)", [](const SkillDef& s) { return int(s.revive); }, {"No", "At your base", "Where you died"}, {}, false},
             SI("revive_ms", "Revive after (ms)", revive_ms, 0, 10000, 100, ""),
             SI("revive_hp_pct", "Revive with HP %", revive_hp_pct, 1, 100, 1, ""),
+            SB("ground_elem", "Element from the ground", ground_elem, "The skill takes the element of the ground where you aim (within 'How near'): water, ice, rock, lava, fire, a tree, mud, metal, and its effect"),
+            SI("ground_ms", "Keep that element (ms)", ground_ms, 0, 30000, 250, "Your skills that take an element keep the last one this long (when the ground has none)"),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

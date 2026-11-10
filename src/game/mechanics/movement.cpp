@@ -780,6 +780,37 @@ bool World::try_revive(Unit& dead) {
     return false;
 }
 
+// [U-614] the element the ground gives at (x, y): the nearest thing within range that has one (clouds first: puddles, ice, mud)
+std::optional<SubElement> World::ground_element(std::int32_t x, std::int32_t y, std::int32_t range) const {
+    range = std::max(range, 32);
+    for (const Cloud& c : clouds)
+        if (dist2(c.x, c.y, x, y) <= std::int64_t(range + c.radius) * (range + c.radius)) {
+            if (c.kind == CloudKind::Puddle) return SubElement::Water;
+            if (c.kind == CloudKind::IcePatch) return SubElement::Ice;
+            if (c.kind == CloudKind::Mud) return SubElement::Mud;
+        }
+    if (std::ranges::any_of(glows, [&](const TimedLight& g) { return dist2(g.l.x, g.l.y, x, y) <= std::int64_t(range) * range; })) return SubElement::Fire;
+    const int r = range / kCellUnits + 1, cx = x / kCellUnits, cy = y / kCellUnits;
+    std::optional<SubElement> best;
+    int bd = 1 << 30;
+    for (int yy = cy - r; yy <= cy + r; ++yy)
+        for (int xx = cx - r; xx <= cx + r; ++xx) {
+            const int dd = (xx - cx) * (xx - cx) + (yy - cy) * (yy - cy);
+            if (!Grid::in_bounds(xx, yy) || dd > r * r || dd >= bd) continue;
+            const Cell c = grid.at(xx, yy);
+            std::optional<SubElement> s;
+            if (c.wall() == Wall::Ice || c.surface() == Surface::Glacier) s = SubElement::Ice;
+            else if (c.wall() == Wall::Metal || c.surface() == Surface::Metal) s = SubElement::Metal;
+            else if (c.wall() == Wall::Stone || c.surface() == Surface::Stone) s = SubElement::Earth;
+            else if (c.surface() == Surface::Magma) s = SubElement::Lava;
+            else if (c.surface() == Surface::Water || c.surface() == Surface::DeepWater) s = SubElement::Water;
+            else if (c.surface() == Surface::Mud) s = SubElement::Mud;
+            else if (c.tree() == Tree::Alive) s = SubElement::Wood;
+            if (s) best = s, bd = dd;
+        }
+    return best;
+}
+
 // [U-614] carried along beside `by` (held: cannot act; no tenacity, like a pull)
 void World::carry(Unit& dst, const Unit& by, std::int32_t ms) {
     if (!dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss || dst.st.immune_to(kCcDisplace) || dst.pulled) return;

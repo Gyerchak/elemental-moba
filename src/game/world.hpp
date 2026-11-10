@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -383,6 +384,8 @@ struct Unit {
     std::uint32_t vanish_host = 0;   // … inside this unit (SkillDef enter) …
     std::int32_t vanish_x = 0, vanish_y = 0, vanish_dmg = 0;  // … where it vanished (units), the burst out of an enemy
     const SkillDef* vanish_def = nullptr;
+    std::uint8_t taken_sub = 255;    // an element taken from the ground (SkillDef ground_elem; 255 none) …
+    std::int64_t taken_until = 0;    // … kept until then
     std::uint8_t revive_mode = 0;    // coming back (SkillDef / ItemDef revive): 1 at the base, 2 where it died …
     std::int32_t revive_x = 0, revive_y = 0;
     std::int16_t revive_hp = 0;      // … with this % HP
@@ -734,6 +737,7 @@ public:
     bool step_vanished(Unit& u);  // true while gone
     void come_out(Unit& u, std::int32_t x, std::int32_t y);  // units
     bool try_revive(Unit& dead);  // on death: a revive ready? (then it comes back later)
+    [[nodiscard]] std::optional<SubElement> ground_element(std::int32_t x, std::int32_t y, std::int32_t range) const;  // [U-614] units
     std::vector<Unit> units_pending_;  // [U-614] made while the units step: added after it
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }

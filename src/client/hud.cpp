@@ -349,6 +349,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                             sec1(d->vanish_ms), d->vanish_range));
         if (d->revive) L.push_back(trf(d->revive == 2 ? "Dying: you come back where you fell after {} s with {}% HP" : "Dying: you come back at your base after {} s with {}% HP",
                                        sec1(d->revive_ms), d->revive_hp_pct));
+        if (d->ground_elem)
+            L.push_back(d->ground_ms ? trf("Takes the element of the ground where you aim (kept {} s)", sec1(d->ground_ms)) : tr("Takes the element of the ground where you aim"));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

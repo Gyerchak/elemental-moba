@@ -307,11 +307,31 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         e.flow = flow_of(e.sub);
         e.damage = e.damage * (100 + wb) / 100;
     }
+    struct GroundFx { SubElement sub; StatusKind cc; std::int32_t ms, val, dmg_pct; };
+    const GroundFx* ground_fx = nullptr;
+    if (d.ground_elem) {  // [U-614] the element of the ground at the aimed point (or the one I keep)
+        std::optional<SubElement> g = ground_element(px, py, d.needs_range);
+        if (g && d.ground_ms > 0) u.taken_sub = std::uint8_t(*g), u.taken_until = now_ms + d.ground_ms;
+        if (!g && u.taken_sub != 255 && u.taken_until > now_ms) g = SubElement(u.taken_sub);
+        if (g) {
+            e.sub = *g, e.flow = flow_of(e.sub);
+            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::Root, 800, 0, 100},
+                                               {SubElement::Wood, StatusKind::Root, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
+                                               {SubElement::Fire, StatusKind::Burn, 2'000, 1'500, 100}, {SubElement::Lava, StatusKind::Burn, 3'000, 2'000, 100},
+                                               {SubElement::Earth, StatusKind::Count, 0, 0, 120},     {SubElement::Metal, StatusKind::Count, 0, 0, 115}};
+            for (const GroundFx& f : kFx)
+                if (f.sub == e.sub) ground_fx = &f;
+        }
+    }
     e.physical = e.sub == SubElement::Physical;
     e.cc = d.cc;
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;
+    if (ground_fx) {  // [U-614] the ground's element brings its effect (when the skill has no crowd control of its own)
+        e.damage = e.damage * ground_fx->dmg_pct / 100;
+        if (d.cc == StatusKind::Count) e.cc = ground_fx->cc, e.cc_ms = ground_fx->ms, e.cc_val = ground_fx->val;
+    }
     e.pierce = d.pierce;
     e.group = d.group;
     e.ally = d.ally;

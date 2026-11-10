@@ -294,6 +294,12 @@ const std::vector<SkillDef>& skill_templates() {
         add("@rebirth", "Passive: when you die you come back where you fell after 3 s with 40 % HP (once every 4 minutes)", [](SkillDef& s) {  // [U-614]
             s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 240'000, s.revive = 2, s.revive_ms = 3'000, s.revive_hp_pct = 40;
         });
+        add("@element_grab", "Take the element of the ground where you aim (water, ice, rock, lava, fire, a tree, mud, metal) and throw it: it has that element's effect; you keep it 8 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 750, s.width = 90, s.speed = 1'500, s.cd_ms = 7'000, s.ground_elem = true, s.ground_ms = 8'000, s.needs_range = 200;
+        });
+        add("@through_walls_shot", "A long shot whose range goes through walls, rocks and trees", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 1'200, s.width = 70, s.speed = 2'000, s.cd_ms = 9'000, s.pass_walls = 1 | 2 | 4 | 8;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -860,6 +866,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "summon_pct") ok = num(sk.summon_pct, 1, 200);
             else if (f == "clone") ok = num(sk.clone, 0, 1);
             else if (f == "ball") ok = num(sk.ball, 0, 7);
+            else if (f == "ground_elem") ok = num(sk.ground_elem, 0, 1);
+            else if (f == "ground_ms") ok = num(sk.ground_ms, 0, 60'000);
             else if (f == "vanish_ms") ok = num(sk.vanish_ms, 0, 10'000);
             else if (f == "vanish_range") ok = num(sk.vanish_range, 0, 3'000);
             else if (f == "enter") ok = num(sk.enter, 0, 3);
