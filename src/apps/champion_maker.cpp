@@ -331,6 +331,7 @@ const std::vector<Page>& skill_pages() {
         {"Movement & objects", {  // [U-614] coreA
             SI("path_ms", "Walked path: time (ms)", path_ms, 0, 10000, 250, "How far back the walked path counts (the last 10 s are kept)"),
             Field{"path_use", "Walked path is used for", FT::Enum, 0, 0, 0, "Wall: its segments rise along the way you walked (up to its width long). Going back: you return to where you were, then it acts there", [](const SkillDef& s) { return int(s.path_use); }, {"Nothing", "A wall along it", "Going back in time"}, {}, false},
+            Field{"no_dash", "No-dash area (Field)", FT::Mask, 0, 0, 0, "Inside this field enemies cannot use these, and their dashes stop at its edge (Also allies: everybody)", [](const SkillDef& s) { return int(s.no_dash); }, {"Dashes", "Blinks", "Flights", "Grapples", "Also allies"}, {}, false},
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound

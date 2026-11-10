@@ -221,6 +221,10 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 200, s.width = 140, s.melee = true, s.cd_ms = 10'000, s.pull_to = 3, s.pull = 350,
             s.grapple_speed = 1'300, s.dmg = 50, s.dmg_rank = 30;
         });
+        add("@sticky_ground", "A sticky field for 4 s: enemies inside cannot dash, blink or fly, and are slowed", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Field, s.sub = SubElement::Mud, s.range = 750, s.radius = 260, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.dur_ms = 4'000,
+            s.tick_ms = 250, s.cc = StatusKind::Slow, s.cc_ms = 500, s.cc_val = 30, s.cd_ms = 16'000, s.no_dash = kMoveDash | kMoveBlink | kMoveFlight | kMoveGrapple;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -747,6 +751,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "path_ms") ok = num(sk.path_ms, 0, 10'000);  // (the walked path is kept 10 s)
             else if (f == "path_use") ok = num(sk.path_use, 0, 2);
             else if (f == "trail_ms") ok = num(sk.trail_ms, 0, 60'000);
+            else if (f == "no_dash") ok = num(sk.no_dash, 0, 31);
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

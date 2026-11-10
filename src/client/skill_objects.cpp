@@ -25,6 +25,22 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
     } else {
         walked_.clear();
     }
+    for (const net::NetFx& f : fx_draw_) {
+        const SkillDef* d = fx_def(f);
+        if (!d) continue;
+        const float x = float(f.x), y = float(f.y), rad = float(f.radius);
+        if (d->no_dash && FxKind(f.kind) == FxKind::Field) {  // a no-dash area: a ring of crossed-out arrows on its edge
+            const Rgba c{255, 200, 120, 200};
+            ground_ring(r_, view_, x, y, rad, c, 64);
+            const int n = std::clamp(int(rad / 45), 6, 24);
+            for (int i = 0; i < n; ++i) {
+                const float a = float(i) * 6.2831853f / float(n) + float(now_s * 0.3), ca = std::cos(a), sa = std::sin(a);
+                const float px = x + ca * (rad - 16), py = y + sa * (rad - 16), k = 9;
+                line(r_, view_.sx(px - k), view_.sy(py - k), view_.sx(px + k), view_.sy(py + k), c);
+                line(r_, view_.sx(px - k), view_.sy(py + k), view_.sx(px + k), view_.sy(py - k), c);
+            }
+        }
+    }
     for (int slot = 0; slot < kSkillSlots && me; ++slot) {
         const SkillDef* d = skill_of(net, slot);
         if (!d || !d->path_use || d->path_ms <= 0 || walked_.size() < 2) continue;

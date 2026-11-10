@@ -500,6 +500,11 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (u.st.has(StatusKind::Swimming) && d->kind != SkillKind::WaterSpout && d->kind != SkillKind::IcePath)
         return no("swimming: no spells (only water mobility skills)");  // [U-188]
     const bool recast = d->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d->casts && now_ms <= a.mc.window_end_ms;
+    {  // [U-614] a field that forbids this kind of movement
+        const std::size_t stage = recast ? std::min<std::size_t>(a.mc.casts_used, d->stages.size() - 1) : 0;
+        const SkillKind k = d->casts > 1 && d->stages[stage].kind != SkillKind::None ? d->stages[stage].kind : d->kind;
+        if (const std::uint8_t mk = movement_kind(*d, k); mk && grounded(u, mk)) return no("grounded: no movement skills here");
+    }
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
     const std::int64_t cost = water_free && u.stats.resource == ResourceKind::Water ? (only_mud_source(u, sx, sy) ? resolved(u, s).cost * elements::kMudWaterPct : 0)

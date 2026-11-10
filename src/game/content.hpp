@@ -351,7 +351,18 @@ struct SkillDef {
     std::int32_t path_ms = 0;
     std::uint8_t path_use = 0;
     std::int32_t trail_ms = 0;  // a trail: for dur_ms I leave pieces of this skill's field (radius) on my way, each stays trail_ms
+    // a Field where enemies (bit 16: everybody) cannot use these movement skills, and their dashes stop on entering it:
+    // 1 dashes, 2 blinks and teleports, 4 flights (Flight, Avatar State, Water Spout), 8 grapples that pull the caster
+    std::uint8_t no_dash = 0;
 };
+inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
+// [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)
+[[nodiscard]] constexpr std::uint8_t movement_kind(const SkillDef& d, SkillKind kind) {
+    if (kind == SkillKind::Dash) return kMoveDash;
+    if (kind == SkillKind::Blink) return kMoveBlink;
+    if (kind == SkillKind::Flight || kind == SkillKind::AvatarState || kind == SkillKind::WaterSpout) return kMoveFlight;
+    return d.grapple == 1 || d.grapple == 3 ? kMoveGrapple : 0;
+}
 
 // [U-340] does this skill ask for a source first?
 [[nodiscard]] constexpr bool source_first(const SkillDef& d) {

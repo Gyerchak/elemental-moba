@@ -310,6 +310,12 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         // [U-614] coreA: movement / terrain / objects
         if (d->path_use == 1 && d->path_ms) L.push_back(trf("The wall rises along the way you walked in the last {} s", sec1(d->path_ms)));
         if (d->path_use == 2 && d->path_ms) L.push_back(trf("Takes you back to where you were {} s ago", sec1(d->path_ms)));
+        if (d->no_dash) {
+            std::string what;
+            for (int b = 0; b < 4; ++b)
+                if ((d->no_dash >> b) & 1) what += (what.empty() ? "" : ", ") + tr(std::array{"dashes", "blinks", "flights", "grapples"}[std::size_t(b)]);
+            L.push_back(trf(d->no_dash & kNoDashAllies ? "Nobody inside can use: {}" : "Enemies inside cannot use: {}", what));
+        }
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

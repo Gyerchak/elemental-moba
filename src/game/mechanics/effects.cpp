@@ -542,6 +542,10 @@ void World::step_effects() {
                 e.dead = true;
                 continue;
             }
+            if (grounded(*owner, kMoveDash | kMoveBlink)) {  // [U-614] it ran into a no-dash area: the dash ends there
+                e.dead = true;
+                continue;
+            }
             // [U-471][U-618] the unit kinds it goes through (all of them: no unit collision at all)
             if (const std::uint16_t pass = dash_passes_units(*e.def); pass == kAllCategories) owner->ghost_until = now_ms + 100;
             else owner->pass_cats = pass, owner->pass_cats_until = now_ms + 100;

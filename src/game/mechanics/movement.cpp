@@ -576,6 +576,17 @@ bool World::driven_step(Unit& u) {
     return true;
 }
 
+// [U-614] no-dash areas: a Field with no_dash, of the other team (or of anyone with kNoDashAllies), around u's centre
+bool World::grounded(const Unit& u, std::uint8_t moves) const {
+    for (const Effect& e : fx) {
+        if (e.dead || e.kind != FxKind::Field || !e.def || !(e.def->no_dash & moves)) continue;
+        if (e.team == u.team && !(e.def->no_dash & kNoDashAllies)) continue;
+        const std::int64_t r = e.radius + body_reach(*u.body, size_pct(u)) / 2;
+        if (dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= r * r) return true;
+    }
+    return false;
+}
+
 // [U-614] the walked path: a point every kPathStepMs, the last kPathKeepMs kept
 void World::record_path(Unit& u) {
     if (!u.walked.empty() && now_ms - u.walked.back().ms < kPathStepMs) return;
