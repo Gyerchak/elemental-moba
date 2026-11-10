@@ -49,6 +49,7 @@ void World::effect_hits(Effect& e) {
                 if (c.kind == CloudKind::IcePatch) c.kind = CloudKind::Puddle;
                 else c.kind = CloudKind::Steam, c.until_ms = now_ms + elements::kSteamMs;
             }
+    if (e.def && e.def->cuts_bushes) cut_bushes(e.ux(), e.uy(), std::max(e.radius, e.width / 2));  // [U-614]
     const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
     const Poly pl = is_poly ? fx_poly(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, Geo(e.geo), e.def ? e.def->poly.data() : nullptr,
                                       e.def ? e.def->npoly : 0) : Poly{};
@@ -97,6 +98,16 @@ void World::effect_hits(Effect& e) {
             add_feed(std::format("{} redirected the lightning!", o.name));
             return;
         }
+        if (o.team != e.team && o.st.has(StatusKind::Reflect) && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && !e.dash) {
+            // [U-614] reflected (Mel-like): the projectile turns round and flies back as the reflector's, as far as it came
+            e.team = o.team, e.owner = o.id, e.src = o.stats;
+            e.dir = Dir{-e.dir.x, -e.dir.y}, e.vx = -e.vx, e.vy = -e.vy;
+            e.travel_left = std::max(e.travel_total - e.travel_left, 400 * kSub);
+            e.nhit = 0;
+            mark_hit(e, o.id);
+            return;
+        }
+        if (o.is_structure() && e.def && !e.auto_shot && !cur_rules().skills_hit_structures) continue;  // [U-614] a map rule
         mark_hit(e, o.id);
         if (e.def && o.team != e.team && o.st.has(StatusKind::SpellShield)) {  // [U-614] a spell shield eats the whole skill
             const std::uint16_t kinds = std::uint16_t((e.cc != StatusKind::Count || e.knock || e.def->pull_to ? kSpellCc : 0) | (e.damage > 0 ? kSpellDamage : 0) |
@@ -425,6 +436,10 @@ void World::step_effects() {
             const std::int64_t sp = std::int64_t(e.length) * kSub / cfg.tick_hz;
             if (d <= sp || touches(shape_of(e), hitbox(*t))) {
                 Unit* owner = find(e.owner);
+                if (t->st.has(StatusKind::Reflect) && owner && owner->alive && owner->team != t->team) {  // [U-614] it flies back at the attacker
+                    e.target = owner->id, e.owner = t->id, e.team = t->team, e.src = t->stats;
+                    continue;
+                }
                 if (!land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
                     e.dead = true;
                     continue;

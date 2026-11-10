@@ -81,6 +81,7 @@ void World::step_vision(int only_team) {
             if (!u.alive || u.team != Team(t)) continue;
             if (u.st.has(StatusKind::Blind)) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses
             std::int32_t s = u.sight * rules.vision_pct / 100;  // [U-578]
+            if (const std::int32_t ns = u.st.value(StatusKind::Nearsight); ns > 0) s = s * std::max(0, 100 - ns) / 100;  // [U-614] sight shrunk
             Viewer v{u.ux(), u.uy(), std::max(64, s)};
             if (!u.is_structure() && u.kind != UnitKind::Inhibitor) {  // [U-150] living things see with eyes
                 const std::int32_t eo = eye_offset(u.body == &kBeastBody, size_pct(u));  // [U-152]

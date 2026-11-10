@@ -151,7 +151,7 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "None"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -406,6 +406,7 @@ const std::vector<Page>& skill_pages() {
             SI("echo_pct", "Repeats my damage %", echo_pct, 0, 300, 5, "A hit marks the unit: this % of all your damage to it while marked hits it again at the end"),
             SI("echo_ms", "Repeat mark lasts (ms)", echo_ms, 0, 10000, 250, ""),
             SB("echo_pop", "Cast again: the mark goes off", echo_pop, "Casting this skill again sets the marks off at once"),
+            SB("cuts_bushes", "Cuts bushes", cuts_bushes, "Its hitbox cuts the bushes it touches (they grow back)"),
             Field{"empower_slots", "Empowered skills: which keys", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.empower_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
         }},
     };
@@ -1534,6 +1535,8 @@ void Maker::tab_champion(float x, float& y, float w) {
         };
         if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ(pre + "move_while_attacking", a.move_while_attacking ? "0" : "1");
         if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can hit walls"), a.hits_walls ? tr("ON") : tr("OFF")), a.hits_walls)) set_champ(pre + "hits_walls", a.hits_walls ? "0" : "1");
+        py += 28;
+        if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can cut bushes"), a.hits_bushes ? tr("ON") : tr("OFF")), a.hits_bushes)) set_champ(pre + "hits_bushes", a.hits_bushes ? "0" : "1");  // [U-614]
         py += 28;
         as(pre + "splash_radius", "Splash radius", a.splash_radius, 0, 1000);
         as(pre + "splash_pct", "Splash %", a.splash_pct, 0, 100);

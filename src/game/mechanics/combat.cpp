@@ -117,6 +117,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
     if (dst.is_structure() && !vulnerable(dst)) return;
     if (zone_protects(src, dst)) return;  // [U-614]
+    if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
@@ -383,7 +384,8 @@ void World::update_attack(Unit& u) {
 // autoattack speed with wall_pct % of the autoattack, by the element rules of walls (wall_effect_pct).
 void World::update_attack_wall(Unit& u) {
     const int cx = u.order.x / kCellUnits, cy = u.order.y / kCellUnits;
-    if (u.kind != UnitKind::Champion || !Grid::in_bounds(cx, cy) || grid.at(cx, cy).wall() == Wall::None) {
+    const bool bush = Grid::in_bounds(cx, cy) && grid.at(cx, cy).wall() == Wall::None && grid.at(cx, cy).bush() == Bush::Alive && auto_def(u).hits_bushes;  // [U-614]
+    if (u.kind != UnitKind::Champion || !Grid::in_bounds(cx, cy) || (grid.at(cx, cy).wall() == Wall::None && !bush)) {
         u.order = {};
         u.windup_end_ms = 0;
         return;
@@ -409,6 +411,11 @@ void World::update_attack_wall(Unit& u) {
     if (now_ms < u.windup_end_ms) return;
     u.windup_end_ms = 0;
     u.attack_ready_ms = now_ms + period * 70 / 100;
+    if (bush) {  // [U-614] the hit cuts the bush (and the ones touching it)
+        cut_bushes(wx, wy, kCellUnits);
+        u.order = {};
+        return;
+    }
     const SubElement sub = elemental ? champions()[std::size_t(u.champ)].sub : SubElement::Physical;
     const std::int64_t dmg = std::int64_t(u.stats.attack.total()) / 100 * a.wall_pct / 100 * wall_effect_pct(grid.at(cx, cy).wall(), sub) / 100;
     damage_wall(cx, cy, std::int32_t(std::max<std::int64_t>(1, dmg)), dir_of(std::int64_t(wx) - u.ux(), std::int64_t(wy) - u.uy()));

@@ -64,6 +64,7 @@ struct ItemDef {
     std::string_view mod{};
     bool scepter = false;           // [U-478] Scepter upgrades: carrying it upgrades the ultimate
     std::int32_t true_sight = 0;    // [U-478] Invisibility: sees invisible enemies within this radius
+    std::uint8_t for_range = 0;     // [U-614] its stats count only for: 0 everybody, 1 melee champions, 2 ranged champions
 };
 
 inline constexpr std::array kBuiltinItems = {

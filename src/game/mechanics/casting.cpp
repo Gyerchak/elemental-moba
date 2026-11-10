@@ -288,6 +288,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     const Dir dir = (tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
     if (d.turns_caster) u.face = dir;
+    if (d.self_cc == StatusKind::Guard) u.guard_dir = dir;  // [U-614] the guarded side: where it aims
     const std::int64_t dist = isqrt(dist2(tx, ty, ox, oy));
     // point casts are clamped to range
     std::int32_t px = tx, py = ty;

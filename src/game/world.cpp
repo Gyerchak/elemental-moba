@@ -554,6 +554,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
     if ((d.needs & kNeedTree) && !near_cell([](Cell c) { return c.tree() == Tree::Alive; })) return "needs a tree nearby";
     if ((d.needs & kNeedMetal) && !near_cell([](Cell c) { return c.wall() == Wall::Metal || c.surface() == Surface::Metal; })) return "needs metal nearby";
     if ((d.needs & kNeedNight) && sky.is_day) return "only at night";
+    if ((d.needs & kNeedBush) && !(Grid::in_bounds(cx, cy) && grid.at(cx, cy).bush() == Bush::Alive)) return "only inside a bush";  // [U-614]
     if ((d.needs & kNeedDay) && !sky.is_day) return "only by day";
     if (d.needs & kNeedFire) {
         const bool fire = std::ranges::any_of(glows, [&](const TimedLight& g) { return dist2(g.l.x, g.l.y, u.ux(), u.uy()) <= std::int64_t(range) * range; }) ||
@@ -645,6 +646,7 @@ void World::recompute_stats(Unit& u) {
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
     for (std::int16_t it : u.items)
         if (it >= 0) {
+            if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
             add_item(s, kItems[std::size_t(it)]);
             item_pct_bonuses(pcts, kItems[std::size_t(it)]);
             if (kItems[std::size_t(it)].ghost) u.collide &= std::uint8_t(~kCollUnit);  // [U-367]

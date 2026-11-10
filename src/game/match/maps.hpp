@@ -44,9 +44,10 @@ struct MapRules {
     int day_seconds = 120;           // [U-578] real seconds of one day + night (all the sky runs at this speed; 120 = the normal game)
     int vision_pct = 100;            // [U-578] every sight range in %
     VisionShape vision_shape = VisionShape::Eyes;  // [U-578]
+    bool skills_hit_structures = true;  // [U-614] off: skills do not hurt turrets, inhibitors, shrines (autoattacks still do)
     bool operator==(const MapRules&) const = default;
 };
-// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape" ← text (the map file and version.txt). false = bad key / value
+// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
 struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value

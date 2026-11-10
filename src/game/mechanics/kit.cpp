@@ -220,6 +220,17 @@ void World::own_gain(Unit& u, std::int32_t amount) {
     }
 }
 
+// ---------------------------------------------------------------- blocks
+// A guard (StatusKind::Guard) blocks every hit whose source stands within its arc round guard_dir (value 0 / ≥ 360 = all round).
+bool World::guarded(const Unit* src, const Unit& dst) const {
+    if (!src || src == &dst || !dst.st.has(StatusKind::Guard)) return false;
+    const std::int32_t arc = dst.st.value(StatusKind::Guard);
+    if (arc <= 0 || arc >= 360) return true;
+    const Dir to = dir_of(std::int64_t(src->x) - dst.x, std::int64_t(src->y) - dst.y);
+    const std::int64_t dot = (std::int64_t(to.x) * dst.guard_dir.x + std::int64_t(to.y) * dst.guard_dir.y) / kOne;
+    return dot >= kDirs[std::size_t((arc / 2) * 64 / 360) & 63].x;  // within half the arc (kDirs: 64 steps, x = cos)
+}
+
 // ---------------------------------------------------------------- gold as a skill effect
 // An ally it reaches gets the gold; an enemy it reaches gives it to me. gold_own: it comes out of my purse (a gift / a transfer).
 void World::give_gold(Unit& from, Unit& to, const SkillDef& d) {

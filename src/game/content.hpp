@@ -41,8 +41,9 @@ inline constexpr HeatLevel kHeat[] = {
 
 // [U-510] what a skill relies on near the caster (SkillDef::needs, all marked ones must be there within needs_range):
 inline constexpr std::uint16_t kNeedEarth = 1, kNeedWater = 2, kNeedMud = 4, kNeedRock = 8, kNeedIce = 16, kNeedLava = 32, kNeedTree = 64,
-                               kNeedNight = 128, kNeedDay = 256, kNeedMetal = 512, kNeedFire = 1024;
-inline constexpr std::string_view kNeedNames[] = {"Earth", "Water", "Mud", "Rock", "Ice", "Lava", "Tree", "Night", "Day", "Metal", "Fire"};
+                               kNeedNight = 128, kNeedDay = 256, kNeedMetal = 512, kNeedFire = 1024,
+                               kNeedBush = 2048;  // [U-614] the caster stands in a bush
+inline constexpr std::string_view kNeedNames[] = {"Earth", "Water", "Mud", "Rock", "Ice", "Lava", "Tree", "Night", "Day", "Metal", "Fire", "Bush"};
 
 // What a skill does in the world. One behaviour = one code path in sim_skills.cpp.
 enum class SkillKind : std::uint8_t {
@@ -396,6 +397,7 @@ struct SkillDef {
     std::int16_t echo_pct = 0;
     std::int32_t echo_ms = 0;
     bool echo_pop = false;
+    bool cuts_bushes = false;        // [U-614] its hitbox cuts the bushes it touches (they grow back later)
 };
 
 // [U-340] does this skill ask for a source first?
@@ -463,6 +465,7 @@ struct AutoAttackDef {
     std::int16_t land_radius = 0;
     std::int16_t range_add = 0, range_pct = 0;  // autoattack range + flat / + %
     std::uint8_t ammo = 0;           // shots in this mode (0 = no ammo); empty: the next mode comes, full
+    bool hits_bushes = false;        // right click on a bush attacks it: every hit cuts it (it grows back later)
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].

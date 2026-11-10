@@ -377,6 +377,7 @@ struct Unit {
     const SkillDef* esk_def = nullptr;               // … by this skill
     std::int16_t boost_pct = 0, boost_size = 0;      // the skill being cast now: + % damage, + % size (empowered, own bar)
     std::int64_t own_gain_ms = 0;                    // the own resource bar (ChampionDef own) last filled then
+    Dir guard_dir{kOne, 0};                          // StatusKind::Guard: the side it blocks
     std::int64_t overheat_until = 0;                 // own bar at_full 2: overheated (silenced, stronger autoattacks) until then, then empty
     std::uint32_t frenzy_on = 0;                     // frenzied (StatusKind::Frenzy): the chosen target
     std::int32_t tsight = 0;                         // true sight from a skill (SkillDef true_sight) …
@@ -886,6 +887,8 @@ public:
     void own_gain(Unit& u, std::int32_t amount);           // the own resource bar fills (ChampionDef own)
     void set_form(Unit& u, bool on);                       // into / out of the second form (ChampionDef form)
     void upgrade_skill(Unit& u, std::size_t slot);         // a skill upgrade bought with the own currency
+    [[nodiscard]] bool guarded(const Unit* src, const Unit& dst) const;  // StatusKind::Guard blocks a hit from src
+    void cut_bushes(std::int32_t x, std::int32_t y, std::int32_t radius);  // terrain.cpp: bushes there are cut (they grow back)
     void give_gold(Unit& from, Unit& to, const SkillDef& d);  // a skill's gold effect (SkillDef gold_give)
     [[nodiscard]] std::int64_t kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const;  // ChampionDef xp_keep_pct
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)

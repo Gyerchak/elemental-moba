@@ -39,7 +39,7 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
@@ -226,6 +226,17 @@ const std::vector<SkillDef>& skill_templates() {
         });
         add("@death_mark", "Marks the target: 3 s later 40 % of all your damage to it in that time hits it again", [](SkillDef& s) {  // [U-614] coreB
             s.kind = SkillKind::Bolt, s.range = 700, s.width = 90, s.speed = 2'200, s.ultimate = true, s.cd_ms = 80'000, s.echo_pct = 40, s.echo_ms = 3'000;
+        });
+        add("@guard", "1.5 s: you block all damage from the front (120°) and stand still", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 14'000, s.dur_ms = 1'500, s.range = 300,
+            s.self_cc = StatusKind::Guard, s.self_cc_ms = 1'500, s.self_cc_val = 120, s.self_root_ms = 1'500;
+        });
+        add("@reflect", "1 s: enemy projectiles that reach you fly back at their owner", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Shield, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 20'000, s.dur_ms = 1'000,
+            s.self_cc = StatusKind::Reflect, s.self_cc_ms = 1'000;
+        });
+        add("@nearsight", "The target sees 70 % less far for 2 s", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'600, s.cc = StatusKind::Nearsight, s.cc_ms = 2'000, s.cc_val = 70;
         });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
@@ -474,6 +485,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             } else if (!number(x, 1)) return std::format("line {}: '{}' is not a valid number", n, v);
             else if (f == "move_while_attacking") ad.move_while_attacking = x != 0;
             else if (f == "hits_walls") ad.hits_walls = x != 0;
+            else if (f == "hits_bushes") ad.hits_bushes = x != 0;  // [U-614]
             else if (f == "wall_pct") ad.wall_pct = std::int16_t(std::clamp(x, 0, 1000));
             else if (f == "splash_radius") ad.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
             else if (f == "splash_pct") ad.splash_pct = std::int16_t(std::clamp(x, 0, 100));
@@ -859,6 +871,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "echo_pct") ok = num(sk.echo_pct, 0, 1'000);
             else if (f == "echo_ms") ok = num(sk.echo_ms, 0, 30'000);
             else if (f == "echo_pop") { std::int32_t b = 0; ok = num(b, 0, 1); sk.echo_pop = b != 0; }
+            else if (f == "cuts_bushes") { std::int32_t b = 0; ok = num(b, 0, 1); sk.cuts_bushes = b != 0; }
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);

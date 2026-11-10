@@ -108,6 +108,7 @@ bool add_map(MapDef m) {
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  // [U-574][U-578]
     int x = 0;
     if (key == "classic_recall") return read_int(value, x, 0, 1) && ((r.classic_recall = x != 0), true);
+    if (key == "skills_hit_structures") return read_int(value, x, 0, 1) && ((r.skills_hit_structures = x != 0), true);  // [U-614]
     if (key == "day_night") return read_int(value, x, 0, 1) && ((r.day_night = x != 0), true);
     if (key == "sky_events") return read_int(value, x, 0, kSkyAll) && ((r.sky_events = std::uint8_t(x)), true);
     if (key == "day_seconds") return read_int(value, x, 30, 600) && ((r.day_seconds = x), true);
@@ -118,7 +119,8 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
     return {{"classic_recall", std::to_string(r.classic_recall)}, {"sky_events", std::to_string(r.sky_events)},
             {"day_night", std::to_string(r.day_night)},           {"day_seconds", std::to_string(r.day_seconds)},
-            {"vision_pct", std::to_string(r.vision_pct)},         {"vision_shape", std::to_string(int(r.vision_shape))}};
+            {"vision_pct", std::to_string(r.vision_pct)},         {"vision_shape", std::to_string(int(r.vision_shape))},
+            {"skills_hit_structures", std::to_string(r.skills_hit_structures)}};  // [U-614]
 }
 void set_map_overrides(std::vector<MapOverride> o) { g_overrides = std::move(o); }
 MapRules cur_rules() {

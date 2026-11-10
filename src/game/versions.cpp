@@ -240,6 +240,12 @@ std::string item_line(const std::string& name, const std::string& key, const std
     if (key == "unique") return flag(d.unique), std::string();
     if (key == "ghost") return flag(d.ghost), std::string();
     if (key == "classic_only") return flag(d.classic_only), std::string();
+    if (key == "for_range") {  // [U-614] Both / Melee / Ranged
+        constexpr const char* n[] = {"Both", "Melee", "Ranged"};
+        for (int i = 0; i < 3; ++i)
+            if (v == n[i]) return d.for_range = std::uint8_t(i), std::string();
+        return std::format("for_range '{}': Both / Melee / Ranged", v);
+    }
     if (key == "removed") return d.mod = v != "0" ? std::string_view("removed") : std::string_view(), std::string();
     if (key == "name") return d.name = keep_setup_name(v), std::string();
     if (key == "group") {

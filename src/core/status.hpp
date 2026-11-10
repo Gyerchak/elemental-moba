@@ -54,6 +54,9 @@ enum class StatusKind : std::uint8_t {
     Frenzy,        // [U-614] self-taunt: attacks the closest enemy (value 1: champions first, 2: the chosen one first) and nothing else
     Unsensed,      // [U-614] not sensed: value bits (kSense…, 0 = all) 1 not heard, 2 not felt by seismic sense, 4 no heat, 8 its skills not felt by wind sense
     Revealed,      // [U-614] seen by its enemies even when invisible (a detection skill hit it)
+    Guard,         // [U-614] blocks all damage coming from the front: value = the arc in degrees round guard_dir (0 = from every side)
+    Reflect,       // [U-614] enemy projectiles (skills and autoattacks) that reach it fly back to their owner
+    Nearsight,     // [U-614] sight shrunk by value % (it can still attack, unlike Blind)
     Count
 };
 
@@ -80,7 +83,7 @@ inline constexpr const char* kCcGroupNames[] = {"Hard", "Movement", "Actions", "
         case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: return kCcAction;
         case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Frenzy: return kCcDriven;
         case StatusKind::Burn: case StatusKind::Grievous: case StatusKind::Wet: case StatusKind::RegenCut: case StatusKind::ShieldBreak:
-        case StatusKind::Mark: case StatusKind::Revealed: return kCcDebuff;
+        case StatusKind::Mark: case StatusKind::Revealed: case StatusKind::Nearsight: return kCcDebuff;
         default: return 0;  // buffs
     }
 }

@@ -1260,9 +1260,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         } else if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
             net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
         } else if (const auto mine = net.roster.find(net.my_unit);  // [U-393] a wall under the cursor + autos that hit walls
-                   mine != net.roster.end() && mine->second.champ >= 0 && champions()[std::size_t(mine->second.champ)].autos.hits_walls &&
-                   wx >= 0 && wy >= 0 && Grid::in_bounds(int(wx) / kCellUnits, int(wy) / kCellUnits) &&
-                   net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).wall() != Wall::None) {
+                   mine != net.roster.end() && mine->second.champ >= 0 && wx >= 0 && wy >= 0 && Grid::in_bounds(int(wx) / kCellUnits, int(wy) / kCellUnits) &&
+                   ((champions()[std::size_t(mine->second.champ)].autos.hits_walls && net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).wall() != Wall::None) ||
+                    (champions()[std::size_t(mine->second.champ)].autos.hits_bushes && net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).bush() == Bush::Alive))) {  // ([U-614] or a bush)
             net.send_cmd({.kind = CmdKind::AttackWall, .x = std::int32_t(wx), .y = std::int32_t(wy)});
         } else {
             net.send_cmd({.kind = CmdKind::Move, .x = std::int32_t(wx), .y = std::int32_t(wy)});
