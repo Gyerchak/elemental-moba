@@ -344,6 +344,11 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->ball & 1) L.push_back(tr("Moves your ball to the point"));
         if (d->ball & 2) L.push_back(tr("Cast from your ball"));
         if (d->ball & 4) L.push_back(tr("Sends your ball onto an ally: it follows them"));
+        if (d->vanish_ms)
+            L.push_back(trf(d->enter ? "Goes into a unit for {} s, out within {} (recast or move click: where)" : "Vanishes for {} s, out within {} (recast or move click: where)",
+                            sec1(d->vanish_ms), d->vanish_range));
+        if (d->revive) L.push_back(trf(d->revive == 2 ? "Dying: you come back where you fell after {} s with {}% HP" : "Dying: you come back at your base after {} s with {}% HP",
+                                       sec1(d->revive_ms), d->revive_hp_pct));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]

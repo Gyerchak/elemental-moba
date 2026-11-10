@@ -401,6 +401,17 @@ struct SkillDef {
     // made there from me if I have none), 2 this skill is cast FROM the ball, 4 it attaches the ball to the ally nearest the
     // aimed point (it follows them). Too far from me (1 300), it comes back to me.
     std::uint8_t ball = 0;
+    // vanish: for vanish_ms I am gone (untargetable, unseen even by true sight); I come out where I last clicked to move, or
+    // where I recast this skill, within vanish_range of where I vanished. enter: instead I go INTO the unit nearest the aimed
+    // point (1 an enemy, 2 an ally, 3 either) and move with it; coming out of an enemy deals this skill's damage again
+    std::int32_t vanish_ms = 0;
+    std::int16_t vanish_range = 400;
+    std::uint8_t enter = 0;
+    // revive (a passive or any learned skill; items have the same): dying, I come back after revive_ms 1 at my base, 2 where I
+    // died, with revive_hp_pct % HP; then this skill's cooldown runs
+    std::uint8_t revive = 0;
+    std::int32_t revive_ms = 0;
+    std::int16_t revive_hp_pct = 30;
 };
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
 // [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)

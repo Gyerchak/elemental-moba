@@ -223,6 +223,7 @@ constexpr ItemNumber kItemNumbers[] = {
     {"wall_damage", &ItemDef::wall_damage, 100}, {"lifesteal", &ItemDef::lifesteal, 100}, {"omnivamp", &ItemDef::omnivamp, 100},
     {"crit_chance", &ItemDef::crit_chance, 100}, {"crit_damage", &ItemDef::crit_damage, 100}, {"spellvamp", &ItemDef::spellvamp, 100},
     {"on_hit_dmg", &ItemDef::on_hit_dmg, 100}, {"on_hit_max_hp", &ItemDef::on_hit_max_hp, 100}, {"active_cd_ms", &ItemDef::active_cd_ms, 1}, {"true_sight", &ItemDef::true_sight, 1},
+    {"revive", &ItemDef::revive, 1}, {"revive_ms", &ItemDef::revive_ms, 1}, {"revive_cd_ms", &ItemDef::revive_cd_ms, 1}, {"revive_hp_pct", &ItemDef::revive_hp_pct, 1},  // [U-614]
 };
 }  // namespace
 

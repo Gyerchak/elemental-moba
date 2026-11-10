@@ -120,6 +120,7 @@ void World::finish_cast(Unit& u) {
     const Slot s = Slot(u.cast.slot);
     if (!can_cast_now(u, s, nullptr, u.cast.sx, u.cast.sy)) return;
     const SkillDef& d = *u.skill[std::size_t(s)];
+    if (u.vanish_until > now_ms && u.vanish_def == &d) return come_out(u, u.cast.x, u.cast.y);  // [U-614] the recast: out there
     if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
     ResolvedAbility r = resolved(u, s);
@@ -357,6 +358,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                     if (const std::int64_t dd = dist2(o.ux(), o.uy(), px, py); dd < bd) bd = dd, best = &o;
             b->target = best->id;
         }
+    }
+    if (d.vanish_ms > 0 && !start_vanish(u, d, px, py, target, std::int32_t(r.range), e.damage)) {  // [U-614] gone (or into a unit)
+        refuse(u, std::format("{}: nobody to enter there", d.name));
+        u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
+        return;
     }
     if (d.summon > 0 && d.summon_ms > 0)  // [U-614] own minions (spirits, animals) or clones
         summon(u, d, r.range > 0 ? px : u.ux(), r.range > 0 ? py : u.uy(), std::int32_t(std::int64_t(d.summon_ms) * r.dur_pct / 100));

@@ -379,6 +379,13 @@ struct Unit {
     const SkillDef* held = nullptr;  // the thing I hold (SkillDef hold_ms) …
     std::uint8_t held_n = 0;         // … how many …
     std::int64_t held_until = 0;     // … until then
+    std::int64_t vanish_until = 0;   // gone (SkillDef vanish_ms) until then …
+    std::uint32_t vanish_host = 0;   // … inside this unit (SkillDef enter) …
+    std::int32_t vanish_x = 0, vanish_y = 0, vanish_dmg = 0;  // … where it vanished (units), the burst out of an enemy
+    const SkillDef* vanish_def = nullptr;
+    std::uint8_t revive_mode = 0;    // coming back (SkillDef / ItemDef revive): 1 at the base, 2 where it died …
+    std::int32_t revive_x = 0, revive_y = 0;
+    std::int16_t revive_hp = 0;      // … with this % HP
     std::uint32_t master = 0;        // a summon or clone of this unit (SkillDef summon) …
     std::int64_t expire_ms = 0;      // … it vanishes then
     bool clone = false;              // … a copy of its master (enemies see a champion)
@@ -723,6 +730,10 @@ public:
     static constexpr std::int32_t kBallLeash = 1'300;  // [U-614] the ball comes back to its owner when farther
     [[nodiscard]] Effect* ball_of(std::uint32_t owner);
     void step_orb(Effect& b);
+    bool start_vanish(Unit& u, const SkillDef& d, std::int32_t px, std::int32_t py, std::uint32_t target, std::int32_t range, std::int32_t dmg);
+    bool step_vanished(Unit& u);  // true while gone
+    void come_out(Unit& u, std::int32_t x, std::int32_t y);  // units
+    bool try_revive(Unit& dead);  // on death: a revive ready? (then it comes back later)
     std::vector<Unit> units_pending_;  // [U-614] made while the units step: added after it
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }

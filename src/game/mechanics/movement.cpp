@@ -259,6 +259,14 @@ void World::step_units() {
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& u = units[i];
         if (!u.alive) {
+            if (u.kind == UnitKind::Champion && now_ms >= u.respawn_ms && u.revive_mode) {  // [U-614] revived
+                const std::uint8_t mode = u.revive_mode;
+                const std::int32_t x = u.revive_x, y = u.revive_y, hp = u.revive_hp;
+                respawn(u);
+                if (mode == 2) u.x = x * kSub, u.y = y * kSub, place_on_walkable(u);
+                u.hp = std::max(1, std::int32_t(std::int64_t(u.stats.health.total()) * hp / 100));
+                continue;
+            }
             if (u.kind == UnitKind::Champion && now_ms >= u.respawn_ms) {
                 // [U-495] the death timer is over: the companion fetches the body and brings it home (then respawn)
                 if (classic_recall()) respawn(u);
@@ -387,6 +395,7 @@ void World::step_units() {
         lol_step_sleep(u);  // [U-524]
         if (step_pull(u)) continue;  // [U-524] thrown or pulled: only that happens
         if (step_carried(u)) continue;  // [U-614]
+        if (step_vanished(u)) continue;  // [U-614]
         if (!u.st.driven())  // [U-472][U-524] a feared, charmed … unit only does that (below)
         switch (u.kind) {
             case UnitKind::Minion: u.master ? step_summon(u) : step_minion(u); break;  // [U-614]
@@ -697,6 +706,80 @@ void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t
     note_displaced(dst, src_id, ms);
 }
 
+// [U-614] vanish: gone for a while (or inside a unit); out where the last move click was (or the recast), within reach
+bool World::start_vanish(Unit& u, const SkillDef& d, std::int32_t px, std::int32_t py, std::uint32_t target, std::int32_t range, std::int32_t dmg) {
+    Unit* host = nullptr;
+    if (d.enter) {
+        const auto ok = [&](const Unit& o) {
+            return o.alive && o.id != u.id && !o.is_structure() && o.kind != UnitKind::Inhibitor && targetable(o) &&
+                   ((o.team != u.team && (d.enter & 1) && visible_to(u.team, o)) || (o.team == u.team && (d.enter & 2)));
+        };
+        if (Unit* t = find(target); t && ok(*t)) host = t;
+        std::int64_t best = 160LL * 160;
+        for (Unit& o : units)
+            if (!host && ok(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(range + 100) * (range + 100))
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), px, py); dd < best) best = dd, host = &o;
+        if (!host) return false;
+    }
+    u.vanish_until = now_ms + d.vanish_ms, u.vanish_def = &d, u.vanish_host = host ? host->id : 0, u.vanish_dmg = host && host->team != u.team ? dmg : 0;
+    u.vanish_x = u.ux(), u.vanish_y = u.uy();
+    u.untargetable_until = std::max(u.untargetable_until, u.vanish_until);
+    u.st.add(StatusKind::Invisible, u.vanish_until, 0, u.id);  // (my team sees me faded)
+    u.casting = false, u.order = {}, u.path.clear();
+    return true;
+}
+
+bool World::step_vanished(Unit& u) {
+    if (u.vanish_until <= 0) return false;
+    if (u.casting && now_ms >= u.cast_end_ms) finish_cast(u);  // (the recast that brings me out)
+    if (u.vanish_until <= 0) return true;
+    const Unit* host = u.vanish_host ? find(u.vanish_host) : nullptr;
+    if (host && host->alive) u.x = host->x, u.y = host->y;  // carried inside it
+    u.ghost_until = now_ms + 100;
+    if (now_ms >= u.vanish_until || (u.vanish_host && (!host || !host->alive)))
+        come_out(u, u.order.kind == OrderKind::Move ? u.order.x : u.ux(), u.order.kind == OrderKind::Move ? u.order.y : u.uy());
+    return true;
+}
+
+void World::come_out(Unit& u, std::int32_t x, std::int32_t y) {
+    const SkillDef* d = u.vanish_def;
+    Unit* host = u.vanish_host ? find(u.vanish_host) : nullptr;
+    const std::int32_t cx = host ? host->ux() : u.vanish_x, cy = host ? host->uy() : u.vanish_y;
+    const std::int64_t reach = d ? d->vanish_range : 0, dd = isqrt(dist2(x, y, cx, cy));
+    if (dd > reach) x = cx + std::int32_t((x - cx) * reach / dd), y = cy + std::int32_t((y - cy) * reach / dd);
+    u.vanish_until = 0, u.vanish_host = 0, u.untargetable_until = now_ms;
+    u.st.remove(StatusKind::Invisible);
+    u.x = std::clamp(x, 0, kMapUnits - 1) * kSub, u.y = std::clamp(y, 0, kMapUnits - 1) * kSub;
+    place_on_walkable(u);
+    u.order = {}, u.path.clear();
+    if (host && host->alive && host->team != u.team && u.vanish_dmg > 0 && d) {  // bursting out of an enemy
+        dmg_tag_ = {DmgFrom::Skill};
+        deal_damage(&u, *host, u.vanish_dmg, d->sub, d->sub == SubElement::Physical, false);
+        dmg_tag_ = {};
+        wall_flash(*host, d->sub);
+    }
+}
+
+// [U-614] dying with a revive ready (a learned skill or passive with `revive`, then an item): it comes back after its time
+bool World::try_revive(Unit& dead) {
+    for (std::size_t sl = 0; sl < dead.skill.size(); ++sl)
+        if (const SkillDef* d = dead.skill[sl]; d && d->revive && (dead.ab[sl].rank > 0 || sl == std::size_t(Slot::P)) && dead.ab[sl].cd_end_ms <= now_ms) {
+            dead.revive_mode = d->revive, dead.revive_hp = d->revive_hp_pct, dead.respawn_ms = now_ms + d->revive_ms;
+            dead.ab[sl].cd_end_ms = now_ms + d->cd_ms;
+            dead.revive_x = dead.ux(), dead.revive_y = dead.uy();
+            return true;
+        }
+    for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
+        if (dead.items[sl] >= 0)
+            if (const ItemDef& it = kItems[std::size_t(dead.items[sl])]; it.revive && dead.item_cd_ms[sl] <= now_ms) {
+                dead.revive_mode = std::uint8_t(std::clamp(it.revive, 1, 2)), dead.revive_hp = std::int16_t(std::clamp(it.revive_hp_pct, 1, 100)), dead.respawn_ms = now_ms + it.revive_ms;
+                dead.item_cd_ms[sl] = now_ms + it.revive_cd_ms;
+                dead.revive_x = dead.ux(), dead.revive_y = dead.uy();
+                return true;
+            }
+    return false;
+}
+
 // [U-614] carried along beside `by` (held: cannot act; no tenacity, like a pull)
 void World::carry(Unit& dst, const Unit& by, std::int32_t ms) {
     if (!dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss || dst.st.immune_to(kCcDisplace) || dst.pulled) return;
@@ -895,7 +978,7 @@ void World::respawn(Unit& u) {
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
-    u.walked.clear(), u.held = nullptr, u.carried_by = 0, u.phase_until = 0;  // [U-614]
+    u.walked.clear(), u.held = nullptr, u.carried_by = 0, u.phase_until = 0, u.vanish_until = 0, u.revive_mode = 0;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);

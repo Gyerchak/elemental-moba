@@ -597,7 +597,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
         if (dead.kind != UnitKind::Champion) add_stat(dead.stats, t.key, -t.applied);
     dead.tstats.clear();
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
-    dead.carried_by = 0;  // [U-614]
+    dead.carried_by = 0, dead.vanish_until = 0;  // [U-614]
     dead.burn_acc = 0;
     dead.windup_end_ms = 0;
     if (dead.channel_end_ms) {
@@ -635,6 +635,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             ++dead.deaths;
             // [U-495] −3 s: after the timer the companion still has to fetch the body
             dead.respawn_ms = now_ms + std::max<std::int64_t>(1'000, std::min<std::int64_t>(60'000, 8'000 + 2'000LL * dead.level) - 3'000);
+            try_revive(dead);  // [U-614] a revive shortens it
             if (kt != Team::Neutral) ++team_kills[std::size_t(kt)];
             std::vector<Unit*> helpers;
             for (const auto& [id, ms] : dead.assist_by)

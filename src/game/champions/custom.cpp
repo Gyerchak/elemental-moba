@@ -283,6 +283,17 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Shield, s.ally = true, s.range = 1'100, s.dmg = 80, s.dmg_rank = 40, s.ad = 0, s.dur_ms = 3'000, s.cast_ms = 0, s.speed = 1'800,
             s.cd_ms = 9'000, s.ball = 4, s.arcane = true;
         });
+        add("@vanish", "You vanish for 1.5 s (nobody can hit or see you); you come out where you click (or recast), up to 450 away", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 18'000, s.vanish_ms = 1'500,
+            s.vanish_range = 450;
+        });
+        add("@possess", "You go into the enemy nearest the point for up to 2.5 s and burst out of it (recast or move click: where), hitting it", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.range = 550, s.dmg = 150, s.dmg_rank = 100, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 80'000,
+            s.vanish_ms = 2'500, s.vanish_range = 400, s.enter = 1, s.ultimate = true, s.arcane = true;
+        });
+        add("@rebirth", "Passive: when you die you come back where you fell after 3 s with 40 % HP (once every 4 minutes)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 240'000, s.revive = 2, s.revive_ms = 3'000, s.revive_hp_pct = 40;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -849,6 +860,12 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "summon_pct") ok = num(sk.summon_pct, 1, 200);
             else if (f == "clone") ok = num(sk.clone, 0, 1);
             else if (f == "ball") ok = num(sk.ball, 0, 7);
+            else if (f == "vanish_ms") ok = num(sk.vanish_ms, 0, 10'000);
+            else if (f == "vanish_range") ok = num(sk.vanish_range, 0, 3'000);
+            else if (f == "enter") ok = num(sk.enter, 0, 3);
+            else if (f == "revive") ok = num(sk.revive, 0, 2);
+            else if (f == "revive_ms") ok = num(sk.revive_ms, 0, 30'000);
+            else if (f == "revive_hp_pct") ok = num(sk.revive_hp_pct, 1, 100);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);

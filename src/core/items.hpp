@@ -64,6 +64,9 @@ struct ItemDef {
     std::string_view mod{};
     bool scepter = false;           // [U-478] Scepter upgrades: carrying it upgrades the ultimate
     std::int32_t true_sight = 0;    // [U-478] Invisibility: sees invisible enemies within this radius
+    // [U-614] a revive on death (like SkillDef revive): 1 at the base, 2 where one died; after revive_ms, with revive_hp_pct % HP,
+    // then the item waits revive_cd_ms
+    std::int32_t revive = 0, revive_ms = 0, revive_cd_ms = 300'000, revive_hp_pct = 30;
 };
 
 inline constexpr std::array kBuiltinItems = {

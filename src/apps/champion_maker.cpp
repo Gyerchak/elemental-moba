@@ -364,6 +364,12 @@ const std::vector<Page>& skill_pages() {
             Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"}, {}, false},
             SB("clone", "Clones of me", clone, "The summons are copies of you (your picture and name; enemies see a champion): a decoy"),
             Field{"ball", "Controlled ball", FT::Mask, 0, 0, 0, "Your own ball that lasts: this skill moves it to the point, is cast from it, or sends it onto an ally (it follows them)", [](const SkillDef& s) { return int(s.ball); }, {"Moves it", "Cast from it", "Onto an ally"}, {}, false},
+            SI("vanish_ms", "Vanish (ms)", vanish_ms, 0, 5000, 100, "You are gone this long (nobody hits or sees you); you come out where you click to move, or where you recast it"),
+            SI("vanish_range", "Come out within", vanish_range, 0, 1500, 10, "Of where you vanished (or of the unit you are in)"),
+            Field{"enter", "Go into a unit", FT::Enum, 0, 0, 0, "Vanish INTO the unit nearest the point: you move with it; out of an enemy you hit it again", [](const SkillDef& s) { return int(s.enter); }, {"No", "An enemy", "An ally", "Either"}, {}, false},
+            Field{"revive", "Revive", FT::Enum, 0, 0, 0, "Dying with this learned and ready: you come back (then its cooldown runs)", [](const SkillDef& s) { return int(s.revive); }, {"No", "At your base", "Where you died"}, {}, false},
+            SI("revive_ms", "Revive after (ms)", revive_ms, 0, 10000, 100, ""),
+            SI("revive_hp_pct", "Revive with HP %", revive_hp_pct, 1, 100, 1, ""),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound
