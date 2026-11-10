@@ -291,8 +291,31 @@ int App::run() {
         const auto w1 = clock::now();
         frame(now_s_);
         const auto w2 = clock::now();
+        // [U-626] (a test: EM_POSTGAME=<page 0..2> with --autotest --shot: made-up final statistics, then the picture of the post-game screen)
+        const char* post_test = SDL_getenv("EM_POSTGAME");
+        if (post_test && opt_.autotest_s > 0 && screen_ == Screen::Game && match_start_s_ >= 0 && now_s_ - match_start_s_ >= opt_.autotest_s && net_.final_stats.empty()) {
+            int n = 0;
+            for (const auto& [id, e] : net_.roster) {
+                net::FinalRow f{};
+                f.unit = id, f.team = e.team, f.champ = e.champ, f.keystone = e.loadout.keystone, f.q = e.q, f.f = e.f, f.g = e.g, f.loadout = e.loadout;
+                f.level = std::uint16_t(9 + n % 5), f.kills = std::uint16_t(n % 7), f.deaths = std::uint16_t(n % 4), f.assists = std::uint16_t(n % 9), f.cs = std::uint16_t(80 + n * 13);
+                f.gold = 6'000 + n * 700, f.dmg_champs = 9'000 + n * 1'100, f.dmg_taken = 8'000 + n * 900, f.healing = n * 400, f.shielding = n * 250;
+                f.dealt_pre = f.dmg_champs * 3 / 2, f.taken_pre = f.dmg_taken * 3 / 2, f.lp_after = -1;
+                for (auto& it : f.items) it = -1;
+                net_.final_stats.push_back(f), ++n;
+            }
+            net_.winner = net_.my_team;
+            post_view_ = std::atoi(post_test);
+        }
+        if (post_test && screen_ == Screen::PostGame && ++menu_frames_ == 20) {
+            if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+                SDL_SaveBMP(s, opt_.shot.c_str());
+                SDL_DestroySurface(s);
+            }
+            quit_ = true;
+        }
         // autotest: screenshot + quit
-        if (opt_.autotest_s > 0 && screen_ == Screen::Game && match_start_s_ >= 0 && now_s_ - match_start_s_ >= opt_.autotest_s && !shot_done_) {
+        if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::Game && match_start_s_ >= 0 && now_s_ - match_start_s_ >= opt_.autotest_s && !shot_done_) {
             // [U-446] --shots N: N frames in a row (shot_00.bmp …) → frame-to-frame glitches (flicker, jumps) can be compared
             if (!opt_.shot.empty())
                 if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
