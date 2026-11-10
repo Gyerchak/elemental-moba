@@ -345,9 +345,15 @@ void World::step_bot(Unit& u) {
                 if (u.botm.goal == kGoalLane) {
                     best = INT64_MAX;
                     gx /= allies_alive, gy /= allies_alive;
-                    for (const Unit& s : units)
-                        if (s.alive && s.team != u.team && (s.is_structure() || s.kind == UnitKind::Inhibitor) && vulnerable(s) && dist2(s.ux(), s.uy(), gx, gy) < best)
-                            best = dist2(s.ux(), s.uy(), gx, gy), u.botm.goal = kGoalPush, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
+                    for (const Unit& s : units) {
+                        if (!s.alive || s.team == u.team || !(s.is_structure() || s.kind == UnitKind::Inhibitor) || !vulnerable(s)) continue;
+                        // near my team, and where my minions are coming (they tank the turret)
+                        std::int64_t score = isqrt(dist2(s.ux(), s.uy(), gx, gy));
+                        for (const Unit& m : units)
+                            if (m.alive && m.kind == UnitKind::Minion && m.team == u.team && dist2(m.ux(), m.uy(), s.ux(), s.uy()) < 1'500LL * 1'500) score -= 600;
+                        if (score < best)
+                            best = score, u.botm.goal = kGoalPush, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
+                    }
                 }
             }
         }
