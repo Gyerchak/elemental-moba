@@ -115,7 +115,7 @@ void World::step_senses() {
             };
             for (Unit& o : units) {
                 if (!o.alive || o.team == team || o.is_structure() || o.kind == UnitKind::Inhibitor) continue;
-                if (now_ms - o.last_move_ms >= 400) continue;  // [U-466] standing still = silent
+                if (now_ms - o.last_move_ms >= 400 || o.st.unsensed(kSenseHearing)) continue;  // [U-466] standing still = silent ([U-614] or unheard)
                 const bool loud = o.casting || o.windup_end_ms > 0;  // (moving while casting: a louder wave, same range)
                 if (visible_to(team, o)) continue;
                 // [U-345] quiet ones are heard from nearer
@@ -165,11 +165,11 @@ void World::step_senses() {
                 const std::int32_t jx = std::int32_t(mix_hash(o.id, std::uint32_t(now_ms / 500)) % 49) - 24;
                 const std::int32_t jy = std::int32_t(mix_hash(o.id + 77, std::uint32_t(now_ms / 500)) % 49) - 24;
                 const bool moving = now_ms - o.last_move_ms < 400;
-                if (use_seis && seismic_feels(o.flying(), o.st.has(StatusKind::Airborne), moving)) {
+                if (use_seis && seismic_feels(o.flying(), o.st.has(StatusKind::Airborne), moving) && !o.st.unsensed(kSenseSeismic)) {  // ([U-614])
                     waves.push_back({{WaveKind::Seismic, o.ux() + jx, o.uy() + jy}, now_ms, s.team, 0});
                     o.sensed_until[std::size_t(s.team) & 1] = now_ms + 600;  // [U-431]
                 }
-                if (use_heat && heat_feels(o.st.has(StatusKind::Frozen))) {
+                if (use_heat && heat_feels(o.st.has(StatusKind::Frozen)) && !o.st.unsensed(kSenseHeat)) {  // ([U-614])
                     waves.push_back({{WaveKind::Heat, o.ux() + jx, o.uy() + jy}, now_ms, s.team, 0});
                     o.sensed_until[std::size_t(s.team) & 1] = now_ms + 900;
                 }
@@ -185,6 +185,7 @@ void World::step_senses() {
                 if (e.dead || e.team == s.team || e.kind == FxKind::Steam || e.kind == FxKind::Dropped) continue;  // ([U-599] it does not move)
                 if (dist2(e.ux(), e.uy(), s.ux(), s.uy()) > std::int64_t(kWindSenseRange) * kWindSenseRange) continue;
                 if (visible_to(s.team, e)) continue;
+                if (const Unit* ow = find(e.owner); ow && ow->st.unsensed(kSenseWind)) continue;  // [U-614] its skills are not felt
                 const Dir d = (e.vx || e.vy) ? dir_of(e.vx, e.vy) : Dir{0, 0};
                 waves.push_back({{WaveKind::Wind, e.ux(), e.uy(), d.x, d.y}, now_ms, s.team, s.id});
             }

@@ -267,6 +267,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         set_auto_mode(u, d.auto_mode == 1 ? (u.auto_mode + 1) % n : d.auto_mode - 2);
     }
+    if (d.true_sight > 0) u.tsight = d.true_sight, u.tsight_until = now_ms + std::max(500, d.true_sight_ms);  // [U-614] detection
     if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
     if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
     if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range

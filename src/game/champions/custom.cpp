@@ -39,7 +39,7 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "None"};
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
@@ -215,6 +215,14 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 14'000, s.dur_ms = 4'000, s.cc_val = 15,
             s.self_cc = StatusKind::Frenzy, s.self_cc_ms = 4'000, s.self_cc_val = 1;
             s.stat_changes[0].key = StatKey::AttackSpeed, s.stat_changes[0].value = 5'000, s.stat_changes[0].pct = true, s.stat_changes[0].how = 1, s.stat_changes[0].ms = 4'000;
+        });
+        add("@vanish", "Invisible and silent for 3 s (attacking or casting ends the invisibility)", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 20'000, s.dur_ms = 3'000, s.cc_val = 10,
+            s.self_cc = StatusKind::Invisible, s.self_cc_ms = 3'000;
+            s.stat_changes[0].key = StatKey::Quiet, s.stat_changes[0].value = 10'000, s.stat_changes[0].how = 1, s.stat_changes[0].ms = 3'000;
+        });
+        add("@detect", "You see invisible enemies within 900 for 6 s", [](SkillDef& s) {  // [U-614] coreB
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 30'000, s.dur_ms = 1, s.true_sight = 900, s.true_sight_ms = 6'000;
         });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
@@ -800,6 +808,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "isolated_pct") ok = num(sk.isolated_pct, 0, 1'000);
             else if (f == "isolated_range") ok = num(sk.isolated_range, 0, 3'000);
             else if (f == "isolated_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.isolated_cc = b != 0; }
+            else if (f == "true_sight") ok = num(sk.true_sight, 0, 3'000);
+            else if (f == "true_sight_ms") ok = num(sk.true_sight_ms, 0, 120'000);
+            else if (f == "reveal_ms") ok = num(sk.reveal_ms, 0, 60'000);
             else if (f == "zone") ok = num(sk.zone, 0, 2);
             else if (f == "bush_ms") ok = num(sk.bush_ms, 0, 120'000);
             else if (f == "trap_ms") ok = num(sk.trap_ms, 0, 600'000);
@@ -812,7 +823,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 while (ws >> word) {
                     int bit = -1;
                     for (const auto& list : {std::span<const char* const>(kCcGroupNames), std::span<const char* const>(kSpellGroupNames),
-                                             std::span<const char* const>(kDrGroupNames)})
+                                             std::span<const char* const>(kDrGroupNames), std::span<const char* const>(kSenseGroupNames)})  // ([U-614] senses)
                         for (std::size_t i = 0; i < list.size(); ++i)
                             if (word == list[i]) bit = int(i);
                     if (bit >= 0) sk.cc_groups |= std::uint16_t(1u << bit);

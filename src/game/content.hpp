@@ -378,6 +378,9 @@ struct SkillDef {
     std::uint8_t isolated = 0;
     std::int16_t isolated_pct = 0, isolated_range = 0;
     bool isolated_cc = false;
+    // [U-614] detection: the caster sees invisible enemies within true_sight for true_sight_ms; a hit reveals the unit for reveal_ms
+    std::int16_t true_sight = 0;
+    std::int32_t true_sight_ms = 0, reveal_ms = 0;
 };
 
 // [U-340] does this skill ask for a source first?

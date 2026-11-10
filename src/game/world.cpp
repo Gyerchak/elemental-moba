@@ -302,7 +302,7 @@ std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::ed
 bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure()) return true;
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
-    if (u.st.has(StatusKind::Invisible) && !true_sighted(t, u)) return false;  // [U-478]
+    if (u.st.has(StatusKind::Invisible) && !u.st.has(StatusKind::Revealed) && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
     const VisionMap& v = vision[std::size_t(t)];
     // [U-140] one sample point of the hitbox on a seen cell = seen
     const Shape s = hitbox(u);
@@ -320,7 +320,7 @@ bool World::visible_to(Team t, const Effect& e) const {
     if (t == Team::Neutral) return false;
     if (e.trap && e.def && e.def->trap_hidden) {  // [U-614] a hidden trap: only true sight in reach shows it
         for (const Unit& u : units)
-            if (u.alive && u.team == t && u.stats.true_sight > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= std::int64_t(u.stats.true_sight) * u.stats.true_sight)
+            if (const std::int64_t ts = true_sight_of(u); u.alive && u.team == t && ts > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= ts * ts)  // ([U-614] a detection skill too)
                 return true;
         return false;
     }

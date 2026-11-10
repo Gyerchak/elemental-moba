@@ -3611,3 +3611,17 @@ Frenzy=Szał
 attacks the closest enemy, nothing else=atakuje najbliższego wroga i nic poza tym
 4 s of frenzy: +50 % attack speed, you attack the closest enemy (champions first) and nothing else=4 s szału: +50 % szybkości ataku, atakujesz najbliższego wroga (najpierw bohaterów) i nic poza tym
 Haste / less damage %; Frenzy: 1 champions first, 2 the chosen target first, 3 both=Przyspieszenie / mniej obrażeń %; Szał: 1 najpierw bohaterowie, 2 najpierw wybrany cel, 3 oba
+Unsensed=Niewyczuwalny
+enemy senses (hearing, seismic, heat, wind) miss it=zmysły wrogów (słuch, sejsmiczny, ciepło, wiatr) go nie wyczuwają
+Revealed=Odkryty
+seen even when invisible=widoczny nawet gdy niewidzialny
+Invisible and silent for 3 s (attacking or casting ends the invisibility)=Niewidzialny i cichy przez 3 s (atak lub rzucenie kończy niewidzialność)
+You see invisible enemies within 900 for 6 s=Widzisz niewidzialnych wrogów w promieniu 900 przez 6 s
+Detection: true sight radius=Wykrywanie: promień prawdziwego wzroku
+When cast you see invisible enemies this close=Po rzuceniu widzisz niewidzialnych wrogów tak blisko
+Detection: lasts (ms)=Wykrywanie: trwa (ms)
+Reveals what it hits (ms)=Odkrywa to, co trafi (ms)
+A hit unit is seen even when invisible for this long=Trafiona jednostka jest widoczna nawet niewidzialna przez tyle czasu
+You see invisible enemies within {} for {} s=Widzisz niewidzialnych wrogów w promieniu {} przez {} s
+Reveals what it hits for {} s=Odkrywa to, co trafi, na {} s
+Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Not sensed: 1 hearing, 2 seismic, 4 heat, 8 wind. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 \= all=Bity. Odporność: 1 twarda, 2 ruch, 4 działania, 8 sterowanie, 16 osłabienia, 32 przemieszczenie. Tarcza przed czarami: 1 z kontrolą, 2 zadające obrażenia, 4 superumiejętności, 8 celowane. Niewyczuwalny: 1 słuch, 2 zmysł sejsmiczny, 4 ciepło, 8 wiatr. Mniej obrażeń: 1 bohaterowie, 2 stwory, 4 potwory, 8 budowle, 16 autoataki, 32 umiejętności, 64 fizyczne, 128 magiczne. 0 = wszystko

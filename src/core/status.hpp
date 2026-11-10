@@ -52,6 +52,8 @@ enum class StatusKind : std::uint8_t {
     Invulnerable,  // [U-614] takes no damage at all (every type); it can still be targeted and crowd-controlled
     Undying,       // [U-614] health cannot drop below 1 while it lasts
     Frenzy,        // [U-614] self-taunt: attacks the closest enemy (value 1: champions first, 2: the chosen one first) and nothing else
+    Unsensed,      // [U-614] not sensed: value bits (kSense…, 0 = all) 1 not heard, 2 not felt by seismic sense, 4 no heat, 8 its skills not felt by wind sense
+    Revealed,      // [U-614] seen by its enemies even when invisible (a detection skill hit it)
     Count
 };
 
@@ -78,20 +80,23 @@ inline constexpr const char* kCcGroupNames[] = {"Hard", "Movement", "Actions", "
         case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: return kCcAction;
         case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Frenzy: return kCcDriven;
         case StatusKind::Burn: case StatusKind::Grievous: case StatusKind::Wet: case StatusKind::RegenCut: case StatusKind::ShieldBreak:
-        case StatusKind::Mark: return kCcDebuff;
+        case StatusKind::Mark: case StatusKind::Revealed: return kCcDebuff;
         default: return 0;  // buffs
     }
 }
 // [U-614] spell shield: which enemy skills it blocks (0 = any)
 inline constexpr std::uint16_t kSpellCc = 1, kSpellDamage = 2, kSpellUltimate = 4, kSpellTargeted = 8;
 inline constexpr const char* kSpellGroupNames[] = {"WithCC", "Damaging", "Ultimate", "Targeted"};
+// [U-614] not sensed (StatusKind::Unsensed): which enemy senses miss it (0 = all of them)
+inline constexpr std::uint16_t kSenseHearing = 1, kSenseSeismic = 2, kSenseHeat = 4, kSenseWind = 8;
+inline constexpr const char* kSenseGroupNames[] = {"Hearing", "Seismic", "Heat", "Wind"};
 // [U-614] damage reduction: from which sources (in each group of bits, 0 = any): unit kinds, hit kinds, damage types
 inline constexpr std::uint16_t kDrChampion = 1, kDrMinion = 2, kDrMonster = 4, kDrStructure = 8, kDrAuto = 16, kDrSkill = 32, kDrPhysical = 64, kDrMagic = 128;
 inline constexpr const char* kDrGroupNames[] = {"Champions", "Minions", "Monsters", "Structures", "Autoattacks", "Skills", "Physical", "Magic"};
 // [U-614] the value a status is stored with: DamageReduction packs % and sources; immunity and spell shields only a mask
 [[nodiscard]] constexpr std::int32_t status_value(StatusKind k, std::int32_t val, std::uint16_t groups) {
     if (k == StatusKind::DamageReduction) return std::clamp(val, 0, 100) | std::int32_t(groups) << 8;
-    if (k == StatusKind::DebuffImmune || k == StatusKind::SpellShield) return groups;
+    if (k == StatusKind::DebuffImmune || k == StatusKind::SpellShield || k == StatusKind::Unsensed) return groups;
     return val;
 }
 
@@ -170,7 +175,13 @@ public:
     }
     constexpr void clear() { n_ = 0; }
     [[nodiscard]] static constexpr bool keyed(StatusKind k) {
-        return k == StatusKind::DebuffImmune || k == StatusKind::SpellShield || k == StatusKind::DamageReduction;
+        return k == StatusKind::DebuffImmune || k == StatusKind::SpellShield || k == StatusKind::DamageReduction || k == StatusKind::Unsensed;
+    }
+    // [U-614] this enemy sense (kSense… bit) misses it
+    [[nodiscard]] constexpr bool unsensed(std::uint16_t sense) const {
+        for (int i = 0; i < n_; ++i)
+            if (s_[i].kind == StatusKind::Unsensed && (s_[i].value == 0 || (s_[i].value & sense))) return true;
+        return false;
     }
     // [U-614] immune to a crowd control group (a DebuffImmune with that bit, or with 0 = everything)
     [[nodiscard]] constexpr bool immune_to(std::uint16_t group) const {

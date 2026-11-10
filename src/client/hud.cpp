@@ -336,6 +336,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(d->isolated == 1 ? trf("Isolated target (no allies within {}): +{}% damage{}", d->isolated_range > 0 ? d->isolated_range : 450, d->isolated_pct, also)
                                          : trf("Hitting only one unit: +{}% damage{}", d->isolated_pct, also));
         }
+        if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", d->true_sight, sec1(d->true_sight_ms)));
+        if (d->reveal_ms) L.push_back(trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
         if (d->empower_skills)
             L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, d->empower_skill_pct, d->empower_skill_size));
         if (d->auto_mode)

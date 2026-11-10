@@ -377,6 +377,8 @@ struct Unit {
     std::int16_t boost_pct = 0, boost_size = 0;      // the skill being cast now: + % damage, + % size (empowered, own bar)
     std::int64_t own_gain_ms = 0;                    // the own resource bar (ChampionDef own) last filled then
     std::uint32_t frenzy_on = 0;                     // frenzied (StatusKind::Frenzy): the chosen target
+    std::int32_t tsight = 0;                         // true sight from a skill (SkillDef true_sight) …
+    std::int64_t tsight_until = 0;                   // … until then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -918,6 +920,7 @@ public:
     void dota_courier_step(Unit& u);
     void dota_neutral_drop(Unit& killer, const Unit& monster);
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;
+    [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats or a detection skill (turrets: 700)
     void reveal(Unit& u) { u.st.remove(StatusKind::Invisible); }
     void add_glow(std::int32_t x, std::int32_t y, std::int32_t radius, std::uint8_t strength, std::int64_t ms);  // [U-514]
     void attack_on_the_move(Unit& u);

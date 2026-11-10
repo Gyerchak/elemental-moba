@@ -154,11 +154,16 @@ void World::dota_neutral_drop(Unit& killer, const Unit&) {
     recompute_stats(killer);
 }
 
+std::int32_t World::true_sight_of(const Unit& u) const {
+    if (u.kind == UnitKind::Turret) return 700;
+    return std::max(u.stats.true_sight, u.tsight_until > now_ms ? u.tsight : 0);  // [U-614] a detection skill
+}
+
 // True sight: turrets (700) and units with true sight (wards / lanterns) of team t see invisible enemies near them.
 bool World::true_sighted(Team t, const Unit& u) const {
     for (const Unit& o : units) {
         if (!o.alive || o.team != t) continue;
-        const std::int64_t r = o.kind == UnitKind::Turret ? 700 : o.stats.true_sight;
+        const std::int64_t r = true_sight_of(o);
         if (r > 0 && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r * r) return true;
     }
     return false;
