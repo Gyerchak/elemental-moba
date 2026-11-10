@@ -77,6 +77,10 @@ namespace em {
 // [U-614] summons: own minions (spirits, animals) or clones of the caster, beside the point, made after the units step
 void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms) {
     for (int i = 0; i < d.summon; ++i) {
+        if (d.ward && allows(Mech::Wards)) {  // [U-614] wards: still, hidden, they see (dota.cpp)
+            place_ward(u, x + 50 * i, y, d.radius, d.true_sight, ms);
+            continue;
+        }
         Unit m;
         m.kind = UnitKind::Minion;
         m.team = u.team;
@@ -112,6 +116,7 @@ void World::step_summon(Unit& s) {
         s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone at once, no reward)
         return;
     }
+    if (s.ward) return void(s.order = {});  // [U-614] a ward only stands and sees
     constexpr std::int64_t kLeash = 900;
     if (now_ms >= s.next_scan_ms) {
         s.next_scan_ms = now_ms + 250;

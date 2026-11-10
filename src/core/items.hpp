@@ -12,7 +12,10 @@
 
 namespace em {
 
-enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow };  // Shadow [U-478]: invisible
+enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow,  // Shadow [U-478]: invisible
+                                       // [U-614] worker dota: spell immunity (Dota), wards (Dota / Smite), relics (Smite): a cleanse
+                                       // with a short crowd-control immunity, a sprint, a reveal of invisible enemies around
+                                       SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal };
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -68,6 +71,11 @@ struct ItemDef {
     // [U-614] a revive on death (like SkillDef revive): 1 at the base, 2 where one died; after revive_ms, with revive_hp_pct % HP,
     // then the item waits revive_cd_ms
     std::int32_t revive = 0, revive_ms = 0, revive_cd_ms = 300'000, revive_hp_pct = 30;
+    // [U-614] worker dota: the item is used up when its active is used (wards, dust); aura: its `more` stats also go to allied
+    // champions within this range (Dota); mech: a game_rules Mech it belongs to (255 = none): not sold where it is not allowed
+    bool consumed = false;
+    std::int16_t aura = 0;
+    std::uint8_t mech = 255;
 };
 
 inline constexpr std::array kBuiltinItems = {

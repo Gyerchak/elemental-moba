@@ -504,6 +504,34 @@ struct SkillDef {
     // (not ground_ms: that is the marked ground of the conditions)
     bool ground_elem = false;
     std::int32_t ground_elem_ms = 0;
+    // ---- [U-614] Dota-like / Smite-like sections (worker dota): mechanics/dota.cpp, mechanics/smite.cpp; each behind its Mech
+    // skill stealing: a hit on an enemy champion takes one of its skills onto my key steal_to (Slot number 1 Q … 8 G; 0 = T,
+    // else Y when that key has no skill of its own, else this skill's own key) for steal_ms (0 = until the next steal).
+    // steal 1 = its last cast skill, 2 = the skill on the key I press next (within 3 s; not an ultimate; no press = its last
+    // cast), 3 = the same, ultimates too. The stolen skill has this skill's rank and the cooldown of its new key
+    std::uint8_t steal = 0, steal_to = 0;
+    std::int32_t steal_ms = 0;
+    // random damage: each cast rolls its damage between roll_lo and roll_hi % (both 0 = no roll); roll_cc 1 = its crowd
+    // control time rolls the same way, 2 = the other way (a weak hit holds longer). Random effects: condition rows "random"
+    std::int16_t roll_lo = 0, roll_hi = 0;
+    std::uint8_t roll_cc = 0;
+    // multicast: multicast_pct % chance that the cast comes once more (rolled again for each, up to multicast_max more,
+    // 0 = 3), 0.3 s apart. On a passive (P) it is the chance of every skill of the champion
+    std::uint8_t multicast_pct = 0, multicast_max = 0;
+    // spell immunity: immune_ms of immunity to magic damage, enemy debuffs and enemy targeted skills; each cast lasts
+    // immune_less_ms less, down to immune_min_ms (skill damage reduction for a time: self_cc DamageReduction + cc_groups Skills)
+    std::int32_t immune_ms = 0, immune_less_ms = 0, immune_min_ms = 0;
+    // attaching (League- and Dota-like): attach 1 = I ride inside the ally nearest the point (untargetable, moving with them,
+    // casting from there), 2 = a tether: I stay tied to them (pulled after them when farther than attach_range, it breaks
+    // at twice that). It ends when cast again, when they die or after dur_ms (0 = no end). attach_share % of all the healing I
+    // get goes to them too
+    std::uint8_t attach = 0;
+    std::int16_t attach_range = 600, attach_share = 0;
+    std::int16_t aura = 0;        // the stats it gives while learned (learned) also go to allied champions within this range
+    std::int32_t mana_burn = 0;   // a hit burns this much mana (points) …
+    std::int16_t mana_burn_pct = 0;  // … and deals this % of the burned mana as damage
+    bool ward = false;            // its summons are wards: they stand still, do not attack, are hidden from enemies (true sight
+                                  // shows them) and see around (radius; true_sight > 0: they see invisible enemies too)
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -541,6 +569,7 @@ enum class CondIf : std::uint8_t {
                   // it; other casts: the aimed line (range) crosses it
     InField,      // the target is inside one of my Field skills now
     Alone,        // [U-614] the skill reaches only this one enemy (with the ones it already hit)
+    Random,       // [U-614] Dota-like random effects: each cast rolls ONE of its "random" rows (value = its weight, 0 = 1)
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -580,7 +609,7 @@ inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present
 inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
-                                                  "over_ground", "in_field", "alone"};
+                                                  "over_ground", "in_field", "alone", "random"};
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size"};
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp"};
@@ -669,6 +698,10 @@ struct AutoAttackDef {
     std::int16_t range_add = 0, range_pct = 0;  // autoattack range + flat / + %
     std::uint8_t ammo = 0;           // shots in this mode (0 = no ammo); empty: the next mode comes, full
     bool hits_bushes = false;        // right click on a bush attacks it: every hit cuts it (it grows back later)
+    // [U-614] Smite-like autoattack progression (worker dota): each autoattack in a row deals prog[step] % (0 = the chain ends
+    // there and starts again; all 0 = none), e.g. 100 / 100 / 200; prog_reset_ms without an autoattack starts it again
+    std::array<std::int16_t, 4> prog{};
+    std::int16_t prog_reset_ms = 2'000;
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].

@@ -525,7 +525,7 @@ void App::champ_select() {
             // [U-454] the game mode (how champions are chosen) and — separately — which systems are on
             if (button(ren_, ui_, bx, H - 248, 250, 26, std::format("{}: {}", tr("Mode"), tr(kGameModeNames[std::min<int>(net_.mode, 2)])), false, i_own))
                 net_.send_lobby_config(map_index(md.id), net_.ruleset, (net_.mode + 1) % int(GameMode::Count));
-            if (button(ren_, ui_, bx, H - 218, 160, 26, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::min<int>(net_.ruleset, 2)])), false, i_own))
+            if (button(ren_, ui_, bx, H - 218, 160, 26, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::min<int>(net_.ruleset, int(RuleSet::Count) - 1)])), false, i_own))
                 net_.send_lobby_config(map_index(md.id), (net_.ruleset + 1) % int(RuleSet::Count), net_.mode);
             // [U-478] switchable features (all off by default; a map may switch some on): the owner toggles them
             int on = 0;

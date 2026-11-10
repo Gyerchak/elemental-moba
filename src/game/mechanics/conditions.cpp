@@ -22,7 +22,7 @@ std::int32_t hp_pct(const Unit& u) { return std::int32_t(std::int64_t(std::max(0
 // conditions about the caster and the world only (no target needed)
 bool about_me(CondIf c) {
     return c == CondIf::Ally || c == CondIf::AllyElement || c == CondIf::AllyRole || c == CondIf::Sky || c == CondIf::Level || c == CondIf::MyHpBelow ||
-           c == CondIf::MeOnGround;
+           c == CondIf::MeOnGround || c == CondIf::Random;
 }
 }  // namespace
 
@@ -118,6 +118,7 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
                        return !f.dead && f.kind == FxKind::Field && f.owner == me.id && dist2(f.ux(), f.uy(), t->ux(), t->uy()) <= std::int64_t(f.radius) * f.radius;
                    });
         case CondIf::Alone: return t && e && effect_targets(*e) <= 1;  // [U-614]
+        case CondIf::Random: return &c == (e ? e->roll_pick : roll_pick_) && allows(Mech::RandomRolls);  // [U-614] the row this cast rolled (dota.cpp)
         case CondIf::Count: break;
     }
     return false;

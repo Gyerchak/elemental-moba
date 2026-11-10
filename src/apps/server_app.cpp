@@ -201,7 +201,7 @@ void draw_panel(tool::Window& win, Panel& p) {
     const int nm = int(maps().size());
     choice(tr("Map"), maps()[std::size_t(std::clamp(p.cfg.map, 0, nm - 1))].name, [&] { p.cfg.map = (std::clamp(p.cfg.map, 0, nm - 1) + 1) % nm; });
     choice(tr("Mode"), tr(kGameModeNames[std::min<int>(p.cfg.mode, int(std::size(kGameModeNames)) - 1)]), [&] { p.cfg.mode = std::uint8_t((p.cfg.mode + 1) % std::size(kGameModeNames)); });
-    choice(tr("Systems"), tr(kRuleSetNames[std::min<int>(p.cfg.ruleset, 2)]), [&] { p.cfg.ruleset = std::uint8_t((p.cfg.ruleset + 1) % 3); });
+    choice(tr("Systems"), tr(kRuleSetNames[std::min<int>(p.cfg.ruleset, int(RuleSet::Count) - 1)]), [&] { p.cfg.ruleset = std::uint8_t((p.cfg.ruleset + 1) % int(RuleSet::Count)); });
     toggle(tr("Soft level cap after 30"), p.cfg.soft_cap);
     toggle(tr("Practice rules (cheats on, bots fill the teams)"), p.cfg.practice);
     toggle(tr("Practice tools for every player (cheats, sizes, developer view)"), p.cfg.practice_tools);  // [U-571]

@@ -13,6 +13,7 @@ void World::heal(Unit& u, std::int32_t hundredths, const Unit* from) {
     if (!u.alive) return;
     // [U-484] the giver's heal power first, then [U-481] what the receiver gets (lol.cpp)
     u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + lol_healing(u, lol_given_heal(from, u, hundredths))));
+    if (u.attached_to) dota_share_heal(u, hundredths);  // [U-614] attached: a part goes to the ally (dota.cpp)
 }
 
 void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
@@ -20,6 +21,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
     if (dst.st.immune_to(cc_group(k))) return;  // [U-476] debuff immunity ([U-614] or only to some groups)
+    if (smite_cc_immune(dst, k)) return;         // [U-614] Smite-like: just after a hard CC (smite.cpp)
     if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
     if (const Mech m = status_mech(k); m != Mech::Count && !allows(m)) return;  // [U-591] not allowed in this match
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
@@ -37,6 +39,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     // [U-190] swimming: freezing / slowing CC lasts 50 % longer
     if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow)) ms = ms * 3 / 2;
     dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule);  // [U-127][U-524]
+    smite_hard_cc(dst, k);  // [U-614]
     if (dst.kind == UnitKind::Champion && is_cc(k)) {  // [U-343] the death recap lists crowd control too
         const Unit* src = find(src_id);
         TakenHit h{now_ms, src_id, dmg_tag_, 0, 0, std::uint8_t(sub), false};
@@ -128,6 +131,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     if (dst.is_structure() && !vulnerable(dst)) return;
     if (zone_protects(src, dst)) return;  // [U-614]
     if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
+    if (!physical && !is_auto && dmg_type_ == 0 && spell_immune(dst) && src && src->team != dst.team) return;  // [U-614] spell immunity (dota.cpp)
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
@@ -283,7 +287,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     // ---- keystone: Elemental Surge — 3 skill hits on the same champion within 3 s [U-177]
     // ([U-508] burn ticks and passives are not skill hits: a burn alone used to fire it every 1.5 s)
     if (src && !is_auto && tag.from != DmgFrom::Burn && tag.from != DmgFrom::Passive && src->kind == UnitKind::Champion &&
-        dst.kind == UnitKind::Champion && dst.alive && has_keystone(src->loadout, KeystoneId::ElementalSurge)) {
+        dst.kind == UnitKind::Champion && dst.alive && keystone_on(*src, KeystoneId::ElementalSurge)) {  // ([U-614] not under Break)
         if (src->surge_target == dst.id && now_ms - src->surge_ms <= 3'000) ++src->surge_count;
         else src->surge_count = 1;
         src->surge_target = dst.id;
@@ -300,7 +304,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         }
     }
     // ---- keystone: Stoneheart — shield when falling under 35 % HP
-    if (dst.kind == UnitKind::Champion && dst.hp > 0 && has_keystone(dst.loadout, KeystoneId::Stoneheart) &&
+    if (dst.kind == UnitKind::Champion && dst.hp > 0 && keystone_on(dst, KeystoneId::Stoneheart) &&
         now_ms >= dst.stoneheart_ready_ms && dst.hp * 100 < dst.stats.health.total() * 35) {
         const std::int32_t shield = (80 + 10 * dst.level) * 100;
         dst.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&dst, shield), dst.id);  // [U-484]
@@ -450,12 +454,13 @@ void World::fire_auto(Unit& u, Unit& target) {
             dmg = dmg * (100 + std::min(turrets::kChampionRampMaxPct, turrets::kChampionRampPct * u.turret_streak)) / 100;
         }
     }
-    if (u.chirush_until > now_ms) {  // keystone Chi Rush: first auto after a skill +30 % [U-177]
+    if (u.chirush_until > now_ms && keystone_on(u, KeystoneId::ChiRush)) {  // keystone Chi Rush: first auto after a skill +30 % [U-177] ([U-614] not under Break)
         u.chirush_until = 0;
         keystone_used(u, dmg * 30 / 100, t);
         dmg = dmg * 130 / 100;
     }
     const AutoAttackDef& a = auto_def(u);  // [U-614] the autoattack mode in use (kit.cpp)
+    dmg = dmg * smite_progression(u) / 100;  // [U-614] Smite-like progression chain (smite.cpp)
     SubElement sub = SubElement::Physical;
     if (elemental) {
         sub = a.sub != 255 ? SubElement(a.sub) : champions()[std::size_t(u.champ)].sub;  // ([U-614] the mode's own element)
@@ -795,6 +800,10 @@ void World::on_kill(Unit* killer, Unit& dead) {
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::DragonGold)  // [U-364] gold for the whole team
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
+            if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
+                kc->aegis_until = now_ms + 300'000;
+                add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));
+            }
             if (boss && !near.empty() && md && md->team_reward == TeamReward::FaceSteal) {  // [X-55] the Face Stealer steals a skill of a random killer for 2 min
                 Unit* victim = near[random() % near.size()];
                 victim->stolen_slot = std::uint8_t(1 + random() % 4);  // Q W E R
