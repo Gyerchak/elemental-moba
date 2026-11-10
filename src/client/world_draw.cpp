@@ -36,6 +36,8 @@ constexpr StatusAura kAuras[] = {
     {StatusKind::Mark, AuraStyle::Sign, {255, 200, 60, 240}},          // [U-622]
     {StatusKind::SpellShield, AuraStyle::Shell, {180, 140, 255, 200}}, // [U-614]
     {StatusKind::DamageReduction, AuraStyle::Orbit, {170, 190, 210, 220}},
+    {StatusKind::Invulnerable, AuraStyle::Shell, {255,235,150,210}},  // [U-614] coreB
+    {StatusKind::Undying, AuraStyle::Ring, {235,60,50,230}},  // [U-614] coreB
 };
 
 // [U-223] damage text colour: physical orange, every element its own colour, sweet spot magenta [U-222]

@@ -49,6 +49,8 @@ enum class StatusKind : std::uint8_t {
     Mark,          // [U-622] a mark of `source` (value = the mark's id, SkillDef mark): other skills of that source use it up
     SpellShield,   // [U-614] blocks the next enemy skill of the kinds in `value` (kSpell… bits, 0 = any), then it is gone
     DamageReduction, // [U-614] less damage taken: value = % (low 8 bits) | kDr… source bits << 8 (a group of bits 0 = any)
+    Invulnerable,  // [U-614] takes no damage at all (every type); it can still be targeted and crowd-controlled
+    Undying,       // [U-614] health cannot drop below 1 while it lasts
     Count
 };
 

@@ -182,6 +182,7 @@ std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {
     if (!dst.alive || hund <= 0) return;
+    if (dst.st.has(StatusKind::Invulnerable)) return;  // [U-614] no damage of any type (burns too)
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
     if (dst.st.has(StatusKind::Sleep) && dmg_tag_.from != DmgFrom::Burn) {
         hund = std::int32_t(std::int64_t(hund) * (100 + dst.st.value(StatusKind::Sleep)) / 100);
@@ -299,6 +300,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     if (hund > 0)  // (a hit fully eaten by a shield shows no number)
         hits.push_back({src ? src->id : 0, dst.id, std::max(1, hund / 100), now_ms, std::uint8_t(is_auto), std::uint8_t(sub),
                     std::uint8_t(hit_flags_ | (physical ? kHitPhysical : 0) | (tag.from == DmgFrom::Burn ? kHitDot : 0))});
+    if (dst.hp <= 0 && dst.st.has(StatusKind::Undying)) dst.hp = 1;  // [U-614] it cannot fall below 1 HP while it lasts
     if (dst.hp > 0) return;
     // [U-81] Spiritual Water Flask: immortal while drinking → 3 s "dead", then 5 × 5 % heals
     if (dst.flask_until > now_ms) {

@@ -530,7 +530,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         case SkillKind::Shield: {
             const std::int32_t sh = lol_given_shield(&u, std::int32_t(r.damage * 100));  // [U-484]
             auto give = [&](Unit& o) {
-                o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);
+                if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally)
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
                 if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
                     apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub);

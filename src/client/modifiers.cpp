@@ -60,6 +60,8 @@ constexpr Look kStatus[] = {
     {"MRK", "Marked", "another skill of the one who marked it uses the mark up", {255, 200, 60}, true},  // [U-622]
     {"SPS", "Spell shield", "blocks the next enemy skill", {180, 140, 255}, false},  // [U-614]
     {"DRD", "Damage reduction", "takes less damage", {170, 190, 210}, false},
+    {"IVL", "Invulnerable", "takes no damage at all", {255, 235, 150}, false},  // [U-614] coreB
+    {"UND", "Undying", "health cannot drop below 1", {230, 60, 60}, false},  // [U-614] coreB
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 
