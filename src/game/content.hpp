@@ -540,13 +540,21 @@ struct ChampionDef {
         std::int32_t per_cast = 0, per_auto = 0, per_skill_hit = 0, per_takedown = 0;
         std::int32_t decay = 0;      // lost per second …
         std::int32_t decay_ms = 0;   // … after this long without gaining
-        std::uint8_t at_full = 0;    // 0 nothing, 1 the next skill is empowered (it uses the bar up), 2 overheat: silenced full_ms, then empty
+        std::uint8_t at_full = 0;    // 0 nothing, 1 the next skill is empowered (it uses the bar up), 2 overheat: silenced full_ms, then empty,
+                                     // 3 the second form (below) for full_ms (the bar empties)
         std::int16_t full_pct = 0;   // 1: the empowered skill + % damage; 2: autoattacks + % damage while overheated
         std::int32_t full_ms = 0;
         std::int16_t high_from = 0;  // from this % of the bar …
         std::int16_t high_pct = 0;   // … skills deal + % damage (a danger zone, like heat)
         [[nodiscard]] constexpr bool on() const { return per_cast || per_auto || per_skill_hit || per_takedown || at_full || high_pct; }
     } own{};
+    // a second form (Transform skills, or a full own bar with at_full 3): its own Q W E R (kind None = the normal one; the
+    // cooldowns of each form are kept apart), stats while in it, a bigger / smaller model, and its look: another champion's
+    // model (empty = its own `form_` animations)
+    std::array<SkillDef, 4> form{};
+    std::array<SkillDef::Learned, 3> form_stats{};
+    std::int32_t form_size = 0;     // + model and hitbox size (100 = 1 %)
+    std::string_view form_look{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

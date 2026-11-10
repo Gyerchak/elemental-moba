@@ -632,6 +632,9 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 const std::string& skin = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
                 if (!skin.empty()) sheet = sprites_.get_dir("champions/" + Resources::champion_id(u.champ) + "/skins/" + skin + "/model");
             }
+            if (!sheet && (u.anim_flags & 1) && u.champ >= 0 && u.champ < int(champions().size()) && !champions()[std::size_t(u.champ)].form_look.empty())
+                for (std::size_t c = 0; c < champions().size() && !sheet; ++c)  // [U-614] the second form looks like another champion
+                    if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) sheet = sprites_.get(Resources::champion_id(int(c)));
             if (!sheet) {  // [U-541] the buildings have a look for each nation
                 const std::string mid = model_id(u);
                 if (kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus) sheet = sprites_.get(mid + (u.team == 1 ? "_earth" : "_fire"));

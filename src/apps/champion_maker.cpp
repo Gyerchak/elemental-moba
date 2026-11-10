@@ -61,6 +61,7 @@ void set_kv(Pairs& p, const std::string& k, const std::string& v) {
 
 constexpr std::string_view kSlots = "pwertyqfg";
 constexpr std::string_view kCombos = "123";  // [U-579] the skill combinations: "combo1" … in the file
+constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
 
 std::string draft_text(const Draft& d) {
     std::string t = std::format("# made with the champion maker\nbase = {}\nname = {}\n", d.base, d.name);
@@ -75,6 +76,13 @@ std::string draft_text(const Draft& d) {
         if (auto sk = d.skill.find(s); sk != d.skill.end())
             for (const auto& [k, v] : sk->second)
                 if (!k.starts_with("_")) t += std::format("combo{}.{} = {}\n", s, k, v);
+    }
+    for (std::size_t i = 0; i < kForms.size(); ++i) {  // [U-614]
+        const char s = kForms[i], key = "qwer"[i];
+        if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("form.{} = {}\n", key, c->second);
+        if (auto sk = d.skill.find(s); sk != d.skill.end())
+            for (const auto& [k, v] : sk->second)
+                if (!k.starts_with("_")) t += std::format("form.{}.{} = {}\n", key, k, v);
     }
     for (const auto& [k, v] : d.other) t += std::format("{} = {}\n", k, v);
     return t;
@@ -105,6 +113,9 @@ Draft draft_from_text(const std::string& text) {
         else if (k.size() > 2 && k[1] == '_' && kSlots.find(k[0]) != std::string_view::npos) d.skill[k[0]].push_back({k.substr(1), v});
         else if (k.size() == 6 && k.starts_with("combo") && kCombos.find(k[5]) != std::string_view::npos) d.copy[k[5]] = v;  // [U-579]
         else if (k.size() > 7 && k.starts_with("combo") && kCombos.find(k[5]) != std::string_view::npos && k[6] == '.') d.skill[k[5]].push_back({k.substr(7), v});
+        else if (k.size() == 6 && k.starts_with("form.") && std::string_view("qwer").find(k[5]) != std::string_view::npos) d.copy[kForms[std::string_view("qwer").find(k[5])]] = v;  // [U-614]
+        else if (k.size() > 7 && k.starts_with("form.") && k[6] == '.' && std::string_view("qwer").find(k[5]) != std::string_view::npos)
+            d.skill[kForms[std::string_view("qwer").find(k[5])]].push_back({k.substr(7), v});
         else if (k.starts_with("model.")) d.other.push_back({k, v});
         else d.champ.push_back({k, v});
     }
@@ -428,7 +439,7 @@ const std::vector<ChampField>& champ_fields() {
         {"own.per_takedown", "Own bar: + per takedown", 0, 10000, 100, true, "", [](const ChampionDef& c) { return c.own.per_takedown; }},
         {"own.decay", "Own bar: - per second", 0, 10000, 100, true, "It drains after the wait below", [](const ChampionDef& c) { return c.own.decay; }},
         {"own.decay_ms", "Own bar: drains after (ms)", 0, 20000, 250, false, "Without gaining this long", [](const ChampionDef& c) { return c.own.decay_ms; }},
-        {"own.at_full", "Own bar: when full", 0, 2, 1, false, "0 nothing, 1 the next skill is empowered (the bar is spent), 2 overheat: silenced, then empty", [](const ChampionDef& c) { return int(c.own.at_full); }},
+        {"own.at_full", "Own bar: when full", 0, 3, 1, false, "0 nothing, 1 the next skill is empowered (the bar is spent), 2 overheat: silenced, then empty, 3 the second form", [](const ChampionDef& c) { return int(c.own.at_full); }},
         {"own.full_pct", "Own bar full: + damage %", 0, 500, 5, false, "1: the empowered skill; 2: autoattacks while overheated", [](const ChampionDef& c) { return int(c.own.full_pct); }},
         {"own.full_ms", "Own bar full: lasts (ms)", 0, 20000, 250, false, "Overheat: silenced this long", [](const ChampionDef& c) { return c.own.full_ms; }},
         {"own.high_from", "Own bar: danger zone from %", 0, 100, 5, false, "From this much of the bar skills are stronger", [](const ChampionDef& c) { return int(c.own.high_from); }},
@@ -439,6 +450,7 @@ const std::vector<ChampField>& champ_fields() {
 
 [[nodiscard]] const SkillDef& slot_skill(const ChampionDef& c, char s) {
     if (s >= '1' && s <= '3') return c.combos[std::size_t(s - '1')].skill;  // [U-579]
+    if (s >= 'A' && s <= 'D') return c.form[std::size_t(s - 'A')];        // [U-614]
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }
 
@@ -472,7 +484,7 @@ public:
     tool::Window win;
     void start_at(int tab, int page, char slot) {
         tab_ = std::clamp(tab, 0, 2), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
-        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos) && slot) slot_ = slot;
+        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos) && slot) slot_ = slot;
     }
     // a file dropped on the window: by its kind
     void take_drop(const std::string& path) {
@@ -1272,6 +1284,19 @@ void Maker::tab_skills(float x, float& y, float w) {
         }
         y += 30;
     }
+    {   // [U-614] the second form's own Q W E R (a Transform skill or a full own bar switches)
+        const float bw = (w - 8) / float(kForms.size());
+        for (std::size_t i = 0; i < kForms.size(); ++i) {
+            const SkillDef& f = cur_.form[i];
+            const std::string label = f.kind == SkillKind::None ? trf("Form {}: the normal one", "QWER"[i]) : std::format("{} {}: {}", tr("Form"), "QWER"[i], tr(f.name));
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kForms[i])) slot_ = kForms[i], scroll_ = 0;
+        }
+        y += 30;
+        if (kForms.find(slot_) != std::string_view::npos) {
+            text(r, x, y, fit_text(tr("In the second form this skill is on the key (a Transform skill or a full own bar switches the form)."), w), {150, 150, 170});
+            y += 22;
+        }
+    }
     if (combo) {
         const ChampionDef::Combo& k = cur_.combos[std::size_t(slot_ - '1')];
         text(r, x, y, fit_text(tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w), {150, 150, 170});
@@ -1522,6 +1547,29 @@ void Maker::tab_champion(float x, float& y, float w) {
         as(pre + "ammo", "Ammo", a.ammo, 0, 100, "Shots in this mode; empty: the next mode comes (0 = no ammo)");
     }
     py += 8;
+    {   // [U-614] the second form: size, look, stats
+        text(r, x, py, fit_text(tr("Second form"), w, 2), {255, 220, 150}, 2);
+        py += 26;
+        int fs = cur_.form_size / 100;
+        if (in_view(py) && slider(r, ui, id_for("cform.size"), x, py, w - 56, fs, -50, 200, tr("Form: model size +%"))) set_champ("form.size", std::to_string(fs));
+        py += 26;
+        if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Form: look"), cur_.form_look.empty() ? tr("its own form animations") : std::string(cur_.form_look)))) {
+            std::vector<Pick> items{{tr("its own form animations"), "", ""}};
+            for (const ChampionDef& c : champions()) items.push_back({std::string(c.name), std::string(c.name), ""});
+            open_picker(tr("Form: look"), std::move(items), [this](const std::string& v) { set_champ("form.look", v); });
+        }
+        if (hover(ui, x, py, w, 24)) tip_ = tr("Another champion's model while in the form");
+        py += 28;
+        std::string now;
+        for (const SkillDef::Learned& l : cur_.form_stats)
+            if (l.key != StatKey::Count) now += std::format("{}{} {:g}{}", now.empty() ? "" : " ", kStatKeyNames[int(l.key)], l.base / 100.0, l.pct ? "%" : "");
+        auto [it, fresh] = typed_.try_emplace("form.stats", now);
+        if (ui.focus != id_for("form.stats")) it->second = now;
+        const std::string before = it->second;
+        text_field(r, ui, id_for("form.stats"), x, py, w, it->second, tr("Form stats, e.g. attack 20% defence 15"));
+        if (it->second != before) set_champ("form.stats", it->second);
+        py += 30;
+    }
     {   // [U-535] its very own skills for these keys
         text(r, x, py, fit_text(tr("Its own Q, F and G: only this champion can pick them"), w, 2), {255, 220, 150}, 2);
         py += 26;

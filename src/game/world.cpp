@@ -671,6 +671,12 @@ void World::recompute_stats(Unit& u) {
     apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
     dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
     lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)
+    if (u.form_on)  // [U-614] the second form's stats (flat here, % in step 3)
+        for (const SkillDef::Learned& l : d.form_stats)
+            if (l.key != StatKey::Count) {
+                if (l.pct) pcts[std::size_t(l.key)] += l.base;
+                else add_stat(s, l.key, l.base);
+            }
     for (const Unit::TimedStat& t : u.tstats)  // [U-614] debuffs, shred, stolen stats: flat here, % in step 3
         if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
         else add_stat(s, t.key, t.value * t.stacks);
@@ -682,6 +688,7 @@ void World::recompute_stats(Unit& u) {
     if (u.lotus_until > now_ms) s.cast_speed += kLotusCastSpeed * std::max(0, 10'000 + s.buff_power) / 10'000;  // [X-46][U-114] ([U-484] buff power)
     if (u.tmp_size_until > now_ms) s.model_size += u.tmp_size;     // [U-129]
     s.model_size += d.model_size + u.practice_model;               // [U-510][U-517]
+    if (u.form_on) s.model_size += d.form_size;                    // [U-614]
     if (u.transform_until > now_ms) {  // [U-456] the form: + attack %, + healing received % [U-481] (every source)
         s.attack.bonus += s.attack.base * u.transform_attack_pct / 100;
         s.heal_amp += u.transform_heal_pct * 100;

@@ -130,6 +130,7 @@ void World::step_kit() {
             u.auto_mode_until = 0;
             set_auto_mode(u, u.auto_mode_back);
         }
+        if (u.form_on && u.form_until && u.form_until <= now_ms) set_form(u, false);  // the form is over
         if (u.emp_hits && u.emp_until <= now_ms) {  // the empowered autoattacks were not used in time
             u.emp_hits = 0, u.emp_def = nullptr;
             recompute_stats(u);
@@ -190,6 +191,28 @@ void World::own_gain(Unit& u, std::int32_t amount) {
     if (amount <= 0 || u.res_max <= 0) return;
     u.res = std::min(u.res_max, u.res + amount);
     u.own_gain_ms = now_ms;
+    const ChampionDef::OwnResource& o = champions()[std::size_t(u.champ)].own;
+    if (o.at_full == 3 && u.res >= u.res_max && !u.form_on) {  // a full bar: the second form (like a small-big creature)
+        u.res = 0;
+        u.form_until = now_ms + std::max(1'000, o.full_ms);
+        set_form(u, true);
+    }
+}
+
+// ---------------------------------------------------------------- the second form
+void World::set_form(Unit& u, bool on) {
+    if (u.kind != UnitKind::Champion || u.form_on == on) return;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    for (std::size_t k = 0; k < c.form.size(); ++k) {
+        if (c.form[k].kind == SkillKind::None) continue;
+        const std::size_t sl = std::size_t(Slot::Q) + k;
+        if (on) u.form_keep[k] = u.skill[sl], u.skill[sl] = &c.form[k];
+        else u.skill[sl] = u.form_keep[k];
+        std::swap(u.ab[sl].cd_end_ms, u.form_cd[k]);  // each form keeps its own cooldowns
+        u.ab[sl].mc = {};
+    }
+    u.form_on = on;
+    recompute_stats(u);
 }
 
 void World::empower_autos(Unit& u, const SkillDef& d) {

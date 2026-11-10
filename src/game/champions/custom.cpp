@@ -255,6 +255,8 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
         return k[0] == 'p' ? &out.p : k[0] == 'w' ? &out.w : k[0] == 'e' ? &out.e : k[0] == 'r' ? &out.r : k[0] == 't' ? &out.t : k[0] == 'y' ? &out.y
              : k[0] == 'q' ? &out.q_own : k[0] == 'f' ? &out.f_own : &out.g_own;  // [U-520]
     if (k.size() > 7 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' && k[6] == '.') return &out.combos[std::size_t(k[5] - '1')].skill;
+    if (k.size() > 7 && k.starts_with("form.") && k[6] == '.' && std::string_view("qwer").find(k[5]) != std::string_view::npos)  // [U-614] form.w.dmg = …
+        return &out.form[std::string_view("qwer").find(k[5])];
     return nullptr;
 }
 
@@ -390,6 +392,31 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             if (!custom_body_active) g_bodies.push_back(b), custom_body_active = true;
             else g_bodies.back() = b;
             out.body = &g_bodies.back();
+        } else if (k.size() == 6 && k.starts_with("form.") && std::string_view("qwer").find(k[5]) != std::string_view::npos) {  // [U-614] form.q = <a skill>
+            const SkillDef* s = find_skill(v);
+            if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+            out.form[std::string_view("qwer").find(k[5])] = *s;
+        } else if (k == "form.size") {  // [U-614] + % model size in the form
+            std::int32_t x = out.form_size / 100;
+            ok = number(x, 1);
+            out.form_size = std::clamp(x, -50, 300) * 100;
+        } else if (k == "form.look") {  // [U-614] another champion's model in the form (empty = its own form_ animations)
+            out.form_look = v.empty() ? std::string_view{} : keep(v);
+        } else if (k == "form.stats") {  // [U-614] form.stats = attack +20% defence 15 (up to 3)
+            out.form_stats = {};
+            std::istringstream ws{std::string(v)};
+            std::string stat, val;
+            for (std::size_t i = 0; ws >> stat >> val; ++i) {
+                if (i >= out.form_stats.size()) return std::format("line {}: max 3 form stats", n);
+                SkillDef::Learned& l = out.form_stats[i];
+                for (int s = 0; s < int(StatKey::Count); ++s)
+                    if (stat == kStatKeyNames[s]) l.key = StatKey(s);
+                if (l.key == StatKey::Count) return std::format("line {}: unknown stat '{}'", n, stat);
+                l.pct = !val.empty() && val.back() == '%';
+                const std::optional<NumExpr> e = parse_num_expr(l.pct ? val.substr(0, val.size() - 1) : val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                l.base = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));  // (100 = 1 point / 1 %)
+            }
         } else if (k.starts_with("own.")) {  // [U-614] its own resource rules: own.per_cast = 10, own.at_full = 1 …
             const std::string f = k.substr(4);
             ChampionDef::OwnResource& o = out.own;
@@ -401,7 +428,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "decay") ok = decimal(o.decay);
             else if (!number(x, 1)) return std::format("line {}: '{}' is not a valid number", n, v);
             else if (f == "decay_ms") o.decay_ms = std::clamp(x, 0, 60'000);
-            else if (f == "at_full") o.at_full = std::uint8_t(std::clamp(x, 0, 2));
+            else if (f == "at_full") o.at_full = std::uint8_t(std::clamp(x, 0, 3));
             else if (f == "full_pct") o.full_pct = std::int16_t(std::clamp(x, 0, 1'000));
             else if (f == "full_ms") o.full_ms = std::clamp(x, 0, 60'000);
             else if (f == "high_from") o.high_from = std::int16_t(std::clamp(x, 0, 100));
@@ -490,7 +517,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         } else if (SkillDef* skp = skill_line_of(k, out)) {
             // [U-415] ANY field of a skill: w.dmg = 80, w.kind = Cone, w.cc = Stun, w.desc = …, w.casts = 3 …
             SkillDef& sk = *skp;
-            const std::string f = k.substr(k.find('.') + 1);
+            const std::string f = k.substr(k.starts_with("form.") ? 7 : k.find('.') + 1);
             std::int32_t x = 0;
             auto num = [&](auto& field, long long lo, long long hi) {  // [U-482] relative to the field's current value
                 const std::optional<NumExpr> e = parse_num_expr(v);
@@ -919,6 +946,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
     if (!has_base) return "no 'base = …'";
     for (auto [letter, sk] : {std::pair{"Q", &out.q_own}, {"F", &out.f_own}, {"G", &out.g_own}})
         if (sk->kind != SkillKind::None && sk->name.empty()) sk->name = keep(std::format("{} {}", name, letter));  // [U-520]
+    for (std::size_t i = 0; i < out.form.size(); ++i)  // [U-614]
+        if (out.form[i].kind != SkillKind::None && out.form[i].name.empty()) out.form[i].name = keep(std::format("{} form {}", name, "QWER"[i]));
     for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
         if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
     if (name.empty()) return "no 'name = …'";
@@ -930,8 +959,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
     // [U-480] the same kit rules as register_champion(), with the reason (a refused kit used to vanish silently)
     {
         int targeted = 0;
-        for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own}}) {
-            targeted += sk->targeted;
+        for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own},
+                                {"form.q", &out.form[0]}, {"form.w", &out.form[1]}, {"form.e", &out.form[2]}, {"form.r", &out.form[3]}}) {
+            targeted += std::string_view(slot).starts_with("form") ? 0 : sk->targeted;  // ([U-614] a form skill replaces one)
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;
             if (!out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
                 return std::format("{} = {}: a non-mage's damaging skill must scale with attack or ability power (add {}.ad / {}.bonus_ad / {}.ap = …, or mage = 1)",

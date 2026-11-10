@@ -248,7 +248,7 @@ void Server::send_snapshot(Player& p) {
         n.cast_stage = 0;
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
-        n.anim_flags = std::uint8_t((u.transform_until > W.now_ms ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
+        n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? 8 : 0) |  // [U-614] 8 = empowered autoattacks,
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills
         us.push_back(n);

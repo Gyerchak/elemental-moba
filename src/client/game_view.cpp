@@ -256,6 +256,9 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
         for (const LocalAnnounce& la : net.announces)
             if (la.a.kind == std::uint8_t(AnnounceKind::Awakened) && la.a.a == net.my_unit)
                 if (const SkillDef* s = awakened_skill(d, Element(std::min<std::uint32_t>(la.a.b, 4)), slot)) return s;
+    if (slot >= int(Slot::Q) && slot <= int(Slot::R) && d.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)  // [U-614] in the second form
+        for (const net::NetUnit& u : net.cur.units)
+            if (u.id == net.my_unit && (u.anim_flags & 1)) return &d.form[std::size_t(slot - int(Slot::Q))];
     switch (Slot(slot)) {
         case Slot::P: return &d.p;
         case Slot::Q: return e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr;

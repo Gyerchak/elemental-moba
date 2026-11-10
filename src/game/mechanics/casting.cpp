@@ -714,6 +714,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.transform_heal_pct = std::int16_t(lol_buff(&u, d.buff_heal_pct));
             if (cc_val > 0) u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id);
             if (d.size_bonus > 0) u.tmp_size = d.size_bonus, u.tmp_size_until = now_ms + dur_ms;
+            if (u.kind == UnitKind::Champion) {  // [U-614] the second form's skills: for dur_ms, or (0 ms) a switch there and back
+                u.form_until = dur_ms > 0 ? now_ms + dur_ms : 0;
+                set_form(u, dur_ms > 0 || !u.form_on);
+            }
             recompute_stats(u);
             if (d.cc != StatusKind::Count && r.radius > 0)  // [U-472] the form's entrance: crowd control around (e.g. fear minions away)
                 for (Unit& o : units)

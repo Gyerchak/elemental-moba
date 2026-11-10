@@ -379,6 +379,10 @@ struct Unit {
     std::uint32_t frenzy_on = 0;                     // frenzied (StatusKind::Frenzy): the chosen target
     std::int32_t tsight = 0;                         // true sight from a skill (SkillDef true_sight) …
     std::int64_t tsight_until = 0;                   // … until then
+    bool form_on = false;                            // in the second form (ChampionDef form): its skills are on Q W E R …
+    std::int64_t form_until = 0;                     // … until then (0 = until a form skill switches back)
+    std::array<const SkillDef*, 4> form_keep{};      // … the normal ones wait here …
+    std::array<std::int64_t, 4> form_cd{};           // … and the other form's cooldowns
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -873,6 +877,7 @@ public:
     void gain_charge(Unit& u, std::uint8_t why, const SkillDef* by = nullptr);  // a charge comes back (SkillDef charge_on bits; by = the skill that hit)
     void skill_boost(Unit& u, std::size_t slot);           // finish_cast: is this cast empowered (next-skill empowerment, a full own bar, heat)?
     void own_gain(Unit& u, std::int32_t amount);           // the own resource bar fills (ChampionDef own)
+    void set_form(Unit& u, bool on);                       // into / out of the second form (ChampionDef form)
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);
