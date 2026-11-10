@@ -11,6 +11,7 @@ std::uint8_t World::collide_mask(const Unit& u) const {
     std::uint8_t m = u.collide;
     if (u.flying()) m &= std::uint8_t(~(kCollTerrain | kCollTree | kCollWall));  // [U-51][U-77] fly over terrain
     if (u.ghost_until > now_ms) m &= std::uint8_t(~kCollUnit);                    // [U-471] dashing through units
+    if (u.phase_until > now_ms) m &= std::uint8_t(~u.phase_layers);               // [U-614] walking through walls / trees
     return m;
 }
 

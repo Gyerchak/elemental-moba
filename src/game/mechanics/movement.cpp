@@ -164,7 +164,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         ~Unstamp() { put_back(); }
     } bodies{clearance, {}};
     stamp_bodies(u, tx, ty, bodies.undo);
-    if (u.flying() || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k)) {
+    if (u.flying() || u.phase_until > now_ms || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k)) {  // ([U-614] phasing: straight)
         u.path.push_back({std::int16_t(gx), std::int16_t(gy)});
     } else if (path_budget_ <= 2'000) {
         // [U-287] too many searches this tick: walk straight for now, the real path comes next tick
@@ -255,10 +255,18 @@ void World::step_units() {
     const std::int32_t tick_ms = std::int32_t(1'000 / cfg.tick_hz);
     rock_bodies_.clear();  // [U-386]
     for (const Effect& f : fx)
-        if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
+        if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid && now_ms >= f.arm_ms))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& u = units[i];
         if (!u.alive) {
+            if (u.kind == UnitKind::Champion && now_ms >= u.respawn_ms && u.revive_mode) {  // [U-614] revived
+                const std::uint8_t mode = u.revive_mode;
+                const std::int32_t x = u.revive_x, y = u.revive_y, hp = u.revive_hp;
+                respawn(u);
+                if (mode == 2) u.x = x * kSub, u.y = y * kSub, place_on_walkable(u);
+                u.hp = std::max(1, std::int32_t(std::int64_t(u.stats.health.total()) * hp / 100));
+                continue;
+            }
             if (u.kind == UnitKind::Champion && now_ms >= u.respawn_ms) {
                 // [U-495] the death timer is over: the companion fetches the body and brings it home (then respawn)
                 if (classic_recall()) respawn(u);
@@ -269,6 +277,8 @@ void World::step_units() {
             }
             continue;
         }
+        if (u.kind == UnitKind::Champion) record_path(u);  // [U-614]
+        if (u.phase_until && u.phase_until <= now_ms) u.phase_until = 0, place_on_walkable(u);  // [U-614] out of the wall
         {  // [U-52] ice: what stops walking slides on for a moment (glaciers, ice patches; not in the air)
             const int icx = u.ux() / kCellUnits, icy = u.uy() / kCellUnits;
             if (u.surf_until > now_ms && u.moving && !u.flying() && dist2(u.ux(), u.uy(), u.surf_x, u.surf_y) > 70LL * 70) {  // [U-556] the road of ice
@@ -384,9 +394,11 @@ void World::step_units() {
         }
         lol_step_sleep(u);  // [U-524]
         if (step_pull(u)) continue;  // [U-524] thrown or pulled: only that happens
+        if (step_carried(u)) continue;  // [U-614]
+        if (step_vanished(u)) continue;  // [U-614]
         if (!u.st.driven())  // [U-472][U-524] a feared, charmed … unit only does that (below)
         switch (u.kind) {
-            case UnitKind::Minion: step_minion(u); break;
+            case UnitKind::Minion: u.master ? step_summon(u) : step_minion(u); break;  // [U-614]
             case UnitKind::Turret:
             case UnitKind::Nexus: step_turret(u); break;
             case UnitKind::Monster:
@@ -604,6 +616,51 @@ bool World::driven_step(Unit& u) {
     return true;
 }
 
+// [U-614] no-dash areas: a Field with no_dash, of the other team (or of anyone with kNoDashAllies), around u's centre
+bool World::grounded(const Unit& u, std::uint8_t moves) const {
+    for (const Effect& e : fx) {
+        if (e.dead || e.kind != FxKind::Field || !e.def || !(e.def->no_dash & moves)) continue;
+        if (e.team == u.team && !(e.def->no_dash & kNoDashAllies)) continue;
+        const std::int64_t r = e.radius + body_reach(*u.body, size_pct(u)) / 2;
+        if (dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= r * r) return true;
+    }
+    return false;
+}
+
+// [U-614] the walked path: a point every kPathStepMs, the last kPathKeepMs kept
+void World::record_path(Unit& u) {
+    if (!u.walked.empty() && now_ms - u.walked.back().ms < kPathStepMs) return;
+    if (!u.walked.empty() && now_ms - u.walked.front().ms > kPathKeepMs) u.walked.erase(u.walked.begin());
+    u.walked.push_back({u.ux(), u.uy(), now_ms});
+}
+
+std::vector<std::pair<std::int32_t, std::int32_t>> World::walked_path(const Unit& u, std::int32_t ms) const {
+    std::vector<std::pair<std::int32_t, std::int32_t>> out;
+    for (const Unit::PathPt& p : u.walked) {
+        if (now_ms - p.ms > ms) continue;
+        if (!out.empty() && dist2(out.back().first, out.back().second, p.x, p.y) > 400LL * 400) out.clear();  // a teleport: the path starts again
+        out.push_back({p.x, p.y});
+    }
+    if (!out.empty() && dist2(out.back().first, out.back().second, u.ux(), u.uy()) > 400LL * 400) out.clear();
+    out.push_back({u.ux(), u.uy()});
+    return out;
+}
+
+// [U-614] trails: a piece of the field each time the owner has moved two thirds of its radius
+void World::step_trails() {
+    std::erase_if(trails_, [&](TrailRun& t) {
+        const Unit* o = find(t.owner);
+        if (!o || !o->alive || now_ms >= t.until) return true;
+        const std::int64_t gap = std::max(16, t.proto.radius * 2 / 3);
+        if (!t.first && dist2(o->ux(), o->uy(), t.lx, t.ly) < gap * gap) return false;
+        t.first = false, t.lx = o->ux(), t.ly = o->uy();
+        Effect p = t.proto;
+        p.x = o->x, p.y = o->y, p.end_ms = now_ms + t.piece_ms, p.next_tick_ms = now_ms;
+        fx_pending_.push_back(p);
+        return false;
+    });
+}
+
 // [U-524] thrown or pulled: straight there, fast; a wall or the end of the way stops it; then what was waiting (a pin's CC)
 void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32_t speed) {
     if (u.is_structure() || u.kind == UnitKind::Boss || !u.alive) return;
@@ -611,7 +668,7 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     for (Effect& f : fx)
         if (f.owner == u.id && f.dash) f.dead = true;
     u.casting = false, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
-    u.pulled = true;
+    u.pulled = true, u.pull_over = 0, u.pend_wall = false;
     u.pull_x = to_x, u.pull_y = to_y;
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
 }
@@ -660,32 +717,257 @@ void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t 
     note_displaced(dst, src_id, ms);
 }
 
+// [U-614] a flip: thrown over `by` to the other side, landing `dist` behind it (the first free spot from there back toward
+// it); airborne on the way, over units and terrain (a displacement like a pull)
+void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id) {
+    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
+    Dir d = dir_of(std::int64_t(by.ux()) - dst.ux(), std::int64_t(by.uy()) - dst.uy());
+    if (d.x == 0 && d.y == 0) d = by.face;
+    std::int32_t s = dist;
+    for (; s > 0; s -= 16)
+        if (walkable_at(dst, (by.ux() + std::int32_t(std::int64_t(d.x) * s / kOne)) * kSub, (by.uy() + std::int32_t(std::int64_t(d.y) * s / kOne)) * kSub)) break;
+    const std::int32_t tx = by.ux() + std::int32_t(std::int64_t(d.x) * s / kOne), ty = by.uy() + std::int32_t(std::int64_t(d.y) * s / kOne);
+    const std::int32_t ms = std::int32_t(isqrt(dist2(dst.ux(), dst.uy(), tx, ty)) * 1'000 / std::max<std::int32_t>(1, speed) + 60);
+    start_pull(dst, tx * kSub, ty * kSub, speed);
+    dst.pull_over = kCollTerrain | kCollTree | kCollWall | kCollUnit;
+    dst.st.add(StatusKind::Airborne, now_ms + ms, 0, src_id);
+    note_displaced(dst, src_id, ms);
+}
+
+// [U-614] vanish: gone for a while (or inside a unit); out where the last move click was (or the recast), within reach
+bool World::start_vanish(Unit& u, const SkillDef& d, std::int32_t px, std::int32_t py, std::uint32_t target, std::int32_t range, std::int32_t dmg) {
+    Unit* host = nullptr;
+    if (d.enter) {
+        const auto ok = [&](const Unit& o) {
+            return o.alive && o.id != u.id && !o.is_structure() && o.kind != UnitKind::Inhibitor && targetable(o) &&
+                   ((o.team != u.team && (d.enter & 1) && visible_to(u.team, o)) || (o.team == u.team && (d.enter & 2)));
+        };
+        if (Unit* t = find(target); t && ok(*t)) host = t;
+        std::int64_t best = 160LL * 160;
+        for (Unit& o : units)
+            if (!host && ok(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(range + 100) * (range + 100))
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), px, py); dd < best) best = dd, host = &o;
+        if (!host) return false;
+    }
+    u.vanish_until = now_ms + d.vanish_ms, u.vanish_def = &d, u.vanish_host = host ? host->id : 0, u.vanish_dmg = host && host->team != u.team ? dmg : 0;
+    u.vanish_x = u.ux(), u.vanish_y = u.uy();
+    u.untargetable_until = std::max(u.untargetable_until, u.vanish_until);
+    u.st.add(StatusKind::Invisible, u.vanish_until, 0, u.id);  // (my team sees me faded)
+    u.casting = false, u.order = {}, u.path.clear();
+    return true;
+}
+
+bool World::step_vanished(Unit& u) {
+    if (u.vanish_until <= 0) return false;
+    if (u.casting && now_ms >= u.cast_end_ms) finish_cast(u);  // (the recast that brings me out)
+    if (u.vanish_until <= 0) return true;
+    const Unit* host = u.vanish_host ? find(u.vanish_host) : nullptr;
+    if (host && host->alive) u.x = host->x, u.y = host->y;  // carried inside it
+    u.ghost_until = now_ms + 100;
+    if (now_ms >= u.vanish_until || (u.vanish_host && (!host || !host->alive)))
+        come_out(u, u.order.kind == OrderKind::Move ? u.order.x : u.ux(), u.order.kind == OrderKind::Move ? u.order.y : u.uy());
+    return true;
+}
+
+void World::come_out(Unit& u, std::int32_t x, std::int32_t y) {
+    const SkillDef* d = u.vanish_def;
+    Unit* host = u.vanish_host ? find(u.vanish_host) : nullptr;
+    const std::int32_t cx = host ? host->ux() : u.vanish_x, cy = host ? host->uy() : u.vanish_y;
+    const std::int64_t reach = d ? d->vanish_range : 0, dd = isqrt(dist2(x, y, cx, cy));
+    if (dd > reach) x = cx + std::int32_t((x - cx) * reach / dd), y = cy + std::int32_t((y - cy) * reach / dd);
+    u.vanish_until = 0, u.vanish_host = 0, u.untargetable_until = now_ms;
+    u.st.remove(StatusKind::Invisible);
+    u.x = std::clamp(x, 0, kMapUnits - 1) * kSub, u.y = std::clamp(y, 0, kMapUnits - 1) * kSub;
+    place_on_walkable(u);
+    u.order = {}, u.path.clear();
+    if (host && host->alive && host->team != u.team && u.vanish_dmg > 0 && d) {  // bursting out of an enemy
+        dmg_tag_ = {DmgFrom::Skill};
+        deal_damage(&u, *host, u.vanish_dmg, d->sub, d->sub == SubElement::Physical, false);
+        dmg_tag_ = {};
+        wall_flash(*host, d->sub);
+    }
+}
+
+// [U-614] dying with a revive ready (a learned skill or passive with `revive`, then an item): it comes back after its time
+bool World::try_revive(Unit& dead) {
+    for (std::size_t sl = 0; sl < dead.skill.size(); ++sl)
+        if (const SkillDef* d = dead.skill[sl]; d && d->revive && (dead.ab[sl].rank > 0 || sl == std::size_t(Slot::P)) && dead.ab[sl].cd_end_ms <= now_ms) {
+            dead.revive_mode = d->revive, dead.revive_hp = d->revive_hp_pct, dead.respawn_ms = now_ms + d->revive_ms;
+            dead.ab[sl].cd_end_ms = now_ms + d->cd_ms;
+            dead.revive_x = dead.ux(), dead.revive_y = dead.uy();
+            return true;
+        }
+    for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
+        if (dead.items[sl] >= 0)
+            if (const ItemDef& it = kItems[std::size_t(dead.items[sl])]; it.revive && dead.item_cd_ms[sl] <= now_ms) {
+                dead.revive_mode = std::uint8_t(std::clamp(it.revive, 1, 2)), dead.revive_hp = std::int16_t(std::clamp(it.revive_hp_pct, 1, 100)), dead.respawn_ms = now_ms + it.revive_ms;
+                dead.item_cd_ms[sl] = now_ms + it.revive_cd_ms;
+                dead.revive_x = dead.ux(), dead.revive_y = dead.uy();
+                return true;
+            }
+    return false;
+}
+
+// [U-614] the element the ground gives at (x, y): the nearest thing within range that has one (clouds first: puddles, ice, mud)
+std::optional<SubElement> World::ground_element(std::int32_t x, std::int32_t y, std::int32_t range) const {
+    range = std::max(range, 32);
+    for (const Cloud& c : clouds)
+        if (dist2(c.x, c.y, x, y) <= std::int64_t(range + c.radius) * (range + c.radius)) {
+            if (c.kind == CloudKind::Puddle) return SubElement::Water;
+            if (c.kind == CloudKind::IcePatch) return SubElement::Ice;
+            if (c.kind == CloudKind::Mud) return SubElement::Mud;
+        }
+    if (std::ranges::any_of(glows, [&](const TimedLight& g) { return dist2(g.l.x, g.l.y, x, y) <= std::int64_t(range) * range; })) return SubElement::Fire;
+    const int r = range / kCellUnits + 1, cx = x / kCellUnits, cy = y / kCellUnits;
+    std::optional<SubElement> best;
+    int bd = 1 << 30;
+    for (int yy = cy - r; yy <= cy + r; ++yy)
+        for (int xx = cx - r; xx <= cx + r; ++xx) {
+            const int dd = (xx - cx) * (xx - cx) + (yy - cy) * (yy - cy);
+            if (!Grid::in_bounds(xx, yy) || dd > r * r || dd >= bd) continue;
+            const Cell c = grid.at(xx, yy);
+            std::optional<SubElement> s;
+            if (c.wall() == Wall::Ice || c.surface() == Surface::Glacier) s = SubElement::Ice;
+            else if (c.wall() == Wall::Metal || c.surface() == Surface::Metal) s = SubElement::Metal;
+            else if (c.wall() == Wall::Stone || c.surface() == Surface::Stone) s = SubElement::Earth;
+            else if (c.surface() == Surface::Magma) s = SubElement::Lava;
+            else if (c.surface() == Surface::Water || c.surface() == Surface::DeepWater) s = SubElement::Water;
+            else if (c.surface() == Surface::Mud) s = SubElement::Mud;
+            else if (c.tree() == Tree::Alive) s = SubElement::Wood;
+            if (s) best = s, bd = dd;
+        }
+    return best;
+}
+
+// [U-614] carried along beside `by` (held: cannot act; no tenacity, like a pull)
+void World::carry(Unit& dst, const Unit& by, std::int32_t ms) {
+    if (!dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss || dst.st.immune_to(kCcDisplace) || dst.pulled) return;
+    interrupt(dst, kIntKnock);
+    dst.casting = false, dst.order = {}, dst.path.clear();
+    dst.carried_by = by.id, dst.carry_until = now_ms + ms;
+    dst.st.add(StatusKind::Stun, dst.carry_until, 0, by.id);
+    note_displaced(dst, by.id, ms);
+}
+
+bool World::step_carried(Unit& u) {
+    if (!u.carried_by) return false;
+    const Unit* by = find(u.carried_by);
+    if (!by || !by->alive || now_ms >= u.carry_until || !by->st.can_move()) {  // the carrier fell or was stopped: let go
+        u.carried_by = 0;
+        place_on_walkable(u);
+        return false;
+    }
+    const std::int64_t reach = body_reach(*by->body, size_pct(*by)) + body_reach(*u.body, size_pct(u));
+    u.x = by->x + std::int32_t(std::int64_t(by->face.x) * reach / kOne) * kSub, u.y = by->y + std::int32_t(std::int64_t(by->face.y) * reach / kOne) * kSub;
+    u.ghost_until = now_ms + 100;
+    u.moving = by->moving;
+    return true;
+}
+
+// [U-614] a kick: the unit (or its body) flies along the skill's way; what it passes is hit and knocked up
+void World::kick_unit(Unit& dst, const Effect& e) {
+    if (dst.is_structure() || dst.kind == UnitKind::Boss || kicked(dst.id)) return;
+    if (dst.alive && dst.st.immune_to(kCcDisplace)) return;
+    const std::int32_t speed = std::max<std::int32_t>(100, e.def->grapple_speed);
+    Dir d = e.dir;
+    if (const Unit* o = find(e.owner); o && (o->x != dst.x || o->y != dst.y) && e.kind != FxKind::Bolt && e.kind != FxKind::Wave && !e.def->base_dirs)
+        d = dir_of(std::int64_t(dst.x) - o->x, std::int64_t(dst.y) - o->y);  // a strike: away from me
+    Kick k{dst.id, e.owner, e.team, e.def, d.x * speed / kOne * kSub / std::int32_t(cfg.tick_hz), d.y * speed / kOne * kSub / std::int32_t(cfg.tick_hz),
+           e.def->kick * kSub, e.damage * e.def->kick_pct / 100, e.sub, {dst.id}};
+    if (dst.alive) {
+        const std::int32_t ms = e.def->kick * 1'000 / speed + 60;
+        start_pull(dst, dst.x + std::int32_t(std::int64_t(d.x) * e.def->kick / kOne) * kSub, dst.y + std::int32_t(std::int64_t(d.y) * e.def->kick / kOne) * kSub, speed);
+        dst.pull_over = kCollUnit;  // through the units it knocks up
+        dst.st.add(StatusKind::Airborne, now_ms + ms, 0, e.owner);
+        note_displaced(dst, e.owner, ms);
+    }
+    kicks_.push_back(std::move(k));
+}
+
+void World::step_kicks() {
+    std::erase_if(kicks_, [&](Kick& k) {
+        Unit* u = find(k.unit);
+        if (!u) return true;
+        if (!u->alive) {  // a body: moved here (dead units do not step); a wall stops it
+            if (k.left <= 0) return true;
+            const std::int32_t nx = u->x + k.vx, ny = u->y + k.vy, cx = nx / kSub / kCellUnits, cy = ny / kSub / kCellUnits;
+            if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy).wall() != Wall::None || grid.at(cx, cy).tree() == Tree::Alive) return true;
+            u->x = nx, u->y = ny;
+            k.left -= std::max(1, std::abs(k.vx) + std::abs(k.vy));
+        } else if (!u->pulled) {
+            return true;  // landed (or a wall stopped it)
+        } else {  // (what is left of the way, if it dies on it: the body flies on)
+            k.left = std::int32_t(isqrt(std::int64_t(u->pull_x - u->x) * (u->pull_x - u->x) + std::int64_t(u->pull_y - u->y) * (u->pull_y - u->y)));
+        }
+        const Unit* src = find(k.src);
+        for (Unit& o : units) {  // the units it passes
+            if (!o.alive || o.team == k.team || o.is_structure() || std::ranges::find(k.hit, o.id) != k.hit.end()) continue;
+            const std::int64_t r = body_reach(*o.body, size_pct(o)) + body_reach(*u->body, size_pct(*u));
+            if (dist2(o.ux(), o.uy(), u->ux(), u->uy()) > r * r) continue;
+            k.hit.push_back(o.id);
+            dmg_tag_ = {DmgFrom::Skill};
+            if (k.dmg > 0) deal_damage(find(k.src), o, k.dmg, k.sub, k.sub == SubElement::Physical, false);
+            dmg_tag_ = {};
+            if (o.alive && src) apply_cc(src->stats, k.src, o, StatusKind::Airborne, k.def->kick_up_ms, 0, k.sub);
+        }
+        return false;
+    });
+}
+
 bool World::step_pull(Unit& u) {
     if (!u.pulled) return false;
     const std::int64_t dx = u.pull_x - u.x, dy = u.pull_y - u.y, d = isqrt(dx * dx + dy * dy);
-    bool done = d <= u.pull_step;
+    bool done = d <= u.pull_step, walled = false;
     if (!done) {
         const std::int32_t nx = u.x + std::int32_t(dx * u.pull_step / d), ny = u.y + std::int32_t(dy * u.pull_step / d);
-        if (walkable_at(u, nx, ny)) u.x = nx, u.y = ny, u.moving = true;
-        else done = true;  // the wall itself: it stops right there
+        if (walkable_at(u, nx, ny, u.pull_over)) u.x = nx, u.y = ny, u.moving = true;
+        else done = true, walled = !walkable_at(u, nx, ny, std::uint8_t(u.pull_over | kCollUnit));  // the wall itself: it stops right there
     }
     if (done) {
-        u.pulled = false;
-        if (u.pend_cc != StatusKind::Count) {
+        u.pulled = false, u.pull_over = 0;
+        const bool wall_only = u.pend_wall;
+        u.pend_wall = false;
+        if (u.pend_cc != StatusKind::Count && (walled || !wall_only)) {  // ([U-614] a wall slam only when a wall stopped it)
             const StatusKind k = u.pend_cc;
             u.pend_cc = StatusKind::Count;
-            if (const Unit* s = find(u.pend_src)) apply_cc(s->stats, u.pend_src, u, k, u.pend_ms, u.pend_val, SubElement(u.pend_sub));
-            Effect flash;  // the hit on the wall
-            flash.kind = FxKind::Burst, flash.team = u.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
-            flash.sub = SubElement(u.pend_sub), flash.flow = flow_of(flash.sub);
-            flash.x = u.x, flash.y = u.y, flash.radius = 70, flash.arm_ms = now_ms, flash.end_ms = now_ms + 250;
-            fx_pending_.push_back(flash);
+            Unit* s = find(u.pend_src);
+            if (s) apply_cc(s->stats, u.pend_src, u, k, u.pend_ms, u.pend_val, SubElement(u.pend_sub));
+            if (u.pend_dmg > 0) deal_damage(s, u, u.pend_dmg, SubElement(u.pend_sub), SubElement(u.pend_sub) == SubElement::Physical, false);
+            wall_flash(u, SubElement(u.pend_sub));
         }
+        u.pend_cc = StatusKind::Count, u.pend_dmg = 0;
     }
     return true;
 }
 
-// [U-524] a pin: into the nearest wall within reach (the direction of the skill first): displaced + airborne on the way, then the CC
+void World::wall_flash(const Unit& u, SubElement sub) {
+    Effect flash;  // the hit on the wall
+    flash.kind = FxKind::Burst, flash.team = u.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+    flash.sub = sub, flash.flow = flow_of(flash.sub);
+    flash.x = u.x, flash.y = u.y, flash.radius = 70, flash.arm_ms = now_ms, flash.end_ms = now_ms + 250;
+    fx_pending_.push_back(flash);
+}
+
+// [U-614] a wall slam (SkillDef wall_cc / wall_cc_ms / wall_dmg_pct): at once (a push a wall stopped), or armed on a pull
+// (only a wall that stops it counts) or on a pin [U-524] (it is thrown into its wall; no wall_cc: the skill's cc, else Stun)
+void World::wall_stop(Unit& dst, const Effect& e, bool now, bool pin) {
+    const StatusKind k = e.def->wall_cc != StatusKind::Count ? e.def->wall_cc : !pin ? StatusKind::Count : e.cc != StatusKind::Count ? e.cc : StatusKind::Stun;
+    if (k == StatusKind::Count && e.def->wall_dmg_pct <= 0) return;
+    const std::int32_t dmg = e.damage * e.def->wall_dmg_pct / 100;
+    if (!now) {
+        dst.pend_cc = k != StatusKind::Count ? k : StatusKind::Stun, dst.pend_ms = k != StatusKind::Count ? e.def->wall_cc_ms : 0;
+        dst.pend_val = e.cc_val, dst.pend_src = e.owner, dst.pend_sub = std::uint8_t(e.sub), dst.pend_wall = !pin, dst.pend_dmg = dmg;
+        return;
+    }
+    Unit* src = find(e.owner);
+    if (k != StatusKind::Count) apply_cc(e.src, e.owner, dst, k, e.def->wall_cc_ms, e.cc_val, e.sub);
+    if (dmg > 0) deal_damage(src, dst, dmg, e.sub, e.physical, false, &e.src);
+    wall_flash(dst, e.sub);
+}
+
+// [U-524] a pin: into the nearest wall within reach (the direction of the skill first): displaced + airborne on the way, then
+// the wall slam ([U-614] wall_stop)
 bool World::pin_to_wall(const Effect& e, Unit& o) {
     if (o.is_structure() || o.kind == UnitKind::Boss || o.st.immune_to(kCcDisplace)) return false;  // (cannot be thrown: no airborne either)
     const std::int32_t reach = e.def->pin_range;
@@ -710,7 +992,7 @@ bool World::pin_to_wall(const Effect& e, Unit& o) {
     const std::int64_t ms = isqrt(dist2(o.ux(), o.uy(), bx, by)) * 1'000 / speed + 60;
     start_pull(o, bx * kSub, by * kSub, speed);
     o.st.add(StatusKind::Airborne, now_ms + ms, 0, e.owner);
-    o.pend_cc = e.cc != StatusKind::Count ? e.cc : StatusKind::Stun, o.pend_ms = e.def->pin_ms, o.pend_val = e.cc_val, o.pend_src = e.owner, o.pend_sub = std::uint8_t(e.sub);
+    wall_stop(o, e, false, true);
     return true;
 }
 
@@ -759,6 +1041,7 @@ void World::respawn(Unit& u) {
     u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
+    u.walked.clear(), u.emp_hits = 0, u.emp_def = nullptr, u.carried_by = 0, u.phase_until = 0, u.vanish_until = 0, u.revive_mode = 0;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);

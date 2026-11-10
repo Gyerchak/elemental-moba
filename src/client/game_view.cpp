@@ -1376,7 +1376,7 @@ void GameView::draw_indicator(NetClient& net) {
         text(r_, lx + 1, ly + 1, t, {0, 0, 0});  // (a shadow: readable on any ground)
         text(r_, lx, ly, t, c);
     };
-    const Dir dir = dir_of(std::int64_t(mx) - ux, std::int64_t(my) - uy);
+    const Dir dir = snap_dir(dir_of(std::int64_t(mx) - ux, std::int64_t(my) - uy), d->base_dirs);  // [U-614] base directions
     const float dist = std::hypot(mx - mine->x, my - mine->y);
     const float clamped = range > 0 ? std::min(dist, range) : 0;
     const std::int32_t px = ux + std::int32_t(float(dir.x) / kOne * clamped), py = uy + std::int32_t(float(dir.y) / kOne * clamped);

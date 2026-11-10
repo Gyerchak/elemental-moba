@@ -328,8 +328,52 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->drop_ms)  // [U-599]
             L.push_back(d->drop_refund_ms ? trf("Stays on the ground {} s; picking it up gives {} s of the cooldown back", sec1(d->drop_ms), d->drop_refund_ms < 0 ? sec1(d->cd_ms) : sec1(d->drop_refund_ms))
                                           : trf("Stays on the ground {} s", sec1(d->drop_ms)));
+        // [U-614] coreA: movement / terrain / objects
+        if (d->path_use == 1 && d->path_ms) L.push_back(trf("The wall rises along the way you walked in the last {} s", sec1(d->path_ms)));
+        if (d->path_use == 2 && d->path_ms) L.push_back(trf("Takes you back to where you were {} s ago", sec1(d->path_ms)));
+        if (d->no_dash) {
+            std::string what;
+            for (int b = 0; b < 4; ++b)
+                if ((d->no_dash >> b) & 1) what += (what.empty() ? "" : ", ") + tr(std::array{"dashes", "blinks", "flights", "grapples"}[std::size_t(b)]);
+            L.push_back(trf(d->no_dash & kNoDashAllies ? "Nobody inside can use: {}" : "Enemies inside cannot use: {}", what));
+        }
+        if (d->drop_fly_ms) L.push_back(trf("It flies {} s before it lands; catch it after it lands", sec1(d->drop_fly_ms)));
+        if (d->drop_buff != StatusKind::Count && d->drop_buff_ms) L.push_back(trf("Caught: you get {} for {} s", tr(status_name(int(d->drop_buff))), sec1(d->drop_buff_ms)));
+        if (d->knock_from == 1 && d->knock) L.push_back(tr("Pushes everyone out from its middle"));
+        if (d->knock_from == 2 && d->knock) L.push_back(tr("Pushes away from you"));
+        if (d->carry_ms) L.push_back(trf("Carries the enemy along beside you for {} s", sec1(d->carry_ms)));
+        if (d->kick)
+            L.push_back(trf(d->kick_bodies ? "Kicks the target {} away (bodies too); those it passes take {}% and are knocked up {} s"
+                                           : "Kicks the target {} away; those it passes take {}% and are knocked up {} s",
+                            d->kick, d->kick_pct, sec1(d->kick_up_ms)));
+        if (d->wall_cc != StatusKind::Count || d->wall_dmg_pct)
+            L.push_back(trf("Into a wall: {} {} s, +{}% damage", tr(cc_name(d->wall_cc)), sec1(d->wall_cc_ms), d->wall_dmg_pct));
+        if (d->base_dirs) L.push_back(trf("Goes toward the nearest of {} base directions", d->base_dirs));
+        if (d->barrier) {
+            std::string what;
+            for (int b = 0; b < 3; ++b)
+                if ((d->barrier_blocks >> b) & 1) what += (what.empty() ? "" : ", ") + tr(std::array{"projectiles", "autoattacks", "dashes"}[std::size_t(b)]);
+            L.push_back(trf(d->barrier == 1 ? "A barrier held in front of you {} s: stops {}" : "A barrier {} s where you aim: stops {}", sec1(std::max(d->dur_ms, 500)), what));
+        }
+        if (d->pass_walls) L.push_back(tr("Goes through some walls (its range is not cut by them)"));
+        if (d->phase_ms) L.push_back(trf("You walk through walls and trees for {} s", sec1(d->phase_ms)));
+        if (d->wall_hit_pct) L.push_back(trf("Damage to walls {}%", d->wall_hit_pct));
+        if (d->summon && d->summon_ms)
+            L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
+        if (d->ball & 1) L.push_back(tr("Moves your ball to the point"));
+        if (d->ball & 2) L.push_back(tr("Cast from your ball"));
+        if (d->ball & 4) L.push_back(tr("Sends your ball onto an ally: it follows them"));
+        if (d->vanish_ms)
+            L.push_back(trf(d->enter ? "Goes into a unit for {} s, out within {} (recast or move click: where)" : "Vanishes for {} s, out within {} (recast or move click: where)",
+                            sec1(d->vanish_ms), d->vanish_range));
+        if (d->revive) L.push_back(trf(d->revive == 2 ? "Dying: you come back where you fell after {} s with {}% HP" : "Dying: you come back at your base after {} s with {}% HP",
+                                       sec1(d->revive_ms), d->revive_hp_pct));
+        if (d->ground_elem)
+            L.push_back(d->ground_elem_ms ? trf("Takes the element of the ground where you aim (kept {} s)", sec1(d->ground_elem_ms)) : tr("Takes the element of the ground where you aim"));
+        if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
-            L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : trf("Pulls the target {} toward its middle", d->pull));
+            L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]
+                                        : trf("Pulls the target {} toward its middle", d->pull));
         if (d->kind == SkillKind::Transform)
             L.push_back(trf("Form: +{}% attack, +{}% ALL healing received, +{}% speed", d->buff_attack_pct, d->buff_heal_pct, cc_val));
         for (const SkillDef::Learned& l : d->learned)  // [U-468]
@@ -340,7 +384,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Works on every {}. hit{}", d->proc_every, d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string()));
         if (d->empower_hits)
             L.push_back(trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
-                            d->empower_range ? " " + trf("(+{} range)", d->empower_range) : std::string()));
+                            d->empower_range ? " " + trf("(+{} range)", d->empower_range) : std::string()) +
+                        (d->empower_max > 1 ? " " + trf("(up to {} at once)", d->empower_max) : std::string()));
         if (d->aa_reset) L.push_back(tr("An autoattack comes right after it"));
         if (d->charges && d->charge_on) {
             static constexpr const char* kOn[] = {"your autoattack hits", "it hits", "any of your skills hits", "a takedown", "a last hit"};

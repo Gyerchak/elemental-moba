@@ -12,7 +12,7 @@ namespace em {
 
 // [U-599] a thing a skill left on the ground: the one who may takes it by walking over it (touching it)
 void World::step_dropped(Effect& e) {
-    if (!e.def) return;
+    if (!e.def || now_ms < e.arm_ms) return;  // [U-614] still in the air
     Shape c;
     c.add(Circle{e.ux(), e.uy(), e.radius});
     for (Unit& u : units) {
@@ -30,6 +30,93 @@ void World::pick_up(Effect& e, Unit& by) {
     if (Unit* o = find(e.owner); o && by.id == o->id && e.def->drop_refund_ms)
         for (std::size_t sl = 0; sl < o->skill.size(); ++sl)  // (−1: all of it)
             if (o->skill[sl] == e.def) refund_cooldown(*o, sl, e.def->drop_refund_ms < 0 ? 100 : 0, std::max(0, e.def->drop_refund_ms));
+    if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again (empowered autoattacks)
+    if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
+        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub);
+    if (e.def->empower_hits > 0) empower_autos(by, *e.def);
+}
+
+// [U-599][U-614] a skill's thing onto the ground (after its flight)
+void World::drop_thing(const SkillDef& d, Team team, std::uint32_t owner, std::int32_t x, std::int32_t y, Dir dir, SubElement sub, const Stats& src) {
+    Effect t;
+    t.kind = FxKind::Dropped, t.team = team, t.owner = owner, t.def = &d, t.sub = sub, t.flow = flow_of(sub), t.dir = dir, t.src = src;
+    t.x = std::clamp(x + std::int32_t(std::int64_t(dir.x) * d.drop_ahead / kOne) * kSub, 0, (kMapUnits - 1) * kSub);
+    t.y = std::clamp(y + std::int32_t(std::int64_t(dir.y) * d.drop_ahead / kOne) * kSub, 0, (kMapUnits - 1) * kSub);
+    t.radius = std::max<std::int32_t>(8, d.drop_radius), t.arm_ms = now_ms + d.drop_fly_ms, t.end_ms = t.arm_ms + d.drop_ms;
+    fx_pending_.push_back(t);
+}
+
+// [U-614] a barrier: held in front of its owner (barrier 1) or standing; what it blocks is destroyed on touching it
+void World::step_barrier(Effect& b) {
+    if (b.def && b.def->barrier == 1) {
+        const Unit* o = find(b.owner);
+        if (!o || !o->alive) {
+            b.dead = true;
+            return;
+        }
+        const std::int64_t reach = body_reach(*o->body, size_pct(*o)) + 30;
+        b.dir = o->face;
+        b.x = o->x + std::int32_t(std::int64_t(o->face.x) * reach / kOne) * kSub, b.y = o->y + std::int32_t(std::int64_t(o->face.y) * reach / kOne) * kSub;
+    }
+    const Shape sh = shape_of(b);
+    for (Effect& f : fx)
+        if (barrier_blocks(b, f) && touches(sh, Circle{f.ux(), f.uy(), std::max<std::int32_t>(8, f.radius)})) f.dead = true;
+}
+
+bool World::barrier_blocks(const Effect& b, const Effect& f) const {
+    if (f.dead || f.id == b.id || !b.def || (f.team == b.team && !(b.def->barrier_blocks & 8))) return false;
+    if (f.def && (f.def->pass_walls & 16)) return false;  // it passes barriers
+    const bool shot = (f.kind == FxKind::Bolt || f.kind == FxKind::Wave || f.kind == FxKind::Tornado || (f.kind == FxKind::Boulder && (f.vx || f.vy))) && !f.dash;
+    const std::uint8_t what = f.dash ? 4 : (f.kind == FxKind::Auto || f.kind == FxKind::TowerShot) ? 2 : shot ? 1 : 0;
+    if (!(b.def->barrier_blocks & what)) return false;
+    const Element el = base_element(f.sub);
+    const std::uint8_t eb = el == Element::Water ? 1 : el == Element::Earth ? 2 : el == Element::Fire ? 4 : el == Element::Air ? 8 : 16;
+    return b.def->barrier_elems == 0 || (b.def->barrier_elems & eb);
+}
+
+// [U-614] my ball (SkillDef ball): it flies to its goal, or follows the unit it is attached to; too far from me it comes back
+Effect* World::ball_of(std::uint32_t owner) {
+    for (Effect& f : fx)
+        if (!f.dead && f.kind == FxKind::Orb && f.owner == owner) return &f;
+    return nullptr;
+}
+
+void World::step_orb(Effect& b) {
+    const Unit* o = find(b.owner);
+    if (!o) {
+        b.dead = true;
+        return;
+    }
+    if (o->alive && b.target != o->id && dist2(b.ux(), b.uy(), o->ux(), o->uy()) > std::int64_t(kBallLeash) * kBallLeash) b.target = o->id;
+    if (b.target) {
+        const Unit* t = find(b.target);
+        if (!t || !t->alive) b.target = 0;
+        else b.gx = t->x, b.gy = t->y - 30 * kSub;  // (a little over the carrier)
+    }
+    const std::int64_t dx = b.gx - b.x, dy = b.gy - b.y, dd = isqrt(dx * dx + dy * dy);
+    if (dd <= b.gspeed || b.gspeed <= 0) b.x = b.gx, b.y = b.gy;
+    else b.x += std::int32_t(dx * b.gspeed / dd), b.y += std::int32_t(dy * b.gspeed / dd);
+    if (dd > 0) b.dir = dir_of(dx, dy);
+}
+
+// [U-614] an area skill with wall_hit_pct hits every wall cell it covers (once per hit of the skill)
+void World::hit_walls_in(Effect& e, const Shape& sh) {
+    if (!e.def || e.def->wall_hit_pct <= 0) return;
+    const Unit* owner = find(e.owner);
+    std::vector<std::pair<int, int>> cells;
+    for (int i = 0; i < sh.n; ++i) {
+        const Circle& c = sh.c[i];
+        for (int y = (c.y - c.r) / kCellUnits; y <= (c.y + c.r) / kCellUnits; ++y)
+            for (int x = (c.x - c.r) / kCellUnits; x <= (c.x + c.r) / kCellUnits; ++x)
+                if (Grid::in_bounds(x, y) && grid.at(x, y).wall() != Wall::None && !grid.at(x, y).temp_walkable() &&
+                    dist2(x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, c.x, c.y) <= std::int64_t(c.r) * c.r &&
+                    std::ranges::find(cells, std::pair{x, y}) == cells.end())
+                    cells.push_back({x, y});
+    }
+    for (const auto& [x, y] : cells) {
+        e.last_wall_cell = ~0u;
+        hit_wall(e, owner, x, y);
+    }
 }
 
 void World::effect_hits(Effect& e) {
@@ -44,6 +131,14 @@ void World::effect_hits(Effect& e) {
             if (!d.dead && d.kind == FxKind::Dropped && d.owner == e.owner && d.def && (d.def->drop_pick & 8) &&
                 touches(sh, Circle{d.ux(), d.uy(), d.radius}))
                 pick_up(d, *owner);
+    if (e.def && e.def->kick > 0 && (e.def->kick_bodies & 2))  // [U-614] dead bodies it touches are kicked too
+        for (Unit& b : units)
+            if (!b.alive && b.id != e.owner && !b.is_structure() && b.kind != UnitKind::Inhibitor && !already_hit(e, b.id) && !kicked(b.id) &&
+                touches(sh, hitbox(b))) {
+                mark_hit(e, b.id);
+                kick_unit(b, e);
+            }
+    if (e.kind == FxKind::Burst || e.kind == FxKind::Field || e.kind == FxKind::Cone) hit_walls_in(e, sh);  // [U-614]
     // [U-513] fire on mud: at once it is normal ground
     if ((fire_family(e.sub) && e.sub != SubElement::Lightning) || e.sub == SubElement::Lava)
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && touches(sh, Circle{c.x, c.y, c.radius}); });
@@ -231,6 +326,10 @@ void World::effect_hits(Effect& e) {
                         keystone_used(*owner, 1, &o);
                     }
                 }
+        if (e.def && e.def->kick > 0 && (on & kFxMove) && o.team != e.team && (o.alive || (e.def->kick_bodies & 1))) {  // [U-614] (a body too)
+            kick_unit(o, e);
+            if (o.alive && o.pulled) wall_stop(o, e, false);
+        }
         if (!o.alive) continue;
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
@@ -275,12 +374,22 @@ void World::effect_hits(Effect& e) {
         if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
         if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0 && !e.auto_shot))  // ([U-614] skill hits only)
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
-        if (e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock + ch.knock, e.owner);
+        if (e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) {
+            std::int32_t kx = e.ux() - e.dir.x * 60 / kOne, ky = e.uy() - e.dir.y * 60 / kOne;
+            if (e.def && e.def->knock_from == 1 && (o.ux() != e.ux() || o.uy() != e.uy())) kx = e.ux(), ky = e.uy();  // [U-614] out from the middle
+            if (e.def && e.def->knock_from == 2 && owner && (o.ux() != owner->ux() || o.uy() != owner->uy())) kx = owner->ux(), ky = owner->uy();  // away from me
+            if (e.def && e.def->base_dirs && e.def->knock_from == 0) kx = o.ux() - e.dir.x * 60 / kOne, ky = o.uy() - e.dir.y * 60 / kOne;  // straight the base way
+            if (knock(o, kx, ky, e.knock + ch.knock, e.owner) && e.def) wall_stop(o, e, true);  // [U-614]
+        }
+        if (e.def && e.def->carry_ms > 0 && (on & kFxMove) && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && (on & kFxMove) && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
             if (e.def->pull_to == 1 && owner)
                 pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 2)
                 pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
+            else if (e.def->pull_to == 3 && owner)  // [U-614]
+                flip_over(o, *owner, e.def->pull, e.def->grapple_speed, e.owner);
+            if (e.def->pull_to != 3 && o.pulled) wall_stop(o, e, false);  // [U-614]
         }
         // [X-58] lightning chains through the connected shallow water the target stands in
         if (e.sub == SubElement::Lightning)
@@ -385,6 +494,7 @@ void World::step_storms() {
 }
 
 void World::step_effects() {
+    step_trails();  // [U-614]
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster
         if (e.def && e.def->follow && !e.dead)
             if (const Unit* o = find(e.owner); o && o->alive) e.x = o->x, e.y = o->y;
@@ -460,6 +570,14 @@ void World::step_effects() {
         }
         if (e.kind == FxKind::Dropped) {  // [U-599]
             step_dropped(e);
+            continue;
+        }
+        if (e.kind == FxKind::Barrier) {  // [U-614]
+            step_barrier(e);
+            continue;
+        }
+        if (e.kind == FxKind::Orb) {  // [U-614]
+            step_orb(e);
             continue;
         }
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
@@ -571,6 +689,10 @@ void World::step_effects() {
                 e.dead = true;
                 continue;
             }
+            if (grounded(*owner, kMoveDash | kMoveBlink)) {  // [U-614] it ran into a no-dash area: the dash ends there
+                e.dead = true;
+                continue;
+            }
             // [U-471][U-618] the unit kinds it goes through (all of them: no unit collision at all)
             if (const std::uint16_t pass = dash_passes_units(*e.def); pass == kAllCategories) owner->ghost_until = now_ms + 100;
             else owner->pass_cats = pass, owner->pass_cats_until = now_ms + 100;
@@ -626,7 +748,9 @@ void World::step_effects() {
             // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)
             if (e.sub == SubElement::Ice && e.kind != FxKind::Steam)
                 condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, owner && owner->source_ice);
-            if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall)) {
+            const std::uint8_t pw = e.def ? e.def->pass_walls : 0;  // [U-614] the wall kinds / trees this skill passes
+            const bool passes_wall = (c.wall() == Wall::Stone && (pw & 1)) || (c.wall() == Wall::Ice && (pw & 2)) || (c.wall() == Wall::Metal && (pw & 4));
+            if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall) && !passes_wall) {
                 const WallHit h = wall_hit(c.wall() == Wall::Ice ? WallKind::Ice : WallKind::Stone, ai);
                 // [U-288] a skill that does not pass over / through damages the wall cell (HP; fire melts ice fast)
                 if (h == WallHit::Melts || h == WallHit::Stopped) hit_wall(e, owner, cx, cy);
@@ -653,7 +777,7 @@ void World::step_effects() {
                     }
                 }
             }
-            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree)) {  // trees stop skills
+            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
                 e.dead = true;
                 continue;
             }

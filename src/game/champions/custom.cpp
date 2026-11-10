@@ -287,7 +287,7 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Metal, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 900, s.width = 40, s.speed = 2'400, s.cast_ms = 100, s.grapple = 1;
         });
         add("@wall_pin", "Throws the target into a wall close by and holds it there (no wall, no pin)", [](SkillDef& s) {
-            s.kind = SkillKind::Bolt, s.sub = SubElement::Earth, s.range = 800, s.width = 110, s.speed = 1'500, s.pin_range = 300, s.pin_ms = 1'400, s.cc = StatusKind::Stun;
+            s.kind = SkillKind::Bolt, s.sub = SubElement::Earth, s.range = 800, s.width = 110, s.speed = 1'500, s.pin_range = 300, s.wall_cc_ms = 1'400, s.cc = StatusKind::Stun;
         });
         add("@sleep_bolt", "Drowsy first, then asleep; a hit wakes it, stronger", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.range = 900, s.width = 90, s.speed = 1'300, s.cc = StatusKind::Sleep, s.cc_ms = 1'800, s.cc_val = 25, s.sleep_delay_ms = 1'200, s.arcane = true;
@@ -405,7 +405,7 @@ const std::vector<SkillDef>& skill_templates() {
             s.self_cc = StatusKind::Frenzy, s.self_cc_ms = 4'000, s.self_cc_val = 1;
             s.stat_changes[0].key = StatKey::AttackSpeed, s.stat_changes[0].value = 5'000, s.stat_changes[0].pct = true, s.stat_changes[0].how = 1, s.stat_changes[0].ms = 4'000;
         });
-        add("@vanish", "Invisible and silent for 3 s (attacking or casting ends the invisibility)", [](SkillDef& s) {  // [U-614] coreB
+        add("@invisible", "Invisible and silent for 3 s (attacking or casting ends the invisibility)", [](SkillDef& s) {  // [U-614] coreB
             s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 20'000, s.dur_ms = 3'000, s.cc_val = 10,
             s.self_cc = StatusKind::Invisible, s.self_cc_ms = 3'000;
             s.stat_changes[0].key = StatKey::Quiet, s.stat_changes[0].value = 10'000, s.stat_changes[0].how = 1, s.stat_changes[0].ms = 3'000;
@@ -426,6 +426,103 @@ const std::vector<SkillDef>& skill_templates() {
         });
         add("@nearsight", "The target sees 70 % less far for 2 s", [](SkillDef& s) {  // [U-614] coreB
             s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'600, s.cc = StatusKind::Nearsight, s.cc_ms = 2'000, s.cc_val = 70;
+        });
+        add("@path_wall", "Cast 1: run faster; cast 2 within 4 s: a stone wall rises along the way you ran", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.sub = SubElement::Earth, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.cc_val = 25,
+            s.casts = 2, s.recast_ms = 4'000, s.cd_ms = 16'000, s.width = 800, s.path_use = 1, s.path_ms = 4'000;
+            s.stages[0] = {.kind = SkillKind::Haste};
+            s.stages[1] = {.kind = SkillKind::Wall};
+        });
+        add("@rewind", "You go back to where you were 4 s ago and hit everything around you there", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 300, s.cast_ms = 0, s.cd_ms = 90'000, s.dmg = 150, s.dmg_rank = 100, s.path_use = 2,
+            s.path_ms = 4'000, s.ultimate = true, s.arcane = true;
+        });
+        add("@poison_trail", "For 6 s you leave a trail of poison behind you; each piece stays 3 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Field, s.sub = SubElement::Physical, s.range = 0, s.radius = 70, s.dmg = 12, s.dmg_rank = 6, s.ad = 0, s.ep = 10,
+            s.dur_ms = 6'000, s.tick_ms = 500, s.trail_ms = 3'000, s.cast_ms = 0, s.cd_ms = 12'000, s.arcane = true, s.vis.colour = 0x7ac040;
+        });
+        add("@flip", "Grabs the enemy in front of you and throws it over you: it lands 350 behind you", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 200, s.width = 140, s.melee = true, s.cd_ms = 10'000, s.pull_to = 3, s.pull = 350,
+            s.grapple_speed = 1'300, s.dmg = 50, s.dmg_rank = 30;
+        });
+        add("@sticky_ground", "A sticky field for 4 s: enemies inside cannot dash, blink or fly, and are slowed", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Field, s.sub = SubElement::Mud, s.range = 750, s.radius = 260, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.dur_ms = 4'000,
+            s.tick_ms = 250, s.cc = StatusKind::Slow, s.cc_ms = 500, s.cc_val = 30, s.cd_ms = 16'000, s.no_dash = kMoveDash | kMoveBlink | kMoveFlight | kMoveGrapple;
+        });
+        add("@spinning_axe", "Hold a spinning axe for 6 s (2 at most): autoattacks +45 %, each throws it up; catch it where it lands to hold it again", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 12'000, s.empower_hits = 1, s.empower_ms = 6'000,
+            s.empower_pct = 45, s.empower_max = 2, s.drop_ms = 1'500, s.drop_fly_ms = 1'100, s.drop_ahead = 140, s.drop_radius = 55, s.drop_buff = StatusKind::Haste,
+            s.drop_buff_ms = 1'000, s.drop_buff_val = 15;
+        });
+        add("@barrel_blast", "A blast at a point that throws everyone in it outward, away from its middle", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 1'000, s.radius = 300, s.delay_ms = 300, s.knock = 380, s.knock_from = 1, s.cd_ms = 80'000, s.dmg = 200,
+            s.dmg_rank = 100, s.ultimate = true;
+        });
+        add("@grab_and_carry", "Grabs the enemy in front of you and carries it along beside you for 1.5 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 260, s.width = 150, s.melee = true, s.cd_ms = 90'000, s.dmg = 120, s.dmg_rank = 80,
+            s.carry_ms = 1'500, s.ultimate = true;
+        });
+        add("@dragon_kick", "Kicks the enemy far away; enemies it flies through are hit and knocked up (its body flies on if it dies)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 220, s.width = 140, s.melee = true, s.cd_ms = 85'000, s.dmg = 175, s.dmg_rank = 125,
+            s.kick = 700, s.grapple_speed = 1'400, s.kick_pct = 100, s.kick_up_ms = 1'000, s.kick_bodies = 1, s.ultimate = true;
+        });
+        add("@wall_slam", "A bolt that pushes the enemy back 420; if a wall stops it, it is stunned 1.5 s and takes half the hit again", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 650, s.width = 80, s.speed = 2'000, s.knock = 420, s.wall_cc = StatusKind::Stun, s.wall_cc_ms = 1'500,
+            s.wall_dmg_pct = 50, s.cd_ms = 14'000;
+        });
+        add("@sides_hammer", "A hammer blow toward the nearest map side (4 directions): enemies hit are knocked 900 that way", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 350, s.width = 180, s.melee = true, s.cast_ms = 400, s.cd_ms = 100'000, s.dmg = 180,
+            s.dmg_rank = 100, s.knock = 900, s.base_dirs = 4, s.ultimate = true;
+        });
+        add("@shield_wall", "Hold up a stone shield in front of you for 4 s: it stops enemy projectiles and autoattacks (you walk with it)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Shield, s.sub = SubElement::Earth, s.dmg = 60, s.dmg_rank = 30, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.width = 220,
+            s.cd_ms = 16'000, s.barrier = 1, s.barrier_blocks = 1 | 2;
+        });
+        add("@wind_barrier", "Wind Barrier: a wall of wind across your aim for 4 s; enemy projectiles and autoattacks die in it, everyone walks through", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Wall, s.sub = SubElement::Air, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 400, s.width = 600, s.dur_ms = 4'000,
+            s.cd_ms = 24'000, s.barrier = 2, s.barrier_blocks = 1 | 2, s.self_root_ms = 0;
+        });
+        add("@phase_walk", "For 3 s you walk through walls and trees, a little faster", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 3'000, s.cc_val = 15, s.cd_ms = 20'000, s.phase_ms = 3'000;
+        });
+        add("@wall_breaker", "A slam that hits walls four times as hard and breaks every wall piece it covers", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.sub = SubElement::Earth, s.range = 600, s.radius = 160, s.delay_ms = 300, s.wall_hit_pct = 400, s.cd_ms = 10'000;
+        });
+        add("@spirit_wolves", "Calls two spirit wolves beside you for 12 s: they follow you and bite what you attack", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 250, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 30'000, s.summon = 2,
+            s.summon_ms = 12'000, s.summon_look = 1, s.summon_pct = 30, s.arcane = true;
+        });
+        add("@decoy", "You vanish for 1 s and leave a copy of yourself that fights for 6 s (enemies see a champion)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 1'000, s.cc_val = 20, s.cd_ms = 20'000, s.summon = 1,
+            s.summon_ms = 6'000, s.clone = true, s.summon_pct = 50, s.self_cc = StatusKind::Invisible, s.self_cc_ms = 1'000, s.arcane = true;
+        });
+        add("@ball_throw", "Your ball flies from where it is to the point and stays there, hitting on the way (the first cast makes it)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 820, s.width = 100, s.speed = 1'400, s.pierce = true, s.cd_ms = 4'000, s.ball = 1 | 2, s.arcane = true;
+        });
+        add("@ball_shock", "A blast around your ball", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 230, s.delay_ms = 100, s.cd_ms = 7'000, s.ball = 2, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
+            s.cc_val = 30, s.arcane = true;
+        });
+        add("@ball_guard", "Sends your ball to the ally nearest the point: it follows them, and they get a shield", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Shield, s.ally = true, s.range = 1'100, s.dmg = 80, s.dmg_rank = 40, s.ad = 0, s.dur_ms = 3'000, s.cast_ms = 0, s.speed = 1'800,
+            s.cd_ms = 9'000, s.ball = 4, s.arcane = true;
+        });
+        add("@vanish", "You vanish for 1.5 s (nobody can hit or see you); you come out where you click (or recast), up to 450 away", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 18'000, s.vanish_ms = 1'500,
+            s.vanish_range = 450;
+        });
+        add("@possess", "You go into the enemy nearest the point for up to 2.5 s and burst out of it (recast or move click: where), hitting it", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Haste, s.range = 550, s.dmg = 150, s.dmg_rank = 100, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 80'000,
+            s.vanish_ms = 2'500, s.vanish_range = 400, s.enter = 1, s.ultimate = true, s.arcane = true;
+        });
+        add("@rebirth", "Passive: when you die you come back where you fell after 3 s with 40 % HP (once every 4 minutes)", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 240'000, s.revive = 2, s.revive_ms = 3'000, s.revive_hp_pct = 40;
+        });
+        add("@element_grab", "Take the element of the ground where you aim (water, ice, rock, lava, fire, a tree, mud, metal) and throw it: it has that element's effect; you keep it 8 s", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 750, s.width = 90, s.speed = 1'500, s.cd_ms = 7'000, s.ground_elem = true, s.ground_elem_ms = 8'000, s.needs_range = 200;
+        });
+        add("@through_walls_shot", "A long shot whose range goes through walls, rocks and trees", [](SkillDef& s) {  // [U-614]
+            s.kind = SkillKind::Bolt, s.range = 1'200, s.width = 70, s.speed = 2'000, s.cd_ms = 9'000, s.pass_walls = 1 | 2 | 4 | 8;
         });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
@@ -982,10 +1079,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "follow") ok = num(sk.follow, 0, 1);
             else if (f == "twist") ok = num(sk.twist, -360, 360);  // [U-561]
             else if (f == "twist_in") ok = num(sk.twist_in, 0, 400);
-            else if (f == "pin_ms") ok = num(sk.pin_ms, 0, 8'000);
+            else if (f == "pin_ms") ok = num(sk.wall_cc_ms, 0, 10'000);  // ([U-614] the pin ends in the wall slam)
             else if (f == "cc_sweet_only") ok = num(sk.cc_sweet_only, 0, 1);  // [U-539]
             else if (f == "shield_break") ok = num(sk.shield_break, 0, 100);    // [U-612]
-            else if (f == "pull_to") ok = num(sk.pull_to, 0, 2);                // [U-600]
+            else if (f == "pull_to") ok = num(sk.pull_to, 0, 3);                // [U-600] ([U-614] 3 = a flip over me)
             else if (f == "drop_ms") ok = num(sk.drop_ms, 0, 120'000);          // [U-599] things left on the ground
             else if (f == "drop_refund_ms") ok = num(sk.drop_refund_ms, -1, 600'000);
             else if (f == "drop_radius") ok = num(sk.drop_radius, 8, 400);
@@ -1055,6 +1152,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "empower_ms") ok = num(sk.empower_ms, 0, 60'000);
             else if (f == "empower_range") ok = num(sk.empower_range, 0, 1'000);
             else if (f == "empower_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.empower_cc = b != 0; }
+            else if (f == "empower_max") ok = num(sk.empower_max, 0, 9);
             else if (f == "charge_on") ok = num(sk.charge_on, 0, 31);
             else if (f == "charge_up_ms") ok = num(sk.charge_up_ms, 0, 10'000);
             else if (f == "charge_range_pct") ok = num(sk.charge_range_pct, 10, 1'000);
@@ -1098,6 +1196,63 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "unavoidable") ok = num(sk.unavoidable, 0, 100);  // [U-588] % of the damage that cannot be evaded
             else if (f == "crit") ok = num(sk.crit, 0, 2);            // [U-590] 0 can crit, 1 never, 2 only the sweet spot
             else if (f == "crit_pct") ok = num(sk.crit_pct, 0, 1'000);  // [U-590] its own crit damage % (0 = the caster's)
+            // [U-614] coreA: movement / terrain / objects
+            else if (f == "path_ms") ok = num(sk.path_ms, 0, 10'000);  // (the walked path is kept 10 s)
+            else if (f == "path_use") ok = num(sk.path_use, 0, 2);
+            else if (f == "trail_ms") ok = num(sk.trail_ms, 0, 60'000);
+            else if (f == "no_dash") ok = num(sk.no_dash, 0, 31);
+            else if (f == "drop_fly_ms") ok = num(sk.drop_fly_ms, 0, 10'000);
+            else if (f == "drop_ahead") ok = num(sk.drop_ahead, -2'000, 2'000);
+            else if (f == "drop_buff") {
+                const int e2 = status_index(v);
+                if (e2 < 0) return std::format("line {}: unknown status '{}'", n, v);
+                sk.drop_buff = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "drop_buff_ms") ok = num(sk.drop_buff_ms, 0, 60'000);
+            else if (f == "drop_buff_val") ok = num(sk.drop_buff_val, 0, 100'000);
+            else if (f == "hold_ms" || f == "hold_pct" || f == "hold_max") {  // [U-614] older keys: holding = empowered autoattacks
+                ok = f == "hold_ms" ? num(sk.empower_ms, 0, 120'000) : f == "hold_pct" ? num(sk.empower_pct, 0, 1'000) : num(sk.empower_max, 1, 9);
+                if (sk.empower_hits == 0) sk.empower_hits = 1;
+            }
+            else if (f == "knock_from") ok = num(sk.knock_from, 0, 2);
+            else if (f == "carry_ms") ok = num(sk.carry_ms, 0, 10'000);
+            else if (f == "kick") ok = num(sk.kick, 0, 3'000);
+            else if (f == "kick_pct") ok = num(sk.kick_pct, 0, 1'000);
+            else if (f == "kick_up_ms") ok = num(sk.kick_up_ms, 0, 5'000);
+            else if (f == "kick_bodies") ok = num(sk.kick_bodies, 0, 3);
+            else if (f == "wall_cc") {
+                const int e2 = status_index(v);
+                if (e2 < 0) return std::format("line {}: unknown crowd control '{}'", n, v);
+                sk.wall_cc = v == "None" ? StatusKind::Count : StatusKind(e2);
+            }
+            else if (f == "wall_cc_ms") ok = num(sk.wall_cc_ms, 0, 10'000);
+            else if (f == "wall_dmg_pct") ok = num(sk.wall_dmg_pct, 0, 1'000);
+            else if (f == "barrier") ok = num(sk.barrier, 0, 2);
+            else if (f == "barrier_blocks") ok = num(sk.barrier_blocks, 0, 15);
+            else if (f == "barrier_elems") ok = num(sk.barrier_elems, 0, 31);
+            else if (f == "pass_walls") ok = num(sk.pass_walls, 0, 31);
+            else if (f == "phase_ms") ok = num(sk.phase_ms, 0, 30'000);
+            else if (f == "wall_hit_pct") ok = num(sk.wall_hit_pct, 0, 2'000);
+            else if (f == "summon") ok = num(sk.summon, 0, 8);
+            else if (f == "summon_look") ok = num(sk.summon_look, 0, 13);
+            else if (f == "summon_ms") ok = num(sk.summon_ms, 0, 120'000);
+            else if (f == "summon_hp") ok = num(sk.summon_hp, 0, 100'000);
+            else if (f == "summon_atk") ok = num(sk.summon_atk, 0, 10'000);
+            else if (f == "summon_pct") ok = num(sk.summon_pct, 1, 200);
+            else if (f == "clone") ok = num(sk.clone, 0, 1);
+            else if (f == "ball") ok = num(sk.ball, 0, 7);
+            else if (f == "ground_elem") ok = num(sk.ground_elem, 0, 1);
+            else if (f == "ground_elem_ms") ok = num(sk.ground_elem_ms, 0, 60'000);
+            else if (f == "vanish_ms") ok = num(sk.vanish_ms, 0, 10'000);
+            else if (f == "vanish_range") ok = num(sk.vanish_range, 0, 3'000);
+            else if (f == "enter") ok = num(sk.enter, 0, 3);
+            else if (f == "revive") ok = num(sk.revive, 0, 2);
+            else if (f == "revive_ms") ok = num(sk.revive_ms, 0, 30'000);
+            else if (f == "revive_hp_pct") ok = num(sk.revive_hp_pct, 1, 100);
+            else if (f == "base_dirs") {
+                ok = num(sk.base_dirs, 0, 8);
+                if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
+            }
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -146,6 +147,16 @@ inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion)
     return d.dash_terrain >= 0 ? std::uint8_t(d.dash_terrain & all) : d.through_walls || d.burrow ? all : 0;
 }
 
+// [U-614] the nearest of n (4 or 8) base directions (SkillDef base_dirs); other n: d itself
+[[nodiscard]] inline Dir snap_dir(Dir d, std::uint8_t n) {
+    if ((n != 4 && n != 8) || (d.x == 0 && d.y == 0)) return d;
+    Dir best = d;
+    std::int64_t bd = -1;
+    for (int i = 0; i < 64; i += 64 / n)
+        if (const std::int64_t dot = std::int64_t(kDirs[std::size_t(i)].x) * d.x + std::int64_t(kDirs[std::size_t(i)].y) * d.y; bd < 0 || dot > bd) bd = dot, best = kDirs[std::size_t(i)];
+    return best;
+}
+
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
 struct TakenHit {
@@ -248,10 +259,13 @@ struct Unit {
     // [U-524] thrown / pulled somewhere (grapple, grab, pin): nothing else moves it until it arrives; then pend_cc
     bool pulled = false;
     std::int32_t pull_x = 0, pull_y = 0, pull_step = 0;  // sub, sub per tick
+    std::uint8_t pull_over = 0;                          // [U-614] collision layers it flies over (a flip)
     StatusKind pend_cc = StatusKind::Count;
     std::int32_t pend_ms = 0, pend_val = 0;
     std::uint32_t pend_src = 0;
     std::uint8_t pend_sub = 0;
+    bool pend_wall = false;   // [U-614] pend_cc only if a wall stops it (SkillDef wall_cc) …
+    std::int32_t pend_dmg = 0;  // … with this damage
     // [U-614] stat changes for a time (debuffs, shred, buffs, stolen stats): flat ones join step 2, % ones step 3 of the stat
     // order (recompute_stats); units without recompute (minions, monsters) get `applied` added at once and taken back after
     struct TimedStat { StatKey key; std::int32_t value; bool pct; std::uint8_t stacks; std::int64_t until; std::uint32_t source; std::int32_t applied; };
@@ -393,6 +407,25 @@ struct Unit {
     std::array<std::int64_t, 4> form_cd{};           // … and the other form's cooldowns
     std::int32_t coins = 0;                          // the champion's own currency (ChampionDef coin_…)
     std::array<std::uint8_t, std::size_t(Slot::Count)> upgrades{};  // skill upgrades bought with it
+    // ---- [U-614] coreA: movement / terrain / objects
+    struct PathPt { std::int32_t x, y; std::int64_t ms; };  // units
+    std::vector<PathPt> walked;  // champions: where they were, every kPathStepMs for the last kPathKeepMs (SkillDef path_*)
+    std::int64_t vanish_until = 0;   // gone (SkillDef vanish_ms) until then …
+    std::uint32_t vanish_host = 0;   // … inside this unit (SkillDef enter) …
+    std::int32_t vanish_x = 0, vanish_y = 0, vanish_dmg = 0;  // … where it vanished (units), the burst out of an enemy
+    const SkillDef* vanish_def = nullptr;
+    std::uint8_t taken_sub = 255;    // an element taken from the ground (SkillDef ground_elem; 255 none) …
+    std::int64_t taken_until = 0;    // … kept until then
+    std::uint8_t revive_mode = 0;    // coming back (SkillDef / ItemDef revive): 1 at the base, 2 where it died …
+    std::int32_t revive_x = 0, revive_y = 0;
+    std::int16_t revive_hp = 0;      // … with this % HP
+    std::uint32_t master = 0;        // a summon or clone of this unit (SkillDef summon) …
+    std::int64_t expire_ms = 0;      // … it vanishes then
+    bool clone = false;              // … a copy of its master (enemies see a champion)
+    std::int64_t phase_until = 0;    // walks through terrain until then (SkillDef phase_ms) …
+    std::uint8_t phase_layers = 0;   // … these collision layers
+    std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
+    std::int64_t carry_until = 0;    // … until then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -404,14 +437,16 @@ struct Unit {
 };
 
 enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
-                                   Dropped };  // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
+                                   Dropped,   // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
+                                   Barrier,   // [U-614] a walkable wall that destroys what it blocks (SkillDef barrier)
+                                   Orb };     // [U-614] a controlled ball: skills are cast from it, it is moved, attached to an ally (SkillDef ball)
 
 struct Effect {
     std::uint32_t id = 0;
     FxKind kind = FxKind::Bolt;
     Team team = Team::Neutral;
     std::uint32_t owner = 0;
-    std::uint32_t target = 0;  // homing (autos, tower shots)
+    std::uint32_t target = 0;  // homing (autos, tower shots); [U-614] Orb: the unit it is attached to
     const SkillDef* def = nullptr;
     bool crit = false;        // [U-463] a critical autoattack on its way
     std::uint8_t heat = 0, sweet_heat = 0;  // [U-523]
@@ -444,6 +479,7 @@ struct Effect {
     bool dead = false;
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
+    std::int32_t gx = 0, gy = 0, gspeed = 0;  // [U-614] Orb: where it flies to (sub) and how fast (sub per tick)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
@@ -719,6 +755,33 @@ public:
     // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
     void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
+    void flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id);  // [U-614] thrown over `by`
+    [[nodiscard]] bool grounded(const Unit& u, std::uint8_t moves) const;  // [U-614] u stands in a field that forbids these kMove… skills
+    // [U-614] carried along (SkillDef carry_ms); kicked units and bodies (SkillDef kick)
+    void carry(Unit& dst, const Unit& by, std::int32_t ms);
+    bool step_carried(Unit& u);  // true while carried
+    struct Kick { std::uint32_t unit = 0, src = 0; Team team = Team::Neutral; const SkillDef* def = nullptr; std::int32_t vx = 0, vy = 0, left = 0, dmg = 0;
+                  SubElement sub = SubElement::Physical; std::vector<std::uint32_t> hit; };
+    std::vector<Kick> kicks_;
+    void kick_unit(Unit& dst, const Effect& e);
+    void wall_stop(Unit& dst, const Effect& e, bool now, bool pin = false);  // [U-614] SkillDef wall_cc: now (a push stopped), when its pull is stopped, at a pin's wall
+    void wall_flash(const Unit& u, SubElement sub);        // the hit on the wall (seen)
+    void step_barrier(Effect& b);                          // [U-614] SkillDef barrier: follow the owner, destroy what it blocks
+    [[nodiscard]] bool barrier_blocks(const Effect& b, const Effect& f) const;
+    void hit_walls_in(Effect& e, const Shape& sh);         // [U-614] an area skill with wall_hit_pct hits the wall cells it covers
+    void summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms);  // [U-614] units: x, y
+    void step_summon(Unit& s);
+    static constexpr std::int32_t kBallLeash = 1'300;  // [U-614] the ball comes back to its owner when farther
+    [[nodiscard]] Effect* ball_of(std::uint32_t owner);
+    void step_orb(Effect& b);
+    bool start_vanish(Unit& u, const SkillDef& d, std::int32_t px, std::int32_t py, std::uint32_t target, std::int32_t range, std::int32_t dmg);
+    bool step_vanished(Unit& u);  // true while gone
+    void come_out(Unit& u, std::int32_t x, std::int32_t y);  // units
+    bool try_revive(Unit& dead);  // on death: a revive ready? (then it comes back later)
+    [[nodiscard]] std::optional<SubElement> ground_element(std::int32_t x, std::int32_t y, std::int32_t range) const;  // [U-614] units
+    std::vector<Unit> units_pending_;  // [U-614] made while the units step: added after it
+    void step_kicks();
+    [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
     void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);
@@ -727,6 +790,8 @@ public:
     void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units
     void step_dropped(Effect& e);                          // [U-599] a thing on the ground: walked over = picked up
     void pick_up(Effect& e, Unit& by);                     // [U-599]
+    // [U-614] a skill's thing goes onto the ground at (x, y) sub (flying drop_fly_ms first, drop_ahead further along dir)
+    void drop_thing(const SkillDef& d, Team team, std::uint32_t owner, std::int32_t x, std::int32_t y, Dir dir, SubElement sub, const Stats& src);
     bool pin_to_wall(const Effect& e, Unit& o);                                           // [U-524]
     void grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y);              // [U-524] x, y in units
     [[nodiscard]] bool rock_source_at(std::int32_t x, std::int32_t y) const;  // a puddle is used up, an ice wall melts a bit
@@ -820,6 +885,17 @@ public:
     std::vector<ElevLayer> elev_layers_;     // [U-440]
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
+    // ---- [U-614] coreA: the walked path and trails (movement.cpp)
+    static constexpr std::int64_t kPathStepMs = 100, kPathKeepMs = 10'000;
+    void record_path(Unit& u);
+    // the walked path of the last `ms` (oldest first, ending where u stands now), units
+    [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> walked_path(const Unit& u, std::int32_t ms) const;
+    struct TrailRun { std::uint32_t owner = 0; std::int64_t until = 0, piece_ms = 0; Effect proto; std::int32_t lx = 0, ly = 0; bool first = true; };
+    std::vector<TrailRun> trails_;  // SkillDef trail_ms: a field left piece by piece on the owner's way
+    void step_trails();
+    // [U-402][U-614] wall segments along a path (units) up to `length` long; reach > 0: only those within reach of u
+    void raise_along(const Unit& u, const std::vector<std::pair<std::int32_t, std::int32_t>>& pts, std::int64_t length, std::int64_t reach,
+                     Wall kind, std::int32_t life, bool earthbending, const WallSpec& ws);
     void raise_ground(int cx, int cy, int amount, std::int64_t until_ms);  // adds a layer
     void apply_elevation(int cx, int cy);    // the cell's height = its ground + every active layer
     void step_elevation();
@@ -877,7 +953,7 @@ public:
     void heal(Unit& u, std::int32_t hundredths, const Unit* from = nullptr);  // [U-484] from = who gives it
     void apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
                   std::int32_t value, SubElement sub = SubElement::Physical, int rule = 0);
-    void knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist_units, std::uint32_t src_id = 0);
+    bool knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist_units, std::uint32_t src_id = 0);  // [U-614] true: a wall stopped it
     static constexpr std::int32_t kKnockSpeed = 1'200;  // [U-368] units / s: a displacement holds the unit dist / speed
     static constexpr std::uint8_t kCcDisplaced = 254;   // [U-368] TakenHit::cc marker for a displacement
     void interrupt(Unit& u, std::uint32_t event);  // [U-337] break the cast / channel if its rules say so

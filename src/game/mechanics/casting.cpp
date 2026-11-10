@@ -129,6 +129,7 @@ void World::finish_cast(Unit& u) {
     const Slot s = Slot(u.cast.slot);
     if (!can_cast_now(u, s, nullptr, u.cast.sx, u.cast.sy)) return;
     const SkillDef& d = *u.skill[std::size_t(s)];
+    if (u.vanish_until > now_ms && u.vanish_def == &d) return come_out(u, u.cast.x, u.cast.y);  // [U-614] the recast: out there
     if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
     ResolvedAbility r = resolved(u, s);
@@ -231,6 +232,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         r.damage = r.damage * (100'000 + (d.charge_dmg_pct - 100) * charged) / 100'000;
         u.charge_from_ms = 0;
     }
+    if (d.path_use == 2 && d.path_ms > 0)  // [U-614] back to where I was path_ms ago; the skill then acts there
+        if (const auto back = walked_path(u, d.path_ms); back.size() > 1) {
+            u.x = back.front().first * kSub, u.y = back.front().second * kSub;
+            place_on_walkable(u);
+            u.order = {}, u.path.clear();
+            tx = u.ux(), ty = u.uy();
+        }
     // [U-340] source first: a water skill bent from a chosen source starts there, +25 % range
     const bool from_source = water_skill(d) && u.cast.sx >= 0 && u.cast.slot == std::uint8_t(slot) &&
                              water_source_at(u.cast.sx, u.cast.sy) != WaterSource::None && water_sourced(u, d, u.cast.sx, u.cast.sy);
@@ -243,7 +251,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     const bool mud_water = from_source && water_source_at(u.cast.sx, u.cast.sy) == WaterSource::Mud;  // [U-513]
     if (from_source || from_rock)
         r.range = r.range * (mud_water ? 100 + (elements::kSourceRangePct - 100) * elements::kMudWaterPct / 100 : elements::kSourceRangePct) / 100;
-    std::int32_t ox = starts_at_source ? u.cast.sx : u.ux(), oy = starts_at_source ? u.cast.sy : u.uy();
+    const Effect* ball = d.ball & 2 ? ball_of(u.id) : nullptr;  // [U-614] cast from my ball
+    const std::int32_t bx = ball ? ball->ux() : 0, by = ball ? ball->uy() : 0;
+    std::int32_t ox = starts_at_source ? u.cast.sx : ball ? bx : u.ux(), oy = starts_at_source ? u.cast.sy : ball ? by : u.uy();
     if (from_rock) {  // the rock leaves its place (the whole segment / rock breaks) and flies from just beyond it
         const Dir rd = dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
         damage_wall(ox / kCellUnits, oy / kCellUnits, 1'000'000, rd);
@@ -313,10 +323,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         tx = ox + std::int32_t(u.face.x * len / kOne);
         ty = oy + std::int32_t(u.face.y * len / kOne);
     }
-    const Dir dir = (tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
+    const Dir dir = snap_dir((tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy), d.base_dirs);  // [U-614]
     if (d.turns_caster) u.face = dir;
     if (d.self_cc == StatusKind::Guard) u.guard_dir = dir;  // [U-614] the guarded side: where it aims
     const std::int64_t dist = isqrt(dist2(tx, ty, ox, oy));
+    if (d.base_dirs) tx = ox + std::int32_t(std::int64_t(dir.x) * dist / kOne), ty = oy + std::int32_t(std::int64_t(dir.y) * dist / kOne);  // the point too
     // point casts are clamped to range
     std::int32_t px = tx, py = ty;
     if (r.range > 0 && dist > r.range) {
@@ -324,8 +335,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         py = oy + std::int32_t(std::int64_t(dir.y) * r.range / kOne);
     }
     if (r.range == 0) {
-        px = u.ux();
-        py = u.uy();
+        px = ball ? bx : u.ux();
+        py = ball ? by : u.uy();
     }
     // [U-602] OverGround rows: decided with a passed cast row of the same condition; a skill that stays where it lands: on
     // my marked ground there. Speed / Size of rows passed now work from the start.
@@ -360,8 +371,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     e.sub = skill_sub(u, d);  // [U-264]
     e.flow = flow_of(e.sub);
-    e.x = starts_at_source ? ox * kSub : u.x;
-    e.y = starts_at_source ? oy * kSub : u.y;
+    e.x = starts_at_source || ball ? ox * kSub : u.x;
+    e.y = starts_at_source || ball ? oy * kSub : u.y;
     e.dir = dir;
     e.damage = std::int32_t(r.damage * (u.rage_boost ? 100 + kRageBoostPct : 100) / 100 * (u.cycle_boost ? 140 : 100) / 100);  // [U-268][U-279]
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_wall(u, e.sub)) / 100;  // [U-288] a wall nearby as the source
@@ -374,11 +385,31 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         e.flow = flow_of(e.sub);
         e.damage = e.damage * (100 + wb) / 100;
     }
+    struct GroundFx { SubElement sub; StatusKind cc; std::int32_t ms, val, dmg_pct; };
+    const GroundFx* ground_fx = nullptr;
+    if (d.ground_elem) {  // [U-614] the element of the ground at the aimed point (or the one I keep)
+        std::optional<SubElement> g = ground_element(px, py, d.needs_range);
+        if (g && d.ground_elem_ms > 0) u.taken_sub = std::uint8_t(*g), u.taken_until = now_ms + d.ground_elem_ms;
+        if (!g && u.taken_sub != 255 && u.taken_until > now_ms) g = SubElement(u.taken_sub);
+        if (g) {
+            e.sub = *g, e.flow = flow_of(e.sub);
+            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::Root, 800, 0, 100},
+                                               {SubElement::Wood, StatusKind::Root, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
+                                               {SubElement::Fire, StatusKind::Burn, 2'000, 1'500, 100}, {SubElement::Lava, StatusKind::Burn, 3'000, 2'000, 100},
+                                               {SubElement::Earth, StatusKind::Count, 0, 0, 120},     {SubElement::Metal, StatusKind::Count, 0, 0, 115}};
+            for (const GroundFx& f : kFx)
+                if (f.sub == e.sub) ground_fx = &f;
+        }
+    }
     e.physical = e.sub == SubElement::Physical;
     e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;
+    if (ground_fx) {  // [U-614] the ground's element brings its effect (when the skill has no crowd control of its own)
+        e.damage = e.damage * ground_fx->dmg_pct / 100;
+        if (d.cc == StatusKind::Count) e.cc = ground_fx->cc, e.cc_ms = ground_fx->ms, e.cc_val = ground_fx->val;
+    }
     e.pierce = d.pierce;
     e.group = d.group;
     e.ally = d.ally;
@@ -394,6 +425,52 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (e.light > 0) e.light_until = 0;  // set when the effect ends
     if (e.geo != std::uint8_t(Geo::Auto)) e.width = std::int32_t(r.width), e.length = std::int32_t(r.range);  // [U-462][U-510] a chosen shape uses its own numbers at every kind
     const std::int32_t speed_sub = std::int32_t(std::max<std::int64_t>(1, r.speed) * kSub / cfg.tick_hz);
+    if (d.phase_ms > 0) {  // [U-614] walk through terrain for a while
+        u.phase_until = now_ms + d.phase_ms;
+        u.phase_layers = d.dash_terrain >= 0 ? dash_passes_terrain(d) : std::uint8_t(kCollTerrain | kCollTree | kCollWall);
+    }
+    if (d.barrier) {  // [U-614] a walkable wall: held in front of me, or standing where cast
+        Effect b = e;
+        b.kind = FxKind::Barrier, b.vx = b.vy = 0, b.travel_left = 0, b.damage = 0, b.cc = StatusKind::Count, b.knock = 0;
+        b.width = std::int32_t(std::max<std::int64_t>(100, r.width)), b.radius = 20, b.end_ms = now_ms + std::max(dur_ms, 500);
+        if (d.barrier == 2) b.x = px * kSub, b.y = py * kSub;
+        else step_barrier(b);
+        spawn_fx(b);
+        if (kind == SkillKind::Wall) return;
+    }
+    if (d.ball & (1 | 4)) {  // [U-614] move my ball to the point, or onto an ally
+        Effect* b = ball_of(u.id);
+        if (!b) {
+            Effect nb = e;
+            nb.kind = FxKind::Orb, nb.vx = nb.vy = 0, nb.travel_left = 0, nb.damage = 0, nb.cc = StatusKind::Count, nb.knock = 0, nb.light = 0;
+            nb.x = u.x, nb.y = u.y, nb.radius = 26, nb.end_ms = std::numeric_limits<std::int64_t>::max() / 2;
+            b = &spawn_fx(nb);
+        }
+        b->def = &d, b->sub = e.sub, b->flow = e.flow, b->target = 0, b->gx = px * kSub, b->gy = py * kSub;
+        b->gspeed = std::int32_t(std::max<std::int64_t>(600, r.speed) * kSub / cfg.tick_hz);
+        if (d.ball & 4) {  // the ally nearest the point, within range (myself if none)
+            const Unit* best = &u;
+            std::int64_t bd = dist2(u.ux(), u.uy(), px, py);
+            for (const Unit& o : units)
+                if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(r.range) * r.range + 1)
+                    if (const std::int64_t dd = dist2(o.ux(), o.uy(), px, py); dd < bd) bd = dd, best = &o;
+            b->target = best->id;
+        }
+    }
+    if (d.vanish_ms > 0 && !start_vanish(u, d, px, py, target, std::int32_t(r.range), e.damage)) {  // [U-614] gone (or into a unit)
+        refuse(u, std::format("{}: nobody to enter there", d.name));
+        u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
+        return;
+    }
+    if (d.summon > 0 && d.summon_ms > 0)  // [U-614] own minions (spirits, animals) or clones
+        summon(u, d, r.range > 0 ? px : u.ux(), r.range > 0 ? py : u.uy(), std::int32_t(std::int64_t(d.summon_ms) * r.dur_pct / 100));
+    if (d.trail_ms > 0) {  // [U-614] a trail: pieces of this skill's field on my way for dur_ms (a Field skill is only the trail)
+        Effect p = e;
+        p.kind = FxKind::Field, p.vx = p.vy = 0, p.travel_left = 0;
+        p.radius = std::int32_t(std::max<std::int64_t>(24, r.radius > 0 ? r.radius : r.width / 2));
+        trails_.push_back({u.id, now_ms + std::max(dur_ms, 500), d.trail_ms, p});
+        if (kind == SkillKind::Field) return;
+    }
     const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id); };  // the speed of hastes, flights, forms
     switch (kind) {
         case SkillKind::Bolt:
@@ -503,26 +580,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             const std::int32_t wall_len = d.wall_segs ? d.wall_segs * kWallSegLen : metal ? kWallSegLen : std::int32_t(r.width);
             const std::int32_t life = metal ? dur_ms * kMetalWallLifePct / 100 : dur_ms;
             if (d.control == 2 && u.draw_pts.size() >= 2 && u.draw_slot == std::uint8_t(slot)) {  // [U-402] the drawn path
-                std::int64_t left = r.width, carry = kWallSegLen / 2;  // a segment centre every 100 units of the path
-                for (std::size_t i = 1; i < u.draw_pts.size() && left > 0; ++i) {
-                    const auto [ax, ay] = u.draw_pts[i - 1];
-                    const auto [bx, by] = u.draw_pts[i];
-                    const std::int64_t len = isqrt(dist2(ax, ay, bx, by));
-                    if (len == 0) continue;
-                    const Dir along = dir_of(std::int64_t(bx) - ax, std::int64_t(by) - ay);
-                    std::int64_t at = carry;
-                    for (; at <= len && left > 0; at += kWallSegLen) {
-                        const std::int32_t cx = ax + std::int32_t((bx - ax) * at / len), cy = ay + std::int32_t((by - ay) * at / len);
-                        if (dist2(cx, cy, u.ux(), u.uy()) <= (r.range + 50) * (r.range + 50))  // only within reach
-                            raise_segment(cx, cy, along, wall_kind_of(d.sub), life, u.team, base_element(d.sub) == Element::Earth, ws);
-                        left -= kWallSegLen;
-                    }
-                    carry = at - len;  // how far into the next piece of the path the next centre lies
-                }
+                raise_along(u, u.draw_pts, r.width, r.range + 50, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
                 u.draw_pts.clear();
+            } else if (d.path_use == 1 && d.path_ms > 0) {  // [U-614] along the path I walked (up to its width long)
+                raise_along(u, walked_path(u, d.path_ms), r.width, 0, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
             } else if (d.radius > 0) {  // ring [Iron Prison]
-                raise_ring(px, py, std::int32_t(r.radius), life, u.team,
-                           wall_kind_of(d.sub), ws);
+                raise_ring(px, py, std::int32_t(r.radius), life, u.team, wall_kind_of(d.sub), ws);
                 e.kind = FxKind::Burst;
                 e.x = px * kSub;
                 e.y = py * kSub;
@@ -532,9 +595,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 spawn_fx(e);
             } else {
                 const Dir along{-dir.y, dir.x};
-                raise_wall(px, py, along, wall_len, wall_kind_of(d.sub),
-                           life, u.team,
-                           base_element(d.sub) == Element::Earth, ws);
+                raise_wall(px, py, along, wall_len, wall_kind_of(d.sub), life, u.team, base_element(d.sub) == Element::Earth, ws);
             }
             break;
         }

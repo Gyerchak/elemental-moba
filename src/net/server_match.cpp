@@ -195,12 +195,13 @@ void Server::send_snapshot(Player& p) {
     for (const Effect& e : W.fx)
         if (!e.dead && e.dash) dashers.push_back(e.owner);
     for (const Unit& u : W.units) {
-        if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor) continue;
-        if (!u.alive && u.team != team && u.kind == UnitKind::Champion) continue;
+        const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vision[std::size_t(team) & 1].at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
+        if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor && !flying_body) continue;
+        if (!u.alive && u.team != team && u.kind == UnitKind::Champion && !flying_body) continue;
         if (u.alive && !W.visible_to(team, u)) continue;
         NetUnit n{};
         n.id = u.id;
-        n.kind = std::uint8_t(u.kind);
+        n.kind = std::uint8_t(u.clone ? UnitKind::Champion : u.kind);  // [U-614] a clone looks like a champion to everyone
         n.team = std::uint8_t(u.team);
         n.champ = u.champ;
         n.mtype = std::uint8_t(u.mtype);
@@ -249,8 +250,9 @@ void Server::send_snapshot(Player& p) {
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
-                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? 8 : 0) |  // [U-614] 8 = empowered autoattacks,
-                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills
+                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
+                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills,
+                                    // 32 = they are held things (thrown up by the hits)
         us.push_back(n);
     }
     // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
@@ -306,7 +308,7 @@ void Server::send_snapshot(Player& p) {
         n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
         n.feeds = std::uint8_t(e.feeds);
         n.combo = std::uint8_t(e.combo);
-        n.armed = e.kind != FxKind::Burst || W.now_ms >= e.arm_ms;
+        n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
         n.ally = e.ally;
         n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
         n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
@@ -322,8 +324,10 @@ void Server::send_snapshot(Player& p) {
                 for (std::size_t q = 0; q < e.def->npoly && q < std::size(fp.pts); ++q) fp.pts[q] = e.def->poly[q];
                 fpolys.push_back(fp);
             }
+            const bool falling = e.kind == FxKind::Dropped && W.now_ms < e.arm_ms;  // [U-614] life = how far its flight is
             const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 255 / e.travel_total
-                                                         : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
+                                    : falling ? (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
+                                              : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
             n.life = std::uint8_t(std::clamp<std::int64_t>(life, 0, 255));
             n.vchamp = -1;
             if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {

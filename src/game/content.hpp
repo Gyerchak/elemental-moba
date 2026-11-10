@@ -287,7 +287,8 @@ struct SkillDef {
     std::uint8_t grapple = 0;      // a Bolt that catches the first wall or unit: 1 pulls me to it, 2 pulls it to me (units), 3 both meet
     std::int16_t grapple_speed = 1'600;  // ([U-600] also the speed of chains' and skills' pulls)
     std::int16_t pin_range = 0;    // on a hit: a wall within this range: the target is thrown into it fast (displaced, airborne) …
-    std::int16_t pin_ms = 0;       // … then gets the skill's CC for this long. No wall close: no pin
+                                   // … then the wall slam: wall_cc (none set: the skill's cc, else Stun) for wall_cc_ms, + wall_dmg_pct
+                                   // ([U-614] .champ pin_ms still loads as wall_cc_ms). No wall close: no pin
     // ---- [U-523] heat of a fire skill: 0 = its usual look (orange fire); 1 … 9 = HeatLevel (mechanics + look)
     std::uint8_t heat = 0, sweet_heat = 0;
     bool surf = false;             // [U-556] Ice Path that rides: faster, sliding, leaves a road of ice under you
@@ -315,7 +316,8 @@ struct SkillDef {
     // ---- [U-599 … U-624] mechanics worker
     std::int16_t shield_break = 0;     // [U-612] League section: a hit destroys this % of the target's shields at once (the debuff: cc = ShieldBreak)
     std::uint8_t pull_to = 0;          // [U-600] a hit pulls the unit `pull` units at once (grapple_speed): 1 toward me, 2 toward the skill's middle
-                                       //         (0: `pull` belongs to a chain, tether_ms)
+                                       //         (0: `pull` belongs to a chain, tether_ms); [U-614] 3 a flip: thrown over me, it lands
+                                       //         `pull` units behind me (over walls too)
     // [U-599] it leaves a thing on the ground where it ends (like an axe), for drop_ms: drop_radius big; drop_solid = units
     // cannot walk through it; drop_pick (bits) who takes it by walking over it: 1 me, 2 allies, 4 enemies (they only
     // remove it), 8 my skills with `collects`. When I (or my collecting skill) take it: −drop_refund_ms of this skill's
@@ -392,6 +394,7 @@ struct SkillDef {
     std::int32_t empower_ms = 0;     // they wait this long (0 = 6 s)
     std::int16_t empower_range = 0;  // + autoattack range while they wait
     bool empower_cc = false;         // the empowered autoattacks put this skill's crowd control (cc, cc_ms, cc_val)
+    std::uint8_t empower_max = 0;    // > 0: a new cast (or a caught thing) adds to those left, up to this many (0 = it starts again)
     // [U-614] charges (`charges`) also come back when (bits): 1 my autoattack hits, 2 this skill hits an enemy, 4 any of my
     // skills hits, 8 a champion takedown, 16 a last hit on a minion / monster. charge_ms 0 = ONLY that way
     std::uint8_t charge_on = 0;
@@ -428,6 +431,79 @@ struct SkillDef {
     std::int32_t echo_ms = 0;
     bool echo_pop = false;
     bool cuts_bushes = false;        // [U-614] its hitbox cuts the bushes it touches (they grow back later)
+    // ---- [U-614] core, worker coreA: movement / terrain / objects
+    // the walked path: every champion's last 10 s of positions are kept. path_use 1 = a Wall raises its segments along the
+    // path I walked in the last path_ms (up to its width long; e.g. cast 1 a haste, cast 2 the wall); 2 = it takes me back
+    // to where I was path_ms ago (then the skill acts there, e.g. a Burst with range 0)
+    std::int32_t path_ms = 0;
+    std::uint8_t path_use = 0;
+    std::int32_t trail_ms = 0;  // a trail: for dur_ms I leave pieces of this skill's field (radius) on my way, each stays trail_ms
+    // a Field where enemies (bit 16: everybody) cannot use these movement skills, and their dashes stop on entering it:
+    // 1 dashes, 2 blinks and teleports, 4 flights (Flight, Avatar State, Water Spout), 8 grapples that pull the caster
+    std::uint8_t no_dash = 0;
+    // catchable things (the [U-599] drops): the thing first flies drop_fly_ms and lands drop_ahead units further along the
+    // skill's way (minus: back toward me); where and when is shown; it can be caught only after landing. Catching it gives
+    // me drop_buff for drop_buff_ms (strength drop_buff_val) and, with empower_hits, holds it again
+    std::int32_t drop_fly_ms = 0;
+    std::int16_t drop_ahead = 0;
+    StatusKind drop_buff = StatusKind::Count;
+    std::int32_t drop_buff_ms = 0, drop_buff_val = 0;
+    // (holding a thing is the empowered autoattacks of coreB: casting it or catching its thing gives empower_hits more, up
+    // to empower_max; with drop_ms each empowered hit throws the thing up again. The .champ keys hold_ms, hold_pct, hold_max
+    // load as empower_ms, empower_pct, empower_max)
+    std::uint8_t knock_from = 0;  // the push (knock) goes: 0 the usual way, 1 out from the skill's middle (all directions), 2 away from me
+    std::int32_t carry_ms = 0;    // a hit enemy is carried along beside me this long (held, cannot act), like a scorpion's grab
+    // a kick: the unit hit flies `kick` units along the skill's way (grapple_speed); enemies it passes take kick_pct % of the
+    // hit and are knocked up kick_up_ms. kick_bodies: 1 a unit the hit kills flies on as a body, 2 the skill also kicks the
+    // dead bodies it touches (moving bodies)
+    std::int16_t kick = 0, kick_pct = 100;
+    std::int32_t kick_up_ms = 1'000;
+    std::uint8_t kick_bodies = 0;
+    // a condition on its displacements (push, pull, kick): a unit that a wall stops on the way gets wall_cc for wall_cc_ms
+    // (strength cc_val) and + wall_dmg_pct % of the hit as damage (a wall slam; also the end of a pin, pin_range)
+    StatusKind wall_cc = StatusKind::Count;
+    std::int32_t wall_cc_ms = 0;
+    std::int16_t wall_dmg_pct = 0;
+    std::uint8_t base_dirs = 0;  // 4 / 8: its way snaps to the nearest of the 4 (map sides) / 8 base directions; its push goes straight that way
+    // walls of every kind: a barrier (a walkable line, `width` long, of the skill's element) for dur_ms: 1 held in front of me
+    // (it moves with me), 2 standing where cast, across the aim. It destroys what it blocks (barrier_blocks): 1 enemy skill
+    // projectiles, 2 enemy autoattacks and tower shots, 4 enemy dashes (they stop), 8 also my team's; barrier_elems: only
+    // these elements (1 water, 2 earth, 4 fire, 8 air, 16 no element; 0 = all). A Wall skill with a barrier raises only it.
+    std::uint8_t barrier = 0, barrier_blocks = 1, barrier_elems = 0;
+    // what this projectile / dash passes: 1 stone walls and rocks, 2 ice walls, 4 metal walls, 8 trees, 16 barriers
+    std::uint8_t pass_walls = 0;
+    std::int32_t phase_ms = 0;   // a state: after the cast I walk through walls and trees (those in dash_terrain, else all) this long
+    std::int16_t wall_hit_pct = 0;  // damage to walls: this % of the usual (0 = usual); area skills with it hit the wall cells they cover
+    // summons: `summon` own minions (spirits, animals) at the aimed point (range 0: beside me) for summon_ms: they follow me,
+    // attack what I attack (else the nearest enemy close to me) and vanish when the time ends or I die. summon_hp / summon_atk:
+    // their HP / attack (0 = summon_pct % of mine); summon_look: 0 a minion of my team, 1 … 13 a spirit / animal look (the
+    // monster names). clone: they are copies of me (my picture, name, attack range; enemies see a champion) — a decoy
+    std::uint8_t summon = 0, summon_look = 0;
+    std::int32_t summon_ms = 0, summon_hp = 0, summon_atk = 0;
+    std::int16_t summon_pct = 40;
+    bool clone = false;
+    // a controlled ball (an object of mine that lasts): 1 this skill moves it (it flies to the aimed point at the skill's speed;
+    // made there from me if I have none), 2 this skill is cast FROM the ball, 4 it attaches the ball to the ally nearest the
+    // aimed point (it follows them). Too far from me (1 300), it comes back to me.
+    std::uint8_t ball = 0;
+    // vanish: for vanish_ms I am gone (untargetable, unseen even by true sight); I come out where I last clicked to move, or
+    // where I recast this skill, within vanish_range of where I vanished. enter: instead I go INTO the unit nearest the aimed
+    // point (1 an enemy, 2 an ally, 3 either) and move with it; coming out of an enemy deals this skill's damage again
+    std::int32_t vanish_ms = 0;
+    std::int16_t vanish_range = 400;
+    std::uint8_t enter = 0;
+    // revive (a passive or any learned skill; items have the same): dying, I come back after revive_ms 1 at my base, 2 where I
+    // died, with revive_hp_pct % HP; then this skill's cooldown runs
+    std::uint8_t revive = 0;
+    std::int32_t revive_ms = 0;
+    std::int16_t revive_hp_pct = 30;
+    // taking an element from the ground at the aimed point (within needs_range): water / a puddle → Water, ice → Ice, lava →
+    // Lava, fire nearby → Fire, a tree → Wood, mud → Mud, metal → Metal, rock / stone → Earth. The skill becomes that element
+    // (with its rules) and, without its own crowd control, gets the element's effect (water slows, ice / wood roots, mud
+    // slows more, fire / lava burn, earth / metal hit harder). ground_elem_ms > 0: I keep the element that long for these skills
+    // (not ground_ms: that is the marked ground of the conditions)
+    bool ground_elem = false;
+    std::int32_t ground_elem_ms = 0;
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -518,6 +594,14 @@ static_assert(std::size(kCondNames) == std::size_t(CondIf::Count) && std::size(k
 [[nodiscard]] constexpr bool cond_on_cast(CondDo d) { return d >= CondDo::Kind && d <= CondDo::Copies; }
 [[nodiscard]] constexpr bool cond_in_flight(CondDo d) { return d == CondDo::Speed || d == CondDo::Size; }
 [[nodiscard]] constexpr bool cond_uses_ground(CondIf c) { return c == CondIf::OnGround || c == CondIf::MeOnGround || c == CondIf::OverGround; }
+inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
+// [U-614] what kind of movement skill this is (kMove… bit; 0 = not one). kind: the kind of the cast now (a multicast's stage)
+[[nodiscard]] constexpr std::uint8_t movement_kind(const SkillDef& d, SkillKind kind) {
+    if (kind == SkillKind::Dash) return kMoveDash;
+    if (kind == SkillKind::Blink) return kMoveBlink;
+    if (kind == SkillKind::Flight || kind == SkillKind::AvatarState || kind == SkillKind::WaterSpout) return kMoveFlight;
+    return d.grapple == 1 || d.grapple == 3 ? kMoveGrapple : 0;
+}
 
 // [U-340] does this skill ask for a source first?
 [[nodiscard]] constexpr bool source_first(const SkillDef& d) {

@@ -1,5 +1,5 @@
 #pragma once
-// [U-590] RULE VALUES: one priority for every global number of the game (e.g. the crit damage), ENGINE-EXTRAS [X-289].
+// [U-590] RULE VALUES: one priority for every global number of the game (e.g. the crit damage), ENGINE-EXTRAS [X-290].
 // The first level that sets a value wins:
 //   0 the game version, for one champion    version.txt   rule.<champion>.<key> = value
 //   1 the game version: for this map first  version.txt   map.<map id>.rule.<key> = value

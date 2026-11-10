@@ -85,17 +85,21 @@ void World::step_tethers() {
     });
 }
 
-void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist, std::uint32_t src_id) {
-    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
-    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;  // [U-508] a displacement is crowd control too
+bool World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist, std::uint32_t src_id) {
+    if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return false;
+    if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return false;  // [U-508] a displacement is crowd control too
     interrupt(dst, kIntKnock);  // [U-337] displacement
     for (Effect& f : fx)  // [U-508] thrown out of a dash: it ends (else the dash pulled the unit back onto its line)
         if (f.owner == dst.id && f.dash) f.dead = true;
     const Dir d = dir_of(std::int64_t(dst.ux()) - from_x, std::int64_t(dst.uy()) - from_y);
     std::int32_t moved = 0;
+    bool walled = false;
     for (; moved < dist; moved += 8) {
         const std::int32_t nx = dst.x + d.x * 8 / kOne * kSub, ny = dst.y + d.y * 8 / kOne * kSub;
-        if (!walkable_at(dst, nx, ny)) break;
+        if (!walkable_at(dst, nx, ny)) {
+            walled = !walkable_at(dst, nx, ny, kCollUnit);  // [U-614] not only a body in the way
+            break;
+        }
         dst.x = nx;
         dst.y = ny;
     }
@@ -103,6 +107,7 @@ void World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int3
     const std::int32_t ms = std::max<std::int32_t>(100, std::max(moved, 8) * 1000 / kKnockSpeed);
     dst.st.add(StatusKind::Stun, now_ms + ms, 0, src_id);
     note_displaced(dst, src_id, ms);
+    return walled;
 }
 
 void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
@@ -468,6 +473,8 @@ void World::fire_auto(Unit& u, Unit& target) {
     if (emp) {
         dmg += emp->empower_dmg;
         if (emp->empower_cc && emp->cc != StatusKind::Count) next_auto_cc_ = {emp->cc, emp->cc_ms, emp->cc_val};
+        if (emp->drop_ms > 0 && allows(Mech::GroundDrops))  // [U-614] a held thing: the hit throws it up, it lands by the target (catch it to hold it again)
+            drop_thing(*emp, u.team, u.id, t->x, t->y, dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y), emp->sub, u.stats);
         if (--u.emp_hits == 0) u.emp_def = nullptr, recompute_stats(u);  // (its range bonus ends)
     }
     // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
@@ -602,6 +609,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
     dead.tstats.clear();
     if (dead.form_on) set_form(dead, false);  // [U-614] back to the normal form
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
+    dead.carried_by = 0, dead.vanish_until = 0;  // [U-614]
     dead.burn_acc = 0;
     dead.windup_end_ms = 0;
     if (dead.channel_end_ms) {
@@ -641,6 +649,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             ++dead.deaths;
             // [U-495] −3 s: after the timer the companion still has to fetch the body
             dead.respawn_ms = now_ms + std::max<std::int64_t>(1'000, std::min<std::int64_t>(60'000, 8'000 + 2'000LL * dead.level) - 3'000);
+            try_revive(dead);  // [U-614] a revive shortens it
             if (kt != Team::Neutral) ++team_kills[std::size_t(kt)];
             std::vector<Unit*> helpers;
             for (const auto& [id, ms] : dead.assist_by)
@@ -721,6 +730,10 @@ void World::on_kill(Unit* killer, Unit& dead) {
             break;
         }
         case UnitKind::Minion: {
+            if (dead.master) {  // [U-614] a summon or a clone gives nothing
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
             static constexpr std::int32_t kGold[] = {21, 14, 60, 60}, kXp[] = {60, 30, 93, 97};
             const auto t = std::size_t(dead.mtype);
             if (k && k->team == dead.team) {  // [U-416] a deny (Dota-like): no gold; the enemies nearby get half the XP

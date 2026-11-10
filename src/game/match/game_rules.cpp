@@ -1,4 +1,4 @@
-// [U-590] Rule values and their priority, [U-591] allow lists (see game_rules.hpp, ENGINE-EXTRAS [X-289]).
+// [U-590] Rule values and their priority, [U-591] allow lists (see game_rules.hpp, ENGINE-EXTRAS [X-290]).
 #include "game/match/game_rules.hpp"
 
 #include <algorithm>

@@ -270,7 +270,8 @@ void World::set_form(Unit& u, bool on) {
 }
 
 void World::empower_autos(Unit& u, const SkillDef& d) {
-    u.emp_hits = d.empower_hits;
+    const bool more = d.empower_max > 0 && u.emp_def == &d && u.emp_hits && u.emp_until > now_ms;  // [U-614] holding things: one more
+    u.emp_hits = std::uint8_t(more ? std::min<int>(u.emp_hits + std::max<int>(1, d.empower_hits), d.empower_max) : std::max<int>(1, d.empower_hits));
     u.emp_def = &d;
     u.emp_until = now_ms + (d.empower_ms > 0 ? d.empower_ms : 6'000);
     recompute_stats(u);  // its range

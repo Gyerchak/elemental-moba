@@ -71,3 +71,67 @@ void World::step_companions() {
 }
 
 }  // namespace em
+
+namespace em {
+
+// [U-614] summons: own minions (spirits, animals) or clones of the caster, beside the point, made after the units step
+void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms) {
+    for (int i = 0; i < d.summon; ++i) {
+        Unit m;
+        m.kind = UnitKind::Minion;
+        m.team = u.team;
+        m.mtype = MinionType::Melee;
+        m.master = u.id, m.expire_ms = now_ms + ms, m.clone = d.clone;
+        const Dir off = kDirs[std::size_t((i * 64 / std::max<int>(1, d.summon) + 8) & 63)];
+        m.x = std::clamp(x + off.x * 60 / kOne, 0, kMapUnits - 1) * kSub, m.y = std::clamp(y + off.y * 60 / kOne, 0, kMapUnits - 1) * kSub;
+        m.face = u.face;
+        if (d.clone) {  // a copy: my picture, name, level, range
+            m.champ = u.champ, m.body = u.body, m.name = u.name, m.level = u.level;
+            m.attack_range = u.attack_range, m.as100 = u.as100, m.stats.range = u.stats.range;
+        } else {
+            m.body = &kMinionBody;
+            m.name = d.summon_look > 0 && d.summon_look < std::size(kMobNameList) ? kMobNameList[d.summon_look] : "Spirit";
+            m.attack_range = 40, m.as100 = 100, m.stats.range = Range::Melee;
+        }
+        m.stats.health.base = d.summon_hp > 0 ? d.summon_hp * 100 : std::int32_t(std::int64_t(u.stats.health.total()) * d.summon_pct / 100);
+        m.stats.attack.base = d.summon_atk > 0 ? d.summon_atk * 100 : std::int32_t(std::int64_t(u.stats.attack.total()) * d.summon_pct / 100);
+        m.stats.defence.base = u.stats.defence.total() * d.summon_pct / 100;
+        m.stats.move_speed.base = std::max<std::int32_t>(32'500, std::int32_t(u.stats.move_speed.total()));
+        m.stats.turn_rate.base = 900;
+        m.hp = m.stats.health.total();
+        m.sight = 800, m.bounty = 0;
+        place_on_walkable(m);
+        units_pending_.push_back(std::move(m));
+    }
+}
+
+// a summon: vanishes with its time or its master; attacks what the master attacks, else the nearest enemy near the master
+void World::step_summon(Unit& s) {
+    const Unit* m = find(s.master);
+    if (!m || !m->alive || now_ms >= s.expire_ms) {
+        s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone at once, no reward)
+        return;
+    }
+    constexpr std::int64_t kLeash = 900;
+    if (now_ms >= s.next_scan_ms) {
+        s.next_scan_ms = now_ms + 250;
+        const Unit* t = m->order.kind == OrderKind::Attack ? find(m->order.target) : nullptr;
+        if (!t || !t->alive || t->team == s.team || !targetable(*t)) {
+            t = nullptr;
+            std::int64_t best = 500LL * 500;
+            for (const Unit& o : units)
+                if (o.alive && o.team != s.team && o.team != Team::Neutral && targetable(o) && vulnerable(o) && visible_to(s.team, o) &&
+                    dist2(o.ux(), o.uy(), m->ux(), m->uy()) <= kLeash * kLeash)
+                    if (const std::int64_t dd = dist2(o.ux(), o.uy(), s.ux(), s.uy()); dd < best) best = dd, t = &o;
+        }
+        s.order = t ? Order{OrderKind::Attack, t->id} : Order{};
+    }
+    if (s.order.kind == OrderKind::Attack) {
+        const Unit* t = find(s.order.target);
+        if (t && dist2(t->ux(), t->uy(), m->ux(), m->uy()) <= kLeash * kLeash) return;  // (the units step attacks it)
+        s.order = {};
+    }
+    if (dist2(s.ux(), s.uy(), m->ux(), m->uy()) > 160LL * 160) move_towards(s, m->x, m->y, move_speed_sub(s));  // follow
+}
+
+}  // namespace em

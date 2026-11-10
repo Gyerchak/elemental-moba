@@ -487,6 +487,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
     switch (UnitKind(u.kind)) {
         case UnitKind::Champion: return Resources::champion_id(u.champ);
         case UnitKind::Minion: {
+            if (u.name_id > 0) return Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);  // [U-614] a summoned spirit / animal
             static const char* kM[] = {"minion_melee", "minion_ranged", "minion_siege", "minion_super"};
             return kM[std::min<int>(u.mtype, 3)];
         }
@@ -1468,6 +1469,15 @@ void GameView::draw_world(NetClient& net, double now_s) {
         bolt.id = 899'000 + std::uint32_t(now_s / 0.3), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning), bolt.team = std::uint8_t(Team::Neutral);
         bolt.x = std::int32_t(view_.cx + 500), bolt.y = std::int32_t(view_.cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000, bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
         fx_draw_.push_back(bolt);
+        for (int q = 0; q < 3; ++q) {  // [U-614] a barrier, a controlled ball, a thing falling onto its landing ring
+            net::NetFx o{};
+            o.id = 898'000 + std::uint32_t(q), o.seed = 5u + std::uint32_t(q), o.vchamp = -1, o.armed = q != 2, o.dx = 0, o.dy = 32'000;
+            o.kind = std::uint8_t(q == 0 ? FxKind::Barrier : q == 1 ? FxKind::Orb : FxKind::Dropped);
+            o.sub = std::uint8_t(q == 0 ? SubElement::Air : q == 1 ? SubElement::Water : SubElement::Physical);
+            o.x = std::int32_t(view_.cx - 250 + 250 * q), o.y = std::int32_t(view_.cy - 540), o.radius = q == 1 ? 26 : 50, o.width = 420;
+            o.life = std::uint8_t(int(now_s * 120) % 256);
+            fx_draw_.push_back(o);
+        }
     }
     for (const auto& real : fx_draw_) {
         if (!dir_.effects) break;  // [U-549]
@@ -1492,6 +1502,8 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (f.combo == std::uint8_t(Combo::Firestorm)) col = hex(0xff7a20);
         const FxKind k = FxKind(f.kind);
         if (k == FxKind::Steam) continue;
+        if (k == FxKind::Dropped && !f.armed) continue;  // [U-614] still in the air: draw_skill_objects shows where and when it lands
+        if (k == FxKind::Barrier || k == FxKind::Orb) continue;  // [U-614] their own look (skill_objects.cpp)
         const std::int8_t* corners_pts = nullptr;  // [U-510] Geo::Custom
         int corners_n = 0;
         if (Geo(f.geo) == Geo::Custom)
@@ -1606,9 +1618,11 @@ void GameView::draw_world(NetClient& net, double now_s) {
             ++it;
         }
     draw_tethers(net, now_s);
+    draw_skill_objects(net, now_s);  // [U-614]
     draw_ghosts(net);
     draw_companions(net, now_s);  // [U-407] under the riders
     if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
+    if (!ground_pass_) draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
     draw_wall_damage(net);  // [U-288][U-341] falling pieces fly over everything
     particles_.step(float(std::clamp(now_s - particles_t_, 0.0, 0.1)));  // [U-503]
     particles_t_ = now_s;

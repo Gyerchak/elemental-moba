@@ -140,8 +140,10 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
         case FxKind::Heal:
         case FxKind::Steam:
         case FxKind::Dropped:  // [U-599]
+        case FxKind::Orb:      // [U-614]
             return fluid_blob(ux, uy, radius, flow, seed, t);
-        case FxKind::Wave: {  // wide front, across the direction of travel
+        case FxKind::Wave:     // wide front, across the direction of travel
+        case FxKind::Barrier: {  // [U-614] the same line, standing
             const Dir side{-dir.y, dir.x};
             const std::int32_t half = width / 2;
             return fluid_line(ux - side.x * half / kOne, uy - side.y * half / kOne, side, width, std::max(40, width / 4),
@@ -301,6 +303,7 @@ std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::ed
 bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure()) return true;
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
+    if (u.vanish_until > now_ms) return false;  // [U-614] vanished: not even true sight
     if (u.st.has(StatusKind::Invisible) && !u.st.has(StatusKind::Revealed) && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
     const VisionMap& v = vision[std::size_t(t)];
     // [U-140] one sample point of the hitbox on a seen cell = seen
@@ -474,6 +477,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     const AbilityRt& a = u.ab[std::size_t(s)];
     if (a.rank == 0) return no("not learned");
     if (!u.st.can_cast()) return no("can't cast (CC)");
+    if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
     if (const char* why_not = skill_block_reason(u, *d)) return no(why_not);  // [U-474] silence / chi block / disarm / subdue
     if (u.stolen_until > now_ms && u.stolen_slot == std::uint8_t(s)) return no("stolen by the Face Stealer");
     const Element el = base_element(d->sub);
@@ -498,6 +502,11 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (u.st.has(StatusKind::Swimming) && d->kind != SkillKind::WaterSpout && d->kind != SkillKind::IcePath)
         return no("swimming: no spells (only water mobility skills)");  // [U-188]
     const bool recast = d->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d->casts && now_ms <= a.mc.window_end_ms;
+    {  // [U-614] a field that forbids this kind of movement
+        const std::size_t stage = recast ? std::min<std::size_t>(a.mc.casts_used, d->stages.size() - 1) : 0;
+        const SkillKind k = d->casts > 1 && d->stages[stage].kind != SkillKind::None ? d->stages[stage].kind : d->kind;
+        if (const std::uint8_t mk = movement_kind(*d, k); mk && grounded(u, mk)) return no("grounded: no movement skills here");
+    }
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
     if (const std::string_view w = cond_refuses(u, *d, recast); !w.empty()) return no(w.data());  // [U-602]
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
@@ -1075,6 +1084,7 @@ void World::step() {
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
     step_kit();         // [U-614]
+    step_kicks();       // [U-614]
     separate_minions();  // [U-299]
     lap(3);
     step_storms();
@@ -1104,11 +1114,8 @@ void World::step() {
                      e.def && e.def->light_ms > 0 ? e.def->light_ms : elements::kFireEmberMs);
         // [U-599] a skill with drop_ms leaves its thing where it ended, however it ended (not when it was picked up: `picked`)
         if (e.dead && e.def && e.def->drop_ms > 0 && e.kind != FxKind::Dropped && e.kind != FxKind::Auto && !e.picked && allows(Mech::GroundDrops)) {  // ([U-591])
-            Effect d;
-            d.kind = FxKind::Dropped, d.team = e.team, d.owner = e.owner, d.def = e.def, d.sub = e.sub, d.flow = e.flow, d.dir = e.dir;
-            d.x = e.x, d.y = e.y, d.radius = std::max<std::int32_t>(8, e.def->drop_radius), d.arm_ms = now_ms, d.end_ms = now_ms + e.def->drop_ms;
-            d.heat = e.heat, d.src = e.src;
-            fx_pending_.push_back(d);
+            drop_thing(*e.def, e.team, e.owner, e.x, e.y, e.dir, e.sub, e.src);
+            fx_pending_.back().heat = e.heat;
         }
     }
     std::erase_if(fx, [](const Effect& e) { return e.dead; });
@@ -1122,6 +1129,8 @@ void World::step() {
         index.clear();
         for (std::size_t i = 0; i < units.size(); ++i) index[units[i].id] = i;
     }
+    for (Unit& p : units_pending_) spawn_unit(std::move(p));  // [U-614] summons
+    units_pending_.clear();
     std::erase_if(waves, [&](const WaveOut& w) { return now_ms - w.ms > 2'000; });
     std::erase_if(hits, [&](const HitEvent& h) { return now_ms - h.ms > 1'000; });
     std::erase_if(wall_breaks, [&](const WallBreak& b) { return now_ms - b.ms > 1'000; });

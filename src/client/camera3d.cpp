@@ -274,7 +274,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     if (dir_.effects) {
         for (const auto& f : fx_draw_) {
             const FxKind k = FxKind(f.kind);
-            if (k == FxKind::Steam || k == FxKind::Lantern) continue;
+            if (k == FxKind::Steam || k == FxKind::Lantern || k == FxKind::Barrier || k == FxKind::Orb) continue;  // ([U-614] a barrier: skill_objects.cpp)
             const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
                 draw_sky_bolt(f, now_s);
