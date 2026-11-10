@@ -637,6 +637,9 @@ void World::recompute_stats(Unit& u) {
     s.resource = d.resource;
     const std::int32_t base_regen = 600 + u.level * 60;  // [X-11] hundredths / s
     s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
+    // [U-590] the multipliers' bases come from the rule values (version / champion / map / game: game_rules.hpp)
+    s.crit_damage = rule_value(RuleKey::CritDamage, u.champ), s.skill_crit_damage = rule_value(RuleKey::SkillCritDamage, u.champ);
+    s.very_damage = rule_value(RuleKey::VeryDamage, u.champ), s.cc_crit_damage = rule_value(RuleKey::CcCritDamage, u.champ);
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
     for (std::int16_t it : u.items)

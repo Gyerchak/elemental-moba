@@ -13,8 +13,6 @@
 
 namespace em {
 
-inline constexpr std::int32_t kEvasionCap = 9'000;  // at most 90 % to dodge
-
 bool World::chance(std::int64_t pct100) {
     if (pct100 <= 0) return false;
     return pct100 >= 10'000 || std::int64_t(random() % 10'000) < pct100;
@@ -23,7 +21,8 @@ bool World::chance(std::int64_t pct100) {
 // The evasions that fit this kind of hit add up (kEv… bits). An untouchable roll first: it dodges even what is unavoidable.
 std::uint8_t World::evade(const Unit& target, std::uint8_t kind, bool unavoidable) {
     const Stats& t = target.stats;
-    if (chance(std::min(t.untouchable, kEvasionCap))) return kUntouched;
+    const std::int32_t cap = rule_value(RuleKey::EvasionCap);  // [U-590] the game: 90 %
+    if (chance(std::min(t.untouchable, cap))) return kUntouched;
     if (unavoidable) return 0;
     const bool elemental = kind & kEvElemental, ranged = kind & kEvRanged;
     std::int64_t c = t.evasion + (elemental ? t.elemental_evasion : 0);
@@ -31,7 +30,7 @@ std::uint8_t World::evade(const Unit& target, std::uint8_t kind, bool unavoidabl
     if (kind & kEvAuto)
         c += t.auto_evasion + (elemental ? t.elemental_auto_evasion : 0) +
              (ranged ? t.ranged_evasion + (elemental ? t.ranged_elemental_evasion : 0) : t.melee_evasion);
-    return chance(std::min<std::int64_t>(c, kEvasionCap)) ? kEvaded : 0;
+    return chance(std::min<std::int64_t>(c, cap)) ? kEvaded : 0;
 }
 
 // An autoattack misses by evasion, unless the attacker has true strike (Dota: its autoattacks are unavoidable).
@@ -60,13 +59,18 @@ bool World::skill_hit_effects(const Effect& e, const Unit* owner, const Unit& o,
 }
 
 // A hit's critical roll; dmg is multiplied. Autoattacks (skill = nullptr): League-like crits of champions that can crit
-// (crit_chance × crit_damage) + any_crit_chance. A crit may crit once more (double_crit_chance).
+// (crit_chance × crit_damage). Skills: Smite-like (skill_crit_chance × skill_crit_damage, or the skill's own crit_pct);
+// a skill may never crit or only on its sweet spot [U-590]. Both + any_crit_chance (Margonem). A crit may crit once more.
 bool World::roll_crit(const Unit& u, std::int32_t& dmg, const SkillDef* skill, bool sweet) {
-    (void)sweet;  // ([U-590] skill crits: sweet spots)
     if (u.kind != UnitKind::Champion) return false;
     const Stats& s = u.stats;
     std::int64_t c = s.any_crit_chance, mult = s.crit_damage;
     if (!skill && champions()[std::size_t(u.champ)].crits) c += s.crit_chance;
+    if (skill) {
+        if (skill->crit == 1 || (skill->crit == 2 && !sweet)) return false;
+        c += s.skill_crit_chance;
+        mult = skill->crit_pct > 0 ? std::int64_t(skill->crit_pct) * 100 : s.skill_crit_damage;
+    }
     if (!chance(c)) return false;
     std::int64_t d = std::int64_t(dmg) * mult / 10'000;
     if (chance(s.double_crit_chance)) d = d * mult / 10'000;
@@ -86,7 +90,7 @@ std::int32_t World::roll_very(const Unit& u, std::int32_t& dmg) {
 // CC (the attacker's stats): duration and strength, only the duration, only the strength; then "very". Strength = the %
 // of slows, blinds, fear and drowsiness, the waking bonus of sleep (masks and ids stay as they are).
 bool World::enemy_cc(const Stats& src, const Unit& dst, StatusKind k, std::int32_t& ms, std::int32_t& value) {
-    if (!unavoid_cc_ && chance(std::min(dst.stats.cc_evasion, kEvasionCap))) return false;
+    if (!unavoid_cc_ && dst.stats.cc_evasion > 0 && chance(std::min(dst.stats.cc_evasion, rule_value(RuleKey::EvasionCap)))) return false;
     std::int64_t m_ms = very_, m_val = very_;
     if (chance(src.cc_crit_chance)) {
         m_ms = m_ms * src.cc_crit_damage / 10'000, m_val = m_val * src.cc_crit_damage / 10'000;

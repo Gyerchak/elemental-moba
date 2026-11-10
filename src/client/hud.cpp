@@ -304,6 +304,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->unavoidable >= 100) L.push_back(tr("Cannot be evaded"));
         else if (d->unavoidable > 0) L.push_back(trf("{}% of its damage cannot be evaded", d->unavoidable));
         if (d->unavoidable_cc) L.push_back(tr("Its crowd control cannot be evaded"));
+        if (d->crit == 1) L.push_back(tr("Cannot crit"));  // [U-590]
+        else if (d->crit == 2) L.push_back(tr("Crits only with its sweet spot"));
+        if (d->crit != 1 && d->crit_pct > 0) L.push_back(trf("Its crits deal {}%", d->crit_pct));
         if (d->self_cc != StatusKind::Count && d->self_cc_ms) L.push_back(trf("You get {} for {} s", tr(status_name(int(d->self_cc))), sec1(d->self_cc_ms)));  // [U-614]
         for (const SkillDef::StatChange& c : d->stat_changes)  // [U-614]
             if (c.key != StatKey::Count)

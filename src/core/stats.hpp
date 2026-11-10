@@ -108,6 +108,8 @@ struct Stats {
     // the CC's duration and strength), critical CC (duration and strength / only the duration / only the strength)
     std::int32_t any_crit_chance = 0, double_crit_chance = 0, very_chance = 0, very_damage = 20'000;
     std::int32_t cc_crit_chance = 0, cc_dur_crit_chance = 0, cc_eff_crit_chance = 0, cc_crit_damage = 15'000;
+    // [U-590] Smite-like critical SKILL damage: chance and multiplier (champions: the base comes from the rule values)
+    std::int32_t skill_crit_chance = 0, skill_crit_damage = 15'000;
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -134,6 +136,7 @@ enum class StatKey : std::uint8_t {
     EffectChance,                                                                           // … the chance of skill effects …
     AnyCritChance, DoubleCritChance, VeryChance, VeryDamage,                                // … and the criticals
     CcCritChance, CcDurCritChance, CcEffCritChance, CcCritDamage,
+    SkillCritChance, SkillCritDamage,                                                       // [U-590] Smite-like
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -148,7 +151,7 @@ inline constexpr const char* kStatKeyNames[] = {
     "skill_evasion", "elemental_evasion", "non_elemental_skill_evasion", "cc_evasion", "auto_evasion", "elemental_auto_evasion",
     "ranged_evasion", "ranged_elemental_evasion", "melee_evasion", "untouchable", "effect_chance", "any_crit_chance",
     "double_crit_chance", "very_chance", "very_damage", "cc_crit_chance", "cc_duration_crit_chance", "cc_effect_crit_chance",
-    "cc_crit_damage"};
+    "cc_crit_damage", "skill_crit_chance", "skill_crit_damage"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -234,6 +237,8 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::CcDurCritChance: s.cc_dur_crit_chance += v; break;
         case StatKey::CcEffCritChance: s.cc_eff_crit_chance += v; break;
         case StatKey::CcCritDamage: s.cc_crit_damage += v; break;
+        case StatKey::SkillCritChance: s.skill_crit_chance += v; break;  // [U-590]
+        case StatKey::SkillCritDamage: s.skill_crit_damage += v; break;
         case StatKey::Count: break;
     }
 }
@@ -325,6 +330,8 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::CcDurCritChance: return s.cc_dur_crit_chance;
         case StatKey::CcEffCritChance: return s.cc_eff_crit_chance;
         case StatKey::CcCritDamage: return s.cc_crit_damage;
+        case StatKey::SkillCritChance: return s.skill_crit_chance;  // [U-590]
+        case StatKey::SkillCritDamage: return s.skill_crit_damage;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -339,7 +346,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ElementalPenetration: case StatKey::SelfHeal: case StatKey::HealShieldPower: case StatKey::BuffPower:
         case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
         case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
-        default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588] every one of them is a %
+        default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590] every one of them is a %
     }
 }
 // "+30 %" of a stat (pct: 100 = 1 %), of its value now

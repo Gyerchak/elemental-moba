@@ -516,6 +516,7 @@ std::string apply_version(const std::string& name, int* changes) {
     g_current = kOfficialVersion;
     g_mods.clear(), g_linked_pack.clear();  // [U-478]
     set_map_overrides({});                  // [U-578]
+    set_version_rule_values({}, {});        // [U-590]
     if (changes) *changes = 0;
     if (name == kOfficialVersion) return {};
     std::ifstream in(fs::path("versions") / name / "version.txt");
@@ -523,6 +524,8 @@ std::string apply_version(const std::string& name, int* changes) {
     int n = 0, line_no = 0;
     std::string error;
     std::vector<MapOverride> map_changes;  // [U-578]
+    RuleValues rules;                                          // [U-590] rule.<key> …
+    std::vector<std::pair<std::string, RuleValues>> champ_rules;  // … rule.<champion>.<key>
     for (std::string line; std::getline(in, line) && error.empty();) {
         ++line_no;
         if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
@@ -549,6 +552,27 @@ std::string apply_version(const std::string& name, int* changes) {
         }
         if (k == "resource_pack") {
             g_linked_pack = v;
+            continue;
+        }
+        if (k.starts_with("rule.")) {  // [U-590] rule.<key> = value (every map) / rule.<champion>.<key> = value (one champion)
+            const std::string rest = k.substr(5);
+            const auto dot = rest.rfind('.');
+            RuleValues* into = &rules;
+            if (dot != std::string::npos) {
+                const std::string who = rest.substr(0, dot);
+                if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == who; })) {
+                    error = std::format("line {}: no champion named '{}'", line_no, who);
+                    break;
+                }
+                auto it = std::ranges::find_if(champ_rules, [&](const auto& p) { return p.first == who; });
+                if (it == champ_rules.end()) it = champ_rules.insert(champ_rules.end(), {who, RuleValues{}});
+                into = &it->second;
+            }
+            if (!set_rule_value(*into, dot == std::string::npos ? rest : rest.substr(dot + 1), v)) {
+                error = std::format("line {}: bad rule '{}' = '{}'", line_no, k, v);
+                break;
+            }
+            ++n;
             continue;
         }
         // "champion.<name>.<key>" / "skill.<name>.<key>" (names may contain spaces, not dots)
@@ -579,13 +603,16 @@ std::string apply_version(const std::string& name, int* changes) {
             ++n;
             continue;
         }
-        if (kind == "map") {  // [U-578] map.<map id>.<key> = value (classic_recall, sky_events, day_night, day_seconds, vision_pct, vision_shape)
+        if (kind == "map") {  // [U-578] map.<map id>.<key> = value (classic_recall, sky_events, day_night, day_seconds, vision_pct, vision_shape,
+                              // [U-590] rule.<key>: the key may have dots, the map id has none)
+            const auto d3 = k.find('.', d1 + 1);
+            const std::string id = k.substr(d1 + 1, d3 - d1 - 1), mkey = k.substr(d3 + 1);
             MapRules probe;
-            if (!set_map_rule(probe, key, v)) {
-                error = std::format("line {}: bad map setting '{}' = '{}'", line_no, key, v);
+            if (!set_map_rule(probe, mkey, v)) {
+                error = std::format("line {}: bad map setting '{}' = '{}'", line_no, mkey, v);
                 break;
             }
-            map_changes.push_back({what, key, v});
+            map_changes.push_back({id, mkey, v});
             ++n;
             continue;
         }
@@ -628,6 +655,7 @@ std::string apply_version(const std::string& name, int* changes) {
         return error;
     }
     set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings
+    set_version_rule_values(rules, std::move(champ_rules));  // [U-590]
     g_current = name;
     if (changes) *changes = n;
     return {};

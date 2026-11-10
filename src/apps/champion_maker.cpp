@@ -214,6 +214,10 @@ const std::vector<Page>& skill_pages() {
             SI("pct_current_hp", "% current HP", pct_current_hp, 0, 3000, 50, "100 = 1 % of the target's current health"),
             SI("pct_max_hp", "% max HP", pct_max_hp, 0, 3000, 50, "100 = 1 % of the target's maximum health"),
             SI("pct_missing_hp", "% missing HP", pct_missing_hp, 0, 3000, 50, "100 = 1 % of the target's missing health"),
+            // [U-590] Smite-like critical skill damage
+            Field{"crit", "Critical hits", FT::Enum, 0, 0, 0, "Smite rules: a hit may crit (skill crit chance, skill crit damage)", [](const SkillDef& s) { return int(s.crit); },
+                  {"Can crit", "Never", "Only the sweet spot"}, {}, false},
+            SI("crit_pct", "Own crit damage %", crit_pct, 0, 1000, 5, "0 = the caster's skill crit damage"),
             SI("range", "Range / length", range, 0, 3000, 10, "How far it reaches or flies"),
             SI("range_rank", "Range per rank", range_rank, -500, 500, 10, ""),
             SI("width", "Width", width, 0, 1500, 5, "Width of the projectile, line, cone's far side"),
@@ -1416,6 +1420,22 @@ void Maker::tab_champion(float x, float& y, float w) {
     if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Mage"), cur_.mage ? tr("ON") : tr("OFF")), cur_.mage)) set_champ("mage", cur_.mage ? "0" : "1");
     if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can crit"), cur_.crits ? tr("ON") : tr("OFF")), cur_.crits)) set_champ("crits", cur_.crits ? "0" : "1");
     py += 34;
+    // [U-590] its own rule values (level 2: a game version wins over them, they win over the map and the game)
+    text(r, x, py, fit_text(tr("Own rule values"), w, 2), {255, 220, 150}, 2);
+    py += 26;
+    for (std::size_t k = 0; k < std::size(kRules); ++k) {
+        const RuleInfo& ri = kRules[k];
+        const bool own = cur_.rules.v[k] != kRuleUnset;
+        if (in_view(py)) {
+            if (hover(ui, x, py, w, 24)) tip_ = tr("Unset = the map's or the game's value; a game version can change it again");
+            int v = (own ? cur_.rules.v[k] : rule_value(RuleKey(k))) / 100;
+            if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)")))
+                set_champ(std::string("rule.") + ri.key, std::to_string(v));
+            if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(std::string("rule.") + ri.key, "");
+        }
+        py += 26;
+    }
+    py += 8;
     text(r, x, py, fit_text(tr("Stats"), w, 2), {255, 220, 150}, 2);
     py += 26;
     for (const ChampField& f : champ_fields()) {

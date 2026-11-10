@@ -346,6 +346,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         else if (k == "strength_per_level") ok = decimal(out.str_lvl);
         else if (k == "agility_per_level") ok = decimal(out.agi_lvl);
         else if (k == "intelligence_per_level") ok = decimal(out.int_lvl);
+        else if (k.starts_with("rule.")) {  // [U-590] its own rule values: rule.skill_crit_damage = 200 (%)
+            if (!set_rule_value(out.rules, k.substr(5), v)) return std::format("line {}: bad rule '{}' = '{}'", n, k, v);
+        }
         else if (k == "crits") {  // [U-463] its autoattacks can crit (crit stats shown)
             out.crits = v == "1" || v == "yes";
         } else if (k == "model_size") {  // [U-510][U-517] +% model and hitbox size
@@ -729,6 +732,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "chance1_on" || f == "chance2_on") ok = num(sk.chances[std::size_t(f[6] - '1')].on, 0, kFxAll);  // … of these effects (kFx… bits)
             else if (f == "unavoidable") ok = num(sk.unavoidable, 0, 100);  // [U-588] % of the damage that cannot be evaded
             else if (f == "unavoidable_cc") { std::int32_t b = 0; ok = num(b, 0, 1); sk.unavoidable_cc = b != 0; }
+            else if (f == "crit") ok = num(sk.crit, 0, 2);            // [U-590] 0 can crit, 1 never, 2 only the sweet spot
+            else if (f == "crit_pct") ok = num(sk.crit_pct, 0, 1'000);  // [U-590] its own crit damage % (0 = the caster's)
             else if (f == "self_cc_val") ok = num(sk.self_cc_val, 0, 100'000);
             else if (f == "cc_groups") {  // [U-614] a number, or names: Hard Movement … / WithCC Damaging … / Champions Skills …
                 std::istringstream ws{std::string(v)};

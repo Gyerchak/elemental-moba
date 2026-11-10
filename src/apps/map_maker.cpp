@@ -1276,6 +1276,18 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
         if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
         y += 34;
+        // [U-590] rule values on this map (level 3: a champion's own values and a game version win over them)
+        for (std::size_t k = 0; k < std::size(kRules); ++k) {
+            const RuleInfo& ri = kRules[k];
+            const bool set = ru.values.v[k] != kRuleUnset;
+            int v = (set ? ru.values.v[k] : ri.def) / 100;
+            if (hover(ui, x, y, w, 24)) tip_ = tr("Unset = the game's value. A champion's own value and a game version win over the map");
+            if (slider(r, ui, 2200 + int(k), x, y, w - 60, v, ri.lo / 100, ri.hi / 100, set ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)")))
+                ru.values.v[k] = v * 100, dirty_ = true;
+            if (set && button(r, ui, x + w - 56, y, 54, 22, tr("Unset"))) ru.values.v[k] = kRuleUnset, dirty_ = true;
+            y += 26;
+        }
+        y += 8;
     }
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
     y += 26;

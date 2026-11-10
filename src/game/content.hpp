@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "core/core.hpp"
+#include "game/match/game_rules.hpp"
 
 namespace em {
 
@@ -351,6 +352,10 @@ struct SkillDef {
     // [U-588] unavoidable: this % of the damage lands even when the unit evades (100 = it cannot be evaded at all) …
     std::int16_t unavoidable = 0;
     bool unavoidable_cc = false;  // … its crowd control lands even when the unit evades (CC evasion too)
+    // [U-590] Smite-like critical skill damage: crit 0 = it can crit, 1 = never, 2 = only its sweet spot; crit_pct = its
+    // own crit damage % (0 = the caster's skill_crit_damage)
+    std::uint8_t crit = 0;
+    std::int16_t crit_pct = 0;
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -490,6 +495,7 @@ struct ChampionDef {
         SkillDef skill{};                    // kind None = no combination here
     };
     std::array<Combo, 3> combos{};
+    RuleValues rules{};  // [U-590] its own rule values (level 2 of game_rules.hpp): .champ rule.<key> = value
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

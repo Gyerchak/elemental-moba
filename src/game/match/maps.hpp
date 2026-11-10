@@ -11,6 +11,7 @@
 
 #include "core/grid.hpp"
 #include "core/world_clock.hpp"
+#include "game/match/game_rules.hpp"
 #include "game/match/layout.hpp"
 
 namespace em {
@@ -44,9 +45,11 @@ struct MapRules {
     int day_seconds = 120;           // [U-578] real seconds of one day + night (all the sky runs at this speed; 120 = the normal game)
     int vision_pct = 100;            // [U-578] every sight range in %
     VisionShape vision_shape = VisionShape::Eyes;  // [U-578]
+    RuleValues values;               // [U-590] level 3 of the rule values (game_rules.hpp): "rule.<key>"
     bool operator==(const MapRules&) const = default;
 };
-// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape" ← text (the map file and version.txt). false = bad key / value
+// "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "rule.<key>" [U-590] ← text
+// (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
 struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value
@@ -54,6 +57,7 @@ struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<
 };
 void set_map_overrides(std::vector<MapOverride> o);  // the active version's changes (they win over the map's own rules)
 [[nodiscard]] MapRules cur_rules();                  // the current map's rules with the version's changes applied
+[[nodiscard]] MapRules version_map_rules();          // [U-590] only the version's changes for the current map (on the defaults)
 // [U-578] the sky of the current map at a match time (day / night, the day's length and the events as the map sets them)
 [[nodiscard]] SkyState map_sky(std::int64_t ms);
 

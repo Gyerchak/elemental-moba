@@ -3506,3 +3506,23 @@ cc crit chance=szansa na krytyczną kontrolę tłumu
 cc duration crit chance=szansa na krytyczny czas kontroli tłumu
 cc effect crit chance=szansa na krytyczną siłę kontroli tłumu
 cc crit damage=siła krytycznej kontroli tłumu
+Critical autoattack damage %=Obrażenia krytyczne ataków podstawowych %
+Critical skill damage %=Obrażenia krytyczne umiejętności %
+"Very" hits: damage and crowd control %=Trafienia „bardzo”: obrażenia i kontrola tłumu %
+Critical crowd control %=Krytyczna kontrola tłumu %
+Highest evasion %=Najwyższy unik %
+Own rule values=Własne wartości zasad
+Unset = the map's or the game's value; a game version can change it again=Nieustawione = wartość mapy lub gry; wersja gry może ją znów zmienić
+(not set)=(nieustawione)
+Unset=Usuń
+Critical hits=Trafienia krytyczne
+Smite rules: a hit may crit (skill crit chance, skill crit damage)=Zasady Smite: trafienie może być krytyczne (szansa i obrażenia krytyczne umiejętności)
+Only the sweet spot=Tylko w najlepszym miejscu
+Own crit damage %=Własne obrażenia krytyczne %
+0 = the caster's skill crit damage=0 = obrażenia krytyczne umiejętności rzucającego
+Unset = the game's value. A champion's own value and a game version win over the map=Nieustawione = wartość gry. Własna wartość bohatera i wersja gry mają pierwszeństwo przed mapą
+skill crit chance=szansa na krytyk umiejętności
+skill crit damage=obrażenia krytyczne umiejętności
+Cannot crit=Nie zadaje trafień krytycznych
+Crits only with its sweet spot=Krytyk tylko najlepszym miejscem
+Its crits deal {}%=Jej krytyki zadają {}%
