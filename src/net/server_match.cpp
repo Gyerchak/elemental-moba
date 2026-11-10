@@ -426,10 +426,17 @@ void Server::send_snapshot(Player& p) {
     w.put<std::uint8_t>(std::uint8_t(gh.size()));
     for (const NetGhost& g : gh) w.put(g);
     sec();
-    // [U-241] clouds (everyone sees them)
-    w.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(W.clouds.size(), 400)));
-    for (std::size_t i = 0; i < std::min<std::size_t>(W.clouds.size(), 400); ++i)
-        w.put(NetCloud{W.clouds[i].x, W.clouds[i].y, std::int16_t(W.clouds[i].radius), std::uint8_t(W.clouds[i].kind), 0});
+    // [U-241] clouds (everyone sees them); [U-603] then the marked ground my team has seen (kind Marked, pad = its element)
+    {
+        std::vector<NetCloud> cs;
+        for (std::size_t i = 0; i < std::min<std::size_t>(W.clouds.size(), 400); ++i)
+            cs.push_back(NetCloud{W.clouds[i].x, W.clouds[i].y, std::int16_t(W.clouds[i].radius), std::uint8_t(W.clouds[i].kind), 0});
+        for (const GroundMark& g : W.ground_marks)
+            if (((g.seen >> (int(team) & 1)) & 1) && cs.size() < 500)
+                cs.push_back(NetCloud{g.x, g.y, std::int16_t(g.radius), std::uint8_t(CloudKind::Marked), std::uint8_t(g.sub)});
+        w.put<std::uint16_t>(std::uint16_t(cs.size()));
+        for (const NetCloud& c : cs) w.put(c);
+    }
     sec();
     // [U-288] damaged wall pieces the team can see (cracks on the client)
     {

@@ -137,11 +137,15 @@ void World::effect_hits(Effect& e) {
                     dmg = dmg * hs->dmg_pct / (hb ? hb->dmg_pct : 100);
                 }
         }
+        // [U-602][U-607] the skill's conditions and scaling for this target (checked before the hit, before a mark is used up)
+        const CondHit ch = owner && e.def ? cond_hit(e, *owner, o) : CondHit{};
+        dmg = dmg * (100 + ch.dmg_pct) / 100;
+        const StatusKind cc = ch.cc_set ? ch.cc : e.cc;
+        const std::int32_t cc_val = ch.cc_val >= 0 ? ch.cc_val : e.cc_val, cc_ms = e.cc_ms * std::max(0, 100 + ch.cc_time_pct) / 100;
         // [U-622] my mark on it: this skill uses it up (+ damage)
         const bool used_mark = e.def && e.def->mark_use && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
         hit_flags_ = sweet ? kHitSweet : 0;
-        const bool reset_mark = e.def && e.def->cd_reset_if == 5 && e.def->cd_reset_mark != StatusKind::Count && o.st.has(e.def->cd_reset_mark);  // [U-621] (before the hit)
         if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
             const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
@@ -154,6 +158,7 @@ void World::effect_hits(Effect& e) {
         if (owner && e.def)
             for (std::size_t sl = 0; sl < owner->skill.size(); ++sl)
                 if (owner->skill[sl] == e.def || (owner->combo_cast == e.def && owner->combo_slot == sl)) dmg_tag_.slot = std::uint8_t(sl);  // [U-579]
+        const std::uint8_t key = dmg_tag_.slot;  // [U-602] for the target's recent hits (after the hit)
         skill_break_ = e.def ? e.def->shield_break : 0;  // [U-612]
         if (e.def && e.def->dmg_type) {  // [U-492] this % as true / absolute damage, the rest normal
             const std::int32_t part = dmg * std::clamp<int>(e.def->true_pct, 0, 100) / 100;
@@ -165,7 +170,14 @@ void World::effect_hits(Effect& e) {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
-        if (owner && e.def) skill_hit_resets(*owner, *e.def, o, reset_mark);  // [U-621]
+        if (owner && o.team != e.team) note_hit(o, owner->id, key);  // [U-602]
+        if (owner && e.def) skill_hit_resets(*owner, *e.def, o);  // [U-621]
+        if (owner && e.def && ch.reset)  // [U-602] a condition row resets the cooldown
+            for (std::size_t sl = 0; sl < owner->skill.size(); ++sl)
+                if (owner->skill[sl] == e.def || (owner->combo_cast == e.def && owner->combo_slot == sl)) {
+                    cd_reset(*owner, *e.def, sl);
+                    break;
+                }
         if (e.def && e.def->dispel && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
         if (e.def && e.def->tether_ms > 0 && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
@@ -208,11 +220,11 @@ void World::effect_hits(Effect& e) {
         }
         const bool pinned = e.def && e.def->pin_range > 0 && o.team != e.team && pin_to_wall(e, o);
         const bool wants_pin = e.def && e.def->pin_range > 0;
-        if (e.cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.immune_to(kCcHard) && o.kind != UnitKind::Boss && !o.is_structure()) {
+        if (cc == StatusKind::Sleep && e.def && e.def->sleep_delay_ms > 0 && o.team != e.team && !o.st.immune_to(kCcHard) && o.kind != UnitKind::Boss && !o.is_structure()) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
-            o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = e.cc_ms, o.sleep_val = e.cc_val, o.sleep_src = e.owner;
+            o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
-            apply_cc(e.src, e.owner, o, e.cc, e.cc_ms, e.cc_val, e.sub, e.def ? e.def->cc_rule : 0);
+            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? e.def->cc_rule : 0);
         }
         (void)pinned;
         // [U-241] water soaks, fire dries
@@ -226,7 +238,7 @@ void World::effect_hits(Effect& e) {
         if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
         if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0))
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
-        if (e.knock && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock, e.owner);
+        if (e.knock + ch.knock != 0 && !(e.def && e.def->cc_sweet_only && !sweet)) knock(o, e.ux() - e.dir.x * 60 / kOne, e.uy() - e.dir.y * 60 / kOne, e.knock + ch.knock, e.owner);
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
             if (e.def->pull_to == 1 && owner)
                 pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
@@ -627,6 +639,7 @@ void World::step_effects() {
             }
         }
         if (e.kind == FxKind::Lantern) continue;
+        if (e.def && !e.dash) cond_flight(e);  // [U-602] passing over my marked ground (a gate …)
         effect_hits(e);
         if (e.dead) continue;
 

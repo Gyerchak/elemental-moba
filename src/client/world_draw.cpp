@@ -381,7 +381,13 @@ void GameView::draw_clouds(NetClient& net) {
         ground_fill(r_, view_, wx, wy, 120, {200, 230, 255, 50}, 40);
         ground_ring(r_, view_, wx, wy, 120, {220, 240, 255, 160}, 40);
     }
-    for (const auto& c : net.cur.clouds) {
+    std::vector<net::NetCloud> showcase;  // (EM_FX_SHOWCASE: [U-603] marked ground of four elements below the sheet)
+    if (SDL_getenv("EM_FX_SHOWCASE"))
+        for (int a = 0; a < 4; ++a)
+            showcase.push_back({std::int32_t(view_.cx + (float(a) - 1.5f) * 320), std::int32_t(view_.cy - 500), 110, std::uint8_t(CloudKind::Marked),
+                                std::uint8_t(a == 0 ? SubElement::Earth : a == 1 ? SubElement::Water : a == 2 ? SubElement::Fire : SubElement::Air)});
+    for (const std::vector<net::NetCloud>* list : {&net.cur.clouds, &showcase})
+    for (const auto& c : *list) {
         if (c.kind == 6) {  // [U-350] someone is coming through the portal: the beam pulses bright
             const float pulse = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.06));
             const float sx = view_.sx(float(c.x)), gy = view_.sy(float(c.y)), top = view_.sy_h(float(c.y), 900);
@@ -405,6 +411,19 @@ void GameView::draw_clouds(NetClient& net) {
                             k % 2 ? Rgba{98, 72, 46, 230} : Rgba{56, 40, 25, 230}, 12);
             }
             ground_fill(r_, view_, float(c.x) - cr * 0.3f, float(c.y) - cr * 0.25f, cr * 0.2f, {170, 150, 120, 45}, 14);
+            continue;
+        }
+        if (c.kind == std::uint8_t(CloudKind::Marked)) {  // [U-603] marked ground: a faint tint of its element, its edge, light scratches
+            const std::uint32_t ec = element_colour(base_element(SubElement(std::min<int>(c.pad, int(SubElement::Physical)))));
+            const std::uint8_t cr = std::uint8_t(ec >> 16), cg = std::uint8_t(ec >> 8), cb = std::uint8_t(ec);
+            const float rad = float(c.radius);
+            ground_fill(r_, view_, float(c.x), float(c.y), rad, {cr, cg, cb, 30}, 32);
+            ground_ring(r_, view_, float(c.x), float(c.y), rad, {cr, cg, cb, 110}, 40);
+            for (int k = 0; k < 12; ++k) {  // the worked texture: small marks scattered the same way every frame
+                const std::uint32_t h = std::uint32_t(c.x * 13 + c.y * 7 + k * 131);
+                const float a = float(h % 628) / 100.f, rr = rad * float(h / 7 % 85) / 100.f;
+                ground_fill(r_, view_, float(c.x) + std::cos(a) * rr, float(c.y) + std::sin(a) * rr, std::max(4.f, rad * 0.05f), {cr, cg, cb, 55}, 8);
+            }
             continue;
         }
         if (c.kind == 5) {  // [U-293] an ice patch: white-blue, with cracks of light

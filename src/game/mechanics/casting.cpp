@@ -79,8 +79,9 @@ void World::cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot) {
         if (d.cd_reset_slots ? ((d.cd_reset_slots >> sl) & 1) != 0 : sl == own_slot) refund_cooldown(u, sl, d.cd_reset_pct, d.cd_reset_ms);
 }
 
-// [U-621] the skill d of `owner` hit `target` (an enemy; `marked`: it carried cd_reset_mark before the hit): does its reset come?
-void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked) {
+// [U-621] the skill d of `owner` hit `target` (an enemy): does its reset come? ([U-602] "the target carries a status" is a
+// condition row {Status → CdReset}, effects.cpp)
+void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target) {
     if (!d.cd_reset_if || target.team == owner.team) return;
     std::size_t own = owner.skill.size();
     for (std::size_t sl = 0; sl < owner.skill.size(); ++sl)
@@ -93,7 +94,6 @@ void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target,
         case 2: pass = champ; break;
         case 3: pass = !target.alive; break;
         case 4: pass = champ && !target.alive; break;
-        case 5: pass = marked; break;
         case 6:  // a takedown: killed now, or later by anyone (on_kill) within the window
             pass = champ && !target.alive;
             if (champ && target.alive) owner.ab[own].reset_on = target.id, owner.ab[own].reset_until = now_ms + d.cd_reset_window_ms;
@@ -238,13 +238,35 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
         if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
-    if (d.mark_dash && kind == SkillKind::Dash) {  // [U-622] to the nearest enemy with my mark, in range
-        const std::int32_t id = d.mark_use ? d.mark_use : d.mark;
-        std::int64_t best = r.range * r.range + 1;
-        for (const Unit& o : units)
-            if (o.alive && o.team != u.team && o.st.has_from(StatusKind::Mark, u.id, id))
-                if (const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy()); dd < best) best = dd, tx = o.ux(), ty = o.uy();
-    }
+    // [U-602] the cast-time condition rows: another skill instead, another kind this time, a dash to the thing that passes
+    // ([U-622] e.g. to the nearest enemy with my mark), more copies. Skill / Kind first: they decide what the rest acts on.
+    std::uint8_t cond_on = 0;  // rows that passed at this cast
+    int copies = 0;
+    bool dash_to = false;
+    std::int32_t dash_x = tx, dash_y = ty;
+    for (int round = 0; round < 2; ++round)
+        for (std::size_t i = 0; i < d.conds.size(); ++i) {
+            const SkillDef::Cond& c = d.conds[i];
+            const CondDo then = CondDo(c.then);
+            if (!c.what || !cond_on_cast(then) || (then == CondDo::Skill || then == CondDo::Kind) != (round == 0)) continue;
+            std::int32_t wx = tx, wy = ty;
+            if (!cast_cond(c, u, tx, ty, r.range, target, &wx, &wy)) continue;
+            cond_on = std::uint8_t(cond_on | (1u << i));
+            if (then == CondDo::Skill && cond_depth_ == 0 && c.amount > 0 && std::size_t(c.amount) < u.skill.size()) {
+                const SkillDef* other = u.skill[std::size_t(c.amount)];
+                if (other && other != &d && other->kind != SkillKind::None && other->kind != SkillKind::Passive) {
+                    const ComboOnKey instead(u, std::uint8_t(slot), other);  // on this key: its rank, its cooldown
+                    ++cond_depth_;
+                    cast_skill(u, slot, tx, ty, target);
+                    --cond_depth_;
+                    return;
+                }
+            }
+            if (then == CondDo::Kind && c.amount > 0 && c.amount <= int(SkillKind::MoveWater)) kind = SkillKind(c.amount);
+            if (then == CondDo::DashTo && !dash_to) dash_to = true, dash_x = wx, dash_y = wy;
+            if (then == CondDo::Copies) copies += std::max(0, c.amount);
+        }
+    if (dash_to && kind == SkillKind::Dash) tx = dash_x, ty = dash_y;
     // [U-184] aim: at the cursor (normal) or where the champion faces
     if (d.aim == Aim::Facing) {
         const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, ox, oy)));
@@ -264,6 +286,21 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         px = u.ux();
         py = u.uy();
     }
+    // [U-602] OverGround rows: decided with a passed cast row of the same condition; a skill that stays where it lands: on
+    // my marked ground there. Speed / Size of rows passed now work from the start.
+    const bool moving = kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Tornado || kind == SkillKind::Dash || kind == SkillKind::Lantern;
+    for (std::size_t i = 0; i < d.conds.size(); ++i) {
+        const SkillDef::Cond& c = d.conds[i];
+        if (CondIf(c.what) != CondIf::OverGround || ((cond_on >> i) & 1)) continue;
+        bool pass = !moving && (my_ground(u, c.value, px, py) != nullptr) != c.negate;
+        for (std::size_t j = 0; j < d.conds.size(); ++j)
+            pass = pass || (((cond_on >> j) & 1) && d.conds[j].what == c.what && d.conds[j].value == c.value && d.conds[j].negate == c.negate);
+        if (!pass) continue;
+        cond_on = std::uint8_t(cond_on | (1u << i));
+        const std::int64_t pct = 100 + std::max(-90, c.amount);
+        if (CondDo(c.then) == CondDo::Speed) r.speed = r.speed * pct / 100, r.range = r.range * pct / 100;
+        if (CondDo(c.then) == CondDo::Size) r.width = r.width * pct / 100, r.radius = r.radius * pct / 100;
+    }
     Effect e;
     e.team = u.team;
     e.owner = u.id;
@@ -271,6 +308,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.geo = std::uint8_t(d.geo), e.inner = d.inner;  // [U-461][U-462] the shape rule + the sweet spot
     e.heat = d.heat, e.sweet_heat = d.sweet_heat;    // [U-523]
     e.sweet_zone = std::uint8_t(d.sweet_zone), e.sweet_size = std::uint8_t(d.sweet_size);
+    e.cond_on = cond_on;  // [U-602]
     if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
         const SkillDef::CastStage& st = d.stages[u.cast_stage];
         e.sweet = st.sweet_pct;  // [U-456]
@@ -743,6 +781,31 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         case SkillKind::Passive:
         case SkillKind::None: break;
+    }
+    // [U-602] more copies of what was just thrown: projectiles fan out (≈ 11° apart), blasts land around the first one
+    if (copies > 0 && !fx.empty() && fx.back().owner == u.id && fx.back().def == &d &&
+        (kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Burst)) {
+        const Effect first = fx.back();
+        const std::int32_t sp = std::int32_t(isqrt(std::int64_t(first.vx) * first.vx + std::int64_t(first.vy) * first.vy));
+        for (int k = 1; k <= std::min(copies, 8); ++k) {
+            Effect c = first;
+            if (kind == SkillKind::Burst) {
+                const Dir at = kDirs[std::size_t(k * 64 / std::min(copies, 8) + 8) & 63];
+                c.x = first.x + std::int32_t(std::int64_t(at.x) * first.radius / kOne * kSub), c.y = first.y + std::int32_t(std::int64_t(at.y) * first.radius / kOne * kSub);
+            } else {
+                const Dir t = kDirs[std::size_t((k + 1) / 2 * (k % 2 ? 2 : -2) + 64) & 63];
+                c.dir = Dir{std::int32_t((std::int64_t(first.dir.x) * t.x - std::int64_t(first.dir.y) * t.y) / kOne),
+                            std::int32_t((std::int64_t(first.dir.x) * t.y + std::int64_t(first.dir.y) * t.x) / kOne)};
+                c.vx = c.dir.x * sp / kOne, c.vy = c.dir.y * sp / kOne;
+            }
+            spawn_fx(c);
+        }
+    }
+    // [U-603] marked ground: where it lands (point skills) or where I stand
+    if (d.ground_mark && d.ground_ms > 0) {
+        const bool at_point = lands_at_point(d);
+        leave_ground_mark(u, d, at_point ? px : u.ux(), at_point ? py : u.uy(), d.ground_radius ? d.ground_radius : r.radius > 0 ? std::int32_t(r.radius) : 150,
+                          u.ab[std::size_t(slot)].rank, std::int32_t(r.dur_pct));
     }
 }
 

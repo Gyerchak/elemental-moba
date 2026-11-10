@@ -360,6 +360,11 @@ struct Unit {
     bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
+    // [U-602][U-607] the last hits I took (skills and autoattacks) for the conditions HitBy / Hits and ScaleBy::Hits:
+    // who, with which key (Slot number, 9 = autoattack), when. A ring: the oldest is replaced.
+    struct RecentHit { std::uint32_t from = 0; std::uint8_t key = 0; std::int64_t ms = -100'000; };
+    std::array<RecentHit, 8> recent_hits{};
+    std::uint8_t recent_next = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -412,6 +417,7 @@ struct Effect {
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
+    std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -452,6 +458,15 @@ struct Tether {  // [U-456] a chain from a skill hit: still in the area at `unti
     SubElement sub = SubElement::Physical;
     bool physical = true;
     bool to_anchor = false;  // [U-524] only a line (a grapple): from the caster to the anchor
+};
+struct GroundMark {  // [U-603] marked ground a skill left (SkillDef ground_mark): faint, seen by every team that saw it
+    std::int32_t x = 0, y = 0, radius = 0;  // units
+    std::int64_t until_ms = 0;
+    std::uint32_t owner = 0;
+    Team team = Team::Neutral;
+    std::uint8_t id = 0;                     // SkillDef::ground_mark
+    SubElement sub = SubElement::Physical;   // its look (the element's colour)
+    std::uint8_t seen = 0;                   // bit per team that has seen it (they keep seeing it until it ends)
 };
 struct ElevLayer {  // [U-440] one raise of the ground on one cell: they ADD UP and each ends on its own
     std::int16_t x = 0, y = 0;
@@ -894,7 +909,29 @@ public:
     // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
     void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
     void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …
-    void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target, bool marked);  // … checked on its hit
+    void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target);  // … checked on its hit
+    // ---- [U-602][U-607][U-603] conditions, scaling, marked ground (mechanics/conditions.cpp)
+    std::vector<GroundMark> ground_marks;
+    // does the row's condition pass (before its `negate`)? t = the target (nullptr: none), e = the skill's effect (OverGround
+    // in flight), px / py = the point for ground conditions without a target (units)
+    [[nodiscard]] bool cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, const Effect* e, std::int32_t px, std::int32_t py) const;
+    [[nodiscard]] bool sky_is(int what) const;  // SkyIs (also the needs Night / Day and full_moon_only)
+    // my marked ground `id` (0 = any of mine) under (x, y), or nearest to it within `reach` (−1: under it only)
+    [[nodiscard]] const GroundMark* my_ground(const Unit& me, int id, std::int32_t x, std::int32_t y, std::int32_t reach = -1) const;
+    void leave_ground_mark(const Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t radius, int rank, int dur_pct);
+    void step_ground_marks();
+    // a cast-time row: passes for the cast aimed at (tx, ty) within `range`? to_x / to_y: where the thing that passes is
+    bool cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
+                   std::int32_t* to_x = nullptr, std::int32_t* to_y = nullptr) const;
+    [[nodiscard]] std::string_view cond_refuses(const Unit& u, const SkillDef& d, bool recast) const;  // CondDo::Refuse / Recast ("" = may cast)
+    // the hit-time rows for the target t of e (checked BEFORE the hit) + the scaling
+    struct CondHit { std::int32_t dmg_pct = 0, cc_time_pct = 0, knock = 0, cc_val = -1; StatusKind cc = StatusKind::Count; bool cc_set = false, reset = false; };
+    [[nodiscard]] CondHit cond_hit(const Effect& e, const Unit& me, const Unit& t) const;
+    std::uint8_t cond_depth_ = 0;  // CondDo::Skill casts another skill: at most one level deep
+    void cond_flight(Effect& e);                                  // CondDo::Speed / Size as a moving skill passes the ground
+    [[nodiscard]] std::int32_t scale_pct(const SkillDef& d, const Unit& me, const Unit& t) const;  // [U-607] + % damage
+    void note_hit(Unit& t, std::uint32_t from, std::uint8_t key);  // [U-602] remember a hit (Unit::recent_hits)
+    [[nodiscard]] int recent_hits_from(const Unit& t, std::uint32_t from, int key = -1) const;  // −1 any key
     void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places
