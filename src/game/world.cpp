@@ -1077,6 +1077,7 @@ void World::step() {
     lap(0);
     for (Unit& u : units)
         if (u.bot && u.kind == UnitKind::Champion) step_bot(u);
+        else if (u.botm.autos_off) u.auto_attack = true, u.botm.autos_off = false;  // [U-573] a player took the champion back
     lap(1);
     if (clearance_dirty && tick % 8 == 0) rebuild_collision_maps();  // [X-94]
     lap(2);
