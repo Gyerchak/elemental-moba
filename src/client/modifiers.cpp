@@ -62,6 +62,7 @@ constexpr Look kStatus[] = {
     {"DRD", "Damage reduction", "takes less damage", {170, 190, 210}, false},
     {"IVL", "Invulnerable", "takes no damage at all", {255, 235, 150}, false},  // [U-614] coreB
     {"UND", "Undying", "health cannot drop below 1", {230, 60, 60}, false},  // [U-614] coreB
+    {"FNZ", "Frenzy", "attacks the closest enemy, nothing else", {255, 90, 40}, false},  // [U-614] coreB
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 

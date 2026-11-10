@@ -3607,3 +3607,7 @@ Its crowd control only on an isolated target=Jej kontrola tłumu tylko na odizol
 and its effect=i jej efekt
 Isolated target (no allies within {}): +{}% damage{}=Odizolowany cel (brak sojuszników w promieniu {}): +{}% obrażeń{}
 Hitting only one unit: +{}% damage{}=Gdy trafia tylko jedną jednostkę: +{}% obrażeń{}
+Frenzy=Szał
+attacks the closest enemy, nothing else=atakuje najbliższego wroga i nic poza tym
+4 s of frenzy: +50 % attack speed, you attack the closest enemy (champions first) and nothing else=4 s szału: +50 % szybkości ataku, atakujesz najbliższego wroga (najpierw bohaterów) i nic poza tym
+Haste / less damage %; Frenzy: 1 champions first, 2 the chosen target first, 3 both=Przyspieszenie / mniej obrażeń %; Szał: 1 najpierw bohaterowie, 2 najpierw wybrany cel, 3 oba

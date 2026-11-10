@@ -558,6 +558,31 @@ bool World::driven_step(Unit& u) {
         }
         return true;
     }
+    if (u.st.has(StatusKind::Frenzy) && !fleeing && !u.st.has(StatusKind::Charm)) {  // [U-614] frenzy: attack, nothing else
+        const std::int32_t how = u.st.value(StatusKind::Frenzy);  // 1 champions first, 2 the chosen one first
+        Unit* t = how & 2 ? find(u.frenzy_on) : nullptr;
+        if (!t || !t->alive || !targetable(*t) || !visible_to(u.team, *t)) {  // the closest one it sees (within its sight)
+            t = nullptr;
+            std::int64_t best = std::int64_t(u.sight) * u.sight + 1;
+            bool champ = false;
+            for (Unit& o : units) {
+                if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || !vulnerable(o) || !visible_to(u.team, o)) continue;
+                const bool oc = o.kind == UnitKind::Champion;
+                const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy());
+                if (dd > std::int64_t(u.sight) * u.sight || ((how & 1) && champ && !oc)) continue;
+                if (dd < best || ((how & 1) && oc && !champ)) best = dd, t = &o, champ = oc;
+            }
+        }
+        if (!t) {  // nobody to attack: the frenzy is over
+            u.st.remove(StatusKind::Frenzy);
+            return false;
+        }
+        if (!held) {
+            u.order = {OrderKind::Attack, t->id};
+            update_attack(u);
+        }
+        return true;
+    }
     u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
     if (held) return true;
     const std::int32_t sp = move_speed_sub(u);

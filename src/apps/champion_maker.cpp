@@ -140,7 +140,7 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "None"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "None"};
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -275,7 +275,7 @@ const std::vector<Page>& skill_pages() {
                "Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all"),
             Field{"self_cc", "On me when cast", FT::Enum, 0, 0, 0, "A status the caster gets (immunity, spell shield, less damage, haste …)", [](const SkillDef& s) { return int(s.self_cc); }, kCcNames},
             SI("self_cc_ms", "On me lasts (ms)", self_cc_ms, 0, 20000, 100, ""),
-            SI("self_cc_val", "On me strength", self_cc_val, 0, 100, 1, "Haste / less damage %"),
+            SI("self_cc_val", "On me strength", self_cc_val, 0, 100, 1, "Haste / less damage %; Frenzy: 1 champions first, 2 the chosen target first, 3 both"),  // ([U-614])
             Field{"stat1", "Stat change 1", FT::Text, 0, 0, 0, "stat value[%] ms [hit|self|steal] [xN], e.g. defence -8% 4000 hit x4", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[0]); }},
             Field{"stat2", "Stat change 2", FT::Text, 0, 0, 0, "e.g. attack_speed -30% 3000 / attack 15 5000 steal / haste 20 4000 self", {}, {}, [](const SkillDef& s) { return stat_change_text(s.stat_changes[1]); }},
             Field{"zone", "Zone (Field)", FT::Enum, 0, 0, 0, "Your team inside the field", [](const SkillDef& s) { return int(s.zone); }, {"No", "Cannot be hit from outside", "Takes no damage"}},

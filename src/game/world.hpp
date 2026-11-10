@@ -376,6 +376,7 @@ struct Unit {
     const SkillDef* esk_def = nullptr;               // … by this skill
     std::int16_t boost_pct = 0, boost_size = 0;      // the skill being cast now: + % damage, + % size (empowered, own bar)
     std::int64_t own_gain_ms = 0;                    // the own resource bar (ChampionDef own) last filled then
+    std::uint32_t frenzy_on = 0;                     // frenzied (StatusKind::Frenzy): the chosen target
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }

@@ -51,6 +51,7 @@ enum class StatusKind : std::uint8_t {
     DamageReduction, // [U-614] less damage taken: value = % (low 8 bits) | kDr… source bits << 8 (a group of bits 0 = any)
     Invulnerable,  // [U-614] takes no damage at all (every type); it can still be targeted and crowd-controlled
     Undying,       // [U-614] health cannot drop below 1 while it lasts
+    Frenzy,        // [U-614] self-taunt: attacks the closest enemy (value 1: champions first, 2: the chosen one first) and nothing else
     Count
 };
 
@@ -75,7 +76,7 @@ inline constexpr const char* kCcGroupNames[] = {"Hard", "Movement", "Actions", "
         case StatusKind::Root: case StatusKind::Slow: case StatusKind::Drowsy: return kCcMove;
         case StatusKind::Silence: case StatusKind::Mute: case StatusKind::Disarm: case StatusKind::Subdue: case StatusKind::Hex:
         case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: return kCcAction;
-        case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: return kCcDriven;
+        case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Frenzy: return kCcDriven;
         case StatusKind::Burn: case StatusKind::Grievous: case StatusKind::Wet: case StatusKind::RegenCut: case StatusKind::ShieldBreak:
         case StatusKind::Mark: return kCcDebuff;
         default: return 0;  // buffs
@@ -214,14 +215,14 @@ public:
         return v;
     }
     [[nodiscard]] constexpr bool hard_cc() const {
-        return locked() || has(StatusKind::Taunt);
+        return locked() || has(StatusKind::Taunt) || has(StatusKind::Frenzy);  // ([U-614] frenzy: only attacking)
     }
     [[nodiscard]] constexpr bool locked() const {  // everything except the taunted (they still attack)
         return has(StatusKind::Stun) || has(StatusKind::Airborne) || has(StatusKind::Frozen) || has(StatusKind::Bloodbound) || has(StatusKind::Fear) ||
                has(StatusKind::Sleep) || has(StatusKind::Charm) || has(StatusKind::Terrify);
     }
     [[nodiscard]] constexpr bool driven() const {  // [U-524] its feet are not its own (lol.cpp)
-        return has(StatusKind::Fear) || has(StatusKind::Charm) || has(StatusKind::Taunt) || has(StatusKind::Terrify);
+        return has(StatusKind::Fear) || has(StatusKind::Charm) || has(StatusKind::Taunt) || has(StatusKind::Terrify) || has(StatusKind::Frenzy);
     }
     [[nodiscard]] constexpr bool can_move() const { return !hard_cc() && !has(StatusKind::Root); }
     // [U-474] only the HARD crowd control here. Which skills / autoattacks are blocked by silence (LoL: lol.cpp) or by
