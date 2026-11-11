@@ -32,8 +32,41 @@ void tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba ca, Rgb
 }  // namespace
 
 GameView::WorldPt GameView::world_pt(float x, float y, float h) const {
+    if (h > 0) h += fx_raise_;  // [U-632] (things on the ground stay there)
     if (cam3d_.on && !ground_pass_) return cam3d_.project(x, y, h);
     return {view_.sx(x), view_.sy_h(y, h), view_.zoom, view_.gy, true};
+}
+
+// [U-632] A projectile leaves the hand, not the feet: the server's point stays (hits do not change), the picture starts at the
+// caster's hand height and a little in front of it, and glides to its usual flight height over its first 250 units.
+// The caster is the nearest unit of its team where it was first seen (the NetFx does not say who threw it).
+net::NetFx GameView::from_hand(const net::NetFx& f, float flight_h) {
+    fx_raise_ = 0;
+    const FxKind k = FxKind(f.kind);
+    if (k != FxKind::Bolt && k != FxKind::Auto && k != FxKind::TowerShot) return f;
+    auto it = fx_start_.find(f.id);
+    if (it == fx_start_.end()) {
+        if (fx_start_.size() > 2'000) fx_start_.clear();
+        const DrawUnit* by = nullptr;
+        float best = 400.f * 400.f;
+        for (const DrawUnit& d : draw_)
+            if (d.u.alive && d.u.team == f.team)
+                if (const float dd = (d.x - float(f.x)) * (d.x - float(f.x)) + (d.y - float(f.y)) * (d.y - float(f.y)); dd < best) best = dd, by = &d;
+        FxStart st{float(f.x), float(f.y), flight_h, 0, 0, 0};
+        if (by) {
+            const Hand h = hand_.contains(by->u.id) ? hand_[by->u.id] : Hand{};
+            st = {by->x, by->y, h.up, h.fwd, float(by->u.fx) / kOne, float(by->u.fy) / kOne};
+        }
+        it = fx_start_.emplace(f.id, st).first;
+    }
+    const FxStart& st = it->second;
+    const float d = std::hypot(float(f.x) - st.x, float(f.y) - st.y);
+    float q = std::clamp(1.f - d / 250.f, 0.f, 1.f);
+    q = q * q * (3 - 2 * q);
+    fx_raise_ = (st.up - flight_h) * q;
+    net::NetFx o = f;
+    o.x = std::int32_t(float(f.x) + st.fx * st.fwd * q), o.y = std::int32_t(float(f.y) + st.fy * st.fwd * q);
+    return o;
 }
 
 // a ball of light, or of mist, seen from anywhere

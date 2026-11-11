@@ -29,6 +29,7 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
             else if (k == "ortho_m") ls >> s->ortho_m;
             else if (k == "anchor") ls >> s->ax >> s->ay;
             else if (k == "wrap") ls >> s->wrap;  // [U-486]
+            else if (k == "hand") ls >> s->hand_fwd >> s->hand_up;  // [U-632]
             else if (k == "use") {
                 std::string key, to;
                 ls >> key >> to;

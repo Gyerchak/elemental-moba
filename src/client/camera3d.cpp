@@ -308,8 +308,9 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     view_ = keep;
     // ---- 4. what flies: skills in the Realistic look, thrown things, sparks if they are on
     if (dir_.effects) {
-        for (const auto& f : fx_draw_) {
-            const FxKind k = FxKind(f.kind);
+        for (const auto& real : fx_draw_) {
+            const FxKind k = FxKind(real.kind);
+            const net::NetFx f = from_hand(real, k == FxKind::TowerShot ? 240.f : 40.f);  // [U-632]
             if (k == FxKind::Steam || k == FxKind::Lantern || k == FxKind::Barrier || k == FxKind::Orb) continue;  // ([U-614] a barrier: skill_objects.cpp)
             const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
@@ -318,6 +319,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             }
             if (set_.fx_skills >= 4 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Heal) draw_real(f, col, now_s);
             else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder) real_puff(float(f.x), float(f.y), k == FxKind::TowerShot ? 240.f : 40.f, std::max(10.f, float(f.radius) * 0.8f), with_alpha(mixc(col, {255, 255, 255, 255}, 30), 235), true);
+            fx_raise_ = 0;
         }
         draw_hits(net, now_s);
         view_ = keep;

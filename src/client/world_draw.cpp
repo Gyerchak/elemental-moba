@@ -548,7 +548,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         return 50.f;
     };
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    if (anim_mem_.size() > 3'000) anim_mem_.clear();  // old minions / monsters (ids are never reused)
+    if (anim_mem_.size() > 3'000) anim_mem_.clear(), hand_.clear();  // old minions / monsters (ids are never reused)
     if (fx_born_.size() > 2'000) fx_born_.clear();  // [U-399]
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
         if (h.h.is_auto) {
@@ -748,6 +748,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
                               z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
                 Sprites::tilt = 0;
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
+                if (const SpriteSheet::Anim* ia = sheet->find("idle")) {  // [U-632] its hand: from the sheet (`hand`), else hands of a figure / the top of a building
+                    const float tall = (sheet->ay - ia->y0) * sheet->ortho_m * kUnitsPerMetre / 0.62f * float(u.model_pct) / 100.f;  // (the camera's tilt: 0.62)
+                    const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
+                    hand_[u.id] = {tall * (sheet->hand_up >= 0 ? sheet->hand_up : building ? 0.9f : 0.6f), tall * (sheet->hand_fwd >= 0 ? sheet->hand_fwd : building ? 0.f : 0.2f)};
+                }
                 // [U-260] flames on a burning unit
                 if (u.alive && has_status(u, StatusKind::Burn))
                     for (int k = 0; k < 7; ++k) {
@@ -1537,7 +1542,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
             continue;
         }
         if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
-            if (!ground_pass_) draw_real(f, col, now_s);  // ([U-552] the turning camera draws them standing, later)
+            if (!ground_pass_) draw_real(from_hand(f, 40.f), col, now_s), fx_raise_ = 0;  // ([U-552] the turning camera draws them standing, later) [U-632] from the hand
             if (f.spct > 0 && set_.show_hitboxes_real)
                 outline_shape(r_, view_, s, with_alpha(col, 60), 1.f);
             continue;
@@ -1608,8 +1613,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 fill_circle(r_, bx + rr * 0.3f, by - rr * 0.35f, rr * 0.5f, mixc(stone, {255, 255, 255, 255}, 18), 9);
                 fill_circle(r_, bx - rr * 0.45f, by - rr * 0.5f, rr * 0.22f, mixc(stone, {255, 255, 255, 255}, 40), 6);
             } else {
-                fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), h), std::max(3.f, float(f.radius) * z * 0.7f),
+                const net::NetFx hf = from_hand(f, h);  // [U-632] leaves the hand
+                fill_circle(r_, view_.sx(float(hf.x)), view_.sy_h(float(hf.y), h + fx_raise_), std::max(3.f, float(f.radius) * z * 0.7f),
                             with_alpha(mixc(col, {255, 255, 255, 255}, 25), 230), 14);
+                fx_raise_ = 0;
             }
         }
     }

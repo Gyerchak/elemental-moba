@@ -30,6 +30,7 @@ struct SpriteSheet {
     std::map<std::string, Anim> anims;
     std::map<std::string, std::string> use;  // [U-486] `use <key> <anim>`: this model plays <anim> for <key>
     int wrap = 0;                            // [U-486] `wrap N`: N frames per block row, blocks stacked (big sheets)
+    float hand_fwd = -1, hand_up = -1;       // [U-632] `hand <forward> <up>`: where its attacks / skills leave, × the model's height (−1: the default)
     float tex_scale = 1;                     // [U-502] the texture is this much smaller than the original sheet
     bool owned = false;                      // … a scaled copy of ours (destroyed on a quality change)
     // the animation for a key: remap → exact → fallback chain (client/anim.hpp); nullptr only for an empty sheet
