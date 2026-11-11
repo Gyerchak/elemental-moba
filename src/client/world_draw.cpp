@@ -556,6 +556,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
             if (h.born > am.attacked) ++am.attack_n, am.crit = (h.h.pad & 8) != 0;  // [U-486] a new swing
             am.attacked = std::max(am.attacked, h.born);
         }
+    for (const LocalHit& h : net.hits)  // [U-633] who was just hit → its picture flashes in the colour of the hit
+        if (h.h.amount > 0)
+            if (AnimMem& am = anim_mem_[h.h.dst]; h.born > am.hit)
+                am.hit = h.born, am.hit_col = h.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(h.h.sub))));
     std::vector<std::function<void()>> deferred;  // [U-389]
     std::int32_t iso_range = 0;  // [U-614] I have a skill with an "isolated" condition row: lonely enemies get a mark
     for (int sl = 1; sl < kSkillSlots; ++sl)
@@ -729,6 +733,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
                 if (has_status(u, StatusKind::Invisible)) tint.a = 110;
                 if (!u.alive) tint = {150, 150, 150, 220};
+                if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
+                    tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
                 float gy = view_.sy_h(du.y, lift);
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
                 Sprites::tilt = air_tilt;
@@ -1282,14 +1288,20 @@ void GameView::draw_hits(NetClient& net, double now_s) {
             if (!hp.ok) continue;
             view_.cx = dst->x, view_.cy = dst->y, view_.zoom = hp.s * cam_unit_scale_, view_.sw = hp.x * 2, view_.sh = hp.y * 2;
         }
-        const float dx = view_.sx(dst->x), dy = view_.sy_h(dst->y, 70);
-        if (lh.h.is_auto && src && t < 0.18f) {  // autoattack slash
-            const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
-            // [U-545] a line across the screen only in the developer view; in the game only a melee hit, right next to the target
-            if (set_.dev_mode)  // [U-570] lines only in the developer view: in the game the attack animation shows it
+        float dx = view_.sx(dst->x), dy = view_.sy_h(dst->y, 70);
+        const auto box = pic_box_.find(dst->u.id);  // [U-633] the picture as drawn: the hit lands on it, the numbers rise from its top
+        if (set_.dev_mode) {  // [U-545][U-570] lines and the white dot only in the developer view (its flat circles have no picture)
+            if (lh.h.is_auto && src && t < 0.18f) {
+                const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
                 for (int k = -1; k <= 1; ++k) line(r_, sx2 + float(k), sy2, dx + float(k), dy, {255, 255, 255, 220});
-            fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
+                fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
+            }
+        } else if (lh.h.amount > 0 && box != pic_box_.end()) {  // a burst on the picture, at the hit height, sized to the unit
+            const SDL_FRect& b = box->second;
+            const Rgba ec = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
+            draw_hit_impact(b.x + b.w / 2, b.y + b.h * 0.45f, std::clamp(b.w * (lh.h.is_auto ? 0.35f : 0.5f), 8.f, 160.f), ec, t, lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
         }
+        if (box != pic_box_.end() && !set_.dev_mode) dx = box->second.x + box->second.w / 2, dy = box->second.y + 20;  // (numbers: above the head)
         const bool mine = lh.h.src == net.my_unit, on_me = lh.h.dst == net.my_unit;
         if (!mine && !on_me && dst->u.kind == std::uint8_t(UnitKind::Minion)) continue;  // keep the screen clean
         // big hits are flashier (bigger, bounce) — NOT crits [U-221]
