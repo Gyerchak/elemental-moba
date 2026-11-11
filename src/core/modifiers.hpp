@@ -30,6 +30,13 @@ enum class ModKind : std::uint8_t {
     SkillEmpowered, // [U-614] coreB: my next skills are empowered (value = how many)
     Overheated,     // [U-614] coreB: the own bar overheated (silenced, stronger autoattacks)
     DangerZone,     // [U-614] coreB: the own bar is in its danger zone (value = + % skill damage)
+    // [U-614] League section (lol.cpp)
+    Card,           // the cards turn (value = the card shown 1 … 3) / a card waits for the next autoattack (value = 10 + the card)
+    Style,          // style grades (value)
+    Grit,           // stored grit (value = HP)
+    Borrowed,       // a borrowed skill on a key (value = the key)
+    Disguised,      // seen as another champion
+    Saved,          // saved from death: the health drains away
     Count
 };
 

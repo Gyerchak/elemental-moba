@@ -51,7 +51,7 @@ enum class StatusKind : std::uint8_t {
     DamageReduction, // [U-614] less damage taken: value = % (low 8 bits) | kDr… source bits << 8 (a group of bits 0 = any)
     Invulnerable,  // [U-614] takes no damage at all (every type); it can still be targeted and crowd-controlled
     Undying,       // [U-614] health cannot drop below 1 while it lasts
-    Frenzy,        // [U-614] self-taunt: attacks the closest enemy (value 1: champions first, 2: the chosen one first) and nothing else
+    Frenzy,        // [U-614] self-taunt: attacks the closest enemy (value 1: champions first, 2: the chosen one first; 4: berserk — its own allies too, League section) and nothing else
     Unsensed,      // [U-614] not sensed: value bits (kSense…, 0 = all) 1 not heard, 2 not felt by seismic sense, 4 no heat, 8 its skills not felt by wind sense
     Revealed,      // [U-614] seen by its enemies even when invisible (a detection skill hit it)
     Guard,         // [U-614] blocks all damage coming from the front: value = the arc in degrees round guard_dir (0 = from every side)

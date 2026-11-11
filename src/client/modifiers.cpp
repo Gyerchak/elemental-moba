@@ -96,6 +96,12 @@ constexpr Look kExtra[] = {
     {"ESK", "Empowered skills", "the next skills are stronger", {255, 170, 60}, false},
     {"OVH", "Overheated", "silenced; the autoattacks burn hotter; then the bar is empty", {255, 80, 30}, true},
     {"DNG", "Danger zone", "skills are stronger", {255, 140, 40}, false},
+    {"CRD", "Cards", "recast to pick the card shown", {230, 200, 255}, false},  // [U-614] League section
+    {"STY", "Style", "hits with different keys raise it", {255, 120, 200}, false},
+    {"GRT", "Grit", "stored from the damage you took", {200, 170, 130}, false},
+    {"BRW", "Borrowed skill", "a skill that is not yours, for a while", {180, 120, 255}, false},
+    {"DSG", "Disguised", "enemies see another champion", {150, 220, 150}, false},
+    {"SVD", "Saved", "your health drains away; a takedown saves you", {255, 120, 120}, true},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -183,6 +189,10 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
         v.detail = std::format("{}{} — {}", stat_icon(StatKey(value)), tr(n), v.detail);  // [U-626] with its icon
     }
     if (k == int(ModKind::DangerZone)) v.detail = std::format("+{} % — {}", value, v.detail);
+    if (k == int(ModKind::Card))  // [U-614]
+        v.detail = value > 10 ? trf("card {} picked: your next autoattack plays it", value - 10) : trf("card {} shows — {}", value, v.detail);
+    if (k == int(ModKind::Style) || k == int(ModKind::Grit)) v.detail = std::format("{} — {}", value, v.detail);
+    if (k == int(ModKind::Borrowed) && value >= 0 && value < kSkillSlots) v.detail = std::format("{} — {}", "PQWERTYFG"[value], v.detail);
     if (k == int(ModKind::AutoMode)) v.detail = std::format("{} {} — {}", tr("Mode"), value, v.detail);  // [U-614]
     if (k == int(ModKind::Ammo) || k == int(ModKind::HitCount) || k == int(ModKind::Empowered) || k == int(ModKind::SkillEmpowered)) v.detail = std::format("{} — {}", value, v.detail);
     if (v.left_ms > 900'000) v.left_ms = -1;  // (no timer: shown while it holds)

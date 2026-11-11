@@ -430,6 +430,51 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             }
             L.push_back(std::format("{} {} {}", what, tr("when"), when));
         }
+        // [U-589 … U-614] League section (shown only where it works)
+        if (d->proc >= 5 && allows(Mech::Takedowns)) L.push_back(tr(d->proc == 5 ? "Works on every champion takedown of yours" : "Works on every champion kill of yours"));
+        if (d->execute_pct && allows(Mech::Execution))
+            L.push_back(stat_icon(StatKey::Health) + trf(d->execute_sweet ? "Executes an enemy champion left under {}% health (only in the sweet spot)" : "Executes an enemy champion left under {}% health", d->execute_pct));
+        if (d->devour && allows(Mech::Devour))
+            L.push_back(trf(d->devour == 1 ? "Devours the enemy nearest the point for {} s (recast: spit it out)" : d->devour == 2 ? "Takes the ally nearest the point inside you for {} s (recast: spit it out)"
+                                                                                                : "Takes the unit nearest the point inside you for {} s: an ally rides safe, an enemy is swallowed (recast: spit it out)",
+                            sec1(d->devour_ms > 0 ? d->devour_ms : 3'000)));
+        if (d->brittle_pct && allows(Mech::Brittle))
+            L.push_back(trf("What its effect holds becomes brittle: your next hit deals {}% of its max health", stat_icon(StatKey::Health) + std::to_string(d->brittle_pct)));
+        if (d->steal && allows(Mech::BorrowedSkills))
+            L.push_back(d->steal == 1 ? trf("A champion it hits lends you its ultimate on this key for {} s (one cast)", sec1(d->steal_ms > 0 ? d->steal_ms : 60'000))
+                      : d->steal == 2 ? trf("Aimed at a fallen enemy champion: you take its form (its look, Q W E) for {} s", sec1(d->steal_ms > 0 ? d->steal_ms : 10'000))
+                                      : tr("Casts the last skill you cast again (not an ultimate)"));
+        if (d->disguise_ms && allows(Mech::Disguise)) L.push_back(trf("Enemies see you as the ally nearest the point for {} s (a champion's hit ends it)", sec1(d->disguise_ms)));
+        if (d->grant_ms && allows(Mech::BorrowedSkills)) L.push_back(trf("Picking up its thing gives you a random special skill on a free key for {} s", sec1(d->grant_ms)));
+        if (d->drop_heal_pct && allows(Mech::Drain)) L.push_back(trf("Picking up its thing heals {}% of your max health", stat_icon(StatIcon::Healing) + std::to_string(d->drop_heal_pct)));
+        if (d->bailout_ms && allows(Mech::Bailout))
+            L.push_back(d->kind == SkillKind::Passive ? trf("Dying: you rise again with full health that drains away over {} s (a takedown saves you)", sec1(d->bailout_ms))
+                                                      : tr("The ally does not die while it lasts: full health that drains away over 3 s instead (a takedown saves it)"));
+        if (d->team_radius && allows(Mech::Teleports)) L.push_back(trf("Allies within {} come along", d->team_radius));
+        if (d->reveal_all_ms && allows(Mech::Teleports)) L.push_back(stat_icon(StatIcon::TrueSight) + trf("Reveals every enemy champion for {} s", sec1(d->reveal_all_ms)));
+        if (d->cycle_ms && allows(Mech::Cards))
+            L.push_back(trf("Cards turn every {} s; recast picks the one shown: the next autoattack plays it (1 +{}% and cost back, 2 +{}% all around, 3 +{}% and its effect)",
+                            sec1(d->cycle_ms), d->stages[0].dmg_pct, d->stages[1].dmg_pct, d->stages[2].dmg_pct));
+        if (d->style_max && allows(Mech::Style))
+            L.push_back(trf("Style: each hit with another key than the last adds a grade (up to {}, lost after {} s): +{}% move speed each", d->style_max, sec1(d->style_ms),
+                            stat_icon(StatKey::MoveSpeedPct) + std::to_string(d->style_pct)));
+        if (d->style_need && allows(Mech::Style)) L.push_back(tr("Only at the full style grade"));
+        if (d->forge && allows(Mech::Forging)) L.push_back(tr("Forges one item of yours and of each ally around into its masterwork"));
+        if (d->forge_anywhere && allows(Mech::Forging)) L.push_back(tr("You can buy items anywhere after 3 s without taking damage"));
+        if (d->portal && allows(Mech::Portals)) L.push_back(trf("A portal for {} s from where you stand to the point: champions walking into it come out at its end", sec1(std::max(d->dur_ms, 1'000))));
+        if (d->shroud && allows(Mech::Shroud)) L.push_back(tr("Your team inside it is invisible"));
+        if (d->untargetable_ms && allows(Mech::Shroud)) L.push_back(trf("Nobody can target or hit you for {} s", sec1(d->untargetable_ms)));
+        if (d->stack_key != StatKey::Count && allows(Mech::Stacks))
+            L.push_back(trf("Each kill by it: +{} {} for good", stat_icon(d->stack_key) + std::format("{:g}", d->stack_value / 100.0), tr(kStatKeyNames[int(d->stack_key)])));
+        if (d->drain_pct && allows(Mech::Drain)) L.push_back(trf("Heals you {}% of its damage", stat_icon(StatIcon::Healing) + std::to_string(d->drain_pct)));
+        if (d->heal_taken_pct && allows(Mech::Drain))
+            L.push_back(trf("Heals you {}% of the damage you took in the last {} s", stat_icon(StatIcon::Healing) + std::to_string(d->heal_taken_pct), sec1(d->path_ms > 0 ? d->path_ms : 4'000)));
+        if (d->seek_pct && d->seek_who && allows(Mech::Seeking))
+            L.push_back(trf(d->seek_who == 1 ? "Enemy champions under {}% health are sensed by you; +{}% speed toward them" : "Ally champions under {}% health: +{}% speed toward them",
+                            d->seek_pct, stat_icon(StatKey::MoveSpeedPct) + std::to_string(d->seek_haste)));
+        if (d->grit_pct && allows(Mech::Grit)) L.push_back(trf("Stores {}% of the damage you take as grit (up to 25% of your max health)", d->grit_pct));
+        if (d->grit_use && allows(Mech::Grit)) L.push_back(trf("Turns your grit into a shield of {}% of it", stat_icon(StatIcon::Shield) + std::to_string(d->grit_use)));
+        if (d->avenge && allows(Mech::Avenge)) L.push_back(tr("Killing the champion that killed an ally (in the last 60 s) brings that ally back"));
         if (cd)  // [U-579] combinations with this key
             for (const ChampionDef::Combo& k : cd->combos) {
                 if (k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;

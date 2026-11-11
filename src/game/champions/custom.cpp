@@ -1249,6 +1249,51 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "revive") ok = num(sk.revive, 0, 2);
             else if (f == "revive_ms") ok = num(sk.revive_ms, 0, 30'000);
             else if (f == "revive_hp_pct") ok = num(sk.revive_hp_pct, 1, 100);
+            // [U-589 … U-614] League section worker
+            else if (f == "execute_pct") ok = num(sk.execute_pct, 0, 100);
+            else if (f == "execute_sweet") ok = num(sk.execute_sweet, 0, 1);
+            else if (f == "devour") ok = num(sk.devour, 0, 3);
+            else if (f == "devour_ms") ok = num(sk.devour_ms, 0, 15'000);
+            else if (f == "brittle_pct") ok = num(sk.brittle_pct, 0, 100);
+            else if (f == "steal") ok = num(sk.steal, 0, 3);
+            else if (f == "steal_ms") ok = num(sk.steal_ms, 0, 180'000);
+            else if (f == "disguise_ms") ok = num(sk.disguise_ms, 0, 120'000);
+            else if (f == "grant_ms") ok = num(sk.grant_ms, 0, 180'000);
+            else if (f == "bailout_ms") ok = num(sk.bailout_ms, 0, 15'000);
+            else if (f == "team_radius") ok = num(sk.team_radius, 0, 3'000);
+            else if (f == "reveal_all_ms") ok = num(sk.reveal_all_ms, 0, 30'000);
+            else if (f == "cycle_ms") ok = num(sk.cycle_ms, 0, 5'000);
+            else if (f == "style_max") ok = num(sk.style_max, 0, 10);
+            else if (f == "style_ms") ok = num(sk.style_ms, 0, 30'000);
+            else if (f == "style_pct") ok = num(sk.style_pct, 0, 100);
+            else if (f == "style_need") ok = num(sk.style_need, 0, 1);
+            else if (f == "forge") ok = num(sk.forge, 0, 1);
+            else if (f == "forge_anywhere") ok = num(sk.forge_anywhere, 0, 1);
+            else if (f == "portal") ok = num(sk.portal, 0, 1);
+            else if (f == "shroud") ok = num(sk.shroud, 0, 1);
+            else if (f == "stack") {  // w.stack = health 50 (a permanent + of a stat for each kill)
+                std::istringstream ws{std::string(v)};
+                std::string stat, val;
+                if (!(ws >> stat >> val)) return std::format("line {}: write stat value", n);
+                sk.stack_key = StatKey::Count;
+                for (int i = 0; i < int(StatKey::Count); ++i)
+                    if (stat == kStatKeyNames[i]) sk.stack_key = StatKey(i);
+                if (sk.stack_key == StatKey::Count && stat != "none") return std::format("line {}: unknown stat '{}'", n, stat);
+                const std::optional<NumExpr> e = parse_num_expr(val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                sk.stack_value = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));
+            }
+            else if (f == "stack_size") ok = num(sk.stack_size, 0, 2'000);
+            else if (f == "drain_pct") ok = num(sk.drain_pct, 0, 500);
+            else if (f == "heal_taken_pct") ok = num(sk.heal_taken_pct, 0, 500);
+            else if (f == "untargetable_ms") ok = num(sk.untargetable_ms, 0, 10'000);
+            else if (f == "seek_pct") ok = num(sk.seek_pct, 0, 100);
+            else if (f == "seek_haste") ok = num(sk.seek_haste, 0, 300);
+            else if (f == "seek_who") ok = num(sk.seek_who, 0, 2);
+            else if (f == "grit_pct") ok = num(sk.grit_pct, 0, 100);
+            else if (f == "grit_use") ok = num(sk.grit_use, 0, 500);
+            else if (f == "avenge") ok = num(sk.avenge, 0, 1);
+            else if (f == "drop_heal_pct") ok = num(sk.drop_heal_pct, 0, 100);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
@@ -1302,7 +1347,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "charge_ms") ok = num(sk.charge_ms, 0, 600'000);
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, 4);
+            else if (f == "proc") ok = num(sk.proc, 0, 6);  // ([U-594] 5 / 6: takedowns, kills)
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
             else if (f == "proc_dmg") ok = num(sk.proc_dmg, 0, 100'000);
             else if (f == "proc_pct_max_hp") ok = num(sk.proc_pct_max_hp, 0, 10'000);

@@ -660,6 +660,15 @@ void Server::send_snapshot(Player& p) {
             extra(ModKind::DangerZone, W.now_ms + 1'000'000, o.high_pct);
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].own.at_full == 1 && me->res_max > 0 && me->res >= me->res_max)
         extra(ModKind::SkillEmpowered, W.now_ms + 1'000'000, 1);  // a full own bar: the next skill
+    if (me->cycle_def && me->cycle_from > 0)  // [U-614] League section: cards, style, grit, borrowed skills, disguise, saved
+        extra(ModKind::Card, me->cycle_from + 6'000,
+              me->card ? 10 + me->card : int((W.now_ms - me->cycle_from) / std::max(100, me->cycle_def->cycle_ms) % 3 + 1));
+    if (me->style) extra(ModKind::Style, W.now_ms + 1'000'000, me->style);
+    if (me->grit > 0) extra(ModKind::Grit, W.now_ms + 1'000'000, me->grit / 100);
+    for (std::size_t sl = 0; sl < me->lent.size(); ++sl)
+        if (me->lent[sl].on) extra(ModKind::Borrowed, me->lent[sl].until, int(sl));
+    if (me->look_champ >= 0 && !me->look_all) extra(ModKind::Disguised, me->look_until);
+    extra(ModKind::Saved, me->drain_until);
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
