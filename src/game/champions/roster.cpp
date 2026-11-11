@@ -148,6 +148,34 @@ int register_champion(const ChampionDef& c) {
 }
 // [U-95] the tables in use are copies, so an own game version can change numbers (game/versions.cpp)
 std::span<const SkillDef> specials() { return specials_store(); }
+int skill_ref(const SkillDef* d) {  // [U-614]
+    if (!d) return -1;
+    const auto& v = roster_vec();
+    for (std::size_t c = 0; c < v.size(); ++c)
+        for (const auto& [k, s] : {std::pair{0, &v[c].p}, {2, &v[c].w}, {3, &v[c].e}, {4, &v[c].r}, {5, &v[c].t}, {6, &v[c].y}, {9, &v[c].q_own}})
+            if (s == d) return int(c) * 16 + k;
+    for (std::size_t i = 0; i < q_store().size(); ++i)
+        if (&q_store()[i] == d) return 20'000 + int(i);
+    for (std::size_t i = 0; i < specials_store().size(); ++i)
+        if (&specials_store()[i] == d) return 30'000 + int(i);
+    return -1;
+}
+const SkillDef* skill_by_ref(int ref) {
+    if (ref >= 30'000) return std::size_t(ref - 30'000) < specials_store().size() ? &specials_store()[std::size_t(ref - 30'000)] : nullptr;
+    if (ref >= 20'000) return std::size_t(ref - 20'000) < q_store().size() ? &q_store()[std::size_t(ref - 20'000)] : nullptr;
+    if (ref < 0 || std::size_t(ref / 16) >= roster_vec().size()) return nullptr;
+    const ChampionDef& c = roster_vec()[std::size_t(ref / 16)];
+    switch (ref % 16) {
+        case 0: return &c.p;
+        case 2: return &c.w;
+        case 3: return &c.e;
+        case 4: return &c.r;
+        case 5: return &c.t;
+        case 6: return &c.y;
+        case 9: return &c.q_own;
+        default: return nullptr;
+    }
+}
 std::span<const SkillDef> q_options() { return q_store(); }
 std::span<SkillDef> specials_mut() { return specials_store(); }
 std::span<SkillDef> q_options_mut() { return q_store(); }

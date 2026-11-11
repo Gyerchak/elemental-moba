@@ -436,7 +436,10 @@ struct Unit {
     // ---- [U-589 … U-614] League section worker (mechanics/lol.cpp)
     std::int64_t last_takedown_ms = -100'000;  // my last champion takedown (a kill or an assist) [U-594]
     std::uint32_t eaten_by = 0;                // devoured: inside this unit (the vanish fields carry it) [U-594]
-    struct Lent { const SkillDef* keep = nullptr; std::int64_t until = 0, keep_cd = 0; std::uint8_t keep_rank = 0; bool once = false, on = false; };
+    struct Lent {
+        const SkillDef* keep = nullptr; std::int64_t until = 0, keep_cd = 0; std::uint8_t keep_rank = 0; bool once = false, on = false;
+        const SkillDef* next = nullptr; std::int64_t next_until = 0; bool next_once = false;  // lent at the next tick (not inside the cast that lends it)
+    };
     std::array<Lent, std::size_t(Slot::Count)> lent{};  // borrowed skills: what the key held before, until when (once: one cast)
     std::int8_t look_champ = -1;               // seen as this champion (a form taken from the fallen: by all; a disguise: by enemies) …
     bool look_all = false;
@@ -1032,9 +1035,10 @@ public:
     [[nodiscard]] bool lol_recast_ready(const Unit& u, const SkillDef& d) const;  // a recast that needs no cooldown (spit out, pick a card)
     bool lol_recast(Unit& u, const SkillDef& d);                                  // … done
     [[nodiscard]] const char* lol_refuses(const Unit& u, const SkillDef& d) const;  // style_need …
-    void lol_finished(Unit& u, std::size_t slot);                                  // after a cast: a borrowed one-cast skill goes back
+    void lol_finished(Unit& u, std::size_t slot, const SkillDef& cast);                                  // after a cast: a borrowed one-cast skill goes back
     void lol_borrow(Unit& u, std::size_t slot, const SkillDef* d, std::int64_t until, bool once);
     void lol_give_back(Unit& u, std::size_t slot);
+    void lol_lend_now(Unit& u, std::size_t slot);
     [[nodiscard]] bool lol_bailout(Unit& u);                 // it would die now: saved? (apply_hit)
     void lol_on_death(Unit& dead, Unit*& killer);            // on_kill: what the League mechanics end; the berserk kill's credit
     void lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead);

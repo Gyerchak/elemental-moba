@@ -463,6 +463,7 @@ struct NetMe {
     std::int32_t coins;                  // [U-614] the champion's own currency …
     std::uint8_t upgrades[kSkillSlots];  // … and the skill upgrades bought with it
     std::uint8_t pad12[3];
+    std::int16_t lent[kSkillSlots];      // [U-614] League section: a borrowed skill on each key (1 + skill_ref; 0 = my own)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

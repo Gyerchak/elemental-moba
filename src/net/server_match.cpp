@@ -677,6 +677,7 @@ void Server::send_snapshot(Player& p) {
         m.item_cd_ms[i] = std::int32_t(std::max<std::int64_t>(0, me->item_cd_ms[std::size_t(i)] - W.now_ms));
     }
     m.coins = me->coins;  // [U-614]
+    for (int i = 0; i < kSkillSlots; ++i) m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);
     for (int i = 0; i < kSkillSlots; ++i) m.upgrades[i] = me->upgrades[std::size_t(i)];
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;

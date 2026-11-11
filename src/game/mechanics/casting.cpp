@@ -207,7 +207,7 @@ void World::finish_cast(Unit& u) {
         keystone_used(u, 1);
     }
     if (has_keystone(u.loadout, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
-    lol_finished(u, std::size_t(s));  // [U-614] a borrowed one-cast skill goes back; the key for a mimic
+    lol_finished(u, std::size_t(s), d);  // [U-614] a borrowed one-cast skill goes back; the key for a mimic
 }
 
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
@@ -303,7 +303,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (then == CondDo::Copies) copies += std::max(0, c.amount);
         }
     if (dash_to && (kind == SkillKind::Dash || kind == SkillKind::Blink)) tx = dash_x, ty = dash_y;  // ([U-614] a teleport to it too)
-    if (d.steal == 3 && cond_depth_ == 0 && u.last_cast < u.skill.size() && allows(Mech::BorrowedSkills))  // [U-614] mimic: my last skill again, on this key
+    if (d.borrow == 3 && cond_depth_ == 0 && u.last_cast < u.skill.size() && allows(Mech::BorrowedSkills))  // [U-614] mimic: my last skill again, on this key
         if (const SkillDef* last = u.skill[u.last_cast]; last && last != &d && last->kind != SkillKind::None && last->kind != SkillKind::Passive && !last->ultimate) {
             const ComboOnKey again(u, std::uint8_t(slot), last);
             ++cond_depth_;

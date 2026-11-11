@@ -517,11 +517,11 @@ struct SkillDef {
     std::int32_t devour_ms = 0;
     // [U-614] brittle: units this skill's crowd control holds become brittle; my next hit on one deals + brittle_pct % of its max HP
     std::int16_t brittle_pct = 0;
-    // [U-614] borrowed skills: steal 1 = an enemy champion it hits lends me its ultimate on this key for steal_ms (or one cast);
-    // 2 = aimed at a fallen enemy champion's body: I take its form (its look, its Q W E) for steal_ms; 3 = mimic: it casts again the
+    // [U-614] borrowed skills: borrow 1 = an enemy champion it hits lends me its ultimate on this key for borrow_ms (or one cast);
+    // 2 = aimed at a fallen enemy champion's body: I take its form (its look, its Q W E) for borrow_ms; 3 = mimic: it casts again the
     // last skill I cast (on this key's rank)
-    std::uint8_t steal = 0;
-    std::int32_t steal_ms = 0;
+    std::uint8_t borrow = 0;
+    std::int32_t borrow_ms = 0;
     std::int32_t disguise_ms = 0;   // [U-614] enemies see me as the ally champion nearest the aimed point this long (a champion's hit ends it)
     std::int32_t grant_ms = 0;      // [U-614] picking up this skill's thing on the ground gives me a random special skill on a free key (T / Y) this long
     // [U-614] bailout: the ally it reaches (a Shield) — or me, on a passive — does not die within bailout_ms: it comes back to full health
@@ -860,6 +860,10 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 }
 
 [[nodiscard]] std::span<const ChampionDef> champions();
+// [U-614] a skill as a number both sides know (a borrowed skill on the wire): champion × 16 + key (P W E R T Y; 9 its own Q),
+// 20 000 + a Q option, 30 000 + a special; −1 = none
+[[nodiscard]] int skill_ref(const SkillDef* d);
+[[nodiscard]] const SkillDef* skill_by_ref(int ref);
 
 // [U-11][U-183] Q options of every element in one table (index = "Q id").
 [[nodiscard]] std::span<const SkillDef> q_options();

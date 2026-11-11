@@ -440,9 +440,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                             sec1(d->devour_ms > 0 ? d->devour_ms : 3'000)));
         if (d->brittle_pct && allows(Mech::Brittle))
             L.push_back(trf("What its effect holds becomes brittle: your next hit deals {}% of its max health", stat_icon(StatKey::Health) + std::to_string(d->brittle_pct)));
-        if (d->steal && allows(Mech::BorrowedSkills))
-            L.push_back(d->steal == 1 ? trf("A champion it hits lends you its ultimate on this key for {} s (one cast)", sec1(d->steal_ms > 0 ? d->steal_ms : 60'000))
-                      : d->steal == 2 ? trf("Aimed at a fallen enemy champion: you take its form (its look, Q W E) for {} s", sec1(d->steal_ms > 0 ? d->steal_ms : 10'000))
+        if (d->borrow && allows(Mech::BorrowedSkills))
+            L.push_back(d->borrow == 1 ? trf("A champion it hits lends you its ultimate on this key for {} s (one cast)", sec1(d->borrow_ms > 0 ? d->borrow_ms : 60'000))
+                      : d->borrow == 2 ? trf("Aimed at a fallen enemy champion: you take its form (its look, Q W E) for {} s", sec1(d->borrow_ms > 0 ? d->borrow_ms : 10'000))
                                       : tr("Casts the last skill you cast again (not an ultimate)"));
         if (d->disguise_ms && allows(Mech::Disguise)) L.push_back(trf("Enemies see you as the ally nearest the point for {} s (a champion's hit ends it)", sec1(d->disguise_ms)));
         if (d->grant_ms && allows(Mech::BorrowedSkills)) L.push_back(trf("Picking up its thing gives you a random special skill on a free key for {} s", sec1(d->grant_ms)));

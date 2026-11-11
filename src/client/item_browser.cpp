@@ -127,6 +127,10 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.for_range) L.push_back(stat_icon(StatIcon::AttackRange) + tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
     if (d.true_sight) L.push_back(std::format("{}{} {}", stat_icon(StatIcon::TrueSight), tr("True sight: sees invisible enemies within"), d.true_sight));
     if (d.active == ItemActive::Shadow) L.push_back(tr("Active: invisible for 10 s, +20% speed (attacking or casting ends it). Cooldown 25 s."));
+    if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
+        L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
+    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", d.upgrade));  // [U-614]
+    if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));
     if (!d.mod.empty()) L.push_back(std::format("{} '{}'", tr("Mod item: only in game versions with the mod"), d.mod));
     if (d.limit == BuyLimit::One || d.unique) L.push_back(tr("Limit: only one."));

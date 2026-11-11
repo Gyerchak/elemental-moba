@@ -209,20 +209,24 @@ void World::lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int3
     if (d.execute_pct > 0 && o.kind == UnitKind::Champion && (!d.execute_sweet || sweet) && allows(Mech::Execution) && hp_pct100(o) < d.execute_pct * 100)
         return lol_execute(owner, o);
     if (d.brittle_pct > 0 && e.cc != StatusKind::Count) lol_brittle(*owner, o, d.brittle_pct, e.cc_ms);
-    if (d.steal == 1 && o.kind == UnitKind::Champion && allows(Mech::BorrowedSkills))  // its ultimate is lent to me on this key
+    if (d.borrow == 1 && o.kind == UnitKind::Champion && allows(Mech::BorrowedSkills))  // its ultimate is lent to me on this key
         if (const SkillDef* ult = o.skill[std::size_t(Slot::R)]; ult && ult->kind != SkillKind::Passive && ult->kind != SkillKind::None)
             if (const std::size_t sl = slot_of(*owner, &d); sl < owner->skill.size()) {
-                lol_borrow(*owner, sl, ult, now_ms + (d.steal_ms > 0 ? d.steal_ms : 60'000), true);
+                lol_borrow(*owner, sl, ult, now_ms + (d.borrow_ms > 0 ? d.borrow_ms : 60'000), true);
                 add_feed(std::format("{} took the ultimate of {}", owner->name, o.name));
             }
 }
 
 // ---------------------------------------------------------------- borrowed skills (stolen ultimates, forms, picked-up skills)
+// (it is put on the key at the next tick: a cast puts its own skill back on its key when it ends)
 void World::lol_borrow(Unit& u, std::size_t sl, const SkillDef* d, std::int64_t until, bool once) {
-    if (sl >= u.skill.size() || !d) return;
+    if (sl < u.lent.size() && d) u.lent[sl].next = d, u.lent[sl].next_until = until, u.lent[sl].next_once = once;
+}
+
+void World::lol_lend_now(Unit& u, std::size_t sl) {
     Unit::Lent& l = u.lent[sl];
     if (!l.on) l.keep = u.skill[sl], l.keep_rank = u.ab[sl].rank, l.keep_cd = u.ab[sl].cd_end_ms, l.on = true;
-    u.skill[sl] = d, l.until = until, l.once = once;
+    u.skill[sl] = l.next, l.until = l.next_until, l.once = l.next_once, l.next = nullptr;
     u.ab[sl].mc = {}, u.ab[sl].cd_end_ms = now_ms, u.ab[sl].rank = std::max<std::uint8_t>(1, u.ab[sl].rank);  // ready at once
 }
 
@@ -235,10 +239,10 @@ void World::lol_give_back(Unit& u, std::size_t sl) {
 }
 
 // after a cast (finish_cast): a borrowed one-cast skill goes back; the key is remembered for a mimic
-void World::lol_finished(Unit& u, std::size_t slot) {
+void World::lol_finished(Unit& u, std::size_t slot, const SkillDef& cast) {
     if (slot >= u.skill.size()) return;
-    if (u.lent[slot].on && u.lent[slot].once) lol_give_back(u, slot);
-    else if (const SkillDef* d = u.skill[slot]; d && d->steal != 3) u.last_cast = std::uint8_t(slot);
+    if (u.lent[slot].on && u.lent[slot].once && u.skill[slot] == &cast) u.lent[slot].until = now_ms;  // given back at the next tick (lol_step)
+    else if (cast.borrow != 3) u.last_cast = std::uint8_t(slot);
 }
 
 // ---------------------------------------------------------------- casts
@@ -273,12 +277,12 @@ bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std
         }
         if (o->alive) lol_devour(u, *o, d, std::int32_t(std::int64_t(d.devour_ms > 0 ? d.devour_ms : 3'000)));
     }
-    if (d.steal == 2 && allows(Mech::BorrowedSkills)) {  // [U-614] the form of a fallen enemy champion
+    if (d.borrow == 2 && allows(Mech::BorrowedSkills)) {  // [U-614] the form of a fallen enemy champion
         Unit* body = nearest([&](const Unit& o) {
             return !o.alive && o.kind == UnitKind::Champion && o.team != u.team && o.champ >= 0 && now_ms - o.killed_ms <= 10'000;
         });
         if (!body) return fail("no fallen enemy champion close by");
-        const std::int64_t until = now_ms + (d.steal_ms > 0 ? d.steal_ms : 10'000);
+        const std::int64_t until = now_ms + (d.borrow_ms > 0 ? d.borrow_ms : 10'000);
         for (const Slot k : {Slot::Q, Slot::W, Slot::E})
             if (const SkillDef* s = body->skill[std::size_t(k)]; s && s->kind != SkillKind::None) lol_borrow(u, std::size_t(k), s, until, false);
         u.look_champ = body->champ, u.look_all = true, u.look_until = until;
@@ -433,7 +437,7 @@ void World::lol_on_death(Unit& dead, Unit*& killer) {
         if (by && (by->stack_key != StatKey::Count || by->stack_size) && (by != killer->skill[std::size_t(Slot::P)] || by->proc < 5)) lol_add_stack(*killer, *by);
     }
     if (dead.kind == UnitKind::Champion) dead.killed_by = killer && killer->kind == UnitKind::Champion ? killer->id : 0, dead.killed_ms = now_ms;
-    for (std::size_t sl = 0; sl < dead.lent.size(); ++sl) lol_give_back(dead, sl);
+    for (std::size_t sl = 0; sl < dead.lent.size(); ++sl) lol_give_back(dead, sl), dead.lent[sl].next = nullptr;
     dead.look_champ = -1, dead.look_until = 0, dead.cycle_def = nullptr, dead.cycle_from = 0, dead.card = 0;
     dead.style = 0, dead.style_key = 255, dead.grit = 0, dead.bailout_until = dead.drain_until = 0, dead.eaten_by = 0;
     dead.chain_n = dead.double_n = 0;
@@ -505,8 +509,10 @@ void World::lol_picked(const Effect& e, Unit& by) {
 void World::lol_step() {
     for (Unit& u : units) {
         if (!u.alive) continue;
-        for (std::size_t sl = 0; sl < u.lent.size(); ++sl)
+        for (std::size_t sl = 0; sl < u.lent.size(); ++sl) {
+            if (u.lent[sl].next && !(u.casting && u.cast.slot == sl)) lol_lend_now(u, sl);
             if (u.lent[sl].on && u.lent[sl].until <= now_ms && !(u.casting && u.cast.slot == sl)) lol_give_back(u, sl);
+        }
         if (u.look_champ >= 0 && u.look_until <= now_ms) u.look_champ = -1;
         if (u.eaten_by && u.vanish_until <= now_ms) u.eaten_by = 0;
         if (u.cycle_from > 0 && now_ms - u.cycle_from > 6'000) u.cycle_def = nullptr, u.cycle_from = 0, u.card = 0;  // not picked / not used
@@ -537,9 +543,9 @@ void World::lol_step() {
     const bool portals = allows(Mech::Portals), shrouds = allows(Mech::Shroud);
     for (const Effect& e : fx) {
         if (e.dead || e.kind != FxKind::Field || !e.def) continue;
-        if (e.def->portal && portals && e.gx >= 0)  // walked into the start: out at the end
+        if (e.def->portal && portals && e.gx >= 0 && now_ms - e.born_ms >= 500)  // walked into the start (half a second after it opens): out at the end
             for (Unit& o : units)
-                if (o.alive && o.kind == UnitKind::Champion && !o.pulled && o.vanish_until <= now_ms &&
+                if (o.alive && o.kind == UnitKind::Champion && o.moving && !o.pulled && o.vanish_until <= now_ms &&
                     dist2(o.ux(), o.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius) {
                     o.x = std::clamp(e.gx, 0, kMapUnits - 1) * kSub, o.y = std::clamp(e.gy, 0, kMapUnits - 1) * kSub;
                     place_on_walkable(o);

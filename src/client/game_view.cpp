@@ -253,6 +253,8 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (it == net.roster.end()) return nullptr;
     const RosterEntry& e = it->second;
     const ChampionDef& d = champions()[std::size_t(std::clamp<int>(e.champ, 0, int(champions().size()) - 1))];
+    if (slot >= 0 && slot < kSkillSlots && net.cur.me.lent[slot] > 0)  // [U-614] a borrowed skill on this key
+        if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) return s;
     // [U-296] awakened at the planetary alignment: Q W E R are the new bender's set
     if (slot >= 1 && slot <= 4)
         for (const LocalAnnounce& la : net.announces)
