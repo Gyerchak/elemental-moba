@@ -487,7 +487,9 @@ void World::step_units() {
                         }
                     }
                 if (best) {
+                    const Order am = u.order;  // [U-628] it follows this target, then goes on with the attack-move
                     u.order = {OrderKind::Attack, best};
+                    u.order.from_amove = true, u.order.mx = am.x, u.order.my = am.y, u.order.mslot = am.slot;
                     update_attack(u);
                 } else {
                     follow_path(u);
@@ -509,16 +511,16 @@ void World::step_units() {
                 }
                 Unit* t = find(u.order.target);
                 const SkillDef* od = u.order.slot < u.skill.size() ? u.skill[u.order.slot] : nullptr;
-                if (!t || !t->alive || !od || !can_target(u, *od, *t)) {  // [U-431] seen, or sensed
-                    u.order = {};
-                    break;
-                }
+                if (!od) t = nullptr;
+                if (!follow_target(u, t, t && t->alive && can_target(u, *od, *t))) break;  // [U-431] seen, or sensed; [U-628] out of sight: its last spot
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
                 if (edge_gap(u, *t) <= r.range) {
                     start_cast(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot});
                     u.order = {};
-                } else {
-                    move_towards(u, t->x, t->y, move_speed_sub(u));
+                } else {  // [U-628] walk round walls and bodies to it (a path, renewed while it moves), not in a straight line into a wall
+                    if (now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
+                    if (u.path_i < u.path.size()) follow_path(u);
+                    else move_towards(u, t->x, t->y, move_speed_sub(u));
                 }
                 break;
             }
