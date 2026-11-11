@@ -15,6 +15,9 @@ import sys
 import bpy
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import frame_fit  # noqa: E402  [U-630]
+
 PITCH = math.radians(51.7)
 
 
@@ -484,18 +487,31 @@ def main():
     sc.collection.objects.link(ob)
     out = job["out"]
     os.makedirs(out, exist_ok=True)
+    rigid = job.get("rigid")
+
+    def posed(anim, f, n):
+        t = f / max(1, n - 1) if anim == "death" else f / n
+        return rigid_pose(v0, height, anim, t) if rigid else pose(v0, w, j, height, anim, t, job.get("style", ""))
+
+    def turn(d):  # the picture has no real side view: "sideways" is drawn as a 3/4 view (the front stays visible)
+        ang = (90 - d * 45 + 180) % 360 - 180
+        turned = {0: 0, 45: 30, 90: 60, 135: 125, 180: 180}[abs(ang)]
+        return turned if ang >= 0 else -turned
+
+    dirs = [2] if rigid else list(range(8))  # (a building always shows its front)
+    if job.get("fit"):  # [U-630] a frame big enough for every pose (the death fall was cut at the frame's sides)
+        ext = frame_fit.Extent()
+        for anim, n in job["frames"].items():
+            for f in range(n):
+                ext.add(posed(anim, f, n), [turn(d) for d in dirs])
+        frame_fit.apply(job, ext, cam, sc)
     for anim, n in job["frames"].items():
         for f in range(n):
-            t = f / max(1, n - 1) if anim == "death" else f / n
-            co_ = rigid_pose(v0, height, anim, t) if job.get("rigid") else pose(v0, w, j, height, anim, t, job.get("style", ""))
-            me.vertices.foreach_set("co", co_.astype(np.float32).reshape(-1))
+            me.vertices.foreach_set("co", posed(anim, f, n).astype(np.float32).reshape(-1))
             me.update()
-            for d in ([2] if job.get("rigid") else range(8)):  # (a building always shows its front)
-                # the picture has no real side view: "sideways" is drawn as a 3/4 view (the front stays visible)
-                ang = (90 - d * 45 + 180) % 360 - 180
-                turned = {0: 0, 45: 30, 90: 60, 135: 125, 180: 180}[abs(ang)]
-                root.rotation_euler.z = math.radians(turned if ang >= 0 else -turned)
-                sc.render.filepath = os.path.join(out, f"{anim}_{0 if job.get('rigid') else d}_{f}.png")
+            for d in dirs:
+                root.rotation_euler.z = math.radians(turn(d))
+                sc.render.filepath = os.path.join(out, f"{anim}_{0 if rigid else d}_{f}.png")
                 bpy.ops.render.render(write_still=True)
     open(os.path.join(out, "done"), "w").write("ok")
 

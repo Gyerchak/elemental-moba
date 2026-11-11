@@ -14,6 +14,9 @@ import sys
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import frame_fit  # noqa: E402  [U-630]
+
 PITCH = math.radians(51.7)
 
 
@@ -111,33 +114,49 @@ def main():
         return None
     out = job["out"]
     os.makedirs(out, exist_ok=True)
-    for anim, n in job["frames"].items():
+
+    def set_pose(anim, f, n):
         act = action_for(anim) if arm else None
         if act and arm:
             arm.animation_data_create()
             arm.animation_data.action = act
+        t = f / max(1, n - 1) if anim == "death" else f / n
+        root.location = base_loc.copy()
+        root.rotation_euler = (0, 0, 0)
+        if act:
+            a, b = act.frame_range
+            sc.frame_set(int(a + (b - a) * t))
+        else:  # simple body movement
+            wave = math.sin(t * 2 * math.pi)
+            if anim == "idle":
+                root.location.z = base_loc.z + 0.02 * wave
+            elif anim == "walk":
+                root.location.z = base_loc.z + 0.05 * abs(wave)
+                root.rotation_euler.y = 0.08 * wave
+            elif anim == "attack":
+                root.rotation_euler.x = -0.35 * math.sin(t * math.pi)
+            elif anim == "cast":
+                root.location.z = base_loc.z + 0.08 * math.sin(t * math.pi)
+            elif anim == "death":
+                root.rotation_euler.x = t * 1.5
+
+    turns = [90 - d * 45 for d in range(8)]
+    if job.get("fit"):  # [U-630] a frame big enough for every pose
+        ext = frame_fit.Extent()
+        for anim, n in job["frames"].items():
+            for f in range(n):
+                set_pose(anim, f, n)
+                dg = bpy.context.evaluated_depsgraph_get()
+                for m in meshes:
+                    ev = m.evaluated_get(dg)
+                    ext.add([tuple(ev.matrix_world @ v.co) for v in ev.to_mesh().vertices], turns)
+                    ev.to_mesh_clear()
+        frame_fit.apply(job, ext, sc.camera.data, sc)
+    for anim, n in job["frames"].items():
         for f in range(n):
-            t = f / max(1, n - 1) if anim == "death" else f / n
-            root.location = base_loc.copy()
-            root.rotation_euler = (0, 0, 0)
-            if act:
-                a, b = act.frame_range
-                sc.frame_set(int(a + (b - a) * t))
-            else:  # simple body movement
-                wave = math.sin(t * 2 * math.pi)
-                if anim == "idle":
-                    root.location.z = base_loc.z + 0.02 * wave
-                elif anim == "walk":
-                    root.location.z = base_loc.z + 0.05 * abs(wave)
-                    root.rotation_euler.y = 0.08 * wave
-                elif anim == "attack":
-                    root.rotation_euler.x = -0.35 * math.sin(t * math.pi)
-                elif anim == "cast":
-                    root.location.z = base_loc.z + 0.08 * math.sin(t * math.pi)
-                elif anim == "death":
-                    root.rotation_euler.x = t * 1.5
+            set_pose(anim, f, n)
             for d in range(8):
-                root.rotation_euler.z = math.radians(90 - d * 45)
+                root.rotation_euler.z = math.radians(turns[d])
                 sc.render.filepath = os.path.join(out, f"{anim}_{d}_{f}.png")
                 bpy.ops.render.render(write_still=True)
     open(os.path.join(out, "done"), "w").write("ok")

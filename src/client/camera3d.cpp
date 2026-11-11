@@ -233,7 +233,8 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             if (!tr && !bu) continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);
-            if (!p.ok || p.x < -300 || p.x > view_.sw + 300) continue;
+            const float half = 75.f * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
+            if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
             uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f});
         }
     for (int team = 0; team < 2; ++team) {  // [U-617] the shops

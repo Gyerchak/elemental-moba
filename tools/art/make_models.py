@@ -130,6 +130,8 @@ def manifest():
 def pack(m):
     src = WORK / m["id"]
     dst = PACK / m["id"]
+    if (src / "fit.json").exists():  # [U-630] the frame the renderer chose so every pose fits (tools/art/frame_fit.py)
+        m = {**m, **json.loads((src / "fit.json").read_text())}
     dst.mkdir(parents=True, exist_ok=True)
     dirs = m.get("dirs", 8)
     static = m["kind"] in ("turret", "inhibitor", "nexus", "tree", "bush")

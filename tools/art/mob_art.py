@@ -94,7 +94,7 @@ def models(only):
         work.mkdir(parents=True, exist_ok=True)
         (work / "done").unlink(missing_ok=True)
         frames = {k: mm.FRAMES[k] for k in mm.MOB}
-        job = {"picture": str(pic), "out": str(work), "ortho": 2.6, "px": 192, "anchor": 0.85, "height": 1.9, "samples": 12, "frames": frames}
+        job = {"picture": str(pic), "out": str(work), "ortho": 2.6, "px": 192, "anchor": 0.85, "height": 1.9, "samples": 12, "frames": frames, "fit": True}
         (work / "job.json").write_text(json.dumps(job))
         subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

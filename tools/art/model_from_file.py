@@ -31,7 +31,7 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     (work / "done").unlink(missing_ok=True)
     picture = src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp")
-    job = {"out": str(work), "ortho": ORTHO, "px": PX, "anchor": ANCHOR, "height": HEIGHT, "samples": 12, "frames": mm.FRAMES,
+    job = {"out": str(work), "ortho": ORTHO, "px": PX, "anchor": ANCHOR, "height": HEIGHT, "samples": 12, "frames": mm.FRAMES, "fit": True,
            ("picture" if picture else "model"): str(src.resolve())}
     (work / "job.json").write_text(json.dumps(job))
     script = "art_model_blender.py" if picture else "mesh_model_blender.py"

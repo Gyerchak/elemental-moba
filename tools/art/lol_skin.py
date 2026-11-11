@@ -17,6 +17,9 @@ import sys
 import bpy
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import frame_fit  # noqa: E402  [U-630]
+
 PITCH = math.radians(51.7)  # (same as blender_models.py)
 FRAMES = {"idle": 2, "walk": 6, "cast": 3, "attack": 3, "death": 3}
 
@@ -289,7 +292,29 @@ def main():
 
     out = job["out"]
     os.makedirs(out, exist_ok=True)
+    v4 = np.concatenate([pos, np.ones((len(pos), 1))], axis=1)
+    home = ((bind - centre) * scale)[:, :2].mean(axis=0)
+
+    def posed(tracks, t):
+        skin = pose(joints, tracks, t)
+        res = np.zeros((len(pos), 3))
+        for k in range(4):  # 4 influences per vertex
+            w = weights[:, k:k + 1]
+            if not np.any(w):
+                continue
+            mats = np.stack([skin[j] for j in jb[:, k]])  # (V, 4, 4)
+            res += w * np.einsum("vij,vj->vi", mats, v4)[:, :3]
+        co = (to_blender(res) - centre) * scale
+        # [U-630] the model stays on its spot: an animation that carries the whole body far away (a death that flies off) is
+        # pulled back to at most half its height from the feet point; the game moves the unit itself. Small lunges stay.
+        shift = co[:, :2].mean(axis=0) - home
+        far, limit = float(np.hypot(*shift)), 0.5 * job["height"]
+        if far > limit:
+            co[:, :2] -= shift * (1 - limit / far)
+        return co
+
     done = {}  # key → (frames, fps), for packing
+    plan = []  # (anim, tracks, [times])
     for anim, spec in job["anims"].items():
         sp = spec if isinstance(spec, dict) else {"file": spec}
         dur, tracks = read_anm(sp["file"])
@@ -298,29 +323,32 @@ def main():
         n = FRAMES.get(anim) if job.get("fixed_frames") else max(2, min(sp.get("max", job.get("max_frames", 5)), round(dur * sp.get("rate", 5))))
         hold = anim in ("death",) or anim.startswith("cast") or anim.startswith("form_cast") or "attack" in anim or anim == "crit"
         done[anim] = (n, max(1, round(n / max(0.1, sp.get("time") or dur))))
-        for f in range(n):
+        plan.append((anim, tracks, [dur * (f / max(1, n - 1) if hold else f / n) for f in range(n)]))  # one-shot animations end on their last pose
+    turns = [90 - d * 45 for d in range(8)]
+    if job.get("fit"):  # [U-630] a frame big enough for every pose (wings, swings, the fall of the death animation)
+        ext = frame_fit.Extent()
+        for anim, tracks, times in plan:
+            one = frame_fit.Extent()
+            for t in times:
+                one.add(posed(tracks, t), turns)
+            print(f"EXTENT {anim}: side {one.side:.2f} up {one.up:.2f} down {one.down:.2f} m", flush=True)
+            ext.merge(one)
+        frame_fit.apply(job, ext, sc.camera.data, sc)
+    for anim, tracks, times in plan:
+        for f, t in enumerate(times):
             if all(os.path.exists(os.path.join(out, f"{anim}_{d}_{f}.png")) for d in range(8)):
                 continue  # [U-597] rendered by a stopped run already
-            t = dur * (f / max(1, n - 1) if hold else f / n)  # one-shot animations end on their last pose
-            skin = pose(joints, tracks, t)
-            v4 = np.concatenate([pos, np.ones((len(pos), 1))], axis=1)
-            res = np.zeros((len(pos), 3))
-            for k in range(4):  # 4 influences per vertex
-                w = weights[:, k:k + 1]
-                if not np.any(w):
-                    continue
-                mats = np.stack([skin[j] for j in jb[:, k]])  # (V, 4, 4)
-                res += w * np.einsum("vij,vj->vi", mats, v4)[:, :3]
-            co = (to_blender(res) - centre) * scale
-            me.vertices.foreach_set("co", co.astype(np.float32).reshape(-1))
+            me.vertices.foreach_set("co", posed(tracks, t).astype(np.float32).reshape(-1))
             me.update()
             for d in range(8):
-                root.rotation_euler.z = math.radians(90 - d * 45)
+                root.rotation_euler.z = math.radians(turns[d])
                 sc.render.filepath = os.path.join(out, f"{anim}_{d}_{f}.png")
                 bpy.ops.render.render(write_still=True)
         print("ANIM DONE", anim, flush=True)
-    json.dump(done, open(os.path.join(out, "frames.json"), "w"))
-    open(os.path.join(out, "done"), "w").write("ok")
+    with open(os.path.join(out, "frames.json"), "w") as fh:
+        json.dump(done, fh)
+    with open(os.path.join(out, "done"), "w") as fh:
+        fh.write("ok")
 
 
 main()

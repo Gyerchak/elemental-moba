@@ -38,6 +38,7 @@ def styles():
 
 def layout(txt):
     px = dirs = wrap = 0
+    ortho, anchor = 2.6, 0.85
     anims = []
     for l in txt.splitlines():
         p = l.split()
@@ -49,10 +50,14 @@ def layout(txt):
             dirs = int(p[1])
         elif p[0] == "wrap":
             wrap = int(p[1])
+        elif p[0] == "ortho_m":  # [U-630] a fitted sheet has its own frame: the new frames must match it
+            ortho = float(p[1])
+        elif p[0] == "anchor":
+            anchor = float(p[2])
         elif p[0] == "anim":
             anims.append((p[1], int(p[2]), int(p[3])))
     total = sum(n for _, _, n in anims)
-    return px, dirs, wrap or total, anims
+    return px, dirs, wrap or total, anims, ortho, anchor
 
 
 def main():
@@ -65,14 +70,14 @@ def main():
             continue
         if (dst / ".recast").exists() and not only:  # done already (a stopped run goes on where it was)
             continue
-        px, dirs, wrap, anims = layout((dst / "sheet.txt").read_text())
+        px, dirs, wrap, anims, ortho, anchor = layout((dst / "sheet.txt").read_text())
         want = {a: n for a, _, n in anims if a in ("cast", "attack")}
         if not want:
             continue
         work = mm.WORK / ("recast_" + cid)
         work.mkdir(parents=True, exist_ok=True)
         (work / "done").unlink(missing_ok=True)
-        job = {"picture": str(pic), "out": str(work), "ortho": 2.6, "px": px, "anchor": 0.85, "height": 1.9, "samples": 16, "frames": want, "style": sty.get(cid, "None")}
+        job = {"picture": str(pic), "out": str(work), "ortho": ortho, "px": px, "anchor": anchor, "height": 1.9, "samples": 16, "frames": want, "style": sty.get(cid, "None")}
         (work / "job.json").write_text(json.dumps(job))
         subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
