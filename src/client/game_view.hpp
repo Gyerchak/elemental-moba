@@ -229,6 +229,7 @@ private:
     bool my_emotes_loaded_ = false;
     [[nodiscard]] int wheel_count() const { return 6 + int(my_emotes_.size()); }
     std::unordered_map<std::uint32_t, std::uint8_t> emote_seen_;  // [U-414] last emote per unit (its sound once)
+    std::unordered_map<std::uint32_t, SDL_FRect> pic_box_;  // [U-627] the screen box of each unit's picture as drawn last (any camera): unit_at picks by it
     float ping_x_ = 0, ping_y_ = 0;
     std::vector<std::pair<std::uint32_t, std::int64_t>> pings_seen_;
     std::unordered_map<std::uint32_t, std::uint16_t> cc_max_;

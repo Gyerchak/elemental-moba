@@ -277,13 +277,15 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
 
 // [U-303] the unit whose body is NEAREST to the cursor (inside it = distance below 0), within an 18-unit grace.
 // enemies_only really skips my team now (it compared with a team number that never exists before).
+// [U-627] Order: a click INSIDE a hitbox; else a click on a unit's PICTURE (the box it was really drawn in, any camera; the one
+// standing in front wins); else the nearest hitbox within the grace. Right clicks, A / D and targeted skills all ask here.
 const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_only, bool champions_only) const {
     const DrawUnit* best = nullptr;
     float best_d = 18.f;
     // [U-569] a click on what is SEEN counts: in the tilted view a unit stands up from its feet, so the click on its body (above the ground
     // point) picks it too. Small units (minions) were missed when the click was on their picture and not on their feet.
     const float msx = view_.sx(wx), msy = view_.sy(wy);
-    float best_px = 1e9f;
+    float front = -1e9f;
     const DrawUnit* best_seen = nullptr;
     for (const DrawUnit& d : draw_) {
         if (!d.u.alive || (enemies_only && d.u.team == my_team_)) continue;
@@ -293,19 +295,15 @@ const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_onl
             const float dist = std::hypot(wx - float(s.c[i].x), wy - float(s.c[i].y)) - float(s.c[i].r);
             if (dist < best_d) best_d = dist, best = &d;
         }
-        if (set_.pick_by_picture) {  // [U-616] the picture counts as well (Options; on by default)
-            const UnitKind k = UnitKind(d.u.kind);
-            const float H = (k == UnitKind::Champion ? 70.f : k == UnitKind::Minion ? 44.f : k == UnitKind::Boss ? 120.f : k == UnitKind::Monster ? 60.f : 150.f) * float(d.u.model_pct) / 100.f;
-            const float fx = view_.sx(d.x), fy = view_.sy(d.y);
-            const float top = view_.hz > 0 ? view_.sy_h(d.y, H) : fy - H * 0.6f * view_.zoom;  // (straight down: the picture still stands up a little)
-            const float half = std::max(10.f, float(body_reach(body_by_index(d.u.body), d.u.size_pct)) * view_.zoom) + 6.f;
-            if (msx > fx - half && msx < fx + half && msy > top - 6 && msy < fy + half * view_.gy) {
-                const float px = std::abs(msx - fx) + std::abs(msy - (fy + top) / 2) * 0.5f;
-                if (px < best_px) best_px = px, best_seen = &d;
+        if (set_.pick_by_picture)  // [U-616] the picture counts as well (Options; on by default)
+            if (const auto it = pic_box_.find(d.u.id); it != pic_box_.end()) {
+                const SDL_FRect& b = it->second;
+                const float feet = b.y + b.h;  // (lower on the screen = nearer the camera = drawn over the others)
+                if (msx >= b.x && msx <= b.x + b.w && msy >= b.y && msy <= feet && feet > front) front = feet, best_seen = &d;
             }
-        }
     }
-    return best ? best : best_seen;
+    if (best && best_d < 0) return best;
+    return best_seen ? best_seen : best;
 }
 
 void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force) {

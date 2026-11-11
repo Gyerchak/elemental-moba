@@ -563,6 +563,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
             for (const SkillDef::Cond& c : sd->conds)
                 if (CondIf(c.what) == CondIf::Isolated && !c.negate) iso_range = std::max<std::int32_t>(iso_range, c.value > 0 ? c.value : 400);
     const DrawUnit* me_du = me_unit();
+    pic_box_.clear();  // [U-627]
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
         if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
@@ -735,6 +736,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 Sprites::draw(r_, *sheet, an, t, (cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip)), view_.sx(du.x), gy,
                               z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
                 Sprites::tilt = 0;
+                if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
                 // [U-260] flames on a burning unit
                 if (u.alive && has_status(u, StatusKind::Burn))
                     for (int k = 0; k < 7; ++k) {
@@ -744,13 +746,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
                         fill_circle(r_, fx2, fy2, (6 - 4 * ph) * z + 1, {255, std::uint8_t(200 - 150 * ph), 40, std::uint8_t(230 * (1 - ph))}, 8);
                     }
             } else {
+                SDL_FRect box{1e9f, 1e9f, -1e9f, -1e9f};  // [U-627] (x0, y0, x1, y1 while growing)
                 for (int i = 0; i < body.n; ++i) {  // the standing body (old placeholder: cylinders)
                     const float bx = view_.sx(float(body.c[i].x)), gy = view_.sy_h(float(body.c[i].y), lift);
                     const float rr = view_.rx(float(body.c[i].r)), top = gy - H * z * view_.hz;
+                    box = {std::min(box.x, bx - rr), std::min(box.y, top - view_.ry(float(body.c[i].r))), std::max(box.w, bx + rr), std::max(box.h, gy + view_.ry(float(body.c[i].r)))};
                     fill_rect(r_, bx - rr, top, rr * 2, gy - top, mixc(fill, {0, 0, 0, 255}, 25));
                     fill_ellipse(r_, bx, gy, rr, view_.ry(float(body.c[i].r)), mixc(fill, {0, 0, 0, 255}, 25), 16);
                     fill_ellipse(r_, bx, top, rr, view_.ry(float(body.c[i].r)), fill, 16);
                 }
+                if (u.alive && body.n > 0) pic_box_[u.id] = {box.x, box.y, box.w - box.x, box.h - box.y};
             }
             if (u.alive) {  // [U-396] status animations (every status that changes the body gets a visible cue)
                 const float sx0 = view_.sx(du.x), gy0 = view_.sy(du.y);
@@ -1099,7 +1104,8 @@ void GameView::draw_companions(NetClient& net, double now_s) {
         sm->second.first += (float(c.x) - sm->second.first) * follow, sm->second.second += (float(c.y) - sm->second.second) * follow;
         const float wx = sm->second.first, wy = sm->second.second;
         const float sx = view_.sx(wx), gy = view_.sy(wy);
-        if (sx < -200 || gy < -200 || sx > view_.sw + 200 || gy > view_.sh + 200) continue;
+        const float edge = 200 + 200 * z;  // [U-630] the biggest companion picture (5 m) at this zoom: it may show while its feet are off the screen
+        if (sx < -edge || gy < -edge || sx > view_.sw + edge || gy > view_.sh + edge) continue;
         const float bob = float(std::sin(now_s * 10)) * 3 * z;
         const CompanionKind k = CompanionKind(std::min<int>(c.kind, int(CompanionKind::Count) - 1));
         if (std::ranges::find(comp_prev_, c.owner) == comp_prev_.end())  // [U-407] its call when it shows up (sounds/companion_<kind>.wav)
