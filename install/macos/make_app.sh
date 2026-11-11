@@ -11,6 +11,7 @@ VERSION="$(bash "$SRC/install/version.sh" | sed -n 's/^VERSION=//p')"
 VERSION_LINE="$(bash "$SRC/install/version.sh" --line)"
 MIN_MACOS="$(sw_vers -productVersion | cut -d. -f1).0"  # Homebrew's libraries are built for this Mac's system
 read -ra PROGRAMS <<< "$(bash "$SRC/install/stage.sh" --programs)"
+for p in $(bash "$SRC/install/stage.sh" --optional); do [ -f "$BUILD/$p" ] && PROGRAMS+=("$p"); done  # [U-635] em_face when built
 
 DMG_DIR="$OUT/dmg"
 APP="$DMG_DIR/Elemental MOBA.app"

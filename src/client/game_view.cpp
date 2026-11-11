@@ -1578,6 +1578,13 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             text(r_, tx + 6, 67, hov->detail, {255, 255, 255});
         }
     }
+    // [U-635] control by the face is alive: the arrows it holds, "face lost" (small, above the chat)
+    if (set_.face_on && set_.face_indicator) {
+        const float fy0 = H - 320;
+        face_.draw(r_, 8, fy0, 68, now_s);
+        if (const std::string hint = face_.hint(now_s); !hint.empty()) text(r_, 82, fy0 + 30, hint, {255, 230, 120});
+        else if (!face_.problem().empty() && !face_.running()) text(r_, 82, fy0 + 30, tr(face_.problem()), {255, 170, 130});
+    }
     // kill feed under it
     float fy = 72;
     for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < 220; ++itf, fy += 14) {

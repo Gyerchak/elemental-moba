@@ -3,14 +3,19 @@
 "Hand control" is on. It owns the camera, so it sends the face too (the same lines as em_face), then the hands.
 It needs Python with the mediapipe and opencv packages (pip install mediapipe opencv-python).
 
-    python3 em_hands.py --camera 0 [--face 1] [--gestures 0] [--models DIR] [--image FILE]
+    python3 em_hands.py --camera 0 [--camera-name NAME] [--face 1] [--gestures 0] [--models DIR] [--image FILE]
+    python3 em_hands.py --list        the cameras (Linux: by name, none is opened)
+
+The game names cameras as SDL does; OpenCV counts them its own way. On Linux the name is found among
+/dev/videoN (/sys/class/video4linux/videoN/name); elsewhere --camera (the number) is used.
 
 Lines on stdout (numbers only, never a picture):
     F face yaw pitch roll tx ty eyeL eyeR mouth gx gy    the face, as em_face
     H side pose f0 f1 f2 f3 f4 x y                       side L / R (the person's own hand), pose U up / F flat / N other,
                                                           f = 1 folded / 0 open (thumb … little finger), x y = the wrist (0 … 1)
     G name                                                experimental gestures: push, push2, sweep, rise, slam
-    E message                                             a problem
+    S fps camera                                          once a second: frames a second, the camera's name
+    E message                                             a problem (then it stops: 2 no Python package, 3 models, 4 / 6 the camera)
 """
 import argparse
 import math
@@ -25,14 +30,68 @@ def say(line):
     sys.stdout.flush()
 
 
+def linux_cameras():
+    """[U-635] (number, name) of each camera on Linux: the first video node of each device, read from /sys (none is opened)"""
+    out = []
+    base = "/sys/class/video4linux"
+    if not os.path.isdir(base):
+        return out
+    for d in sorted(os.listdir(base), key=lambda n: int(n[5:]) if n[5:].isdigit() else 999):
+        if not d.startswith("video") or not d[5:].isdigit():
+            continue
+        try:
+            with open(os.path.join(base, d, "name")) as f:
+                name = f.read().strip()
+            with open(os.path.join(base, d, "index")) as f:
+                if f.read().strip() != "0":  # a second node of the same camera (its metadata)
+                    continue
+        except OSError:
+            continue
+        out.append((int(d[5:]), name))
+    return out
+
+
+def pick_camera(number, name):
+    """[U-635] what OpenCV opens: on Linux /dev/videoN with the name the game chose (SDL may add words to it), else the number"""
+    if name and sys.platform.startswith("linux"):
+        low = name.lower()
+        for n, cam in linux_cameras():
+            if cam.lower() == low or cam.lower() in low or low in cam.lower():
+                return n, cam
+    cams = linux_cameras()
+    if cams and 0 <= number < len(cams):
+        return cams[number][0], cams[number][1]
+    return number, name or f"camera {number}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", type=int, default=0)
+    ap.add_argument("--camera-name", default="")
+    ap.add_argument("--list", action="store_true")
     ap.add_argument("--face", type=int, default=1)
     ap.add_argument("--gestures", type=int, default=0)
     ap.add_argument("--models", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hand_models"))
     ap.add_argument("--image", default="")
     a = ap.parse_args()
+    if a.list:  # [U-635] diagnostics
+        cams = linux_cameras()
+        if not cams and not sys.platform.startswith("linux"):
+            try:
+                import cv2
+            except ImportError as e:
+                say(f"E Python has no {e.name}: pip install mediapipe opencv-python")
+                return 2
+            for i in range(5):  # elsewhere OpenCV only knows numbers: try the first few
+                c = cv2.VideoCapture(i)
+                if c.isOpened():
+                    cams.append((i, f"camera {i}"))
+                c.release()
+        for n, name in cams:
+            say(f"C {n} {name}")
+        if not cams:
+            say("E no camera found")
+        return 0 if cams else 4
     if hasattr(os, "sched_setaffinity"):  # its own part of the processor: the last two cores (the game keeps the first ones)
         try:
             n = os.cpu_count() or 1
@@ -59,15 +118,17 @@ def main():
         return 3
     cap = None
     if not a.image:
-        cap = cv2.VideoCapture(a.camera)
+        number, cam_name = pick_camera(a.camera, a.camera_name)
+        cap = cv2.VideoCapture(number, cv2.CAP_V4L2) if sys.platform.startswith("linux") else cv2.VideoCapture(number)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         if not cap.isOpened():
-            say(f"E camera {a.camera} cannot be opened")
+            say(f"E camera {cam_name} cannot be opened")
             return 4
     hist = {"L": deque(), "R": deque()}  # (time, x, y, size) of each hand, for the gestures
     last_gesture = 0.0
     t0 = time.monotonic()
+    frames, counted = 0, t0
     while True:
         if a.image:
             frame = cv2.imread(a.image)
@@ -117,6 +178,10 @@ def main():
                 say(f"G {g}")
         if a.image:
             return 0
+        frames += 1
+        if now - counted >= 1.0:  # [U-635] the game shows it: the camera works, this fast
+            say(f"S {frames / (now - counted):.1f} {cam_name}")
+            frames, counted = 0, now
 
 
 def face_line(fr):
