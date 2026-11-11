@@ -315,6 +315,39 @@ void GameView::draw_comet_tint() {
 }
 
 // What the top level looks like: Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"), drawn without one.
+// [U-633] a unit is hit: a burst in the drawn style at the hit height — it snaps open (pointed rays round a near-white core,
+// the element's colours, no dark line), then breaks into flecks that fly out and fade; it changes 12 times a second. 0.32 s.
+void GameView::draw_hit_impact(float sx, float sy, float size, Rgba col, float age, std::uint32_t seed) {
+    constexpr float kLife = 0.32f;
+    if (age < 0 || age > kLife) return;
+    const float a = stepped(age), q = a / kLife, s = size * pop(a, 0.06f);
+    const Rgba light = mixc(col, {255, 255, 255, 255}, 55), core = mixc(col, {255, 255, 255, 255}, 85);
+    const int rays = 5 + int(seed % 3);
+    if (q < 0.45f) {  // the snap: a star of pointed rays, a lighter star inside, the core
+        for (int layer = 0; layer < 2; ++layer) {
+            Pts star;
+            const float k = layer == 0 ? 1.f : 0.55f;
+            for (int i = 0; i < rays * 2; ++i) {
+                const float ang = kTau * (float(i) + rnd01(seed, std::uint32_t(i) + std::uint32_t(a * 12) * 31u) * 0.5f) / float(rays * 2);
+                const float rr = (i % 2 ? 0.32f : 0.75f + 0.25f * rnd01(seed + 7u, std::uint32_t(i))) * s * k;
+                star.add(sx + std::cos(ang) * rr, sy + std::sin(ang) * rr * 0.8f);
+            }
+            fill_fan(r_, star, with_alpha(layer == 0 ? col : light, 235));
+        }
+        fill_circle(r_, sx, sy, s * 0.2f, with_alpha(core, 245), 10);
+        return;
+    }
+    const float out = (q - 0.45f) / 0.55f;  // the break: flecks fly out, shrink and fade
+    for (int i = 0; i < rays + 3; ++i) {
+        const float ang = kTau * (float(i) + rnd01(seed, std::uint32_t(i) + 99u)) / float(rays + 3);
+        const float d = s * (0.45f + 0.7f * out), fs = s * 0.13f * (1 - out) + 1;
+        const float px = sx + std::cos(ang) * d, py = sy + std::sin(ang) * d * 0.8f + s * 0.3f * out * out;  // (a little drop)
+        Pts fleck;
+        for (int k = 0; k < 4; ++k) fleck.add(px + std::cos(ang + float(k) * kTau / 4) * fs * (k % 2 ? 0.5f : 1.2f), py + std::sin(ang + float(k) * kTau / 4) * fs * (k % 2 ? 0.5f : 1.2f));
+        fill_fan(r_, fleck, with_alpha(i % 2 ? light : col, std::uint8_t(230 * (1 - out))));
+    }
+}
+
 bool GameView::drawn_fx() {
     if (set_.fx_style == 1) return true;
     if (set_.fx_style == 2) return false;

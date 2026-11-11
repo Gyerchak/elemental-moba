@@ -97,14 +97,23 @@ std::uint8_t World::mob_name_id(const Unit& u) {
     return 0;
 }
 
+// [U-629] the base size of a kind of unit, in %: ONE number for its hitbox and its picture together (rule values, game_rules.hpp:
+// champions ×3, minions ×2, buildings ×2, jungle monsters ×3 by default). A clone is the size of the champion it copies.
+std::int32_t World::kind_size_pct(const Unit& u) const {
+    if (u.kind == UnitKind::Champion || u.clone) return rule_value(RuleKey::SizeChampion, u.champ) / 100;
+    if (u.kind == UnitKind::Minion) return rule_value(RuleKey::SizeMinion) / 100;
+    if (u.is_structure()) return rule_value(RuleKey::SizeStructure) / 100;
+    return rule_value(RuleKey::SizeMonster) / 100;
+}
+
 // [U-536] the hitbox and the picture are two numbers: items and growing change both, a champion's hitbox_size only the first, model_scale only the second
 std::int32_t World::size_pct(const Unit& u) const {
     const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-    return std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100);
+    return std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
 }
 std::int32_t World::model_pct(const Unit& u) const {
     const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].model_scale : 100;
-    return std::max(10, model_size_pct(u.stats) * own / 100);
+    return std::max(10, model_size_pct(u.stats) * own / 100 * kind_size_pct(u) / 100);  // [U-629]
 }
 
 Shape World::hitbox(const Unit& u) const {
@@ -781,8 +790,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     const auto [fx_, fy_] = fountain(team);
     int nth = 0;
     for (const Unit& o : units) nth += o.kind == UnitKind::Champion && o.team == team;
-    u.x = u.home_x = (fx_ + kDirs[std::size_t(nth * 13) % 64].x * 70 / kOne) * kSub;  // spawn ring around the fountain
-    u.y = u.home_y = (fy_ + kDirs[std::size_t(nth * 13) % 64].y * 70 / kOne) * kSub;
+    // spawn ring around the fountain; [U-629] wide enough that the bodies (×3) do not overlap: neighbours stand 1.2 × the ring apart
+    const std::int32_t ring = std::max<std::int32_t>(70, 2 * body_reach(*u.body, size_pct(u)));
+    u.x = u.home_x = (fx_ + kDirs[std::size_t(nth * 13) % 64].x * ring / kOne) * kSub;
+    u.y = u.home_y = (fy_ + kDirs[std::size_t(nth * 13) % 64].y * ring / kOne) * kSub;
     u.face = dir_of(team == Team::FireNation ? 1 : -1, team == Team::FireNation ? -1 : 1);
     recompute_stats(u);
     u.hp = u.stats.health.total();

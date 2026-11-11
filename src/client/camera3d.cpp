@@ -110,6 +110,7 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     c.f = view_.sh * 1.05f;
     c.yaw = cam_yaw_;
     const float fx = std::cos(c.yaw), fy = std::sin(c.yaw);
+    const float body_k = mine ? std::max(0.3f, float(mine->u.model_pct) / 100.f) : 1.f;  // [U-629] my picture's size (champions ×3)
     if (set_.camera_mode == 1) {  // from high up, the map turns; it follows me
         const float dist = 1500.f / cam_zoom_;
         c.pitch = 0.92f;
@@ -117,11 +118,11 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
         c.ex = tx - fx * dist * std::cos(c.pitch), c.ey = ty - fy * dist * std::cos(c.pitch), c.eh = dist * std::sin(c.pitch);
     } else if (set_.camera_mode == 2) {  // behind the champion, over the shoulder
         c.pitch = std::clamp(cam_pitch_, -0.2f, 1.1f);
-        const float dist = 340.f / cam_zoom_;
-        c.ex = mx - fx * dist * std::cos(c.pitch) - fy * -46.f, c.ey = my - fy * dist * std::cos(c.pitch) + fx * -46.f, c.eh = 92.f + dist * std::sin(c.pitch);
-    } else {  // first person: from the eyes
+        const float k = body_k, dist = 340.f * k / cam_zoom_;  // [U-629] as far back as the champion is big (×3): it must not fill the screen
+        c.ex = mx - fx * dist * std::cos(c.pitch) - fy * -46.f * k, c.ey = my - fy * dist * std::cos(c.pitch) + fx * -46.f * k, c.eh = 92.f * k + dist * std::sin(c.pitch);
+    } else {  // first person: from the eyes ([U-629] at the height of the model's eyes)
         c.pitch = std::clamp(cam_pitch_, -0.5f, 1.2f);
-        c.ex = mx + fx * 6, c.ey = my + fy * 6, c.eh = 66.f;
+        c.ex = mx + fx * 6 * body_k, c.ey = my + fy * 6 * body_k, c.eh = 66.f * body_k;
     }
     // sprites are rendered for a unit size; here the size comes from the distance
     cam_unit_scale_ = 1.f;
@@ -139,14 +140,48 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
         if (!p.ok) continue;
         if (u.kind == kUprightShop || u.kind == kUprightShop + 1) {  // [U-617]
             const auto [sx, sy] = shop_point(Team(u.kind - kUprightShop));
-            draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { const WorldPt q = cam3d_.project(float(sx), float(sy), h); return SDL_FPoint{q.x + dx * q.s, q.y}; }, p.s);
+            // [U-631] a real body: the back, the sides, the back gable and the two roof slopes (far ones first); the front with its
+            // awning and sign is draw_shop_building's, laid on the front wall (y + 30), before the body when seen from behind
+            const float bx = float(sx), by = float(sy);
+            auto at = [&](float x, float y, float h) { const WorldPt q = cam3d_.project(bx + x, by + y, h); return std::pair{SDL_FPoint{q.x, q.y}, q}; };
+            struct Face { SDL_FPoint v[4]; int n; Rgba c; float s; };
+            std::vector<Face> body;
+            auto face = [&](std::initializer_list<std::array<float, 3>> pts, Rgba c) {
+                Face f{{}, 0, c, 0};
+                for (const auto& q : pts) {
+                    const auto [sp, wp] = at(q[0], q[1], q[2]);
+                    if (!wp.ok) return;
+                    f.v[f.n++] = sp, f.s += wp.s;
+                }
+                f.s /= float(f.n);
+                body.push_back(f);
+            };
+            const Rgba wall{176, 142, 96, 255}, roof{150, 72, 58, 255};
+            face({{-90, -30, 0}, {90, -30, 0}, {90, -30, 70}, {-90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 25));
+            face({{-90, -30, 0}, {-90, 30, 0}, {-90, 30, 70}, {-90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 12));
+            face({{90, -30, 0}, {90, 30, 0}, {90, 30, 70}, {90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 18));
+            face({{-108, -30, 70}, {108, -30, 70}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 25));
+            face({{-108, -30, 70}, {-108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, roof);
+            face({{108, -30, 70}, {108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 15));
+            std::ranges::sort(body, {}, &Face::s);
+            const bool front_seen = cam3d_.ey > by + 30;
+            auto front = [&] { draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { return at(dx, 30, h).first; }, p.s); };
+            if (!front_seen) front();
+            for (const Face& f : body) {
+                const SDL_FColor col{f.c.r / 255.f, f.c.g / 255.f, f.c.b / 255.f, 1.f};
+                SDL_Vertex v[4];
+                for (int i = 0; i < f.n; ++i) v[i] = {f.v[i], col, {}};
+                static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
+                SDL_RenderGeometry(r_, nullptr, v, f.n, idx, f.n == 4 ? 6 : 3);
+            }
+            if (front_seen) front();
         } else if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
         else if (u.kind == 1 && bush) Sprites::draw(r_, *bush, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
         else if (u.kind >= 2 && u.kind < kUprightShop) {
             const auto& decor = cur_map().decor;
             const std::size_t i = std::size_t(u.kind - 2);
             if (i < decor.size())
-                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, 0, p.x, p.y, p.s, {255, 255, 255, 255}, false);
+                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(0, 1), p.x, p.y, p.s, {255, 255, 255, 255}, false);  // [U-631] the side I look at
         }
     }
 }
@@ -233,7 +268,8 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             if (!tr && !bu) continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);
-            if (!p.ok || p.x < -300 || p.x > view_.sw + 300) continue;
+            const float half = 75.f * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
+            if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
             uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f});
         }
     for (int team = 0; team < 2; ++team) {  // [U-617] the shops
@@ -272,8 +308,9 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     view_ = keep;
     // ---- 4. what flies: skills in the Realistic look, thrown things, sparks if they are on
     if (dir_.effects) {
-        for (const auto& f : fx_draw_) {
-            const FxKind k = FxKind(f.kind);
+        for (const auto& real : fx_draw_) {
+            const FxKind k = FxKind(real.kind);
+            const net::NetFx f = from_hand(real, k == FxKind::TowerShot ? 240.f : 40.f);  // [U-632]
             if (k == FxKind::Steam || k == FxKind::Lantern || k == FxKind::Barrier || k == FxKind::Orb) continue;  // ([U-614] a barrier: skill_objects.cpp)
             const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
@@ -282,6 +319,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             }
             if (set_.fx_skills >= 4 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Heal) draw_real(f, col, now_s);
             else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder) real_puff(float(f.x), float(f.y), k == FxKind::TowerShot ? 240.f : 40.f, std::max(10.f, float(f.radius) * 0.8f), with_alpha(mixc(col, {255, 255, 255, 255}, 30), 235), true);
+            fx_raise_ = 0;
         }
         draw_hits(net, now_s);
         view_ = keep;

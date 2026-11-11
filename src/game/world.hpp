@@ -92,7 +92,14 @@ struct Order {
     std::uint8_t slot = 0;
     std::int32_t sx = -1, sy = -1;  // [U-340] chosen source
     std::uint8_t combo = 0;         // [U-579] 1 + the champion's combination cast on this key (0 = the key's own skill)
+    // [U-628] following a target (Attack, a targeted Cast): x / y = where it was seen last, at seen_ms; an attack that an attack-move
+    // picked goes on with that attack-move (to mx / my, its slot bits in mslot) when it ends
+    std::int64_t seen_ms = 0;
+    bool from_amove = false;
+    std::int32_t mx = 0, my = 0;
+    std::uint8_t mslot = 0;
 };
+inline constexpr std::int64_t kChaseMemoryMs = 2'000;  // [U-628] a target out of sight is followed to its last seen spot this long
 
 struct AbilityRt {
     std::uint8_t rank = 0;
@@ -765,6 +772,7 @@ public:
     [[nodiscard]] bool visible_to(Team t, const Unit& u) const;
     [[nodiscard]] bool visible_to(Team t, const Effect& e) const;
     [[nodiscard]] Shape hitbox(const Unit& u) const;
+    [[nodiscard]] std::int32_t kind_size_pct(const Unit& u) const;  // [U-629] the base size of its kind (rule values), in %
     [[nodiscard]] std::int32_t size_pct(const Unit& u) const;   // the hitbox
     [[nodiscard]] std::int32_t model_pct(const Unit& u) const;  // [U-536] the picture
     [[nodiscard]] Shape shape_of(const Effect& e) const;
@@ -1019,6 +1027,8 @@ public:
     static constexpr std::uint8_t kCcDisplaced = 254;   // [U-368] TakenHit::cc marker for a displacement
     void interrupt(Unit& u, std::uint32_t event);  // [U-337] break the cast / channel if its rules say so
     void update_attack(Unit& u);
+    bool follow_target(Unit& u, const Unit* t, bool ok);  // [U-628] remember / walk to the last seen spot; false = this step is done
+    void end_target_order(Unit& u);                       // [U-628] the target is gone: back to the attack-move it came from, or idle
     void update_attack_wall(Unit& u);  // [U-393]
     void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);

@@ -29,6 +29,7 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
             else if (k == "ortho_m") ls >> s->ortho_m;
             else if (k == "anchor") ls >> s->ax >> s->ay;
             else if (k == "wrap") ls >> s->wrap;  // [U-486]
+            else if (k == "hand") ls >> s->hand_fwd >> s->hand_up;  // [U-632]
             else if (k == "use") {
                 std::string key, to;
                 ls >> key >> to;
@@ -42,6 +43,31 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
             }
         }
     return s;
+}
+
+// [U-627] the opaque box of every animation (all its frames and directions), from the decoded picture: a click picks a unit by the
+// picture it really shows, not by the whole frame (a frame may be much wider than the model [U-630])
+void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
+    SDL_Surface* rgba = SDL_ConvertSurface(pic, SDL_PIXELFORMAT_RGBA32);
+    if (!rgba) return;
+    const int fp = std::max(1, s.px);  // (always the original picture, before any scaling)
+    for (auto& [name, a] : s.anims) {
+        int x0 = fp, y0 = fp, x1 = -1, y1 = -1;
+        for (int fr = 0; fr < a.n; ++fr) {
+            const int i = a.col + fr, cx = s.wrap > 0 ? i % s.wrap : i, block = s.wrap > 0 ? i / s.wrap : 0;
+            for (int row = 0; row < s.dirs; ++row) {
+                const int ox = cx * fp, oy = (block * s.dirs + row) * fp;
+                if (ox + fp > rgba->w || oy + fp > rgba->h) continue;
+                for (int y = 0; y < fp; y += 2) {  // (every 2nd pixel: fast enough on the loading thread)
+                    const auto* line = static_cast<const std::uint8_t*>(rgba->pixels) + std::size_t(oy + y) * std::size_t(rgba->pitch) + std::size_t(ox) * 4;
+                    for (int x = 0; x < fp; x += 2)
+                        if (line[x * 4 + 3] > 40) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                }
+            }
+        }
+        if (x1 >= x0) a.x0 = float(x0) / float(fp), a.y0 = float(y0) / float(fp), a.x1 = float(x1 + 2) / float(fp), a.y1 = float(y1 + 2) / float(fp);
+    }
+    SDL_DestroySurface(rgba);
 }
 }  // namespace
 
@@ -68,6 +94,7 @@ void Sprites::preload(const std::vector<std::string>& dirs) {
             for (std::size_t i = (*next)++; i < queue->size(); i = (*next)++) {
                 const Job& j = (*queue)[i];
                 Decoded d{j.key, j.dir, parse_sheet(j.txt), SDL_LoadPNG(j.png.c_str())};
+                if (d.pic && d.sheet) measure_boxes(*d.sheet, d.pic);  // [U-627]
                 if (d.pic && scale < 0.99f)
                     if (SDL_Surface* small = SDL_ScaleSurface(d.pic, std::max(1, int(float(d.pic->w) * scale)), std::max(1, int(float(d.pic->h) * scale)), SDL_SCALEMODE_LINEAR)) {
                         SDL_DestroySurface(d.pic);
@@ -134,6 +161,7 @@ const SpriteSheet* Sprites::get_dir(const std::string& dir) {
         if (scale_ < 0.99f) {  // [U-502] a scaled-down copy of the original (the full size never goes to the GPU)
             const std::string png = res_->file(dir + "/sheet.png");
             if (SDL_Surface* full = png.empty() ? nullptr : SDL_LoadPNG(png.c_str())) {
+                measure_boxes(*s, full);  // [U-627]
                 if (SDL_Surface* small = SDL_ScaleSurface(full, std::max(1, int(float(full->w) * scale_)), std::max(1, int(float(full->h) * scale_)), SDL_SCALEMODE_LINEAR)) {
                     if (SDL_Texture* t = SDL_CreateTextureFromSurface(res_->renderer(), small)) {
                         SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
@@ -144,7 +172,14 @@ const SpriteSheet* Sprites::get_dir(const std::string& dir) {
                 SDL_DestroySurface(full);
             }
         }
-        if (!s->tex) s->tex = res_->texture(dir + "/sheet.png");
+        if (!s->tex) {
+            s->tex = res_->texture(dir + "/sheet.png");
+            if (s->tex)  // [U-627] (not preloaded: its picture once more, only to measure where the model is in the frames)
+                if (SDL_Surface* full = SDL_LoadPNG(res_->file(dir + "/sheet.png").c_str())) {
+                    measure_boxes(*s, full);
+                    SDL_DestroySurface(full);
+                }
+        }
         if (!s->tex) {  // [U-540] too big for this graphics card: half the size, not no model
             const std::string png = res_->file(dir + "/sheet.png");
             if (SDL_Surface* full = png.empty() ? nullptr : SDL_LoadPNG(png.c_str())) {
@@ -209,7 +244,7 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     const float px = pixel;
     auto snap = [px](float v) { return px > 0 ? std::round(v / px) * px : v; };
     const SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * s.ay), snap(size), snap(size)};
-    if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 20'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
+    if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 60'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
     auto frame_rect = [&](int fr) {
         // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
@@ -218,6 +253,7 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
         const float k = s.tex_scale, fp = float(s.px) * k;  // [U-502] (the sheet may be a scaled copy)
         return SDL_FRect{float(cx) * fp + 0.5f, float(block * s.dirs + row) * fp + 0.5f, fp - 1.f, fp - 1.f};
     };
+    drawn = {dst.x + dst.w * a.x0, dst.y + dst.h * a.y0, dst.w * (a.x1 - a.x0), dst.h * (a.y1 - a.y0)};  // [U-627]
     SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
     SDL_SetTextureAlphaMod(s.tex, tint.a);
     const SDL_FRect src = frame_rect(f);

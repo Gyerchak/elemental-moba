@@ -195,7 +195,7 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
             for (const CellPt p : {at, mirror(at)})
                 if (p.second == y)
                     if (const SpriteSheet* sh = sprites_.get(std::string(model)))
-                        Sprites::draw(r_, *sh, "idle", 0, 0, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);
+                        Sprites::draw(r_, *sh, "idle", 0, 1, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);  // [U-631] 3/4 view, like the buildings
         for (int team = 0; team < 2; ++team) {  // [U-617] the shops, in their row
             const auto [sx, sy] = shop_point(Team(team));
             if (sy / kCellUnits != y) continue;
@@ -548,7 +548,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         return 50.f;
     };
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    if (anim_mem_.size() > 3'000) anim_mem_.clear();  // old minions / monsters (ids are never reused)
+    if (anim_mem_.size() > 3'000) anim_mem_.clear(), hand_.clear();  // old minions / monsters (ids are never reused)
     if (fx_born_.size() > 2'000) fx_born_.clear();  // [U-399]
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
         if (h.h.is_auto) {
@@ -556,6 +556,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
             if (h.born > am.attacked) ++am.attack_n, am.crit = (h.h.pad & 8) != 0;  // [U-486] a new swing
             am.attacked = std::max(am.attacked, h.born);
         }
+    for (const LocalHit& h : net.hits)  // [U-633] who was just hit → its picture flashes in the colour of the hit
+        if (h.h.amount > 0)
+            if (AnimMem& am = anim_mem_[h.h.dst]; h.born > am.hit)
+                am.hit = h.born, am.hit_col = h.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(h.h.sub))));
     std::vector<std::function<void()>> deferred;  // [U-389]
     std::int32_t iso_range = 0;  // [U-614] I have a skill with an "isolated" condition row: lonely enemies get a mark
     for (int sl = 1; sl < kSkillSlots; ++sl)
@@ -563,6 +567,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
             for (const SkillDef::Cond& c : sd->conds)
                 if (CondIf(c.what) == CondIf::Isolated && !c.negate) iso_range = std::max<std::int32_t>(iso_range, c.value > 0 ? c.value : 400);
     const DrawUnit* me_du = me_unit();
+    pic_box_.clear();  // [U-627]
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
         if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
@@ -729,13 +734,26 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
                 if (has_status(u, StatusKind::Invisible)) tint.a = 110;
                 if (!u.alive) tint = {150, 150, 150, 220};
+                if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
+                    tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
                 float gy = view_.sy_h(du.y, lift);
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
                 Sprites::tilt = air_tilt;
                 if (!set_.fx_animations && u.alive) t = 0, hold = false;  // [U-521] still pictures
-                Sprites::draw(r_, *sheet, an, t, (cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip)), view_.sx(du.x), gy,
+                // [U-631] a building stands still, its front to the south; the classic camera sees it turned a little (3/4: its sides and
+                // roofs show), the turning cameras the side they look at
+                const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
+                const int sdir = building ? (cam3d_.on ? camera_sprite_dir(0, 1) : 1)
+                                          : cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
+                Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy,
                               z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
                 Sprites::tilt = 0;
+                if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
+                if (const SpriteSheet::Anim* ia = sheet->find("idle")) {  // [U-632] its hand: from the sheet (`hand`), else hands of a figure / the top of a building
+                    const float tall = (sheet->ay - ia->y0) * sheet->ortho_m * kUnitsPerMetre / 0.62f * float(u.model_pct) / 100.f;  // (the camera's tilt: 0.62)
+                    const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
+                    hand_[u.id] = {tall * (sheet->hand_up >= 0 ? sheet->hand_up : building ? 0.9f : 0.6f), tall * (sheet->hand_fwd >= 0 ? sheet->hand_fwd : building ? 0.f : 0.2f)};
+                }
                 // [U-260] flames on a burning unit
                 if (u.alive && has_status(u, StatusKind::Burn))
                     for (int k = 0; k < 7; ++k) {
@@ -745,13 +763,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
                         fill_circle(r_, fx2, fy2, (6 - 4 * ph) * z + 1, {255, std::uint8_t(200 - 150 * ph), 40, std::uint8_t(230 * (1 - ph))}, 8);
                     }
             } else {
+                SDL_FRect box{1e9f, 1e9f, -1e9f, -1e9f};  // [U-627] (x0, y0, x1, y1 while growing)
                 for (int i = 0; i < body.n; ++i) {  // the standing body (old placeholder: cylinders)
                     const float bx = view_.sx(float(body.c[i].x)), gy = view_.sy_h(float(body.c[i].y), lift);
                     const float rr = view_.rx(float(body.c[i].r)), top = gy - H * z * view_.hz;
+                    box = {std::min(box.x, bx - rr), std::min(box.y, top - view_.ry(float(body.c[i].r))), std::max(box.w, bx + rr), std::max(box.h, gy + view_.ry(float(body.c[i].r)))};
                     fill_rect(r_, bx - rr, top, rr * 2, gy - top, mixc(fill, {0, 0, 0, 255}, 25));
                     fill_ellipse(r_, bx, gy, rr, view_.ry(float(body.c[i].r)), mixc(fill, {0, 0, 0, 255}, 25), 16);
                     fill_ellipse(r_, bx, top, rr, view_.ry(float(body.c[i].r)), fill, 16);
                 }
+                if (u.alive && body.n > 0) pic_box_[u.id] = {box.x, box.y, box.w - box.x, box.h - box.y};
             }
             if (u.alive) {  // [U-396] status animations (every status that changes the body gets a visible cue)
                 const float sx0 = view_.sx(du.x), gy0 = view_.sy(du.y);
@@ -1106,7 +1127,8 @@ void GameView::draw_companions(NetClient& net, double now_s) {
         sm->second.first += (float(c.x) - sm->second.first) * follow, sm->second.second += (float(c.y) - sm->second.second) * follow;
         const float wx = sm->second.first, wy = sm->second.second;
         const float sx = view_.sx(wx), gy = view_.sy(wy);
-        if (sx < -200 || gy < -200 || sx > view_.sw + 200 || gy > view_.sh + 200) continue;
+        const float edge = 200 + 200 * z;  // [U-630] the biggest companion picture (5 m) at this zoom: it may show while its feet are off the screen
+        if (sx < -edge || gy < -edge || sx > view_.sw + edge || gy > view_.sh + edge) continue;
         const float bob = float(std::sin(now_s * 10)) * 3 * z;
         const CompanionKind k = CompanionKind(std::min<int>(c.kind, int(CompanionKind::Count) - 1));
         if (std::ranges::find(comp_prev_, c.owner) == comp_prev_.end())  // [U-407] its call when it shows up (sounds/companion_<kind>.wav)
@@ -1283,14 +1305,20 @@ void GameView::draw_hits(NetClient& net, double now_s) {
             if (!hp.ok) continue;
             view_.cx = dst->x, view_.cy = dst->y, view_.zoom = hp.s * cam_unit_scale_, view_.sw = hp.x * 2, view_.sh = hp.y * 2;
         }
-        const float dx = view_.sx(dst->x), dy = view_.sy_h(dst->y, 70);
-        if (lh.h.is_auto && src && t < 0.18f) {  // autoattack slash
-            const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
-            // [U-545] a line across the screen only in the developer view; in the game only a melee hit, right next to the target
-            if (set_.dev_mode)  // [U-570] lines only in the developer view: in the game the attack animation shows it
+        float dx = view_.sx(dst->x), dy = view_.sy_h(dst->y, 70);
+        const auto box = pic_box_.find(dst->u.id);  // [U-633] the picture as drawn: the hit lands on it, the numbers rise from its top
+        if (set_.dev_mode) {  // [U-545][U-570] lines and the white dot only in the developer view (its flat circles have no picture)
+            if (lh.h.is_auto && src && t < 0.18f) {
+                const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
                 for (int k = -1; k <= 1; ++k) line(r_, sx2 + float(k), sy2, dx + float(k), dy, {255, 255, 255, 220});
-            fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
+                fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
+            }
+        } else if (lh.h.amount > 0 && box != pic_box_.end()) {  // a burst on the picture, at the hit height, sized to the unit
+            const SDL_FRect& b = box->second;
+            const Rgba ec = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
+            draw_hit_impact(b.x + b.w / 2, b.y + b.h * 0.45f, std::clamp(b.w * (lh.h.is_auto ? 0.35f : 0.5f), 8.f, 160.f), ec, t, lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
         }
+        if (box != pic_box_.end() && !set_.dev_mode) dx = box->second.x + box->second.w / 2, dy = box->second.y + 20;  // (numbers: above the head)
         const bool mine = lh.h.src == net.my_unit, on_me = lh.h.dst == net.my_unit;
         if (!mine && !on_me && dst->u.kind == std::uint8_t(UnitKind::Minion)) continue;  // keep the screen clean
         // big hits are flashier (bigger, bounce) — NOT crits [U-221]
@@ -1521,7 +1549,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
             continue;
         }
         if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
-            if (!ground_pass_) draw_real(f, col, now_s);  // ([U-552] the turning camera draws them standing, later)
+            if (!ground_pass_) draw_real(from_hand(f, 40.f), col, now_s), fx_raise_ = 0;  // ([U-552] the turning camera draws them standing, later) [U-632] from the hand
             if (f.spct > 0 && set_.show_hitboxes_real)
                 outline_shape(r_, view_, s, with_alpha(col, 60), 1.f);
             continue;
@@ -1592,8 +1620,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 fill_circle(r_, bx + rr * 0.3f, by - rr * 0.35f, rr * 0.5f, mixc(stone, {255, 255, 255, 255}, 18), 9);
                 fill_circle(r_, bx - rr * 0.45f, by - rr * 0.5f, rr * 0.22f, mixc(stone, {255, 255, 255, 255}, 40), 6);
             } else {
-                fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), h), std::max(3.f, float(f.radius) * z * 0.7f),
+                const net::NetFx hf = from_hand(f, h);  // [U-632] leaves the hand
+                fill_circle(r_, view_.sx(float(hf.x)), view_.sy_h(float(hf.y), h + fx_raise_), std::max(3.f, float(f.radius) * z * 0.7f),
                             with_alpha(mixc(col, {255, 255, 255, 255}, 25), 230), 14);
+                fx_raise_ = 0;
             }
         }
     }

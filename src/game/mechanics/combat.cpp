@@ -340,20 +340,46 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     on_kill(src, dst);
 }
 
-void World::update_attack(Unit& u) {
-    Unit* t = find(u.order.target);
-    if (!t || !t->alive || !targetable(*t) || (u.team != Team::Neutral && !visible_to(u.team, *t)) ||
-        (t->is_structure() && !vulnerable(*t)) || zone_protects(&u, *t)) {  // ([U-614] a zone: not from outside)
-        u.order = {};
+// [U-628] Following a target. While it can be acted on (`ok`: seen, or sensed for a skill that may), its spot is remembered.
+// A champion keeps following a target that went out of sight: to the spot where it was seen last, for kChaseMemoryMs (it acts on
+// it again as soon as it is seen). Then, or when it is dead / gone, the order ends (end_target_order).
+bool World::follow_target(Unit& u, const Unit* t, bool ok) {
+    if (ok) {
+        u.order.x = t->ux(), u.order.y = t->uy(), u.order.seen_ms = now_ms;
+        return true;
+    }
+    if (t && t->alive && u.kind == UnitKind::Champion && !u.auto_acquired && u.order.seen_ms > 0 && now_ms - u.order.seen_ms < kChaseMemoryMs) {
         u.windup_end_ms = 0;
+        if (dist2(u.ux(), u.uy(), u.order.x, u.order.y) > 48LL * 48) {  // (there: it waits, in case the target shows up again)
+            if (now_ms - u.repath_ms > 300) path_to(u, u.order.x, u.order.y);
+            follow_path(u);
+        }
+        return false;
+    }
+    end_target_order(u);
+    return false;
+}
+
+void World::end_target_order(Unit& u) {
+    u.windup_end_ms = 0;
+    if (u.order.from_amove) {  // [U-628] an attack-move goes on where it was going
+        const Order o = u.order;
+        u.order = {OrderKind::AttackMove, 0, o.mx, o.my, o.mslot};
+        path_to(u, o.mx, o.my);
         return;
     }
+    u.order = {};
+}
+
+void World::update_attack(Unit& u) {
+    Unit* t = find(u.order.target);
+    if (t && t->alive && ((t->is_structure() && !vulnerable(*t)) || zone_protects(&u, *t))) t = nullptr;  // ends at once ([U-614] a zone: not from outside)
+    if (!follow_target(u, t, t && t->alive && targetable(*t) && (u.team == Team::Neutral || visible_to(u.team, *t)))) return;  // [U-628]
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
     // [U-133] edge of my hitbox to the closest edge of the target
     if (u.auto_acquired && edge_gap(u, *t) > u.attack_range) {  // auto-acquired targets are not chased [X-99]
-        u.order = {};
         u.auto_acquired = false;
-        u.windup_end_ms = 0;
+        end_target_order(u);
         return;
     }
     if (edge_gap(u, *t) > u.attack_range) {

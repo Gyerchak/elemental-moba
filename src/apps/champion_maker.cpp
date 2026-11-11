@@ -666,7 +666,7 @@ private:
     bool stroking_ = false;
     void finish_body_drawing(Dir facing, float cx, float cy, int scale_pct);
     void finish_skill_drawing(Dir facing, float cx, float cy);
-    float zooms_[3] = {2.6f, 0.6f, 2.6f};  // each tab keeps its own (a model close, a skill from afar)
+    float zooms_[3] = {0.9f, 0.5f, 0.9f};  // each tab keeps its own (a model close, a skill from afar); [U-629] for champions ×3
     int dir_ = 2;
     double last_t_ = 0;
     std::string anim_key_ = "idle";
@@ -2122,7 +2122,9 @@ void Maker::preview(float x, float y, float w, float h) {
     const Dir aim = show_skill ? dir_of(std::int64_t(aim_x_) - ux, std::int64_t(aim_y_) - uy)
                                : dir_of(std::int64_t(std::lround(std::cos(dir_a) * 1000)), std::int64_t(std::lround(std::sin(dir_a) * 1000)));
     // ---- the model and its hitbox [U-536] two numbers: the hitbox size does not touch the model
-    const int both_pct = std::max(10, 100 + cur_.model_size / 100), hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100);
+    // [U-629] × the champions' base size (its own rule value, else the game's), as in the game (World::kind_size_pct)
+    const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
+    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100), hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100);
     const Shape body = place_body(*cur_.body, ux, uy, aim, 0, hit_pct);
     if (!show_skill && !draw_mode_ && over && pick_done_ == nullptr) {  // [U-531] drag sideways: the model turns
         if (ui.clicked && ui.my > y + 64) turn_mx_ = ui.mx, turn_from_ = dir_, ui.clicked = false;

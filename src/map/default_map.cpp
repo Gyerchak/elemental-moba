@@ -21,7 +21,7 @@ struct P {
 // --- layout constants (cells, Fire-side coordinates) ----------------------
 constexpr double kSeaHalfWidth = 40;     // [U-85] sea band along x = y
 constexpr double kBeach = 5;             // [X-42] sand beach around the sea
-constexpr double kLaneHalfWidth = 11;    // [X-07]
+constexpr double kLaneHalfWidth = 13;    // [X-07] ([U-629] was 11: a ×3 champion beside a ×2 turret had no room)
 constexpr double kLaneEdge = 28;         // top/bot lane distance from map edge
 constexpr P kNorthPole{kLaneEdge, kLaneEdge};  // [U-84] top lane corner
 constexpr double kPoleRadius = 66;
@@ -67,7 +67,7 @@ constexpr Ridge kRidges[] = {
 // [U-611] iceberg walls in the sea ice around the pole (a natural wall of ice, like the rocks; it breaks and grows back)
 struct Berg { P at; double core; };
 constexpr Berg kBergs[] = {{{48, 60}, 3.2}, {{60, 74}, 2.8}, {{68, 76}, 2.2}, {{46, 80}, 2.4}, {{58, 62}, 2.2}};  // (the pole is the canonical half y >= x; the other pole is its point mirror)
-constexpr double kPathHalfWidth = 2.6, kRoadHalfWidth = 3;
+constexpr double kPathHalfWidth = 5, kRoadHalfWidth = 3;  // [U-629] jungle paths were 2.6: ~7 cells open, narrower than a ×3 champion (7–10 cells)
 
 double dist(P a, P b) { return std::hypot(a.x - b.x, a.y - b.y); }
 

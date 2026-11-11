@@ -25,10 +25,12 @@ struct SpriteSheet {
     float ortho_m = 2.6f, ax = 0.5f, ay = 0.8f;
     struct Anim {
         int col = 0, n = 1, fps = 6;
+        float x0 = 0, y0 = 0, x1 = 1, y1 = 1;  // [U-627] where its picture really is in the frame (0…1, every frame and direction)
     };
     std::map<std::string, Anim> anims;
     std::map<std::string, std::string> use;  // [U-486] `use <key> <anim>`: this model plays <anim> for <key>
     int wrap = 0;                            // [U-486] `wrap N`: N frames per block row, blocks stacked (big sheets)
+    float hand_fwd = -1, hand_up = -1;       // [U-632] `hand <forward> <up>`: where its attacks / skills leave, × the model's height (−1: the default)
     float tex_scale = 1;                     // [U-502] the texture is this much smaller than the original sheet
     bool owned = false;                      // … a scaled copy of ours (destroyed on a quality change)
     // the animation for a key: remap → exact → fallback chain (client/anim.hpp); nullptr only for an empty sheet
@@ -56,6 +58,7 @@ public:
     static inline float tilt = 0;       // [U-508] degrees, for the next draw (tumbling in the air)
     static inline bool smooth = false;  // [U-501] blend each frame into the next (much smoother motion, any frame count)
     static inline float pixel = 1.f;    // [U-608] one pixel of the target in drawing units (positions snap to it); 0 = no snapping (the turning camera)
+    static inline SDL_FRect drawn{};    // [U-627] the screen box of the picture the last draw() made (its opaque part): clicks pick by it
 
 private:
     Resources* res_ = nullptr;

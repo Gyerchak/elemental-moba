@@ -4436,3 +4436,7 @@ you took down an enemy champion in the last {} s=w ciągu ostatnich {} s pokona�
 you killed an enemy champion in the last {} s=w ciągu ostatnich {} s zabiłeś wrogiego bohatera
 the target is an ally=celem jest sojusznik
 Dota-like: a bolt; then press the key of ANY skill of the hit champion, its ultimate too, within 3 s: it is yours for 45 s=Jak Dota: pocisk; potem w ciągu 3 s naciśnij klawisz DOWOLNEJ umiejętności trafionego bohatera, także superumiejętności: jest twoja na 45 s
+Champion size %=Rozmiar bohaterów %
+Minion size %=Rozmiar stworów %
+Building size %=Rozmiar budowli %
+Jungle monster size %=Rozmiar potworów z dżungli %

@@ -96,6 +96,10 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     }
 }
 
+// [U-629] how many cells a body may reach past its own for the path search (the clearance map counts up to 7; it was 3: bodies
+// ×3 then took passes they could not fit through)
+constexpr int kMaxBodyCells = 6;
+
 // [U-582] champions walk around the bodies of units they cannot walk through, like around walls (a unit that may pass
 // through units — a ghost dash, no unit collision — does not). Only units near me count: far ones move on before I am there.
 // The unit I walk to (its body holds the goal: an attack, a click on it) is never in the way.
@@ -134,7 +138,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     int gx = std::clamp(tx / kCellUnits, 0, kGridSize - 1), gy = std::clamp(ty / kCellUnits, 0, kGridSize - 1);
     if (clearance_dirty || clearance.empty()) rebuild_collision_maps();
     // [X-94] the body must fit: k = cells the body reaches past its own cell
-    const int k = std::min(3, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
+    const int k = std::min(kMaxBodyCells, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
     // [U-287] a goal the body cannot stand on (trees, a wall, a structure) → the nearest cell where it fits.
     // Without this the search had to explore the whole reachable map before giving up (30–40 ms spikes).
     auto fits = [&](int x, int y) { return Grid::in_bounds(x, y) && clearance[std::size_t(y) * kGridSize + std::size_t(x)] > k; };
@@ -212,7 +216,7 @@ void World::follow_path(Unit& u) {
     // [U-357] look ahead: skip waypoints while the straight line to a later one keeps the whole body clear
     // (clearance ≥ the body's reach) → smooth paths, no zig-zag along walls; at most 6 checks per tick.
     if (!u.flying() && u.path.size() > u.path_i + 1) {
-        const int k = std::min(3, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
+        const int k = std::min(kMaxBodyCells, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
         const int ux_ = u.ux() / kCellUnits, uy_ = u.uy() / kCellUnits;
         // [U-582] … and no body in my way on that line (the path went around it)
         const std::int32_t gx = u.path.back().first * kCellUnits + kCellUnits / 2, gy = u.path.back().second * kCellUnits + kCellUnits / 2;
@@ -487,7 +491,9 @@ void World::step_units() {
                         }
                     }
                 if (best) {
+                    const Order am = u.order;  // [U-628] it follows this target, then goes on with the attack-move
                     u.order = {OrderKind::Attack, best};
+                    u.order.from_amove = true, u.order.mx = am.x, u.order.my = am.y, u.order.mslot = am.slot;
                     update_attack(u);
                 } else {
                     follow_path(u);
@@ -509,16 +515,16 @@ void World::step_units() {
                 }
                 Unit* t = find(u.order.target);
                 const SkillDef* od = u.order.slot < u.skill.size() ? u.skill[u.order.slot] : nullptr;
-                if (!t || !t->alive || !od || !can_target(u, *od, *t)) {  // [U-431] seen, or sensed
-                    u.order = {};
-                    break;
-                }
+                if (!od) t = nullptr;
+                if (!follow_target(u, t, t && t->alive && can_target(u, *od, *t))) break;  // [U-431] seen, or sensed; [U-628] out of sight: its last spot
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
                 if (edge_gap(u, *t) <= r.range) {
                     start_cast(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot});
                     u.order = {};
-                } else {
-                    move_towards(u, t->x, t->y, move_speed_sub(u));
+                } else {  // [U-628] walk round walls and bodies to it (a path, renewed while it moves), not in a straight line into a wall
+                    if (now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
+                    if (u.path_i < u.path.size()) follow_path(u);
+                    else move_towards(u, t->x, t->y, move_speed_sub(u));
                 }
                 break;
             }

@@ -36,6 +36,12 @@ Unit structure(UnitKind k, Team t, CellPt c, int lane, int tier) {
 
 // [X-07][U-144] Turrets, inhibitors, nexus turrets and the Nation Shrine for both teams.
 void World::spawn_structures() {
+    // [U-629] a bigger building does not shoot farther: its range (edge to edge) loses what its body grew, so the reach from its
+    // centre stays as before (680 + 75 for a turret)
+    const auto spawn_unit = [this](Unit u) {
+        if (u.attack_range > 0) u.attack_range = std::max<std::int32_t>(0, u.attack_range - (body_reach(*u.body, size_pct(u)) - body_reach(*u.body, 100)));
+        this->spawn_unit(std::move(u));
+    };
     for (int side = 0; side < 2; ++side) {
         const Team t = side == 0 ? Team::FireNation : Team::EarthNation;
         auto P = [&](CellPt c) { return side == 0 ? c : mirror(c); };

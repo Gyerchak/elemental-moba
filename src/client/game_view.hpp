@@ -229,6 +229,15 @@ private:
     bool my_emotes_loaded_ = false;
     [[nodiscard]] int wheel_count() const { return 6 + int(my_emotes_.size()); }
     std::unordered_map<std::uint32_t, std::uint8_t> emote_seen_;  // [U-414] last emote per unit (its sound once)
+    // [U-632] where a unit's attacks and skills leave its picture (world units: up from the ground, forward along its facing), and
+    // where each flying thing started; fx_raise_ lifts the next drawing (world_pt) while one is drawn
+    struct Hand { float up = 40, fwd = 0; };
+    std::unordered_map<std::uint32_t, Hand> hand_;
+    struct FxStart { float x, y, up, fwd, fx, fy; };
+    std::unordered_map<std::uint32_t, FxStart> fx_start_;
+    float fx_raise_ = 0;
+    net::NetFx from_hand(const net::NetFx& f, float flight_h);  // the copy to draw (moved forward) + fx_raise_ set; flight_h: its usual height
+    std::unordered_map<std::uint32_t, SDL_FRect> pic_box_;  // [U-627] the screen box of each unit's picture as drawn last (any camera): unit_at picks by it
     float ping_x_ = 0, ping_y_ = 0;
     std::vector<std::pair<std::uint32_t, std::int64_t>> pings_seen_;
     std::unordered_map<std::uint32_t, std::uint16_t> cc_max_;
@@ -245,6 +254,8 @@ private:
         bool in_air = false;
         bool crit = false;          // [U-486] the last autoattack was a crit
         std::uint32_t attack_n = 0; // [U-486] swings so far (alternating attack / attack2)
+        double hit = -10;           // [U-633] when it was last hit (its picture flashes)
+        gfx::Rgba hit_col{};        // … in the colour of what hit it
     };
     std::unordered_map<std::uint32_t, AnimMem> anim_mem_;
     std::unordered_map<std::uint32_t, double> fx_born_;
@@ -302,6 +313,7 @@ private:
     void real_shard(float x, float y, float height, float width, float lean_x, float lean_y, gfx::Rgba lit, gfx::Rgba dark, gfx::Rgba edge);
     void draw_real(const net::NetFx& f, gfx::Rgba col, double now_s);
     void draw_drawn(const net::NetFx& f, gfx::Rgba col, double now_s);
+    void draw_hit_impact(float sx, float sy, float size, gfx::Rgba col, float age, std::uint32_t seed);  // [U-633] screen point, size in px
     void draw_twist(const net::NetFx& f, double now_s);
     void draw_storms(double now_s);
     void draw_comet(std::int64_t real_ms, float horizon, double now_s);  // [U-565] the comet in the sky (horizon < 0: the classic view, no sky)                         // [U-562] dark rainy patches over the map's stormy places

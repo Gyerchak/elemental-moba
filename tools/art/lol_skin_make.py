@@ -116,15 +116,18 @@ def main():
         to_png(base / sk["texture"], tex)
         render, uses, legend = plan(mp, sk, base)
         # one frame folder per quality (a test at other numbers keeps the others)
-        frames = work / f"frames_{mp['px']}px_{mp.get('rate', 5)}fps_{mp.get('max_frames', 5)}_{mp.get('extras', '')}"
+        frames = work / f"frames_{mp['px']}px_{mp.get('rate', 5)}fps_{mp.get('max_frames', 5)}_{mp.get('extras', '')}_fit"  # [U-630]
         job = {"skn": str(base / (sk["mesh"] + ".skn")), "skl": str(base / (sk["mesh"] + ".skl")), "texture": str(tex),
                "out": str(frames), "ortho": mp["ortho"], "px": mp["px"], "anchor": mp["anchor"], "height": mp["height"],
-               "max_frames": mp.get("max_frames", 5), "anims": render}
+               "max_frames": mp.get("max_frames", 5), "anims": render, "fit": True}  # [U-630] the frame holds every pose
         (work / "job.json").write_text(json.dumps(job))
         if not (frames / "done").exists():
             print(f"render {skin}: {len(render)} animations", flush=True)
-            subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/lol_skin.py"), "--", str(work / "job.json")],
-                           check=True, stdout=subprocess.DEVNULL)
+            run = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/lol_skin.py"), "--", str(work / "job.json")],
+                                 check=True, stdout=subprocess.PIPE, text=True)
+            for line in run.stdout.splitlines():  # [U-630] how far each animation reaches, the frame chosen
+                if line.startswith(("EXTENT", "FIT")):
+                    print(" ", line, flush=True)
         pack(mp, skin, sk, frames, base, uses, legend)
 
 
@@ -133,7 +136,8 @@ def pack(mp, skin, sk, frames_dir: Path, base: Path, uses, legend):
     # [U-499] the sheet must fit max_sheet × max_sheet (4096: what many laptop GPUs load; the game's renderer allows 16384 here):
     # frames per row and the frame size are chosen so it does (frames are scaled down only when needed)
     total = sum(n for n, _ in frames.values())
-    px = mp["px"]
+    fit = json.loads((frames_dir / "fit.json").read_text()) if (frames_dir / "fit.json").exists() else {}  # [U-630]
+    px, ortho, anchor = fit.get("px", mp["px"]), fit.get("ortho", mp["ortho"]), fit.get("anchor", mp["anchor"])
     while True:
         wrap = max(1, mp.get("max_sheet", 4096) // px)
         if math.ceil(total / wrap) * 8 * px <= mp.get("max_sheet", 4096) or px <= 48:
@@ -162,7 +166,7 @@ def pack(mp, skin, sk, frames_dir: Path, base: Path, uses, legend):
     (model / "sheet.txt").write_text(
         f"# [U-485][U-486] {sk['name']} — converted from a League of Legends mod by tools/art/lol_skin_make.py\n"
         f"# {mp['credit']}\n"
-        f"frame_px {px}\ndirs 8\northo_m {mp['ortho']}\nanchor 0.5 {mp['anchor']}\nwrap {wrap}\n" + "\n".join(lines) + "\n")
+        f"frame_px {px}\ndirs 8\northo_m {ortho}\nanchor 0.5 {anchor}\nwrap {wrap}\n" + "\n".join(lines) + "\n")
     if sk.get("splash"):  # the loading-screen art: splash + a square icon from its top
         to_png(base / sk["splash"], dst / "splash.png")
         subprocess.run(["magick", str(dst / "splash.png"), "-gravity", "north", "-crop", "100%x55%+0+0", "+repage", "-resize", "128x128^",
