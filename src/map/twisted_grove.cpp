@@ -33,7 +33,7 @@ constexpr std::uint32_t hash(int x, int y, std::uint32_t salt) {
     z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
     return std::uint32_t(z ^ (z >> 31));
 }
-constexpr double kLaneHalf = 11, kRoadHalf = 3, kBaseR = 36;
+constexpr double kLaneHalf = 13, kRoadHalf = 3, kBaseR = 36;  // [U-629] lanes were 11 (×3 champions, ×2 turrets)
 // smooth value noise (0 … 1) on a 14-cell lattice → organic groves instead of single trees
 double noise(double x, double y) {
     const double gx = x / 14, gy = y / 14;
@@ -69,8 +69,8 @@ Cell make_cell(int cx, int cy) {
     }
     if (jungle && !lane) {
         // dark groves with paths between them; the centre pit and its ring stay open
-        // paths: the centre cross + a ring around the pit + the jungle edge along the lanes stay open
-        const bool path = std::abs(p.y - 256) < 3 || std::abs(p.x - 256) < 3 || std::abs(pit_d - 40) < 3 || lane_d < kLaneHalf + 4;
+        // paths: the centre cross + a ring around the pit + the jungle edge along the lanes stay open ([U-629] 11 cells wide, were 5)
+        const bool path = std::abs(p.y - 256) < 6 || std::abs(p.x - 256) < 6 || std::abs(pit_d - 40) < 6 || lane_d < kLaneHalf + 4;
         const double n = noise(p.x, p.y);
         // [U-455] the great banyan: its roots ring the pit (trees at 24 … 30 cells) with four openings on the paths
         const bool roots = pit_d >= 24 && pit_d <= 30 && std::abs(p.y - 256) > 5 && std::abs(p.x - 256) > 5;

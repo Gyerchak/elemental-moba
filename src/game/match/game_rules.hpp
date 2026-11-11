@@ -31,7 +31,11 @@
 
 namespace em {
 
-enum class RuleKey : std::uint8_t { CritDamage, SkillCritDamage, VeryDamage, CcCritDamage, EvasionCap, Count };
+enum class RuleKey : std::uint8_t {
+    CritDamage, SkillCritDamage, VeryDamage, CcCritDamage, EvasionCap,
+    SizeChampion, SizeMinion, SizeStructure, SizeMonster,  // [U-629] the base size of a kind of unit: its hitbox and its picture together
+    Count
+};
 struct RuleInfo {
     const char* key;    // the name in the files
     const char* title;  // what the makers show
@@ -43,6 +47,10 @@ inline constexpr RuleInfo kRules[] = {
     {"very_damage", "\"Very\" hits %", 20'000, 10'000, 50'000},
     {"cc_crit_damage", "Critical crowd control %", 15'000, 10'000, 50'000},
     {"evasion_cap", "Highest evasion %", 9'000, 0, 10'000},
+    {"size_champion", "Champion size %", 30'000, 1'000, 60'000},    // [U-629] champions ×3
+    {"size_minion", "Minion size %", 20'000, 1'000, 60'000},        // minions (and summoned units) ×2
+    {"size_structure", "Building size %", 20'000, 1'000, 60'000},   // turrets, inhibitors, the Nation Shrine ×2
+    {"size_monster", "Jungle monster size %", 30'000, 1'000, 60'000},  // jungle monsters and bosses ×3
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;

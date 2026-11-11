@@ -28,6 +28,8 @@ enum class TeamReward : std::uint8_t { None, LionTurtleStack, DragonGold, FaceSt
 
 struct MonsterDef {
     std::string_view name;
+    // [U-629] every monster's picture stands upright (models_hd: made from art), so its hitbox does too: the old four-legged
+    // body with a tail (kBeastBody, 2 × longer than the picture) made clicks and hits land far from what was drawn
     const BodyDef* body = &kHumanoidBody;
     bool boss = false;           // an EPIC monster (objective)
     bool aggressive = false;     // attacks on sight [X-97]
@@ -58,22 +60,22 @@ struct MonsterDef {
 
 inline constexpr std::array kMonsters = {
     MonsterDef{.name = "Wandering Spirit", .spirit = true},
-    MonsterDef{.name = "Spirit Wolf", .body = &kBeastBody, .spirit = true},
+    MonsterDef{.name = "Spirit Wolf", .spirit = true},
     MonsterDef{.name = "Cursed Spirit", .body = &kSlimBody, .aggressive = true, .spirit = true, .hp = 120'000, .attack = 5'000, .defence = 2'500,
                .elemental_defence = 2'500, .move_speed = 31'000, .attack_speed = 60, .attack_range = 380, .range = Range::Ranged,
                .sight = 700, .gold = 85, .xp = 160},
-    MonsterDef{.name = "Angry Beast", .body = &kBeastBody, .aggressive = true, .body_blocks = true, .hp = 220'000, .attack = 6'500,
+    MonsterDef{.name = "Angry Beast", .aggressive = true, .body_blocks = true, .hp = 220'000, .attack = 6'500,
                .defence = 2'500, .elemental_defence = 2'500, .move_speed = 31'000, .attack_speed = 65, .sight = 700, .gold = 110, .xp = 200},
     MonsterDef{.name = "Bandit", .aggressive = true, .hp = 90'000, .attack = 4'000, .defence = 2'500, .elemental_defence = 2'500,
                .move_speed = 31'000, .attack_speed = 75, .sight = 700, .gold = 60, .xp = 110},
     MonsterDef{.name = "Bandit Archer", .aggressive = true, .hp = 80'000, .attack = 4'000, .defence = 2'500, .elemental_defence = 2'500,
                .move_speed = 31'000, .attack_speed = 75, .attack_range = 420, .range = Range::Ranged, .sight = 700, .gold = 60, .xp = 110},
-    MonsterDef{.name = "Face Stealer", .body = &kBeastBody, .boss = true, .body_blocks = true, .hp = 600'000, .attack = 12'000,
+    MonsterDef{.name = "Face Stealer", .boss = true, .body_blocks = true, .hp = 600'000, .attack = 12'000,
                .defence = 6'000, .elemental_defence = 6'000, .move_speed = 32'000, .attack_speed = 60, .attack_range = 60,
                .model_size = 6'000, .sight = 700, .gold = 300, .xp = 600, .patience = 1'400, .give_up_ms = 3'000, .reset_heal_pct = 8,
                .respawn_ms = 300'000, .team_reward = TeamReward::FaceSteal},
     // [U-366] buff camps (Claude ideas)
-    MonsterDef{.name = "Platypus Bear", .body = &kBeastBody, .aggressive = true, .hp = 260'000, .attack = 7'000, .defence = 3'000,
+    MonsterDef{.name = "Platypus Bear", .aggressive = true, .hp = 260'000, .attack = 7'000, .defence = 3'000,
                .elemental_defence = 2'500, .attack_speed = 60, .model_size = 1'500, .sight = 700, .gold = 100, .xp = 220,
                .respawn_ms = 150'000, .buff = JungleBuff::Ember, .buff_ms = 90'000},
     MonsterDef{.name = "Knowledge Seeker", .spirit = true, .hp = 220'000, .attack = 5'000, .defence = 2'500, .elemental_defence = 3'500,
@@ -87,18 +89,18 @@ inline constexpr std::array kMonsters = {
                .hit_slow = 25, .hit_ms = 1'200, .hit_lifesteal = 30, .hit_blind = 35},
     // [U-421][U-455] the epic monster of the Foggy Swamp (the vine-suit creature of the swamp's waterbenders, in the pit
     // under the great banyan tree): team gold + the Wisdom buff for the killer
-    MonsterDef{.name = "Swamp Monster", .body = &kBeastBody, .boss = true, .aggressive = false, .hp = 800'000, .attack = 11'000,
+    MonsterDef{.name = "Swamp Monster", .boss = true, .aggressive = false, .hp = 800'000, .attack = 11'000,
                .defence = 6'000, .elemental_defence = 6'000, .move_speed = 30'000, .attack_speed = 60, .attack_range = 120,
                .model_size = 7'000, .sight = 800, .gold = 200, .xp = 500, .patience = 700, .give_up_ms = 3'000, .reset_heal_pct = 8,
                .respawn_ms = 360'000, .first_spawn_ms = 360'000, .hp_growth_pct = 15, .attack_growth_pct = 10, .buff = JungleBuff::Wisdom,
                .buff_ms = 120'000, .team_reward = TeamReward::DragonGold, .team_value = 300},
     // [U-364] epic monsters (Claude ideas): a stacking team buff and a gold one
-    MonsterDef{.name = "Lion Turtle", .body = &kBeastBody, .boss = true, .hp = 900'000, .attack = 10'000, .defence = 7'000,
+    MonsterDef{.name = "Lion Turtle", .boss = true, .hp = 900'000, .attack = 10'000, .defence = 7'000,
                .elemental_defence = 7'000, .move_speed = 20'000, .attack_speed = 45, .attack_range = 120, .model_size = 9'000,
                .sight = 800, .gold = 200, .xp = 500, .patience = 900, .give_up_ms = 3'000, .reset_heal_pct = 8,
                .respawn_ms = 360'000, .first_spawn_ms = 360'000, .hp_growth_pct = 15, .attack_growth_pct = 10,
                .team_reward = TeamReward::LionTurtleStack, .team_value = 4},
-    MonsterDef{.name = "Sun Dragons", .body = &kBeastBody, .boss = true, .hp = 750'000, .attack = 11'000, .defence = 5'000,
+    MonsterDef{.name = "Sun Dragons", .boss = true, .hp = 750'000, .attack = 11'000, .defence = 5'000,
                .elemental_defence = 6'000, .move_speed = 30'000, .attack_speed = 55, .attack_range = 300, .range = Range::Ranged,
                .model_size = 6'000, .sight = 800, .gold = 150, .xp = 450, .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8,
                .respawn_ms = 420'000, .first_spawn_ms = 600'000, .hp_growth_pct = 12, .attack_growth_pct = 10, .gold_growth = 25,

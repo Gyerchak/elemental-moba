@@ -4107,3 +4107,7 @@ bonus {}=dodatkowy {}
 target's current health=obecnego zdrowia celu
 target's max health=maksymalnego zdrowia celu
 target's missing health=brakującego zdrowia celu
+Champion size %=Rozmiar bohaterów %
+Minion size %=Rozmiar stworów %
+Building size %=Rozmiar budowli %
+Jungle monster size %=Rozmiar potworów z dżungli %

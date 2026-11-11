@@ -110,6 +110,7 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     c.f = view_.sh * 1.05f;
     c.yaw = cam_yaw_;
     const float fx = std::cos(c.yaw), fy = std::sin(c.yaw);
+    const float body_k = mine ? std::max(0.3f, float(mine->u.model_pct) / 100.f) : 1.f;  // [U-629] my picture's size (champions ×3)
     if (set_.camera_mode == 1) {  // from high up, the map turns; it follows me
         const float dist = 1500.f / cam_zoom_;
         c.pitch = 0.92f;
@@ -117,11 +118,11 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
         c.ex = tx - fx * dist * std::cos(c.pitch), c.ey = ty - fy * dist * std::cos(c.pitch), c.eh = dist * std::sin(c.pitch);
     } else if (set_.camera_mode == 2) {  // behind the champion, over the shoulder
         c.pitch = std::clamp(cam_pitch_, -0.2f, 1.1f);
-        const float dist = 340.f / cam_zoom_;
-        c.ex = mx - fx * dist * std::cos(c.pitch) - fy * -46.f, c.ey = my - fy * dist * std::cos(c.pitch) + fx * -46.f, c.eh = 92.f + dist * std::sin(c.pitch);
-    } else {  // first person: from the eyes
+        const float k = body_k, dist = 340.f * k / cam_zoom_;  // [U-629] as far back as the champion is big (×3): it must not fill the screen
+        c.ex = mx - fx * dist * std::cos(c.pitch) - fy * -46.f * k, c.ey = my - fy * dist * std::cos(c.pitch) + fx * -46.f * k, c.eh = 92.f * k + dist * std::sin(c.pitch);
+    } else {  // first person: from the eyes ([U-629] at the height of the model's eyes)
         c.pitch = std::clamp(cam_pitch_, -0.5f, 1.2f);
-        c.ex = mx + fx * 6, c.ey = my + fy * 6, c.eh = 66.f;
+        c.ex = mx + fx * 6 * body_k, c.ey = my + fy * 6 * body_k, c.eh = 66.f * body_k;
     }
     // sprites are rendered for a unit size; here the size comes from the distance
     cam_unit_scale_ = 1.f;
