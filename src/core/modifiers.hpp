@@ -36,6 +36,13 @@ enum class ModKind : std::uint8_t {
     Attached,       // [U-614] dota: attached to an ally
     ExtraLife,      // [U-614] dota: an extra life from a boss
     CcImmune,       // [U-614] smite: no hard crowd control for a moment
+    // [U-614] League section (lol.cpp)
+    Card,           // the cards turn (value = the card shown 1 … 3) / a card waits for the next autoattack (value = 10 + the card)
+    Style,          // style grades (value)
+    Grit,           // stored grit (value = HP)
+    Borrowed,       // a borrowed skill on a key (value = the key)
+    Disguised,      // seen as another champion
+    Saved,          // saved from death: the health drains away
     Count
 };
 

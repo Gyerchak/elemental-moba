@@ -89,6 +89,8 @@ std::uint8_t stat_sections(StatKey k) {
         case StatKey::Spellvamp: case StatKey::OnHitDamage: case StatKey::OnHitMaxHp: case StatKey::AbilityPower: case StatKey::MagicPen:
         case StatKey::MagicPenPct: case StatKey::SkillPower: case StatKey::MagicPower: case StatKey::SelfHeal: case StatKey::HealShieldPower:
         case StatKey::BuffPower: case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit:
+        case StatKey::DamageDealt: case StatKey::PhysicalVamp: case StatKey::MagicVamp: case StatKey::TrueVamp: case StatKey::OnHitSkills:  // [U-614]
+        case StatKey::ChainDamage: case StatKey::DoubleHit:
             return kSecLeague;
         case StatKey::Strength: case StatKey::Agility: case StatKey::Intelligence: case StatKey::ManaRegen: case StatKey::MagicResist:
         case StatKey::BashChance: case StatKey::BashMs: case StatKey::BashDamage: case StatKey::DamageBlock: case StatKey::BlockChance:

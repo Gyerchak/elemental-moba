@@ -211,6 +211,7 @@ constexpr std::int32_t kStealPickMs = 3'000;  // steal 2 / 3: the key pressed wi
 constexpr std::int32_t kMulticastGapMs = 300;
 // the key a stolen skill goes to: steal_to, else T, else Y (a key without its own skill), else the stealing skill's own key
 std::size_t steal_key(const Unit& u, const SkillDef& by, std::size_t own) {
+    if (by.steal_to == 9) return own;  // [U-614] this skill's own key (Sylas-like)
     if (by.steal_to >= 1 && by.steal_to < u.skill.size()) return by.steal_to;
     for (const Slot k : {Slot::T, Slot::Y}) {
         const SkillDef* mine = u.steal_slot == std::uint8_t(k) ? u.steal_keep : u.skill[std::size_t(k)];
@@ -233,7 +234,7 @@ void World::dota_steal(Unit& u, Unit& from, const SkillDef* skill, const SkillDe
     u.skill[k] = skill;
     u.ab[k].rank = std::max<std::uint8_t>(1, u.ab[own].rank);  // the stealer's rank; ready at once, then the key's cooldown rules
     u.ab[k].mc = {}, u.ab[k].charges_used = 0, u.ab[k].cd_end_ms = now_ms;
-    u.steal_slot = std::uint8_t(k), u.steal_until = by.steal_ms > 0 ? now_ms + by.steal_ms : 0;
+    u.steal_slot = std::uint8_t(k), u.steal_until = by.steal_ms > 0 ? now_ms + by.steal_ms : 0, u.steal_once = by.steal_once;
     u.steal_pick_until = 0, u.steal_from = 0;
     add_feed(std::format("{} steals {} from {}", u.name, skill->name, from.name));
     recompute_stats(u);  // (the stolen skill's own passive stats)
@@ -245,7 +246,7 @@ void World::dota_steal_end(Unit& u) {
     if (u.casting && u.cast.slot == k) u.casting = false, u.windup_end_ms = 0;
     if (u.mc_left && u.mc_slot == k) u.mc_left = 0;
     u.skill[k] = u.steal_keep, u.ab[k].rank = u.steal_keep_rank, u.ab[k].mc = {}, u.ab[k].cd_end_ms = u.steal_keep_cd;  // (its own cooldown ran on)
-    u.steal_slot = 0, u.steal_until = 0, u.steal_keep = nullptr;
+    u.steal_slot = 0, u.steal_until = 0, u.steal_once = false, u.steal_keep = nullptr;
     recompute_stats(u);
 }
 
@@ -264,7 +265,7 @@ bool World::dota_steal_key(Unit& u, std::uint8_t slot) {
 
 // ---------------------------------------------------------------- casts: what the stealers remember, multicast, immunity, attaching
 bool World::dota_on_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t x, std::int32_t y, std::uint32_t target) {
-    u.last_cast = &d;
+    if (d.borrow != 3) u.last_cast = &d;  // ([U-614] a mimic is not "my last skill" itself)
     if (d.attach && allows(Mech::Attaching)) {
         AbilityRt& a = u.ab[std::size_t(slot)];
         if (u.attached_to) {  // cast again: off (then its cooldown runs)
@@ -342,6 +343,7 @@ const SkillDef::Cond* World::dota_roll_row(const SkillDef& d) {
 void World::dota_skill_hit(Unit& owner, Unit& o, const SkillDef& d) {
     if (d.steal && o.kind == UnitKind::Champion && owner.kind == UnitKind::Champion && allows(Mech::SkillStealing)) {
         if (d.steal == 1) dota_steal(owner, o, o.last_cast, d);
+        else if (d.steal == 4) dota_steal(owner, o, o.skill[std::size_t(Slot::R)], d);  // [U-614] its ultimate at once
         else owner.steal_from = o.id, owner.steal_def = &d, owner.steal_pick_until = now_ms + kStealPickMs;
     }
     if (d.mana_burn > 0 && o.stats.resource == ResourceKind::Mana && o.res > 0 && allows(Mech::ManaBurn)) {

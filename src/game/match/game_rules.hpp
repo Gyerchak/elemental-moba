@@ -76,6 +76,9 @@ enum class Mech : std::uint8_t {
     // [U-614] Dota-like / Smite-like sections (worker dota: mechanics/dota.cpp, mechanics/smite.cpp)
     SkillStealing, RandomRolls, Multicast, SpellImmunity, Attaching, Auras, ManaBurn, Aegis, Wards,
     CcImmunityWindow, AttackProgression, Relics,
+    // [U-589 … U-614] League section worker (mechanics/lol.cpp)
+    Execution, Devour, Takedowns, Stasis, BorrowedSkills, Disguise, Brittle, Bailout, Berserk, Teleports, Cards, Style, Forging,
+    Portals, Shroud, Stacks, Drain, Seeking, Grit, Avenge, AllyTargets,
     Count
 };
 struct MechInfo {
@@ -93,11 +96,19 @@ inline constexpr MechInfo kMechs[] = {
     {"scepter", "Scepter upgrades", kSecDota}, {"talents", "Talents", kSecDota}, {"invisibility", "Invisibility", kSecDota}, {"glyph", "Glyph", kSecDota},
     {"hex", "Hex", kSecDota}, {"break", "Break", kSecDota}, {"debuff_immunity", "Debuff immunity", kSecDota}, {"dispel", "Dispel", kSecDota},
     {"effect_chances", "Chances of skill effects", kSecMargonem},
-    {"skill_stealing", "Skill stealing", kSecDota}, {"random_rolls", "Random damage and effects", kSecDota}, {"multicast", "Multicast", kSecDota},
+    {"skill_stealing", "Skill stealing", kSecLeague | kSecDota}, {"random_rolls", "Random damage and effects", kSecDota}, {"multicast", "Multicast", kSecDota},
     {"spell_immunity", "Spell immunity", kSecDota}, {"attaching", "Attaching to an ally", kSecLeague | kSecDota}, {"auras", "Auras", kSecDota},
     {"mana_burn", "Mana burn", kSecDota}, {"aegis", "Extra life from a boss", kSecDota}, {"wards", "Wards", kSecDota | kSecSmite},
     {"cc_immunity_window", "Crowd-control immunity after a hard CC", kSecSmite}, {"attack_progression", "Autoattack progression", kSecSmite},
     {"relics", "Relics (active items)", kSecSmite},
+    {"execution", "Execution", kSecLeague}, {"devour", "Devouring a unit", kSecLeague}, {"takedown_effects", "Takedown effects", kSecLeague},
+    {"stasis", "Stasis", kSecLeague}, {"borrowed_skills", "Borrowed skills (forms of the fallen, mimicry, picked-up skills)", kSecLeague},
+    {"disguise", "Disguise", kSecLeague}, {"brittle", "Brittle", kSecLeague}, {"bailout", "Saved from death (bailout)", kSecLeague},
+    {"berserk", "Berserk (attacking own allies)", kSecLeague}, {"team_teleports", "Team teleports and map reveal", kSecLeague},
+    {"cards", "Cycling cards", kSecLeague}, {"style", "Style grades", kSecLeague}, {"forging", "Item forging", kSecLeague},
+    {"portals", "Portals", kSecLeague}, {"shroud", "Shrouds", kSecLeague}, {"permanent_stacks", "Permanent stacks", kSecLeague},
+    {"drain", "Skill drain", kSecLeague}, {"seeking", "Seeking the wounded", kSecLeague}, {"grit", "Grit", kSecLeague},
+    {"avenge", "Avenging allies", kSecLeague}, {"ally_targets", "Skills aimed at allies", kSecLeague},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
@@ -135,6 +146,7 @@ struct Allowed {
         case StatusKind::Hex: return Mech::Hex;
         case StatusKind::Break: return Mech::Break;
         case StatusKind::DebuffImmune: return Mech::DebuffImmunity;
+        case StatusKind::Stasis: return Mech::Stasis;  // [U-589]
         // ([U-614] the status Invisible from skills is core, like Unsensed / Revealed: Mech::Invisibility is the Dota-like
         //  feature around it — its items and their actives)
         default: return Mech::Count;

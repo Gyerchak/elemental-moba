@@ -39,7 +39,7 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis", "None"};
 static_assert(std::size(kStatuses) == std::size_t(StatusKind::Count) + 1);  // every status by name, then "None"
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
@@ -127,7 +127,7 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
         case CondIf::Sky:
             if (std::string r = named(enum_of(kSkyNames, val), "day night full_moon new_moon eclipse comet alignment"); !r.empty()) return r;
             break;
-        case CondIf::UnitIs: {
+        case CondIf::UnitIs: case CondIf::AllyUnit: {  // ([U-614] ally_unit: empty = champions)
             std::istringstream ws(val);
             while (ws >> word) {
                 const int e = enum_of(kUnitCats, word);
@@ -524,6 +524,180 @@ const std::vector<SkillDef>& skill_templates() {
         add("@through_walls_shot", "A long shot whose range goes through walls, rocks and trees", [](SkillDef& s) {  // [U-614]
             s.kind = SkillKind::Bolt, s.range = 1'200, s.width = 70, s.speed = 2'000, s.cd_ms = 9'000, s.pass_walls = 1 | 2 | 4 | 8;
         });
+        // ---- [U-589 … U-614] League section: one standard skill per mechanic; each works only where the League section allows it.
+        // (Ideas from League champions are named in these comments only; the game shows generic names.)
+        auto none = [](SkillDef& s) { s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cc_val = 0; };  // a buff-like cast: no damage, no haste
+        add("@execute_strike", "A wide strike; an enemy champion it leaves under 25 % health is executed", [](SkillDef& s) {  // (Urgot R / Pyke R-like)
+            s.kind = SkillKind::Cone, s.range = 450, s.width = 400, s.cd_ms = 60'000, s.ultimate = true, s.execute_pct = 25;
+        });
+        add("@execute_middle", "A blast: in its middle it executes enemy champions under 15 % health", [](SkillDef& s) {  // (Aurelion Sol E-like)
+            s.kind = SkillKind::Burst, s.range = 800, s.radius = 320, s.delay_ms = 400, s.sweet_pct = 20, s.sweet_zone = SweetZone::Centre, s.sweet_size = 35,
+            s.execute_pct = 15, s.execute_sweet = true, s.arcane = true;
+        });
+        add("@devour", "Takes the unit nearest the point inside you for 3 s: an ally rides safe, an enemy is swallowed (you are slowed); recast spits it out", [&](SkillDef& s) {  // (Tahm Kench R-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.range = 250, s.cd_ms = 100'000, s.ultimate = true, s.devour = 3, s.devour_ms = 3'000, s.vanish_range = 500, s.dmg = 100, s.dmg_rank = 75;
+            s.self_cc = StatusKind::Slow, s.self_cc_ms = 3'000, s.self_cc_val = 30;
+        });
+        add("@takedown_rush", "Passive: a champion takedown resets Q W E and gives +30 move speed for 4 s", [](SkillDef& s) {  // (Katarina / Darius-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.proc = 5, s.cd_reset_slots = 2 | 4 | 8, s.cd_reset_pct = 100;
+            s.stat_changes[0] = {StatKey::MoveSpeed, 3'000, false, 1, 1, 4'000};
+        });
+        add("@bloodlust", "A strike: +40 % damage within 10 s of a champion takedown of yours", [&](SkillDef& s) {  // (Rengar / Kha'Zix-like)
+            s.kind = SkillKind::Cone, s.geo = Geo::Line, s.range = 350, s.width = 130, s.melee = true;
+            s.conds[0] = row(If::Takedown, 10'000, Do::Damage, 40);
+        });
+        add("@stasis", "You become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act", [&](SkillDef& s) {  // (Zhonya-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.cd_ms = 120'000, s.self_cc = StatusKind::Stasis, s.self_cc_ms = 2'500;
+        });
+        add("@frozen_tomb", "You freeze yourself into a statue for 2.5 s while the ground around you slows enemies", [](SkillDef& s) {  // (Lissandra R-like)
+            s.kind = SkillKind::Field, s.sub = SubElement::Ice, s.range = 0, s.radius = 400, s.dmg = 30, s.dmg_rank = 20, s.dur_ms = 2'500, s.tick_ms = 500,
+            s.cc = StatusKind::Slow, s.cc_ms = 600, s.cc_val = 40, s.cd_ms = 100'000, s.ultimate = true, s.self_cc = StatusKind::Stasis, s.self_cc_ms = 2'500;
+        });
+        add("@weaken", "The target deals 40 % less damage and is slowed 30 % for 3 s", [](SkillDef& s) {  // (Exhaust-like)
+            s.kind = SkillKind::Bolt, s.targeted = true, s.range = 650, s.width = 60, s.speed = 2'500, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 120'000,
+            s.cc = StatusKind::Slow, s.cc_ms = 3'000, s.cc_val = 30;
+            s.stat_changes[0] = {StatKey::DamageDealt, -4'000, false, 0, 1, 3'000};
+        });
+        add("@take_form", "Aimed at a fallen enemy champion: you enter its body and take its form and Q W E for 10 s", [&](SkillDef& s) {  // (Viego passive-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.range = 600, s.cd_ms = 5'000, s.borrow = 2, s.borrow_ms = 10'000;
+        });
+        add("@mimic", "Casts the last skill you cast again (not an ultimate)", [](SkillDef& s) {  // (LeBlanc R-like)
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'600, s.cd_ms = 40'000, s.ultimate = true, s.borrow = 3;
+        });
+        add("@disguise", "Enemies see you as the ally champion nearest the point for 8 s (a champion's hit ends it)", [&](SkillDef& s) {  // (Neeko-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.range = 1'500, s.cd_ms = 20'000, s.disguise_ms = 8'000;
+        });
+        add("@spell_shard", "Throws a shard that lies on the ground; picking it up gives you a random special skill (on T or Y) for 12 s", [](SkillDef& s) {  // (Zoe-like)
+            s.kind = SkillKind::Bolt, s.range = 700, s.width = 70, s.speed = 1'400, s.cd_ms = 14'000, s.drop_ms = 8'000, s.drop_pick = 1, s.grant_ms = 12'000;
+        });
+        add("@ally_dash", "A dash to the ally nearest the point (champions)", [&](SkillDef& s) {  // (Lee Sin W-like)
+            s.kind = SkillKind::Dash, s.range = 700, s.width = 80, s.speed = 1'600, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 12'000, s.pass_units = true;
+            s.conds[0] = row(If::AllyUnit, 0, Do::DashTo);
+        });
+        add("@bind_and_throw", "Cast 1 hooks the first enemy toward you; cast 2 within 3 s slams the ground in front of you", [](SkillDef& s) {  // (Renata Q-like, partly)
+            s.kind = SkillKind::Bolt, s.range = 900, s.width = 70, s.speed = 1'500, s.casts = 2, s.recast_ms = 3'000, s.cd_ms = 14'000, s.pull_to = 1, s.pull = 300;
+            s.stages[1].kind = SkillKind::Cone, s.stages[1].range = 300, s.stages[1].width = 300, s.stages[1].dmg_pct = 60;
+        });
+        add("@bailout", "An ally shield for 4 s: the ally does not die then, but rises with full health that drains away over 3 s (a takedown saves it)", [](SkillDef& s) {  // (Renata W-like)
+            s.kind = SkillKind::Shield, s.ally = true, s.range = 800, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.cd_ms = 28'000, s.bailout_ms = 3'000,
+            s.stat_changes[0] = {StatKey::AttackSpeed, 3'000, true, 1, 1, 4'000};
+        });
+        add("@berserk_wave", "A wave: enemies it hits go berserk for 2 s and attack the closest unit, their own allies too", [](SkillDef& s) {  // (Renata R-like)
+            s.kind = SkillKind::Wave, s.range = 1'400, s.width = 400, s.speed = 650, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 120'000, s.ultimate = true,
+            s.cc = StatusKind::Frenzy, s.cc_ms = 2'000, s.cc_val = 4, s.arcane = true;
+        });
+        add("@frost_stacks", "Passive: every 4th autoattack on the same enemy within 6 s freezes it for 1 s and makes it brittle (your next hit: +10 % of its max health)", [](SkillDef& s) {  // (Sejuani-like)
+            s.kind = SkillKind::Passive, s.sub = SubElement::Ice, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.proc = 1, s.proc_every = 4, s.proc_same_target = true,
+            s.proc_window_ms = 6'000, s.proc_cc = StatusKind::Frozen, s.proc_cc_ms = 1'000, s.brittle_pct = 10;
+        });
+        add("@style", "Passive: every hit with another key than the last raises your style (up to 6 grades, 4 s each): +2 % move speed per grade", [](SkillDef& s) {  // (Samira-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.style_max = 6, s.style_ms = 4'000, s.style_pct = 2;
+        });
+        add("@style_finale", "Only at the full style: 2 s of slashes all around you", [](SkillDef& s) {  // (Samira R-like)
+            s.kind = SkillKind::Field, s.range = 0, s.radius = 600, s.dmg = 30, s.dmg_rank = 20, s.ad = 50, s.dur_ms = 2'000, s.tick_ms = 250, s.follow = true,
+            s.cd_ms = 5'000, s.ultimate = true, s.style_need = true;
+        });
+        add("@team_teleport", "After 2 s you and your allies around you appear at the point (up to 3 000 away)", [&](SkillDef& s) {  // (Ryze R-like)
+            none(s);
+            s.kind = SkillKind::Blink, s.teleport = true, s.range = 3'000, s.cast_ms = 2'000, s.cd_ms = 150'000, s.ultimate = true, s.team_radius = 450;
+        });
+        add("@global_gate", "Reveals every enemy champion for 6 s; after 1.5 s you appear at the point (anywhere close to 5 500)", [&](SkillDef& s) {  // (Twisted Fate R-like)
+            none(s);
+            s.kind = SkillKind::Blink, s.teleport = true, s.range = 5'500, s.cast_ms = 1'500, s.cd_ms = 150'000, s.ultimate = true, s.reveal_all_ms = 6'000;
+        });
+        add("@cards", "The cards turn; recast to pick one; your next autoattack plays it: 1 cost back, 2 hits all around and slows, 3 stuns", [&](SkillDef& s) {  // (Twisted Fate W-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.dmg = 60, s.dmg_rank = 30, s.ep = 60, s.cd_ms = 8'000, s.cost = 40, s.cycle_ms = 500, s.radius = 200, s.cc = StatusKind::Stun, s.cc_ms = 1'200,
+            s.cc2 = StatusKind::Slow, s.cc2_ms = 1'500, s.arcane = true;
+            s.stages[0].dmg_pct = 100, s.stages[1].dmg_pct = 80, s.stages[2].dmg_pct = 70;
+        });
+        add("@forge", "Forges one item of yours and of each ally within 1 000 into its masterwork", [&](SkillDef& s) {  // (Ornn passive-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.radius = 1'000, s.cd_ms = 240'000, s.ultimate = true, s.forge = true;
+        });
+        add("@forge_anywhere", "Passive: you buy items anywhere after 3 s without taking damage", [](SkillDef& s) {  // (Ornn passive-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.forge_anywhere = true;
+        });
+        add("@portal", "A portal for 10 s from where you stand to the point: champions walking into it come out at its end", [&](SkillDef& s) {  // (Bard E-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.range = 900, s.radius = 90, s.dur_ms = 10'000, s.cd_ms = 22'000, s.portal = true;
+        });
+        add("@shroud", "A cloud for 5 s: your team inside is invisible", [](SkillDef& s) {  // (Akali W-like)
+            s.kind = SkillKind::Field, s.range = 0, s.radius = 350, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.dur_ms = 5'000, s.tick_ms = 5'000, s.cd_ms = 20'000, s.shroud = true;
+        });
+        add("@blood_pool", "For 2 s nobody can target you; a pool around you hurts enemies and heals you 30 % of it", [](SkillDef& s) {  // (Vladimir W-like)
+            s.kind = SkillKind::Field, s.sub = SubElement::Blood, s.range = 0, s.radius = 300, s.dmg = 20, s.dmg_rank = 10, s.ad = 0, s.ep = 15, s.dur_ms = 2'000,
+            s.tick_ms = 500, s.follow = true, s.cd_ms = 22'000, s.untargetable_ms = 2'000, s.drain_pct = 30, s.cc = StatusKind::Slow, s.cc_ms = 600, s.cc_val = 40;
+        });
+        add("@transfusion", "Drains the target: you heal 60 % of the damage", [](SkillDef& s) {  // (Vladimir Q-like)
+            s.kind = SkillKind::Bolt, s.sub = SubElement::Blood, s.targeted = true, s.range = 600, s.width = 50, s.speed = 2'000, s.cd_ms = 8'000, s.drain_pct = 60;
+        });
+        add("@demon_form", "8 s: you drain the enemies around you every half second and heal 50 % of it", [](SkillDef& s) {  // (Swain R-like)
+            s.kind = SkillKind::Field, s.range = 0, s.radius = 650, s.dmg = 20, s.dmg_rank = 15, s.ad = 0, s.ep = 15, s.dur_ms = 8'000, s.tick_ms = 500, s.follow = true,
+            s.cd_ms = 120'000, s.ultimate = true, s.drain_pct = 50, s.arcane = true;
+        });
+        add("@rewind_heal", "You go back to where you were 4 s ago, hit everything there and heal 40 % of the damage you took since", [](SkillDef& s) {  // (Ekko R-like)
+            s.kind = SkillKind::Burst, s.range = 0, s.radius = 380, s.delay_ms = 100, s.dmg = 150, s.dmg_rank = 100, s.cd_ms = 110'000, s.ultimate = true,
+            s.path_use = 2, s.path_ms = 4'000, s.heal_taken_pct = 40, s.arcane = true;
+        });
+        add("@tactical_sweep", "A sweep: its outer edge hits 40 % harder, slows and heals you 40 % of its damage", [](SkillDef& s) {  // (Camille W-like)
+            s.kind = SkillKind::Cone, s.range = 600, s.width = 450, s.cd_ms = 14'000, s.sweet_pct = 40, s.sweet_zone = SweetZone::Edge, s.cc = StatusKind::Slow,
+            s.cc_ms = 2'000, s.cc_val = 50, s.cc_sweet_only = true, s.drain_pct = 40;
+        });
+        add("@feast", "Bites the target for true damage; a kill by it gives +80 health and +3 % size for good", [](SkillDef& s) {  // (Cho'Gath R-like)
+            s.kind = SkillKind::Bolt, s.targeted = true, s.range = 200, s.width = 60, s.speed = 3'000, s.dmg = 300, s.dmg_rank = 175, s.dmg_type = 1, s.cd_ms = 80'000,
+            s.ultimate = true, s.stack_key = StatKey::Health, s.stack_value = 8'000, s.stack_size = 300;
+        });
+        add("@takedown_stacks", "Passive: every champion takedown gives +3 % attack speed for good", [](SkillDef& s) {  // (Bel'Veth-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.proc = 5, s.stack_key = StatKey::AttackSpeed, s.stack_value = 300;
+        });
+        add("@soul_harvest", "Passive: every kill of yours gives +1 attack for good", [](SkillDef& s) {  // (Senna / Nasus-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.stack_key = StatKey::Attack, s.stack_value = 100;
+        });
+        add("@grit", "Passive: half of the damage you take is stored as grit (up to a quarter of your max health, lost 4 s after the last hit)", [](SkillDef& s) {  // (Sett-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.grit_pct = 50;
+        });
+        add("@grit_blast", "Turns your grit into a shield and blasts a cone in front of you", [](SkillDef& s) {  // (Sett W-like)
+            s.kind = SkillKind::Cone, s.range = 700, s.width = 450, s.delay_ms = 0, s.dmg_type = 1, s.cd_ms = 16'000, s.grit_use = 100;
+        });
+        add("@risen_again", "Passive: when you die you rise at once with full health that drains away over 8 s (a takedown keeps you up; once every 4 minutes)", [](SkillDef& s) {  // (Sion-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 240'000, s.bailout_ms = 8'000;
+        });
+        add("@avenge", "Passive: killing the champion that killed an ally (in the last 60 s) brings that ally back at once", [](SkillDef& s) {  // (Akshan-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.avenge = true;
+        });
+        add("@hunt", "Passive: enemy champions under 50 % health are sensed by you, and you run 25 % faster toward them", [](SkillDef& s) {  // (Warwick-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.seek_pct = 50, s.seek_who = 1, s.seek_haste = 25;
+        });
+        add("@mercy", "Passive: you run 30 % faster toward ally champions under 40 % health", [](SkillDef& s) {  // (Soraka-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.seek_pct = 40, s.seek_who = 2, s.seek_haste = 30;
+        });
+        add("@blob_strike", "A punch that drops a blob where it ends: picking it up heals you 4 % of your max health", [](SkillDef& s) {  // (Zac-like)
+            s.kind = SkillKind::Bolt, s.range = 800, s.width = 90, s.speed = 1'600, s.cd_ms = 9'000, s.drop_ms = 6'000, s.drop_pick = 1, s.drop_heal_pct = 4;
+        });
+        add("@fourth_spell", "Passive: every 4th skill hit stuns the enemy it hits for 1.2 s", [](SkillDef& s) {  // (Annie-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.proc = 2, s.proc_every = 4, s.proc_counts = 2, s.proc_cc = StatusKind::Stun, s.proc_cc_ms = 1'200;
+        });
+        add("@guardian_leap", "After 3 s you appear beside the ally champion nearest the point, anywhere on the map", [&](SkillDef& s) {  // (Shen R / Galio R-like)
+            none(s);
+            s.kind = SkillKind::Blink, s.teleport = true, s.range = 9'000, s.cast_ms = 3'000, s.cd_ms = 160'000, s.ultimate = true;
+            s.conds[0] = row(If::AllyUnit, 0, Do::DashTo);
+        });
+        add("@cage", "A ring of stone walls at the point for 2.5 s: nobody walks in or out", [](SkillDef& s) {  // (Veigar E-like)
+            s.kind = SkillKind::Wall, s.sub = SubElement::Earth, s.range = 900, s.radius = 330, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.dur_ms = 2'500, s.cd_ms = 18'000;
+        });
+        add("@sand_soldier", "Calls a soldier at the point for 9 s: it fights beside you", [](SkillDef& s) {  // (Azir-like; also Illaoi tentacles, Maokai saplings)
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cc_val = 0, s.range = 700, s.cd_ms = 10'000, s.summon = 1, s.summon_ms = 9'000,
+            s.summon_pct = 50;
+        });
+        add("@ambush", "Invisible for 4 s and faster; your next autoattack after it hits 50 % harder", [](SkillDef& s) {  // (Twitch Q-like)
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.cc_val = 20, s.cd_ms = 16'000,
+            s.self_cc = StatusKind::Invisible, s.self_cc_ms = 4'000, s.empower_hits = 1, s.empower_pct = 50, s.empower_ms = 6'000;
+        });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
             s.cc_val = 30, s.needs = kNeedMud;
@@ -537,9 +711,11 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Bolt, s.range = 800, s.width = 70, s.speed = 2'000, s.dmg = 40, s.dmg_rank = 20, s.cd_ms = 24'000, s.arcane = true,
             s.steal = 2, s.steal_ms = 45'000;
         });
-        add("@steal_ultimate", "A bolt; then press the key of any skill of the hit champion, its ultimate too, within 3 s: you keep it until your next steal", [](SkillDef& s) {
-            s.kind = SkillKind::Bolt, s.range = 900, s.width = 80, s.speed = 1'800, s.dmg = 60, s.dmg_rank = 40, s.cd_ms = 60'000, s.ultimate = true,
-            s.arcane = true, s.steal = 3;
+        // [U-614] one skill for both sections (League's @ultimate_thief is a second name of it, see find_skill); steal 3 (pick any
+        // key, ultimates too) stays a .champ / maker choice
+        add("@steal_ultimate", "Chains an enemy champion: you get its ultimate on this key for 60 s (one cast)", [](SkillDef& s) {  // (Sylas R-like)
+            s.kind = SkillKind::Bolt, s.targeted = true, s.range = 950, s.width = 60, s.speed = 2'000, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 80'000,
+            s.ultimate = true, s.arcane = true, s.steal = 4, s.steal_to = 9, s.steal_once = true, s.steal_ms = 60'000;
         });
         add("@chaos_bolt", "Dota-like: a bolt whose damage rolls 50 … 200 %; a weak roll stuns longer (1 … 4 s)", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.range = 750, s.width = 80, s.speed = 1'400, s.dmg = 100, s.dmg_rank = 50, s.cc = StatusKind::Stun, s.cc_ms = 2'000,
@@ -602,6 +778,7 @@ const std::vector<SkillDef>& skill_templates() {
 
 const SkillDef* find_skill(std::string_view name) {
     if (name.starts_with("@")) {  // [U-462] a standard skill
+        if (name == "@ultimate_thief") name = "@steal_ultimate";  // [U-614] the League name of the same skill
         for (const SkillDef& s : skill_templates())
             if (s.name == name) return &s;
         return nullptr;
@@ -640,6 +817,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
     // {not Isolated / Alone → Cc None}
     struct OldIso { SkillDef* sk; std::int32_t mode = 0, pct = 0, range = 0, cc = 0; };
     std::vector<OldIso> old_iso;
+    std::vector<SkillDef*> old_borrow;  // [U-614] borrow = 1 (an enemy's ultimate for one cast) is steal 4 now
     int n = 0;
     while (std::getline(in, line)) {
         ++n;
@@ -1319,9 +1497,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "revive_ms") ok = num(sk.revive_ms, 0, 30'000);
             else if (f == "revive_hp_pct") ok = num(sk.revive_hp_pct, 1, 100);
             // [U-614] Dota-like / Smite-like sections (worker dota)
-            else if (f == "steal") ok = num(sk.steal, 0, 3);
-            else if (f == "steal_to") ok = num(sk.steal_to, 0, 8);
+            else if (f == "steal") ok = num(sk.steal, 0, 4);
+            else if (f == "steal_to") ok = num(sk.steal_to, 0, 9);
             else if (f == "steal_ms") ok = num(sk.steal_ms, 0, 600'000);
+            else if (f == "steal_once") ok = num(sk.steal_once, 0, 1);  // [U-614]
             else if (f == "roll_lo") ok = num(sk.roll_lo, 0, 1'000);
             else if (f == "roll_hi") ok = num(sk.roll_hi, 0, 1'000);
             else if (f == "roll_cc") ok = num(sk.roll_cc, 0, 2);
@@ -1337,6 +1516,51 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "mana_burn") ok = num(sk.mana_burn, 0, 5'000);
             else if (f == "mana_burn_pct") ok = num(sk.mana_burn_pct, 0, 1'000);
             else if (f == "ward") { std::int32_t b = 0; ok = num(b, 0, 1); sk.ward = b != 0; }
+            // [U-589 … U-614] League section worker
+            else if (f == "execute_pct") ok = num(sk.execute_pct, 0, 100);
+            else if (f == "execute_sweet") ok = num(sk.execute_sweet, 0, 1);
+            else if (f == "devour") ok = num(sk.devour, 0, 3);
+            else if (f == "devour_ms") ok = num(sk.devour_ms, 0, 15'000);
+            else if (f == "brittle_pct") ok = num(sk.brittle_pct, 0, 100);
+            else if (f == "borrow") ok = num(sk.borrow, 0, 3), old_borrow.push_back(&sk);  // ([U-614] 1 = skill stealing: after the last line)
+            else if (f == "borrow_ms") ok = num(sk.borrow_ms, 0, 180'000);
+            else if (f == "disguise_ms") ok = num(sk.disguise_ms, 0, 120'000);
+            else if (f == "grant_ms") ok = num(sk.grant_ms, 0, 180'000);
+            else if (f == "bailout_ms") ok = num(sk.bailout_ms, 0, 15'000);
+            else if (f == "team_radius") ok = num(sk.team_radius, 0, 3'000);
+            else if (f == "reveal_all_ms") ok = num(sk.reveal_all_ms, 0, 30'000);
+            else if (f == "cycle_ms") ok = num(sk.cycle_ms, 0, 5'000);
+            else if (f == "style_max") ok = num(sk.style_max, 0, 10);
+            else if (f == "style_ms") ok = num(sk.style_ms, 0, 30'000);
+            else if (f == "style_pct") ok = num(sk.style_pct, 0, 100);
+            else if (f == "style_need") ok = num(sk.style_need, 0, 1);
+            else if (f == "forge") ok = num(sk.forge, 0, 1);
+            else if (f == "forge_anywhere") ok = num(sk.forge_anywhere, 0, 1);
+            else if (f == "portal") ok = num(sk.portal, 0, 1);
+            else if (f == "shroud") ok = num(sk.shroud, 0, 1);
+            else if (f == "stack") {  // w.stack = health 50 (a permanent + of a stat for each kill)
+                std::istringstream ws{std::string(v)};
+                std::string stat, val;
+                if (!(ws >> stat >> val)) return std::format("line {}: write stat value", n);
+                sk.stack_key = StatKey::Count;
+                for (int i = 0; i < int(StatKey::Count); ++i)
+                    if (stat == kStatKeyNames[i]) sk.stack_key = StatKey(i);
+                if (sk.stack_key == StatKey::Count && stat != "none") return std::format("line {}: unknown stat '{}'", n, stat);
+                const std::optional<NumExpr> e = parse_num_expr(val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                sk.stack_value = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));
+            }
+            else if (f == "stack_size") ok = num(sk.stack_size, 0, 2'000);
+            else if (f == "drain_pct") ok = num(sk.drain_pct, 0, 500);
+            else if (f == "heal_taken_pct") ok = num(sk.heal_taken_pct, 0, 500);
+            else if (f == "untargetable_ms") ok = num(sk.untargetable_ms, 0, 10'000);
+            else if (f == "seek_pct") ok = num(sk.seek_pct, 0, 100);
+            else if (f == "seek_haste") ok = num(sk.seek_haste, 0, 300);
+            else if (f == "seek_who") ok = num(sk.seek_who, 0, 2);
+            else if (f == "grit_pct") ok = num(sk.grit_pct, 0, 100);
+            else if (f == "grit_use") ok = num(sk.grit_use, 0, 500);
+            else if (f == "avenge") ok = num(sk.avenge, 0, 1);
+            else if (f == "drop_heal_pct") ok = num(sk.drop_heal_pct, 0, 100);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
@@ -1390,7 +1614,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "charge_ms") ok = num(sk.charge_ms, 0, 600'000);
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, 4);
+            else if (f == "proc") ok = num(sk.proc, 0, 6);  // ([U-594] 5 / 6: takedowns, kills)
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
             else if (f == "proc_dmg") ok = num(sk.proc_dmg, 0, 100'000);
             else if (f == "proc_pct_max_hp") ok = num(sk.proc_pct_max_hp, 0, 10'000);
@@ -1445,6 +1669,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         if (free == sk.conds.end()) return std::format("{}: no free condition row for mark_dash / cd_reset_mark (4 at most)", sk.name);
         *free = row;
     }
+    for (SkillDef* sk : old_borrow)  // [U-614] borrow 1 → its ultimate, on this key, one cast, borrow_ms (0: 60 s)
+        if (sk->borrow == 1)
+            sk->steal = 4, sk->steal_to = 9, sk->steal_once = true, sk->steal_ms = sk->borrow_ms > 0 ? sk->borrow_ms : 60'000, sk->borrow = 0, sk->borrow_ms = 0;
     for (const OldIso& o : old_iso) {  // [U-614] isolated 1: no unit of its team within the range (0 = 450); 2: the skill hits only it
         if (o.mode == 0) continue;
         const std::uint8_t what = std::uint8_t(o.mode == 1 ? CondIf::Isolated : CondIf::Alone);
@@ -1512,7 +1739,7 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
         case CondIf::Role: case CondIf::AllyRole: val = std::string(kRoles[std::size_t(std::clamp(c.value, 0, 5))]); break;
         case CondIf::Group: val = std::string(kChampGroupNames[std::size_t(std::clamp(c.value, 0, 15))]); break;
         case CondIf::Sky: val = std::string(kSkyNames[std::size_t(std::clamp(c.value, 0, int(SkyIs::Count) - 1))]); break;
-        case CondIf::UnitIs:
+        case CondIf::UnitIs: case CondIf::AllyUnit:
             for (std::size_t i = 0; i < std::size(kUnitCats); ++i)
                 if ((c.value >> i) & 1) val += (val.empty() ? "" : " ") + std::string(kUnitCats[i]);
             break;

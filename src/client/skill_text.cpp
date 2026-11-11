@@ -91,6 +91,18 @@ std::string cond_line(const SkillDef::Cond& c) {
             if (!allows(Mech::RandomRolls)) return {};
             when = trf("the random roll picks it (weight {})", std::max(1, v));
             break;
+        case CondIf::Takedown:  // [U-594] League section
+            if (!allows(Mech::Takedowns)) return {};
+            when = trf("you took down an enemy champion in the last {} s", (v > 0 ? v : 10'000) / 1'000);
+            break;
+        case CondIf::Kill:
+            if (!allows(Mech::Takedowns)) return {};
+            when = trf("you killed an enemy champion in the last {} s", (v > 0 ? v : 10'000) / 1'000);
+            break;
+        case CondIf::AllyUnit:  // [U-614] League section
+            if (!allows(Mech::AllyTargets)) return {};
+            when = tr("the target is an ally");
+            break;
         default: return {};
     }
     const int a = c.amount;

@@ -79,9 +79,11 @@ void World::level_up(Unit& u, Slot s) {
 }
 
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
-              kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics));  // [U-614]
+              kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
+              kItemMechStasis == std::uint8_t(Mech::Stasis));  // [U-614]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
+    if (d.masterwork && !allows(Mech::Forging)) return false;  // [U-614] only forged (stasis items: ItemDef::mech)
     if (d.active != ItemActive::None || d.scepter || d.true_sight) return true;
     Stats z;
     add_item(z, d);
@@ -110,10 +112,11 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
 
 void World::buy(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
-    const bool by_courier = !in_shop(u) && u.alive && feature(kFeatCourier);  // [U-478]
-    if (!in_shop(u) && u.alive && !by_courier) return refuse(u, "stand inside the shop ring at your shop");  // [X-100][U-617]
+    const bool by_courier = !in_shop(u) && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
+    if (!in_shop(u) && u.alive && !by_courier && !lol_forge_here(u)) return refuse(u, "stand inside the shop ring at your shop");  // [X-100][U-617]
     const ItemDef& d = kItems[std::size_t(item)];
     if (!item_available(d, cfg.features, cfg.ruleset)) return refuse(u, "this item is switched off in this match / version");  // [U-416][U-478]
+    if (d.masterwork) return refuse(u, "a masterwork is only forged, never sold");  // [U-614]
     // [U-261] parts I carry are used up; I pay only the rest
     const BuyPlan plan = plan_buy(u.items, item);
     if (u.gold < plan.price) return refuse(u, "not enough gold");
@@ -247,6 +250,11 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
         case ItemActive::Sprint:  // +40 % move speed for 5 s
             if (!allows(Mech::Relics)) return;
             u.st.add(StatusKind::Haste, now_ms + 5'000, lol_buff(&u, 40), u.id);
+            break;
+        case ItemActive::Stasis:  // [U-589] a golden statue for 2.5 s (League section)
+            if (!allows(Mech::Stasis)) return;
+            apply_cc(u.stats, u.id, u, StatusKind::Stasis, 2'500, 0);
+            ++u.item_impact[std::size_t(slot)];  // [U-209] times used
             break;
         case ItemActive::None: return;
     }

@@ -507,7 +507,7 @@ AnimSlot GameView::anim_of(const net::NetUnit& u) const {
     auto has = [&](StatusKind k) { return has_status(u, k); };
     if (!u.alive) return AnimSlot::Death;
     if (u.emote != 255) return AnimSlot::Emote;
-    if (has(StatusKind::Frozen)) return AnimSlot::Frozen;
+    if (has(StatusKind::Frozen) || has(StatusKind::Stasis)) return AnimSlot::Frozen;  // ([U-589] stasis: held still the same way)
     if (has(StatusKind::Sleep)) return AnimSlot::Asleep;      // [U-524]
     if (has(StatusKind::Fear) || has(StatusKind::Terrify)) return AnimSlot::Feared;
     if (has(StatusKind::Charm)) return AnimSlot::Charmed;
@@ -618,7 +618,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const Dir face{u.fx, u.fy};
         const Shape body = place_body(body_by_index(u.body), std::int32_t(du.x), std::int32_t(du.y), face, u.walk, u.size_pct);
         Rgba tc = u.alive ? team_colour(u.team) : Rgba{60, 60, 60, 200};
-        if (anim == AnimSlot::Frozen) tc = mixc(tc, {200, 240, 255, 255}, 65);
+        const bool statue = has_status(u, StatusKind::Stasis);  // [U-589] a golden statue
+        if (anim == AnimSlot::Frozen) tc = statue ? mixc(tc, {255, 205, 70, 255}, 80) : mixc(tc, {200, 240, 255, 255}, 65);
         const Rgba fill = kind == UnitKind::Champion && u.champ >= 0 ? mixc(tc, hex(champions()[std::size_t(u.champ)].colour), 45) : tc;
         float H = height_of(u) * float(u.model_pct) / 100.f;  // [U-536]
         float lift = anim == AnimSlot::FlySelf ? 60.f : 0.f;
@@ -718,7 +719,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (has_status(u, StatusKind::Wet) || has_status(u, StatusKind::Slow)) tint = mixc(tint, {170, 200, 255, 255}, 35);
                 if (anim == AnimSlot::Burning || has_status(u, StatusKind::Burn))
                     tint = mixc(tint, {255, 110, 40, 255}, int(35 + 20 * std::sin(now_s * 14)));
-                if (anim == AnimSlot::Frozen) tint = mixc(tint, {150, 215, 255, 255}, 70);
+                if (anim == AnimSlot::Frozen) tint = statue ? mixc(tint, {255, 196, 60, 255}, 88) : mixc(tint, {150, 215, 255, 255}, 70);  // ([U-589] gold)
                 // [U-508] statuses that had no look at all: fear = dark purple, hex / polymorph = small + coloured, invisible = see-through (only allies get it)
                 const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
                 if (has_status(u, StatusKind::Fear) || has_status(u, StatusKind::Terrify)) tint = mixc(tint, {120, 60, 170, 255}, 55);
@@ -911,8 +912,14 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             fill_circle(r_, hx_s + std::cos(a) * 16 * z, hy_s - 14 * z + std::sin(a) * 4 * z, 3 * z + 1, {255, 240, 90, 255}, 6);
                         }
                         break;
-                    case AnimSlot::Frozen:  // ice block
-                        fill_rect(r_, hx_s - 24 * z, hy_s - 10 * z, 48 * z, H * z * view_.hz + 20 * z, {190, 235, 255, 110});
+                    case AnimSlot::Frozen:  // ice block ([U-589] stasis: a gold sheen with a slow glint running up the statue)
+                        if (statue) {
+                            fill_rect(r_, hx_s - 22 * z, hy_s - 10 * z, 44 * z, H * z * view_.hz + 20 * z, {255, 205, 80, 70});
+                            const float glint = float(std::fmod(now_s * 0.8, 1.0));
+                            fill_rect(r_, hx_s - 22 * z, hy_s - 10 * z + (H * z * view_.hz + 20 * z) * (1.f - glint), 44 * z, 4 * z + 1, {255, 245, 190, 160});
+                        } else {
+                            fill_rect(r_, hx_s - 24 * z, hy_s - 10 * z, 48 * z, H * z * view_.hz + 20 * z, {190, 235, 255, 110});
+                        }
                         break;
                     case AnimSlot::Blinded:  // hands over the eyes
                         fill_rect(r_, hx_s - 12 * z, hy_s - 3 * z, 24 * z, 5 * z, {40, 40, 40, 230});

@@ -254,10 +254,8 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (it == net.roster.end()) return nullptr;
     const RosterEntry& e = it->second;
     const ChampionDef& d = champions()[std::size_t(std::clamp<int>(e.champ, 0, int(champions().size()) - 1))];
-    if (net.have_snapshot)  // [U-614] Dota-like: a stolen skill sits on this key
-        for (int i = 0; i < net.cur.me.nstatus && i < int(std::size(net.cur.me.status)); ++i)
-            if (const auto& st = net.cur.me.status[i]; st.kind == kModWireBase + std::uint8_t(ModKind::StolenSkill) && (st.value & 15) == slot)
-                if (const SkillDef* s = skill_by_ref(st.value >> 4)) return s;
+    if (slot >= 0 && slot < kSkillSlots && net.cur.me.lent[slot] > 0)  // [U-614] a borrowed or stolen skill on this key
+        if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) return s;
     // [U-296] awakened at the planetary alignment: Q W E R are the new bender's set
     if (slot >= 1 && slot <= 4)
         for (const LocalAnnounce& la : net.announces)

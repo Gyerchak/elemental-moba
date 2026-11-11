@@ -15,10 +15,15 @@ struct ComboOnKey {
     Unit& u;
     std::size_t s;
     const SkillDef* keep;
-    ComboOnKey(Unit& un, std::uint8_t slot, const SkillDef* combo) : u(un), s(std::min<std::size_t>(slot, un.skill.size() - 1)), keep(un.skill[s]) {
-        if (combo) u.skill[s] = combo;
+    const SkillDef* put;
+    ComboOnKey(Unit& un, std::uint8_t slot, const SkillDef* combo)
+        : u(un), s(std::min<std::size_t>(slot, un.skill.size() - 1)), keep(un.skill[s]), put(combo ? combo : keep) {
+        u.skill[s] = put;
     }
-    ~ComboOnKey() { u.skill[s] = keep; }
+    ~ComboOnKey() {
+        if (u.skill[s] == put) u.skill[s] = keep;
+        else if (u.steal_slot == s && u.steal_keep == put) u.steal_keep = keep;  // [U-614] the cast stole a skill onto its own key: it stays
+    }
     ComboOnKey(const ComboOnKey&) = delete;
     ComboOnKey& operator=(const ComboOnKey&) = delete;
 };
@@ -130,6 +135,7 @@ void World::finish_cast(Unit& u) {
     if (!can_cast_now(u, s, nullptr, u.cast.sx, u.cast.sy)) return;
     const SkillDef& d = *u.skill[std::size_t(s)];
     if (u.vanish_until > now_ms && u.vanish_def == &d) return come_out(u, u.cast.x, u.cast.y);  // [U-614] the recast: out there
+    if (lol_recast(u, d)) return;  // [U-594][U-614] League: spit out who I devoured, pick the card shown (no cost, no cooldown)
     if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
     ResolvedAbility r = resolved(u, s);
@@ -206,6 +212,8 @@ void World::finish_cast(Unit& u) {
         keystone_used(u, 1);
     }
     if (keystone_on(u, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
+    lol_finished(u, std::size_t(s), d);  // [U-614] a borrowed one-cast skill goes back
+    if (u.steal_slot == std::size_t(s) && u.steal_once && u.skill[std::size_t(s)] == &d) u.steal_until = std::max<std::int64_t>(1, now_ms);  // [U-614] one cast: back at the next tick (dota.cpp)
 }
 
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
@@ -301,7 +309,15 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (then == CondDo::DashTo && !dash_to) dash_to = true, dash_x = wx, dash_y = wy;
             if (then == CondDo::Copies) copies += std::max(0, c.amount);
         }
-    if (dash_to && kind == SkillKind::Dash) tx = dash_x, ty = dash_y;
+    if (dash_to && (kind == SkillKind::Dash || kind == SkillKind::Blink)) tx = dash_x, ty = dash_y;  // ([U-614] a teleport to it too)
+    if (d.borrow == 3 && cond_depth_ == 0 && allows(Mech::BorrowedSkills))  // [U-614] mimic: my last skill again, on this key
+        if (const SkillDef* last = u.last_cast; last && last != &d && last->kind != SkillKind::None && last->kind != SkillKind::Passive && !last->ultimate) {
+            const ComboOnKey again(u, std::uint8_t(slot), last);
+            ++cond_depth_;
+            cast_skill(u, slot, tx, ty, target);
+            --cond_depth_;
+            return;
+        }
     if (d.auto_mode && u.kind == UnitKind::Champion) {  // [U-614] another autoattack mode (for a while, or for good)
         const int n = std::max<int>(1, champions()[std::size_t(u.champ)].modes);
         if (d.auto_mode_ms > 0) {
@@ -465,6 +481,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
         return;
     }
+    if (!lol_cast(u, d, slot, px, py, target, std::int32_t(r.range), dur_ms, e.damage)) return;  // [U-594][U-614] League (lol.cpp)
+    const std::int32_t from_x = u.ux(), from_y = u.uy();  // [U-614] (a team teleport)
     if (d.summon > 0 && d.summon_ms > 0)  // [U-614] own minions (spirits, animals) or clones
         summon(u, d, r.range > 0 ? px : u.ux(), r.range > 0 ? py : u.uy(), std::int32_t(std::int64_t(d.summon_ms) * r.dur_pct / 100));
     if (d.trail_ms > 0) {  // [U-614] a trail: pieces of this skill's field on my way for dur_ms (a Field skill is only the trail)
@@ -642,6 +660,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             const std::int32_t sh = lol_given_shield(&u, std::int32_t(r.damage * 100));  // [U-484]
             auto give = [&](Unit& o) {
                 if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally)
+                if (d.bailout_ms > 0 && allows(Mech::Bailout)) o.bailout_until = now_ms + std::max(dur_ms, 500);  // [U-614] saved from death
                 if (d.gold_give && &o != &u) give_gold(u, o, d);  // [U-614]
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
                 if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
@@ -909,6 +928,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             spawn_fx(c);
         }
     }
+    lol_after_cast(u, d, from_x, from_y);  // [U-614] a team teleport follows me
     // [U-603] marked ground: where it lands (point skills) or where I stand
     if (d.ground_mark && d.ground_ms > 0) {
         const bool at_point = lands_at_point(d);

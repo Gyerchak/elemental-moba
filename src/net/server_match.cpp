@@ -203,7 +203,7 @@ void Server::send_snapshot(Player& p) {
         n.id = u.id;
         n.kind = std::uint8_t(u.clone ? UnitKind::Champion : u.kind);  // [U-614] a clone looks like a champion to everyone
         n.team = std::uint8_t(u.team);
-        n.champ = u.champ;
+        n.champ = u.look_champ >= 0 && (u.look_all || u.team != team) ? u.look_champ : u.champ;  // [U-614] a disguise / a taken form
         n.mtype = std::uint8_t(u.mtype);
         n.body = std::uint8_t(unit_body_index(u));
         n.alive = u.alive;
@@ -660,14 +660,23 @@ void Server::send_snapshot(Player& p) {
             extra(ModKind::DangerZone, W.now_ms + 1'000'000, o.high_pct);
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].own.at_full == 1 && me->res_max > 0 && me->res >= me->res_max)
         extra(ModKind::SkillEmpowered, W.now_ms + 1'000'000, 1);  // a full own bar: the next skill
-    // [U-614] worker dota: a stolen skill (which and on which key), picking one, spell immunity, attached, an extra life, Smite CC immunity
-    if (const int ref = me->steal_slot ? skill_ref(me->skill[me->steal_slot]) : -1; ref >= 0 && ref < 2'000)
-        extra(ModKind::StolenSkill, me->steal_until ? me->steal_until : W.now_ms + 1'000'000, ref * 16 + me->steal_slot);
+    // [U-614] worker dota: a stolen skill (on which key; which skill: NetMe::lent), picking one, spell immunity, attached, an extra
+    // life, Smite CC immunity
+    if (me->steal_slot) extra(ModKind::StolenSkill, me->steal_until ? me->steal_until : W.now_ms + 1'000'000, me->steal_slot);
     extra(ModKind::StealPick, me->steal_pick_until);
     extra(ModKind::SpellImmune, me->immune_until);
     if (me->attached_to) extra(ModKind::Attached, me->attach_until ? me->attach_until : W.now_ms + 1'000'000);
     extra(ModKind::ExtraLife, me->aegis_until);
     extra(ModKind::CcImmune, me->cc_immune_until);
+    if (me->cycle_def && me->cycle_from > 0)  // [U-614] League section: cards, style, grit, borrowed skills, disguise, saved
+        extra(ModKind::Card, me->cycle_from + 6'000,
+              me->card ? 10 + me->card : int((W.now_ms - me->cycle_from) / std::max(100, me->cycle_def->cycle_ms) % 3 + 1));
+    if (me->style) extra(ModKind::Style, W.now_ms + 1'000'000, me->style);
+    if (me->grit > 0) extra(ModKind::Grit, W.now_ms + 1'000'000, me->grit / 100);
+    for (std::size_t sl = 0; sl < me->lent.size(); ++sl)
+        if (me->lent[sl].on) extra(ModKind::Borrowed, me->lent[sl].until, int(sl));
+    if (me->look_champ >= 0 && !me->look_all) extra(ModKind::Disguised, me->look_until);
+    extra(ModKind::Saved, me->drain_until);
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
@@ -676,6 +685,8 @@ void Server::send_snapshot(Player& p) {
         m.item_cd_ms[i] = std::int32_t(std::max<std::int64_t>(0, me->item_cd_ms[std::size_t(i)] - W.now_ms));
     }
     m.coins = me->coins;  // [U-614]
+    for (int i = 0; i < kSkillSlots; ++i)  // [U-614] a skill that is not mine on this key: borrowed (League) or stolen (skill stealing)
+        m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);
     for (int i = 0; i < kSkillSlots; ++i) m.upgrades[i] = me->upgrades[std::size_t(i)];
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;

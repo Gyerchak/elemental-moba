@@ -263,10 +263,10 @@ std::string item_line(const std::string& name, const std::string& key, const std
         return std::format("limit '{}': Many / One / OnePerGroup", v);
     }
     if (key == "active") {
-        constexpr const char* n[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal"};  // ([U-614])
+        constexpr const char* n[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal", "Stasis"};  // ([U-614])
         for (int i = 0; i < int(std::size(n)); ++i)
             if (v == n[i]) return d.active = ItemActive(i), std::string();
-        return std::format("active '{}': None / LotusTile / SpiritFlask / Falcon / Shadow / SpellImmunity / Ward / SentryWard / Cleanse / Sprint / Reveal", v);
+        return std::format("active '{}': None / LotusTile / SpiritFlask / Falcon / Shadow / SpellImmunity / Ward / SentryWard / Cleanse / Sprint / Reveal / Stasis", v);
     }
     if (key == "consumed") return flag(d.consumed), std::string();  // [U-614] used up by its active
     if (key == "aura") return d.aura = std::int16_t(std::clamp(std::atoi(v.c_str()), 0, 3'000)), std::string();  // [U-614] its other stats for allies around

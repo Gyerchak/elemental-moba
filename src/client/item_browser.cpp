@@ -139,6 +139,10 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::Sprint) L.push_back(stat_icon(StatKey::MoveSpeed) + tr("Active: +40% move speed for 5 s.") + cd);
     if (d.consumed) L.push_back(tr("Used up when used."));
     if (d.aura) L.push_back(trf("Aura: its other stats also go to allied champions within {}.", d.aura));
+    if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
+        L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
+    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", d.upgrade));  // [U-614]
+    if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));
     if (!d.mod.empty()) L.push_back(std::format("{} '{}'", tr("Mod item: only in game versions with the mod"), d.mod));
     if (d.limit == BuyLimit::One || d.unique) L.push_back(tr("Limit: only one."));

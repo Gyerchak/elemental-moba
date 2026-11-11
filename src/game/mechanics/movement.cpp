@@ -571,14 +571,17 @@ bool World::driven_step(Unit& u) {
         return true;
     }
     if (u.st.has(StatusKind::Frenzy) && !fleeing && !u.st.has(StatusKind::Charm)) {  // [U-614] frenzy: attack, nothing else
-        const std::int32_t how = u.st.value(StatusKind::Frenzy);  // 1 champions first, 2 the chosen one first
+        const std::int32_t how = u.st.value(StatusKind::Frenzy);  // 1 champions first, 2 the chosen one first, [U-614] 4 berserk: its own allies too (League)
+        const bool berserk = (how & 4) && allows(Mech::Berserk);
         Unit* t = how & 2 ? find(u.frenzy_on) : nullptr;
         if (!t || !t->alive || !targetable(*t) || !visible_to(u.team, *t)) {  // the closest one it sees (within its sight)
             t = nullptr;
             std::int64_t best = std::int64_t(u.sight) * u.sight + 1;
             bool champ = false;
             for (Unit& o : units) {
-                if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || !vulnerable(o) || !visible_to(u.team, o)) continue;
+                if (!o.alive || o.id == u.id || (o.team == u.team && !berserk) || o.team == Team::Neutral || !targetable(o) || !vulnerable(o) ||
+                    (o.team != u.team && !visible_to(u.team, o)))
+                    continue;
                 const bool oc = o.kind == UnitKind::Champion;
                 const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy());
                 if (dd > std::int64_t(u.sight) * u.sight || ((how & 1) && champ && !oc)) continue;

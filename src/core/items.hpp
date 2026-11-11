@@ -15,7 +15,8 @@ namespace em {
 enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow,  // Shadow [U-478]: invisible
                                        // [U-614] worker dota: spell immunity (Dota), wards (Dota / Smite), relics (Smite): a cleanse
                                        // with a short crowd-control immunity, a sprint, a reveal of invisible enemies around
-                                       SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal };
+                                       SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal,
+                                       Stasis };  // [U-589] League section
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -30,7 +31,8 @@ using Bag = std::array<std::int16_t, kItemSlots>;
 // [U-478] the Feature bits items may need (same values as game/world.hpp Feature)
 inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
 // [U-614] the game_rules Mech (index) of some items (checked against the Mech enum in economy.cpp)
-inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35;
+inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35,
+                              kItemMechStasis = 39;  // [U-589] League section
 
 struct ItemDef {
     std::string_view name;
@@ -78,6 +80,10 @@ struct ItemDef {
     bool consumed = false;
     std::int16_t aura = 0;
     std::uint8_t mech = 255;
+    // [U-614] League section, forging: `upgrade` = the name of its masterwork (a forging skill turns it into that); a masterwork is
+    // never sold, only forged
+    std::string_view upgrade{};
+    bool masterwork = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -229,6 +235,19 @@ inline constexpr std::array kBuiltinItems = {
             .group = ItemGroup::Special, .mech = kItemMechRelics},
     ItemDef{.name = "Gale Relic", .cost = 300, .active = ItemActive::Sprint, .active_cd_ms = 90'000, .limit = BuyLimit::One,
             .group = ItemGroup::Special, .mech = kItemMechRelics},
+    // [U-589][U-614] League section (the LoL mod): stasis, the new on-hit / vamp stats, a masterwork to forge (Claude ideas)
+    ItemDef{.name = "Statue Charm", .cost = 2'900, .elemental_power = 6'000, .defence = 4'000, .active = ItemActive::Stasis, .active_cd_ms = 120'000,
+            .limit = BuyLimit::One, .from = {"Spirit Pearl"}, .mod = "lol", .mech = kItemMechStasis, .upgrade = "Gilded Statue Charm"},
+    ItemDef{.name = "Gilded Statue Charm", .cost = 2'900, .elemental_power = 8'000, .defence = 5'500, .active = ItemActive::Stasis, .active_cd_ms = 100'000,
+            .limit = BuyLimit::One, .mod = "lol", .mech = kItemMechStasis, .masterwork = true},
+    ItemDef{.name = "Storm Edge", .cost = 2'700, .attack_speed = 3'500, .limit = BuyLimit::One, .crit_chance = 2'000,
+            .more = {{{StatKey::ChainDamage, 9'000}}}, .mod = "lol"},
+    ItemDef{.name = "Twin Fang Blade", .cost = 2'800, .attack = 2'000, .attack_speed = 2'500, .limit = BuyLimit::One, .on_hit_dmg = 1'500,
+            .more = {{{StatKey::DoubleHit, 5'000}}}, .mod = "lol"},
+    ItemDef{.name = "Spellstrike Gauntlet", .cost = 2'600, .health = 15'000, .elemental_power = 3'000, .limit = BuyLimit::One, .on_hit_dmg = 4'000,
+            .more = {{{StatKey::OnHitSkills, 10'000}}}, .mod = "lol"},
+    ItemDef{.name = "Thirsting Chalice", .cost = 2'400, .attack = 1'500, .elemental_power = 2'500, .limit = BuyLimit::One,
+            .more = {{{StatKey::PhysicalVamp, 800}, {StatKey::MagicVamp, 800}, {StatKey::TrueVamp, 1'500}}}, .mod = "lol"},
 };
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).

@@ -256,7 +256,9 @@ struct SkillDef {
     std::uint8_t control = 0;
     std::int16_t steer_turn = 900;
     // [U-416] a PASSIVE with a trigger and its own cooldown (works in every rule set; LoL-like passives):
-    //   proc 1 = the next autoattack hit, 2 = a skill hit, 3 = every proc_cd_ms by itself, 4 = HP falls under proc_hp_pct
+    //   proc 1 = the next autoattack hit, 2 = a skill hit, 3 = every proc_cd_ms by itself, 4 = HP falls under proc_hp_pct,
+    //   [U-594] League section: 5 = a champion takedown of mine (kill or assist), 6 = a champion kill of mine (these also give the
+    //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
     std::uint8_t proc = 0;
@@ -508,9 +510,11 @@ struct SkillDef {
     // skill stealing: a hit on an enemy champion takes one of its skills onto my key steal_to (Slot number 1 Q … 8 G; 0 = T,
     // else Y when that key has no skill of its own, else this skill's own key) for steal_ms (0 = until the next steal).
     // steal 1 = its last cast skill, 2 = the skill on the key I press next (within 3 s; not an ultimate; no press = its last
-    // cast), 3 = the same, ultimates too. The stolen skill has this skill's rank and the cooldown of its new key
+    // cast), 3 = the same, ultimates too, 4 = its ultimate at once (Sylas-like). The stolen skill has this skill's rank and the
+    // cooldown of its new key. steal_to 9 = this skill's own key; steal_once: it goes back after one cast (or at steal_ms)
     std::uint8_t steal = 0, steal_to = 0;
     std::int32_t steal_ms = 0;
+    bool steal_once = false;
     // random damage: each cast rolls its damage between roll_lo and roll_hi % (both 0 = no roll); roll_cc 1 = its crowd
     // control time rolls the same way, 2 = the other way (a weak hit holds longer). Random effects: condition rows "random"
     std::int16_t roll_lo = 0, roll_hi = 0;
@@ -532,6 +536,62 @@ struct SkillDef {
     std::int16_t mana_burn_pct = 0;  // … and deals this % of the burned mana as damage
     bool ward = false;            // its summons are wards: they stand still, do not attack, are hidden from enemies (true sight
                                   // shows them) and see around (radius; true_sight > 0: they see invisible enemies too)
+    // ---- [U-589 … U-614] League section worker (mechanics/lol.cpp): each block works only where its League mechanic is allowed
+    // [U-594] execution: a hit that leaves an enemy champion under execute_pct % health kills it (execute_sweet: only on the sweet spot)
+    std::int16_t execute_pct = 0;
+    bool execute_sweet = false;
+    // [U-594] devour: the unit nearest the aimed point (1 an enemy, 2 an ally, 3 either) goes inside me for devour_ms: an ally rides
+    // safe (nobody can hit it, it moves with me), an enemy is swallowed (it cannot act). It comes out when the time ends, or the
+    // recast spits it out toward the point (within vanish_range)
+    std::uint8_t devour = 0;
+    std::int32_t devour_ms = 0;
+    // [U-614] brittle: units this skill's crowd control holds become brittle; my next hit on one deals + brittle_pct % of its max HP
+    std::int16_t brittle_pct = 0;
+    // [U-614] borrowed skills: 2 = aimed at a fallen enemy champion's body: I take its form (its look, its Q W E) for borrow_ms;
+    // 3 = mimic: it casts again the last skill I cast (on this key's rank). (1, taking an enemy's ultimate for one cast, is skill
+    // stealing: the .champ key borrow = 1 loads as steal 4, steal_to 9, steal_once, steal_ms = borrow_ms or 60 s)
+    std::uint8_t borrow = 0;
+    std::int32_t borrow_ms = 0;
+    std::int32_t disguise_ms = 0;   // [U-614] enemies see me as the ally champion nearest the aimed point this long (a champion's hit ends it)
+    std::int32_t grant_ms = 0;      // [U-614] picking up this skill's thing on the ground gives me a random special skill on a free key (T / Y) this long
+    // [U-614] bailout: the ally it reaches (a Shield) — or me, on a passive — does not die within bailout_ms: it comes back to full health
+    // that drains away over 3 s (a passive: over bailout_ms); a takedown in that time saves it
+    std::int32_t bailout_ms = 0;
+    // [U-614] teleports: a Blink brings my allies within team_radius along; reveal_all_ms: every enemy champion is seen this long
+    std::int16_t team_radius = 0;
+    std::int32_t reveal_all_ms = 0;
+    // [U-614] cards: the cast starts a cycle through the cast stages (cycle_ms each); casting again picks the one shown, and the next
+    // autoattack deals that stage's dmg_pct % of the skill's damage: stage 1 gives the cost back, 2 hits all around (radius, cc2), 3 puts cc
+    std::int32_t cycle_ms = 0;
+    // [U-614] style (a passive): every hit with another key than the last one (autoattacks are one key) adds a grade, up to style_max,
+    // lost after style_ms without a hit; each grade + style_pct % move speed. style_need: castable only at the full grade
+    std::uint8_t style_max = 0;
+    std::int32_t style_ms = 0;
+    std::int16_t style_pct = 0;
+    bool style_need = false;
+    // [U-614] forging: casting it upgrades one item of mine and of every ally champion within radius into its masterwork (ItemDef
+    // upgrade); forge_anywhere (a passive): I buy anywhere after 3 s without taking damage
+    bool forge = false, forge_anywhere = false;
+    // [U-614] a portal for dur_ms from where I stand to the aimed point: every unit that walks into its start (radius) comes out at its end
+    bool portal = false;
+    bool shroud = false;            // [U-614] a Field that hides my team inside it (invisible while there)
+    // [U-614] permanent stacks: a kill by this skill (a passive: by me; with proc 5 / 6 at its takedowns / kills) gives + stack_value of stack_key
+    // for good (and + stack_size model size, 100 = 1 %)
+    StatKey stack_key = StatKey::Count;
+    std::int32_t stack_value = 0;
+    std::int16_t stack_size = 0;
+    std::int16_t drain_pct = 0;      // [U-614] I heal this % of the damage this skill deals
+    std::int16_t heal_taken_pct = 0; // [U-614] I heal this % of the damage I took in the last path_ms (0: 4 s) — a rewind
+    std::int32_t untargetable_ms = 0; // [U-614] after the cast nobody can target or hit me this long (I still walk), like a pool of blood
+    // [U-614] seeking (a passive): champions under seek_pct % health (seek_who 1 enemies — sensed by me too —, 2 allies) within 2 500
+    // make me seek_haste % faster while I walk toward them
+    std::int16_t seek_pct = 0, seek_haste = 0;
+    std::uint8_t seek_who = 0;
+    // [U-614] grit (a passive): grit_pct % of the damage I take is stored (up to 25 % of my max HP, lost 4 s after the last hit);
+    // a skill with grit_use turns it into a shield of grit_use % of it
+    std::int16_t grit_pct = 0, grit_use = 0;
+    bool avenge = false;             // [U-614] a passive: killing the champion that killed an ally in the last 60 s brings that ally back at once
+    std::int16_t drop_heal_pct = 0;  // [U-614] picking up this skill's thing on the ground heals me this % of my max HP
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -570,6 +630,10 @@ enum class CondIf : std::uint8_t {
     InField,      // the target is inside one of my Field skills now
     Alone,        // [U-614] the skill reaches only this one enemy (with the ones it already hit)
     Random,       // [U-614] Dota-like random effects: each cast rolls ONE of its "random" rows (value = its weight, 0 = 1)
+    Takedown,     // [U-594] League section: I killed or helped kill an enemy champion in the last `value` ms (0 = 10 s)
+    Kill,         // [U-594] League section: I killed an enemy champion myself in the last `value` ms (0 = 10 s)
+    AllyUnit,     // [U-614] League section: an ally unit of the kinds in `value` (UnitCategory bits, 0 = champions); a cast picks the
+                  // ally nearest the aimed point within range (e.g. {ally_unit : dash_to} = a dash to an ally)
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -609,7 +673,7 @@ inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present
 inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
-                                                  "over_ground", "in_field", "alone", "random"};
+                                                  "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit"};
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size"};
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp"};

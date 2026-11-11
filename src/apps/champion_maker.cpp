@@ -151,7 +151,7 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "None"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis", "None"};
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -314,7 +314,7 @@ const std::vector<Page>& skill_pages() {
         // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
         {"Conditions", {
             Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
-            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
             Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size %", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
             Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
             Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
@@ -413,7 +413,7 @@ const std::vector<Page>& skill_pages() {
             SI("_rank_cap", "Ranks before the first step", rank_cap, 0, 9, 1, "0 = usual (2)"),
             Field{"passive", "Always-on passive", FT::Enum, 0, 0, 0, "Works while the skill is learned", [](const SkillDef& s) { return int(s.passive); }, kPassiveNames},
             Field{"passive_desc", "Passive text", FT::Text, 0, 0, 0, "", {}, {}, [](const SkillDef& s) { return std::string(s.passive_desc); }},
-            SI("proc", "Passive trigger", proc, 0, 4, 1, "1 next autoattack, 2 a skill hit, 3 by itself on a timer, 4 HP falls low"),
+            SI("proc", "Passive trigger", proc, 0, 6, 1, "1 next autoattack, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine (5 and 6: League section)"),
             SI("proc_cd_ms", "Passive cooldown (ms)", proc_cd_ms, 0, 120000, 500, ""),
             SI("proc_dmg", "Passive damage", proc_dmg, 0, 2000, 5, ""),
             SI("proc_pct_max_hp", "Passive % max HP", proc_pct_max_hp, 0, 3000, 50, "100 = 1 %"),
@@ -473,10 +473,11 @@ const std::vector<Page>& skill_pages() {
         }},
         {"Dota & Smite", {  // [U-614] Dota-like / Smite-like sections (worker dota): each works only where its section is allowed
             Field{"steal", "Skill stealing", FT::Enum, 0, 0, 0, "A hit on an enemy champion takes one of its skills onto one of your keys (the rank of this skill)",
-                  [](const SkillDef& s) { return int(s.steal); }, {"No", "Its last cast skill", "Press a key: not its ultimate", "Press a key: its ultimate too"}, {}, false},
+                  [](const SkillDef& s) { return int(s.steal); }, {"No", "Its last cast skill", "Press a key: not its ultimate", "Press a key: its ultimate too", "Its ultimate at once"}, {}, false},
             Field{"steal_to", "Stolen skill goes to", FT::Enum, 0, 0, 0, "Auto: T, else Y when it has no skill of its own, else this key",
-                  [](const SkillDef& s) { return int(s.steal_to); }, {"Auto", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
+                  [](const SkillDef& s) { return int(s.steal_to); }, {"Auto", "Q", "W", "E", "R", "T", "Y", "F", "G", "This key"}, {}, false},
             SI("steal_ms", "Stolen skill lasts (ms)", steal_ms, 0, 300000, 1000, "0 = until your next steal"),
+            SB("steal_once", "Stolen skill: one cast", steal_once, "It goes back after one cast (also League-like)"),  // [U-614]
             SI("roll_lo", "Random damage: from %", roll_lo, 0, 500, 5, "Each cast rolls its damage between these two (both 0 = no roll)"),
             SI("roll_hi", "Random damage: to %", roll_hi, 0, 500, 5, ""),
             Field{"roll_cc", "Random: crowd-control time", FT::Enum, 0, 0, 0, "Random effects: condition rows 'random' (Conditions page), one is rolled each cast",
@@ -494,6 +495,44 @@ const std::vector<Page>& skill_pages() {
             SI("mana_burn", "Mana burn", mana_burn, 0, 1000, 5, "A hit burns this much of the target's mana"),
             SI("mana_burn_pct", "Mana burn: damage %", mana_burn_pct, 0, 300, 5, "Of the burned mana, dealt as damage"),
             SB("ward", "Summons are watchers", ward, "Its summons stand still, never attack, are hidden from enemies and see Radius around (Detection: true sight radius > 0: they see invisible enemies too)"),
+        }},
+        {"League section", {  // [U-589 … U-614] (each works only where the League section allows it)
+            SI("execute_pct", "Execute under HP %", execute_pct, 0, 100, 1, "A hit that leaves an enemy champion under this % of health kills it"),
+            SB("execute_sweet", "Execute only in the sweet spot", execute_sweet, "Only a hit in the sweet part of the shape (e.g. the middle) executes"),
+            Field{"devour", "Devour", FT::Enum, 0, 0, 0, "The unit nearest the point goes inside you: an ally rides safe, an enemy is swallowed; recast spits it out toward the point",
+                  [](const SkillDef& s) { return int(s.devour); }, {"No", "An enemy", "An ally", "Either"}, {}, false},
+            SI("devour_ms", "Inside for (ms)", devour_ms, 0, 15000, 250, "Then it comes out by itself (Movement page: Come out within = how far the spit reaches)"),
+            SI("brittle_pct", "Brittle: % max HP", brittle_pct, 0, 100, 1, "Units this skill's effect holds become brittle: your next hit on one deals this % of its max HP"),
+            Field{"borrow", "Borrow a skill", FT::Enum, 0, 0, 0, "Take the form of a fallen enemy champion (its look, Q W E), or cast your last skill again (an enemy's ultimate: Skill stealing on the Dota & Smite page)",
+                  [](const SkillDef& s) { return int(s.borrow); }, {"No", "(Skill stealing)", "Form of the fallen", "Mimic my last skill"}, {}, false},
+            SI("borrow_ms", "Borrowed for (ms)", borrow_ms, 0, 180000, 500, "0 = 10 s"),
+            SI("disguise_ms", "Disguise (ms)", disguise_ms, 0, 120000, 500, "Enemies see you as the ally champion nearest the point; a champion's hit ends it"),
+            SI("grant_ms", "Picked-up skill lasts (ms)", grant_ms, 0, 180000, 500, "Picking up this skill's thing on the ground gives you a random special skill on a free key (T or Y)"),
+            SI("drop_heal_pct", "Picked-up thing heals % max HP", drop_heal_pct, 0, 100, 1, ""),
+            SI("bailout_ms", "Saved from death (ms)", bailout_ms, 0, 15000, 250, "A Shield on an ally: it does not die while the shield lasts (then its health drains away over 3 s; a takedown saves it). A passive: you come back to full health that drains over this long"),
+            SI("team_radius", "Teleport brings allies within", team_radius, 0, 3000, 25, "A Blink: allies this close come along"),
+            SI("reveal_all_ms", "Reveal every enemy champion (ms)", reveal_all_ms, 0, 30000, 250, ""),
+            SI("cycle_ms", "Cards: each one shows (ms)", cycle_ms, 0, 5000, 50, "The cast turns the cards (its cast stages 1 to 3); the recast picks the one shown; your next autoattack plays it"),
+            SI("style_max", "Style grades", style_max, 0, 10, 1, "A passive: every hit with another key than the last adds a grade"),
+            SI("style_ms", "Style lasts (ms)", style_ms, 0, 30000, 250, "Lost after this long without a hit"),
+            SI("style_pct", "Each grade: + move speed %", style_pct, 0, 100, 1, ""),
+            SB("style_need", "Needs the full style", style_need, "Castable only at the highest grade"),
+            SB("forge", "Forges items", forge, "One item of yours and of every ally around becomes its masterwork"),
+            SB("forge_anywhere", "Buys anywhere", forge_anywhere, "A passive: you buy items anywhere after 3 s without taking damage"),
+            SB("portal", "Portal", portal, "From where you stand to the point, while it lasts: champions walking into its start come out at its end"),
+            SB("shroud", "Shroud", shroud, "A Field that hides your team inside it"),
+            Field{"stack", "Permanent stack per kill", FT::Text, 0, 0, 0, "stat value, e.g. health 50: a kill by this skill (a passive: by you) adds it for good",
+                  {}, {}, [](const SkillDef& s) { return s.stack_key == StatKey::Count ? std::string() : std::format("{} {:g}", kStatKeyNames[int(s.stack_key)], s.stack_value / 100.0); }},
+            SI("stack_size", "Each stack: + model size", stack_size, 0, 2000, 10, "100 = 1 %"),
+            SI("drain_pct", "Drain: heal % of its damage", drain_pct, 0, 500, 5, ""),
+            SI("heal_taken_pct", "Heal % of damage taken lately", heal_taken_pct, 0, 500, 5, "Of the damage you took in the last path time (Movement page), or 4 s"),
+            SI("untargetable_ms", "Untargetable (ms)", untargetable_ms, 0, 10000, 100, "After the cast nobody can target or hit you (you still walk)"),
+            SI("seek_pct", "Seek champions under HP %", seek_pct, 0, 100, 1, "A passive: champions this low are found by you"),
+            Field{"seek_who", "Seek whom", FT::Enum, 0, 0, 0, "Enemies are also sensed by you", [](const SkillDef& s) { return int(s.seek_who); }, {"Nobody", "Enemies", "Allies"}, {}, false},
+            SI("seek_haste", "Seeking: + move speed %", seek_haste, 0, 300, 5, "While you walk toward them"),
+            SI("grit_pct", "Grit: % of damage taken stored", grit_pct, 0, 100, 1, "A passive (up to 25 % of your max HP, lost 4 s after the last hit)"),
+            SI("grit_use", "Grit into a shield %", grit_use, 0, 500, 5, "This skill turns your grit into a shield"),
+            SB("avenge", "Avenge allies", avenge, "A passive: killing the champion that killed an ally in the last 60 s brings that ally back"),
         }},
     };
     return pages;

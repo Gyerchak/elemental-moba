@@ -94,6 +94,8 @@ void World::step_vision(int only_team) {
             }
             vs.push_back(v);
         }
+        for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
+            if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
         vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells);
     }
 }
