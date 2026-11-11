@@ -848,3 +848,5 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-631] 2026-11-11 · (sizes are nice.) **All structures on the map are 3D, not 2D**: 3D models like every other object and unit.
 - [U-632] **Autoattack / skill animations start from the hitbox itself**, which looks odd: the start point must be where the skill logically starts (e.g. the height of the hands in the animation).
 - [U-633] **Minions hit: a white dot** is still shown (a placeholder left from the old white lines): only in the developer view without textures; otherwise a proper being-hit animation.
+- [U-634] 2026-11-11 · **Bushes** must be easy to tell from trees and look like long grass.
+- [U-635] **Control by expressions measured by the camera** either still does not exist (for the user) or must be improved; and the user can pick which camera is used for it.
