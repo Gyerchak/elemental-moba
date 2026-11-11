@@ -433,6 +433,32 @@ struct Unit {
     std::uint8_t phase_layers = 0;   // … these collision layers
     std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
     std::int64_t carry_until = 0;    // … until then
+    // ---- [U-614] Dota-like / Smite-like sections (worker dota): mechanics/dota.cpp, mechanics/smite.cpp
+    bool broken = false;                  // Break was on at the last check (when it changes, the stats are counted again)
+    const SkillDef* last_cast = nullptr;  // my last cast skill (skill stealing can take it)
+    std::uint8_t steal_slot = 0;          // a stolen skill sits on this key (0 = none) …
+    std::int64_t steal_until = 0;         // … until then (0 = until the next steal)
+    const SkillDef* steal_keep = nullptr; // … the key's own skill waits here …
+    std::uint8_t steal_keep_rank = 0;     // … with its rank and cooldown
+    std::int64_t steal_keep_cd = 0;
+    std::uint32_t steal_from = 0;         // picking a skill to steal: from this enemy …
+    std::int64_t steal_pick_until = 0;    // … until then (the next skill key pressed picks it) …
+    const SkillDef* steal_def = nullptr;  // … for this stealing skill
+    std::uint8_t mc_left = 0, mc_slot = 0;  // multicast: casts still to come of this key …
+    std::int64_t mc_next_ms = 0;          // … the next one then, at this point / unit
+    std::int32_t mc_x = 0, mc_y = 0;
+    std::uint32_t mc_target = 0;
+    const SkillDef* mc_def = nullptr;
+    std::int64_t immune_until = 0;        // spell immunity (magic damage, enemy debuffs and targeted skills) until then …
+    std::uint8_t immune_uses = 0;         // … casts of it so far (each one is shorter)
+    std::uint32_t attached_to = 0;        // attached to this ally (SkillDef attach) …
+    const SkillDef* attach_def = nullptr; // … by this skill …
+    std::int64_t attach_until = 0;        // … until then (0 = no end)
+    std::int64_t aegis_until = 0;         // an extra life from a boss, kept until then
+    std::int64_t cc_immune_until = 0;     // Smite: no new hard crowd control until then (during one and a short time after)
+    std::uint8_t prog_step = 0;           // Smite: the autoattack progression step now …
+    std::int64_t prog_ms = 0;             // … the last autoattack then
+    bool ward = false;                    // a ward (SkillDef ward, ward items): stands still, never attacks
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -490,6 +516,7 @@ struct Effect {
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
+    const SkillDef::Cond* roll_pick = nullptr;  // [U-614] the "random" condition row this cast rolled (dota.cpp)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
     std::int32_t base_height = 0;   // [U-216] ground height where it was cast
@@ -660,11 +687,11 @@ inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
     "a scepter item upgrades your ultimate", "levels 10 / 15 / 20 / 25: pick one of two bonuses",
     "invisibility + true sight (turrets, wards)", "make your team's structures invulnerable for 5 s"};
-enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, Count };
-inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like"};  // [U-591] what is allowed: game_rules
+enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, SmiteLike, Count };  // ([U-614] SmiteLike added at the end)
+inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like", "Smite-like"};  // [U-591] what is allowed: game_rules
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
 [[nodiscard]] constexpr bool denies_allowed(std::uint8_t r) { return r != std::uint8_t(RuleSet::LeagueLike); }  // LoL has no denies
-[[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike); }  // [U-612] the League-only mechanics
+[[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike) && r != std::uint8_t(RuleSet::SmiteLike); }  // [U-612] the League-only mechanics
 // [U-454] game modes: how the champions are chosen (maps and systems are separate choices)
 enum class GameMode : std::uint8_t { Classic, BlindPick, AllRandom, Count };
 inline constexpr const char* kGameModeNames[] = {"Classic", "Blind Pick", "All Random"};
@@ -1048,6 +1075,26 @@ public:
     void dota_talent(Unit& u, int tier, int side);
     void dota_courier_step(Unit& u);
     void dota_neutral_drop(Unit& killer, const Unit& monster);
+    // ---- [U-614] Dota-like / Smite-like sections (worker dota): dota.cpp, smite.cpp
+    [[nodiscard]] bool keystone_on(const Unit& u, KeystoneId k) const;  // the keystone works (has it, not under Break)
+    void step_dota();                                                    // break, steals, multicasts, attaching, auras, wards
+    bool dota_on_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t x, std::int32_t y, std::uint32_t target);  // finish_cast: true = the cast was only a detach
+    void dota_roll(const SkillDef& d, std::int32_t& dmg, std::int32_t& cc_ms);  // random damage / crowd-control time of a cast
+    [[nodiscard]] const SkillDef::Cond* dota_roll_row(const SkillDef& d);  // the "random" condition row a cast rolled (nullptr = none)
+    const SkillDef::Cond* roll_pick_ = nullptr;                          // … for the skill being cast now
+    void dota_skill_hit(Unit& owner, Unit& o, const SkillDef& d);        // a skill hit: stealing, mana burn
+    bool dota_steal_key(Unit& u, std::uint8_t slot);                     // a key pressed while picking a skill to steal: true = used
+    void dota_steal(Unit& u, Unit& from, const SkillDef* skill, const SkillDef& by);
+    void dota_steal_end(Unit& u);
+    void dota_attach_end(Unit& u);
+    [[nodiscard]] bool spell_immune(const Unit& u) const { return u.immune_until > now_ms; }
+    void dota_share_heal(Unit& u, std::int64_t hundredths);             // attached: a part of my healing goes to the ally too
+    bool dota_aegis(Unit& dead);                                         // dying with the extra life: back where it fell
+    void smite_hard_cc(Unit& dst, StatusKind k);                         // a hard CC landed: the immunity window starts
+    [[nodiscard]] bool smite_cc_immune(const Unit& dst, StatusKind k) const;
+    [[nodiscard]] std::int32_t smite_progression(Unit& u);               // the % of this autoattack in its progression chain
+    void place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sight, std::int32_t true_sight, std::int32_t ms);  // a still, hidden unit that sees
+    void dota_spell_immunity(Unit& u, std::int32_t ms, std::int32_t less_ms, std::int32_t min_ms);  // each use shorter
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;
     [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats or a detection skill (turrets: 700)
     void reveal(Unit& u) { u.st.remove(StatusKind::Invisible); }

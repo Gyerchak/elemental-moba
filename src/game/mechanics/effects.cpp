@@ -270,6 +270,7 @@ void World::effect_hits(Effect& e) {
         }
         dmg = dmg * group_damage_pct(e.feeds) / 100;  // [U-135]
         dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
+        if (e.def && !e.auto_shot && o.team != e.team && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && spell_immune(o)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane)
         bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
         if (owner && e.def && o.team != e.team) {
             crit = dmg > 0 && roll_crit(*owner, dmg, e.def, sweet);
@@ -314,7 +315,7 @@ void World::effect_hits(Effect& e) {
         hit_flags_ = 0;
         dmg_tag_ = {};
         // keystone Fuel the Fire: skill hits on champions return 10 % of the cost / 0.5 s cooldown [U-177]
-        if (owner && e.def && o.kind == UnitKind::Champion && has_keystone(owner->loadout, KeystoneId::FuelTheFire))
+        if (owner && e.def && o.kind == UnitKind::Champion && keystone_on(*owner, KeystoneId::FuelTheFire))
             for (std::size_t sl = 0; sl < owner->skill.size(); ++sl)
                 if (owner->skill[sl] == e.def) {
                     if (owner->res_max > 0 && e.def->cost > 0) {
@@ -337,6 +338,8 @@ void World::effect_hits(Effect& e) {
                     add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
                     if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
                 }
+        if (owner && e.def && o.team != e.team && !e.auto_shot) dota_skill_hit(*owner, o, *e.def);  // [U-614] skill stealing, mana burn (dota.cpp)
+        if (!o.alive) continue;
         if (owner && e.def && o.kind == UnitKind::Champion && &o != owner) {  // [U-614] gold and XP as skill effects
             if (e.def->gold_give) give_gold(*owner, o, *e.def);
             if (e.def->xp_on_hit && o.team != e.team) give_xp(*owner, e.def->xp_on_hit);

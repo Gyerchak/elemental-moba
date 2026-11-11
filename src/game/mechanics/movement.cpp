@@ -791,6 +791,8 @@ void World::come_out(Unit& u, std::int32_t x, std::int32_t y) {
 
 // [U-614] dying with a revive ready (a learned skill or passive with `revive`, then an item): it comes back after its time
 bool World::try_revive(Unit& dead) {
+    if (dota_aegis(dead)) return true;           // [U-614] an extra life from a boss (dota.cpp)
+    if (dead.broken) return false;               // [U-614] Break (as it was before the death): a revive is a passive (skills and items)
     for (std::size_t sl = 0; sl < dead.skill.size(); ++sl)
         if (const SkillDef* d = dead.skill[sl]; d && d->revive && (dead.ab[sl].rank > 0 || sl == std::size_t(Slot::P)) && dead.ab[sl].cd_end_ms <= now_ms) {
             dead.revive_mode = d->revive, dead.revive_hp = d->revive_hp_pct, dead.respawn_ms = now_ms + d->revive_ms;

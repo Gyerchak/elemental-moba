@@ -30,6 +30,12 @@ enum class ModKind : std::uint8_t {
     SkillEmpowered, // [U-614] coreB: my next skills are empowered (value = how many)
     Overheated,     // [U-614] coreB: the own bar overheated (silenced, stronger autoattacks)
     DangerZone,     // [U-614] coreB: the own bar is in its danger zone (value = + % skill damage)
+    StolenSkill,    // [U-614] dota: a stolen skill (value = skill_ref × 16 + its key)
+    StealPick,      // [U-614] dota: press a key to pick the skill to steal
+    SpellImmune,    // [U-614] dota: spell immunity
+    Attached,       // [U-614] dota: attached to an ally
+    ExtraLife,      // [U-614] dota: an extra life from a boss
+    CcImmune,       // [U-614] smite: no hard crowd control for a moment
     Count
 };
 

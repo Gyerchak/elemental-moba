@@ -95,6 +95,12 @@ constexpr Look kExtra[] = {
     {"ESK", "Empowered skills", "the next skills are stronger", {255, 170, 60}, false},
     {"OVH", "Overheated", "silenced; the autoattacks burn hotter; then the bar is empty", {255, 80, 30}, true},
     {"DNG", "Danger zone", "skills are stronger", {255, 140, 40}, false},
+    {"STL", "Stolen skill", "a skill taken from an enemy is on one of your keys", {190, 120, 230}, false},  // [U-614] dota
+    {"PCK", "Pick a skill", "press the key of the skill you want to take", {230, 170, 255}, false},
+    {"SPI", "Spell immune", "no magic damage, enemy debuffs or targeted skills", {255, 230, 120}, false},
+    {"ATT", "Attached", "attached to an ally", {150, 230, 255}, false},
+    {"AEG", "Extra life", "dying, you come back where you fell", {255, 215, 90}, false},
+    {"CCI", "Crowd-control immune", "no hard crowd control for a moment", {230, 230, 160}, false},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 

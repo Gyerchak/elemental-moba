@@ -569,6 +569,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
+    if (t.team != caster.team && spell_immune(t)) return false;  // [U-614] spell immunity: no enemy targeted skills (dota.cpp)
     if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
@@ -658,7 +659,7 @@ void World::recompute_stats(Unit& u) {
             if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
             add_item(s, kItems[std::size_t(it)]);
             item_pct_bonuses(pcts, kItems[std::size_t(it)]);
-            if (kItems[std::size_t(it)].ghost) u.collide &= std::uint8_t(~kCollUnit);  // [U-367]
+            if (kItems[std::size_t(it)].ghost && !u.st.has(StatusKind::Break)) u.collide &= std::uint8_t(~kCollUnit);  // [U-367] ([U-614] Break)
         }
     if (feature(kFeatNeutralItems) && u.neutral >= 0) {  // [U-478] ([U-624] with the other items: its flat part used to miss every %)
         add_item(s, kNeutralItems[std::size_t(u.neutral)].item);
@@ -888,6 +889,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Cast: {
             u.cast_lag_ms = c.lag_ms;  // [X-03]
             const Slot s = Slot(std::min<int>(c.slot, int(Slot::Count) - 1));
+            if (dota_steal_key(u, std::uint8_t(s))) break;  // [U-614] picking a skill to steal: the key picks it (dota.cpp)
             // [U-579] this press completes a combination: the combined skill on this key (a first skill still being cast stops)
             if (const std::uint8_t combo = combo_pressed(u, std::uint8_t(s)); combo && combo_def(u, combo)) {
                 const ChampionDef::Combo& k = champions()[std::size_t(u.champ)].combos[combo - 1u];
@@ -1085,6 +1087,7 @@ void World::step() {
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
     step_kit();         // [U-614]
+    step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
     step_kicks();       // [U-614]
     separate_minions();  // [U-299]
     lap(3);

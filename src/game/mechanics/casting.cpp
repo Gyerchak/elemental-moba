@@ -175,7 +175,7 @@ void World::finish_cast(Unit& u) {
     if (cycle_bonus) u.cycle_ready = false;
     u.cycle_boost = cycle_bonus;
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
-    cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);
+    if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
     u.boost_pct = u.boost_size = 0;
     if (u.kind == UnitKind::Champion) own_gain(u, champions()[std::size_t(u.champ)].own.per_cast);  // [U-614] the own bar fills by casting
     if (d.lock_ms > 0)  // [U-347] the others wait
@@ -201,11 +201,11 @@ void World::finish_cast(Unit& u) {
     if (base_element(d.sub) == Element::Water && u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element == Element::Water)
         dry(u);
     // keystones that trigger on any skill [U-177]
-    if (has_keystone(u.loadout, KeystoneId::Tailwind)) {
+    if (keystone_on(u, KeystoneId::Tailwind)) {  // ([U-614] not under Break)
         u.st.add(StatusKind::Haste, now_ms + 1'500, lol_buff(&u, 20), u.id);  // [U-484]
         keystone_used(u, 1);
     }
-    if (has_keystone(u.loadout, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
+    if (keystone_on(u, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
 }
 
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
@@ -274,6 +274,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
     // [U-602] the cast-time condition rows: another skill instead, another kind this time, a dash to the thing that passes
     // ([U-622] e.g. to the nearest enemy with my mark), more copies. Skill / Kind first: they decide what the rest acts on.
+    roll_pick_ = dota_roll_row(d);  // [U-614] Dota-like random effects: the one "random" row of this cast (dota.cpp)
     std::uint8_t cond_on = 0;  // rows that passed at this cast
     int copies = 0;
     bool dash_to = false;
@@ -406,6 +407,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
     e.knock = d.knock + d.knock_rank * rk;
+    dota_roll(d, e.damage, e.cc_ms);  // [U-614] Dota-like random damage (dota.cpp)
+    e.roll_pick = roll_pick_;
     if (ground_fx) {  // [U-614] the ground's element brings its effect (when the skill has no crowd control of its own)
         e.damage = e.damage * ground_fx->dmg_pct / 100;
         if (d.cc == StatusKind::Count) e.cc = ground_fx->cc, e.cc_ms = ground_fx->ms, e.cc_val = ground_fx->val;

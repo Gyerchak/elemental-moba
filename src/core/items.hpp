@@ -12,7 +12,10 @@
 
 namespace em {
 
-enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow };  // Shadow [U-478]: invisible
+enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Shadow,  // Shadow [U-478]: invisible
+                                       // [U-614] worker dota: spell immunity (Dota), wards (Dota / Smite), relics (Smite): a cleanse
+                                       // with a short crowd-control immunity, a sprint, a reveal of invisible enemies around
+                                       SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal };
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -26,6 +29,8 @@ using Bag = std::array<std::int16_t, kItemSlots>;
 // [U-482] items can give "+30 % of a stat" (ItemDef::More{key, 3000, true}) — any stat, by name
 // [U-478] the Feature bits items may need (same values as game/world.hpp Feature)
 inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
+// [U-614] the game_rules Mech (index) of some items (checked against the Mech enum in economy.cpp)
+inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35;
 
 struct ItemDef {
     std::string_view name;
@@ -68,6 +73,11 @@ struct ItemDef {
     // [U-614] a revive on death (like SkillDef revive): 1 at the base, 2 where one died; after revive_ms, with revive_hp_pct % HP,
     // then the item waits revive_cd_ms
     std::int32_t revive = 0, revive_ms = 0, revive_cd_ms = 300'000, revive_hp_pct = 30;
+    // [U-614] worker dota: the item is used up when its active is used (wards, dust); aura: its `more` stats also go to allied
+    // champions within this range (Dota); mech: a game_rules Mech it belongs to (255 = none): not sold where it is not allowed
+    bool consumed = false;
+    std::int16_t aura = 0;
+    std::uint8_t mech = 255;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -207,6 +217,18 @@ inline constexpr std::array kBuiltinItems = {
     ItemDef{.name = "Withering Root", .cost = 900, .health = 12'000, .classic_only = true, .more = {{{StatKey::RegenCutOnHit, 6'000}}}},
     ItemDef{.name = "Oasis Pendant", .cost = 1'800, .health = 20'000, .limit = BuyLimit::One, .from = {"Healer's Herbs", "Spring Moss"},
             .more = {{{StatKey::HpRegenBasePct, 8'000}, {StatKey::HpRegen, 200}, {StatKey::HpRegen, 2'000, true}}}},
+    // [U-614] Dota-like / Smite-like sections (worker dota; Claude ideas): each sold only where its mechanic is allowed
+    ItemDef{.name = "Unbowed Talisman", .cost = 3'900, .attack = 2'400, .active = ItemActive::SpellImmunity, .active_cd_ms = 70'000,
+            .limit = BuyLimit::One, .more = {{{StatKey::Strength, 1'000}}}, .mech = kItemMechSpellImmunity},
+    ItemDef{.name = "Pack Banner", .cost = 2'200, .defence = 500, .limit = BuyLimit::One,
+            .more = {{{StatKey::Attack, 1'000}, {StatKey::AttackSpeed, 1'000}, {StatKey::Defence, 300}}}, .aura = 1'200, .mech = kItemMechAuras},
+    ItemDef{.name = "Watcher Stone", .cost = 75, .active = ItemActive::Ward, .consumed = true, .mech = kItemMechWards},
+    ItemDef{.name = "Truth Stone", .cost = 50, .active = ItemActive::SentryWard, .consumed = true, .mech = kItemMechWards},
+    ItemDef{.name = "Revealing Dust", .cost = 80, .active = ItemActive::Reveal, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechWards},
+    ItemDef{.name = "Cleansing Beads", .cost = 300, .active = ItemActive::Cleanse, .active_cd_ms = 140'000, .limit = BuyLimit::One,
+            .group = ItemGroup::Special, .mech = kItemMechRelics},
+    ItemDef{.name = "Gale Relic", .cost = 300, .active = ItemActive::Sprint, .active_cd_ms = 90'000, .limit = BuyLimit::One,
+            .group = ItemGroup::Special, .mech = kItemMechRelics},
 };
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).

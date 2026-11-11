@@ -78,6 +78,9 @@ void World::level_up(Unit& u, Slot s) {
     --u.skill_points;
 }
 
+static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
+              kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics));  // [U-614]
+
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.active != ItemActive::None || d.scepter || d.true_sight) return true;
     Stats z;
@@ -99,6 +102,7 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
+    if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     features &= allowed_features();     // [U-591]
     if ((d.feature & features) != d.feature) return false;
     return d.mod.empty() || mod_enabled(d.mod);
@@ -184,7 +188,7 @@ void World::undo_shop(Unit& u) {
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y) {
     if (slot < 0 || slot >= kItemSlots || slot == kBootsSlot) return;  // [U-322] boots never have an active
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
-    if (u.riding || !u.st.can_cast()) return refuse(u, "you can't use items now");
+    if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     switch (d.active) {
@@ -213,9 +217,41 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             u.st.add(StatusKind::Invisible, now_ms + 10'000, 0, u.id);
             u.st.add(StatusKind::Haste, now_ms + 10'000, lol_buff(&u, 20), u.id);  // [U-484]
             break;
+        // [U-614] worker dota: spell immunity (Dota), wards and dust (Dota / Smite), relics (Smite)
+        case ItemActive::SpellImmunity:  // the old way: 10 s, 1 s shorter each use, at least 5 s
+            if (!allows(Mech::SpellImmunity)) return;
+            dota_spell_immunity(u, 10'000, 1'000, 5'000);
+            break;
+        case ItemActive::Ward:
+        case ItemActive::SentryWard: {  // placed within 600 of me
+            if (!allows(Mech::Wards)) return;
+            const std::int64_t dd = isqrt(dist2(target_x, target_y, u.ux(), u.uy()));
+            const std::int32_t wx = dd > 600 ? u.ux() + std::int32_t((target_x - u.ux()) * 600 / dd) : target_x;
+            const std::int32_t wy = dd > 600 ? u.uy() + std::int32_t((target_y - u.uy()) * 600 / dd) : target_y;
+            if (d.active == ItemActive::Ward) place_ward(u, wx, wy, 1'400, 0, 360'000);
+            else place_ward(u, wx, wy, 600, 900, 420'000);
+            break;
+        }
+        case ItemActive::Reveal:  // dust: invisible enemies around me are shown 12 s, and I see them there
+            if (!allows(Mech::Wards)) return;
+            for (Unit& o : units)
+                if (o.alive && o.team != u.team && o.st.has(StatusKind::Invisible) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 1'050LL * 1'050)
+                    o.st.add(StatusKind::Revealed, now_ms + 12'000, 0, u.id);
+            u.tsight = 1'050, u.tsight_until = now_ms + 12'000;
+            break;
+        case ItemActive::Cleanse:  // beads: every crowd control off, then 2 s without any
+            if (!allows(Mech::Relics)) return;
+            dota_dispel(u, true, true);
+            u.st.add(StatusKind::DebuffImmune, now_ms + 2'000, 0, u.id);
+            break;
+        case ItemActive::Sprint:  // +40 % move speed for 5 s
+            if (!allows(Mech::Relics)) return;
+            u.st.add(StatusKind::Haste, now_ms + 5'000, lol_buff(&u, 40), u.id);
+            break;
         case ItemActive::None: return;
     }
     u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+    if (d.consumed) u.items[std::size_t(slot)] = -1, recompute_stats(u);  // [U-614] used up (wards, dust)
 }
 
 }  // namespace em

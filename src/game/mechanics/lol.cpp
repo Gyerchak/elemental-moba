@@ -18,6 +18,7 @@ void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_au
     const Stats& s = src->stats;
     const std::int64_t vamp = s.omnivamp + (is_auto ? s.lifesteal : s.spellvamp) + (dst.kind == UnitKind::Champion ? s.champion_vamp : 0);
     if (vamp > 0) heal(*src, std::int32_t(std::int64_t(hund) * vamp / 10'000), src);  // (a self-heal [U-484])
+    if (src->st.has(StatusKind::Break)) return;  // [U-614] Break: the on-hit effects of items are passives too
     if (s.grievous_on_hit > 0 && !dst.is_structure())
         dst.st.add(StatusKind::Grievous, now_ms + 3'000, std::int16_t(s.grievous_on_hit / 100), src->id);
     // [U-612] regen cut and the shield-breaking debuff, 3 s like grievous wounds (apply_cc: debuff immunity counts)
@@ -52,7 +53,7 @@ void World::lol_credit_cut(Unit& src, int what, std::int64_t hundredths) {
 
 // On-hit: every autoattack that lands adds flat damage + % of the target's max HP (same damage type as the auto).
 void World::lol_on_hit(Unit& u, Unit& target, bool physical) {
-    if (!target.alive || (u.stats.on_hit_dmg <= 0 && u.stats.on_hit_max_hp <= 0)) return;
+    if (!target.alive || (u.stats.on_hit_dmg <= 0 && u.stats.on_hit_max_hp <= 0) || u.st.has(StatusKind::Break)) return;  // ([U-614] Break)
     const std::int64_t extra = u.stats.on_hit_dmg / 100 + std::int64_t(target.stats.health.total()) / 100 * u.stats.on_hit_max_hp / 10'000;
     if (extra > 0) deal_damage(&u, target, std::int32_t(extra), physical ? SubElement::Physical : champions()[std::size_t(u.champ)].sub, physical, true);  // (lifesteal counts, like LoL)
 }

@@ -55,7 +55,7 @@ void Server::receive(int pid, Reader& r) {
             if (r.bad() || world_ || cfg_.queue_mode || pid != owner_) break;
             const bool new_map = std::clamp<int>(m, 0, int(maps().size()) - 1) != cfg_.map;
             cfg_.map = std::clamp<int>(m, 0, int(maps().size()) - 1);
-            cfg_.ruleset = std::uint8_t(std::min<int>(rs, 2));
+            cfg_.ruleset = std::uint8_t(std::min<int>(rs, int(RuleSet::Count) - 1));  // ([U-614] Smite-like)
             cfg_.mode = std::uint8_t(std::min<int>(md, int(GameMode::Count) - 1));  // [U-454]
             set_map(cfg_.map);
             cfg_.features = new_map ? cur_map().features : std::uint16_t(ft & ((1u << kFeatureCount) - 1));  // a new map: its defaults

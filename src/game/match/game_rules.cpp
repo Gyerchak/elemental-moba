@@ -123,10 +123,11 @@ std::vector<std::pair<std::string, std::string>> allow_lines(const AllowList& a)
     return out;
 }
 
-void set_match_ruleset(std::uint8_t ruleset) {  // [U-591] LoL-like switches the League section on, Dota-like the Dota one
+void set_match_ruleset(std::uint8_t ruleset) {  // [U-591] LoL-like switches the League section on, Dota-like the Dota one ([U-614] Smite-like the Smite one)
     AllowList a;
     if (ruleset == 1) a.section[std::size_t(Section::League)] = 1;
     if (ruleset == 2) a.section[std::size_t(Section::Dota)] = 1;
+    if (ruleset == 3) a.section[std::size_t(Section::Smite)] = 1;  // [U-614]
     if (a == g_match_allow) return;
     g_match_allow = a;
     rules_changed();

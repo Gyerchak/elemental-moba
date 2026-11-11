@@ -63,7 +63,7 @@ void App::options(bool in_game) {
                     set_.companion = (set_.companion + 1) % int(CompanionKind::Count), changed = true;
                 y += 30;
             }
-            if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems (practice / hosting)"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, 2)])), false))
+            if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems (practice / hosting)"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
                 set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), changed = true;  // [U-416]
             y += 30;
             if (const char* const kSide[] = {"As the map says", "Always", "Never"};  // [U-532]

@@ -145,7 +145,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "show_attack_range") show_attack_range = b;
         else if (k == "attack_move_cursor") attack_move_cursor = b;
         else if (k == "companion") companion = std::clamp(to_int(v, 0), 0, int(CompanionKind::Count) - 1);  // [U-560] (was 0..5)
-        else if (k == "ruleset") ruleset = std::clamp(to_int(v, 0), 0, 2);
+        else if (k == "ruleset") ruleset = std::clamp(to_int(v, 0), 0, int(RuleSet::Count) - 1);
         else if (k == "map") map = std::max(0, to_int(v, 0));
         else if (k == "show_other_emotes") show_other_emotes = b;
         else if (k == "auto_level") auto_level = b;  // [U-324]

@@ -31,7 +31,7 @@
 
 namespace em {
 
-enum class RuleKey : std::uint8_t { CritDamage, SkillCritDamage, VeryDamage, CcCritDamage, EvasionCap, Count };
+enum class RuleKey : std::uint8_t { CritDamage, SkillCritDamage, VeryDamage, CcCritDamage, EvasionCap, HardCcImmunityMs, Count };
 struct RuleInfo {
     const char* key;    // the name in the files
     const char* title;  // what the makers show
@@ -43,6 +43,7 @@ inline constexpr RuleInfo kRules[] = {
     {"very_damage", "\"Very\" hits %", 20'000, 10'000, 50'000},
     {"cc_crit_damage", "Critical crowd control %", 15'000, 10'000, 50'000},
     {"evasion_cap", "Highest evasion %", 9'000, 0, 10'000},
+    {"cc_immunity_ms", "Smite-like: no hard CC this long after one (ms)", 300'000, 0, 1'000'000},  // [U-614] (written in ms)
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -72,6 +73,9 @@ enum class Mech : std::uint8_t {
     Charm, ShieldBreaking, Sleep, Polymorph,
     Denies, Buyback, Courier, NeutralItems, Scepter, Talents, Invisibility, Glyph, Hex, Break, DebuffImmunity, Dispel,
     EffectChances,
+    // [U-614] Dota-like / Smite-like sections (worker dota: mechanics/dota.cpp, mechanics/smite.cpp)
+    SkillStealing, RandomRolls, Multicast, SpellImmunity, Attaching, Auras, ManaBurn, Aegis, Wards,
+    CcImmunityWindow, AttackProgression, Relics,
     Count
 };
 struct MechInfo {
@@ -89,6 +93,11 @@ inline constexpr MechInfo kMechs[] = {
     {"scepter", "Scepter upgrades", kSecDota}, {"talents", "Talents", kSecDota}, {"invisibility", "Invisibility", kSecDota}, {"glyph", "Glyph", kSecDota},
     {"hex", "Hex", kSecDota}, {"break", "Break", kSecDota}, {"debuff_immunity", "Debuff immunity", kSecDota}, {"dispel", "Dispel", kSecDota},
     {"effect_chances", "Chances of skill effects", kSecMargonem},
+    {"skill_stealing", "Skill stealing", kSecDota}, {"random_rolls", "Random damage and effects", kSecDota}, {"multicast", "Multicast", kSecDota},
+    {"spell_immunity", "Spell immunity", kSecDota}, {"attaching", "Attaching to an ally", kSecLeague | kSecDota}, {"auras", "Auras", kSecDota},
+    {"mana_burn", "Mana burn", kSecDota}, {"aegis", "Extra life from a boss", kSecDota}, {"wards", "Wards", kSecDota | kSecSmite},
+    {"cc_immunity_window", "Crowd-control immunity after a hard CC", kSecSmite}, {"attack_progression", "Autoattack progression", kSecSmite},
+    {"relics", "Relics (active items)", kSecSmite},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
@@ -104,7 +113,7 @@ struct AllowList {  // what ONE level sets (−1: nothing)
 bool set_allow(AllowList& a, std::string_view name, std::string_view value);  // value 0 / 1 / "" or "-" (unset). false = unknown
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> allow_lines(const AllowList& a);  // the set ones: name, 0/1
 void set_version_allow(AllowList a);
-void set_match_ruleset(std::uint8_t ruleset);  // [U-591] the lobby's rule set: 1 League-like, 2 Dota-like (0: the map and version decide)  // the active game version's list for every map (versions.cpp)
+void set_match_ruleset(std::uint8_t ruleset);  // [U-591] the lobby's rule set: 1 League-like, 2 Dota-like, 3 Smite-like (0: the map and version decide)  // the active game version's list for every map (versions.cpp)
 struct Allowed {
     std::bitset<std::size_t(kAllowThings)> on;
     std::array<bool, std::size_t(Section::Count)> section{};

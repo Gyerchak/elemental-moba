@@ -14,6 +14,7 @@
 #include "apps/makers.hpp"
 #include "core/items.hpp"
 #include "core/stats.hpp"
+#include "game/match/game_rules.hpp"
 #include "game/versions.hpp"
 
 using namespace em;
@@ -224,11 +225,21 @@ private:
         };
         constexpr const char* kGroups[] = {"None", "Boots", "ElementWard", "Special"};
         constexpr const char* kLimits[] = {"Many", "One", "OnePerGroup"};
-        constexpr const char* kActives[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow"};
+        constexpr const char* kActives[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal"};  // ([U-614])
         choice("group", "Group", kGroups[std::size_t(d.group)], {kGroups, kGroups + 4});
         choice("limit", "How many one champion may carry", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
-        choice("active", "Use (key)", kActives[std::size_t(d.active)], {kActives, kActives + 5});
+        choice("active", "Use (key)", kActives[std::size_t(d.active)], {kActives, std::end(kActives)});
         if (d.active != ItemActive::None) number("active_cd_ms", "Use: cooldown (ms)", d.active_cd_ms, 0, 300000, 1001);
+        if (d.active != ItemActive::None && py > y - 30 && py < y + h &&  // [U-614] used up by its use (wards, dust)
+            button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Used up when used"), d.consumed ? tr("ON") : tr("OFF")), d.consumed))
+            set("consumed", d.consumed ? "0" : "1");
+        if (d.active != ItemActive::None) py += 28;
+        number("aura", "Aura: its other stats for allies within", d.aura, 0, 3000, 1002);  // [U-614] Dota-like
+        {
+            std::vector<const char*> mechs{"none"};
+            for (const MechInfo& m : kMechs) mechs.push_back(m.key);
+            choice("mech", "Sold only where this is allowed", d.mech < std::size(kMechs) ? kMechs[d.mech].key : "none", mechs);
+        }
         constexpr const char* kRanges[] = {"Both", "Melee", "Ranged"};  // [U-614]
         choice("for_range", "Its stats count for", kRanges[std::min<std::size_t>(d.for_range, 2)], {kRanges, kRanges + 3});
         const float half = w / 2;

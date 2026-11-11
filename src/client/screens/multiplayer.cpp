@@ -209,7 +209,7 @@ void App::host(bool dedicated) {
     toggle(tr("Ban phase (draft)"), bans_);
     toggle(tr("Soft level cap after 30"), soft_cap_);
     // [U-416] the rule set: this game's own, or one that adds what LoL / Dota have (vamp, healing reduction, denies)
-    if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, 2)])), false))
+    if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
         set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), set_.save();
     y += 30;
     toggle(tr("Players' own emotes are passed on (separate from skins)"), own_emotes_);  // [U-414]
@@ -253,7 +253,7 @@ void App::host(bool dedicated) {
         c.allow_duplicate_names = dup_names_;
         c.registration = registration_;
         c.soft_cap = soft_cap_;
-        c.ruleset = std::uint8_t(std::clamp(set_.ruleset, 0, 2));  // [U-416]
+        c.ruleset = std::uint8_t(std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1));  // [U-416]
         c.map = std::clamp(set_.map, 0, int(maps().size()) - 1);   // [U-420]
         c.queue_mode = dedicated && queue_mode_;                    // [U-423]
         c.match_accept = match_accept_, c.pick_timeout_ends = pick_ends_;  // [U-623]

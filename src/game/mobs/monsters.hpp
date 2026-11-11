@@ -54,6 +54,7 @@ struct MonsterDef {
     std::int32_t team_value = 0;  // DragonGold: gold for every champion of the team; LionTurtleStack: % power per stack
     // [U-564] what its attack does besides damage: slows (%, for hit_ms), heals it (% of the damage), dims the target's sight (%)
     std::int32_t hit_slow = 0, hit_ms = 0, hit_lifesteal = 0, hit_blind = 0;
+    bool aegis = false;  // [U-614] Dota-like (Mech::Aegis): its killer gets an extra life for 5 min (a Roshan-like aegis)
 };
 
 inline constexpr std::array kMonsters = {
@@ -71,7 +72,7 @@ inline constexpr std::array kMonsters = {
     MonsterDef{.name = "Face Stealer", .body = &kBeastBody, .boss = true, .body_blocks = true, .hp = 600'000, .attack = 12'000,
                .defence = 6'000, .elemental_defence = 6'000, .move_speed = 32'000, .attack_speed = 60, .attack_range = 60,
                .model_size = 6'000, .sight = 700, .gold = 300, .xp = 600, .patience = 1'400, .give_up_ms = 3'000, .reset_heal_pct = 8,
-               .respawn_ms = 300'000, .team_reward = TeamReward::FaceSteal},
+               .respawn_ms = 300'000, .team_reward = TeamReward::FaceSteal, .aegis = true},
     // [U-366] buff camps (Claude ideas)
     MonsterDef{.name = "Platypus Bear", .body = &kBeastBody, .aggressive = true, .hp = 260'000, .attack = 7'000, .defence = 3'000,
                .elemental_defence = 2'500, .attack_speed = 60, .model_size = 1'500, .sight = 700, .gold = 100, .xp = 220,

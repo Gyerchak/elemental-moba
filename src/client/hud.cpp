@@ -374,6 +374,29 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->ground_elem)
             L.push_back(d->ground_elem_ms ? trf("Takes the element of the ground where you aim (kept {} s)", sec1(d->ground_elem_ms)) : tr("Takes the element of the ground where you aim"));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
+        // [U-614] Dota-like / Smite-like sections (worker dota): only where each is allowed
+        if (d->steal && allows(Mech::SkillStealing))
+            L.push_back(trf(d->steal == 1 ? "Steals the last skill the champion hit cast: yours for {}" : d->steal == 2 ? "Then press a key: you steal that skill of the champion hit (not its ultimate) for {}"
+                                                                                                      : "Then press a key: you steal that skill of the champion hit (its ultimate too) for {}",
+                            d->steal_ms ? std::format("{} s", sec1(d->steal_ms)) : tr("until your next steal")));
+        if ((d->roll_lo || d->roll_hi) && allows(Mech::RandomRolls))
+            L.push_back(trf("Random damage: {}% … {}%", d->roll_lo, std::max(d->roll_lo, d->roll_hi)) +
+                        (d->roll_cc == 1 ? " " + tr("(its crowd control rolls with it)") : d->roll_cc == 2 ? " " + tr("(a weak roll holds longer)") : std::string()));
+        if (d->multicast_pct && allows(Mech::Multicast))
+            L.push_back(trf(d->kind == SkillKind::Passive ? "Every skill: {}% chance to be cast again (up to {} more)" : "{}% chance to be cast again (up to {} more)",
+                            d->multicast_pct, d->multicast_max ? d->multicast_max : 3));
+        if (d->immune_ms && allows(Mech::SpellImmunity))
+            L.push_back(trf("Spell immunity {} s (magic damage, enemy debuffs, targeted skills)", sec1(d->immune_ms)) +
+                        (d->immune_less_ms ? " " + trf("— {} s shorter each cast, at least {} s", sec1(d->immune_less_ms), sec1(d->immune_min_ms)) : std::string()));
+        if (d->attach && allows(Mech::Attaching))
+            L.push_back((d->attach == 1 ? tr("You ride inside the ally nearest the point (nobody can hit you, you can cast); cast again: off")
+                                        : trf("A tether to the ally nearest the point: you follow them (it breaks beyond {}); cast again: off", d->attach_range * 2)) +
+                        (d->attach_share ? " " + trf("({}% of your healing goes to them too)", d->attach_share) : std::string()));
+        if (d->aura && allows(Mech::Auras)) L.push_back(trf("Aura: its stats also go to allied champions within {}", d->aura));
+        if (d->mana_burn && allows(Mech::ManaBurn))
+            L.push_back(trf("Burns {} mana", d->mana_burn) + (d->mana_burn_pct ? " " + trf("and deals {}% of it as damage", d->mana_burn_pct) : std::string()));
+        if (d->ward && d->summon && allows(Mech::Wards))
+            L.push_back(stat_icon(StatIcon::TrueSight) + trf("Its summons are hidden watchers: they stand still and see {} around", d->radius > 0 ? d->radius : 1'400));
         if (d->pull_to && d->pull && !d->tether_ms)  // [U-600]
             L.push_back(d->pull_to == 1 ? trf("Pulls the target {} toward you", d->pull) : d->pull_to == 3 ? trf("Throws the target over you: it lands {} behind you", d->pull)  // [U-614]
                                         : trf("Pulls the target {} toward its middle", d->pull));
