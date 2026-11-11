@@ -240,7 +240,6 @@ void draw_facets(SDL_Renderer* r, float sx, float gy, float top, float rr, float
 
 void GameView::draw_terrain_row(NetClient& net, int y) {
     const SpriteSheet* tree = sprites_.get("tree");  // [U-258]
-    const SpriteSheet* bush = sprites_.get("bush");
     const float z = view_.zoom;
     const int x0 = terr_x0_, x1 = terr_x1_;
     const bool trees = z >= 0.3f;  // far out: only the rocks / walls (no sudden switch for everything) [U-389]
@@ -257,9 +256,8 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
                     fill_circle(r_, sx, view_.sy_h(wy, 75), 34 * z, {32, 88, 38, 255}, 14);
                     fill_circle(r_, sx - 6 * z, view_.sy_h(wy, 85), 20 * z, {44, 110, 48, 255}, 12);
                 }
-            } else if (trees && c.bush() == Bush::Alive && ((x + y) % 2 == 0)) {
-                if (bush) Sprites::draw(r_, *bush, "idle", 0, 0, sx, gy, z * 0.7f);
-                else fill_ellipse(r_, sx, view_.sy_h(wy, 10), 18 * z, 12 * z, {54, 128, 44, 230}, 12);
+            } else if (trees && c.bush() == Bush::Alive) {  // [U-634] long grass on every bush cell (the grown ones too)
+                grass_tuft(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + dx), view_.sy_h(wy + dy, h)}; });
             } else if (c.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) {
                 // [U-443] part of a wall segment: drawn as one rotated block (draw_segment), not cell by cell
             } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1) {
@@ -296,6 +294,45 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
                 draw_wall_cracks(x, y, top);
             }
         }
+    flush_grass();
+}
+
+// [U-634] long grass: thin blades, light yellow-green (the trees are dark blue-green), lower than the trees, swaying a little.
+// The blades of the cells in front are drawn after a unit standing inside, so they hide its feet and legs. Far away: fewer blades.
+void GameView::grass_tuft(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at) {
+    const int n = px < 0.12f ? 0 : px < 0.35f ? 5 : 9;
+    std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+    const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
+    const float t = float(SDL_GetTicks() % 100'000) / 1000.f;
+    const float wind = std::sin(t * 1.3f + float(x) * 0.35f + float(y) * 0.2f) * 4.f;  // neighbouring cells sway together, like a gust
+    if (n == 0) {  // a dot of colour is enough this far out
+        const SDL_FPoint p = at(0, 0, 14);
+        fill_ellipse(r_, p.x, p.y, 16 * px, 9 * px, {150, 172, 66, 230}, 8);
+        return;
+    }
+    const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
+    for (int i = 0; i < n; ++i) {
+        const float dy = -14.f + 28.f * (float(i) + rnd()) / float(n);  // back rows first
+        const float dx = (rnd() - 0.5f) * 34.f, hgt = 38.f + rnd() * 26.f, w = 2.6f + rnd() * 1.8f;
+        const float lean = (rnd() - 0.5f) * 12.f + wind * (0.7f + 0.6f * rnd());
+        const float shade = 0.82f + 0.3f * rnd();
+        const auto sh = [&](Rgba c) { return Rgba{std::uint8_t(std::min(255.f, float(c.r) * shade)), std::uint8_t(std::min(255.f, float(c.g) * shade)), std::uint8_t(std::min(255.f, float(c.b) * shade)), c.a}; };
+        const SDL_FColor base = col(sh({104, 128, 42, 255})), mid = col(sh({160, 180, 66, 255})), tip = col(sh({214, 220, 120, 255}));
+        const int k = int(grass_v_.size());
+        grass_v_.push_back({at(dx - w, dy, 0), base, {}});
+        grass_v_.push_back({at(dx + w, dy, 0), base, {}});
+        grass_v_.push_back({at(dx + w * 0.6f + lean * 0.35f, dy, hgt * 0.55f), mid, {}});
+        grass_v_.push_back({at(dx - w * 0.6f + lean * 0.35f, dy, hgt * 0.55f), mid, {}});
+        grass_v_.push_back({at(dx + lean, dy, hgt), tip, {}});
+        grass_i_.insert(grass_i_.end(), {k, k + 1, k + 2, k, k + 2, k + 3, k + 3, k + 2, k + 4});
+    }
+}
+
+void GameView::flush_grass() {
+    if (grass_i_.empty()) return;
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, nullptr, grass_v_.data(), int(grass_v_.size()), grass_i_.data(), int(grass_i_.size()));
+    grass_v_.clear(), grass_i_.clear();
 }
 
 // ---------------------------------------------------------------- [U-290] fog fade

@@ -131,7 +131,6 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
     const float z0 = view_.zoom;
     (void)z0;
     const SpriteSheet* tree = sprites_.get("tree");
-    const SpriteSheet* bush = sprites_.get("bush");
     (void)net;
     for (; upright_next_ < uprights_.size() && uprights_[upright_next_].s < scale; ++upright_next_) {
         const Upright& u = uprights_[upright_next_];
@@ -141,7 +140,16 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
             const auto [sx, sy] = shop_point(Team(u.kind - kUprightShop));
             draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { const WorldPt q = cam3d_.project(float(sx), float(sy), h); return SDL_FPoint{q.x + dx * q.s, q.y}; }, p.s);
         } else if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
-        else if (u.kind == 1 && bush) Sprites::draw(r_, *bush, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
+        else if (u.kind == 1) {  // [U-634] long grass, the same blades as in the classic view
+            bool behind = false;  // a blade behind the eye (first person): the tuft is not drawn
+            grass_tuft(int(u.x) / kCellUnits, int(u.y) / kCellUnits, p.s, [&](float dx, float dy, float h) {
+                const WorldPt q = cam3d_.project(u.x + dx, u.y + dy, h);
+                behind = behind || !q.ok;
+                return SDL_FPoint{q.x, q.y};
+            });
+            if (behind) grass_v_.clear(), grass_i_.clear();
+            else flush_grass();
+        }
         else if (u.kind >= 2 && u.kind < kUprightShop) {
             const auto& decor = cur_map().decor;
             const std::size_t i = std::size_t(u.kind - 2);
@@ -229,7 +237,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     for (int y = std::max(0, ccy - rc); y <= std::min(kGridSize - 1, ccy + rc); ++y)
         for (int x = std::max(0, ccx - rc); x <= std::min(kGridSize - 1, ccx + rc); ++x) {
             const Cell cell = net.seen.at(x, y);
-            const bool tr = cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0, bu = cell.bush() == Bush::Alive && (x + y) % 2 == 0;
+            const bool tr = cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0, bu = cell.bush() == Bush::Alive;  // [U-634] grass on every bush cell
             if (!tr && !bu) continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);

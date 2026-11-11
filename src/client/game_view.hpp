@@ -70,6 +70,12 @@ private:
     void draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k);
     [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
     void draw_terrain_row(NetClient& net, int y);
+    // [U-634] a bush = a tuft of long grass over its cell; at(dx, dy, h) = the screen point of the cell centre + (dx, dy) at height h,
+    // px = pixels per world unit there. The blades go into grass_v_ / grass_i_; flush_grass() draws them in one call.
+    void grass_tuft(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at);
+    void flush_grass();
+    std::vector<SDL_Vertex> grass_v_;
+    std::vector<int> grass_i_;
     bool terr_on_ = false;
     int terr_x0_ = 0, terr_x1_ = 0, terr_y0_ = 0, terr_y1_ = 0, terr_k_ = 0;
     void draw_clouds(NetClient& net);

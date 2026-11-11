@@ -53,7 +53,7 @@ Rgba cell_colour(Cell c) {
     if (const int down = c.elevation() - c.effective_elevation(); down > 0) col = mixc(col, {18, 14, 10}, 28 * down);  // [U-352] a dent is dark, a raised rock is not
     if (c.tree() == Tree::Alive) col = {34, 90, 40};
     else if (c.tree() == Tree::Burned) col = {58, 46, 38};
-    if (c.bush() == Bush::Alive) col = mixc(col, {60, 140, 45}, 70);
+    if (c.bush() == Bush::Alive) col = mixc(col, {158, 178, 70}, 75);  // [U-634] light yellow-green long grass (trees: dark)
     else if (c.bush() == Bush::Burned) col = mixc(col, {80, 70, 50}, 60);
     if (c.wall() == Wall::Stone) col = {96, 88, 80};
     else if (c.wall() == Wall::Ice) col = {196, 238, 252};
