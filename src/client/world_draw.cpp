@@ -180,9 +180,10 @@ void GameView::draw_shop_building(int team, const std::function<SDL_FPoint(float
 
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     const auto [sx, sy] = shop_point(Team(my_team_));
-    if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox)) return true;  // the ground hitbox
-    const float px = view_.sx(float(sx)), k = view_.zoom;  // and the picture (it stands up from the ground)
-    return std::abs(mx - px) <= 108 * k && my <= view_.sy(float(sy)) && my >= view_.sy_h(float(sy), 150);
+    const float s = shop_scale();
+    if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox) * s) return true;  // the ground hitbox
+    const float px = view_.sx(float(sx)), k = view_.zoom * s;  // and the picture (it stands up from the ground)
+    return std::abs(mx - px) <= 108 * k && my <= view_.sy(float(sy)) && my >= view_.sy_h(float(sy), 150 * s);
 }
 
 void GameView::terrain_until(NetClient& net, float screen_y) {
@@ -199,8 +200,8 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
         for (int team = 0; team < 2; ++team) {  // [U-617] the shops, in their row
             const auto [sx, sy] = shop_point(Team(team));
             if (sy / kCellUnits != y) continue;
-            const float wx = float(sx), wy = float(sy), z = view_.zoom, px = view_.sx(wx);
-            draw_shop_building(team, [&](float dx, float h) { return SDL_FPoint{px + dx * z, view_.sy_h(wy, h)}; }, z);
+            const float wx = float(sx), wy = float(sy), s = shop_scale(), z = view_.zoom * s, px = view_.sx(wx);  // ([U-629] as big as the buildings)
+            draw_shop_building(team, [&](float dx, float h) { return SDL_FPoint{px + dx * z, view_.sy_h(wy, h * s)}; }, z);
         }
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
             for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);

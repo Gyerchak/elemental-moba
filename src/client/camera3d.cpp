@@ -142,8 +142,8 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
             const auto [sx, sy] = shop_point(Team(u.kind - kUprightShop));
             // [U-631] a real body: the back, the sides, the back gable and the two roof slopes (far ones first); the front with its
             // awning and sign is draw_shop_building's, laid on the front wall (y + 30), before the body when seen from behind
-            const float bx = float(sx), by = float(sy);
-            auto at = [&](float x, float y, float h) { const WorldPt q = cam3d_.project(bx + x, by + y, h); return std::pair{SDL_FPoint{q.x, q.y}, q}; };
+            const float bx = float(sx), by = float(sy), ss = shop_scale();  // ([U-629] as big as the buildings)
+            auto at = [&](float x, float y, float h) { const WorldPt q = cam3d_.project(bx + x * ss, by + y * ss, h * ss); return std::pair{SDL_FPoint{q.x, q.y}, q}; };
             struct Face { SDL_FPoint v[4]; int n; Rgba c; float s; };
             std::vector<Face> body;
             auto face = [&](std::initializer_list<std::array<float, 3>> pts, Rgba c) {
@@ -164,8 +164,8 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
             face({{-108, -30, 70}, {-108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, roof);
             face({{108, -30, 70}, {108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 15));
             std::ranges::sort(body, {}, &Face::s);
-            const bool front_seen = cam3d_.ey > by + 30;
-            auto front = [&] { draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { return at(dx, 30, h).first; }, p.s); };
+            const bool front_seen = cam3d_.ey > by + 30 * ss;
+            auto front = [&] { draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { return at(dx, 30, h).first; }, p.s * ss); };
             if (!front_seen) front();
             for (const Face& f : body) {
                 const SDL_FColor col{f.c.r / 255.f, f.c.g / 255.f, f.c.b / 255.f, 1.f};
