@@ -270,6 +270,7 @@ void World::effect_hits(Effect& e) {
         }
         dmg = dmg * group_damage_pct(e.feeds) / 100;  // [U-135]
         dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
+        if (e.def && !e.auto_shot && o.team != e.team && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && spell_immune(o)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane)
         bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
         if (owner && e.def && o.team != e.team) {
             crit = dmg > 0 && roll_crit(*owner, dmg, e.def, sweet);
