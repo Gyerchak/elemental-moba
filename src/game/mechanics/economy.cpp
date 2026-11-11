@@ -188,7 +188,7 @@ void World::undo_shop(Unit& u) {
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y) {
     if (slot < 0 || slot >= kItemSlots || slot == kBootsSlot) return;  // [U-322] boots never have an active
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
-    if (u.riding || !u.st.can_cast()) return refuse(u, "you can't use items now");
+    if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     switch (d.active) {
