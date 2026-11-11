@@ -141,6 +141,63 @@ def build(job):
     return img, np.array(verts, dtype=np.float64), np.array(uvs, dtype=np.float32), faces, np.array(face_back), scale, mask, (top, bottom, cx), np.array(back_flags)
 
 
+def build_solid(job):
+    """[U-631] a building as a real body, not a relief: every row of the picture's silhouette is cut into its pieces (a run of
+    figure cells: one tower, the hall between them), and each piece becomes a slab of a prism `job["sides"]` sided (8 ≈ round,
+    4 = square) as deep as it is wide, stacked up the picture. The picture wraps round it (the front half left to right, the
+    back half mirrored and darker), the tops of the slabs show the row they belong to: a tower turned round its axis, a hall with walls and a roof.
+    Same return as build()."""
+    img, px = load_picture(job["picture"])
+    mask = silhouette(px, job.get("grid", 150))
+    gh, gw = mask.shape
+    rows = np.where(mask.any(axis=1))[0]
+    top, bottom = rows[0], rows[-1]
+    scale = job["height"] / float(bottom - top + 1)
+    foot = mask[bottom - int((bottom - top + 1) * 0.12):bottom + 1].any(axis=0)
+    cols = np.where(foot)[0]
+    cx = (cols[0] + cols[-1]) / 2 if len(cols) else gw / 2
+    n = int(job.get("sides", 8))
+    depth = float(job.get("depth", 1.0))  # front to back / side to side (a wide roof over a small core: less, so the core stays seen)
+    corner = 1.0 / math.cos(math.pi / n)  # (a corner is this much farther than the middle of a side)
+    angs = [math.pi / n + 2 * math.pi * k / n - math.pi / 2 for k in range(n)]  # side 0 faces the camera (−y)
+    verts, uvs, faces, face_back = [], [], [], []
+
+    def ring(mx, r, z, row_v):
+        first = len(verts)
+        for a in angs:
+            x, y = math.cos(a) * r * corner, math.sin(a) * r * corner
+            verts.append(((mx + x - cx) * scale, y * scale * depth, z))
+            # the picture wraps round it: the front half shows it left to right, the back half the same, mirrored
+            rel = (a + math.pi / 2 + math.pi) % (2 * math.pi) - math.pi
+            f = rel / (math.pi / 2) if abs(rel) <= math.pi / 2 else math.copysign(math.pi - abs(rel), rel) / (math.pi / 2)
+            uvs.append(((mx + r * f) / gw, row_v))
+        return first
+
+    for y in range(top, bottom + 1):
+        run = mask[y]
+        x = 0
+        while x < gw:
+            if not run[x]:
+                x += 1
+                continue
+            x0 = x
+            while x < gw and run[x]:
+                x += 1
+            mx, r = (x0 + x) / 2, (x - x0) / 2
+            z0, z1 = (bottom + 1 - (y + 1)) * scale, (bottom + 1 - y) * scale
+            v0_, v1_ = 1.0 - (y + 1) / gh, 1.0 - y / gh
+            lo, hi = ring(mx, r, z0, v0_), ring(mx, r, z1, v1_)
+            for k in range(n):
+                a, b = k, (k + 1) % n
+                faces.append((lo + a, lo + b, hi + b, hi + a))
+                face_back.append(1 if math.sin(angs[a] + math.pi / n) > 0.2 else 0)  # sides turned away: darker
+            faces.append(tuple(hi + k for k in range(n)))  # its top (seen from the tilted camera), and its bottom
+            face_back.append(0)
+            faces.append(tuple(lo + k for k in reversed(range(n))))
+            face_back.append(1)
+    return img, np.array(verts, dtype=np.float64), np.array(uvs, dtype=np.float32), faces, np.array(face_back), scale, mask, (top, bottom, cx), None
+
+
 def bleed(img, px, mask, rounds=14):
     """the background colour must never reach the texture: outside the figure, repeat the nearest figure colours"""
     h, w = px.shape[:2]
@@ -436,7 +493,7 @@ def main():
     cam.shift_y = job["anchor"] - 0.5
     sc.render.resolution_x = sc.render.resolution_y = job["px"]
 
-    img, v0, uv, faces, face_back, scale, mask, info, _ = build(job)
+    img, v0, uv, faces, face_back, scale, mask, info, _ = (build_solid if job.get("sides") else build)(job)  # [U-631]
     _, px_full = img, np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
     img.pixels.foreach_get(px_full)
     px_full = px_full.reshape(img.size[1], img.size[0], 4)[::-1]
@@ -457,7 +514,7 @@ def main():
     for poly, back in zip(me.polygons, face_back):
         for vi in poly.vertices:
             u, vv = uv[vi]
-            if back and vv > head_v:  # (one hair texel, with a little variation down the head)
+            if back and vv > head_v and not job.get("sides"):  # (one hair texel, with a little variation down the head)
                 u, vv = hair_u, hair_v
             loop_uv += [u, vv]
     layer.data.foreach_set("uv", np.array(loop_uv, dtype=np.float32))
@@ -495,10 +552,12 @@ def main():
 
     def turn(d):  # the picture has no real side view: "sideways" is drawn as a 3/4 view (the front stays visible)
         ang = (90 - d * 45 + 180) % 360 - 180
+        if job.get("sides"):  # [U-631] a solid building has real sides: the real turn
+            return ang
         turned = {0: 0, 45: 30, 90: 60, 135: 125, 180: 180}[abs(ang)]
         return turned if ang >= 0 else -turned
 
-    dirs = [2] if rigid else list(range(8))  # (a building always shows its front)
+    dirs = [2] if rigid and not job.get("sides") else list(range(8))  # (a flat building always shows its front; [U-631] a solid one turns)
     if job.get("fit"):  # [U-630] a frame big enough for every pose (the death fall was cut at the frame's sides)
         ext = frame_fit.Extent()
         for anim, n in job["frames"].items():
@@ -511,7 +570,7 @@ def main():
             me.update()
             for d in dirs:
                 root.rotation_euler.z = math.radians(turn(d))
-                sc.render.filepath = os.path.join(out, f"{anim}_{0 if rigid else d}_{f}.png")
+                sc.render.filepath = os.path.join(out, f"{anim}_{0 if len(dirs) == 1 else d}_{f}.png")
                 bpy.ops.render.render(write_still=True)
     open(os.path.join(out, "done"), "w").write("ok")
 

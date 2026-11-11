@@ -195,7 +195,7 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
             for (const CellPt p : {at, mirror(at)})
                 if (p.second == y)
                     if (const SpriteSheet* sh = sprites_.get(std::string(model)))
-                        Sprites::draw(r_, *sh, "idle", 0, 0, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);
+                        Sprites::draw(r_, *sh, "idle", 0, 1, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);  // [U-631] 3/4 view, like the buildings
         for (int team = 0; team < 2; ++team) {  // [U-617] the shops, in their row
             const auto [sx, sy] = shop_point(Team(team));
             if (sy / kCellUnits != y) continue;
@@ -739,7 +739,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
                 Sprites::tilt = air_tilt;
                 if (!set_.fx_animations && u.alive) t = 0, hold = false;  // [U-521] still pictures
-                Sprites::draw(r_, *sheet, an, t, (cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip)), view_.sx(du.x), gy,
+                // [U-631] a building stands still, its front to the south; the classic camera sees it turned a little (3/4: its sides and
+                // roofs show), the turning cameras the side they look at
+                const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
+                const int sdir = building ? (cam3d_.on ? camera_sprite_dir(0, 1) : 1)
+                                          : cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
+                Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy,
                               z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
                 Sprites::tilt = 0;
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]

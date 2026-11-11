@@ -140,14 +140,48 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
         if (!p.ok) continue;
         if (u.kind == kUprightShop || u.kind == kUprightShop + 1) {  // [U-617]
             const auto [sx, sy] = shop_point(Team(u.kind - kUprightShop));
-            draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { const WorldPt q = cam3d_.project(float(sx), float(sy), h); return SDL_FPoint{q.x + dx * q.s, q.y}; }, p.s);
+            // [U-631] a real body: the back, the sides, the back gable and the two roof slopes (far ones first); the front with its
+            // awning and sign is draw_shop_building's, laid on the front wall (y + 30), before the body when seen from behind
+            const float bx = float(sx), by = float(sy);
+            auto at = [&](float x, float y, float h) { const WorldPt q = cam3d_.project(bx + x, by + y, h); return std::pair{SDL_FPoint{q.x, q.y}, q}; };
+            struct Face { SDL_FPoint v[4]; int n; Rgba c; float s; };
+            std::vector<Face> body;
+            auto face = [&](std::initializer_list<std::array<float, 3>> pts, Rgba c) {
+                Face f{{}, 0, c, 0};
+                for (const auto& q : pts) {
+                    const auto [sp, wp] = at(q[0], q[1], q[2]);
+                    if (!wp.ok) return;
+                    f.v[f.n++] = sp, f.s += wp.s;
+                }
+                f.s /= float(f.n);
+                body.push_back(f);
+            };
+            const Rgba wall{176, 142, 96, 255}, roof{150, 72, 58, 255};
+            face({{-90, -30, 0}, {90, -30, 0}, {90, -30, 70}, {-90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 25));
+            face({{-90, -30, 0}, {-90, 30, 0}, {-90, 30, 70}, {-90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 12));
+            face({{90, -30, 0}, {90, 30, 0}, {90, 30, 70}, {90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 18));
+            face({{-108, -30, 70}, {108, -30, 70}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 25));
+            face({{-108, -30, 70}, {-108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, roof);
+            face({{108, -30, 70}, {108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 15));
+            std::ranges::sort(body, {}, &Face::s);
+            const bool front_seen = cam3d_.ey > by + 30;
+            auto front = [&] { draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { return at(dx, 30, h).first; }, p.s); };
+            if (!front_seen) front();
+            for (const Face& f : body) {
+                const SDL_FColor col{f.c.r / 255.f, f.c.g / 255.f, f.c.b / 255.f, 1.f};
+                SDL_Vertex v[4];
+                for (int i = 0; i < f.n; ++i) v[i] = {f.v[i], col, {}};
+                static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
+                SDL_RenderGeometry(r_, nullptr, v, f.n, idx, f.n == 4 ? 6 : 3);
+            }
+            if (front_seen) front();
         } else if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
         else if (u.kind == 1 && bush) Sprites::draw(r_, *bush, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
         else if (u.kind >= 2 && u.kind < kUprightShop) {
             const auto& decor = cur_map().decor;
             const std::size_t i = std::size_t(u.kind - 2);
             if (i < decor.size())
-                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, 0, p.x, p.y, p.s, {255, 255, 255, 255}, false);
+                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(0, 1), p.x, p.y, p.s, {255, 255, 255, 255}, false);  // [U-631] the side I look at
         }
     }
 }
