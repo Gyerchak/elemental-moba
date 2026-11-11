@@ -845,3 +845,6 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-628] **Targeting someone follows them** (the champion keeps chasing the target), for every kind of attack order, attack-move too.
 - [U-629] **Sizes:** all structures wider and bigger, both the picture and the hitbox ×2; minions ×2; characters (champions) ×3; jungle monsters ×3, and those whose picture does not match the hitbox get fixed.
 - [U-630] **Animations are cut off** by an invisible barrier: a spell / emote / any animation must be drawn as far as it goes, never cut sharply.
+- [U-631] 2026-11-11 · (sizes are nice.) **All structures on the map are 3D, not 2D**: 3D models like every other object and unit.
+- [U-632] **Autoattack / skill animations start from the hitbox itself**, which looks odd: the start point must be where the skill logically starts (e.g. the height of the hands in the animation).
+- [U-633] **Minions hit: a white dot** is still shown (a placeholder left from the old white lines): only in the developer view without textures; otherwise a proper being-hit animation.
