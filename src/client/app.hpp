@@ -188,6 +188,8 @@ private:
     int options_page_ = 0;
     int reset_all_armed_ = 0;  // [U-571]
     FaceTrack face_preview_;  // [U-551] the face, seen in Options before a match
+    std::vector<std::string> cameras_;  // [U-635] the cameras' names for Options (listed when the page opens, and by "Refresh")
+    bool cameras_listed_ = false;
     int bind_wait_ = -1;             // Controls page: waiting for a key for this action
     std::string last_key_ = "none";  // keyboard diagnostics
     int key_count_ = 0;

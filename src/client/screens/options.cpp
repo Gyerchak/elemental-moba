@@ -20,7 +20,7 @@ void reset_options_page(Settings& s, int page) {
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_animations = d.fx_animations; s.fx_blend = d.fx_blend; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
-        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_gestures = d.hands_gestures; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; break;
+        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_gestures = d.hands_gestures; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; break;
         case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; break;
         default: break;
     }
@@ -287,41 +287,73 @@ void App::options(bool in_game) {
                 else face_preview_.stop();
             }
             if (set_.face_on) {
-                const std::string state = !ft.problem().empty() ? ft.problem() : !ft.running() ? tr("starting...") : !ft.ok() ? tr("no face seen") :
-                    std::format("{} {:+.0f}  {} {:+.0f}  {} {:+.2f}  {} {:.2f} / {:.2f}  {} {:.2f}", tr("sideways"), ft.rel_yaw, tr("up"), ft.rel_pitch, tr("moved"), ft.rel_tx, tr("eyes"), ft.eye_l, ft.eye_r, tr("mouth"), ft.mouth);
-                text(ren_, x, y + 4, fit_text(state, 640), ft.ok() ? Rgba{170, 240, 180} : Rgba{255, 200, 140});
+                // [U-635] the live drawing (from the numbers, never the picture) on the right; the hands under it
+                const float dx = x + 650, dy = y - 30;
+                ft.draw(ren_, dx, dy, 150, now_s_);
+                if (set_.hands_on && ft.hands_running()) ft.draw_hands(ren_, dx, dy + 158, 71);
+                // what runs: the camera, the face, how fast
+                std::string state;
+                if (!ft.running()) state = ft.problem().empty() ? tr("starting...") : tr(ft.problem());
+                else if (!ft.camera_open()) state = ft.problem().empty() ? tr("opening the camera...") : tr(ft.problem());
+                else state = std::format("{}: {}  -  {}  -  {:.0f} {}", tr("camera open"), ft.camera_name(), ft.ok() ? tr("face seen") : tr("no face seen"), ft.fps(), tr("frames a second"));
+                const bool no_em_face = !ft.running() && ft.problem() == "This build has no face tracking (the program em_face is missing)";
+                if (!no_em_face) text(ren_, x, y + 4, fit_text(state, 640), ft.ok() ? Rgba{170, 240, 180} : Rgba{255, 200, 140}), y += 20;
+                if (set_.hands_on && !ft.hands_problem().empty()) {  // the hands program could not run: the face goes on with em_face
+                    text(ren_, x, y + 4, fit_text(no_em_face ? tr("Hand control is off: Python with mediapipe was not found") : tr("Hand control is off: Python with mediapipe was not found - face control works"), 560), {255, 200, 140});
+                    if (button(ren_, ui_, x + 560, y, 80, 22, tr("Try again"))) ft.retry();
+                    y += 20;
+                    text(ren_, x + 12, y + 2, fit_text(tr(ft.hands_problem()), 628), {160, 160, 180});
+                    y += 18;
+                }
+                if (no_em_face) {
+                    text(ren_, x, y + 4, fit_text(tr("This build has no face tracking: get a build made with ONNX Runtime (package onnxruntime),"), 640), {255, 170, 130});
+                    y += 18;
+                    text(ren_, x, y + 4, fit_text(tr("or install Python with mediapipe and opencv and turn on hand control (it tracks the face too)."), 640), {255, 170, 130});
+                    y += 20;
+                }
+                const std::string hint = ft.hint(now_s_);
+                text(ren_, x, y + 4, fit_text(!hint.empty() ? hint : tr("Look at the screen, keep still 1 s (the base). Turn or tilt the head to walk that way; back to the middle = stop."), 640),
+                     !hint.empty() ? Rgba{255, 230, 120} : Rgba{160, 160, 180});
                 y += 24;
+                // the camera, by its name
+                if (!cameras_listed_) cameras_ = FaceTrack::cameras(), cameras_listed_ = true;
+                text(ren_, x, y + 6, tr("Camera:"), {200, 200, 210});
+                if (button(ren_, ui_, x + 540, y, 100, 26, tr("Refresh"))) cameras_ = FaceTrack::cameras();
+                if (cameras_.empty()) text(ren_, x + 80, y + 6, tr("no camera found"), {255, 170, 130}), y += 30;
+                for (std::size_t i = 0; i < cameras_.size(); ++i) {
+                    const bool on = set_.face_camera_name.empty() ? int(i) == set_.face_camera : set_.face_camera_name == cameras_[i];
+                    if (button(ren_, ui_, x + 80, y, 450, 26, fit_text(cameras_[i], 440), on)) set_.face_camera = int(i), set_.face_camera_name = cameras_[i], changed = true;
+                    y += 30;
+                }
                 if (button(ren_, ui_, x, y, 300, 26, tr("This is my base position now"))) ft.reset_base();
-                if (button(ren_, ui_, x + 310, y, 330, 26, std::format("{}: {}", tr("Camera"), set_.face_camera + 1))) set_.face_camera = (set_.face_camera + 1) % 4, changed = true;
+                if (button(ren_, ui_, x + 310, y, 330, 26, std::format("{}: {}", tr("Arrows sign in the match"), set_.face_indicator ? tr("ON") : tr("OFF")), set_.face_indicator)) set_.face_indicator = !set_.face_indicator, changed = true;
                 y += 32;
                 toggle(tr("Head up / down / sideways = the arrows"), set_.face_move);
-                slide(82, tr("Up counts after (degrees)"), set_.face_up, 1, 45);
-                slide(83, tr("Down counts after (degrees)"), set_.face_down, 1, 45);
-                slide(84, tr("Left counts after (degrees)"), set_.face_left, 1, 45);
-                slide(85, tr("Right counts after (degrees)"), set_.face_right, 1, 45);
-                toggle(tr("Open mouth = S (stop)"), set_.face_mouth_stop);
-                slide(86, tr("How open the mouth must be %"), set_.face_mouth, 5, 100);
+                // [U-635] two to a row (the page grew past the screen): a short label, the bar, the number
+                const auto half_slide = [&](int col, int id, std::string_view label, int& v, int lo, int hi) {
+                    const float hx = x + float(col) * 324;
+                    text(ren_, hx, y + 7, fit_text(std::string(label), 120), {210, 210, 220});
+                    if (slider_bar(ren_, ui_, id, hx + 124, y, 132, 54, v, lo, hi)) changed = true;
+                };
+                const auto half_toggle = [&](int col, std::string_view label, bool& v) {
+                    if (button(ren_, ui_, x + float(col) * 324, y, 316, 26, fit_text(std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), 306), v)) v = !v, changed = true;
+                };
+                half_slide(0, 82, tr("Up (degrees)"), set_.face_up, 1, 45), half_slide(1, 83, tr("Down (degrees)"), set_.face_down, 1, 45);
+                y += 30;
+                half_slide(0, 84, tr("Left (degrees)"), set_.face_left, 1, 45), half_slide(1, 85, tr("Right (degrees)"), set_.face_right, 1, 45);
+                y += 30;
+                half_toggle(0, tr("Open mouth = S (stop)"), set_.face_mouth_stop), half_slide(1, 86, tr("How open %"), set_.face_mouth, 5, 100);
+                y += 30;
                 toggle(tr("Moving the head sideways turns (not turning it)"), set_.face_slide_turn);
                 slide(87, tr("Sideways counts after (% of the face)"), set_.face_slide, 5, 100);
                 toggle(tr("Both eyes closed 3 s = new base position (also 3 s after coming back)"), set_.face_eyes_reset);
                 toggle(tr("Mirror (the camera shows me like a mirror)"), set_.face_mirror);
-                toggle(tr("First person: skills go where my eyes look"), set_.eyes_first);
-                toggle(tr("Third person: skills go where my eyes look"), set_.eyes_third);
+                half_toggle(0, tr("First person: my eyes aim"), set_.eyes_first), half_toggle(1, tr("Third person: my eyes aim"), set_.eyes_third);
+                y += 30;
                 // [U-567][U-568] the hands
-                y += 6;
-                text(ren_, x, y, tr("Control by the hands"), {255, 220, 150}, 1.5f);
-                y += 26;
                 toggle(tr("Hands (needs Python with mediapipe and opencv; runs together with the face)"), set_.hands_on);
                 if (set_.hands_on) {
                     text(ren_, x, y + 2, fit_text(tr("Up + fold a finger: left Q W E R T, right A D F G B. Flat: left levels up, right items 1-5"), 640), {160, 160, 180});
-                    y += 22;
-                    for (int h = 0; h < 2; ++h) {  // what each hand does now
-                        const FaceTrack::Hand& hd = ft.hand[std::size_t(h)];
-                        std::string fs;
-                        for (bool f : hd.folded) fs += f ? "v " : "| ";
-                        const std::string st = !hd.seen ? tr("not seen") : std::format("{}  {}", hd.pose == 'U' ? tr("up") : hd.pose == 'F' ? tr("flat") : tr("other"), fs);
-                        text(ren_, x + float(h) * 320, y + 2, std::format("{}: {}", h == 0 ? tr("Left hand") : tr("Right hand"), st), hd.seen ? Rgba{170, 240, 180} : Rgba{180, 180, 190});
-                    }
                     y += 22;
                     toggle(tr("Swap left and right hands"), set_.hands_swap);
                     toggle(tr("Experimental: bending moves only (push Q, sweep W, up E, down R, both Y)"), set_.hands_gestures);

@@ -4440,3 +4440,26 @@ Champion size %=Rozmiar bohaterów %
 Minion size %=Rozmiar stworów %
 Building size %=Rozmiar budowli %
 Jungle monster size %=Rozmiar potworów z dżungli %
+Look at the screen and hold your head still: taking the base position...=Patrz na ekran i trzymaj głowę nieruchomo: zapamiętuję pozycję bazową...
+Base position taken: turn or tilt the head to walk, back to the middle = stop=Pozycja bazowa zapisana: obróć lub pochyl głowę, aby iść; powrót do środka = stop
+face lost=twarz zgubiona
+opening the camera...=otwieram kamerę...
+camera open=kamera otwarta
+frames a second=klatek na sekundę
+Hand control is off: Python with mediapipe was not found=Sterowanie dłońmi wyłączone: nie znaleziono Pythona z mediapipe
+Hand control is off: Python with mediapipe was not found - face control works=Sterowanie dłońmi wyłączone: nie znaleziono Pythona z mediapipe - sterowanie twarzą działa
+Try again=Spróbuj ponownie
+This build has no face tracking: get a build made with ONNX Runtime (package onnxruntime),=Ta wersja gry nie śledzi twarzy: pobierz wersję zbudowaną z ONNX Runtime (pakiet onnxruntime),
+or install Python with mediapipe and opencv and turn on hand control (it tracks the face too).=albo zainstaluj Pythona z mediapipe i opencv i włącz sterowanie dłońmi (śledzi też twarz).
+Look at the screen, keep still 1 s (the base). Turn or tilt the head to walk that way; back to the middle = stop.=Patrz na ekran, nie ruszaj się przez 1 s (baza). Obróć lub pochyl głowę, by iść w tę stronę; powrót do środka = stop.
+no camera found=nie znaleziono kamery
+Arrows sign in the match=Znak strzałek w meczu
+Up (degrees)=W górę (stopnie)
+Down (degrees)=W dół (stopnie)
+Left (degrees)=W lewo (stopnie)
+Right (degrees)=W prawo (stopnie)
+How open %=Jak szeroko %
+First person: my eyes aim=Pierwsza osoba: celuję wzrokiem
+Third person: my eyes aim=Trzecia osoba: celuję wzrokiem
+This build has no face tracking (the program em_face is missing)=Ta wersja gry nie śledzi twarzy (brak programu em_face)
+The tracking program stopped: is the camera free?=Program śledzący się zatrzymał: czy kamera jest wolna?

@@ -1,6 +1,9 @@
 // [U-551] em_face: looks at the camera and prints what the head does, one line per frame. It keeps no picture and sends none: only these numbers, to the game that started it.
 //   F <face 0/1> <yaw> <pitch> <roll> <tx> <ty> <eye L> <eye R> <mouth> <gaze x> <gaze y>      (degrees; shares of the face's width)
-//   em_face --camera N       the camera
+//   S <frames a second> <camera name>                                                           (once a second) [U-635]
+//   E <message>                                                                                 (a problem; then it stops)
+//   em_face --camera N [--camera-name NAME]   the camera: by its name when it is there, else the N-th (from 0)
+//   em_face --list             the cameras: one line "C <number> <name>" each (none is opened)
 //   em_face --image file.png   one picture, one line (to check it without a camera)
 // The landmark models come from OpenSeeFace (BSD-2, face_models/OpenSeeFace-LICENSE.txt). It runs on the last processors of the machine, so the game keeps the others.
 #include <SDL3/SDL.h>
@@ -225,11 +228,28 @@ struct Tracker {
 int main(int argc, char** argv) {
     keep_to_the_last_processors();
     int camera = 0;
-    std::string image;
-    for (int i = 1; i + 1 < argc; i += 2) {
+    std::string image, camera_name;
+    bool list = false;
+    for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a == "--camera") camera = std::atoi(argv[i + 1]);
-        else if (a == "--image") image = argv[i + 1];
+        const bool more = i + 1 < argc;
+        if (a == "--camera" && more) camera = std::atoi(argv[++i]);
+        else if (a == "--camera-name" && more) camera_name = argv[++i];  // [U-635]
+        else if (a == "--image" && more) image = argv[++i];
+        else if (a == "--list") list = true;
+    }
+    if (list) {  // [U-635] for diagnostics: what SDL sees (the game lists the same names in Options)
+        if (!SDL_Init(SDL_INIT_CAMERA)) {
+            std::printf("E %s\n", SDL_GetError());
+            return 4;
+        }
+        int n = 0;
+        SDL_CameraID* ids = SDL_GetCameras(&n);
+        for (int i = 0; i < n; ++i) std::printf("C %d %s\n", i, SDL_GetCameraName(ids[i]));
+        if (n == 0) std::puts("E no camera found");
+        SDL_free(ids);
+        SDL_Quit();
+        return n == 0 ? 5 : 0;
     }
     if (const char* base = SDL_GetBasePath()) {  // the models are in the game's folder (next to the program, or above it)
         for (const std::string& d : {std::string("."), std::string(base), std::string(base) + "/.."})
@@ -242,8 +262,7 @@ int main(int argc, char** argv) {
     Tracker tr;
     if (!tr.load()) return 2;
     if (!image.empty()) {
-        SDL_Surface* s = SDL_LoadPNG(image.c_str());
-        if (!s) s = SDL_LoadBMP(image.c_str());
+        SDL_Surface* s = SDL_LoadSurface(image.c_str());  // [U-635] PNG, BMP (and JPG where SDL can)
         Rgb im;
         if (!s || !from_surface(s, im)) {
             std::puts("E cannot read the picture");
@@ -261,10 +280,14 @@ int main(int argc, char** argv) {
     if (!ids || n == 0) {
         std::puts("E no camera found");
         std::fflush(stdout);
-        return 5;
+        return 4;
     }
+    int pick = std::clamp(camera, 0, n - 1);
+    for (int i = 0; i < n; ++i)  // [U-635] the camera picked by its name (the numbers can change when cameras come and go)
+        if (const char* nm = SDL_GetCameraName(ids[i]); nm && !camera_name.empty() && camera_name == nm) pick = i;
     const SDL_CameraSpec spec{SDL_PIXELFORMAT_UNKNOWN, SDL_COLORSPACE_UNKNOWN, 640, 480, 30, 1};
-    SDL_Camera* cam = SDL_OpenCamera(ids[std::clamp(camera, 0, n - 1)], &spec);
+    const std::string used = SDL_GetCameraName(ids[pick]) ? SDL_GetCameraName(ids[pick]) : "camera";
+    SDL_Camera* cam = SDL_OpenCamera(ids[pick], &spec);
     SDL_free(ids);
     if (!cam) {
         std::printf("E %s\n", SDL_GetError());
@@ -272,16 +295,23 @@ int main(int argc, char** argv) {
         return 6;
     }
     Rgb im;
+    int frames = 0;
+    Uint64 counted_at = SDL_GetTicks();
     for (bool run = true; run;) {
         SDL_Event e;
         while (SDL_PollEvent(&e))
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_CAMERA_DEVICE_DENIED) run = false;
         Uint64 ts = 0;
         if (SDL_Surface* f = SDL_AcquireCameraFrame(cam, &ts)) {
-            if (from_surface(f, im)) tr.frame(im);
+            if (from_surface(f, im)) tr.frame(im), ++frames;
             SDL_ReleaseCameraFrame(cam, f);
         } else {
             SDL_Delay(4);
+        }
+        if (const Uint64 now = SDL_GetTicks(); now - counted_at >= 1000) {  // [U-635] the game shows it: the camera works, this fast
+            std::printf("S %.1f %s\n", double(frames) * 1000.0 / double(now - counted_at), used.c_str());
+            std::fflush(stdout);
+            frames = 0, counted_at = now;
         }
     }
     SDL_CloseCamera(cam);

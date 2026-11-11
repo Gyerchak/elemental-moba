@@ -34,15 +34,20 @@ jobs:
             mingw-w64-ucrt-x86_64-sdl3-ttf
             mingw-w64-ucrt-x86_64-enet
             mingw-w64-ucrt-x86_64-pkgconf
+      - name: ONNX Runtime (control by the face, em_face; the game works without it)
+        continue-on-error: true
+        run: pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-onnxruntime
       - name: Build
         run: |
           git config --global --add safe.directory '*'
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target $(bash install/stage.sh --programs)
+          cmake --build build --target em_face || echo "::warning::no em_face: this build has no face tracking"
       - name: Collect
         run: |
           mkdir -p dist
           for p in $(bash install/stage.sh --programs); do cp "build/$p.exe" dist/; done
+          for p in $(bash install/stage.sh --optional); do [ -f "build/$p.exe" ] && cp "build/$p.exe" dist/; done
           for f in dist/*.exe; do ldd "$f"; done | grep -i ucrt64 | awk '{print $3}' | sort -u | xargs -I{} cp {} dist/
           bash install/stage.sh build game
           cp dist/*.dll game/
@@ -72,12 +77,16 @@ jobs:
           fetch-depth: 0
       - name: Tools
         run: brew install cmake ninja llvm sdl3 sdl3_ttf enet pkgconf dylibbundler
+      - name: ONNX Runtime (control by the face, em_face; the game works without it)
+        continue-on-error: true
+        run: brew install onnxruntime
       - name: Build
         run: |
           export CXX="$(brew --prefix llvm)/bin/clang++"
           export LDFLAGS="-L$(brew --prefix llvm)/lib/c++ -Wl,-rpath,$(brew --prefix llvm)/lib/c++"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target $(bash install/stage.sh --programs)
+          cmake --build build --target em_face || echo "::warning::no em_face: this build has no face tracking"
       - uses: actions/upload-artifact@v4
         with:
           name: elemental-moba-macos-programs
@@ -90,6 +99,7 @@ jobs:
             build/em_loadout_maker
             build/em_unit_maker
             build/em_voice
+            build/em_face
       - name: App and disk image
         timeout-minutes: 30
         run: bash install/macos/make_app.sh build out
@@ -104,6 +114,7 @@ jobs:
     env:
       SDL_TAG: release-3.4.0
       SDL_TTF_TAG: release-3.2.2
+      ORT_VERSION: 1.20.1  # [U-635] Ubuntu has no ONNX Runtime package: Microsoft's release (for em_face)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,11 +137,18 @@ jobs:
           cmake -S sdl_ttf -B sdl_ttf/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDLTTF_VENDORED=ON -DSDLTTF_SAMPLES=OFF -DSDLTTF_PLUTOSVG=OFF
           cmake --build sdl_ttf/build && sudo cmake --install sdl_ttf/build
           sudo ldconfig
+      - name: ONNX Runtime (control by the face, em_face; the game works without it)
+        continue-on-error: true
+        run: |
+          wget -q "https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSION/onnxruntime-linux-x64-$ORT_VERSION.tgz" -O "$RUNNER_TEMP/ort.tgz"
+          tar xzf "$RUNNER_TEMP/ort.tgz" -C "$RUNNER_TEMP"
+          echo "ORT_ROOT=$RUNNER_TEMP/onnxruntime-linux-x64-$ORT_VERSION" >> "$GITHUB_ENV"
       - name: Build
         run: |
           CXX="$(command -v g++-15 || command -v g++-14)"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" -DONNXRUNTIME_ROOT="${ORT_ROOT:-}"
           cmake --build build --target $(bash install/stage.sh --programs)
+          cmake --build build --target em_face || echo "::warning::no em_face: this build has no face tracking"
       - name: AppImage and package
         run: |
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O "$RUNNER_TEMP/appimagetool"

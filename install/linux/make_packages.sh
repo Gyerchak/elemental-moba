@@ -3,7 +3,7 @@
 #   bash install/linux/make_packages.sh <build folder> <out folder>
 #   → elemental-moba-<version>-linux-x86_64.tar.gz   unpack, then: bash install.sh   (or run ./elemental-moba as it is)
 #   → elemental-moba-<version>-x86_64.AppImage         one file, runs anywhere (only when APPIMAGETOOL=<appimagetool> is set)
-# SDL3, SDL3_ttf and enet go inside (lib/, found through the programs' rpath $ORIGIN/lib; needs patchelf).
+# SDL3, SDL3_ttf, enet (and ONNX Runtime for em_face) go inside (lib/, found through the programs' rpath $ORIGIN/lib; needs patchelf).
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="${1:?usage: make_packages.sh <build folder> <out folder>}"
@@ -13,15 +13,16 @@ NAME="elemental-moba-$VERSION-linux"
 PKG="$OUT/$NAME"
 bash "$SRC/install/stage.sh" "$BUILD" "$PKG" --linux
 read -ra PROGRAMS <<< "$(bash "$SRC/install/stage.sh" --programs)"
+for p in $(bash "$SRC/install/stage.sh" --optional); do [ -f "$PKG/$p" ] && PROGRAMS+=("$p"); done  # [U-635] em_face when built
 
 mkdir -p "$PKG/lib"
-for p in "${PROGRAMS[@]}"; do ldd "$PKG/$p"; done | awk '$1 ~ /^lib(SDL3|SDL3_ttf|enet)\.so/ && $3 ~ /^\// {print $3}' | sort -u \
+for p in "${PROGRAMS[@]}"; do ldd "$PKG/$p"; done | awk '$1 ~ /^lib(SDL3|SDL3_ttf|enet|onnxruntime)\.so/ && $3 ~ /^\// {print $3}' | sort -u \
     | while read -r l; do cp -L "$l" "$PKG/lib/"; done
 if command -v patchelf >/dev/null; then
     for p in "${PROGRAMS[@]}"; do patchelf --set-rpath '$ORIGIN/lib' "$PKG/$p"; done
     for l in "$PKG"/lib/*; do patchelf --set-rpath '$ORIGIN' "$l"; done
     for p in "${PROGRAMS[@]}"; do  # every library it needs is in lib/ or on any Linux
-        if LD_LIBRARY_PATH= ldd "$PKG/$p" | grep -E '^\s*lib(SDL3|SDL3_ttf|enet)\.so' | grep -v "$PKG/lib/"; then echo "$p: library not taken from lib/"; exit 1; fi
+        if LD_LIBRARY_PATH= ldd "$PKG/$p" | grep -E '^\s*lib(SDL3|SDL3_ttf|enet|onnxruntime)\.so' | grep -v "$PKG/lib/"; then echo "$p: library not taken from lib/"; exit 1; fi
     done
 else echo "WARNING: no patchelf: the programs use the system's SDL3 / enet, not lib/"; fi
 ls "$PKG/lib"

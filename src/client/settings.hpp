@@ -148,6 +148,8 @@ struct Settings {
     bool face_on = false, face_move = true, face_mouth_stop = true, face_eyes_reset = true, face_slide_turn = true, face_mirror = true;
     int face_up = 8, face_down = 8, face_left = 10, face_right = 10;  // how many degrees from the base position count
     int face_slide = 25, face_mouth = 40, face_camera = 0;
+    std::string face_camera_name;  // [U-635] the camera picked by its name (indices differ between programs); empty = face_camera
+    bool face_indicator = true;    // [U-635] a small sign in the match: the arrows the face holds, "face lost"
     // [U-567] the hands (with the face: on by default when the face is on): up = skill keys Q W E R T (left) and A D F G B (right),
     // flat = level up Q … T (left) and items 1 … 5 (right); fold one finger, thumb first. [U-568] gestures: only bending moves, levels by itself
     bool hands_on = true, hands_gestures = false, hands_swap = false;
