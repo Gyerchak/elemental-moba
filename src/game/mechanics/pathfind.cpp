@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <queue>
+#include <functional>
 
 namespace em {
 namespace {
@@ -23,12 +23,15 @@ int step_cost_pct(const Grid& g, int x0, int y0, int x1, int y1) {
     return 0;  // blocked
 }
 
+using Node = std::pair<std::int32_t, std::int32_t>;  // f, index
 struct Scratch {
+    std::vector<Node> heap;
     std::vector<std::int32_t> g;
     std::vector<std::int32_t> parent;
     std::vector<std::uint32_t> stamp;
+    std::vector<std::uint32_t> fit_stamp;  // [U-592] body_fits_near of a cell, once per search (2 × cur = no, 2 × cur + 1 = yes)
     std::uint32_t cur = 0;
-    Scratch() : g(std::size_t(N) * N), parent(std::size_t(N) * N), stamp(std::size_t(N) * N, 0) {}
+    Scratch() : g(std::size_t(N) * N), parent(std::size_t(N) * N), stamp(std::size_t(N) * N, 0), fit_stamp(std::size_t(N) * N, 0) {}
 };
 
 int octile(int x0, int y0, int x1, int y1) {
@@ -83,13 +86,29 @@ bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out,
     thread_local Scratch s;
     out.clear();
     if (!Grid::in_bounds(sx, sy) || !Grid::in_bounds(tx, ty)) return false;
-    if (++s.cur == 0) {
+    if (++s.cur == 0 || s.cur >= 0x7fff'ffffu) {
         std::ranges::fill(s.stamp, 0u);
+        std::ranges::fill(s.fit_stamp, 0u);
         s.cur = 1;
     }
     auto idx = [](int x, int y) { return std::size_t(y) * N + std::size_t(x); };
-    using Node = std::pair<std::int32_t, std::int32_t>;  // f, index
-    std::priority_queue<Node, std::vector<Node>, std::greater<>> open;
+    // [U-592] the exact circle test of a thin pass is the costly part of a search with the big bodies: each cell is asked
+    // from up to 8 neighbours, so its answer is kept for this search
+    auto fits_near = [&](int x, int y) {
+        std::uint32_t& f = s.fit_stamp[idx(x, y)];
+        if (f >> 1 != s.cur) f = s.cur << 1 | std::uint32_t(body_fits_near(clr, x, y, body_r));
+        return (f & 1) != 0;
+    };
+    // [U-592] the open list keeps its memory between searches (a heap in the scratch: no allocation per search)
+    std::vector<Node>& heap = s.heap;
+    heap.clear();
+    struct Open {
+        std::vector<Node>& h;
+        void push(Node n) { h.push_back(n), std::push_heap(h.begin(), h.end(), std::greater<>{}); }
+        void pop() { std::pop_heap(h.begin(), h.end(), std::greater<>{}), h.pop_back(); }
+        [[nodiscard]] const Node& top() const { return h.front(); }
+        [[nodiscard]] bool empty() const { return h.empty(); }
+    } open{heap};
     const std::size_t start = idx(sx, sy);
     s.stamp[start] = s.cur;
     s.g[start] = 0;
@@ -119,19 +138,22 @@ bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out,
         }
         // (the direction index is `d`, NOT `k`: `k` is the body size — a shadowed `k` here once made every
         //  path ignore the body edges [U-252])
+        // [U-592] the 4 straight steps once: a diagonal step's corners are two of them (was: asked again, 16 cell tests per cell)
+        int straight[4];
+        for (int d = 0; d < 4; ++d) straight[d] = step_cost_pct(grid, cx, cy, cx + kDx[d], cy + kDy[d]);
         for (int d = 0; d < 8; ++d) {
             const int nx = cx + kDx[d], ny = cy + kDy[d];
-            const int cost_pct = step_cost_pct(grid, cx, cy, nx, ny);
+            const int cost_pct = d < 4 ? straight[d] : step_cost_pct(grid, cx, cy, nx, ny);
             if (cost_pct == 0) continue;
             // body does not fit [X-94] — except the goal and the first 3 cells around the start (way out of a tight spot)
             int narrow_pct = 100;
             if (clr && clr[idx(nx, ny)] <= k && !(nx == tx && ny == ty) &&
                 (clr[idx(nx, ny)] == 0 || std::max(std::abs(nx - sx), std::abs(ny - sy)) > 3)) {
                 // [U-394] one short of the clearance: a thin pass the body still fits through (exact circle test)
-                if (body_r > 0 && clr[idx(nx, ny)] == k && body_fits_near(clr, nx, ny, body_r)) narrow_pct = 150;
+                if (body_r > 0 && clr[idx(nx, ny)] == k && fits_near(nx, ny)) narrow_pct = 150;
                 else continue;
             }
-            if (d >= 4 && (!step_cost_pct(grid, cx, cy, nx, cy) || !step_cost_pct(grid, cx, cy, cx, ny))) continue;
+            if (d >= 4 && (!straight[kDx[d] > 0 ? 0 : 1] || !straight[kDy[d] > 0 ? 2 : 3])) continue;
             const std::size_t ni = idx(nx, ny);
             const std::int32_t ng = s.g[std::size_t(ci)] + (d >= 4 ? kDiag : kStraight) * cost_pct / 100 * narrow_pct / 100;
             if (s.stamp[ni] == s.cur && s.g[ni] <= ng) continue;
