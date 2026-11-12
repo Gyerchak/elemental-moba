@@ -34,7 +34,8 @@ void VoiceLink::start(const std::string& host, int port, int my_id, std::uint32_
 void VoiceLink::stop() {
     if (!proc_) return;
     say("quit");
-    SDL_KillProcess(proc_, false);
+    SDL_KillProcess(proc_, true);           // (forced: em_voice --client has SDL's signal handler, a SIGTERM only queues an event —
+    SDL_WaitProcess(proc_, true, nullptr);  //  waiting after it hung the game on exit) … then reaped: no em_voice zombie per match
     SDL_DestroyProcess(proc_);
     proc_ = nullptr;
     speaking.clear();

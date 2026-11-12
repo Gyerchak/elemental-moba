@@ -122,7 +122,9 @@ public:
     bool grid_dirty = true;
     Snapshot prev, cur;
     struct SnapBase { std::uint64_t tick = 0; std::vector<net::NetUnit> units; std::vector<net::NetScore> scores; net::NetMe me{}; };
-    std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), by tick
+    std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), the last kSnapBases
+    std::size_t next_base_ = 0;                           //         … filled in turn (by tick % 32 only every other slot was used)
+    void forget_bases() { unit_bases_ = {}, next_base_ = 0; }  // a new match / connection: its ticks start again
     // [U-338] unit positions of the last snapshots (arrival time, id → x / y) for smooth, delayed interpolation
     struct PosFrame {
         double t = 0;  // [U-608] the server's time of this snapshot (s): the picture runs on it, not on when the packet arrived
@@ -134,6 +136,7 @@ public:
     std::deque<PosFrame> pos_hist;
     bool have_snapshot = false;
     std::uint32_t bad_snapshots = 0;  // [U-487] snapshots dropped (read out of step / end marker wrong)
+    std::uint32_t good_snapshots = 0, base_misses = 0;  // [U-572] (EM_NET_STATS) taken / changes against a base I no longer had
     std::vector<LocalWave> waves;
     std::vector<TextLine> feed;
     std::vector<ChatLine> chat;        // all channels, newest last [U-182]
@@ -212,6 +215,8 @@ private:
     std::string name_;
     std::uint64_t secret_ = 0;
     bool allow_skins_ = true;
+    int drop_pct_ = 0;     // (tests: EM_NET_DROP = % of snapshots lost on the way)
+    bool no_acks_ = false; // (EM_NO_ACK: never confirm a snapshot)
 };
 
 // [U-212] Minecraft-like server list entry ping (own short connection, no join).

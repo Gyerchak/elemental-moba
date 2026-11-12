@@ -45,10 +45,10 @@ std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 48 kinds (NetU
 }  // namespace
 
 void Server::start_match() {
-    for (Player& p : players_) p.acked = 0, p.sent = {};  // [U-572]
+    for (Player& p : players_) p.new_match();  // [U-572] (and what was sent of the last match)
     MatchConfig mc;
     mc.tick_hz = cfg_.tick_hz;
-    mc.practice = cfg_.practice;
+    mc.practice = cfg_.practice || cfg_.practice_tools;  // [U-571] the world lets the practice tools work (it was refusing them on a practice-tools server)
     mc.soft_cap = cfg_.soft_cap;
     mc.start_ms = cfg_.start_ms;
     mc.first_wave_ms = cfg_.first_wave_ms;
@@ -67,7 +67,7 @@ void Server::start_match() {
     if (cfg_.ranked && cfg_.matchmaking && !cfg_.practice) {
         std::vector<std::pair<int, Player*>> hs;
         for (Player& p : players_)
-            if (p.connected && p.joined) {
+            if (p.connected && p.joined && p.slot.plays && !p.spectator) {  // (only who plays: a watcher took a place in the snake)
                 const Rating* rt = ratings_.get(p.slot.name, p.secret);
                 hs.push_back({rt ? rt->mmr : 1200, &p});
             }
@@ -90,7 +90,8 @@ void Server::start_match() {
         return int(world_->random() % taken.size());
     };
     for (Player& p : players_) {
-        if (!p.connected || !p.slot.plays) continue;  // [U-423] waiting players stay in the lobby
+        if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;  // [U-423] waiting players stay in the lobby (a server-list
+                                                                                  // ping / version download and a watcher never get a champion)
         const int team = std::clamp<int>(p.slot.team, 0, 1);
         int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) ? next_random() : p.slot.champ;  // [U-454]
         if (champ < 0 || taken[std::size_t(champ)])
@@ -446,7 +447,7 @@ void Server::send_snapshot(Player& p) {
     // [U-288] damaged wall pieces the team can see (cracks on the client)
     {
         std::vector<NetWallHp> wh;
-        const VisionMap& vm = W.vision[std::size_t(p.slot.team & 1)];
+        const VisionMap& vm = W.vision[std::size_t(team) & 1];  // (a watcher: the team it watches, not its lobby team)
         for (const auto& [key, wc] : W.walls) {
             if (wc.hp >= wc.max || wh.size() >= 300) continue;
             const int x = int(key % kGridSize), y = int(key / kGridSize);
@@ -538,10 +539,10 @@ void Server::send_snapshot(Player& p) {
     sec();
     {  // [U-407] companions: of my team always, the others where my team sees
         std::vector<NetCompanion> cs;
-        const VisionMap& vm = W.vision[std::size_t(p.slot.team & 1)];
+        const VisionMap& vm = W.vision[std::size_t(team) & 1];
         for (const Companion& c : W.companions) {
             const Unit* o = W.find(c.owner);
-            const bool mine = o && std::uint8_t(o->team) == p.slot.team;
+            const bool mine = o && o->team == team;
             if (!mine && !vm.cell(c.x / kCellUnits, c.y / kCellUnits)) continue;
             if (cs.size() < 40) cs.push_back({c.owner, c.x, c.y, std::uint8_t(c.kind), std::uint8_t(c.carrying), {}});
         }
@@ -769,10 +770,11 @@ void Server::send_snapshot(Player& p) {
         static std::size_t n = 0, sum = 0, big = 0;
         static std::int64_t next = 10'000;
         ++n, sum += w.buf.size(), big = std::max(big, w.buf.size());
+        if (W.now_ms + 10'000 < next) next = W.now_ms + 10'000;  // (the next match: its clock starts at 0 again)
         if (W.now_ms >= next) {
             std::fprintf(stderr, "net %llds snapshots %zu avg %zu B max %zu B rtt %u ms fx %zu units %zu\n", (long long)(W.now_ms / 1000), n, sum / std::max<std::size_t>(1, n), big,
                          p.peer ? p.peer->roundTripTime : 0u, W.fx.size(), W.units.size());
-            static constexpr const char* kSec[] = {"head", "units", "fx+chains", "lights", "waves", "hits", "paths+falcons", "clouds", "walls", "pings", "score", "comp+camps", "me+rest"};
+            static constexpr const char* kSec[] = {"head+units", "fx+chains", "lights", "waves", "hits", "paths+falcons", "clouds", "walls", "pings", "score", "comp+camps", "me", "rewards+end"};  // (one name per sec())
             for (int i = 0; i < 13; ++i) std::fprintf(stderr, "   %s %zu", kSec[i], sec_sum[std::size_t(i)] / std::max<std::size_t>(1, n));
             std::fprintf(stderr, "\n");
             sec_sum = {};
@@ -790,7 +792,7 @@ void Server::send_snapshot(Player& p) {
 
 // ---------------------------------------------------------------- skins [U-200]
 // Every uploaded skin goes to every player who allows other players' skins (Minecraft-like).
-void Server::send_skins() {
+void Server::send_skins(const Player* only) {
     for (const Player& from : players_) {
         if (!from.connected || !from.joined || from.skin.empty() || !from.unit) continue;
         Writer w;
@@ -799,12 +801,12 @@ void Server::send_skins() {
         w.put<std::uint32_t>(std::uint32_t(from.skin.size()));
         for (std::uint8_t b : from.skin) w.put(b);
         for (Player& to : players_)
-            if (to.connected && to.joined && (to.allow_skins || &to == &from)) send(to.peer, w, true);
+            if (to.connected && to.joined && (to.allow_skins || &to == &from) && (!only || &to == only)) send(to.peer, w, true);
     }
 }
 
 // [U-414] every player's own emotes go to everybody (each client decides if it shows them: Options)
-void Server::send_own_emotes() {
+void Server::send_own_emotes(const Player* only) {
     for (const Player& from : players_) {
         if (!from.connected || !from.joined || !from.unit) continue;
         for (std::uint8_t i = 0; i < kOwnEmotes; ++i) {
@@ -819,7 +821,7 @@ void Server::send_own_emotes() {
             w.put<std::uint32_t>(std::uint32_t(wav.size()));
             for (std::uint8_t b : wav) w.put(b);
             for (Player& to : players_)
-                if (to.connected && to.joined) send(to.peer, w, true);
+                if (to.connected && to.joined && (!only || &to == only)) send(to.peer, w, true);
         }
     }
 }
@@ -905,7 +907,7 @@ void Server::finish_match() {
         p.unit = 0;
         p.slot.ready = false;
         p.slot.ban = -1;
-        p.slot.plays = !cfg_.queue_mode;  // [U-423] queue mode: queue again for the next match
+        p.slot.plays = !cfg_.queue_mode && !p.spectator;  // [U-423] queue mode: queue again for the next match (a watcher keeps watching)
         if (!p.connected) p = Player{};
     }
     phase_ = cfg_.bans ? DraftPhase::Banning : DraftPhase::Picking;

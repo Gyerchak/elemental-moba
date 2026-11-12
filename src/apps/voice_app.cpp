@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <iostream>
@@ -89,7 +90,7 @@ int run_server(int port) {
     std::map<int, Who> who;
     bool p_team = true, p_near = true, p_all = false;
     float near_full = 600, near_zero = 2200;
-    Input in;
+    Input& in = *new Input;  // (kept to the end of the program: its detached reader thread still writes to it after we return)
     std::printf("ok\n");
     std::fflush(stdout);
     while (!in.closed) {
@@ -139,6 +140,10 @@ int run_server(int port) {
                     const auto me = who.find(id);
                     if (me != who.end() && me->second.peer == ev.peer) {
                         int ch = d[1];
+                        if (ch > 2) {  // (no such channel: it used to pass every check below and reach everyone, whatever the policy)
+                            enet_packet_destroy(ev.packet);
+                            continue;
+                        }
                         if (ch == 0 && !p_near) ch = p_all ? 2 : 1;  // what the server does not allow goes the allowed way
                         if (ch == 2 && !p_all) ch = p_near ? 0 : 1;
                         if (ch == 1 && !p_team) ch = p_near ? 0 : 2;
@@ -222,7 +227,7 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
     int mode = 1, channel = 0, want_ch = 0;
     double voice_until = 0;
     std::vector<std::int16_t> pending;
-    Input in;
+    Input& in = *new Input;  // (kept to the end of the program: its detached reader thread still writes to it after we return)
     bool connected = false;
     const auto now = [] { return double(SDL_GetTicks()) / 1000.0; };
     const auto stream_of = [&](int id) -> SDL_AudioStream* {
@@ -271,8 +276,12 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
                 int b = 1;
                 s >> b;
                 beeps = b != 0;
+            } else if (cmd == "quit") {  // (the game says it; only the server side understood it)
+                in.closed = true;
             }
         }
+        SDL_PumpEvents();
+        if (SDL_HasEvent(SDL_EVENT_QUIT)) break;  // SIGTERM / SIGINT (SDL turns them into this; they used to be ignored)
         // ---- my voice: push to talk / the camera (the game says talk), or always on (it listens for speech here)
         const bool want_mic = !tone && mode != 0 && (talking || mode == 2);
         if (want_mic && !mic) {
@@ -384,5 +393,6 @@ int main(int argc, char** argv) {
     else if (mode == "--client" && argc > 5) rc = run_client(argv[2], std::atoi(argv[3]), std::atoi(argv[4]), std::uint32_t(std::strtoul(argv[5], nullptr, 10)), argc > 6 && std::string(argv[6]) == "--tone");
     else std::printf("err use: em_voice --server PORT | --client HOST PORT ID TOKEN\n");
     enet_deinitialize();
-    return rc;
+    std::fflush(stdout);
+    std::_Exit(rc);  // (not exit(): it locks stdin to flush it, while the reader thread sits in a read holding that lock → hung forever)
 }

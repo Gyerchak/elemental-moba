@@ -262,7 +262,7 @@ void App::host(bool dedicated) {
         c.ranked = ranked_;
         c.matchmaking = ranked_ && matchmaking_;
         c.pick_seconds = dedicated && pick_timer_ ? 90 : 0;
-        c.allowed_platforms = platforms_ ? platforms_ : net::kAllPlatforms;
+        c.allowed_platforms = platforms_ ? platforms_ : std::uint8_t(net::kAllPlatforms);
         c.host_secret = dedicated ? 0 : secret_;
         std::string err;
         if (!start_server(c, &err)) status_ = err;

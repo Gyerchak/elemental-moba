@@ -17,7 +17,8 @@ namespace em {
 
 void FaceTrack::stop() {
     if (proc_) {
-        SDL_KillProcess(proc_, false);
+        SDL_KillProcess(proc_, true);           // (forced: a program that catches SIGTERM must not hang the game here)
+        SDL_WaitProcess(proc_, true, nullptr);  // (reaped: no zombie)
         SDL_DestroyProcess(proc_);
         proc_ = nullptr;
     }

@@ -103,6 +103,15 @@ void Server::save_history(const std::vector<FinalRow>& rows) {
     out.write(reinterpret_cast<const char*>(w.buf.data()), std::streamsize(w.buf.size()));
 }
 
+void sanitize_rows(std::vector<FinalRow>& rows) {
+    for (FinalRow& r : rows) {
+        if (r.champ < 0 || r.champ >= int(champions().size())) r.champ = 0;
+        for (auto& it : r.items)
+            if (it < -1 || it >= int(kItems.size())) it = -1;
+        r.loadout = validated(r.loadout);
+    }
+}
+
 bool read_match_history(const std::string& path, MatchHistory& h, std::string* error) {
     std::ifstream in(path, std::ios::binary);
     const std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), {});
@@ -120,6 +129,7 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(r.get<FinalRow>()), h.names.push_back(r.str());
     h.timeline.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 200'000));
     for (NetTimeline& q : h.timeline) q = r.get<NetTimeline>();
+    sanitize_rows(h.rows);  // (a file another server sent)
     return r.bad() ? fail("the file is damaged") : true;
 }
 
@@ -157,19 +167,28 @@ bool Server::load_replay(std::string* error) {
     replay_.config = r.get<MatchConfig>();
     replay_.config.map = std::uint8_t(mi);
     replay_.rng = r.get<std::uint32_t>();
-    replay_.champions.resize(r.get<std::uint16_t>());
+    replay_.champions.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 64));  // (a damaged count: the reads below fail, no huge table)
     for (ReplayChampion& c : replay_.champions) {
         c.team = r.get<std::uint8_t>(), c.champ = r.get<std::int32_t>(), c.q = r.get<std::int32_t>(), c.f = r.get<std::int32_t>(), c.g = r.get<std::int32_t>();
         c.bot = r.get<std::uint8_t>(), c.slot_id = r.get<std::int32_t>();
         c.name = r.str();
         c.loadout = r.get<Loadout>();
     }
-    replay_.events.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 20'000'000));
+    replay_.events.resize(std::min<std::size_t>(r.get<std::uint32_t>(), data.size() / 21));  // (each event is 21 bytes or more: a damaged count
+                                                                                              //  used to reserve gigabytes first)
     for (ReplayEvent& e : replay_.events) {
         e.tick = r.get<std::uint64_t>(), e.type = r.get<std::uint8_t>(), e.unit = r.get<std::uint32_t>(), e.value = r.get<std::uint64_t>();
         if (e.type == 0) e.cmd = r.get<Cmd>();
     }
-    if (r.bad()) return fail("the replay file is damaged");
+    // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
+    //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
+    bool sane = replay_.config.tick_hz >= 16 && replay_.config.tick_hz <= 256 && replay_.config.ruleset < std::uint8_t(RuleSet::Count) &&
+                replay_.config.mode < std::uint8_t(GameMode::Count);
+    for (std::size_t i = 0; sane && i < replay_.events.size(); ++i)
+        sane = replay_.events[i].tick < (1ull << 40) && (i == 0 || replay_.events[i].tick >= replay_.events[i - 1].tick);
+    for (const ReplayChampion& c : replay_.champions) sane = sane && c.team <= 1;
+    if (r.bad() || !sane) return fail("the replay file is damaged");
+    cfg_.tick_hz = replay_.config.tick_hz;  // (played at the rate it was recorded at: another server rate ran it faster / slower)
     cfg_.map = mi;
     replaying_ = true;
     if (!replay_.events.empty()) replay_total_ms_ = std::int64_t(replay_.events.back().tick) * 1000 / std::max<std::int64_t>(1, cfg_.tick_hz);  // [U-549]
@@ -188,6 +207,7 @@ void Server::start_replay_match() {
         world_->add_champion(Team(c.team), c.champ, std::int8_t(c.q), std::int8_t(c.f), std::int8_t(c.g), c.bot != 0, c.slot_id, c.name, c.loadout);
     }
     world_->rng = replay_.rng;
+    for (Player& p : players_) p.new_match();
     replay_next_ = 0;
     in_match = true;
     feed_sent_ = 0;

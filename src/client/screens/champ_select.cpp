@@ -648,10 +648,20 @@ void App::champ_select() {
                 }
             return;
         }
-        if (!autotest_started_ && int(net_.lobby.size()) >= opt_.wait_players && opt_.starter) {
+        if (!autotest_started_ && int(net_.lobby.size()) >= opt_.wait_players && opt_.starter && !net_.queue_mode) {
             net_.send_start();
             autotest_started_ = true;
         }
+        // (tests of a queue server: EM_AUTO_QUEUE=1 joins the queue; EM_AUTO_ACCEPT=1 accepts a found match, 0 declines it, unset: no answer)
+        bool queued = false, plays = false, none = false;
+        for (const auto& s : net_.lobby)
+            if (s.id == net_.my_id) queued = s.queued, plays = s.plays, none = s.champ < 0;
+        if (net_.queue_mode && SDL_getenv("EM_AUTO_QUEUE") && !queued && !plays && my_accept == 0 && now_s_ - autotest_queue_t_ > 2)
+            net_.send_queue(true, queue_map_, queue_rules_), autotest_queue_t_ = now_s_;
+        if (const char* a = SDL_getenv("EM_AUTO_ACCEPT"); a && my_accept == 1 && accept_open && now_s_ - autotest_queue_t_ > 1)
+            net_.send_accept(std::atoi(a) != 0), autotest_queue_t_ = now_s_;
+        if (net_.queue_mode && plays && none && pick_champ_ >= 0 && autotest_picked_ && now_s_ - autotest_queue_t_ > 2)
+            send_pick(), autotest_queue_t_ = now_s_;  // (picked before the queue popped: the server reset it)
     }
 }
 

@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/abilities.hpp"  // (kSkillSlots: the header compiles on its own, whatever came before it)
 #include "core/items.hpp"
 #include "game/loadout/loadout.hpp"
 
@@ -234,6 +235,9 @@ struct FinalRow {
     std::int8_t q, f, g, pad4;                       // [U-587] the loadout: Q option, the specials …
     Loadout loadout;                                 //         … keystone, tree, runes, classic runes, masteries
 };
+
+// Rows from a server or a match history file: a champion / item / loadout out of range is made harmless (never trusted)
+void sanitize_rows(std::vector<FinalRow>& rows);
 
 // [U-371] one point of a champion's graphs
 struct NetTimeline {

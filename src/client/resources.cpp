@@ -149,7 +149,11 @@ SDL_Texture* Resources::champion_splash(int champ, const std::string& skin) {
 }
 
 SDL_Texture* Resources::texture_from_bmp(std::uint32_t key, const std::vector<std::uint8_t>& bytes) {
-    const std::string id = "net:" + std::to_string(key) + ":" + std::to_string(bytes.size());
+    // (by the bytes too: unit ids start again every match and skins are mostly the same size — the next match showed the
+    //  last match's picture of that id. A sample of ~4 000 bytes keeps it cheap: it runs every frame.)
+    std::uint64_t h = 1469598103934665603ull;
+    for (std::size_t i = 0, step = std::max<std::size_t>(1, bytes.size() / 4'096); i < bytes.size(); i += step) h = (h ^ bytes[i]) * 1099511628211ull;
+    const std::string id = "net:" + std::to_string(key) + ":" + std::to_string(bytes.size()) + ":" + std::to_string(h);
     if (auto it = textures_.find(id); it != textures_.end()) return it->second;
     SDL_Texture* t = nullptr;
     const bool png = bytes.size() > 4 && bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
@@ -197,7 +201,11 @@ const Sound* Resources::load_sound(const std::string& path) {
 // [U-414] a WAV received over the network (another player's own emote)
 const Sound* Resources::sound_from_wav(std::uint32_t key, const std::vector<std::uint8_t>& bytes) {
     if (bytes.empty()) return nullptr;
-    const std::string id = "net:" + std::to_string(key) + ":" + std::to_string(bytes.size());
+    // (by the bytes too: unit ids start again every match and skins are mostly the same size — the next match showed the
+    //  last match's picture of that id. A sample of ~4 000 bytes keeps it cheap: it runs every frame.)
+    std::uint64_t h = 1469598103934665603ull;
+    for (std::size_t i = 0, step = std::max<std::size_t>(1, bytes.size() / 4'096); i < bytes.size(); i += step) h = (h ^ bytes[i]) * 1099511628211ull;
+    const std::string id = "net:" + std::to_string(key) + ":" + std::to_string(bytes.size()) + ":" + std::to_string(h);
     if (auto it = sounds_.find(id); it != sounds_.end()) return it->second.get();
     std::unique_ptr<Sound> snd;
     SDL_AudioSpec spec{};
