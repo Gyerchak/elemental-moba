@@ -139,6 +139,10 @@ int run_server(int port) {
                     const auto me = who.find(id);
                     if (me != who.end() && me->second.peer == ev.peer) {
                         int ch = d[1];
+                        if (ch > 2) {  // (no such channel: it used to pass every check below and reach everyone, whatever the policy)
+                            enet_packet_destroy(ev.packet);
+                            continue;
+                        }
                         if (ch == 0 && !p_near) ch = p_all ? 2 : 1;  // what the server does not allow goes the allowed way
                         if (ch == 2 && !p_all) ch = p_near ? 0 : 1;
                         if (ch == 1 && !p_team) ch = p_near ? 0 : 2;

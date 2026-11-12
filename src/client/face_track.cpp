@@ -18,6 +18,7 @@ namespace em {
 void FaceTrack::stop() {
     if (proc_) {
         SDL_KillProcess(proc_, false);
+        SDL_WaitProcess(proc_, true, nullptr);  // (reaped: no zombie)
         SDL_DestroyProcess(proc_);
         proc_ = nullptr;
     }

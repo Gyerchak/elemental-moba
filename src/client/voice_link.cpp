@@ -35,6 +35,7 @@ void VoiceLink::stop() {
     if (!proc_) return;
     say("quit");
     SDL_KillProcess(proc_, false);
+    SDL_WaitProcess(proc_, true, nullptr);  // (reaped: no em_voice zombie per match)
     SDL_DestroyProcess(proc_);
     proc_ = nullptr;
     speaking.clear();
