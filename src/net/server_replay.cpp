@@ -180,7 +180,15 @@ bool Server::load_replay(std::string* error) {
         e.tick = r.get<std::uint64_t>(), e.type = r.get<std::uint8_t>(), e.unit = r.get<std::uint32_t>(), e.value = r.get<std::uint64_t>();
         if (e.type == 0) e.cmd = r.get<Cmd>();
     }
-    if (r.bad()) return fail("the replay file is damaged");
+    // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
+    //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
+    bool sane = replay_.config.tick_hz >= 16 && replay_.config.tick_hz <= 256 && replay_.config.ruleset < std::uint8_t(RuleSet::Count) &&
+                replay_.config.mode < std::uint8_t(GameMode::Count);
+    for (std::size_t i = 0; sane && i < replay_.events.size(); ++i)
+        sane = replay_.events[i].tick < (1ull << 40) && (i == 0 || replay_.events[i].tick >= replay_.events[i - 1].tick);
+    for (const ReplayChampion& c : replay_.champions) sane = sane && c.team <= 1;
+    if (r.bad() || !sane) return fail("the replay file is damaged");
+    cfg_.tick_hz = replay_.config.tick_hz;  // (played at the rate it was recorded at: another server rate ran it faster / slower)
     cfg_.map = mi;
     replaying_ = true;
     if (!replay_.events.empty()) replay_total_ms_ = std::int64_t(replay_.events.back().tick) * 1000 / std::max<std::int64_t>(1, cfg_.tick_hz);  // [U-549]

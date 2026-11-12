@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <SDL3/SDL.h>
@@ -46,6 +47,8 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     disconnect();
     address = host, this->port = port;  // [U-422] for invites
     voice_port = 0, voice_token = 0, voice_allows = 0;  // [U-553] (the new server says its own)
+    replay_speed = 100;  // (a new server runs at 100 %: a replay started again to go back kept 3200 here, so the
+                         //  seek never asked for the fast speed and crawled back to the moment at 1×)
     host_ = enet_host_create(nullptr, 1, 2, 0, 0);
     if (host_) enet_host_compress_with_range_coder(host_);  // [U-280] must match the server
     if (!host_) return false;
@@ -449,6 +452,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 }
             };
             if (base_tick && !base) {  // I no longer have it: ask for whole ones again
+                ++base_misses;
                 Writer ack;
                 ack.put(Msg::SnapAck);
                 ack.put<std::uint64_t>(0);
@@ -566,6 +570,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (!no_acks_) send_raw(ack, false);  // (EM_NO_ACK: a test of a client that never confirms)
             }
             s.arrived = now_s;
+            ++good_snapshots;
+            if (SDL_getenv("EM_NET_STATS") && good_snapshots % 640 == 0)  // (a test: every ~10 s)
+                std::fprintf(stderr, "client tick %llu good %u bad %u base misses %u delta %d units %zu\n", static_cast<unsigned long long>(s.tick), good_snapshots,
+                             bad_snapshots, base_misses, sb ? 1 : 0, s.units.size());
             prev = have_snapshot ? std::move(cur) : s;
             cur = std::move(s);
             {  // [U-338] position history for the delayed interpolation

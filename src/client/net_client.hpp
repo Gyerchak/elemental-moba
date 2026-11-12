@@ -136,6 +136,7 @@ public:
     std::deque<PosFrame> pos_hist;
     bool have_snapshot = false;
     std::uint32_t bad_snapshots = 0;  // [U-487] snapshots dropped (read out of step / end marker wrong)
+    std::uint32_t good_snapshots = 0, base_misses = 0;  // [U-572] (EM_NET_STATS) taken / changes against a base I no longer had
     std::vector<LocalWave> waves;
     std::vector<TextLine> feed;
     std::vector<ChatLine> chat;        // all channels, newest last [U-182]
