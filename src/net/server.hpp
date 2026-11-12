@@ -194,8 +194,8 @@ private:
     // server_match.cpp
     void start_match();
     void send_match_start(Player& p);
-    void send_skins();
-    void send_own_emotes();  // [U-414]
+    void send_skins(const Player* only = nullptr);       // (only: to one player who came in during the match)
+    void send_own_emotes(const Player* only = nullptr);  // [U-414]
     void on_emote(Player& p, Reader& r);
     void send_snapshot(Player& p);
     void send_all_cells(Player& p);

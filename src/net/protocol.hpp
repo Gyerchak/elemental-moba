@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/abilities.hpp"  // (kSkillSlots: the header compiles on its own, whatever came before it)
 #include "core/items.hpp"
 #include "game/loadout/loadout.hpp"
 

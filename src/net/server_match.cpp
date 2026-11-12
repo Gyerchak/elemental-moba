@@ -792,7 +792,7 @@ void Server::send_snapshot(Player& p) {
 
 // ---------------------------------------------------------------- skins [U-200]
 // Every uploaded skin goes to every player who allows other players' skins (Minecraft-like).
-void Server::send_skins() {
+void Server::send_skins(const Player* only) {
     for (const Player& from : players_) {
         if (!from.connected || !from.joined || from.skin.empty() || !from.unit) continue;
         Writer w;
@@ -801,12 +801,12 @@ void Server::send_skins() {
         w.put<std::uint32_t>(std::uint32_t(from.skin.size()));
         for (std::uint8_t b : from.skin) w.put(b);
         for (Player& to : players_)
-            if (to.connected && to.joined && (to.allow_skins || &to == &from)) send(to.peer, w, true);
+            if (to.connected && to.joined && (to.allow_skins || &to == &from) && (!only || &to == only)) send(to.peer, w, true);
     }
 }
 
 // [U-414] every player's own emotes go to everybody (each client decides if it shows them: Options)
-void Server::send_own_emotes() {
+void Server::send_own_emotes(const Player* only) {
     for (const Player& from : players_) {
         if (!from.connected || !from.joined || !from.unit) continue;
         for (std::uint8_t i = 0; i < kOwnEmotes; ++i) {
@@ -821,7 +821,7 @@ void Server::send_own_emotes() {
             w.put<std::uint32_t>(std::uint32_t(wav.size()));
             for (std::uint8_t b : wav) w.put(b);
             for (Player& to : players_)
-                if (to.connected && to.joined) send(to.peer, w, true);
+                if (to.connected && to.joined && (!only || &to == only)) send(to.peer, w, true);
         }
     }
 }

@@ -377,6 +377,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             start_ms = r.get<std::int64_t>();
             practice = r.get<std::uint8_t>() != 0;
             roster.clear();
+            skins.clear(), own_emotes.clear();  // (unit ids start again each match: last match's skin of id N went to the new id N; the server sends them after this)
             announces.clear();
             wall_anims.clear();
             last_break_ms = -1;
@@ -571,6 +572,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             }
             s.arrived = now_s;
             ++good_snapshots;
+            if (SDL_getenv("EM_FORGET_BASES") && good_snapshots % 300 == 0) forget_bases();  // (a test: the SnapAck 0 way back)
             if (SDL_getenv("EM_NET_STATS") && good_snapshots % 640 == 0)  // (a test: every ~10 s)
                 std::fprintf(stderr, "client tick %llu good %u bad %u base misses %u delta %d units %zu\n", static_cast<unsigned long long>(s.tick), good_snapshots,
                              bad_snapshots, base_misses, sb ? 1 : 0, s.units.size());

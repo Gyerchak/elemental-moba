@@ -237,6 +237,8 @@ void Server::on_hello(int pid, Reader& r) {
                 welcome(old, i);
                 send_voice_info(old, i);  // [U-553] (drop() made the voice server forget it)
                 send_match_start(old);
+                send_skins(&old);  // (a new game process has none of them)
+                if (cfg_.allow_own_emotes) send_own_emotes(&old);
                 world_->add_feed(std::format("{} reconnected", name));
                 return;
             }
@@ -247,6 +249,8 @@ void Server::on_hello(int pid, Reader& r) {
             ++players;
             welcome(p, pid);
             send_match_start(p);
+            send_skins(&p);  // (the watcher came after they were sent)
+            if (cfg_.allow_own_emotes) send_own_emotes(&p);
             return;
         }
         return reject("match already running");
