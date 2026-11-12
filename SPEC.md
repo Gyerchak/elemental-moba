@@ -857,3 +857,18 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-640] **Element interactions: a clear formula and rules**, intuitive, different for own skills, an own skill with an ally's, and against an enemy. Own / ally combinations have 4 levels — every skill still deals its own damage, nothing disappears: **minimal** = only spreads the effects (the generic bonus effect of the interaction); **weak** = + the generic bonus + 5 % damage per ability in the combination; **medium** = + 10 % …; **strong** = + 20 % …. Exact skills, or exact skills of chosen champions with synergies, can have a completely unique outcome. Own interactions only for Avatars and Dark Avatars; when not set in detail they work like ally + ally; they can have completely different outcomes when combined with their own things.
 - [U-641] Under champions, a tool for **combined abilities** to code them properly alongside the existing abilities.
 - [U-642] Look again for engine quality bugs, lags and bugs everywhere, to be even more sure everything works right.
+- [U-643] 2026-11-13 · **Bushes** way higher and covering more area.
+- [U-644] Units inside bushes are drawn **less visible (about 75 %)**, like League of Legends.
+- [U-645] In the other camera modes much of the graphics glitches — maybe because there is no sky: add a **sky** that matches the moon cycle, the sun's movement, the comet … driven directly by the game's sky code, so it is always right.
+- [U-646] Make sure there are no graphic bugs of any kind.
+- [U-647] **Champion select**: the champions must be animated and much bigger — now small, like an old version, no details, low quality — the best possible graphics with their animations.
+- [U-648] Do everything planned now and before — everything ever asked must be done, no "not yet done" leftovers.
+- [U-649] Adjust the **height of trees, rocks, glacier / iceberg walls** etc. to match the enlarged units.
+- [U-650] **Autoattacking from inside deep water** is impossible, unless a certain type of autoattack can do it.
+- [U-651] **Minions never consider going into water** on their main way.
+- [U-652] The **shop looks very 2D** and jiggles oddly.
+- [U-653] Minions occasionally **get stuck near structures** while walking.
+- [U-654] **Out of range** does not work at all for Aatrox (no change on / off) and only for a few abilities of others: a universal setting for all kinds of abilities, or set in detail per ability in Options near the quick cast options.
+- [U-655] **Death recap**: also how much damage I dealt before being killed (to the killer and others); the damage taken from each player can be selected (who did how much — for the assists).
+- [U-656] **Own versions of every item** from League of Legends, Dota 2 and Smite — adjusted to the main game system, and for the other game versions (sections).
+- [U-657] **Dota section**: secret shop with its special items; courier mechanic and courier shortcuts; dropping items; attacking own minions and denying; Dota's odd item interactions; jungle special items; things to pick up from the map; odd special item uses; anything only possible in Dota goes in the Dota section code. The same for the Smite section.
