@@ -41,6 +41,10 @@ const char* World::skill_block_reason(const Unit& u, const SkillDef& d) const {
 bool World::auto_allowed(const Unit& u) const {
     if (!u.st.can_attack()) return false;
     const Element el = base_element(auto_sub(u));
+    if (u.st.has(StatusKind::Swimming)) {  // [U-650] in deep water: only an autoattack type that allows it (waterbending: by default)
+        const std::uint8_t w = auto_def(u).from_water;
+        if (w == 2 || (w == 0 && el != Element::Water)) return false;
+    }
     if (el != Element::None) return !chi_blocked(u, el);  // a bending autoattack
     return !u.st.has(StatusKind::Disarm) && !u.st.has(StatusKind::Subdue);  // a weapon autoattack
 }

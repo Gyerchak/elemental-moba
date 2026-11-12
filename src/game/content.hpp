@@ -766,6 +766,9 @@ struct AutoAttackDef {
     // there and starts again; all 0 = none), e.g. 100 / 100 / 200; prog_reset_ms without an autoattack starts it again
     std::array<std::int16_t, 4> prog{};
     std::int16_t prog_reset_ms = 2'000;
+    // [U-650] (worker hunt-sim) autoattacks from inside deep water (swimming): 0 = only waterbending autoattacks (they bend the water
+    // around), 1 = this autoattack can too, 2 = never
+    std::uint8_t from_water = 0;
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].

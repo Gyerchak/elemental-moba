@@ -1042,6 +1042,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "move_while_attacking") ad.move_while_attacking = x != 0;
             else if (f == "hits_walls") ad.hits_walls = x != 0;
             else if (f == "hits_bushes") ad.hits_bushes = x != 0;  // [U-614]
+            else if (f == "from_water") ad.from_water = std::uint8_t(std::clamp(x, 0, 2));  // [U-650]
             else if (f == "wall_pct") ad.wall_pct = std::int16_t(std::clamp(x, 0, 1000));
             else if (f == "splash_radius") ad.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
             else if (f == "splash_pct") ad.splash_pct = std::int16_t(std::clamp(x, 0, 100));

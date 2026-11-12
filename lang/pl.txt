@@ -4463,3 +4463,6 @@ First person: my eyes aim=Pierwsza osoba: celuję wzrokiem
 Third person: my eyes aim=Trzecia osoba: celuję wzrokiem
 This build has no face tracking (the program em_face is missing)=Ta wersja gry nie śledzi twarzy (brak programu em_face)
 The tracking program stopped: is the camera free?=Program śledzący się zatrzymał: czy kamera jest wolna?
+Attacks from deep water=Atakuje z głębokiej wody
+Waterbending only=Tylko magia wody
+Yes=Tak
