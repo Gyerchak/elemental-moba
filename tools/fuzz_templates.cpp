@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <deque>
 #include <format>
@@ -17,6 +18,7 @@
 #include <print>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "game/champions/custom.hpp"
@@ -28,6 +30,7 @@ using namespace em;
 namespace {
 
 std::uint64_t g_tick = 0;
+std::vector<std::uint64_t> g_hashes;  // World::state_hash() every 256 ticks (EM_FUZZ_TWICE=1: the match runs twice, they must match)
 void on_alarm(int) {  // a tick that never ends: an endless loop
     char buf[96];
     const int n = std::snprintf(buf, sizeof buf, "  FAIL hang: one tick took over 20 s (tick %llu)\n", (unsigned long long)g_tick);
@@ -46,6 +49,7 @@ struct Report {
 const char* kSlots[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
 
 int run_match(std::uint32_t seed, int minutes, int mode) {
+    static const double slow_ms = std::getenv("EM_FUZZ_SLOW_MS") ? std::atof(std::getenv("EM_FUZZ_SLOW_MS")) : 50;  // (sanitizer builds: higher)
     std::mt19937 rng(seed * 2654435761u + std::uint32_t(mode));
     auto pick = [&](int n) { return n <= 0 ? 0 : int(rng() % std::uint32_t(n)); };
     reset_custom_champions();
@@ -59,19 +63,25 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
     std::vector<std::string> kits;
     static std::deque<std::string> keep;
     for (int i = 0; i < 10; ++i) {
-        std::string text = std::format("base = {}\nname = Fuzz {}\n", champions()[std::size_t(pick(builtins))].name, i);
         std::string kit;
-        for (const char* s : kSlots) {
-            if (rng() % 4 == 0 && std::string_view(s) != "w") continue;  // some keys keep the base champion's skill
-            const auto& t = tmpl[std::size_t(pick(int(tmpl.size())))];
-            text += std::format("{} = {}\n", s, t.first);
-            kit += std::format(" {}={}", s, t.first);
-        }
-        keep.push_back(text);
         ChampionDef c;
-        if (const std::string err = parse_champion_text(keep.back(), c); !err.empty()) {
-            std::println("  FAIL parse: seed {} mode {} champion {}: {} [{}]", seed, mode, i, err, kit);
-            return 1;
+        for (int tries = 0;; ++tries) {  // a kit with two click-targeted skills is refused (a rule): roll again
+            std::string text = std::format("base = {}\nname = Fuzz {}\n", champions()[std::size_t(pick(builtins))].name, i);
+            kit.clear();
+            for (const char* s : kSlots) {
+                if (rng() % 4 == 0 && std::string_view(s) != "w") continue;  // some keys keep the base champion's skill
+                const auto& t = tmpl[std::size_t(pick(int(tmpl.size())))];
+                text += std::format("{} = {}\n", s, t.first);
+                kit += std::format(" {}={}", s, t.first);
+            }
+            keep.push_back(text);
+            c = ChampionDef{};
+            const std::string err = parse_champion_text(keep.back(), c);
+            if (err.empty()) break;
+            if (err.find("click-targeted") == std::string::npos || tries > 50) {
+                std::println("  FAIL parse: seed {} mode {} champion {}: {} [{}]", seed, mode, i, err, kit);
+                return 1;
+            }
         }
         const int idx = register_champion(c);
         if (idx < 0) {
@@ -88,6 +98,8 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
     cfg.ruleset = std::uint8_t(mode < 4 ? mode : 0);
     cfg.features = 0xFFFF;
     World w(cfg);
+    w.profile = true;
+    std::array<double, World::kProfParts> prof_total{};
     std::vector<std::uint32_t> ids;
     for (int i = 0; i < 10; ++i) {
         const int c = champs[std::size_t(i)];
@@ -140,13 +152,19 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
                 w.command(ids[i], c);
             }
         g_tick = w.tick;
+        if (w.tick % 256 == 0) g_hashes.push_back(w.state_hash());
         alarm(20);
         const auto s0 = std::chrono::steady_clock::now();
         w.step();
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
         worst_ms = std::max(worst_ms, ms);
-        if (ms > 50 && w.tick > 2)
-            rep.fail("slow tick", std::format("seed {} mode {} tick {} took {:.0f} ms (units {} fx {})", seed, mode, w.tick, ms, w.units.size(), w.fx.size()));
+        std::string parts;
+        for (int k = 0; k < World::kProfParts; ++k) {
+            prof_total[std::size_t(k)] += w.prof_ms[std::size_t(k)];
+            if (w.prof_ms[std::size_t(k)] > 5) parts += std::format(" {} {:.0f}", World::kProfNames[k], w.prof_ms[std::size_t(k)]);
+        }
+        if (ms > slow_ms && w.tick > 2)
+            rep.fail("slow tick", std::format("seed {} mode {} tick {} took {:.0f} ms (units {} fx {}):{}", seed, mode, w.tick, ms, w.units.size(), w.fx.size(), parts));
         max_fx = std::max(max_fx, w.fx.size()), max_units = std::max(max_units, w.units.size()), max_clouds = std::max(max_clouds, w.clouds.size());
         max_marks = std::max(max_marks, w.ground_marks.size()), max_tethers = std::max(max_tethers, w.tethers.size());
         if (w.tick % 16) continue;
@@ -166,7 +184,7 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
                 rep.fail("bad stat", std::format("seed {} mode {} t {} s: {} ms {} as {} res {}/{}", seed, mode, now / 1000, who,
                                                  u.stats.move_speed.total(), u.stats.attack_speed.total(), u.res, u.res_max));
             for (int k = 0; k < u.st.size(); ++k)
-                if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000)
+                if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000 && !(s.kind == StatusKind::Invisible && u.kind != UnitKind::Champion))  // (wards: hidden all their life)
                     rep.fail(std::format("endless status {}", int(s.kind)),
                              std::format("seed {} mode {} t {} s: {} status {} until {} s", seed, mode, now / 1000, who, int(s.kind), s.until_ms / 1000));
             if (u.alive && u.untargetable_until > now + 60'000)
@@ -212,8 +230,10 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
     alarm(0);
     if (max_fx > 4'000 || max_units > 800 || max_clouds > 600 || max_marks > 400 || max_tethers > 200)
         rep.fail("growth", std::format("seed {} mode {}: max fx {} units {} clouds {} marks {} tethers {}", seed, mode, max_fx, max_units, max_clouds, max_marks, max_tethers));
-    std::println("  done: {:.1f} min, worst tick {:.1f} ms, max fx {} units {} clouds {}, problems {}", w.now_ms / 60'000.0, worst_ms, max_fx, max_units,
-                 max_clouds, rep.fails.size());
+    std::string avg;
+    for (int k = 0; k < World::kProfParts; ++k) avg += std::format(" {} {:.3f}", World::kProfNames[k], prof_total[std::size_t(k)] / double(std::max<std::uint64_t>(1, w.tick)));
+    std::println("  done: {:.1f} min, worst tick {:.1f} ms, max fx {} units {} clouds {}, problems {}; ms per tick:{}", w.now_ms / 60'000.0, worst_ms, max_fx,
+                 max_units, max_clouds, rep.fails.size(), avg);
     return rep.fails.empty() ? 0 : 1;
 }
 
@@ -232,7 +252,18 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         const pid_t pid = fork();
         if (pid == 0) {
-            const int r = run_match(seed, minutes, md);
+            int r = run_match(seed, minutes, md);
+            if (std::getenv("EM_FUZZ_TWICE")) {  // determinism: the same seed again in the same process
+                const std::vector<std::uint64_t> first_run = std::exchange(g_hashes, {});
+                r |= run_match(seed, minutes, md);
+                for (std::size_t i = 0; i < std::min(first_run.size(), g_hashes.size()); ++i)
+                    if (first_run[i] != g_hashes[i]) {
+                        std::println("  FAIL determinism: seed {} mode {}: the second run differs from tick {}", seed, md, i * 256);
+                        r = 1;
+                        break;
+                    }
+                if (first_run.size() != g_hashes.size()) std::println("  FAIL determinism: seed {} mode {}: lengths {} / {}", seed, md, first_run.size(), g_hashes.size()), r = 1;
+            }
             std::fflush(stdout);
             _exit(r);
         }

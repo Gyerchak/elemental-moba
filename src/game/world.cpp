@@ -29,6 +29,21 @@ std::uint32_t World::random() {  // xorshift32, deterministic [X-04]
     return rng;
 }
 
+std::uint64_t World::state_hash() const {  // [U-592] FNV-1a over what the players see change (replays and determinism checks)
+    std::uint64_t h = 1469598103934665603ull;
+    auto mix = [&](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(rng), mix(std::uint64_t(now_ms)), mix(next_id);
+    for (const Unit& u : units) {
+        mix(u.id), mix(std::uint64_t(std::uint32_t(u.x)) << 32 | std::uint32_t(u.y)), mix(std::uint32_t(u.hp)), mix(std::uint32_t(u.res));
+        mix(std::uint32_t(u.gold)), mix(u.alive), mix(std::uint64_t(u.xp)), mix(std::uint32_t(u.stats.health.total())), mix(std::uint32_t(u.stats.attack.total()));
+        mix(std::uint64_t(u.order.kind) << 32 | u.order.target), mix(std::uint32_t(u.st.size()));
+        for (const AbilityRt& a : u.ab) mix(std::uint64_t(a.cd_end_ms));
+    }
+    for (const Effect& e : fx) mix(e.id), mix(std::uint64_t(std::uint32_t(e.x)) << 32 | std::uint32_t(e.y)), mix(std::uint64_t(e.end_ms));
+    mix(clouds.size()), mix(cell_timers.size());
+    return h;
+}
+
 Unit& World::spawn_unit(Unit u) {
     if (u.kind != UnitKind::Champion) apply_unit_tweak(u);  // [U-546]
     u.id = next_id++;

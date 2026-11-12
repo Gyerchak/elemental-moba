@@ -979,6 +979,7 @@ public:
     std::uint32_t rng = 1;
 
     std::uint32_t random();
+    [[nodiscard]] std::uint64_t state_hash() const;  // [U-592] a cheap fingerprint of the match: the same seed and commands = the same value
     Unit& spawn_unit(Unit u);
     Effect& spawn_fx(Effect e);
     void set_cell(int cx, int cy, Cell c);
