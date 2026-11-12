@@ -3,6 +3,7 @@
 //   modifiers, CC timers, emotes) → paths → pings → sense waves → damage numbers → fog / night → falcons.
 #include <algorithm>
 #include <functional>
+#include <tuple>
 #include <cmath>
 #include <format>
 
@@ -508,17 +509,37 @@ void GameView::draw_ghosts(NetClient& net) {
 
 // ---------------------------------------------------------------- units [U-129][U-130][U-175][U-176][U-226]
 // [U-258] which model sprite a unit uses
-// [U-548] a champion standing on the lobby's stage
-void GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float scale, double now_s, std::uint8_t shade) {
-    if (champ < 0) return;
+// [U-548][U-647] a champion standing on the lobby's stage, big and animated: its best front picture (its skin's model → models_lobby →
+// models_hd → models) at `px_per_m` screen pixels per metre, never wider than `max_w`; the texture is made for `tex_px_per_m` (the
+// stage's size: crisp, one texture for every place on the stage). [U-636] Loaded in the background: its icon until then (a worse
+// picture when the best one takes long). `anim` (cast / attack) plays once from `anim_at`, then idle. Returns the picture's box.
+SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
+                                     std::uint8_t shade, std::string_view anim, double anim_at) {
+    if (champ < 0) return {};
+    const std::string id = Resources::champion_id(champ);
+    std::vector<std::string> dirs;
+    if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
+    for (const char* d : {"models_lobby/", "models_hd/", "models/"}) dirs.push_back(d + id);
     const SpriteSheet* sheet = nullptr;
-    if (!skin.empty()) sheet = sprites_.get_dir("champions/" + Resources::champion_id(champ) + "/skins/" + skin + "/model");
-    if (!sheet) sheet = sprites_.get(Resources::champion_id(champ));
-    if (!sheet) {
-        draw_icon(champ, x - 40 * scale / 2, feet_y - 90 * scale, 40 * scale, false);
-        return;
+    for (const std::string& d : dirs) {
+        double waited = -1;
+        if ((sheet = sprites_.preview(d, tex_px_per_m, now_s, waited))) break;
+        if (waited >= 0 && waited < 0.4) break;  // on the way: a moment for it before a worse one is taken
     }
-    Sprites::draw(r_, *sheet, "idle", now_s, 2, x, feet_y, scale, {shade, shade, shade, 255}, false);
+    if (!sheet) {
+        const float s = std::min(max_w * 0.5f, px_per_m);
+        draw_icon(champ, x - s / 2, feet_y - s * 1.3f, s, false);
+        return {x - s / 2, feet_y - s * 1.3f, s, s};
+    }
+    // never wider than the room; never more than 1.5 × its own pixels (a sheet without a big view stays smaller, not blurry)
+    const float ortho = std::max(0.1f, sheet->ortho_m), ppm = std::min({px_per_m, max_w / ortho, 1.5f * float(sheet->px) * sheet->tex_scale / ortho});
+    const SpriteSheet::Anim* once = anim.empty() ? nullptr : sheet->find(std::string(anim));
+    const bool playing = once && now_s - anim_at < double(once->n) / double(std::max(1, once->fps));
+    const auto keep = std::tuple{Sprites::smooth, Sprites::pixel, Sprites::tilt};
+    Sprites::smooth = true, Sprites::pixel = 1, Sprites::tilt = 0;  // (frames blended into each other; whole screen pixels)
+    Sprites::draw(r_, *sheet, playing ? std::string(anim) : "idle", playing ? now_s - anim_at : now_s, 0, x, feet_y, ppm / kUnitsPerMetre, {shade, shade, shade, 255}, playing);
+    std::tie(Sprites::smooth, Sprites::pixel, Sprites::tilt) = keep;
+    return Sprites::drawn;
 }
 
 std::string GameView::model_id(const net::NetUnit& u) const {

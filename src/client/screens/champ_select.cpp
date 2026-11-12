@@ -2,6 +2,7 @@
 #include "net/ranking.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <format>
 #include <print>
 
@@ -262,7 +263,7 @@ void App::champ_select() {
 
     // ---- filters [U-180]
     // [U-548] the stage: my champion in the middle, allies at the sides and behind
-    const float stage_w = W >= 1100 ? std::clamp((W - 580) * 0.36f, 280.f, 560.f) : 0.f;
+    const float stage_w = W >= 1100 ? std::clamp((W - 580) * 0.42f, 280.f, 640.f) : 0.f;  // ([U-647] wider: the champion is big)
     const float gx = 290, gw = W - 580 - stage_w;
     float y = 64;
     text_field(ren_, ui_, 50, gx, y + 12, 220, search_, tr("Search"));
@@ -323,6 +324,7 @@ void App::champ_select() {
     SDL_SetRenderClipRect(ren_, &gclip);
     const bool grid_click = ui_.clicked, grid_rclick = ui_.rclicked;
     if (!over_grid) ui_.clicked = ui_.rclicked = false;  // (icons scrolled out of the place are not clickable)
+    int hovered = -1;
     for (std::size_t k = 0; k < list.size(); ++k) {
         const int i = list[k];
         const ChampionDef& c = roster[std::size_t(i)];
@@ -347,6 +349,7 @@ void App::champ_select() {
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
+            if (over_grid && !banning) hovered = i;  // [U-647]
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
                 set_.save();
@@ -360,6 +363,7 @@ void App::champ_select() {
         }
     }
     SDL_SetRenderClipRect(ren_, nullptr);
+    if (hovered != stage_hover_) stage_hover_ = hovered, stage_hover_at_ = now_s_;  // [U-647]
     if (!over_grid) ui_.clicked = grid_click, ui_.rclicked = grid_rclick;
     if (grid_rows * row_h > grid_bot - y) {  // scroll bar
         const float vis = (grid_bot - y) / (grid_rows * row_h);
@@ -368,43 +372,54 @@ void App::champ_select() {
     }
     if (banning && button(ren_, ui_, gx, H - 48, 220, 34, tr("Ban this champion"), false, ban_pick_ >= 0)) net_.send_ban(ban_pick_);
 
-    // ---- my picks: Q option [U-11], specials F/G [U-71], skin [U-197], loadout [U-177][U-178]
-    // The panel sits under the grid in the middle column. Rows wrap; if it is still taller than the space,
+    // ---- [U-548][U-647] the stage: my champion (or the one I hover in the grid) big and animated in the middle, allies at the sides
     if (stage_w > 0) {
         const float sx0 = gx + gw + 10, sw = stage_w - 14, sy0 = 86, sh = H - 86 - 56;
         fill_rect(ren_, sx0, sy0, sw, sh, {12, 14, 22, 170});
         rect(ren_, sx0, sy0, sw, sh, {90, 90, 110, 200});
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
         SDL_SetRenderClipRect(ren_, &sclip);
-        const float cx = sx0 + sw / 2, floor_y = sy0 + sh * 0.86f, unit = sw / 560;
+        const float cx = sx0 + sw / 2, floor_y = sy0 + sh * 0.86f;
+        // screen pixels per metre: a 2 m frame as wide as the stage; one texture size for the whole stage (crisp at that size)
+        const float ppm = std::min((sw - 8) / 2.f, (floor_y - sy0 - 30) / 1.7f);
+        const int tex_ppm = int(std::ceil(ppm / 16)) * 16;
         fill_ellipse(ren_, cx, floor_y, sw * 0.46f, sh * 0.09f, {60, 66, 90, 150}, 48);
         int my_team = 0;
         for (const auto& s : net_.lobby)
             if (s.id == net_.my_id) my_team = s.team;
         struct Place { float dx, dy, scale; std::uint8_t shade; };
-        static constexpr Place kPlaces[] = {{-0.30f, -0.11f, 1.35f, 170}, {0.30f, -0.11f, 1.35f, 170}, {-0.15f, -0.20f, 1.05f, 120}, {0.15f, -0.20f, 1.05f, 120}, {-0.42f, -0.02f, 1.2f, 150}, {0.42f, -0.02f, 1.2f, 150}};
+        static constexpr Place kPlaces[] = {{-0.30f, -0.11f, 0.5f, 170}, {0.30f, -0.11f, 0.5f, 170}, {-0.15f, -0.20f, 0.4f, 120}, {0.15f, -0.20f, 0.4f, 120}, {-0.42f, -0.02f, 0.45f, 150}, {0.42f, -0.02f, 0.45f, 150}};
         std::vector<std::pair<int, const net::LobbySlot*>> allies;
         for (const auto& s : net_.lobby)
             if (s.team == my_team && s.id != net_.my_id && s.champ >= 0 && allies.size() < std::size(kPlaces)) allies.push_back({int(allies.size()), &s});
         for (auto it = allies.rbegin(); it != allies.rend(); ++it) {  // the far ones first
             const Place& p = kPlaces[std::size_t(it->first)];
             const float ax = cx + p.dx * sw, ay = floor_y + p.dy * sh;
-            fill_ellipse(ren_, ax, ay, 46 * unit * p.scale, 14 * unit * p.scale, {0, 0, 0, 90}, 20);
-            view_->draw_lobby_model(it->second->champ, "", ax, ay, 1.6f * unit * p.scale, now_s_, p.shade);
+            fill_ellipse(ren_, ax, ay, 0.45f * ppm * p.scale, 0.14f * ppm * p.scale, {0, 0, 0, 90}, 20);
+            view_->draw_lobby_model(it->second->champ, "", ax, ay, ppm * p.scale, sw * 0.4f, tex_ppm, now_s_, p.shade);
             const std::string nm = fit_text(it->second->name, 150);
             text(ren_, ax - text_w(nm) / 2, ay + 8, nm, {200, 200, 215});
         }
-        if (pick_champ_ >= 0) {  // me, in front, big, with my skin
-            fill_ellipse(ren_, cx, floor_y, 78 * unit * 2.1f, 24 * unit * 2.1f, {0, 0, 0, 120}, 28);
-            view_->draw_lobby_model(pick_champ_, set_.prefs(roster[std::size_t(pick_champ_)].name).skin, cx, floor_y, 2.6f * unit, now_s_, 255);
-            const std::string nm = std::string(roster[std::size_t(pick_champ_)].name);
-            text(ren_, cx - text_w(nm, 2) / 2, floor_y + sh * 0.05f, nm, {255, 225, 150}, 2);
+        // [U-647] the champion hovered in the grid for a moment is shown in my place; a new one casts, lock-in attacks, the mouse on it casts
+        const int shown = stage_hover_ >= 0 && now_s_ - stage_hover_at_ > 0.12 ? stage_hover_ : pick_champ_;
+        if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
+        if (shown >= 0) {  // me, in front, big, with my skin
+            fill_ellipse(ren_, cx, floor_y, 0.62f * ppm, 0.19f * ppm, {0, 0, 0, 120}, 28);
+            const SDL_FRect box = view_->draw_lobby_model(shown, set_.prefs(roster[std::size_t(shown)].name).skin, cx, floor_y, ppm, sw - 8, tex_ppm,
+                                                          now_s_, shown == pick_champ_ ? 255 : 210, stage_anim_, stage_anim_at_);
+            const bool on = hover(ui_, box.x + box.w * 0.25f, box.y + box.h * 0.2f, box.w * 0.5f, box.h * 0.75f);
+            if (on && !stage_mouse_on_) stage_anim_ = "cast", stage_anim_at_ = now_s_;
+            stage_mouse_on_ = on;
+            const std::string nm = fit_text(std::string(roster[std::size_t(shown)].name), sw - 8, 2);
+            text(ren_, cx - text_w(nm, 2) / 2, floor_y + sh * 0.05f, nm, shown == pick_champ_ ? Rgba{255, 225, 150} : Rgba{200, 200, 215}, 2);
         } else {
             const std::string t = tr("Choose a champion");
             text(ren_, cx - text_w(t, 2) / 2, floor_y - 40, t, {200, 200, 215}, 2);
         }
         SDL_SetRenderClipRect(ren_, nullptr);
     }
+    // ---- my picks: Q option [U-11], specials F/G [U-71], skin [U-197], loadout [U-177][U-178]
+    // The panel sits under the grid in the middle column. Rows wrap; if it is still taller than the space,
     // it scrolls with the mouse wheel and is clipped to its area → nothing ever leaves the screen [U-250].
     const float px0 = gx, pw = gw, ptop = grid_bot + 10, pbot = H - 52;
     if (panel) {
@@ -568,6 +583,7 @@ void App::champ_select() {
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
+        if (ready_) stage_anim_ = "attack", stage_anim_at_ = now_s_;  // [U-647] locked in: my champion shows off
         if (ready_ && pick_champ_ >= 0) {
             const auto skin = res_.skin_upload(pick_champ_, set_.prefs(roster[std::size_t(pick_champ_)].name).skin);
             if (!skin.empty()) net_.send_skin(skin);  // [U-200] Minecraft-like: my skin goes to the server
@@ -673,16 +689,15 @@ void App::champ_select() {
 // [U-636] (a test: EM_PICK_CYCLE=<frames>: every that many frames the next free champion is picked, as by a click, and the time of
 //  every frame is kept with what was being done. EM_PICK_CYCLE_N = how many picks (default: every champion once), EM_PICK_CYCLE_START
 //  = the first one, EM_PICK_LOADOUT=1: with the loadout overlay open. 2 s after the last pick: the slowest frames and the lobby as this
-//  client sees it are printed, then it quits.)
+//  client sees it are printed (EM_PICK_SHOT=<file.bmp>: and a picture of the screen), then it quits.)
 void App::pick_cycle_test() {
     const char* every_s = SDL_getenv("EM_PICK_CYCLE");
-    if (!every_s || net_.state != NetClient::State::Lobby || net_.lobby.empty() || quit_) return;
+    if (!every_s || net_.state != NetClient::State::Lobby || net_.lobby.empty() || pick_cycle_n_ < 0) return;
     const int every = std::max(1, std::atoi(every_s)), count = int(champions().size());
     const int n = SDL_getenv("EM_PICK_CYCLE_N") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_N")) : count;
     auto name = [&](int c) { return c >= 0 && c < count ? std::string(champions()[std::size_t(c)].name) : std::string("-"); };
-    if (pick_cycle_next_ < 0) {  // the first frame: unlocked, nothing counted yet
+    if (pick_cycle_next_ < 0) {  // the first frame: nothing counted yet
         pick_cycle_next_ = SDL_getenv("EM_PICK_CYCLE_START") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_START")) % count : 0;
-        ready_ = false;
         show_loadout_ = SDL_getenv("EM_PICK_LOADOUT") != nullptr;
         pick_sends_ = 0, net_.lobby_msgs = 0;
         pick_doing_ = "start";
@@ -695,6 +710,7 @@ void App::pick_cycle_test() {
             for (int k = 0; k < count; ++k, c = (c + 1) % count)
                 if (std::ranges::none_of(net_.lobby, [&](const net::LobbySlot& s) { return (s.id != net_.my_id && s.champ == c) || s.ban == c; })) break;
             pick_cycle_next_ = (c + 1) % count;
+            ready_ = false;  // (unlocked: the autotest locks its first pick in)
             pick_champion(c);
             pick_doing_ = std::format("pick #{} {}", ++pick_cycle_n_, name(c));
             if (pick_cycle_n_ == n) pick_cycle_end_ = now_s_;
@@ -737,7 +753,7 @@ void App::pick_cycle_test() {
     const bool twice = std::ranges::adjacent_find(held) != held.end();
     std::println("[pick-cycle] my pick here {}, the server holds {} for me: {}{}", name(pick_champ_), name(server_pick),
                  server_pick == pick_champ_ ? "in sync" : "DIFFERENT", twice ? "; a champion is held TWICE" : "");
-    quit_ = true;
+    pick_cycle_n_ = -1;  // (done: App::run takes the picture after this frame and quits)
 }
 
 std::string lan_address() { return tool::lan_address(); }  // [U-506]

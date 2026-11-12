@@ -347,6 +347,14 @@ int App::run() {
             }
             back_ = Screen::Menu, go(Screen::Setups), setup_tab_ = std::atoi(st), setup_selected_ = 0;
         }
+        if (pick_cycle_n_ < 0 && !quit_) {  // [U-636] (the EM_PICK_CYCLE test is over: EM_PICK_SHOT = a picture of champion select, then quit)
+            if (const char* shot = SDL_getenv("EM_PICK_SHOT"))
+                if (SDL_Surface* s = (SDL_FlushRenderer(ren_), SDL_RenderReadPixels(ren_, nullptr))) {  // (without the flush: one line only)
+                    SDL_SaveBMP(s, shot);
+                    SDL_DestroySurface(s);
+                }
+            quit_ = true;
+        }
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
         if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {

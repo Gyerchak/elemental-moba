@@ -105,6 +105,11 @@ private:
     std::string pick_doing_;
     int pick_cycle_n_ = 0, pick_cycle_next_ = -1, pick_sends_ = 0;
     double pick_cycle_end_ = -1;
+    // [U-647] the stage: who stands in my place (my pick, or the champion hovered in the grid), which animation plays once
+    int stage_champ_ = -1, stage_hover_ = -1;
+    double stage_hover_at_ = 0, stage_anim_at_ = -10;
+    std::string stage_anim_;
+    bool stage_mouse_on_ = false;
     std::array<double, 3> frame_parts_ms_{};  // [U-636] the last frame: network, drawing, present (ms)
     // returns the height used; rows wrap inside `w` (no button ever goes past x + w) [U-250]
     float draw_loadout_editor(float x, float y, Loadout& lo, bool editable, float w = 760);
