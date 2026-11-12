@@ -325,7 +325,9 @@ void App::postgame() {
         }
     }
     const bool lobby_ready = net_.back_in_lobby || net_.state != NetClient::State::Match;
-    if (button(ren_, ui_, W / 2 - 160, H - 70, 320, 44, lobby_ready ? tr("Continue") : tr("Continue (waiting for the lobby…)"), false, lobby_ready)) {
+    const bool auto_on = opt_.autotest_s > 0 && lobby_ready && SDL_getenv("EM_AUTO_CONTINUE");  // (a test: the next match on the same server)
+    if (auto_on) autotest_picked_ = autotest_started_ = false;
+    if (button(ren_, ui_, W / 2 - 160, H - 70, 320, 44, lobby_ready ? tr("Continue") : tr("Continue (waiting for the lobby…)"), false, lobby_ready) || auto_on) {
         net_.state = NetClient::State::Lobby;
         net_.winner = -1;
         net_.final_stats.clear();

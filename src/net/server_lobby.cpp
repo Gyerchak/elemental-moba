@@ -46,7 +46,11 @@ void Server::receive(int pid, Reader& r) {
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
         case Msg::SnapAck: {  // [U-572]
             const std::uint64_t t = r.get<std::uint64_t>();
-            if (!r.bad() && (t > p.acked || t == 0)) p.acked = t;  // (0: the client lost its base — whole snapshots again)
+            // (0: the client lost its base — whole snapshots again). Only a snapshot sent in this match counts: a late ack of
+            // the last match (a bigger tick) used to stick and turned every snapshot of the next match into a whole one.
+            if (r.bad()) break;
+            if (t == 0) p.acked = 0;
+            else if (t > p.acked && std::ranges::any_of(p.sent, [t](const auto& s) { return s.tick == t; })) p.acked = t;
             break;
         }
         case Msg::LobbyConfig: {  // [U-422] the owner chooses the map + rule set (before the match; not in queue mode)
@@ -115,7 +119,7 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Command: {
             if (!world_ || !p.unit) break;
             Cmd c = r.get<Cmd>();
-            if (r.bad()) break;
+            if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(CmdKind::UpgradeSkill)) break;  // (an order this server does not know)
             c.lag_ms = 0;  // [X-03] what a client says here does not count: the server measures it
             if (c.kind == CmdKind::Cast && p.peer) c.lag_ms = std::uint8_t(std::min<std::uint32_t>(p.peer->roundTripTime / 2, 100));
             if (!cfg_.practice && !cfg_.practice_tools && (c.kind == CmdKind::CheatGold || c.kind == CmdKind::CheatLevel || c.kind == CmdKind::CheatNoCooldowns || c.kind == CmdKind::PracticeSize))
@@ -225,9 +229,11 @@ void Server::on_hello(int pid, Reader& r) {
                 old.joined = true;
                 old.peer->data = reinterpret_cast<void*>(std::intptr_t(i));
                 p = Player{};
+                ++players;  // (drop() counted it out)
                 if (Unit* u = world_->find(old.unit)) u->bot = false;
                 replay_note(2, old.unit);  // [X-19]
                 welcome(old, i);
+                send_voice_info(old, i);  // [U-553] (drop() made the voice server forget it)
                 send_match_start(old);
                 world_->add_feed(std::format("{} reconnected", name));
                 return;
@@ -266,20 +272,24 @@ void Server::on_hello(int pid, Reader& r) {
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
     ++players;
     welcome(p, pid);
-    if (voice_ && !p.spectator) {  // [U-553] where the voice is, and the key to it
-        p.voice_token = std::uint32_t(std::random_device{}()) | 1u;
-        voice_join(p, pid);
-        Writer vw;
-        vw.put(Msg::VoiceInfo);
-        vw.put<std::uint16_t>(std::uint16_t(cfg_.voice_port ? cfg_.voice_port : cfg_.port + 1));
-        vw.put<std::uint32_t>(p.voice_token);
-        vw.put<std::uint8_t>(std::uint8_t(int(cfg_.voice_team) | int(cfg_.voice_near) << 1 | int(cfg_.voice_all) << 2));
-        send(p.peer, vw, true);
-    }
+    send_voice_info(p, pid);
     send_chat(Chat::System, "server", std::format("{} joined", name), nullptr, nullptr);
     send_lobby();
     if (replaying_ && !world_) start_replay_match();  // [X-19] the first viewer starts it
     else if (cfg_.practice && p.spectator && p.slot.host && !world_) start_match();  // [U-584] the host only watches the bots: they start at once
+}
+
+// [U-553] where the voice is, and the key to it (on joining and on reconnecting)
+void Server::send_voice_info(Player& p, int pid) {
+    if (!voice_ || p.spectator) return;
+    if (!p.voice_token) p.voice_token = std::uint32_t(std::random_device{}()) | 1u;
+    voice_join(p, pid);
+    Writer vw;
+    vw.put(Msg::VoiceInfo);
+    vw.put<std::uint16_t>(std::uint16_t(cfg_.voice_port ? cfg_.voice_port : cfg_.port + 1));
+    vw.put<std::uint32_t>(p.voice_token);
+    vw.put<std::uint8_t>(std::uint8_t(int(cfg_.voice_team) | int(cfg_.voice_near) << 1 | int(cfg_.voice_all) << 2));
+    send(p.peer, vw, true);
 }
 
 bool Server::champion_banned(int champ) const {

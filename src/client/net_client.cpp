@@ -16,6 +16,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <random>
+#include <SDL3/SDL.h>
 
 namespace em {
 
@@ -66,6 +69,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     prepare_match_grid(grid);
     seen = grid;
     have_snapshot = false;
+    forget_bases();  // [U-572]
     pos_hist.clear();  // [U-338]
     roster.clear();
     skins.clear();
@@ -78,6 +82,8 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     last_break_ms = -1;
     recap = {};
     waves.clear();
+    drop_pct_ = SDL_getenv("EM_NET_DROP") ? std::clamp(std::atoi(SDL_getenv("EM_NET_DROP")), 0, 100) : 0;
+    no_acks_ = SDL_getenv("EM_NO_ACK") != nullptr;
     thread_ = std::jthread([this](std::stop_token st) { net_loop(st); });
     return true;
 }
@@ -128,6 +134,10 @@ void NetClient::net_loop(std::stop_token st) {
             if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
                 pk.data.assign(ev.packet->data, ev.packet->data + ev.packet->dataLength);
                 enet_packet_destroy(ev.packet);
+                if (static thread_local std::minstd_rand drop_rng{7}; ev.channelID == 1 && drop_pct_ > 0 && int(drop_rng() % 100) < drop_pct_) {  // (EM_NET_DROP=<%>: a test of lost snapshots)
+                    got = enet_host_check_events(host_, &ev);
+                    continue;
+                }
             } else if (ev.type == ENET_EVENT_TYPE_CONNECT) {
                 pk.event = 1;
             } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT) {
@@ -313,7 +323,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 s.name = r.str();
                 s.team = r.get<std::int8_t>();
                 s.champ = r.get<std::int8_t>();
-                if (s.champ >= int(champions().size())) s.champ = -1;  // [U-383]
+                if (s.champ < -1 || s.champ >= int(champions().size())) s.champ = -1;  // [U-383]
                 s.q = r.get<std::int8_t>();
                 s.f = r.get<std::int8_t>();
                 s.g = r.get<std::int8_t>();
@@ -375,7 +385,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 e.id = r.get<std::uint32_t>();
                 e.team = r.get<std::uint8_t>();
                 e.champ = r.get<std::int8_t>();
-                if (e.champ >= int(champions().size())) e.champ = 0;  // [U-383] a server can't make me index past the roster
+                if (e.champ < 0 || e.champ >= int(champions().size())) e.champ = 0;  // [U-383] a server can't make me index past the roster
                 e.q = r.get<std::int8_t>();
                 e.f = r.get<std::int8_t>();
                 e.g = r.get<std::int8_t>();
@@ -393,6 +403,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             seen = grid;
             grid_dirty = true;
             have_snapshot = false;
+            forget_bases();  // [U-572] (a table of the last match with the same tick was taken as the base: wrong units until a whole one)
             pos_hist.clear();  // [U-338]
             winner = -1;
             final_stats.clear();
@@ -462,7 +473,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 }
                 raw_units.push_back(u);
                 // [U-383] never trust indices from the server: champion / body / monster name in range
-                if (u.champ >= int(champions().size())) u.champ = -1;
+                if (u.champ < -1 || u.champ >= int(champions().size())) u.champ = -1;
+                if (u.kind == std::uint8_t(UnitKind::Champion) && u.champ < 0) u.champ = 0;  // (a champion is always somebody: drawn by its definition)
                 if (u.name_id >= std::size(net::kMobNames)) u.name_id = 0;
             }
             s.fx.resize(r.get<std::uint16_t>());
@@ -542,13 +554,16 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             // [U-487] never trust indices: an item number outside the list is "no item"
             for (auto& it : s.me.items)
                 if (it >= std::int16_t(kItems.size())) it = -1;
+            for (auto& sc : s.scores)  // (the scoreboard and the tooltips name these items too)
+                for (auto& it : sc.items)
+                    if (it >= std::int16_t(kItems.size())) it = -1;
             {  // [U-572] keep this table (as sent, sorted by id) and confirm it: the next snapshots come as changes against it
-                auto& slot = unit_bases_[std::size_t(s.tick) % unit_bases_.size()];
+                auto& slot = unit_bases_[next_base_++ % unit_bases_.size()];
                 slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = s.scores, slot.me = raw_me;
                 Writer ack;
                 ack.put(Msg::SnapAck);
                 ack.put<std::uint64_t>(s.tick);
-                send_raw(ack, false);
+                if (!no_acks_) send_raw(ack, false);  // (EM_NO_ACK: a test of a client that never confirms)
             }
             s.arrived = now_s;
             prev = have_snapshot ? std::move(cur) : s;
@@ -668,6 +683,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
         case Msg::FinalStats: {
             final_stats.resize(r.get<std::uint8_t>());
             for (auto& f : final_stats) f = r.get<FinalRow>();
+            if (r.bad()) final_stats.clear();  // (a cut message: no rows of zeros)
+            sanitize_rows(final_stats);
             break;
         }
         case Msg::MatchFiles: {  // [U-587] the match's replay + history record → replays/ (a file already there stays: my own server wrote it)

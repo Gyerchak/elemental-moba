@@ -141,6 +141,13 @@ private:
         std::uint64_t lights_sent_tick = ~0ull;  // [U-280]
         std::vector<std::uint8_t> skin;  // [U-200] BMP bytes
         std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4> emotes;  // [U-414] PNG + WAV
+        // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
+        // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
+        void new_match() {
+            acked = 0, sent = {};
+            waves_sent_ms = hits_sent_ms = rewards_sent_ms = fail_sent_ms = -1;
+            lights_sent_tick = ~0ull;
+        }
     };
     // server.cpp
     void send(_ENetPeer* p, const Writer& w, bool reliable);
@@ -204,6 +211,7 @@ private:
     void voice_line(const std::string& l);
     void voice_join(const Player& p, int pid);
     void voice_positions();
+    void send_voice_info(Player& p, int pid);
     std::unique_ptr<World> world_;
     std::size_t feed_sent_ = 0;
     DraftPhase phase_ = DraftPhase::Picking;

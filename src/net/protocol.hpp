@@ -235,6 +235,9 @@ struct FinalRow {
     Loadout loadout;                                 //         … keystone, tree, runes, classic runes, masteries
 };
 
+// Rows from a server or a match history file: a champion / item / loadout out of range is made harmless (never trusted)
+void sanitize_rows(std::vector<FinalRow>& rows);
+
 // [U-371] one point of a champion's graphs
 struct NetTimeline {
     std::uint32_t unit;

@@ -25,6 +25,7 @@ Server::~Server() {
     if (voice_) {  // [U-553] closing its input ends it; if not, it is stopped
         voice_line("quit");
         SDL_KillProcess(voice_, false);
+        SDL_WaitProcess(voice_, true, nullptr);  // (reaped: without it every hosted match left an em_voice zombie until the game quit)
         SDL_DestroyProcess(voice_);
     }
     if (world_) save_replay();  // [X-19] (a match that was left unfinished is still worth having)
@@ -232,7 +233,7 @@ void Server::drop(int pid) {
     voice_line(std::format("leave {}", pid));  // [U-553]
     p.connected = false;
     p.peer = nullptr;
-    p.acked = 0, p.sent = {};  // [U-572] a new connection starts from whole snapshots
+    p.new_match();  // [U-572] a new connection starts from whole snapshots
     if (p.joined) --players;
     p.joined = false;
     if (world_ && p.unit) {  // [X-22] keep the champion: a bot plays it until the player reconnects
@@ -317,6 +318,8 @@ void Server::run(std::stop_token stop) {
                 replay_note(3, 0, {}, world_checksum());
             }
             world_->step();
+            if (const char* e = SDL_getenv("EM_MATCH_END_S"); e && !world_->over && world_->now_ms >= std::atoll(e) * 1000)  // (a test: the match
+                world_->over = true, world_->winner = Team(world_->tick % 2);                                                   //  ends now)
             if (const auto took = clock::now() - s0; took > std::chrono::milliseconds(50)) {  // [U-469] watchdog → logs/slow_ticks.txt
                 std::string parts;
                 for (int k = 0; k < World::kProfParts; ++k)
