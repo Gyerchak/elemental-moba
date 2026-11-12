@@ -565,7 +565,7 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
 }
 
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label) {
-    text(r, x, y + 7, label, {210, 210, 220});
+    text(r, x, y + 7, fit_text(std::string(label), 292), {210, 210, 220});  // [U-592] a long label ran under its bar (e.g. the champion maker's rule values)
     return slider_bar(r, ui, id, x + 300, y, w - 360, 54, value, lo, hi);
 }
 
