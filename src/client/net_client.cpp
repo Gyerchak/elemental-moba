@@ -421,7 +421,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (!Grid::in_bounds(c.x, c.y)) continue;
                 grid.at(c.x, c.y) = Cell(c.raw);
                 // [U-288] changes by time: every map, seen or not; [U-436] my team's own bending: mine at once
-                if ((c.pub & 1) || (my_team >= 0 && my_team <= 1 && (c.pub & (2 << my_team)))) seen.at(c.x, c.y) = Cell(c.raw);
+                if ((c.pub & 1) || (my_team <= 1 && (c.pub & (2 << my_team)))) seen.at(c.x, c.y) = Cell(c.raw);
             }
             grid_dirty = true;
             break;

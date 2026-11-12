@@ -84,7 +84,7 @@ bool load_server_cfg(ServerConfig& c, std::string* language, const std::string& 
     c.tick_hz = std::clamp<std::uint32_t>(c.tick_hz, 16, 256);
     c.snap_div = std::clamp(c.snap_div, 1, 16);
     c.accept_seconds = std::clamp(c.accept_seconds, 5, 60);  // [U-623]
-    c.allowed_platforms = c.allowed_platforms ? c.allowed_platforms : kAllPlatforms;
+    c.allowed_platforms = c.allowed_platforms ? c.allowed_platforms : std::uint8_t(kAllPlatforms);
     return true;
 }
 

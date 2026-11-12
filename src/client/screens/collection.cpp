@@ -239,7 +239,7 @@ void App::replays_screen() {
             const std::string ext = e.path().extension().string(), stem = e.path().stem().string();
             if (ext != ".emr" && ext != ".emh") continue;
             auto it = std::ranges::find(history_, stem, &HistoryEntry::stem);
-            if (it == history_.end()) history_.push_back({stem}), it = history_.end() - 1;
+            if (it == history_.end()) history_.emplace_back().stem = stem, it = history_.end() - 1;
             if (ext == ".emr") it->replay = true;
             else it->record = net::read_match_history(e.path().string(), it->h, &it->error);
         }
