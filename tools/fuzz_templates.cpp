@@ -1,0 +1,247 @@
+// [U-592] Template fuzzer: own champions made of random `@` skill templates, 10 per match, bots + random commands,
+// every rule set (0 … 3) and "everything allowed" (4). Each match runs in a child process (a crash, a sanitizer stop or a
+// hang is caught and the seed printed). Checks: slow ticks, positions, HP, gold, stuck states, endless effects, cooldowns.
+// Usage: fuzz_templates [matches] [minutes] [first seed] [mode 0..4, -1 = all]   (replay one: fuzz_templates 1 3 <seed> <mode>)
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <chrono>
+#include <deque>
+#include <format>
+#include <map>
+#include <print>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "game/champions/custom.hpp"
+#include "game/match/game_rules.hpp"
+#include "game/world.hpp"
+
+using namespace em;
+
+namespace {
+
+std::uint64_t g_tick = 0;
+void on_alarm(int) {  // a tick that never ends: an endless loop
+    char buf[96];
+    const int n = std::snprintf(buf, sizeof buf, "  FAIL hang: one tick took over 20 s (tick %llu)\n", (unsigned long long)g_tick);
+    std::fflush(stdout);
+    (void)!write(2, buf, std::size_t(n));
+    _exit(3);
+}
+
+struct Report {
+    std::map<std::string, int> fails;  // kind → count (each kind printed in full once)
+    void fail(const std::string& kind, const std::string& detail) {
+        if (fails[kind]++ == 0) std::println("  FAIL {}: {}", kind, detail);
+    }
+};
+
+const char* kSlots[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
+
+int run_match(std::uint32_t seed, int minutes, int mode) {
+    std::mt19937 rng(seed * 2654435761u + std::uint32_t(mode));
+    auto pick = [&](int n) { return n <= 0 ? 0 : int(rng() % std::uint32_t(n)); };
+    reset_custom_champions();
+    AllowList all;  // mode 4: every section on
+    if (mode == 4) all.section.fill(1);
+    set_version_allow(all);
+
+    const auto tmpl = skill_template_list();
+    const int builtins = builtin_champion_count();
+    std::vector<int> champs;
+    std::vector<std::string> kits;
+    static std::deque<std::string> keep;
+    for (int i = 0; i < 10; ++i) {
+        std::string text = std::format("base = {}\nname = Fuzz {}\n", champions()[std::size_t(pick(builtins))].name, i);
+        std::string kit;
+        for (const char* s : kSlots) {
+            if (rng() % 4 == 0 && std::string_view(s) != "w") continue;  // some keys keep the base champion's skill
+            const auto& t = tmpl[std::size_t(pick(int(tmpl.size())))];
+            text += std::format("{} = {}\n", s, t.first);
+            kit += std::format(" {}={}", s, t.first);
+        }
+        keep.push_back(text);
+        ChampionDef c;
+        if (const std::string err = parse_champion_text(keep.back(), c); !err.empty()) {
+            std::println("  FAIL parse: seed {} mode {} champion {}: {} [{}]", seed, mode, i, err, kit);
+            return 1;
+        }
+        const int idx = register_champion(c);
+        if (idx < 0) {
+            std::println("  (champion {} not registered:{})", i, kit);
+            champs.push_back(pick(builtins));
+            kits.push_back("builtin");
+            continue;
+        }
+        champs.push_back(idx);
+        kits.push_back(kit);
+    }
+    MatchConfig cfg;
+    cfg.seed = seed;
+    cfg.ruleset = std::uint8_t(mode < 4 ? mode : 0);
+    cfg.features = 0xFFFF;
+    World w(cfg);
+    std::vector<std::uint32_t> ids;
+    for (int i = 0; i < 10; ++i) {
+        const int c = champs[std::size_t(i)];
+        std::vector<int> qs;
+        for (int q = 0; q < int(q_options().size()); ++q)
+            if (q_allowed(c, q)) qs.push_back(q);
+        ids.push_back(w.add_champion(i < 5 ? Team::FireNation : Team::EarthNation, c, qs.empty() ? -1 : qs[std::size_t(pick(int(qs.size())))],
+                                     pick(int(specials().size())), pick(int(specials().size())), true, -1, ""));
+    }
+    std::println("seed {} mode {}:", seed, mode);
+    for (int i = 0; i < 10; ++i) std::println("  champion {} ({}):{}", i, champions()[std::size_t(w.find(ids[std::size_t(i)])->champ)].name, kits[std::size_t(i)]);
+    std::fflush(stdout);
+    // items: the whole list (rich at the start, bought in the shop)
+    for (std::uint32_t id : ids) {
+        Unit& u = *w.find(id);
+        u.gold = 60'000;
+        for (int k = 0; k < 8; ++k) w.command(id, Cmd{.kind = CmdKind::Buy, .item = std::int16_t(pick(int(kItems.size())))});
+        u.gold = std::max(u.gold, 2'000);
+    }
+
+    Report rep;
+    std::signal(SIGALRM, on_alarm);
+    const std::int64_t end_ms = std::int64_t(minutes) * 60'000;
+    const std::int32_t map_units = kGridSize * kCellUnits;
+    std::map<std::uint32_t, std::int64_t> fx_born;         // effect id → first seen
+    std::vector<std::pair<std::int64_t, std::int32_t>> still(ids.size(), {0, -1});  // champions: since when at this spot
+    std::vector<std::int32_t> last_x(ids.size(), 0), last_y(ids.size(), 0);
+    std::size_t max_fx = 0, max_units = 0, max_clouds = 0, max_marks = 0, max_tethers = 0;
+    double worst_ms = 0;
+    while (!w.over && w.now_ms < end_ms) {
+        // random commands: every champion now and then
+        if (w.tick % 8 == 0)
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                if (rng() % 6) continue;
+                const Unit* t = &w.units[std::size_t(pick(int(w.units.size())))];
+                Cmd c;
+                c.target = t->id;
+                c.x = t->ux() + pick(600) - 300, c.y = t->uy() + pick(600) - 300;
+                switch (pick(12)) {
+                    case 0: case 1: case 2: case 3: c.kind = CmdKind::Cast, c.slot = std::uint8_t(1 + pick(8)), c.item = std::int16_t(pick(4) - 1); break;
+                    case 4: c.kind = CmdKind::Move; break;
+                    case 5: c.kind = CmdKind::Attack; break;
+                    case 6: c.kind = CmdKind::LevelUp, c.slot = std::uint8_t(pick(9)); break;
+                    case 7: c.kind = CmdKind::UseItem, c.slot = std::uint8_t(pick(kItemSlots)); break;
+                    case 8: c.kind = CmdKind::Buy, c.item = std::int16_t(pick(int(kItems.size()))); break;
+                    case 9: c.kind = pick(2) ? CmdKind::Steer : CmdKind::DrawPoint, c.slot = std::uint8_t(1 + pick(8)), c.item = std::int16_t(pick(2)); break;
+                    case 10: c.kind = pick(3) ? CmdKind::AttackMove : CmdKind::Sell, c.slot = std::uint8_t(pick(kItemSlots)); break;
+                    default: c.kind = pick(2) ? CmdKind::Stance : CmdKind::CancelCast; break;
+                }
+                w.command(ids[i], c);
+            }
+        g_tick = w.tick;
+        alarm(20);
+        const auto s0 = std::chrono::steady_clock::now();
+        w.step();
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
+        worst_ms = std::max(worst_ms, ms);
+        if (ms > 50 && w.tick > 2)
+            rep.fail("slow tick", std::format("seed {} mode {} tick {} took {:.0f} ms (units {} fx {})", seed, mode, w.tick, ms, w.units.size(), w.fx.size()));
+        max_fx = std::max(max_fx, w.fx.size()), max_units = std::max(max_units, w.units.size()), max_clouds = std::max(max_clouds, w.clouds.size());
+        max_marks = std::max(max_marks, w.ground_marks.size()), max_tethers = std::max(max_tethers, w.tethers.size());
+        if (w.tick % 16) continue;
+        const std::int64_t now = w.now_ms;
+        for (const Unit& u : w.units) {
+            const std::string who = std::format("{} (id {}, kind {})", u.name, u.id, int(u.kind));
+            if (u.alive && (u.ux() < -64 || u.uy() < -64 || u.ux() > map_units + 64 || u.uy() > map_units + 64))
+                rep.fail("off map", std::format("seed {} mode {} t {} s: {} at {},{}", seed, mode, now / 1000, who, u.ux(), u.uy()));
+            if (u.alive && u.hp > u.stats.health.total())
+                rep.fail("hp above max", std::format("seed {} mode {} t {} s: {} hp {} max {}", seed, mode, now / 1000, who, u.hp, u.stats.health.total()));
+            if (u.alive && u.hp <= 0 && u.kind == UnitKind::Champion)
+                rep.fail("alive at 0 hp", std::format("seed {} mode {} t {} s: {} hp {}", seed, mode, now / 1000, who, u.hp));
+            if (u.stats.health.total() <= 0 && u.alive)
+                rep.fail("max hp not positive", std::format("seed {} mode {} t {} s: {} max {}", seed, mode, now / 1000, who, u.stats.health.total()));
+            if (u.gold < 0) rep.fail("negative gold", std::format("seed {} mode {} t {} s: {} gold {}", seed, mode, now / 1000, who, u.gold));
+            if (u.stats.move_speed.total() < 0 || u.stats.attack_speed.total() < 0 || u.res < 0 || u.res > std::max(u.res_max, 0) + 1)
+                rep.fail("bad stat", std::format("seed {} mode {} t {} s: {} ms {} as {} res {}/{}", seed, mode, now / 1000, who,
+                                                 u.stats.move_speed.total(), u.stats.attack_speed.total(), u.res, u.res_max));
+            for (int k = 0; k < u.st.size(); ++k)
+                if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000)
+                    rep.fail(std::format("endless status {}", int(s.kind)),
+                             std::format("seed {} mode {} t {} s: {} status {} until {} s", seed, mode, now / 1000, who, int(s.kind), s.until_ms / 1000));
+            if (u.alive && u.untargetable_until > now + 60'000)
+                rep.fail("endless untargetable", std::format("seed {} mode {} t {} s: {} until {} s", seed, mode, now / 1000, who, u.untargetable_until / 1000));
+            if (u.kind == UnitKind::Champion)
+                for (std::size_t s = 0; s < u.ab.size(); ++s)
+                    if (u.ab[s].cd_end_ms > now + 400'000)
+                        rep.fail("endless cooldown", std::format("seed {} mode {} t {} s: {} slot {} ready at {} s", seed, mode, now / 1000, who, s, u.ab[s].cd_end_ms / 1000));
+            if (!u.alive && u.kind == UnitKind::Champion && (u.casting || u.channel_end_ms > now))
+                rep.fail("dead acting", std::format("seed {} mode {} t {} s: {} casting {} channel {}", seed, mode, now / 1000, who, u.casting, u.channel_end_ms > now));
+        }
+        // champions that stand still a whole minute (alive, not in the base) while being ordered around
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const Unit* u = w.find(ids[i]);
+            if (!u || !u->alive || w.in_base(*u) || std::abs(u->ux() - last_x[i]) > 8 || std::abs(u->uy() - last_y[i]) > 8) {
+                still[i] = {now, 0};
+                if (u) last_x[i] = u->ux(), last_y[i] = u->uy();
+                continue;
+            }
+            if (now - still[i].first > 60'000 && still[i].second == 0) {
+                still[i].second = 1;
+                std::string sts;
+                for (int k = 0; k < int(StatusKind::Count); ++k)
+                    if (u->st.has(StatusKind(k))) sts += std::format(" {}", k);
+                rep.fail("stuck champion", std::format("seed {} mode {} t {} s: {} at {},{} for 60 s, casting {} pulled {} statuses{}", seed, mode, now / 1000, u->name,
+                                                       u->ux(), u->uy(), u->casting, u->pulled, sts));
+            }
+        }
+        // effects that never end
+        if (w.tick % 128 == 0) {
+            std::map<std::uint32_t, std::int64_t> next;
+            for (const Effect& e : w.fx) {
+                const auto it = fx_born.find(e.id);
+                const std::int64_t born = it == fx_born.end() ? now : it->second;
+                next[e.id] = born;
+                if (now - born > 240'000)
+                    rep.fail("endless effect", std::format("seed {} mode {} t {} s: effect {} kind {} skill '{}' lives {} s", seed, mode, now / 1000, e.id, int(e.kind),
+                                                           e.def ? e.def->name : "-", (now - born) / 1000));
+            }
+            fx_born = std::move(next);
+        }
+    }
+    alarm(0);
+    if (max_fx > 4'000 || max_units > 800 || max_clouds > 600 || max_marks > 400 || max_tethers > 200)
+        rep.fail("growth", std::format("seed {} mode {}: max fx {} units {} clouds {} marks {} tethers {}", seed, mode, max_fx, max_units, max_clouds, max_marks, max_tethers));
+    std::println("  done: {:.1f} min, worst tick {:.1f} ms, max fx {} units {} clouds {}, problems {}", w.now_ms / 60'000.0, worst_ms, max_fx, max_units,
+                 max_clouds, rep.fails.size());
+    return rep.fails.empty() ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);  // a crashing child still shows what it printed
+    const int matches = argc > 1 ? std::atoi(argv[1]) : 20;
+    const int minutes = argc > 2 ? std::atoi(argv[2]) : 3;
+    const std::uint32_t first = argc > 3 ? std::uint32_t(std::atoi(argv[3])) : 1;
+    const int mode = argc > 4 ? std::atoi(argv[4]) : -1;
+    int bad = 0;
+    for (int m = 0; m < matches; ++m) {
+        const std::uint32_t seed = first + std::uint32_t(m);
+        const int md = mode >= 0 ? mode : int(seed % 5);
+        std::fflush(stdout);
+        const pid_t pid = fork();
+        if (pid == 0) {
+            const int r = run_match(seed, minutes, md);
+            std::fflush(stdout);
+            _exit(r);
+        }
+        int status = 0;
+        waitpid(pid, &status, 0);
+        if (WIFSIGNALED(status)) std::println("  FAIL crash: seed {} mode {} died by signal {} ({})", seed, md, WTERMSIG(status), strsignal(WTERMSIG(status)));
+        else if (WEXITSTATUS(status) > 1) std::println("  FAIL exit {}: seed {} mode {} (sanitizer / hang)", WEXITSTATUS(status), seed, md);
+        bad += status != 0;
+    }
+    std::println("matches {} with problems {}", matches, bad);
+    return bad ? 1 : 0;
+}

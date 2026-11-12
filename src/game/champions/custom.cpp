@@ -217,6 +217,9 @@ const std::vector<SkillDef>& skill_templates() {
             s.name = name, s.desc = desc, s.sub = SubElement::Physical, s.dmg = 80, s.dmg_rank = 40, s.ad = 60, s.cast_ms = 250,
             s.cd_ms = 8'000, s.cost = 30;
             set(s);
+            // [U-592] a template that scales only with elemental power also scales with ability power: else a non-mage
+            // champion could not use it at all (the kit rule: a non-mage's damaging skill scales with attack or ability power)
+            if ((s.dmg || s.dmg_rank || s.ep) && !s.ad && !s.bonus_ad && !s.ap) s.ap = std::int16_t(std::max<int>(s.ep, 30));
             v.push_back(s);
         };
         add("@bolt", "A projectile that stops on the first enemy; the end of its flight hits harder",

@@ -23,6 +23,9 @@ target_link_libraries(em_game PUBLIC em_core)
 
 add_executable(sim_run tools/sim_run.cpp)
 target_link_libraries(sim_run PRIVATE em_game)
+# [U-592] the template fuzzer: own champions of random @ skills, every rule set, random commands
+add_executable(fuzz_templates tools/fuzz_templates.cpp)
+target_link_libraries(fuzz_templates PRIVATE em_game)
 
 # [X-01][X-17] network + SDL3 client (system packages: sdl3, enet)
 find_package(PkgConfig REQUIRED)
