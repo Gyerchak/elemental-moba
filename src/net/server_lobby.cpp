@@ -1,6 +1,8 @@
 // [U-10][U-101][U-181][U-182][U-200][U-212][U-213] Lobby side of the server: who joins, picks and bans,
 // chat channels, skins, and the answer to a server-list ping.
 #include <random>
+#include <cstdio>
+#include <SDL3/SDL.h>
 #include <enet/enet.h>
 #undef near  // (Windows headers define these words)
 #undef far
@@ -340,6 +342,7 @@ void Server::on_ban(Player& p, Reader& r) {
 
 // ---------------------------------------------------------------- chat channels [U-182]
 void Server::send_chat(Chat ch, std::string_view from, std::string_view text, const Player* team_of, const Player* to) {
+    if (ch == Chat::System && SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] %.*s\n", static_cast<long long>(wall_ms() % 1'000'000), int(text.size()), text.data());  // (a test: what the server says)
     Writer w;
     w.put(Msg::ChatLine);
     w.put(ch);
@@ -468,8 +471,8 @@ void Server::start_queue_match(std::vector<Player*> same) {
                                                   kGameModeNames[cfg_.mode], same.size()), nullptr, nullptr);
 }
 
-// [U-623] the answers to a found match: everyone accepted → champion select. Somebody declined, left, or the time ran out →
-// whoever did not accept leaves the queue, the others go back to waiting in it (and the queue may pop again at once).
+// [U-623] the answers to a found match: everyone accepted → champion select. The time ran out → whoever did not accept leaves
+// the queue; somebody declined or left → only they leave it. The others go back to waiting in it (the queue may pop again at once).
 void Server::check_accept(bool declined) {
     if (accept_deadline_ms_ < 0) return;
     std::vector<Player*> group;
@@ -487,8 +490,8 @@ void Server::check_accept(bool declined) {
     if (!declined && enough && wall_ms() < accept_deadline_ms_) return;  // still waiting for answers
     accept_deadline_ms_ = -1;
     for (Player* p : group) {
-        if (p->slot.accept != 2) p->slot.queued = false;
-        p->slot.accept = 0;
+        if (p->slot.accept != 2 && !declined) p->slot.queued = false;  // (somebody declined: who was still deciding stays in the queue,
+        p->slot.accept = 0;                                             //  like League — it used to throw them out with the decliner)
     }
     send_chat(Chat::System, "server", "Not everyone accepted the match — back in the queue (who did not accept left it)", nullptr, nullptr);
     try_pop_queue();
