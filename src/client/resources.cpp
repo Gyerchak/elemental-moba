@@ -66,13 +66,22 @@ std::string Resources::champion_id(int champ) {
     return id;
 }
 
+const std::string* Resources::remembered(const std::string& key) const {
+    std::vector<std::string> dirs = search_dirs();
+    if (dirs != found_dirs_ || SDL_GetTicks() - found_ms_ > 5'000) found_.clear(), found_dirs_ = std::move(dirs), found_ms_ = SDL_GetTicks();
+    const auto it = found_.find(key);
+    return it == found_.end() ? nullptr : &it->second;
+}
+
 std::string Resources::find(const std::string& relative) const {
-    for (const std::string& p : search_dirs()) {  // [U-478] the first pack that has the file wins
+    if (const std::string* f = remembered(relative)) return *f;  // [U-636]
+    std::string& out = found_[relative];
+    for (const std::string& p : found_dirs_) {  // [U-478] the first pack that has the file wins
         const fs::path f = fs::path(p) / relative;
         std::error_code ec;
-        if (fs::exists(f, ec)) return f.string();
+        if (fs::exists(f, ec)) return out = f.string();
     }
-    return {};
+    return out;
 }
 
 std::vector<std::string> Resources::packs() const {
@@ -86,13 +95,20 @@ std::vector<std::string> Resources::packs() const {
 
 std::vector<std::string> Resources::skins_of(int champ) const {
     std::vector<std::string> out;
-    for (const std::string& p : search_dirs()) {
+    const std::string key = "skins of " + champion_id(champ);  // [U-636] (asked every frame by the champion select)
+    if (const std::string* f = remembered(key)) {
+        for (std::size_t a = 0, b; a < f->size(); a = b + 1) out.push_back(f->substr(a, (b = f->find('\n', a)) - a));
+        return out;
+    }
+    for (const std::string& p : found_dirs_) {
         std::error_code ec;
         for (const auto& e : fs::directory_iterator(fs::path(p) / "champions" / champion_id(champ) / "skins", ec))
             if (e.is_directory() && std::ranges::find(out, e.path().filename().string()) == out.end())
                 out.push_back(e.path().filename().string());
     }
     std::ranges::sort(out);
+    std::string& all = found_[key];
+    for (const std::string& n : out) all += n + "\n";
     return out;
 }
 
@@ -112,13 +128,15 @@ SDL_Texture* Resources::load_texture(const std::string& path) {
 // [U-257] an image may be .png (preferred, smaller) or .bmp — whatever the name asks for, both are tried
 std::string Resources::find_image(const std::string& relative) const {
     const std::string stem = relative.ends_with(".bmp") || relative.ends_with(".png") ? relative.substr(0, relative.size() - 4) : relative;
-    for (const std::string& p : search_dirs())  // [U-420][U-478] in pack order
+    if (const std::string* f = remembered(stem + ".*")) return *f;  // [U-636]
+    std::string& out = found_[stem + ".*"];
+    for (const std::string& p : found_dirs_)  // [U-420][U-478] in pack order
         for (const char* ext : {".png", ".bmp"}) {
             const fs::path f = fs::path(p) / (stem + ext);
             std::error_code ec;
-            if (fs::exists(f, ec)) return f.string();
+            if (fs::exists(f, ec)) return out = f.string();
         }
-    return {};
+    return out;
 }
 
 SDL_Texture* Resources::texture(const std::string& relative) { return load_texture(find_image(relative)); }

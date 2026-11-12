@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace em {
@@ -63,6 +64,12 @@ private:
     SDL_Renderer* r_ = nullptr;
     std::vector<std::string> order_;  // [U-478] the chosen packs, first = strongest
     [[nodiscard]] std::vector<std::string> search_dirs() const;  // full paths, in order
+    // [U-636] where each asked file was found ("" = nowhere) for this search order: the champion select asked the disk ~400
+    // times a frame. Forgotten when the order changes (pack, version, map) and every few seconds (a file added meanwhile).
+    [[nodiscard]] const std::string* remembered(const std::string& key) const;
+    mutable std::unordered_map<std::string, std::string> found_;
+    mutable std::vector<std::string> found_dirs_;
+    mutable std::uint64_t found_ms_ = 0;
     std::map<std::string, SDL_Texture*> textures_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;
 };
