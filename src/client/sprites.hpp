@@ -26,7 +26,10 @@ struct SpriteSheet {
     struct Anim {
         int col = 0, n = 1, fps = 6;
         float x0 = 0, y0 = 0, x1 = 1, y1 = 1;  // [U-627] where its picture really is in the frame (0…1, every frame and direction)
+        float ortho = 0, ay = -1;               // [U-630] `anim … <ortho_m> <anchor y>`: its own frame (a re-rendered fall needs a wider one)
     };
+    [[nodiscard]] float ortho_of(const Anim& a) const { return a.ortho > 0 ? a.ortho : ortho_m; }  // [U-630]
+    [[nodiscard]] float ay_of(const Anim& a) const { return a.ay >= 0 ? a.ay : ay; }
     std::map<std::string, Anim> anims;
     std::map<std::string, std::string> use;  // [U-486] `use <key> <anim>`: this model plays <anim> for <key>
     int wrap = 0;                            // [U-486] `wrap N`: N frames per block row, blocks stacked (big sheets)
