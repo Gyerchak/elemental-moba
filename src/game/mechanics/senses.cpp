@@ -77,7 +77,7 @@ void World::step_vision(int only_team) {
     for (int t = 0; t < kTeams; ++t) {
         if (only_team >= 0 && t != only_team) continue;  // [U-287] one team per tick: no 4 ms tick
         std::vector<Viewer> vs;
-        std::vector<VisionCache*> still;  // [U-592] structures: their cached rays
+        std::vector<std::size_t> still_at;  // [U-592] structures: their cached rays (indices: the list may grow meanwhile)
         for (const Unit& u : units) {
             if (!u.alive || u.team != Team(t)) continue;
             if (u.st.has(StatusKind::Blind)) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses
@@ -93,7 +93,7 @@ void World::step_vision(int only_team) {
                     if (dist2(c.x, c.y, v.x, v.y) <= std::int64_t(v.sight + c.radius + 2 * kCellUnits) * (v.sight + c.radius + 2 * kCellUnits))
                         for (const std::int64_t x : {std::int64_t(c.x), std::int64_t(c.y), std::int64_t(c.radius), std::int64_t(c.kind)}) sig = (sig ^ std::uint64_t(x)) * 1099511628211ull;
                 if (it->v.x != v.x || it->v.y != v.y || it->v.sight != v.sight || it->clouds_sig != sig) it->v = v, it->clouds_sig = sig, it->valid = false;
-                still.push_back(&*it);
+                still_at.push_back(std::size_t(it - vision_cache_.begin()));
                 continue;
             }
             if (!u.is_structure() && u.kind != UnitKind::Inhibitor) {  // [U-150] living things see with eyes
@@ -109,6 +109,8 @@ void World::step_vision(int only_team) {
         }
         for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
             if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
+        std::vector<VisionCache*> still;
+        for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells, still);
     }
 }
