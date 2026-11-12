@@ -106,8 +106,20 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
         std::vector<int> qs;
         for (int q = 0; q < int(q_options().size()); ++q)
             if (q_allowed(c, q)) qs.push_back(q);
-        ids.push_back(w.add_champion(i < 5 ? Team::FireNation : Team::EarthNation, c, qs.empty() ? -1 : qs[std::size_t(pick(int(qs.size())))],
-                                     pick(int(specials().size())), pick(int(specials().size())), true, -1, ""));
+        // its own Q / F / G (the templates on q / f / g) when it has them, else random ones
+        const ChampionDef& def = champions()[std::size_t(c)];
+        int q = qs.empty() ? -1 : qs[std::size_t(pick(int(qs.size())))], f = pick(int(specials().size())), g = pick(int(specials().size()));
+        for (int k = 0; k < int(q_options().size()); ++k)
+            if (def.q_own.kind != SkillKind::None && q_options()[std::size_t(k)].name == def.q_own.name && q_allowed(c, k)) q = k;
+        for (int k = 0; k < int(specials().size()); ++k) {
+            if (def.f_own.kind != SkillKind::None && specials()[std::size_t(k)].name == def.f_own.name && special_allowed(k, def)) f = k;
+            if (def.g_own.kind != SkillKind::None && specials()[std::size_t(k)].name == def.g_own.name && special_allowed(k, def) && k != f) g = k;
+        }
+        ids.push_back(w.add_champion(i < 5 ? Team::FireNation : Team::EarthNation, c, q, f, g, true, -1, ""));
+        // most start at a higher level with every skill learned as far as it goes
+        Unit& u = *w.find(ids.back());
+        if (rng() % 4) w.give_xp(u, total_xp_to(std::uint32_t(3 + pick(16))) - u.xp);
+        for (int r = 0; r < 30; ++r) w.command(u.id, Cmd{.kind = CmdKind::LevelUp, .slot = std::uint8_t(1 + r % 6)});
     }
     std::println("seed {} mode {}:", seed, mode);
     for (int i = 0; i < 10; ++i) std::println("  champion {} ({}):{}", i, champions()[std::size_t(w.find(ids[std::size_t(i)])->champ)].name, kits[std::size_t(i)]);
@@ -129,12 +141,27 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
     std::vector<std::int32_t> last_x(ids.size(), 0), last_y(ids.size(), 0);
     std::size_t max_fx = 0, max_units = 0, max_clouds = 0, max_marks = 0, max_tethers = 0;
     double worst_ms = 0;
+    std::map<std::uint32_t, std::array<std::int64_t, std::size_t(Slot::Count)>> last_cd;
+    std::map<std::string, int> casts;
+    for (std::uint32_t id : ids)
+        for (const SkillDef* sk : w.find(id)->skill)
+            if (sk && sk->name.starts_with("@")) casts[std::string(sk->name)] += 0;
     while (!w.over && w.now_ms < end_ms) {
         // random commands: every champion now and then
         if (w.tick % 8 == 0)
             for (std::size_t i = 0; i < ids.size(); ++i) {
                 if (rng() % 6) continue;
+                // a target: mostly a unit close to me (enemies first), sometimes any unit on the map
+                const Unit* me = w.find(ids[i]);
                 const Unit* t = &w.units[std::size_t(pick(int(w.units.size())))];
+                if (me && rng() % 4)
+                    for (int k = 0; k < 12; ++k) {
+                        const Unit& o = w.units[std::size_t(pick(int(w.units.size())))];
+                        if (o.alive && dist2(o.ux(), o.uy(), me->ux(), me->uy()) < 1'200LL * 1'200 && (o.team != me->team || k > 8)) {
+                            t = &o;
+                            break;
+                        }
+                    }
                 Cmd c;
                 c.target = t->id;
                 c.x = t->ux() + pick(600) - 300, c.y = t->uy() + pick(600) - 300;
@@ -196,6 +223,14 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
             if (!u.alive && u.kind == UnitKind::Champion && (u.casting || u.channel_end_ms > now))
                 rep.fail("dead acting", std::format("seed {} mode {} t {} s: {} casting {} channel {}", seed, mode, now / 1000, who, u.casting, u.channel_end_ms > now));
         }
+        // coverage: a cooldown that started again = a cast of that key's skill
+        for (std::uint32_t id : ids)
+            if (const Unit* u = w.find(id))
+                for (std::size_t sl = 1; sl < u->ab.size(); ++sl)
+                    if (std::int64_t& seen = last_cd[id][sl]; u->ab[sl].cd_end_ms != seen) {
+                        if (u->ab[sl].cd_end_ms > seen && u->skill[sl] && u->skill[sl]->name.starts_with("@")) ++casts[std::string(u->skill[sl]->name)];
+                        seen = u->ab[sl].cd_end_ms;
+                    }
         // champions that stand still a whole minute (alive, not in the base) while being ordered around
         for (std::size_t i = 0; i < ids.size(); ++i) {
             const Unit* u = w.find(ids[i]);
@@ -230,6 +265,9 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
     alarm(0);
     if (max_fx > 4'000 || max_units > 800 || max_clouds > 600 || max_marks > 400 || max_tethers > 200)
         rep.fail("growth", std::format("seed {} mode {}: max fx {} units {} clouds {} marks {} tethers {}", seed, mode, max_fx, max_units, max_clouds, max_marks, max_tethers));
+    std::string never;
+    for (const auto& [name, n] : casts) never += n ? "" : " " + name;
+    std::println("  cast {} templates, never cast:{}", std::ranges::count_if(casts, [](const auto& c) { return c.second > 0; }), never);
     std::string avg;
     for (int k = 0; k < World::kProfParts; ++k) avg += std::format(" {} {:.3f}", World::kProfNames[k], prof_total[std::size_t(k)] / double(std::max<std::uint64_t>(1, w.tick)));
     std::println("  done: {:.1f} min, worst tick {:.1f} ms, max fx {} units {} clouds {}, problems {}; ms per tick:{}", w.now_ms / 60'000.0, worst_ms, max_fx,
