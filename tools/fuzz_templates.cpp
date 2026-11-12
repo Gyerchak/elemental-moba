@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
                 if (first_run.size() != g_hashes.size()) std::println("  FAIL determinism: seed {} mode {}: lengths {} / {}", seed, md, first_run.size(), g_hashes.size()), r = 1;
             }
             std::fflush(stdout);
-            _exit(r);
+            std::exit(r);  // (exit, not _exit: a profiling build writes its data at exit)
         }
         int status = 0;
         waitpid(pid, &status, 0);
