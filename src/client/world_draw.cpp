@@ -344,19 +344,16 @@ void GameView::update_fog_fade(double now_s) {
     const int t = std::clamp(int((now_s - fog_fade_from_) / 0.1 * 256), 0, 256);
     if (t == fog_fade_t_) return;
     fog_fade_t_ = t;
-    for (std::size_t i = 0; i < fog_px_.size(); ++i) {
+    for (const std::uint32_t i : fog_changed_) {  // [U-592] (the others are equal: nothing to fade)
         const std::uint32_t a = fog_from_px_[i], b = fog_px_[i];
-        if (a == b) {
-            fog_shown_px_[i] = b;
-            continue;
-        }
         // [U-389] only the alpha fades; the colour is the visible side's (a fade from "clear" 0,0,0,0 used to pass
         // through a dark wrong colour → a faint dark halo at the fog edge)
         const int aa = int(a >> 24), ab = int(b >> 24);
         const std::uint32_t rgb = (ab > 0 ? b : a) & 0x00ffffffu;
         fog_shown_px_[i] = rgb | std::uint32_t(aa + (ab - aa) * t / 256) << 24;
     }
-    SDL_UpdateTexture(fog_tex_, nullptr, fog_shown_px_.data(), kGridSize * 4);
+    if (fog_rect_.w > 0)
+        SDL_UpdateTexture(fog_tex_, &fog_rect_, fog_shown_px_.data() + std::size_t(fog_rect_.y) * kGridSize + std::size_t(fog_rect_.x), kGridSize * 4);
 }
 
 // ---------------------------------------------------------------- [U-288] cracks on damaged walls

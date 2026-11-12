@@ -135,6 +135,10 @@ private:
     double fog_fade_from_ = -1;
     void update_fog_fade(double now_s);
     int fog_fade_t_ = -1;
+    // [U-592] only the pixels that differ between the two fogs fade, and only their rectangle is uploaded (the whole 512 × 512
+    // picture every frame cost ~1 ms at 240 FPS; a rebuild comes every 0.1 s, so the fade never stopped)
+    std::vector<std::uint32_t> fog_changed_;
+    SDL_Rect fog_rect_{0, 0, 0, 0};
     std::vector<std::uint32_t> map_px_, fog_px_;
     // [U-257] textured ground
     static constexpr int kGroundTextures = 18;

@@ -406,9 +406,20 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
             }
     }
     // [U-290] the fog shown now becomes the start of the fade; the new one is its end (mixed per frame in draw_world)
-    if (fog_from_px_.size() != fog_px_.size()) fog_from_px_ = fog_px_;
+    const bool first = fog_from_px_.size() != fog_px_.size();
+    if (first) fog_from_px_ = fog_px_;
     else fog_from_px_.swap(fog_shown_px_);
     fog_shown_px_ = fog_from_px_;
+    // [U-592] what will fade: the differing pixels and their rectangle (the first time: the whole picture, once)
+    fog_changed_.clear();
+    int x0 = first ? 0 : kGridSize, y0 = first ? 0 : kGridSize, x1 = first ? kGridSize - 1 : -1, y1 = x1;
+    for (std::uint32_t i = 0; i < std::uint32_t(fog_px_.size()); ++i)
+        if (fog_from_px_[i] != fog_px_[i]) {
+            fog_changed_.push_back(i);
+            const int x = int(i % kGridSize), y = int(i / kGridSize);
+            x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+        }
+    fog_rect_ = x1 >= x0 ? SDL_Rect{x0, y0, x1 - x0 + 1, y1 - y0 + 1} : SDL_Rect{0, 0, 0, 0};
 }
 
 // ------------------------------------------------------------------ input
