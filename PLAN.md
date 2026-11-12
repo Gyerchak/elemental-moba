@@ -314,3 +314,29 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
   - [ ] TRELLIS image-to-3D, a Polish Piper voice: they need a download
   - [ ] Polish needs a human read; keystones made in the maker give stats, their own rules need code
   - [ ] Checks only a person can do: real matches, clicks in the makers, voice between two computers, Windows and macOS programs
+
+## M32 — Cameras, face, hands, voice (2026-11-08 … 09)
+- [x] Cameras: the map turns, behind the champion, first person; arrow control [U-550][U-552]
+- [x] Face control (em_face), hand control and bending gestures (hands/em_hands.py), camera chosen by name, live diagram, fallback from hands to face [U-551][U-567][U-568][U-635]
+- [x] Voice chat as its own program: near, team radio, shared; mutes and volumes per player [U-553]
+- [x] Drawn skill look from the video study; casting poses per element for every art champion [U-556][U-558]
+- [x] Companions (3 new), Ground Twist, storm places, Iron Warden, dark spirits, the comet, Gale Wall [U-560 … U-566]
+
+## M33 — The big wave, in parallel branches (2026-11-09 … 12)
+- [x] Snapshots as changes against the acknowledged one (6 times smaller) [U-572]; better bots [U-573]
+- [x] Map: classic recall, sizes, sky / vision settings, more stone walls, icebergs [U-574][U-577][U-578][U-611]
+- [x] Casting: queueing, out-of-range modes, pathing round bodies, dash rules, combinations, cooldown resets [U-579 … U-582][U-618][U-621]
+- [x] Lobby: scoreboard everywhere, match accept, watching everywhere, team graphs, match history [U-583 … U-587][U-623]
+- [x] Shop as a building, undo, recommended, class filter, auto-buy per item set [U-617][U-619][U-620]
+- [x] Rules: chances, evasions, critical skill damage, rule values with priorities, allow lists per map / version [U-588][U-590][U-591]
+- [x] Mechanics: stat order checked [U-624]; core lists A and B, conditions, scaling, marked ground [U-599 … U-607][U-612 … U-615][U-622]
+- [x] Sections: League-like [U-594][U-589], Dota-like and Smite-like [U-614]
+- [x] Graphics: steady buildings, smooth motion at any frame rate, loadouts visible, lobby and makers tidied [U-586][U-596][U-597][U-601][U-608]
+- [x] Stat and loadout icons [U-626]; no light glow [glow]; sizes ×2 / ×3, picking by picture, targets followed, animations not cut, 3D buildings, hand start points, hit reaction, grass bushes [U-627 … U-634]
+- [x] Installers: Windows setup, macOS .dmg, Linux installer + AppImage, built in CI [U-593]
+- Still open, and why:
+  - [ ] Windows, macOS and AppImage installers: built only by CI, never run by a person
+  - [ ] Face and hand control with a real camera; voice between two computers; real matches with people: only a person can check
+  - [ ] League list leftovers (throw after a hook, Azir / Illaoi / Maokai more than summons, old Corki package, Bard chimes); Dota shrines, scepter upgrades that swap a skill
+  - [ ] More than 8 directions for sprites (needs engine changes); the full-quality Aatrox re-render with fitted frames (local only)
+
