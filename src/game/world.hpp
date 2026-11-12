@@ -919,6 +919,8 @@ public:
     std::vector<FalconRun> falcons;        // [U-235]
     void step_falcons();
     std::vector<std::uint8_t> cloud_cells; // cloud_mask() for vision
+    std::vector<Cloud> mask_clouds_;       // [U-592] the clouds cloud_cells was made of (team 1's vision uses it a few ticks later)
+    std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
     void scorch(const Effect& e);          // [U-227][U-244] burn / break trees and set the ground on fire under a skill
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]

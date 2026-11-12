@@ -188,14 +188,15 @@ void World::place_on_walkable(Unit& u) {
 // a minion never gets stuck behind another one.
 void World::separate_minions() {
     std::vector<Unit*> ms;
+    std::vector<std::int64_t> reach;  // [U-592] each body's reach once (was: twice for every pair, the size rules looked up each time)
     for (Unit& u : units)
-        if (u.alive && u.kind == UnitKind::Minion) ms.push_back(&u);
+        if (u.alive && u.kind == UnitKind::Minion) ms.push_back(&u), reach.push_back(body_reach(*u.body, size_pct(u)));
     for (std::size_t i = 0; i < ms.size(); ++i)
         for (std::size_t j = i + 1; j < ms.size(); ++j) {
             Unit& a = *ms[i];
             Unit& b = *ms[j];
             if (a.team != b.team) continue;
-            const std::int64_t ra = body_reach(*a.body, size_pct(a)), rb = body_reach(*b.body, size_pct(b));
+            const std::int64_t ra = reach[i], rb = reach[j];
             const std::int64_t dx = b.x - a.x, dy = b.y - a.y, want = (ra + rb) * kSub;
             if (std::abs(dx) >= want || std::abs(dy) >= want) continue;
             const std::int64_t d2 = dx * dx + dy * dy;

@@ -18,18 +18,42 @@ void cloud_mask(std::span<const Cloud> clouds, std::vector<std::uint8_t>& out) {
 }
 
 void VisionMap::compute(const Grid& g, std::span<const Viewer> viewers, const LightMap& light, int ambient_pct,
-                        const std::vector<std::uint8_t>* clouds) {
+                        const std::vector<std::uint8_t>* clouds, std::span<VisionCache* const> cached) {
     std::ranges::fill(vis_, std::uint8_t{0});
     for (const Viewer& v : viewers) cast(g, v, light, ambient_pct, clouds);
+    for (VisionCache* c : cached) {  // [U-592]
+        if (!c->valid) {
+            c->cells.clear();
+            cast(g, c->v, light, ambient_pct, clouds, &c->cells);
+            std::ranges::sort(c->cells);
+            c->cells.erase(std::ranges::unique(c->cells).begin(), c->cells.end());
+            c->valid = true;
+        }
+        // the same light test as a ray's (see cast); the viewer's own cell is always seen
+        const Viewer& v = c->v;
+        if (!Grid::in_bounds(v.x / kCellUnits, v.y / kCellUnits)) continue;
+        vis_[std::size_t(v.y / kCellUnits) * kGridSize + std::size_t(v.x / kCellUnits)] = 1;
+        const std::int64_t sight2 = std::int64_t(v.sight) * v.sight, near2 = std::int64_t(v.near) * v.near;
+        for (const std::uint32_t i : c->cells) {
+            const int x = int(i % kGridSize), y = int(i / kGridSize);
+            const std::int64_t ddx = std::int64_t(x) * kCellUnits + kCellUnits / 2 - v.x;
+            const std::int64_t ddy = std::int64_t(y) * kCellUnits + kCellUnits / 2 - v.y;
+            const std::int64_t d2 = ddx * ddx + ddy * ddy;
+            const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
+            if (d2 * 10'000 <= sight2 * pct * pct || d2 <= near2) vis_[i] = 1;
+        }
+    }
 }
 
-void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds) {
+void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
+                     std::vector<std::uint32_t>* record) {
     const int cx = v.x / kCellUnits, cy = v.y / kCellUnits;
     if (!Grid::in_bounds(cx, cy)) return;
     const int R = v.sight / kCellUnits + 1;
     const int my_elev = g.at(cx, cy).effective_elevation();
     const bool in_brush = g.at(cx, cy).vision_fog() == SenseBlock::Brush;
-    vis_[std::size_t(cy) * kGridSize + std::size_t(cx)] = 1;
+    if (record) record->push_back(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));
+    else vis_[std::size_t(cy) * kGridSize + std::size_t(cx)] = 1;
     const std::int64_t sight2 = std::int64_t(v.sight) * v.sight;
 
     auto ray = [&](int tx, int ty) {
@@ -62,7 +86,11 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
             const SenseBlock f = c.vision_fog();
             const bool brush = f == SenseBlock::Brush;
             if (!brush) inside = false;
-            if (lit && (!brush || inside)) vis_[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
+            if (record) {
+                if (!brush || inside) record->push_back(std::uint32_t(y) * kGridSize + std::uint32_t(x));  // [U-592] (lit: when used)
+            } else if (lit && (!brush || inside)) {
+                vis_[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
+            }
             if (f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal || c.effective_elevation() > my_elev) return;
             if (clouds && (*clouds)[std::size_t(y) * kGridSize + std::size_t(x)]) return;  // [U-241] clouds block like walls
         }

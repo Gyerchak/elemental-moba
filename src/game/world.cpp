@@ -76,6 +76,9 @@ void World::set_cell(int cx, int cy, Cell c) {
     if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy) == c) return;
     grid.at(cx, cy) = c;
     clearance_dirty = true;
+    for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
+        if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
+            vc.valid = false;
     cell_changes.push_back({std::int16_t(cx), std::int16_t(cy), c.raw(),
                             std::uint8_t((cell_public_ ? 1 : 0) | (cell_team_ != Team::Neutral ? 2 << (int(cell_team_) & 1) : 0))});
     if (c.wall() == Wall::None) walls.erase(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));  // [U-288]
