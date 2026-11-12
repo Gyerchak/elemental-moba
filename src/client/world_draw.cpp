@@ -344,19 +344,16 @@ void GameView::update_fog_fade(double now_s) {
     const int t = std::clamp(int((now_s - fog_fade_from_) / 0.1 * 256), 0, 256);
     if (t == fog_fade_t_) return;
     fog_fade_t_ = t;
-    for (std::size_t i = 0; i < fog_px_.size(); ++i) {
+    for (const std::uint32_t i : fog_changed_) {  // [U-592] (the others are equal: nothing to fade)
         const std::uint32_t a = fog_from_px_[i], b = fog_px_[i];
-        if (a == b) {
-            fog_shown_px_[i] = b;
-            continue;
-        }
         // [U-389] only the alpha fades; the colour is the visible side's (a fade from "clear" 0,0,0,0 used to pass
         // through a dark wrong colour → a faint dark halo at the fog edge)
         const int aa = int(a >> 24), ab = int(b >> 24);
         const std::uint32_t rgb = (ab > 0 ? b : a) & 0x00ffffffu;
         fog_shown_px_[i] = rgb | std::uint32_t(aa + (ab - aa) * t / 256) << 24;
     }
-    SDL_UpdateTexture(fog_tex_, nullptr, fog_shown_px_.data(), kGridSize * 4);
+    if (fog_rect_.w > 0)
+        SDL_UpdateTexture(fog_tex_, &fog_rect_, fog_shown_px_.data() + std::size_t(fog_rect_.y) * kGridSize + std::size_t(fog_rect_.x), kGridSize * 4);
 }
 
 // ---------------------------------------------------------------- [U-288] cracks on damaged walls
@@ -771,6 +768,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
                 if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
                 if (has_status(u, StatusKind::Invisible)) tint.a = 110;
+                {  // [U-644] standing in a bush: drawn at about 75 % (like League of Legends), for everyone who sees it
+                    const int bx = int(du.x) / kCellUnits, by = int(du.y) / kCellUnits;
+                    if (u.alive && kind != UnitKind::Turret && kind != UnitKind::Inhibitor && kind != UnitKind::Nexus && Grid::in_bounds(bx, by) &&
+                        net.grid.at(bx, by).bush() == Bush::Alive)
+                        tint.a = std::min<std::uint8_t>(tint.a, 191);
+                }
                 if (!u.alive) tint = {150, 150, 150, 220};
                 if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
                     tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
@@ -788,7 +791,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 Sprites::tilt = 0;
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
                 if (const SpriteSheet::Anim* ia = sheet->find("idle")) {  // [U-632] its hand: from the sheet (`hand`), else hands of a figure / the top of a building
-                    const float tall = (sheet->ay - ia->y0) * sheet->ortho_m * kUnitsPerMetre / 0.62f * float(u.model_pct) / 100.f;  // (the camera's tilt: 0.62)
+                    const float tall = (sheet->ay_of(*ia) - ia->y0) * sheet->ortho_of(*ia) * kUnitsPerMetre / 0.62f * float(u.model_pct) / 100.f;  // (the camera's tilt: 0.62)
                     const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
                     hand_[u.id] = {tall * (sheet->hand_up >= 0 ? sheet->hand_up : building ? 0.9f : 0.6f), tall * (sheet->hand_fwd >= 0 ? sheet->hand_fwd : building ? 0.f : 0.2f)};
                 }

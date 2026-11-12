@@ -935,7 +935,15 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
 void GameView::draw_portraits(NetClient& net, Ui& ui) {
     const Snapshot& cur = net.cur;
     const float W = view_.sw;
-    int na = 0, ne = 0;
+    int na = 0, ne = 0, n_right = 0;
+    for (const auto& s : cur.scores)  // [U-592] how many go on the right
+        if (const auto r = net.roster.find(s.id); r != net.roster.end() && s.id != net.my_unit && !(net.spectator ? r->second.team == 0 : r->second.team == net.my_team))
+            ++n_right;
+    // [U-592] the right column ends above the minimap: at 1280 x 720 the last two enemies were drawn over it (from 180 px down,
+    // 60 apart). Short windows start it higher and pack it closer.
+    const float right_end = (set_.minimap ? view_.sh - 358 : view_.sh - 160) - 8;
+    const float right_top = std::clamp(right_end - float(std::max(0, n_right - 1)) * 56 - 52, 96.f, 180.f);
+    const float right_step = n_right > 1 ? std::clamp((right_end - right_top - 52) / float(n_right - 1), 52.f, 60.f) : 60.f;
     for (const auto& s : cur.scores) {
         const auto r = net.roster.find(s.id);
         if (r == net.roster.end() || s.id == net.my_unit) continue;
@@ -944,7 +952,10 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
         // [U-430] my allies' portraits: under the info panel of a selected unit (they overlapped its stats)
         const float ally_top = selected_ ? std::max(76.f, info_bottom_ + 10) : 76.f;
         const bool left = net.spectator ? r->second.team == 0 : ally;  // [U-584] watching: Fire always on the left
-        const float x = left ? 8 : W - sz - 74, y = left ? ally_top + float(na++) * 60 : 180 + float(ne++) * 60;
+        const float x = left ? 8 : W - sz - 74, y = left ? ally_top + float(na++) * 60 : right_top + float(ne++) * right_step;
+        // [U-592] none over the shop window (at 1280 x 720 it covers the left column; the portraits were drawn on its filters)
+        const float shop_w = std::min(W - 80, 1100.f), shop_h = std::min(view_.sh - 260, 620.f);
+        if (show_shop_ && x + sz + 72 > shop_x_ && x < shop_x_ + shop_w && y + sz + 8 > shop_y_ - 24 && y < shop_y_ + shop_h) continue;
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
             if (d.u.id == s.id) du = &d;

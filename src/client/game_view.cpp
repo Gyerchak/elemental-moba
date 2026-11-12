@@ -406,9 +406,20 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
             }
     }
     // [U-290] the fog shown now becomes the start of the fade; the new one is its end (mixed per frame in draw_world)
-    if (fog_from_px_.size() != fog_px_.size()) fog_from_px_ = fog_px_;
+    const bool first = fog_from_px_.size() != fog_px_.size();
+    if (first) fog_from_px_ = fog_px_;
     else fog_from_px_.swap(fog_shown_px_);
     fog_shown_px_ = fog_from_px_;
+    // [U-592] what will fade: the differing pixels and their rectangle (the first time: the whole picture, once)
+    fog_changed_.clear();
+    int x0 = first ? 0 : kGridSize, y0 = first ? 0 : kGridSize, x1 = first ? kGridSize - 1 : -1, y1 = x1;
+    for (std::uint32_t i = 0; i < std::uint32_t(fog_px_.size()); ++i)
+        if (fog_from_px_[i] != fog_px_[i]) {
+            fog_changed_.push_back(i);
+            const int x = int(i % kGridSize), y = int(i / kGridSize);
+            x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+        }
+    fog_rect_ = x1 >= x0 ? SDL_Rect{x0, y0, x1 - x0 + 1, y1 - y0 + 1} : SDL_Rect{0, 0, 0, 0};
 }
 
 // ------------------------------------------------------------------ input
@@ -1807,13 +1818,13 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         const char* how = src_x_ >= 0                     ? "source picked - left click: where it goes  right click: cancel"
                           : pd && source_first(*pd)        ? "left click: cast (on water / a rock: pick the source first)  right click: cancel"
                                                            : "left click: cast  right click: cancel";
-        text(r_, ui.mx + 14, ui.my + 14, how, {255, 255, 255});
+        text(r_, ui.mx + 14, ui.my + 14, tr(how), {255, 255, 255});  // [U-592] (these three hints were never translated)
     }
-    if (champs_only()) text(r_, ui.mx + 14, ui.my + 26, "CHAMPIONS ONLY", {255, 120, 120});
+    if (champs_only()) text(r_, ui.mx + 14, ui.my + 26, tr("CHAMPIONS ONLY"), {255, 120, 120});
     draw_portraits(net, ui);
     draw_tooltip(net, ui);
     draw_loadout_side(net, ui);  // [U-586]
-    if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click", {255, 200, 200});
+    if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, tr(attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click"), {255, 200, 200});
     if (last_frame_ - hint_t_ < 2.5) {
         const float hs = W < 1400 ? 1.5f : 2.f;  // [U-389] never under the minimap / chat
         const std::string hint_fit = fit_text(hint_, W - 460, hs);

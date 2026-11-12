@@ -247,8 +247,9 @@ void App::replays_screen() {
     }
     text(ren_, 20, 14, tr("Match history"), {255, 200, 120}, 3);
     text(ren_, 20, 52, fit_text(tr("Every match on this computer and on the servers you played on. A replay plays only on the same build of the game."), W - 40), {170, 170, 190});
-    replays_scroll_ = std::max(0.f, replays_scroll_ - ui_.wheel * 40);
     const float top = 84, bottom = H - 64, row = 44;
+    // [U-592] not past the last match (the wheel scrolled the list away into an empty screen)
+    replays_scroll_ = std::clamp(replays_scroll_ - ui_.wheel * 40, 0.f, std::max(0.f, float(history_.size()) * row - (bottom - top)));
     const SDL_Rect clip{0, int(top), w, int(bottom - top)};
     SDL_SetRenderClipRect(ren_, &clip);
     float y = top - replays_scroll_;

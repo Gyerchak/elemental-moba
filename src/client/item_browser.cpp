@@ -348,11 +348,14 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     }
     // top: sorting ("Recommended" is its own button next to the classes [U-619])
     const char* sorts[] = {"Name A–Z", "Price low–high", "Price high–low", "Most stats", "Gold efficiency"};
-    const float sort_w = std::min(134.f, (w - 190 - 150 - 170) / 5);
+    // [U-592] room for the gold on the right, measured: "złoto 500" (Polish) lay over the "Stats" button
+    const std::string gold_s = gold >= 0 ? std::format("{} {}", tr("gold"), gold) : std::string();
+    const float gold_w = gold >= 0 ? text_w(gold_s, 1.5f) + 16 : 0;
+    const float sort_w = std::min(134.f, (w - 190 - 5 * 4 - 166 - 8 - gold_w) / 5);
     for (int s = 0; s < 5; ++s)
         if (button(r, ui, x + 190 + float(s) * (sort_w + 4), y + 8, sort_w, 22, fit_text(tr(sorts[s]), sort_w - 8), sort == s)) sort = s;
     if (button(r, ui, x + 190 + 5 * (sort_w + 4), y + 8, 166, 22, fit_text(sort_stats.empty() ? tr("Stats: all") : trf("Stats: {} chosen", sort_stats.size()), 158), choosing_stats)) choosing_stats = !choosing_stats;
-    if (gold >= 0) text(r, x + w - 150, y + 14, std::format("{} {}", tr("gold"), gold), {255, 215, 80}, 1.5f);
+    if (gold >= 0) text(r, x + w - gold_w + 4, y + 14, gold_s, {255, 215, 80}, 1.5f);
     // [U-619] League-like row: Recommended + the classes
     sell_slot = -1;
     undo = false;

@@ -80,6 +80,7 @@ private:
     std::string last_replay_;  // [U-549]
     std::string version_offer_, last_address_;  // [U-374]
     float replays_scroll_ = 0;
+    float options_scroll_ = 0;  // [U-592] a tall Options page scrolls
     void go(Screen s);
     // ---- screens/menu.cpp
     void menu();

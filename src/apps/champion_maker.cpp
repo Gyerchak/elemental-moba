@@ -973,7 +973,9 @@ void Maker::write_sheet(const fs::path& dir) const {
     std::ofstream out(dir / "sheet.txt");
     out << "# made with the champion maker\n" << std::format("frame_px {}\ndirs {}\northo_m {:.3f}\nanchor {:.3f} {:.3f}\n", s.px, s.dirs, s.ortho_m, s.ax, s.ay);
     if (s.wrap > 0) out << std::format("wrap {}\n", s.wrap);
-    for (const auto& [k, a] : s.anims) out << std::format("anim {} {} {} {}\n", k, a.col, a.n, a.fps);
+    if (s.hand_fwd >= 0 && s.hand_up >= 0) out << std::format("hand {:.3f} {:.3f}\n", s.hand_fwd, s.hand_up);  // [U-632] (was lost on saving)
+    for (const auto& [k, a] : s.anims)
+        out << std::format("anim {} {} {} {}", k, a.col, a.n, a.fps) << (a.ortho > 0 ? std::format(" {:.3f} {:.4f}", a.ortho, s.ay_of(a)) : "") << '\n';  // [U-630]
     for (const auto& [k, a] : s.use) out << std::format("use {} {}\n", k, a);
 }
 

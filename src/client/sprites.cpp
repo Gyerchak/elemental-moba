@@ -39,6 +39,8 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
                 std::string name;
                 SpriteSheet::Anim a;
                 ls >> name >> a.col >> a.n >> a.fps;
+                if (ls >> a.ortho) ls >> a.ay;  // [U-630] (optional)
+                else a.ortho = 0;
                 s->anims[name] = a;
             }
         }
@@ -237,13 +239,13 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     if (hold) f = std::min(f, last - 1), next = std::min(next, last - 1);
     else f %= last, next %= last;
     const int row = s.dirs > 1 ? ((dir % s.dirs) + s.dirs) % s.dirs : 0;
-    const float size = s.ortho_m * kUnitsPerMetre * scale;  // the frame width on screen
+    const float size = s.ortho_of(a) * kUnitsPerMetre * scale, ay = s.ay_of(a);  // the frame width on screen
     // [U-389] whole pixels: fractional positions made thin lines shimmer while moving / zoomed out
     // [U-608] whole pixels of the TARGET (a lower quality draws into a smaller picture); none under the turning camera, where the ground
     // under a unit moves by fractions: a rounded picture jumped against it (shaking buildings) and its size popped by a pixel
     const float px = pixel;
     auto snap = [px](float v) { return px > 0 ? std::round(v / px) * px : v; };
-    const SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * s.ay), snap(size), snap(size)};
+    const SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * ay), snap(size), snap(size)};
     if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 60'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
     auto frame_rect = [&](int fr) {
@@ -257,7 +259,7 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
     SDL_SetTextureAlphaMod(s.tex, tint.a);
     const SDL_FRect src = frame_rect(f);
-    const SDL_FPoint pivot{size * s.ax, size * s.ay * 0.7f};
+    const SDL_FPoint pivot{size * s.ax, size * ay * 0.7f};
     if (tilt != 0) SDL_RenderTextureRotated(r, s.tex, &src, &dst, tilt, &pivot, SDL_FLIP_NONE);
     else SDL_RenderTexture(r, s.tex, &src, &dst);
     if (smooth && next != f && mix > 0.02f) {  // [U-501] the next frame fades in over this one
