@@ -768,6 +768,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
                 if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
                 if (has_status(u, StatusKind::Invisible)) tint.a = 110;
+                {  // [U-644] standing in a bush: drawn at about 75 % (like League of Legends), for everyone who sees it
+                    const int bx = int(du.x) / kCellUnits, by = int(du.y) / kCellUnits;
+                    if (u.alive && kind != UnitKind::Turret && kind != UnitKind::Inhibitor && kind != UnitKind::Nexus && Grid::in_bounds(bx, by) &&
+                        net.grid.at(bx, by).bush() == Bush::Alive)
+                        tint.a = std::min<std::uint8_t>(tint.a, 191);
+                }
                 if (!u.alive) tint = {150, 150, 150, 220};
                 if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
                     tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
