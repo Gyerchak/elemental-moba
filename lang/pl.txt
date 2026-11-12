@@ -576,7 +576,7 @@ Ultimate Y=Superumiejętność Y
 Skill Y=Umiejętność Y
 Special 1 (G)=Specjalna 1 (G)
 Special 2 (H)=Specjalna 2 (H)
-Attack range circle (hold; Ctrl = on / off)=Zasięg ataku (przytrzymaj; Ctrl = wł. / wył.)
+Attack range circle (hold; Ctrl \= on / off)=Zasięg ataku (przytrzymaj; Ctrl = wł. / wył.)
 Y (ultimate)=Y (super)
 G (special)=G (specjalna)
 H (special)=H (specjalna)
@@ -1021,7 +1021,7 @@ Piercing Flame=Przepychający Ogień
 Piercing Shot=Przepychający Strzał
 Piercing air blade=Przepychający nożyk powietrza
 Polymorph=Polimorfia
-Radius \= {} + items × sky size {}% \= {}=Radius = {} + items × sky size {}% = {}
+Radius \= {} + items × sky size {}% \= {}=Promień = {} + przedmioty × rozmiar nieba {}% = {}
 Rain that soaks everything under it; allies can feed it=Deszcz, który nasączy wszystko pod nim; sojusznicy mogą go dołączać
 Raise Stone=Wznieś kamień
 Raise a rock outcrop for 20 s — bends the map=Wznieś skałę na 20 s — zakrzywia mapę
@@ -3203,7 +3203,7 @@ Classic recall=Klasyczny powrót
 ON: B channels 8 s and teleports home (damage or moving breaks it), like League of Legends. OFF: the travel companion comes=WŁ.: B przywołuje na 8 s i teleportuje do bazy (obrażenia lub ruch przerywają), jak w League of Legends. WYŁ.: przybywa zwierzę podróżne
 Day and night=Dzień i noc
 OFF: it is always day=WYŁ.: zawsze jest dzień
-Sky event: ON = it happens on this map=Zdarzenie na niebie: WŁ. = zachodzi na tej mapie
+Sky event: ON \= it happens on this map=Zdarzenie na niebie: WŁ. = zachodzi na tej mapie
 Length of a day (s)=Długość doby (s)
 Vision range %=Zasięg widzenia %
 Vision shape=Kształt widzenia
@@ -3279,7 +3279,7 @@ Back to the match history=Wróć do historii meczów
 Skill queueing on / off=Kolejkowanie umiejętności wł. / wył.
 Out of range: cast at the farthest point / walk into range=Poza zasięgiem: rzuć w najdalszym punkcie / podejdź na zasięg
 Skill queueing: a skill pressed during a cast goes right after it=Kolejkowanie umiejętności: umiejętność wciśnięta podczas rzucania idzie zaraz po niej
-Out of range: walk into range first (off = cast at the farthest point)=Poza zasięgiem: najpierw podejdź na zasięg (wył. = rzuć w najdalszym punkcie)
+Out of range: walk into range first (off \= cast at the farthest point)=Poza zasięgiem: najpierw podejdź na zasięg (wył. = rzuć w najdalszym punkcie)
 skill queueing: ON=kolejkowanie umiejętności: WŁ.
 skill queueing: OFF=kolejkowanie umiejętności: WYŁ.
 out of range: walk into range first=poza zasięgiem: najpierw podejdź na zasięg
@@ -3325,11 +3325,11 @@ It kills=Zabije
 It kills a champion=Zabije bohatera
 A champion it hit dies soon=Trafiony bohater wkrótce zginie
 Reset: % of what is left=Zerowanie: % pozostałego czasu
-100 = ready at once=100 = gotowa od razu
+100 \= ready at once=100 = gotowa od razu
 Reset: and this many ms=Zerowanie: i tyle ms
 A flat refund=Stały zwrot
 Reset: which skills=Zerowanie: które umiejętności
-Empty = this one=Puste = ta sama
+Empty \= this one=Puste = ta sama
 Reset: dies within (ms)=Zerowanie: zginie w ciągu (ms)
 A champion it hit dies this soon (anyone's kill)=Trafiony bohater zginie tak szybko (zabójstwo kogokolwiek)
 it hits an enemy=trafi wroga
@@ -3384,7 +3384,7 @@ By walking over it (enemies only remove it); my collecting skills=Przechodząc p
 Allies=Sojusznicy
 Enemies=Wrogowie
 Picked up: cooldown back (ms)=Podniesiona: zwrot czasu odnowienia (ms)
-When I take it: this much of the cooldown back (-1 = all)=Gdy ją podniosę: tyle czasu odnowienia wraca (-1 = całość)
+When I take it: this much of the cooldown back (-1 \= all)=Gdy ją podniosę: tyle czasu odnowienia wraca (-1 = całość)
 Collects my things=Zbiera moje rzeczy
 This skill's hitbox picks up the things my skills left on the ground=Hitbox tej umiejętności podnosi rzeczy, które moje umiejętności zostawiły na ziemi
 Stays on the ground {} s; picking it up gives {} s of the cooldown back=Zostaje na ziemi {} s; podniesienie zwraca {} s czasu odnowienia
@@ -3394,7 +3394,7 @@ A rock that lands at a point and blocks the way for 4 s=Skała, która spada w p
 Marked=Oznaczony
 another skill of the one who marked it uses the mark up=inna umiejętność tego, kto oznaczył, zużywa znak
 Puts mark=Stawia znak
-A hit puts your mark with this number (0 = none); your other skills can use it up=Trafienie stawia twój znak o tym numerze (0 = brak); twoje inne umiejętności mogą go zużyć
+A hit puts your mark with this number (0 \= none); your other skills can use it up=Trafienie stawia twój znak o tym numerze (0 = brak); twoje inne umiejętności mogą go zużyć
 Mark lasts (ms)=Znak trwa (ms)
 Uses mark=Zużywa znak
 A hit on a unit with your mark of this number takes it away for more damage=Trafienie jednostki z twoim znakiem o tym numerze zabiera go za dodatkowe obrażenia
@@ -3472,11 +3472,11 @@ Two rows with the same condition, one with 'not', give if … else …=Dwa wiers
 Damage scales with=Obrażenia rosną z
 moon / sun / hits / level / marks / missing_hp / my_missing_hp, then % per step and the most %, e.g. moon 2.5 30=moon / sun / hits / level / marks / missing_hp / my_missing_hp, potem % na krok i najwyżej %, np. moon 2.5 30
 Marks the ground=Znaczy ziemię
-Leaves a faint mark with this number on the ground (0 = none); your skills' conditions react to it=Zostawia na ziemi słaby znak o tym numerze (0 = brak); warunki twoich umiejętności na niego reagują
+Leaves a faint mark with this number on the ground (0 \= none); your skills' conditions react to it=Zostawia na ziemi słaby znak o tym numerze (0 = brak); warunki twoich umiejętności na niego reagują
 Ground mark lasts (ms)=Znak na ziemi trwa (ms)
 Ground mark per rank (ms)=Znak na ziemi na poziom (ms)
 Ground mark radius=Promień znaku na ziemi
-0 = the skill's radius (150 if none)=0 = promień umiejętności (150, jeśli go nie ma)
+0 \= the skill's radius (150 if none)=0 = promień umiejętności (150, jeśli go nie ma)
 the target has {}=cel ma {}
 the target has your mark {}=cel ma twój znak {}
 the target has a mark of yours=cel ma twój znak
@@ -3573,12 +3573,12 @@ Chance 1 %=Szansa 1 %
 Chance 2 %=Szansa 2 %
 Chance 1: effects=Szansa 1: efekty
 Chance 2: effects=Szansa 2: efekty
-Margonem rules: the effects marked below happen only with this % chance (+ the caster's effect chance). 0 = always=Zasady Margonem: zaznaczone niżej efekty zachodzą tylko z tą szansą % (+ szansa na efekt rzucającego). 0 = zawsze
+Margonem rules: the effects marked below happen only with this % chance (+ the caster's effect chance). 0 \= always=Zasady Margonem: zaznaczone niżej efekty zachodzą tylko z tą szansą % (+ szansa na efekt rzucającego). 0 = zawsze
 Which effects of a hit need the roll=Które efekty trafienia wymagają losowania
 A second roll of its own for other effects=Drugie, osobne losowanie dla innych efektów
 Which effects of a hit need the second roll=Które efekty trafienia wymagają drugiego losowania
 Unavoidable damage %=Nieunikalne obrażenia %
-This % of the damage lands even when the target evades (100 = it cannot be evaded at all)=Ten % obrażeń trafia nawet wtedy, gdy cel zrobi unik (100 = w ogóle nie da się go uniknąć)
+This % of the damage lands even when the target evades (100 \= it cannot be evaded at all)=Ten % obrażeń trafia nawet wtedy, gdy cel zrobi unik (100 = w ogóle nie da się go uniknąć)
 Unavoidable effect=Nieunikalny efekt
 Its crowd control lands even when the target evades=Jego kontrola tłumu trafia nawet wtedy, gdy cel zrobi unik
 {}% chance: {}={}% szansy: {}
@@ -3610,15 +3610,15 @@ Critical skill damage %=Obrażenia krytyczne umiejętności %
 Critical crowd control %=Krytyczna kontrola tłumu %
 Highest evasion %=Najwyższy unik %
 Own rule values=Własne wartości zasad
-Unset = the map's or the game's value; a game version can change it again=Nieustawione = wartość mapy lub gry; wersja gry może ją znów zmienić
+Unset \= the map's or the game's value; a game version can change it again=Nieustawione = wartość mapy lub gry; wersja gry może ją znów zmienić
 (not set)=(nieustawione)
 Unset=Usuń
 Critical hits=Trafienia krytyczne
 Smite rules: a hit may crit (skill crit chance, skill crit damage)=Zasady Smite: trafienie może być krytyczne (szansa i obrażenia krytyczne umiejętności)
 Only the sweet spot=Tylko w najlepszym miejscu
 Own crit damage %=Własne obrażenia krytyczne %
-0 = the caster's skill crit damage=0 = obrażenia krytyczne umiejętności rzucającego
-Unset = the game's value. A champion's own value and a game version win over the map=Nieustawione = wartość gry. Własna wartość bohatera i wersja gry mają pierwszeństwo przed mapą
+0 \= the caster's skill crit damage=0 = obrażenia krytyczne umiejętności rzucającego
+Unset \= the game's value. A champion's own value and a game version win over the map=Nieustawione = wartość gry. Własna wartość bohatera i wersja gry mają pierwszeństwo przed mapą
 skill crit chance=szansa na krytyk umiejętności
 skill crit damage=obrażenia krytyczne umiejętności
 Cannot crit=Nie zadaje trafień krytycznych
@@ -4179,19 +4179,19 @@ Stolen skill goes to=Skradziona umiejętność trafia pod
 Auto: T, else Y when it has no skill of its own, else this key=Auto: T, inaczej Y, gdy nie ma własnej umiejętności, inaczej ten klawisz
 A hit on an enemy champion takes one of its skills onto one of your keys (the rank of this skill)=Trafienie wrogiego bohatera zabiera jedną z jego umiejętności pod jeden z twoich klawiszy (z poziomem tej umiejętności)
 Stolen skill lasts (ms)=Skradziona umiejętność trwa (ms)
-0 = until your next steal=0 = do twojej następnej kradzieży
+0 \= until your next steal=0 = do twojej następnej kradzieży
 Random damage: from %=Losowe obrażenia: od %
 Random damage: to %=Losowe obrażenia: do %
-Each cast rolls its damage between these two (both 0 = no roll)=Każde rzucenie losuje obrażenia między tymi dwiema wartościami (obie 0 = bez losowania)
+Each cast rolls its damage between these two (both 0 \= no roll)=Każde rzucenie losuje obrażenia między tymi dwiema wartościami (obie 0 = bez losowania)
 Random: crowd-control time=Losowo: czas kontroli
 Random effects: condition rows 'random' (Conditions page), one is rolled each cast=Losowe efekty: wiersze warunków 'random' (strona Warunki), przy każdym rzuceniu losowany jest jeden
 Not rolled=Bez losowania
 Rolls with the damage=Losuje się z obrażeniami
-The other way (weak = longer)=Odwrotnie (słabszy = dłużej)
+The other way (weak \= longer)=Odwrotnie (słabszy = dłużej)
 Multicast chance %=Szansa na wielokrotne rzucenie %
 The cast comes once more (rolled again for each). On a passive: for every skill=Rzucenie powtarza się jeszcze raz (losowane od nowa za każdym razem). Na umiejętności pasywnej: dla każdej umiejętności
 Multicast: at most more=Wielokrotne rzucenie: najwyżej więcej
-0 = 3=0 = 3
+0 \= 3=0 = 3
 Spell immunity (ms)=Odporność na czary (ms)
 Immune to magic damage, enemy debuffs and enemy targeted skills=Odporność na obrażenia magiczne, wrogie osłabienia i wrogie umiejętności celowane
 Spell immunity: shorter each cast (ms)=Odporność na czary: krócej przy każdym rzuceniu (ms)
@@ -4215,7 +4215,7 @@ Progression: autoattack 1 %=Seria: atak podstawowy 1 %
 Progression: autoattack 2 %=Seria: atak podstawowy 2 %
 Progression: autoattack 3 %=Seria: atak podstawowy 3 %
 Progression: autoattack 4 %=Seria: atak podstawowy 4 %
-Smite-like: each autoattack in a row deals its % (0 = the chain starts again there; all 0 = none)=Jak w Smite: każdy kolejny atak podstawowy zadaje swój % (0 = seria zaczyna się tam od nowa; same 0 = brak)
+Smite-like: each autoattack in a row deals its % (0 \= the chain starts again there; all 0 \= none)=Jak w Smite: każdy kolejny atak podstawowy zadaje swój % (0 = seria zaczyna się tam od nowa; same 0 = brak)
 Progression resets after (ms)=Seria zeruje się po (ms)
 Dota-like: a bolt; the enemy champion it hits loses nothing, but you get its last cast skill on T (or Y) for 60 s=Jak w Dota: pocisk; trafiony wrogi bohater nic nie traci, ale dostajesz jego ostatnio użytą umiejętność pod T (lub Y) na 60 s
 Dota-like: a bolt; then press the key of the hit champion's skill you want (not its ultimate) within 3 s: it is yours for 45 s=Jak w Dota: pocisk; potem w ciągu 3 s naciśnij klawisz umiejętności trafionego bohatera, którą chcesz (nie superumiejętność): jest twoja na 45 s
@@ -4441,7 +4441,7 @@ Minion size %=Rozmiar stworów %
 Building size %=Rozmiar budowli %
 Jungle monster size %=Rozmiar potworów z dżungli %
 Look at the screen and hold your head still: taking the base position...=Patrz na ekran i trzymaj głowę nieruchomo: zapamiętuję pozycję bazową...
-Base position taken: turn or tilt the head to walk, back to the middle = stop=Pozycja bazowa zapisana: obróć lub pochyl głowę, aby iść; powrót do środka = stop
+Base position taken: turn or tilt the head to walk, back to the middle \= stop=Pozycja bazowa zapisana: obróć lub pochyl głowę, aby iść; powrót do środka = stop
 face lost=twarz zgubiona
 opening the camera...=otwieram kamerę...
 camera open=kamera otwarta
@@ -4451,7 +4451,7 @@ Hand control is off: Python with mediapipe was not found - face control works=St
 Try again=Spróbuj ponownie
 This build has no face tracking: get a build made with ONNX Runtime (package onnxruntime),=Ta wersja gry nie śledzi twarzy: pobierz wersję zbudowaną z ONNX Runtime (pakiet onnxruntime),
 or install Python with mediapipe and opencv and turn on hand control (it tracks the face too).=albo zainstaluj Pythona z mediapipe i opencv i włącz sterowanie dłońmi (śledzi też twarz).
-Look at the screen, keep still 1 s (the base). Turn or tilt the head to walk that way; back to the middle = stop.=Patrz na ekran, nie ruszaj się przez 1 s (baza). Obróć lub pochyl głowę, by iść w tę stronę; powrót do środka = stop.
+Look at the screen, keep still 1 s (the base). Turn or tilt the head to walk that way; back to the middle \= stop.=Patrz na ekran, nie ruszaj się przez 1 s (baza). Obróć lub pochyl głowę, by iść w tę stronę; powrót do środka = stop.
 no camera found=nie znaleziono kamery
 Arrows sign in the match=Znak strzałek w meczu
 Up (degrees)=W górę (stopnie)
@@ -4463,3 +4463,32 @@ First person: my eyes aim=Pierwsza osoba: celuję wzrokiem
 Third person: my eyes aim=Trzecia osoba: celuję wzrokiem
 This build has no face tracking (the program em_face is missing)=Ta wersja gry nie śledzi twarzy (brak programu em_face)
 The tracking program stopped: is the camera free?=Program śledzący się zatrzymał: czy kamera jest wolna?
+fallback=zastępcza
+frames=klatek
+epic=epicki
+height=wysokość
+champion=bohater
+fire=ogień
+mitigated=zredukowane
+thick=grubości
+water=woda
+respawn=odrodzenie za
+on=wł.
+boots=buty
+items=przedm.
+cooldowns=czasy odnowienia
+owner=lider
+queued=w kolejce
+waiting=czeka
+open=otwarte
+needs=wymaga
+pts=pkt
+quints=kwinty
+points=pkt
+steps=kroków
+priority=priorytet
+face seen=twarz widoczna
+Practice tools for every player (cheats, sizes, developer view)=Narzędzia treningowe dla każdego gracza (kody, rozmiary, widok dewelopera)
+This page: defaults=Ta strona: domyślne
+Everything: defaults=Wszystko: domyślne
+Click again: all defaults=Kliknij ponownie: wszystko domyślne
