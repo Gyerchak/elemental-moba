@@ -1555,7 +1555,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (sub == SubElement::Steam) col = hex(0xe0e8f0);
         if (sub == SubElement::BlueFire) col = hex(0x40a0ff);
         if (sub == SubElement::Metal) col = hex(0xb8c0c8);
-        if (f.combo == std::uint8_t(Combo::Firestorm)) col = hex(0xff7a20);
+        if (f.combo == std::uint8_t(MixFx::Firestorm)) col = hex(kMixFx[std::size_t(MixFx::Firestorm)].colour);  // [U-640]
         const FxKind k = FxKind(f.kind);
         if (k == FxKind::Steam) continue;
         if (k == FxKind::Dropped && !f.armed) continue;  // [U-614] still in the air: draw_skill_objects shows where and when it lands

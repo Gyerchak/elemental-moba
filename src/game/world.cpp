@@ -1159,6 +1159,8 @@ void World::step() {
     for (Unit& u : units)  // [U-246] moving or casting ends an emote
         if (u.emote != 255 && (now_ms > u.emote_until || u.moving || u.casting)) u.emote = 255;
     std::erase_if(rewards, [&](const RewardEvent& r) { return now_ms - r.ms > 1'000; });
+    std::erase_if(mix_events, [&](const MixEvent& m) { return now_ms - m.ms > 1'000; });  // [U-640]
+    std::erase_if(mix_hits_, [&](const MixHit& h) { return now_ms - h.ms > kMixWindowMs; });
     lap(10);
 }
 

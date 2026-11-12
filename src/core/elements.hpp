@@ -46,32 +46,8 @@ struct AttackInfo {
     bool unstoppable_ice = false;       // [U-48]
 };
 
-enum class BlockResult : std::uint8_t {
-    None,       // attack passes
-    Partial,    // attack passes weakened [X-35: 50 % placeholder]
-    Blocked,    // attack stopped, blocker survives
-    Countered,  // [U-17] 1 skill blocks 1 skill, both consumed
-};
-
-inline constexpr int kPartialBlockPassPct = 50;  // [X-35]
-
-// A blocking SKILL (not a wall) meets an attack.
-[[nodiscard]] constexpr BlockResult skill_blocks(Element blocker, const AttackInfo& a) {
-    const Element att = base_element(a.sub);
-    switch (blocker) {
-        case Element::Water:
-            if (att == Element::Fire) return BlockResult::Countered;            // [U-17]
-            return BlockResult::None;                                            // [U-19] not air/stone
-        case Element::Earth:
-            if (att == Element::Air || att == Element::Fire)                     // [U-20]
-                return a.elevated ? BlockResult::None : BlockResult::Blocked;    // [U-22]
-            if (att == Element::Water)
-                return a.from_above ? BlockResult::None : BlockResult::Partial;  // [U-20][U-21]
-            return BlockResult::None;
-        default:
-            return BlockResult::None;  // [X-36] air/fire/none blocking skills: not in plan yet
-    }
-}
+inline constexpr int kPartialBlockPassPct = 50;  // [X-35] water through a stone WALL: this % goes on
+// ([U-640] skill against skill: the clash table kClashRules in core/combos.hpp)
 
 enum class WallKind : std::uint8_t { Stone, Ice };
 
@@ -104,9 +80,6 @@ inline constexpr int kIceWallStrength = kTypicalAbilityStrength;
 inline constexpr int kStoneWallLifeMs = 4'000;  // [U-24] collapse time
 inline constexpr int kIceWallLifeMs = 2'500;
 
-static_assert(skill_blocks(Element::Water, {.sub = SubElement::Fire}) == BlockResult::Countered);
-static_assert(skill_blocks(Element::Water, {.sub = SubElement::Earth}) == BlockResult::None);
-static_assert(skill_blocks(Element::Earth, {.sub = SubElement::Air, .elevated = true}) == BlockResult::None);
 static_assert(wall_hit(WallKind::Ice, {.sub = SubElement::BlueFire}) == WallHit::Melts);
 static_assert(state_change_nerf(100) == 80);
 

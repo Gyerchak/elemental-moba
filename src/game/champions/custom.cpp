@@ -30,9 +30,7 @@ std::string trim(std::string s) {
 }
 
 // [U-415] full own champions: any skill field by name. Enum values by their names (the order of the enums).
-constexpr std::string_view kKinds[] = {"None", "Bolt", "Wave", "Burst", "Field", "Cone", "Dash", "Wall", "Pillar", "Tornado", "Shield",
-                                       "Heal", "Haste", "Blink", "Lantern", "WindSense", "Flight", "SelfFreeze", "Bloodbend", "Boulder",
-                                       "Passive", "WaterSpout", "IcePath", "Redirect", "AvatarState", "MagicStance", "StonePush", "Transform", "MoveWater"};
+constexpr const auto& kKinds = kSkillKindNames;  // ([U-640] shared with the combined abilities' text)
 constexpr std::string_view kGeos[] = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};  // [U-462][U-510]
 constexpr std::string_view kZones[] = {"Auto", "Centre", "Edge", "Tip", "Band"};               // [U-461][U-510]
 constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "EarthArmor",
@@ -801,7 +799,7 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
     if (k.size() > 2 && k[1] == '.' && std::string_view("pwertyqfg").find(k[0]) != std::string_view::npos)
         return k[0] == 'p' ? &out.p : k[0] == 'w' ? &out.w : k[0] == 'e' ? &out.e : k[0] == 'r' ? &out.r : k[0] == 't' ? &out.t : k[0] == 'y' ? &out.y
              : k[0] == 'q' ? &out.q_own : k[0] == 'f' ? &out.f_own : &out.g_own;  // [U-520]
-    if (k.size() > 7 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' && k[6] == '.') return &out.combos[std::size_t(k[5] - '1')].skill;
+    if (k.size() > 7 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '6' && k[6] == '.') return &out.combos[std::size_t(k[5] - '1')].skill;  // ([U-641] 6)
     if (k.size() > 7 && k.starts_with("form.") && k[6] == '.' && std::string_view("qwer").find(k[5]) != std::string_view::npos)  // [U-614] form.w.dmg = …
         return &out.form[std::string_view("qwer").find(k[5])];
     return nullptr;
@@ -903,6 +901,10 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             out.range = v == "Ranged" ? Range::Ranged : Range::Melee;
         } else if (k == "mage") {
             out.mage = v == "1" || v == "yes";
+        } else if (k == "avatar" || k == "dark") {  // [U-640] an Avatar (one per team) — own skills combine; dark = a Dark Avatar (avatar too)
+            const bool on = v == "1" || v == "yes";
+            (k == "avatar" ? out.avatar : out.dark) = on;
+            if (k == "dark" && on) out.avatar = true;
         } else if (k.starts_with("talent") && k.size() > 8) {  // [U-478] talent1.left.attack = 25 (tiers 1-4 = levels 10/15/20/25)
             const int tier = k[6] - '1';
             const std::string rest = k.substr(8);
@@ -1061,13 +1063,61 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f.size() == 5 && f.starts_with("prog") && f[4] >= '1' && f[4] <= '4') ad.prog[std::size_t(f[4] - '1')] = std::int16_t(std::clamp(x, 0, 1000));  // [U-614] Smite-like
             else if (f == "prog_reset_ms") ad.prog_reset_ms = std::int16_t(std::clamp(x, 0, 10'000));
             else return std::format("line {}: unknown key '{}'", n, k);
-        } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '3' &&
-                   (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order")) {
+        } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '6' &&
+                   (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order" || k.substr(6) == ".meet" ||
+                    k.substr(6) == ".who" || k.substr(6) == ".level" || k.substr(6) == ".outcome" || k.substr(6) == ".label" || k.substr(6) == ".effect")) {
             // [U-579] a skill combination: combo1 = <a skill to start from>, combo1.keys = R W (in order), combo1.window_ms = 1500,
             // combo1.any_order = 1, then any skill field: combo1.kind = Burst, combo1.control = 1 …
+            // [U-640][U-641] a combined ability (skills that MEET): combo4.meet = key W + skill Gale Push (2 or 3 parts: element Fire,
+            // sub Lightning, kind Tornado, skill <name>, key W), combo4.who = own / ally / both, combo4.level = minimal / weak /
+            // medium / strong, combo4.label = <its name>, combo4.effect = firestorm (kMixFxNames; default: the pair's), and with a
+            // skill (combo4 = …, combo4.kind = …) its unique outcome: combo4.outcome = appears / replaces
             ChampionDef::Combo& cb = out.combos[std::size_t(k[5] - '1')];
             const std::string f = k.size() == 6 ? std::string() : k.substr(7);
-            if (f.empty()) {
+            if (f == "meet") {
+                cb.meet.parts = {};
+                std::size_t at = 0, from = 0;
+                const std::string all(v);
+                while (from <= all.size()) {
+                    const std::size_t plus = std::min(all.find('+', from), all.size());
+                    const std::string piece = trim(all.substr(from, plus - from));
+                    from = plus + 1;
+                    if (piece.empty()) continue;
+                    const std::size_t sp = piece.find(' ');
+                    const std::string by = piece.substr(0, sp), val = sp == std::string::npos ? std::string() : trim(piece.substr(sp + 1));
+                    const int b = enum_of(kMixByNames, by);
+                    if (b <= 0 || at >= cb.meet.parts.size()) return std::format("line {}: meet = 2 or 3 parts: element X / sub X / kind X / skill <name> / key Q … G, joined by +", n);
+                    MixPart& p = cb.meet.parts[at++];
+                    p.by = MixBy(b);
+                    const int e = p.by == MixBy::Element ? enum_of(kElements, val) : p.by == MixBy::Sub ? enum_of(kSubs, val) : p.by == MixBy::Kind ? enum_of(kKinds, val)
+                                : p.by == MixBy::Key && val.size() == 1 ? int(std::string_view("pqwertyfg").find(char(std::tolower(static_cast<unsigned char>(val[0])))))
+                                                                         : p.by == MixBy::Skill && good_name(val) ? 0 : -1;
+                    if (e < 0 || (p.by == MixBy::Element && e == int(Element::None)) || (p.by == MixBy::Key && e == 0) || (p.by == MixBy::Kind && e == 0))
+                        return std::format("line {}: unknown part '{}'", n, piece);
+                    p.value = std::uint8_t(e);
+                    if (p.by == MixBy::Skill) p.skill = keep(val);
+                }
+                if (at < 2) return std::format("line {}: a combined ability needs 2 or 3 parts", n);
+            } else if (f == "who") {
+                constexpr std::string_view kWho[] = {"", "ally", "own", "both"};
+                const int e = enum_of(kWho, v);
+                if (e <= 0) return std::format("line {}: who = ally / own / both", n);
+                cb.meet.who = std::uint8_t(e);
+            } else if (f == "level") {
+                const int e = enum_of(kMixLevelNames, v);
+                if (e < 0) return std::format("line {}: level = minimal / weak / medium / strong", n);
+                cb.meet.level = MixLevel(e);
+            } else if (f == "outcome") {
+                if (v != "appears" && v != "replaces") return std::format("line {}: outcome = appears / replaces", n);
+                cb.meet.outcome = v == "replaces" ? 1 : 0;
+            } else if (f == "label") {
+                if (!v.empty() && !good_name(v)) return std::format("line {}: names: letters, digits, space ' _ - (max 24)", n);
+                cb.meet.name = v.empty() ? std::string_view{} : keep(v);
+            } else if (f == "effect") {
+                const int e = enum_of(kMixFxNames, v);
+                if (e < 0) return std::format("line {}: unknown effect '{}'", n, v);
+                cb.meet.fx = MixFx(e);
+            } else if (f.empty()) {
                 const SkillDef* s = find_skill(v);
                 if (!s) return std::format("line {}: unknown skill '{}'", n, v);
                 cb.skill = *s;
@@ -1687,9 +1737,11 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             *free = row;
         }
     }
-    for (SkillDef* sk : {&out.p, &out.w, &out.e, &out.r, &out.t, &out.y, &out.q_own, &out.f_own, &out.g_own, &out.combos[0].skill, &out.combos[1].skill, &out.combos[2].skill,
+    for (SkillDef* sk : {&out.p, &out.w, &out.e, &out.r, &out.t, &out.y, &out.q_own, &out.f_own, &out.g_own,
                          &out.form[0], &out.form[1], &out.form[2], &out.form[3]})  // ([U-614] the second form's skills)
         if (sk->cd_reset_if == 5) sk->cd_reset_if = 0;  // (now a row)
+    for (ChampionDef::Combo& cb : out.combos)  // ([U-641] every combination's skill)
+        if (cb.skill.cd_reset_if == 5) cb.skill.cd_reset_if = 0;
     for (auto [letter, sk] : {std::pair{"Q", &out.q_own}, {"F", &out.f_own}, {"G", &out.g_own}})
         if (sk->kind != SkillKind::None && sk->name.empty()) sk->name = keep(std::format("{} {}", name, letter));  // [U-520]
     for (std::size_t i = 0; i < out.form.size(); ++i)  // [U-614]

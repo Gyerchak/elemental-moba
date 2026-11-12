@@ -81,6 +81,11 @@ enum class SkillKind : std::uint8_t {
                  // or from carried water, a puddle of `radius` appears at the target for dur_ms (cc / dmg hit there)
 };
 
+inline constexpr std::string_view kSkillKindNames[] = {"None", "Bolt", "Wave", "Burst", "Field", "Cone", "Dash", "Wall", "Pillar", "Tornado", "Shield",
+                                                      "Heal", "Haste", "Blink", "Lantern", "WindSense", "Flight", "SelfFreeze", "Bloodbend", "Boulder",
+                                                      "Passive", "WaterSpout", "IcePath", "Redirect", "AvatarState", "MagicStance", "StonePush", "Transform", "MoveWater"};
+static_assert(std::size(kSkillKindNames) == std::size_t(SkillKind::MoveWater) + 1);
+
 // [U-184] Where a skill aims: at the mouse cursor (normal) or where the champion faces.
 enum class Aim : std::uint8_t { Cursor, Facing };
 
@@ -843,13 +848,18 @@ struct ChampionDef {
     std::array<std::string_view, 4> awaken_skills{};           // [U-270] this champion's Q options (names); empty = every Q of its element
     // [U-579] skill combinations: these keys pressed within window_ms (in this order, or in any order) cast `skill` instead
     // of the last key pressed — on that key (its rank, its cooldown); the first skill is stopped if it is still being cast
+    // [U-640][U-641] combined abilities: with `meet` parts it is instead a rule of skills that MEET in the world (core/combos.hpp):
+    // these parts meet (own keys, another champion's skill, an element / sub-element / kind) → the rule's level, and `skill`
+    // (kind None = none) is the unique outcome: it appears where they meet, cast by this champion, or replaces them
     struct Combo {
         std::array<std::uint8_t, 3> keys{};  // Slot numbers (1 Q … 8 G), 0 = unused; 2 or 3 keys
         std::int32_t window_ms = 400;
         bool any_order = false;
-        SkillDef skill{};                    // kind None = no combination here
+        SkillDef skill{};                    // kind None = no combination here (a meet rule: no unique outcome)
+        MixRule meet{};                      // [U-640] parts set: a meet rule (keys unused)
+        [[nodiscard]] constexpr bool meets() const { return meet.nparts() >= 2; }
     };
-    std::array<Combo, 3> combos{};
+    std::array<Combo, 6> combos{};  // ([U-641] 6: key combinations and combined abilities together)
     RuleValues rules{};  // [U-590] its own rule values (level 2 of game_rules.hpp): .champ rule.<key> = value
     // ---- [U-614] attacks / states / resources worker (coreB)
     std::array<AutoAttackDef, 3> auto_modes{};  // autoattack modes 2 … 4 (mode 1 = autos); a skill (SkillDef auto_mode) or empty ammo switches

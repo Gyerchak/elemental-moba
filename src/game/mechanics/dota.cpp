@@ -187,9 +187,10 @@ template <class F> void each_skill(F&& f) {
     for (const SkillDef& s : specials())
         if (f(&s, i++)) return;
     for (const ChampionDef& c : champions()) {
-        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3],
-                                  &c.combos[0].skill, &c.combos[1].skill, &c.combos[2].skill})
+        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3]})
             if (f(s, i++)) return;
+        for (const ChampionDef::Combo& k : c.combos)  // ([U-641] every combination and combined ability's skill)
+            if (f(&k.skill, i++)) return;
     }
 }
 }  // namespace

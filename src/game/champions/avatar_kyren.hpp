@@ -30,7 +30,14 @@ inline constexpr ChampionDef kAvatarKyren{.name = "Avatar Kyren", .element = Ele
  .p = {.name = "Elemental Cycle", .kind = K::Passive, .passive = PassiveId::ElementalCycle,
        .desc = "Use water, earth, fire and air skills in any order → the next skill deals +40 %"},
  .colour = 0x70e0ff, .role = Role::Mage, .avatar = true, .unique_group = 1,
- .q_pool = {"Air Blade", "Rock Throw", "Fire Bolt"}};  // [U-270] Q from three elements
+ .q_pool = {"Air Blade", "Rock Throw", "Fire Bolt"},  // [U-270] Q from three elements
+ // [U-640] the Avatar's own combined ability (Claude idea): Tidal Coil through its own Wind Spiral → both become a Tidal Typhoon.
+ // Its other own skills meet like an ally's (the table: fire cone + wind spiral = Firestorm …)
+ .combos = {{ChampionDef::Combo{
+     .skill = {.name = "Tidal Typhoon", .kind = K::Tornado, .sub = S::Water, .dmg = 90, .dmg_rank = 45, .ep = 60, .range = 900, .speed = 420,
+               .radius = 190, .cast_ms = 0, .cd_ms = 0, .dur_ms = 3'000, .cc = C::Airborne, .cc_ms = 700,
+               .desc = "Own combined ability: the water wave through the wind spiral becomes a typhoon of water"},
+     .meet = {.name = "Tidal Typhoon", .parts = {mix_key(2), mix_key(5)}, .who = kMixOwn, .level = MixLevel::Strong, .outcome = 1}}}}};
 
 // [U-07] the Dark Avatar: the same set in another hand (shares unique_group: one of the two per game). Claude idea numbers.
 inline constexpr ChampionDef kDarkAvatar = [] {
@@ -43,6 +50,14 @@ inline constexpr ChampionDef kDarkAvatar = [] {
     c.y.desc = "Black eyes: fly, +50 % power, +25 % skill size, +25 % move speed for 6 s";
     c.t.name = "Dark Spiral";
     c.p.name = "Dark Cycle";
+    // [U-640] the same two skills meet into something else: a dark maelstrom appears and pulls (the wave and the spiral go on)
+    c.combos[0].skill = {.name = "Black Maelstrom", .kind = K::Field, .sub = S::Water, .dmg = 20, .dmg_rank = 10, .ep = 15, .radius = 240, .cast_ms = 0,
+                         .cd_ms = 0, .dur_ms = 3'000, .tick_ms = 500, .cc = C::Slow, .cc_ms = 600, .cc_val = 40,
+                         .desc = "Own combined ability: the wave through the spiral leaves a black maelstrom that drags enemies in",
+                         .vis = {.colour = 0x2a1050}, .twist = 90, .twist_in = 70};
+    c.combos[0].meet.name = "Black Maelstrom";
+    c.combos[0].meet.level = MixLevel::Medium;
+    c.combos[0].meet.outcome = 0;
     return c;
 }();
 

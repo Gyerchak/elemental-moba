@@ -60,7 +60,7 @@ void set_kv(Pairs& p, const std::string& k, const std::string& v) {
 }
 
 constexpr std::string_view kSlots = "pwertyqfg";
-constexpr std::string_view kCombos = "123";  // [U-579] the skill combinations: "combo1" … in the file
+constexpr std::string_view kCombos = "123456";  // [U-579][U-641] key combinations and combined abilities: "combo1" … in the file
 constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
 
 std::string draft_text(const Draft& d) {
@@ -590,7 +590,7 @@ const std::vector<ChampField>& champ_fields() {
 }
 
 [[nodiscard]] const SkillDef& slot_skill(const ChampionDef& c, char s) {
-    if (s >= '1' && s <= '3') return c.combos[std::size_t(s - '1')].skill;  // [U-579]
+    if (s >= '1' && s <= '6') return c.combos[std::size_t(s - '1')].skill;  // [U-579][U-641]
     if (s >= 'A' && s <= 'D') return c.form[std::size_t(s - 'A')];        // [U-614]
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }

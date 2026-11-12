@@ -308,7 +308,7 @@ void Server::send_snapshot(Player& p) {
         n.dx = std::int16_t(std::clamp(e.dir.x, -32'767, 32'767));
         n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
         n.feeds = std::uint8_t(e.feeds);
-        n.combo = std::uint8_t(e.combo);
+        n.combo = std::uint8_t(e.mix_fx);  // [U-640] the generic effect of its last meeting (MixFx)
         n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
         n.ally = e.ally;
         n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
