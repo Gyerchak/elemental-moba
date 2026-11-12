@@ -355,6 +355,13 @@ void World::step_units() {
                     u.st.add(StatusKind::Slow, now_ms + elements::kWetWhileOnWaterMs, elements::kIcePatchSlowPct, 0);
                     break;
                 }
+        // [U-638] the lava of the map (a volcano's) burns who walks in it, every half second (lava a skill made burns by its field)
+        if (!u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && tick % std::max<std::uint32_t>(1, cfg.tick_hz / 2) == 0)
+            if (const int lx = u.ux() / kCellUnits, ly = u.uy() / kCellUnits;
+                Grid::in_bounds(lx, ly) && grid.at(lx, ly).surface() == Surface::Magma && natural_wall(lx, ly)) {  // (no cell timer: the map's own)
+                static const Stats kNature{};
+                apply_cc(kNature, 0, u, StatusKind::Burn, 1'000, std::int32_t(std::int64_t(u.stats.health.total()) * elements::kLavaGroundBurnPct / 100), SubElement::Lava);
+            }
         // [U-36] burn: damage per second from every burn source. [U-254] gathered and dealt every 0.5 s through
         // apply_hit → shields absorb it, it shows as a number, counts in the statistics and the death recap.
         for (int k = 0; k < u.st.size(); ++k) {

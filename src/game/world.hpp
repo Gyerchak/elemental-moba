@@ -804,11 +804,13 @@ public:
     int draw_from_water_source(const Unit& u, SubElement& sub);
     // [U-294] a big water source near the unit (river / sea / pole ice / ice wall, or a puddle / ice patch → used up
     // when `consume`). Waterbenders carry only a little water: ice walls need this.
-    // returns 0 none, 1 a lasting source (river / sea / pole / ice wall), 2 a puddle / ice patch (index in *patch)
+    // returns 0 none, 1 a lasting source (river / sea / pole / ice wall), 2 a puddle / ice patch (index in *patch),
+    // 3 only the mud of the map [U-527], 4 only the rain of a stormy place [U-638]
     [[nodiscard]] int big_water_near(const Unit& u, std::size_t* patch = nullptr) const;
     void use_water_source(const Unit& u);  // a puddle / ice patch used for an ice wall is gone
     // [U-339][U-340] water as numbers
-    enum class WaterSource : std::uint8_t { None, Lasting, Patch, IceWall, Mud };  // [U-513] Mud = half a source  // river / sea / glacier, puddle / ice patch, ice wall
+    enum class WaterSource : std::uint8_t { None, Lasting, Patch, IceWall, Mud, Rain };  // [U-513] Mud = half a source  // river / sea / glacier, puddle / ice patch, ice wall; [U-638] rain
+    [[nodiscard]] static int source_pct(WaterSource w);  // [U-513][U-638] 100 = a full source; mud and rain are weaker
     [[nodiscard]] WaterSource water_source_at(std::int32_t x, std::int32_t y, std::size_t* patch = nullptr) const;
     // a water skill has its water: a chosen source in reach, or one near the caster (then it costs no carried water)
     [[nodiscard]] bool water_sourced(const Unit& u, const SkillDef& d, std::int32_t sx, std::int32_t sy) const;
@@ -817,7 +819,7 @@ public:
     void drain_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);
     // [U-378] a rock to bend (lift a rock, then throw it): any stone wall cell — a map rock, a bent wall, a thrown rock
     [[nodiscard]] bool mud_at(std::int32_t x, std::int32_t y) const;  // [U-513]
-    [[nodiscard]] bool only_mud_source(const Unit& u, std::int32_t sx, std::int32_t sy) const;  // [U-513] bent from mud: half the water
+    [[nodiscard]] int water_source_pct(const Unit& u, std::int32_t sx, std::int32_t sy) const;  // [U-513][U-638] of the source the water comes from
     [[nodiscard]] std::string_view missing_need(const Unit& u, const SkillDef& d) const;  // [U-510] what the skill relies on and is not here
     void animate_hitbox(Effect& e);  // [U-510] SkillDef::keys
     void start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32_t speed);  // [U-524] sub, units per s
@@ -1202,6 +1204,9 @@ public:
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places
     std::vector<std::int64_t> storm_next_;  // when each place (and its mirror) strikes next
+    void step_eruptions();                 // [U-638] the map's volcanoes erupt now and then
+    std::vector<std::int64_t> erupt_next_;  // when each volcano (and its mirror) erupts next
+    std::int64_t erupt_every_ms_ = 0;       // (the map's rule; 0 = no eruptions)
     void effect_hits(Effect& e);
     void effect_interactions(Effect& e, std::size_t i);  // mechanics/interactions.cpp
     // [X-58] the units in the shallow water connected to o's cell (not o, not flying, not of team `not_of`); none off water
@@ -1219,6 +1224,7 @@ public:
     void hit_wall(Effect& e, const Unit* owner, int cx, int cy);
     // casting next to a wall that feeds this skill: +15 % damage, the wall loses HP. Returns the bonus %.
     int draw_from_wall(const Unit& u, SubElement sub);
+    [[nodiscard]] int draw_from_ground(const Unit& u, SubElement sub) const;  // [U-638] mud skills by mud, lava skills by lava: the bonus %
     void raise_wall(std::int32_t x, std::int32_t y, Dir along, std::int32_t length, Wall kind, std::int32_t life_ms,
                     Team by_team, bool earthbending, const WallSpec& ws = {});
     void raise_ring(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, Team by_team,

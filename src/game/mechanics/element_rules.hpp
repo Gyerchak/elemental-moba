@@ -62,6 +62,18 @@ inline constexpr std::int64_t kNaturalRockRegrowMs = 180'000;
 // [U-611] regrowing: trees (kTreeRegrowMs 120 s) fastest, then icebergs, then stones
 inline constexpr std::int64_t kNaturalIcebergRegrowMs = 150'000;
 static_assert(kTreeRegrowMs < kNaturalIcebergRegrowMs && kNaturalIcebergRegrowMs < kNaturalRockRegrowMs);
+// [U-638] the places of a map. The lava of the map (a volcano's) burns who walks in it: % of max HP a second.
+inline constexpr std::int32_t kLavaGroundBurnPct = 4;
+// a volcano erupts (the map's rules: on / off, how often): burning rocks fall on its slopes, each marked on the ground first
+inline constexpr int kEruptionRocks = 6;
+inline constexpr std::int64_t kEruptionWarnMs = 1'600, kEruptionGapMs = 220;  // the mark before the first rock lands; then one every …
+inline constexpr std::int32_t kEruptionRockRadius = 120, kEruptionBurnMs = 2'000, kEruptionBurn = 2'000;  // burn: hundredths of HP a second
+// the ground as a source: a mud skill by the mud of a swamp, a lava skill by lava (+15 % like a puddle for water; never used up)
+inline constexpr std::int32_t kGroundSourceBonusPct = 15;
+inline constexpr int kGroundSourceCells = 4;
+// rain in a stormy place is a weak water source: this % of what water on the ground gives (bonus, range bonus; the rest of the
+// water cost is still paid), anywhere inside, never used up
+inline constexpr std::int32_t kRainWaterPct = 40;
 
 // ---- fire meets fire [U-241]: the stronger caster (elemental power) wins the clash
 // returns how much of the stronger fire is left, in % (equal power → 0 = both gone)
