@@ -1,5 +1,5 @@
 # build output
-build/
+build*/
 # personal / local files (never public)
 settings.cfg
 server_data/
