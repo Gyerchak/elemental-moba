@@ -29,8 +29,9 @@ def load_picture(path):
     return img, px.reshape(h, w, 4)[::-1]  # row 0 = the top of the picture
 
 
-def silhouette(px, gw):
-    """the figure on a grid gw wide: flood fill from the border through background-like pixels, largest piece kept"""
+def silhouette(px, gw, smoke=False):
+    """the figure on a grid gw wide: flood fill from the border through background-like pixels, largest piece kept.
+    smoke: light grey pixels count as background too ([U-592] the fire turret's smoke plume became a white lump on its roof)"""
     h, w = px.shape[:2]
     gh = int(gw * h / w)
     ys = (np.arange(gh) + 0.5) * h / gh
@@ -41,6 +42,8 @@ def silhouette(px, gw):
     else:
         bg_col = np.median(np.concatenate([g[0], g[-1], g[:, 0], g[:, -1]]), axis=0)
         near = np.abs(g - bg_col).max(axis=2) < 0.10
+        if smoke:
+            near |= (g.max(axis=2) - g.min(axis=2) < 0.10) & (g.min(axis=2) > 0.5)
         seen = np.zeros((gh, gw), bool)
         stack = [(y, x) for y in range(gh) for x in (0, gw - 1) if near[y, x]] + [(y, x) for x in range(gw) for y in (0, gh - 1) if near[y, x]]
         while stack:
@@ -148,7 +151,7 @@ def build_solid(job):
     back half mirrored and darker), the tops of the slabs show the row they belong to: a tower turned round its axis, a hall with walls and a roof.
     Same return as build()."""
     img, px = load_picture(job["picture"])
-    mask = silhouette(px, job.get("grid", 150))
+    mask = silhouette(px, job.get("grid", 150), job.get("smoke", False))
     gh, gw = mask.shape
     rows = np.where(mask.any(axis=1))[0]
     top, bottom = rows[0], rows[-1]
