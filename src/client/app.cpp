@@ -62,7 +62,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
         std::exit(1);
     }
     renderer_name_ = "Vulkan";
-    SDL_SetRenderVSync(ren_, set_.vsync ? 1 : 0);
+    SDL_SetRenderVSync(ren_, set_.vsync && !SDL_getenv("EM_NO_VSYNC") ? 1 : 0);  // (EM_NO_VSYNC: a test with the display asleep — a v-synced present never returns then)
     SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
     gfx::init_text(ren_);  // [U-250] font text
     SDL_StopTextInput(win_);  // only on while typing: with an IME (Wayland) letters would never reach the game
