@@ -48,6 +48,7 @@ MapDef def_of(const MapDoc& d) {
     for (const MapDoc::Spot& s : d.spots) m.spots.push_back({s.cell, keep(s.monster), s.mirrored});
     m.epic_islands = d.epic_islands, m.exact_terrain = d.exact_terrain, m.turn_for_team = d.turn_for_team;
     m.storms = d.storms, m.storm_radius = d.storm_radius, m.storm_every_ms = d.storm_every_ms;  // [U-562]
+    m.swamps = d.swamps, m.volcanoes = d.volcanoes;  // [U-638]
     m.minions = d.minions;
     m.rules = d.rules;  // [U-574][U-578]
     m.features = d.features;
@@ -78,6 +79,7 @@ MapDoc doc_of(const MapDef& m) {
     for (const MonsterSpot& s : m.spots) d.spots.push_back({s.cell, std::string(s.monster), s.mirrored});
     d.epic_islands = m.epic_islands, d.exact_terrain = m.exact_terrain, d.turn_for_team = m.turn_for_team;
     d.storms = m.storms, d.storm_radius = m.storm_radius, d.storm_every_ms = m.storm_every_ms;  // [U-562]
+    d.swamps = m.swamps, d.volcanoes = m.volcanoes;  // [U-638]
     d.minions = m.minions;
     d.rules = m.rules;  // [U-574][U-578]
     d.features = m.features;
@@ -111,6 +113,8 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const CellPt& p : d.dark_spirits) line_pt(t, "dark_spirit", p);
     for (const CellPt& p : d.storms) line_pt(t, "storm", p);  // [U-562]
     if (!d.storms.empty()) t += std::format("storm_radius {}\nstorm_every_ms {}\n", d.storm_radius, d.storm_every_ms);
+    for (const CellPt& p : d.swamps) line_pt(t, "swamp", p);  // [U-638]
+    for (const CellPt& p : d.volcanoes) line_pt(t, "volcano", p);
     for (const auto& [c, n] : d.epics) t += std::format("epic {} {} {}\n", c.first, c.second, n);
     for (const MapDoc::Spot& s : d.spots) t += std::format("spot {} {} {} {}\n", s.cell.first, s.cell.second, s.mirrored ? 1 : 0, s.monster);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
@@ -185,6 +189,8 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "storm") pts(d.storms);  // [U-562]
         else if (key == "storm_radius") { in >> d.storm_radius; d.storm_radius = std::clamp(d.storm_radius, 2, 120); }
         else if (key == "storm_every_ms") { in >> d.storm_every_ms; d.storm_every_ms = std::clamp(d.storm_every_ms, 1'000, 600'000); }
+        else if (key == "swamp") { if (d.swamps.size() < std::size_t(kMaxPlaces)) pts(d.swamps); }  // [U-638]
+        else if (key == "volcano") { if (d.volcanoes.size() < std::size_t(kMaxPlaces)) pts(d.volcanoes); }
         else if (key == "epic") {
             CellPt p;
             pt(p);
@@ -203,15 +209,13 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "epic_islands") d.epic_islands = rest == "1";
         else if (key == "exact_terrain") d.exact_terrain = rest == "1";
         else if (key == "turn_for_team") d.turn_for_team = rest == "1";
-        else if (key == "classic_recall" || key == "sky_events" || key == "day_night" || key == "day_seconds" || key == "vision_pct" || key == "vision_shape" ||
-                 key.starts_with("rule.") || key.starts_with("allow."))  // [U-590][U-591]
-            set_map_rule(d.rules, key, rest);  // [U-574][U-578]
         else if (key == "melee") { in >> d.minions.melee; d.minions.melee = std::clamp(d.minions.melee, 0, 12); }
         else if (key == "ranged") { in >> d.minions.ranged; d.minions.ranged = std::clamp(d.minions.ranged, 0, 12); }
         else if (key == "siege_every") { in >> d.minions.siege_every; d.minions.siege_every = std::clamp(d.minions.siege_every, 0, 20); }
         else if (key == "first_ms") { in >> d.minions.first_ms; d.minions.first_ms = std::clamp<std::int64_t>(d.minions.first_ms, 1'000, 900'000); }
         else if (key == "period_ms") { in >> d.minions.period_ms; d.minions.period_ms = std::clamp<std::int64_t>(d.minions.period_ms, 5'000, 300'000); }
         else if (key == "features") { int f = 0; in >> f; d.features = std::uint16_t(f); }
+        else if (set_map_rule(d.rules, key, rest)) {}  // [U-574][U-578] the map's rules ([U-638] any of them: the list missed skills_hit_structures)
         else if (key == "cells") {
             std::size_t n = 0;
             in >> n;

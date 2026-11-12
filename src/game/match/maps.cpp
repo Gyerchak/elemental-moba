@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <format>
 
 #include "map/default_map.hpp"
@@ -35,6 +36,8 @@ std::vector<MapDef> make_maps() {
         .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
         .decor = {{{215, 395}, "air_temple"}},
         .storms = {{100, 200}},  // [U-562] a stormy wood between the top and middle lanes (and its mirror)
+        .swamps = {{312, 440}},     // [U-638] in the forest by the bottom lane's jungle (and its mirror)
+        .volcanoes = {{70, 168}},   // [U-638] in the open field between the top lane and the sea (and its mirror)
     });
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
@@ -116,6 +119,13 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "day_seconds") return read_int(value, x, 30, 600) && ((r.day_seconds = x), true);
     if (key == "vision_pct") return read_int(value, x, 30, 300) && ((r.vision_pct = x), true);
     if (key == "vision_shape") return read_int(value, x, 0, int(VisionShape::Count) - 1) && ((r.vision_shape = VisionShape(x)), true);
+    if (key == "swamps") return read_int(value, r.swamps, 0, kMaxPlaces);  // [U-638]
+    if (key == "swamp_size") return read_int(value, r.swamp_size, 6, 40);
+    if (key == "volcanoes") return read_int(value, r.volcanoes, 0, kMaxPlaces);
+    if (key == "volcano_size") return read_int(value, r.volcano_size, 10, 40);
+    if (key == "eruptions") return read_int(value, x, 0, 1) && ((r.eruptions = x != 0), true);
+    if (key == "eruption_every_s") return read_int(value, r.eruption_every_s, 10, 600);
+    if (key == "rain_water") return read_int(value, x, 0, 1) && ((r.rain_water = x != 0), true);
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
     return false;
@@ -125,7 +135,10 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"classic_recall", std::to_string(r.classic_recall)}, {"sky_events", std::to_string(r.sky_events)},
         {"day_night", std::to_string(r.day_night)},           {"day_seconds", std::to_string(r.day_seconds)},
         {"vision_pct", std::to_string(r.vision_pct)},         {"vision_shape", std::to_string(int(r.vision_shape))},
-        {"skills_hit_structures", std::to_string(r.skills_hit_structures)}};  // [U-614]
+        {"skills_hit_structures", std::to_string(r.skills_hit_structures)},  // [U-614]
+        {"swamps", std::to_string(r.swamps)}, {"swamp_size", std::to_string(r.swamp_size)}, {"volcanoes", std::to_string(r.volcanoes)},  // [U-638]
+        {"volcano_size", std::to_string(r.volcano_size)}, {"eruptions", std::to_string(r.eruptions)}, {"eruption_every_s", std::to_string(r.eruption_every_s)},
+        {"rain_water", std::to_string(r.rain_water)}};
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
     return out;
@@ -156,6 +169,54 @@ SkyState map_sky(std::int64_t ms) {
     if (!r.day_night) s.is_day = true, s.minute_of_day = 12 * 60, s.second_of_day = 12 * 3600, s.solar_eclipse = false;  // always noon
     return s;
 }
+namespace {
+struct PlaceCache {  // [U-638] built again when the map, its rules or the version change
+    unsigned gen = 0;
+    const MapDef* map = nullptr;
+    std::vector<MapPlace> swamps, volcanoes;
+    bool rain = true;
+};
+const PlaceCache& places() {
+    static PlaceCache c;
+    const MapDef* m = &cur_map();
+    if (c.gen == rules_gen() && c.map == m) return c;
+    c.gen = rules_gen(), c.map = m;
+    const MapRules r = cur_rules();
+    auto fill = [](std::vector<MapPlace>& out, const std::vector<CellPt>& at, int count, int size, PlaceKind k) {
+        out.clear();
+        for (std::size_t i = 0; i < at.size() && i < std::size_t(count); ++i)
+            for (const bool mir : {false, true}) out.push_back({at[i], size, mir, k});
+    };
+    fill(c.swamps, m->swamps, r.swamps, r.swamp_size, PlaceKind::Swamp);
+    fill(c.volcanoes, m->volcanoes, r.volcanoes, r.volcano_size, PlaceKind::Volcano);
+    c.rain = r.rain_water;
+    return c;
+}
+}  // namespace
+
+const std::vector<MapPlace>& map_places(PlaceKind k) { return k == PlaceKind::Swamp ? places().swamps : places().volcanoes; }
+
+const MapPlace* place_at(PlaceKind k, int cx, int cy) {
+    for (const MapPlace& p : map_places(k)) {
+        const CellPt c = p.mirror ? mirror(p.at) : p.at;
+        const int r = p.radius + 3;
+        if (std::abs(cx - c.first) <= r && std::abs(cy - c.second) <= r && place_depth(p, cx, cy) < 1) return &p;
+    }
+    return nullptr;
+}
+
+bool in_rain(std::int32_t x, std::int32_t y) {  // (integers only: the same answer on the server and every client)
+    const MapDef& m = cur_map();
+    if (m.storms.empty() || !places().rain) return false;
+    const std::int64_t R = std::int64_t(m.storm_radius) * kCellUnits;
+    for (const CellPt& s : m.storms)
+        for (const CellPt c : {s, mirror(s)}) {
+            const std::int64_t dx = x - (c.first * kCellUnits + kCellUnits / 2), dy = y - (c.second * kCellUnits + kCellUnits / 2);
+            if (dx * dx + dy * dy <= R * R) return true;
+        }
+    return false;
+}
+
 const MapDef& cur_map() { return maps()[std::size_t(std::clamp(g_map, 0, int(maps().size()) - 1))]; }
 void set_map(int index) {
     g_map = std::clamp(index, 0, int(maps().size()) - 1);

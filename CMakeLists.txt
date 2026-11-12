@@ -14,7 +14,7 @@ if(WIN32)  # [U-213] Windows headers must keep their hands off our names
   link_libraries(stdc++exp)  # std::print on the Windows console lives here
 endif()
 
-add_library(em_core STATIC src/map/default_map.cpp src/map/twisted_grove.cpp)
+add_library(em_core STATIC src/map/default_map.cpp src/map/twisted_grove.cpp src/map/places.cpp)  # [U-638] places
 target_include_directories(em_core PUBLIC src)
 
 file(GLOB_RECURSE EM_GAME_SRC CONFIGURE_DEPENDS src/game/*.cpp)
