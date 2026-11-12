@@ -24,7 +24,7 @@ Server::Server(ServerConfig cfg) : cfg_(cfg) { players_.resize(kMaxPlayers); }
 Server::~Server() {
     if (voice_) {  // [U-553] closing its input ends it; if not, it is stopped
         voice_line("quit");
-        SDL_KillProcess(voice_, false);
+        SDL_KillProcess(voice_, true);  // (forced: never wait on a program that ignores the polite way)
         SDL_WaitProcess(voice_, true, nullptr);  // (reaped: without it every hosted match left an em_voice zombie until the game quit)
         SDL_DestroyProcess(voice_);
     }
