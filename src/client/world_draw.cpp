@@ -614,6 +614,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
             if (!fp.ok) continue;
             uprights_until(net, fp.s);  // (what is farther away first)
             view_.cx = du.x, view_.cy = du.y, view_.zoom = fp.s * cam_unit_scale_, view_.sw = fp.x * 2, view_.sh = fp.y * 2;
+            // [U-637] and the camera's own tilt there (not the classic view's: its "from above" had no height, so units became flat discs)
+            view_.gy = fp.flat, view_.hz = std::sqrt(std::max(0.f, 1.f - fp.flat * fp.flat));
             z = view_.zoom;
         } else {
             terrain_until(net, view_.sy(du.y));  // [U-389] every terrain row behind this unit first
@@ -774,14 +776,15 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (!u.alive) tint = {150, 150, 150, 220};
                 if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
                     tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
+                if (cam3d_.on) tint = mulc(tint, cell_light(du.x, du.y));  // [U-637] under the same night / fog as the classic view
                 float gy = view_.sy_h(du.y, lift);
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
                 Sprites::tilt = air_tilt;
                 if (!set_.fx_animations && u.alive) t = 0, hold = false;  // [U-521] still pictures
-                // [U-631] a building stands still, its front to the south; the classic camera sees it turned a little (3/4: its sides and
-                // roofs show), the turning cameras the side they look at
+                // [U-631] a building stands still; the classic camera sees it turned a little (3/4: its sides and roofs show), the
+                // turning cameras the side they look at — [U-637] of the SAME turn (it showed its plain front there)
                 const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
-                const int sdir = building ? (cam3d_.on ? camera_sprite_dir(0, 1) : 1)
+                const int sdir = building ? (cam3d_.on ? camera_sprite_dir(building_turn(), building_turn()) : 1)
                                           : cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
                 Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy,
                               z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]

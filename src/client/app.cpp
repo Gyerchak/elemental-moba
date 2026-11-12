@@ -365,6 +365,16 @@ int App::run() {
             if (next > now) SDL_DelayPrecise(std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
             else if (now - next > std::chrono::milliseconds(100)) next = now;
         }
+        if (screen_ == Screen::Game && SDL_getenv("EM_FRAME_STATS")) {  // [U-637] (a test: the mean and the worst whole frame of every 5 s, to stderr)
+            static double sum = 0, worst = 0, from = now_s_;
+            static int n = 0;
+            const double ms = std::chrono::duration<double, std::milli>(clock::now() - w0).count();
+            sum += ms, worst = std::max(worst, ms), ++n;
+            if (now_s_ - from >= 5) {
+                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  units %zu\n", n, sum / n, worst, net_.cur.units.size());
+                sum = worst = 0, n = 0, from = now_s_;
+            }
+        }
         if (const auto w3 = clock::now(); w3 - w0 > std::chrono::milliseconds(200)) {
             auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
             std::error_code ec;

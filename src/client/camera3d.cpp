@@ -39,6 +39,18 @@ int GameView::camera_sprite_dir(float fx, float fy) const {  // the picture of t
 
 bool GameView::camera_hides(const NetClient& net, const DrawUnit& d) const { return set_.camera_mode == 3 && d.u.id == net.my_unit; }
 
+// [U-637] the classic view lays the night and the fog over everything after it is drawn; here what stands is drawn after the ground,
+// so each standing thing takes the colour of the same layer over its cell (unseen: dark blue-grey; night: the moon's light; lights: warm)
+Rgba GameView::cell_light(float wx, float wy) const {
+    const std::vector<std::uint32_t>& px = fog_shown_px_.size() == fog_px_.size() ? fog_shown_px_ : fog_px_;
+    if (!dir_.fog || px.empty()) return {255, 255, 255, 255};
+    const int cx = std::clamp(int(wx) / kCellUnits, 0, kGridSize - 1), cy = std::clamp(int(wy) / kCellUnits, 0, kGridSize - 1);
+    const std::uint32_t p = px[std::size_t(cy) * kGridSize + std::size_t(cx)];
+    const float a = float(p >> 24) / 255.f;
+    const auto ch = [&](int shift) { return std::uint8_t(std::lround(255.f * (1 - a) + float((p >> shift) & 255) * a)); };
+    return {ch(0), ch(8), ch(16), 255};
+}
+
 // ---- arrows (and the face, which holds the same arrows): up = forward as I look now
 void GameView::arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held) {
     const float dt = float(std::min(frame_ms_, 50.0)) / 1000.f;
@@ -102,7 +114,9 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
 }
 
 void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
-    const float mx = mine ? mine->x : view_.cx, my = mine ? mine->y : view_.cy;
+    const bool at_place = SDL_getenv("EM_CAM") != nullptr;  // [U-637] (to look at a place without a person: EM_CAM, and EM_CAM_YAW in degrees)
+    const float mx = mine && !at_place ? mine->x : view_.cx, my = mine && !at_place ? mine->y : view_.cy;
+    if (const char* yaw = SDL_getenv("EM_CAM_YAW")) cam_yaw_set_ = true, cam_yaw_ = float(std::atof(yaw)) * kPi / 180.f;
     if (!cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = net.my_team == 1 ? kPi / 2 : -kPi / 2;  // towards the other base
     Cam3D& c = cam3d_;
     c.on = true;
@@ -174,22 +188,29 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
                 SDL_RenderGeometry(r_, nullptr, v, f.n, idx, f.n == 4 ? 6 : 3);
             }
             if (front_seen) front();
-        } else if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
-        else if (u.kind == 1) {  // [U-634] long grass, the same blades as in the classic view
+        } else if (u.kind == 0 && tree) {  // [U-637] the same shade per tree as the classic view, under the same night
+            const int cx = u.cell % kGridSize, cy = u.cell / kGridSize;
+            Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, mulc(mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40), cell_light(u.x, u.y)), false);
+        } else if (u.kind == 1) {  // [U-634] long grass, the same blades as in the classic view
             bool behind = false;  // a blade behind the eye (first person): the tuft is not drawn
+            const std::size_t first = grass_v_.size();
             grass_tuft(int(u.x) / kCellUnits, int(u.y) / kCellUnits, p.s, [&](float dx, float dy, float h) {
                 const WorldPt q = cam3d_.project(u.x + dx, u.y + dy, h);
                 behind = behind || !q.ok;
                 return SDL_FPoint{q.x, q.y};
             });
+            const Rgba l = cell_light(u.x, u.y);  // [U-637]
+            for (std::size_t k = first; k < grass_v_.size(); ++k)
+                grass_v_[k].color.r *= float(l.r) / 255.f, grass_v_[k].color.g *= float(l.g) / 255.f, grass_v_[k].color.b *= float(l.b) / 255.f;
             if (behind) grass_v_.clear(), grass_i_.clear();
             else flush_grass();
         }
         else if (u.kind >= 2 && u.kind < kUprightShop) {
             const auto& decor = cur_map().decor;
             const std::size_t i = std::size_t(u.kind - 2);
+            const float turn = building_turn();  // [U-637] the side the classic view shows, not its front
             if (i < decor.size())
-                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(0, 1), p.x, p.y, p.s, {255, 255, 255, 255}, false);  // [U-631] the side I look at
+                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(turn, turn), p.x, p.y, p.s, cell_light(u.x, u.y), false);
         }
     }
 }
@@ -272,23 +293,24 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     for (int y = std::max(0, ccy - rc); y <= std::min(kGridSize - 1, ccy + rc); ++y)
         for (int x = std::max(0, ccx - rc); x <= std::min(kGridSize - 1, ccx + rc); ++x) {
             const Cell cell = net.seen.at(x, y);
-            const bool tr = cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0, bu = cell.bush() == Bush::Alive;  // [U-634] grass on every bush cell
+            const bool tr = set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0;  // ([U-637] the Options switch, as in the classic view)
+            const bool bu = set_.tree_models && !tr && cell.bush() == Bush::Alive;  // [U-634] grass on every bush cell
             if (!tr && !bu) continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);
             const float half = 75.f * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
             if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
-            uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f});
+            uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f, y * kGridSize + x});
         }
     for (int team = 0; team < 2; ++team) {  // [U-617] the shops
         const auto [sx, sy] = shop_point(Team(team));
-        if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, kUprightShop + team, float(sx), float(sy), 1.f});
+        if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, kUprightShop + team, float(sx), float(sy), 1.f, 0});
     }
     int di = 0;
     for (const auto& [at, model] : cur_map().decor) {
         for (const CellPt pt : {at, mirror(at)}) {
             const float wx = float(pt.first * kCellUnits + 16), wy = float(pt.second * kCellUnits + 16);
-            if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, 2 + di, wx, wy, 1.f});
+            if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, 2 + di, wx, wy, 1.f, 0});
         }
         ++di;
     }

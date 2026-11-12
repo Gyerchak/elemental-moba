@@ -341,6 +341,8 @@ private:
         [[nodiscard]] WorldPt project(float x, float y, float h) const;
     } cam3d_;
     bool ground_pass_ = false;
+    [[nodiscard]] float building_turn() const { return classic_view_.flip ? -1.f : 1.f; }  // [U-637] the side the classic view shows (sheet direction 1)
+    [[nodiscard]] gfx::Rgba cell_light(float wx, float wy) const;  // [U-637] the night / fog over a place, as a tint (the turning camera's standing things)
     FaceTrack face_;                 // [U-551]
     float cam_yaw_ = 0, cam_pitch_ = 0.32f, base_bearing_ = 0, cam_unit_scale_ = 1.f, cam_zoom_ = 1.f;
     gfx::View classic_view_;
@@ -352,7 +354,7 @@ private:
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
     static constexpr int kUprightShop = 1000;  // [U-617] Upright::kind of the shops (+ team); smaller: 0 tree, 1 bush, 2+ decor of the map
-    struct Upright { float s; int kind; float x, y; float size; };
+    struct Upright { float s; int kind; float x, y; float size; int cell; };  // ([U-637] the cell: a tree's own shade)
     std::vector<Upright> uprights_;
     std::size_t upright_next_ = 0;
     void camera_begin(NetClient& net, const DrawUnit* mine);
