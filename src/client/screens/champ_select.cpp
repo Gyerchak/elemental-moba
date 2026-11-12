@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <print>
 
 #include "client/app.hpp"
 #include "game/match/maps.hpp"
@@ -52,7 +53,15 @@ void App::apply_champion_defaults(int champ) {
     pick_g_ = special_allowed(p.g, c) && p.g != pick_f_ ? p.g : first_special(pick_f_);
 }
 
+// a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
+void App::pick_champion(int champ) {
+    pick_champ_ = champ;
+    apply_champion_defaults(champ);
+    send_pick();
+}
+
 void App::send_pick() {
+    ++pick_sends_;  // [U-636]
     net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
     if (pick_champ_ >= 0) {  // remember for next time [U-178]
         ChampPrefs& p = set_.prefs(champions()[std::size_t(pick_champ_)].name);
@@ -187,6 +196,7 @@ void App::champ_select() {
         if (button(ren_, ui_, 40, 100, 200, 36, tr("Cancel"))) net_.disconnect(), stop_server(), go(Screen::Menu);
         return;
     }
+    pick_cycle_test();  // [U-636] (only with EM_PICK_CYCLE)
     const bool banning = net_.bans_enabled && net_.phase == net::DraftPhase::Banning;
     const auto roster = champions();
     // [U-623] a found match waits for my answer: the prompt on top is modal (no click reaches the screen under it)
@@ -344,13 +354,8 @@ void App::champ_select() {
             }
             if (ui_.clicked && !taken && !banned) {
                 ui_.clicked = false;
-                if (banning) {
-                    ban_pick_ = i;
-                } else {
-                    pick_champ_ = i;
-                    apply_champion_defaults(i);
-                    send_pick();
-                }
+                if (banning) ban_pick_ = i;
+                else pick_champion(i);
             }
         }
     }
@@ -663,6 +668,76 @@ void App::champ_select() {
         if (net_.queue_mode && plays && none && pick_champ_ >= 0 && autotest_picked_ && now_s_ - autotest_queue_t_ > 2)
             send_pick(), autotest_queue_t_ = now_s_;  // (picked before the queue popped: the server reset it)
     }
+}
+
+// [U-636] (a test: EM_PICK_CYCLE=<frames>: every that many frames the next free champion is picked, as by a click, and the time of
+//  every frame is kept with what was being done. EM_PICK_CYCLE_N = how many picks (default: every champion once), EM_PICK_CYCLE_START
+//  = the first one, EM_PICK_LOADOUT=1: with the loadout overlay open. 2 s after the last pick: the slowest frames and the lobby as this
+//  client sees it are printed, then it quits.)
+void App::pick_cycle_test() {
+    const char* every_s = SDL_getenv("EM_PICK_CYCLE");
+    if (!every_s || net_.state != NetClient::State::Lobby || net_.lobby.empty() || quit_) return;
+    const int every = std::max(1, std::atoi(every_s)), count = int(champions().size());
+    const int n = SDL_getenv("EM_PICK_CYCLE_N") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_N")) : count;
+    auto name = [&](int c) { return c >= 0 && c < count ? std::string(champions()[std::size_t(c)].name) : std::string("-"); };
+    if (pick_cycle_next_ < 0) {  // the first frame: unlocked, nothing counted yet
+        pick_cycle_next_ = SDL_getenv("EM_PICK_CYCLE_START") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_START")) % count : 0;
+        ready_ = false;
+        show_loadout_ = SDL_getenv("EM_PICK_LOADOUT") != nullptr;
+        pick_sends_ = 0, net_.lobby_msgs = 0;
+        pick_doing_ = "start";
+        return;
+    }
+    pick_frames_.push_back({frame_parts_ms_[0], frame_parts_ms_[1], frame_parts_ms_[2], pick_doing_});  // (the frame before this one)
+    if (pick_cycle_n_ < n) {
+        if (pick_frames_.size() % std::size_t(every) == 0) {
+            int c = pick_cycle_next_;  // the next champion nobody else holds or banned
+            for (int k = 0; k < count; ++k, c = (c + 1) % count)
+                if (std::ranges::none_of(net_.lobby, [&](const net::LobbySlot& s) { return (s.id != net_.my_id && s.champ == c) || s.ban == c; })) break;
+            pick_cycle_next_ = (c + 1) % count;
+            pick_champion(c);
+            pick_doing_ = std::format("pick #{} {}", ++pick_cycle_n_, name(c));
+            if (pick_cycle_n_ == n) pick_cycle_end_ = now_s_;
+        } else {
+            pick_doing_ = std::format("{} frame(s) after picking {}", pick_frames_.size() % std::size_t(every), name(pick_champ_));
+        }
+        return;
+    }
+    if (now_s_ - pick_cycle_end_ < 2.0) {
+        pick_doing_ = "waiting after the last pick";
+        return;
+    }
+    std::vector<double> t;
+    for (const PickFrame& f : pick_frames_) t.push_back(f.net + f.draw + f.present);
+    std::vector<double> sorted = t;
+    std::ranges::sort(sorted);
+    double sum = 0;
+    for (double v : t) sum += v;
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(ren_, &w, &h);
+    std::println("[pick-cycle] {}x{}{}: {} picks, one every {} frames, {} frames: average {:.1f} ms, median {:.1f}, 95 % {:.1f}, slowest {:.1f}",
+                 w, h, show_loadout_ ? " (loadout open)" : "", pick_cycle_n_, every, t.size(), sum / double(std::max<std::size_t>(1, t.size())),
+                 sorted[sorted.size() / 2], sorted[sorted.size() * 95 / 100], sorted.back());
+    std::println("[pick-cycle] pick messages sent {}, lobby messages received {}", pick_sends_, net_.lobby_msgs);
+    std::vector<std::size_t> order(t.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::ranges::sort(order, std::greater{}, [&](std::size_t i) { return t[i]; });
+    for (std::size_t k = 0; k < std::min<std::size_t>(12, order.size()); ++k) {
+        const PickFrame& f = pick_frames_[order[k]];
+        std::println("[pick-cycle] {:8.1f} ms (network {:.1f}, drawing {:.1f}, present {:.1f})  {}", t[order[k]], f.net, f.draw, f.present, f.doing);
+    }
+    int server_pick = -2;
+    std::vector<int> held;
+    for (const net::LobbySlot& s : net_.lobby) {
+        if (s.id == net_.my_id) server_pick = s.champ;
+        std::println("[pick-cycle] slot {} {}: {}{}", int(s.id), s.name, name(s.champ), s.id == net_.my_id ? " (me)" : "");
+        if (s.champ >= 0) held.push_back(s.champ);
+    }
+    std::ranges::sort(held);
+    const bool twice = std::ranges::adjacent_find(held) != held.end();
+    std::println("[pick-cycle] my pick here {}, the server holds {} for me: {}{}", name(pick_champ_), name(server_pick),
+                 server_pick == pick_champ_ ? "in sync" : "DIFFERENT", twice ? "; a champion is held TWICE" : "");
+    quit_ = true;
 }
 
 std::string lan_address() { return tool::lan_address(); }  // [U-506]

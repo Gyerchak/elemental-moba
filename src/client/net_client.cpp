@@ -318,6 +318,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             state = State::Rejected;
             break;
         case Msg::Lobby: {
+            ++lobby_msgs;
             lobby.clear();
             const std::uint8_t k = r.get<std::uint8_t>();
             for (int i = 0; i < k && !r.bad(); ++i) {

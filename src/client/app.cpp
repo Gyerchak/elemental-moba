@@ -365,8 +365,10 @@ int App::run() {
             if (next > now) SDL_DelayPrecise(std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
             else if (now - next > std::chrono::milliseconds(100)) next = now;
         }
-        if (const auto w3 = clock::now(); w3 - w0 > std::chrono::milliseconds(200)) {
-            auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        const auto w3 = clock::now();
+        frame_parts_ms_ = {ms(w1 - w0), ms(w2 - w1), ms(w3 - w2)};  // [U-636]
+        if (w3 - w0 > std::chrono::milliseconds(200)) {
             std::error_code ec;
             std::filesystem::create_directories("logs", ec);
             if (std::ofstream lg("logs/slow_frames.txt", std::ios::app); lg)

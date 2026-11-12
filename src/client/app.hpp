@@ -94,6 +94,18 @@ private:
     void champ_select();
     void apply_champion_defaults(int champ);  // [U-178] last setup / Q / F / G of that champion
     void send_pick();
+    void pick_champion(int champ);
+    // [U-636] (a test, EM_PICK_CYCLE): quick pick changes in champion select, the time of every frame
+    void pick_cycle_test();
+    struct PickFrame {
+        double net, draw, present;
+        std::string doing;
+    };
+    std::vector<PickFrame> pick_frames_;
+    std::string pick_doing_;
+    int pick_cycle_n_ = 0, pick_cycle_next_ = -1, pick_sends_ = 0;
+    double pick_cycle_end_ = -1;
+    std::array<double, 3> frame_parts_ms_{};  // [U-636] the last frame: network, drawing, present (ms)
     // returns the height used; rows wrap inside `w` (no button ever goes past x + w) [U-250]
     float draw_loadout_editor(float x, float y, Loadout& lo, bool editable, float w = 760);
     float pick_scroll_ = 0;
