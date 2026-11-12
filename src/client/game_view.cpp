@@ -1818,13 +1818,13 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         const char* how = src_x_ >= 0                     ? "source picked - left click: where it goes  right click: cancel"
                           : pd && source_first(*pd)        ? "left click: cast (on water / a rock: pick the source first)  right click: cancel"
                                                            : "left click: cast  right click: cancel";
-        text(r_, ui.mx + 14, ui.my + 14, how, {255, 255, 255});
+        text(r_, ui.mx + 14, ui.my + 14, tr(how), {255, 255, 255});  // [U-592] (these three hints were never translated)
     }
-    if (champs_only()) text(r_, ui.mx + 14, ui.my + 26, "CHAMPIONS ONLY", {255, 120, 120});
+    if (champs_only()) text(r_, ui.mx + 14, ui.my + 26, tr("CHAMPIONS ONLY"), {255, 120, 120});
     draw_portraits(net, ui);
     draw_tooltip(net, ui);
     draw_loadout_side(net, ui);  // [U-586]
-    if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click", {255, 200, 200});
+    if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, tr(attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click"), {255, 200, 200});
     if (last_frame_ - hint_t_ < 2.5) {
         const float hs = W < 1400 ? 1.5f : 2.f;  // [U-389] never under the minimap / chat
         const std::string hint_fit = fit_text(hint_, W - 460, hs);

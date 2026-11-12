@@ -953,6 +953,9 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
         const float ally_top = selected_ ? std::max(76.f, info_bottom_ + 10) : 76.f;
         const bool left = net.spectator ? r->second.team == 0 : ally;  // [U-584] watching: Fire always on the left
         const float x = left ? 8 : W - sz - 74, y = left ? ally_top + float(na++) * 60 : right_top + float(ne++) * right_step;
+        // [U-592] none over the shop window (at 1280 x 720 it covers the left column; the portraits were drawn on its filters)
+        const float shop_w = std::min(W - 80, 1100.f), shop_h = std::min(view_.sh - 260, 620.f);
+        if (show_shop_ && x + sz + 72 > shop_x_ && x < shop_x_ + shop_w && y + sz + 8 > shop_y_ - 24 && y < shop_y_ + shop_h) continue;
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
             if (d.u.id == s.id) du = &d;

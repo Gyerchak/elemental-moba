@@ -304,7 +304,11 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", tr("Killed by"), killer_name, total, tr("damage in"), span_s,
                                          stat_icon(StatKey::Attack), phys, tr("physical"), stat_icon(StatKey::ElementalPower), total - phys, tr("elemental"),
                                          stat_icon(StatIcon::DamageOverTime), dot, tr("over time"));
-    text(r_, (W - text_w(line, 1.5f)) / 2, H * 0.3f - 18, line, {255, 220, 200}, 1.5f);
+    // [U-592] only between the portrait columns (126 px each side): at 1280 x 720 "Killed by" and the end ran under them
+    const float room = W - 2 * 130;
+    const float ls = text_w(line, 1.5f) > room ? 1.f : 1.5f;
+    const std::string line_fit = fit_text(line, room, ls);
+    text(r_, (W - text_w(line_fit, ls)) / 2, H * 0.3f - 18, line_fit, {255, 220, 200}, ls);
     if (button(r_, ui, W / 2 - 90, H * 0.3f + 2, 180, 22, show_recap_ ? tr("Hide death recap") : tr("Death recap ▸"), show_recap_)) show_recap_ = !show_recap_;
     if (!show_recap_) return;
 
