@@ -130,6 +130,7 @@ bool Settings::load(const std::string& path) {
         };
         if (k == "settings_version") file_version = to_int(v, 1);
         else if (k == "name") name = v;
+        else if (k == "player_secret") player_secret = std::strtoull(v.c_str(), nullptr, 10);  // [U-592]
         else if (k == "language") language = v;
         else if (k == "voice_follows_text") voice_follows_text = b;
         else if (k == "voice_language") voice_language = v;
@@ -364,6 +365,7 @@ void Settings::save(const std::string& path) const {
     if (!out) return;
     out << "# elemental-moba settings (key=value). Delete this file to get the defaults back.\n";
     out << "settings_version=5\n# ---- player\nname=" << name << '\n';
+    if (player_secret) out << "player_secret=" << player_secret << '\n';  // [U-592] (made once, see settings.hpp)
     out << "# ---- language\nlanguage=" << language << "\nvoice_follows_text=" << voice_follows_text
         << "\nvoice_language=" << voice_language << '\n';
     out << "# ---- controls\nquick_cast_all=" << quick_cast_all << "\ncast_queue=" << cast_queue << "\ncast_walk_in=" << cast_walk_in << '\n';  // [U-580][U-581]

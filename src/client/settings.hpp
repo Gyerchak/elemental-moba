@@ -83,6 +83,9 @@ enum class WindowMode : std::uint8_t { Fullscreen, Borderless, Windowed };
 struct Settings {
     // ---- player
     std::string name = "Hubert";
+    // [U-592] who I am on servers: a random number made once on this computer and kept here (never shown). Nickname + this
+    // number = my rating and my champion when I reconnect; another computer with my nickname is a guest.
+    std::uint64_t player_secret = 0;
     std::string version = "official-0.1";  // [U-95]
     // ---- language [U-239]
     std::string language = "en";           // text

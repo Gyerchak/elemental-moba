@@ -44,7 +44,7 @@ void Ratings::save() const {
 
 Rating* Ratings::get(const std::string& name, std::uint64_t secret) {
     auto [it, fresh] = r_.try_emplace(name);
-    if (fresh) it->second.secret = secret;
+    if (fresh || (it->second.secret == 0 && secret != 0)) it->second.secret = secret;  // [U-592] a rating from before the secrets: the first real one keeps it
     return it->second.secret == secret ? &it->second : nullptr;
 }
 

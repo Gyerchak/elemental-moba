@@ -24,6 +24,16 @@ using namespace gfx;
 
 App::App(AppOptions o) : opt_(std::move(o)) {
     set_.load();  // settings.cfg next to where the game starts [U-99]
+    if (set_.player_secret == 0) {  // [U-592] made once on this computer; kept even when this run does not save other settings
+        std::random_device rd;
+        while (set_.player_secret == 0) set_.player_secret = (std::uint64_t(rd()) << 32) ^ rd();
+        if (!SDL_getenv("EM_NO_SECRET_SAVE")) {
+            const bool hold = set_.hold_saves;
+            set_.hold_saves = false;
+            set_.save();
+            set_.hold_saves = hold;
+        }
+    }
     if (!opt_.name.empty()) set_.name = opt_.name;
     // [U-508] those options really are for this run only: the exit used to save them over the player's own choice
     set_.hold_saves = opt_.autotest_s > 0 || opt_.quality >= 0 || opt_.effects >= 0 || !opt_.lang.empty();
@@ -165,7 +175,7 @@ void App::connect_to(const std::string& address_in) {
     net_.spectator = watch_next_ || opt_.spectate;  // [X-20]
     watch_next_ = false;
     if (view_) view_->replay_total_ms = 0;  // [U-584] a live match
-    net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, 0, set_.version, set_.show_other_skins);
+    net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.show_other_skins);  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
     go(Screen::ChampSelect);
