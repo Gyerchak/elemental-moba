@@ -13,6 +13,15 @@
 
 namespace em {
 
+// [U-656] (the item effects further down: lol_use_item …)
+namespace {
+[[nodiscard]] bool item_fx(const Unit& u) { return u.kind == UnitKind::Champion && u.alive && allows(Mech::ItemEffects); }
+template <class F> void each_item(const Unit& u, F&& f) {  // (slot, definition) of every carried item
+    for (std::size_t s = 0; s < u.items.size(); ++s)
+        if (u.items[s] >= 0) f(s, kItems[std::size_t(u.items[s])]);
+}
+}  // namespace
+
 // After damage landed on dst (hund = hundredths of HP lost): the source heals by its vamp, the target gets grievous wounds.
 void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical) {
     if (hund > 0 && src != &dst) lol_hit_taken(src, dst, hund, is_auto);  // [U-614] grit, a disguise, style, brittle
@@ -59,7 +68,24 @@ void World::lol_credit_cut(Unit& src, int what, std::int64_t hundredths) {
 // [U-614] then the League extras of an autoattack: a picked card, charged lightning (every 4th), a double hit (every 3rd)
 void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical) {
     if (!target.alive || u.st.has(StatusKind::Break)) return;  // ([U-614] Break: no on-hit effects)
-    const std::int64_t extra = u.stats.on_hit_dmg / 100 + std::int64_t(target.stats.health.total()) / 100 * u.stats.on_hit_max_hp / 10'000;
+    std::int64_t extra = u.stats.on_hit_dmg / 100 + std::int64_t(target.stats.health.total()) / 100 * u.stats.on_hit_max_hp / 10'000;
+    if (item_fx(u))  // [U-656] items: slow, % of the target's current health, the armed spellblade
+        each_item(u, [&](std::size_t s, const ItemDef& d) {
+            extra += std::int64_t(std::max(0, target.hp)) / 100 * d.on_hit_cur_hp / 10'000;
+            if (d.on_hit_slow > 0) apply_cc(u.stats, u.id, target, StatusKind::Slow, 2'000, d.on_hit_slow);
+            if (d.on_hit_shred > 0 && !target.is_structure()) add_timed_stat(target, StatKey::Defence, -d.on_hit_shred, true, 6'000, 6, u.id);
+            if ((d.blade_dmg || d.blade_atk || d.blade_ap) && u.blade_until > now_ms && u.item_cd_ms[s] <= now_ms) {
+                u.item_cd_ms[s] = now_ms + d.blade_cd_ms, u.blade_until = 0;
+                if (const std::int64_t b = d.blade_dmg / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.blade_atk / 10'000 + std::int64_t(u.stats.elemental_power.total()) / 100 * d.blade_ap / 10'000; b > 0) {
+                    const DmgTag keep = dmg_tag_;
+                    dmg_tag_ = {DmgFrom::Item, 0, u.items[s]};
+                    deal_damage(&u, target, std::int32_t(b), d.blade_magic ? champions()[std::size_t(u.champ)].sub : SubElement::Physical, !d.blade_magic, false);
+                    dmg_tag_ = keep;
+                }
+                if (d.blade_slow > 0 && target.alive) apply_cc(u.stats, u.id, target, StatusKind::Slow, 1'500, d.blade_slow);
+            }
+        });
+    if (!target.alive) return;
     if (extra > 0) deal_damage(&u, target, std::int32_t(extra), physical ? SubElement::Physical : champions()[std::size_t(u.champ)].sub, physical, true);  // (lifesteal counts, like LoL)
     if (u.card && u.cycle_def && allows(Mech::Cards)) lol_play_card(u, target);
     if (u.stats.chain_dmg > 0 && target.alive && ++u.chain_n >= 4) {  // a charged autoattack: lightning jumps on
@@ -154,6 +180,7 @@ void World::lol_hit_taken(Unit* src, Unit& dst, std::int32_t hund, bool is_auto)
     if (const SkillDef* p = dst.skill[std::size_t(Slot::P)]; p && p->grit_pct > 0 && dst.kind == UnitKind::Champion && allows(Mech::Grit))
         dst.grit = std::min(dst.grit + hund * p->grit_pct / 100, dst.stats.health.total() / 4);  // (gone 4 s after the last hit: lol_step)
     if (!src || src->team == dst.team) return;
+    lol_item_hit_taken(*src, dst, hund, is_auto);  // [U-656]
     if (dst.look_champ >= 0 && !dst.look_all && src->kind == UnitKind::Champion) dst.look_champ = -1, dst.look_until = 0;  // seen through
     if (const SkillDef* p = src->kind == UnitKind::Champion ? src->skill[std::size_t(Slot::P)] : nullptr; p && p->style_max > 0 && allows(Mech::Style)) {
         const std::uint8_t key = is_auto ? 9 : dmg_tag_.from == DmgFrom::Skill ? dmg_tag_.slot : 255;
@@ -201,6 +228,7 @@ void World::lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int3
     if (d.drain_pct > 0 && foe && hp_before > o.hp && allows(Mech::Drain))  // I heal a part of what it lost
         heal(*owner, std::int32_t(std::int64_t(hp_before - std::max(0, o.hp)) * d.drain_pct / 100), owner);
     if (!o.alive || !foe) return;
+    lol_item_skill_hit(*owner, o);  // [U-656]
     if (owner->stats.on_hit_skills > 0 && owner->kind == UnitKind::Champion) {  // an item lets my on-hit effects work on skills
         const std::int64_t extra = (owner->stats.on_hit_dmg / 100 + std::int64_t(o.stats.health.total()) / 100 * owner->stats.on_hit_max_hp / 10'000) *
                                    owner->stats.on_hit_skills / 10'000;
@@ -329,6 +357,7 @@ bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std
 
 // [U-614] after the skill acted: a team teleport brings my allies from where I was
 void World::lol_after_cast(Unit& u, const SkillDef& d, std::int32_t from_x, std::int32_t from_y) {
+    lol_item_cast(u);  // [U-656]
     if (d.team_radius <= 0 || !allows(Mech::Teleports)) return;
     int n = 0;
     for (Unit& o : units)
@@ -435,6 +464,10 @@ void World::lol_on_death(Unit& dead, Unit*& killer) {
     dead.look_champ = -1, dead.look_until = 0, dead.cycle_def = nullptr, dead.cycle_from = 0, dead.card = 0;
     dead.style = 0, dead.style_key = 255, dead.grit = 0, dead.bailout_until = dead.drain_until = 0, dead.eaten_by = 0;
     dead.chain_n = dead.double_n = 0;
+    dead.blade_until = dead.pot_left = 0;  // [U-656]
+    each_item(dead, [&](std::size_t s, const ItemDef& d) {
+        if (d.stack_reset) dead.item_stack[s].n = 0;
+    });
 }
 
 void World::lol_add_stack(Unit& u, const SkillDef& d) {
@@ -450,6 +483,10 @@ void World::lol_add_stack(Unit& u, const SkillDef& d) {
 
 void World::lol_stacks(Stats& s, const Unit& u) const {
     for (const auto& [k, v] : u.stacks) add_stat(s, k, v);
+    if (item_fx(u))  // [U-656] the stacks of items (each belongs to the item in its slot)
+        each_item(u, [&](std::size_t sl, const ItemDef& d) {
+            if (d.stack_key != StatKey::Count && u.item_stack[sl].item == u.items[sl]) add_stat(s, d.stack_key, u.item_stack[sl].n * d.stack_val);
+        });
     s.model_size += u.stack_size;
 }
 
@@ -461,6 +498,7 @@ void World::lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead)
         x->last_takedown_ms = now_ms;
         if (x->drain_until > now_ms) x->drain_until = 0, add_feed(std::format("{} is saved", x->name));  // a takedown saves it
         passive_proc(*x, &dead, 5);
+        lol_item_takedown(*x);  // [U-656]
     }
     if (!k || k->kind != UnitKind::Champion) return;
     passive_proc(*k, &dead, 6);
@@ -499,10 +537,131 @@ void World::lol_picked(const Effect& e, Unit& by) {
     }
 }
 
+
+// ---------------------------------------------------------------- [U-656] item effects
+// The data effects of ItemDef (items_lol.hpp): actives (ItemActive::Use), a spellblade, on-hit slow / % current health, skill slow,
+// a shield at low health, damage returned, income, stacks. Only champions, only where Mech::ItemEffects is allowed (League section).
+
+void World::lol_use_item(Unit& u, const ItemDef& d, std::size_t slot, std::int32_t tx, std::int32_t ty) {
+    const std::int64_t r2 = std::int64_t(d.use_radius) * d.use_radius;
+    const DmgTag keep = dmg_tag_;
+    dmg_tag_ = {DmgFrom::Item, 0, u.items[slot]};
+    if (d.use_blink > 0) {  // toward the cursor, as far as the item allows
+        const std::int64_t dd = isqrt(dist2(tx, ty, u.ux(), u.uy()));
+        const std::int64_t go = std::min<std::int64_t>(d.use_blink, dd);
+        if (dd > 0) {
+            u.x += std::int32_t((tx - u.ux()) * go / dd) * kSub, u.y += std::int32_t((ty - u.uy()) * go / dd) * kSub;
+            place_on_walkable(u);
+            u.path.clear();
+        }
+    }
+    const std::int32_t ms = d.use_ms > 0 ? d.use_ms : 2'500;
+    for (Unit& o : units) {
+        if (!o.alive) continue;
+        if (o.team == u.team) {  // me and the allied champions around
+            if (o.kind != UnitKind::Champion || !(&o == &u || (d.use_radius > 0 && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2))) continue;
+            if (d.use_heal > 0) {
+                if (d.use_ms > 0) o.pot_left += std::int32_t(lol_given_heal(&u, o, d.use_heal)), o.pot_until = now_ms + d.use_ms;  // spread over use_ms (lol_items_step)
+                else heal(o, d.use_heal, &u);
+            }
+            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id);
+            if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id);
+            if (d.use_cleanse) dota_dispel(o, true, true);
+            if (d.use_key != StatKey::Count) add_timed_stat(o, d.use_key, d.use_val, false, ms, 1, u.id);
+        } else if (d.use_radius > 0 && targetable(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2) {  // the enemies around
+            if (const std::int64_t pts = d.use_damage / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.use_dmg_atk / 10'000; pts > 0)
+                deal_damage(&u, o, std::int32_t(pts), SubElement::Physical, true, false);
+            if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow);
+        }
+    }
+    dmg_tag_ = keep;
+    recompute_stats(u);  // (a timed stat)
+}
+
+// every tick: a potion's heal, a shield at low health, income, stacks that grow with time
+void World::lol_items_step(Unit& u) {
+    if (!item_fx(u)) return;
+    if (u.pot_left > 0) {
+        const std::int64_t dt = 1'000 / std::max<std::int64_t>(1, cfg.tick_hz), left = std::max<std::int64_t>(dt, u.pot_until - now_ms);
+        const std::int32_t part = std::int32_t(std::min<std::int64_t>(u.pot_left, std::int64_t(u.pot_left) * dt / left));
+        u.pot_left -= part;
+        if (part > 0) heal(u, part);  // (the giver's power is already in it)
+    }
+    bool stacked = false;
+    each_item(u, [&](std::size_t s, const ItemDef& d) {
+        Unit::ItemStack& st = u.item_stack[s];
+        if (st.item != u.items[s]) st = {u.items[s], 0, now_ms + d.stack_every_ms};  // a new item in the slot: its own stacks
+        if (d.stack_every_ms > 0 && st.n < d.stack_max && now_ms >= st.next_ms) ++st.n, st.next_ms = now_ms + d.stack_every_ms, stacked = true;
+        if (d.low_hp_pct > 0 && u.item_cd_ms[s] <= now_ms && hp_pct100(u) < d.low_hp_pct * 100) {
+            u.item_cd_ms[s] = now_ms + d.low_hp_cd_ms;
+            const std::int64_t sh = d.low_hp_shield + std::int64_t(u.stats.health.total()) * d.low_hp_shield_pct / 10'000;
+            u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::int32_t(sh)), u.id);
+        }
+        if (d.income > 0 && now_ms >= u.income_next_ms) u.gold += d.income, u.stat_gold += d.income;
+    });
+    if (now_ms >= u.income_next_ms) u.income_next_ms = now_ms + 10'000;
+    if (now_ms >= u.aura_next_ms) {  // a burning aura: every half second
+        u.aura_next_ms = now_ms + 500;
+        std::int32_t dps = 0;
+        each_item(u, [&](std::size_t, const ItemDef& d) { dps += d.aura_dps; });
+        if (dps >= 200) {
+            const DmgTag keep = dmg_tag_;
+            dmg_tag_ = {DmgFrom::Passive};
+            for (Unit& o : units)
+                if (o.alive && o.team != u.team && targetable(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 450LL * 450)
+                    deal_damage(&u, o, dps / 200, champions()[std::size_t(u.champ)].sub, false, false);
+            dmg_tag_ = keep;
+        }
+    }
+    if (stacked) recompute_stats(u);
+}
+
+// a champion takedown: my items with takedown stacks grow
+void World::lol_item_takedown(Unit& k) {
+    if (!item_fx(k)) return;
+    bool any = false;
+    each_item(k, [&](std::size_t s, const ItemDef& d) {
+        if (d.stack_takedown <= 0) return;
+        if (k.item_stack[s].item != k.items[s]) k.item_stack[s] = {k.items[s], 0, now_ms + d.stack_every_ms};  // (a new item in the slot)
+        k.item_stack[s].n = std::min(d.stack_max, k.item_stack[s].n + d.stack_takedown), any = true;
+    });
+    if (any) recompute_stats(k);
+}
+
+// an autoattack of an enemy hit me: the damage returned (and grievous wounds on it)
+void World::lol_item_hit_taken(Unit& src, Unit& dst, std::int32_t hund, bool is_auto) {
+    if (!is_auto || !item_fx(dst) || src.team == dst.team || !src.alive) return;
+    each_item(dst, [&](std::size_t s, const ItemDef& d) {
+        if (d.reflect_pct <= 0 || !src.alive) return;
+        const DmgTag keep = dmg_tag_;
+        dmg_tag_ = {DmgFrom::Item, 0, dst.items[s]};
+        if (const std::int64_t pts = std::int64_t(hund) / 100 * d.reflect_pct / 10'000; pts > 0) deal_damage(&dst, src, std::int32_t(pts), SubElement::Physical, true, false);
+        dmg_tag_ = keep;
+        if (d.reflect_grievous > 0 && src.alive && !src.is_structure()) src.st.add(StatusKind::Grievous, now_ms + 3'000, std::int16_t(d.reflect_grievous / 100), dst.id);
+    });
+}
+
+// my skill hit an enemy: my items slow it
+void World::lol_item_skill_hit(Unit& owner, Unit& o) {
+    if (!item_fx(owner) || !o.alive) return;
+    std::int32_t slow = 0;
+    each_item(owner, [&](std::size_t, const ItemDef& d) { slow = std::max(slow, d.skill_slow); });
+    if (slow > 0) apply_cc(owner.stats, owner.id, o, StatusKind::Slow, 1'500, slow);
+}
+
+// a skill was cast: the next autoattack within 10 s is armed (a blade item that is ready)
+void World::lol_item_cast(Unit& u) {
+    if (!item_fx(u)) return;
+    each_item(u, [&](std::size_t s, const ItemDef& d) {
+        if ((d.blade_dmg || d.blade_atk || d.blade_ap) && u.item_cd_ms[s] <= now_ms) u.blade_until = now_ms + 10'000;
+    });
+}
+
 // ---------------------------------------------------------------- every tick
 void World::lol_step() {
     for (Unit& u : units) {
         if (!u.alive) continue;
+        lol_items_step(u);  // [U-656]
         for (std::size_t sl = 0; sl < u.lent.size(); ++sl) {
             if (u.lent[sl].next && !(u.casting && u.cast.slot == sl)) lol_lend_now(u, sl);
             if (u.lent[sl].on && u.lent[sl].until <= now_ms && !(u.casting && u.cast.slot == sl)) lol_give_back(u, sl);

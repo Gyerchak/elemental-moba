@@ -16,7 +16,8 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // [U-614] worker dota: spell immunity (Dota), wards (Dota / Smite), relics (Smite): a cleanse
                                        // with a short crowd-control immunity, a sprint, a reveal of invisible enemies around
                                        SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal,
-                                       Stasis };  // [U-589] League section
+                                       Stasis,  // [U-589] League section
+                                       Use };   // [U-656] League section: a heal / shield / haste / cleanse / blink / blast with data (ItemDef use_*)
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -32,7 +33,9 @@ using Bag = std::array<std::int16_t, kItemSlots>;
 inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
 // [U-614] the game_rules Mech (index) of some items (checked against the Mech enum in economy.cpp)
 inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35,
-                              kItemMechStasis = 39;  // [U-589] League section
+                              kItemMechStasis = 39,  // [U-589] League section
+                              kItemMechEffects = 57,  // [U-656] Mech::ItemEffects (checked in economy.cpp)
+                              kItemSecLeague = 2;     // [U-656] kSecLeague of game_rules.hpp (checked in economy.cpp)
 
 struct ItemDef {
     std::string_view name;
@@ -84,6 +87,30 @@ struct ItemDef {
     // never sold, only forged
     std::string_view upgrade{};
     bool masterwork = false;
+    // [U-656] items-lol: our versions of the League of Legends shop items (items_lol.hpp). `section`: sold only where one of these
+    // sections (kSec* bits of game_rules.hpp) is on, 0 = everywhere; `replaced_in`: not sold where one is on (a core version whose
+    // section version takes over); `info`: one line of effect text. The effects work in the League section (mechanics/lol.cpp, Mech::ItemEffects).
+    std::uint8_t section = 0, replaced_in = 0;
+    std::string_view info{};
+    // active (ItemActive::Use), on me and on allied champions within use_radius (enemies there: slow, damage): heal and shield in
+    // hundredths (a potion's heal is spread over use_ms), haste = % move speed, use_blink = units toward the cursor,
+    // use_dmg_atk = damage as % of my attack, use_key / use_val = a timed stat for use_ms (elixirs)
+    std::int32_t use_heal = 0, use_shield = 0, use_haste = 0, use_ms = 0, use_radius = 0, use_slow = 0, use_damage = 0, use_dmg_atk = 0, use_blink = 0;
+    bool use_cleanse = false;
+    StatKey use_key = StatKey::Count;
+    std::int32_t use_val = 0;
+    // passives: a skill arms the next autoattack (blade_*: flat + % of attack + % of elemental power, own cooldown, magic or physical,
+    // slow %); on-hit slow % / % of the target's CURRENT health; skills slow %; a shield when health drops under low_hp_pct %
+    // (flat + % of max health); damage returned to attackers % (+ grievous %); gold per 10 s; stacks (a stat per champion takedown /
+    // per stack_every_ms, up to stack_max, lost on death with stack_reset)
+    std::int32_t blade_dmg = 0, blade_atk = 0, blade_ap = 0, blade_cd_ms = 1'500, blade_slow = 0;
+    bool blade_magic = false;
+    std::int32_t on_hit_slow = 0, on_hit_cur_hp = 0, skill_slow = 0, on_hit_shred = 0;  // on_hit_shred: its defence −this % per hit (100 = 1 %), 6 stacks, 6 s
+    std::int32_t low_hp_pct = 0, low_hp_shield = 0, low_hp_shield_pct = 0, low_hp_cd_ms = 60'000;
+    std::int32_t reflect_pct = 0, reflect_grievous = 0, income = 0, aura_dps = 0;  // aura_dps: damage per second (hundredths) to enemies within 450
+    StatKey stack_key = StatKey::Count;
+    std::int32_t stack_val = 0, stack_max = 0, stack_takedown = 0, stack_every_ms = 0;
+    bool stack_reset = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -250,12 +277,23 @@ inline constexpr std::array kBuiltinItems = {
             .more = {{{StatKey::PhysicalVamp, 800}, {StatKey::MagicVamp, 800}, {StatKey::TrueVamp, 1'500}}}, .mod = "lol"},
 };
 
+}  // namespace em
+#include "core/items_lol.hpp"  // [U-656] kItemsLol: needs ItemDef, and item_store() below needs kItemsLol
+namespace em {
+
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {
-    static std::vector<ItemDef> v(kBuiltinItems.begin(), kBuiltinItems.end());
+    static std::vector<ItemDef> v = [] {
+        std::vector<ItemDef> a(kBuiltinItems.begin(), kBuiltinItems.end());
+        a.insert(a.end(), kItemsLol.begin(), kItemsLol.end());  // [U-656] fixed order: builtin, League, Dota, Smite (the other item workers add their lines)
+        return a;
+    }();
     return v;
 }
-inline void restore_items() { item_store().assign(kBuiltinItems.begin(), kBuiltinItems.end()); }
+inline void restore_items() {
+    item_store().assign(kBuiltinItems.begin(), kBuiltinItems.end());
+    item_store().insert(item_store().end(), kItemsLol.begin(), kItemsLol.end());  // [U-656]
+}
 struct ItemTable {
     const ItemDef& operator[](std::size_t i) const { return item_store()[i]; }
     [[nodiscard]] std::size_t size() const { return item_store().size(); }

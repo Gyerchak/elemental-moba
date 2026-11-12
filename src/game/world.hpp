@@ -494,6 +494,12 @@ struct Unit {
     std::uint8_t chain_n = 0, double_n = 0;    // autoattacks toward the next charged one / the next double hit
     std::array<std::int64_t, 2> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal)
     std::int64_t seek_next_ms = 0;
+    // [U-656] item effects (lol.cpp): the autoattack armed by a skill until then; a potion's heal still to come; the next income
+    // tick; the stacks of the item in each slot (which item they belong to, how many, when the next one comes)
+    std::int64_t blade_until = 0, pot_until = 0, income_next_ms = 0, aura_next_ms = 0;
+    std::int32_t pot_left = 0;
+    struct ItemStack { std::int16_t item = -1; std::int32_t n = 0; std::int64_t next_ms = 0; };
+    std::array<ItemStack, kItemSlots> item_stack{};
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1081,6 +1087,12 @@ public:
     void lol_on_death(Unit& dead, Unit*& killer);            // on_kill: what the League mechanics end; the berserk kill's credit
     void lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead);
     void lol_step();                                         // every tick
+    void lol_use_item(Unit& u, const ItemDef& d, std::size_t slot, std::int32_t tx, std::int32_t ty);  // [U-656] ItemActive::Use
+    void lol_items_step(Unit& u);                            // [U-656] potion heal, low-health shields, income, stacks over time
+    void lol_item_takedown(Unit& k);                         // [U-656] item stacks per champion takedown
+    void lol_item_hit_taken(Unit& src, Unit& dst, std::int32_t hund, bool is_auto);  // [U-656] damage returned to attackers
+    void lol_item_skill_hit(Unit& owner, Unit& o);           // [U-656] skills slow
+    void lol_item_cast(Unit& u);                             // [U-656] a skill arms the next autoattack (blade)
     void lol_stacks(Stats& s, const Unit& u) const;          // recompute_stats: permanent stacks
     [[nodiscard]] bool lol_forge_here(const Unit& u) const;  // buying out of the shop (forge_anywhere)
     void lol_picked(const Effect& e, Unit& by);              // my thing on the ground picked up

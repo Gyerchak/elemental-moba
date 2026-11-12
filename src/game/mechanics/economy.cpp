@@ -80,7 +80,7 @@ void World::level_up(Unit& u, Slot s) {
 
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
-              kItemMechStasis == std::uint8_t(Mech::Stasis));  // [U-614]
+              kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) && kItemSecLeague == kSecLeague);  // [U-614][U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.masterwork && !allows(Mech::Forging)) return false;  // [U-614] only forged (stasis items: ItemDef::mech)
@@ -103,6 +103,15 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
+    if (d.section || d.replaced_in) {  // [U-656] a League version is sold only where its section is on; the core version goes where that section takes over
+        const Allowed& al = allowed();
+        auto on = [&](std::uint8_t bits) {
+            for (std::size_t i = 0; i < al.section.size(); ++i)
+                if (((bits >> i) & 1) && al.section[i]) return true;
+            return false;
+        };
+        if ((d.section && !on(d.section)) || (d.replaced_in && on(d.replaced_in))) return false;
+    }
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     features &= allowed_features();     // [U-591]
@@ -255,6 +264,11 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             if (!allows(Mech::Stasis)) return;
             apply_cc(u.stats, u.id, u, StatusKind::Stasis, 2'500, 0);
             ++u.item_impact[std::size_t(slot)];  // [U-209] times used
+            break;
+        case ItemActive::Use:  // [U-656] League section: heal / shield / haste / cleanse / blink / blast with data
+            if (!allows(Mech::ItemEffects)) return;
+            lol_use_item(u, d, std::size_t(slot), target_x, target_y);
+            ++u.item_impact[std::size_t(slot)];
             break;
         case ItemActive::None: return;
     }
