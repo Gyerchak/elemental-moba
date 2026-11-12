@@ -38,8 +38,18 @@ void App::options(bool in_game) {
     const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects", "Camera", "Voice"};
     const float tab_x = std::max(8.f, float(w) / 2 - 470);
     for (int p = 0; p < 10; ++p)
-        if (button(ren_, ui_, tab_x + float(p) * 94, y, 90, 28, fit_text(tr(pages[p]), 84), options_page_ == p)) options_page_ = p, bind_wait_ = -1;
+        if (button(ren_, ui_, tab_x + float(p) * 94, y, 90, 28, fit_text(tr(pages[p]), 84), options_page_ == p)) options_page_ = p, bind_wait_ = -1, options_scroll_ = 0;
     y += 40;
+    // [U-592] a page taller than the window scrolls (wheel) inside its place above the bottom buttons; it ran under them and off the
+    // screen at 1280 × 720 (Game, Controls, Camera with the face on). Rows scrolled out of view take no clicks.
+    const float top = y - 4, bot = float(h) - (in_game ? 80 : 56) - 8;
+    const bool over = hover(ui_, 0, top, float(w), bot - top);
+    if (over) options_scroll_ -= ui_.wheel * 40;
+    const bool saved_click = ui_.clicked;
+    if (!over) ui_.clicked = false;
+    const SDL_Rect clip{0, int(top), w, int(bot - top)};
+    SDL_SetRenderClipRect(ren_, &clip);
+    y -= options_scroll_;
     bool changed = false, window_changed = false;
     auto toggle = [&](std::string_view label, bool& v) {
         if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), v)) v = !v, changed = true;
@@ -376,6 +386,17 @@ void App::options(bool in_game) {
             break;
         }
         default: break;
+    }
+    {  // [U-592] how far the page can scroll; a bar when it does
+        const float content = y + options_scroll_ - top;
+        options_scroll_ = std::clamp(options_scroll_, 0.f, std::max(0.f, content - (bot - top)));
+        SDL_SetRenderClipRect(ren_, nullptr);
+        if (content > bot - top) {
+            const float bx = x + 652, vis = (bot - top) / content;
+            fill_rect(ren_, bx, top, 4, bot - top, {40, 40, 55, 255});
+            fill_rect(ren_, bx, top + (bot - top) * (options_scroll_ / content), 4, (bot - top) * vis, {200, 180, 120, 255});
+        }
+        ui_.clicked = saved_click;
     }
     {  // [U-571] the defaults again: this page, or everything (a second click confirms everything)
         const float by = float(h) - (in_game ? 80 : 56);  // [U-610] in the game menu: inside its panel
