@@ -102,7 +102,8 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
 }
 
 void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
-    const float mx = mine ? mine->x : view_.cx, my = mine ? mine->y : view_.cy;
+    const bool look = SDL_getenv("EM_CAM") != nullptr;  // (EM_CAM: the turning camera looks at that place too, without a person)
+    const float mx = mine && !look ? mine->x : view_.cx, my = mine && !look ? mine->y : view_.cy;
     if (!cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = net.my_team == 1 ? kPi / 2 : -kPi / 2;  // towards the other base
     Cam3D& c = cam3d_;
     c.on = true;
@@ -174,6 +175,17 @@ void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, 
                 SDL_RenderGeometry(r_, nullptr, v, f.n, idx, f.n == 4 ? 6 : 3);
             }
             if (front_seen) front();
+        } else if (u.kind == kUprightSwampTree || u.kind >= kUprightVolcano) {  // [U-638]
+            if (u.kind >= kUprightVolcano) {
+                const auto& vs = map_places(PlaceKind::Volcano);
+                if (std::size_t(u.kind - kUprightVolcano) < vs.size()) draw_volcano(vs[std::size_t(u.kind - kUprightVolcano)]);
+                continue;
+            }
+            if (!cam3d_.project(u.x + 16, u.y + 16, 400).ok) continue;  // (a tree reaching behind the eye: not drawn, like the grass)
+            swamp_tree(int(u.x) / kCellUnits, int(u.y) / kCellUnits, p.s, [&](float dx, float dy, float h) {
+                const WorldPt q = cam3d_.project(u.x + 16 + dx, u.y + 16 + dy, h);
+                return SDL_FPoint{q.x, q.y};
+            });
         } else if (u.kind == 0 && tree) Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, {255, 255, 255, 255}, false);
         else if (u.kind == 1) {  // [U-634] long grass, the same blades as in the classic view
             bool behind = false;  // a blade behind the eye (first person): the tuft is not drawn
@@ -272,14 +284,22 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     for (int y = std::max(0, ccy - rc); y <= std::min(kGridSize - 1, ccy + rc); ++y)
         for (int x = std::max(0, ccx - rc); x <= std::min(kGridSize - 1, ccx + rc); ++x) {
             const Cell cell = net.seen.at(x, y);
-            const bool tr = cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0, bu = cell.bush() == Bush::Alive;  // [U-634] grass on every bush cell
+            const bool swamp_tree = cell.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y);  // [U-638] its own gnarled tree, once per 2 × 2
+            if (swamp_tree && !swamp_tree_at(net, x, y)) continue;
+            const bool tr = cell.tree() == Tree::Alive && (swamp_tree || (x * 7 + y * 13) % 3 == 0), bu = cell.bush() == Bush::Alive;  // [U-634] grass on every bush cell
             if (!tr && !bu) continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);
             const float half = 75.f * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
             if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
-            uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f});
+            uprights_.push_back({p.s, swamp_tree ? kUprightSwampTree : tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f});
         }
+    for (std::size_t i = 0; i < map_places(PlaceKind::Volcano).size(); ++i) {  // [U-638] the volcanoes: a mountain stands among the rest
+        const MapPlace& vp = map_places(PlaceKind::Volcano)[i];
+        const CellPt vc = vp.mirror ? mirror(vp.at) : vp.at;
+        const float wx = float(vc.first * kCellUnits + 16), wy = float(vc.second * kCellUnits + 16);
+        if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, kUprightVolcano + int(i), wx, wy, 1.f});
+    }
     for (int team = 0; team < 2; ++team) {  // [U-617] the shops
         const auto [sx, sy] = shop_point(Team(team));
         if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, kUprightShop + team, float(sx), float(sy), 1.f});
@@ -323,6 +343,10 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
                 draw_sky_bolt(f, now_s);
+                continue;
+            }
+            if (k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) {  // [U-638] an eruption's rock in the air
+                draw_lava_rock(f);
                 continue;
             }
             if (set_.fx_skills >= 4 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Heal) draw_real(f, col, now_s);

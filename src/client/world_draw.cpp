@@ -13,6 +13,7 @@
 #include "client/locale.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/mechanics/element_rules.hpp"
 
 namespace em {
 
@@ -197,6 +198,10 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
                 if (p.second == y)
                     if (const SpriteSheet* sh = sprites_.get(std::string(model)))
                         Sprites::draw(r_, *sh, "idle", 0, 1, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);  // [U-631] 3/4 view, like the buildings
+        for (const MapPlace& p : map_places(PlaceKind::Volcano)) {  // [U-638] a volcano, in the row of its middle (the nearest row drawn)
+            const int cy = (p.mirror ? mirror(p.at) : p.at).second, r = p.radius;
+            if (cy + r >= terr_y0_ && cy - r <= terr_y1_ && std::clamp(cy, terr_y0_, terr_y1_) == y) draw_volcano(p);
+        }
         for (int team = 0; team < 2; ++team) {  // [U-617] the shops, in their row
             const auto [sx, sy] = shop_point(Team(team));
             if (sy / kCellUnits != y) continue;
@@ -248,7 +253,10 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
             const Cell c = net.seen.at(x, y);
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const float sx = view_.sx(wx), gy = view_.sy(wy);
-            if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
+            if (trees && c.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y)) {  // [U-638] a gnarled swamp tree over its 2 × 2 cells
+                if (swamp_tree_at(net, x, y))
+                    swamp_tree(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + 16 + dx), view_.sy_h(wy + 16 + dy, h)}; });
+            } else if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
                 if (tree) {  // [U-258] Blender model; size varies a little per cell
                     const float sz = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
                     Sprites::draw(r_, *tree, "idle", 0, 0, sx, gy, z * sz, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
@@ -261,7 +269,7 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
                 grass_tuft(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + dx), view_.sy_h(wy + dy, h)}; });
             } else if (c.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) {
                 // [U-443] part of a wall segment: drawn as one rotated block (draw_segment), not cell by cell
-            } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1) {
+            } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1 && c.wall() == Wall::Stone) {  // ([U-638] not a volcano's mountain: draw_volcano)
                 // [U-443][U-346] a natural map rock: a rounded boulder of a few lumps (size / shade vary per cell),
                 // so outcrops read as natural rock, not as square blocks
                 const std::uint32_t hsh = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
@@ -306,19 +314,22 @@ void GameView::grass_tuft(int x, int y, float px, const std::function<SDL_FPoint
     const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
     const float t = float(SDL_GetTicks() % 100'000) / 1000.f;
     const float wind = std::sin(t * 1.3f + float(x) * 0.35f + float(y) * 0.2f) * 4.f;  // neighbouring cells sway together, like a gust
+    // [U-638] in a swamp the brush is reeds: about twice as tall (for the ×3 champions), darker, thinner, with brown cattail heads
+    const bool reed = place_at(PlaceKind::Swamp, x, y) != nullptr;
     if (n == 0) {  // a dot of colour is enough this far out
         const SDL_FPoint p = at(0, 0, 14);
-        fill_ellipse(r_, p.x, p.y, 16 * px, 9 * px, {150, 172, 66, 230}, 8);
+        fill_ellipse(r_, p.x, p.y, 16 * px, 9 * px, reed ? Rgba{104, 118, 58, 230} : Rgba{150, 172, 66, 230}, 8);
         return;
     }
     const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
     for (int i = 0; i < n; ++i) {
         const float dy = -14.f + 28.f * (float(i) + rnd()) / float(n);  // back rows first
-        const float dx = (rnd() - 0.5f) * 34.f, hgt = 38.f + rnd() * 26.f, w = 2.6f + rnd() * 1.8f;
+        const float dx = (rnd() - 0.5f) * 34.f, hgt = (reed ? 95.f : 38.f) + rnd() * (reed ? 60.f : 26.f), w = (reed ? 1.9f : 2.6f) + rnd() * 1.8f;
         const float lean = (rnd() - 0.5f) * 12.f + wind * (0.7f + 0.6f * rnd());
         const float shade = 0.82f + 0.3f * rnd();
         const auto sh = [&](Rgba c) { return Rgba{std::uint8_t(std::min(255.f, float(c.r) * shade)), std::uint8_t(std::min(255.f, float(c.g) * shade)), std::uint8_t(std::min(255.f, float(c.b) * shade)), c.a}; };
-        const SDL_FColor base = col(sh({104, 128, 42, 255})), mid = col(sh({160, 180, 66, 255})), tip = col(sh({214, 220, 120, 255}));
+        const SDL_FColor base = col(sh(reed ? Rgba{70, 86, 38, 255} : Rgba{104, 128, 42, 255})), mid = col(sh(reed ? Rgba{108, 126, 56, 255} : Rgba{160, 180, 66, 255}));
+        const SDL_FColor tip = col(sh(reed ? Rgba{164, 162, 94, 255} : Rgba{214, 220, 120, 255}));
         const int k = int(grass_v_.size());
         grass_v_.push_back({at(dx - w, dy, 0), base, {}});
         grass_v_.push_back({at(dx + w, dy, 0), base, {}});
@@ -326,6 +337,16 @@ void GameView::grass_tuft(int x, int y, float px, const std::function<SDL_FPoint
         grass_v_.push_back({at(dx - w * 0.6f + lean * 0.35f, dy, hgt * 0.55f), mid, {}});
         grass_v_.push_back({at(dx + lean, dy, hgt), tip, {}});
         grass_i_.insert(grass_i_.end(), {k, k + 1, k + 2, k, k + 2, k + 3, k + 3, k + 2, k + 4});
+        if (reed && i % 3 == 0) {  // a cattail: a brown head a little below the tip
+            const SDL_FColor head = col(sh({104, 66, 36, 255}));
+            const float hx = dx + lean * 0.8f, hw = w * 1.7f;
+            const int j = int(grass_v_.size());
+            grass_v_.push_back({at(hx - hw, dy, hgt * 0.72f), head, {}});
+            grass_v_.push_back({at(hx + hw, dy, hgt * 0.72f), head, {}});
+            grass_v_.push_back({at(hx + hw, dy, hgt * 0.88f), head, {}});
+            grass_v_.push_back({at(hx - hw, dy, hgt * 0.88f), head, {}});
+            grass_i_.insert(grass_i_.end(), {j, j + 1, j + 2, j, j + 2, j + 3});
+        }
     }
 }
 
@@ -334,6 +355,74 @@ void GameView::flush_grass() {
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
     SDL_RenderGeometry(r_, nullptr, grass_v_.data(), int(grass_v_.size()), grass_i_.data(), int(grass_i_.size()));
     grass_v_.clear(), grass_i_.clear();
+}
+
+bool GameView::swamp_tree_at(const NetClient& net, int x, int y) const {
+    return net.seen.at(x, y).tree() == Tree::Alive && (x == 0 || net.seen.at(x - 1, y).tree() != Tree::Alive) &&
+           (y == 0 || net.seen.at(x, y - 1).tree() != Tree::Alive);
+}
+
+// [U-638] a gnarled swamp tree: spreading roots, a crooked leaning trunk, a few bent limbs with dark leaf clumps, grey-green
+// moss hanging down. Trunk and limbs are bands as wide on the screen from every side (like the reeds' blades), the clumps are
+// round on the screen, so the same tree stands under the turning camera. About 1.7 × a (×3) champion's height.
+void GameView::swamp_tree(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at) {
+    std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
+    const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
+    const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
+    const float t = float(SDL_GetTicks() % 100'000) / 1000.f, sway = std::sin(t * 0.9f + float(x) * 0.3f) * 3.f;
+    struct P3 { float x, y, h; };
+    auto band = [&](P3 a, P3 b, float wa, float wb, Rgba ca, Rgba cb) {  // a limb from a to b, wa / wb wide (world units)
+        const SDL_FPoint p = at(a.x, a.y, a.h), q = at(b.x, b.y, b.h);
+        const float dx = q.x - p.x, dy = q.y - p.y, l = std::max(0.01f, std::hypot(dx, dy)), nx = -dy / l, ny = dx / l;
+        const float sa = wa * px / 2, sb = wb * px / 2;
+        const int k = int(grass_v_.size());
+        grass_v_.push_back({{p.x + nx * sa, p.y + ny * sa}, col(ca), {}});
+        grass_v_.push_back({{p.x - nx * sa, p.y - ny * sa}, col(ca), {}});
+        grass_v_.push_back({{q.x - nx * sb, q.y - ny * sb}, col(cb), {}});
+        grass_v_.push_back({{q.x + nx * sb, q.y + ny * sb}, col(cb), {}});
+        grass_i_.insert(grass_i_.end(), {k, k + 1, k + 2, k, k + 2, k + 3});
+    };
+    auto clump = [&](P3 c, float r, Rgba in, Rgba out) {  // round on the screen, ragged; a lit part up-left (the light of the rocks)
+        const SDL_FPoint m0 = at(c.x, c.y, c.h);
+        for (int layer = 0; layer < 2; ++layer) {
+            const float rr = r * px * (layer ? 0.55f : 1.f);
+            const SDL_FPoint m{m0.x - (layer ? rr * 0.45f : 0.f), m0.y - (layer ? rr * 0.45f : 0.f)};
+            const int k = int(grass_v_.size());
+            grass_v_.push_back({m, col(layer ? mixc(in, {190, 200, 120, 255}, 25) : in), {}});
+            for (int i = 0; i < 10; ++i) {
+                const float a = float(i) / 10 * 6.2831853f, wob = 0.7f + 0.45f * rnd();
+                grass_v_.push_back({{m.x + std::cos(a) * rr * wob, m.y + std::sin(a) * rr * wob * 0.8f}, col(layer ? in : out), {}});
+                grass_i_.insert(grass_i_.end(), {k, k + 1 + i, k + 1 + (i + 1) % 10});
+            }
+        }
+    };
+    const float s = 1.25f + 0.25f * rnd();  // its size (for the ×3 champions)
+    const Rgba bark{58, 46, 36, 255}, bark_hi{92, 76, 56, 255}, leaf_dark{48, 66, 38, 245}, leaf{88, 106, 58, 245}, moss{150, 162, 118, 210};
+    for (int i = 0; i < 4; ++i) {  // roots: arched into the mud
+        const float a = float(i) / 4 * 6.2831853f + rnd(), l = (34.f + rnd() * 20.f) * s;
+        band({0, 0, 26 * s}, {std::cos(a) * l, std::sin(a) * l * 0.6f, 0}, 16 * s, 5 * s, bark, bark);
+    }
+    const float lean = (rnd() - 0.5f) * 50.f * s;
+    const P3 trunk[4] = {{0, 0, 0}, {lean * 0.3f, 0, 70 * s}, {lean * 0.8f - 10 * s, 0, 140 * s}, {lean + sway, 0, 200 * s}};
+    constexpr float kW[4] = {40, 30, 24, 18};
+    for (int i = 0; i < 3; ++i) band(trunk[i], trunk[i + 1], kW[i] * s, kW[i + 1] * s, i == 0 ? bark : bark_hi, bark_hi);
+    std::array<P3, 3> ends{};
+    for (int i = 0; i < 3; ++i) {  // bent limbs, each with a crook halfway
+        const P3 from = trunk[i == 0 ? 2 : 3];
+        const float a = float(i) / 3 * 6.2831853f + rnd() * 0.8f, out = (70.f + rnd() * 50.f) * s;
+        const P3 knee{from.x + std::cos(a) * out * 0.5f, from.y + std::sin(a) * out * 0.3f, from.h + (10.f + rnd() * 30.f) * s};
+        ends[std::size_t(i)] = {from.x + std::cos(a + 0.5f) * out + sway, from.y + std::sin(a + 0.5f) * out * 0.5f, knee.h + (20.f + rnd() * 30.f) * s};
+        band(from, knee, 13 * s, 9 * s, bark_hi, bark_hi);
+        band(knee, ends[std::size_t(i)], 9 * s, 4 * s, bark_hi, bark);
+    }
+    for (const P3& e : ends) clump(e, (28.f + rnd() * 14.f) * s, leaf, leaf_dark);
+    clump({trunk[3].x, trunk[3].y, trunk[3].h + 20 * s}, 38 * s, leaf, leaf_dark);
+    for (const P3& e : ends)  // moss hanging from the limbs, swaying a little
+        for (int k = 0; k < 2; ++k) {
+            const P3 top{e.x * (0.55f + 0.2f * float(k)), e.y * (0.55f + 0.2f * float(k)), e.h - 12 * s};
+            band(top, {top.x + sway * 1.5f, top.y, top.h - (50.f + rnd() * 60.f) * s}, 4 * s, 1.5f * s, moss, with_alpha(moss, 60));
+        }
+    flush_grass();
 }
 
 // ---------------------------------------------------------------- [U-290] fog fade
@@ -1083,7 +1172,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     if (!m.minor) mods.push_back(std::move(m));
                 const int cx = int(du.x) / kCellUnits, cy = int(du.y) / kCellUnits;
                 if (Grid::in_bounds(cx, cy))
-                    for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
+                    for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el, cx, cy)) mods.push_back(std::move(m));
             }
             status_modifiers(net::status_mask(u), mods);
             float mx = bx;
@@ -1528,6 +1617,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
         bolt.id = 899'000 + std::uint32_t(now_s / 0.3), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning), bolt.team = std::uint8_t(Team::Neutral);
         bolt.x = std::int32_t(view_.cx + 500), bolt.y = std::int32_t(view_.cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000, bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
         fx_draw_.push_back(bolt);
+        net::NetFx rock = bolt;  // [U-638] an eruption's rock in the air (from the nearest crater) onto its marked ring
+        rock.id = 897'000, rock.sub = std::uint8_t(SubElement::Lava), rock.armed = false, rock.life = std::uint8_t(int(now_s * 90) % 256);
+        rock.x = std::int32_t(view_.cx - 500), rock.y = std::int32_t(view_.cy + 300), rock.radius = std::int16_t(elements::kEruptionRockRadius);
+        fx_draw_.push_back(rock);
         for (int q = 0; q < 3; ++q) {  // [U-614] a barrier, a controlled ball, a thing falling onto its landing ring
             net::NetFx o{};
             o.id = 898'000 + std::uint32_t(q), o.seed = 5u + std::uint32_t(q), o.vchamp = -1, o.armed = q != 2, o.dx = 0, o.dy = 32'000;

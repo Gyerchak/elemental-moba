@@ -4978,3 +4978,27 @@ Masterforged Undying Bow=Mistrzowski Nieumierający Łuk
 Masterforged Hourglass of Ages=Mistrzowska Klepsydra Wieków
 Masterforged Phoenix Mantle=Mistrzowski Płaszcz Feniksa
 Masterforged Wardmantle=Mistrzowska Opończa Strażnika
+Rain=Deszcz
+rain: a water source ({}% of one, never used up)=deszcz: źródło wody ({}% zwykłego, nigdy się nie wyczerpuje)
+Swamp=Bagno
+mud slows walkers {}%; mud skills by mud +{}%; water to bend=błoto spowalnia idących o {}%; umiejętności błota przy błocie +{}%; woda do naginania
+lava burns {}% of max HP a second; lava skills by lava +{}%; eruptions=lawa pali {}% maks. zdrowia na sekundę; umiejętności lawy przy lawie +{}%; erupcje
+Rain: a water source in the stormy places ({}% of one)=Deszcz: źródło wody w burzowych miejscach ({}% zwykłego)
+By mud (a swamp): +{}% damage=Przy błocie (bagno): +{}% obrażeń
+By lava (a volcano): +{}% damage=Przy lawie (wulkan): +{}% obrażeń
+Mud and murky water with reeds and a few gnarled trees: slows walkers, a source of mud and water (mirrored)=Błoto i mętna woda z trzciną i kilkoma powykręcanymi drzewami: spowalnia idących, źródło błota i wody (z odbiciem)
+A mountain with a lava crater, burning lava streams and cooled black rock; it erupts now and then (mirrored)=Góra z kraterem lawy, palącymi strumieniami lawy i zastygłą czarną skałą; co jakiś czas wybucha (z odbiciem)
+Swamps used (0 = none)=Użyte bagna (0 = brak)
+Swamp size (cells)=Rozmiar bagna (pola)
+Volcanoes used (0 = none)=Użyte wulkany (0 = brak)
+Volcano size (cells)=Rozmiar wulkanu (pola)
+Eruptions=Erupcje
+Rain: a water source=Deszcz: źródło wody
+An eruption about every (s)=Erupcja mniej więcej co (s)
+How many of the placed swamps are on the map (each with its mirror); a game version can change it=Ile z postawionych bagien jest na mapie (każde ze swoim odbiciem); wersja gry może to zmienić
+The radius of every swamp=Promień każdego bagna
+How many of the placed volcanoes are on the map (each with its mirror); a game version can change it=Ile z postawionych wulkanów jest na mapie (każdy ze swoim odbiciem); wersja gry może to zmienić
+The radius of every volcano with its slopes (the mountain is the inner part)=Promień każdego wulkanu razem ze zboczami (góra to część wewnętrzna)
+Volcanoes erupt: burning rocks fall on their slopes, each place marked first=Wulkany wybuchają: płonące skały spadają na ich zbocza, każde miejsce jest najpierw zaznaczone
+Waterbenders draw water from the rain of the stormy places (a weak source)=Magowie wody czerpią wodę z deszczu w burzowych miejscach (słabe źródło)
+On average, for each volcano=Średnio, dla każdego wulkanu

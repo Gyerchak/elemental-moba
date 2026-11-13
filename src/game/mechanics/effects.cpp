@@ -499,6 +499,51 @@ void World::step_storms() {
     }
 }
 
+// [U-638] eruptions: each volcano (and its mirror) erupts now and then (the map's rules: on / off, how often on average). Burning
+// rocks fall on its slopes, one after another at random places between the mountain's foot and a little past its edge; each
+// is marked on the ground first, then it hits and burns everyone there (not the jungle's monsters). The server's numbers only.
+void World::step_eruptions() {
+    const std::vector<MapPlace>& vs = map_places(PlaceKind::Volcano);
+    if (erupt_next_.size() != vs.size()) {  // (the first tick: the rules do not change during a match)
+        const MapRules r = cur_rules();
+        erupt_every_ms_ = r.eruptions ? std::int64_t(r.eruption_every_s) * 1'000 : 0;
+        erupt_next_.assign(vs.size(), 0);
+        for (auto& t : erupt_next_) t = now_ms + erupt_every_ms_ / 2 + (erupt_every_ms_ > 0 ? std::int64_t(random() % std::uint32_t(erupt_every_ms_)) : 0);
+    }
+    if (erupt_every_ms_ <= 0) return;
+    for (std::size_t i = 0; i < vs.size(); ++i) {
+        if (now_ms < erupt_next_[i]) continue;
+        erupt_next_[i] = now_ms + erupt_every_ms_ / 2 + std::int64_t(random() % std::uint32_t(erupt_every_ms_));
+        const CellPt c = vs[i].mirror ? mirror(vs[i].at) : vs[i].at;
+        const std::int64_t cx = c.first * kCellUnits + kCellUnits / 2, cy = c.second * kCellUnits + kCellUnits / 2;
+        const std::int64_t lo = std::int64_t(vs[i].radius) * kCellUnits * 45 / 100, hi = std::int64_t(vs[i].radius) * kCellUnits * 105 / 100;
+        for (int k = 0; k < elements::kEruptionRocks; ++k) {
+            std::int64_t ox = 0, oy = hi;  // a random point of the ring (integers only: a replay erupts the same on every machine)
+            for (int tries = 0; tries < 12; ++tries) {
+                ox = std::int64_t(random() % std::uint32_t(2 * hi + 1)) - hi, oy = std::int64_t(random() % std::uint32_t(2 * hi + 1)) - hi;
+                if (ox * ox + oy * oy >= lo * lo && ox * ox + oy * oy <= hi * hi) break;
+            }
+            const std::int64_t px = cx + ox, py = cy + oy;
+            if (px < 0 || py < 0 || px >= kMapUnits || py >= kMapUnits) continue;
+            Effect e{};
+            e.team = Team::Neutral;
+            e.owner = 0;
+            e.kind = FxKind::Burst;
+            e.sub = SubElement::Lava;
+            e.flow = flow_of(e.sub);
+            e.x = std::int32_t(px) * kSub, e.y = std::int32_t(py) * kSub;
+            e.dir = dir_of(ox, oy);  // flung out of the crater
+            if (e.dir.x == 0 && e.dir.y == 0) e.dir = Dir{kOne, 0};
+            e.radius = elements::kEruptionRockRadius;
+            e.damage = std::int32_t(120 + now_ms / 60'000 * 8);  // a little stronger as the match goes on
+            e.cc = StatusKind::Burn, e.cc_ms = elements::kEruptionBurnMs, e.cc_val = elements::kEruptionBurn;
+            e.arm_ms = now_ms + elements::kEruptionWarnMs + k * elements::kEruptionGapMs;
+            e.end_ms = e.arm_ms + 450;
+            spawn_fx(e);
+        }
+    }
+}
+
 void World::step_effects() {
     step_trails();  // [U-614]
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster

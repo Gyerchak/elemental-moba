@@ -26,6 +26,7 @@
 #include "client/resources.hpp"
 #include "client/settings.hpp"
 #include "game/mechanics/vision.hpp"
+#include "map/places.hpp"
 
 namespace em {
 
@@ -74,6 +75,9 @@ private:
     // px = pixels per world unit there. The blades go into grass_v_ / grass_i_; flush_grass() draws them in one call.
     void grass_tuft(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at);
     void flush_grass();
+    // [U-638] a gnarled swamp tree over its 2 × 2 cells (x, y = the top-left one); at() from the middle of the four (into the grass batch)
+    void swamp_tree(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at);
+    [[nodiscard]] bool swamp_tree_at(const NetClient& net, int x, int y) const;  // the top-left cell of a swamp's tree
     std::vector<SDL_Vertex> grass_v_;
     std::vector<int> grass_i_;
     bool terr_on_ = false;
@@ -141,7 +145,7 @@ private:
     SDL_Rect fog_rect_{0, 0, 0, 0};
     std::vector<std::uint32_t> map_px_, fog_px_;
     // [U-257] textured ground
-    static constexpr int kGroundTextures = 18;
+    static constexpr int kGroundTextures = 20;  // [U-638] + swamp water, basalt
     int ground_px_ = 8;  // [U-521] pixels per cell of the painted ground: follows the graphics quality (Low 2 … Highest 8)
     void set_ground_quality();
     [[nodiscard]] bool stats_open() const { return expand_stats_ || (SDL_GetModState() & SDL_KMOD_ALT); }  // [U-520] Alt expands it too
@@ -328,6 +332,8 @@ private:
     void draw_storms(double now_s);
     void draw_comet(std::int64_t real_ms, float horizon, double now_s);  // [U-565] the comet in the sky (horizon < 0: the classic view, no sky)                         // [U-562] dark rainy patches over the map's stormy places
     void draw_sky_bolt(const net::NetFx& f, double now_s);  // [U-562] a natural strike: from high in the sky, from its side
+    void draw_volcano(const MapPlace& p);                    // [U-638] the mountain, its lava and smoke (classic view and turning camera)
+    void draw_lava_rock(const net::NetFx& f);                // [U-638] an eruption's burning rock in the air
     void draw_comet_tint();  // [U-558] the red wash over the scene while the comet is near
     float comet_q_ = 0;      // [U-558] how near the comet is (0 none … 1 its power is on), set by draw_comet each frame
     std::unordered_map<std::uint32_t, bool> thunder_heard_;
@@ -356,6 +362,7 @@ private:
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
     static constexpr int kUprightShop = 1000;  // [U-617] Upright::kind of the shops (+ team); smaller: 0 tree, 1 bush, 2+ decor of the map
+    static constexpr int kUprightSwampTree = 1100, kUprightVolcano = 1200;  // [U-638] (+ the index in map_places for a volcano)
     struct Upright { float s; int kind; float x, y; float size; };
     std::vector<Upright> uprights_;
     std::size_t upright_next_ = 0;

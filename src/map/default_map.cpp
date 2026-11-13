@@ -2,6 +2,7 @@
 // Every cell is computed from its CANONICAL coordinate (the Fire-side twin),
 // so the two halves are always exactly identical [U-83].
 #include "map/default_map.hpp"
+#include "map/map_noise.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -88,23 +89,8 @@ double dist_to_lanes(P p) {
                      dist_to_segment(p, bot_v), dist_to_segment(p, mid)});
 }
 
-// Deterministic hash (splitmix-style) → same map on every machine.
-constexpr std::uint32_t hash(int x, int y, std::uint32_t salt) {
-    std::uint64_t z = (std::uint64_t(std::uint32_t(x)) << 32 | std::uint32_t(y)) + salt * 0x9E3779B97F4A7C15ull;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-    return std::uint32_t(z ^ (z >> 31));
-}
-
-// [U-544] smooth noise: forests, coasts and rivers with natural edges (the same on every machine)
-double smooth_noise(double x, double y, double scale, std::uint32_t salt) {
-    const double fx = x / scale, fy = y / scale;
-    const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
-    auto r = [&](int a, int b) { return double(hash(a, b, salt) % 1000) / 999.0; };
-    auto ease = [](double t) { return t * t * (3 - 2 * t); };
-    const double tx = ease(fx - ix), ty = ease(fy - iy);
-    return (r(ix, iy) * (1 - tx) + r(ix + 1, iy) * tx) * (1 - ty) + (r(ix, iy + 1) * (1 - tx) + r(ix + 1, iy + 1) * tx) * ty;
-}
+using mapnoise::hash;  // deterministic → the same map on every machine
+using mapnoise::smooth_noise;
 double forest_noise(P p) { return 0.6 * smooth_noise(p.x, p.y, 22, 21) + 0.28 * smooth_noise(p.x, p.y, 10, 22) + 0.12 * smooth_noise(p.x, p.y, 5, 23); }
 P wobbled(P p, double amount) {  // a point pushed aside a little: straight lines drawn with it curve
     return {p.x + (smooth_noise(p.x, p.y, 30, 31) - 0.5) * amount, p.y + (smooth_noise(p.x, p.y, 30, 32) - 0.5) * amount};

@@ -69,6 +69,7 @@ void set_version_rule_values(RuleValues all, std::vector<std::pair<std::string, 
 // the value for a champion (index in champions(); −1 = no champion: levels 1, 3, 4)
 [[nodiscard]] std::int32_t rule_value(RuleKey k, int champ = -1);
 void rules_changed();  // the map, its rules or the version changed (maps.cpp, versions.cpp): the cached levels are built again
+[[nodiscard]] unsigned rules_gen();  // [U-638] changes with every rules_changed() (for other caches of the map's rules)
 
 // ---- [U-591] allow lists
 enum class Section : std::uint8_t { Core, League, Dota, Smite, Margonem, Count };

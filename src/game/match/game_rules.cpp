@@ -68,6 +68,7 @@ void set_version_rule_values(RuleValues all, std::vector<std::pair<std::string, 
 }
 
 void rules_changed() { ++g_gen; }
+unsigned rules_gen() { return g_gen; }
 
 std::int32_t rule_value(RuleKey k, int champ) {
     const Levels& l = levels();

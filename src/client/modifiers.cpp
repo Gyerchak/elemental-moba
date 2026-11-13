@@ -1,6 +1,7 @@
 // [U-237][U-253][U-255] See modifiers.hpp.
 #include "client/modifiers.hpp"
 #include "game/match/maps.hpp"
+#include "game/mechanics/element_rules.hpp"
 
 #include <algorithm>
 #include <format>
@@ -159,7 +160,7 @@ std::vector<ModView> env_modifiers(Element e, const SkyState& s) {
     return out;
 }
 
-std::vector<ModView> terrain_modifiers(const Cell& c, Element e) {
+std::vector<ModView> terrain_modifiers(const Cell& c, Element e, int cx, int cy) {
     std::vector<ModView> out;
     if (c.bush() == Bush::Alive) out.push_back({"BSH", tr("Brush"), tr("hidden from enemies outside the brush"), {60, 150, 60}, false, false, -1, 0});
     const Surface s = c.surface();
@@ -168,6 +169,15 @@ std::vector<ModView> terrain_modifiers(const Cell& c, Element e) {
     if (s == Surface::Glacier || s == Surface::Water)
         if (e == Element::Water) out.push_back({"H2O", tr(surface_name(s)), tr("water all around"), {90, 170, 255}, false, false, -1, 0});
     if (s == Surface::Magma) out.push_back({"MAG", tr("Magma"), tr("burning ground"), {255, 110, 30}, true, false, -1, 0});
+    // [U-638] the places of the map
+    if (e == Element::Water && in_rain(cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2))
+        out.push_back({"RAN", tr("Rain"), trf("rain: a water source ({}% of one, never used up)", elements::kRainWaterPct), {120, 170, 235}, false, false, -1, 0});
+    if (place_at(PlaceKind::Swamp, cx, cy))
+        out.push_back({"SWP", tr("Swamp"), trf("mud slows walkers {}%; mud skills by mud +{}%; water to bend", elements::kMudGroundSlowPct, elements::kGroundSourceBonusPct),
+                       {110, 120, 70}, false, false, -1, 0});
+    if (place_at(PlaceKind::Volcano, cx, cy))
+        out.push_back({"VOL", tr("Volcano"), trf("lava burns {}% of max HP a second; lava skills by lava +{}%; eruptions", elements::kLavaGroundBurnPct, elements::kGroundSourceBonusPct),
+                       {200, 80, 40}, false, false, -1, 0});
     return out;
 }
 

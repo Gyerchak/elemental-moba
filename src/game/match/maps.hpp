@@ -13,6 +13,7 @@
 #include "core/world_clock.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/match/layout.hpp"
+#include "map/places.hpp"
 
 namespace em {
 
@@ -38,6 +39,7 @@ struct MonsterSpot {
 // [U-574][U-578] the rules a map sets for the match (the map maker edits them, a game version can change them per map)
 enum class VisionShape : std::uint8_t { Eyes, Circle, Cone, Count };  // 210-degree eyes (the default), all around, a narrow 120-degree cone
 inline constexpr std::uint8_t kSkyEclipse = 1, kSkyFullMoon = 2, kSkyComet = 4, kSkyAlignment = 8, kSkyAll = 15;  // sky events (bits)
+inline constexpr int kMaxPlaces = 16;  // [U-638] swamps / volcanoes (and storms) a map may have
 struct MapRules {
     bool classic_recall = false;     // [U-574] recall = an 8 s channel home (broken by damage or moving) instead of the travel companion
     std::uint8_t sky_events = kSkyAll;  // [U-578] which sky events happen
@@ -48,9 +50,16 @@ struct MapRules {
     RuleValues values;               // [U-590] level 3 of the rule values (game_rules.hpp): "rule.<key>"
     AllowList allow;                 // [U-591] what the map allows / disallows (game_rules.hpp): "allow.<name>"
     bool skills_hit_structures = true;  // [U-614] off: skills do not hurt turrets, inhibitors, shrines (autoattacks still do)
+    // [U-638] the map's swamps and volcanoes: how many of its places are used (0 = none), how big (radius in cells);
+    // eruptions of the volcanoes and how often (on average, each); rain in the stormy places as a water source
+    int swamps = kMaxPlaces, swamp_size = 20, volcanoes = kMaxPlaces, volcano_size = 24;  // (sizes for ×3 champions)
+    bool eruptions = true;
+    int eruption_every_s = 45;
+    bool rain_water = true;
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
+// "swamps", "swamp_size", "volcanoes", "volcano_size", "eruptions", "eruption_every_s", "rain_water" [U-638],
 // "rule.<key>" [U-590], "allow.<name>" [U-591] ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
@@ -86,8 +95,14 @@ struct MapDef {
     std::vector<CellPt> storms;
     int storm_radius = 12;           // cells
     int storm_every_ms = 7'000;      // on average, per place
+    std::vector<CellPt> swamps, volcanoes;  // [U-638] (also at the mirror point); how many are used, their size: rules
     MapRules rules;                  // [U-574][U-578]
 };
+// [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included
+[[nodiscard]] const std::vector<MapPlace>& map_places(PlaceKind k);
+[[nodiscard]] const MapPlace* place_at(PlaceKind k, int cx, int cy);  // the place this cell lies in (nullptr: none)
+// [U-638] (x, y in game units) inside a stormy place whose rain is a water source (the map's rule)
+[[nodiscard]] bool in_rain(std::int32_t x, std::int32_t y);
 
 [[nodiscard]] std::span<const MapDef> maps();
 [[nodiscard]] const MapDef& cur_map();

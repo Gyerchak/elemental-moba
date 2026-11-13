@@ -141,10 +141,10 @@ void World::finish_cast(Unit& u) {
     ResolvedAbility r = resolved(u, s);
     // [U-339] water as numbers: from a source = no carried water; the Avatar pays from its small pool
     const bool water_free = water_skill(d) && water_sourced(u, d, u.cast.sx, u.cast.sy);
-    const bool from_mud = water_free && only_mud_source(u, u.cast.sx, u.cast.sy);  // [U-513] half a source: half the water is still paid
-    if (water_free && u.stats.resource == ResourceKind::Water) r.cost = from_mud ? r.cost * elements::kMudWaterPct / 100 : 0;
+    const int src_pct = water_free ? water_source_pct(u, u.cast.sx, u.cast.sy) : 100;  // [U-513] half a source: half the water is still paid ([U-638] rain: more)
+    if (water_free && u.stats.resource == ResourceKind::Water) r.cost = r.cost * (100 - src_pct) / 100;
     if (water_skill(d) && u.water_max > 0 && !water_free) u.water = std::max(0, u.water - elements::kAvatarWaterCost);
-    if (from_mud && u.water_max > 0) u.water = std::max(0, u.water - elements::kAvatarWaterCost * elements::kMudWaterPct / 100);
+    if (src_pct < 100 && u.water_max > 0) u.water = std::max(0, u.water - elements::kAvatarWaterCost * (100 - src_pct) / 100);
     // pay [U-60..U-64]; comet = free fuel [U-138]
     const bool free_fuel = u.stats.resource == ResourceKind::Fuel && unlimited_fuel(sky);
     const std::int32_t cost = std::int32_t(r.cost * 100);
@@ -256,9 +256,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                            dist2(u.cast.sx, u.cast.sy, u.ux(), u.uy()) <=
                                std::int64_t(d.range + elements::kSourceReachCells * kCellUnits) * (d.range + elements::kSourceReachCells * kCellUnits);
     const bool starts_at_source = (from_source && (d.kind == SkillKind::Bolt || d.kind == SkillKind::Wave || d.kind == SkillKind::Cone)) || from_rock;
-    const bool mud_water = from_source && water_source_at(u.cast.sx, u.cast.sy) == WaterSource::Mud;  // [U-513]
-    if (from_source || from_rock)
-        r.range = r.range * (mud_water ? 100 + (elements::kSourceRangePct - 100) * elements::kMudWaterPct / 100 : elements::kSourceRangePct) / 100;
+    const int src_pct = from_source ? source_pct(water_source_at(u.cast.sx, u.cast.sy)) : 100;  // [U-513] mud: half ([U-638] rain: less)
+    if (from_source || from_rock) r.range = r.range * (100 + (elements::kSourceRangePct - 100) * src_pct / 100) / 100;
     const Effect* ball = d.ball & 2 ? ball_of(u.id) : nullptr;  // [U-614] cast from my ball
     const std::int32_t bx = ball ? ball->ux() : 0, by = ball ? ball->uy() : 0;
     std::int32_t ox = starts_at_source ? u.cast.sx : ball ? bx : u.ux(), oy = starts_at_source ? u.cast.sy : ball ? by : u.uy();
@@ -393,11 +392,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.dir = dir;
     e.damage = std::int32_t(r.damage * (u.rage_boost ? 100 + kRageBoostPct : 100) / 100 * (u.cycle_boost ? 140 : 100) / 100);  // [U-268][U-279]
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_wall(u, e.sub)) / 100;  // [U-288] a wall nearby as the source
+    if (e.damage > 0) e.damage = e.damage * (100 + draw_from_ground(u, e.sub)) / 100;  // [U-638] mud by mud, lava by lava
     if (from_rock) e.damage = e.damage * (100 + elements::kRockSourceBonusPct) / 100;  // [U-378]
     if (from_source && champions()[std::size_t(u.champ)].element == Element::Water) {  // [U-340] the chosen source, form chosen
         e.sub = u.source_ice ? SubElement::Ice : SubElement::Water;
         e.flow = flow_of(e.sub);
-        e.damage = e.damage * (100 + (mud_water ? elements::kWaterSourceBonusPct * elements::kMudWaterPct / 100 : elements::kWaterSourceBonusPct)) / 100;
+        e.damage = e.damage * (100 + elements::kWaterSourceBonusPct * src_pct / 100) / 100;
     } else if (const int wb = draw_from_water_source(u, e.sub); wb > 0) {  // [U-293] a puddle / ice patch as the source (form chosen)
         e.flow = flow_of(e.sub);
         e.damage = e.damage * (100 + wb) / 100;
@@ -859,7 +859,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             const std::int32_t life = dur_ms > 0 ? dur_ms : std::int32_t(elements::kPuddleMs);
             std::size_t pi = 0;
             switch (from_source ? water_source_at(u.cast.sx, u.cast.sy, &pi) : WaterSource::None) {
-                case WaterSource::Patch: case WaterSource::Mud: clouds[pi].until_ms = now_ms, clouds[pi].used = true; break;                               // the puddle moves
+                case WaterSource::Patch: case WaterSource::Mud:  // the puddle moves ([U-638] the map's mud is no patch)
+                    if (pi < clouds.size()) clouds[pi].until_ms = now_ms, clouds[pi].used = true;
+                    break;
                 case WaterSource::Lasting: drain_water(u.cast.sx, u.cast.sy, rad, life); break;              // the river gives it
                 case WaterSource::IceWall: damage_wall(u.cast.sx / kCellUnits, u.cast.sy / kCellUnits, rad); break;  // melted off
                 default: break;  // from carried water (paid as the skill's cost)

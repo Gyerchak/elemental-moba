@@ -12,6 +12,8 @@
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
 #include "game/match/layout.hpp"
+#include "game/match/maps.hpp"
+#include "game/mechanics/element_rules.hpp"
 
 namespace em {
 
@@ -147,7 +149,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
         if (d.u.id == net.my_unit) {
             const int cx = int(d.x) / kCellUnits, cy = int(d.y) / kCellUnits;
             if (Grid::in_bounds(cx, cy))
-                for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
+                for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el, cx, cy)) mods.push_back(std::move(m));
         }
     std::array<bool, 256> present{};
     for (int i = 0; i < me.nstatus && i < int(std::size(me.status)); ++i) {
@@ -280,6 +282,11 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (dur_ms) L.push_back(trf("Lasts {} s{}", sec1(dur_ms), d->kind == SkillKind::Field ? trf(", hits every {} ms", d->tick_ms) : ""));
         if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
         if (knock) L.push_back(trf("Knock back {}", knock));
+        // [U-638] where its element comes from on the map: rain for water, mud for mud, lava for lava
+        if (base_element(d->sub) == Element::Water && !cur_map().storms.empty() && cur_rules().rain_water)
+            L.push_back(trf("Rain: a water source in the stormy places ({}% of one)", elements::kRainWaterPct));
+        if (d->sub == SubElement::Mud) L.push_back(trf("By mud (a swamp): +{}% damage", elements::kGroundSourceBonusPct));
+        if (d->sub == SubElement::Lava) L.push_back(trf("By lava (a volcano): +{}% damage", elements::kGroundSourceBonusPct));
         if (d->geo != Geo::Auto) L.push_back(trf("Shape: {}{}", kGeoNames[int(d->geo)], d->inner ? trf(" (hole {})", d->inner) : ""));
         if (d->sweet_pct > 0 && !(d->casts > 1 && d->stages[0].kind != SkillKind::None))
             L.push_back(trf("Sweet spot +{}% in {}", d->sweet_pct, zone_text(d->sweet_zone, d->sweet_size, fx_of(d->kind), d->geo)));
@@ -1052,7 +1059,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
                 if (!m.minor) mods.push_back(std::move(m));
             const int cx = int(du->x) / kCellUnits, cy = int(du->y) / kCellUnits;
             if (!unseen && Grid::in_bounds(cx, cy))
-                for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el)) mods.push_back(std::move(m));
+                for (ModView& m : terrain_modifiers(net.seen.at(cx, cy), el, cx, cy)) mods.push_back(std::move(m));
         }
         status_modifiers(net::status_mask(u), mods);
         if (!mods.empty()) {

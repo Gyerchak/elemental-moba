@@ -88,6 +88,8 @@ void spinner(SDL_Renderer* r, float sx, float sy, float size, float turn, Rgba c
 }  // namespace
 
 void GameView::draw_skill_objects_over(NetClient& /*net*/, double now_s) {
+    for (const net::NetFx& f : fx_draw_)  // [U-638] an eruption's burning rock in the air (its landing place is marked on the ground)
+        if (FxKind(f.kind) == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) draw_lava_rock(f);
     for (const net::NetFx& f : fx_draw_)  // a falling thing: it comes down onto its landing ring
         if (FxKind(f.kind) == FxKind::Dropped && !f.armed) {
             const float q = float(f.life) / 255.f;

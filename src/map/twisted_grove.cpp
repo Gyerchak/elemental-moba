@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "map/default_map.hpp"
+#include "map/map_noise.hpp"
 
 namespace em {
 
@@ -27,12 +28,7 @@ double lane_dist(P p) {
     for (std::size_t i = 1; i < std::size(kTop); ++i) d = std::min({d, seg_dist(p, kTop[i - 1], kTop[i]), seg_dist(p, kBot[i - 1], kBot[i])});
     return d;
 }
-constexpr std::uint32_t hash(int x, int y, std::uint32_t salt) {
-    std::uint64_t z = (std::uint64_t(std::uint32_t(x)) << 32 | std::uint32_t(y)) + salt * 0x9E3779B97F4A7C15ull;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-    return std::uint32_t(z ^ (z >> 31));
-}
+using mapnoise::hash;
 constexpr double kLaneHalf = 13, kRoadHalf = 3, kBaseR = 36;  // [U-629] lanes were 11 (×3 champions, ×2 turrets)
 // smooth value noise (0 … 1) on a 14-cell lattice → organic groves instead of single trees
 double noise(double x, double y) {

@@ -13,6 +13,8 @@
 namespace em {
 
 void prepare_match_grid(Grid& g) {
+    for (const PlaceKind k : {PlaceKind::Swamp, PlaceKind::Volcano})  // [U-638] the map's swamps and volcanoes (objects: own maps too)
+        for (const MapPlace& p : map_places(k)) stamp_place(g, p);
     if (cur_map().exact_terrain) return;  // [U-518] an own map: exactly as painted
     auto clear_disc = [&](CellPt c, int r, Surface s, bool force_surface) {
         for (int y = c.second - r; y <= c.second + r; ++y)
@@ -697,6 +699,23 @@ int World::draw_from_wall(const Unit& u, SubElement sub) {
     return kWallSourceBonusPct;
 }
 
+// [U-638] the ground as the source: a mud skill by mud (a swamp's, or a patch of mud), a lava skill by lava (a volcano's, or a
+// pool) — like a waterbender by a puddle, but the ground never runs out. Returns the bonus %.
+int World::draw_from_ground(const Unit& u, SubElement sub) const {
+    if (sub != SubElement::Mud && sub != SubElement::Lava) return 0;
+    const int r = elements::kGroundSourceCells, ccx = u.ux() / kCellUnits, ccy = u.uy() / kCellUnits;
+    const std::int64_t reach = std::int64_t(r) * kCellUnits;
+    if (sub == SubElement::Mud)
+        for (const Cloud& p : clouds)
+            if (p.kind == CloudKind::Mud && dist2(p.x, p.y, u.ux(), u.uy()) <= (reach + p.radius) * (reach + p.radius)) return elements::kGroundSourceBonusPct;
+    const Surface want = sub == SubElement::Mud ? Surface::Mud : Surface::Magma;
+    for (int y = ccy - r; y <= ccy + r; ++y)
+        for (int x = ccx - r; x <= ccx + r; ++x)
+            if (Grid::in_bounds(x, y) && (x - ccx) * (x - ccx) + (y - ccy) * (y - ccy) <= r * r && grid.at(x, y).surface() == want)
+                return elements::kGroundSourceBonusPct;
+    return 0;
+}
+
 }  // namespace em
 
 namespace em {
@@ -748,7 +767,8 @@ int World::big_water_near(const Unit& u, std::size_t* patch) const {
             return 2;
         }
     }
-    return mud_ground ? 3 : 0;  // [U-527] only the mud of the map: half a source, it is not used up
+    if (mud_ground) return 3;  // [U-527] only the mud of the map: half a source, it is not used up
+    return in_rain(u.ux(), u.uy()) ? 4 : 0;  // [U-638] rain in a stormy place: a weak source, never used up
 }
 
 void World::use_water_source(const Unit& u) {
@@ -758,6 +778,7 @@ void World::use_water_source(const Unit& u) {
 
 // [U-339][U-340] what kind of water is at this point (game units)
 World::WaterSource World::water_source_at(std::int32_t x, std::int32_t y, std::size_t* patch) const {
+    if (patch) *patch = clouds.size();  // (not a patch: nothing to use up — the mud of the map is a cell)
     if (x < 0 || y < 0) return WaterSource::None;
     const int cx = x / kCellUnits, cy = y / kCellUnits;
     if (Grid::in_bounds(cx, cy)) {
@@ -775,7 +796,12 @@ World::WaterSource World::water_source_at(std::int32_t x, std::int32_t y, std::s
             return p.kind == CloudKind::Mud ? WaterSource::Mud : WaterSource::Patch;
         }
     }
-    return WaterSource::None;
+    return in_rain(x, y) ? WaterSource::Rain : WaterSource::None;  // [U-638]
+}
+
+// [U-513][U-638] how much of a source it is, in %: water on the ground 100, mud and rain less
+int World::source_pct(WaterSource w) {
+    return w == WaterSource::Mud ? elements::kMudWaterPct : w == WaterSource::Rain ? elements::kRainWaterPct : 100;
 }
 
 bool World::water_sourced(const Unit& u, const SkillDef& d, std::int32_t sx, std::int32_t sy) const {
@@ -805,9 +831,11 @@ void World::take_from_source(const Unit& u, std::int32_t sx, std::int32_t sy) {
     (void)u;
     std::size_t i = 0;
     switch (water_source_at(sx, sy, &i)) {
-        case WaterSource::Patch: case WaterSource::Mud: clouds[i].until_ms = now_ms, clouds[i].used = true; break;  // used up
+        case WaterSource::Patch: case WaterSource::Mud:
+            if (i < clouds.size()) clouds[i].until_ms = now_ms, clouds[i].used = true;  // used up ([U-638] a patch, not the map's mud: i was 0 then)
+            break;
         case WaterSource::IceWall: damage_wall(sx / kCellUnits, sy / kCellUnits, elements::kIceWallMeltPerUse); break;  // melts a bit
-        default: break;  // rivers / seas / glaciers never run out
+        default: break;  // rivers / seas / glaciers / rain never run out
     }
 }
 
@@ -821,6 +849,10 @@ int World::draw_from_water_source(const Unit& u, SubElement& sub) {
         p.until_ms = now_ms, p.used = true;  // used up
         sub = u.source_ice ? SubElement::Ice : SubElement::Water;  // the bender's chosen form
         return p.kind == CloudKind::Mud ? elements::kWaterSourceBonusPct * elements::kMudWaterPct / 100 : elements::kWaterSourceBonusPct;  // [U-513]
+    }
+    if (in_rain(u.ux(), u.uy())) {  // [U-638] the rain: a weak source (form chosen), never used up
+        sub = u.source_ice ? SubElement::Ice : SubElement::Water;
+        return elements::kWaterSourceBonusPct * elements::kRainWaterPct / 100;
     }
     return 0;
 }

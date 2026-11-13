@@ -11,10 +11,14 @@ namespace {
 constexpr int N = kGridSize;
 constexpr int kStraight = 10, kDiag = 14;
 constexpr int kSwimCostPct = 250;  // [U-298] a deep-water cell costs 2.5 × (swimming is half speed + prefer land)
+constexpr int kMudCostPct = 125, kLavaCostPct = 800;  // [U-638] mud slows (a little longer way is fine), lava burns (go round it)
 
 // [U-298] like Grid::can_step, but deep water counts as passable (swimming); returns the cost % of that step
 int step_cost_pct(const Grid& g, int x0, int y0, int x1, int y1) {
-    if (g.can_step(x0, y0, x1, y1)) return g.at(x1, y1).surface() == Surface::DeepWater ? kSwimCostPct : 100;
+    if (g.can_step(x0, y0, x1, y1)) {
+        const Surface s = g.at(x1, y1).surface();
+        return s == Surface::DeepWater ? kSwimCostPct : s == Surface::Magma ? kLavaCostPct : s == Surface::Mud ? kMudCostPct : 100;
+    }
     if (!Grid::in_bounds(x1, y1)) return 0;
     const Cell to = g.at(x1, y1);
     if (to.surface() == Surface::DeepWater && to.wall() == Wall::None && to.tree() != Tree::Alive &&
@@ -60,6 +64,7 @@ bool body_fits_near(const std::uint8_t* clr, int cx, int cy, int r) {
 
 bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uint8_t* clr, int k) {
     auto fits = [&](int x, int y) { return !clr || clr[std::size_t(y) * N + std::size_t(x)] > k; };
+    const bool on_lava = g.at(x0, y0).surface() == Surface::Magma;  // [U-638] no straight line over lava (A* goes round it), only out of it
     int x = x0, y = y0;
     const int dx = std::abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
     const int dy = -std::abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
@@ -72,6 +77,7 @@ bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uin
         if (nx != x && ny != y)  // diagonal step: both corners must be open
             if (!g.can_step(x, y, nx, y) || !g.can_step(x, y, x, ny)) return false;
         if (!g.can_step(x, y, nx, ny) || !fits(nx, ny)) return false;
+        if (!on_lava && g.at(nx, ny).surface() == Surface::Magma && (nx != x1 || ny != y1)) return false;
         x = nx;
         y = ny;
     }

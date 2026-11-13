@@ -523,8 +523,8 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
     if (const std::string_view w = cond_refuses(u, *d, recast); !w.empty()) return no(w.data());  // [U-602]
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
-    const std::int64_t cost = water_free && u.stats.resource == ResourceKind::Water ? (only_mud_source(u, sx, sy) ? resolved(u, s).cost * elements::kMudWaterPct : 0)
-                                                                                     : resolved(u, s).cost * 100;  // [U-513] from mud: half
+    const std::int64_t cost = water_free && u.stats.resource == ResourceKind::Water ? resolved(u, s).cost * (100 - water_source_pct(u, sx, sy))
+                                                                                     : resolved(u, s).cost * 100;  // [U-513] from mud: half ([U-638] rain: most)
     if (u.stats.resource == ResourceKind::Water && cost > u.res_max)
         return no("costs more water than you carry: bend it from a source (river, sea, pole ice, a puddle, an ice wall)");
     const bool free_fuel = u.stats.resource == ResourceKind::Fuel && unlimited_fuel(sky);  // [U-138]
@@ -534,12 +534,13 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     return true;
 }
 
-// [U-513] the water comes from mud: at the chosen source, or (none chosen) the patch close by is mud
-bool World::only_mud_source(const Unit& u, std::int32_t sx, std::int32_t sy) const {
-    if (sx >= 0) return water_source_at(sx, sy) == WaterSource::Mud;
+// [U-513] how good the source the water comes from is: the chosen source, or (none chosen) the one close by — mud is half a
+// source ([U-527] 3: the mud of the map), [U-638] rain (4) a weak one
+int World::water_source_pct(const Unit& u, std::int32_t sx, std::int32_t sy) const {
+    if (sx >= 0) return source_pct(water_source_at(sx, sy));
     std::size_t i = 0;
     const int near = big_water_near(u, &i);
-    return near == 3 || (near == 2 && clouds[i].kind == CloudKind::Mud);  // [U-527] 3: the mud of the map
+    return source_pct(near == 3 || (near == 2 && clouds[i].kind == CloudKind::Mud) ? WaterSource::Mud : near == 4 ? WaterSource::Rain : WaterSource::Lasting);
 }
 
 // [U-510] what the skill relies on and is not here (empty = fine)
@@ -1110,6 +1111,7 @@ void World::step() {
     separate_minions();  // [U-299]
     lap(3);
     step_storms();
+    step_eruptions();  // [U-638]
     step_effects();
     step_ground_marks();  // [U-603]
     lap(4);
