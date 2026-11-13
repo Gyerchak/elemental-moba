@@ -103,7 +103,7 @@ constexpr const char* kToolNames[] = {"Brush", "Rectangle", "Line", "Fill", "Sca
 constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "Drag a line (brush size = width)", "Fills the connected area of the same kind", "Paints only some cells: for forests and bushes", "Click a cell: its value becomes the current one"};
 
 // ---- what can be placed
-enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Waypoint, T1, T2, T3, Inhib };
+enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Swamp, Volcano, Waypoint, T1, T2, T3, Inhib };
 struct ObjLook { Obj kind; const char* name; const char* tip; const char* tag; Rgba col; };
 constexpr ObjLook kObjs[] = {
     {Obj::Base, "Base centre", "The middle of the base of the Fire side (the Earth side is its mirror)", "BASE", {255, 190, 90}},
@@ -120,6 +120,8 @@ constexpr ObjLook kObjs[] = {
     {Obj::Epic, "Epic monster", "One on the map, not mirrored", "EPC", {255, 90, 200}},
     {Obj::Spot, "Any monster", "Any monster anywhere; mirrored by default", "MON", {255, 230, 120}},
     {Obj::Storm, "Storm", "A stormy place: lightning strikes there at random times (mirrored)", "STM", {150, 170, 230}},  // [U-562]
+    {Obj::Swamp, "Swamp", "Mud and murky water with reeds and a few gnarled trees: slows walkers, a source of mud and water (mirrored)", "SWP", {120, 132, 70}},  // [U-638]
+    {Obj::Volcano, "Volcano", "A mountain with a lava crater, burning lava streams and cooled black rock; it erupts now and then (mirrored)", "VOL", {230, 100, 45}},
 };
 [[nodiscard]] const ObjLook& look_of(Obj k) {
     for (const ObjLook& o : kObjs)
@@ -474,7 +476,7 @@ void MapMaker::rotate_doc(MapDoc& d, int quarters) {
         for (CellPt& p : lane) turn(p);
     for (LaneStructs& l : d.lane_structs)
         for (CellPt* p : {&l.t1, &l.t2, &l.t3, &l.inhib}) turn(*p);
-    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits, &d.storms})
+    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits, &d.storms, &d.swamps, &d.volcanoes})
         for (CellPt& p : *list) turn(p);
     for (auto& [p, name] : d.epics) turn(p);
     for (MapDoc::Spot& sp : d.spots) turn(sp.cell);
@@ -625,7 +627,9 @@ bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
             if (near(v[std::size_t(n)])) return kind = k, i = n, true;
         return false;
     };
-    if (list(d_.nexus_turrets, Obj::NexusTurret) || list(d_.camps, Obj::Camp) || list(d_.aggro_camps, Obj::AggroCamp) || list(d_.buff_camps, Obj::BuffCamp) || list(d_.dark_spirits, Obj::DarkSpirit) || list(d_.storms, Obj::Storm)) return true;
+    if (list(d_.nexus_turrets, Obj::NexusTurret) || list(d_.camps, Obj::Camp) || list(d_.aggro_camps, Obj::AggroCamp) || list(d_.buff_camps, Obj::BuffCamp) || list(d_.dark_spirits, Obj::DarkSpirit) || list(d_.storms, Obj::Storm) ||
+        list(d_.swamps, Obj::Swamp) || list(d_.volcanoes, Obj::Volcano))  // [U-638]
+        return true;
     for (int n = 0; n < int(d_.epics.size()); ++n)
         if (near(d_.epics[std::size_t(n)].first)) return kind = Obj::Epic, i = n, true;
     for (int n = 0; n < int(d_.spots.size()); ++n)
@@ -647,6 +651,8 @@ void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
         case Obj::BuffCamp: d_.buff_camps[std::size_t(i)] = to; break;
         case Obj::DarkSpirit: d_.dark_spirits[std::size_t(i)] = to; break;
         case Obj::Storm: d_.storms[std::size_t(i)] = to; break;
+        case Obj::Swamp: d_.swamps[std::size_t(i)] = to; break;  // [U-638]
+        case Obj::Volcano: d_.volcanoes[std::size_t(i)] = to; break;
         case Obj::Epic: d_.epics[std::size_t(i)].first = to; break;
         case Obj::Spot: d_.spots[std::size_t(i)].cell = to; break;
         case Obj::Waypoint: d_.lanes[std::size_t(i)][std::size_t(j)] = to; break;
@@ -672,6 +678,8 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
         case Obj::BuffCamp: del(d_.buff_camps); break;
         case Obj::DarkSpirit: del(d_.dark_spirits); break;
         case Obj::Storm: del(d_.storms); break;
+        case Obj::Swamp: del(d_.swamps); break;  // [U-638]
+        case Obj::Volcano: del(d_.volcanoes); break;
         case Obj::Epic: d_.epics.erase(d_.epics.begin() + i); break;
         case Obj::Spot: d_.spots.erase(d_.spots.begin() + i); break;
         case Obj::Waypoint:
@@ -698,7 +706,9 @@ void MapMaker::place_object(CellPt at) {
         case Obj::AggroCamp: d_.aggro_camps.push_back(at); break;
         case Obj::BuffCamp: d_.buff_camps.push_back(at); break;
         case Obj::DarkSpirit: d_.dark_spirits.push_back(at); break;
-        case Obj::Storm: if (d_.storms.size() < 16) d_.storms.push_back(at); break;
+        case Obj::Storm: if (d_.storms.size() < std::size_t(kMaxPlaces)) d_.storms.push_back(at); break;
+        case Obj::Swamp: if (d_.swamps.size() < std::size_t(kMaxPlaces)) d_.swamps.push_back(at); break;  // [U-638]
+        case Obj::Volcano: if (d_.volcanoes.size() < std::size_t(kMaxPlaces)) d_.volcanoes.push_back(at); break;
         case Obj::Epic: d_.epics.push_back({at, place_monster_}); break;
         case Obj::Spot: d_.spots.push_back({at, place_monster_, place_mirrored_}); break;
         default: break;
@@ -1075,6 +1085,8 @@ void MapMaker::tab_objects(float x, float y0, float w) {
             case Obj::BuffCamp: return int(d_.buff_camps.size());
             case Obj::DarkSpirit: return int(d_.dark_spirits.size());
             case Obj::Storm: return int(d_.storms.size());
+            case Obj::Swamp: return int(d_.swamps.size());  // [U-638]
+            case Obj::Volcano: return int(d_.volcanoes.size());
             case Obj::Epic: return int(d_.epics.size());
             case Obj::Spot: return int(d_.spots.size());
             default: return -1;
@@ -1400,6 +1412,21 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
         if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
         y += 34;
+        // [U-638] the places (Objects: Swamp, Volcano): how many of them are used, how big; eruptions; rain as a water source
+        auto num = [&](int id, const char* label, int& v, int lo, int hi, const char* tip) {
+            if (hover(ui, x, y, w, 24)) tip_ = tr(tip);
+            if (int t = v; slider(r, ui, id, x, y, w, t, lo, hi, tr(label))) v = t, dirty_ = true;
+            y += 26;
+        };
+        num(52, "Swamps used (0 = none)", ru.swamps, 0, kMaxPlaces, "How many of the placed swamps are on the map (each with its mirror); a game version can change it");
+        num(53, "Swamp size (cells)", ru.swamp_size, 6, 40, "The radius of every swamp");
+        num(54, "Volcanoes used (0 = none)", ru.volcanoes, 0, kMaxPlaces, "How many of the placed volcanoes are on the map (each with its mirror); a game version can change it");
+        num(55, "Volcano size (cells)", ru.volcano_size, 10, 40, "The radius of every volcano with its slopes (the mountain is the inner part)");
+        toggle(x, "Eruptions", ru.eruptions, "Volcanoes erupt: burning rocks fall on their slopes, each place marked first", [&] { ru.eruptions = !ru.eruptions; });
+        toggle(x + w / 2, "Rain: a water source", ru.rain_water, "Waterbenders draw water from the rain of the stormy places (a weak source)", [&] { ru.rain_water = !ru.rain_water; });
+        y += 28;
+        if (ru.eruptions) num(56, "An eruption about every (s)", ru.eruption_every_s, 10, 600, "On average, for each volcano");
+        y += 6;
     }
     rules_and_allowed(x, y, w);  // [U-590][U-591]
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
@@ -1487,6 +1514,19 @@ void MapMaker::draw_objects() {
         for (const CellPt p : {c, mirror(c)})
             circle(r, sxf(float(p.first)), syf(float(p.second)), float(d_.storm_radius) * (syf(1.f) - syf(0.f)), look_of(Obj::Storm).col, 40);
     }
+    // [U-638] swamps and volcanoes: how far they reach (the map's rules: their size; the ones past "how many" are dim), a volcano's mountain
+    for (const auto& [list, kind, size, used] : {std::tuple{&d_.swamps, Obj::Swamp, d_.rules.swamp_size, d_.rules.swamps},
+                                                 std::tuple{&d_.volcanoes, Obj::Volcano, d_.rules.volcano_size, d_.rules.volcanoes}})
+        for (std::size_t n = 0; n < list->size(); ++n) {
+            const CellPt c = (*list)[n];
+            const Rgba col = n < std::size_t(used) ? look_of(kind).col : with_alpha(look_of(kind).col, 70);
+            mark(c, look_of(kind));
+            for (const CellPt p : {c, mirror(c)}) {
+                circle(r, sxf(float(p.first)), syf(float(p.second)), float(size) * (syf(1.f) - syf(0.f)), col, 40);
+                if (kind == Obj::Volcano)
+                    fill_circle(r, sxf(float(p.first)), syf(float(p.second)), float(kMountainDepth) * float(size) * (syf(1.f) - syf(0.f)), with_alpha(col, 60), 24);
+            }
+        }
     for (const auto& [c, n] : d_.epics) {  // not mirrored
         fill_circle(r, sxf(float(c.first)), syf(float(c.second)), 7, look_of(Obj::Epic).col, 12);
         if (zoom_ > 0.7f) text(r, sxf(float(c.first)) + 9, syf(float(c.second)) - 4, n, {255, 255, 255});
