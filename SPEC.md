@@ -873,3 +873,10 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-656] **Own versions of every item** from League of Legends, Dota 2 and Smite — adjusted to the main game system, and for the other game versions (sections).
 - [U-657] **Dota section**: secret shop with its special items; courier mechanic and courier shortcuts; dropping items; attacking own minions and denying; Dota's odd item interactions; jungle special items; things to pick up from the map; odd special item uses; anything only possible in Dota goes in the Dota section code. The same for the Smite section.
 - [U-658] 2026-11-13 · **Lava bending has a downside**: lava damages the caster and allies too, in any form (thrown lava, lava pools / fields on the ground, lava left on the map …).
+- [U-658] 2026-11-13 · **Lava bending has a downside**: lava damages the caster and allies too, in any form.
+- [U-659] The **shop model glitches** from other directions; it must be a building made and drawn exactly like the others.
+- [U-660] The **secret shop** is made wrongly again: the same kind of 3D object as everything.
+- [U-661] Graphics still glitchy, even new ones (especially shops); their **models need improvement**.
+- [U-662] Every building looks like a glitchy model; characters do not: **buildings made the same kind of way as characters**.
+- [U-663] **Everything universal, under one unified system.**
+- [U-664] In the current test the **FPS is much lower than expected** (the ping is improved). Everything should be improved.
