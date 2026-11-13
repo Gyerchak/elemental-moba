@@ -71,6 +71,7 @@ void App::send_skin() {
 
 // a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
 void App::pick_champion(int champ) {
+    status_.clear();  // [U-636] (a line about the last pick, e.g. "your pick was reset", stayed after a new one)
     pick_champ_ = champ;
     apply_champion_defaults(champ);
     send_pick();
@@ -160,10 +161,11 @@ void App::champ_select() {
             if (s.champ == pick_champ_) {
                 ready_ = s.ready;
             } else if (s.champ >= 0) {
-                status_ = pick_champ_ < 0 ? trf("Your pick is back: {}", roster[std::size_t(s.champ)].name)
-                                          : trf("That champion was just taken or is banned: you keep {}", roster[std::size_t(s.champ)].name);
+                const bool had = pick_champ_ >= 0;
                 ready_ = s.ready;
                 pick_champion(s.champ);
+                status_ = had ? trf("That champion was just taken or is banned: you keep {}", roster[std::size_t(s.champ)].name)
+                              : trf("Your pick is back: {}", roster[std::size_t(s.champ)].name);
             } else {
                 status_ = tr("Your pick was reset: choose a champion");
                 pick_champ_ = -1, ready_ = false;
