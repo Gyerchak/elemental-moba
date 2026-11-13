@@ -134,6 +134,21 @@ skill has no element and is not `arcane` (arcane = non-elemental magic, never bl
 | Disarm | no weapon autoattacks, no weapon skills; bending still works |
 | Subdue | both kinds: no bending at all and disarmed (only arcane magic is left) |
 
+### Combined abilities (engine: `src/game/mechanics/interactions.cpp`, data: `src/core/combos.hpp`) [U-640][U-641]
+
+Skills **meet** when a moving skill passes through another skill's area, or when two skills hit the same champion / monster
+within 1 s. Own skills combine only for Avatars (`avatar = 1`, `dark = 1`); ally skills follow the champions' own rules,
+then the built-in pair table; enemy skills clash (strength = damage × edge). The whole table: Menu → Interactions
+(`docs/INTERACTIONS.md`). A champion's own rule (the champion maker: tab "Combined abilities"):
+
+    combo2.meet = key W + skill Gust Push    # 2 or 3 parts: key Q … G / element Fire / sub Lightning / kind Tornado / skill <name>
+    combo2.who = ally                        # ally / own (Avatars only) / both (default)
+    combo2.level = strong                    # minimal (only the effect) / weak +5 % / medium +10 % / strong +20 % damage per ability
+    combo2.effect = firestorm                # what spreads (default: the element pair's)
+    combo2.label = Fire Whirl                # its name (default: its skill's)
+    combo2 = Tornado                         # optional: its own unique skill (any skill fields: combo2.kind = …) …
+    combo2.outcome = appears                 # … that appears where they meet (cast by this champion), or `replaces` them
+
 ## 7. Dota 2 mechanics (engine: `src/game/mechanics/dota.cpp`)
 
 Champion keys: `attr = Strength / Agility / Intelligence / Universal`, `strength agility intelligence` (points at
