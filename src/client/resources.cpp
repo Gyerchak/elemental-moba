@@ -115,6 +115,8 @@ std::vector<std::string> Resources::skins_of(int champ) const {
 SDL_Texture* Resources::load_texture(const std::string& path) {
     if (path.empty()) return nullptr;
     if (auto it = textures_.find(path); it != textures_.end()) return it->second;
+    if (budget_ == 0) return nullptr;  // [U-636] (read in a later frame)
+    if (budget_ > 0) --budget_;
     SDL_Texture* t = nullptr;
     if (SDL_Surface* s = path.ends_with(".png") ? SDL_LoadPNG(path.c_str()) : SDL_LoadBMP(path.c_str())) {  // [U-257] PNG or BMP
         t = SDL_CreateTextureFromSurface(r_, s);

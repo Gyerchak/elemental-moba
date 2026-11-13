@@ -309,6 +309,7 @@ void App::champ_select() {
     const bool grid_click = ui_.clicked, grid_rclick = ui_.rclicked;
     if (!over_grid) ui_.clicked = ui_.rclicked = false;  // (icons scrolled out of the place are not clickable)
     int hovered = -1;
+    res_.load_budget(3);  // [U-636] new icons: a few a frame (all ~80 at once stalled the first frame ~260 ms)
     for (std::size_t k = 0; k < list.size(); ++k) {
         const int i = list[k];
         const ChampionDef& c = roster[std::size_t(i)];
@@ -348,6 +349,7 @@ void App::champ_select() {
         }
     }
     SDL_SetRenderClipRect(ren_, nullptr);
+    res_.load_budget(-1);
     if (hovered != stage_hover_) stage_hover_ = hovered, stage_hover_at_ = now_s_;  // [U-647]
     if (!over_grid) ui_.clicked = grid_click, ui_.rclicked = grid_rclick;
     if (grid_rows * row_h > grid_bot - y) {  // scroll bar
