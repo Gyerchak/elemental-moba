@@ -34,7 +34,7 @@ enum class MinionType : std::uint8_t { Melee, Ranged, Siege, Super };
 // [U-617] the shop is a building beside each fountain (towards the middle of the map); buying / selling works within kShopRange of it
 inline constexpr std::int32_t kShopHitbox = 170;  // units: a click this close to the building (or on its picture) opens the shop
 [[nodiscard]] std::pair<std::int32_t, std::int32_t> shop_point(Team t);  // units
-[[nodiscard]] float shop_scale();  // [U-629] the shop is a building: it grows with the buildings' size (1 = 100 %)
+[[nodiscard]] float structure_scale();  // [U-629] the buildings' size (1 = 100 %): the shop grows with it ([U-652] its own model)
 
 enum class CmdKind : std::uint8_t {
     Move, Attack, AttackMove, Cast, Stop, Buy, Sell, LevelUp, Stance, UseItem, Portal, Recall,

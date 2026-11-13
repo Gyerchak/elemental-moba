@@ -19,6 +19,7 @@ namespace em {
 using namespace gfx;
 
 namespace {
+constexpr float kBarsFar = 3200;  // [U-637] world units from the turning camera: farther units show no bars / names
 bool has_status(const net::NetUnit& u, StatusKind k) { return ((net::status_mask(u) >> int(k)) & 1) != 0; }
 
 // [U-622] THE GENERAL WAY to show an effect around a unit: one row per status, a style and a colour (draw_units draws every
@@ -111,13 +112,11 @@ void GameView::terrain_begin(NetClient& net) {
 void GameView::draw_segment(const net::NetWallSeg& s) {
     const float ax = float(s.dx) / kOne, ay = float(s.dy) / kOne, sx_ = -ay, sy_ = ax;
     const float hl = float(s.len) / 2, ht = float(s.thick) / 2;
-    const float h = s.kind == std::uint8_t(Wall::Ice) ? 30.f + 18.f * s.level : s.kind == std::uint8_t(Wall::Metal) ? 36.f + 20.f * s.level
-                                                                                                                      : 32.f + 22.f * s.level;
+    const WallLook look = wall_look(Wall(s.kind), s.level, true);  // [U-637]
+    const float h = look.h;
     const float gx[4] = {float(s.x) - ax * hl - sx_ * ht, float(s.x) + ax * hl - sx_ * ht, float(s.x) + ax * hl + sx_ * ht, float(s.x) - ax * hl + sx_ * ht};
     const float gyw[4] = {float(s.y) - ay * hl - sy_ * ht, float(s.y) + ay * hl - sy_ * ht, float(s.y) + ay * hl + sy_ * ht, float(s.y) - ay * hl + sy_ * ht};
-    Rgba side{84, 78, 70, 255}, top{122, 114, 102, 255};
-    if (s.kind == std::uint8_t(Wall::Ice)) side = {150, 205, 235, 190}, top = {205, 238, 252, 210};
-    if (s.kind == std::uint8_t(Wall::Metal)) side = {110, 116, 128, 255}, top = {185, 191, 205, 255};
+    const Rgba side = look.side, top = look.top;
     auto quad = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, Rgba col) {
         for (const SDL_FPoint& q : {a, b, c, d})  // [U-467] no screen-wide smear from a bad corner
             if (!std::isfinite(q.x) || !std::isfinite(q.y) || std::abs(q.x) > 60'000.f || std::abs(q.y) > 60'000.f) return;
@@ -146,41 +145,20 @@ void GameView::draw_segment(const net::NetWallSeg& s) {
     }
 }
 
-// [U-617] the shop: a small stall with an awning, a counter, a coin sign and a team banner, drawn with shapes (it also stands in the turning cameras)
-void GameView::draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k) {
-    auto quad = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, Rgba col) {
-        const SDL_FColor f{col.r / 255.f, col.g / 255.f, col.b / 255.f, col.a / 255.f};
-        const SDL_Vertex v[4] = {{a, f, {}}, {b, f, {}}, {c, f, {}}, {d, f, {}}};
-        const int idx[6] = {0, 1, 2, 0, 2, 3};
-        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
-    };
-    auto outline = [&](SDL_FPoint a, SDL_FPoint b, Rgba col) { line(r_, a.x, a.y, b.x, b.y, col); };
-    const SDL_FPoint g = pt(0, 0);
-    fill_ellipse(r_, g.x, g.y, 118 * k, 30 * k * view_.gy, {0, 0, 0, 70}, 20);  // shadow
-    quad(pt(-90, 0), pt(90, 0), pt(90, 70), pt(-90, 70), {196, 160, 110, 255});  // walls
-    quad(pt(-90, 0), pt(90, 0), pt(90, 14), pt(-90, 14), {128, 100, 68, 255});   // stone foot
-    quad(pt(-34, 0), pt(34, 0), pt(34, 46), pt(-34, 46), {58, 38, 28, 255});     // the counter opening
-    for (int i = 0; i < 6; ++i) {  // awning stripes
-        const float x0 = -66.f + float(i) * 22.f;
-        quad(pt(x0, 46), pt(x0 + 22, 46), pt(x0 + 26, 64), pt(x0 - 4, 64), i % 2 ? Rgba{240, 225, 190, 255} : Rgba{200, 70, 55, 255});
+GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
+    if (segment) {
+        if (w == Wall::Ice) return {30.f + 18.f * float(level), {150, 205, 235, 190}, {205, 238, 252, 210}};
+        if (w == Wall::Metal) return {36.f + 20.f * float(level), {110, 116, 128, 255}, {185, 191, 205, 255}};
+        return {32.f + 22.f * float(level), {84, 78, 70, 255}, {122, 114, 102, 255}};
     }
-    const SDL_FPoint l = pt(-108, 70), rr = pt(108, 70), peak = pt(0, 136);  // roof
-    quad(l, rr, peak, peak, {150, 72, 58, 255});
-    outline(l, peak, {70, 30, 24, 255}), outline(peak, rr, {70, 30, 24, 255}), outline(l, rr, {70, 30, 24, 255});
-    const SDL_FPoint coin = pt(0, 98);  // coin sign
-    fill_circle(r_, coin.x, coin.y, 15 * k, {255, 205, 70, 255}, 16);
-    circle(r_, coin.x, coin.y, 15 * k, {140, 100, 20, 255}, 16);
-    outline(pt(100, 0), pt(100, 130), {90, 70, 50, 255});  // banner in the team colour
-    quad(pt(100, 130), pt(136, 120), pt(136, 100), pt(100, 108), team_colour(team));
-    if (k >= 0.2f) {
-        const SDL_FPoint t = pt(-text_w(tr("SHOP")) / (2 * k), 150);
-        text(r_, t.x, t.y, tr("SHOP"), {255, 230, 140});
-    }
+    if (w == Wall::Ice) return {50, {190, 235, 250, 170}, {205, 238, 252, 190}};
+    if (w == Wall::Metal) return {70, {120, 126, 138, 255}, {190, 196, 210, 255}};
+    return {60, {84, 78, 70, 255}, {120, 112, 100, 255}};
 }
 
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     const auto [sx, sy] = shop_point(Team(my_team_));
-    const float s = shop_scale();
+    const float s = structure_scale();
     if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox) * s) return true;  // the ground hitbox
     const float px = view_.sx(float(sx)), k = view_.zoom * s;  // and the picture (it stands up from the ground)
     return std::abs(mx - px) <= 108 * k && my <= view_.sy(float(sy)) && my >= view_.sy_h(float(sy), 150 * s);
@@ -197,47 +175,12 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
                 if (p.second == y)
                     if (const SpriteSheet* sh = sprites_.get(std::string(model)))
                         Sprites::draw(r_, *sh, "idle", 0, 1, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);  // [U-631] 3/4 view, like the buildings
-        for (int team = 0; team < 2; ++team) {  // [U-617] the shops, in their row
-            const auto [sx, sy] = shop_point(Team(team));
-            if (sy / kCellUnits != y) continue;
-            const float wx = float(sx), wy = float(sy), s = shop_scale(), z = view_.zoom * s, px = view_.sx(wx);  // ([U-629] as big as the buildings)
-            draw_shop_building(team, [&](float dx, float h) { return SDL_FPoint{px + dx * z, view_.sy_h(wy, h * s)}; }, z);
-        }
+        for (int team = 0; team < 2; ++team)  // [U-617] the shops, in their row ([U-652] a 3D model)
+            if (shop_point(Team(team)).second / kCellUnits == y) draw_shop(team);
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
             for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);
     }
 }
-
-// [U-611] a map rock or iceberg: an angular lump of facets (lit from the upper left) round one centre point, with ink edges.
-// `rr` = half width on screen, `top` / `gy` = the screen y of its top and its foot; `h` = a per-cell hash for the shape.
-namespace {
-struct FacetColors { Rgba left, up_left, up, up_right, right, low_right, low_left, edge; };
-constexpr FacetColors kRockColors{{130, 123, 114, 255}, {152, 145, 134, 255}, {180, 172, 158, 255}, {148, 141, 130, 255},
-                                  {108, 102, 95, 255},  {90, 85, 79, 255},    {114, 108, 100, 255}, {58, 54, 50, 170}};
-constexpr FacetColors kBergColors{{150, 205, 235, 235}, {185, 226, 246, 235}, {232, 247, 255, 240}, {172, 216, 240, 235},
-                                  {122, 176, 214, 235}, {98, 148, 192, 235},  {132, 186, 222, 235}, {64, 112, 156, 255}};
-void draw_facets(SDL_Renderer* r, float sx, float gy, float top, float rr, float z, std::uint32_t h, const FacetColors& col, float spike) {
-    auto rnd = [&](int k) { return float((h >> (k * 3)) & 7) / 7.f; };
-    const float hh = gy - top;
-    const SDL_FPoint p[8] = {
-        {sx - rr * 1.0f, gy - z},
-        {sx - rr * (0.88f + 0.12f * rnd(1)), top + hh * 0.55f},
-        {sx - rr * (0.45f + 0.2f * rnd(2)), top + hh * (0.14f + 0.1f * rnd(0))},
-        {sx + rr * (-0.15f + 0.35f * rnd(3)), top - hh * spike},
-        {sx + rr * (0.55f + 0.15f * rnd(4)), top + hh * (0.18f + 0.1f * rnd(5))},
-        {sx + rr * 1.0f, top + hh * (0.55f + 0.1f * rnd(6))},
-        {sx + rr * 0.92f, gy},
-        {sx + rr * 0.1f, gy + 2 * z},
-    };
-    const SDL_FPoint c{sx + rr * (0.05f + 0.2f * rnd(7)), top + hh * 0.45f};
-    // facet k lies between p[k] and p[k+1]; the last one closes at p[0]
-    const Rgba face[8] = {col.left, col.up_left, col.up, col.up_right, col.right, col.low_right, col.low_left, col.left};
-    for (int k = 0; k < 8; ++k) fill_tri(r, c, p[k], p[(k + 1) % 8], face[k]);
-    for (int k = 0; k < 8; ++k) line(r, p[k].x, p[k].y, p[(k + 1) % 8].x, p[(k + 1) % 8].y, col.edge);
-    line(r, c.x, c.y, p[2].x, p[2].y, {col.edge.r, col.edge.g, col.edge.b, 120});  // two creases
-    line(r, c.x, c.y, p[5].x, p[5].y, {col.edge.r, col.edge.g, col.edge.b, 120});
-}
-}  // namespace
 
 void GameView::draw_terrain_row(NetClient& net, int y) {
     const SpriteSheet* tree = sprites_.get("tree");  // [U-258]
@@ -261,37 +204,22 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
                 grass_tuft(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + dx), view_.sy_h(wy + dy, h)}; });
             } else if (c.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) {
                 // [U-443] part of a wall segment: drawn as one rotated block (draw_segment), not cell by cell
-            } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1) {
-                // [U-443][U-346] a natural map rock: a rounded boulder of a few lumps (size / shade vary per cell),
-                // so outcrops read as natural rock, not as square blocks
-                const std::uint32_t hsh = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
-                const float hgt = 46 + float(hsh % 30), rr = (23 + float(hsh / 7 % 7)) * z;  // [U-611] low and wide: the lumps of a ridge merge
-                const float top = view_.sy_h(wy, hgt);
-                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.2f, rr * 0.55f * view_.gy, {50, 46, 42, 190}, 14);              // foot shadow
-                draw_facets(r_, sx, gy, top, rr, z, hsh >> 4, kRockColors, 0.f);                                           // [U-611] faceted stone
-                if (hsh % 3 == 0) fill_ellipse(r_, sx - rr * 0.1f, top + (gy - top) * 0.1f, rr * 0.45f, 3 * z * view_.gy + 1, {92, 128, 64, 200}, 10);  // moss on top
-                draw_wall_cracks(x, y, top);
-            } else if (c.wall() == Wall::Ice && c.walk() == Walk::Blocked && c.surface() == Surface::Glacier) {
-                // [U-611] an iceberg: a taller, spikier lump of ice facets
-                const std::uint32_t hsh = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
-                const float rr = (24 + float(hsh / 7 % 8)) * z, top = view_.sy_h(wy, 90 + float(hsh % 60));  // wide: the lumps of neighbouring cells merge into one berg
-                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.25f, rr * 0.55f * view_.gy, {70, 120, 170, 120}, 14);
-                draw_facets(r_, sx, gy, top, rr, z, hsh >> 4, kBergColors, 0.12f);
-                draw_wall_cracks(x, y, top);
-            } else if (c.wall() == Wall::Stone) {  // raised block
-                const float top = view_.sy_h(wy, 60);
-                fill_rect(r_, sx - 16 * z, top, 32 * z, gy - top, {84, 78, 70, 255});
-                fill_rect(r_, sx - 16 * z, top - 6 * z * view_.gy, 32 * z, 12 * z * view_.gy, {120, 112, 100, 255});
-                draw_wall_cracks(x, y, top);
-            } else if (c.wall() == Wall::Ice) {
-                const float top = view_.sy_h(wy, 50);
-                fill_rect(r_, sx - 16 * z, top, 32 * z, gy - top, {190, 235, 250, 170});
-                draw_wall_cracks(x, y, top);
-            } else if (c.wall() == Wall::Metal) {  // [U-288] steel plates with a shine
-                const float top = view_.sy_h(wy, 70);
-                fill_rect(r_, sx - 16 * z, top, 32 * z, gy - top, {120, 126, 138, 255});
-                fill_rect(r_, sx - 16 * z, top - 6 * z * view_.gy, 32 * z, 12 * z * view_.gy, {190, 196, 210, 255});
-                line(r_, sx - 10 * z, top + 4 * z, sx - 10 * z, gy - 4 * z, {225, 230, 240, 200});
+            } else if ((c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1) ||
+                       (c.wall() == Wall::Ice && c.walk() == Walk::Blocked && c.surface() == Surface::Glacier)) {
+                // [U-443][U-346] a natural map rock, [U-611] an iceberg: [U-637] the same 3D lump as in the turning cameras
+                // (shape and size from the cell), with its foot shadow; the lumps of a ridge / a berg merge
+                const bool berg = c.surface() == Surface::Glacier;
+                const RockSize rs = rock_size(x, y, berg);
+                const float rr = rs.radius * z;
+                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.2f, rr * 0.55f * view_.gy, berg ? Rgba{70, 120, 170, 120} : Rgba{50, 46, 42, 190}, 14);  // foot shadow
+                draw_rock(x, y, berg);
+                draw_wall_cracks(x, y, view_.sy_h(wy, rs.height));
+            } else if (c.wall() == Wall::Stone || c.wall() == Wall::Ice || c.wall() == Wall::Metal) {  // a raised block ([U-637] its look: wall_look)
+                const WallLook w = wall_look(c.wall(), 0, false);
+                const float top = view_.sy_h(wy, w.h);
+                fill_rect(r_, sx - 16 * z, top, 32 * z, gy - top, w.side);
+                if (c.wall() != Wall::Ice) fill_rect(r_, sx - 16 * z, top - 6 * z * view_.gy, 32 * z, 12 * z * view_.gy, w.top);
+                if (c.wall() == Wall::Metal) line(r_, sx - 10 * z, top + 4 * z, sx - 10 * z, gy - 4 * z, {225, 230, 240, 200});  // [U-288] steel plates with a shine
                 draw_wall_cracks(x, y, top);
             }
         }
@@ -308,7 +236,13 @@ void GameView::grass_tuft(int x, int y, float px, const std::function<SDL_FPoint
     const float wind = std::sin(t * 1.3f + float(x) * 0.35f + float(y) * 0.2f) * 4.f;  // neighbouring cells sway together, like a gust
     if (n == 0) {  // a dot of colour is enough this far out
         const SDL_FPoint p = at(0, 0, 14);
-        fill_ellipse(r_, p.x, p.y, 16 * px, 9 * px, {150, 172, 66, 230}, 8);
+        const int k = int(grass_v_.size());
+        grass_v_.push_back({p, {150 / 255.f, 172 / 255.f, 66 / 255.f, 230 / 255.f}, {}});
+        for (int i = 0; i < 8; ++i) {  // (into the blades' buffer: drawn in its turn, like them)
+            const float a = float(i) * 0.785398f;
+            grass_v_.push_back({{p.x + std::cos(a) * 16 * px, p.y + std::sin(a) * 9 * px}, {150 / 255.f, 172 / 255.f, 66 / 255.f, 230 / 255.f}, {}});
+            grass_i_.insert(grass_i_.end(), {k, k + 1 + i, k + 1 + (i + 1) % 8});
+        }
         return;
     }
     const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
@@ -569,8 +503,19 @@ void GameView::draw_units(NetClient& net, double now_s) {
     for (const DrawUnit& du : draw_)
         if (dir_.shows(UnitKind(du.u.kind))) order.push_back(&du);  // [U-549]
     // back to front; equal heights keep a FIXED order (by id) — an unstable sort swapped them every frame (flicker) [U-338]
+    // [U-637] the turning camera: by the nearest point of a building's body (a big tower beside me is in front of me, though its
+    // middle is farther); no one can stand inside that body, so whatever is behind its near edge is behind the building
+    std::unordered_map<std::uint32_t, float> near_s;
+    if (cam3d_.on)
+        for (const DrawUnit* d : order) {
+            const net::NetUnit& u = d->u;
+            float r = 0, x = d->x, y = d->y;
+            if (u.kind >= std::uint8_t(UnitKind::Turret) && u.kind <= std::uint8_t(UnitKind::Nexus)) r = float(body_reach(body_by_index(u.body), u.size_pct));
+            if (const float l = std::hypot(cam3d_.ex - x, cam3d_.ey - y); r > 0 && l > r) x += (cam3d_.ex - x) / l * r, y += (cam3d_.ey - y) / l * r;
+            near_s[u.id] = cam3d_.project(x, y, 0).s;
+        }
     std::ranges::sort(order, [&](const DrawUnit* a, const DrawUnit* b) {
-        const float ya = cam3d_.on ? cam3d_.project(a->x, a->y, 0).s : view_.sy(a->y), yb = cam3d_.on ? cam3d_.project(b->x, b->y, 0).s : view_.sy(b->y);
+        const float ya = cam3d_.on ? near_s[a->u.id] : view_.sy(a->y), yb = cam3d_.on ? near_s[b->u.id] : view_.sy(b->y);
         return ya != yb ? ya < yb : a->u.id < b->u.id;
     });
     auto height_of = [](const net::NetUnit& u) {
@@ -608,14 +553,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
     pic_box_.clear();  // [U-627]
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
+        bool bars_far = false;  // [U-637] too far for its bars and name in the turning camera (they piled up along the horizon)
         if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
             if (camera_hides(net, du)) continue;
             const WorldPt fp = cam3d_.project(du.x, du.y, 0);
             if (!fp.ok) continue;
-            uprights_until(net, fp.s);  // (what is farther away first)
+            uprights_until(net, near_s[du.u.id]);  // (what is farther away first)
+            bars_far = cam3d_.f / fp.s > kBarsFar;  // [U-637]
             view_.cx = du.x, view_.cy = du.y, view_.zoom = fp.s * cam_unit_scale_, view_.sw = fp.x * 2, view_.sh = fp.y * 2;
             // [U-637] and the camera's own tilt there (not the classic view's: its "from above" had no height, so units became flat discs)
-            view_.gy = fp.flat, view_.hz = std::sqrt(std::max(0.f, 1.f - fp.flat * fp.flat));
+            view_.gy = fp.flat, view_.hz = std::max(0.35f, std::sqrt(std::max(0.f, 1.f - fp.flat * fp.flat)));  // (never 0: straight below the eye too)
             z = view_.zoom;
         } else {
             terrain_until(net, view_.sy(du.y));  // [U-389] every terrain row behind this unit first
@@ -696,6 +643,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         const Rgba edge = kind == UnitKind::Champion ? (u.id == net.my_unit ? Rgba{255, 230, 80} : Rgba{20, 20, 20}) : Rgba{30, 30, 30, 200};
         const SpriteSheet* sheet = nullptr;
+        std::string sheet_id;  // [U-637] (a building's: its 3D model sits next to that sheet)
         if (view_.hz > 0) {
             // [U-97][U-258] my champion with my chosen skin: that skin's own model if the pack has one
             if (u.id == net.my_unit && u.champ >= 0) {
@@ -707,8 +655,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) sheet = sprites_.get(Resources::champion_id(int(c)));
             if (!sheet) {  // [U-541] the buildings have a look for each nation
                 const std::string mid = model_id(u);
-                if (kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus) sheet = sprites_.get(mid + (u.team == 1 ? "_earth" : "_fire"));
-                if (!sheet) sheet = sprites_.get(mid);
+                if (kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus) sheet = sprites_.get(sheet_id = mid + (u.team == 1 ? "_earth" : "_fire"));
+                if (!sheet) sheet = sprites_.get(sheet_id = mid);
             }
             // [U-541] minions show their team on the ground (developer view)
             if (kind == UnitKind::Minion && u.alive && set_.dev_mode) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);  // [U-576] circles: developer view only
@@ -786,8 +734,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
                 const int sdir = building ? (cam3d_.on ? camera_sprite_dir(building_turn(), building_turn()) : 1)
                                           : cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
-                Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy,
-                              z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
+                // [U-637] the turning cameras draw a building as its 3D model (the body its sheet was rendered from), not its picture
+                const Mesh3D* body3d = building && cam3d_.on && !sheet_id.empty() ? meshes_.get(sheet_id) : nullptr;
+                if (body3d) {
+                    const SpriteSheet::Anim* da = sheet->find("death");
+                    const float fall = u.alive || !da ? 0.f : std::clamp(float(now_s - am.died) * float(da->fps) / float(std::max(1, da->n)), 0.f, 1.f);
+                    Sprites::drawn = draw_mesh(*body3d, du.x, du.y, building_turn(), building_turn(), float(u.model_pct) / 100.f, tint, fall);
+                    flush_meshes();
+                } else {
+                    Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy, z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
+                }
                 Sprites::tilt = 0;
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
                 if (const SpriteSheet::Anim* ia = sheet->find("idle")) {  // [U-632] its hand: from the sheet (`hand`), else hands of a figure / the top of a building
@@ -1055,9 +1011,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const bool is_struct = u.kind >= std::uint8_t(UnitKind::Turret) && u.kind <= std::uint8_t(UnitKind::Nexus);
         const float bw = kind == UnitKind::Champion ? 96 : is_struct ? 110 : kind == UnitKind::Boss ? 120 : 40;
         const float bh = kind == UnitKind::Champion ? 10 : is_struct ? 8 : 5;
-        const float bx = view_.sx(du.x) - bw / 2,
-                    by = view_.sy_h(du.y, lift + H + (view_.hz > 0 ? 30.f : 0.f)) -
-                         float(body_reach(body_by_index(u.body), u.size_pct)) * z * (view_.hz > 0 ? 0.4f : 1.f) - 18;
+        const float bx = view_.sx(du.x) - bw / 2;
+        float by = view_.sy_h(du.y, lift + H + (view_.hz > 0 ? 30.f : 0.f)) - float(body_reach(body_by_index(u.body), u.size_pct)) * z * (view_.hz > 0 ? 0.4f : 1.f) - 18;
+        if (cam3d_.on) {  // [U-637] over its picture / model as drawn; none when far away or off the screen
+            if (const auto pb = pic_box_.find(u.id); pb != pic_box_.end() && pb->second.h > 0) by = pb->second.y - bh - 8;
+            if (bars_far || bx + bw < 0 || bx > cam3d_.cx * 2 || by + bh < 0 || by > cam3d_.cy * 2) return;
+        }
         const Rgba hc = u.team == net.my_team ? (u.id == net.my_unit ? Rgba{90, 220, 70} : Rgba{70, 160, 255})
                         : u.team == 2 ? Rgba{230, 170, 60} : Rgba{230, 60, 50};
         draw_health_bar(bx, by, bw, bh, u.hp / 100, u.hp_max / 100, u.shield, u.shield_sub, hc, kind == UnitKind::Champion || is_struct || kind == UnitKind::Boss);

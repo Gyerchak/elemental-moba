@@ -17,6 +17,7 @@
 #include "client/postfx.hpp"
 #include "client/particles.hpp"
 #include "client/item_browser.hpp"
+#include "client/mesh3d.hpp"
 #include "client/face_track.hpp"
 #include "client/voice_link.hpp"
 #include "client/net_client.hpp"
@@ -66,8 +67,9 @@ private:
     std::unordered_map<int, std::vector<std::size_t>> seg_rows_;         // row → segments centred there
     void draw_segment(const net::NetWallSeg& s);
     void terrain_until(NetClient& net, float screen_y);
-    // [U-617] the shop building of a team; pt(dx, h) = the screen point at a sideways offset (world units) and a height; k = pixels per unit
-    void draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k);
+    // [U-637] the height and colours of a wall: a cell raised by a skill, or a wall segment of `level` (one look for every camera)
+    struct WallLook { float h; gfx::Rgba side, top; };
+    [[nodiscard]] static WallLook wall_look(Wall w, int level, bool segment);
     [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
     void draw_terrain_row(NetClient& net, int y);
     // [U-634] a bush = a tuft of long grass over its cell; at(dx, dy, h) = the screen point of the cell centre + (dx, dy) at height h,
@@ -338,9 +340,31 @@ private:
         float ex = 0, ey = 0, eh = 0;      // the eye
         float yaw = 0, pitch = 0;          // radians; yaw 0 looks along +x
         float f = 800, cx = 0, cy = 0;     // focal length, screen centre
+        float cyw = 1, syw = 0, cp = 1, sp = 0;  // [U-637] cos / sin of yaw and pitch (set once per frame: project runs for every corner)
         [[nodiscard]] WorldPt project(float x, float y, float h) const;
     } cam3d_;
     bool ground_pass_ = false;
+    // [U-637] real 3D models of the still things (client/mesh3d.hpp), drawn by the camera that is on: (x, y) the foot point, the
+    // front turned to (fx, fy), k = world units per model unit, fall 0…1 = how far a destroyed building has leaned and sunk.
+    // Returns the screen box of what was drawn (clicks pick by it).
+    Meshes meshes_;
+    SDL_FRect draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, float k, gfx::Rgba tint = {255, 255, 255, 255}, float fall = 0);
+    struct MeshPt { float x, y, far, wx, wy, wh; bool ok; };
+    std::vector<MeshPt> mesh_pts_;
+    struct MeshTri { float far; int i; float light; };
+    std::vector<MeshTri> mesh_order_;
+    // the turning camera gathers what draw_mesh makes (far → near, in drawing order) and draws it in one call per picture: hundreds of
+    // trees, rocks and grass tufts as single calls cost more than the drawing itself. Anything drawn another way flushes it first.
+    std::vector<SDL_Vertex> mesh_batch_;
+    SDL_Texture* mesh_batch_tex_ = nullptr;
+    void flush_meshes();
+    Mesh3D lump_;                          // a rock / iceberg / wall block, built for each one drawn
+    std::array<Mesh3D, 2> shop_mesh_;      // [U-652] per team (its banner colour)
+    std::array<gfx::Rgba, 2> shop_banner_{};
+    void draw_shop(int team, gfx::Rgba tint = {255, 255, 255, 255});       // [U-652] the shop as a 3D model, in every camera
+    struct RockSize { std::uint32_t hash; float radius, height; };
+    [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);
+    void draw_rock(int x, int y, bool berg, gfx::Rgba tint = {255, 255, 255, 255});  // [U-611][U-637] a map rock / iceberg as a 3D lump
     [[nodiscard]] float building_turn() const { return classic_view_.flip ? -1.f : 1.f; }  // [U-637] the side the classic view shows (sheet direction 1)
     [[nodiscard]] gfx::Rgba cell_light(float wx, float wy) const;  // [U-637] the night / fog over a place, as a tint (the turning camera's standing things)
     FaceTrack face_;                 // [U-551]
@@ -353,8 +377,9 @@ private:
     bool mouth_was_ = false;
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
-    static constexpr int kUprightShop = 1000;  // [U-617] Upright::kind of the shops (+ team); smaller: 0 tree, 1 bush, 2+ decor of the map
-    struct Upright { float s; int kind; float x, y; float size; int cell; };  // ([U-637] the cell: a tree's own shade)
+    // what stands on the map in the turning camera, far ones first; i = the decor index / the shop's team / the wall segment / the cell
+    enum class UpKind : std::uint8_t { Tree, Bush, Decor, Shop, Rock, Berg, WallCell, Segment };  // ([U-637] rocks, icebergs, walls)
+    struct Upright { float s; UpKind kind; float x, y; float size; int i; };
     std::vector<Upright> uprights_;
     std::size_t upright_next_ = 0;
     void camera_begin(NetClient& net, const DrawUnit* mine);

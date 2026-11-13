@@ -77,6 +77,7 @@ std::string mmss(std::int64_t ms) {
 
 GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) : r_(r), set_(s), res_(res), audio_(audio) {
     sprites_.init(&res_);  // [U-258]
+    meshes_.init(&res_);   // [U-637]
     // [U-257] the ground: ground_px_ pixels per cell, painted from the pack's surface textures
     fog_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
 

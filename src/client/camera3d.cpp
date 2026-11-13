@@ -2,10 +2,13 @@
 // What lies on the ground (the map, skills' shapes, fog) is drawn by the usual code into a texture around the camera and laid on the ground in perspective;
 // units, trees and buildings stand on it as the same pictures, chosen by the side they are seen from. The game itself does not change.
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 #include "client/game_view.hpp"
+#include "client/locale.hpp"
 #include "core/world_clock.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -16,6 +19,7 @@ using namespace gfx;
 
 namespace {
 constexpr int kRt = 2048;
+constexpr float kTreeModelPx = 110;  // [U-637] a tree taller than this on the screen is drawn as its 3D model, a smaller one as its picture
 constexpr float kPi = 3.14159265f;
 [[nodiscard]] SDL_FColor fc(Rgba c) { return {float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; }
 }  // namespace
@@ -23,7 +27,6 @@ constexpr float kPi = 3.14159265f;
 GameView::WorldPt GameView::Cam3D::project(float x, float y, float h) const {
     // world: x, y on the ground, h up. The camera looks along (cos yaw, sin yaw), tilted down by pitch.
     const float dx = x - ex, dy = y - ey, dz = h - eh;
-    const float cyw = std::cos(yaw), syw = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
     const float right = -dx * syw + dy * cyw;
     const float fwd = dx * cyw + dy * syw;
     const float depth = fwd * cp - dz * sp, up = fwd * sp + dz * cp;
@@ -138,81 +141,173 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
         c.pitch = std::clamp(cam_pitch_, -0.5f, 1.2f);
         c.ex = mx + fx * 6 * body_k, c.ey = my + fy * 6 * body_k, c.eh = 66.f * body_k;
     }
+    c.cyw = std::cos(c.yaw), c.syw = std::sin(c.yaw), c.cp = std::cos(c.pitch), c.sp = std::sin(c.pitch);
     // sprites are rendered for a unit size; here the size comes from the distance
     cam_unit_scale_ = 1.f;
 }
 
-void GameView::uprights_until(NetClient& net, float scale) {  // trees, bushes, buildings of the map: far ones first
-    const float z0 = view_.zoom;
-    (void)z0;
+// [U-637] a 3D model in whichever camera is on: each corner placed, the faces turned away dropped, the rest drawn far → near
+// in one call, each face lit by the sheets' sun (from the classic view's left front, so a model and its sheet look alike)
+SDL_FRect GameView::draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, float k, Rgba tint, float fall) {
+    const float fl = std::hypot(fx, fy), cs = fl > 0 ? fy / fl : 1.f, sn = fl > 0 ? -fx / fl : 0.f;  // the model's +y turns to (fx, fy)
+    const float q = fall * fall * (3 - 2 * fall), lc = std::cos(-0.2443f * q), ls = std::sin(-0.2443f * q), drop = 0.02f * m.top * q;
+    const bool persp = cam3d_.on && !ground_pass_, flip = classic_view_.flip;
+    if (persp && std::hypot(cam3d_.ex - x, cam3d_.ey - y) < m.reach * k * 0.8f && cam3d_.eh < m.top * k)
+        return {};  // the eye inside it (first person against a building): only the insides of its floors would show
+    mesh_pts_.resize(m.v.size());
+    for (std::size_t i = 0; i < m.v.size(); ++i) {
+        const Mesh3D::Vtx& a = m.v[i];
+        float my = a.y, mh = a.h;
+        if (q > 0) {  // destroyed: it leans back and sinks, like its sheet's death frames
+            const float y2 = my * lc + mh * ls;
+            mh = std::max((-my * ls + mh * lc) * (1 - 0.78f * q) - drop, 0.f), my = y2;
+        }
+        const float wx = x + (a.x * cs - my * sn) * k, wy = y + (a.x * sn + my * cs) * k, wh = mh * k;
+        if (persp) {
+            const WorldPt s = cam3d_.project(wx, wy, wh);
+            mesh_pts_[i] = {s.x, s.y, s.ok ? cam3d_.f / s.s : 0.f, wx, wy, wh, s.ok};
+        } else {
+            mesh_pts_[i] = {view_.sx(wx), view_.sy_h(wy, wh), -(view_.fx(wy) * view_.hz + wh * view_.gy), wx, wy, wh, true};
+        }
+    }
+    const float sun_x = flip ? 0.602f : -0.602f, sun_y = flip ? -0.395f : 0.395f, sun_h = 0.694f;
+    const float sw = persp ? cam3d_.cx * 2 : view_.sw, sh = persp ? cam3d_.cy * 2 : view_.sh;
+    mesh_order_.clear();
+    for (std::size_t i = 0; i < m.t.size(); ++i) {
+        const Mesh3D::Tri& t = m.t[i];
+        const MeshPt &A = mesh_pts_[std::size_t(t.a)], &B = mesh_pts_[std::size_t(t.b)], &C = mesh_pts_[std::size_t(t.c)];
+        if (!A.ok || !B.ok || !C.ok) continue;
+        if ((A.x < 0 && B.x < 0 && C.x < 0) || (A.x > sw && B.x > sw && C.x > sw) || (A.y < 0 && B.y < 0 && C.y < 0) || (A.y > sh && B.y > sh && C.y > sh)) continue;
+        float nx = t.nx * cs - t.ny * sn, ny = t.nx * sn + t.ny * cs, nh = t.nh;  // its normal, turned with the model
+        if (q > 0) {  // (leaning: from the corners; outward = (C − A) × (B − A), a glb's turn)
+            const float ux = C.wx - A.wx, uy = C.wy - A.wy, uh = C.wh - A.wh, vx = B.wx - A.wx, vy = B.wy - A.wy, vh = B.wh - A.wh;
+            nx = uy * vh - uh * vy, ny = uh * vx - ux * vh, nh = ux * vy - uy * vx;
+            const float nl = std::sqrt(nx * nx + ny * ny + nh * nh);
+            if (nl <= 0) continue;
+            nx /= nl, ny /= nl, nh /= nl;
+        }
+        const float see = persp ? nx * (cam3d_.ex - A.wx) + ny * (cam3d_.ey - A.wy) + nh * (cam3d_.eh - A.wh) : ny * (flip ? -view_.hz : view_.hz) + nh * view_.gy;
+        if (see <= 0) continue;
+        const float sun = std::max(0.f, nx * sun_x + ny * sun_y + nh * sun_h);
+        mesh_order_.push_back({(A.far + B.far + C.far) / 3 - t.over, int(i), std::clamp(0.6f + 0.42f * sun + 0.06f * nh, 0.f, 1.f)});
+    }
+    std::ranges::sort(mesh_order_, std::greater{}, &MeshTri::far);
+    if (mesh_batch_tex_ != m.tex) flush_meshes();
+    mesh_batch_tex_ = m.tex;
+    SDL_FRect box{1e9f, 1e9f, -1e9f, -1e9f};
+    for (const MeshTri& o : mesh_order_) {
+        const Mesh3D::Tri& t = m.t[std::size_t(o.i)];
+        const SDL_FColor c{float(t.col.r) * float(tint.r) * o.light / 65025.f, float(t.col.g) * float(tint.g) * o.light / 65025.f,
+                           float(t.col.b) * float(tint.b) * o.light / 65025.f, float(t.col.a) * float(tint.a) / 65025.f};
+        for (const int vi : {t.a, t.b, t.c}) {
+            const MeshPt& p = mesh_pts_[std::size_t(vi)];
+            box = {std::min(box.x, p.x), std::min(box.y, p.y), std::max(box.w, p.x), std::max(box.h, p.y)};
+            mesh_batch_.push_back({{p.x, p.y}, c, {m.v[std::size_t(vi)].u, m.v[std::size_t(vi)].v}});
+        }
+    }
+    if (!persp) flush_meshes();  // (the classic view draws its rows one by one)
+    if (mesh_order_.empty()) return {};
+    return {box.x, box.y, box.w - box.x, box.h - box.y};
+}
+
+void GameView::flush_meshes() {
+    if (mesh_batch_.empty()) return;
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(r_, mesh_batch_tex_, mesh_batch_.data(), int(mesh_batch_.size()), nullptr, 0);
+    mesh_batch_.clear();
+}
+
+// [U-611][U-637] a map rock or iceberg: its hash, half width and height (world units) from its cell — one size for every camera
+GameView::RockSize GameView::rock_size(int x, int y, bool berg) {
+    const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+    return berg ? RockSize{h, 24 + float(h / 7 % 8), 90 + float(h % 60)} : RockSize{h, 23 + float(h / 7 % 7), 46 + float(h % 30)};
+}
+
+// the same lump in every camera (its shape from the cell, like the classic view's facets were)
+void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
+    const RockSize r = rock_size(x, y, berg);
+    if (berg) build_lump(lump_, r.hash >> 4, r.radius, r.height, 0.12f, {172, 216, 240, 235}, {232, 247, 255, 240});
+    else build_lump(lump_, r.hash >> 4, r.radius, r.height, 0.f, {138, 131, 121, 255}, r.hash % 3 == 0 ? Rgba{92, 114, 66, 255} : Rgba{162, 155, 143, 255});  // (moss on every 3rd)
+    draw_mesh(lump_, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 1, 1, tint);
+}
+
+// [U-652] the shop: a 3D model (walls, awning, roof, sign, banner) in every camera, its front to the classic camera; the name over it
+void GameView::draw_shop(int team, Rgba tint) {
+    Mesh3D& m = shop_mesh_[std::size_t(team & 1)];
+    const Rgba banner = team_colour(team);
+    if (m.t.empty() || std::memcmp(&banner, &shop_banner_[std::size_t(team & 1)], sizeof banner) != 0) build_shop(m, banner), shop_banner_[std::size_t(team & 1)] = banner;
+    const auto [sx, sy] = shop_point(Team(team));
+    const float s = structure_scale();  // ([U-629] as big as the buildings)
+    const bool persp = cam3d_.on && !ground_pass_;
+    if (!persp) fill_ellipse(r_, view_.sx(float(sx)), view_.sy(float(sy)), 118 * s * view_.zoom, 34 * s * view_.zoom * view_.gy, {0, 0, 0, 70}, 20);  // shadow
+    draw_mesh(m, float(sx), float(sy), 0, building_turn(), s, tint);
+    const WorldPt t = persp ? cam3d_.project(float(sx), float(sy), 150 * s) : WorldPt{view_.sx(float(sx)), view_.sy_h(float(sy), 150 * s), view_.zoom, 1, true};
+    flush_meshes();
+    if (t.ok && t.s * s >= 0.2f) text(r_, std::round(t.x - text_w(tr("SHOP")) / 2), std::round(t.y), tr("SHOP"), {255, 230, 140});
+}
+
+void GameView::uprights_until(NetClient& net, float scale) {  // what stands on the map: far ones first, the units between them
     const SpriteSheet* tree = sprites_.get("tree");
-    (void)net;
+    const Mesh3D* tree_mesh = meshes_.get("tree");  // [U-637] near trees are the model; far ones its picture (the same tree, fewer faces)
     for (; upright_next_ < uprights_.size() && uprights_[upright_next_].s < scale; ++upright_next_) {
         const Upright& u = uprights_[upright_next_];
         const WorldPt p = cam3d_.project(u.x, u.y, 0);
         if (!p.ok) continue;
-        if (u.kind == kUprightShop || u.kind == kUprightShop + 1) {  // [U-617]
-            const auto [sx, sy] = shop_point(Team(u.kind - kUprightShop));
-            // [U-631] a real body: the back, the sides, the back gable and the two roof slopes (far ones first); the front with its
-            // awning and sign is draw_shop_building's, laid on the front wall (y + 30), before the body when seen from behind
-            const float bx = float(sx), by = float(sy), ss = shop_scale();  // ([U-629] as big as the buildings)
-            auto at = [&](float x, float y, float h) { const WorldPt q = cam3d_.project(bx + x * ss, by + y * ss, h * ss); return std::pair{SDL_FPoint{q.x, q.y}, q}; };
-            struct Face { SDL_FPoint v[4]; int n; Rgba c; float s; };
-            std::vector<Face> body;
-            auto face = [&](std::initializer_list<std::array<float, 3>> pts, Rgba c) {
-                Face f{{}, 0, c, 0};
-                for (const auto& q : pts) {
-                    const auto [sp, wp] = at(q[0], q[1], q[2]);
-                    if (!wp.ok) return;
-                    f.v[f.n++] = sp, f.s += wp.s;
-                }
-                f.s /= float(f.n);
-                body.push_back(f);
-            };
-            const Rgba wall{176, 142, 96, 255}, roof{150, 72, 58, 255};
-            face({{-90, -30, 0}, {90, -30, 0}, {90, -30, 70}, {-90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 25));
-            face({{-90, -30, 0}, {-90, 30, 0}, {-90, 30, 70}, {-90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 12));
-            face({{90, -30, 0}, {90, 30, 0}, {90, 30, 70}, {90, -30, 70}}, mixc(wall, {0, 0, 0, 255}, 18));
-            face({{-108, -30, 70}, {108, -30, 70}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 25));
-            face({{-108, -30, 70}, {-108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, roof);
-            face({{108, -30, 70}, {108, 30, 70}, {0, 30, 136}, {0, -30, 136}}, mixc(roof, {0, 0, 0, 255}, 15));
-            std::ranges::sort(body, {}, &Face::s);
-            const bool front_seen = cam3d_.ey > by + 30 * ss;
-            auto front = [&] { draw_shop_building(u.kind - kUprightShop, [&](float dx, float h) { return at(dx, 30, h).first; }, p.s * ss); };
-            if (!front_seen) front();
-            for (const Face& f : body) {
-                const SDL_FColor col{f.c.r / 255.f, f.c.g / 255.f, f.c.b / 255.f, 1.f};
-                SDL_Vertex v[4];
-                for (int i = 0; i < f.n; ++i) v[i] = {f.v[i], col, {}};
-                static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
-                SDL_RenderGeometry(r_, nullptr, v, f.n, idx, f.n == 4 ? 6 : 3);
+        const int cx = u.i % kGridSize, cy = u.i / kGridSize;
+        const Rgba light = cell_light(u.x, u.y);  // [U-637] the night / fog over it, as the classic view lays it
+        switch (u.kind) {
+            case UpKind::Shop: draw_shop(u.i, light); break;  // [U-617][U-652]
+            case UpKind::Tree: {  // the same shade per tree as the classic view
+                const Rgba shade = mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40);
+                if (tree_mesh && tree_mesh->top * u.size * p.s > kTreeModelPx) draw_mesh(*tree_mesh, u.x, u.y, 0, building_turn(), u.size, mulc(shade, light));
+                else if (tree) flush_meshes(), Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, mulc(shade, light), false);
+                break;
             }
-            if (front_seen) front();
-        } else if (u.kind == 0 && tree) {  // [U-637] the same shade per tree as the classic view, under the same night
-            const int cx = u.cell % kGridSize, cy = u.cell / kGridSize;
-            Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, mulc(mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40), cell_light(u.x, u.y)), false);
-        } else if (u.kind == 1) {  // [U-634] long grass, the same blades as in the classic view
-            bool behind = false;  // a blade behind the eye (first person): the tuft is not drawn
-            const std::size_t first = grass_v_.size();
-            grass_tuft(int(u.x) / kCellUnits, int(u.y) / kCellUnits, p.s, [&](float dx, float dy, float h) {
-                const WorldPt q = cam3d_.project(u.x + dx, u.y + dy, h);
-                behind = behind || !q.ok;
-                return SDL_FPoint{q.x, q.y};
-            });
-            const Rgba l = cell_light(u.x, u.y);  // [U-637]
-            for (std::size_t k = first; k < grass_v_.size(); ++k)
-                grass_v_[k].color.r *= float(l.r) / 255.f, grass_v_[k].color.g *= float(l.g) / 255.f, grass_v_[k].color.b *= float(l.b) / 255.f;
-            if (behind) grass_v_.clear(), grass_i_.clear();
-            else flush_grass();
-        }
-        else if (u.kind >= 2 && u.kind < kUprightShop) {
-            const auto& decor = cur_map().decor;
-            const std::size_t i = std::size_t(u.kind - 2);
-            const float turn = building_turn();  // [U-637] the side the classic view shows, not its front
-            if (i < decor.size())
-                if (const SpriteSheet* sh = sprites_.get(std::string(decor[i].second))) Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(turn, turn), p.x, p.y, p.s, cell_light(u.x, u.y), false);
+            case UpKind::Bush: {  // [U-634] long grass, the same blades as in the classic view
+                bool behind = false;  // a blade behind the eye (first person): the tuft is not drawn
+                grass_tuft(cx, cy, p.s, [&](float dx, float dy, float h) {
+                    const WorldPt q = cam3d_.project(u.x + dx, u.y + dy, h);
+                    behind = behind || !q.ok;
+                    return SDL_FPoint{q.x, q.y};
+                });
+                if (!behind && !grass_i_.empty()) {  // its blades join the models' batch (no picture), in the light over it
+                    if (mesh_batch_tex_) flush_meshes(), mesh_batch_tex_ = nullptr;
+                    for (const int k : grass_i_) {
+                        SDL_Vertex v = grass_v_[std::size_t(k)];
+                        v.color.r *= float(light.r) / 255.f, v.color.g *= float(light.g) / 255.f, v.color.b *= float(light.b) / 255.f;
+                        mesh_batch_.push_back(v);
+                    }
+                }
+                grass_v_.clear(), grass_i_.clear();
+                break;
+            }
+            case UpKind::Decor: {  // [U-637] the map's building as its model, turned as the classic view shows it (else its picture)
+                const auto& decor = cur_map().decor;
+                const float turn = building_turn();
+                if (std::size_t(u.i) >= decor.size()) break;
+                const std::string id(decor[std::size_t(u.i)].second);
+                if (const Mesh3D* dm = meshes_.get(id)) draw_mesh(*dm, u.x, u.y, turn, turn, 1, light);
+                else if (const SpriteSheet* sh = sprites_.get(id)) flush_meshes(), Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(turn, turn), p.x, p.y, p.s, light, false);
+                break;
+            }
+            case UpKind::Rock: case UpKind::Berg: draw_rock(cx, cy, u.kind == UpKind::Berg, light); break;
+            case UpKind::WallCell: {  // [U-637] a wall raised by a skill: the block of the classic view
+                const WallLook w = wall_look(net.seen.at(cx, cy).wall(), 0, false);
+                build_block(lump_, 16, 16, w.h, w.side, w.top);
+                draw_mesh(lump_, u.x, u.y, 0, 1, 1, light);
+                break;
+            }
+            case UpKind::Segment: {  // [U-443] a wall segment: a turned block, the classic view's height and colours
+                if (std::size_t(u.i) >= net.cur.segs.size()) break;
+                const net::NetWallSeg& s = net.cur.segs[std::size_t(u.i)];
+                const WallLook w = wall_look(Wall(s.kind), s.level, true);
+                build_block(lump_, float(s.len) / 2, float(s.thick) / 2, w.h, w.side, w.top);
+                draw_mesh(lump_, u.x, u.y, -float(s.dy), float(s.dx), 1, light);  // (the block's length along the segment)
+                break;
+            }
         }
     }
+    flush_meshes();  // (a unit is drawn next)
 }
 
 void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
@@ -286,54 +381,45 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     mesh(map_tex_, 0, 0, float(kMapUnits), 0, 0, 1, 96, false);
     if (dir_.fog) mesh(fog_tex_, 0, 0, float(kMapUnits), 0, 0, 1, 96, false);
     mesh(ground_rt_, gcx - span / 2, gcy - span / 2, span, 0, 0, 1, 72, true);
-    // ---- 3. what stands: trees, bushes, buildings of the map (far first), the units between them
+    // ---- 3. what stands: trees, bushes, rocks, icebergs, walls, buildings of the map (far first), the units between them;
+    // [U-637] the same things the classic view stands up (draw_terrain_row), in the same order of checks
     uprights_.clear(), upright_next_ = 0;
     const int rc = int((set_.camera_mode == 1 ? 3000.f : 2300.f) / kCellUnits);
     const int ccx = int(gcx) / kCellUnits, ccy = int(gcy) / kCellUnits;
     for (int y = std::max(0, ccy - rc); y <= std::min(kGridSize - 1, ccy + rc); ++y)
         for (int x = std::max(0, ccx - rc); x <= std::min(kGridSize - 1, ccx + rc); ++x) {
             const Cell cell = net.seen.at(x, y);
-            const bool tr = set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0;  // ([U-637] the Options switch, as in the classic view)
-            const bool bu = set_.tree_models && !tr && cell.bush() == Bush::Alive;  // [U-634] grass on every bush cell
-            if (!tr && !bu) continue;
+            UpKind k;
+            float size = 1;
+            if (set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) k = UpKind::Tree, size = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
+            else if (set_.tree_models && cell.bush() == Bush::Alive) k = UpKind::Bush;  // [U-634] grass on every bush cell
+            else if (cell.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) continue;  // (in its segment)
+            else if (cell.walk() == Walk::Blocked && cell.surface() == Surface::Stone && cell.elevation() >= 1) k = UpKind::Rock;
+            else if (cell.wall() == Wall::Ice && cell.walk() == Walk::Blocked && cell.surface() == Surface::Glacier) k = UpKind::Berg;
+            else if (cell.wall() != Wall::None) k = UpKind::WallCell;
+            else continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);
             const float half = 75.f * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
             if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
-            uprights_.push_back({p.s, tr ? 0 : 1, wx, wy, tr ? 0.5f + float((x * 31 + y * 17) % 5) * 0.04f : 0.7f, y * kGridSize + x});
+            uprights_.push_back({p.s, k, wx, wy, size, y * kGridSize + x});
         }
     for (int team = 0; team < 2; ++team) {  // [U-617] the shops
         const auto [sx, sy] = shop_point(Team(team));
-        if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, kUprightShop + team, float(sx), float(sy), 1.f, 0});
+        if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, UpKind::Shop, float(sx), float(sy), 1.f, team});
     }
     int di = 0;
     for (const auto& [at, model] : cur_map().decor) {
         for (const CellPt pt : {at, mirror(at)}) {
             const float wx = float(pt.first * kCellUnits + 16), wy = float(pt.second * kCellUnits + 16);
-            if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, 2 + di, wx, wy, 1.f, 0});
+            if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, UpKind::Decor, wx, wy, 1.f, di});
         }
         ++di;
     }
+    for (std::size_t i = 0; i < net.cur.segs.size(); ++i)  // [U-443] the walls raised by skills, in segments
+        if (const WorldPt p = c.project(float(net.cur.segs[i].x), float(net.cur.segs[i].y), 0); p.ok)
+            uprights_.push_back({p.s, UpKind::Segment, float(net.cur.segs[i].x), float(net.cur.segs[i].y), 1.f, int(i)});
     std::ranges::sort(uprights_, {}, &Upright::s);
-    // the pieces of walls raised by skills: boxes
-    for (const net::NetWallSeg& s : net.cur.segs) {
-        const float ax = float(s.dx) / kOne, ay = float(s.dy) / kOne, hl = float(s.len) / 2, ht = float(s.thick) / 2;
-        const float h = 45.f + 26.f * float(s.level);
-        const float gx[4] = {float(s.x) - ax * hl + ay * ht, float(s.x) + ax * hl + ay * ht, float(s.x) + ax * hl - ay * ht, float(s.x) - ax * hl - ay * ht};
-        const float gy[4] = {float(s.y) - ay * hl - ax * ht, float(s.y) + ay * hl - ax * ht, float(s.y) + ay * hl + ax * ht, float(s.y) - ay * hl + ax * ht};
-        const Rgba side = s.kind == std::uint8_t(Wall::Ice) ? Rgba{150, 210, 245, 225} : s.kind == std::uint8_t(Wall::Metal) ? Rgba{140, 146, 158, 255} : Rgba{112, 96, 80, 255};
-        const Rgba lit = mixc(side, {255, 255, 255, 255}, 28);
-        for (int e = 0; e < 5; ++e) {
-            const int a = e == 4 ? 0 : e, b = e == 4 ? 1 : (e + 1) % 4;
-            const WorldPt p0 = c.project(gx[e == 4 ? 0 : a], gy[e == 4 ? 0 : a], e == 4 ? h : 0), p1 = c.project(gx[e == 4 ? 1 : b], gy[e == 4 ? 1 : b], e == 4 ? h : 0),
-                          p2 = c.project(gx[e == 4 ? 2 : b], gy[e == 4 ? 2 : b], h), p3 = c.project(gx[e == 4 ? 3 : a], gy[e == 4 ? 3 : a], h);
-            if (!p0.ok || !p1.ok || !p2.ok || !p3.ok) continue;
-            const SDL_FColor col = fc(e == 4 ? lit : side), hi = fc(e == 4 ? lit : mixc(side, {255, 255, 255, 255}, 12));
-            const SDL_Vertex v[4] = {{{p0.x, p0.y}, col, {}}, {{p1.x, p1.y}, col, {}}, {{p2.x, p2.y}, hi, {}}, {{p3.x, p3.y}, hi, {}}};
-            static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
-            SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
-        }
-    }
     draw_units(net, now_s);
     view_ = keep;
     // ---- 4. what flies: skills in the Realistic look, thrown things, sparks if they are on

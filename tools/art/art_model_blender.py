@@ -173,19 +173,28 @@ def build_solid(job):
             uvs.append(((mx + r * f) / gw, row_v))
         return first
 
-    for y in range(top, bottom + 1):
-        run = mask[y]
-        x = 0
+    def runs(y):
+        out, x = [], 0
         while x < gw:
-            if not run[x]:
+            if not mask[y, x]:
                 x += 1
                 continue
             x0 = x
-            while x < gw and run[x]:
+            while x < gw and mask[y, x]:
                 x += 1
+            out.append((x0, x))
+        return out
+
+    # [U-637] rows with the very same pieces as the row under them make one taller slab (the same body, far fewer faces)
+    y = bottom
+    while y >= top:
+        y1 = y
+        while y1 - 1 >= top and runs(y1 - 1) == runs(y):
+            y1 -= 1
+        for x0, x in runs(y):
             mx, r = (x0 + x) / 2, (x - x0) / 2
-            z0, z1 = (bottom + 1 - (y + 1)) * scale, (bottom + 1 - y) * scale
-            v0_, v1_ = 1.0 - (y + 1) / gh, 1.0 - y / gh
+            z0, z1 = (bottom + 1 - (y + 1)) * scale, (bottom + 1 - y1) * scale
+            v0_, v1_ = 1.0 - (y + 1) / gh, 1.0 - y1 / gh
             lo, hi = ring(mx, r, z0, v0_), ring(mx, r, z1, v1_)
             for k in range(n):
                 a, b = k, (k + 1) % n
@@ -195,6 +204,7 @@ def build_solid(job):
             face_back.append(0)
             faces.append(tuple(lo + k for k in reversed(range(n))))
             face_back.append(1)
+        y = y1 - 1
     return img, np.array(verts, dtype=np.float64), np.array(uvs, dtype=np.float32), faces, np.array(face_back), scale, mask, (top, bottom, cx), None
 
 
@@ -544,6 +554,16 @@ def main():
     sc.collection.objects.link(ob)
     out = job["out"]
     os.makedirs(out, exist_ok=True)
+    if job.get("sides"):  # [U-637] the solid building as a real 3D model (out/model.glb) for the turning cameras, as big as the game shows it
+        back = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("material_index", back)
+        me.polygons.foreach_set("material_index", np.zeros_like(back))  # (the game lights its sides itself: one material, the picture)
+        root.scale = (job.get("display_k", 1.0),) * 3
+        bpy.ops.export_scene.gltf(filepath=os.path.join(out, "model.glb"), export_format="GLB")
+        root.scale = (1.0, 1.0, 1.0)
+        me.polygons.foreach_set("material_index", back)
+        if job.get("glb_only"):
+            return
     rigid = job.get("rigid")
 
     def posed(anim, f, n):
