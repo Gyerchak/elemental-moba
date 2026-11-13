@@ -259,6 +259,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     }
     y += 38;
     h -= 38;
+    const float top = y;  // [U-636] (the Build / Levelling tabs move y down: the summary used to slide down with it, off the screen)
     const bool wide = build_adding_ && setup_tab_ == 3;  // the item browser takes the whole width
     const float panel_w = 270, cw = wide ? w : w - panel_w - 12;
     Loadout& lo = s.loadout;
@@ -370,7 +371,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
 
     // ---- summary: what the whole setup gives
     if (!wide) {
-        const float px = x + w - panel_w, py = y - 38;
+        const float px = x + w - panel_w, py = top - 38;
         fill_rect(ren_, px, py, panel_w, h + 38, {16, 16, 24, 235});
         rect(ren_, px, py, panel_w, h + 38, {90, 90, 120});
         float ly = py + 8;
