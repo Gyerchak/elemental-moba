@@ -1203,7 +1203,7 @@ void GameView::draw_pickups(NetClient& net, double now_s) {
             line(r_, t.x - 4 * t.s, t.y, t.x - w, t.y - flap, tc), line(r_, t.x + 4 * t.s, t.y, t.x + w, t.y - flap, tc);
             line(r_, t.x - 4 * t.s, t.y + 1, t.x - w, t.y - flap + 2, tc), line(r_, t.x + 4 * t.s, t.y + 1, t.x + w, t.y - flap + 2, tc);
             fill_rect(r_, t.x - 4 * t.s, t.y + 5 * t.s, 8 * t.s, 6 * t.s, {150, 100, 50, 255});  // the parcel it carries
-            if (view_.zoom > 0.5f && it != net.roster.end()) {
+            if (view_.zoom > 0.5f && it != net.roster.end() && p.id == net.my_unit) {  // (only mine is named: they wait together at home)
                 const std::string n = trf("{}'s courier", it->second.name);
                 text(r_, t.x - text_w(n) / 2, t.y - 22 * t.s - 10, n, {230, 230, 230, 220});
             }
