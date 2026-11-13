@@ -96,6 +96,7 @@ private:
     void send_pick();
     void pick_champion(int champ);
     void use_setup(int setup);  // [U-636]
+    void new_lobby();           // [U-636]
     void send_skin();
     // [U-636] (a test, EM_PICK_CYCLE): quick pick changes in champion select, the time of every frame
     void pick_cycle_test();
@@ -115,8 +116,6 @@ private:
     std::string stage_anim_;
     bool stage_mouse_on_ = false;
     std::array<double, 3> frame_parts_ms_{};  // [U-636] the last frame: network, drawing, present (ms)
-    // returns the height used; rows wrap inside `w` (no button ever goes past x + w) [U-250]
-    float draw_loadout_editor(float x, float y, Loadout& lo, bool editable, float w = 760);
     float pick_scroll_ = 0;
     float grid_scroll_ = 0;  // [U-596] the champion grid scrolls on its own (it never runs under the pick panel)
     float pick_panel_h_ = 250;  // [U-596] how tall the pick panel's content was (last frame): the grid gets the rest

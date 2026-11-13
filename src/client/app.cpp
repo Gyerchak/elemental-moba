@@ -141,6 +141,7 @@ void App::connect_local(std::uint16_t port) {
     net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.show_other_skins);
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
+    new_lobby();
     go(Screen::ChampSelect);
 }
 
@@ -178,7 +179,14 @@ void App::connect_to(const std::string& address_in) {
     net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.show_other_skins);  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
+    new_lobby();
     go(Screen::ChampSelect);
+}
+
+// [U-636] champion select starts clean: the last lobby's ban choice (it stayed marked, the Ban button ready), the open loadout overlay
+// and the scroll positions stayed
+void App::new_lobby() {
+    ban_pick_ = -1, show_loadout_ = false, grid_scroll_ = pick_scroll_ = 0, stage_hover_ = stage_champ_ = -1;
 }
 
 void App::go(Screen s) {
@@ -347,7 +355,7 @@ int App::run() {
             }
             back_ = Screen::Menu, go(Screen::Setups), setup_tab_ = std::atoi(st), setup_selected_ = 0;
         }
-        if (pick_cycle_n_ < 0 && !quit_) {  // [U-636] (the EM_PICK_CYCLE test is over: EM_PICK_SHOT = a picture of champion select, then quit)
+        if (pick_cycle_n_ == -1 && !quit_) {  // [U-636] (the EM_PICK_CYCLE test is over: EM_PICK_SHOT = a picture of champion select, then quit)
             if (const char* shot = SDL_getenv("EM_PICK_SHOT"))
                 if (SDL_Surface* s = (SDL_FlushRenderer(ren_), SDL_RenderReadPixels(ren_, nullptr))) {  // (without the flush: one line only)
                     SDL_SaveBMP(s, shot);
