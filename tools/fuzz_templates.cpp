@@ -207,9 +207,9 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
             if (u.stats.health.total() <= 0 && u.alive)
                 rep.fail("max hp not positive", std::format("seed {} mode {} t {} s: {} max {}", seed, mode, now / 1000, who, u.stats.health.total()));
             if (u.gold < 0) rep.fail("negative gold", std::format("seed {} mode {} t {} s: {} gold {}", seed, mode, now / 1000, who, u.gold));
-            if (u.stats.move_speed.total() < 0 || u.stats.attack_speed.total() < 0 || u.res < 0 || u.res > std::max(u.res_max, 0) + 1)
+            if (u.stats.move_speed.total() < 0 || stat_value(u.stats, StatKey::AttackSpeed) <= 0 || u.res < 0 || u.res > std::max(u.res_max, 0) + 1)
                 rep.fail("bad stat", std::format("seed {} mode {} t {} s: {} ms {} as {} res {}/{}", seed, mode, now / 1000, who,
-                                                 u.stats.move_speed.total(), u.stats.attack_speed.total(), u.res, u.res_max));
+                                                 u.stats.move_speed.total(), stat_value(u.stats, StatKey::AttackSpeed), u.res, u.res_max));
             for (int k = 0; k < u.st.size(); ++k)
                 if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000 && !(s.kind == StatusKind::Invisible && u.kind != UnitKind::Champion))  // (wards: hidden all their life)
                     rep.fail(std::format("endless status {}", int(s.kind)),
