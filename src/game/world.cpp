@@ -448,6 +448,7 @@ std::pair<std::int32_t, std::int32_t> World::fountain(Team t) const {
 
 // [U-617] beside the fountain, a few cells towards the middle of the map (the point mirror gives the other team's)
 float structure_scale() { return float(rule_value(RuleKey::SizeStructure)) / 10'000.f; }
+float terrain_scale() { return float(rule_value(RuleKey::SizeChampion)) / 10'000.f; }  // [U-649]
 
 std::pair<std::int32_t, std::int32_t> shop_point(Team t) {
     const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);

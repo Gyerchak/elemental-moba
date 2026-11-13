@@ -223,10 +223,13 @@ void GameView::flush_meshes() {
     mesh_batch_.clear();
 }
 
-// [U-611][U-637] a map rock or iceberg: its hash, half width and height (world units) from its cell — one size for every camera
+// [U-611][U-637] a map rock or iceberg: its hash, half width and height (world units) from its cell — one size for every camera.
+// [U-649] taller next to the bigger champions (half their growth: a rock as tall as them became a stake), and wider, so the lumps of a
+// ridge still merge into one stone wall
 GameView::RockSize GameView::rock_size(int x, int y, bool berg) {
     const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
-    return berg ? RockSize{h, 24 + float(h / 7 % 8), 90 + float(h % 60)} : RockSize{h, 23 + float(h / 7 % 7), 46 + float(h % 30)};
+    const float k = (1 + terrain_scale()) / 2, wide = 1 + (k - 1) * 0.4f;
+    return berg ? RockSize{h, (24 + float(h / 7 % 8)) * wide, (90 + float(h % 60)) * k} : RockSize{h, (23 + float(h / 7 % 7)) * wide, (46 + float(h % 30)) * k};
 }
 
 // the same lump in every camera (its shape from the cell, like the classic view's facets were)
@@ -480,7 +483,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             const Cell cell = net.seen.at(x, y);
             UpKind k;
             float size = 1;
-            if (set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) k = UpKind::Tree, size = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
+            if (set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) k = UpKind::Tree, size = (0.5f + float((x * 31 + y * 17) % 5) * 0.04f) * terrain_scale();
             else if (set_.tree_models && cell.bush() == Bush::Alive) k = UpKind::Bush;  // [U-634] grass on every bush cell
             else if (cell.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) continue;  // (in its segment)
             else if (cell.walk() == Walk::Blocked && cell.surface() == Surface::Stone && cell.elevation() >= 1) k = UpKind::Rock;
@@ -489,7 +492,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
             else continue;
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const WorldPt p = c.project(wx, wy, 0);
-            const float half = 75.f * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
+            const float half = 75.f * terrain_scale() * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
             if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
             uprights_.push_back({p.s, k, wx, wy, size, y * kGridSize + x});
         }

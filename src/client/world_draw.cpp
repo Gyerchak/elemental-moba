@@ -98,7 +98,7 @@ void GameView::terrain_begin(NetClient& net) {
     }
     terr_on_ = view_.hz > 0 && set_.tree_models && view_.zoom >= 0.2f;
     if (!terr_on_) return;
-    const int up = int(std::ceil(300.f * view_.hz / std::max(0.1f, view_.gy) / kCellUnits)) + 1;  // tall models
+    const int up = int(std::ceil(300.f * terrain_scale() * view_.hz / std::max(0.1f, view_.gy) / kCellUnits)) + 1;  // tall models ([U-649] as tall as they are drawn)
     const int lo_y = int(std::min(view_.wy(0), view_.wy(view_.sh)) / kCellUnits), hi_y = int(std::max(view_.wy(0), view_.wy(view_.sh)) / kCellUnits);
     terr_x0_ = std::clamp(int(std::min(view_.wx(0), view_.wx(view_.sw)) / kCellUnits) - 3, 0, kGridSize - 1);
     terr_x1_ = std::clamp(int(std::max(view_.wx(0), view_.wx(view_.sw)) / kCellUnits) + 3, 0, kGridSize - 1);
@@ -146,14 +146,15 @@ void GameView::draw_segment(const net::NetWallSeg& s) {
 }
 
 GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
+    const float k = terrain_scale();  // [U-649] as high next to a champion as before
     if (segment) {
-        if (w == Wall::Ice) return {30.f + 18.f * float(level), {150, 205, 235, 190}, {205, 238, 252, 210}};
-        if (w == Wall::Metal) return {36.f + 20.f * float(level), {110, 116, 128, 255}, {185, 191, 205, 255}};
-        return {32.f + 22.f * float(level), {84, 78, 70, 255}, {122, 114, 102, 255}};
+        if (w == Wall::Ice) return {(30.f + 18.f * float(level)) * k, {150, 205, 235, 190}, {205, 238, 252, 210}};
+        if (w == Wall::Metal) return {(36.f + 20.f * float(level)) * k, {110, 116, 128, 255}, {185, 191, 205, 255}};
+        return {(32.f + 22.f * float(level)) * k, {84, 78, 70, 255}, {122, 114, 102, 255}};
     }
-    if (w == Wall::Ice) return {50, {190, 235, 250, 170}, {205, 238, 252, 190}};
-    if (w == Wall::Metal) return {70, {120, 126, 138, 255}, {190, 196, 210, 255}};
-    return {60, {84, 78, 70, 255}, {120, 112, 100, 255}};
+    if (w == Wall::Ice) return {50 * k, {190, 235, 250, 170}, {205, 238, 252, 190}};
+    if (w == Wall::Metal) return {70 * k, {120, 126, 138, 255}, {190, 196, 210, 255}};
+    return {60 * k, {84, 78, 70, 255}, {120, 112, 100, 255}};
 }
 
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
@@ -184,7 +185,7 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
 
 void GameView::draw_terrain_row(NetClient& net, int y) {
     const SpriteSheet* tree = sprites_.get("tree");  // [U-258]
-    const float z = view_.zoom;
+    const float z = view_.zoom, tk = terrain_scale();  // [U-649] trees as high next to a champion as before
     const int x0 = terr_x0_, x1 = terr_x1_;
     const bool trees = z >= 0.3f;  // far out: only the rocks / walls (no sudden switch for everything) [U-389]
         for (int x = x0; x <= x1; ++x) {
@@ -194,11 +195,11 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
             if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
                 if (tree) {  // [U-258] Blender model; size varies a little per cell
                     const float sz = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
-                    Sprites::draw(r_, *tree, "idle", 0, 0, sx, gy, z * sz, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
+                    Sprites::draw(r_, *tree, "idle", 0, 0, sx, gy, z * sz * tk, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
                 } else {
-                    fill_rect(r_, sx - 3 * z, view_.sy_h(wy, 50), 6 * z, gy - view_.sy_h(wy, 50), {70, 50, 30, 255});
-                    fill_circle(r_, sx, view_.sy_h(wy, 75), 34 * z, {32, 88, 38, 255}, 14);
-                    fill_circle(r_, sx - 6 * z, view_.sy_h(wy, 85), 20 * z, {44, 110, 48, 255}, 12);
+                    fill_rect(r_, sx - 3 * z * tk, view_.sy_h(wy, 50 * tk), 6 * z * tk, gy - view_.sy_h(wy, 50 * tk), {70, 50, 30, 255});
+                    fill_circle(r_, sx, view_.sy_h(wy, 75 * tk), 34 * z * tk, {32, 88, 38, 255}, 14);
+                    fill_circle(r_, sx - 6 * z * tk, view_.sy_h(wy, 85 * tk), 20 * z * tk, {44, 110, 48, 255}, 12);
                 }
             } else if (trees && c.bush() == Bush::Alive) {  // [U-634] long grass on every bush cell (the grown ones too)
                 grass_tuft(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + dx), view_.sy_h(wy + dy, h)}; });
