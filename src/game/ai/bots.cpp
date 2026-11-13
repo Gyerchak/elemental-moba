@@ -208,8 +208,10 @@ bool tanked(const World& w, const Unit& turret, int my_minions_near_turret) {
     return turret.order.kind == OrderKind::Attack && t && t->kind == UnitKind::Minion && my_minions_near_turret >= 2;
 }
 // a point (units) is inside the turret's reach (with a margin for my body)
-bool in_turret_reach(const Unit& turret, std::int64_t x, std::int64_t y, std::int64_t margin) {
-    const std::int64_t r = turret.attack_range + 90 + margin;
+// ([U-573] its range is edge to edge: + its body (×2 with the [U-629] sizes; it was a fixed 75, so the bots stood ~60 inside
+// the reach they thought safe) + a little of mine)
+bool in_turret_reach(const World& w, const Unit& turret, std::int64_t x, std::int64_t y, std::int64_t margin) {
+    const std::int64_t r = turret.attack_range + body_reach(*turret.body, w.size_pct(turret)) + 15 + margin;
     return dist2(x, y, turret.ux(), turret.uy()) < r * r;
 }
 }  // namespace
@@ -340,9 +342,15 @@ void World::step_bot(Unit& u) {
                        late = now_ms >= 20 * 60'000 && (allies_alive >= enemies_alive || now_ms >= 30 * 60'000);
             if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late)) {
                 best = 6'000LL * 6'000;
-                for (const Unit& m : units)
-                    if (m.alive && m.kind == UnitKind::Boss && dist2(m.ux(), m.uy(), u.ux(), u.uy()) < best)
+                for (const Unit& m : units) {
+                    if (!m.alive || m.kind != UnitKind::Boss || dist2(m.ux(), m.uy(), u.ux(), u.uy()) >= best) continue;
+                    // [U-573] only with 2+ allies on the way there too (a bot alone waited at the monster for its team for minutes)
+                    int with = 0;
+                    for (const Unit& a : units)
+                        with += a.alive && a.kind == UnitKind::Champion && a.team == u.team && a.id != u.id && dist2(a.ux(), a.uy(), m.ux(), m.uy()) < 3'000LL * 3'000;
+                    if (with >= 2)
                         best = dist2(m.ux(), m.uy(), u.ux(), u.uy()), u.botm.goal = kGoalEpic, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();
+                }
                 if (u.botm.goal == kGoalLane) {
                     best = INT64_MAX;
                     gx /= allies_alive, gy /= allies_alive;
@@ -382,14 +390,18 @@ void World::step_bot(Unit& u) {
     if (turret)
         for (int i = 0; i < L.nhitters; ++i)
             my_minions_at_turret += L.hitters[std::size_t(i)]->kind == UnitKind::Minion &&
-                                    in_turret_reach(*turret, L.hitters[std::size_t(i)]->ux(), L.hitters[std::size_t(i)]->uy(), 0);
+                                    in_turret_reach(*this, *turret, L.hitters[std::size_t(i)]->ux(), L.hitters[std::size_t(i)]->uy(), 0);
     bool turret_unsafe = turret && !tanked(*this, *turret, my_minions_at_turret);
-    // [U-573] the late siege (30 min on, pushing with 3+ of us, no enemy champion near): a healthy ally the turret shoots
-    // tanks it for the others
-    if (turret_unsafe && now_ms >= 30 * 60'000 && u.botm.goal == kGoalPush && L.allies_near >= 2 && L.enemies_near == 0 &&
-        turret->order.kind == OrderKind::Attack && turret->order.target != u.id)
-        if (const Unit* t = find(turret->order.target); t && t->kind == UnitKind::Champion && t->team == u.team && hp_pct(*t) > 50) turret_unsafe = false;
-    const bool in_unsafe_reach = turret_unsafe && in_turret_reach(*turret, u.ux(), u.uy(), 40);
+    // [U-573] the late siege (30 min on, pushing with 3+ of us): a healthy ally the turret shoots
+    // tanks it for the others. [U-592] also when it shoots nobody yet, or me while I am healthy: waiting for minions that the
+    // base turrets kill at once kept won games going for 10+ minutes (the inhibitors came back meanwhile)
+    // (also with 3 more of us than of them: defenders at their last turrets or the Nation Shrine held won games for 7+ minutes)
+    if (turret_unsafe && now_ms >= 30 * 60'000 && u.botm.goal == kGoalPush && L.allies_near >= 2 && (L.enemies_near == 0 || L.allies_near + 1 >= L.enemies_near + 3) && hp >= 60 &&
+        vulnerable(*turret)) {
+        const Unit* t = turret->order.kind == OrderKind::Attack ? find(turret->order.target) : nullptr;
+        if (!t || t->kind != UnitKind::Champion || (t->team == u.team && hp_pct(*t) > 50)) turret_unsafe = false;
+    }
+    const bool in_unsafe_reach = turret_unsafe && in_turret_reach(*this, *turret, u.ux(), u.uy(), 40);
     auto away_from = [&](std::int64_t ox, std::int64_t oy, std::int64_t far) -> std::pair<std::int64_t, std::int64_t> {
         Dir a = dir_of(std::int64_t(u.ux()) - ox, std::int64_t(u.uy()) - oy);
         if (a.x == 0 && a.y == 0) a = dir_of(std::int64_t(fx_) - u.ux(), std::int64_t(fy_) - u.uy());
@@ -469,7 +481,7 @@ void World::step_bot(Unit& u) {
                 }
             if (isqrt(dist2(u.ux(), u.uy(), ax, ay)) > reach + body_reach(*u.body, size_pct(u)) + body_reach(*t.body, size_pct(t))) return false;
             // a dash never ends under a turret nobody tanks
-            if (d->kind == SkillKind::Dash && turret_unsafe && in_turret_reach(*turret, ax, ay, 0)) return false;
+            if (d->kind == SkillKind::Dash && turret_unsafe && in_turret_reach(*this, *turret, ax, ay, 0)) return false;
         }
         send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = t.id, .x = std::int32_t(ax), .y = std::int32_t(ay)});
         return true;
@@ -544,7 +556,7 @@ void World::step_bot(Unit& u) {
         for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::F, Slot::G})
             if (const SkillDef* d = u.skill[std::size_t(s)]; d && offensive(d->kind) && can_cast_now(u, s)) burst += resolved(u, s).damage * 100;
         const bool lethal = burst >= enemy->hp;
-        const bool enemy_under_turret = turret && turret_unsafe && in_turret_reach(*turret, enemy->ux(), enemy->uy(), 0);
+        const bool enemy_under_turret = turret && turret_unsafe && in_turret_reach(*this, *turret, enemy->ux(), enemy->uy(), 0);
         // (hitting a champion within the turret's call for help makes it shoot me)
         const bool turret_helps = turret && dist2(turret->ux(), turret->uy(), u.ux(), u.uy()) < std::int64_t(turrets::kCallForHelpRange + 60) * (turrets::kCallForHelpRange + 60);
         // [U-573] all in only with an edge (health, numbers, a kill), when attacked and not losing, or to finish a started
@@ -595,7 +607,7 @@ void World::step_bot(Unit& u) {
             if (enemy_under_turret) {
                 const Dir back = dir_of(std::int64_t(u.ux()) - enemy->ux(), std::int64_t(u.uy()) - enemy->uy());
                 const std::int64_t px = enemy->ux() + std::int64_t(back.x) * u.attack_range / kOne, py = enemy->uy() + std::int64_t(back.y) * u.attack_range / kOne;
-                if (in_turret_reach(*turret, px, py, 0)) {
+                if (in_turret_reach(*this, *turret, px, py, 0)) {
                     if (in_unsafe_reach) {
                         const auto [ax, ay] = away_from(turret->ux(), turret->uy(), 400);
                         move_to(ax, ay, 300);
@@ -662,7 +674,7 @@ void World::step_bot(Unit& u) {
         std::int64_t best = INT64_MAX;
         for (int i = 0; i < L.nfoes; ++i) {
             Unit& m = *L.foes[std::size_t(i)];
-            if (turret_unsafe && in_turret_reach(*turret, m.ux(), m.uy(), u.attack_range < 200 ? 0 : -u.attack_range + 60)) continue;  // not under their turret
+            if (turret_unsafe && in_turret_reach(*this, *turret, m.ux(), m.uy(), u.attack_range < 200 ? 0 : -u.attack_range + 60)) continue;  // not under their turret
             const std::int64_t gap = edge_gap(u, m);
             const std::int64_t walk = gap > u.attack_range ? (gap - u.attack_range) * 1'000 / speed : 0;
             // (a swing already running lands on whatever I attack now: World::update_attack)
@@ -761,7 +773,7 @@ void World::step_bot(Unit& u) {
         attack(*turret);
         return;
     }
-    if (L.structure && (!turret || !turret_unsafe || !in_turret_reach(*turret, L.structure->ux(), L.structure->uy(), 0))) {
+    if (L.structure && (!turret || !turret_unsafe || !in_turret_reach(*this, *turret, L.structure->ux(), L.structure->uy(), 0))) {
         attack(*L.structure);
         return;
     }
@@ -785,7 +797,7 @@ void World::step_bot(Unit& u) {
         tx = front->ux() - (fire ? 150 : -150) / 2;
         ty = front->uy() + (fire ? 150 : -150) / 2;
         // [U-573] behind my minions, never ahead of them into an untanked turret
-        if (turret && turret_unsafe && in_turret_reach(*turret, tx, ty, 0)) {
+        if (turret && turret_unsafe && in_turret_reach(*this, *turret, tx, ty, 0)) {
             const Dir a = dir_of(std::int64_t(tx) - turret->ux(), std::int64_t(ty) - turret->uy());
             tx = turret->ux() + std::int32_t(std::int64_t(a.x) * (turret->attack_range + 250) / kOne);
             ty = turret->uy() + std::int32_t(std::int64_t(a.y) * (turret->attack_range + 250) / kOne);
