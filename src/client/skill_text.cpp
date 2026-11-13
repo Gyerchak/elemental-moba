@@ -259,7 +259,7 @@ std::string fmt_value(StatKey k, std::int32_t v, bool pct) {
 }  // namespace
 
 std::string fmt_mod(const StatMod& m, int mult) {  // [U-626] its icon left of the value
-    return std::format("{}{} {}{}", stat_icon(m.key), fmt_value(m.key, m.value * mult, m.pct), m.pct ? "of " : "", tr(stat_label(m.key)));
+    return std::format("{}{} {}", stat_icon(m.key), fmt_value(m.key, m.value * mult, m.pct), m.pct ? trf("of {}", tr(stat_label(m.key))) : tr(stat_label(m.key)));  // ([U-636] "of" in the language)
 }
 
 // [U-626]

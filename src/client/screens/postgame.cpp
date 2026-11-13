@@ -333,6 +333,7 @@ void App::postgame() {
         net_.winner = -1;
         net_.final_stats.clear();
         ready_ = false;
+        ban_pick_ = -1;  // [U-636] (a new ban phase)
         go(Screen::ChampSelect);
     }
     if (button(ren_, ui_, W - 230, H - 70, 200, 44, tr("Leave"))) {

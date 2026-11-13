@@ -11,10 +11,11 @@
 
 namespace em {
 
-const SavedSetup* my_setup(const NetClient& net, const Settings& set, const ChampionDef*& champ) {
+const SavedSetup* my_setup(const NetClient& net, const Settings& set, const ChampionDef*& champ, const SavedSetup* match, int match_champ) {
     const auto it = net.roster.find(net.my_unit);
     if (it == net.roster.end()) return nullptr;
     champ = &champions()[std::size_t(std::clamp<int>(it->second.champ, 0, int(champions().size()) - 1))];
+    if (match && it->second.champ == match_champ) return match;  // [U-636]
     for (const ChampPrefs& p : set.champs)  // (prefs() would create an entry; this is read-only)
         if (p.champ == champ->name) return p.setup >= 0 && p.setup < int(set.setups.size()) ? &set.setups[std::size_t(p.setup)] : nullptr;
     return nullptr;
@@ -64,10 +65,10 @@ int next_purchase(const Bag& bag, std::array<bool, kItemSlots>& claimed, int ite
 
 }  // namespace
 
-void run_auto_play(NetClient& net, const Settings& set, double now_s) {
+void run_auto_play(NetClient& net, const Settings& set, double now_s, const SavedSetup* match, int match_champ) {
     if (net.state != NetClient::State::Match || !net.have_snapshot) return;
     const ChampionDef* champ = nullptr;
-    const SavedSetup* setup = my_setup(net, set, champ);
+    const SavedSetup* setup = my_setup(net, set, champ, match, match_champ);
     if (!setup || !champ) return;
     const net::NetMe& me = net.cur.me;
     static double last_level = -1, last_buy = -1;

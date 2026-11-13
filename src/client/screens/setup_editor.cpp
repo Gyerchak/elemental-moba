@@ -43,6 +43,15 @@ float draw_wrapped(Ctx& c, float x, float y, float w, const std::string& s, Rgba
 // ---------------------------------------------------------------- tab 0: classic runes [U-318]
 float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
     const float y0 = y;
+    // [U-636] the cards are as wide as their longest name and value need (five in a row cut them at 1280 x 720: "Mark of Pierci…",
+    // "+1 elemental pow…"); fewer in a row, more rows, when the room is small
+    float need = 0;
+    for (const auto& sec : classic_runes())
+        for (const RuneDef& d : sec)
+            if (!d.name.empty()) need = std::max({need, text_w(tr(d.name)) + 40, text_w(fmt_mod(d.mod))});
+    const int fit = std::clamp(int((w + 6) / (need + 66 + 6)), 1, kClassicKinds), rows = (kClassicKinds + fit - 1) / fit;
+    const int cols = (kClassicKinds + rows - 1) / rows;  // (even rows: 3 + 2, not 4 + 1)
+    const float cw = (w - float(cols - 1) * 6) / float(cols);
     for (int sec = 0; sec < kClassicSections; ++sec) {
         int used = 0;
         for (auto n : lo.classic[std::size_t(sec)]) used += n;
@@ -54,41 +63,52 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
             for (int n = 0; n < lo.classic[std::size_t(sec)][std::size_t(k)]; ++n, ++slot) fill_rect(c.r, sx + float(slot) * 18, y, 15, 15, kKindColour[k]);
         for (; slot < kClassicSlots; ++slot) rect(c.r, sx + float(slot) * 18, y, 15, 15, {90, 90, 110});
         y += 22;
-        const float cw = (w - 4 * 6) / 5;
+        int at = 0;
         for (int k = 0; k < kClassicKinds; ++k) {
-            const float cx = x + float(k) * (cw + 6);
             const RuneDef& d = classic_runes()[std::size_t(sec)][std::size_t(k)];
             if (d.name.empty()) continue;  // [U-483] removed by the game version
+            const float cx = x + float(at % cols) * (cw + 6), cy = y + float(at / cols) * 52;
+            ++at;
             std::uint8_t& n = lo.classic[std::size_t(sec)][std::size_t(k)];
-            const bool hv = hover(c.ui, cx, y, cw, 46);
-            fill_rect(c.r, cx, y, cw, 46, n ? Rgba{70, 50, 30, 235} : hv ? Rgba{60, 60, 80, 235} : Rgba{34, 34, 46, 225});
-            rect(c.r, cx, y, cw, 46, n ? kKindColour[k] : Rgba{100, 100, 130});
-            fill_rect(c.r, cx, y, 4, 46, kKindColour[k]);
-            const float ic = c.icon("runes", d.name, d.mod.key, cx + 7, y + 3, 40, n == 0);  // [U-432]
-            text(c.r, cx + 9 + ic, y + 5, fit_text(tr(d.name), cw - 44 - ic), {235, 235, 240});
-            text(c.r, cx + 9 + ic, y + 24, fit_text(fmt_mod(d.mod), cw - 14 - ic), {170, 210, 170});
-            if (n) text(c.r, cx + cw - 30, y + 5, std::format("x{}", n), {255, 220, 120});
-            if (c.left(cx, y, cw, 46) && used < kClassicSlots) ++n, c.changed = true, c.ui.clicked = false;
-            if (c.right(cx, y, cw, 46) && n > 0) --n, c.changed = true, c.ui.rclicked = false;
+            const bool hv = hover(c.ui, cx, cy, cw, 46);
+            fill_rect(c.r, cx, cy, cw, 46, n ? Rgba{70, 50, 30, 235} : hv ? Rgba{60, 60, 80, 235} : Rgba{34, 34, 46, 225});
+            rect(c.r, cx, cy, cw, 46, n ? kKindColour[k] : Rgba{100, 100, 130});
+            fill_rect(c.r, cx, cy, 4, 46, kKindColour[k]);
+            const float ic = c.icon("runes", d.name, d.mod.key, cx + 7, cy + 3, 40, n == 0);  // [U-432]
+            text(c.r, cx + 9 + ic, cy + 5, fit_text(tr(d.name), cw - 44 - ic), {235, 235, 240});
+            text(c.r, cx + 9 + ic, cy + 24, fit_text(fmt_mod(d.mod), cw - 14 - ic), {170, 210, 170});
+            if (n) text(c.r, cx + cw - 30, cy + 5, std::format("x{}", n), {255, 220, 120});
+            if (c.left(cx, cy, cw, 46) && used < kClassicSlots) ++n, c.changed = true, c.ui.clicked = false;
+            if (c.right(cx, cy, cw, 46) && n > 0) --n, c.changed = true, c.ui.rclicked = false;
             if (hv) c.tip = {std::string(tr(d.name)), std::format("{} {}", tr("Each piece:"), fmt_mod(d.mod)),
                              std::format("{} {}", tr("On the page:"), fmt_mod(d.mod, n)), tr("click +1 · right click −1")};
         }
-        y += 56;
+        y += float((at + cols - 1) / cols) * 52 + 4;
     }
     // quintessences: three slots, six kinds, strong
     text(c.r, x, y + 2, std::format("{}   {}", tr("Quintessences (few, strong)"), tr("click again = empty")), kGold);
     y += 22;
+    // [U-636] their buttons without the words every name shares ("Quintessence of …", "Kwintesencja …"): the old cut at " of " was
+    // English only, the Polish names were cut ("Kwintesencja Żywot…")
+    int nq = 0;
+    std::size_t shared = std::string::npos;
+    const std::string* first = nullptr;
+    for (const RuneDef& rd : quints()) {
+        if (rd.name.empty()) continue;
+        ++nq;
+        const std::string& nm = tr(rd.name);
+        if (!first) first = &nm;
+        shared = std::min<std::size_t>(shared, std::size_t(std::ranges::mismatch(*first, nm).in1 - first->begin()));
+    }
+    while (first && shared > 0 && shared != std::string::npos && (*first)[shared - 1] != ' ') --shared;  // (whole words)
+    if (nq < 2 || shared == std::string::npos) shared = 0;
     for (int q = 0; q < kQuintSlots; ++q) {
         text(c.r, x, y + 6, std::format("Q{}", q + 1), kGrey);
-        int nq = 0;
-        for (const RuneDef& rd : quints()) nq += !rd.name.empty();
         const float bw = (w - 34 - float(std::max(nq, 1) - 1) * 4) / float(std::max(nq, 1));
         for (int k = 0, at = 0; k < kQuintKinds; ++k) {
             if (quints()[std::size_t(k)].name.empty()) continue;
             const float bx = x + 34 + float(at++) * (bw + 4);
-            std::string nm = std::string(tr(quints()[std::size_t(k)].name));
-            const auto of = nm.find(" of ");
-            if (of != std::string::npos) nm = nm.substr(of + 4);
+            std::string nm = std::string(tr(quints()[std::size_t(k)].name)).substr(shared);
             nm = loadout_icon("runes", quints()[std::size_t(k)].name, quints()[std::size_t(k)].mod.key) + nm;  // [U-626]
             if (button(c.r, c.ui, bx, y, bw, 24, fit_text(nm, bw - 8), lo.quints[std::size_t(q)] == k)) lo.quints[std::size_t(q)] = std::int8_t(lo.quints[std::size_t(q)] == k ? -1 : k), c.changed = true;
             if (hover(c.ui, bx, y, bw, 24)) c.tip = {std::string(tr(quints()[std::size_t(k)].name)), fmt_mod(quints()[std::size_t(k)].mod)};
@@ -259,6 +279,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     }
     y += 38;
     h -= 38;
+    const float top = y;  // [U-636] (the Build / Levelling tabs move y down: the summary used to slide down with it, off the screen)
     const bool wide = build_adding_ && setup_tab_ == 3;  // the item browser takes the whole width
     const float panel_w = 270, cw = wide ? w : w - panel_w - 12;
     Loadout& lo = s.loadout;
@@ -370,7 +391,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
 
     // ---- summary: what the whole setup gives
     if (!wide) {
-        const float px = x + w - panel_w, py = y - 38;
+        const float px = x + w - panel_w, py = top - 38;
         fill_rect(ren_, px, py, panel_w, h + 38, {16, 16, 24, 235});
         rect(ren_, px, py, panel_w, h + 38, {90, 90, 120});
         float ly = py + 8;
@@ -396,8 +417,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         };
         row(std::format("{}: {}/{} + {}/{} {}", tr("Classic runes"), marks, kClassicSections * kClassicSlots, quints, kQuintSlots, tr("quints")));
         row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));
-        row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? std::string(spec_trees()[std::size_t(lo.tree)].name) : std::string(tr("none"))));
-        row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? std::string(keystones()[std::size_t(lo.keystone)].name) : std::string(tr("none"))), {255, 230, 150});
+        row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none")));  // ([U-636] in the language)
+        row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none")), {255, 230, 150});
         int total = 0;
         for (const BuildStep& st : s.build) total += kItems[std::size_t(st.item)].cost;
         row(std::format("{}: {} {} · {} g", tr("Build"), s.build.size(), tr("steps"), total));
@@ -420,7 +441,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         rect(ren_, tx2, ty2, tw, th, {255, 190, 100});
         for (std::size_t i = 0; i < c.tip.size(); ++i) text(ren_, tx2 + 8, ty2 + 6 + float(i) * 14, fit_text(c.tip[i], tw - 12), i == 0 ? kGold : kText);
     }
-    if (c.changed) set_.save();
+    if (c.changed && &s != &match_setup_) set_.save();  // ([U-636] the champion select's copy is not saved)
 }
 
 }  // namespace em

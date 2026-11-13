@@ -107,6 +107,7 @@ public:
     bool is_host = false, practice = false, practice_tools = false;  // [U-571] practice_tools: this server gives everyone the practice tools
     std::uint32_t tick_hz = 128;
     std::vector<net::LobbySlot> lobby;
+    int lobby_msgs = 0;  // [U-636] lobby messages received (the EM_PICK_CYCLE test counts them)
     bool lobby_in_match = false;
     net::DraftPhase phase = net::DraftPhase::Picking;
     bool bans_enabled = false;

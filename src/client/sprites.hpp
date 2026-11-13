@@ -6,6 +6,7 @@
 // A skin may bring its own model: resourcepacks/<pack>/champions/<id>/skins/<skin>/model/sheet.png + sheet.txt.
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -72,6 +73,11 @@ public:
     void set_scale(float s);  // [U-502] texture size of every sheet (1 = the original); a change reloads them
     // a sheet in any pack folder, e.g. "champions/ember_monk/skins/comet/model" (a skin's own model)
     const SpriteSheet* get_dir(const std::string& dir);
+    // [U-636][U-647] champion select: only the front (direction 2) of the sheet in `dir`, with its idle / cast / attack, the frames
+    // made for `px_per_m` screen pixels per metre (crisp at that size, never bigger than the sheet's own; small in memory). Decoded
+    // and cut on a thread (never a stall when the pick changes), the texture made here; then it has one direction (draw with dir 0).
+    // nullptr while on the way or when there is none; `waited` = seconds on the way (−1: there is none).
+    const SpriteSheet* preview(const std::string& dir, int px_per_m, double now_s, double& waited);
     // Draws one frame. (sx, sy) = the ground point on the screen; `scale` = screen px per game unit × size;
     // dir 0…7 (0 = facing screen right, clockwise); t = seconds into the animation; hold = stop on the last frame.
     static void draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& anim, double t, int dir, float sx, float sy,
@@ -98,6 +104,22 @@ private:
     std::vector<std::string> pending_;  // decoded on a thread or waiting for the upload
     std::vector<Decoded> done_;
     std::mutex done_mutex_;
+    struct PreviewJob {  // [U-636] (shared with its thread: nothing of Sprites is touched there)
+        std::string key;
+        double started = 0;
+        std::atomic<bool> done{false};
+        std::unique_ptr<SpriteSheet> sheet;
+        SDL_Surface* pic = nullptr;
+        SDL_Texture* tex = nullptr;  // (filled a slice per frame: a whole picture at once took 13–27 ms, several in one frame ~60 ms)
+        int rows_done = 0;
+    };
+    double slice_s_ = -1;  // the frame that uploaded a slice already
+    struct Preview {
+        std::unique_ptr<SpriteSheet> sheet;  // nullptr = there is none
+        double used = 0;
+    };
+    std::map<std::string, Preview> previews_;
+    std::vector<std::shared_ptr<PreviewJob>> preview_jobs_;
 };
 
 // screen direction 0…7 from a world facing vector (flip = the view is turned 180° for the Earth team)

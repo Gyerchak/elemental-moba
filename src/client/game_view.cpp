@@ -1014,7 +1014,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         return;
     }
     update_controls(net, now_s);  // [U-402]
-    run_auto_play(net, set_, now_s);  // [U-323][U-324] auto-buy / auto-levelling from my setup (Options: off by default)
+    run_auto_play(net, set_, now_s, &match_setup, match_setup_champ);  // [U-323][U-324] auto-buy / auto-levelling from my setup (Options: off by default)
     if (!test_casts_.empty()) run_test_casts(net, now_s);  // [U-639]
     if (sent_companion_ != set_.companion) {  // [U-407] my travel companion (again whenever the option changes)
         net.send_cmd({.kind = CmdKind::SetCompanion, .slot = std::uint8_t(set_.companion)});
@@ -1763,8 +1763,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         text(r_, shop_x_ + 8, bar_y + 8, tr("Shop — drag to move"), {255, 225, 150});
         if (button(r_, ui, shop_x_ + sw - 26, bar_y + 2, 22, 20, "X")) show_shop_ = false;
         const ChampionDef* my_champ = nullptr;
-        if (const SavedSetup* st = my_setup(net, set_, my_champ)) {  // [U-620] auto-buy belongs to the item set (setup) I use
-            SavedSetup& mine = set_.setups[std::size_t(st - set_.setups.data())];
+        if (const SavedSetup* st = my_setup(net, set_, my_champ, &match_setup, match_setup_champ)) {  // [U-620] auto-buy belongs to the item set (setup) I use
+            SavedSetup& mine = st == &match_setup ? match_setup : set_.setups[std::size_t(st - set_.setups.data())];  // ([U-636] this match's copy)
             if (button(r_, ui, shop_x_ + sw - 236, bar_y + 2, 204, 20, fit_text(std::format("{}: {}", tr("Auto-buy"), mine.auto_buy ? tr("ON") : tr("OFF")), 196), mine.auto_buy)) mine.auto_buy = !mine.auto_buy, set_.save();
         }
         if (ui.clicked && hover(ui, shop_x_, bar_y, sw - 30, 24)) shop_drag_ = true, shop_dx_ = ui.mx - shop_x_, shop_dy_ = ui.my - shop_y_, ui.clicked = false;
@@ -1781,7 +1781,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         shop_.features = net.features;               // [U-478]
         {  // [U-619] "Recommended": the build of my chosen setup if it has one, else what my champion's class buys
             const ChampionDef* champ = nullptr;
-            const SavedSetup* st = my_setup(net, set_, champ);
+            const SavedSetup* st = my_setup(net, set_, champ, &match_setup, match_setup_champ);
             if (!shop_opened_) shop_opened_ = true, shop_.recommended_on = true;
             shop_.recommended.clear();
             if (st && !st->build.empty()) {

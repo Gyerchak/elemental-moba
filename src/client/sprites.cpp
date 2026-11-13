@@ -8,6 +8,8 @@
 #include <memory>
 #include <thread>
 #include <filesystem>
+#include <format>
+#include <tuple>
 #include <fstream>
 #include <sstream>
 
@@ -148,6 +150,41 @@ void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
         if (x1 >= x0) a.x0 = float(x0) / float(fp), a.y0 = float(y0) / float(fp), a.x1 = float(x1 + 2) / float(fp), a.y1 = float(y1 + 2) / float(fp);
     }
     SDL_DestroySurface(rgba);
+}
+
+// [U-636][U-647] (on a thread) the front of a sheet with its idle / cast / attack, each frame made for `px_per_m`: a small picture
+// laid out like a one-direction sheet (the drawing code reads it as it is)
+std::pair<std::unique_ptr<SpriteSheet>, SDL_Surface*> cut_front(const std::string& txt, const std::string& png, int px_per_m) {
+    std::unique_ptr<SpriteSheet> s = parse_sheet(txt);
+    SDL_Surface* full = s->anims.empty() ? nullptr : SDL_LoadPNG(png.c_str());
+    if (!full) return {nullptr, nullptr};
+    SDL_SetSurfaceBlendMode(full, SDL_BLENDMODE_NONE);  // (copied as it is, see-through parts too)
+    std::vector<std::pair<std::string, SpriteSheet::Anim>> keep;
+    for (const char* name : {"idle", "cast", "attack"})
+        if (const SpriteSheet::Anim* a = s->find(name)) keep.push_back({name, *a});
+    int frames = 0;
+    for (const auto& k : keep) frames += k.second.n;
+    const int fp = std::max(1, s->px), out = std::clamp(int(std::ceil(float(px_per_m) * s->ortho_m)), 16, fp);  // (never bigger than drawn)
+    const int wrap = std::clamp(8192 / out, 1, std::max(1, frames)), rows = (frames + wrap - 1) / wrap;
+    SDL_Surface* pic = SDL_CreateSurface(wrap * out, rows * out, SDL_PIXELFORMAT_RGBA32);
+    auto v = std::make_unique<SpriteSheet>();
+    v->px = fp, v->dirs = 1, v->ortho_m = s->ortho_m, v->ax = s->ax, v->ay = s->ay, v->wrap = wrap, v->tex_scale = float(out) / float(fp);
+    const int row = s->dirs > 2 ? 2 : 0;  // the front
+    int at = 0;
+    for (auto& [name, a] : keep) {
+        SpriteSheet::Anim na = a;
+        na.col = at;
+        for (int fr = 0; fr < a.n && pic; ++fr, ++at) {
+            const int i = a.col + fr, cx = s->wrap > 0 ? i % s->wrap : i, block = s->wrap > 0 ? i / s->wrap : 0;
+            const SDL_Rect src{cx * fp, (block * s->dirs + row) * fp, fp, fp}, dst{(at % wrap) * out, (at / wrap) * out, out, out};
+            if (out == fp) SDL_BlitSurface(full, &src, pic, &dst);
+            else SDL_BlitSurfaceScaled(full, &src, pic, &dst, SDL_SCALEMODE_LINEAR);
+        }
+        v->anims[name] = na;
+    }
+    SDL_DestroySurface(full);
+    if (!pic) v.reset();
+    return {std::move(v), pic};
 }
 }  // namespace
 
@@ -301,6 +338,62 @@ const SpriteSheet* Sprites::get_dir(const std::string& dir) {
     const SpriteSheet* p = s.get();
     cache_[key] = std::move(s);
     return p;
+}
+
+const SpriteSheet* Sprites::preview(const std::string& dir, int px_per_m, double now_s, double& waited) {
+    waited = -1;
+    if (!res_) return nullptr;
+    // a finished one → its texture (only here: the render thread), one slice of rows a frame
+    if (const auto it = std::ranges::find_if(preview_jobs_, [](const auto& j) { return j->done.load(); }); it != preview_jobs_.end() && slice_s_ != now_s) {
+        PreviewJob& j = **it;
+        slice_s_ = now_s;
+        if (j.pic && j.sheet && !j.tex)
+            if ((j.tex = SDL_CreateTexture(res_->renderer(), j.pic->format, SDL_TEXTUREACCESS_STATIC, j.pic->w, j.pic->h)))
+                SDL_SetTextureBlendMode(j.tex, SDL_BLENDMODE_BLEND), SDL_SetTextureScaleMode(j.tex, SDL_SCALEMODE_LINEAR);
+        if (j.tex && j.rows_done < j.pic->h) {
+            const SDL_Rect rows{0, j.rows_done, j.pic->w, std::min(j.pic->h - j.rows_done, std::max(16, 1'200'000 / j.pic->w))};  // (~5 MB)
+            SDL_UpdateTexture(j.tex, &rows, static_cast<const std::uint8_t*>(j.pic->pixels) + std::size_t(j.rows_done) * std::size_t(j.pic->pitch), j.pic->pitch);
+            j.rows_done += rows.h;
+        }
+        if (!j.tex || j.rows_done >= j.pic->h) {
+            Preview& p = previews_[j.key];
+            p.used = now_s;
+            if (j.tex) j.sheet->tex = j.tex, j.sheet->owned = true, p.sheet = std::move(j.sheet);
+            if (j.pic) SDL_DestroySurface(j.pic);
+            preview_jobs_.erase(it);
+        }
+    }
+    const std::string key = std::format("{}|{}|{}", res_->pack(), dir, px_per_m);
+    if (auto it = previews_.find(key); it != previews_.end()) {
+        it->second.used = now_s;
+        return it->second.sheet.get();
+    }
+    for (const auto& j : preview_jobs_)
+        if (j->key == key) {
+            waited = now_s - j->started;
+            return nullptr;
+        }
+    waited = 0;
+    if (preview_jobs_.size() >= 3) return nullptr;  // (a few at a time: what is still wanted is asked again next frame)
+    const std::string txt = res_->file(dir + "/sheet.txt"), png = res_->file(dir + "/sheet.png");
+    if (txt.empty() || png.empty()) {
+        previews_[key] = {nullptr, now_s};
+        waited = -1;
+        return nullptr;
+    }
+    if (previews_.size() >= 32) {  // the one not drawn the longest goes (its texture too)
+        auto old = std::ranges::min_element(previews_, {}, [](const auto& kv) { return kv.second.used; });
+        if (old->second.sheet && old->second.sheet->tex) SDL_DestroyTexture(old->second.sheet->tex);
+        previews_.erase(old);
+    }
+    auto job = std::make_shared<PreviewJob>();
+    job->key = key, job->started = now_s;
+    preview_jobs_.push_back(job);
+    std::thread([job, txt, png, px_per_m] {
+        std::tie(job->sheet, job->pic) = cut_front(txt, png, px_per_m);
+        job->done = true;
+    }).detach();
+    return nullptr;
 }
 
 void Sprites::set_scale(float s) {

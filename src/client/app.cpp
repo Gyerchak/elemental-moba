@@ -143,6 +143,7 @@ void App::connect_local(std::uint16_t port) {
     net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.show_other_skins);
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
+    new_lobby();
     go(Screen::ChampSelect);
 }
 
@@ -180,7 +181,14 @@ void App::connect_to(const std::string& address_in) {
     net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.show_other_skins);  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
+    new_lobby();
     go(Screen::ChampSelect);
+}
+
+// [U-636] champion select starts clean: the last lobby's ban choice (it stayed marked, the Ban button ready), the open loadout overlay
+// and the scroll positions stayed
+void App::new_lobby() {
+    ban_pick_ = -1, show_loadout_ = false, grid_scroll_ = pick_scroll_ = 0, stage_hover_ = stage_champ_ = -1;
 }
 
 void App::go(Screen s) {
@@ -389,6 +397,14 @@ int App::run() {
         }
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
+        if (pick_cycle_n_ == -1 && !quit_) {  // [U-636] (the EM_PICK_CYCLE test is over: EM_PICK_SHOT = a picture of champion select, then quit)
+            if (const char* shot = SDL_getenv("EM_PICK_SHOT"))
+                if (SDL_Surface* s = (SDL_FlushRenderer(ren_), SDL_RenderReadPixels(ren_, nullptr))) {  // (without the flush: one line only)
+                    SDL_SaveBMP(s, shot);
+                    SDL_DestroySurface(s);
+                }
+            quit_ = true;
+        }
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
         if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups || screen_ == Screen::Replays) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
@@ -407,8 +423,10 @@ int App::run() {
             if (next > now) SDL_DelayPrecise(std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
             else if (now - next > std::chrono::milliseconds(100)) next = now;
         }
-        if (const auto w3 = clock::now(); w3 - w0 > std::chrono::milliseconds(200)) {
-            auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        const auto w3 = clock::now();
+        frame_parts_ms_ = {ms(w1 - w0), ms(w2 - w1), ms(w3 - w2)};  // [U-636]
+        if (w3 - w0 > std::chrono::milliseconds(200)) {
             std::error_code ec;
             std::filesystem::create_directories("logs", ec);
             if (std::ofstream lg("logs/slow_frames.txt", std::ios::app); lg)
@@ -489,6 +507,13 @@ void App::frame(double now_s) {
     }
     // ---- connection state → screens
     if (net_.state == NetClient::State::Match && (screen_ == Screen::ChampSelect || screen_ == Screen::PostGame) && net_.winner < 0) {
+        // [U-636] the setup of champion select (its build / levelling / auto-buy, maybe tweaked there) plays this match: when a saved one
+        // was picked or the copy was changed ("None" untouched = no auto-buy / auto-levelling, as before)
+        const SavedSetup blank;
+        const bool touched = !match_setup_.build.empty() || match_setup_.auto_buy || match_setup_.level_mode != blank.level_mode ||
+                             match_setup_.level_prio != blank.level_prio || match_setup_.level_exact != blank.level_exact;
+        view_->match_setup = match_setup_;
+        view_->match_setup_champ = pick_setup_ >= 0 || touched ? pick_champ_ : -1;
         go(Screen::Loading);
         loading_since_ = now_s;
     }

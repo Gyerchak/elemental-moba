@@ -561,6 +561,7 @@ def main():
         return turned if ang >= 0 else -turned
 
     dirs = [2] if rigid and not job.get("sides") else list(range(8))  # (a flat building always shows its front; [U-631] a solid one turns)
+    dirs = job.get("dirs", dirs)  # [U-647] only some directions (the champion select's big front view)
     if job.get("fit"):  # [U-630] a frame big enough for every pose (the death fall was cut at the frame's sides)
         ext = frame_fit.Extent()
         for anim, n in job["frames"].items():
