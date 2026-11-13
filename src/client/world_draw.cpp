@@ -1665,6 +1665,16 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 if (kS[a] == SubElement::Air && b == 1) f.kind = std::uint8_t(FxKind::Wave), f.width = 720;  // [U-566] Gale Wall in the sheet
                 fx_draw_.push_back(f);
             }
+        if (net.mixes.empty()) {  // [U-640] the labels of skills that met, above the sheet: a combination, a unique outcome, an enemy clash
+            const int kyren = int(std::ranges::find_if(champions(), [](const ChampionDef& c) { return c.avatar && !c.dark; }) - champions().begin());
+            const net::NetMix kM[] = {{0, 0, 0, 0, 3, 3, 2, std::uint8_t(MixFx::Firestorm), 0, -1, 0}, {0, 0, 0, 0, 8, 0, 2, std::uint8_t(MixFx::Steam), 0, -1, 0},
+                                      {0, 0, 0, 1, 0, 3, 2, 0, 0, std::int8_t(kyren), 0}, {0, 0, 0, 2, 0, 0, 34, 0, 0, -1, 0}};
+            for (int k = 0; k < 4; ++k) {
+                net::NetMix m = kM[k];
+                m.x = std::int32_t(view_.cx + (float(k) - 1.5f) * 420), m.y = std::int32_t(view_.cy - 330);
+                net.mixes.push_back({m, now_s - 0.4});
+            }
+        }
         net::NetFx bolt{};  // [U-562] a natural strike, below the sheet
         bolt.id = 899'000 + std::uint32_t(now_s / 0.3), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning), bolt.team = std::uint8_t(Team::Neutral);
         bolt.x = std::int32_t(view_.cx + 500), bolt.y = std::int32_t(view_.cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000, bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
@@ -1703,7 +1713,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (sub == SubElement::Steam) col = hex(0xe0e8f0);
         if (sub == SubElement::BlueFire) col = hex(0x40a0ff);
         if (sub == SubElement::Metal) col = hex(0xb8c0c8);
-        if (f.combo == std::uint8_t(Combo::Firestorm)) col = hex(0xff7a20);
+        if (f.combo == std::uint8_t(MixFx::Firestorm)) col = hex(kMixFx[std::size_t(MixFx::Firestorm)].colour);  // [U-640]
         const FxKind k = FxKind(f.kind);
         if (k == FxKind::Steam) continue;
         if (k == FxKind::Dropped && !f.armed) continue;  // [U-614] still in the air: draw_skill_objects shows where and when it lands
@@ -1854,6 +1864,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
     sky_bolts_.clear();
     draw_rewards(net, now_s);
+    draw_mix_labels(net, now_s);  // [U-640]
     for (const auto& f : cur.falcons)  // my team's falcons [U-235]
         fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 160), 6, {240, 230, 200, 255}, 8),
             text(r_, view_.sx(float(f.x)) + 8, view_.sy_h(float(f.y), 160) - 4, tr("falcon"), {240, 230, 200});

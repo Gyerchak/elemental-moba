@@ -546,8 +546,15 @@ struct Effect {
     std::int64_t born_ms = 0, arm_ms = 0, end_ms = 0, next_tick_ms = 0;
     std::int32_t tick_ms = 500;
     bool pierce = false, group = false, ally = false;
-    std::int8_t feeds = 0;          // [U-135]
-    Combo combo = Combo::None;      // [U-134]
+    std::int8_t feeds = 0;          // [U-135] a zone that can be fed: how many times group bending made it grow
+    // [U-640] its combination (core/combos.hpp): id (0 = none; every joined skill shares it), abilities in it, its level, the
+    // generic effect of the meeting this skill took part in (its hits put that effect's crowd control) and the rule that made it
+    std::uint32_t mix = 0;
+    std::uint8_t mix_n = 0;
+    MixLevel mix_lv = MixLevel::Minimal;
+    MixFx mix_fx = MixFx::None;
+    const MixRule* mix_rule = nullptr;
+    bool mix_out = false;           // [U-640] a combined ability's unique outcome (its hits are tagged DmgFrom::Combo)
     std::uint32_t seed = 0;
     std::array<std::uint32_t, 24> hit{};
     std::uint8_t nhit = 0;
@@ -668,6 +675,18 @@ struct HitEvent {
     std::uint8_t flags = 0;  // kHitSweet, kHitPhysical, kHitDot [U-222][U-223][U-254]
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8;  // [U-463]
+// [U-640] skills met (a combination, a unique outcome, an enemy clash): a short label at the spot on the client
+struct MixEvent {
+    std::int32_t x = 0, y = 0;  // game units
+    std::int64_t ms = 0;
+    std::uint8_t kind = 0;      // 0 a combination, 1 a unique outcome, 2 an enemy clash
+    std::int8_t champ = -1;     // kind 0 / 1: whose rule (champion index; −1 = kMixRules); kind 2: −1
+    std::uint8_t rule = 0;      // index in kMixRules / that champion's combos / kClashRules
+    MixLevel level = MixLevel::Minimal;
+    std::uint8_t n = 0;         // abilities in the combination (clash: % left of the stronger)
+    MixFx fx = MixFx::None;
+    Team team = Team::Neutral;  // who made it (a clash: Neutral)
+};
 // [U-159][X-109] gold / XP gained on a kill, shown as small text where it died
 struct RewardEvent {
     std::uint32_t to = 0;
@@ -927,6 +946,7 @@ public:
     static constexpr int kPathCellsPerTick = 15'000;
     int path_budget_ = kPathCellsPerTick;
     std::vector<RewardEvent> rewards;      // last 1 s of kill rewards [X-109]
+    std::vector<MixEvent> mix_events;      // [U-640] last 1 s of skills meeting
     std::vector<PingEvent> pings;          // last 4 s of pings [U-246]
     std::vector<Cloud> clouds;             // steam / smoke / sand / snow [U-241]
     std::vector<FalconRun> falcons;        // [U-235]
@@ -1237,6 +1257,29 @@ public:
     std::int64_t erupt_every_ms_ = 0;       // (the map's rule; 0 = no eruptions)
     void effect_hits(Effect& e);
     void effect_interactions(Effect& e, std::size_t i);  // mechanics/interactions.cpp
+    // ---- [U-640] combined abilities (mechanics/interactions.cpp, core/combos.hpp)
+    // a and b (own or ally skills) meet at x, y: the rule that fits joins them (false: none fits)
+    bool mix_meet(Effect& a, Effect& b, std::int32_t x, std::int32_t y);
+    void mix_same_target(Effect& e, const Unit& o);  // e hits o: skills that hit o within kMixWindowMs meet e (before the damage)
+    void mix_clash(Effect& a, Effect& b);            // enemy skills that meet (kClashRules)
+    void cast_mix_outcomes();                        // the unique outcomes found this tick (after the effect loop)
+    struct MixHit {
+        std::uint32_t unit = 0, fx = 0, owner = 0;
+        Team team = Team::Neutral;
+        const SkillDef* def = nullptr;
+        SubElement sub{};
+        std::int64_t ms = 0;
+        std::uint32_t mix = 0;  // its combination then (kept up to date when it joins)
+        std::uint8_t mix_n = 0;
+        MixLevel mix_lv = MixLevel::Minimal;
+        const MixRule* mix_rule = nullptr;
+    };
+    std::vector<MixHit> mix_hits_;                   // skill hits of the last kMixWindowMs (same target)
+    struct MixOut { std::uint32_t owner = 0; const SkillDef* def = nullptr; std::uint8_t slot = 1; std::int32_t x = 0, y = 0; Dir dir; };
+    std::vector<MixOut> mix_outs_;
+    std::uint32_t next_mix_ = 1;
+    bool cast_at_ = false;                           // cast_skill from (cast_at_x_, cast_at_y_), not from the caster
+    std::int32_t cast_at_x_ = 0, cast_at_y_ = 0;
     // [X-58] the units in the shallow water connected to o's cell (not o, not flying, not of team `not_of`); none off water
     [[nodiscard]] std::vector<Unit*> in_linked_water(const Unit& o, Team not_of);
     void on_kill(Unit* killer, Unit& dead);

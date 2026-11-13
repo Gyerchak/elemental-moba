@@ -9,6 +9,7 @@
 #include "client/modifiers.hpp"
 #include "client/resources.hpp"
 #include "game/match/game_rules.hpp"
+#include "game/reference/interactions.hpp"
 
 namespace em {
 
@@ -199,6 +200,22 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.ground_mark && s.ground_ms) L.push_back(trf("Marks the ground for {} s (mark {})", std::format("{:.1f}", s.ground_ms / 1000.0), s.ground_mark));  // [U-603]
     L.push_back(std::format("{}: {}", tr("moving while casting"),
                             s.move == CastMove::Free ? tr("free") : s.move == CastMove::Slowed ? tr("slowed") : tr("rooted")));
+    return L;
+}
+
+// [U-640][U-641] what a skill combines with (the tooltip)
+std::vector<std::string> mix_lines(const SkillDef& d, const ChampionDef* c, int slot) {
+    std::vector<std::string> L;
+    for (const MixMatch& m : mix_partners(d, c, slot)) {
+        std::string with;
+        for (const MixPart& p : m.with) with += (with.empty() ? "" : " + ") + mix_part_text(p);
+        const ChampionDef::Combo* own = m.combo >= 0 && c ? &c->combos[std::size_t(m.combo)] : nullptr;
+        std::string what = mix_rule_name(*m.rule, own ? &own->skill : nullptr) + " (" + mix_level_text(m.rule->level);
+        if (own && own->skill.kind != SkillKind::None) what += ", " + tr(m.rule->outcome == 1 ? "its own skill replaces them" : "its own skill appears");
+        if (m.rule->who == kMixOwn) what += ", " + tr("own skills: Avatar only");
+        L.push_back(trf("  + {} → {}", with, what + ")"));
+    }
+    if (!L.empty()) L.insert(L.begin(), tr("Combines with (own / ally skills that meet):"));
     return L;
 }
 

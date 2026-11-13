@@ -63,6 +63,10 @@ struct LocalReward {
     net::NetReward r;
     double born = 0;
 };
+struct LocalMix {  // [U-640]
+    net::NetMix m;
+    double born = 0;
+};
 struct TextLine {
     std::string text;
     double born = 0;
@@ -138,12 +142,14 @@ public:
     std::deque<PosFrame> pos_hist;
     bool have_snapshot = false;
     std::uint32_t bad_snapshots = 0;  // [U-487] snapshots dropped (read out of step / end marker wrong)
-    std::uint32_t good_snapshots = 0, base_misses = 0;  // [U-572] (EM_NET_STATS) taken / changes against a base I no longer had
+    std::uint32_t good_snapshots = 0, base_misses = 0;
+    std::uint32_t mixes_got = 0;  // [U-640] (EM_NET_STATS) labels of skills that met  // [U-572] (EM_NET_STATS) taken / changes against a base I no longer had
     std::vector<LocalWave> waves;
     std::vector<TextLine> feed;
     std::vector<ChatLine> chat;        // all channels, newest last [U-182]
     std::vector<LocalHit> hits;        // [X-103]
     std::vector<LocalReward> rewards;  // [U-159]
+    std::vector<LocalMix> mixes;       // [U-640] skills that met: labels at the spot
     std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> skins;  // unit id → BMP [U-200]
     std::vector<net::FinalRow> final_stats;  // [U-179]
     std::vector<net::NetTimeline> timeline;  // [U-371]

@@ -113,6 +113,7 @@ private:
     void draw_portraits(NetClient& net, gfx::Ui& ui);
     void draw_tooltip(NetClient& net, gfx::Ui& ui);
     void draw_rewards(NetClient& net, double now_s);
+    void draw_mix_labels(NetClient& net, double now_s);  // [U-640] skills that met: "Firestorm — strong +40%" at the spot
     void center_on(float x, float y);
     void draw_bottom_panel(NetClient& net, double now_s, gfx::Ui& ui);
     void draw_skill_tooltip(NetClient& net, int slot, float x, float y, bool alt, bool plus);

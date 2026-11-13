@@ -24,6 +24,12 @@ inline constexpr ChampionDef kEmberMonk{.name = "Ember Monk", .element = Element
  .p = {.name = "Inner Flame", .kind = K::Passive, .passive = PassiveId::InnerFlame,
        .desc = "Skill hits burn for 2 s"},
  .colour = 0xff6a2a, .role = Role::Mage,
- .q_pool = {"Fire Bolt", "Fire Whip", "Spark Volley"}};  // [U-270] 3 Q options
+ .q_pool = {"Fire Bolt", "Fire Whip", "Spark Volley"},  // [U-270] 3 Q options
+ // [U-640] an ally synergy (Claude idea): Wind Nomad's Gust Push through my Blaze Ring → a Fire Whirl appears there (+ the Firestorm)
+ .combos = {{ChampionDef::Combo{
+     .skill = {.name = "Fire Whirl", .kind = K::Tornado, .sub = S::Fire, .dmg = 45, .dmg_rank = 22, .ep = 35, .range = 800, .speed = 380, .radius = 160,
+               .cast_ms = 0, .cd_ms = 0, .dur_ms = 2'500, .cc = C::Burn, .cc_ms = 1'500, .cc_val = 1'500,
+               .desc = "Combined ability: a gust through the Blaze Ring becomes a whirl of fire that goes on the gust's way"},
+     .meet = {.name = "Fire Whirl", .parts = {mix_key(2), {MixBy::Skill, 0, "Gust Push"}}, .who = kMixAlly, .level = MixLevel::Strong}}}}};
 
 }  // namespace em::data

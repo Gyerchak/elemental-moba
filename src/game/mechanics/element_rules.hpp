@@ -15,7 +15,6 @@ inline constexpr std::int32_t kWetVsFirePct = 25;          // [U-286] the FIRST 
 inline constexpr std::int32_t kLightningVsIronPct = 25;    // +25 % to iron-armoured units (adds to wet)
 
 // ---- fire [U-241][U-244]
-inline constexpr std::int32_t kAirEmpowersFirePct = 25;    // fire through an air zone: +25 % size and damage
 inline constexpr std::int64_t kBurningGroundMs = 3'000;    // fire hitting the ground keeps burning
 inline constexpr std::int64_t kFireEmberMs = 3'500;        // [U-514] what a fire skill leaves on the ground fades out in this time
 inline constexpr std::size_t kMaxGlows = 160;              // [U-514] embers on the map at once (the oldest gives way)
@@ -74,13 +73,5 @@ inline constexpr int kGroundSourceCells = 4;
 // rain in a stormy place is a weak water source: this % of what water on the ground gives (bonus, range bonus; the rest of the
 // water cost is still paid), anywhere inside, never used up
 inline constexpr std::int32_t kRainWaterPct = 40;
-
-// ---- fire meets fire [U-241]: the stronger caster (elemental power) wins the clash
-// returns how much of the stronger fire is left, in % (equal power → 0 = both gone)
-[[nodiscard]] constexpr std::int32_t clash_left_pct(std::int64_t strong_ep, std::int64_t weak_ep) {
-    if (strong_ep <= 0) return 0;
-    return std::int32_t(100 - weak_ep * 100 / strong_ep);
-}
-static_assert(clash_left_pct(100, 100) == 0 && clash_left_pct(200, 100) == 50 && clash_left_pct(100, 0) == 100);
 
 }  // namespace em::elements

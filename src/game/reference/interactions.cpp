@@ -17,8 +17,7 @@
 namespace em {
 
 namespace {
-constexpr const char* kSubNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",
-                                     "Metal armour", "Fire", "Blue fire", "Lightning", "Combustion", "Physical"};
+constexpr const auto& kSubNames = kSubElementNames;
 constexpr const char* kElNames[] = {"Water", "Earth", "Fire", "Air", "None"};
 const char* hit_name(WallHit h) {
     switch (h) {
@@ -29,17 +28,6 @@ const char* hit_name(WallHit h) {
     }
     return "?";
 }
-const char* combo_name(Combo c) {
-    switch (c) {
-        case Combo::Firestorm: return "Firestorm: the fire skill +50 % size and damage";
-        case Combo::Steam: return "Steam: a steam cloud (blocks vision)";
-        case Combo::Lava: return "Lava: a lava pool that burns";
-        case Combo::IceShards: return "Ice shards: freezes, slows 40 %";
-        case Combo::Mud: return "Mud: a mud field, slows 50 %";
-        case Combo::Sandstorm: return "Sandstorm: blinds";
-        default: return "-";
-    }
-}
 }  // namespace
 
 std::vector<std::string> interaction_lines() {
@@ -47,12 +35,31 @@ std::vector<std::string> interaction_lines() {
     auto h = [&](std::string s) { L.push_back("## " + std::move(s)); };
     auto l = [&](std::string s) { L.push_back(std::move(s)); };
 
-    h("Element combos (a skill of another element flying through a zone)");
-    for (int a = 0; a < 4; ++a)
-        for (int b = a + 1; b < 4; ++b)
-            l(std::format("{} + {} → {}", kElNames[a], kElNames[b], combo_name(combo_of(Element(a), Element(b)))));
-    l(std::format("Group bending: every ally of the same element feeding a zone: +{} % size, +{} % damage, +{} s (max {} feeds)",
-                  group_size_pct(1) - 100, group_damage_pct(1) - 100, group_extra_ms(1) / 1000, kMaxGroupFeeds));
+    // [U-640] combined abilities: the same tables the game uses (core/combos.hpp)
+    h("Combined abilities: own and ally skills that meet");
+    l(std::format("Skills meet when a moving skill passes through another skill's area, or when two skills hit the same champion / monster within {:.1f} s",
+                  kMixWindowMs / 1000.0));
+    l("Own skills combine only for Avatars and Dark Avatars (like an ally's, unless their own rules say more); every skill still deals its own damage");
+    for (int lv = 0; lv < 4; ++lv)
+        l(std::format("Level {:<8} + {:>2} % damage per ability in the combination (2 abilities +{} %, 3 +{} %, at most {} counted)", kMixLevelNames[std::size_t(lv)],
+                      kMixLevelPct[std::size_t(lv)], mix_pct(MixLevel(lv), 2), mix_pct(MixLevel(lv), 3), kMixMax));
+    for (const MixRule& r : kMixRules)
+        l(std::format("{} + {} → {} ({}): {}", mix_part_english(r.parts[0]), mix_part_english(r.parts[1]), r.name, kMixLevelNames[std::size_t(r.level)],
+                      kMixFx[std::size_t(r.fx)].says));
+    for (const ChampionDef& c : champions())
+        for (const ChampionDef::Combo& k : c.combos) {
+            if (!k.meets()) continue;
+            std::string parts;
+            for (const MixPart& p : k.meet.parts)
+                if (p.by != MixBy::None) parts += (parts.empty() ? "" : " + ") + mix_part_english(p);
+            l(std::format("{}: {} → {} ({}{}{})", c.name, parts, k.meet.name.empty() ? k.skill.name : k.meet.name, k.meet.who == kMixOwn ? "own, " : "",
+                          kMixLevelNames[std::size_t(k.meet.level)],
+                          k.skill.kind == SkillKind::None ? "" : k.meet.outcome == 1 ? ", its skill replaces them" : ", its skill appears"));
+        }
+    h("Enemy skills that meet: strength = damage x edge; the stronger goes on with (1 - weaker / stronger), the weaker is gone");
+    for (const ClashRule& r : kClashRules)
+        l(std::format("{} vs {}: {} ({} % / {} %)", mix_part_english(r.a), mix_part_english(r.b), r.says, r.edge_a, r.edge_b));
+    l("Every other pair passes each other; a skill without an element never clashes");
 
     h("Skills against walls (what happens when a skill meets a wall)");
     for (int s = 0; s <= int(SubElement::Physical); ++s) {
@@ -149,6 +156,48 @@ std::vector<std::string> interaction_lines() {
     l(std::format("The chosen animal runs from the base at {} units/s, carries the champion home at the same speed; it cannot be stopped or cancelled; the rider can be hit",
                   kCompanionSpeed));
     return L;
+}
+
+bool part_fits_skill(const MixPart& p, const SkillDef& d, int slot) {
+    switch (p.by) {
+        case MixBy::Element: case MixBy::Sub: return part_fits_sub(p, d.sub);
+        case MixBy::Kind: return d.kind == SkillKind(p.value);
+        case MixBy::Skill: return !d.name.empty() && d.name == p.skill;
+        case MixBy::Key: return slot >= 0 && p.value == slot;
+        case MixBy::None: return false;
+    }
+    return false;
+}
+
+std::vector<MixMatch> mix_partners(const SkillDef& d, const ChampionDef* c, int slot) {
+    std::vector<MixMatch> out;
+    const auto take = [&](const MixRule& r, int combo) {
+        for (std::size_t i = 0; i < r.parts.size(); ++i)
+            if (part_fits_skill(r.parts[i], d, combo >= 0 ? slot : -1)) {
+                MixMatch m{&r, combo, {}};
+                for (std::size_t k = 0; k < r.parts.size(); ++k)
+                    if (k != i && r.parts[k].by != MixBy::None) m.with.push_back(r.parts[k]);
+                out.push_back(std::move(m));
+                return;
+            }
+    };
+    if (c)
+        for (std::size_t k = 0; k < c->combos.size(); ++k)
+            if (c->combos[k].meets()) take(c->combos[k].meet, int(k));
+    for (const MixRule& r : kMixRules) take(r, -1);
+    return out;
+}
+
+std::string mix_part_english(const MixPart& p) {
+    switch (p.by) {
+        case MixBy::Element: return p.value < 4 ? kElNames[p.value] : "?";
+        case MixBy::Sub: return std::string(p.value < std::size(kSubNames) ? kSubNames[p.value] : std::string_view("?"));
+        case MixBy::Kind: return std::format("any {}", p.value < std::size(kSkillKindNames) ? kSkillKindNames[p.value] : std::string_view("?"));
+        case MixBy::Skill: return std::string(p.skill);
+        case MixBy::Key: return std::format("key {}", p.value < 9 ? "PQWERTYFG"[p.value] : '?');
+        case MixBy::None: break;
+    }
+    return "-";
 }
 
 }  // namespace em

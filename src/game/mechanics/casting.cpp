@@ -45,7 +45,7 @@ std::uint8_t World::combo_pressed(Unit& u, std::uint8_t slot) {
     for (std::size_t ci = 0; ci < cd.combos.size(); ++ci) {
         const ChampionDef::Combo& k = cd.combos[ci];
         const int n = int(std::ranges::count_if(k.keys, [](std::uint8_t x) { return x != 0; }));
-        if (k.skill.kind == SkillKind::None || n < 2 || k.keys[std::size_t(n - 1)] == 0) continue;
+        if (k.meets() || k.skill.kind == SkillKind::None || n < 2 || k.keys[std::size_t(n - 1)] == 0) continue;  // ([U-640] a meet rule is no key combination)
         // the last n presses, oldest first: earlier ones (if pressed within the window), then this one
         std::array<std::uint8_t, 3> seq{};
         bool fresh = true;
@@ -111,6 +111,24 @@ void World::skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target)
         default: break;
     }
     if (pass) cd_reset(owner, d, own);
+}
+
+// [U-640] the unique outcomes of combined abilities found this tick: each is cast by its champion where the skills met, aimed
+// the way the moving skill went, on the key of that champion's skill (its rank; no cost, no cooldown)
+void World::cast_mix_outcomes() {
+    const std::vector<MixOut> outs = std::move(mix_outs_);
+    mix_outs_.clear();
+    for (const MixOut& m : outs) {
+        Unit* u = find(m.owner);
+        if (!u || !u->alive || !m.def) continue;
+        const ComboOnKey on_key(*u, m.slot, m.def);
+        const std::int32_t len = std::max(1, m.def->range);
+        const std::size_t first = fx.size();
+        cast_at_ = true, cast_at_x_ = m.x, cast_at_y_ = m.y;
+        cast_skill(*u, Slot(on_key.s), m.x + std::int32_t(std::int64_t(m.dir.x) * len / kOne), m.y + std::int32_t(std::int64_t(m.dir.y) * len / kOne), 0);
+        cast_at_ = false;
+        for (std::size_t k = first; k < fx.size(); ++k) fx[k].mix_out = true;
+    }
 }
 
 void World::start_cast(Unit& u, const Order& o) {
@@ -311,19 +329,21 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             tx = u.ux(), ty = u.uy();
         }
     // [U-340] source first: a water skill bent from a chosen source starts there, +25 % range
-    const bool from_source = water_skill(d) && u.cast.sx >= 0 && u.cast.slot == std::uint8_t(slot) &&
+    const bool from_source = !cast_at_ && water_skill(d) && u.cast.sx >= 0 && u.cast.slot == std::uint8_t(slot) &&
                              water_source_at(u.cast.sx, u.cast.sy) != WaterSource::None && water_sourced(u, d, u.cast.sx, u.cast.sy);
     // [U-378] rock bending (lift a rock, then throw it): an earth bolt / wave picks up a chosen rock and throws IT
-    const bool from_rock = !from_source && d.sub == SubElement::Earth && source_first(d) && u.cast.sx >= 0 &&
+    const bool from_rock = !cast_at_ && !from_source && d.sub == SubElement::Earth && source_first(d) && u.cast.sx >= 0 &&
                            u.cast.slot == std::uint8_t(slot) && rock_source_at(u.cast.sx, u.cast.sy) &&
                            dist2(u.cast.sx, u.cast.sy, u.ux(), u.uy()) <=
                                std::int64_t(d.range + elements::kSourceReachCells * kCellUnits) * (d.range + elements::kSourceReachCells * kCellUnits);
     const bool starts_at_source = (from_source && (d.kind == SkillKind::Bolt || d.kind == SkillKind::Wave || d.kind == SkillKind::Cone)) || from_rock;
     const int src_pct = from_source ? source_pct(water_source_at(u.cast.sx, u.cast.sy)) : 100;  // [U-513] mud: half ([U-638] rain: less)
     if (from_source || from_rock) r.range = r.range * (100 + (elements::kSourceRangePct - 100) * src_pct / 100) / 100;
-    const Effect* ball = d.ball & 2 ? ball_of(u.id) : nullptr;  // [U-614] cast from my ball
-    const std::int32_t bx = ball ? ball->ux() : 0, by = ball ? ball->uy() : 0;
-    std::int32_t ox = starts_at_source ? u.cast.sx : ball ? bx : u.ux(), oy = starts_at_source ? u.cast.sy : ball ? by : u.uy();
+    // [U-614] cast from my ball; [U-640] a combined ability's outcome: from where the skills met
+    const Effect* ball = cast_at_ ? nullptr : d.ball & 2 ? ball_of(u.id) : nullptr;
+    const bool from_point = ball || cast_at_;
+    const std::int32_t bx = cast_at_ ? cast_at_x_ : ball ? ball->ux() : 0, by = cast_at_ ? cast_at_y_ : ball ? ball->uy() : 0;
+    std::int32_t ox = starts_at_source ? u.cast.sx : from_point ? bx : u.ux(), oy = starts_at_source ? u.cast.sy : from_point ? by : u.uy();
     if (from_rock) {  // the rock leaves its place (the whole segment / rock breaks) and flies from just beyond it
         const Dir rd = dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
         damage_wall(ox / kCellUnits, oy / kCellUnits, 1'000'000, rd);
@@ -403,7 +423,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         ty = oy + std::int32_t(u.face.y * len / kOne);
     }
     const Dir dir = snap_dir((tx == ox && ty == oy) ? u.face : dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy), d.base_dirs);  // [U-614]
-    if (d.turns_caster) u.face = dir;
+    if (d.turns_caster && !cast_at_) u.face = dir;
     if (d.self_cc == StatusKind::Guard) u.guard_dir = dir;  // [U-614] the guarded side: where it aims
     const std::int64_t dist = isqrt(dist2(tx, ty, ox, oy));
     if (d.base_dirs) tx = ox + std::int32_t(std::int64_t(dir.x) * dist / kOne), ty = oy + std::int32_t(std::int64_t(dir.y) * dist / kOne);  // the point too
@@ -414,8 +434,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         py = oy + std::int32_t(std::int64_t(dir.y) * r.range / kOne);
     }
     if (r.range == 0) {
-        px = ball ? bx : u.ux();
-        py = ball ? by : u.uy();
+        px = from_point ? bx : u.ux();
+        py = from_point ? by : u.uy();
     }
     // [U-602] OverGround rows: decided with a passed cast row of the same condition; a skill that stays where it lands: on
     // my marked ground there. Speed / Size of rows passed now work from the start.
@@ -450,8 +470,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     e.sub = skill_sub(u, d);  // [U-264]
     e.flow = flow_of(e.sub);
-    e.x = starts_at_source || ball ? ox * kSub : u.x;
-    e.y = starts_at_source || ball ? oy * kSub : u.y;
+    e.x = starts_at_source || from_point ? ox * kSub : u.x;
+    e.y = starts_at_source || from_point ? oy * kSub : u.y;
     e.dir = dir;
     e.damage = std::int32_t(r.damage * (u.rage_boost ? 100 + kRageBoostPct : 100) / 100 * (u.cycle_boost ? 140 : 100) / 100);  // [U-268][U-279]
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_wall(u, e.sub)) / 100;  // [U-288] a wall nearby as the source

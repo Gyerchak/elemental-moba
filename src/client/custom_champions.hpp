@@ -21,9 +21,14 @@
 //     w.stage2.sheet = my_cut.png   [U-639] a multicast stage's own picture; every picture fills the EXACT hitbox (its box along the skill's
 //     direction: a frame's left edge = the back, its right edge = the front), clipped to the hitbox; the cast's wind-up shows it faintly
 //     Sounds: resourcepacks/<pack>/sounds/champions/<id>/cast_w.wav
-// [U-579] skill combinations (up to 3): keys pressed together cast another skill, on the last key pressed
+// [U-579] skill combinations (up to 6, with the combined abilities): keys pressed together cast another skill, on the last key pressed
 //     combo1.keys = R W   combo1.window_ms = 1500   combo1.any_order = 1   combo1 = <a skill to start from>   combo1.kind = Burst …
 //     (e.g. a falling blow: combo1.kind = Burst  combo1.delay_ms = 1200  combo1.control = 1 = movable with the mouse until it lands)
+// [U-640][U-641] combined abilities (skills that MEET in the world; the same slots combo1 … combo6):
+//     combo2.meet = key W + skill Gust Push        (2 or 3 parts: key Q … G / element Fire / sub Lightning / kind Tornado / skill <name>)
+//     combo2.who = ally | own | both   combo2.level = minimal | weak | medium | strong   combo2.label = <its name>
+//     combo2.effect = firestorm (what spreads; default: the pair's)   and a unique skill: combo2 = <skill>  combo2.kind = …  combo2.outcome = appears | replaces
+//     avatar = 1 / dark = 1: an Avatar / a Dark Avatar (own skills combine; one per team)
 // [U-618] dashes: w.dash_units = Minion SiegeMinion (the kinds it goes through)   w.dash_terrain = Walls Trees Cliffs (what it goes over)
 //
 // With ANY problem (unknown key, unknown skill, bad number, duplicate name, invalid kit) the file is ignored.

@@ -222,6 +222,8 @@ void World::effect_hits(Effect& e) {
             echoes_.push_back({e.owner, o.id, now_ms + e.def->echo_ms, e.def->echo_pct, 0, e.def, e.sub});
             o.st.add(StatusKind::Mark, now_ms + e.def->echo_ms, 0, e.owner);  // (its sign over the head)
         }
+        mix_same_target(e, o);  // [U-640] skills of my team that hit it a moment ago meet this one (combined abilities)
+        if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
         if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o) / 100);  // [U-313] % health parts
         // [U-222] sweet spot: a better hit in the best part of the hitbox (not a crit [U-221])
@@ -263,13 +265,12 @@ void World::effect_hits(Effect& e) {
         // [U-622] my mark on it: this skill uses it up (+ damage)
         const bool used_mark = e.def && e.def->mark_use && (on & kFxMark) && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
-        if (e.combo == Combo::Firestorm) dmg = dmg * (100 + elements::kAirEmpowersFirePct) / 100;  // [U-241]
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
             const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
                               (o.kind == UnitKind::Champion && champions()[std::size_t(o.champ)].sub == SubElement::Metal);
             dmg = dmg * (100 + (o.st.has(StatusKind::Wet) ? elements::kLightningVsWetPct : 0) + (iron ? elements::kLightningVsIronPct : 0)) / 100;
         }
-        dmg = dmg * group_damage_pct(e.feeds) / 100;  // [U-135]
+        dmg = dmg * (100 + mix_pct(e.mix_lv, e.mix_n)) / 100;  // [U-640] its combination's level: + % per ability in it
         dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
         if (e.def && !e.auto_shot && o.team != e.team && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && spell_immune(o)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane)
         bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
@@ -278,8 +279,8 @@ void World::effect_hits(Effect& e) {
             very_ = roll_very(*owner, dmg);
         }
         hit_flags_ = std::uint8_t((sweet ? kHitSweet : 0) | (crit || very_ > 10'000 ? kHitCrit : 0));
-        // [U-254][U-262] tag the hit with the skill that made it (its slot on the owner) or the combo
-        dmg_tag_ = {e.combo != Combo::None ? DmgFrom::Combo : DmgFrom::Skill};
+        // [U-254][U-262] tag the hit with the skill that made it (its slot on the owner) or the combined ability's outcome
+        dmg_tag_ = {e.mix_out ? DmgFrom::Combo : DmgFrom::Skill};
         if (owner && e.def)
             if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) dmg_tag_.slot = std::uint8_t(sl);  // [U-579]
         const std::uint8_t key = dmg_tag_.slot;  // [U-602] for the target's recent hits (after the hit)
@@ -377,8 +378,9 @@ void World::effect_hits(Effect& e) {
                                                   ? elements::kWetWaterbenderMs : elements::kWetMs), 0, e.owner);
         if (e.sub == SubElement::Ice && o.st.has(StatusKind::Swimming))  // [U-190] ice on a swimmer = icing stun
             apply_cc(e.src, e.owner, o, StatusKind::Frozen, 600, 0);
-        if (e.combo == Combo::IceShards) apply_cc(e.src, e.owner, o, StatusKind::Slow, 1'500, 40);
-        if (e.combo == Combo::Firestorm || (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0 && !e.auto_shot))  // ([U-614] skill hits only)
+        if (const MixFxDef& mf = kMixFx[std::size_t(e.mix_fx)]; mf.cc != StatusKind::Count && o.team != e.team && (on & kFxCc))
+            apply_cc(e.src, e.owner, o, mf.cc, mf.cc_ms, mf.cc_val);  // [U-640] what the meeting spread (burn, slow, blind, stun)
+        if (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0 && !e.auto_shot)  // ([U-614] skill hits only)
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
         if (e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) {
             std::int32_t kx = e.ux() - e.dir.x * 60 / kOne, ky = e.uy() - e.dir.y * 60 / kOne;
@@ -819,8 +821,9 @@ void World::step_effects() {
                 }
                 if (h == WallHit::Stopped) {
                     // [U-20][X-35] earth stops water only partly: 50 % goes through
-                    if (base_element(e.sub) == Element::Water && c.wall() == Wall::Stone && e.combo != Combo::Mud) {
-                        e.combo = Combo::Mud;
+                    // ([U-640] the water comes out muddy: MixFx::Mud — its hits slow — and that marks it as through once)
+                    if (base_element(e.sub) == Element::Water && c.wall() == Wall::Stone && e.mix_fx != MixFx::Mud) {
+                        e.mix_fx = MixFx::Mud;
                         e.damage = e.damage * kPartialBlockPassPct / 100;
                     } else if (base_element(e.sub) != Element::Water || c.wall() != Wall::Stone) {
                         e.dead = true;
@@ -840,6 +843,7 @@ void World::step_effects() {
 
         effect_interactions(e, i);  // skill vs skill: see mechanics/interactions.cpp
     }
+    cast_mix_outcomes();  // [U-640] the unique outcomes of combined abilities found in the loop
 }
 
 }  // namespace em

@@ -309,7 +309,7 @@ void Server::send_snapshot(Player& p) {
         n.dx = std::int16_t(std::clamp(e.dir.x, -32'767, 32'767));
         n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
         n.feeds = std::uint8_t(e.feeds);
-        n.combo = std::uint8_t(e.combo);
+        n.combo = std::uint8_t(e.mix_fx);  // [U-640] the generic effect of its last meeting (MixFx)
         n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
         n.ally = e.ally;
         n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
@@ -766,6 +766,17 @@ void Server::send_snapshot(Player& p) {
     p.rewards_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(rw.size()));
     for (const NetReward& r : rw) w.put(r);
+    // [U-640] skills that met where my team sees (or that my team made): a label at the spot
+    {
+        std::vector<NetMix> mx;
+        const VisionMap& vm = W.vision[std::size_t(team) & 1];
+        for (const MixEvent& m : W.mix_events)
+            if (m.ms > p.mixes_sent_ms && mx.size() < 60 && (m.team == team || vm.cell(m.x / kCellUnits, m.y / kCellUnits)))
+                mx.push_back({m.x, m.y, m.ms, m.kind, m.rule, std::uint8_t(m.level), m.n, std::uint8_t(m.fx), 0, m.champ, 0});
+        p.mixes_sent_ms = W.now_ms;
+        w.put<std::uint16_t>(std::uint16_t(mx.size()));
+        for (const NetMix& m : mx) w.put(m);
+    }
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();
     send(p.peer, w, false);
