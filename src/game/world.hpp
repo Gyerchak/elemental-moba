@@ -83,9 +83,10 @@ struct Cmd {
 };
 // [U-580][U-581] Cmd::item of a Cast: the player's casting switches (−1 or 0 = the defaults: queue on, aim clamped to range)
 inline constexpr std::int16_t kCastNoQueue = 1;  // a skill pressed during a cast is refused instead of queued
-inline constexpr std::int16_t kCastWalkIn = 2;   // a point skill aimed out of range walks into range first
+inline constexpr std::int16_t kCastWalkIn = 2;   // a skill aimed out of range walks into range first ([U-654] every kind; on UseItem too)
+inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed this near me
 
-enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall };
+enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem };  // [U-654] UseItem: walking into an item's range
 struct Order {
     OrderKind kind = OrderKind::None;
     std::uint32_t target = 0;
@@ -1171,6 +1172,13 @@ public:
     void attack_on_the_move(Unit& u);
     void start_cast(Unit& u, const Order& o);
     void finish_cast(Unit& u);
+    // [U-581][U-654] casting out of range (casting.cpp): how far from me the aimed point of the cast `o` may lie (the cast it
+    // will be: a multicast's stage, a combination on its key; 0 = it aims at no point) …
+    [[nodiscard]] std::int64_t aim_range(Unit& u, const Order& o);
+    bool walk_into_range(Unit& u, std::int16_t bits, const Order& o);  // … the player's kCastWalkIn bit: true = walking there first
+    // the cast starts now ([U-456] a free cast inside a running one keeps that one); false = another cast runs: it waits
+    bool cast_order(Unit& u, const Order& o);
+    [[nodiscard]] std::int32_t item_range(const Unit& u, int slot) const;  // [U-654] (economy.cpp) how near the item's active acts (0 = anywhere / on me)
     // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
     void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
     void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …

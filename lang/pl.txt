@@ -3279,7 +3279,7 @@ Back to the match history=Wróć do historii meczów
 Skill queueing on / off=Kolejkowanie umiejętności wł. / wył.
 Out of range: cast at the farthest point / walk into range=Poza zasięgiem: rzuć w najdalszym punkcie / podejdź na zasięg
 Skill queueing: a skill pressed during a cast goes right after it=Kolejkowanie umiejętności: umiejętność wciśnięta podczas rzucania idzie zaraz po niej
-Out of range: walk into range first (off = cast at the farthest point)=Poza zasięgiem: najpierw podejdź na zasięg (wył. = rzuć w najdalszym punkcie)
+Out of range: walk into range first (off \= cast at the farthest point)=Poza zasięgiem: najpierw podejdź na zasięg (wył. = rzuć w najdalszym punkcie)
 skill queueing: ON=kolejkowanie umiejętności: WŁ.
 skill queueing: OFF=kolejkowanie umiejętności: WYŁ.
 out of range: walk into range first=poza zasięgiem: najpierw podejdź na zasięg
@@ -4463,3 +4463,10 @@ First person: my eyes aim=Pierwsza osoba: celuję wzrokiem
 Third person: my eyes aim=Trzecia osoba: celuję wzrokiem
 This build has no face tracking (the program em_face is missing)=Ta wersja gry nie śledzi twarzy (brak programu em_face)
 The tracking program stopped: is the camera free?=Program śledzący się zatrzymał: czy kamera jest wolna?
+Out of range=Poza zasięgiem
+as the switch=jak przełącznik
+farthest point=najdalszy punkt
+walk into range=najpierw podejdź
+Out of range, item keys (wards)=Poza zasięgiem, klawisze przedmiotów (wardy)
+Out of range per key: as the switch (bottom bar, key .), always at the farthest point, or always walk into range first.=Poza zasięgiem dla każdego klawisza: jak przełącznik (dolny pasek, klawisz .), zawsze w najdalszym punkcie albo zawsze najpierw podejdź na zasięg.
+({} keys keep their own setting: Options, Quick cast)=(klawisze z własnym ustawieniem: {} — Opcje, Szybkie rzucanie)

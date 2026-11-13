@@ -468,10 +468,23 @@ void World::step_units() {
             if (u.order.kind == OrderKind::Attack) update_attack(u);
             continue;
         }
+        // [U-581][U-654] walking into range of the order's point (to the end of the path at most): true = there
+        const auto reached = [&](std::int64_t range) {
+            if (dist2(u.ux(), u.uy(), u.order.x, u.order.y) <= range * range || u.path_i >= u.path.size()) return true;
+            follow_path(u);
+            return false;
+        };
         switch (u.order.kind) {
             case OrderKind::Move:
                 follow_path(u);
                 if (champions()[std::size_t(u.champ)].autos.move_while_attacking) attack_on_the_move(u);  // [U-217]
+                break;
+            case OrderKind::UseItem:  // [U-654] an item active aimed out of its range: used once there
+                if (reached(item_range(u, u.order.slot))) {
+                    const Order o = u.order;
+                    u.order = {}, u.path.clear();
+                    use_item(u, o.slot, o.x, o.y);
+                }
                 break;
             case OrderKind::Attack: update_attack(u); break;
             case OrderKind::AttackWall: update_attack_wall(u); break;  // [U-393]
@@ -501,15 +514,12 @@ void World::step_units() {
                 break;
             }
             case OrderKind::Cast: {  // targeted skill: walk into range, then cast
-                if (u.order.target == 0) {  // [U-581] a point skill: walk into range of the point (to the end of the path at most), then cast
-                    const std::int64_t range = resolved(u, Slot(u.order.slot)).range;
-                    if (dist2(u.ux(), u.uy(), u.order.x, u.order.y) <= range * range || u.path_i >= u.path.size()) {
+                if (u.order.target == 0) {  // [U-581][U-654] a skill aimed at a point: walk into range of it, then cast (after a running cast)
+                    if (reached(aim_range(u, u.order))) {
                         const Order o = u.order;
                         u.order = {};
                         u.path.clear();
-                        start_cast(u, o);
-                    } else {
-                        follow_path(u);
+                        if (!cast_order(u, o)) u.order = o;
                     }
                     break;
                 }
@@ -519,8 +529,7 @@ void World::step_units() {
                 if (!follow_target(u, t, t && t->alive && can_target(u, *od, *t))) break;  // [U-431] seen, or sensed; [U-628] out of sight: its last spot
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
                 if (edge_gap(u, *t) <= r.range) {
-                    start_cast(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot});
-                    u.order = {};
+                    if (cast_order(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot})) u.order = {};  // ([U-654] after a running cast)
                 } else {  // [U-628] walk round walls and bodies to it (a path, renewed while it moves), not in a straight line into a wall
                     if (now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
                     if (u.path_i < u.path.size()) follow_path(u);

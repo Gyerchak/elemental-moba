@@ -95,8 +95,9 @@ private:
     void on_action(Action a, bool ctrl, NetClient& net);
     void self_cast(NetClient& net, int slot);  // [U-243]
     [[nodiscard]] bool champs_only() const;
-    [[nodiscard]] std::int16_t cast_flags() const {  // [U-580][U-581] my casting switches, sent with every Cast (Cmd::item)
-        return std::int16_t((set_.cast_queue ? 0 : kCastNoQueue) | (set_.cast_walk_in ? kCastWalkIn : 0));
+    // [U-580][U-581] my casting switches, sent with every Cast (Cmd::item); [U-654] out of range as set for this key (−1 = items: UseItem)
+    [[nodiscard]] std::int16_t cast_flags(int slot) const {
+        return std::int16_t((set_.cast_queue ? 0 : kCastNoQueue) | (set_.walk_in(slot) ? kCastWalkIn : 0));
     }
     void draw_health_bar(float x, float y, float w, float h, std::int32_t hp, std::int32_t hp_max, std::int32_t shield,
                          std::uint8_t shield_sub, gfx::Rgba colour, bool ticks);

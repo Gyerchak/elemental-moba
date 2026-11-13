@@ -12,6 +12,8 @@
 #include <chrono>
 #include <format>
 #include <random>
+#include <ranges>
+#include <cstdio>
 #include "game/match/map_file.hpp"
 #include "game/match/maps.hpp"
 
@@ -238,6 +240,40 @@ int App::run() {
         ui_.wheel = 0;
         ui_.typed.clear();
         ui_.copy = false;
+        // [U-654] (a test without a person: EM_KEYS="<s>:<key>[@x,y];…" presses each key that many seconds into the match, the
+        // mouse moved to x,y (window pixels) first; key = an SDL key name with an optional "Ctrl+", or "click")
+        if (const char* keys = SDL_getenv("EM_KEYS"); keys && screen_ == Screen::Game && match_start_s_ >= 0) {
+            static std::size_t pressed = 0;
+            std::size_t i = 0;
+            for (const auto part : std::views::split(std::string_view(keys), ';')) {
+                if (i++ < pressed) continue;
+                float at = 0, kx = -1, ky = -1;
+                char name[32] = {};
+                if (std::sscanf(std::string(part.begin(), part.end()).c_str(), "%f:%31[^@]@%f,%f", &at, name, &kx, &ky) < 2 || now_s_ - match_start_s_ < at) break;
+                ++pressed;
+                SDL_Event ev{};
+                if (kx >= 0) {
+                    ev.type = SDL_EVENT_MOUSE_MOTION, ev.motion.windowID = SDL_GetWindowID(win_), ev.motion.x = kx, ev.motion.y = ky;
+                    SDL_PushEvent(&ev);
+                }
+                std::string_view k = name;
+                const bool ctrl = k.starts_with("Ctrl+");
+                if (ctrl) k.remove_prefix(5);
+                for (const bool down : {true, false}) {
+                    ev = {};
+                    if (k == "click") {
+                        ev.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP, ev.button.windowID = SDL_GetWindowID(win_);
+                        ev.button.button = SDL_BUTTON_LEFT, ev.button.down = down, ev.button.x = ui_.mx, ev.button.y = ui_.my;
+                        if (kx >= 0) ev.button.x = kx, ev.button.y = ky;
+                    } else {
+                        ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, ev.key.windowID = SDL_GetWindowID(win_);
+                        ev.key.scancode = SDL_GetScancodeFromName(std::string(k).c_str());
+                        ev.key.key = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, false), ev.key.down = down, ev.key.mod = ctrl ? SDL_KMOD_LCTRL : 0;
+                    }
+                    SDL_PushEvent(&ev);
+                }
+            }
+        }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (ren_) SDL_ConvertEventToRenderCoordinates(ren_, &e);  // [U-389] mouse in render pixels (HiDPI / scaled screens)

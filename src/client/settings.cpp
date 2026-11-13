@@ -137,7 +137,11 @@ bool Settings::load(const std::string& path) {
         else if (k == "quick_cast_all") quick_cast_all = b;
         else if (k == "cast_queue") cast_queue = b;      // [U-580]
         else if (k == "cast_walk_in") cast_walk_in = b;  // [U-581]
-        else if (k.starts_with("quick_cast_") && k.size() == 12) {
+        else if (k == "cast_range_items") cast_range_items = std::clamp(to_int(v, 0), 0, 2);  // [U-654]
+        else if (k.starts_with("cast_range_") && k.size() == 12) {
+            const int s = k[11] - '0';
+            if (s >= 0 && s < kSkillSlots) cast_range[std::size_t(s)] = std::clamp(to_int(v, 0), 0, 2);
+        } else if (k.starts_with("quick_cast_") && k.size() == 12) {
             const int s = k[11] - '0';
             if (s >= 0 && s < kSkillSlots) quick_cast[std::size_t(s)] = b;
         } else if (k == "auto_attack") auto_attack = b;
@@ -370,6 +374,8 @@ void Settings::save(const std::string& path) const {
         << "\nvoice_language=" << voice_language << '\n';
     out << "# ---- controls\nquick_cast_all=" << quick_cast_all << "\ncast_queue=" << cast_queue << "\ncast_walk_in=" << cast_walk_in << '\n';  // [U-580][U-581]
     for (int s = 0; s < kSkillSlots; ++s) out << "quick_cast_" << s << '=' << quick_cast[std::size_t(s)] << '\n';
+    for (int s = 0; s < kSkillSlots; ++s) out << "cast_range_" << s << '=' << cast_range[std::size_t(s)] << '\n';  // [U-654]
+    out << "cast_range_items=" << cast_range_items << '\n';
     out << "auto_attack=" << auto_attack << "\npick_by_picture=" << pick_by_picture << "\nchamps_only_toggle=" << champs_only_toggle
         << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
         << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed

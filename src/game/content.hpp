@@ -707,7 +707,7 @@ inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kM
 }
 
 // [U-581] does this skill land at the aimed point? (blasts, fields, heals, walls, pillars, moved water, lights, lifted
-// stones, ally shields in a circle). Aimed out of range it may walk into range first; the others fly / act that way.
+// stones, ally shields in a circle; the others fly / act from me). [U-654] walking into range: World::aim_range (every kind)
 [[nodiscard]] constexpr bool lands_at_point(const SkillDef& d) {
     if (d.range <= 0 || d.aim == Aim::Facing || d.targeted) return false;
     switch (d.kind) {
