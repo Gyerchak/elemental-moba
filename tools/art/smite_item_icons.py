@@ -28,7 +28,7 @@ def names():
 
 
 def kind_of(line):
-    if "ItemActive::Brew" in line: return "potion"
+    if "ItemActive::Use" in line: return "potion"  # (the Smite set's Use items are its potions / elixirs)
     if "ItemActive::" in line: return "relic"
     if "Boots" in line or "move_speed =" in line and "attack =" not in line and "elemental_power" not in line: return "speed"
     for key, k in ((".attack =", "attack"), (".attack_speed =", "attack"), (".elemental_power =", "magic"), (".defence =", "defence"),

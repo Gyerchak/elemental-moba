@@ -516,7 +516,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
     const std::int32_t each = dmg * a.hit_pct / 100;
     release_auto(u, *t, each, sub, crit);
-    smite_item_event(u, 1);  // [U-657] item stacks per hit
+    item_stack_event(u, 1);  // [U-657] item stacks per hit
     for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
     if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
         if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
@@ -642,6 +642,7 @@ void World::announce(AnnounceKind kind, std::uint32_t a, std::uint32_t b, Team t
 void World::on_kill(Unit* killer, Unit& dead) {
     if (!dead.alive) return;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
+    items_on_death(dead);        // [U-656] item effects: a potion's heal, stacks lost on death (economy.cpp)
     dead.alive = false;
     dead.hp = 0;
     dead.casting = false;
@@ -661,7 +662,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
     }
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
-    if (k && k->kind == UnitKind::Champion) smite_item_event(*k, 2);  // [U-657] item stacks per kill
+    if (k && k->kind == UnitKind::Champion) item_stack_event(*k, 2);  // [U-657] item stacks per kill
     Team kt = k ? k->team : (dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
     if (k && k->kind == UnitKind::Champion && dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < k->skill.size() && k->skill[dmg_tag_.slot])
         k->coins += k->skill[dmg_tag_.slot]->coins_on_kill;  // [U-614] a kill by this skill gives more of the own currency

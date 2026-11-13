@@ -710,7 +710,7 @@ void World::recompute_stats(Unit& u) {
         if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
         else add_stat(s, t.key, t.value * t.stacks);
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
-    smite_stack_stats(s, u);                                       // [U-657] Smite: item stacks (flat)
+    item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3

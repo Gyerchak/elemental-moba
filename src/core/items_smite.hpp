@@ -2,7 +2,8 @@
 // [U-657] Smite items (worker items-smite): our own versions of the items of the current Smite. GENERATED from a table (see the
 // commit message); edit by hand freely. Two versions where it makes sense: the CORE version (core stats only; hidden where the
 // Smite item roster is allowed: not_with) and the Smite version "<name> (Smite)" (stacks on hits / kills / time; mech: sold only
-// there). Starters and relics evolve (ItemDef evolve_*; the result `evolution` is never sold). Potions / elixirs: the Brew active.
+// there). Starters and relics evolve (ItemDef evolve_*; the result `evolution` is never sold). Potions / elixirs: the data active
+// ItemActive::Use with use_stats (mech Consumables).
 // (included by core/items.hpp after ItemDef and kBuiltinItems: it needs nothing else)
 #include <array>
 
@@ -132,15 +133,15 @@ inline constexpr std::array kItemsSmite = {
     ItemDef{.name = "Bulwark Idol (Greater)", .cost = 300, .active = ItemActive::Bulwark, .active_cd_ms = 120000, .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechRelics, .evolution = true},
     ItemDef{.name = "Veil Pearl", .cost = 300, .active = ItemActive::Barrier, .active_cd_ms = 110000, .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechRelics, .evolve_to = "Veil Pearl (Greater)", .evolve_level = 12},
     ItemDef{.name = "Veil Pearl (Greater)", .cost = 300, .active = ItemActive::Barrier, .active_cd_ms = 85000, .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechRelics, .evolution = true},
-    ItemDef{.name = "Health Draught", .cost = 50, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::HpRegen, 1700}}}, .use_ms = 12000},
-    ItemDef{.name = "Mana Tonic", .cost = 50, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::ManaRegen, 1500}}}, .use_ms = 12000},
-    ItemDef{.name = "Elixir of Might", .cost = 110, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::Attack, 800}}}, .use_ms = 180000},
-    ItemDef{.name = "Elixir of Insight", .cost = 110, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::ElementalPower, 1200}}}, .use_ms = 180000},
-    ItemDef{.name = "Elixir of Iron", .cost = 110, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::Defence, 800}, {StatKey::ElementalDefence, 800}}}, .use_ms = 180000},
-    ItemDef{.name = "Elixir of Vigor", .cost = 110, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::Health, 8000}}}, .use_ms = 180000},
-    ItemDef{.name = "Elixir of Haste", .cost = 110, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::AttackSpeed, 1200}, {StatKey::MoveSpeed, 600}}}, .use_ms = 180000},
-    ItemDef{.name = "Swift Tonic", .cost = 60, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::MoveSpeedPct, 1500}}}, .use_ms = 8000},
-    ItemDef{.name = "Cure-all Brew", .cost = 90, .active = ItemActive::Brew, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::HpRegen, 1200}, {StatKey::ManaRegen, 900}}}, .use_ms = 20000},
+    ItemDef{.name = "Health Draught", .cost = 50, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::HpRegen, 1700}}}, .use_ms = 12000},
+    ItemDef{.name = "Mana Tonic", .cost = 50, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::ManaRegen, 1500}}}, .use_ms = 12000},
+    ItemDef{.name = "Elixir of Might", .cost = 110, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::Attack, 800}}}, .use_ms = 180000},
+    ItemDef{.name = "Elixir of Insight", .cost = 110, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::ElementalPower, 1200}}}, .use_ms = 180000},
+    ItemDef{.name = "Elixir of Iron", .cost = 110, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::Defence, 800}, {StatKey::ElementalDefence, 800}}}, .use_ms = 180000},
+    ItemDef{.name = "Elixir of Vigor", .cost = 110, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::Health, 8000}}}, .use_ms = 180000},
+    ItemDef{.name = "Elixir of Haste", .cost = 110, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::AttackSpeed, 1200}, {StatKey::MoveSpeed, 600}}}, .use_ms = 180000},
+    ItemDef{.name = "Swift Tonic", .cost = 60, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::MoveSpeedPct, 1500}}}, .use_ms = 8000},
+    ItemDef{.name = "Cure-all Brew", .cost = 90, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::HpRegen, 1200}, {StatKey::ManaRegen, 900}}}, .use_ms = 20000},
 };
 
 }  // namespace em

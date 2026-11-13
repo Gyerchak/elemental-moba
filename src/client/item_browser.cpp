@@ -141,6 +141,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.aura) L.push_back(trf("Aura: its other stats also go to allied champions within {}.", d.aura));
     if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
         L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
+    if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) L.push_back(tr(d.info) + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
     if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", d.upgrade));  // [U-614]
     if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));

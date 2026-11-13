@@ -246,8 +246,10 @@ struct Unit {
         return a;
     }();
     std::array<std::int64_t, kItemSlots> item_cd_ms{};
-    std::array<std::int16_t, kItemSlots> item_stack_of{};   // [U-657] the item the stacks of that slot belong to (a changed slot starts again)
-    std::array<std::uint16_t, kItemSlots> item_stacks{};    // [U-657] Smite section: stacks of items (hits, kills, time)
+    // [U-656][U-657] the stacks of the item in each slot (economy.cpp): which item they belong to (a changed slot starts again),
+    // how many, when the next time stack comes
+    struct ItemStack { std::int16_t item = -1; std::int32_t n = 0; std::int64_t next_ms = 0; };
+    std::array<ItemStack, kItemSlots> item_stack{};
     std::int64_t respawn_ms = 0;
     std::int32_t kills = 0, deaths = 0, assists = 0, cs = 0;
     std::int8_t q_pick = 0, f_pick = -1, g_pick = -1;
@@ -496,6 +498,10 @@ struct Unit {
     std::uint8_t chain_n = 0, double_n = 0;    // autoattacks toward the next charged one / the next double hit
     std::array<std::int64_t, 2> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal)
     std::int64_t seek_next_ms = 0;
+    // [U-656] item effects: the autoattack armed by a skill until then (lol.cpp); a potion's heal still to come (economy.cpp);
+    // the next income tick and aura burn (lol.cpp)
+    std::int64_t blade_until = 0, pot_until = 0, income_next_ms = 0, aura_next_ms = 0;
+    std::int32_t pot_left = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1083,6 +1089,10 @@ public:
     void lol_on_death(Unit& dead, Unit*& killer);            // on_kill: what the League mechanics end; the berserk kill's credit
     void lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead);
     void lol_step();                                         // every tick
+    void lol_items_step(Unit& u);                            // [U-656] low-health shields, income, a burning aura
+    void lol_item_hit_taken(Unit& src, Unit& dst, std::int32_t hund, bool is_auto);  // [U-656] damage returned to attackers
+    void lol_item_skill_hit(Unit& owner, Unit& o);           // [U-656] skills slow
+    void lol_item_cast(Unit& u);                             // [U-656] a skill arms the next autoattack (blade)
     void lol_stacks(Stats& s, const Unit& u) const;          // recompute_stats: permanent stacks
     [[nodiscard]] bool lol_forge_here(const Unit& u) const;  // buying out of the shop (forge_anywhere)
     void lol_picked(const Effect& e, Unit& by);              // my thing on the ground picked up
@@ -1165,11 +1175,7 @@ public:
     [[nodiscard]] bool smite_cc_immune(const Unit& dst, StatusKind k) const;
     [[nodiscard]] std::int32_t smite_progression(Unit& u);               // the % of this autoattack in its progression chain
     [[nodiscard]] std::int64_t smite_pierce(const Stats& attacker, std::int64_t def) const;  // [U-657] penetration on a physical defence
-    void smite_item_event(Unit& u, std::uint8_t on);                     // [U-657] a hit (1) / kill (2) / time step (3): item stacks grow
     void smite_evolve(Unit& u);                                          // [U-657] items that reached their level / stacks turn into the next one
-    void smite_stack_stats(Stats& s, const Unit& u) const;               // [U-657] recompute_stats: stat per stack
-    void smite_brew(Unit& u, const ItemDef& d);                          // [U-657] a potion / elixir: timed stats
-    void smite_blink(Unit& u, std::int32_t tx, std::int32_t ty);         // [U-657] a relic jump
     void place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sight, std::int32_t true_sight, std::int32_t ms);  // a still, hidden unit that sees
     void dota_spell_immunity(Unit& u, std::int32_t ms, std::int32_t less_ms, std::int32_t min_ms);  // each use shorter
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;
@@ -1261,6 +1267,13 @@ public:
     void shop_step(Unit& u, const std::function<void()>& act);  // [U-619] run a buy / sell and log it for the undo
     void undo_shop(Unit& u);
     void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0);
+    // [U-656][U-657] the item effects every item set shares (economy.cpp; each item only where its own section allows it)
+    void item_stack_event(Unit& u, std::uint8_t on);            // a hit (1) / kill (2) / champion takedown (4): item stacks grow
+    void item_stack_stats(Stats& s, const Unit& u) const;       // recompute_stats: stat per stack
+    void items_step(Unit& u);                                   // every tick: a potion's heal over time, stacks over time (3)
+    void items_on_death(Unit& dead);                            // a potion's heal ends, stack_reset stacks are lost
+    void use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int32_t tx, std::int32_t ty);  // ItemActive::Use
+    void item_blink(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range);  // to the farthest free spot toward the cursor
     // sim_senses.cpp
     void step_vision(int only_team = -1);  // −1 = every team
     void step_senses();

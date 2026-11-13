@@ -87,8 +87,9 @@ enum class Mech : std::uint8_t {
     // [U-589 … U-614] League section worker (mechanics/lol.cpp)
     Execution, Devour, Takedowns, Stasis, BorrowedSkills, Disguise, Brittle, Bailout, Berserk, Teleports, Cards, Style, Forging,
     Portals, Shroud, Stacks, Drain, Seeking, Grit, Avenge, AllyTargets,
-    // [U-657] Smite section items (worker items-smite: mechanics/smite.cpp)
+    // [U-657] Smite section items (worker items-smite: mechanics/smite.cpp; item stacks: economy.cpp)
     PhysicalPenetration, ItemStacks, ItemEvolution, Consumables, SmiteItems,
+    ItemEffects,  // [U-656] League section: the data effects of items (ItemDef use_*, blade_*, on_hit_slow, stacks …)
     Count
 };
 struct MechInfo {
@@ -108,7 +109,7 @@ inline constexpr MechInfo kMechs[] = {
     {"effect_chances", "Chances of skill effects", kSecMargonem},
     {"skill_stealing", "Skill stealing", kSecLeague | kSecDota}, {"random_rolls", "Random damage and effects", kSecDota}, {"multicast", "Multicast", kSecDota},
     {"spell_immunity", "Spell immunity", kSecDota}, {"attaching", "Attaching to an ally", kSecLeague | kSecDota}, {"auras", "Auras", kSecDota},
-    {"mana_burn", "Mana burn", kSecDota}, {"aegis", "Extra life from a boss", kSecDota}, {"wards", "Wards", kSecDota | kSecSmite},
+    {"mana_burn", "Mana burn", kSecDota}, {"aegis", "Extra life from a boss", kSecDota}, {"wards", "Wards", kSecLeague | kSecDota | kSecSmite},
     {"cc_immunity_window", "Crowd-control immunity after a hard CC", kSecSmite}, {"attack_progression", "Autoattack progression", kSecSmite},
     {"relics", "Relics (active items)", kSecSmite},
     {"execution", "Execution", kSecLeague}, {"devour", "Devouring a unit", kSecLeague}, {"takedown_effects", "Takedown effects", kSecLeague},
@@ -122,6 +123,7 @@ inline constexpr MechInfo kMechs[] = {
     {"physical_penetration", "Penetration works on physical hits too", kSecSmite}, {"item_stacks", "Items that stack on hits, kills or time", kSecSmite},
     {"item_evolution", "Items that upgrade at a level or by stacks", kSecSmite}, {"consumables", "Potions and elixirs", kSecSmite},
     {"smite_items", "The Smite-like item roster", kSecSmite},
+    {"item_effects", "Item passives and actives", kSecLeague},  // [U-656]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
@@ -143,6 +145,11 @@ struct Allowed {
     std::array<bool, std::size_t(Section::Count)> section{};
     [[nodiscard]] bool stat(StatKey k) const { return k < StatKey::Count && on[std::size_t(k)]; }
     [[nodiscard]] bool mech(Mech m) const { return on[std::size_t(StatKey::Count) + std::size_t(m)]; }
+    [[nodiscard]] bool any_section(std::uint8_t bits) const {  // [U-656] one of these kSec* bits is on
+        for (std::size_t i = 0; i < section.size(); ++i)
+            if (((bits >> i) & 1) && section[i]) return true;
+        return false;
+    }
 };
 [[nodiscard]] Allowed resolve_allowed(std::span<const AllowList* const> levels);  // after the game's default, lowest first
 [[nodiscard]] const Allowed& allowed();  // now: the current map and game version

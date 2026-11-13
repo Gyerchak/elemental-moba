@@ -82,7 +82,8 @@ void World::level_up(Unit& u, Slot s) {
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
-              kItemMechConsumables == std::uint8_t(Mech::Consumables));  // [U-614][U-657]
+              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&
+              kItemSecLeague == kSecLeague);  // [U-614][U-656][U-657]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.masterwork && !allows(Mech::Forging)) return false;  // [U-614] only forged (stasis items: ItemDef::mech)
@@ -106,7 +107,10 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (d.evolution) return false;  // [U-657] only reached by evolving
-    if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // [U-657] the section has its own version
+    // [U-656][U-657] a core version and its section version are never sold together (two switches, see ItemDef):
+    if (d.section && !allowed().any_section(d.section)) return false;     // a League version: only where its section is on
+    if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League core version: not where its section takes over
+    if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // a Smite core version: not where its Smite version is sold
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     features &= allowed_features();     // [U-591]
@@ -261,13 +265,9 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             apply_cc(u.stats, u.id, u, StatusKind::Stasis, 2'500, 0);
             ++u.item_impact[std::size_t(slot)];  // [U-209] times used
             break;
-        case ItemActive::Brew:  // [U-657] a potion / elixir (Smite section)
-            if (!allows(Mech::Consumables)) return;
-            smite_brew(u, d);
-            break;
         case ItemActive::Blink:  // [U-657] a relic: 550 units toward the cursor
             if (!allows(Mech::Relics)) return;
-            smite_blink(u, target_x, target_y);
+            item_blink(u, target_x, target_y, 550);
             break;
         case ItemActive::Bulwark:  // [U-657] a relic: untouchable for 1.5 s
             if (!allows(Mech::Relics)) return;
@@ -277,10 +277,123 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             if (!allows(Mech::Relics)) return;
             u.st.add(StatusKind::Shield, now_ms + 4'000, lol_given_shield(&u, 12'000), u.id);
             break;
+        case ItemActive::Use:  // [U-656][U-657] the data active (League items: Mech::ItemEffects, Smite potions: Mech::Consumables)
+            if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
+            use_item_data(u, d, std::size_t(slot), target_x, target_y);
+            ++u.item_impact[std::size_t(slot)];
+            break;
         case ItemActive::None: return;
     }
     u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
     if (d.consumed) u.items[std::size_t(slot)] = -1, recompute_stats(u);  // [U-614] used up (wards, dust)
+}
+
+// ---------------------------------------------------------------- [U-656][U-657] item effects of every item set
+// One way for the item stacks and for the data active (ItemActive::Use); the League-only passives stay in lol.cpp, evolving in
+// smite.cpp. Each item works only where its own section allows it (ItemDef: stacks, use_*).
+
+namespace {
+// the League items' stacks are part of their effects; every other item's stacks are the Smite section's
+[[nodiscard]] Mech stack_mech(const ItemDef& d) { return d.mech == kItemMechEffects ? Mech::ItemEffects : Mech::ItemStacks; }
+// the stacks of a slot belong to its item: a new item there starts again (its first time stack after stack_ms)
+Unit::ItemStack& slot_stacks(Unit& u, std::size_t sl, std::int64_t now_ms) {
+    Unit::ItemStack& st = u.item_stack[sl];
+    if (st.item != u.items[sl]) st = {u.items[sl], 0, now_ms + kItems[std::size_t(u.items[sl])].stack_ms};
+    return st;
+}
+}  // namespace
+
+// a hit (1), a kill (2) or a champion takedown (4): +1 stack on my items that stack on it
+void World::item_stack_event(Unit& u, std::uint8_t on) {
+    if (u.kind != UnitKind::Champion || !u.alive) return;
+    bool changed = false;
+    for (std::size_t sl = 0; sl < u.items.size(); ++sl) {
+        if (u.items[sl] < 0) continue;
+        const ItemDef& d = kItems[std::size_t(u.items[sl])];
+        if (d.stack_on != on || d.stack_max <= 0 || !allows(stack_mech(d))) continue;
+        if (Unit::ItemStack& st = slot_stacks(u, sl, now_ms); st.n < d.stack_max) ++st.n, changed = true;
+    }
+    if (!changed) return;
+    recompute_stats(u);
+    smite_evolve(u);  // (enough stacks evolve an item)
+}
+
+// recompute_stats: + stack_value of stack_key per stack (flat)
+void World::item_stack_stats(Stats& s, const Unit& u) const {
+    for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+        if (u.items[sl] >= 0 && u.item_stack[sl].item == u.items[sl] && u.item_stack[sl].n > 0)
+            if (const ItemDef& d = kItems[std::size_t(u.items[sl])]; d.stack_key != StatKey::Count && allows(stack_mech(d)))
+                add_stat(s, d.stack_key, d.stack_value * u.item_stack[sl].n);
+}
+
+// every tick (living champions): a potion's heal spread over its time, the stacks that come with time (stack_on 3)
+void World::items_step(Unit& u) {
+    if (u.pot_left > 0) {
+        const std::int64_t dt = 1'000 / std::max<std::int64_t>(1, cfg.tick_hz), left = std::max<std::int64_t>(dt, u.pot_until - now_ms);
+        const std::int32_t part = std::int32_t(std::min<std::int64_t>(u.pot_left, std::int64_t(u.pot_left) * dt / left));
+        u.pot_left -= part;
+        if (part > 0) heal(u, part);  // (the giver's power is already in it)
+    }
+    bool stacked = false;
+    for (std::size_t sl = 0; sl < u.items.size(); ++sl) {
+        if (u.items[sl] < 0) continue;
+        const ItemDef& d = kItems[std::size_t(u.items[sl])];
+        Unit::ItemStack& st = slot_stacks(u, sl, now_ms);
+        if (d.stack_on != 3 || d.stack_ms <= 0 || st.n >= d.stack_max || now_ms < st.next_ms || !allows(stack_mech(d))) continue;
+        ++st.n, st.next_ms = now_ms + d.stack_ms, stacked = true;
+    }
+    if (!stacked) return;
+    recompute_stats(u);
+    smite_evolve(u);
+}
+
+// died: a potion's heal ends, the stacks of stack_reset items are lost
+void World::items_on_death(Unit& dead) {
+    dead.pot_left = 0;
+    for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
+        if (dead.items[sl] >= 0 && kItems[std::size_t(dead.items[sl])].stack_reset) dead.item_stack[sl].n = 0;
+}
+
+// ItemActive::Use (use_item checked the item's mech): on me and on the allied champions within use_radius, then the enemies there
+void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int32_t tx, std::int32_t ty) {
+    const std::int64_t r2 = std::int64_t(d.use_radius) * d.use_radius;
+    const DmgTag keep = dmg_tag_;
+    dmg_tag_ = {DmgFrom::Item, 0, u.items[slot]};
+    if (d.use_blink > 0) item_blink(u, tx, ty, d.use_blink);
+    const std::int32_t ms = d.use_ms > 0 ? d.use_ms : 2'500;
+    for (Unit& o : units) {
+        if (!o.alive) continue;
+        if (o.team == u.team) {  // me and the allied champions around
+            if (o.kind != UnitKind::Champion || !(&o == &u || (d.use_radius > 0 && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2))) continue;
+            if (d.use_heal > 0) {
+                if (d.use_ms > 0) o.pot_left += std::int32_t(lol_given_heal(&u, o, d.use_heal)), o.pot_until = now_ms + d.use_ms;  // spread over use_ms (items_step)
+                else heal(o, d.use_heal, &u);
+            }
+            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id);
+            if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id);
+            if (d.use_cleanse) dota_dispel(o, true, true);
+            for (const ItemDef::More& m : d.use_stats)  // (the same drink again renews it, it does not stack)
+                add_timed_stat(o, m.key, m.value, m.pct, ms, 1, u.id);
+        } else if (d.use_radius > 0 && targetable(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2) {  // the enemies around
+            if (const std::int64_t pts = d.use_damage / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.use_dmg_atk / 10'000; pts > 0)
+                deal_damage(&u, o, std::int32_t(pts), SubElement::Physical, true, false);
+            if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow);
+        }
+    }
+    dmg_tag_ = keep;
+}
+
+// an item blink: to the farthest free spot toward the cursor, up to `range` units
+void World::item_blink(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range) {
+    const std::int64_t dd = isqrt(dist2(tx, ty, u.ux(), u.uy()));
+    if (dd <= 0) return;
+    for (std::int64_t s = std::min<std::int64_t>(dd, range); s >= 0; s -= 16) {
+        const std::int32_t nx = std::int32_t(u.ux() + (tx - u.ux()) * s / dd) * kSub, ny = std::int32_t(u.uy() + (ty - u.uy()) * s / dd) * kSub;
+        if (nx >= 0 && ny >= 0 && nx / kSub < kMapUnits && ny / kSub < kMapUnits && body_violations(u, nx, ny) == 0) {
+            u.x = nx, u.y = ny, u.order = {}, u.path.clear();
+            return;
+        }
+    }
 }
 
 }  // namespace em

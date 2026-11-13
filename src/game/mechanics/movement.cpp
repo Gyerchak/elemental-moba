@@ -319,7 +319,7 @@ void World::step_units() {
             recompute_stats(u);
         }
         if (!u.tstats.empty()) step_timed_stats(u);  // [U-614]
-        if (u.kind == UnitKind::Champion) smite_item_event(u, 3);  // [U-657] item stacks per time
+        if (u.kind == UnitKind::Champion) items_step(u);  // [U-656][U-657] a potion's heal, item stacks per time (economy.cpp)
         if (u.lotus_until && u.lotus_until <= now_ms) {
             u.lotus_until = 0;
             recompute_stats(u);
