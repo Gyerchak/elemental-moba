@@ -1117,6 +1117,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (SDL_getenv("EM_DIRECTOR")) dir_.open = true;  // (to check it without a person)
     if (const char* cam = SDL_getenv("EM_CAM"))  // (x,y in cells: to look at a place without a person)
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
+    if (const char* zm = SDL_getenv("EM_ZOOM"))  // [U-639] (a test: this zoom — the classic view's, or the turning cameras' closeness)
+        if (const float zv = float(std::atof(zm)); zv > 0.04f) (set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom) = zv;
     director_camera(net, now_ms);  // [U-549]
     if (zoom_goal_ > 0) {  // [U-584] the smooth zoom (Options → Camera: how smooth; 0 = at once)
         if (view_.zoom != zoom_seen_) {

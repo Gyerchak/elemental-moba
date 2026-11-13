@@ -255,7 +255,7 @@ private:
         std::uint64_t seen_status = 0;  // [U-525] ([U-612] 48 kinds)
         std::uint16_t walk = 0;
         double moved = -10, attacked = -10, died = -10, cast_from = -10;
-        bool was_alive = true, was_casting = false;
+        bool was_alive = true, was_casting = false, was_form = false;  // ([U-639] was_form: transformed last frame)
         double air_from = -10, air_dur = 0.5;  // [U-508] thrown up: since when, for how long
         bool in_air = false;
         bool crit = false;          // [U-486] the last autoattack was a crit

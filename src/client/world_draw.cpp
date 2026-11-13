@@ -643,6 +643,19 @@ void GameView::draw_units(NetClient& net, double now_s) {
             }
         }
         am.was_casting = u.casting != 0;
+        if (const bool form = (u.anim_flags & 1) != 0; form != am.was_form) {  // [U-639] a transformation's entrance: a ring as wide as its reach
+            am.was_form = form;
+            if (form && u.alive && kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size()) {
+                const ChampionDef& cd = champions()[std::size_t(u.champ)];
+                for (const SkillDef* sd : {&cd.w, &cd.e, &cd.r, &cd.t, &cd.y})
+                    if (sd->kind == SkillKind::Transform) {
+                        const Rgba c = sd->vis.colour ? hex(sd->vis.colour) : team_colour(u.team);
+                        fx_marks_.push_back({du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) / 1.5f, now_s, 0.6, std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b, true});
+                        particles_.burst(base_element(sd->sub), sd->sub, du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) * 0.5f, c, 1.f);
+                        break;
+                    }
+            }
+        }
         if (am.seen_status != net::status_mask(u)) {  // [U-525] a crowd control starts: its own sound, where it happens (a pack can replace each one)
             static constexpr std::pair<StatusKind, const char*> kCcSounds[] = {
                 {StatusKind::Sleep, "status/sleep"}, {StatusKind::Drowsy, "status/drowsy"}, {StatusKind::Charm, "status/charm"}, {StatusKind::Taunt, "status/taunt"},
@@ -1604,7 +1617,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
             if (!ground_pass_ && sky_bolts_.size() < 32) sky_bolts_.push_back(f);
             continue;
         }
-        SDL_Texture* pic = set_.dev_mode ? nullptr : skill_picture(f);  // [U-510][U-639] the skill's own picture wins over every look
+        SDL_Texture* pic = skill_picture(f);  // [U-510][U-639] the skill's own picture wins over every look
         if (set_.fx_skills >= 4 && !set_.dev_mode && !pic && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
             if (!ground_pass_) draw_real(from_hand(f, 40.f), col, now_s), fx_raise_ = 0;  // ([U-552] the turning camera draws them standing, later) [U-632] from the hand
             if (f.spct > 0 && set_.show_hitboxes_real)
@@ -1667,7 +1680,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         }
         if (f.feeds) text(r_, view_.sx(float(f.x)) - 12, view_.sy(float(f.y)) - 4, std::format("x{}", f.feeds + 1), {255, 255, 255}, 2);
         if (k == FxKind::Lantern) fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 140), 10 * z + 3, {255, 220, 120, 255});
-        if (view_.hz > 0 && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {
+        if (view_.hz > 0 && !pictured && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {  // ([U-639] an own picture is the projectile itself)
             float h = k == FxKind::TowerShot ? 240.f : 40.f;
             if (k == FxKind::Boulder) {  // [U-399] the boulder is pulled out of the ground (0.4 s), with broken earth around
                 auto [it, fresh] = fx_born_.try_emplace(f.id, now_s);
