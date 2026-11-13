@@ -464,14 +464,11 @@ void text(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c, float s
     TTF_DrawRendererText(t, tx, ty);
 }
 
-void fill_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba fill) {
-    // [U-522] one clean shape: the union of the circles, row by row, each screen pixel exactly once (overlapping
-    // see-through circles showed every part darker on top of the others)
-    if (s.n == 0) return;
-    if (s.n == 1) {
-        fill_ellipse(r, v.sx(float(s.c[0].x)), v.sy(float(s.c[0].y)), v.rx(float(s.c[0].r)), v.ry(float(s.c[0].r)), fill);
-        return;
-    }
+// [U-522] the union of a shape's circles as screen rows (each pixel exactly once: overlapping see-through circles showed every part
+// darker on top of the others); [U-639] also the area a skill's picture fills
+static const std::vector<SDL_FRect>& shape_rows(SDL_Renderer* r, const View& v, const Shape& s) {
+    static thread_local std::vector<SDL_FRect> rows;
+    rows.clear();
     int sw = 0, sh = 0;
     SDL_GetCurrentRenderOutputSize(r, &sw, &sh);
     float top = 1e9f, bottom = -1e9f;
@@ -484,10 +481,8 @@ void fill_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba fill) {
         es[std::size_t(n++)] = e;
         top = std::min(top, e.y - e.ry), bottom = std::max(bottom, e.y + e.ry);
     }
-    if (n == 0) return;
+    if (n == 0) return rows;
     const int y0 = std::max(0, int(std::floor(top))), y1 = std::min(sh > 0 ? sh - 1 : 100'000, int(std::ceil(bottom)));
-    static thread_local std::vector<SDL_FRect> rows;
-    rows.clear();
     std::array<std::pair<float, float>, kMaxCircles> spans{};
     for (int y = y0; y <= y1; ++y) {
         const float py = float(y) + 0.5f;
@@ -511,10 +506,54 @@ void fill_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba fill) {
             if (i < m) a = spans[std::size_t(i)].first, b = spans[std::size_t(i)].second;
         }
     }
+    return rows;
+}
+
+void fill_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba fill) {
+    if (s.n == 0) return;
+    if (s.n == 1) {
+        fill_ellipse(r, v.sx(float(s.c[0].x)), v.sy(float(s.c[0].y)), v.rx(float(s.c[0].r)), v.ry(float(s.c[0].r)), fill);
+        return;
+    }
+    const std::vector<SDL_FRect>& rows = shape_rows(r, v, s);
     if (rows.empty()) return;
     set_color(r, fill);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_RenderFillRects(r, rows.data(), int(rows.size()));
+}
+
+void fill_shape_picture(SDL_Renderer* r, const View& v, const Shape& s, SDL_Texture* t, float dx, float dy, int f, int n, Rgba tint) {
+    if (!t || s.n == 0) return;
+    const float dl = std::hypot(dx, dy);
+    if (dl > 0) dx /= dl, dy /= dl;
+    else dx = 1, dy = 0;
+    // the shape's box in its own direction (forward along dx, dy; side across), in world units
+    float f0 = 1e9f, f1 = -1e9f, s0 = 1e9f, s1 = -1e9f;
+    for (int i = 0; i < s.n; ++i) {
+        const float cx = float(s.c[i].x), cy = float(s.c[i].y), cr = float(s.c[i].r);
+        const float fw = cx * dx + cy * dy, sd = -cx * dy + cy * dx;
+        f0 = std::min(f0, fw - cr), f1 = std::max(f1, fw + cr), s0 = std::min(s0, sd - cr), s1 = std::max(s1, sd + cr);
+    }
+    if (!(f1 > f0) || !(s1 > s0)) return;
+    const std::vector<SDL_FRect>& rows = shape_rows(r, v, s);
+    if (rows.empty()) return;
+    n = std::max(1, n);
+    f = ((f % n) + n) % n;
+    const float u0 = float(f) / float(n), du = 1.f / float(n);
+    const SDL_FColor col{float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
+    auto vert = [&](float px, float py) {  // (the screen ↔ world mapping is linear: corner texture positions are exact inside)
+        const float wx = v.wx(px), wy = v.wy(py);
+        return SDL_Vertex{{px, py}, col, {u0 + du * ((wx * dx + wy * dy) - f0) / (f1 - f0), ((-wx * dy + wy * dx) - s0) / (s1 - s0)}};
+    };
+    static thread_local std::vector<SDL_Vertex> vs;
+    static thread_local std::vector<int> idx;
+    vs.clear(), idx.clear();
+    for (const SDL_FRect& q : rows) {
+        const int b = int(vs.size());
+        vs.push_back(vert(q.x, q.y)), vs.push_back(vert(q.x + q.w, q.y)), vs.push_back(vert(q.x + q.w, q.y + q.h)), vs.push_back(vert(q.x, q.y + q.h));
+        for (int k : {0, 1, 2, 0, 2, 3}) idx.push_back(b + k);
+    }
+    SDL_RenderGeometry(r, t, vs.data(), int(vs.size()), idx.data(), int(idx.size()));
 }
 
 void outline_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba edge, float thickness) {

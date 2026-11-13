@@ -1180,6 +1180,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 }
                 else if (g == "inner") ok = num(st.inner, -1, 2'000);
                 else if (g == "sweet_size") ok = num(st.sweet_size, 0, 100);
+                else if (g == "sheet") sk.stage_sheet[std::size_t(f[5] - '1')] = keep(v);  // [U-639] this stage's own picture: skills/<file>
                 else return std::format("line {}: unknown key '{}'", n, k);
             }
             // [U-470] growth per rank of any number

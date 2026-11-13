@@ -209,6 +209,13 @@ void GameView::reset() {
     shop_opened_ = false;
     if (std::getenv("EM_OPEN_SHOP")) show_shop_ = true;  // [U-619] (a test: the shop open from the start)
     if (const char* it = std::getenv("EM_SHOP_ITEM")) shop_.selected = item_index(it);  // [U-626] (a test: that item's tooltip in the shop)
+    if (const char* tc = std::getenv("EM_CAST"))  // [U-639] (a test: casts at set times)
+        for (std::string_view rest = tc; !rest.empty();) {
+            const std::string one(rest.substr(0, rest.find(',') == std::string_view::npos ? rest.size() : rest.find(',')));
+            rest.remove_prefix(std::min(rest.size(), one.size() + 1));
+            TestCast c{0, 0, 400, 0, false};
+            if (std::sscanf(one.c_str(), "%d@%lf:%f;%f", &c.slot, &c.at, &c.dx, &c.dy) >= 2) test_casts_.push_back(c);
+        }
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
@@ -427,6 +434,24 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
 }
 
 // ------------------------------------------------------------------ input
+void GameView::run_test_casts(NetClient& net, double now_s) {  // [U-639] see test_casts_
+    const DrawUnit* me = me_unit();
+    if (!me) return;
+    const double t = now_s - test_t0_;
+    if (t >= 1 && !test_ready_) {
+        test_ready_ = true;
+        for (int l = 0; l < 17; ++l) net.send_cmd({.kind = CmdKind::CheatLevel});
+        for (int round = 0; round < 6; ++round)
+            for (int sl = 1; sl < kSkillSlots; ++sl) net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(sl)});
+        net.send_cmd({.kind = CmdKind::CheatNoCooldowns});
+    }
+    for (TestCast& c : test_casts_)
+        if (!c.sent && test_ready_ && t >= c.at) {
+            c.sent = true;
+            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(c.slot), .item = cast_flags(), .x = std::int32_t(me->x + c.dx), .y = std::int32_t(me->y + c.dy)});
+        }
+}
+
 void GameView::cast_at_cursor(NetClient& net, int slot) {
     const float wx = view_.wx(ui_ ? ui_->mx : 0), wy = view_.wy(ui_ ? ui_->my : 0);
     Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
@@ -936,6 +961,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     view_.sw = float(w);
     view_.sh = float(h);
     // [U-505] everything the match can show is decoded BEFORE it is shown (on threads, a short loading bar), never during play
+    if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, before the models load)
     static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
     sprites_.set_scale(set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)]);
     if (!preload_started_ && !net.roster.empty()) {
@@ -958,10 +984,12 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) dirs.push_back("models/" + n);
         sprites_.preload(dirs);
         preload_total_ = sprites_.pump(0);
+        load_from_ = now_s;
     }
     if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {
         if (left == 0) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
             first_paint_ = true;
+            SDL_Log("models loaded in %.2f s", now_s - load_from_);  // [U-639] (how long the loading bar took)
             rebuild_textures(net, net.cur.now_ms, true);
             last_fog_ = now_s;
         }
@@ -980,6 +1008,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     update_controls(net, now_s);  // [U-402]
     run_auto_play(net, set_, now_s);  // [U-323][U-324] auto-buy / auto-levelling from my setup (Options: off by default)
+    if (!test_casts_.empty()) run_test_casts(net, now_s);  // [U-639]
     if (sent_companion_ != set_.companion) {  // [U-407] my travel companion (again whenever the option changes)
         net.send_cmd({.kind = CmdKind::SetCompanion, .slot = std::uint8_t(set_.companion)});
         sent_companion_ = set_.companion;
@@ -1105,6 +1134,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (SDL_getenv("EM_DIRECTOR")) dir_.open = true;  // (to check it without a person)
     if (const char* cam = SDL_getenv("EM_CAM"))  // (x,y in cells: to look at a place without a person)
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
+    if (const char* zm = SDL_getenv("EM_ZOOM"))  // [U-639] (a test: this zoom — the classic view's, or the turning cameras' closeness)
+        if (const float zv = float(std::atof(zm)); zv > 0.04f) (set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom) = zv;
     director_camera(net, now_ms);  // [U-549]
     if (zoom_goal_ > 0) {  // [U-584] the smooth zoom (Options → Camera: how smooth; 0 = at once)
         if (view_.zoom != zoom_seen_) {

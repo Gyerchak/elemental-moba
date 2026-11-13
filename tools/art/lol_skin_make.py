@@ -25,6 +25,7 @@ One League animation used by several keys is rendered once; the other keys get `
 Everything it writes from a League mod is LOCAL (the champion folder is in .gitignore). Nothing is downloaded.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -34,6 +35,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT  # [U-639] the game folder whose resourcepacks/ gets the pack (--root)
 WORK = Path(os.environ.get("OCC_BOX_SCRATCH", "/tmp/em-lol")) / "lol_skins"
 
 
@@ -61,8 +63,15 @@ def to_png(dds: Path, png: Path):
     subprocess.run(["magick", str(dds), str(png)], check=True)
 
 
+def wears_form(sk, key):
+    """[U-639] the transformed form (form_* keys, the League ULT animations) wears the skin's own glowing texture"""
+    return bool(sk.get("form_texture")) and key.startswith(("form_", "lol_ult_"))
+
+
 def plan(mp, sk, base: Path):
-    """→ {render key: spec for lol_skin.py}, {key: render key} (`use` lines), [(key, League name, render key)] for the README"""
+    """→ {render key: spec for lol_skin.py}, {key: render key} (`use` lines), [(key, League name, render key)] for the README.
+    [U-639] Animations with the same frames (byte-identical League files — the mod has many —, the same texture, rate and time)
+    are rendered and packed once; the other keys get `use` lines."""
     folders = [Path(sk["mesh"]).parent / "Animations", Path("Base/Animations")]
     files = {}  # lower-case League name → file (the skin's own folder first)
     for folder in folders:
@@ -70,26 +79,30 @@ def plan(mp, sk, base: Path):
             files.setdefault(f.stem.lower(), f)
     render, uses, legend, first = {}, {}, [], {}
     times = mp.get("times", {})
+
+    def add(key, f, spec):
+        same = (hashlib.md5(f.read_bytes()).hexdigest(), wears_form(sk, key), spec.get("time"), spec["rate"], spec["max"])
+        if same in first:  # the same frames as another key
+            uses[key] = first[same]
+        else:
+            first[same] = key
+            render[key] = spec
+        legend.append((key, f.stem, uses.get(key, key)))
+
     for key, name in {**mp["anims"], **sk.get("anims", {})}.items():
         f = files.get(name.lower())
         if not f:
             print(f"  ({sk['name']}: no animation {name} for {key} — skipped)")
             continue
-        if f in first and key not in times:  # rendered for another key already
-            uses[key] = first[f]
-        else:
-            first.setdefault(f, key)
-            render[key] = {"file": str(f), "rate": mp.get("rate", 5), "max": mp.get("max_frames", 5), "time": times.get(key)}
-        legend.append((key, f.stem, uses.get(key, key)))
+        add(key, f, {"file": str(f), "rate": mp.get("rate", 5), "max": mp.get("max_frames", 5), "time": times.get(key)})
     if mp.get("extras") == "all":  # [U-595] every other animation of the mod (not other skins' own ones)
         prefix = mp["champion"].lower() + "_"
+        used = {str(Path(sp["file"])) for sp in render.values()} | {str(files[n.lower()]) for n in mp["anims"].values() if n.lower() in files}
         for low, f in files.items():
-            if f in first or "skin" in low:
+            if str(f) in used or "skin" in low:
                 continue
-            key = "lol_" + (low[len(prefix):] if low.startswith(prefix) else low)
-            first[f] = key
-            render[key] = {"file": str(f), "rate": mp.get("extra_rate", 5), "max": mp.get("extra_max_frames", 5)}
-            legend.append((key, f.stem, key))
+            add("lol_" + (low[len(prefix):] if low.startswith(prefix) else low), f,
+                {"file": str(f), "rate": mp.get("extra_rate", 5), "max": mp.get("extra_max_frames", 5)})
     return render, uses, legend
 
 
@@ -98,11 +111,15 @@ def main():
     ap.add_argument("mod")
     ap.add_argument("map")
     ap.add_argument("--only", default="")
-    for k in ("px", "rate", "max-frames", "max-sheet"):  # [U-597]
+    ap.add_argument("--root", default=str(ROOT), help="the game folder that gets the pack (its resourcepacks/; default: this one)")  # [U-639]
+    ap.add_argument("--render-only", action="store_true")  # [U-639] frames only, the pack stays as it is
+    for k in ("px", "rate", "max-frames", "max-sheet", "ppm", "vram-mb"):  # [U-597][U-639]
         ap.add_argument("--" + k, type=int)
     a = ap.parse_args()
+    global OUT
+    OUT = Path(a.root).resolve()
     mp = json.loads(Path(a.map).read_text())
-    for k in ("px", "rate", "max_frames", "max_sheet"):
+    for k in ("px", "rate", "max_frames", "max_sheet", "ppm", "vram_mb"):
         if getattr(a, k) is not None:
             mp[k] = getattr(a, k)
     base = find_assets(unpack(Path(a.mod).expanduser()), mp["dir"])
@@ -115,24 +132,158 @@ def main():
         tex = work / "texture.png"
         to_png(base / sk["texture"], tex)
         render, uses, legend = plan(mp, sk, base)
+        if sk.get("form_texture"):  # [U-639] the transformed form (form_* keys, the League ULT animations) wears its own glowing texture
+            glow = work / "glow_texture.png"
+            to_png(base / sk["form_texture"], glow)
+            for key, spec in render.items():
+                if wears_form(sk, key):
+                    spec["texture"] = str(glow)
         # one frame folder per quality (a test at other numbers keeps the others)
-        frames = work / f"frames_{mp['px']}px_{mp.get('rate', 5)}fps_{mp.get('max_frames', 5)}_{mp.get('extras', '')}_fit"  # [U-630]
+        size = f"{mp['ppm']}ppm_{mp.get('samples', 12)}s" if mp.get("ppm") else f"{mp['px']}px"  # [U-639]
+        frames = work / f"frames_{size}_{mp.get('rate', 5)}fps_{mp.get('max_frames', 5)}_{mp.get('extras', '')}_fit"  # [U-630]
         job = {"skn": str(base / (sk["mesh"] + ".skn")), "skl": str(base / (sk["mesh"] + ".skl")), "texture": str(tex),
                "out": str(frames), "ortho": mp["ortho"], "px": mp["px"], "anchor": mp["anchor"], "height": mp["height"],
-               "max_frames": mp.get("max_frames", 5), "anims": render, "fit": True}  # [U-630] the frame holds every pose
+               "max_frames": mp.get("max_frames", 5), "anims": render, "fit": True,  # [U-630] the frame holds every pose
+               "ppm": mp.get("ppm"), "samples": mp.get("samples", 12), "filter": mp.get("filter", 1.5)}  # [U-639]
         (work / "job.json").write_text(json.dumps(job))
         if not (frames / "done").exists():
             print(f"render {skin}: {len(render)} animations", flush=True)
-            run = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/lol_skin.py"), "--", str(work / "job.json")],
+            run = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(Path(__file__).resolve().parent / "lol_skin.py"), "--", str(work / "job.json")],
                                  check=True, stdout=subprocess.PIPE, text=True)
             for line in run.stdout.splitlines():  # [U-630] how far each animation reaches, the frame chosen
-                if line.startswith(("EXTENT", "FIT")):
+                if line.startswith(("EXTENT", "FIT", "ANIM DONE")):
                     print(" ", line, flush=True)
-        pack(mp, skin, sk, frames, base, uses, legend)
+        if not a.render_only:
+            pack(mp, skin, sk, frames, base, uses, legend)
+
+
+def opaque(frames_dir: Path, key, n, w, feet):
+    """[U-639] where each rendered frame of a key is opaque: {(frame, dir): (x0, y0, x1, y1) in render px around the feet point, or None}"""
+    from PIL import Image
+    out = {}
+    for f in range(n):
+        for d in range(8):
+            bb = Image.open(frames_dir / f"{key}_{d}_{f}.png").getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox()
+            out[(f, d)] = (bb[0] - w / 2, bb[1] - feet, bb[2] - w / 2, bb[3] - feet) if bb else None
+    return out
+
+
+def box_at(b, k):
+    """the box in pack px at scale k, 2 px wider on every side (the smooth filter needs clear pixels around the picture)"""
+    return math.floor(b[0] * k) - 2, math.floor(b[1] * k) - 2, math.ceil(b[2] * k) + 2, math.ceil(b[3] * k) + 2
+
+
+def shelves(items, side):
+    """[U-639] shelf packing: items [(id, w, h)] → {id: (page, x, y)}, pages [(width, height used)]; tallest first, 1 px apart"""
+    place, pages = {}, []
+    x = y = row = 0
+    for iid, w, h in sorted(items, key=lambda t: (-t[2], -t[1])):
+        if not pages:
+            pages.append([0, 0])
+        if x + w > side:
+            x, y, row = 0, y + row + 1, 0
+        if y + h > side:
+            pages.append([0, 0])
+            x = y = row = 0
+        place[iid] = (len(pages) - 1, x, y)
+        pages[-1] = [max(pages[-1][0], x + w), max(pages[-1][1], y + h)]
+        x, row = x + w + 1, max(row, h)
+    return place, pages
+
+
+def pack_pages(mp, skin, sk, frames_dir: Path, model: Path, frames, uses):
+    """[U-639] a sheet of trimmed frames on several pictures (pages): sheet.png, sheet_1.png … Every frame is cut to its picture
+    (most of a frame is empty: the sword, a wing or the death fall made every frame big) and packed tightly; the lol_* extras go
+    on their own pages, marked use_only (the game loads them only when a `use` line names one). The frames are scaled from the
+    render (ppm) so the loaded pages stay within vram_mb; key_scale {"prefix": factor} keeps rarely seen keys smaller,
+    thin {"key": 2} keeps every 2nd frame of slow keys. → (lines for sheet.txt, page files, a summary)"""
+    from PIL import Image
+    ppm, side = mp["ppm"], mp.get("page", 8192)
+    thin = mp.get("thin", {})
+    def key_k(key):
+        return next((v for pre, v in mp.get("key_scale", {}).items() if key.startswith(pre)), 1.0)
+    extra = {key for key in frames if key.startswith("lol_")}
+    opaq = {key: opaque(frames_dir, key, n, w, feet) for key, (n, fps, w, h, feet) in frames.items()}
+    def layout(sc):  # → boxes in the common frame (px at scale sc), page items (a rarely seen key: fewer pixels for the same box)
+        boxes, items = {}, {False: [], True: []}
+        for key, ob in opaq.items():
+            for (f, d), b in ob.items():
+                if b and f % thin.get(key, 1) == 0:
+                    boxes[(key, f, d)] = bb = box_at(b, sc)
+                    items[key in extra].append(((key, f, d), math.ceil((bb[2] - bb[0]) * key_k(key)), math.ceil((bb[3] - bb[1]) * key_k(key))))
+        return boxes, items
+    # the scale: the loaded pages fit vram_mb (the area grows with the square of the scale)
+    sc = 1.0
+    while True:
+        boxes, items = layout(sc)
+        place, pages = shelves(items[False], side)
+        loaded = sum(w * h for w, h in pages) * 4
+        if loaded <= mp.get("vram_mb", 1024) * 2 ** 20 or sc < 0.2:
+            break
+        sc *= min(0.99, math.sqrt(mp.get("vram_mb", 1024) * 2 ** 20 / loaded))
+    place_x, pages_x = shelves(items[True], side)
+    for iid, (pg, x, y) in place_x.items():
+        place[iid] = (pg + len(pages), x, y)
+    all_pages = pages + pages_x
+    # the common frame: the feet point in the middle, every box inside
+    half = max(max(-b[0], b[2]) for b in boxes.values())
+    up = max(-b[1] for b in boxes.values())
+    down = max(b[3] for b in boxes.values())
+    P = max(2 * half, up + down) + 2
+    P += P % 2
+    fx, fy = P // 2, up + (P - up - down) // 2
+    files = ["sheet.png"] + [f"sheet_{i}.png" for i in range(1, len(all_pages))]
+    pics = [Image.new("RGBA", (w, h), (0, 0, 0, 0)) for w, h in all_pages]
+    size = {iid: (w, h) for group in items.values() for iid, w, h in group}
+    lines, tiles, col = [], [], 0
+    for key, (n, fps, w, h, feet) in frames.items():
+        th = thin.get(key, 1)
+        kept = [f for f in range(n) if f % th == 0]
+        lines.append(f"anim {key} {col} {len(kept)} {max(1, round(fps / th))}")
+        col += len(kept)
+        for f in kept:
+            for d in range(8):
+                b = boxes.get((key, f, d))
+                if not b:
+                    tiles.append("t 0 0 0 0 0 0 0 0 0")
+                    continue
+                pg, x, y = place[(key, f, d)]
+                pw, ph = size[(key, f, d)]
+                src = Image.open(frames_dir / f"{key}_{d}_{f}.png")
+                pad = 8  # (the box's clear margin may reach past the rendered window)
+                big = Image.new("RGBA", (src.width + 2 * pad, src.height + 2 * pad), (0, 0, 0, 0))
+                big.paste(src, (pad, pad))
+                # the render pixels that land on this box (exact: the feet point stays on the same spot in every key)
+                pic = big.resize((pw, ph), Image.LANCZOS, box=(pad + w / 2 + b[0] / sc, pad + feet + b[1] / sc, pad + w / 2 + b[2] / sc, pad + feet + b[3] / sc))
+                pics[pg].paste(pic, (x, y))
+                tiles.append(f"t {pg} {x} {y} {pw} {ph} {fx + b[0]} {fy + b[1]} {b[2] - b[0]} {b[3] - b[1]}")
+    for pic, name in zip(pics, files):
+        pic.save(model / name, compress_level=6)
+    head = [f"frame_px {P}", "dirs 8", f"ortho_m {P / (ppm * sc):.4f}", f"anchor 0.5 {fy / P:.5f}"]
+    head += [f"page {name}" + (" use_only" if i >= len(pages) else "") for i, name in enumerate(files)]
+    vram = sum(w * h for w, h in pages) * 4 / 2 ** 20
+    summary = (f"{len(tiles)} frames × directions, {sc * ppm:.1f} px per metre (render {ppm}), frame {P} px, {len(pages)} loaded pages "
+               f"({', '.join(f'{w}×{h}' for w, h in pages)}) = {vram:.0f} MiB + {len(pages_x)} use-only pages of extras")
+    return head, lines, tiles, files, summary
 
 
 def pack(mp, skin, sk, frames_dir: Path, base: Path, uses, legend):
-    frames = json.loads((frames_dir / "frames.json").read_text())
+    frames = {k: v for k, v in json.loads((frames_dir / "frames.json").read_text()).items() if k not in uses}  # ([U-639] one copy of the same frames)
+    dst = OUT / "resourcepacks" / "default" / "champions" / mp["champion"] / "skins" / skin
+    model = dst / "model"
+    if all(len(v) == 5 for v in frames.values()):  # [U-639] rendered in windows: trimmed frames on pages
+        model.mkdir(parents=True, exist_ok=True)
+        head, lines, tiles, files, summary = pack_pages(mp, skin, sk, frames_dir, model, frames, uses)
+        lines += [f"use {k} {to}" for k, to in uses.items()]
+        (model / "sheet.txt").write_text(
+            f"# [U-485][U-486] {sk['name']} — converted from a League of Legends mod by tools/art/lol_skin_make.py\n"
+            f"# {mp['credit']}\n# [U-639] {summary}\n"
+            + "\n".join(head + lines) + "\n# one tile per frame and direction (frame order of the anim lines, 8 directions each): "
+            "t <page> <x> <y> <w> <h> <x> <y> <w> <h in the frame>\n" + "\n".join(tiles) + "\n")
+        finish(mp, skin, sk, base, dst, model, files)
+        readme(mp, skin, sk, {k: (len(range(0, v[0], mp.get("thin", {}).get(k, 1))), v[1]) for k, v in frames.items()}, legend, summary)
+        print(f"packed {skin}: {summary} → {model.relative_to(OUT)}", flush=True)
+        return
     # [U-499] the sheet must fit max_sheet × max_sheet (4096: what many laptop GPUs load; the game's renderer allows 16384 here):
     # frames per row and the frame size are chosen so it does (frames are scaled down only when needed)
     total = sum(n for n, _ in frames.values())
@@ -143,7 +294,7 @@ def pack(mp, skin, sk, frames_dir: Path, base: Path, uses, legend):
         if math.ceil(total / wrap) * 8 * px <= mp.get("max_sheet", 4096) or px <= 48:
             break
         px -= 4
-    dst = ROOT / "resourcepacks" / "default" / "champions" / mp["champion"] / "skins" / skin
+    dst = OUT / "resourcepacks" / "default" / "champions" / mp["champion"] / "skins" / skin
     model = dst / "model"
     model.mkdir(parents=True, exist_ok=True)
     order, lines, col = [], [], 0
@@ -167,32 +318,42 @@ def pack(mp, skin, sk, frames_dir: Path, base: Path, uses, legend):
         f"# [U-485][U-486] {sk['name']} — converted from a League of Legends mod by tools/art/lol_skin_make.py\n"
         f"# {mp['credit']}\n"
         f"frame_px {px}\ndirs 8\northo_m {ortho}\nanchor 0.5 {anchor}\nwrap {wrap}\n" + "\n".join(lines) + "\n")
+    finish(mp, skin, sk, base, dst, model, ["sheet.png"])
+    readme(mp, skin, sk, frames, legend, f"{px} px frames, 8 directions, {wrap} frames per row, {blocks} blocks of 8 rows ({wrap * px} × {blocks * 8 * px} px)")
+    print(f"packed {skin}: {len(order)} frames, {len(frames)} animations, {px} px, sheet {wrap * px} × {blocks * 8 * px} → {model.relative_to(OUT)}", flush=True)
+
+
+def finish(mp, skin, sk, base: Path, dst: Path, model: Path, files):
+    """splash, icon, credits; the base skin's sheet also as the champion's own model"""
+    for old in model.glob("sheet_*.png"):  # [U-639] pages of an older pack that has more of them
+        if old.name not in files:
+            subprocess.run(["gio", "trash", str(old)], check=False)
     if sk.get("splash"):  # the loading-screen art: splash + a square icon from its top
         to_png(base / sk["splash"], dst / "splash.png")
         subprocess.run(["magick", str(dst / "splash.png"), "-gravity", "north", "-crop", "100%x55%+0+0", "+repage", "-resize", "128x128^",
                         "-gravity", "center", "-extent", "128x128", str(dst / "icon.png")], check=True)
     (dst / "CREDITS.txt").write_text(f"{sk['name']}\n{mp['credit']}\n")
     if mp.get("base_skin") == skin:  # [U-595] also the champion's own model (the game takes models_hd/<id> first)
-        own = ROOT / "resourcepacks" / "default" / "models_hd" / mp["champion"]
+        own = OUT / "resourcepacks" / "default" / "models_hd" / mp["champion"]
         own.mkdir(parents=True, exist_ok=True)
-        for f in ("sheet.png", "sheet.txt"):
+        for old in own.glob("sheet_*.png"):
+            if old.name not in files:
+                subprocess.run(["gio", "trash", str(old)], check=False)
+        for f in ["sheet.txt", *files]:
             shutil.copy(model / f, own / f)
-    readme(mp, skin, sk, frames, legend, px, wrap, blocks)
-    print(f"packed {skin}: {len(order)} frames, {len(frames)} animations, {px} px, sheet {wrap * px} × {blocks * 8 * px} → {model.relative_to(ROOT)}", flush=True)
 
 
-def readme(mp, skin, sk, frames, legend, px, wrap, blocks):
+def readme(mp, skin, sk, frames, legend, layout):
     """[U-595] champions/<champion>/README.txt: which League animation is which key, and how a pack changes them"""
     rows = []
     for key, name, to in legend:
-        n, fps = frames.get(to, (0, 0))
+        n, fps = frames.get(to, (0, 0))[:2]
         rows.append(f"  {key:22s} {name:38s} {('= ' + to) if to != key else f'{n:3d} frames {fps:3d} fps'}")
     text = f"""{mp['champion']} — LOCAL ONLY (League of Legends assets, never published; this folder is in .gitignore)
 {mp['credit']}
 
 Made by tools/art/lol_skin_make.py from tools/art/lol_maps/{mp['champion']}.json (skin {skin}: {sk['name']}).
-Model sheet: skins/<skin>/model/sheet.png + sheet.txt — {px} px frames, 8 directions, {wrap} frames per row,
-{blocks} blocks of 8 rows ({wrap * px} × {blocks * 8 * px} px).{' Also copied to models_hd/' + mp['champion'] + ' (the base look).' if mp.get('base_skin') == skin else ''}
+Model sheet: skins/<skin>/model/sheet.png (+ sheet_<n>.png pages) + sheet.txt — {layout}.{' Also copied to models_hd/' + mp['champion'] + ' (the base look).' if mp.get('base_skin') == skin else ''}
 
 KEYS (client/anim.hpp). The game asks for: idle walk run dash attack attack2 crit cast_<slot>[stage] death recall
 channel emote_<name> airborne stunned … and form_<key> while transformed (World Ender). A missing key falls back
@@ -211,7 +372,7 @@ CHANGE AN ANIMATION IN A CUSTOM TEXTURE PACK (no new rendering):
   of an `anim` line (anim <key> <first column> <frames> <fps>).
 OTHER NUMBERS: change "rate" / "max_frames" / "extras" / "times" in the map and run lol_skin_make.py again.
 """
-    (ROOT / "resourcepacks" / "default" / "champions" / mp["champion"] / "README.txt").write_text(text)
+    (OUT / "resourcepacks" / "default" / "champions" / mp["champion"] / "README.txt").write_text(text)
 
 
 if __name__ == "__main__":

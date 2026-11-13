@@ -263,7 +263,7 @@ private:
         std::uint64_t seen_status = 0;  // [U-525] ([U-612] 48 kinds)
         std::uint16_t walk = 0;
         double moved = -10, attacked = -10, died = -10, cast_from = -10;
-        bool was_alive = true, was_casting = false;
+        bool was_alive = true, was_casting = false, was_form = false;  // ([U-639] was_form: transformed last frame)
         double air_from = -10, air_dur = 0.5;  // [U-508] thrown up: since when, for how long
         bool in_air = false;
         bool crit = false;          // [U-486] the last autoattack was a crit
@@ -275,6 +275,7 @@ private:
     std::unordered_map<std::uint32_t, double> fx_born_;
     bool preload_started_ = false;  // [U-505] the models of this match are loaded before it is shown
     int preload_total_ = 0;
+    double load_from_ = 0;  // [U-639] when the models started loading
     bool first_paint_ = false;
     PostFx post_;              // [U-501] post-processing of the world
     bool post_tried_ = false;
@@ -292,6 +293,10 @@ private:
         std::uint8_t sub = 0;
         double seen = 0;
         std::array<std::pair<float, float>, 12> hist{};
+        Shape shape{};               // [U-639] a swing from the caster (line / cone): its flash and mark lie on this shape, not on the caster
+        SDL_Texture* pic = nullptr;  // … its own picture (the mark fades it out), drawn along (dx, dy), frame pf of pn
+        float dx = 1, dy = 0;
+        std::uint8_t pf = 0, pn = 1;
     };
     std::unordered_map<std::uint32_t, FxTrack> fx_track_;
     struct FxMark {
@@ -299,6 +304,10 @@ private:
         double t0, dur;
         std::uint32_t col;
         bool flash;  // an expanding ring (start / impact) — otherwise a fading ground mark
+        Shape shape{};               // [U-639] not empty: the flash / mark of this exact shape (a swing), with its picture if it has one
+        SDL_Texture* pic = nullptr;
+        float dx = 1, dy = 0;
+        std::uint8_t pf = 0, pn = 1;
     };
     std::vector<FxMark> fx_marks_;
     void draw_fx_look(const net::NetFx& f, const Shape& s, std::uint32_t col, double now_s);
@@ -308,10 +317,21 @@ private:
     void draw_skill_objects(NetClient& net, double now_s);       // on the ground (under the units)
     void draw_skill_objects_over(NetClient& net, double now_s);  // over the units
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
+    SDL_Texture* skill_picture(const net::NetFx& f);                    // [U-639] its own picture (or its cast stage's), nullptr = none
+    std::unordered_map<std::string, SDL_Texture*> skill_pics_;          // [U-639] pack | champion | file → picture (nullptr: none)
+    [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
+    void draw_windups(NetClient& net, double now_s);                    // [U-639] swings being cast: where they will land
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]
     bool force_quick_ = false; // [U-452] Ctrl + skill with nothing to level
+    // [U-639] (a test without a person) EM_CAST="2@3,2@4.2,5@6:0;-400": my champion casts slot 2 at 3 s of the match … towards its
+    // spot + (dx, dy) (default 400 to the right); at 1 s it levels up, learns every skill and turns cooldowns off (practice)
+    struct TestCast { int slot; double at; float dx, dy; bool sent; };
+    std::vector<TestCast> test_casts_;
+    double test_t0_ = -1;
+    bool test_ready_ = false;
+    void run_test_casts(NetClient& net, double now_s);
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …
     std::array<double, kSkillSlots> cd_ready_t_{};     // … ready since (the flash)
     float info_bottom_ = 0;    // [U-430] bottom of the selected unit's info panel (last frame)

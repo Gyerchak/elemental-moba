@@ -43,13 +43,91 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
                 else a.ortho = 0;
                 s->anims[name] = a;
             }
+            else if (k == "page") {  // [U-639]
+                SpriteSheet::Page pg;
+                std::string flag;
+                ls >> pg.file >> flag;
+                pg.use_only = flag == "use_only";
+                if (!pg.file.empty() && pg.file.find("..") == std::string::npos) s->pages.push_back(pg);
+            }
+            else if (k == "t") {  // [U-639]
+                SpriteSheet::Tile t;
+                int pg = 0;
+                if (ls >> pg >> t.x >> t.y >> t.w >> t.h >> t.fx >> t.fy >> t.fw >> t.fh) t.page = std::uint16_t(std::clamp(pg, 0, 65'535));
+                s->tiles.push_back(t);
+            }
         }
+    for (SpriteSheet::Tile& t : s->tiles)  // (a tile on a page that does not exist draws nothing)
+        if (t.page >= s->pages.size()) t.w = t.h = 0;
     return s;
+}
+
+// [U-639] the box of every animation from its tiles (no pixels to scan)
+void measure_tiles(SpriteSheet& s) {
+    const float fp = float(std::max(1, s.px));
+    for (auto& [name, a] : s.anims) {
+        float x0 = fp, y0 = fp, x1 = 0, y1 = 0;
+        for (std::size_t i = std::size_t(std::max(0, a.col)) * std::size_t(s.dirs); i < std::size_t(std::max(0, a.col + a.n)) * std::size_t(s.dirs) && i < s.tiles.size(); ++i)
+            if (const SpriteSheet::Tile& t = s.tiles[i]; t.w > 0)
+                x0 = std::min(x0, t.fx), y0 = std::min(y0, t.fy), x1 = std::max(x1, t.fx + t.fw), y1 = std::max(y1, t.fy + t.fh);
+        if (x1 > x0) a.x0 = x0 / fp, a.y0 = y0 / fp, a.x1 = x1 / fp, a.y1 = y1 / fp;
+    }
+}
+
+// [U-639] the pictures of a paged sheet, decoded side by side (8192 px pages take a second each); `scale` < 1 = a smaller copy
+std::vector<SDL_Surface*> decode_pages(const SpriteSheet& s, const std::string& folder, float scale) {
+    std::vector<SDL_Surface*> out(s.pages.size(), nullptr);
+    std::vector<std::thread> th;
+    for (std::size_t p = 0; p < s.pages.size(); ++p)
+        if (s.page_needed(p))
+            th.emplace_back([&out, &s, &folder, p, scale] {
+                SDL_Surface* pic = SDL_LoadPNG((folder + "/" + s.pages[p].file).c_str());
+                if (pic && scale < 0.99f)
+                    if (SDL_Surface* small = SDL_ScaleSurface(pic, std::max(1, int(float(pic->w) * scale)), std::max(1, int(float(pic->h) * scale)), SDL_SCALEMODE_LINEAR)) {
+                        SDL_DestroySurface(pic);
+                        pic = small;
+                    }
+                out[p] = pic;
+            });
+    for (std::thread& t : th) t.join();
+    return out;
+}
+
+std::string folder_of(const std::string& file) { return std::filesystem::path(file).parent_path().string(); }
+
+// [U-639] textures of the decoded pages ([U-540] a page too big for this graphics card: half its size, not no model); frees the pictures
+void upload_pages(SDL_Renderer* r, SpriteSheet& s, std::vector<SDL_Surface*>& pics, float scale) {
+    for (std::size_t p = 0; p < pics.size() && p < s.pages.size(); ++p) {
+        SDL_Surface* pic = pics[p];
+        float ts = scale < 0.99f ? scale : 1.f;
+        SDL_Texture* t = pic ? SDL_CreateTextureFromSurface(r, pic) : nullptr;
+        for (int tries = 0; pic && !t && tries < 2; ++tries) {
+            SDL_Surface* half = SDL_ScaleSurface(pic, std::max(1, pic->w / 2), std::max(1, pic->h / 2), SDL_SCALEMODE_LINEAR);
+            if (!half) break;
+            SDL_DestroySurface(pic);
+            pic = half, ts /= 2;
+            t = SDL_CreateTextureFromSurface(r, pic);
+        }
+        if (t) SDL_SetTextureScaleMode(t, ts < 0.99f ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+        s.pages[p].tex = t, s.pages[p].scale = ts;
+        if (pic) SDL_DestroySurface(pic);
+        pics[p] = nullptr;
+    }
+    s.tex = s.pages.empty() ? nullptr : s.pages[0].tex;  // (the first page holds the game's own animations)
+    s.owned = false;                                     // (the pages are destroyed one by one)
+}
+
+void destroy(SpriteSheet& s) {
+    if (s.owned && s.tex) SDL_DestroyTexture(s.tex);
+    for (SpriteSheet::Page& pg : s.pages)
+        if (pg.tex) SDL_DestroyTexture(pg.tex), pg.tex = nullptr;
+    s.tex = nullptr;
 }
 
 // [U-627] the opaque box of every animation (all its frames and directions), from the decoded picture: a click picks a unit by the
 // picture it really shows, not by the whole frame (a frame may be much wider than the model [U-630])
 void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
+    if (!s.pages.empty()) return measure_tiles(s);  // [U-639]
     SDL_Surface* rgba = SDL_ConvertSurface(pic, SDL_PIXELFORMAT_RGBA32);
     if (!rgba) return;
     const int fp = std::max(1, s.px);  // (always the original picture, before any scaling)
@@ -95,7 +173,15 @@ void Sprites::preload(const std::vector<std::string>& dirs) {
         std::thread([this, queue, next, scale] {
             for (std::size_t i = (*next)++; i < queue->size(); i = (*next)++) {
                 const Job& j = (*queue)[i];
-                Decoded d{j.key, j.dir, parse_sheet(j.txt), SDL_LoadPNG(j.png.c_str())};
+                Decoded d{j.key, j.dir, parse_sheet(j.txt), nullptr, {}};
+                if (d.sheet && !d.sheet->pages.empty()) {  // [U-639] a paged sheet: its pages side by side
+                    measure_tiles(*d.sheet);
+                    d.page_pics = decode_pages(*d.sheet, folder_of(j.txt), scale);
+                    const std::scoped_lock lock(done_mutex_);
+                    done_.push_back(std::move(d));
+                    continue;
+                }
+                d.pic = SDL_LoadPNG(j.png.c_str());
                 if (d.pic && d.sheet) measure_boxes(*d.sheet, d.pic);  // [U-627]
                 if (d.pic && scale < 0.99f)
                     if (SDL_Surface* small = SDL_ScaleSurface(d.pic, std::max(1, int(float(d.pic->w) * scale)), std::max(1, int(float(d.pic->h) * scale)), SDL_SCALEMODE_LINEAR)) {
@@ -119,7 +205,10 @@ int Sprites::pump(int max_uploads) {
         }
         std::erase(pending_, d.key);
         std::unique_ptr<SpriteSheet> s = std::move(d.sheet);
-        if (d.pic) {
+        if (s && !s->pages.empty()) {  // [U-639]
+            upload_pages(res_->renderer(), *s, d.page_pics, scale_);
+            if (!s->tex) destroy(*s);
+        } else if (d.pic) {
             if (s && !s->anims.empty())
             {
                 float ts = scale_ < 0.99f ? scale_ : 1.f;
@@ -160,41 +249,48 @@ const SpriteSheet* Sprites::get_dir(const std::string& dir) {
     const std::string txt = res_ ? res_->file(dir + "/sheet.txt") : std::string();
     if (!txt.empty()) {
         s = parse_sheet(txt);
-        if (scale_ < 0.99f) {  // [U-502] a scaled-down copy of the original (the full size never goes to the GPU)
-            const std::string png = res_->file(dir + "/sheet.png");
-            if (SDL_Surface* full = png.empty() ? nullptr : SDL_LoadPNG(png.c_str())) {
-                measure_boxes(*s, full);  // [U-627]
-                if (SDL_Surface* small = SDL_ScaleSurface(full, std::max(1, int(float(full->w) * scale_)), std::max(1, int(float(full->h) * scale_)), SDL_SCALEMODE_LINEAR)) {
-                    if (SDL_Texture* t = SDL_CreateTextureFromSurface(res_->renderer(), small)) {
-                        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
-                        s->tex = t, s->owned = true, s->tex_scale = scale_;
-                    }
-                    SDL_DestroySurface(small);
-                }
-                SDL_DestroySurface(full);
-            }
-        }
-        if (!s->tex) {
-            s->tex = res_->texture(dir + "/sheet.png");
-            if (s->tex)  // [U-627] (not preloaded: its picture once more, only to measure where the model is in the frames)
-                if (SDL_Surface* full = SDL_LoadPNG(res_->file(dir + "/sheet.png").c_str())) {
-                    measure_boxes(*s, full);
-                    SDL_DestroySurface(full);
-                }
-        }
-        if (!s->tex) {  // [U-540] too big for this graphics card: half the size, not no model
-            const std::string png = res_->file(dir + "/sheet.png");
-            if (SDL_Surface* full = png.empty() ? nullptr : SDL_LoadPNG(png.c_str())) {
-                for (float ts = 0.5f; !s->tex && ts >= 0.25f; ts /= 2) {
-                    if (SDL_Surface* small = SDL_ScaleSurface(full, std::max(1, int(float(full->w) * ts)), std::max(1, int(float(full->h) * ts)), SDL_SCALEMODE_LINEAR)) {
+        if (!s->pages.empty()) {  // [U-639] a paged sheet
+            measure_tiles(*s);
+            std::vector<SDL_Surface*> pics = decode_pages(*s, folder_of(txt), scale_);
+            upload_pages(res_->renderer(), *s, pics, scale_);
+            if (!s->tex) destroy(*s);
+        } else {  // the old grid of whole frames
+            if (scale_ < 0.99f) {  // [U-502] a scaled-down copy of the original (the full size never goes to the GPU)
+                const std::string png = res_->file(dir + "/sheet.png");
+                if (SDL_Surface* full = png.empty() ? nullptr : SDL_LoadPNG(png.c_str())) {
+                    measure_boxes(*s, full);  // [U-627]
+                    if (SDL_Surface* small = SDL_ScaleSurface(full, std::max(1, int(float(full->w) * scale_)), std::max(1, int(float(full->h) * scale_)), SDL_SCALEMODE_LINEAR)) {
                         if (SDL_Texture* t = SDL_CreateTextureFromSurface(res_->renderer(), small)) {
                             SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
-                            s->tex = t, s->owned = true, s->tex_scale = ts;
+                            s->tex = t, s->owned = true, s->tex_scale = scale_;
                         }
                         SDL_DestroySurface(small);
                     }
+                    SDL_DestroySurface(full);
                 }
-                SDL_DestroySurface(full);
+            }
+            if (!s->tex) {
+                s->tex = res_->texture(dir + "/sheet.png");
+                if (s->tex)  // [U-627] (not preloaded: its picture once more, only to measure where the model is in the frames)
+                    if (SDL_Surface* full = SDL_LoadPNG(res_->file(dir + "/sheet.png").c_str())) {
+                        measure_boxes(*s, full);
+                        SDL_DestroySurface(full);
+                    }
+            }
+            if (!s->tex) {  // [U-540] too big for this graphics card: half the size, not no model
+                const std::string png = res_->file(dir + "/sheet.png");
+                if (SDL_Surface* full = png.empty() ? nullptr : SDL_LoadPNG(png.c_str())) {
+                    for (float ts = 0.5f; !s->tex && ts >= 0.25f; ts /= 2) {
+                        if (SDL_Surface* small = SDL_ScaleSurface(full, std::max(1, int(float(full->w) * ts)), std::max(1, int(float(full->h) * ts)), SDL_SCALEMODE_LINEAR)) {
+                            if (SDL_Texture* t = SDL_CreateTextureFromSurface(res_->renderer(), small)) {
+                                SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+                                s->tex = t, s->owned = true, s->tex_scale = ts;
+                            }
+                            SDL_DestroySurface(small);
+                        }
+                    }
+                    SDL_DestroySurface(full);
+                }
             }
         }
         if (!s->tex && !s->anims.empty())  // [U-499] e.g. bigger than the GPU allows: say so (logs/models.txt) instead of failing silently
@@ -211,14 +307,35 @@ void Sprites::set_scale(float s) {
     if (std::abs(s - scale_) < 0.001f) return;
     scale_ = s;
     for (auto& [k, sh] : cache_)
-        if (sh && sh->owned && sh->tex) SDL_DestroyTexture(sh->tex);
+        if (sh) destroy(*sh);
     cache_.clear();
+}
+
+bool SpriteSheet::page_needed(std::size_t p) const {
+    if (p >= pages.size()) return false;
+    if (!pages[p].use_only) return true;
+    for (const auto& [key, to] : use)  // [U-639] extra animations: only when a `use` line plays one of them
+        if (const Anim* a = used(key))
+            for (std::size_t i = std::size_t(std::max(0, a->col)) * std::size_t(dirs); i < std::size_t(std::max(0, a->col + a->n)) * std::size_t(dirs) && i < tiles.size(); ++i)
+                if (tiles[i].page == p) return true;
+    return false;
+}
+
+// [U-639] a `use` line may name a key that is itself a `use` (the pack keeps one copy of identical animations): followed a few steps
+const SpriteSheet::Anim* SpriteSheet::used(const std::string& key) const {
+    std::string to = key;
+    for (int step = 0; step < 4; ++step) {
+        const auto u = use.find(to);
+        if (u == use.end()) break;
+        to = u->second;
+        if (auto a = anims.find(to); a != anims.end()) return &a->second;
+    }
+    return nullptr;
 }
 
 const SpriteSheet::Anim* SpriteSheet::find(std::string key) const {
     for (int guard = 0; guard < 12 && !key.empty(); ++guard) {
-        if (auto u = use.find(key); u != use.end())
-            if (auto a = anims.find(u->second); a != anims.end()) return &a->second;
+        if (const Anim* a = used(key)) return a;
         if (auto a = anims.find(key); a != anims.end()) return &a->second;
         key = anim_fallback(key);
     }
@@ -256,10 +373,36 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
         return SDL_FRect{float(cx) * fp + 0.5f, float(block * s.dirs + row) * fp + 0.5f, fp - 1.f, fp - 1.f};
     };
     drawn = {dst.x + dst.w * a.x0, dst.y + dst.h * a.y0, dst.w * (a.x1 - a.x0), dst.h * (a.y1 - a.y0)};  // [U-627]
+    const SDL_FPoint pivot{size * s.ax, size * ay * 0.7f};  // (this animation's own anchor)
+    if (!s.tiles.empty()) {  // [U-639] a trimmed tile: only its own box of the frame
+        const float k = size / float(std::max(1, s.px));
+        auto tile = [&](int fr, std::uint8_t alpha) {
+            const std::size_t i = std::size_t(a.col + fr) * std::size_t(s.dirs) + std::size_t(row);
+            if (i >= s.tiles.size()) return;
+            const SpriteSheet::Tile& t = s.tiles[i];
+            if (t.w <= 0 || t.page >= s.pages.size() || !s.pages[t.page].tex) return;
+            SDL_Texture* tex = s.pages[t.page].tex;
+            const float ps = s.pages[t.page].scale;
+            const SDL_FRect src{t.x * ps, t.y * ps, t.w * ps, t.h * ps};
+            const SDL_FRect to{snap(dst.x + t.fx * k), snap(dst.y + t.fy * k), t.fw * k, t.fh * k};
+            SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
+            SDL_SetTextureAlphaMod(tex, alpha);
+            if (tilt != 0) {
+                const SDL_FPoint pv{dst.x + pivot.x - to.x, dst.y + pivot.y - to.y};
+                SDL_RenderTextureRotated(r, tex, &src, &to, tilt, &pv, SDL_FLIP_NONE);
+            } else {
+                SDL_RenderTexture(r, tex, &src, &to);
+            }
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+            SDL_SetTextureAlphaMod(tex, 255);
+        };
+        tile(f, tint.a);
+        if (smooth && next != f && mix > 0.02f) tile(next, std::uint8_t(float(tint.a) * mix));  // [U-501]
+        return;
+    }
     SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
     SDL_SetTextureAlphaMod(s.tex, tint.a);
     const SDL_FRect src = frame_rect(f);
-    const SDL_FPoint pivot{size * s.ax, size * ay * 0.7f};
     if (tilt != 0) SDL_RenderTextureRotated(r, s.tex, &src, &dst, tilt, &pivot, SDL_FLIP_NONE);
     else SDL_RenderTexture(r, s.tex, &src, &dst);
     if (smooth && next != f && mix > 0.02f) {  // [U-501] the next frame fades in over this one

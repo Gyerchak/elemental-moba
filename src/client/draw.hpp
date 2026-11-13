@@ -109,6 +109,9 @@ inline void ground_ring(SDL_Renderer* r, const View& v, float wx, float wy, floa
 
 // Filled union of circles + the exact outer edge (only arc parts not inside another circle) [U-131].
 void fill_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba fill);
+// [U-639] a skill's own picture on its EXACT hitbox: the picture spans the shape's box along (dx, dy) — a frame's left edge at the back,
+// its right edge at the front — and only the shape (the union of its circles) shows it; frame f of n side by side
+void fill_shape_picture(SDL_Renderer* r, const View& v, const Shape& s, SDL_Texture* t, float dx, float dy, int f, int n, Rgba tint = {});
 void outline_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba edge, float thickness = 1.5f);
 // [U-510] an exact polygon lying on the ground
 void fill_poly(SDL_Renderer* r, const View& v, const Poly& p, Rgba fill);

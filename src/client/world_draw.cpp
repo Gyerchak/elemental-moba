@@ -729,6 +729,19 @@ void GameView::draw_units(NetClient& net, double now_s) {
             }
         }
         am.was_casting = u.casting != 0;
+        if (const bool form = (u.anim_flags & 1) != 0; form != am.was_form) {  // [U-639] a transformation's entrance: a ring as wide as its reach
+            am.was_form = form;
+            if (form && u.alive && kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size()) {
+                const ChampionDef& cd = champions()[std::size_t(u.champ)];
+                for (const SkillDef* sd : {&cd.w, &cd.e, &cd.r, &cd.t, &cd.y})
+                    if (sd->kind == SkillKind::Transform) {
+                        const Rgba c = sd->vis.colour ? hex(sd->vis.colour) : team_colour(u.team);
+                        fx_marks_.push_back({du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) / 1.5f, now_s, 0.6, std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b, true});
+                        particles_.burst(base_element(sd->sub), sd->sub, du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) * 0.5f, c, 1.f);
+                        break;
+                    }
+            }
+        }
         if (am.seen_status != net::status_mask(u)) {  // [U-525] a crowd control starts: its own sound, where it happens (a pack can replace each one)
             static constexpr std::pair<StatusKind, const char*> kCcSounds[] = {
                 {StatusKind::Sleep, "status/sleep"}, {StatusKind::Drowsy, "status/drowsy"}, {StatusKind::Charm, "status/charm"}, {StatusKind::Taunt, "status/taunt"},
@@ -1495,14 +1508,20 @@ void GameView::draw_fx_look(const net::NetFx& f, const Shape& s, std::uint32_t c
     const std::uint8_t flash = f.vflash ? f.vflash : k == FxKind::Burst || k == FxKind::Bolt ? 1 : 0;
     auto [it, fresh] = fx_track_.try_emplace(f.id);
     FxTrack& t = it->second;
-    if (fresh && flash) fx_marks_.push_back({float(f.x), float(f.y), rad * 0.8f, now_s, 0.25, col, true});
-    if (fresh) particles_.burst(base_element(SubElement(f.sub)), SubElement(f.sub), float(f.x), float(f.y), rad, c, 0.6f);  // [U-503]
+    // [U-639] a swing from the caster (line / cone): its flash, sparks and mark lie on its shape, not in a circle around the caster
+    const bool swing = from_caster(k, Geo(f.geo)) && f.length > 0;
+    if (swing) t.shape = s;
+    const float mx = swing ? float(f.x) + float(f.dx) / float(kOne) * float(f.length) * 0.55f : float(f.x);
+    const float my = swing ? float(f.y) + float(f.dy) / float(kOne) * float(f.length) * 0.55f : float(f.y);
+    const float mr = swing ? std::max(rad, float(f.length) * 0.4f) : rad;
+    if (fresh && flash) fx_marks_.push_back({float(f.x), float(f.y), rad * 0.8f, now_s, 0.25, col, true, t.shape});
+    if (fresh) particles_.burst(base_element(SubElement(f.sub)), SubElement(f.sub), mx, my, mr, c, 0.6f);  // [U-503]
     if (fresh || std::hypot(float(f.x) - t.x, float(f.y) - t.y) > 6) {  // a new trail point every few units of travel
         std::move_backward(t.hist.begin(), t.hist.end() - 1, t.hist.end());
         t.hist[0] = {float(f.x), float(f.y)};
         t.nh = std::uint8_t(std::min<int>(t.nh + 1, int(t.hist.size())));
     }
-    t.x = float(f.x), t.y = float(f.y), t.r = rad, t.col = col, t.flash = flash, t.mark_ms = f.vmark_ms, t.seen = now_s, t.sub = f.sub;
+    t.x = mx, t.y = my, t.r = mr, t.col = col, t.flash = flash, t.mark_ms = f.vmark_ms, t.seen = now_s, t.sub = f.sub;
     for (int i = 1; i < std::min<int>(t.nh, trail + 1); ++i) {  // the trail: shrinking, fading copies behind it
         const float q = 1.f - float(i) / float(trail + 1);
         ground_fill(r_, view_, t.hist[std::size_t(i)].first, t.hist[std::size_t(i)].second, rad * (0.4f + 0.5f * q), with_alpha(c, std::uint8_t(110 * q)), 14);
@@ -1518,6 +1537,17 @@ void GameView::draw_fx_marks(double now_s) {
     for (const FxMark& m : fx_marks_) {
         const float q = float((now_s - m.t0) / m.dur);
         const Rgba c = hex(m.col);
+        if (m.shape.n > 0) {  // [U-639] the swing's own shape: a flash of it, or its picture / colour fading where it hit
+            if (m.flash) {
+                fill_shape(r_, view_, m.shape, with_alpha(mixc(c, {255, 255, 255, 255}, 35), std::uint8_t(110 * (1 - q))));
+                outline_shape(r_, view_, m.shape, with_alpha(mixc(c, {255, 255, 255, 255}, 45), std::uint8_t(230 * (1 - q))), 2.f);
+            } else if (m.pic) {
+                fill_shape_picture(r_, view_, m.shape, m.pic, m.dx, m.dy, m.pf, m.pn, {255, 255, 255, std::uint8_t(200 * (1 - q) * (1 - q))});
+            } else {
+                fill_shape(r_, view_, m.shape, with_alpha(mixc(c, {0, 0, 0, 255}, 55), std::uint8_t(120 * (1 - q))));
+            }
+            continue;
+        }
         if (m.flash) {
             ground_ring(r_, view_, m.x, m.y, m.r * (0.6f + 0.9f * q), with_alpha(mixc(c, {255, 255, 255, 255}, 45), std::uint8_t(230 * (1 - q))), 32);
             ground_fill(r_, view_, m.x, m.y, m.r * (0.5f + 0.5f * q), with_alpha(c, std::uint8_t(90 * (1 - q))), 20);
@@ -1594,6 +1624,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
     draw_fx_marks(now_s);  // [U-459] scorch marks / impact rings of skills that ended
+    if (dir_.effects) draw_windups(net, now_s);  // [U-639] swings being cast: where they will land
     // skills [U-131]: fluid body + exact edge
     if (const char* show = SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)
         (void)show;
@@ -1682,32 +1713,41 @@ void GameView::draw_world(NetClient& net, double now_s) {
             if (!ground_pass_ && sky_bolts_.size() < 32) sky_bolts_.push_back(f);
             continue;
         }
-        if (set_.fx_skills >= 4 && !set_.dev_mode && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
+        SDL_Texture* pic = skill_picture(f);  // [U-510][U-639] the skill's own picture wins over every look
+        if (set_.fx_skills >= 4 && !set_.dev_mode && !pic && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
             if (!ground_pass_) draw_real(from_hand(f, 40.f), col, now_s), fx_raise_ = 0;  // ([U-552] the turning camera draws them standing, later) [U-632] from the hand
             if (f.spct > 0 && set_.show_hitboxes_real)
                 outline_shape(r_, view_, s, with_alpha(col, 60), 1.f);
             continue;
         }
         // [U-510] the skill's own picture: always the size of the hitbox, looping, once over its life, or growing with it
-        bool pictured = false;
-        if (set_.fx_own_pictures && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {
-            const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
-            const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
-            const SkillDef::Visual& pv = list[std::min<int>(f.vslot, 8)]->vis;
-            if (!pv.sheet.empty())
-                if (SDL_Texture* pic = res_.texture("skills/" + std::string(pv.sheet))) {
-                    const float life = float(f.life) / 255.f;
-                    const int frame = pv.mode == 1 ? int(life * float(pv.frames)) : int(now_s * double(pv.fps));
-                    const float grow = pv.mode == 2 ? life : 1.f;
-                    const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy)));
-                    const float ddx = float(f.dx) / dl, ddy = float(f.dy) / dl;
-                    const bool line_shape = from_caster(k, Geo(f.geo));
-                    const float hf = (line_shape ? float(f.length) / 2 : float(f.radius)) * grow;
-                    const float hs = (f.width > 0 ? float(f.width) / 2 : float(f.radius)) * grow;
-                    const float off = line_shape ? float(f.length) / 2 : 0.f;
-                    ground_picture(r_, view_, pic, float(f.x) + ddx * off, float(f.y) + ddy * off, ddx, ddy, hf, hs, frame, pv.frames);
-                    pictured = true;
+        // [U-639] … laid over the EXACT hitbox (the union of its circles), along its direction; a growing one grows from its start point
+        const bool pictured = pic != nullptr;
+        if (const SkillDef* pd = pictured ? fx_def(f) : nullptr) {
+            const SkillDef::Visual& pv = pd->vis;
+            const float life = float(f.life) / 255.f;
+            const int frame = pv.mode == 1 ? std::min(int(life * float(pv.frames)), pv.frames - 1) : int(now_s * double(pv.fps));
+            const float grow = pv.mode == 2 ? life : 1.f;
+            const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy)));
+            const float ddx = float(f.dx) / dl, ddy = float(f.dy) / dl;
+            if (geo_is_poly(Geo(f.geo))) {
+                const bool line_shape = from_caster(k, Geo(f.geo));
+                const float hf = (line_shape ? float(f.length) / 2 : float(f.radius)) * grow;
+                const float hs = (f.width > 0 ? float(f.width) / 2 : float(f.radius)) * grow;
+                const float off = line_shape ? float(f.length) / 2 : 0.f;
+                ground_picture(r_, view_, pic, float(f.x) + ddx * off, float(f.y) + ddy * off, ddx, ddy, hf, hs, frame, pv.frames);
+            } else {
+                Shape ps = s;
+                for (int ci = 0; grow < 1.f && ci < ps.n; ++ci) {
+                    Circle& c = ps.c[std::size_t(ci)];
+                    c.x = f.x + std::int32_t(float(c.x - f.x) * grow), c.y = f.y + std::int32_t(float(c.y - f.y) * grow), c.r = std::max(1, std::int32_t(float(c.r) * grow));
                 }
+                fill_shape_picture(r_, view_, ps, pic, ddx, ddy, frame, pv.frames);
+            }
+            if (auto tr = fx_track_.find(f.id); tr != fx_track_.end()) {  // its mark fades this picture out where it hit
+                tr->second.shape = s, tr->second.pic = pic, tr->second.dx = ddx, tr->second.dy = ddy;
+                tr->second.pf = std::uint8_t(std::clamp(frame % std::max<int>(1, pv.frames), 0, 255)), tr->second.pn = std::max<std::uint8_t>(1, pv.frames);
+            }
         }
         if (geo_is_poly(Geo(f.geo))) {  // [U-510] an exact polygon
             const Poly pl = fx_poly(k, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Geo(f.geo), corners_pts, corners_n);
@@ -1730,13 +1770,13 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (f.spct > 0) {  // [U-461] the sweet spot of this skill, on its real hitbox
             const Shape sw = sweet_shape(k, Geo(f.geo), SweetZone(f.szone), f.ssize, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, f.sfrom);
             if (!sw.empty()) {
-                fill_shape(r_, view_, sw, {255, 80, 220, 70});
+                if (!pictured) fill_shape(r_, view_, sw, {255, 80, 220, 70});  // ([U-639] an own picture shows its sweet spot itself: only the edge)
                 outline_shape(r_, view_, sw, {255, 120, 230, 220}, 1.5f);
             }
         }
         if (f.feeds) text(r_, view_.sx(float(f.x)) - 12, view_.sy(float(f.y)) - 4, std::format("x{}", f.feeds + 1), {255, 255, 255}, 2);
         if (k == FxKind::Lantern) fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 140), 10 * z + 3, {255, 220, 120, 255});
-        if (view_.hz > 0 && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {
+        if (view_.hz > 0 && !pictured && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {  // ([U-639] an own picture is the projectile itself)
             float h = k == FxKind::TowerShot ? 240.f : 40.f;
             if (k == FxKind::Boulder) {  // [U-399] the boulder is pulled out of the ground (0.4 s), with broken earth around
                 auto [it, fresh] = fx_born_.try_emplace(f.id, now_s);
@@ -1764,9 +1804,9 @@ void GameView::draw_world(NetClient& net, double now_s) {
     for (auto it = fx_track_.begin(); it != fx_track_.end();)  // [U-459] an effect that vanished: its impact flash + mark
         if (it->second.seen < now_s - 0.001) {
             const FxTrack& t = it->second;
-            if (t.flash) fx_marks_.push_back({t.x, t.y, t.r, now_s, 0.3, t.col, true});
+            if (t.flash) fx_marks_.push_back({t.x, t.y, t.r, now_s, 0.3, t.col, true, t.shape});
             particles_.burst(base_element(SubElement(t.sub)), SubElement(t.sub), t.x, t.y, t.r, hex(t.col));  // [U-503] impact
-            if (t.mark_ms) fx_marks_.push_back({t.x, t.y, t.r, now_s, t.mark_ms / 1000.0, t.col, false});
+            if (t.mark_ms) fx_marks_.push_back({t.x, t.y, t.r, now_s, t.mark_ms / 1000.0, t.col, false, t.shape, t.pic, t.dx, t.dy, t.pf, t.pn});
             it = fx_track_.erase(it);
         } else {
             ++it;

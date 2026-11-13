@@ -2222,7 +2222,17 @@ void Maker::preview(float x, float y, float w, float h) {
                 const float off = caster ? float(length) / 2 : 0.f;
                 const float ddx = float(sd.x) / kOne, ddy = float(sd.y) / kOne;
                 const int frame = d.vis.mode == 1 ? int(q * float(d.vis.frames)) : int(win.now_s * double(d.vis.fps));
-                ground_picture(r, v, pic, sx + ddx * off, sy + ddy * off, ddx, ddy, hf, hs, frame, d.vis.frames);
+                if (poly) {
+                    ground_picture(r, v, pic, sx + ddx * off, sy + ddy * off, ddx, ddy, hf, hs, frame, d.vis.frames);
+                } else {  // [U-639] as in the game: over the exact hitbox, growing from its start point
+                    Shape ps = s;
+                    for (int ci = 0; grow < 1.f && ci < ps.n; ++ci) {
+                        Circle& c = ps.c[std::size_t(ci)];
+                        c.x = std::int32_t(sx + float(c.x - std::int32_t(sx)) * grow), c.y = std::int32_t(sy + float(c.y - std::int32_t(sy)) * grow);
+                        c.r = std::max(1, std::int32_t(float(c.r) * grow));
+                    }
+                    fill_shape_picture(r, v, ps, pic, ddx, ddy, frame, d.vis.frames);
+                }
                 pictured = true;
             }
         if (mover) {  // [U-601] a thin line on the way, an arrow at the end in its direction, the hitbox only outlined; the champion on top

@@ -1,5 +1,5 @@
 {
- "_about": "[U-485][U-486] Old Aatrox mod (Runeforge, by lavei3 / Scrafty, CC-BY-NC-4.0) -> Aatrox skins. Only FILE NAMES here; the mod itself stays local. Keys: client/anim.hpp. Game keys: W = LoL Q (Darkin Blade, 3 stages), E = LoL W, R = LoL E (dash), T = LoL R (World Ender = form_*). [U-595][U-597] rate / max_frames for the game keys, extras = every other animation as lol_<name>, times = play a key over N s (the game shows an attack only 0.32 s: at real speed the swing never lands), max_sheet 16384 = the game renderer's texture limit.",
+ "_about": "[U-485][U-486] Old Aatrox mod (Runeforge, by lavei3 / Scrafty, CC-BY-NC-4.0) -> Aatrox skins. Only FILE NAMES here; the mod itself stays local. Keys: client/anim.hpp. Game keys: W = LoL Q (Darkin Blade, 3 stages), E = LoL W, R = LoL E (dash), T = LoL R (World Ender = form_*). [U-595][U-597] rate / max_frames for the game keys, extras = every other animation as lol_<name>, times = play a key over N s (the game shows an attack only 0.32 s: at real speed the swing never lands), max_sheet 16384 = the game renderer's texture limit. [U-639] ppm = pixels per metre of the render (every animation in its own window, frames trimmed and packed into pages of `page` px); vram_mb = the size of the loaded pages (the packer scales the frames down to fit it; `use`-only pages of the lol_* extras are not loaded unless a use line names them); key_scale = rarely seen keys a little smaller (more of the budget for the rest); form_texture = the glowing texture of the World Ender form (form_* keys).",
  "champion": "aatrox",
  "dir": "ASSETS/Characters/Aatrox/Skins",
  "credit": "Old Aatrox mod by lavei3 / Scrafty (runeforge.dev, CC-BY-NC-4.0, non-commercial). League of Legends assets (c) Riot Games. Local use only.",
@@ -23,12 +23,24 @@
   "form_cast_e": 1.0
  },
  "max_sheet": 16384,
+ "ppm": 120,
+ "samples": 64,
+ "filter": 1.0,
+ "vram_mb": 1100,
+ "page": 8192,
+ "key_scale": {
+  "emote_": 0.8,
+  "form_emote_": 0.8,
+  "recall": 0.8,
+  "channel": 0.8
+ },
  "skins": {
   "old_aatrox": {
    "mesh": "Base/Aatrox",
    "texture": "Base/Aatrox_Base_TX_CM.dds",
    "splash": "Base/AatroxLoadscreen.dds",
-   "name": "Old Aatrox"
+   "name": "Old Aatrox",
+   "form_texture": "Base/Particles/Aatrox_Base_E_buff_avatar.dds"
   },
   "old_justicar": {
    "mesh": "Skin01/Aatrox_Skin01",
