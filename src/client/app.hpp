@@ -107,6 +107,7 @@ private:
     std::string pick_doing_;
     int pick_cycle_n_ = 0, pick_cycle_next_ = -1, pick_sends_ = 0;
     double pick_cycle_end_ = -1;
+    double pick_sent_at_ = -100;  // [U-636] when my last pick went to the server
     bool pick_clicked_ = false;
     // [U-647] the stage: who stands in my place (my pick, or the champion hovered in the grid), which animation plays once
     int stage_champ_ = -1, stage_hover_ = -1;

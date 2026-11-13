@@ -112,6 +112,8 @@ void Server::receive(int pid, Reader& r) {
             if (world_ || !(p.slot.host || (cfg_.host_secret == 0 && (cfg_.practice || players >= 2)))) break;
             if (phase_ == DraftPhase::Banning) {  // [U-181] bans done → picks
                 phase_ = DraftPhase::Picking;
+                for (Player& o : players_)  // [U-636] a champion still held from the last match and now banned is let go (it was swapped silently at the start)
+                    if (o.slot.champ >= 0 && champion_banned(o.slot.champ)) o.slot.champ = -1, o.slot.ready = false;
                 send_chat(Chat::System, "server", "Ban phase over — pick your champions", nullptr, nullptr);
                 send_lobby();
                 break;
@@ -276,6 +278,16 @@ void Server::on_hello(int pid, Reader& r) {
     p.slot.team = std::int8_t(n[0] <= n[1] ? 0 : 1);
     p.slot.champ = -1;
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
+    // [U-636] back in the lobby after a drop: my team and pick again (the champion only when nobody took it meanwhile and it is not banned)
+    if (const auto lp = std::ranges::find_if(left_picks_, [&](const LeftPick& l) { return l.name == name && l.secret == secret; });
+        lp != left_picks_.end() && !p.spectator) {
+        const LobbySlot& o = lp->slot;
+        p.slot.team = o.team;
+        const bool held = std::ranges::any_of(players_, [&](const Player& q) { return &q != &p && q.connected && q.joined && q.slot.champ == o.champ; });
+        if (o.champ >= 0 && !held && !champion_banned(o.champ) && phase_ == DraftPhase::Picking && (!cfg_.queue_mode || o.plays))
+            p.slot.champ = o.champ, p.slot.q = o.q, p.slot.f = o.f, p.slot.g = o.g, p.slot.loadout = o.loadout, p.slot.plays = o.plays;
+        left_picks_.erase(lp);
+    }
     ++players;
     welcome(p, pid);
     send_voice_info(p, pid);
@@ -328,20 +340,24 @@ void Server::on_pick(Player& p, Reader& r) {
             if (c.unique_group && oc.unique_group == c.unique_group) free = false;
         }
     }
-    if (free || champ < 0) p.slot.champ = champ;
-    p.slot.q = q;  // checked against the champion when the match starts [U-178]
-    p.slot.f = f;
-    p.slot.g = g;
-    p.slot.ready = ready;
-    p.slot.loadout = validated(lo);  // [U-177][X-24]
-    send_lobby();
+    // [U-636] a champion I may not have (taken a moment ago, banned): the rest of the message was meant for it, so none of it counts
+    // (its Q / specials / runes / ready went onto the champion I still held); the lobby goes out anyway: the sender learns the truth
+    if (free || champ < 0) {
+        p.slot.champ = champ;
+        p.slot.q = q;  // checked against the champion when the match starts [U-178]
+        p.slot.f = f;
+        p.slot.g = g;
+        p.slot.ready = ready;
+        p.slot.loadout = validated(lo);  // [U-177][X-24]
+    }
+    lobby_dirty_ = true;  // [U-636]
 }
 
 void Server::on_ban(Player& p, Reader& r) {
     const std::int8_t champ = r.get<std::int8_t>();
     if (r.bad() || world_ || phase_ != DraftPhase::Banning) return;
     if (champ >= -1 && champ < std::int8_t(champions().size())) p.slot.ban = champ;
-    send_lobby();
+    lobby_dirty_ = true;  // [U-636]
 }
 
 // ---------------------------------------------------------------- chat channels [U-182]
@@ -510,6 +526,7 @@ void Server::check_accept(bool declined) {
 
 // ---------------------------------------------------------------- lobby state for everyone
 void Server::send_lobby() {
+    lobby_dirty_ = false, lobby_sent_ms_ = wall_ms();  // [U-636]
     std::vector<const LobbySlot*> slots;
     for (std::size_t i = 0; i < players_.size(); ++i) {
         Player& p = players_[i];

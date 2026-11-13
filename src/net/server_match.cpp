@@ -46,6 +46,7 @@ std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 48 kinds (NetU
 
 void Server::start_match() {
     for (Player& p : players_) p.new_match();  // [U-572] (and what was sent of the last match)
+    left_picks_.clear();                        // [U-636] (who left the lobby before the match does not come back to it)
     MatchConfig mc;
     mc.tick_hz = cfg_.tick_hz;
     mc.practice = cfg_.practice || cfg_.practice_tools;  // [U-571] the world lets the practice tools work (it was refusing them on a practice-tools server)

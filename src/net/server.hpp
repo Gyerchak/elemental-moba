@@ -189,6 +189,17 @@ private:
     void on_skin(Player& p, Reader& r);
     void on_status_query(Player& p);
     void send_lobby();
+    // [U-636] picks / bans mark the lobby changed; it is sent at most every 50 ms (each pick sent the whole lobby to everyone at once:
+    // n players picking fast = n x n messages)
+    bool lobby_dirty_ = false;
+    std::int64_t lobby_sent_ms_ = 0;
+    // [U-636] the pick of a player who left the lobby: they get it back when they join again before the match (name + secret)
+    struct LeftPick {
+        std::string name;
+        std::uint64_t secret = 0;
+        LobbySlot slot;
+    };
+    std::vector<LeftPick> left_picks_;
     void send_chat(Chat ch, std::string_view from, std::string_view text, const Player* team_of, const Player* to);
     [[nodiscard]] bool champion_banned(int champ) const;
     // server_match.cpp

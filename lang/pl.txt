@@ -4482,3 +4482,6 @@ waiting=czeka
 of {}={}
 One skill per level-up. Click = next skill, right click = previous, empty = use the priority list for that step. A step the game does not allow yet is taken from the priority list.=Jedna umiejętność na awans. Kliknięcie = następna umiejętność, prawy przycisk = poprzednia, puste = ten krok bierze listę priorytetów. Krok, na który gra jeszcze nie pozwala, jest brany z listy priorytetów.
 Locked in: press Ready! again to change the champion=Zablokowany: naciśnij ponownie „Gotowy!”, aby zmienić bohatera
+Your pick is back: {}=Twój wybór wrócił: {}
+That champion was just taken or is banned: you keep {}=Ten bohater został właśnie zajęty albo jest zbanowany: zostaje {}
+Your pick was reset: choose a champion=Twój wybór został wyzerowany: wybierz bohatera

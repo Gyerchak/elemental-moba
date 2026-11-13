@@ -243,6 +243,11 @@ void Server::drop(int pid) {
             world_->add_feed(std::format("{} disconnected (bot takes over)", p.slot.name));
         }
     }
+    if (!world_ && p.slot.champ >= 0 && !p.spectator) {  // [U-636] kept for a return to this lobby (one per player, a few at most)
+        std::erase_if(left_picks_, [&](const LeftPick& l) { return l.name == p.slot.name && l.secret == p.secret; });
+        if (left_picks_.size() >= 16) left_picks_.erase(left_picks_.begin());
+        left_picks_.push_back({p.slot.name, p.secret, p.slot});
+    }
     if (!world_) p = Player{};
     if (pid == owner_) pick_owner();  // [U-422]
     send_lobby();
@@ -299,6 +304,7 @@ void Server::run(std::stop_token stop) {
             }
         }
         if (!world_) lobby_timer();  // [U-276]
+        if (lobby_dirty_ && wall_ms() - lobby_sent_ms_ >= 50) send_lobby();  // [U-636] picks / bans: at most 20 lobbies a second
         if (voice_ && world_ && world_->now_ms - voice_pos_ms_ >= 200) voice_pos_ms_ = world_->now_ms, voice_positions();  // [U-553] where everyone is (for proximity)
         // fixed ticks; catch up at most 4 behind
         int steps = 0;

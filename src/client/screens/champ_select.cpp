@@ -77,7 +77,7 @@ void App::pick_champion(int champ) {
 }
 
 void App::send_pick() {
-    ++pick_sends_;  // [U-636]
+    ++pick_sends_, pick_sent_at_ = now_s_;  // [U-636]
     net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
     if (pick_champ_ >= 0) {  // remember for next time [U-178]
         ChampPrefs& p = set_.prefs(champions()[std::size_t(pick_champ_)].name);
@@ -215,6 +215,25 @@ void App::champ_select() {
     pick_cycle_test();  // [U-636] (only with EM_PICK_CYCLE)
     const bool banning = net_.bans_enabled && net_.phase == net::DraftPhase::Banning;
     const auto roster = champions();
+    // [U-636] my pick as the server has it, once no pick of mine is on the way: a pick it did not take (someone took that champion a moment
+    // before me, it is banned, a popped queue or the pick time reset it) or one it gave back (I came back to the lobby). It used to show
+    // my click for good while the server held another champion for me (the match then started with that one); the team too
+    if (!net_.spectator && now_s_ - pick_sent_at_ > 0.3 + net_.ping_ms / 500.0)
+        for (const net::LobbySlot& s : net_.lobby) {
+            if (s.id != net_.my_id) continue;
+            pick_team_ = s.team;
+            if (s.champ == pick_champ_) {
+                ready_ = s.ready;
+            } else if (s.champ >= 0) {
+                status_ = pick_champ_ < 0 ? trf("Your pick is back: {}", roster[std::size_t(s.champ)].name)
+                                          : trf("That champion was just taken or is banned: you keep {}", roster[std::size_t(s.champ)].name);
+                ready_ = s.ready;
+                pick_champion(s.champ);
+            } else {
+                status_ = tr("Your pick was reset: choose a champion");
+                pick_champ_ = -1, ready_ = false;
+            }
+        }
     // [U-623] a found match waits for my answer: the prompt on top is modal (no click reaches the screen under it)
     std::uint8_t my_accept = 0;
     for (const auto& s : net_.lobby)
@@ -704,8 +723,8 @@ void App::champ_select() {
             net_.send_queue(true, queue_map_, queue_rules_), autotest_queue_t_ = now_s_;
         if (const char* a = SDL_getenv("EM_AUTO_ACCEPT"); a && my_accept == 1 && accept_open && now_s_ - autotest_queue_t_ > 1)
             net_.send_accept(std::atoi(a) != 0), autotest_queue_t_ = now_s_;
-        if (net_.queue_mode && plays && none && pick_champ_ >= 0 && autotest_picked_ && now_s_ - autotest_queue_t_ > 2)
-            send_pick(), autotest_queue_t_ = now_s_;  // (picked before the queue popped: the server reset it)
+        if (net_.queue_mode && plays && none && autotest_picked_ && now_s_ - autotest_queue_t_ > 2)
+            ready_ = true, pick_champion(opt_.champ), autotest_queue_t_ = now_s_;  // (picked before the queue popped: the server reset it)
     }
 }
 
@@ -713,10 +732,15 @@ void App::champ_select() {
 //  every frame is kept with what was being done. EM_PICK_CYCLE_N = how many picks (default: every champion once), EM_PICK_CYCLE_START
 //  = the first one, EM_PICK_LOADOUT=<tab 0…4>: with the loadout overlay open on that tab. 2 s after the last pick: the slowest frames and the lobby as this
 //  client sees it are printed (EM_PICK_SHOT=<file.bmp>: and a picture of the screen; EM_PICK_CLICK=<x>,<y>: one click there before), then
-//  it quits.)
+//  it quits (EM_PICK_LINGER=<s>: that much later).)
 void App::pick_cycle_test() {
     const char* every_s = SDL_getenv("EM_PICK_CYCLE");
-    if (!every_s || net_.state != NetClient::State::Lobby || net_.lobby.empty() || pick_cycle_n_ < 0) return;
+    if (!every_s || net_.state != NetClient::State::Lobby || net_.lobby.empty() || pick_cycle_n_ == -1) return;
+    const double linger = SDL_getenv("EM_PICK_LINGER") ? std::atof(SDL_getenv("EM_PICK_LINGER")) : 0;
+    if (pick_cycle_n_ == -2) {  // (printed: still in the lobby for a while, so the others see me while they print)
+        if (now_s_ - pick_cycle_end_ >= linger) pick_cycle_n_ = -1;
+        return;
+    }
     const int every = std::max(1, std::atoi(every_s)), count = int(champions().size());
     const int n = SDL_getenv("EM_PICK_CYCLE_N") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_N")) : count;
     auto name = [&](int c) { return c >= 0 && c < count ? std::string(champions()[std::size_t(c)].name) : std::string("-"); };
@@ -731,8 +755,8 @@ void App::pick_cycle_test() {
     pick_frames_.push_back({frame_parts_ms_[0], frame_parts_ms_[1], frame_parts_ms_[2], pick_doing_});  // (the frame before this one)
     if (pick_cycle_n_ < n) {
         if (pick_frames_.size() % std::size_t(every) == 0) {
-            int c = pick_cycle_next_;  // the next champion nobody else holds or banned
-            for (int k = 0; k < count; ++k, c = (c + 1) % count)
+            int c = pick_cycle_next_;  // the next champion nobody else holds or banned (EM_PICK_CYCLE_FORCE: that one anyway, a race)
+            for (int k = 0; k < count && !SDL_getenv("EM_PICK_CYCLE_FORCE"); ++k, c = (c + 1) % count)
                 if (std::ranges::none_of(net_.lobby, [&](const net::LobbySlot& s) { return (s.id != net_.my_id && s.champ == c) || s.ban == c; })) break;
             pick_cycle_next_ = (c + 1) % count;
             ready_ = false;  // (unlocked: the autotest locks its first pick in)
@@ -786,7 +810,7 @@ void App::pick_cycle_test() {
     const bool twice = std::ranges::adjacent_find(held) != held.end();
     std::println("[pick-cycle] my pick here {}, the server holds {} for me: {}{}", name(pick_champ_), name(server_pick),
                  server_pick == pick_champ_ ? "in sync" : "DIFFERENT", twice ? "; a champion is held TWICE" : "");
-    pick_cycle_n_ = -1;  // (done: App::run takes the picture after this frame and quits)
+    pick_cycle_n_ = linger > 0 ? -2 : -1, pick_cycle_end_ = now_s_;  // (done: App::run takes the picture and quits, after EM_PICK_LINGER s)
 }
 
 std::string lan_address() { return tool::lan_address(); }  // [U-506]
