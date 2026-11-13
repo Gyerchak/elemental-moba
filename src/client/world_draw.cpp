@@ -147,7 +147,7 @@ void GameView::draw_segment(const net::NetWallSeg& s) {
 }
 
 // [U-617] the shop: a small stall with an awning, a counter, a coin sign and a team banner, drawn with shapes (it also stands in the turning cameras)
-void GameView::draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k) {
+void GameView::draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k, std::string_view label) {
     auto quad = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, Rgba col) {
         const SDL_FColor f{col.r / 255.f, col.g / 255.f, col.b / 255.f, col.a / 255.f};
         const SDL_Vertex v[4] = {{a, f, {}}, {b, f, {}}, {c, f, {}}, {d, f, {}}};
@@ -173,8 +173,8 @@ void GameView::draw_shop_building(int team, const std::function<SDL_FPoint(float
     outline(pt(100, 0), pt(100, 130), {90, 70, 50, 255});  // banner in the team colour
     quad(pt(100, 130), pt(136, 120), pt(136, 100), pt(100, 108), team_colour(team));
     if (k >= 0.2f) {
-        const SDL_FPoint t = pt(-text_w(tr("SHOP")) / (2 * k), 150);
-        text(r_, t.x, t.y, tr("SHOP"), {255, 230, 140});
+        const SDL_FPoint t = pt(-text_w(tr(label)) / (2 * k), 150);
+        text(r_, t.x, t.y, tr(label), {255, 230, 140});
     }
 }
 
@@ -203,6 +203,14 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
             const float wx = float(sx), wy = float(sy), s = shop_scale(), z = view_.zoom * s, px = view_.sx(wx);  // ([U-629] as big as the buildings)
             draw_shop_building(team, [&](float dx, float h) { return SDL_FPoint{px + dx * z, view_.sy_h(wy, h * s)}; }, z);
         }
+        if (allows(Mech::SecretShop))  // [U-657] the secret shops (Dota-like), in their row: a violet stall and its ring
+            for (const CellPt& c : cur_map().secret_shops)
+                for (const CellPt p : {c, mirror(c)}) {
+                    if (p.second != y) continue;
+                    const float wx = float(p.first * kCellUnits + 16), wy = float(p.second * kCellUnits + 16), sc = shop_scale() * 0.8f, z = view_.zoom * sc;
+                    ground_ring(r_, view_, wx, wy, float(kSecretShopRange), {190, 130, 255, 110}, 64);
+                    draw_shop_building(2, [&](float dx, float h) { return SDL_FPoint{view_.sx(wx) + dx * z, view_.sy_h(wy, h * sc)}; }, z, "SECRET SHOP");
+                }
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
             for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);
     }
@@ -1146,6 +1154,71 @@ void GameView::draw_paths(NetClient& net) {
 }
 
 // ---------------------------------------------------------------- pings [U-246]
+// [U-657] Dota-like things on the map: items and neutral items lying on the ground, runes (a glowing orb in the rune's colour, its
+// name when near) and couriers (a small bird flying in its team's colour, its owner's name)
+void GameView::draw_pickups(NetClient& net, double now_s) {
+    static constexpr Rgba kRuneCol[] = {{70, 120, 255, 255}, {255, 70, 50, 255}, {255, 225, 80, 255}, {175, 120, 255, 255}, {80, 220, 90, 255},
+                                        {240, 100, 230, 255}, {150, 210, 255, 255}, {255, 190, 40, 255}, {60, 170, 230, 255}, {210, 170, 255, 255}};
+    static_assert(std::size(kRuneCol) == std::size_t(RuneKind::Count));
+    for (const net::NetPickup& p : net.cur.pickups) {
+        const float bob = 6.f * float(std::sin(now_s * 3 + p.id));
+        const WorldPt g = world_pt(float(p.x), float(p.y), 0);
+        if (!g.ok) continue;
+        if (p.kind == 2 && p.what >= 0 && p.what < std::int16_t(RuneKind::Count)) {  // a rune
+            const Rgba c = kRuneCol[std::size_t(p.what)];
+            const WorldPt t = world_pt(float(p.x), float(p.y), 40 + bob);
+            soft_disc(r_, g.x, g.y, 40 * g.s, 40 * g.s * g.flat, {c.r, c.g, c.b, 110}, true);
+            if (!t.ok) continue;
+            soft_disc(r_, t.x, t.y, 26 * t.s, 26 * t.s, {c.r, c.g, c.b, 150}, true);
+            fill_circle(r_, t.x, t.y, 12 * t.s, c, 18);
+            circle(r_, t.x, t.y, 12 * t.s, {255, 255, 255, 210}, 18);
+            if (view_.zoom > 0.5f) {
+                const std::string n = tr(kRuneNames[std::size_t(p.what)]);
+                text(r_, t.x - text_w(n) / 2, t.y - 26 * t.s - 10, n, {c.r, c.g, c.b, 255});
+            }
+        } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground
+            const float sz = std::max(14.f, 30 * g.s);
+            fill_ellipse(r_, g.x, g.y, sz * 0.7f, sz * 0.7f * g.flat, {0, 0, 0, 100}, 16);
+            const float ix = g.x - sz / 2, iy = g.y - sz - 4 * g.s + bob * 0.3f * g.s;
+            if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size())) {
+                draw_item_icon(r_, p.what, ix, iy, sz);
+            } else if (p.kind == 1 && p.what >= 0 && std::size_t(p.what) < neutral_items().size()) {
+                const ItemDef& d = neutral_items()[std::size_t(p.what)].item;
+                if (SDL_Texture* tex = res_.item_icon(d.name)) {
+                    const SDL_FRect dst{ix, iy, sz, sz};
+                    SDL_RenderTexture(r_, tex, nullptr, &dst);
+                } else {
+                    fill_rect(r_, ix, iy, sz, sz, {70, 120, 60, 255});
+                }
+                rect(r_, ix, iy, sz, sz, {150, 230, 120});  // a neutral item: a green frame
+            }
+        } else if (p.kind == 3) {  // a courier: a small bird, wings beating
+            const auto it = net.roster.find(p.id);
+            const Rgba tc = team_colour(it != net.roster.end() ? it->second.team : 2);
+            const WorldPt t = world_pt(float(p.x), float(p.y), 110 + bob);
+            fill_ellipse(r_, g.x, g.y, 14 * g.s, 14 * g.s * g.flat, {0, 0, 0, 80}, 12);
+            if (!t.ok) continue;
+            const float w = 22 * t.s, flap = 10 * t.s * float(std::sin(now_s * 12 + p.id));
+            fill_ellipse(r_, t.x, t.y, 10 * t.s, 7 * t.s, {235, 220, 190, 255}, 14);
+            line(r_, t.x - 4 * t.s, t.y, t.x - w, t.y - flap, tc), line(r_, t.x + 4 * t.s, t.y, t.x + w, t.y - flap, tc);
+            line(r_, t.x - 4 * t.s, t.y + 1, t.x - w, t.y - flap + 2, tc), line(r_, t.x + 4 * t.s, t.y + 1, t.x + w, t.y - flap + 2, tc);
+            fill_rect(r_, t.x - 4 * t.s, t.y + 5 * t.s, 8 * t.s, 6 * t.s, {150, 100, 50, 255});  // the parcel it carries
+            if (view_.zoom > 0.5f && it != net.roster.end()) {
+                const std::string n = trf("{}'s courier", it->second.name);
+                text(r_, t.x - text_w(n) / 2, t.y - 22 * t.s - 10, n, {230, 230, 230, 220});
+            }
+        }
+    }
+}
+
+const net::NetPickup* GameView::pickup_at(const NetClient& net, float wx, float wy) const {
+    const net::NetPickup* best = nullptr;
+    float bd = 90.f;  // units around the click
+    for (const net::NetPickup& p : net.cur.pickups)
+        if (const float d = std::hypot(float(p.x) - wx, float(p.y) - wy); p.kind <= 2 && d < bd) bd = d, best = &p;
+    return best;
+}
+
 // [U-407] travel companions: a simple drawn animal per kind (placeholder until the models are made); the rider
 // stands on its back while it carries them home
 void GameView::draw_companions(NetClient& net, double now_s) {
@@ -1679,6 +1752,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_skill_objects(net, now_s);  // [U-614]
     draw_ghosts(net);
     draw_companions(net, now_s);  // [U-407] under the riders
+    draw_pickups(net, now_s);     // [U-657]
     if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
     if (!ground_pass_) draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
     draw_wall_damage(net);  // [U-288][U-341] falling pieces fly over everything

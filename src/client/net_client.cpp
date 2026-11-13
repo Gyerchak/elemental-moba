@@ -549,6 +549,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             const std::uint16_t nr = r.get<std::uint16_t>();
             std::vector<NetReward> new_rewards;
             for (int i = 0; i < nr && !r.bad(); ++i) new_rewards.push_back(r.get<NetReward>());
+            s.pickups.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 400));  // [U-657]
+            for (auto& p : s.pickups) p = r.get<NetPickup>();
             if (r.bad() || r.get<std::uint32_t>() != kSnapshotEnd || r.bad()) {  // [U-487] out of step: drop it, keep the last good one
                 ++bad_snapshots;
                 return;
@@ -558,6 +560,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (const NetReward& rw : new_rewards) rewards.push_back({rw, now_s});
             // [U-487] never trust indices: an item number outside the list is "no item"
             for (auto& it : s.me.items)
+                if (it >= std::int16_t(kItems.size())) it = -1;
+            for (auto& it : s.me.stash)  // [U-657]
                 if (it >= std::int16_t(kItems.size())) it = -1;
             for (auto& sc : s.scores)  // (the scoreboard and the tooltips name these items too)
                 for (auto& it : sc.items)

@@ -67,7 +67,9 @@ private:
     void draw_segment(const net::NetWallSeg& s);
     void terrain_until(NetClient& net, float screen_y);
     // [U-617] the shop building of a team; pt(dx, h) = the screen point at a sideways offset (world units) and a height; k = pixels per unit
-    void draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k);
+    void draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k, std::string_view label = "SHOP");  // ([U-657] a secret shop too)
+    void draw_pickups(NetClient& net, double now_s);  // [U-657] items / runes on the ground, couriers
+    [[nodiscard]] const net::NetPickup* pickup_at(const NetClient& net, float wx, float wy) const;  // [U-657] an item / rune near the point
     [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
     void draw_terrain_row(NetClient& net, int y);
     // [U-634] a bush = a tuft of long grass over its cell; at(dx, dy, h) = the screen point of the cell centre + (dx, dy) at height h,

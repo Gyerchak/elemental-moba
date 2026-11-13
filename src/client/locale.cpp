@@ -75,6 +75,7 @@ const std::string& tr_feed(std::string_view line) {
         "{} disconnected (bot takes over)", "{} cheats death (Spirit Flask)", "{} enters the Avatar State!", "{} redirected the lightning!",
         "{} denied a minion", "{} sends the {} back", "{} reconnected", "{} calls the {}", "{} died",
         "{} steals {} from {}", "{} takes the {}'s extra life", "{} uses the extra life", "{}: multicast x{}",  // [U-614] dota
+        "{} takes the {} rune", "{} bottles the {} rune", "{} uses up the {}", "{} drops the {}", "A tier {} neutral item drops for {}",  // [U-657]
     };
     static std::unordered_map<std::string, std::string> cache;
     static std::string cached_for;

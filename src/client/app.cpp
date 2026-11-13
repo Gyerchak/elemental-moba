@@ -77,7 +77,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     gfx::init_text(ren_);  // [U-250] font text
     SDL_StopTextInput(win_);  // only on while typing: with an IME (Wayland) letters would never reach the game
     res_.init(ren_, set_.resource_pack);
-    set_item_icon_source([this](int i) { return res_.item_icon(kItems[std::size_t(i)].name); });  // [U-257]
+    set_item_icon_source([this](int i) { const ItemDef& d = kItems[std::size_t(i)]; return res_.item_icon(d.icon.empty() ? d.name : d.icon); });  // [U-257] ([U-656] or the picture of its other version)
     gfx::set_icon_source([this](const std::string& rel) { return res_.file(rel); });  // [U-626] stat icons in text
     audio_.init();
     audio_.set_volumes(set_);

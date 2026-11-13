@@ -65,6 +65,9 @@ constexpr ActionInfo kInfo[kActions] = {
     {"watch_panels", "Watching: panels on / off", SDL_SCANCODE_H},
     {"cast_queue", "Skill queueing on / off", SDL_SCANCODE_COMMA},                                  // [U-580]
     {"cast_range_mode", "Out of range: cast at the farthest point / walk into range", SDL_SCANCODE_PERIOD},  // [U-581]
+    {"courier_deliver", "Courier: bring my items", SDL_SCANCODE_M},  // [U-657]
+    {"courier_home", "Courier: go home", SDL_SCANCODE_SEMICOLON},
+    {"courier_burst", "Courier: burst of speed", SDL_SCANCODE_APOSTROPHE},
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {

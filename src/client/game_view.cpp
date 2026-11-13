@@ -828,7 +828,13 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         return;
     }
     if (a >= Action::Item1 && a <= Action::Item9) {  // keys 1…9 = slots 0…8 (the boots slot has no key) [U-322]
-        net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(int(a) - int(Action::Item1)), .x = std::int32_t(wx), .y = std::int32_t(wy)});
+        const std::uint8_t slot = std::uint8_t(int(a) - int(Action::Item1));
+        if (SDL_GetModState() & SDL_KMOD_ALT) {  // [U-657] Alt + item key: drop it at the cursor (Dota-like)
+            net.send_cmd({.kind = CmdKind::DropItem, .slot = slot, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+            return;
+        }
+        const DrawUnit* t = unit_at(wx, wy, true, false);  // [U-657] a unit under the cursor: the target of a targeted item
+        net.send_cmd({.kind = CmdKind::UseItem, .slot = slot, .target = t ? t->u.id : 0u, .x = std::int32_t(wx), .y = std::int32_t(wy)});
         return;
     }
     switch (a) {
@@ -853,6 +859,9 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::Recall: net.send_cmd({.kind = CmdKind::Recall}); break;  // [U-491] calls the companion; again = cancels
         case Action::Portal: net.send_cmd({.kind = CmdKind::Portal}); break;            // [X-54]
         case Action::Shop: show_shop_ = !show_shop_; break;
+        case Action::CourierDeliver: net.send_cmd({.kind = CmdKind::Courier, .slot = 0}); break;  // [U-657]
+        case Action::CourierHome: net.send_cmd({.kind = CmdKind::Courier, .slot = 1}); break;
+        case Action::CourierBurst: net.send_cmd({.kind = CmdKind::Courier, .slot = 2}); break;
         case Action::Score: show_score_ = true; break;
         case Action::CamLock:
             cam_lock_ = !cam_lock_;
@@ -1248,6 +1257,10 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         } else if (!attack_move_) {  // [U-161] left click = select → info panel
             const DrawUnit* t = unit_at(wx, wy, false);
             selected_ = t ? t->u.id : 0;
+        } else if (const DrawUnit* own = attack_move_ && allows(Mech::Denies) ? unit_at(wx, wy, false) : nullptr;
+                   own && own->u.team == net.my_team && own->u.id != net.my_unit && own->u.kind != std::uint8_t(UnitKind::Champion)) {
+            net.send_cmd({.kind = CmdKind::Attack, .target = own->u.id});  // [U-657] A + click on an own unit: attack it (a deny, Dota-like)
+            attack_move_ = 0;
         } else if (attack_move_) {
             net.send_cmd({.kind = CmdKind::AttackMove, .slot = std::uint8_t((attack_move_ == 2 ? 1 : 0) | (set_.attack_move_cursor ? 2 : 0)), .x = std::int32_t(wx), .y = std::int32_t(wy)});
             attack_move_ = 0;
@@ -1260,6 +1273,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             pending_ = -1;
             attack_move_ = 0;
         // [U-609] only enemies count for the attack click: my own minions standing in front of theirs used to win the pick → a Move into the bodies
+        } else if (const net::NetPickup* pk = pickup_at(net, wx, wy)) {  // [U-657] an item / a rune on the ground: walk there and take it
+            net.send_cmd({.kind = CmdKind::PickUp, .target = pk->id});
         } else if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
             net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
         } else if (const auto mine = net.roster.find(net.my_unit);  // [U-393] a wall under the cursor + autos that hit walls
