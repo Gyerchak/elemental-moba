@@ -502,8 +502,8 @@ void App::champ_select() {
         py += 30;
         const Loadout& lo = pick_loadout_;
         const std::string summary = std::format("{}: {}  ·  {}: {}", tr("Keystone"),
-                                                lo.keystone >= 0 ? std::string(keystones()[std::size_t(lo.keystone)].name) : tr("none"), tr("Tree"),
-                                                lo.tree >= 0 ? std::string(spec_trees()[std::size_t(lo.tree)].name) : tr("none"));
+                                                lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none"), tr("Tree"),
+                                                lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none"));  // ([U-636] in the language)
         if (button(ren_, ui_, px0, py, 150, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
         text(ren_, px0 + 160, py + 6, fit_text(summary, pw - 160), {200, 200, 215});
         py += 30;

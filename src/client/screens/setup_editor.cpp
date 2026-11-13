@@ -417,8 +417,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         };
         row(std::format("{}: {}/{} + {}/{} {}", tr("Classic runes"), marks, kClassicSections * kClassicSlots, quints, kQuintSlots, tr("quints")));
         row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));
-        row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? std::string(spec_trees()[std::size_t(lo.tree)].name) : std::string(tr("none"))));
-        row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? std::string(keystones()[std::size_t(lo.keystone)].name) : std::string(tr("none"))), {255, 230, 150});
+        row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none")));  // ([U-636] in the language)
+        row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none")), {255, 230, 150});
         int total = 0;
         for (const BuildStep& st : s.build) total += kItems[std::size_t(st.item)].cost;
         row(std::format("{}: {} {} · {} g", tr("Build"), s.build.size(), tr("steps"), total));
