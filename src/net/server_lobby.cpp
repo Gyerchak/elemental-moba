@@ -389,6 +389,12 @@ void Server::on_chat(Player& p, Reader& r) {
 void Server::on_skin(Player& p, Reader& r) {
     const std::uint32_t n = r.get<std::uint32_t>();
     constexpr std::uint32_t kMaxSkin = 512 * 1024;
+    if (!r.bad() && n == 0 && !world_) {  // [U-636] none (the base look): the last one must not show on another champion
+        p.skin.clear();
+        p.slot.has_skin = false;
+        send_lobby();
+        return;
+    }
     if (r.bad() || n < 2 || n > kMaxSkin) return;
     std::vector<std::uint8_t> bytes(n);
     for (auto& b : bytes) b = r.get<std::uint8_t>();

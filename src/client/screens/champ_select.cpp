@@ -63,6 +63,12 @@ void App::use_setup(int setup) {
     pick_loadout_ = match_setup_.loadout;
 }
 
+// [U-200] Minecraft-like: my skin goes to the server. [U-636] Also none (the base look): the last one sent stayed on the server and
+// showed on the next champion I locked in
+void App::send_skin() {
+    if (pick_champ_ >= 0) net_.send_skin(res_.skin_upload(pick_champ_, set_.prefs(champions()[std::size_t(pick_champ_)].name).skin));
+}
+
 // a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
 void App::pick_champion(int champ) {
     pick_champ_ = champ;
@@ -364,7 +370,7 @@ void App::champ_select() {
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
-            if (over_grid && !banning && !in_overlay && !accept_open) hovered = i;  // [U-647]
+            if (over_grid && !banning && !ready_ && !in_overlay && !accept_open) hovered = i;  // [U-647] (locked in: my champion stays)
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
                 set_.save();
@@ -373,6 +379,7 @@ void App::champ_select() {
             if (ui_.clicked && !taken && !banned) {
                 ui_.clicked = false;
                 if (banning) ban_pick_ = i;
+                else if (ready_ && i != pick_champ_) status_ = tr("Locked in: press Ready! again to change the champion");  // [U-636]
                 else pick_champion(i);
             }
         }
@@ -492,11 +499,13 @@ void App::champ_select() {
         text(ren_, px0, py + 4, tr("Skin:"), {255, 220, 140});
         ChampPrefs& pr = set_.prefs(c.name);
         float kx = px0 + 50;
+        const std::string skin_was = pr.skin;
         if (button(ren_, ui_, wrap(kx, px0 + 50, 90), py, 90, 22, tr("Base"), pr.skin.empty())) pr.skin.clear(), set_.save();
         for (const std::string& sk : res_.skins_of(pick_champ_)) {
             const float at = wrap(kx, px0 + 50, 120);
             if (button(ren_, ui_, at, py, 120, 22, fit_text(sk, 116), pr.skin == sk)) pr.skin = sk, set_.save();
         }
+        if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
@@ -600,8 +609,7 @@ void App::champ_select() {
         ready_ = !ready_;
         if (ready_) stage_anim_ = "attack", stage_anim_at_ = now_s_;  // [U-647] locked in: my champion shows off
         if (ready_ && pick_champ_ >= 0) {
-            const auto skin = res_.skin_upload(pick_champ_, set_.prefs(roster[std::size_t(pick_champ_)].name).skin);
-            if (!skin.empty()) net_.send_skin(skin);  // [U-200] Minecraft-like: my skin goes to the server
+            send_skin();
             const auto mine = load_own_emotes();       // [U-414] my own emotes (separate from the skin)
             for (std::size_t i = 0; i < mine.size(); ++i) net_.send_own_emote(std::uint8_t(i), mine[i].png, mine[i].wav);
         }
@@ -717,6 +725,7 @@ void App::pick_cycle_test() {
         if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) show_loadout_ = true, setup_tab_ = std::clamp(std::atoi(tab), 0, 4);
         pick_sends_ = 0, net_.lobby_msgs = 0;
         pick_doing_ = "start";
+        if (n == 0) pick_cycle_end_ = now_s_;  // (no picks: only the click / the picture)
         return;
     }
     pick_frames_.push_back({frame_parts_ms_[0], frame_parts_ms_[1], frame_parts_ms_[2], pick_doing_});  // (the frame before this one)

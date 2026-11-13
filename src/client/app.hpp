@@ -96,6 +96,7 @@ private:
     void send_pick();
     void pick_champion(int champ);
     void use_setup(int setup);  // [U-636]
+    void send_skin();
     // [U-636] (a test, EM_PICK_CYCLE): quick pick changes in champion select, the time of every frame
     void pick_cycle_test();
     struct PickFrame {
