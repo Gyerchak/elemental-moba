@@ -83,9 +83,10 @@ struct Cmd {
 };
 // [U-580][U-581] Cmd::item of a Cast: the player's casting switches (−1 or 0 = the defaults: queue on, aim clamped to range)
 inline constexpr std::int16_t kCastNoQueue = 1;  // a skill pressed during a cast is refused instead of queued
-inline constexpr std::int16_t kCastWalkIn = 2;   // a point skill aimed out of range walks into range first
+inline constexpr std::int16_t kCastWalkIn = 2;   // a skill aimed out of range walks into range first ([U-654] every kind; on UseItem too)
+inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed this near me
 
-enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall };
+enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem };  // [U-654] UseItem: walking into an item's range
 struct Order {
     OrderKind kind = OrderKind::None;
     std::uint32_t target = 0;
@@ -350,6 +351,7 @@ struct Unit {
     std::array<std::int64_t, kItemSlots> item_impact{};  // [U-209] what each item's effect did this game
     std::array<std::int64_t, 4> stat_cut{}, cut_acc{};   // [U-612] HP my healing cut / regen cut / shield breaking (now / debuff) took away (+ hundredths not yet counted)
     std::vector<TakenHit> taken;   // [U-262] champions: hits taken in the last 30 s
+    std::vector<TakenHit> dealt;   // [U-655] champions: my hits on enemies (not minions) in the last 30 s; src = the unit hit
     std::int64_t burn_acc = 0;     // [U-254] burn damage gathered since the last burn hit (hundredths)
     std::uint32_t burn_src = 0;
     std::int64_t burn_flush_ms = 0;
@@ -640,6 +642,7 @@ struct DeathRecap {
     std::uint32_t victim = 0, killer = 0;
     std::int64_t ms = 0;
     std::vector<TakenHit> hits;  // the fight that killed (gap < 10 s, at most 30 s)
+    std::vector<TakenHit> dealt;  // [U-655] what the victim dealt in that time (at least the last 10 s); src = the unit it hit
 };
 // [U-263] announcements (the client turns them into text + announcer voice)
 enum class AnnounceKind : std::uint8_t {
@@ -1025,6 +1028,10 @@ public:
     Unit make_monster(std::string_view name, std::int32_t x_sub, std::int32_t y_sub);  // [U-308]
     // [U-302] index of a monster's name in kMobNameList (0 = not a named monster)
     [[nodiscard]] static std::uint8_t mob_name_id(const Unit& u);
+    // [U-302][U-655] what a unit was, for the recap and the kill feed: minion type / champion / monster name id (with its UnitKind)
+    [[nodiscard]] static std::uint8_t unit_extra(const Unit& u) {
+        return std::uint8_t(u.kind == UnitKind::Minion ? int(u.mtype) : u.kind == UnitKind::Champion ? u.champ : mob_name_id(u));
+    }
     // [U-264] the element a skill really has now (a non-bender in a magic stance turns physical into magic)
     [[nodiscard]] SubElement skill_sub(const Unit& u, const SkillDef& d) const {
         if (u.magic_until > now_ms && d.sub == SubElement::Physical && d.kind != SkillKind::MagicStance) return SubElement(u.magic_sub);
@@ -1187,6 +1194,13 @@ public:
     void attack_on_the_move(Unit& u);
     void start_cast(Unit& u, const Order& o);
     void finish_cast(Unit& u);
+    // [U-581][U-654] casting out of range (casting.cpp): how far from me the aimed point of the cast `o` may lie (the cast it
+    // will be: a multicast's stage, a combination on its key; 0 = it aims at no point) …
+    [[nodiscard]] std::int64_t aim_range(Unit& u, const Order& o);
+    bool walk_into_range(Unit& u, std::int16_t bits, const Order& o);  // … the player's kCastWalkIn bit: true = walking there first
+    // the cast starts now ([U-456] a free cast inside a running one keeps that one); false = another cast runs: it waits
+    bool cast_order(Unit& u, const Order& o);
+    [[nodiscard]] std::int32_t item_range(const Unit& u, int slot) const;  // [U-654] (economy.cpp) how near the item's active acts (0 = anywhere / on me)
     // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
     void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
     void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …

@@ -95,7 +95,10 @@ struct Settings {
     bool quick_cast_all = false;           // [U-163] LoL "quick cast all"
     std::array<bool, kSkillSlots> quick_cast{};  // [U-163] per ability slot P…G
     bool cast_queue = true;                // [U-580] a skill pressed during a cast goes right after it (League)
-    bool cast_walk_in = false;             // [U-581] a point skill aimed out of range: false = cast at the farthest point that way, true = walk into range first
+    bool cast_walk_in = false;             // [U-581] a skill aimed out of range: false = cast at the farthest point that way, true = walk into range first
+    // [U-654] the same per key (P…G) and for the item keys: 0 = as the switch above, 1 = always at the farthest point, 2 = always walk into range
+    std::array<int, kSkillSlots> cast_range{};
+    int cast_range_items = 0;
     bool auto_level = false;               // [U-324] spend skill points by my setup's levelling order
     bool auto_attack = true;               // [U-158] idle champion hits enemies in range
     bool pick_by_picture = true;           // [U-616] autoattacks / targeted skills: a click on the unit's picture picks it too (not only its hitbox)
@@ -205,6 +208,10 @@ struct Settings {
     void save(const std::string& path = "settings.cfg") const;
     bool hold_saves = false;  // [U-508] a test run (--autotest / --quality / --effects) never writes the player's settings
     [[nodiscard]] bool quick(int slot) const { return quick_cast_all || (slot >= 0 && slot < kSkillSlots && quick_cast[std::size_t(slot)]); }
+    [[nodiscard]] bool walk_in(int slot) const {  // [U-654] does this key walk into range first? (slot −1 = the item keys)
+        const int m = slot < 0 ? cast_range_items : slot < kSkillSlots ? cast_range[std::size_t(slot)] : 0;
+        return m == 2 || (m == 0 && cast_walk_in);
+    }
     ChampPrefs& prefs(std::string_view champ);  // creates the entry if missing
     [[nodiscard]] bool tilted() const { return !dev_mode; }
 };

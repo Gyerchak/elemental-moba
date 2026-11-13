@@ -128,6 +128,69 @@ void World::start_cast(Unit& u, const Order& o) {
     if (u.cast_end_ms <= now_ms) finish_cast(u);
 }
 
+// [U-654] every skill that acts at or towards the aimed point has a range for it: projectiles, waves, cones, dashes, blinks,
+// tornadoes, lights, blasts, fields, heals, walls, pillars, moved water, lifted stones, ally shields. None: self skills,
+// skills aimed where I face, targeted ones (they follow their target [U-628]), held charge-ups (the aim follows the cursor),
+// skills that start from a chosen source / my ball / my walked path, the push of a raised stone, recasts that act elsewhere.
+std::int64_t World::aim_range(Unit& u, const Order& o) {
+    const ComboOnKey on_key(u, o.slot, combo_def(u, o.combo));  // [U-579]
+    const Slot s = Slot(std::min<int>(o.slot, int(Slot::Count) - 1));
+    const SkillDef* d = u.skill[std::size_t(s)];
+    if (!d || d->targeted || d->aim == Aim::Facing || d->charge_up_ms > 0 || (d->ball & 2) || d->path_use || u.vanish_until > now_ms ||
+        lol_recast_ready(u, *d))
+        return 0;
+    const AbilityRt& a = u.ab[std::size_t(s)];
+    // the cast it will be: a multicast's next stage (as can_cast_now / finish_cast count it)
+    const bool recast = d->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d->casts && now_ms <= a.mc.window_end_ms;
+    const SkillDef::CastStage* st = d->casts > 1 ? &d->stages[recast ? std::min<std::size_t>(a.mc.casts_used, d->stages.size() - 1) : 0] : nullptr;
+    if (st && st->kind == SkillKind::None) st = nullptr;
+    switch (st ? st->kind : d->kind) {
+        case SkillKind::Bolt: case SkillKind::Wave: case SkillKind::Cone:
+            if (o.sx >= 0) return 0;  // thrown from the chosen source (water, a rock): the range counts from there
+            break;
+        case SkillKind::Dash: case SkillKind::Blink: case SkillKind::Tornado: case SkillKind::Lantern: case SkillKind::Burst: case SkillKind::Field:
+        case SkillKind::Heal: case SkillKind::Wall: case SkillKind::Pillar: case SkillKind::MoveWater: break;
+        case SkillKind::Boulder:
+            if (d->lift_beside || (d->casts > 1 && std::ranges::any_of(fx, [&](const Effect& f) { return f.id == a.boulder && !f.dead; }))) return 0;
+            break;
+        case SkillKind::Shield:
+            if (!d->ally) return 0;
+            break;
+        default: return 0;
+    }
+    const std::int64_t range = resolved(u, s).range;
+    return st && st->range ? st->range * range / std::max(1, d->range) : range;  // (as cast_skill: keeps the scaling of items / sky)
+}
+
+// [U-581][U-654] the player's switch "walk into range first" (bits = Cmd::item): a cast aimed out of its range walks there
+// first; step_units casts it once the point is in range (or the path ends)
+bool World::walk_into_range(Unit& u, std::int16_t bits, const Order& o) {
+    if (bits <= 0 || !(bits & kCastWalkIn)) return false;
+    const std::int64_t range = aim_range(u, o);
+    if (range <= 0 || dist2(u.ux(), u.uy(), o.x, o.y) <= range * range) return false;
+    u.order = o;
+    u.order.target = 0;  // (a point cast: step_units tells it from a followed target this way)
+    path_to(u, o.x, o.y);
+    return true;
+}
+
+bool World::cast_order(Unit& u, const Order& o) {
+    if (!u.casting) {
+        start_cast(u, o);
+        return true;
+    }
+    const SkillDef* d = o.combo ? combo_def(u, o.combo) : u.skill[std::min<std::size_t>(o.slot, u.skill.size() - 1)];
+    if (!d || !d->free_cast) return false;
+    // [U-456] a skill that may be cast DURING another cast (e.g. a dash inside a swing): the other cast goes on
+    const Order keep = u.cast;
+    const std::int64_t keep_end = u.cast_end_ms, keep_windup = u.windup_end_ms;
+    const std::uint8_t keep_stage = u.cast_stage;
+    start_cast(u, o);
+    if (u.casting) finish_cast(u);  // (free casts are instant)
+    u.cast = keep, u.cast_end_ms = keep_end, u.windup_end_ms = keep_windup, u.cast_stage = keep_stage, u.casting = true;
+    return true;
+}
+
 void World::finish_cast(Unit& u) {
     u.casting = false;
     const ComboOnKey on_key(u, u.cast.slot, combo_def(u, u.cast.combo));  // [U-579]

@@ -617,6 +617,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             v.killer = r.get<std::uint32_t>();
             v.hits.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 200));
             for (auto& h : v.hits) h = r.get<NetRecapHit>();
+            if (!r.done()) {  // [U-655] (an older server sends no second list)
+                v.dealt.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 200));
+                for (auto& h : v.dealt) h = r.get<NetRecapHit>();
+            }
             v.born = now_s;
             if (!r.bad()) recap = std::move(v);
             break;

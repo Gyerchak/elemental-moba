@@ -454,7 +454,7 @@ void GameView::run_test_casts(NetClient& net, double now_s) {  // [U-639] see te
 
 void GameView::cast_at_cursor(NetClient& net, int slot) {
     const float wx = view_.wx(ui_ ? ui_->mx : 0), wy = view_.wy(ui_ ? ui_->my : 0);
-    Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
+    Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(slot), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
     src_x_ = src_y_ = -1;
     const SkillDef* d = skill_of(net, slot);
     if (d && d->targeted) {
@@ -520,7 +520,7 @@ void GameView::update_controls(NetClient& net, double now_s) {
             for (std::size_t i = 0; i < draw_path_.size(); ++i)
                 net.send_cmd({.kind = CmdKind::DrawPoint, .slot = std::uint8_t(drawing_slot_), .item = std::int16_t(i == 0 ? 1 : 0),
                               .x = std::int32_t(draw_path_[i].first), .y = std::int32_t(draw_path_[i].second)});
-            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(drawing_slot_), .item = cast_flags(), .x = std::int32_t(draw_path_.back().first),
+            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(drawing_slot_), .item = cast_flags(drawing_slot_), .x = std::int32_t(draw_path_.back().first),
                           .y = std::int32_t(draw_path_.back().second)});
             drawing_slot_ = -1;
             draw_path_.clear();
@@ -774,6 +774,9 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
             const Action a = Action(i);
             if (a == Action::Stance && !ctrl) continue;       // [U-231] Ctrl+Space = stance
             if (a == Action::CenterSelf && ctrl) continue;   //          Space = camera on me
+            // [U-654] the practice-tool and watching keys are handled above: here they only hid the playing keys that share
+            // a key with them (, and . = replay ±10 s took skill queueing and the out-of-range switch: they never worked)
+            if (a >= Action::PracticeNoCooldowns && a <= Action::WatchPanels) continue;
             if (alt && a <= Action::G) {                      // [U-243] Alt + skill = self-cast
                 self_cast(net, int(a) + 1);
                 return;
@@ -841,7 +844,7 @@ void GameView::self_cast(NetClient& net, int slot) {
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) me = &d;
     if (!me) return;
-    net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
+    net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(slot), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
 }
 
 bool GameView::champs_only() const {  // [U-162] X held (or switched on)
@@ -870,7 +873,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         return;
     }
     if (a >= Action::Item1 && a <= Action::Item9) {  // keys 1…9 = slots 0…8 (the boots slot has no key) [U-322]
-        net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(int(a) - int(Action::Item1)), .x = std::int32_t(wx), .y = std::int32_t(wy)});
+        net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(int(a) - int(Action::Item1)), .item = cast_flags(-1), .x = std::int32_t(wx), .y = std::int32_t(wy)});  // [U-654]
         return;
     }
     switch (a) {
@@ -884,11 +887,15 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             set_.save();
             hint(set_.cast_queue ? tr("skill queueing: ON") : tr("skill queueing: OFF"));
             return;
-        case Action::CastRangeMode:  // [U-581]
+        case Action::CastRangeMode: {  // [U-581]
             set_.cast_walk_in = !set_.cast_walk_in;
             set_.save();
-            hint(set_.cast_walk_in ? tr("out of range: walk into range first") : tr("out of range: cast at the farthest point"));
+            // [U-654] keys with their own setting (Options, Quick cast) keep it
+            const int own = int(std::ranges::count_if(set_.cast_range, [](int m) { return m != 0; })) + (set_.cast_range_items != 0);
+            hint((set_.cast_walk_in ? tr("out of range: walk into range first") : tr("out of range: cast at the farthest point")) +
+                 (own ? " " + trf("({} keys keep their own setting: Options, Quick cast)", own) : std::string()));
             return;
+        }
         case Action::Stop: net.send_cmd({.kind = CmdKind::Stop}); pending_ = -1; break;  // [U-265] the cast goes on
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
         case Action::Stance: net.send_cmd({.kind = CmdKind::Stance}); break;            // [U-72]

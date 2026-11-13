@@ -197,6 +197,12 @@ void World::undo_shop(Unit& u) {
     recompute_stats(u);
 }
 
+std::int32_t World::item_range(const Unit& u, int slot) const {
+    if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return 0;
+    const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
+    return (a == ItemActive::Ward || a == ItemActive::SentryWard) && allows(Mech::Wards) ? kWardRange : 0;
+}
+
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y) {
     if (slot < 0 || slot >= kItemSlots || slot == kBootsSlot) return;  // [U-322] boots never have an active
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
@@ -235,11 +241,11 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             dota_spell_immunity(u, 10'000, 1'000, 5'000);
             break;
         case ItemActive::Ward:
-        case ItemActive::SentryWard: {  // placed within 600 of me
+        case ItemActive::SentryWard: {  // placed within kWardRange of me
             if (!allows(Mech::Wards)) return;
             const std::int64_t dd = isqrt(dist2(target_x, target_y, u.ux(), u.uy()));
-            const std::int32_t wx = dd > 600 ? u.ux() + std::int32_t((target_x - u.ux()) * 600 / dd) : target_x;
-            const std::int32_t wy = dd > 600 ? u.uy() + std::int32_t((target_y - u.uy()) * 600 / dd) : target_y;
+            const std::int32_t wx = dd > kWardRange ? u.ux() + std::int32_t((target_x - u.ux()) * kWardRange / dd) : target_x;
+            const std::int32_t wy = dd > kWardRange ? u.uy() + std::int32_t((target_y - u.uy()) * kWardRange / dd) : target_y;
             if (d.active == ItemActive::Ward) place_ward(u, wx, wy, 1'400, 0, 360'000);
             else place_ward(u, wx, wy, 600, 900, 420'000);
             break;

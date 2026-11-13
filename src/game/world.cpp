@@ -922,7 +922,8 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     refuse(u, std::format("{}: {}", k.skill.name, u.casting ? std::string("already casting") : why));
                     break;
                 }
-                start_cast(u, {OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy, combo});
+                const Order o{OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy, combo};
+                if (!walk_into_range(u, c.item, o)) start_cast(u, o);  // [U-654] aimed out of its range: walk there first (the switch)
                 break;
             }
             // [U-580] pressed during a cast: it waits and goes right after it (a later press replaces it)
@@ -952,30 +953,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
                 u.order = {OrderKind::Cast, t->id, t->ux(), t->uy(), std::uint8_t(s)};  // (t->id: a sensed enemy came with target 0)
                 break;
             }
-            // [U-581] the player's switch "walk into range first": a skill that lands at the aimed point, aimed too far
-            if (c.item > 0 && (c.item & kCastWalkIn) && !u.casting && lands_at_point(*d)) {
-                const std::int64_t range = resolved(u, s).range;
-                if (range > 0 && dist2(u.ux(), u.uy(), c.x, c.y) > range * range) {
-                    u.order = {OrderKind::Cast, 0, c.x, c.y, std::uint8_t(s), c.sx, c.sy};
-                    path_to(u, c.x, c.y);
-                    break;
-                }
-            }
-            if (u.casting) {
-                if (!d->free_cast) {
-                    refuse(u, "already casting");
-                    break;
-                }
-                // [U-456] a skill that may be cast DURING another cast (e.g. a dash inside a swing): the other cast goes on
-                const Order keep = u.cast;
-                const std::int64_t keep_end = u.cast_end_ms, keep_windup = u.windup_end_ms;
-                const std::uint8_t keep_stage = u.cast_stage;
-                start_cast(u, {OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy});
-                if (u.casting) finish_cast(u);  // (free casts are instant)
-                u.cast = keep, u.cast_end_ms = keep_end, u.windup_end_ms = keep_windup, u.cast_stage = keep_stage, u.casting = true;
+            if (u.casting && !d->free_cast) {
+                refuse(u, "already casting");
                 break;
             }
-            start_cast(u, {OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy});
+            // [U-581][U-654] the player's switch "walk into range first": every skill aimed at a point out of its range (any
+            // kind, its multicast stage, a free cast during another cast: it walks, then goes inside that cast)
+            const Order o{OrderKind::Cast, c.target, c.x, c.y, std::uint8_t(s), c.sx, c.sy};
+            if (!walk_into_range(u, c.item, o)) cast_order(u, o);
             break;
         }
         case CmdKind::Stop:  // [U-265] S stops moving / attacking; the cast or channel goes on
@@ -1015,7 +1000,15 @@ void World::command(std::uint32_t id, const Cmd& c) {
                 refuse(u, "this champion has no stance");
             }
             break;
-        case CmdKind::UseItem: use_item(u, c.slot, c.x, c.y); break;
+        case CmdKind::UseItem:  // [U-654] an active with a range (wards) aimed out of it: with the walk-in bit, walk there first
+            if (const std::int64_t range = item_range(u, c.slot);
+                c.item > 0 && (c.item & kCastWalkIn) && range > 0 && dist2(u.ux(), u.uy(), c.x, c.y) > range * range) {
+                u.order = {OrderKind::UseItem, 0, c.x, c.y, c.slot};
+                path_to(u, c.x, c.y);
+            } else {
+                use_item(u, c.slot, c.x, c.y);
+            }
+            break;
         case CmdKind::Portal: {  // [X-54][U-350] channel 8 s (= recall) at a pole portal → the other one
             if (cur_map().portal.first < 0) {  // [U-420]
                 refuse(u, "this map has no spirit portals");

@@ -17,7 +17,7 @@ void reset_options_page(Settings& s, int page) {
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
         case 4: s.default_keys(); break;
-        case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; break;
+        case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; s.cast_range = d.cast_range; s.cast_range_items = d.cast_range_items; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_animations = d.fx_animations; s.fx_blend = d.fx_blend; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
         case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_gestures = d.hands_gestures; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; break;
@@ -240,11 +240,28 @@ void App::options(bool in_game) {
         case 5: {  // quick cast [U-163]
             toggle(tr("Quick cast ALL abilities"), set_.quick_cast_all);
             static const char* names[] = {"P", "Q", "W", "E", "R", "T", "Y (ultimate)", "G (special)", "H (special)"};  // [U-289][U-291]
-            for (int i = 1; i < kSkillSlots; ++i) toggle(std::format("{} {}", tr("Quick cast"), names[i]), set_.quick_cast[std::size_t(i)]);
+            // [U-654] beside each key's quick cast: what it does aimed out of range (a click = the next of the three)
+            constexpr const char* kRange[] = {"as the switch", "farthest point", "walk into range"};
+            const auto range_button = [&](float bx, float bw, const std::string& label, int& m) {
+                if (button(ren_, ui_, bx, y, bw, 26, fit_text(std::format("{}: {}", label, tr(kRange[std::clamp(m, 0, 2)])), bw - 10), m != 0))
+                    m = (m + 1) % 3, changed = true;
+            };
+            for (int i = 1; i < kSkillSlots; ++i) {
+                bool& q = set_.quick_cast[std::size_t(i)];
+                if (button(ren_, ui_, x, y, 300, 26, std::format("{} {}: {}", tr("Quick cast"), names[i], q ? tr("ON") : tr("OFF")), q)) q = !q, changed = true;
+                range_button(x + 306, 334, std::format("{} {}", tr("Out of range"), names[i]), set_.cast_range[std::size_t(i)]);
+                y += 30;
+            }
             text(ren_, x, y + 4, tr("Quick cast = the skill fires at the cursor when the key is pressed (no click)."), {170, 170, 190});
             y += 24;
             toggle(tr("Skill queueing: a skill pressed during a cast goes right after it"), set_.cast_queue);  // [U-580]
             toggle(tr("Out of range: walk into range first (off = cast at the farthest point)"), set_.cast_walk_in);  // [U-581]
+            range_button(x, 640, tr("Out of range, item keys (wards)"), set_.cast_range_items);  // [U-654]
+            y += 30;
+            for (const std::string& l : wrap_lines(tr("Out of range per key: as the switch (bottom bar, key .), always at the farthest point, or always walk into range first."), 640)) {
+                text(ren_, x, y + 4, l, {170, 170, 190});
+                y += 16;
+            }
             break;
         }
         case 6: {  // language [U-239]
