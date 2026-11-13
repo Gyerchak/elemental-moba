@@ -70,6 +70,7 @@ void World::rebuild_collision_maps() {
             relax(x, y, x + 1, y); relax(x, y, x, y + 1); relax(x, y, x + 1, y + 1); relax(x, y, x - 1, y + 1);
         }
     clearance_dirty = false;
+    clearance_tick_ = tick;  // [U-592]
 }
 
 // How many sample points of the body (at a new position) sit on something it collides with.

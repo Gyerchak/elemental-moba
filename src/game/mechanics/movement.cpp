@@ -144,7 +144,9 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     u.path_i = 0;
     const int sx = u.ux() / kCellUnits, sy = u.uy() / kCellUnits;
     int gx = std::clamp(tx / kCellUnits, 0, kGridSize - 1), gy = std::clamp(ty / kCellUnits, 0, kGridSize - 1);
-    if (clearance_dirty || clearance.empty()) rebuild_collision_maps();
+    // [U-592] at most one build a tick: skills changing the ground between the units' searches rebuilt the whole map (~7 ms)
+    // again for each search (50 ms ticks in fights); a map one tick old is fine (walking itself still tests the real ground)
+    if (clearance.empty() || (clearance_dirty && clearance_tick_ != tick)) rebuild_collision_maps();
     // [X-94] the body must fit: k = cells the body reaches past its own cell
     const int k = std::min(kMaxBodyCells, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
     // [U-287] a goal the body cannot stand on (trees, a wall, a structure) → the nearest cell where it fits.

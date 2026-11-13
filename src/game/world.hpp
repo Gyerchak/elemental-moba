@@ -977,6 +977,7 @@ public:
     void apply_elevation(int cx, int cy);    // the cell's height = its ground + every active layer
     void step_elevation();
     bool clearance_dirty = true;
+    std::uint64_t clearance_tick_ = ~0ull;  // [U-592] the tick the collision maps were last built
     void rebuild_collision_maps();
     [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
