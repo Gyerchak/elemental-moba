@@ -183,9 +183,18 @@ void App::champ_select() {
     const bool in_overlay = overlay && hover(ui_, lox - 6, loy - 30, low + 12, loh + 36);
     if (accept_open || in_overlay) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
     // ---- header
+    // [U-636] All Random: the server draws everyone's champion at the start, whatever was picked (the screen still said "choose")
+    std::uint8_t my_rules = net_.mode;
+    for (const auto& s : net_.lobby)
+        if (s.id == net_.my_id && net_.queue_mode) my_rules = s.q_rules;
+    const bool all_random = my_rules == std::uint8_t(GameMode::AllRandom);
     const std::string title = net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
-                              : banning      ? tr("BAN PHASE — choose a champion to ban") : tr("CHOOSE YOUR CHAMPION");
-    text(ren_, W / 2 - text_w(title, 2.5f) / 2, 12, title, banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, 2.5f);
+                              : banning      ? tr("BAN PHASE — choose a champion to ban")
+                              : all_random   ? tr("ALL RANDOM — champions are drawn at the start")
+                                             : tr("CHOOSE YOUR CHAMPION");
+    float tsc = 2.5f;  // [U-636] smaller when it would not fit between the team lists (it ran off a 1280 x 720 screen)
+    while (tsc > 1 && text_w(title, tsc) > W - 560) tsc -= 0.25f;
+    text(ren_, W / 2 - text_w(title, tsc) / 2, 12, fit_text(title, W - 560, tsc), banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, tsc);
     {  // [U-596] centred as a whole, never wider than the middle
         const std::string sub = fit_text(std::format("{} — {}", net_.server_name, net_.server_motd), W - 580);
         text(ren_, W / 2 - text_w(sub) / 2, 40, sub, {160, 160, 180});
