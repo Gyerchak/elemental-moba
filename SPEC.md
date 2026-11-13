@@ -872,3 +872,4 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-655] **Death recap**: also how much damage I dealt before being killed (to the killer and others); the damage taken from each player can be selected (who did how much — for the assists).
 - [U-656] **Own versions of every item** from League of Legends, Dota 2 and Smite — adjusted to the main game system, and for the other game versions (sections).
 - [U-657] **Dota section**: secret shop with its special items; courier mechanic and courier shortcuts; dropping items; attacking own minions and denying; Dota's odd item interactions; jungle special items; things to pick up from the map; odd special item uses; anything only possible in Dota goes in the Dota section code. The same for the Smite section.
+- [U-658] 2026-11-13 · **Lava bending has a downside**: lava damages the caster and allies too, in any form (thrown lava, lava pools / fields on the ground, lava left on the map …).

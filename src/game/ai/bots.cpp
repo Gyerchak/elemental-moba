@@ -397,7 +397,7 @@ void World::step_bot(Unit& u) {
     };
 
     // ---- [U-573] dodge: step out of telegraphs I can see (bursts not landed yet, natural lightning, twisting ground,
-    // skillshots flying at me)
+    // skillshots flying at me) — [U-658] my own and my allies' lava too: it burns me as well
     if (u.st.can_move() && !u.casting) {
         const std::int64_t body = body_reach(*u.body, size_pct(u));
         // the worst threat: from where (a circle's middle, or a point on the projectile's line), which way out, how far
@@ -405,7 +405,9 @@ void World::step_bot(Unit& u) {
         Dir out{};
         bool line = false;
         for (const Effect& e : fx) {
-            if (e.dead || e.team == u.team || e.kind == FxKind::Auto || e.kind == FxKind::TowerShot || e.kind == FxKind::Heal || e.kind == FxKind::Lantern) continue;
+            if (e.dead || (e.team == u.team && !lava_hurts_own(e, u)) || e.kind == FxKind::Auto || e.kind == FxKind::TowerShot || e.kind == FxKind::Heal ||
+                e.kind == FxKind::Lantern)
+                continue;
             const std::int64_t dx = std::int64_t(u.ux()) - e.ux(), dy = std::int64_t(u.uy()) - e.uy();
             if (std::abs(dx) > 1'500 || std::abs(dy) > 1'500) continue;
             if ((e.kind == FxKind::Burst && now_ms < e.arm_ms) || (e.kind == FxKind::Field && e.def && (e.def->twist || e.damage > 0 || e.cc != StatusKind::Count))) {
@@ -428,6 +430,25 @@ void World::step_bot(Unit& u) {
                 ox = u.ux() - std::int64_t(out.x) * std::abs(side) / kOne, oy = u.uy() - std::int64_t(out.y) * std::abs(side) / kOne;
             }
         }
+        // [U-658] standing in lava a skill left that burns me (anyone's, mine too; it cools soon — the map's own lava the paths
+        // go round): off to the nearest ground without lava
+        if (const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits; need == 0 && !u.flying())
+            if (const LavaCell l = lava_cell(u, cx, cy); l.left && l.pct > 0) {
+                constexpr int kR = 6;  // cells
+                int best = -1, bx = 0, by = 0;
+                for (int y = cy - kR; y <= cy + kR; ++y)
+                    for (int x = cx - kR; x <= cx + kR; ++x)
+                        if (const int d = (x - cx) * (x - cx) + (y - cy) * (y - cy); Grid::in_bounds(x, y) && (best < 0 || d < best) &&
+                                                                                      grid.at(x, y).surface() != Surface::Magma &&
+                                                                                      walkable_at(u, (x * kCellUnits + kCellUnits / 2) * kSub, (y * kCellUnits + kCellUnits / 2) * kSub))
+                            best = d, bx = x, by = y;
+                if (best >= 0) {
+                    const std::int64_t tx = bx * kCellUnits + kCellUnits / 2, ty = by * kCellUnits + kCellUnits / 2;
+                    need = 1, ox = u.ux(), oy = u.uy(), line = false;
+                    out = dir_of(tx - u.ux(), ty - u.uy());
+                    far = isqrt(dist2(u.ux(), u.uy(), tx, ty)) + body;
+                }
+            }
         if (need > 0) {
             // [U-573] the straight way out may be a wall or the map edge: turn until a walkable way is found
             static constexpr int kTurns[] = {0, 8, -8, 16, -16, 24, -24, 32};

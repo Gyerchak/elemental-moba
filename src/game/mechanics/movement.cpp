@@ -349,20 +349,30 @@ void World::step_units() {
                     u.st.add(StatusKind::Slow, now_ms + elements::kWetWhileOnWaterMs, elements::kIcePatchSlowPct, 0);
                     break;
                 }
-        // [U-638] the lava of the map (a volcano's) burns who walks in it, every half second (lava a skill made burns by its field)
+        // [U-638] the lava of the map (a volcano's) burns who walks in it, every half second: nobody's, everyone the same.
+        // [U-658] lava a skill left (a blast's pool, a combination's) burns the same, as its maker's (their own team: ×
+        // lava_friendly_pct); under a lava field the field burns instead
         if (!u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && tick % std::max<std::uint32_t>(1, cfg.tick_hz / 2) == 0)
-            if (const int lx = u.ux() / kCellUnits, ly = u.uy() / kCellUnits;
-                Grid::in_bounds(lx, ly) && grid.at(lx, ly).surface() == Surface::Magma && natural_wall(lx, ly)) {  // (no cell timer: the map's own)
+            if (const LavaCell l = lava_cell(u, u.ux() / kCellUnits, u.uy() / kCellUnits);
+                l.pct > 0 && std::ranges::none_of(fx, [&](const Effect& f) {
+                    return !f.dead && f.kind == FxKind::Field && f.sub == SubElement::Lava && touches(shape_of(f), hitbox(u));
+                })) {
                 static const Stats kNature{};
-                apply_cc(kNature, 0, u, StatusKind::Burn, 1'000, std::int32_t(std::int64_t(u.stats.health.total()) * elements::kLavaGroundBurnPct / 100), SubElement::Lava);
+                apply_cc(l.by ? l.by->stats : kNature, l.by ? l.by->id : 0, u, StatusKind::Burn, 1'000,
+                         std::int32_t(std::int64_t(u.stats.health.total()) * elements::kLavaGroundBurnPct / 100 * l.pct / 10'000), SubElement::Lava);
             }
         // [U-36] burn: damage per second from every burn source. [U-254] gathered and dealt every 0.5 s through
         // apply_hit → shields absorb it, it shows as a number, counts in the statistics and the death recap.
+        // [U-658] a burn of my own team's source is own / allied lava (nobody's kill); an enemy's burn takes the credit before it
+        const auto own_burn = [&](std::uint32_t src) { const Unit* b = find(src); return b && b->team == u.team; };
+        bool foe_burn = false;
         for (int k = 0; k < u.st.size(); ++k) {
             const Status& s = u.st[k];
             if (s.kind == StatusKind::Burn) {
                 u.burn_acc += per_tick(s.value, tick, cfg.tick_hz);
-                u.burn_src = s.source;
+                const bool own = own_burn(s.source);
+                if (!own || !foe_burn) u.burn_src = s.source;
+                foe_burn |= !own;
             }
         }
         if (u.burn_acc > 0 && (now_ms - u.burn_flush_ms >= 500 || !u.st.has(StatusKind::Burn))) {
@@ -371,7 +381,9 @@ void World::step_units() {
             u.burn_flush_ms = now_ms;
             const DmgTag saved = dmg_tag_;
             dmg_tag_ = {DmgFrom::Burn};
+            own_lava_ = own_burn(u.burn_src);
             apply_hit(find(u.burn_src), u, d, SubElement::Fire, false, false);
+            own_lava_ = false;
             dmg_tag_ = saved;
             if (!u.alive) continue;
         }

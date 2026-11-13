@@ -163,7 +163,8 @@ void World::effect_hits(Effect& e) {
         // [U-381] an ally may throw lightning INTO an ally who is redirecting: the ally sends it on (ally → ally → enemy)
         const bool ally_redirect = !e.ally && o.team == e.team && o.id != e.owner && e.sub == SubElement::Lightning &&
                                    (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && o.st.has(StatusKind::Redirect);
-        if (!ally_redirect && (e.ally ? o.team != e.team : o.team == e.team)) continue;
+        const bool own_lava = lava_hurts_own(e, o);  // [U-658] lava hits its caster and allies too
+        if (!ally_redirect && !own_lava && (e.ally ? o.team != e.team : o.team == e.team)) continue;
         if (o.is_structure() && (e.kind == FxKind::Field || e.kind == FxKind::Tornado)) continue;
         if (!reaches(e, o)) continue;  // [U-191][U-216] too high for this hitbox (flying, airborne, raised ground)
         if (is_poly ? !touches(pl, hitbox(o)) : !touches(sh, hitbox(o))) continue;  // ONE rule: any touch = hit
@@ -172,6 +173,15 @@ void World::effect_hits(Effect& e) {
             if (in > 0 && dist2(o.ux(), o.uy(), e.ux(), e.uy()) < in * in) continue;
         }
         if (e.def && e.def->hits && !(e.def->hits & cat_bit(o.category()))) continue;  // [U-311] not a unit this skill hits
+        if (own_lava) {  // [U-658] its damage and burn only; a thrown lump of lava ends on the ally like on an enemy
+            mark_hit(e, o.id);
+            lava_on_own(e, owner, o);
+            if (stops_at(e, o)) {
+                e.dead = true;
+                return;
+            }
+            continue;
+        }
         // [U-185] lightning redirection: the bolt changes owner and flies on towards the redirector's cursor
         if (e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && o.st.has(StatusKind::Redirect)) {
             o.st.remove(StatusKind::Redirect);
@@ -408,16 +418,50 @@ void World::effect_hits(Effect& e) {
                     deal_damage(owner, *w, dmg / 2, e.sub, false, false, &e.src);
                     dmg_tag_ = {};
                 }
-        if (!e.pierce && (e.kind == FxKind::Bolt || e.kind == FxKind::Boulder)) {
-            // [U-312] does this unit stop it? a kill may let it fly on (per skill and category)
-            const std::uint16_t cat = cat_bit(o.category());
-            const std::uint16_t stops = e.def && e.def->stop_on ? e.def->stop_on : kAllCategories;
-            const bool passes = !(stops & cat) || (!o.alive && e.def && (e.def->pass_on_kill & cat));
-            if (passes) continue;
+        if (stops_at(e, o)) {
             e.dead = true;
             return;
         }
     }
+}
+
+// [U-312] does this unit stop it? a kill may let it fly on (per skill and category)
+bool World::stops_at(const Effect& e, const Unit& o) const {
+    if (e.pierce || (e.kind != FxKind::Bolt && e.kind != FxKind::Boulder)) return false;
+    const std::uint16_t cat = cat_bit(o.category());
+    const std::uint16_t stops = e.def && e.def->stop_on ? e.def->stop_on : kAllCategories;
+    return (stops & cat) && !(!o.alive && e.def && (e.def->pass_on_kill & cat));
+}
+
+// [U-658] lava burns everyone it touches: its caster and allies too, by the rule lava_friendly_pct (the caster's champion's value).
+// Not buildings, not autoattack shots (they hit enemies only). Not the caster by lava that leaves the hand or goes with them (a
+// bolt, a wave, a cone, a dash, a ring around them, a trail behind them): lava lying on the ground (a field, a blast, a pool)
+// burns them too.
+std::int32_t World::own_lava_pct(std::uint32_t maker) const {
+    const Unit* m = find(maker);
+    return rule_value(RuleKey::LavaFriendly, m && m->kind == UnitKind::Champion ? m->champ : -1);
+}
+
+bool World::lava_hurts_own(const Effect& e, const Unit& o) const {
+    if (e.sub != SubElement::Lava || e.ally || e.auto_shot || e.team == Team::Neutral || o.team != e.team || o.is_structure()) return false;
+    const bool from_hand = (e.kind != FxKind::Field && e.kind != FxKind::Burst) || e.dash || (e.def && (e.def->follow || e.def->trail_ms > 0));
+    return !(o.id == e.owner && from_hand) && own_lava_pct(e.owner) > 0;
+}
+
+// [U-658] own / allied lava on o: its damage (+ its % health part) and its burn, × lava_friendly_pct; no other crowd control,
+// no knock-back, marks or on-hit effects. The death recap names its maker, but they are no attacker: no kill, assist, gold or
+// statistics for anyone (World::apply_hit, on_kill)
+void World::lava_on_own(const Effect& e, Unit* owner, Unit& o) {
+    const std::int64_t pct = own_lava_pct(e.owner);
+    const std::int64_t dmg = (e.damage + (e.def ? pct_hp_part(*e.def, o) / 100 : 0)) * pct / 10'000;
+    dmg_tag_ = {e.mix_out ? DmgFrom::Combo : DmgFrom::Skill};
+    if (owner && e.def)
+        if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) dmg_tag_.slot = std::uint8_t(sl);
+    own_lava_ = true;
+    deal_damage(owner, o, std::int32_t(dmg), e.sub, e.physical, false, &e.src);
+    own_lava_ = false;
+    dmg_tag_ = {};
+    if (e.cc == StatusKind::Burn && o.alive) apply_cc(e.src, e.owner, o, StatusKind::Burn, e.cc_ms, std::int32_t(std::int64_t(e.cc_val) * pct / 10'000), e.sub);
 }
 
 HitPose hit_pose(const SkillDef& d, std::int32_t q) {
@@ -663,7 +707,7 @@ void World::step_effects() {
                 if (e.sub == SubElement::Steam) steam_cloud(e.ux(), e.uy(), e.radius, 3'000);  // [X-57]
                 if (e.sub == SubElement::Ice) freeze_water(e.ux(), e.uy(), e.radius, 6'000);     // [U-188]
                 scorch(e);                                                                       // [U-227][U-244]
-                if (e.sub == SubElement::Lava) lava_pool(e.ux(), e.uy(), e.radius * 2 / 3, 6'000);
+                if (e.sub == SubElement::Lava) lava_pool(e.ux(), e.uy(), e.radius * 2 / 3, 6'000, e.owner);  // ([U-658] it burns as its maker's)
             }
             continue;
         }

@@ -70,14 +70,14 @@ void prepare_match_grid(Grid& g) {
 }
 
 namespace {
-void remember(std::vector<CellTimer>& timers, int x, int y, std::uint32_t raw, std::int64_t at, CellTimerKind k) {
+void remember(std::vector<CellTimer>& timers, int x, int y, std::uint32_t raw, std::int64_t at, CellTimerKind k, std::uint32_t maker = 0) {
     for (CellTimer& t : timers)
         if (t.x == x && t.y == y) {  // keep the ORIGINAL cell, extend the time
             t.at_ms = std::max(t.at_ms, at);
-            if (k == CellTimerKind::LavaToStone) t.kind = k;
+            if (k == CellTimerKind::LavaToStone) t.kind = k, t.maker = maker;  // ([U-658] the newest lava's maker)
             return;
         }
-    timers.push_back({std::int16_t(x), std::int16_t(y), raw, at, k});
+    timers.push_back({std::int16_t(x), std::int16_t(y), raw, at, k, false, maker});
 }
 }  // namespace
 
@@ -210,7 +210,7 @@ void World::raise_pillar(std::int32_t x, std::int32_t y, std::int32_t radius, st
         }
 }
 
-void World::lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms) {
+void World::lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, std::uint32_t maker) {
     const int r = std::max(1, radius / kCellUnits);
     const int ccx = x / kCellUnits, ccy = y / kCellUnits;
     for (int cy = ccy - r; cy <= ccy + r; ++cy)
@@ -226,10 +226,20 @@ void World::lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::
                 burn_cell(cx, cy);
                 c = grid.at(cx, cy);
             }
-            remember(cell_timers, cx, cy, c.raw(), now_ms + life_ms, CellTimerKind::LavaToStone);
+            remember(cell_timers, cx, cy, c.raw(), now_ms + life_ms, CellTimerKind::LavaToStone, maker);
             c.set_surface(Surface::Magma);
             set_cell(cx, cy, c);
         }
+}
+
+// [U-658] lava burns everyone on it: the map's own (no cell timer) is nobody's and burns all the same; lava a skill left is its
+// maker's, and their own team takes lava_friendly_pct of its burn
+LavaCell World::lava_cell(const Unit& u, int cx, int cy) const {
+    if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy).surface() != Surface::Magma) return {};
+    const auto t = std::ranges::find_if(cell_timers, [&](const CellTimer& c) { return c.x == cx && c.y == cy; });
+    LavaCell l{.by = t != cell_timers.end() ? find(t->maker) : nullptr, .pct = 10'000, .left = t != cell_timers.end() && t->kind == CellTimerKind::LavaToStone};
+    if (l.by && l.by->team == u.team) l.pct = own_lava_pct(l.by->id);
+    return l;
 }
 
 void World::steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms) {

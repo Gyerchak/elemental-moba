@@ -1,6 +1,7 @@
 // Readable skill / champion numbers. See skill_text.hpp.
 #include "client/skill_text.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 
@@ -149,6 +150,15 @@ std::string scaling_text(const SkillDef& d) {  // [U-626]
     return out;
 }
 
+// [U-658] lava hurts everyone it touches (World::lava_hurts_own): the skills that hit, by the rule lava_friendly_pct
+std::string lava_line(const SkillDef& s, int champ) {
+    static constexpr SkillKind kHits[] = {SkillKind::Bolt, SkillKind::Wave, SkillKind::Burst, SkillKind::Field,
+                                          SkillKind::Cone, SkillKind::Dash, SkillKind::Tornado, SkillKind::Boulder};
+    if (s.sub != SubElement::Lava || s.ally || std::ranges::find(kHits, s.kind) == std::end(kHits)) return {};
+    const std::int32_t pct = rule_value(RuleKey::LavaFriendly, champ) / 100;
+    return pct <= 0 ? std::string() : pct >= 100 ? tr("Lava hurts you and your allies too") : trf("Lava hurts you and your allies too ({}% of its damage)", pct);
+}
+
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
     L.push_back(std::format("{} — {} ({}){}", s.name, tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
@@ -194,6 +204,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.melee) L.push_back(tr("melee: can't reach units in the air"));
     if (s.ground) L.push_back(tr("ground skill: can't reach units in the air"));
     if (s.reach_height >= 0) L.push_back(std::format("{} {}", tr("reaches height"), s.reach_height));
+    if (std::string ln = lava_line(s); !ln.empty()) L.push_back(ln);  // [U-658]
     for (const SkillDef::Cond& c : s.conds)  // [U-602]
         if (std::string ln = c.what ? cond_line(c) : std::string(); !ln.empty()) L.push_back(ln);
     if (std::string ln = scale_line(s); !ln.empty()) L.push_back(ln);  // [U-607]

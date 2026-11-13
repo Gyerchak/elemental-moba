@@ -74,6 +74,7 @@ const std::string& tr_feed(std::string_view line) {
         "The Lion Turtle blesses the {} (stack {})", "The Face Stealer took a face from {}!", "Group bending: {} grows (x{})",
         "{} disconnected (bot takes over)", "{} cheats death (Spirit Flask)", "{} enters the Avatar State!", "{} redirected the lightning!",
         "{} denied a minion", "{} sends the {} back", "{} reconnected", "{} calls the {}", "{} died",
+        "{} burned in their own lava", "{} burned in the lava of an ally ({})",  // [U-658]
         "{} steals {} from {}", "{} takes the {}'s extra life", "{} uses the extra life", "{}: multicast x{}",  // [U-614] dota
         "{} takes the {} rune", "{} bottles the {} rune", "{} uses up the {}", "{} drops the {}", "A tier {} neutral item drops for {}",  // [U-657]
     };

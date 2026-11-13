@@ -643,7 +643,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.end_ms = now_ms + dur;
             e.next_tick_ms = now_ms;
             Effect& f = spawn_fx(e);
-            if (d.sub == SubElement::Lava) lava_pool(px, py, f.radius, dur);  // [X-56]
+            if (d.sub == SubElement::Lava) lava_pool(px, py, f.radius, dur, u.id);  // [X-56]
             if (kind == SkillKind::Field) scorch(f);                        // [U-227][U-244]
             if (d.bush_ms > 0 && allows(Mech::Bushes)) grow_bushes(px, py, f.radius, d.bush_ms);   // [U-614] ([U-591])
             if (d.cc == StatusKind::Blind)  // smoke / ash / mist / sand: a cloud that blocks vision [U-241]
