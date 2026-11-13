@@ -360,17 +360,13 @@ void World::step_units() {
         // [U-658] lava a skill left (a blast's pool, a combination's) burns the same, as its maker's (their own team: ×
         // lava_friendly_pct); under a lava field the field burns instead
         if (!u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && tick % std::max<std::uint32_t>(1, cfg.tick_hz / 2) == 0)
-            if (const int lx = u.ux() / kCellUnits, ly = u.uy() / kCellUnits; Grid::in_bounds(lx, ly) && grid.at(lx, ly).surface() == Surface::Magma) {
-                const auto t = std::ranges::find_if(cell_timers, [&](const CellTimer& c) { return c.x == lx && c.y == ly; });  // (none: the map's own)
-                const Unit* by = t != cell_timers.end() ? find(t->maker) : nullptr;
-                const std::int64_t pct = by && by->team == u.team ? own_lava_pct(by->id) : 10'000;
-                const bool field = std::ranges::any_of(fx, [&](const Effect& f) {
+            if (const LavaCell l = lava_cell(u, u.ux() / kCellUnits, u.uy() / kCellUnits);
+                l.pct > 0 && std::ranges::none_of(fx, [&](const Effect& f) {
                     return !f.dead && f.kind == FxKind::Field && f.sub == SubElement::Lava && touches(shape_of(f), hitbox(u));
-                });
+                })) {
                 static const Stats kNature{};
-                if (pct > 0 && !field)
-                    apply_cc(by ? by->stats : kNature, by ? by->id : 0, u, StatusKind::Burn, 1'000,
-                             std::int32_t(std::int64_t(u.stats.health.total()) * elements::kLavaGroundBurnPct / 100 * pct / 10'000), SubElement::Lava);
+                apply_cc(l.by ? l.by->stats : kNature, l.by ? l.by->id : 0, u, StatusKind::Burn, 1'000,
+                         std::int32_t(std::int64_t(u.stats.health.total()) * elements::kLavaGroundBurnPct / 100 * l.pct / 10'000), SubElement::Lava);
             }
         // [U-36] burn: damage per second from every burn source. [U-254] gathered and dealt every 0.5 s through
         // apply_hit → shields absorb it, it shows as a number, counts in the statistics and the death recap.

@@ -784,6 +784,12 @@ struct CellTimer {
     bool iced = false;  // [U-356] lava: already cooled by ice once (rest time halved)
     std::uint32_t maker = 0;  // [U-658] lava: the unit that left it (its burn is theirs; 0 = nobody's)
 };
+// [U-658] the lava of one cell for one unit (World::lava_cell)
+struct LavaCell {
+    const Unit* by = nullptr;  // whose it is (nullptr: nobody's — the map's own, an eruption's)
+    std::int32_t pct = 0;      // how much of its burn the unit takes (hundredths of %; 0: none, or no lava)
+    bool left = false;         // a skill left it there: it cools soon
+};
 
 // Prepares the default map for a match (camps cleared, spirit island) — same on server and client.
 void prepare_match_grid(Grid& g);
@@ -1314,6 +1320,7 @@ public:
     std::uint32_t next_seg_ = 1;
     void raise_pillar(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, Team by_team);
     void lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, std::uint32_t maker);  // ([U-658] whose lava)
+    [[nodiscard]] LavaCell lava_cell(const Unit& u, int cx, int cy) const;  // [U-658]
     void steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);
     void freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);  // [U-188] water → ice floor
     void burn_cell(int cx, int cy);

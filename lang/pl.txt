@@ -5156,3 +5156,5 @@ The skill these keys cast:=Umiejętność, którą rzucają te klawisze:
 Own / allied lava damage %=Obrażenia od własnej / sojuszniczej lawy %
 {} burned in their own lava={} ginie we własnej lawie
 {} burned in the lava of an ally ({})={} ginie w lawie sojusznika ({})
+Lava hurts you and your allies too=Lawa rani też ciebie i twoich sojuszników
+Lava hurts you and your allies too ({}% of its damage)=Lawa rani też ciebie i twoich sojuszników ({}% jej obrażeń)

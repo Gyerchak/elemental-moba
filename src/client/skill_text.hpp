@@ -14,6 +14,7 @@ std::vector<std::string> skill_lines(const SkillDef& s);      // all fields that
 std::string cond_line(const SkillDef::Cond& c);               // [U-602] one "if … then …" row in words ("" = none)
 std::string scale_line(const SkillDef& s);                    // [U-607] its scaling in words ("" = none)
 std::string scaling_text(const SkillDef& s);                  // [U-626] its damage ratios with the stats' icons ("+60% ⟨EP⟩ +40% ⟨ATK⟩")
+std::string lava_line(const SkillDef& s, int champ = -1);     // [U-658] a lava skill's downside: it hurts you and allies ("" = none)
 std::vector<std::string> champion_lines(const ChampionDef& c); // base stats, growth per level, autoattack, body
 // [U-640][U-641] combined abilities in words (translated): a part ("Fire", "key W", "any Tornado", a skill's name), a level
 // ("strong: +20% per ability"), a rule's name (inline: the champion maker uses them too), and what a skill combines with (its
