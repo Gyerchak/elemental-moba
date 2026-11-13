@@ -26,6 +26,7 @@
 #include "client/audio.hpp"
 #include "client/resources.hpp"
 #include "client/settings.hpp"
+#include "core/world_clock.hpp"
 #include "game/mechanics/vision.hpp"
 
 namespace em {
@@ -384,6 +385,7 @@ private:
     std::size_t upright_next_ = 0;
     void camera_begin(NetClient& net, const DrawUnit* mine);
     void draw_3d(NetClient& net, double now_s, gfx::Ui& ui);
+    void draw_sky(const SkyState& sky, float horizon, double now_s);  // [U-645]
     void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
     void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
     void uprights_until(NetClient& net, float scale);

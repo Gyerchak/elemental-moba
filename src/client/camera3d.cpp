@@ -21,6 +21,11 @@ namespace {
 constexpr int kRt = 2048;
 constexpr float kTreeModelPx = 110;  // [U-637] a tree taller than this on the screen is drawn as its 3D model, a smaller one as its picture
 constexpr float kPi = 3.14159265f;
+[[nodiscard]] float rnd_sky(std::uint32_t i, std::uint32_t k) {  // [U-645] 0…1, fixed per star
+    std::uint32_t h = i * 2'654'435'761u ^ k * 40'503u;
+    h ^= h >> 15, h *= 2'246'822'519u, h ^= h >> 13;
+    return float(h & 0xFFFF) / 65535.f;
+}
 [[nodiscard]] SDL_FColor fc(Rgba c) { return {float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; }
 }  // namespace
 
@@ -120,6 +125,7 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     const bool at_place = SDL_getenv("EM_CAM") != nullptr;  // [U-637] (to look at a place without a person: EM_CAM, and EM_CAM_YAW in degrees)
     const float mx = mine && !at_place ? mine->x : view_.cx, my = mine && !at_place ? mine->y : view_.cy;
     if (const char* yaw = SDL_getenv("EM_CAM_YAW")) cam_yaw_set_ = true, cam_yaw_ = float(std::atof(yaw)) * kPi / 180.f;
+    if (const char* pitch = SDL_getenv("EM_CAM_PITCH")) cam_pitch_ = float(std::atof(pitch)) * kPi / 180.f;  // [U-645] (modes 2 / 3: below 0 looks up)
     if (!cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = net.my_team == 1 ? kPi / 2 : -kPi / 2;  // towards the other base
     Cam3D& c = cam3d_;
     c.on = true;
@@ -310,6 +316,96 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
     flush_meshes();  // (a unit is drawn next)
 }
 
+// [U-645] the sky of the turning cameras, all from the game's own sky clock (map_sky → SkyState), so it always says what the game
+// does: its colour follows the same smooth daylight as the light on the map (dimmed by an eclipse, lifted by the moon at night);
+// the sun goes east → south → west from 06:00 to 18:00; the moon is the sun's angle minus its age (new: beside the sun, full:
+// opposite), lit on the side of the sun by its phase; in an eclipse the moon slides over the sun; stars at night; the planets in a
+// row during the alignment; dark clouds over the stormy places; the sea below the horizon in the same light.
+void GameView::draw_sky(const SkyState& sky, float horizon, double now_s) {
+    const Cam3D& c = cam3d_;
+    const float W = view_.sw, H = view_.sh;
+    float light = float(sunlight1000(sky.second_of_day)) / 1000.f;
+    if (sky.solar_eclipse) light *= std::clamp(float(std::abs(sky.real_ms - eclipse_noon_ms(sky.game_day))) / 30'000.f, 0.f, 1.f);
+    const float moon = float(sky.moon_light_pct) / 100.f * (1 - light);
+    const auto mixf = [](Rgba a, Rgba b, float q) { return mixc(a, b, int(std::clamp(q, 0.f, 1.f) * 100)); };
+    const Rgba top = mixf(mixf({8, 11, 30, 255}, {22, 32, 70, 255}, moon), {88, 150, 220, 255}, light);
+    const Rgba low = mixf(mixf({28, 34, 64, 255}, {52, 66, 108, 255}, moon), {205, 225, 240, 255}, light);
+    const float hz = std::max(1.f, horizon);
+    {
+        const SDL_FColor a = fc(top), b = fc(low);
+        const SDL_Vertex v[4] = {{{0, 0}, a, {}}, {{W, 0}, a, {}}, {{W, hz}, b, {}}, {{0, hz}, b, {}}};
+        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
+        fill_rect(r_, 0, std::max(0.f, horizon), W, H, mixf({14, 40, 84, 255}, {46, 104, 160, 255}, light));  // the sea
+    }
+    if (horizon <= 0) return;  // (looking down: no sky on the screen)
+    // a direction in the sky → the screen (far enough to be "at infinity")
+    const auto at_sky = [&](float dx, float dy, float dh) { return c.project(c.ex + dx * 1e5f, c.ey + dy * 1e5f, c.eh + dh * 1e5f); };
+    // the arc of the sun / moon / planets: angle a (0 east rising, π/2 high in the south, π west setting)
+    const auto arc = [&](float a) { return at_sky(std::cos(a), std::sin(a) * 0.5f, std::sin(a) * 0.86f); };
+    const float R = std::min(W, H) * 0.035f;
+    if (const float dark = 1 - light; dark > 0.05f)  // stars: fixed places in the sky, a slow twinkle
+        for (std::uint32_t i = 0; i < 160; ++i) {
+            const float az = rnd_sky(i, 1) * 6.2832f, el = 0.08f + rnd_sky(i, 2) * 1.4f;
+            const WorldPt p = at_sky(std::cos(az) * std::cos(el), std::sin(az) * std::cos(el), std::sin(el));
+            if (!p.ok || p.y > horizon - 2 || p.x < 0 || p.x > W || p.y < 0) continue;
+            const float tw = 0.6f + 0.4f * std::sin(float(now_s) * (1.5f + rnd_sky(i, 3) * 2) + float(i));
+            fill_rect(r_, p.x, p.y, 1.5f + rnd_sky(i, 4), 1.5f + rnd_sky(i, 4), {235, 240, 255, std::uint8_t(220 * dark * tw * (1 - 0.6f * moon))});
+        }
+    const float sun_a = (float(sky.second_of_day) / 86'400.f - 0.25f) * 6.2832f;
+    const float moon_a = sun_a - float(sky.moon_age_days) / float(WorldClock::kMoonCycleDays) * 6.2832f;
+    if (sky.planetary_alignment)  // five planets in a row along the same arc
+        for (int k = 0; k < 5; ++k)
+            if (const WorldPt p = arc(sun_a + 2.2f + float(k) * 0.16f); p.ok && p.y < horizon) {
+                static constexpr Rgba kPlanet[5] = {{255, 190, 120, 255}, {250, 240, 200, 255}, {200, 120, 90, 255}, {230, 210, 160, 255}, {170, 210, 255, 255}};
+                soft_disc(r_, p.x, p.y, R * 0.8f, R * 0.8f, with_alpha(kPlanet[k], 90), true);
+                fill_circle(r_, p.x, p.y, R * 0.18f, kPlanet[k], 10);
+            }
+    const WorldPt sp = arc(sun_a);
+    if (sp.ok && std::sin(sun_a) > -0.05f) {  // the sun: white high up, orange low; a glow round it
+        const float low_q = std::clamp(1 - std::sin(sun_a) * 3, 0.f, 1.f);
+        const Rgba sc = mixf({255, 250, 225, 255}, {255, 150, 60, 255}, low_q);
+        soft_disc(r_, sp.x, sp.y, R * 5, R * 5, with_alpha(sc, std::uint8_t(110 * std::max(light, 0.3f))), true);
+        fill_circle(r_, sp.x, sp.y, R, sc, 24);
+    }
+    if (const WorldPt mp = arc(moon_a); mp.ok && std::sin(moon_a) > -0.05f) {  // the moon: its lit part on the side of the sun
+        const Rgba mc{235, 235, 220, 255};
+        const bool over_sun = sky.solar_eclipse && sp.ok;
+        const float mx = over_sun ? sp.x + R * 2.2f * float(sky.real_ms - eclipse_noon_ms(sky.game_day)) / 30'000.f : mp.x, my = over_sun ? sp.y : mp.y;
+        if (over_sun) {  // the dark moon slides over the sun; the corona glows round it
+            soft_disc(r_, sp.x, sp.y, R * 2.4f, R * 2.4f, {255, 245, 220, 120}, true);
+            fill_circle(r_, mx, my, R * 1.02f, mixc(top, {0, 0, 0, 255}, 40), 24);
+        } else if (sky.moon_light_pct > 2) {
+            const WorldPt toward = arc(moon_a + 0.05f);  // (the sun is further along the same arc)
+            const float lit = float(sky.moon_light_pct) / 100.f, side = toward.ok && toward.x < mx ? -1.f : 1.f;
+            soft_disc(r_, mx, my, R * 3, R * 3, with_alpha(mc, std::uint8_t(60 * lit)), true);
+            // the lit part: the edge on the sun's side, closed by the line between day and night (an ellipse: a crescent, half, full)
+            const float rr = R * 0.8f, term = 1 - 2 * lit;
+            const SDL_FColor col = fc(mc);
+            std::array<SDL_Vertex, 4 * 16> v{};
+            for (int i = 0; i < 16; ++i) {
+                const float a0 = 3.14159f * float(i) / 16, a1 = 3.14159f * float(i + 1) / 16;
+                const std::size_t k = std::size_t(i) * 4;
+                v[k] = {{mx + side * rr * std::sin(a0), my - rr * std::cos(a0)}, col, {}}, v[k + 1] = {{mx + side * rr * std::sin(a1), my - rr * std::cos(a1)}, col, {}};
+                v[k + 2] = {{mx + side * term * rr * std::sin(a1), my - rr * std::cos(a1)}, col, {}}, v[k + 3] = {{mx + side * term * rr * std::sin(a0), my - rr * std::cos(a0)}, col, {}};
+            }
+            std::array<int, 6 * 16> idx{};
+            for (int i = 0; i < 16; ++i)
+                for (int j = 0; j < 6; ++j) idx[std::size_t(i * 6 + j)] = i * 4 + std::array{0, 1, 2, 0, 2, 3}[std::size_t(j)];
+            SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+        }
+    }
+    for (std::size_t i = 0; i < cur_map().storms.size() * 2; ++i) {  // [U-562] the storms' clouds, high over their places
+        const CellPt st = i % 2 == 0 ? cur_map().storms[i / 2] : mirror(cur_map().storms[i / 2]);
+        const float x = float(st.first * kCellUnits), y = float(st.second * kCellUnits), rr = float(cur_map().storm_radius * kCellUnits);
+        for (std::uint32_t k = 0; k < 14; ++k) {  // soft puffs of different sizes and heights, drifting slowly round
+            const float a = rnd_sky(k, 7) * 6.2832f + float(now_s) * 0.02f, d = rr * 0.8f * std::sqrt(rnd_sky(k, 8)), pr = rr * (0.3f + 0.25f * rnd_sky(k, 9));
+            if (const WorldPt p = c.project(x + std::cos(a) * d, y + std::sin(a) * d, 950 + 300 * rnd_sky(k, 10)); p.ok)
+                soft_disc(r_, p.x, p.y, pr * p.s, pr * 0.6f * p.s, with_alpha(mixf(mixc(low, {30, 34, 40, 255}, 60), {110, 116, 124, 255}, light * 0.5f), 150), false);
+        }
+    }
+}
+
 void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     Cam3D& c = cam3d_;
     const View keep = view_;
@@ -345,15 +441,8 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     view_ = keep;
     // ---- 2. sky and the far land
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    const Rgba top = sky.is_day ? Rgba{88, 150, 220, 255} : Rgba{10, 14, 36, 255}, low = sky.is_day ? Rgba{205, 225, 240, 255} : Rgba{34, 42, 74, 255};
     const float horizon = std::clamp(c.cy - std::tan(c.pitch) * c.f, -c.cy, view_.sh * 2);
-    {
-        const SDL_FColor a = fc(top), b = fc(low);
-        const SDL_Vertex v[4] = {{{0, 0}, a, {}}, {{view_.sw, 0}, a, {}}, {{view_.sw, std::max(1.f, horizon)}, b, {}}, {{0, std::max(1.f, horizon)}, b, {}}};
-        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
-        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
-        fill_rect(r_, 0, std::max(0.f, horizon), view_.sw, view_.sh, {14, 40, 84, 255});
-    }
+    draw_sky(sky, horizon, now_s);  // [U-645]
     draw_comet(sky.real_ms, std::max(0.f, horizon), now_s);  // [U-565] in the sky, one direction of the world
     const auto mesh = [&](SDL_Texture* tex, float x0, float y0, float size, float u0, float v0, float uvs, int n, bool fade) {
         if (!tex) return;
