@@ -1,4 +1,5 @@
 // [X-05] World: setup, commands, the fixed tick, shared queries.
+#include <tuple>
 #include <chrono>
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
@@ -74,11 +75,18 @@ const Unit* World::find(std::uint32_t id) const {
 
 void World::set_cell(int cx, int cy, Cell c) {
     if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy) == c) return;
+    const Cell was = grid.at(cx, cy);
     grid.at(cx, cy) = c;
-    clearance_dirty = true;
-    for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
-        if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
-            vc.valid = false;
+    // [U-592] only what the collision maps read makes them dirty (a burning or wet ground did too: the whole 512 × 512 map was
+    // built again, ~7 ms, as often as every tick in a fight with ground skills, since every path search rebuilt a dirty map)
+    auto walk_key = [](Cell k) {
+        return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree() == Tree::Alive, k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
+    };
+    if (walk_key(was) != walk_key(c)) clearance_dirty = true;
+    if (was.vision_fog() != c.vision_fog() || was.wall() != c.wall() || was.effective_elevation() != c.effective_elevation())
+        for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
+            if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
+                vc.valid = false;
     cell_changes.push_back({std::int16_t(cx), std::int16_t(cy), c.raw(),
                             std::uint8_t((cell_public_ ? 1 : 0) | (cell_team_ != Team::Neutral ? 2 << (int(cell_team_) & 1) : 0))});
     if (c.wall() == Wall::None) walls.erase(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));  // [U-288]
