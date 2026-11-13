@@ -74,6 +74,7 @@ struct LocalAnnounce {  // [U-263]
 struct DeathRecapView {  // [U-262]
     std::uint32_t killer = 0;
     std::vector<net::NetRecapHit> hits;
+    std::vector<net::NetRecapHit> dealt;  // [U-655] my hits in that time (src = the unit I hit)
     double born = -1;
 };
 struct ChatLine {  // [U-182]

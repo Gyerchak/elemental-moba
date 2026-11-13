@@ -353,13 +353,16 @@ void Server::run(std::stop_token stop) {
                         Writer w;
                         w.put(Msg::DeathRecap);
                         w.put<std::uint32_t>(rc.killer);
-                        const std::size_t n = std::min<std::size_t>(rc.hits.size(), 200);
-                        w.put<std::uint16_t>(std::uint16_t(n));
-                        for (std::size_t i = rc.hits.size() - n; i < rc.hits.size(); ++i) {
-                            const TakenHit& h = rc.hits[i];
-                            w.put(NetRecapHit{std::int32_t(rc.ms - h.ms), h.src, std::uint8_t(h.tag.from), h.tag.slot, h.sub,
-                                              std::uint8_t(h.physical), h.tag.item, h.src_kind, h.src_extra, h.amount, h.shielded, h.cc, 0,
-                                              std::uint16_t(std::clamp(h.cc_ms / 10, 0, 65'535)), h.pre, h.pre_pen, h.dtype, {}});
+                        // the hits taken (the last 200), then [U-655] (added at the end) the hits dealt in that time: src = the unit hit
+                        for (const std::vector<TakenHit>* list : {&rc.hits, &rc.dealt}) {
+                            const std::size_t n = std::min<std::size_t>(list->size(), 200);
+                            w.put<std::uint16_t>(std::uint16_t(n));
+                            for (std::size_t i = list->size() - n; i < list->size(); ++i) {
+                                const TakenHit& h = (*list)[i];
+                                w.put(NetRecapHit{std::int32_t(rc.ms - h.ms), h.src, std::uint8_t(h.tag.from), h.tag.slot, h.sub,
+                                                  std::uint8_t(h.physical), h.tag.item, h.src_kind, h.src_extra, h.amount, h.shielded, h.cc, 0,
+                                                  std::uint16_t(std::clamp(h.cc_ms / 10, 0, 65'535)), h.pre, h.pre_pen, h.dtype, {}});
+                            }
                         }
                         send(p.peer, w, true);
                     }

@@ -241,7 +241,7 @@ int App::run() {
         ui_.typed.clear();
         ui_.copy = false;
         // [U-654] (a test without a person: EM_KEYS="<s>:<key>[@x,y];…" presses each key that many seconds into the match, the
-        // mouse moved to x,y (window pixels) first; key = an SDL key name with an optional "Ctrl+", or "click")
+        // mouse moved to x,y (window pixels) first; key = an SDL key name after "Ctrl+" / "Shift+" if wanted, or "click" / "rclick")
         if (const char* keys = SDL_getenv("EM_KEYS"); keys && screen_ == Screen::Game && match_start_s_ >= 0) {
             static std::size_t pressed = 0;
             std::size_t i = 0;
@@ -257,18 +257,22 @@ int App::run() {
                     SDL_PushEvent(&ev);
                 }
                 std::string_view k = name;
-                const bool ctrl = k.starts_with("Ctrl+");
-                if (ctrl) k.remove_prefix(5);
+                SDL_Keymod mod = SDL_KMOD_NONE;
+                for (bool more = true; more;) {
+                    more = k.starts_with("Ctrl+") || k.starts_with("Shift+");
+                    if (k.starts_with("Ctrl+")) k.remove_prefix(5), mod |= SDL_KMOD_LCTRL;
+                    if (k.starts_with("Shift+")) k.remove_prefix(6), mod |= SDL_KMOD_LSHIFT;
+                }
                 for (const bool down : {true, false}) {
                     ev = {};
-                    if (k == "click") {
+                    if (k == "click" || k == "rclick") {
                         ev.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP, ev.button.windowID = SDL_GetWindowID(win_);
-                        ev.button.button = SDL_BUTTON_LEFT, ev.button.down = down, ev.button.x = ui_.mx, ev.button.y = ui_.my;
+                        ev.button.button = k == "click" ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT, ev.button.down = down, ev.button.x = ui_.mx, ev.button.y = ui_.my;
                         if (kx >= 0) ev.button.x = kx, ev.button.y = ky;
                     } else {
                         ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, ev.key.windowID = SDL_GetWindowID(win_);
                         ev.key.scancode = SDL_GetScancodeFromName(std::string(k).c_str());
-                        ev.key.key = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, false), ev.key.down = down, ev.key.mod = ctrl ? SDL_KMOD_LCTRL : 0;
+                        ev.key.key = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, false), ev.key.down = down, ev.key.mod = mod;
                     }
                     SDL_PushEvent(&ev);
                 }

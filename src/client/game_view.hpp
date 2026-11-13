@@ -114,10 +114,11 @@ private:
     void test_recap(NetClient& net);  // [U-626] EM_DEATH_RECAP: hits from the first enemy champion (to look at the window)
     void announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const;
     [[nodiscard]] std::string unit_label(NetClient& net, std::uint32_t id) const;
-    [[nodiscard]] std::string recap_source(NetClient& net, const net::NetRecapHit& h) const;
+    // [U-655] mine = one of my own hits (the skill is mine; src is the unit I hit)
+    [[nodiscard]] std::string recap_source(NetClient& net, const net::NetRecapHit& h, bool mine = false) const;
     [[nodiscard]] std::string recap_who(NetClient& net, const net::NetRecapHit& h) const;  // [U-302]
-    [[nodiscard]] const SkillDef* recap_skill(NetClient& net, const net::NetRecapHit& h) const;
-    SDL_Texture* recap_icon(NetClient& net, const net::NetRecapHit& h);  // [U-335]
+    [[nodiscard]] const SkillDef* recap_skill(NetClient& net, const net::NetRecapHit& h, bool mine = false) const;
+    SDL_Texture* recap_icon(NetClient& net, const net::NetRecapHit& h, bool mine = false);  // [U-335]
     void play_voice(const std::string& id);
     bool icon_button(gfx::Ui& ui, float x, float y, float size, std::string_view label, std::string_view key, bool active);
     void cast_at_cursor(NetClient& net, int slot);
@@ -200,6 +201,8 @@ private:
     double announce_t_ = -100;
     std::string banner_title_, banner_line_;
     bool banner_ours_ = true, show_events_ = false, show_recap_ = false, sky_seen_once_ = false;
+    std::string recap_pick_;          // [U-655] the player / unit picked in the death recap ("" = everybody) …
+    double recap_pick_born_ = -2;     // … for the recap that came then (a new death picks everybody again)
     std::vector<std::string> sky_prev_;
     struct SkyBanner {
         std::string name, detail;

@@ -3,7 +3,6 @@
 // [U-262] Death recap like LoL: a short line when I die, a button to open the full window with graphs.
 #include <algorithm>
 #include <format>
-#include <map>
 
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
@@ -184,8 +183,9 @@ void GameView::draw_announcements(NetClient& net, double now_s) {
 
 // ---------------------------------------------------------------- death recap [U-262]
 // the skill behind a recap hit (the attacker's champion + slot + its picks), or nullptr
-const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h) const {
+const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h, bool mine) const {
     if (DmgFrom(h.from) != DmgFrom::Skill) return nullptr;
+    if (mine) return skill_of(net, h.slot);  // [U-655] my own skill on that key
     const auto r = net.roster.find(h.src);
     if (r == net.roster.end()) return nullptr;
     const ChampionDef& c = champions()[std::size_t(std::max<int>(0, r->second.champ))];
@@ -204,8 +204,8 @@ const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h)
 }
 
 // [U-335] the icon of a recap row: skill icon, item icon, else the icon of the source kind (icons/sources/<kind>.png)
-SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h) {
-    if (const SkillDef* d = recap_skill(net, h))
+SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h, bool mine) {
+    if (const SkillDef* d = recap_skill(net, h, mine))
         if (SDL_Texture* t = res_.skill_icon(d->name)) return t;
     if (DmgFrom(h.from) == DmgFrom::Item && h.item >= 0 && h.item < int(kItems.size())) return res_.item_icon(kItems[std::size_t(h.item)].name);
     static const char* kSrc[] = {"other", "autoattack", "skill", "item", "passive", "burn", "keystone", "combo", "chain", "turret", "minion", "monster"};
@@ -215,7 +215,7 @@ SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h) {
     return res_.texture(std::format("icons/sources/{}.png", kSrc[f]));
 }
 
-std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h) const {
+std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bool mine) const {
     switch (DmgFrom(h.from)) {
         case DmgFrom::Auto: return tr("Autoattack");
         case DmgFrom::Burn: return tr("Burn (damage over time)");
@@ -229,7 +229,7 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h) co
         case DmgFrom::Passive: return tr("Passive");
         case DmgFrom::Skill: {
             static const char* kK[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};
-            const SkillDef* d = recap_skill(net, h);
+            const SkillDef* d = recap_skill(net, h, mine);
             return std::format("{} [{}]", d ? std::string(d->name) : tr("Skill"), kK[std::min<int>(h.slot, 8)]);
         }
         default: return tr("Other");
@@ -254,26 +254,31 @@ std::string GameView::recap_who(NetClient& net, const net::NetRecapHit& h) const
     }
 }
 
-// [U-626] (a test) a recap of hits by the first enemy champion: autoattacks, skills, a burn and a stun
+// [U-626] (a test) a recap of hits by the first enemy champions: autoattacks, skills, a burn and a stun; [U-655] two of them
+// hit me (the first is the killer), and my own hits on them
 void GameView::test_recap(NetClient& net) {
     if (!net.recap.hits.empty()) return;
+    int n = 0;
     for (const auto& [id, e] : net.roster) {
-        if (e.team == net.my_team) continue;
-        net.recap.killer = id;
+        if (e.team == net.my_team || n >= 2) continue;
+        if (n++ == 0) net.recap.killer = id;
         net.recap.born = 0;
-        for (int i = 0; i < 9; ++i) {
+        const auto hit = [&](int i, bool mine) {
             net::NetRecapHit h{};
-            h.before_ms = 4'000 - i * 450, h.src = id, h.src_kind = std::uint8_t(UnitKind::Champion), h.src_extra = std::uint8_t(e.champ), h.cc = 255;
+            h.before_ms = 4'000 - i * 450 - (mine ? 200 : 0) - (n - 1) * 300, h.src = id, h.src_kind = std::uint8_t(UnitKind::Champion), h.src_extra = std::uint8_t(e.champ), h.cc = 255;
             h.from = std::uint8_t(i % 3 == 0 ? DmgFrom::Auto : i % 3 == 1 ? DmgFrom::Skill : DmgFrom::Burn);
             h.slot = std::uint8_t(1 + i % 4), h.physical = i % 3 == 0, h.sub = std::uint8_t(champions()[std::size_t(e.champ)].w.sub);
-            h.amount = 60 + i * 15, h.pre = h.amount * 3 / 2, h.pre_pen = h.amount * 4 / 3, h.shielded = i == 4 ? 40 : 0, h.item = -1;
-            net.recap.hits.push_back(h);
-        }
+            h.amount = (60 + i * 15) / n / (mine ? 2 : 1), h.pre = h.amount * 3 / 2, h.pre_pen = h.amount * 4 / 3, h.shielded = i == 4 ? 40 : 0, h.item = -1;
+            if (mine) h.from = std::uint8_t(i % 2 ? DmgFrom::Skill : DmgFrom::Auto), h.physical = i % 2 == 0;  // (my skills: Q, E)
+            return h;
+        };
+        for (int i = 0; i < 9 / n; ++i) net.recap.hits.push_back(hit(i, false));
+        for (int i = 0; i < 5; ++i) net.recap.dealt.push_back(hit(i, true));
         net::NetRecapHit cc{};
         cc.before_ms = 2'000, cc.src = id, cc.src_kind = std::uint8_t(UnitKind::Champion), cc.src_extra = std::uint8_t(e.champ), cc.cc = 0, cc.cc_cs = 150, cc.item = -1;
-        net.recap.hits.push_back(cc);
-        return;
+        if (n == 1) net.recap.hits.push_back(cc);
     }
+    std::ranges::sort(net.recap.hits, std::greater{}, &net::NetRecapHit::before_ms);
 }
 
 void GameView::draw_death_recap(NetClient& net, double now_s) {
@@ -282,72 +287,133 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     if (rc.born < 0 || rc.hits.empty() || !ui_) return;
     Ui& ui = *ui_;
     const float W = view_.sw, H = view_.sh;
-    // totals by damage type
-    std::int64_t total = 0, phys = 0, dot = 0, shielded = 0, pre = 0, pre_pen = 0, truedmg = 0;  // [U-492]
-    std::map<int, std::int64_t> by_el;  // element → damage
-    for (const auto& h : rc.hits) {
-        total += h.amount;
-        shielded += h.shielded;
-        pre += h.pre, pre_pen += h.pre_pen, truedmg += h.dtype ? h.amount : 0;
-        if (h.physical) phys += h.amount;
-        else by_el[int(base_element(SubElement(h.sub)))] += h.amount;
-        if (DmgFrom(h.from) == DmgFrom::Burn) dot += h.amount;
-    }
+    // [U-655] who: a champion by its id, any other unit by what it was ("minion (melee)", "turret" …); one can be picked
+    const auto who_key = [&](const net::NetRecapHit& h) { return net.roster.contains(h.src) ? std::format("#{}", h.src) : recap_who(net, h); };
+    if (recap_pick_born_ != rc.born) recap_pick_.clear(), recap_pick_born_ = rc.born;  // a new death: everybody
+    const auto picked = [&](const net::NetRecapHit& h) { return recap_pick_.empty() || who_key(h) == recap_pick_; };
+    // totals by damage type (of everybody, or of the picked one)
+    struct Sum {
+        std::int64_t total = 0, phys = 0, dot = 0, shielded = 0, pre = 0, pre_pen = 0, truedmg = 0;  // [U-492]
+    };
+    const auto sum = [&](const std::vector<net::NetRecapHit>& list, bool only_picked) {
+        Sum s;
+        for (const auto& h : list) {
+            if (h.cc != 255 || (only_picked && !picked(h))) continue;
+            s.total += h.amount, s.shielded += h.shielded;
+            s.pre += h.pre, s.pre_pen += h.pre_pen, s.truedmg += h.dtype ? h.amount : 0;
+            if (h.physical) s.phys += h.amount;
+            if (DmgFrom(h.from) == DmgFrom::Burn) s.dot += h.amount;
+        }
+        return s;
+    };
+    const Sum all = sum(rc.hits, false), mine = sum(rc.dealt, false);
     const float span_s = float(rc.hits.front().before_ms) / 1000.f;
     std::string killer_name = unit_label(net, rc.killer);  // [U-302] from the hits when the killer is not known on screen
+    std::string killer_key = std::format("#{}", rc.killer);
     bool killer_hit = false;
     for (const auto& h : rc.hits)
-        if (h.src == rc.killer) killer_name = recap_who(net, h), killer_hit = true;
-    if (!killer_hit && !net.roster.contains(rc.killer)) killer_name = recap_who(net, rc.hits.back());  // [U-363] never "unknown": the last hit's source
+        if (h.src == rc.killer) killer_name = recap_who(net, h), killer_key = who_key(h), killer_hit = true;
+    if (!killer_hit && !net.roster.contains(rc.killer))  // [U-363] never "unknown": the last hit's source
+        killer_name = recap_who(net, rc.hits.back()), killer_key = who_key(rc.hits.back());
     // short line under "respawn in"
     // [U-626] each kind of damage with its icon
-    const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", tr("Killed by"), killer_name, total, tr("damage in"), span_s,
-                                         stat_icon(StatKey::Attack), phys, tr("physical"), stat_icon(StatKey::ElementalPower), total - phys, tr("elemental"),
-                                         stat_icon(StatIcon::DamageOverTime), dot, tr("over time"));
+    const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", tr("Killed by"), killer_name, all.total, tr("damage in"), span_s,
+                                         stat_icon(StatKey::Attack), all.phys, tr("physical"), stat_icon(StatKey::ElementalPower), all.total - all.phys, tr("elemental"),
+                                         stat_icon(StatIcon::DamageOverTime), all.dot, tr("over time"));
     text(r_, (W - text_w(line, 1.5f)) / 2, H * 0.3f - 18, line, {255, 220, 200}, 1.5f);
     if (button(r_, ui, W / 2 - 90, H * 0.3f + 2, 180, 22, show_recap_ ? tr("Hide death recap") : tr("Death recap ▸"), show_recap_)) show_recap_ = !show_recap_;
+    {  // [U-655] what I dealt before I died: in all, and to my killer
+        std::int64_t to_killer = 0;
+        for (const auto& h : rc.dealt) to_killer += who_key(h) == killer_key ? h.amount : 0;
+        text(r_, W / 2 + 98, H * 0.3f + 9, trf("You dealt {}{} (to {}: {})", stat_icon(StatKey::DamageDealt), mine.total, killer_name, to_killer), {200, 230, 255});
+    }
     if (!show_recap_) return;
 
-    // full window: one row per (source unit, what) with a bar; then a timeline graph
+    // full window: [U-655] the players / units involved (pick one), one row per (source unit, what) with a bar, my own hits
+    // (to whom, with what), then a timeline graph
+    struct Who {
+        std::string key, name;
+        std::int64_t taken = 0, dealt = 0;
+    };
+    std::vector<Who> whos;
+    const auto who_of = [&](const net::NetRecapHit& h) -> Who& {
+        const std::string k = who_key(h);
+        auto it = std::ranges::find(whos, k, &Who::key);
+        if (it == whos.end()) whos.push_back({k, recap_who(net, h)}), it = whos.end() - 1;
+        return *it;
+    };
+    for (const auto& h : rc.hits) who_of(h).taken += h.cc == 255 ? h.amount : 0;
+    for (const auto& h : rc.dealt) who_of(h).dealt += h.amount;
+    std::ranges::stable_sort(whos, [&](const Who& a, const Who& b) { return (a.key == killer_key) > (b.key == killer_key) || ((a.key == killer_key) == (b.key == killer_key) && a.taken > b.taken); });
+    if (!recap_pick_.empty() && std::ranges::find(whos, recap_pick_, &Who::key) == whos.end()) recap_pick_.clear();
     struct Row {
-        std::uint32_t src;
-        std::string who, what;
+        std::string key, who, what;  // ([U-655] by who_key: the turrets / minions of one kind in one row, as in the list above)
         net::NetRecapHit first{};
         std::int64_t dmg = 0, shield = 0;
         int hits = 0;
         bool physical = false;
         std::uint8_t sub = 0;
     };
-    std::vector<Row> rows;
-    std::vector<std::string> ccs;  // [U-343] crowd control lines
-    for (const auto& h : rc.hits) {
-        if (h.cc != 255) {
-            if (ccs.size() < 6) ccs.push_back(std::format("{} {:.1f} s — {}", tr(h.cc == 254 ? "displaced" : status_name(h.cc)), h.cc_cs / 100.0, recap_who(net, h)));
-            continue;
+    const auto rows_of = [&](const std::vector<net::NetRecapHit>& list, bool mine_list) {
+        std::vector<Row> rows;
+        for (const auto& h : list) {
+            if (h.cc != 255 || !picked(h)) continue;
+            const std::string what = recap_source(net, h, mine_list);
+            const std::string key = who_key(h);
+            auto it = std::ranges::find_if(rows, [&](const Row& r) { return r.key == key && r.what == what; });
+            if (it == rows.end()) rows.push_back({key, recap_who(net, h), what, h, 0, 0, 0, h.physical != 0, h.sub}), it = rows.end() - 1;
+            it->dmg += h.amount;
+            it->shield += h.shielded;
+            ++it->hits;
         }
-        const std::string what = recap_source(net, h);
-        auto it = std::ranges::find_if(rows, [&](const Row& r) { return r.src == h.src && r.what == what; });
-        if (it == rows.end()) rows.push_back({h.src, recap_who(net, h), what, h, 0, 0, 0, h.physical != 0, h.sub}), it = rows.end() - 1;
-        it->dmg += h.amount;
-        it->shield += h.shielded;
-        ++it->hits;
-    }
-    std::ranges::sort(rows, std::greater{}, &Row::dmg);
+        std::ranges::sort(rows, std::greater{}, &Row::dmg);
+        return rows;
+    };
+    const std::vector<Row> rows = rows_of(rc.hits, false), my_rows = rows_of(rc.dealt, true);
+    std::vector<std::string> ccs;  // [U-343] crowd control lines
+    for (const auto& h : rc.hits)
+        if (h.cc != 255 && picked(h) && ccs.size() < 6) ccs.push_back(std::format("{} {:.1f} s — {}", tr(h.cc == 254 ? "displaced" : status_name(h.cc)), h.cc_cs / 100.0, recap_who(net, h)));
+    const Sum got = sum(rc.hits, true), gave = sum(rc.dealt, true);
     const float w = 640, x = (W - w) / 2;
     float y = H * 0.3f + 30;  // [U-430] higher: the bottom HUD stays readable
-    const float rows_h = float(std::min<std::size_t>(rows.size(), 12)) * 20;
+    // the buttons of the players / units (as many rows as they need)
+    std::vector<std::pair<std::string, float>> tabs{{tr("Everybody"), 0.f}};
+    for (const Who& o : whos)
+        tabs.push_back({std::format("{}{} {}{} / {}{}", o.key == killer_key ? tr("killer") + ": " : std::string(), o.name, stat_icon(StatIcon::DamageTaken), o.taken, stat_icon(StatKey::DamageDealt), o.dealt), 0.f});
+    float tx = 0;
+    int tab_rows = 1;
+    for (auto& [label, bw] : tabs) {
+        bw = std::min(w - 20, text_w(label) + 16);
+        if (tx > 0 && tx + bw > w - 20) tx = 0, ++tab_rows;
+        tx += bw + 4;
+    }
+    const int taken_rows = int(std::min<std::size_t>(rows.size(), 8)), dealt_rows = int(std::min<std::size_t>(my_rows.size(), 6));
     const float cc_h = ccs.empty() ? 0.f : 18.f + float(ccs.size()) * 14.f;
-    const float h_total = 40 + rows_h + 110 + cc_h;
+    const float h_total = 40 + float(tab_rows) * 24 + 18 + float(taken_rows) * 20 + 22 + float(dealt_rows) * 20 + cc_h + 110;
     fill_rect(r_, x, y, w, h_total, {6, 6, 12, 240});
     rect(r_, x, y, w, h_total, {200, 120, 100});
-    text(r_, x + 10, y + 8, std::format("{} — {}{} {}  ({}{} {})", tr("Death recap"), stat_icon(StatIcon::DamageTaken), total, tr("damage taken"), stat_icon(StatIcon::Shield), shielded, tr("absorbed by shields")),
+    text(r_, x + 10, y + 8, std::format("{} — {}{} {}  ({}{} {})", tr("Death recap"), stat_icon(StatIcon::DamageTaken), all.total, tr("damage taken"), stat_icon(StatIcon::Shield), all.shielded, tr("absorbed by shields")),
          {255, 230, 200}, 1.4f);
     y += 32;
-    // [U-492] LoL-style: before defences → what penetration added → after (+ true / absolute damage)
-    text(r_, x + 10, y - 6, std::format("{} {}   {} {}{}   {} {}   {} {}{}   {} {}{}", tr("pre-mitigation"), pre, tr("without penetration"), stat_icon(StatKey::ElementalPenetration), pre_pen,
-                                        tr("post-mitigation"), total, tr("mitigated"), stat_icon(StatIcon::Mitigated), std::max<std::int64_t>(0, pre - total), tr("true / absolute"), stat_icon(StatIcon::TrueDamage), truedmg),
+    // [U-492] LoL-style: before defences → what penetration added → after (+ true / absolute damage) — of the picked one
+    text(r_, x + 10, y - 6, std::format("{} {}   {} {}{}   {} {}   {} {}{}   {} {}{}", tr("pre-mitigation"), got.pre, tr("without penetration"), stat_icon(StatKey::ElementalPenetration), got.pre_pen,
+                                        tr("post-mitigation"), got.total, tr("mitigated"), stat_icon(StatIcon::Mitigated), std::max<std::int64_t>(0, got.pre - got.total), tr("true / absolute"), stat_icon(StatIcon::TrueDamage), got.truedmg),
          {200, 200, 220});
-    y += 12;
+    y += 10;
+    tx = 0;  // [U-655] pick a player / unit: its damage to me and mine to it (an assist list)
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        const auto& [label, bw] = tabs[i];
+        if (tx > 0 && tx + bw > w - 20) tx = 0, y += 24;
+        const std::string key = i == 0 ? std::string() : whos[i - 1].key;
+        if (button(r_, ui, x + 10 + tx, y, bw, 21, label, recap_pick_ == key)) recap_pick_ = key;
+        tx += bw + 4;
+    }
+    y += 26;
+    text(r_, x + 10, y, fit_text(std::format("{}: {}{} {} ({}{} {}, {}{} {}, {}{} {})", recap_pick_.empty() ? tr("Damage taken from everybody") : tr("Damage taken from this one"), stat_icon(StatIcon::DamageTaken),
+                                             got.total, tr("in all"), stat_icon(StatKey::Attack), got.phys, tr("physical"), stat_icon(StatKey::ElementalPower), got.total - got.phys, tr("elemental"),
+                                             stat_icon(StatIcon::DamageOverTime), got.dot, tr("over time")), w - 20),
+         {255, 220, 200});
+    y += 16;
     auto colour_of = [](bool physical, std::uint8_t sub) {
         if (physical) return Rgba{255, 150, 60};
         switch (base_element(SubElement(sub))) {
@@ -358,22 +424,33 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
             default: return Rgba{200, 200, 200};
         }
     };
-    const std::int64_t top = rows.empty() ? 1 : std::max<std::int64_t>(1, rows.front().dmg);
-    for (std::size_t i = 0; i < rows.size() && i < 12; ++i) {
-        const Row& r = rows[i];
-        text(r_, x + 10, y + 5, fit_text(r.who, 170), {230, 230, 240});
-        if (SDL_Texture* ic = recap_icon(net, r.first)) {  // [U-335]
-            const SDL_FRect d{x + 182, y + 1, 18, 18};
-            SDL_RenderTexture(r_, ic, nullptr, &d);
+    const std::int64_t top = std::max<std::int64_t>({1, rows.empty() ? 0 : rows.front().dmg, my_rows.empty() ? 0 : my_rows.front().dmg});
+    const auto draw_rows = [&](const std::vector<Row>& list, int n, bool mine_list) {
+        for (int i = 0; i < n; ++i) {
+            const Row& r = list[std::size_t(i)];
+            text(r_, x + 10, y + 5, fit_text(r.who, 170), mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
+            if (SDL_Texture* ic = recap_icon(net, r.first, mine_list)) {  // [U-335]
+                const SDL_FRect d{x + 182, y + 1, 18, 18};
+                SDL_RenderTexture(r_, ic, nullptr, &d);
+            }
+            text(r_, x + 204, y + 5, fit_text(r.what, 152), {210, 210, 220});
+            const float bw = 200.f * float(r.dmg) / float(top);
+            fill_rect(r_, x + 362, y + 3, bw, 13, colour_of(r.physical, r.sub));
+            text(r_, x + 368 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
+                                                      : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
+                                                      r.shield ? std::format(" +{}{} {}", stat_icon(StatIcon::Shield), r.shield, tr("shield")) : ""), {255, 255, 255});
+            y += 20;
         }
-        text(r_, x + 204, y + 5, fit_text(r.what, 152), {210, 210, 220});
-        const float bw = 200.f * float(r.dmg) / float(top);
-        fill_rect(r_, x + 362, y + 3, bw, 13, colour_of(r.physical, r.sub));
-        text(r_, x + 368 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
-                                                  : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
-                                                  r.shield ? std::format(" +{}{} {}", stat_icon(StatIcon::Shield), r.shield, tr("shield")) : ""), {255, 255, 255});
-        y += 20;
-    }
+    };
+    draw_rows(rows, taken_rows, false);
+    // [U-655] my damage before I died: to the picked one (or to everybody), by type and by skill / autoattack
+    y += 4;
+    text(r_, x + 10, y, fit_text(std::format("{}: {}{} ({}{} {}, {}{} {}, {}{} {})", recap_pick_.empty() ? tr("Your damage before you died") : tr("Your damage to this one"), stat_icon(StatKey::DamageDealt),
+                                             gave.total, stat_icon(StatKey::Attack), gave.phys, tr("physical"), stat_icon(StatKey::ElementalPower), gave.total - gave.phys, tr("elemental"),
+                                             stat_icon(StatIcon::TrueDamage), gave.truedmg, tr("true / absolute")), w - 20),
+         {200, 230, 255});
+    y += 18;
+    draw_rows(my_rows, dealt_rows, true);
     if (!ccs.empty()) {  // [U-343]
         y += 4;
         text(r_, x + 10, y, tr("Crowd control on you:"), {255, 220, 150});
@@ -383,7 +460,7 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
             y += 14;
         }
     }
-    // timeline: damage per 0.5 s before the death, stacked by type (physical / element colours)
+    // timeline: damage per 0.5 s before the death, stacked by type (physical / element colours) — of the picked one
     y += 8;
     text(r_, x + 10, y, tr("Timeline (left = start of the fight, right = death)"), {200, 200, 210});
     y += 14;
@@ -392,6 +469,7 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     std::vector<std::array<std::int64_t, 6>> b(std::size_t(buckets), std::array<std::int64_t, 6>{});  // physical, water, earth, fire, air, other
     std::int64_t bmax = 1;
     for (const auto& h : rc.hits) {
+        if (!picked(h)) continue;
         const float from_start = span_s - float(h.before_ms) / 1000.f;
         const int bi = std::clamp(int(from_start * 2), 0, buckets - 1);
         const int ty = h.physical ? 0 : 1 + std::min(4, int(base_element(SubElement(h.sub))));

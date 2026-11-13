@@ -45,7 +45,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
         const Unit* src = find(src_id);
         TakenHit h{now_ms, src_id, dmg_tag_, 0, 0, std::uint8_t(sub), false};
         h.src_kind = std::uint8_t(src ? int(src->kind) : 255);
-        h.src_extra = std::uint8_t(!src ? 0 : src->kind == UnitKind::Minion ? int(src->mtype) : src->kind == UnitKind::Champion ? src->champ : mob_name_id(*src));
+        h.src_extra = src ? unit_extra(*src) : 0;
         h.cc = std::uint8_t(k);
         h.cc_ms = ms;
         if (dst.taken.size() < 400) dst.taken.push_back(h);
@@ -119,7 +119,7 @@ void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
         const Unit* src = find(src_id);
         TakenHit h{now_ms, src_id, dmg_tag_, 0, 0, 0, false};
         h.src_kind = std::uint8_t(src ? int(src->kind) : 255);
-        h.src_extra = std::uint8_t(!src ? 0 : src->kind == UnitKind::Minion ? int(src->mtype) : src->kind == UnitKind::Champion ? src->champ : mob_name_id(*src));
+        h.src_extra = src ? unit_extra(*src) : 0;
         h.cc = kCcDisplaced;
         h.cc_ms = ms;
         if (dst.taken.size() < 400) dst.taken.push_back(h);
@@ -228,16 +228,17 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         if (tag.from == DmgFrom::Other && is_auto) tag.from = DmgFrom::Auto;
     }
     if (src && tag.from == DmgFrom::Auto && src->team != dst.team) note_hit(dst, src->id, 9);  // [U-602] (skill hits: effects.cpp)
-    if (dst.kind == UnitKind::Champion) {
-        std::erase_if(dst.taken, [&](const TakenHit& h) { return now_ms - h.ms > 30'000; });
-        if (dst.taken.size() < 400) {
-            dst.taken.push_back({now_ms, src ? src->id : 0, tag, hund / 100, (before_shield - hund) / 100, std::uint8_t(sub), physical,
-                                 std::uint8_t(src ? int(src->kind) : 255),
-                                 std::uint8_t(!src ? 0 : src->kind == UnitKind::Minion ? int(src->mtype)
-                                                     : src->kind == UnitKind::Champion ? src->champ : mob_name_id(*src))});
-            dst.taken.back().pre = last_pre_, dst.taken.back().pre_pen = last_pre_pen_, dst.taken.back().dtype = dmg_type_;  // [U-492]
-        }
-    }
+    // [U-262] a champion's hits taken (src = who hit); [U-655] a champion's hits on enemies that are not minions (src = whom
+    // it hit): both for its death recap
+    const auto note = [&](std::vector<TakenHit>& list, const Unit* who) {
+        std::erase_if(list, [&](const TakenHit& h) { return now_ms - h.ms > 30'000; });
+        if (list.size() >= 400) return;
+        list.push_back({now_ms, who ? who->id : 0, tag, hund / 100, (before_shield - hund) / 100, std::uint8_t(sub), physical,
+                        std::uint8_t(who ? int(who->kind) : 255), who ? unit_extra(*who) : std::uint8_t(0)});
+        list.back().pre = last_pre_, list.back().pre_pen = last_pre_pen_, list.back().dtype = dmg_type_;  // [U-492]
+    };
+    if (dst.kind == UnitKind::Champion) note(dst.taken, src);
+    if (src && src->kind == UnitKind::Champion && src->team != dst.team && dst.kind != UnitKind::Minion) note(src->dealt, &dst);
     if (src) {
         dst.last_hitter = src->id;
         if (src->kind == UnitKind::Champion) {
@@ -632,7 +633,7 @@ void World::announce(AnnounceKind kind, std::uint32_t a, std::uint32_t b, Team t
     Announce an{kind, a, b, t, now_ms};
     if (const Unit* src = a ? find(a) : nullptr) {  // [U-363]
         an.a_kind = std::uint8_t(src->kind);
-        an.a_extra = std::uint8_t(src->kind == UnitKind::Minion ? int(src->mtype) : src->kind == UnitKind::Champion ? src->champ : mob_name_id(*src));
+        an.a_extra = unit_extra(*src);
     }
     announces.push_back(an);
 }
@@ -698,7 +699,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
                     if (Unit* h = find(id); h && h->team != dead.team) helpers.push_back(h);
             // [U-262] death recap: the fight that killed — walk back while hits come less than 10 s apart
             {
-                DeathRecap rc{dead.id, k ? k->id : 0, now_ms, {}};
+                DeathRecap rc{dead.id, k ? k->id : 0, now_ms, {}, {}};
                 std::int64_t edge = now_ms;
                 for (auto h = dead.taken.rbegin(); h != dead.taken.rend(); ++h) {
                     if (edge - h->ms > 10'000 || now_ms - h->ms > 30'000) break;
@@ -706,8 +707,13 @@ void World::on_kill(Unit* killer, Unit& dead) {
                     rc.hits.push_back(*h);
                 }
                 std::ranges::reverse(rc.hits);
+                // [U-655] what I dealt in the same fight (at least its last 10 s)
+                const std::int64_t from = std::min(edge, now_ms - 10'000);
+                for (const TakenHit& h : dead.dealt)
+                    if (h.ms >= from) rc.dealt.push_back(h);
                 recaps.push_back(std::move(rc));
                 dead.taken.clear();
+                dead.dealt.clear();
             }
             // [U-263] kill announcements: first blood, multikills (next kill within 10 s), sprees, shutdowns, ace
             const bool shutdown = dead.bounty > rules::kBaseBounty;  // [U-413] a bounty above the base = a shutdown
