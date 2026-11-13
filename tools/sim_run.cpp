@@ -1,4 +1,4 @@
-// Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed]
+// Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
 #include "game/versions.hpp"
 #include <chrono>
 #include <cstdlib>
@@ -25,7 +25,12 @@ int main(int argc, char** argv) {
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
     if (const char* mp = std::getenv("EM_MAP")) cfg.map = std::uint8_t(std::max(0, map_index(mp)));  // [U-420] e.g. twisted_grove
     World w(cfg);
-    const bool profile = argc > 3 && std::string_view(argv[3]) == "--profile";  // [U-287]
+    bool profile = false;  // [U-287]
+    int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
+    for (int a = 3; a < argc; ++a) {
+        if (std::string_view(argv[a]) == "--profile") profile = true;
+        if (std::string_view(argv[a]) == "--hash" && a + 1 < argc) hash_every = std::max(1, std::atoi(argv[++a]));
+    }
     w.profile = profile;
     struct Slow {
         double ms;
@@ -67,6 +72,7 @@ int main(int argc, char** argv) {
     while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
         const auto s0 = std::chrono::steady_clock::now();
         w.step();
+        if (hash_every && w.tick % std::uint64_t(hash_every) == 0) std::println("hash {} {:016x}", w.tick, w.state_hash());
         if (profile) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
             for (int k = 0; k < World::kProfParts; ++k) total[std::size_t(k)] += w.prof_ms[std::size_t(k)];

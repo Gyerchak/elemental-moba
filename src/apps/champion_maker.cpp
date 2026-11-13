@@ -1876,6 +1876,11 @@ void Maker::tab_champion(float x, float& y, float w) {
         if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can hit walls"), a.hits_walls ? tr("ON") : tr("OFF")), a.hits_walls)) set_champ(pre + "hits_walls", a.hits_walls ? "0" : "1");
         py += 28;
         if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can cut bushes"), a.hits_bushes ? tr("ON") : tr("OFF")), a.hits_bushes)) set_champ(pre + "hits_bushes", a.hits_bushes ? "0" : "1");  // [U-614]
+        {  // [U-650] autoattacks while swimming in deep water
+            static constexpr const char* kWater[] = {"Waterbending only", "Yes", "Never"};
+            if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks from deep water"), tr(kWater[std::min<int>(a.from_water, 2)])), a.from_water == 1))
+                set_champ(pre + "from_water", std::to_string((a.from_water + 1) % 3));
+        }
         py += 28;
         as(pre + "splash_radius", "Splash radius", a.splash_radius, 0, 1000);
         as(pre + "splash_pct", "Splash %", a.splash_pct, 0, 100);

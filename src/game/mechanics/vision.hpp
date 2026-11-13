@@ -46,12 +46,24 @@ struct Cloud {
 // cells covered by any cloud (512 × 512, 1 = blocked)
 void cloud_mask(std::span<const Cloud> clouds, std::vector<std::uint8_t>& out);
 
+// [U-592] what a viewer that never moves (a structure) can see past the walls: the cells its rays reach (before a blocker,
+// not into a brush it is outside of). Valid while the ground and the clouds around it stay the same; the light is applied
+// every time (a cell is seen when it is lit, on any ray). Same result as the rays, a fraction of the work.
+struct VisionCache {
+    std::uint32_t unit = 0;
+    Viewer v{};
+    std::uint64_t clouds_sig = 0;
+    bool valid = false;
+    std::vector<std::uint32_t> cells;
+};
+
 class VisionMap {
 public:
     VisionMap() : vis_(std::size_t(kGridSize) * kGridSize, 0) {}
     // `clouds` (optional): cloud_mask() cells, blocking like walls
+    // [U-592] cached: viewers that never move (their caches are filled when not valid)
     void compute(const Grid& g, std::span<const Viewer> viewers, const LightMap& light, int ambient_pct,
-                 const std::vector<std::uint8_t>* clouds = nullptr);
+                 const std::vector<std::uint8_t>* clouds = nullptr, std::span<VisionCache* const> cached = {});
     [[nodiscard]] bool cell(int cx, int cy) const {
         return Grid::in_bounds(cx, cy) && vis_[std::size_t(cy) * kGridSize + std::size_t(cx)] != 0;
     }
@@ -61,7 +73,9 @@ public:
     [[nodiscard]] const std::vector<std::uint8_t>& raw() const { return vis_; }
 
 private:
-    void cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds);
+    // record = nullptr: mark what is seen now; else collect the cells the rays reach (the light is not looked at)
+    void cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
+              std::vector<std::uint32_t>* record = nullptr);
     std::vector<std::uint8_t> vis_;
 };
 

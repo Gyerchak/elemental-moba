@@ -37,8 +37,10 @@ void World::spawn_wave() {
                 m.lane = std::uint8_t(lane);
                 m.body = &kMinionBody;
                 m.name = "Minion";
-                m.x = cell_mid(start.first) + std::int32_t(k % 3) * 20 * kSub;
-                m.y = cell_mid(start.second) + std::int32_t(k / 3) * 20 * kSub;
+                // [U-653] apart by their body size (was 20 units: with the ×2 sizes a wave spawned inside each other)
+                const std::int32_t gap = std::max<std::int32_t>(20, 2 * body_reach(kMinionBody, size_pct(m)) + 4);
+                m.x = cell_mid(start.first) + (std::int32_t(k % 3) - 1) * gap * kSub;
+                m.y = cell_mid(start.second) + (std::int32_t(k / 3) - 1) * gap * kSub;
                 const std::int32_t grow = std::int32_t(std::min<std::int64_t>(now_ms / 60'000, 60));  // +2 %/min [X-08]
                 static constexpr std::int32_t kHp[] = {47'700, 29'600, 90'000, 150'000};
                 static constexpr std::int32_t kAtk[] = {1'200, 2'300, 4'000, 9'000};
@@ -54,7 +56,7 @@ void World::spawn_wave() {
                 m.sight = rules::kSightMinion;
                 m.lane_wp = side == 0 ? 1 : int(path.size()) - 2;
                 m.face = dir_of(side == 0 ? 1 : -1, side == 0 ? -1 : 1);
-                spawn_unit(std::move(m));
+                place_on_walkable(spawn_unit(std::move(m)));  // [U-653] (not inside a wall, nor inside the last wave still there)
             }
         }
     }

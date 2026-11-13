@@ -1015,6 +1015,13 @@ public:
     std::vector<FalconRun> falcons;        // [U-235]
     void step_falcons();
     std::vector<std::uint8_t> cloud_cells; // cloud_mask() for vision
+    // [U-592] the size rule values of the kinds of units (minion, structure, monster; then one per champion), read once a tick:
+    // size_pct is asked thousands of times a tick (every body test) and each rule_value looked through the rule levels
+    std::array<std::int32_t, 3> size_rule_{};
+    std::vector<std::int32_t> champ_size_rule_;
+    void refresh_size_rules();
+    std::vector<Cloud> mask_clouds_;       // [U-592] the clouds cloud_cells was made of (team 1's vision uses it a few ticks later)
+    std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
     void break_cell(int cx, int cy);       // a tree / bush there breaks (regrows later) [U-657]
     void scorch(const Effect& e);          // [U-227][U-244] burn / break trees and set the ground on fire under a skill
@@ -1067,6 +1074,7 @@ public:
     void apply_elevation(int cx, int cy);    // the cell's height = its ground + every active layer
     void step_elevation();
     bool clearance_dirty = true;
+    std::uint64_t clearance_tick_ = ~0ull;  // [U-592] the tick the collision maps were last built
     void rebuild_collision_maps();
     [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
@@ -1076,6 +1084,7 @@ public:
     std::uint32_t rng = 1;
 
     std::uint32_t random();
+    [[nodiscard]] std::uint64_t state_hash() const;  // [U-592] a cheap fingerprint of the match: the same seed and commands = the same value
     Unit& spawn_unit(Unit u);
     Effect& spawn_fx(Effect e);
     void set_cell(int cx, int cy, Cell c);
@@ -1099,6 +1108,7 @@ public:
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
+    [[nodiscard]] bool keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const;  // [U-651] false: a minion on dry ground would step into water
     void place_on_walkable(Unit& u);
     void resolve_overlaps(Unit& u);  // [X-94] push out of structures / body-blocking units
     void separate_minions();         // [U-299] minions softly keep apart (no stacking, no hard blocking)

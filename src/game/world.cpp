@@ -1,4 +1,5 @@
 // [X-05] World: setup, commands, the fixed tick, shared queries.
+#include <tuple>
 #include <chrono>
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
@@ -27,6 +28,21 @@ std::uint32_t World::random() {  // xorshift32, deterministic [X-04]
     rng ^= rng >> 17;
     rng ^= rng << 5;
     return rng;
+}
+
+std::uint64_t World::state_hash() const {  // [U-592] FNV-1a over what the players see change (replays and determinism checks)
+    std::uint64_t h = 1469598103934665603ull;
+    auto mix = [&](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(rng), mix(std::uint64_t(now_ms)), mix(next_id);
+    for (const Unit& u : units) {
+        mix(u.id), mix(std::uint64_t(std::uint32_t(u.x)) << 32 | std::uint32_t(u.y)), mix(std::uint32_t(u.hp)), mix(std::uint32_t(u.res));
+        mix(std::uint32_t(u.gold)), mix(u.alive), mix(std::uint64_t(u.xp)), mix(std::uint32_t(u.stats.health.total())), mix(std::uint32_t(u.stats.attack.total()));
+        mix(std::uint64_t(u.order.kind) << 32 | u.order.target), mix(std::uint32_t(u.st.size()));
+        for (const AbilityRt& a : u.ab) mix(std::uint64_t(a.cd_end_ms));
+    }
+    for (const Effect& e : fx) mix(e.id), mix(std::uint64_t(std::uint32_t(e.x)) << 32 | std::uint32_t(e.y)), mix(std::uint64_t(e.end_ms));
+    mix(clouds.size()), mix(cell_timers.size());
+    return h;
 }
 
 Unit& World::spawn_unit(Unit u) {
@@ -59,8 +75,18 @@ const Unit* World::find(std::uint32_t id) const {
 
 void World::set_cell(int cx, int cy, Cell c) {
     if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy) == c) return;
+    const Cell was = grid.at(cx, cy);
     grid.at(cx, cy) = c;
-    clearance_dirty = true;
+    // [U-592] only what the collision maps read makes them dirty (a burning or wet ground did too: the whole 512 × 512 map was
+    // built again, ~7 ms, as often as every tick in a fight with ground skills, since every path search rebuilt a dirty map)
+    auto walk_key = [](Cell k) {
+        return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree() == Tree::Alive, k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
+    };
+    if (walk_key(was) != walk_key(c)) clearance_dirty = true;
+    if (was.vision_fog() != c.vision_fog() || was.wall() != c.wall() || was.effective_elevation() != c.effective_elevation())
+        for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
+            if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
+                vc.valid = false;
     cell_changes.push_back({std::int16_t(cx), std::int16_t(cy), c.raw(),
                             std::uint8_t((cell_public_ ? 1 : 0) | (cell_team_ != Team::Neutral ? 2 << (int(cell_team_) & 1) : 0))});
     if (c.wall() == Wall::None) walls.erase(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));  // [U-288]
@@ -100,10 +126,16 @@ std::uint8_t World::mob_name_id(const Unit& u) {
 // [U-629] the base size of a kind of unit, in %: ONE number for its hitbox and its picture together (rule values, game_rules.hpp:
 // champions ×3, minions ×2, buildings ×2, jungle monsters ×3 by default). A clone is the size of the champion it copies.
 std::int32_t World::kind_size_pct(const Unit& u) const {
-    if (u.kind == UnitKind::Champion || u.clone) return rule_value(RuleKey::SizeChampion, u.champ) / 100;
-    if (u.kind == UnitKind::Minion) return rule_value(RuleKey::SizeMinion) / 100;
-    if (u.is_structure()) return rule_value(RuleKey::SizeStructure) / 100;
-    return rule_value(RuleKey::SizeMonster) / 100;
+    if (u.kind == UnitKind::Champion || u.clone)
+        return (u.champ >= 0 && std::size_t(u.champ) < champ_size_rule_.size() ? champ_size_rule_[std::size_t(u.champ)] : rule_value(RuleKey::SizeChampion, u.champ)) / 100;
+    const std::size_t k = u.kind == UnitKind::Minion ? 0 : u.is_structure() ? 1 : 2;
+    return (size_rule_[k] ? size_rule_[k] : rule_value(k == 0 ? RuleKey::SizeMinion : k == 1 ? RuleKey::SizeStructure : RuleKey::SizeMonster)) / 100;
+}
+
+void World::refresh_size_rules() {  // [U-592]
+    size_rule_ = {rule_value(RuleKey::SizeMinion), rule_value(RuleKey::SizeStructure), rule_value(RuleKey::SizeMonster)};
+    champ_size_rule_.resize(champions().size());
+    for (std::size_t c = 0; c < champ_size_rule_.size(); ++c) champ_size_rule_[c] = rule_value(RuleKey::SizeChampion, int(c));
 }
 
 // [U-536] the hitbox and the picture are two numbers: items and growing change both, a champion's hitbox_size only the first, model_scale only the second
@@ -1090,6 +1122,7 @@ void World::step() {
     ++tick;
     now_ms = std::int64_t(tick * 1'000 / cfg.tick_hz);
     path_budget_ = kPathCellsPerTick;  // [U-287]
+    refresh_size_rules();               // [U-592]
     const bool was_full = sky.full_moon;
     sky = map_sky(cfg.start_ms + now_ms);
     if (sky.full_moon != was_full)  // [U-370] the full moon starts / ends: autoattack ranges change

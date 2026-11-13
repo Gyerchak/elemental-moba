@@ -73,16 +73,29 @@ void World::step_lights() {
 void World::step_vision(int only_team) {
     const int ambient = vision_range_pct(sky);
     const MapRules rules = cur_rules();  // [U-578] the map's (or its game version's) vision range and shape
-    if (only_team <= 0) cloud_mask(clouds, cloud_cells);  // [U-241] steam / smoke / sand / snow block vision for both teams
+    if (only_team <= 0) cloud_mask(clouds, cloud_cells), mask_clouds_ = clouds;  // [U-241] steam / smoke / sand / snow block vision for both teams
     for (int t = 0; t < kTeams; ++t) {
         if (only_team >= 0 && t != only_team) continue;  // [U-287] one team per tick: no 4 ms tick
         std::vector<Viewer> vs;
+        std::vector<std::size_t> still_at;  // [U-592] structures: their cached rays (indices: the list may grow meanwhile)
         for (const Unit& u : units) {
             if (!u.alive || u.team != Team(t)) continue;
             if (u.st.has(StatusKind::Blind)) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses
             std::int32_t s = u.sight * rules.vision_pct / 100;  // [U-578]
             if (const std::int32_t ns = u.st.value(StatusKind::Nearsight); ns > 0) s = s * std::max(0, 100 - ns) / 100;  // [U-614] sight shrunk
             Viewer v{u.ux(), u.uy(), std::max(64, s)};
+            if (u.is_structure() || u.kind == UnitKind::Inhibitor) {  // [U-592]
+                auto it = std::ranges::find(vision_cache_, u.id, &VisionCache::unit);
+                if (it == vision_cache_.end()) it = vision_cache_.insert(vision_cache_.end(), VisionCache{.unit = u.id});
+                // the clouds near it (they block like walls)
+                std::uint64_t sig = 1469598103934665603ull;
+                for (const Cloud& c : mask_clouds_)
+                    if (dist2(c.x, c.y, v.x, v.y) <= std::int64_t(v.sight + c.radius + 2 * kCellUnits) * (v.sight + c.radius + 2 * kCellUnits))
+                        for (const std::int64_t x : {std::int64_t(c.x), std::int64_t(c.y), std::int64_t(c.radius), std::int64_t(c.kind)}) sig = (sig ^ std::uint64_t(x)) * 1099511628211ull;
+                if (it->v.x != v.x || it->v.y != v.y || it->v.sight != v.sight || it->clouds_sig != sig) it->v = v, it->clouds_sig = sig, it->valid = false;
+                still_at.push_back(std::size_t(it - vision_cache_.begin()));
+                continue;
+            }
             if (!u.is_structure() && u.kind != UnitKind::Inhibitor) {  // [U-150] living things see with eyes
                 const std::int32_t eo = eye_offset(u.body == &kBeastBody, size_pct(u));  // [U-152]
                 v.x += u.face.x * eo / kOne;
@@ -96,7 +109,9 @@ void World::step_vision(int only_team) {
         }
         for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
             if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
-        vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells);
+        std::vector<VisionCache*> still;
+        for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
+        vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells, still);
     }
 }
 
