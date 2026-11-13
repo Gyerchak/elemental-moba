@@ -225,7 +225,7 @@ private:
         };
         constexpr const char* kGroups[] = {"None", "Boots", "ElementWard", "Special"};
         constexpr const char* kLimits[] = {"Many", "One", "OnePerGroup"};
-        constexpr const char* kActives[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal", "Stasis"};  // ([U-614])
+        constexpr const char* kActives[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal", "Stasis", "Brew", "Blink", "Bulwark", "Barrier"};  // ([U-614][U-657])
         choice("group", "Group", kGroups[std::size_t(d.group)], {kGroups, kGroups + 4});
         choice("limit", "How many one champion may carry", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
         choice("active", "Use (key)", kActives[std::size_t(d.active)], {kActives, std::end(kActives)});

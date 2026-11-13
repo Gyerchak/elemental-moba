@@ -246,6 +246,8 @@ struct Unit {
         return a;
     }();
     std::array<std::int64_t, kItemSlots> item_cd_ms{};
+    std::array<std::int16_t, kItemSlots> item_stack_of{};   // [U-657] the item the stacks of that slot belong to (a changed slot starts again)
+    std::array<std::uint16_t, kItemSlots> item_stacks{};    // [U-657] Smite section: stacks of items (hits, kills, time)
     std::int64_t respawn_ms = 0;
     std::int32_t kills = 0, deaths = 0, assists = 0, cs = 0;
     std::int8_t q_pick = 0, f_pick = -1, g_pick = -1;
@@ -1162,6 +1164,12 @@ public:
     void smite_hard_cc(Unit& dst, StatusKind k);                         // a hard CC landed: the immunity window starts
     [[nodiscard]] bool smite_cc_immune(const Unit& dst, StatusKind k) const;
     [[nodiscard]] std::int32_t smite_progression(Unit& u);               // the % of this autoattack in its progression chain
+    [[nodiscard]] std::int64_t smite_pierce(const Stats& attacker, std::int64_t def) const;  // [U-657] penetration on a physical defence
+    void smite_item_event(Unit& u, std::uint8_t on);                     // [U-657] a hit (1) / kill (2) / time step (3): item stacks grow
+    void smite_evolve(Unit& u);                                          // [U-657] items that reached their level / stacks turn into the next one
+    void smite_stack_stats(Stats& s, const Unit& u) const;               // [U-657] recompute_stats: stat per stack
+    void smite_brew(Unit& u, const ItemDef& d);                          // [U-657] a potion / elixir: timed stats
+    void smite_blink(Unit& u, std::int32_t tx, std::int32_t ty);         // [U-657] a relic jump
     void place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sight, std::int32_t true_sight, std::int32_t ms);  // a still, hidden unit that sees
     void dota_spell_immunity(Unit& u, std::int32_t ms, std::int32_t less_ms, std::int32_t min_ms);  // each use shorter
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;

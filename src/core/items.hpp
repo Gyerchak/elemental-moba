@@ -16,7 +16,9 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // [U-614] worker dota: spell immunity (Dota), wards (Dota / Smite), relics (Smite): a cleanse
                                        // with a short crowd-control immunity, a sprint, a reveal of invisible enemies around
                                        SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal,
-                                       Stasis };  // [U-589] League section
+                                       Stasis,  // [U-589] League section
+                                       // [U-657] Smite section: drink (timed stats), blink, a short invulnerability, a self shield
+                                       Brew, Blink, Bulwark, Barrier };
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -33,6 +35,7 @@ inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
 // [U-614] the game_rules Mech (index) of some items (checked against the Mech enum in economy.cpp)
 inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35,
                               kItemMechStasis = 39;  // [U-589] League section
+inline constexpr std::uint8_t kItemMechSmiteItems = 61, kItemMechConsumables = 60;  // [U-657] Smite section (checked in economy.cpp)
 
 struct ItemDef {
     std::string_view name;
@@ -84,6 +87,19 @@ struct ItemDef {
     // never sold, only forged
     std::string_view upgrade{};
     bool masterwork = false;
+    // [U-657] Smite section (mechanics/smite.cpp). not_with: a Mech; the item is NOT sold where it is allowed (the core version of
+    // an item that has a section version). evolve_to: at champion level evolve_level and / and after evolve_stacks stacks the item
+    // turns into that one (`evolution` marks the result: never sold). stack_*: +stack_value of a stat per stack (stack_on 1 hit,
+    // 2 kill, 3 every stack_ms of match time), up to stack_max. use_stats: what a Brew active gives for use_ms.
+    std::uint8_t not_with = 255;
+    std::string_view evolve_to{};
+    std::int32_t evolve_level = 0, evolve_stacks = 0;
+    bool evolution = false;
+    StatKey stack_key = StatKey::Count;
+    std::int32_t stack_value = 0, stack_max = 0, stack_ms = 0;
+    std::uint8_t stack_on = 0;
+    std::array<More, 3> use_stats{};
+    std::int32_t use_ms = 0;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -250,12 +266,24 @@ inline constexpr std::array kBuiltinItems = {
             .more = {{{StatKey::PhysicalVamp, 800}, {StatKey::MagicVamp, 800}, {StatKey::TrueVamp, 1'500}}}, .mod = "lol"},
 };
 
+}  // namespace em
+// [U-656][U-657] the items of the sections, each in its own header (the order is fixed: built-in, League, Dota, Smite)
+#include "core/items_smite.hpp"
+namespace em {
+
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {
-    static std::vector<ItemDef> v(kBuiltinItems.begin(), kBuiltinItems.end());
+    static std::vector<ItemDef> v = [] {
+        std::vector<ItemDef> a(kBuiltinItems.begin(), kBuiltinItems.end());
+        a.insert(a.end(), kItemsSmite.begin(), kItemsSmite.end());  // [U-657]
+        return a;
+    }();
     return v;
 }
-inline void restore_items() { item_store().assign(kBuiltinItems.begin(), kBuiltinItems.end()); }
+inline void restore_items() {
+    item_store().assign(kBuiltinItems.begin(), kBuiltinItems.end());
+    item_store().insert(item_store().end(), kItemsSmite.begin(), kItemsSmite.end());  // [U-657]
+}
 struct ItemTable {
     const ItemDef& operator[](std::size_t i) const { return item_store()[i]; }
     [[nodiscard]] std::size_t size() const { return item_store().size(); }

@@ -18,6 +18,7 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
         u.skill_points += lvl - u.level;
         u.level = lvl;
         recompute_stats(u);
+        smite_evolve(u);  // [U-657]
         if (u.bot)  // bots spend points at once, spread over the kit
             for (int k = 0; k < kSkillSlots && u.skill_points > 0; ++k)
                 for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})  // the ultimate first [U-291]
@@ -80,7 +81,8 @@ void World::level_up(Unit& u, Slot s) {
 
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
-              kItemMechStasis == std::uint8_t(Mech::Stasis));  // [U-614]
+              kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
+              kItemMechConsumables == std::uint8_t(Mech::Consumables));  // [U-614][U-657]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.masterwork && !allows(Mech::Forging)) return false;  // [U-614] only forged (stasis items: ItemDef::mech)
@@ -103,6 +105,8 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
+    if (d.evolution) return false;  // [U-657] only reached by evolving
+    if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // [U-657] the section has its own version
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     features &= allowed_features();     // [U-591]
@@ -148,7 +152,8 @@ void World::buy(Unit& u, int item) {
     auto open_slot = [&](std::size_t s) { return u.items[s] < 0 || plan.used[s]; };
     int free_slot = -1;
     if (d.group == ItemGroup::Boots) free_slot = open_slot(kBootsSlot) ? kBootsSlot : -1;
-    else if (d.group == ItemGroup::Special) free_slot = open_slot(kSpecialSlot) ? kSpecialSlot : -1;
+    else if (d.group == ItemGroup::Special && (open_slot(kSpecialSlot) || d.mech != std::uint8_t(Mech::Relics))) free_slot = open_slot(kSpecialSlot) ? kSpecialSlot : -1;
+    // ([U-657] the second relic goes into an item slot: Smite carries two)
     else
         for (std::size_t s = 1; s <= 8 && free_slot < 0; ++s)
             if (open_slot(s)) free_slot = int(s);
@@ -255,6 +260,22 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             if (!allows(Mech::Stasis)) return;
             apply_cc(u.stats, u.id, u, StatusKind::Stasis, 2'500, 0);
             ++u.item_impact[std::size_t(slot)];  // [U-209] times used
+            break;
+        case ItemActive::Brew:  // [U-657] a potion / elixir (Smite section)
+            if (!allows(Mech::Consumables)) return;
+            smite_brew(u, d);
+            break;
+        case ItemActive::Blink:  // [U-657] a relic: 550 units toward the cursor
+            if (!allows(Mech::Relics)) return;
+            smite_blink(u, target_x, target_y);
+            break;
+        case ItemActive::Bulwark:  // [U-657] a relic: untouchable for 1.5 s
+            if (!allows(Mech::Relics)) return;
+            u.st.add(StatusKind::Invulnerable, now_ms + 1'500, 0, u.id);
+            break;
+        case ItemActive::Barrier:  // [U-657] a relic: a shield for 4 s
+            if (!allows(Mech::Relics)) return;
+            u.st.add(StatusKind::Shield, now_ms + 4'000, lol_given_shield(&u, 12'000), u.id);
             break;
         case ItemActive::None: return;
     }

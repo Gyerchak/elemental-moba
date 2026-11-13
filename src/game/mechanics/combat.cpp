@@ -146,9 +146,10 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     if (physical) {  // [X-15] same formula with defence; no physical lethality [U-40]
         std::int64_t def = dst.stats.defence.total();
         if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        dmg = mitigate(dmg, def);  // [U-624] a shredded (negative) defence: more damage
+        const std::int64_t pierced = smite_pierce(as, def);  // [U-657] Smite section: penetration works on physical hits too
+        dmg = mitigate(dmg, pierced);  // [U-624] a shredded (negative) defence: more damage
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
-        last_pre_pen_ = std::int32_t(dmg);  // (no physical penetration)
+        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (no physical penetration in the core)
     } else {
         {  // [U-492] what it would have dealt without the attacker's penetration (elemental / magic, flat and %)
             Stats nopen = as;
@@ -515,6 +516,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
     const std::int32_t each = dmg * a.hit_pct / 100;
     release_auto(u, *t, each, sub, crit);
+    smite_item_event(u, 1);  // [U-657] item stacks per hit
     for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
     if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
         if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
@@ -659,6 +661,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
     }
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
+    if (k && k->kind == UnitKind::Champion) smite_item_event(*k, 2);  // [U-657] item stacks per kill
     Team kt = k ? k->team : (dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
     if (k && k->kind == UnitKind::Champion && dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < k->skill.size() && k->skill[dmg_tag_.slot])
         k->coins += k->skill[dmg_tag_.slot]->coins_on_kill;  // [U-614] a kill by this skill gives more of the own currency
