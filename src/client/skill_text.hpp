@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "client/locale.hpp"
 #include "game/content.hpp"
 #include "game/loadout/loadout.hpp"
 
@@ -15,10 +16,24 @@ std::string scale_line(const SkillDef& s);                    // [U-607] its sca
 std::string scaling_text(const SkillDef& s);                  // [U-626] its damage ratios with the stats' icons ("+60% ⟨EP⟩ +40% ⟨ATK⟩")
 std::vector<std::string> champion_lines(const ChampionDef& c); // base stats, growth per level, autoattack, body
 // [U-640][U-641] combined abilities in words (translated): a part ("Fire", "key W", "any Tornado", a skill's name), a level
-// ("strong: +20% per ability"), a rule's name, and what a skill combines with (its key on champion c: slot, −1 none)
-std::string mix_part_text(const MixPart& p);
-std::string mix_level_text(MixLevel l);
-std::string mix_rule_name(const MixRule& r, const SkillDef* outcome);
+// ("strong: +20% per ability"), a rule's name (inline: the champion maker uses them too), and what a skill combines with (its
+// key on champion c: slot, −1 none)
+inline std::string mix_part_text(const MixPart& p) {
+    static constexpr const char* kKeyNames[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // (F / G show as G / H)
+    switch (p.by) {
+        case MixBy::Element: return p.value < 4 ? tr(element_name(Element(p.value))) : "?";
+        case MixBy::Sub: return p.value < std::size(kSubElementNames) ? tr(kSubElementNames[p.value]) : "?";
+        case MixBy::Kind: return trf("any {}", p.value < std::size(kSkillKindNames) ? kSkillKindNames[p.value] : std::string_view("?"));
+        case MixBy::Skill: return tr(p.skill);
+        case MixBy::Key: return trf("key {}", p.value < std::size(kKeyNames) ? kKeyNames[p.value] : "?");
+        case MixBy::None: break;
+    }
+    return "-";
+}
+inline std::string mix_level_text(MixLevel l) {
+    return l == MixLevel::Minimal ? tr("minimal: only the effect") : trf("{}: +{}% per ability", tr(kMixLevelNames[std::size_t(l)]), kMixLevelPct[std::size_t(l)]);
+}
+inline std::string mix_rule_name(const MixRule& r, const SkillDef* outcome) { return tr(!r.name.empty() || !outcome ? r.name : outcome->name); }
 std::vector<std::string> mix_lines(const SkillDef& d, const ChampionDef* c, int slot);
 // [U-483][U-586] one stat bonus as text ("+12 Attack", "+5% of Health"); mult = how many pieces / ranks
 std::string fmt_mod(const StatMod& m, int mult = 1);

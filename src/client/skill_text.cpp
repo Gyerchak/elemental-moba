@@ -203,26 +203,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     return L;
 }
 
-// [U-640][U-641] combined abilities in words
-std::string mix_part_text(const MixPart& p) {
-    static constexpr const char* kKeyNames[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // (F / G show as G / H)
-    switch (p.by) {
-        case MixBy::Element: return p.value < 4 ? tr(element_name(Element(p.value))) : "?";
-        case MixBy::Sub: return p.value <= std::uint8_t(SubElement::Physical) ? tr(kSubElementNames[p.value]) : "?";
-        case MixBy::Kind: return trf("any {}", tr(kind_name(SkillKind(std::min<int>(p.value, int(SkillKind::MoveWater))))));
-        case MixBy::Skill: return tr(p.skill);
-        case MixBy::Key: return trf("key {}", p.value < std::size(kKeyNames) ? kKeyNames[p.value] : "?");
-        case MixBy::None: break;
-    }
-    return "-";
-}
-
-std::string mix_level_text(MixLevel l) {
-    return l == MixLevel::Minimal ? tr("minimal: only the effect") : trf("{}: +{}% per ability", tr(kMixLevelNames[std::size_t(l)]), kMixLevelPct[std::size_t(l)]);
-}
-
-std::string mix_rule_name(const MixRule& r, const SkillDef* outcome) { return tr(!r.name.empty() || !outcome ? r.name : outcome->name); }
-
+// [U-640][U-641] what a skill combines with (the tooltip)
 std::vector<std::string> mix_lines(const SkillDef& d, const ChampionDef* c, int slot) {
     std::vector<std::string> L;
     for (const MixMatch& m : mix_partners(d, c, slot)) {

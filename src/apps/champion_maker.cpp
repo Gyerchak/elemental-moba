@@ -24,6 +24,7 @@
 #include "client/custom_champions.hpp"
 #include "client/locale.hpp"
 #include "client/resources.hpp"
+#include "client/skill_text.hpp"
 #include "client/sprites.hpp"
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
@@ -62,6 +63,12 @@ void set_kv(Pairs& p, const std::string& k, const std::string& v) {
 constexpr std::string_view kSlots = "pwertyqfg";
 constexpr std::string_view kCombos = "123456";  // [U-579][U-641] key combinations and combined abilities: "combo1" … in the file
 constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
+// [U-641] the settings of a combination itself (comboN.<key>); every other comboN.<key> is a field of its skill
+[[nodiscard]] bool combo_setting(std::string_view k) {
+    for (std::string_view s : {"keys", "window_ms", "any_order", "meet", "who", "level", "outcome", "label", "effect"})
+        if (k == s) return true;
+    return false;
+}
 
 std::string draft_text(const Draft& d) {
     std::string t = std::format("# made with the champion maker\nbase = {}\nname = {}\n", d.base, d.name);
@@ -624,7 +631,7 @@ public:
     }
     tool::Window win;
     void start_at(int tab, int page, char slot) {
-        tab_ = std::clamp(tab, 0, 2), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
+        tab_ = std::clamp(tab, 0, 3), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
         if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos) && slot) slot_ = slot;
     }
     // a file dropped on the window: by its kind
@@ -632,7 +639,7 @@ public:
         std::string ext = fs::path(path).extension().string();
         for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".wav") got_file("sound_" + std::string(1, slot_), path);
-        else if (tab_ == 1 && (ext == ".png" || ext == ".bmp")) got_file("picture_" + std::string(1, slot_), path);
+        else if ((tab_ == 1 || tab_ == 3) && (ext == ".png" || ext == ".bmp")) got_file("picture_" + std::string(1, slot_), path);
         else got_file("model", path);
     }
 
@@ -718,6 +725,8 @@ private:
     void toolbar();
     void tab_champion(float x, float& y, float w);
     void tab_skills(float x, float& y, float w);
+    void tab_combined(float x, float& y, float w);  // [U-641]
+    void skill_editor(float x, float& y, float w);
     void tab_model(float x, float& y, float w);
     void page_shape(float x, float& y, float w);
     void page_time(float x, float& y, float w);
@@ -1408,23 +1417,7 @@ void Maker::tab_skills(float x, float& y, float w) {
         text(r, x + cw * float(i) + 6, y + 28, nm, {225, 225, 235});
     }
     y += 50;
-    // [U-579] skill combinations: two or three keys pressed together make another skill
-    const bool combo = kCombos.find(slot_) != std::string_view::npos;
-    auto keys_text = [](const ChampionDef::Combo& k, const char* sep) {
-        std::string t;
-        for (std::uint8_t sl : k.keys)
-            if (sl) t += (t.empty() ? "" : sep) + std::string(1, "PQWERTYFG"[sl]);
-        return t;
-    };
-    {
-        const float bw = (w - 8) / float(kCombos.size());
-        for (std::size_t i = 0; i < kCombos.size(); ++i) {
-            const ChampionDef::Combo& k = cur_.combos[i];
-            const std::string label = k.skill.kind == SkillKind::None ? trf("Combination {}: none", i + 1) : std::format("{}: {}", keys_text(k, " + "), tr(k.skill.name));
-            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kCombos[i])) slot_ = kCombos[i], scroll_ = 0;
-        }
-        y += 30;
-    }
+    if (kCombos.find(slot_) != std::string_view::npos) slot_ = 'w';  // ([U-641] the combinations have their own tab)
     {   // [U-614] the second form's own Q W E R (a Transform skill or a full own bar switches)
         const float bw = (w - 8) / float(kForms.size());
         for (std::size_t i = 0; i < kForms.size(); ++i) {
@@ -1438,29 +1431,18 @@ void Maker::tab_skills(float x, float& y, float w) {
             y += 22;
         }
     }
-    if (combo) {
-        const ChampionDef::Combo& k = cur_.combos[std::size_t(slot_ - '1')];
-        text(r, x, y, fit_text(tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w), {150, 150, 170});
-        y += 30;
-        const std::string tkey = std::string(1, slot_) + "keys", now = keys_text(k, " ");
-        auto [it, fresh] = typed_.try_emplace(tkey, now);
-        if (ui.focus != id_for(tkey)) it->second = now;
-        const std::string before = it->second;
-        text_field(r, ui, id_for(tkey), x, y, w - 210, it->second, tr("Keys in order (2 or 3 of Q W E R T Y F G)"));
-        if (it->second != before) set_skill("keys", it->second);
-        if (button(r, ui, x + w - 200, y, 200, 24, k.any_order ? tr("Any order") : tr("Only in this order"), k.any_order)) set_skill("any_order", k.any_order ? "0" : "1");
-        y += 32;
-        int window = k.window_ms;
-        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)")))
-            set_skill("window_ms", std::to_string(window / 50 * 50));
-        if (button(r, ui, x + w - 52, y, 24, 22, "-")) set_skill("window_ms", std::to_string(std::max(50, k.window_ms - 50)));
-        if (button(r, ui, x + w - 26, y, 24, 22, "+")) set_skill("window_ms", std::to_string(std::min(5'000, k.window_ms + 50)));
-        y += 30;
-    }
     if (slot_ == 'q' || slot_ == 'f' || slot_ == 'g') {
         text(r, x, y, fit_text(tr("Its own skill for this key: only this champion can pick it (empty = it uses the shared ones)."), w), {150, 150, 170});
         y += 18;
     }
+    skill_editor(x, y, w);
+}
+
+// [U-641] the editor of the chosen skill (a key's, a form's, a combination's outcome): start from a skill, swap, empty, its pages
+void Maker::skill_editor(float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const bool combo = kCombos.find(slot_) != std::string_view::npos;
     if (button(r, ui, x, y, 190, 26, tr("Start from a skill"))) {
         std::vector<Pick> items;
         for (const auto& [nm, ds] : skill_template_list()) items.push_back({std::string(nm), std::string(nm), tr(ds)});
@@ -1499,11 +1481,12 @@ void Maker::tab_skills(float x, float& y, float w) {
             slot_ = other;
         });
     }
-    if (button(r, ui, x + 392, y, 120, 26, combo ? tr("Remove it") : tr("Empty this key"))) {
+    if (button(r, ui, x + (combo ? 196 : 392), y, 120, 26, combo ? tr("Remove it") : tr("Empty this key"))) {
         const Draft before = d_;
         d_.copy.erase(slot_);
-        d_.skill[slot_].clear();
-        if (!combo) {  // [U-579] a combination is simply gone
+        if (combo) std::erase_if(d_.skill[slot_], [](const auto& kv) { return !combo_setting(kv.first); });  // [U-641] the skill only: the rule stays
+        else {
+            d_.skill[slot_].clear();
             set_kv(d_.skill[slot_], "kind", "None");
             set_kv(d_.skill[slot_], "name", "Empty");
         }
@@ -1556,6 +1539,201 @@ void Maker::tab_skills(float x, float& y, float w) {
     SDL_SetRenderClipRect(r, nullptr);
     if (!inside) ui.clicked = keep_click;
     y = clip_bottom_;
+}
+
+// ---------------------------------------------------------------- [U-641] tab: combined abilities
+// Up to 6 per champion, each one of two kinds: keys pressed together [U-579], or skills that MEET in the world [U-640]
+// (own keys, another champion's skill, an element / sub-element / kind; a level, or a unique skill of its own). One format
+// with the game's built-in table (core/combos.hpp); the skill is edited with the same pages as every other skill.
+void Maker::tab_combined(float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    if (kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];
+    const std::size_t ci = std::size_t(slot_ - '1');
+    const ChampionDef::Combo& k = cur_.combos[ci];
+    auto keys_text = [](const ChampionDef::Combo& c, const char* sep) {
+        std::string t;
+        for (std::uint8_t sl : c.keys)
+            if (sl) t += (t.empty() ? "" : sep) + std::string(1, "PQWERTYFG"[sl]);
+        return t;
+    };
+    // a part as the file writes it ("key W", "element Fire", "skill Gust Push" …)
+    auto part_file = [](const MixPart& p) -> std::string {
+        switch (p.by) {
+            case MixBy::Element: return std::format("element {}", element_name(Element(p.value)));
+            case MixBy::Sub: return std::format("sub {}", kSubNames[std::min<std::size_t>(p.value, kSubNames.size() - 1)]);
+            case MixBy::Kind: return std::format("kind {}", kKindNames[std::min<std::size_t>(p.value, kKindNames.size() - 1)]);
+            case MixBy::Skill: return std::format("skill {}", p.skill);
+            case MixBy::Key: return std::format("key {}", "PQWERTYFG"[std::min<int>(p.value, 8)]);
+            case MixBy::None: break;
+        }
+        return "";
+    };
+    auto rule_text = [&](const ChampionDef::Combo& c) {
+        if (c.meets()) {
+            std::string t;
+            for (const MixPart& p : c.meet.parts)
+                if (p.by != MixBy::None) t += (t.empty() ? "" : " + ") + mix_part_text(p);
+            return std::format("{} → {}", t, mix_rule_name(c.meet, c.skill.kind != SkillKind::None ? &c.skill : nullptr));
+        }
+        return c.skill.kind == SkillKind::None ? std::string() : std::format("{}: {}", keys_text(c, " + "), tr(c.skill.name));
+    };
+    text(r, x, y, fit_text(tr("Combined abilities: skills that meet in the world, or keys pressed together"), w, 2), {255, 220, 150}, 2);
+    y += 26;
+    text(r, x, y, fit_text(tr("Meeting skills: a moving skill through another's area, or two hits on one target within 1 s. Own skills combine only for Avatars."), w), {150, 150, 170});
+    y += 22;
+    {
+        const float bw = (w - 8) / 3;
+        for (std::size_t i = 0; i < kCombos.size(); ++i) {
+            const std::string t = rule_text(cur_.combos[i]);
+            const std::string label = std::format("{}: {}", i + 1, t.empty() ? tr("empty") : t);
+            if (button(r, ui, x + bw * float(i % 3), y + 28 * float(i / 3), bw - 4, 24, fit_text(label, bw - 14), slot_ == kCombos[i])) slot_ = kCombos[i], scroll_ = 0;
+        }
+        y += 28 * 2 + 6;
+    }
+    const auto set_many = [&](std::initializer_list<std::pair<const char*, std::string>> kv) {  // several settings, one undo step
+        const Draft before = d_;
+        for (const auto& [kk, vv] : kv) set_kv(d_.skill[slot_], kk, vv);
+        changed(before);
+    };
+    // what kind of combination
+    const bool meet = k.meets() || (get_kv(kv(), "meet") != nullptr);
+    if (button(r, ui, x, y, w / 2 - 4, 26, tr("The skills meet in the world"), meet) && !meet) {
+        const ChampionDef& cd = cur_;
+        const char first = cd.w.kind != SkillKind::None ? 'W' : 'Q';
+        set_many({{"keys", ""}, {"window_ms", ""}, {"any_order", ""}, {"meet", std::format("key {} + element {}", first, element_name(cd.element == Element::Fire ? Element::Air : Element::Fire))}});
+    }
+    if (hover(ui, x, y, w / 2 - 4, 26)) tip_ = tr("Two or three skills meet: they combine by a level, or a unique skill of its own appears");
+    if (button(r, ui, x + w / 2, y, w / 2, 26, tr("Keys pressed together"), !meet && k.skill.kind != SkillKind::None) && meet)
+        set_many({{"meet", ""}, {"who", ""}, {"level", ""}, {"outcome", ""}, {"label", ""}, {"effect", ""}, {"keys", "Q W"}});
+    if (hover(ui, x + w / 2, y, w / 2, 26)) tip_ = tr("These keys pressed one after another cast the skill below instead, on the last key");
+    y += 34;
+    if (!meet) {  // [U-579] keys pressed together
+        text(r, x, y, fit_text(tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w), {150, 150, 170});
+        y += 22;
+        const std::string tkey = std::string(1, slot_) + "keys", now = keys_text(k, " ");
+        auto [it, fresh] = typed_.try_emplace(tkey, now);
+        if (ui.focus != id_for(tkey)) it->second = now;
+        const std::string before = it->second;
+        text_field(r, ui, id_for(tkey), x, y, w - 210, it->second, tr("Keys in order (2 or 3 of Q W E R T Y F G)"));
+        if (it->second != before) set_skill("keys", it->second);
+        if (button(r, ui, x + w - 200, y, 200, 24, k.any_order ? tr("Any order") : tr("Only in this order"), k.any_order)) set_skill("any_order", k.any_order ? "0" : "1");
+        y += 32;
+        int window = k.window_ms;
+        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)")))
+            set_skill("window_ms", std::to_string(window / 50 * 50));
+        if (button(r, ui, x + w - 52, y, 24, 22, "-")) set_skill("window_ms", std::to_string(std::max(50, k.window_ms - 50)));
+        if (button(r, ui, x + w - 26, y, 24, 22, "+")) set_skill("window_ms", std::to_string(std::min(5'000, k.window_ms + 50)));
+        y += 30;
+    } else {  // [U-640] skills that meet
+        // the parts: 2 or 3, each picked from a list
+        std::array<std::string, 3> parts;
+        for (std::size_t i = 0; i < 3; ++i) parts[i] = part_file(k.meet.parts[i]);
+        const float pw = (w - 8) / 3;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const std::string shown = k.meet.parts[i].by == MixBy::None ? tr(i < 2 ? "pick a part" : "(a third part)") : mix_part_text(k.meet.parts[i]);
+            if (button(r, ui, x + pw * float(i), y, pw - 4, 26, fit_text(std::format("{} {}: {}", tr("Part"), i + 1, shown), pw - 14))) {
+                std::vector<Pick> items;
+                if (i == 2) items.push_back({tr("(none)"), "", ""});
+                for (int s = 1; s <= 8; ++s)
+                    items.push_back({trf("key {}", "PQWERTYFG"[s]), std::format("key {}", "PQWERTYFG"[s]), tr(slot_skill(cur_, "pqwertyfg"[s]).name)});
+                for (int e = 0; e < 4; ++e) items.push_back({std::format("{}: {}", tr("Element"), tr(element_name(Element(e)))), std::format("element {}", element_name(Element(e))), ""});
+                for (std::size_t s = 0; s + 1 < kSubNames.size(); ++s)
+                    items.push_back({std::format("{}: {}", tr("Sub-element"), tr(kSubElementNames[s])), std::format("sub {}", kSubNames[s]), ""});
+                for (std::size_t s = 1; s < kKindNames.size(); ++s)
+                    items.push_back({std::format("{}: {}", tr("Kind"), kKindNames[s]), std::format("kind {}", kKindNames[s]), tr("any skill of this kind")});
+                for (const ChampionDef& c : champions())
+                    for (const SkillDef* s : {&c.w, &c.e, &c.r, &c.t, &c.y})
+                        if (!s->name.empty() && s->kind != SkillKind::None) items.push_back({std::string(s->name), std::format("skill {}", s->name), std::format("{} - {}", c.name, tr(s->desc))});
+                for (const SkillDef& s : q_options()) items.push_back({std::string(s.name), std::format("skill {}", s.name), std::format("Q - {}", tr(s.desc))});
+                for (const SkillDef& s : specials()) items.push_back({std::string(s.name), std::format("skill {}", s.name), tr(s.desc)});
+                const char sl = slot_;
+                open_picker(tr("A part of the combination: one of your keys, an element, a sub-element, a kind of skill or one exact skill"), std::move(items),
+                            [this, sl, parts, i](const std::string& v) {
+                                std::array<std::string, 3> p = parts;
+                                p[i] = v;
+                                std::string t;
+                                for (const std::string& s : p)
+                                    if (!s.empty()) t += (t.empty() ? "" : " + ") + s;
+                                const Draft before = d_;
+                                set_kv(d_.skill[sl], "meet", t);
+                                changed(before);
+                            });
+            }
+        }
+        y += 34;
+        // who, level, its generic effect, its name
+        text(r, x, y + 4, tr("Who:"), {200, 200, 210});
+        const char* const kWho[] = {"ally", "own", "both"};
+        const char* const kWhoLabel[] = {"With an ally's skill", "Own skills (Avatars)", "Both"};
+        for (int i = 0; i < 3; ++i)
+            if (button(r, ui, x + 80 + (w - 80) / 3 * float(i), y, (w - 80) / 3 - 4, 24, tr(kWhoLabel[i]), k.meet.who == std::uint8_t(i + 1)))
+                set_skill("who", i == 2 ? "" : kWho[i]);
+        y += 30;
+        text(r, x, y + 4, tr("Level:"), {200, 200, 210});
+        for (int i = 0; i < 4; ++i) {
+            const float bx = x + 80 + (w - 80) / 4 * float(i), bw = (w - 80) / 4 - 4;
+            const std::string name = tr(kMixLevelNames[std::size_t(i)]) + (kMixLevelPct[std::size_t(i)] ? std::format(" +{}%", kMixLevelPct[std::size_t(i)]) : std::string());
+            if (button(r, ui, bx, y, bw, 24, fit_text(name, bw - 10), k.meet.level == MixLevel(i))) set_skill("level", i == 0 ? "" : std::string(kMixLevelNames[std::size_t(i)]));
+            if (hover(ui, bx, y, bw, 24))
+                tip_ = mix_level_text(MixLevel(i)) + ". " + trf("2 abilities: +{}%, 3: +{}%. Every skill still deals its own damage", mix_pct(MixLevel(i), 2), mix_pct(MixLevel(i), 3));
+        }
+        y += 30;
+        const MixFx fx_now = k.meet.fx;
+        if (button(r, ui, x, y, w, 24, fit_text(std::format("{}: {}", tr("What spreads"), fx_now == MixFx::None ? tr("the pair's own") : tr(kMixFx[std::size_t(fx_now)].says)), w - 14))) {
+            std::vector<Pick> items{{tr("the pair's own (from the table)"), "", ""}};
+            for (std::size_t f = 1; f < std::size(kMixFx); ++f) items.push_back({tr(kMixFx[f].says), std::string(kMixFxNames[f]), ""});
+            open_picker(tr("What spreads when they meet"), std::move(items), [this](const std::string& v) { set_skill("effect", v); });
+        }
+        y += 44;  // (the name field's label above it)
+        {
+            const std::string tkey = std::string(1, slot_) + "label", now(k.meet.name);
+            auto [it, fresh] = typed_.try_emplace(tkey, now);
+            if (ui.focus != id_for(tkey)) it->second = now;
+            const std::string before = it->second;
+            text_field(r, ui, id_for(tkey), x, y, w, it->second, tr("Its name (empty = its skill's name)"));
+            if (it->second != before) set_skill("label", it->second);
+        }
+        y += 32;
+        // the outcome: the level only, or a unique skill that appears / replaces them
+        const bool has_skill = k.skill.kind != SkillKind::None;
+        const char* const kOut[] = {"Only the level", "Its own skill appears", "Its own skill replaces them"};
+        for (int i = 0; i < 3; ++i) {
+            const bool on = i == 0 ? !has_skill : has_skill && k.meet.outcome == i - 1;
+            if (button(r, ui, x + (w / 3) * float(i), y, w / 3 - 4, 26, fit_text(tr(kOut[i]), w / 3 - 14), on) && !on) {
+                const Draft before = d_;
+                if (i == 0) {  // the skill goes, the rule stays
+                    d_.copy.erase(slot_);
+                    std::erase_if(d_.skill[slot_], [](const auto& p) { return !combo_setting(p.first); });
+                } else {
+                    if (!has_skill) d_.copy[slot_] = std::string(cur_.w.kind != SkillKind::None ? cur_.w.name : cur_.e.name);
+                    set_kv(d_.skill[slot_], "outcome", i == 2 ? "replaces" : "");
+                }
+                changed(before);
+            }
+        }
+        y += 32;
+        if ((k.meet.who & kMixOwn) && !cur_.avatar) {
+            text(r, x, y + 4, fit_text(tr("Own skills combine only for Avatars:"), w - 220), {255, 190, 120});
+            if (button(r, ui, x + w - 210, y, 210, 24, tr("Make it an Avatar"))) set_champ("avatar", "1");
+            y += 30;
+        }
+    }
+    if (button(r, ui, x, y, 260, 24, tr("Remove the whole combination"))) {
+        const Draft before = d_;
+        d_.copy.erase(slot_);
+        d_.skill[slot_].clear();
+        changed(before);
+    }
+    y += 30;
+    if (k.skill.kind == SkillKind::None && meet) {  // no skill of its own: nothing more to edit
+        text(r, x, y, fit_text(tr("It works by its level and the pair's effect. A unique skill: 'Its own skill appears' above."), w), {150, 150, 170});
+        y = clip_bottom_ = win.h - 56;
+        return;
+    }
+    text(r, x, y, fit_text(tr(meet ? "Its own skill (cast by this champion where they meet):" : "The skill these keys cast:"), w, 2), {255, 220, 150}, 2);
+    y += 26;
+    skill_editor(x, y, w);
 }
 
 // ---------------------------------------------------------------- tab: the champion
@@ -2113,7 +2291,7 @@ void Maker::preview(float x, float y, float w, float h) {
     const double dt = std::clamp(win.now_s - last_t_, 0.0, 0.1);
     last_t_ = win.now_s;
     const SkillDef& d = sk();
-    const bool show_skill = tab_ == 1;
+    const bool show_skill = tab_ == 1 || (tab_ == 3 && sk().kind != SkillKind::None);  // ([U-641] a combination's outcome too)
     // ---- the aim
     if (over && show_skill && (ui.down || ui.clicked) && !edit_corners_ && !draw_mode_) aim_x_ = v.wx(ui.mx), aim_y_ = v.wy(ui.my);
     const std::int32_t ux = std::int32_t(cwx), uy = std::int32_t(cwy);
@@ -2409,11 +2587,14 @@ void Maker::toolbar() {
         reparse();
     }
     if (button(r, ui, win.w - 120, 8, 110, 28, loc::current() == "en" ? "EN" : "PL")) loc::load(tool::next_language(loc::current()));
-    const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds"};
+    const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds", "Combined abilities"};  // [U-641]
     float tx = 14;
-    for (int i = 0; i < 3; ++i) {
-        const float tw = 200;
-        if (button(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) tab_ = i, scroll_ = 0;
+    for (int i = 0; i < 4; ++i) {
+        const float tw = 186;
+        if (button(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) {
+            tab_ = i, scroll_ = 0;
+            if (i == 3 && kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];  // [U-641]
+        }
         tx += tw + 4;
     }
 }
@@ -2437,6 +2618,7 @@ void Maker::frame() {
     float y = 84;
     if (tab_ == 0) tab_champion(x, y, w);
     else if (tab_ == 1) tab_skills(x, y, w);
+    else if (tab_ == 3) tab_combined(x, y, w);
     else tab_model(x, y, w);
     preview(panel, 44, win.w - panel - 6, win.h - 44 - 50);
     // ---- the bottom line: what you are pointing at, what happened, what is wrong
@@ -2485,9 +2667,9 @@ int champion_main(int argc, char** argv) {
     char start_slot = 0;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a == "--tab" && i + 1 < argc) start_tab = std::atoi(argv[++i]);       // opens on this tab (0 champion, 1 skills, 2 model)
+        if (a == "--tab" && i + 1 < argc) start_tab = std::atoi(argv[++i]);       // opens on this tab (0 champion, 1 skills, 2 model, 3 combined abilities)
         else if (a == "--page" && i + 1 < argc) start_page = std::atoi(argv[++i]);  // … and this skill page
-        else if (a == "--slot" && i + 1 < argc) start_slot = argv[++i][0];        // … and this key (w, e … or 1 2 3 = a combination [U-579])
+        else if (a == "--slot" && i + 1 < argc) start_slot = argv[++i][0];        // … and this key (w, e … or 1 … 6 = a combination: tab 3 [U-641])
         else open_file = a;
     }
     loc::load(tool::language_of_game());
