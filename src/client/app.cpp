@@ -467,7 +467,7 @@ void App::frame(double now_s) {
     if (net_.state == NetClient::State::Match && (screen_ == Screen::ChampSelect || screen_ == Screen::PostGame) && net_.winner < 0) {
         // [U-636] the setup of champion select (its build / levelling / auto-buy, maybe tweaked there) plays this match: when a saved one
         // was picked or the copy was changed ("None" untouched = no auto-buy / auto-levelling, as before)
-        const SavedSetup blank{.loadout = match_setup_.loadout};
+        const SavedSetup blank;
         const bool touched = !match_setup_.build.empty() || match_setup_.auto_buy || match_setup_.level_mode != blank.level_mode ||
                              match_setup_.level_prio != blank.level_prio || match_setup_.level_exact != blank.level_exact;
         view_->match_setup = match_setup_;
