@@ -44,7 +44,7 @@ void App::apply_champion_defaults(int champ) {
                 pick_setup_ = s;
                 break;
             }
-    pick_loadout_ = pick_setup_ >= 0 ? set_.setups[std::size_t(pick_setup_)].loadout : Loadout{};
+    use_setup(pick_setup_);
     pick_q_ = q_allowed(champ, p.q) ? p.q : default_q(champ);
     auto first_special = [&](int other) {
         for (int i = 0; i < int(specials().size()); ++i)
@@ -53,6 +53,14 @@ void App::apply_champion_defaults(int champ) {
     };
     pick_f_ = special_allowed(p.f, c) ? p.f : first_special(-1);
     pick_g_ = special_allowed(p.g, c) && p.g != pick_f_ ? p.g : first_special(pick_f_);
+}
+
+// [U-636] a saved setup (−1 = none) for this match: the overlay's copy gets ALL of it (it got only the runes: its build, levelling and
+// auto-buy were the defaults or another champion's, and its edits never reached the match)
+void App::use_setup(int setup) {
+    pick_setup_ = setup >= 0 && setup < int(set_.setups.size()) ? setup : -1;
+    match_setup_ = pick_setup_ >= 0 ? set_.setups[std::size_t(pick_setup_)] : SavedSetup{};
+    pick_loadout_ = match_setup_.loadout;
 }
 
 // a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
@@ -493,11 +501,11 @@ void App::champ_select() {
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
         float ux = px0 + 60;
-        if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) pick_setup_ = -1, pick_loadout_ = {}, send_pick();
+        if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();
         for (int s = 0; s < int(set_.setups.size()); ++s) {
             const float at = wrap(ux, px0 + 60, 150);
             if (button(ren_, ui_, at, py, 150, 22, fit_text(set_.setups[std::size_t(s)].name, 146), pick_setup_ == s))
-                pick_setup_ = s, pick_loadout_ = set_.setups[std::size_t(s)].loadout, send_pick();
+                use_setup(s), send_pick();
         }
         py += 30;
         const Loadout& lo = pick_loadout_;
@@ -623,7 +631,6 @@ void App::champ_select() {
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
         text(ren_, ox, oy - 24, tr("Loadout for this match (your saved setups stay as they are)"), {255, 220, 140});
         if (button(ren_, ui_, ox + ow - 24, oy - 28, 24, 22, "X")) show_loadout_ = false;
-        match_setup_.loadout = pick_loadout_;
         setup_editor(ox, oy, ow, oh, match_setup_);
         if (!(match_setup_.loadout == pick_loadout_)) pick_loadout_ = match_setup_.loadout, send_pick();
     }

@@ -95,6 +95,7 @@ private:
     void apply_champion_defaults(int champ);  // [U-178] last setup / Q / F / G of that champion
     void send_pick();
     void pick_champion(int champ);
+    void use_setup(int setup);  // [U-636]
     // [U-636] (a test, EM_PICK_CYCLE): quick pick changes in champion select, the time of every frame
     void pick_cycle_test();
     struct PickFrame {

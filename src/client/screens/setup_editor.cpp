@@ -441,7 +441,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         rect(ren_, tx2, ty2, tw, th, {255, 190, 100});
         for (std::size_t i = 0; i < c.tip.size(); ++i) text(ren_, tx2 + 8, ty2 + 6 + float(i) * 14, fit_text(c.tip[i], tw - 12), i == 0 ? kGold : kText);
     }
-    if (c.changed) set_.save();
+    if (c.changed && &s != &match_setup_) set_.save();  // ([U-636] the champion select's copy is not saved)
 }
 
 }  // namespace em

@@ -45,6 +45,9 @@ public:
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
     bool screenshot_ready = false;
     [[nodiscard]] bool wants_text() const { return chat_open_; }
+    // [U-636] the setup made in champion select for this match (build / levelling / auto-buy) and the champion it is for (−1: none)
+    SavedSetup match_setup;
+    int match_setup_champ = -1;
     // [U-548][U-647] a champion on the lobby's stage (big, animated, loaded in the background); returns its box on the screen
     SDL_FRect draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                std::uint8_t shade, std::string_view anim = {}, double anim_at = 0);
