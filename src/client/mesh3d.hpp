@@ -43,9 +43,6 @@ struct Mesh3D {
 void build_lump(Mesh3D& m, std::uint32_t hash, float radius, float height, float spike, gfx::Rgba col, gfx::Rgba top);
 // a block (a wall): 2·hl long along x, 2·ht thick along y, h high
 void build_block(Mesh3D& m, float hl, float ht, float h, gfx::Rgba side, gfx::Rgba top);
-// [U-652] the shop at size 1: walls with a stone foot and the counter opening, a striped awning, a roof with gables, the coin sign
-// and a banner in the team colour; its front looks to +y
-void build_shop(Mesh3D& m, gfx::Rgba banner);
 
 class Meshes {
 public:

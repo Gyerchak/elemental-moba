@@ -159,10 +159,9 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
 
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     const auto [sx, sy] = shop_point(Team(my_team_));
-    const float s = structure_scale();
-    if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox) * s) return true;  // the ground hitbox
-    const float px = view_.sx(float(sx)), k = view_.zoom * s;  // and the picture (it stands up from the ground)
-    return std::abs(mx - px) <= 108 * k && my <= view_.sy(float(sy)) && my >= view_.sy_h(float(sy), 150 * s);
+    if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox) * structure_scale()) return true;  // the ground hitbox
+    const SDL_FRect& b = shop_box_[std::size_t(my_team_ & 1)];  // and the picture as drawn ([U-659] in any camera, like a unit's [U-627])
+    return mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h;
 }
 
 void GameView::terrain_until(NetClient& net, float screen_y) {
@@ -171,12 +170,10 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
         const int y = view_.flip ? terr_y1_ - terr_k_ : terr_y0_ + terr_k_;  // back to front on screen
         if (view_.sy(float(y * kCellUnits + 16)) > screen_y) return;
         draw_terrain_row(net, y);
-        for (const auto& [at, model] : cur_map().decor)  // [U-350] a building of the map, in its row
+        for (const auto& [at, model] : cur_map().decor)  // [U-350] a building of the map, in its row ([U-631] 3/4 view, like the buildings)
             for (const CellPt p : {at, mirror(at)})
-                if (p.second == y)
-                    if (const SpriteSheet* sh = sprites_.get(std::string(model)))
-                        Sprites::draw(r_, *sh, "idle", 0, 1, view_.sx(float(p.first * kCellUnits + 16)), view_.sy(float(p.second * kCellUnits + 16)), view_.zoom, {255, 255, 255, 255}, false);  // [U-631] 3/4 view, like the buildings
-        for (int team = 0; team < 2; ++team)  // [U-617] the shops, in their row ([U-652] a 3D model)
+                if (p.second == y) draw_building(std::string(model), float(p.first * kCellUnits + 16), float(p.second * kCellUnits + 16), 1);
+        for (int team = 0; team < 2; ++team)  // [U-617] the shops, in their row ([U-659] buildings like the others)
             if (shop_point(Team(team)).second / kCellUnits == y) draw_shop(team);
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
             for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);
@@ -552,7 +549,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
             for (const SkillDef::Cond& c : sd->conds)
                 if (CondIf(c.what) == CondIf::Isolated && !c.negate) iso_range = std::max<std::int32_t>(iso_range, c.value > 0 ? c.value : 400);
     const DrawUnit* me_du = me_unit();
-    pic_box_.clear();  // [U-627]
+    pic_box_.clear(), shop_box_ = {};  // [U-627][U-659] (drawn again below)
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
         bool bars_far = false;  // [U-637] too far for its bars and name in the turning camera (they piled up along the horizon)
@@ -657,8 +654,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) sheet = sprites_.get(Resources::champion_id(int(c)));
             if (!sheet) {  // [U-541] the buildings have a look for each nation
                 const std::string mid = model_id(u);
-                if (kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus) sheet = sprites_.get(sheet_id = mid + (u.team == 1 ? "_earth" : "_fire"));
-                if (!sheet) sheet = sprites_.get(sheet_id = mid);
+                sheet = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus ? nation_sheet(mid, u.team, sheet_id) : sprites_.get(sheet_id = mid);
             }
             // [U-541] minions show their team on the ground (developer view)
             if (kind == UnitKind::Minion && u.alive && set_.dev_mode) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);  // [U-576] circles: developer view only

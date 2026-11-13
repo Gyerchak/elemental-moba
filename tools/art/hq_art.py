@@ -201,9 +201,15 @@ def main():
         looks = {"fire": "red and gold fire nation style, dark iron, burning brazier on top", "earth": "green and bronze earth kingdom style, carved stone, glowing green crystal on top"}
         shapes = {"turret": "one tall narrow defence tower, square base, tapering shaft, a lookout with a pointed roof",
                   "inhibitor": "one small wide shrine with a low roof and a big glowing crystal in the middle, on a round stone plinth",
-                  "nexus": "one great temple tower of three stepped levels, wide base, a huge glowing heart stone at the top"}
+                  "nexus": "one great temple tower of three stepped levels, wide base, a huge glowing heart stone at the top",
+                  # [U-659] the shop is a building like the others: a merchant pavilion of each nation (its roof narrows to a point:
+                  # the solid body is cut row by row, so a flat wide top would become a flat lid)
+                  "shop": "one small merchant pavilion, a sloped tiled pagoda roof that narrows up to a point with a big round golden coin sign standing on its top, under the roof a wide striped cloth awning over a wooden counter piled with goods, jars, scrolls and sacks, a dark wooden back wall behind the counter, a tall banner hanging from a pole at one side"}
+        own_looks = {"shop": {"fire": "red and gold fire nation style, dark lacquered wood and iron, dark red roof tiles, a red and gold striped awning, a red banner with a flame emblem",  # [U-659] (no brazier / crystal on its roof)
+                              "earth": "green and bronze earth kingdom style, carved stone and wood, green roof tiles, a green and tan striped awning, a green banner with a bronze emblem"}}
         for i, (sid, shape) in enumerate(shapes.items()):
-            for j, (team, look) in enumerate(looks.items()):
+            for j, team in enumerate(looks):
+                look = own_looks.get(sid, looks)[team]
                 dst = ROOT / "art" / "raw" / "structure_front" / f"{sid}_{team}.png"
                 if not dst.exists():
                     make(RAW / "structures" / f"{sid}_{team}.png", f"{shape}, {look}, a single building seen straight from the front, whole building visible, standing on nothing, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art, rich detail", 768, 1024, 6500 + i * 10 + j)

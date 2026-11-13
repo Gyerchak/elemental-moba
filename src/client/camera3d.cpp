@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <vector>
 
 #include "client/game_view.hpp"
@@ -240,19 +239,39 @@ void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
     draw_mesh(lump_, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 1, 1, tint);
 }
 
-// [U-652] the shop: a 3D model (walls, awning, roof, sign, banner) in every camera, its front to the classic camera; the name over it
-void GameView::draw_shop(int team, Rgba tint) {
-    Mesh3D& m = shop_mesh_[std::size_t(team & 1)];
-    const Rgba banner = team_colour(team);
-    if (m.t.empty() || std::memcmp(&banner, &shop_banner_[std::size_t(team & 1)], sizeof banner) != 0) build_shop(m, banner), shop_banner_[std::size_t(team & 1)] = banner;
-    const auto [sx, sy] = shop_point(Team(team));
-    const float s = structure_scale();  // ([U-629] as big as the buildings)
+// [U-659] a building of the map, the same way as the turrets (world_draw.cpp, draw_units): the sheet in the classic view (direction 1,
+// turned 3/4), the model in the turning cameras, the same soft shadow (as wide as its picture)
+SDL_FRect GameView::draw_building(const std::string& id, float x, float y, float k, Rgba tint) {
+    const SpriteSheet* sh = sprites_.get(id);
+    const SpriteSheet::Anim* idle = sh ? sh->find("idle") : nullptr;
+    const WorldPt p = world_pt(x, y, 0);
+    if (!idle || !p.ok) return {};
+    flush_meshes();  // (what stands farther away, before this shadow)
+    if (set_.fx_shadows) real_ground(x, y, (idle->x1 - idle->x0) * sh->ortho_m * kUnitsPerMetre * k / 2, {0, 0, 0, 120}, false);
+    const float turn = building_turn();
     const bool persp = cam3d_.on && !ground_pass_;
-    if (!persp) fill_ellipse(r_, view_.sx(float(sx)), view_.sy(float(sy)), 118 * s * view_.zoom, 34 * s * view_.zoom * view_.gy, {0, 0, 0, 70}, 20);  // shadow
-    draw_mesh(m, float(sx), float(sy), 0, building_turn(), s, tint);
-    const WorldPt t = persp ? cam3d_.project(float(sx), float(sy), 150 * s) : WorldPt{view_.sx(float(sx)), view_.sy_h(float(sy), 150 * s), view_.zoom, 1, true};
-    flush_meshes();
-    if (t.ok && t.s * s >= 0.2f) text(r_, std::round(t.x - text_w(tr("SHOP")) / 2), std::round(t.y), tr("SHOP"), {255, 230, 140});
+    if (const Mesh3D* m = persp ? meshes_.get(id) : nullptr) {
+        const SDL_FRect box = draw_mesh(*m, x, y, turn, turn, k, tint);
+        flush_meshes();
+        return box;
+    }
+    Sprites::draw(r_, *sh, "idle", 0, persp ? camera_sprite_dir(turn, turn) : 1, p.x, p.y, p.s * k, tint, false);
+    return Sprites::drawn;
+}
+
+const SpriteSheet* GameView::nation_sheet(const std::string& kind, int team, std::string& id) {
+    if (const SpriteSheet* s = sprites_.get(id = kind + (team == 1 ? "_earth" : "_fire"))) return s;
+    return sprites_.get(id = kind);
+}
+
+// [U-617][U-659] the shop: its nation's building (art/raw/structure_front/shop_<nation>.png → tools/art/structure_models.py), as big as the
+// other buildings (the size rule); the name over it
+void GameView::draw_shop(int team, Rgba tint) {
+    const auto [sx, sy] = shop_point(Team(team));
+    std::string id;
+    SDL_FRect& box = shop_box_[std::size_t(team & 1)];
+    box = nation_sheet("shop", team, id) ? draw_building(id, float(sx), float(sy), structure_scale(), tint) : SDL_FRect{};
+    if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr("SHOP"))) / 2), std::round(box.y - 14), tr("SHOP"), {255, 230, 140});
 }
 
 void GameView::uprights_until(NetClient& net, float scale) {  // what stands on the map: far ones first, the units between them
@@ -265,7 +284,7 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
         const int cx = u.i % kGridSize, cy = u.i / kGridSize;
         const Rgba light = cell_light(u.x, u.y);  // [U-637] the night / fog over it, as the classic view lays it
         switch (u.kind) {
-            case UpKind::Shop: draw_shop(u.i, light); break;  // [U-617][U-652]
+            case UpKind::Shop: draw_shop(u.i, light); break;  // [U-617][U-659]
             case UpKind::Tree: {  // the same shade per tree as the classic view
                 const Rgba shade = mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40);
                 if (tree_mesh && tree_mesh->top * u.size * p.s > kTreeModelPx) draw_mesh(*tree_mesh, u.x, u.y, 0, building_turn(), u.size, mulc(shade, light));
@@ -290,15 +309,9 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
                 grass_v_.clear(), grass_i_.clear();
                 break;
             }
-            case UpKind::Decor: {  // [U-637] the map's building as its model, turned as the classic view shows it (else its picture)
-                const auto& decor = cur_map().decor;
-                const float turn = building_turn();
-                if (std::size_t(u.i) >= decor.size()) break;
-                const std::string id(decor[std::size_t(u.i)].second);
-                if (const Mesh3D* dm = meshes_.get(id)) draw_mesh(*dm, u.x, u.y, turn, turn, 1, light);
-                else if (const SpriteSheet* sh = sprites_.get(id)) flush_meshes(), Sprites::draw(r_, *sh, "idle", 0, camera_sprite_dir(turn, turn), p.x, p.y, p.s, light, false);
+            case UpKind::Decor:  // [U-637] the map's building as its model, turned as the classic view shows it ([U-659] draw_building)
+                if (std::size_t(u.i) < cur_map().decor.size()) draw_building(std::string(cur_map().decor[std::size_t(u.i)].second), u.x, u.y, 1, light);
                 break;
-            }
             case UpKind::Rock: case UpKind::Berg: draw_rock(cx, cy, u.kind == UpKind::Berg, light); break;
             case UpKind::WallCell: {  // [U-637] a wall raised by a skill: the block of the classic view
                 const WallLook w = wall_look(net.seen.at(cx, cy).wall(), 0, false);

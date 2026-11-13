@@ -289,46 +289,6 @@ void build_block(Mesh3D& m, float hl, float ht, float h, gfx::Rgba side, gfx::Rg
     m.measure();
 }
 
-void build_shop(Mesh3D& m, gfx::Rgba banner) {
-    m.clear();
-    const auto box = [&](float x0, float x1, float y0, float y1, float h0, float h1, gfx::Rgba c) {
-        const float xs[4] = {x0, x1, x1, x0}, ys[4] = {y0, y0, y1, y1};
-        const int b = int(m.v.size());
-        for (float z : {h0, h1})
-            for (int k = 0; k < 4; ++k) m.add(xs[k], ys[k], z);
-        for (int k = 0; k < 4; ++k) m.add_quad(b + k, b + (k + 1) % 4, b + 4 + (k + 1) % 4, b + 4 + k, c);
-        m.add_quad(b + 4, b + 5, b + 6, b + 7, c);
-    };
-    const auto pt = [&](float x, float y, float h) { return m.add(x, y, h); };
-    const auto both = [&](int a, int b, int c, int d, gfx::Rgba col, float over) { m.add_quad(a, b, c, d, col, over), m.add_quad(a, d, c, b, col, over); };
-    const gfx::Rgba wall{196, 160, 110, 255}, roof{150, 72, 58, 255};
-    box(-92, 92, -32, 32, 0, 14, {128, 100, 68, 255});  // the stone foot
-    box(-90, 90, -30, 30, 14, 70, wall);                 // the walls
-    m.add_quad(pt(-34, 30, 0), pt(-34, 30, 46), pt(34, 30, 46), pt(34, 30, 0), {58, 38, 28, 255}, 3);  // the counter opening
-    for (int i = 0; i < 6; ++i) {  // the awning: stripes from the wall out over the counter
-        const float x0 = -66.f + float(i) * 22.f;
-        both(pt(x0, 48, 46), pt(x0 + 22, 48, 46), pt(x0 + 26, 30, 64), pt(x0 - 4, 30, 64), i % 2 ? gfx::Rgba{240, 225, 190, 255} : gfx::Rgba{200, 70, 55, 255}, 0);
-    }
-    for (float y : {30.f, -30.f}) {  // the gables (front and back), the two slopes (under them too: the eaves stick out)
-        const int l = pt(-108, y, 70), r = pt(108, y, 70), top = pt(0, y, 136);
-        if (y > 0) m.add_tri(r, l, top, roof);
-        else m.add_tri(l, r, top, roof);
-    }
-    both(pt(-108, -30, 70), pt(-108, 30, 70), pt(0, 30, 136), pt(0, -30, 136), roof, 0);
-    both(pt(108, 30, 70), pt(108, -30, 70), pt(0, -30, 136), pt(0, 30, 136), roof, 0);
-    const auto disc = [&](float h, float r, gfx::Rgba c, float over) {  // on the front gable
-        const int mid = pt(0, 30, h);
-        for (int k = 0; k < 14; ++k) {
-            const float a0 = 6.2831853f * float(k) / 14, a1 = 6.2831853f * float(k + 1) / 14;
-            m.add_tri(mid, pt(std::cos(a1) * r, 30, h + std::sin(a1) * r), pt(std::cos(a0) * r, 30, h + std::sin(a0) * r), c, over);
-        }
-    };
-    disc(98, 17, {140, 100, 20, 255}, 2), disc(98, 15, {255, 205, 70, 255}, 4);  // the coin sign
-    box(98, 102, 30, 34, 0, 130, {90, 70, 50, 255});  // the banner: a pole and a flag in the team colour
-    both(pt(102, 32, 130), pt(136, 32, 120), pt(136, 32, 100), pt(102, 32, 108), banner, 0);
-    m.measure();
-}
-
 void Mesh3D::measure() {
     reach = top = 0;
     for (const Vtx& q : v) reach = std::max(reach, std::hypot(q.x, q.y)), top = std::max(top, q.h);

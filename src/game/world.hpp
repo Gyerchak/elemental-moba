@@ -34,7 +34,7 @@ enum class MinionType : std::uint8_t { Melee, Ranged, Siege, Super };
 // [U-617] the shop is a building beside each fountain (towards the middle of the map); buying / selling works within kShopRange of it
 inline constexpr std::int32_t kShopHitbox = 170;  // units: a click this close to the building (or on its picture) opens the shop
 [[nodiscard]] std::pair<std::int32_t, std::int32_t> shop_point(Team t);  // units
-[[nodiscard]] float structure_scale();  // [U-629] the buildings' size (1 = 100 %): the shop grows with it ([U-652] its own model)
+[[nodiscard]] float structure_scale();  // [U-629] the buildings' size (1 = 100 %): the shop grows with it ([U-659] a building drawn like them)
 // [U-649] how tall the map's trees, rocks, icebergs and walls are drawn (1 = 100 %): they grow with the champions' size rule, so
 // they stand as high next to a champion as before the bigger units; only the picture (the game has no heights for them)
 [[nodiscard]] float terrain_scale();
