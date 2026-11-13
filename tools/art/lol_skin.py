@@ -13,6 +13,7 @@ import math
 import os
 import struct
 import sys
+import time
 
 import bpy
 import numpy as np
@@ -214,6 +215,10 @@ def scene(job):
                 pass
     sc.cycles.samples = job.get("samples", 12)
     sc.cycles.use_denoising = True
+    if sc.cycles.device == "GPU":  # [U-639] denoised on the card too (on the processor it was most of the time of a frame)
+        sc.cycles.denoiser = "OPTIX"
+    sc.render.use_persistent_data = True  # [U-639] the scene stays loaded between the thousands of small pictures
+    sc.cycles.filter_width = job.get("filter", 1.5)  # [U-639] 1.0 = sharper edges (the game shows the frames bigger than rendered)
     sc.render.film_transparent = True
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGBA"
@@ -281,7 +286,11 @@ def main():
             bsdf.inputs["Roughness"].default_value = 0.7
             img = nt.nodes.new("ShaderNodeTexImage")
             img.image = bpy.data.images.load(path)
+            img.interpolation = "Cubic"  # [U-639] the 512 px League texture is magnified: smooth, not blocky
             nt.links.new(img.outputs["Color"], bsdf.inputs["Base Color"])
+            if os.path.basename(path).startswith("glow_"):  # [U-639] a glowing look (World Ender): its bright parts light up
+                nt.links.new(img.outputs["Color"], bsdf.inputs["Emission Color"])
+                bsdf.inputs["Emission Strength"].default_value = 0.8
             me.materials.append(mat)
             mats[path] = len(me.materials) - 1
         return mats[path]
@@ -325,7 +334,9 @@ def main():
         done[anim] = (n, max(1, round(n / max(0.1, sp.get("time") or dur))))
         plan.append((anim, tracks, [dur * (f / max(1, n - 1) if hold else f / n) for f in range(n)]))  # one-shot animations end on their last pose
     turns = [90 - d * 45 for d in range(8)]
-    if job.get("fit"):  # [U-630] a frame big enough for every pose (wings, swings, the fall of the death animation)
+    ppm = job.get("ppm")  # [U-639] pixels per metre: every animation is rendered in its own window (frame_fit.window)
+    windows = {}
+    if ppm or job.get("fit"):  # [U-630] a frame big enough for every pose (wings, swings, the fall of the death animation)
         ext = frame_fit.Extent()
         for anim, tracks, times in plan:
             one = frame_fit.Extent()
@@ -333,8 +344,22 @@ def main():
                 one.add(posed(tracks, t), turns)
             print(f"EXTENT {anim}: side {one.side:.2f} up {one.up:.2f} down {one.down:.2f} m", flush=True)
             ext.merge(one)
-        frame_fit.apply(job, ext, sc.camera.data, sc)
+            if ppm:
+                windows[anim] = frame_fit.window(one, ppm)
+                done[anim] = (*done[anim], *windows[anim])  # (frames, fps, width, height, feet y)
+        if ppm:
+            sc["em_ppm"] = ppm
+        else:
+            frame_fit.apply(job, ext, sc.camera.data, sc)
+    base_mats = np.zeros(len(me.polygons), dtype=np.int32)
+    me.polygons.foreach_get("material_index", base_mats)
     for anim, tracks, times in plan:
+        sp = job["anims"][anim] if isinstance(job["anims"][anim], dict) else {}
+        # [U-639] an animation may wear another texture (World Ender: the glowing body)
+        me.polygons.foreach_set("material_index", np.full(len(base_mats), material_for(sp["texture"]), dtype=np.int32) if sp.get("texture") else base_mats)
+        if ppm:
+            frame_fit.aim(sc.camera.data, sc, *windows[anim])
+        started = time.time()
         for f, t in enumerate(times):
             if all(os.path.exists(os.path.join(out, f"{anim}_{d}_{f}.png")) for d in range(8)):
                 continue  # [U-597] rendered by a stopped run already
@@ -344,7 +369,7 @@ def main():
                 root.rotation_euler.z = math.radians(turns[d])
                 sc.render.filepath = os.path.join(out, f"{anim}_{d}_{f}.png")
                 bpy.ops.render.render(write_still=True)
-        print("ANIM DONE", anim, flush=True)
+        print(f"ANIM DONE {anim} {time.time() - started:.1f} s", flush=True)
     with open(os.path.join(out, "frames.json"), "w") as fh:
         json.dump(done, fh)
     with open(os.path.join(out, "done"), "w") as fh:

@@ -33,6 +33,23 @@ struct SpriteSheet {
     float hand_fwd = -1, hand_up = -1;       // [U-632] `hand <forward> <up>`: where its attacks / skills leave, × the model's height (−1: the default)
     float tex_scale = 1;                     // [U-502] the texture is this much smaller than the original sheet
     bool owned = false;                      // … a scaled copy of ours (destroyed on a quality change)
+    // [U-639] a sheet of TRIMMED frames on several pictures: `page <file> [use_only]` lines (the first page = `tex`), then one
+    // `t <page> <x> <y> <w> <h> <fx> <fy> <fw> <fh>` line per frame and direction (frame order of the anim lines, `dirs` each):
+    // its pixels on the page and the box (fx, fy, fw, fh) it covers in the frame of frame_px. A use_only page (extra animations)
+    // is loaded only when a `use` line names an animation on it. No page lines: the old grid of whole frames.
+    struct Page {
+        std::string file;
+        bool use_only = false;
+        SDL_Texture* tex = nullptr;
+        float scale = 1;  // the texture is this much smaller than the page (quality, a too-small graphics card)
+    };
+    struct Tile {
+        std::uint16_t page = 0;
+        float x = 0, y = 0, w = 0, h = 0, fx = 0, fy = 0, fw = 0, fh = 0;
+    };
+    std::vector<Page> pages;
+    std::vector<Tile> tiles;
+    [[nodiscard]] bool page_needed(std::size_t p) const;
     // the animation for a key: remap → exact → fallback chain (client/anim.hpp); nullptr only for an empty sheet
     [[nodiscard]] const Anim* find(std::string key) const;
 };
@@ -71,7 +88,9 @@ private:
         std::string key, dir;
         std::unique_ptr<SpriteSheet> sheet;
         SDL_Surface* pic = nullptr;
+        std::vector<SDL_Surface*> page_pics;  // [U-639] one per page (nullptr: not needed)
     };
+    void upload(Decoded& d);  // the main thread: textures from the decoded pictures
     std::vector<std::string> pending_;  // decoded on a thread or waiting for the upload
     std::vector<Decoded> done_;
     std::mutex done_mutex_;

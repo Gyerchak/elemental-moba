@@ -48,6 +48,23 @@ def fit(ext, ortho, anchor, px):
     return round(o, 3), round(a, 4), int(math.ceil(px * o / ortho / 4) * 4)
 
 
+def window(ext, ppm):
+    """[U-639] the picture window of ONE animation at `ppm` pixels per metre: (width, height, feet y from the top) in px.
+    Every animation gets its own window (a death fall no longer makes every idle frame 3× bigger); the packer trims each
+    frame and places it in the sheet's common frame (lol_skin_make.py)."""
+    half = int(math.ceil((ext.side + MARGIN) * ppm))
+    up, down = int(math.ceil((ext.up + MARGIN) * ppm)), int(math.ceil((ext.down + MARGIN) * ppm))
+    return 2 * half, up + down, up
+
+
+def aim(cam, scene, w, h, feet):
+    """the camera shows a w × h px window with the feet point at (w / 2, feet)"""
+    big = max(w, h)
+    cam.ortho_scale = big / scene["em_ppm"]
+    cam.shift_x, cam.shift_y = 0.0, (feet - h / 2) / big
+    scene.render.resolution_x, scene.render.resolution_y = w, h
+
+
 def apply(job, ext, cam, scene):
     """sets the camera and the picture size; writes <out>/fit.json"""
     o, a, px = fit(ext, job["ortho"], job["anchor"], job["px"])

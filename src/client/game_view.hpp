@@ -267,6 +267,7 @@ private:
     std::unordered_map<std::uint32_t, double> fx_born_;
     bool preload_started_ = false;  // [U-505] the models of this match are loaded before it is shown
     int preload_total_ = 0;
+    double load_from_ = 0;  // [U-639] when the models started loading
     bool first_paint_ = false;
     PostFx post_;              // [U-501] post-processing of the world
     bool post_tried_ = false;
@@ -304,6 +305,13 @@ private:
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]
     bool force_quick_ = false; // [U-452] Ctrl + skill with nothing to level
+    // [U-639] (a test without a person) EM_CAST="2@3,2@4.2,5@6:0;-400": my champion casts slot 2 at 3 s of the match … towards its
+    // spot + (dx, dy) (default 400 to the right); at 1 s it levels up, learns every skill and turns cooldowns off (practice)
+    struct TestCast { int slot; double at; float dx, dy; bool sent; };
+    std::vector<TestCast> test_casts_;
+    double test_t0_ = -1;
+    bool test_ready_ = false;
+    void run_test_casts(NetClient& net, double now_s);
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …
     std::array<double, kSkillSlots> cd_ready_t_{};     // … ready since (the flash)
     float info_bottom_ = 0;    // [U-430] bottom of the selected unit's info panel (last frame)

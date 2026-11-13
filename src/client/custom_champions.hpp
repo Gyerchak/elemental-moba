@@ -18,6 +18,8 @@
 //     w.key1 = 0 40        w.key2 = 100 200 200 90 0   (at % of its life, size %, length %, turned, moved)   w.key_loop_ms = 800
 //     w.needs = Mud Earth  w.needs_range = 240   (Earth Water Mud Rock Ice Lava Tree Night Day Metal Fire: all must be near)
 //     w.vis.sheet = my_skill.png  w.vis.frames = 8  w.vis.fps = 12  w.vis.mode = 0 | 1 | 2   (resourcepacks/.../skills/: stretched to the hitbox)
+//     w.stage2.sheet = my_cut.png   [U-639] a multicast stage's own picture; every picture fills the EXACT hitbox (its box along the skill's
+//     direction: a frame's left edge = the back, its right edge = the front), clipped to the hitbox; the cast's wind-up shows it faintly
 //     Sounds: resourcepacks/<pack>/sounds/champions/<id>/cast_w.wav
 // [U-579] skill combinations (up to 3): keys pressed together cast another skill, on the last key pressed
 //     combo1.keys = R W   combo1.window_ms = 1500   combo1.any_order = 1   combo1 = <a skill to start from>   combo1.kind = Burst …

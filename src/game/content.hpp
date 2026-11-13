@@ -592,6 +592,9 @@ struct SkillDef {
     std::int16_t grit_pct = 0, grit_use = 0;
     bool avenge = false;             // [U-614] a passive: killing the champion that killed an ally in the last 60 s brings that ally back at once
     std::int16_t drop_heal_pct = 0;  // [U-614] picking up this skill's thing on the ground heals me this % of my max HP
+    // [U-639] skill look: the own picture (vis.sheet, same frames / fps / mode) of each cast stage of a multicast (stageN.sheet); the
+    // client tells the stages apart by their shape (geo, then size). Empty: vis.sheet
+    std::array<std::string_view, 3> stage_sheet{};
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
