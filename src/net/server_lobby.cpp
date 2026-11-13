@@ -111,11 +111,7 @@ void Server::receive(int pid, Reader& r) {
             // pick (at least 2 players, or practice)
             if (world_ || !(p.slot.host || (cfg_.host_secret == 0 && (cfg_.practice || players >= 2)))) break;
             if (phase_ == DraftPhase::Banning) {  // [U-181] bans done → picks
-                phase_ = DraftPhase::Picking;
-                for (Player& o : players_)  // [U-636] a champion still held from the last match and now banned is let go (it was swapped silently at the start)
-                    if (o.slot.champ >= 0 && champion_banned(o.slot.champ)) o.slot.champ = -1, o.slot.ready = false;
-                send_chat(Chat::System, "server", "Ban phase over — pick your champions", nullptr, nullptr);
-                send_lobby();
+                end_bans();
                 break;
             }
             start_match();
@@ -308,6 +304,17 @@ void Server::send_voice_info(Player& p, int pid) {
     vw.put<std::uint32_t>(p.voice_token);
     vw.put<std::uint8_t>(std::uint8_t(int(cfg_.voice_team) | int(cfg_.voice_near) << 1 | int(cfg_.voice_all) << 2));
     send(p.peer, vw, true);
+}
+
+// [U-181] bans done → picks. [U-636] A champion still held from the last match and now banned is let go (it was swapped silently at the
+// start); the pick time starts again (it ran from the ban phase: at 0 nobody had a champion and the lobby was disbanded)
+void Server::end_bans() {
+    phase_ = DraftPhase::Picking;
+    for (Player& o : players_)
+        if (o.slot.champ >= 0 && champion_banned(o.slot.champ)) o.slot.champ = -1, o.slot.ready = false;
+    if (lobby_deadline_ms_ >= 0) lobby_deadline_ms_ = wall_ms() + std::int64_t(cfg_.queue_mode ? std::max(cfg_.pick_seconds, 60) : cfg_.pick_seconds) * 1000;
+    send_chat(Chat::System, "server", "Ban phase over — pick your champions", nullptr, nullptr);
+    send_lobby();
 }
 
 bool Server::champion_banned(int champ) const {

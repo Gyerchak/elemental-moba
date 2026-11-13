@@ -202,6 +202,7 @@ private:
     std::vector<LeftPick> left_picks_;
     void send_chat(Chat ch, std::string_view from, std::string_view text, const Player* team_of, const Player* to);
     [[nodiscard]] bool champion_banned(int champ) const;
+    void end_bans();  // [U-636]
     // server_match.cpp
     void start_match();
     void send_match_start(Player& p);

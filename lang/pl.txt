@@ -4485,3 +4485,4 @@ Locked in: press Ready! again to change the champion=Zablokowany: naciśnij pono
 Your pick is back: {}=Twój wybór wrócił: {}
 That champion was just taken or is banned: you keep {}=Ten bohater został właśnie zajęty albo jest zbanowany: zostaje {}
 Your pick was reset: choose a champion=Twój wybór został wyzerowany: wybierz bohatera
+Ban time left:=Czas na bany:

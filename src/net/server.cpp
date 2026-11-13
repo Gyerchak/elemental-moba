@@ -19,7 +19,10 @@
 
 namespace em::net {
 
-Server::Server(ServerConfig cfg) : cfg_(cfg) { players_.resize(kMaxPlayers); }
+Server::Server(ServerConfig cfg) : cfg_(cfg) {
+    players_.resize(kMaxPlayers);
+    phase_ = cfg_.bans ? DraftPhase::Banning : DraftPhase::Picking;  // [U-636] (the first lobby had no ban phase: only those after a match did)
+}
 
 Server::~Server() {
     if (voice_) {  // [U-553] closing its input ends it; if not, it is stopped
@@ -90,6 +93,7 @@ void Server::lobby_timer() {
         return;
     }
     if (wall_ms() < lobby_deadline_ms_) return;
+    if (phase_ == DraftPhase::Banning) return end_bans();  // [U-636] the ban time is over: now the picks (with their own time)
     bool all = true;
     for (const Player& p : players_)
         if (p.connected && p.joined && p.slot.plays && p.slot.champ < 0) all = false;

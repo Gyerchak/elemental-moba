@@ -196,7 +196,7 @@ void App::champ_select() {
         const int left = std::max(0, net_.lobby_timer_s - int(now_s_ - net_.lobby_timer_at));
         // [U-623] a server that lets the time run out without ending the champion select: it stays at 0
         const std::string t = left == 0 && !net_.pick_timeout_ends ? tr("Pick time is over: the match starts when everyone has picked")
-                                                                   : std::format("{} {} s", tr("Pick time left:"), left);
+                                                                   : std::format("{} {} s", banning ? tr("Ban time left:") : tr("Pick time left:"), left);  // [U-636]
         text(ren_, W / 2 - text_w(t, 2) / 2, 60, t, left <= 10 ? Rgba{255, 110, 90} : Rgba{255, 230, 150}, 2);
     }
     // [U-422] am I the lobby owner? (the "host" flag of my lobby slot; it can be handed over)
