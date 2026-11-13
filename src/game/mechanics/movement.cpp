@@ -51,6 +51,13 @@ void World::turn_towards(Unit& u, Dir want) {
     u.face = dir_of(nx, ny);
 }
 
+// [U-651] a minion never goes from dry ground into water (shallow or deep): not walking, not after a target, not pushed
+bool World::keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const {
+    if (u.kind != UnitKind::Minion) return true;
+    const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits, nx = xs / kSub / kCellUnits, ny = ys / kSub / kCellUnits;
+    return !Grid::in_bounds(cx, cy) || !Grid::in_bounds(nx, ny) || is_water(grid.at(cx, cy).surface()) || !is_water(grid.at(nx, ny).surface());
+}
+
 void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed) {
     const std::int64_t dx = std::int64_t(tx) - u.x, dy = std::int64_t(ty) - u.y;
     const std::int64_t d = isqrt(dx * dx + dy * dy);
@@ -61,15 +68,16 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     if ((std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < kOne / 2) return;
     const std::int64_t step = std::min<std::int64_t>(speed, d);
     const std::int32_t nx = u.x + std::int32_t(dx * step / d), ny = u.y + std::int32_t(dy * step / d);
+    auto ok = [&](std::int32_t x, std::int32_t y) { return walkable_at(u, x, y) && keeps_dry(u, x, y); };  // [U-651]
     bool moved = false;
-    if (walkable_at(u, nx, ny)) {
+    if (ok(nx, ny)) {
         u.x = nx;
         u.y = ny;
         moved = true;
-    } else if (walkable_at(u, nx, u.y) && nx != u.x) {
+    } else if (ok(nx, u.y) && nx != u.x) {
         u.x = nx;
         moved = true;
-    } else if (walkable_at(u, u.x, ny) && ny != u.y) {
+    } else if (ok(u.x, ny) && ny != u.y) {
         u.y = ny;
         moved = true;
     } else {
@@ -78,7 +86,7 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
             const std::int64_t rx = (want.x * std::int64_t(c) - want.y * std::int64_t(sn)) / kOne;
             const std::int64_t ry = (want.x * std::int64_t(sn) + want.y * std::int64_t(c)) / kOne;
             const std::int32_t sx = u.x + std::int32_t(rx * step / kOne), sy = u.y + std::int32_t(ry * step / kOne);
-            if (walkable_at(u, sx, sy)) {
+            if (ok(sx, sy)) {
                 u.x = sx;
                 u.y = sy;
                 moved = true;
@@ -168,7 +176,8 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         ~Unstamp() { put_back(); }
     } bodies{clearance, {}};
     stamp_bodies(u, tx, ty, bodies.undo);
-    if (u.flying() || u.phase_until > now_ms || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k)) {  // ([U-614] phasing: straight)
+    const bool dry = u.kind == UnitKind::Minion;  // [U-651] minions never take a way through water
+    if (u.flying() || u.phase_until > now_ms || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k, dry)) {  // ([U-614] phasing: straight)
         u.path.push_back({std::int16_t(gx), std::int16_t(gy)});
     } else if (path_budget_ <= 2'000) {
         // [U-287] too many searches this tick: walk straight for now, the real path comes next tick
@@ -182,18 +191,18 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         // best part of the way (towards the goal) and the unit asks again later.
         int used = 0;
         const int body_r = int(body_reach(*u.body, size_pct(u)));  // [U-394] thin passes the body fits through
-        bool ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r);
+        bool ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry);
         path_budget_ -= used;
         if (!ok && !bodies.undo.empty() && path_budget_ > 2'000) {  // [U-582] no way around the bodies: as if they were not there
             bodies.put_back();
-            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r);
+            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry);
             path_budget_ -= used;
         }
         // [U-357] the second try is only one size thinner (was: the thinnest, which led bodies into gaps they
         // could not pass → units scraping along walls). The player still reaches the exact spot: the last step
         // walks to the clicked point itself.
         if (!ok && k > 0 && path_budget_ > 2'000) {
-            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(30'000, path_budget_), clearance.data(), k - 1, &used);
+            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(30'000, path_budget_), clearance.data(), k - 1, &used, 0, dry);
             path_budget_ -= used;
         }
         // [U-188] the goal is in the sea: walk to the shore, then swim straight to it
@@ -235,7 +244,7 @@ void World::follow_path(Unit& u) {
         };
         for (int n = 0; n < 6 && u.path_i + 1 < u.path.size(); ++n) {
             const auto [nx, ny] = u.path[u.path_i + 1];
-            if (!line_walkable(grid, ux_, uy_, nx, ny, clearance.data(), k) || !bodies_clear(nx, ny)) break;
+            if (!line_walkable(grid, ux_, uy_, nx, ny, clearance.data(), k, u.kind == UnitKind::Minion) || !bodies_clear(nx, ny)) break;  // ([U-651])
             ++u.path_i;
         }
     }

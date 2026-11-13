@@ -61,7 +61,7 @@ bool body_fits_near(const std::uint8_t* clr, int cx, int cy, int r) {
 
 }  // namespace
 
-bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uint8_t* clr, int k) {
+bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uint8_t* clr, int k, bool dry) {
     auto fits = [&](int x, int y) { return !clr || clr[std::size_t(y) * N + std::size_t(x)] > k; };
     int x = x0, y = y0;
     const int dx = std::abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
@@ -75,6 +75,7 @@ bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uin
         if (nx != x && ny != y)  // diagonal step: both corners must be open
             if (!g.can_step(x, y, nx, y) || !g.can_step(x, y, x, ny)) return false;
         if (!g.can_step(x, y, nx, ny) || !fits(nx, ny)) return false;
+        if (dry && is_water(g.at(nx, ny).surface()) && !is_water(g.at(x, y).surface())) return false;  // [U-651]
         x = nx;
         y = ny;
     }
@@ -82,7 +83,7 @@ bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uin
 }
 
 bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out, int max_nodes, const std::uint8_t* clr,
-               int k, int* expanded_out, int body_r) {
+               int k, int* expanded_out, int body_r, bool dry) {
     thread_local Scratch s;
     out.clear();
     if (!Grid::in_bounds(sx, sy) || !Grid::in_bounds(tx, ty)) return false;
@@ -139,12 +140,14 @@ bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out,
         // (the direction index is `d`, NOT `k`: `k` is the body size — a shadowed `k` here once made every
         //  path ignore the body edges [U-252])
         // [U-592] the 4 straight steps once: a diagonal step's corners are two of them (was: asked again, 16 cell tests per cell)
+        const bool from_dry = dry && !is_water(grid.at(cx, cy).surface());
         int straight[4];
         for (int d = 0; d < 4; ++d) straight[d] = step_cost_pct(grid, cx, cy, cx + kDx[d], cy + kDy[d]);
         for (int d = 0; d < 8; ++d) {
             const int nx = cx + kDx[d], ny = cy + kDy[d];
             const int cost_pct = d < 4 ? straight[d] : step_cost_pct(grid, cx, cy, nx, ny);
             if (cost_pct == 0) continue;
+            if (dry && from_dry && is_water(grid.at(nx, ny).surface())) continue;  // [U-651]
             // body does not fit [X-94] — except the goal and the first 3 cells around the start (way out of a tight spot)
             int narrow_pct = 100;
             if (clr && clr[idx(nx, ny)] <= k && !(nx == tx && ny == ty) &&
@@ -175,7 +178,7 @@ bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out,
         out.push_back(rev[0]);
         while (a + 1 < rev.size()) {
             std::size_t b = a + 1;
-            while (b + 1 < rev.size() && line_walkable(grid, rev[a].first, rev[a].second, rev[b + 1].first, rev[b + 1].second, clr, k))
+            while (b + 1 < rev.size() && line_walkable(grid, rev[a].first, rev[a].second, rev[b + 1].first, rev[b + 1].second, clr, k, dry))
                 ++b;
             out.push_back(rev[b]);
             a = b;

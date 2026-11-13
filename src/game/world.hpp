@@ -1010,6 +1010,7 @@ public:
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
+    [[nodiscard]] bool keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const;  // [U-651] false: a minion on dry ground would step into water
     void place_on_walkable(Unit& u);
     void resolve_overlaps(Unit& u);  // [X-94] push out of structures / body-blocking units
     void separate_minions();         // [U-299] minions softly keep apart (no stacking, no hard blocking)

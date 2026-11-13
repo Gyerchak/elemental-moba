@@ -120,9 +120,14 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
         const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
-        if (dist2(xs / kSub, ys / kSub, o.ux(), o.uy()) > rr * rr) continue;
+        const std::int64_t d2 = dist2(xs / kSub, ys / kSub, o.ux(), o.uy());
+        if (d2 > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(body, hitbox(o));
-        if (gap < 0) bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));  // overlap depth; touching is fine
+        // overlap depth; touching is fine. [U-653] for units the depth is how far the centres are inside each other's reach:
+        // the deepest pair of body circles is not steady (two bodies of 3 circles side by side can hook into each other: every
+        // step got "deeper" somewhere, so neither could move again — minions of a wave, which spawned inside each other with
+        // the ×2 sizes, stood stuck at their base turret); this one always gets smaller when they move apart
+        if (gap < 0) bad += 1'000 * std::int32_t(std::clamp<std::int64_t>(structure ? -gap : rr - isqrt(d2), 1, 999));
     }
     return bad;
 }
@@ -159,7 +164,7 @@ void World::resolve_overlaps(Unit& u) {
         // structures don't move; two units each take half (at most 3 units per tick → smooth)
         const std::int64_t push = std::min<std::int64_t>(structure ? -gap + 1 : (-gap + 1) / 2 + 1, structure ? 999 : 3);
         const std::int32_t nx = u.x + std::int32_t(d.x * push * kSub / kOne), ny = u.y + std::int32_t(d.y * push * kSub / kOne);
-        if (walkable_at(u, nx, ny)) {
+        if (walkable_at(u, nx, ny) && keeps_dry(u, nx, ny)) {  // ([U-651])
             u.x = nx;
             u.y = ny;
         }
@@ -204,8 +209,8 @@ void World::separate_minions() {
             const std::int64_t d = std::max<std::int64_t>(1, isqrt(d2));
             const std::int64_t push = (want - d) * 3 / 10 / 2;  // each one moves half of 30 % of the overlap
             const std::int32_t px = d2 == 0 ? std::int32_t(push) : std::int32_t(dx * push / d), py = d2 == 0 ? 0 : std::int32_t(dy * push / d);
-            if (walkable_at(a, a.x - px, a.y - py)) a.x -= px, a.y -= py;
-            if (walkable_at(b, b.x + px, b.y + py)) b.x += px, b.y += py;
+            if (walkable_at(a, a.x - px, a.y - py) && keeps_dry(a, a.x - px, a.y - py)) a.x -= px, a.y -= py;  // ([U-651])
+            if (walkable_at(b, b.x + px, b.y + py) && keeps_dry(b, b.x + px, b.y + py)) b.x += px, b.y += py;
         }
 }
 
