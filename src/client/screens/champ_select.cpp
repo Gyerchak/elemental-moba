@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <print>
 
@@ -205,8 +206,14 @@ void App::champ_select() {
     for (const auto& s : net_.lobby)
         if (s.id == net_.my_id) my_accept = s.accept;
     const bool accept_open = my_accept != 0 && net_.accept_left_s > 0;
-    const bool click_under = ui_.clicked;
-    if (accept_open) ui_.clicked = false;
+    const bool click_under = ui_.clicked, rclick_under = ui_.rclicked;
+    const float wheel_under = ui_.wheel;
+    // [U-636] the loadout overlay is on top too: a click / the wheel inside it never reaches what is under it (a click on a rune
+    // picked the champion under it, changed the Q option / setup or pressed Ready; the wheel scrolled the grid)
+    const bool overlay = show_loadout_ && pick_champ_ >= 0 && !banning;
+    const float lox = W < 1500 ? 16 : 270, loy = 70, low = W - 2 * lox, loh = H - 150;  // [U-596] the whole width on a small screen
+    const bool in_overlay = overlay && hover(ui_, lox - 6, loy - 30, low + 12, loh + 36);
+    if (accept_open || in_overlay) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
     // ---- header
     const std::string title = net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
                               : banning      ? tr("BAN PHASE — choose a champion to ban") : tr("CHOOSE YOUR CHAMPION");
@@ -349,7 +356,7 @@ void App::champ_select() {
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
-            if (over_grid && !banning) hovered = i;  // [U-647]
+            if (over_grid && !banning && !in_overlay && !accept_open) hovered = i;  // [U-647]
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
                 set_.save();
@@ -609,8 +616,9 @@ void App::champ_select() {
     }
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
-    if (show_loadout_) {
-        const float ox = W < 1500 ? 16 : 270, oy = 70, ow = W - 2 * ox, oh = H - 150;  // [U-596] the whole width on a small screen
+    if (overlay) {
+        if (in_overlay && !accept_open) ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under;  // [U-636] (its own)
+        const float ox = lox, oy = loy, ow = low, oh = loh;
         fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 245});
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
         text(ren_, ox, oy - 24, tr("Loadout for this match (your saved setups stay as they are)"), {255, 220, 140});
@@ -688,8 +696,9 @@ void App::champ_select() {
 
 // [U-636] (a test: EM_PICK_CYCLE=<frames>: every that many frames the next free champion is picked, as by a click, and the time of
 //  every frame is kept with what was being done. EM_PICK_CYCLE_N = how many picks (default: every champion once), EM_PICK_CYCLE_START
-//  = the first one, EM_PICK_LOADOUT=1: with the loadout overlay open. 2 s after the last pick: the slowest frames and the lobby as this
-//  client sees it are printed (EM_PICK_SHOT=<file.bmp>: and a picture of the screen), then it quits.)
+//  = the first one, EM_PICK_LOADOUT=<tab 0…4>: with the loadout overlay open on that tab. 2 s after the last pick: the slowest frames and the lobby as this
+//  client sees it are printed (EM_PICK_SHOT=<file.bmp>: and a picture of the screen; EM_PICK_CLICK=<x>,<y>: one click there before), then
+//  it quits.)
 void App::pick_cycle_test() {
     const char* every_s = SDL_getenv("EM_PICK_CYCLE");
     if (!every_s || net_.state != NetClient::State::Lobby || net_.lobby.empty() || pick_cycle_n_ < 0) return;
@@ -698,7 +707,7 @@ void App::pick_cycle_test() {
     auto name = [&](int c) { return c >= 0 && c < count ? std::string(champions()[std::size_t(c)].name) : std::string("-"); };
     if (pick_cycle_next_ < 0) {  // the first frame: nothing counted yet
         pick_cycle_next_ = SDL_getenv("EM_PICK_CYCLE_START") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_START")) % count : 0;
-        show_loadout_ = SDL_getenv("EM_PICK_LOADOUT") != nullptr;
+        if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) show_loadout_ = true, setup_tab_ = std::clamp(std::atoi(tab), 0, 4);
         pick_sends_ = 0, net_.lobby_msgs = 0;
         pick_doing_ = "start";
         return;
@@ -721,6 +730,10 @@ void App::pick_cycle_test() {
     }
     if (now_s_ - pick_cycle_end_ < 2.0) {
         pick_doing_ = "waiting after the last pick";
+        if (const char* at = SDL_getenv("EM_PICK_CLICK"); at && now_s_ - pick_cycle_end_ > 1.0 && !pick_clicked_) {  // (one click there)
+            ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));
+            ui_.clicked = pick_clicked_ = true;
+        }
         return;
     }
     std::vector<double> t;
@@ -735,6 +748,10 @@ void App::pick_cycle_test() {
                  w, h, show_loadout_ ? " (loadout open)" : "", pick_cycle_n_, every, t.size(), sum / double(std::max<std::size_t>(1, t.size())),
                  sorted[sorted.size() / 2], sorted[sorted.size() * 95 / 100], sorted.back());
     std::println("[pick-cycle] pick messages sent {}, lobby messages received {}", pick_sends_, net_.lobby_msgs);
+    int marks = 0;
+    for (const auto& sec : pick_loadout_.classic)
+        for (auto k : sec) marks += k;
+    std::println("[pick-cycle] state: ready {}, Q {}, setup {}, keystone {}, classic runes {}, overlay {}", ready_, pick_q_, pick_setup_, int(pick_loadout_.keystone), marks, show_loadout_);
     std::vector<std::size_t> order(t.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::ranges::sort(order, std::greater{}, [&](std::size_t i) { return t[i]; });
