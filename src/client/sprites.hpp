@@ -87,7 +87,10 @@ private:
         std::atomic<bool> done{false};
         std::unique_ptr<SpriteSheet> sheet;
         SDL_Surface* pic = nullptr;
+        SDL_Texture* tex = nullptr;  // (filled a slice per frame: a whole picture at once took 13–27 ms, several in one frame ~60 ms)
+        int rows_done = 0;
     };
+    double slice_s_ = -1;  // the frame that uploaded a slice already
     struct Preview {
         std::unique_ptr<SpriteSheet> sheet;  // nullptr = there is none
         double used = 0;

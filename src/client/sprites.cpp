@@ -245,22 +245,25 @@ const SpriteSheet* Sprites::get_dir(const std::string& dir) {
 const SpriteSheet* Sprites::preview(const std::string& dir, int px_per_m, double now_s, double& waited) {
     waited = -1;
     if (!res_) return nullptr;
-    for (auto it = preview_jobs_.begin(); it != preview_jobs_.end();) {  // finished ones → textures (only here: the render thread)
+    // a finished one → its texture (only here: the render thread), one slice of rows a frame
+    if (const auto it = std::ranges::find_if(preview_jobs_, [](const auto& j) { return j->done.load(); }); it != preview_jobs_.end() && slice_s_ != now_s) {
         PreviewJob& j = **it;
-        if (!j.done) {
-            ++it;
-            continue;
+        slice_s_ = now_s;
+        if (j.pic && j.sheet && !j.tex)
+            if ((j.tex = SDL_CreateTexture(res_->renderer(), j.pic->format, SDL_TEXTUREACCESS_STATIC, j.pic->w, j.pic->h)))
+                SDL_SetTextureBlendMode(j.tex, SDL_BLENDMODE_BLEND), SDL_SetTextureScaleMode(j.tex, SDL_SCALEMODE_LINEAR);
+        if (j.tex && j.rows_done < j.pic->h) {
+            const SDL_Rect rows{0, j.rows_done, j.pic->w, std::min(j.pic->h - j.rows_done, std::max(16, 1'200'000 / j.pic->w))};  // (~5 MB)
+            SDL_UpdateTexture(j.tex, &rows, static_cast<const std::uint8_t*>(j.pic->pixels) + std::size_t(j.rows_done) * std::size_t(j.pic->pitch), j.pic->pitch);
+            j.rows_done += rows.h;
         }
-        Preview& p = previews_[j.key];
-        p.used = now_s;
-        if (j.pic && j.sheet)
-            if (SDL_Texture* t = SDL_CreateTextureFromSurface(res_->renderer(), j.pic)) {
-                SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
-                j.sheet->tex = t, j.sheet->owned = true;
-                p.sheet = std::move(j.sheet);
-            }
-        if (j.pic) SDL_DestroySurface(j.pic);
-        it = preview_jobs_.erase(it);
+        if (!j.tex || j.rows_done >= j.pic->h) {
+            Preview& p = previews_[j.key];
+            p.used = now_s;
+            if (j.tex) j.sheet->tex = j.tex, j.sheet->owned = true, p.sheet = std::move(j.sheet);
+            if (j.pic) SDL_DestroySurface(j.pic);
+            preview_jobs_.erase(it);
+        }
     }
     const std::string key = std::format("{}|{}|{}", res_->pack(), dir, px_per_m);
     if (auto it = previews_.find(key); it != previews_.end()) {
