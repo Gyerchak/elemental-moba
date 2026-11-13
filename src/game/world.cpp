@@ -118,10 +118,16 @@ std::uint8_t World::mob_name_id(const Unit& u) {
 // [U-629] the base size of a kind of unit, in %: ONE number for its hitbox and its picture together (rule values, game_rules.hpp:
 // champions ×3, minions ×2, buildings ×2, jungle monsters ×3 by default). A clone is the size of the champion it copies.
 std::int32_t World::kind_size_pct(const Unit& u) const {
-    if (u.kind == UnitKind::Champion || u.clone) return rule_value(RuleKey::SizeChampion, u.champ) / 100;
-    if (u.kind == UnitKind::Minion) return rule_value(RuleKey::SizeMinion) / 100;
-    if (u.is_structure()) return rule_value(RuleKey::SizeStructure) / 100;
-    return rule_value(RuleKey::SizeMonster) / 100;
+    if (u.kind == UnitKind::Champion || u.clone)
+        return (u.champ >= 0 && std::size_t(u.champ) < champ_size_rule_.size() ? champ_size_rule_[std::size_t(u.champ)] : rule_value(RuleKey::SizeChampion, u.champ)) / 100;
+    const std::size_t k = u.kind == UnitKind::Minion ? 0 : u.is_structure() ? 1 : 2;
+    return (size_rule_[k] ? size_rule_[k] : rule_value(k == 0 ? RuleKey::SizeMinion : k == 1 ? RuleKey::SizeStructure : RuleKey::SizeMonster)) / 100;
+}
+
+void World::refresh_size_rules() {  // [U-592]
+    size_rule_ = {rule_value(RuleKey::SizeMinion), rule_value(RuleKey::SizeStructure), rule_value(RuleKey::SizeMonster)};
+    champ_size_rule_.resize(champions().size());
+    for (std::size_t c = 0; c < champ_size_rule_.size(); ++c) champ_size_rule_[c] = rule_value(RuleKey::SizeChampion, int(c));
 }
 
 // [U-536] the hitbox and the picture are two numbers: items and growing change both, a champion's hitbox_size only the first, model_scale only the second
@@ -1101,6 +1107,7 @@ void World::step() {
     ++tick;
     now_ms = std::int64_t(tick * 1'000 / cfg.tick_hz);
     path_budget_ = kPathCellsPerTick;  // [U-287]
+    refresh_size_rules();               // [U-592]
     const bool was_full = sky.full_moon;
     sky = map_sky(cfg.start_ms + now_ms);
     if (sky.full_moon != was_full)  // [U-370] the full moon starts / ends: autoattack ranges change

@@ -919,6 +919,11 @@ public:
     std::vector<FalconRun> falcons;        // [U-235]
     void step_falcons();
     std::vector<std::uint8_t> cloud_cells; // cloud_mask() for vision
+    // [U-592] the size rule values of the kinds of units (minion, structure, monster; then one per champion), read once a tick:
+    // size_pct is asked thousands of times a tick (every body test) and each rule_value looked through the rule levels
+    std::array<std::int32_t, 3> size_rule_{};
+    std::vector<std::int32_t> champ_size_rule_;
+    void refresh_size_rules();
     std::vector<Cloud> mask_clouds_;       // [U-592] the clouds cloud_cells was made of (team 1's vision uses it a few ticks later)
     std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
