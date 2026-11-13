@@ -189,7 +189,7 @@ bool World::mix_meet(Effect& a, Effect& b, std::int32_t x, std::int32_t y) {
     }
     if (f.ground != MixGround::None) {  // left where they meet, the zone's size
         const std::int32_t r = std::clamp(std::max(zone_fx(b) ? b.radius : 0, zone_fx(a) ? a.radius : 0), 80, 400);
-        if (f.ground == MixGround::Lava) lava_pool(x, y, r * 2 / 3, std::int32_t(f.ground_ms));  // [X-56]
+        if (f.ground == MixGround::Lava) lava_pool(x, y, r * 2 / 3, std::int32_t(f.ground_ms), a.owner);  // [X-56] ([U-658] it burns as a's maker's)
         else add_cloud(f.ground == MixGround::Steam ? CloudKind::Steam : f.ground == MixGround::Sand ? CloudKind::Sand : f.ground == MixGround::Snow ? CloudKind::Snow : CloudKind::Smoke,
                        x, y, r, f.ground_ms);  // [X-57]
     }

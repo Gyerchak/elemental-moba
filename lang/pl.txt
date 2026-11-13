@@ -5153,3 +5153,6 @@ Remove the whole combination=Usuń całe połączenie
 It works by its level and the pair's effect. A unique skill: 'Its own skill appears' above.=Działa przez swój poziom i efekt pary. Wyjątkowa umiejętność: „Pojawia się jej własna umiejętność” powyżej.
 Its own skill (cast by this champion where they meet):=Jej własna umiejętność (rzuca ją ten bohater tam, gdzie się spotkały):
 The skill these keys cast:=Umiejętność, którą rzucają te klawisze:
+Own / allied lava damage %=Obrażenia od własnej / sojuszniczej lawy %
+{} burned in their own lava={} ginie we własnej lawie
+{} burned in the lava of an ally ({})={} ginie w lawie sojusznika ({})

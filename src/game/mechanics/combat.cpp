@@ -201,6 +201,11 @@ std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t
 }
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {
+    // [U-658] own / allied lava: its maker shows in the death recap, but is no attacker (no kill, assist, gold, statistics,
+    // vamp, calls for help …). (What this hit sets off is not own lava.)
+    const bool own_lava = std::exchange(own_lava_, false);
+    Unit* const by = src;
+    if (own_lava) src = nullptr;
     if (!dst.alive || hund <= 0) return;
     if (dst.st.has(StatusKind::Invulnerable) || dst.st.has(StatusKind::Stasis)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue)
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
@@ -238,7 +243,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
                         std::uint8_t(who ? int(who->kind) : 255), who ? unit_extra(*who) : std::uint8_t(0)});
         list.back().pre = last_pre_, list.back().pre_pen = last_pre_pen_, list.back().dtype = dmg_type_;  // [U-492]
     };
-    if (dst.kind == UnitKind::Champion) note(dst.taken, src);
+    if (dst.kind == UnitKind::Champion) note(dst.taken, by);
     if (src && src->kind == UnitKind::Champion && src->team != dst.team && dst.kind != UnitKind::Minion) note(src->dealt, &dst);
     if (src) {
         dst.last_hitter = src->id;
@@ -339,7 +344,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         add_feed(std::format("{} cheats death (Spirit Flask)", dst.name));
         return;
     }
-    on_kill(src, dst);
+    on_kill(by, dst, own_lava);
 }
 
 // [U-628] Following a target. While it can be acted on (`ok`: seen, or sensed for a skill that may), its spot is remembered.
@@ -640,8 +645,11 @@ void World::announce(AnnounceKind kind, std::uint32_t a, std::uint32_t b, Team t
     announces.push_back(an);
 }
 
-void World::on_kill(Unit* killer, Unit& dead) {
+void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     if (!dead.alive) return;
+    // [U-658] own / allied lava killed it: nobody's kill (no kill, assists, gold or team kill; nearby enemies still share the XP)
+    const Unit* const lava_by = own_lava ? killer : nullptr;
+    if (own_lava) killer = nullptr;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
     items_on_death(dead);        // [U-656] item effects: a potion's heal, stacks lost on death (economy.cpp)
     dead.alive = false;
@@ -684,7 +692,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
         case UnitKind::Champion: {
             // [U-300] like LoL: a turret / minion / monster never takes the kill from a champion who hit the victim
             // in the last 10 s — the champion who hit last gets it
-            if (!k || k->kind != UnitKind::Champion) {
+            if ((!k || k->kind != UnitKind::Champion) && !own_lava) {
                 std::int64_t best = -1;
                 for (const auto& [id, ms] : dead.assist_by)
                     if (id && now_ms - ms <= 10'000 && ms > best)
@@ -696,10 +704,10 @@ void World::on_kill(Unit* killer, Unit& dead) {
             // [U-495] −3 s: after the timer the companion still has to fetch the body
             dead.respawn_ms = now_ms + std::max<std::int64_t>(1'000, std::min<std::int64_t>(60'000, 8'000 + 2'000LL * dead.level) - 3'000);
             try_revive(dead);  // [U-614] a revive shortens it
-            if (kt != Team::Neutral) ++team_kills[std::size_t(kt)];
+            if (kt != Team::Neutral && !own_lava) ++team_kills[std::size_t(kt)];
             std::vector<Unit*> helpers;
             for (const auto& [id, ms] : dead.assist_by)
-                if (id && now_ms - ms <= 10'000 && (!k || id != k->id))
+                if (id && now_ms - ms <= 10'000 && (!k || id != k->id) && !own_lava)
                     if (Unit* h = find(id); h && h->team != dead.team) helpers.push_back(h);
             // [U-262] death recap: the fight that killed — walk back while hits come less than 10 s apart
             {
@@ -765,7 +773,9 @@ void World::on_kill(Unit* killer, Unit& dead) {
                 if (k->multi >= 2) announce(AnnounceKind(int(AnnounceKind::DoubleKill) + std::min(k->multi, 5) - 2), k->id, dead.id, k->team);
                 else if (k->spree >= 3) announce(AnnounceKind(int(AnnounceKind::KillingSpree) + std::min(k->spree, 8) - 3), k->id, dead.id, k->team);
             } else {
-                add_feed(std::format("{} died", dead.name));
+                if (lava_by && lava_by != &dead) add_feed(std::format("{} burned in the lava of an ally ({})", dead.name, lava_by->name));  // [U-658]
+                else if (own_lava) add_feed(std::format("{} burned in their own lava", dead.name));
+                else add_feed(std::format("{} died", dead.name));
                 announce(AnnounceKind::Executed, killer ? killer->id : 0, dead.id, kt);
             }
             {  // ace: every champion of the dead one's team is dead

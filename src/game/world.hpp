@@ -782,6 +782,7 @@ struct CellTimer {
     std::int64_t at_ms = 0;
     CellTimerKind kind = CellTimerKind::Restore;
     bool iced = false;  // [U-356] lava: already cooled by ice once (rest time halved)
+    std::uint32_t maker = 0;  // [U-658] lava: the unit that left it (its burn is theirs; 0 = nobody's)
 };
 
 // Prepares the default map for a match (camps cleared, spirit island) — same on server and client.
@@ -933,6 +934,7 @@ public:
     std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
     std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage
     DmgTag dmg_tag_{};                     // [U-254] source of the next hit (set around deal_damage; Other = guess)
+    bool own_lava_ = false;                // [U-658] the next hit is own / allied lava: its maker is no attacker (set around deal_damage / apply_hit)
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
     std::vector<DeathRecap> recaps;        // [U-262] (the server sends and clears them)
     bool first_blood = false;
@@ -1256,6 +1258,11 @@ public:
     std::vector<std::int64_t> erupt_next_;  // when each volcano (and its mirror) erupts next
     std::int64_t erupt_every_ms_ = 0;       // (the map's rule; 0 = no eruptions)
     void effect_hits(Effect& e);
+    [[nodiscard]] bool stops_at(const Effect& e, const Unit& o) const;  // [U-312] a bolt / boulder that hit o ends there
+    // ---- [U-658] lava hurts everyone it touches: its caster and allies too (the rule value lava_friendly_pct)
+    [[nodiscard]] std::int32_t own_lava_pct(std::uint32_t maker) const;    // the % (hundredths) for the maker's own team
+    [[nodiscard]] bool lava_hurts_own(const Effect& e, const Unit& o) const;  // e is lava of o's own team that hurts o
+    void lava_on_own(const Effect& e, Unit* owner, Unit& o);                 // its damage and burn on o (nobody's kill)
     void effect_interactions(Effect& e, std::size_t i);  // mechanics/interactions.cpp
     // ---- [U-640] combined abilities (mechanics/interactions.cpp, core/combos.hpp)
     // a and b (own or ally skills) meet at x, y: the rule that fits joins them (false: none fits)
@@ -1282,7 +1289,7 @@ public:
     std::int32_t cast_at_x_ = 0, cast_at_y_ = 0;
     // [X-58] the units in the shallow water connected to o's cell (not o, not flying, not of team `not_of`); none off water
     [[nodiscard]] std::vector<Unit*> in_linked_water(const Unit& o, Team not_of);
-    void on_kill(Unit* killer, Unit& dead);
+    void on_kill(Unit* killer, Unit& dead, bool own_lava = false);  // ([U-658] own lava: killer = its maker, nobody's kill)
     // sim_terrain.cpp
     // [U-288] walls with HP
     std::unordered_map<std::uint32_t, WallCell> walls;  // key = y × kGridSize + x
@@ -1306,7 +1313,7 @@ public:
     std::unordered_map<std::uint32_t, WallSeg> segs;  // [U-380]
     std::uint32_t next_seg_ = 1;
     void raise_pillar(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, Team by_team);
-    void lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);
+    void lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms, std::uint32_t maker);  // ([U-658] whose lava)
     void steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);
     void freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);  // [U-188] water → ice floor
     void burn_cell(int cx, int cy);
