@@ -230,27 +230,28 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
 // [U-634] long grass: thin blades, light yellow-green (the trees are dark blue-green), lower than the trees, swaying a little.
 // The blades of the cells in front are drawn after a unit standing inside, so they hide its feet and legs. Far away: fewer blades.
 void GameView::grass_tuft(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at) {
-    const int n = px < 0.12f ? 0 : px < 0.35f ? 5 : 9;
+    const int n = px < 0.12f ? 0 : px < 0.35f ? 8 : 14;
+    const float gk = terrain_scale() * 1.15f;  // [U-643] way higher (over the enlarged champions' knees) and wider than its cell
     std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
     const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
     const float t = float(SDL_GetTicks() % 100'000) / 1000.f;
     const float wind = std::sin(t * 1.3f + float(x) * 0.35f + float(y) * 0.2f) * 4.f;  // neighbouring cells sway together, like a gust
     if (n == 0) {  // a dot of colour is enough this far out
-        const SDL_FPoint p = at(0, 0, 14);
+        const SDL_FPoint p = at(0, 0, 14 * gk);
         const int k = int(grass_v_.size());
         grass_v_.push_back({p, {150 / 255.f, 172 / 255.f, 66 / 255.f, 230 / 255.f}, {}});
         for (int i = 0; i < 8; ++i) {  // (into the blades' buffer: drawn in its turn, like them)
             const float a = float(i) * 0.785398f;
-            grass_v_.push_back({{p.x + std::cos(a) * 16 * px, p.y + std::sin(a) * 9 * px}, {150 / 255.f, 172 / 255.f, 66 / 255.f, 230 / 255.f}, {}});
+            grass_v_.push_back({{p.x + std::cos(a) * 28 * px, p.y + std::sin(a) * 16 * px}, {150 / 255.f, 172 / 255.f, 66 / 255.f, 230 / 255.f}, {}});
             grass_i_.insert(grass_i_.end(), {k, k + 1 + i, k + 1 + (i + 1) % 8});
         }
         return;
     }
     const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
     for (int i = 0; i < n; ++i) {
-        const float dy = -14.f + 28.f * (float(i) + rnd()) / float(n);  // back rows first
-        const float dx = (rnd() - 0.5f) * 34.f, hgt = 38.f + rnd() * 26.f, w = 2.6f + rnd() * 1.8f;
-        const float lean = (rnd() - 0.5f) * 12.f + wind * (0.7f + 0.6f * rnd());
+        const float dy = -26.f + 52.f * (float(i) + rnd()) / float(n);  // back rows first ([U-643] over the cells around too)
+        const float dx = (rnd() - 0.5f) * 60.f, hgt = (38.f + rnd() * 26.f) * gk, w = (2.6f + rnd() * 1.8f) * 1.6f;
+        const float lean = ((rnd() - 0.5f) * 12.f + wind * (0.7f + 0.6f * rnd())) * gk;
         const float shade = 0.82f + 0.3f * rnd();
         const auto sh = [&](Rgba c) { return Rgba{std::uint8_t(std::min(255.f, float(c.r) * shade)), std::uint8_t(std::min(255.f, float(c.g) * shade)), std::uint8_t(std::min(255.f, float(c.b) * shade)), c.a}; };
         const SDL_FColor base = col(sh({104, 128, 42, 255})), mid = col(sh({160, 180, 66, 255})), tip = col(sh({214, 220, 120, 255}));
