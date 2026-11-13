@@ -360,12 +360,15 @@ private:
     SDL_Texture* mesh_batch_tex_ = nullptr;
     void flush_meshes();
     Mesh3D lump_;                          // a rock / iceberg / wall block, built for each one drawn
-    // [U-659] a building of the map (the air temple, the shops) drawn like the turrets: its sheet turned 3/4 in the classic view, its 3D
-    // model (model.glb next to that sheet) in the turning cameras, else the picture of the side they see; a soft shadow under it.
-    // (x, y) the foot point, k its size. Returns the screen box of what was drawn.
-    SDL_FRect draw_building(const std::string& id, float x, float y, float k, gfx::Rgba tint = {255, 255, 255, 255});
+    // [U-659][U-660] THE way to draw anything built that stands on the map (turrets, inhibitors, nexus, the air temple, the shops, the
+    // secret shop …): the model `kind` of `team` (nation_sheet) at the foot point (x, y), k its size; its sheet turned 3/4 in the classic
+    // view, its 3D model (model.glb next to that sheet) in the turning cameras, else the picture of the side they see; a soft shadow
+    // under it; fall 0…1 = how far a destroyed one has collapsed. Returns the screen box of what was drawn (for building_hit).
+    SDL_FRect draw_building(const std::string& kind, int team, float x, float y, float k, gfx::Rgba tint = {255, 255, 255, 255}, float fall = 0);
     // [U-541][U-659] a building's look for its nation (<kind>_fire / <kind>_earth), else the one for every team (<kind>); id = the one found
     const SpriteSheet* nation_sheet(const std::string& kind, int team, std::string& id);
+    // [U-660] a click on a building: within `reach` world units of its foot point (x, y) on the ground, or on its drawn box (screen mx, my)
+    [[nodiscard]] static bool building_hit(const SDL_FRect& box, float x, float y, float reach, float wx, float wy, float mx, float my);
     void draw_shop(int team, gfx::Rgba tint = {255, 255, 255, 255});  // [U-617][U-659] a building like the others, its name over it
     std::array<SDL_FRect, 2> shop_box_{};  // [U-659] each shop's screen box as drawn this frame (any camera): a click on mine opens the shop
     struct RockSize { std::uint32_t hash; float radius, height; };

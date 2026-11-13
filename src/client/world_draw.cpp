@@ -159,9 +159,7 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
 
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     const auto [sx, sy] = shop_point(Team(my_team_));
-    if (std::hypot(wx - float(sx), wy - float(sy)) <= float(kShopHitbox) * structure_scale()) return true;  // the ground hitbox
-    const SDL_FRect& b = shop_box_[std::size_t(my_team_ & 1)];  // and the picture as drawn ([U-659] in any camera, like a unit's [U-627])
-    return mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h;
+    return building_hit(shop_box_[std::size_t(my_team_ & 1)], float(sx), float(sy), float(kShopHitbox) * structure_scale(), wx, wy, mx, my);
 }
 
 void GameView::terrain_until(NetClient& net, float screen_y) {
@@ -172,7 +170,7 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
         draw_terrain_row(net, y);
         for (const auto& [at, model] : cur_map().decor)  // [U-350] a building of the map, in its row ([U-631] 3/4 view, like the buildings)
             for (const CellPt p : {at, mirror(at)})
-                if (p.second == y) draw_building(std::string(model), float(p.first * kCellUnits + 16), float(p.second * kCellUnits + 16), 1);
+                if (p.second == y) draw_building(std::string(model), int(Team::Neutral), float(p.first * kCellUnits + 16), float(p.second * kCellUnits + 16), 1);
         for (int team = 0; team < 2; ++team)  // [U-617] the shops, in their row ([U-659] buildings like the others)
             if (shop_point(Team(team)).second / kCellUnits == y) draw_shop(team);
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
@@ -568,6 +566,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         const auto& u = du.u;
         const UnitKind kind = UnitKind(u.kind);
+        const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;  // ([U-660] draw_building)
         // [U-258] animation memory for the model sprite (before the "dead" check: the death animation plays 2 s)
         AnimMem& am = anim_mem_[u.id];
         if (u.walk != am.walk) am.walk = u.walk, am.moved = now_s;
@@ -642,7 +641,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         const Rgba edge = kind == UnitKind::Champion ? (u.id == net.my_unit ? Rgba{255, 230, 80} : Rgba{20, 20, 20}) : Rgba{30, 30, 30, 200};
         const SpriteSheet* sheet = nullptr;
-        std::string sheet_id;  // [U-637] (a building's: its 3D model sits next to that sheet)
         if (view_.hz > 0) {
             // [U-97][U-258] my champion with my chosen skin: that skin's own model if the pack has one
             if (u.id == net.my_unit && u.champ >= 0) {
@@ -653,8 +651,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 for (std::size_t c = 0; c < champions().size() && !sheet; ++c)  // [U-614] the second form looks like another champion
                     if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) sheet = sprites_.get(Resources::champion_id(int(c)));
             if (!sheet) {  // [U-541] the buildings have a look for each nation
-                const std::string mid = model_id(u);
-                sheet = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus ? nation_sheet(mid, u.team, sheet_id) : sprites_.get(sheet_id = mid);
+                std::string id;
+                sheet = building ? nation_sheet(model_id(u), u.team, id) : sprites_.get(model_id(u));
             }
             // [U-541] minions show their team on the ground (developer view)
             if (kind == UnitKind::Minion && u.alive && set_.dev_mode) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);  // [U-576] circles: developer view only
@@ -666,7 +664,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
             if (u.id == net.my_unit && set_.dev_mode) outline_shape(r_, view_, body, {255, 230, 80, std::uint8_t(std::max<int>(ha, 60))}, 1.f);  // [U-576]
             if (anim == AnimSlot::Swim) ground_ring(r_, view_, du.x, du.y, 50 + 10 * float(std::sin(now_s * 4)), {200, 230, 255, 160}, 24);
             if (sheet) {  // [U-258] the Blender model, as a sprite
-                if (set_.fx_shadows) {  // [U-501] a soft shadow grounds the model; [U-508] it stays on the ground, fainter, when the unit is in the air
+                if (set_.fx_shadows && !building) {  // [U-501] a soft shadow grounds the model; [U-508] it stays on the ground, fainter, when the unit is in the air ([U-660] a building's: draw_building)
                     const float sr = float(body_reach(body_by_index(u.body), u.size_pct)) * 1.7f;
                     soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(sr), view_.ry(sr), {0, 0, 0, std::uint8_t(std::clamp(120.f - lift * 0.7f, 30.f, 120.f))});
                 }
@@ -727,26 +725,20 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
                 Sprites::tilt = air_tilt;
                 if (!set_.fx_animations && u.alive) t = 0, hold = false;  // [U-521] still pictures
-                // [U-631] a building stands still; the classic camera sees it turned a little (3/4: its sides and roofs show), the
-                // turning cameras the side they look at — [U-637] of the SAME turn (it showed its plain front there)
-                const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
-                const int sdir = building ? (cam3d_.on ? camera_sprite_dir(building_turn(), building_turn()) : 1)
-                                          : cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
-                // [U-637] the turning cameras draw a building as its 3D model (the body its sheet was rendered from), not its picture
-                const Mesh3D* body3d = building && cam3d_.on && !sheet_id.empty() ? meshes_.get(sheet_id) : nullptr;
-                if (body3d) {
+                // [U-631] a building stands still; [U-637][U-660] drawn by draw_building like every building of the map (its sheet turned
+                // 3/4 in the classic view, its 3D model in the turning cameras); destroyed: it leans and sinks over its death frames
+                if (building) {
                     const SpriteSheet::Anim* da = sheet->find("death");
                     const float fall = u.alive || !da ? 0.f : std::clamp(float(now_s - am.died) * float(da->fps) / float(std::max(1, da->n)), 0.f, 1.f);
-                    Sprites::drawn = draw_mesh(*body3d, du.x, du.y, building_turn(), building_turn(), float(u.model_pct) / 100.f, tint, fall);
-                    flush_meshes();
+                    Sprites::drawn = draw_building(model_id(u), u.team, du.x, du.y, float(u.model_pct) / 100.f, tint, fall);
                 } else {
+                    const int sdir = cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
                     Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy, z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
                 }
                 Sprites::tilt = 0;
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
                 if (const SpriteSheet::Anim* ia = sheet->find("idle")) {  // [U-632] its hand: from the sheet (`hand`), else hands of a figure / the top of a building
                     const float tall = (sheet->ay - ia->y0) * sheet->ortho_m * kUnitsPerMetre / 0.62f * float(u.model_pct) / 100.f;  // (the camera's tilt: 0.62)
-                    const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
                     hand_[u.id] = {tall * (sheet->hand_up >= 0 ? sheet->hand_up : building ? 0.9f : 0.6f), tall * (sheet->hand_fwd >= 0 ? sheet->hand_fwd : building ? 0.f : 0.2f)};
                 }
                 // [U-260] flames on a burning unit

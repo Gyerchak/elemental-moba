@@ -239,10 +239,11 @@ void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
     draw_mesh(lump_, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 1, 1, tint);
 }
 
-// [U-659] a building of the map, the same way as the turrets (world_draw.cpp, draw_units): the sheet in the classic view (direction 1,
-// turned 3/4), the model in the turning cameras, the same soft shadow (as wide as its picture)
-SDL_FRect GameView::draw_building(const std::string& id, float x, float y, float k, Rgba tint) {
-    const SpriteSheet* sh = sprites_.get(id);
+// [U-659][U-660] every building: the sheet in the classic view (direction 1, turned 3/4), the model in the turning cameras, a soft shadow
+// as wide as its picture; destroyed (fall > 0): the death frames / the model leaning and sinking
+SDL_FRect GameView::draw_building(const std::string& kind, int team, float x, float y, float k, Rgba tint, float fall) {
+    std::string id;
+    const SpriteSheet* sh = nation_sheet(kind, team, id);
     const SpriteSheet::Anim* idle = sh ? sh->find("idle") : nullptr;
     const WorldPt p = world_pt(x, y, 0);
     if (!idle || !p.ok) return {};
@@ -251,26 +252,33 @@ SDL_FRect GameView::draw_building(const std::string& id, float x, float y, float
     const float turn = building_turn();
     const bool persp = cam3d_.on && !ground_pass_;
     if (const Mesh3D* m = persp ? meshes_.get(id) : nullptr) {
-        const SDL_FRect box = draw_mesh(*m, x, y, turn, turn, k, tint);
+        const SDL_FRect box = draw_mesh(*m, x, y, turn, turn, k, tint, fall);
         flush_meshes();
         return box;
     }
-    Sprites::draw(r_, *sh, "idle", 0, persp ? camera_sprite_dir(turn, turn) : 1, p.x, p.y, p.s * k, tint, false);
+    const SpriteSheet::Anim* death = fall > 0 ? sh->find("death") : nullptr;  // (the frame the fall has reached, held on the last)
+    Sprites::draw(r_, *sh, death ? "death" : "idle", death ? double(fall) * death->n / std::max(1, death->fps) : 0, persp ? camera_sprite_dir(turn, turn) : 1,
+                  p.x, p.y, p.s * k, tint, death != nullptr);
     return Sprites::drawn;
 }
 
 const SpriteSheet* GameView::nation_sheet(const std::string& kind, int team, std::string& id) {
-    if (const SpriteSheet* s = sprites_.get(id = kind + (team == 1 ? "_earth" : "_fire"))) return s;
+    if (team == int(Team::FireNation) || team == int(Team::EarthNation))
+        if (const SpriteSheet* s = sprites_.get(id = kind + (team == int(Team::EarthNation) ? "_earth" : "_fire"))) return s;
     return sprites_.get(id = kind);
+}
+
+bool GameView::building_hit(const SDL_FRect& box, float x, float y, float reach, float wx, float wy, float mx, float my) {
+    if (std::hypot(wx - x, wy - y) <= reach) return true;              // the ground hitbox
+    return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;  // and the picture as drawn (any camera, like a unit's [U-627])
 }
 
 // [U-617][U-659] the shop: its nation's building (art/raw/structure_front/shop_<nation>.png → tools/art/structure_models.py), as big as the
 // other buildings (the size rule); the name over it
 void GameView::draw_shop(int team, Rgba tint) {
     const auto [sx, sy] = shop_point(Team(team));
-    std::string id;
     SDL_FRect& box = shop_box_[std::size_t(team & 1)];
-    box = nation_sheet("shop", team, id) ? draw_building(id, float(sx), float(sy), structure_scale(), tint) : SDL_FRect{};
+    box = draw_building("shop", team, float(sx), float(sy), structure_scale(), tint);
     if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr("SHOP"))) / 2), std::round(box.y - 14), tr("SHOP"), {255, 230, 140});
 }
 
@@ -310,7 +318,7 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
                 break;
             }
             case UpKind::Decor:  // [U-637] the map's building as its model, turned as the classic view shows it ([U-659] draw_building)
-                if (std::size_t(u.i) < cur_map().decor.size()) draw_building(std::string(cur_map().decor[std::size_t(u.i)].second), u.x, u.y, 1, light);
+                if (std::size_t(u.i) < cur_map().decor.size()) draw_building(std::string(cur_map().decor[std::size_t(u.i)].second), int(Team::Neutral), u.x, u.y, 1, light);
                 break;
             case UpKind::Rock: case UpKind::Berg: draw_rock(cx, cy, u.kind == UpKind::Berg, light); break;
             case UpKind::WallCell: {  // [U-637] a wall raised by a skill: the block of the classic view
