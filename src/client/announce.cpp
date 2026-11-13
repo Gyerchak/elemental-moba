@@ -207,7 +207,7 @@ const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h,
 SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h, bool mine) {
     if (const SkillDef* d = recap_skill(net, h, mine))
         if (SDL_Texture* t = res_.skill_icon(d->name)) return t;
-    if (DmgFrom(h.from) == DmgFrom::Item && h.item >= 0 && h.item < int(kItems.size())) return res_.item_icon(kItems[std::size_t(h.item)].name);
+    if (DmgFrom(h.from) == DmgFrom::Item && h.item >= 0 && h.item < int(kItems.size())) return res_.item_icon(kItems[std::size_t(h.item)].icon.empty() ? kItems[std::size_t(h.item)].name : kItems[std::size_t(h.item)].icon);  // ([U-656])
     static const char* kSrc[] = {"other", "autoattack", "skill", "item", "passive", "burn", "keystone", "combo", "chain", "turret", "minion", "monster"};
     const int f = std::min<int>(h.from, int(std::size(kSrc)) - 1);
     if (DmgFrom(h.from) == DmgFrom::Auto && UnitKind(h.src_kind) != UnitKind::Champion)  // minions / monsters / turrets hitting

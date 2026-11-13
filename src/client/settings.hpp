@@ -38,6 +38,7 @@ enum class Action : std::uint8_t {
     WatchReset, WatchBack, WatchForward, WatchFollow, WatchPanels,  // [U-584] camera back to normal, ±10 s, follow the next champion, panels
     CastQueue,         // [U-580] , : skill queueing on / off
     CastRangeMode,     // [U-581] . : out of range = cast at the farthest point / walk into range first
+    CourierDeliver, CourierHome, CourierBurst,  // [U-657] Dota-like courier: M bring the stash, ; go home, ' burst of speed
     Count
 };
 inline constexpr int kActions = int(Action::Count);

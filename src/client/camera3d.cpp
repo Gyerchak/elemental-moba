@@ -242,17 +242,25 @@ void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
 
 // [U-652] the shop: a 3D model (walls, awning, roof, sign, banner) in every camera, its front to the classic camera; the name over it
 void GameView::draw_shop(int team, Rgba tint) {
-    Mesh3D& m = shop_mesh_[std::size_t(team & 1)];
-    const Rgba banner = team_colour(team);
-    if (m.t.empty() || std::memcmp(&banner, &shop_banner_[std::size_t(team & 1)], sizeof banner) != 0) build_shop(m, banner), shop_banner_[std::size_t(team & 1)] = banner;
     const auto [sx, sy] = shop_point(Team(team));
-    const float s = structure_scale();  // ([U-629] as big as the buildings)
+    draw_stall(team & 1, float(sx), float(sy), structure_scale(), "SHOP", tint);  // ([U-629] as big as the buildings)
+}
+
+// [U-657] a secret shop (Dota-like): the same stall, a little smaller, with a violet banner
+void GameView::draw_secret_shop(CellPt at, Rgba tint) {
+    draw_stall(2, float(at.first * kCellUnits + 16), float(at.second * kCellUnits + 16), structure_scale() * 0.8f, "SECRET SHOP", tint);
+}
+
+void GameView::draw_stall(int look, float x, float y, float s, std::string_view label, Rgba tint) {
+    Mesh3D& m = shop_mesh_[std::size_t(look)];
+    const Rgba banner = team_colour(look);
+    if (m.t.empty() || std::memcmp(&banner, &shop_banner_[std::size_t(look)], sizeof banner) != 0) build_shop(m, banner), shop_banner_[std::size_t(look)] = banner;
     const bool persp = cam3d_.on && !ground_pass_;
-    if (!persp) fill_ellipse(r_, view_.sx(float(sx)), view_.sy(float(sy)), 118 * s * view_.zoom, 34 * s * view_.zoom * view_.gy, {0, 0, 0, 70}, 20);  // shadow
-    draw_mesh(m, float(sx), float(sy), 0, building_turn(), s, tint);
-    const WorldPt t = persp ? cam3d_.project(float(sx), float(sy), 150 * s) : WorldPt{view_.sx(float(sx)), view_.sy_h(float(sy), 150 * s), view_.zoom, 1, true};
+    if (!persp) fill_ellipse(r_, view_.sx(x), view_.sy(y), 118 * s * view_.zoom, 34 * s * view_.zoom * view_.gy, {0, 0, 0, 70}, 20);  // shadow
+    draw_mesh(m, x, y, 0, building_turn(), s, tint);
+    const WorldPt t = persp ? cam3d_.project(x, y, 150 * s) : WorldPt{view_.sx(x), view_.sy_h(y, 150 * s), view_.zoom, 1, true};
     flush_meshes();
-    if (t.ok && t.s * s >= 0.2f) text(r_, std::round(t.x - text_w(tr("SHOP")) / 2), std::round(t.y), tr("SHOP"), {255, 230, 140});
+    if (t.ok && t.s * s >= 0.2f) text(r_, std::round(t.x - text_w(tr(label)) / 2), std::round(t.y), tr(label), {255, 230, 140});
 }
 
 void GameView::uprights_until(NetClient& net, float scale) {  // what stands on the map: far ones first, the units between them
@@ -276,7 +284,10 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
         const int cx = u.i % kGridSize, cy = u.i / kGridSize;
         const Rgba light = cell_light(u.x, u.y);  // [U-637] the night / fog over it, as the classic view lays it
         switch (u.kind) {
-            case UpKind::Shop: draw_shop(u.i, light); break;  // [U-617][U-652]
+            case UpKind::Shop:  // [U-617][U-652] (i ≥ 2: [U-657] a secret shop)
+                if (u.i < 2) draw_shop(u.i, light);
+                else draw_secret_shop({int(u.x) / kCellUnits, int(u.y) / kCellUnits}, light);
+                break;
             case UpKind::Tree: {  // the same shade per tree as the classic view
                 const Rgba shade = mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40);
                 if (tree_mesh && tree_mesh->top * u.size * p.s > kTreeModelPx) draw_mesh(*tree_mesh, u.x, u.y, 0, building_turn(), u.size, mulc(shade, light));
@@ -527,6 +538,12 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
         const auto [sx, sy] = shop_point(Team(team));
         if (const WorldPt p = c.project(float(sx), float(sy), 0); p.ok) uprights_.push_back({p.s, UpKind::Shop, float(sx), float(sy), 1.f, team});
     }
+    if (allows(Mech::SecretShop))  // [U-657] the secret shops (Dota-like)
+        for (const CellPt& sc : cur_map().secret_shops)
+            for (const CellPt pt : {sc, mirror(sc)}) {
+                const float wx = float(pt.first * kCellUnits + 16), wy = float(pt.second * kCellUnits + 16);
+                if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, UpKind::Shop, wx, wy, 1.f, 2});
+            }
     int di = 0;
     for (const auto& [at, model] : cur_map().decor) {
         for (const CellPt pt : {at, mirror(at)}) {

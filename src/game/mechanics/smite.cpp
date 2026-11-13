@@ -54,8 +54,7 @@ void World::smite_evolve(Unit& u) {
         const ItemDef& d = kItems[std::size_t(u.items[sl])];
         if (d.evolve_to.empty() || u.level < d.evolve_level || (d.evolve_stacks > 0 && (u.item_stack[sl].item != u.items[sl] || u.item_stack[sl].n < d.evolve_stacks))) continue;
         if (const int to = item_index(d.evolve_to); to >= 0) {
-            u.items[sl] = std::int16_t(to);
-            u.item_impact[sl] = 0;
+            put_in_bag(u, int(sl), std::int16_t(to), kItems[std::size_t(to)].charges);  // ([U-657] its charges / state too)
             changed = true;
         }
     }

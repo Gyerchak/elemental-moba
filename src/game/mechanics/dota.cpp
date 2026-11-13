@@ -117,41 +117,33 @@ void World::dota_talent(Unit& u, int tier, int side) {
     recompute_stats(u);
 }
 
-// Courier: bought away from the shop → it arrives after the courier's trip (it waits while the bag is full).
-void World::dota_courier_step(Unit& u) {
-    for (std::size_t i = 0; i < u.courier.size();) {
-        Unit::Delivery& dv = u.courier[i];
-        if (dv.at_ms > now_ms || !u.alive) {
-            ++i;
-            continue;
-        }
-        const ItemDef& d = kItems[std::size_t(dv.item)];
-        int slot = -1;
-        if (d.group == ItemGroup::Boots) slot = u.items[kBootsSlot] < 0 ? kBootsSlot : -1;
-        else if (d.group == ItemGroup::Special) slot = u.items[kSpecialSlot] < 0 ? kSpecialSlot : -1;
-        else
-            for (std::size_t s = 1; s <= 8 && slot < 0; ++s)
-                if (u.items[s] < 0) slot = int(s);
-        if (slot < 0) {  // full: try again in a second
-            dv.at_ms = now_ms + 1'000;
-            ++i;
-            continue;
-        }
-        u.items[std::size_t(slot)] = dv.item;
-        u.courier.erase(u.courier.begin() + std::ptrdiff_t(i));
-        recompute_stats(u);
-    }
-}
-
 // Neutral items: a jungle monster may drop one for its killer (tier by match time; a better tier replaces).
-void World::dota_neutral_drop(Unit& killer, const Unit&) {
+// [U-657] Dota-like (item dropping allowed): the Dota-like neutral items, 5 tiers (from 5, 15, 25, 35, 60 min), each tier at most
+// 4 drops per team; it falls on the ground where the monster died — anyone may take it (the neutral slot: the old one drops)
+void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     if (!feature(kFeatNeutralItems) || killer.kind != UnitKind::Champion || random() % 100 >= 25) return;
-    const int tier = int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
+    const bool dota = allows(Mech::ItemDropping);
+    static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
+    int tier = 0;
+    if (dota)
+        while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;
+    else
+        tier = int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
+    if (tier == 0) return;
+    const std::size_t first = dota ? kNeutralItems.size() : 0, last = dota ? neutral_items().size() : kNeutralItems.size();
     std::vector<int> pick;
-    for (std::size_t i = 0; i < kNeutralItems.size(); ++i)
-        if (kNeutralItems[i].tier == tier) pick.push_back(int(i));
+    for (std::size_t i = first; i < last; ++i)
+        if (neutral_items()[i].tier == tier) pick.push_back(int(i));
     if (pick.empty()) return;
-    if (killer.neutral >= 0 && kNeutralItems[std::size_t(killer.neutral)].tier >= tier) return;
+    if (dota) {
+        const std::size_t t = std::size_t(killer.team) & 1;
+        if (neutral_drops[t][std::size_t(tier - 1)] >= 4) return;
+        ++neutral_drops[t][std::size_t(tier - 1)];
+        drop_pickup(1, std::int16_t(pick[random() % pick.size()]), 0, monster.ux(), monster.uy());
+        add_feed(std::format("A tier {} neutral item drops for {}", tier, killer.name));
+        return;
+    }
+    if (killer.neutral >= 0 && neutral_items()[std::size_t(killer.neutral)].tier >= tier) return;
     killer.neutral = std::int8_t(pick[random() % pick.size()]);
     recompute_stats(killer);
 }
@@ -267,6 +259,11 @@ bool World::dota_steal_key(Unit& u, std::uint8_t slot) {
 // ---------------------------------------------------------------- casts: what the stealers remember, multicast, immunity, attaching
 bool World::dota_on_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t x, std::int32_t y, std::uint32_t target) {
     if (d.borrow != 3) u.last_cast = &d;  // ([U-614] a mimic is not "my last skill" itself)
+    if (u.kind == UnitKind::Champion && allows(Mech::ItemRules))  // [U-657] wands of the enemies around fill up
+        for (Unit& o : units)
+            if (o.alive && o.kind == UnitKind::Champion && o.team != u.team && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 1'200LL * 1'200)
+                if (const int s = item_with_passive(o, ItemPassive::WandCharges); s >= 0)
+                    o.item_charges[std::size_t(s)] = std::uint8_t(std::min<std::int32_t>(kItems[std::size_t(o.items[std::size_t(s)])].pv, o.item_charges[std::size_t(s)] + 1));
     if (d.attach && allows(Mech::Attaching)) {
         AbilityRt& a = u.ab[std::size_t(slot)];
         if (u.attached_to) {  // cast again: off (then its cooldown runs)
@@ -412,6 +409,11 @@ void World::step_dota() {
             u.broken = b;
             recompute_stats(u);
         }
+        if (u.pick_id) {  // [U-657] walking to a thing on the ground: taken when near (another order cancels it)
+            const auto it = std::ranges::find(pickups, u.pick_id, &Pickup::id);
+            if (it == pickups.end() || u.order.kind != OrderKind::Move || u.order.x != it->x || u.order.y != it->y) u.pick_id = 0;
+            else if (dist2(it->x, it->y, u.ux(), u.uy()) <= 1LL * (kPickupReach + 40) * (kPickupReach + 40)) dota_pick_up(u, u.pick_id);
+        }
         if (u.steal_slot && u.steal_until && u.steal_until <= now_ms) dota_steal_end(u);
         if (u.steal_pick_until && u.steal_pick_until <= now_ms) {  // nothing picked: its last cast skill
             u.steal_pick_until = 0;
@@ -459,6 +461,669 @@ void World::step_dota() {
                 if (it >= 0 && kItems[std::size_t(it)].aura > 0)
                     for (const ItemDef::More& m : kItems[std::size_t(it)].more) give(kItems[std::size_t(it)].aura, m.key, m.value, m.pct);
         }
+    }
+}
+
+}  // namespace em
+
+// ================================================================ [U-656][U-657] worker items-dota: the Dota-like shop (secret shops,
+// the stash and couriers, charged and stacked items), things on the ground (dropped items, neutral items, runes) and the Dota-like
+// item actives / passives / stacking rules. Each part behind its Mech; the items themselves: core/items_dota.hpp.
+#include "game/skills/item_skills.hpp"
+
+namespace em {
+
+const SkillDef* item_skill(std::string_view name) {
+    if (name.empty()) return nullptr;
+    for (const SkillDef& s : data::kItemSkills)
+        if (s.name == name) return &s;
+    return nullptr;
+}
+
+namespace {
+constexpr std::int64_t sq(std::int64_t v) { return v * v; }
+std::pair<std::int32_t, std::int32_t> mid(CellPt c) { return {c.first * kCellUnits + kCellUnits / 2, c.second * kCellUnits + kCellUnits / 2}; }
+// every spot of a map list and its mirror (the other team's side)
+std::vector<CellPt> both_sides(const std::vector<CellPt>& v) {
+    std::vector<CellPt> out;
+    for (const CellPt& c : v) out.push_back(c), out.push_back(mirror(c));
+    return out;
+}
+constexpr bool power_rune(RuneKind k) { return k <= RuneKind::Shield; }
+}  // namespace
+
+bool World::in_secret_shop(const Unit& u) const {
+    if (!allows(Mech::SecretShop)) return false;
+    for (const CellPt& c : both_sides(cur_map().secret_shops))
+        if (const auto [x, y] = mid(c); dist2(u.ux(), u.uy(), x, y) <= sq(kSecretShopRange)) return true;
+    return false;
+}
+
+// ---------------------------------------------------------------- the bag, charges, the stash
+int World::bag_slot(const Bag& bag, const ItemDef& d) {
+    if (d.group == ItemGroup::Boots) return bag[kBootsSlot] < 0 ? kBootsSlot : -1;
+    if (d.group == ItemGroup::Special) return bag[kSpecialSlot] < 0 ? kSpecialSlot : -1;
+    for (int s = 1; s <= 8; ++s)
+        if (bag[std::size_t(s)] < 0) return s;
+    return -1;
+}
+
+void World::put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges) {
+    const std::size_t s = std::size_t(slot);
+    u.items[s] = item, u.item_charges[s] = charges, u.item_state[s] = 0, u.item_impact[s] = 0;
+}
+
+bool World::stack_charges(Unit& u, int item) {
+    const ItemDef& d = kItems[std::size_t(item)];
+    if (!d.charges) return false;
+    for (std::size_t s = 0; s < u.items.size(); ++s)
+        if (u.items[s] == item) {
+            u.item_charges[s] = std::uint8_t(std::min(255, u.item_charges[s] + d.charges));
+            return true;
+        }
+    return false;
+}
+
+bool World::to_stash(Unit& u, int item) {
+    const ItemDef& d = kItems[std::size_t(item)];
+    for (std::size_t s = 0; s < u.stash.size(); ++s)
+        if (d.charges && u.stash[s] == item) return u.stash_charges[s] = std::uint8_t(std::min(255, u.stash_charges[s] + d.charges)), true;
+    for (std::size_t s = 0; s < u.stash.size(); ++s)
+        if (u.stash[s] < 0) {
+            u.stash[s] = std::int16_t(item), u.stash_charges[s] = d.charges;  // (a courier waiting at home brings it: step_couriers)
+            return true;
+        }
+    return false;
+}
+
+// ---------------------------------------------------------------- couriers: one per champion, flying from the stash to its owner
+void World::dota_courier_cmd(Unit& u, std::uint8_t what) {
+    if (!feature(kFeatCourier)) return refuse(u, "the courier is off in this match");
+    Courier* c = nullptr;
+    for (Courier& k : couriers)
+        if (k.owner == u.id) c = &k;
+    if (!c) return;
+    if (what == 0) {  // bring the stash (and what it carries) to me
+        const bool stash = std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; });
+        if (!stash && std::ranges::all_of(c->carry, [](std::int16_t i) { return i < 0; })) return refuse(u, "the courier has nothing to bring");
+        c->state = stash ? 3 : 1;
+    } else if (what == 1) {
+        c->state = 2;
+    } else if (what == 2) {
+        if (now_ms < c->burst_ready) return refuse(u, std::format("courier burst ready in {} s", (c->burst_ready - now_ms + 999) / 1000));
+        c->burst_until = now_ms + 5'000, c->burst_ready = now_ms + 60'000;
+    }
+}
+
+void World::step_couriers() {
+    if (!feature(kFeatCourier)) return couriers.clear();
+    for (const Unit& u : units)
+        if (u.kind == UnitKind::Champion && !u.master && std::ranges::none_of(couriers, [&](const Courier& c) { return c.owner == u.id; })) {
+            const auto [fx_, fy_] = fountain(u.team);
+            couriers.push_back({u.id, fx_, fy_});
+        }
+    for (Courier& c : couriers) {
+        Unit* o = find(c.owner);
+        if (!o) continue;
+        const auto [fx_, fy_] = fountain(o->team);
+        const bool home = dist2(c.x, c.y, fx_, fy_) <= sq(250);
+        if (home && c.state == 0 && o->alive && std::ranges::any_of(o->stash, [](std::int16_t i) { return i >= 0; })) c.state = 3;  // waiting at home: it brings the stash
+        if (home && (c.state == 2 || c.state == 3)) {  // at the fountain: it takes the stash
+            for (std::size_t s = 0; s < o->stash.size(); ++s)
+                for (std::size_t k = 0; k < c.carry.size() && o->stash[s] >= 0; ++k)
+                    if (c.carry[k] < 0) c.carry[k] = o->stash[s], c.carry_charges[k] = o->stash_charges[s], o->stash[s] = -1;
+            c.state = c.state == 3 ? 1 : 0;
+        }
+        if (c.state == 1 && !o->alive) c.state = 2;
+        if (c.state == 0) continue;
+        std::int32_t tx = fx_, ty = fy_;
+        if (c.state == 1) tx = o->ux(), ty = o->uy();
+        const std::int64_t step = std::max<std::int64_t>(1, kCourierSpeed * (c.burst_until > now_ms ? 2 : 1) / std::int64_t(cfg.tick_hz));
+        const std::int64_t d = isqrt(dist2(c.x, c.y, tx, ty));
+        if (d <= step) c.x = tx, c.y = ty;
+        else c.x += std::int32_t((tx - c.x) * step / d), c.y += std::int32_t((ty - c.y) * step / d);
+        if (c.state == 1 && dist2(c.x, c.y, o->ux(), o->uy()) <= sq(250)) {  // next to its owner: what fits goes into the bag
+            bool left = false;
+            for (std::size_t k = 0; k < c.carry.size(); ++k) {
+                if (c.carry[k] < 0) continue;
+                const int item = c.carry[k];
+                if (stack_charges(*o, item)) {
+                    c.carry[k] = -1;
+                    continue;
+                }
+                const int slot = bag_slot(o->items, kItems[std::size_t(item)]);
+                if (slot < 0) {
+                    left = true;
+                    continue;
+                }
+                put_in_bag(*o, slot, std::int16_t(item), c.carry_charges[k]);
+                c.carry[k] = -1;
+            }
+            recompute_stats(*o);
+            if (!left) c.state = 2;  // (a full bag: it waits beside me)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- things on the ground: dropped items, neutral items, runes
+void World::drop_pickup(std::uint8_t kind, std::int16_t what, std::uint8_t charges, std::int32_t x, std::int32_t y) {
+    pickups.push_back({next_pickup_id++, kind, what, charges, 0, std::clamp(x, 0, kMapUnits - 1), std::clamp(y, 0, kMapUnits - 1), now_ms});
+}
+
+void World::dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y) {
+    if (!allows(Mech::ItemDropping)) return refuse(u, "items cannot be dropped in this match");
+    if (const std::int64_t d = isqrt(dist2(x, y, u.ux(), u.uy())); d > kPickupReach)  // at most this far from me
+        x = u.ux() + std::int32_t((x - u.ux()) * kPickupReach / d), y = u.uy() + std::int32_t((y - u.uy()) * kPickupReach / d);
+    if (slot == kItemSlots) {  // the neutral item
+        if (u.neutral < 0) return;
+        drop_pickup(1, u.neutral, 0, x, y);
+        u.neutral = -1;
+        return recompute_stats(u);
+    }
+    if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return;
+    const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.drop == 1) return refuse(u, "this item cannot be dropped");
+    drop_pickup(0, u.items[std::size_t(slot)], u.item_charges[std::size_t(slot)], x, y);
+    put_in_bag(u, slot, -1, 0);
+    recompute_stats(u);
+}
+
+void World::dota_pick_up(Unit& u, std::uint32_t id) {
+    const auto it = std::ranges::find(pickups, id, &Pickup::id);
+    if (it == pickups.end() || !u.alive || u.kind != UnitKind::Champion) return;
+    if (dist2(it->x, it->y, u.ux(), u.uy()) > sq(kPickupReach + 40)) {  // walk there first
+        u.order = {OrderKind::Move, 0, it->x, it->y};
+        path_to(u, it->x, it->y);
+        u.pick_id = id;
+        return;
+    }
+    const Pickup p = *it;
+    u.pick_id = 0;
+    if (p.kind == 2) {
+        pickups.erase(it);
+        return take_rune(u, RuneKind(p.what));
+    }
+    if (p.kind == 1) {  // a neutral item: mine (if any) drops in its place
+        pickups.erase(it);
+        if (u.neutral >= 0) drop_pickup(1, u.neutral, 0, u.ux(), u.uy());
+        u.neutral = std::int8_t(p.what);
+        return recompute_stats(u);
+    }
+    if (!stack_charges(u, p.what)) {
+        const int slot = bag_slot(u.items, kItems[std::size_t(p.what)]);
+        if (slot < 0) return refuse(u, "no room in your bag");
+        put_in_bag(u, slot, p.what, p.charges);
+    }
+    pickups.erase(std::ranges::find(pickups, id, &Pickup::id));
+    recompute_stats(u);
+}
+
+void World::step_runes() {
+    if (!allows(Mech::Runes)) return void(std::erase_if(pickups, [](const Pickup& p) { return p.kind == 2; }));
+    if (tick % std::max<std::uint32_t>(1, cfg.tick_hz / 4) != 0) return;
+    const MapDef& m = cur_map();
+    const MapRules r = cur_rules();
+    const std::int64_t every[3] = {r.rune_power_s * 1'000LL, r.rune_bounty_s * 1'000LL, r.rune_wisdom_s * 1'000LL};
+    const std::vector<CellPt> spots[3] = {both_sides(m.rune_power), both_sides(m.rune_bounty), both_sides(m.rune_wisdom)};
+    for (std::size_t k = 0; k < 3; ++k) {
+        if (every[k] <= 0 || spots[k].empty()) continue;
+        if (rune_next_ms[k] == 0) rune_next_ms[k] = k == 1 ? 1 : every[k];  // bounty runes at the start, the others after one period
+        if (now_ms < rune_next_ms[k]) continue;
+        const bool water = k == 0 && now_ms < every[0] * 3;  // the first two: water runes at every power spot (then power runes)
+        std::erase_if(pickups, [&](const Pickup& p) { return p.kind == 2 && p.spot == k; });  // a new one replaces the old
+        auto put = [&](CellPt c, RuneKind kind) {
+            for (int r = 0, found = 0; r <= 12 && !found; ++r)  // on the nearest walkable ground (not water, not a tree)
+                for (int cy = c.second - r; cy <= c.second + r && !found; ++cy)
+                    for (int cx = c.first - r; cx <= c.first + r && !found; ++cx)
+                        if (Grid::in_bounds(cx, cy) && grid.at(cx, cy).walk() == Walk::Walk && grid.at(cx, cy).surface() != Surface::DeepWater &&
+                            grid.at(cx, cy).tree() != Tree::Alive)
+                            c = {cx, cy}, found = 1;
+            const auto [x, y] = mid(c);
+            drop_pickup(2, std::int16_t(kind), 0, x, y);
+            pickups.back().spot = std::uint8_t(k);
+        };
+        if (k == 0 && !water) put(spots[0][random() % spots[0].size()], RuneKind(random() % (std::size_t(RuneKind::Shield) + 1)));
+        else
+            for (const CellPt& c : spots[k]) put(c, k == 0 ? RuneKind::Water : k == 1 ? RuneKind::Bounty : RuneKind::Wisdom);
+        rune_next_ms[k] = (k == 1 && rune_next_ms[k] == 1 ? 0 : rune_next_ms[k]) + every[k];
+    }
+}
+
+void World::take_rune(Unit& u, RuneKind k) {
+    const std::int32_t max_hp = u.stats.health.total(), minutes = std::int32_t(now_ms / 60'000);
+    switch (k) {
+        case RuneKind::DoubleDamage: add_timed_stat(u, StatKey::Attack, 10'000, true, 45'000, 1, 0); break;  // +100 % attack
+        case RuneKind::Haste: u.st.add(StatusKind::Haste, now_ms + 22'000, 60, u.id); break;
+        case RuneKind::Illusion:
+            if (const SkillDef* s = item_skill("Mirror Rune")) summon(u, *s, u.ux(), u.uy(), s->summon_ms);
+            break;
+        case RuneKind::Invisibility: u.st.add(StatusKind::Invisible, now_ms + 45'000, 0, u.id); break;
+        case RuneKind::Regeneration:
+            u.regen_until = now_ms + 30'000, u.regen_hp = max_hp * 6 / 100, u.regen_res = u.res_max * 6 / 100;
+            break;
+        case RuneKind::Arcane: add_timed_stat(u, StatKey::Haste, 4'300, false, 50'000, 1, 0); break;  // ≈ 30 % shorter cooldowns
+        case RuneKind::Shield: u.st.add(StatusKind::Shield, now_ms + 75'000, max_hp * 30 / 100, u.id); break;
+        case RuneKind::Bounty:
+            for (Unit& o : units)
+                if (o.kind == UnitKind::Champion && o.team == u.team && !o.master) reward(o, u, 30 + 3 * minutes, 0);
+            break;
+        case RuneKind::Water:
+            heal(u, max_hp / 10, &u);
+            u.res = std::min(u.res_max, u.res + u.res_max / 10);
+            break;
+        case RuneKind::Wisdom: reward(u, u, 0, 200 + 25 * minutes); break;
+        case RuneKind::Count: return;
+    }
+    add_feed(std::format("{} takes the {} rune", u.name, kRuneNames[std::size_t(k)]));
+}
+
+// ---------------------------------------------------------------- deaths: urns count, some items fall to the ground
+void World::dota_champion_died(Unit& dead) {
+    if (allows(Mech::ItemRules))
+        for (Unit& o : units)
+            if (o.alive && o.kind == UnitKind::Champion && o.team != dead.team && dist2(o.ux(), o.uy(), dead.ux(), dead.uy()) <= sq(1'400))
+                if (const int s = item_with_passive(o, ItemPassive::KillCharges); s >= 0)
+                    o.item_charges[std::size_t(s)] = std::uint8_t(std::min<std::int32_t>(kItems[std::size_t(o.items[std::size_t(s)])].pv, o.item_charges[std::size_t(s)] + 1));
+    if (!allows(Mech::ItemDropping)) return;
+    for (std::size_t s = 0; s < dead.items.size(); ++s)
+        if (dead.items[s] >= 0 && kItems[std::size_t(dead.items[s])].drop == 2) {
+            drop_pickup(0, dead.items[s], dead.item_charges[s], dead.ux() + std::int32_t(random() % 61) - 30, dead.uy() + std::int32_t(random() % 61) - 30);
+            add_feed(std::format("{} drops the {}", dead.name, kItems[std::size_t(dead.items[s])].name));
+            put_in_bag(dead, int(s), -1, 0);
+        }
+    recompute_stats(dead);
+}
+
+// ---------------------------------------------------------------- item passives
+int World::item_with_passive(const Unit& u, ItemPassive p) const {
+    int best = -1;
+    for (std::size_t s = 0; s < u.items.size(); ++s)
+        if (u.items[s] >= 0 && kItems[std::size_t(u.items[s])].passive == p &&
+            (best < 0 || kItems[std::size_t(u.items[s])].pv > kItems[std::size_t(u.items[std::size_t(best)])].pv))
+            best = int(s);
+    return best;
+}
+
+void World::dota_item_on_hit(Unit& u, Unit& target, std::int32_t dmg) {
+    if (!allows(Mech::ItemRules) || u.kind != UnitKind::Champion || u.st.has(StatusKind::Break)) return;
+    const bool melee = u.stats.range == Range::Melee;
+    auto item = [&](ItemPassive p) -> const ItemDef* {
+        const int s = item_with_passive(u, p);
+        return s >= 0 ? &kItems[std::size_t(u.items[std::size_t(s)])] : nullptr;
+    };
+    const DmgTag keep = dmg_tag_;
+    dmg_tag_ = {DmgFrom::Item};
+    if (const ItemDef* d = item(ItemPassive::MinionDamage); d && target.alive && target.kind != UnitKind::Champion && !target.is_structure())
+        deal_damage(&u, target, dmg * (melee ? d->pv : d->pv2) / 100, SubElement::Physical, true, false);
+    if (const ItemDef* d = item(ItemPassive::ProcDamage); d && target.alive && chance(std::int64_t(d->pv2) * 100))
+        deal_damage(&u, target, d->pv, SubElement::Physical, false, false);  // magic: defended by elemental defence and magic resistance
+    if (const ItemDef* d = item(ItemPassive::ArmorCut); d && target.alive)
+        add_timed_stat(target, StatKey::Defence, -d->pv * 100, false, d->pms, 1, u.id);
+    if (const ItemDef* d = item(ItemPassive::SlowOnHit); d && target.alive) {
+        apply_cc(u.stats, u.id, target, StatusKind::Slow, d->pms, melee ? d->pv : d->pv / 2);
+        if (d->pv2 > 0 && target.alive) apply_cc(u.stats, u.id, target, StatusKind::Burn, d->pms, d->pv2 * 100);
+    }
+    if (const ItemDef* d = item(ItemPassive::PoisonMaxHp); d && target.alive)
+        apply_cc(u.stats, u.id, target, StatusKind::Burn, d->pms, std::int32_t(std::int64_t(target.stats.health.total()) * d->pv / 10'000));
+    if (const ItemDef* d = item(ItemPassive::Cleave); d && melee)  // around the target (not the target itself)
+        for (Unit& o : units)
+            if (&o != &target && o.alive && o.team != u.team && o.team != Team::Neutral && !o.is_structure() && targetable(o) &&
+                dist2(o.ux(), o.uy(), target.ux(), target.uy()) <= sq(d->prange))
+                deal_damage(&u, o, dmg * d->pv / 100, SubElement::Physical, true, false);
+    if (const ItemDef* d = item(ItemPassive::ExtraShots); d && !melee && chance(std::int64_t(d->pv2) * 100)) {
+        int n = 0;
+        for (Unit& o : units)
+            if (n < 2 && &o != &target && o.alive && o.team != u.team && targetable(o) && visible_to(u.team, o) &&
+                dist2(o.ux(), o.uy(), target.ux(), target.uy()) <= sq(d->prange))
+                deal_damage(&u, o, dmg * d->pv / 100, SubElement::Physical, true, false), ++n;
+    }
+    dmg_tag_ = keep;
+}
+
+std::int32_t World::dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund) {
+    if (dst.kind != UnitKind::Champion || !src || src->team == dst.team || hund <= 0) return hund;
+    Unit* from = src->master ? find(src->master) : src;  // (a summon's master)
+    const bool champ = from && from->kind == UnitKind::Champion;
+    if (champ || src->kind == UnitKind::Turret) dst.regen_until = 0;  // regeneration items stop
+    if (dst.smoke_until > now_ms) dst.smoke_until = 0, reveal(dst);
+    if (!champ || !allows(Mech::ItemRules) || dst.st.has(StatusKind::Break)) return hund;
+    dst.hit_by_champ_ms = now_ms;
+    const std::int32_t max_hp = dst.stats.health.total();
+    if (const int s = item_with_passive(dst, ItemPassive::AutoShield); s >= 0 && dst.item_cd_ms[std::size_t(s)] <= now_ms) {
+        const ItemDef& d = kItems[std::size_t(dst.items[std::size_t(s)])];
+        if ((std::int64_t(dst.hp) - hund) * 100 < std::int64_t(max_hp) * d.pv2) {  // falling low: no damage for a moment
+            dota_dispel(dst, true, true);
+            dst.st.add(StatusKind::Invulnerable, now_ms + d.pms, 0, dst.id);
+            dst.item_cd_ms[std::size_t(s)] = now_ms + 90'000;
+            return 0;
+        }
+    }
+    if (const int s = item_with_passive(dst, ItemPassive::BarrierCharges); s >= 0 && dst.item_charges[std::size_t(s)] > 0) {
+        const std::int32_t shield = dst.item_charges[std::size_t(s)] * kItems[std::size_t(dst.items[std::size_t(s)])].pv2 * 100;
+        dst.item_charges[std::size_t(s)] = 0;
+        hund = std::max(0, hund - shield);
+    }
+    static bool returning = false;  // (two returning champions: once)
+    if (const int s = item_with_passive(dst, ItemPassive::DamageReturn); s >= 0 && !returning && from->alive) {
+        const ItemDef& d = kItems[std::size_t(dst.items[std::size_t(s)])];
+        const std::int32_t pct = dst.return_until > now_ms ? d.pv2 : d.pv;
+        returning = true;
+        const DmgTag keep = dmg_tag_;
+        dmg_tag_ = {DmgFrom::Item, 0, dst.items[std::size_t(s)]};
+        deal_damage(&dst, *from, hund / 100 * pct / 100, SubElement::Physical, false, false);
+        dmg_tag_ = keep;
+        returning = false;
+    }
+    return hund;
+}
+
+void World::step_dota_items(Unit& u) {
+    if (!u.alive) return;
+    const std::int32_t max_hp = u.stats.health.total();
+    if (u.regen_until > now_ms) {  // a regeneration item / rune
+        u.hp = std::min(max_hp, u.hp + std::int32_t(per_tick(u.regen_hp, tick, cfg.tick_hz)));
+        u.res = std::min(u.res_max, u.res + std::int32_t(per_tick(u.regen_res, tick, cfg.tick_hz)));
+    }
+    if (u.smoke_until > now_ms && tick % 8 == 0)  // smoke: gone when an enemy champion or building comes near
+        for (const Unit& o : units)
+            if (o.alive && o.team != u.team && o.team != Team::Neutral && (o.kind == UnitKind::Champion || o.kind == UnitKind::Turret) &&
+                dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= sq(1'025)) {
+                u.smoke_until = 0, reveal(u);
+                break;
+            }
+    const auto [fx_, fy_] = fountain(u.team);
+    const bool at_fountain = dist2(u.ux(), u.uy(), fx_, fy_) < sq(700);
+    for (std::size_t s = 0; s < u.items.size(); ++s) {  // switched items' drain, bottles refill at the fountain
+        if (u.items[s] < 0) continue;
+        const ItemDef& d = kItems[std::size_t(u.items[s])];
+        if (d.active == ItemActive::Toggle && d.pv < 2 && u.item_state[s] && d.pv2 > 0)
+            u.hp = std::max(1, u.hp - std::int32_t(per_tick(d.pv2 * 100, tick, cfg.tick_hz)));
+        if (d.active == ItemActive::Bottle && at_fountain) u.item_charges[s] = d.charges;
+    }
+    if (!allows(Mech::ItemRules) || u.st.has(StatusKind::Break)) return;
+    auto item = [&](ItemPassive p) -> const ItemDef* {
+        const int s = item_with_passive(u, p);
+        return s >= 0 ? &kItems[std::size_t(u.items[std::size_t(s)])] : nullptr;
+    };
+    if (const ItemDef* d = item(ItemPassive::MaxHpRegen); d && now_ms - u.hit_by_champ_ms >= d->pms)
+        u.hp = std::min(max_hp, u.hp + std::int32_t(per_tick(std::int64_t(max_hp) * d->pv / 10'000, tick, cfg.tick_hz)));
+    if (const int s = item_with_passive(u, ItemPassive::SpellBlock); s >= 0) {  // a spell shield, again pms after it worked
+        std::uint8_t& on = u.item_state[std::size_t(s)];
+        if (on && !u.st.has(StatusKind::SpellShield)) on = 0, u.item_cd_ms[std::size_t(s)] = now_ms + kItems[std::size_t(u.items[std::size_t(s)])].pms;
+        if (!on && u.item_cd_ms[std::size_t(s)] <= now_ms) on = 1, u.st.add(StatusKind::SpellShield, now_ms + 3'600'000, 0, u.id);
+    }
+    if (const int s = item_with_passive(u, ItemPassive::BarrierCharges); s >= 0 && u.item_cd_ms[std::size_t(s)] <= now_ms) {
+        const ItemDef& d = kItems[std::size_t(u.items[std::size_t(s)])];
+        u.item_charges[std::size_t(s)] = std::uint8_t(std::min<std::int32_t>(d.pv, u.item_charges[std::size_t(s)] + 1));
+        u.item_cd_ms[std::size_t(s)] = now_ms + std::max(1'000, d.pms);
+    }
+    if (tick % cfg.tick_hz != 0) return;  // once a second: the auras on enemies
+    for (const ItemPassive p : {ItemPassive::BurnAura, ItemPassive::EnemyArmorAura, ItemPassive::RegenCutAura}) {
+        const ItemDef* d = item(p);
+        if (!d) continue;
+        for (Unit& o : units) {
+            if (!o.alive || o.team == u.team || (o.team == Team::Neutral && p != ItemPassive::BurnAura) || o.is_structure() ||
+                dist2(o.ux(), o.uy(), u.ux(), u.uy()) > sq(d->prange))
+                continue;
+            if (p == ItemPassive::BurnAura) {
+                const DmgTag keep = dmg_tag_;
+                dmg_tag_ = {DmgFrom::Item};
+                deal_damage(&u, o, d->pv, SubElement::Fire, false, false);
+                dmg_tag_ = keep;
+            } else if (p == ItemPassive::EnemyArmorAura) {
+                add_timed_stat(o, StatKey::Defence, -d->pv * 100, false, 1'100, 1, u.id);
+            } else {
+                apply_cc(u.stats, u.id, o, StatusKind::RegenCut, 1'100, d->pv);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- item stats: switched items, used-up items, Dota's stacking rules
+void World::dota_item_stats(Unit& u, Stats& s, StatPcts& pcts) {
+    for (std::size_t sl = 0; sl < u.items.size(); ++sl) {  // a switched item gives its `more` only while on (several states: one each)
+        if (u.items[sl] < 0) continue;
+        const ItemDef& d = kItems[std::size_t(u.items[sl])];
+        if (d.active != ItemActive::Toggle) continue;
+        for (std::size_t m = 0; m < d.more.size(); ++m) {  // (switched: the first pv rows, one per state; on / off: the first row)
+            const ItemDef::More& mo = d.more[m];
+            if (mo.key == StatKey::Count || m >= (d.pv >= 2 ? std::size_t(d.pv) : 1)) continue;
+            const bool on = d.pv >= 2 ? m == u.item_state[sl] : u.item_state[sl] != 0;
+            if (on) continue;
+            if (mo.pct) pcts[std::size_t(mo.key)] -= mo.value;
+            else add_stat(s, mo.key, -mo.value);
+        }
+    }
+    for (const std::int16_t it : u.used_up) {  // used up for good: pv % of its stats stay (0 = all)
+        const ItemDef& d = kItems[std::size_t(it)];
+        const std::int32_t pct = d.pv > 0 ? d.pv : 100;
+        Stats full;
+        add_item(full, d);
+        for (int k = 0; k < int(StatKey::Count); ++k)
+            if (const std::int32_t v = stat_value(full, StatKey(k)) - stat_value(Stats{}, StatKey(k)); v) add_stat(s, StatKey(k), v * pct / 100);
+    }
+    if (!allows(Mech::ItemRules)) return;
+    // Dota's stacking rules: bash, damage block and mana break come from ONE item (the strongest); evasion, magic resistance and
+    // crit chance of several items multiply (1 − (1 − a)(1 − b)); the biggest crit damage counts
+    const auto bag = [&](auto f) {
+        for (const std::int16_t it : u.items)
+            if (it >= 0) f(kItems[std::size_t(it)]);
+    };
+    const auto strongest = [&](StatKey lead, std::initializer_list<StatKey> with) {
+        const ItemDef* best = nullptr;
+        bag([&](const ItemDef& d) { if (item_more(d, lead) > 0 && (!best || item_more(d, lead) > item_more(*best, lead))) best = &d; });
+        if (!best) return;
+        for (const StatKey k : with) {
+            std::int32_t sum = 0;
+            bag([&](const ItemDef& d) { sum += item_more(d, k); });
+            add_stat(s, k, item_more(*best, k) - sum);
+        }
+    };
+    strongest(StatKey::BashChance, {StatKey::BashChance, StatKey::BashMs, StatKey::BashDamage});
+    strongest(StatKey::DamageBlock, {StatKey::DamageBlock, StatKey::BlockChance});
+    strongest(StatKey::ManaBreak, {StatKey::ManaBreak});
+    for (const StatKey k : {StatKey::AutoEvasion, StatKey::MagicResist}) {
+        std::int32_t sum = 0, n = 0;
+        std::int64_t keep = 10'000;  // what gets through, of 10 000
+        bag([&](const ItemDef& d) { if (const std::int32_t v = item_more(d, k); v > 0) sum += v, ++n, keep = keep * (10'000 - std::min(v, 10'000)) / 10'000; });
+        if (n > 1) add_stat(s, k, std::int32_t(10'000 - keep) - sum);
+    }
+    std::int32_t csum = 0, cn = 0, cbest = 0, dsum = 0;
+    std::int64_t ckeep = 10'000;
+    bag([&](const ItemDef& d) {
+        if (d.crit_chance > 0) csum += d.crit_chance, ++cn, ckeep = ckeep * (10'000 - std::min(d.crit_chance, 10'000)) / 10'000;
+        dsum += d.crit_damage, cbest = std::max(cbest, d.crit_damage);
+    });
+    if (cn > 1) s.crit_chance += std::int32_t(10'000 - ckeep) - csum;
+    s.crit_damage += cbest - dsum;
+}
+
+// ---------------------------------------------------------------- item actives
+bool World::cast_item_skill(Unit& u, const SkillDef& k, std::int32_t x, std::int32_t y, std::uint32_t target) {
+    const std::int64_t range = k.range;
+    if (k.targeted) {  // a unit: the one clicked, else the one nearest the point (an enemy; an ally / myself for ally skills)
+        const Unit* t = find(target);
+        const auto fits = [&](const Unit& o) {
+            return o.alive && (k.ally ? o.team == u.team && o.kind == UnitKind::Champion : o.team != u.team && targetable(o) && visible_to(u.team, o));
+        };
+        if (t && !fits(*t)) t = nullptr;
+        if (!t)
+            for (const Unit& o : units)
+                if (fits(o) && dist2(o.ux(), o.uy(), x, y) <= sq(250) && (!t || dist2(o.ux(), o.uy(), x, y) < dist2(t->ux(), t->uy(), x, y))) t = &o;
+        if (!t && k.ally) t = &u;
+        if (!t) return refuse(u, std::format("{}: click on {}", k.name, k.ally ? "an ally" : "an enemy")), false;
+        if (dist2(t->ux(), t->uy(), u.ux(), u.uy()) > sq(range + 150)) return refuse(u, std::format("{}: out of range", k.name)), false;
+        x = t->ux(), y = t->uy(), target = t->id;
+    } else if (range > 0 && k.kind != SkillKind::Blink) {  // a point: at most its range away (a blink clamps itself)
+        if (const std::int64_t d = isqrt(dist2(x, y, u.ux(), u.uy())); d > range)
+            x = u.ux() + std::int32_t((x - u.ux()) * range / d), y = u.uy() + std::int32_t((y - u.uy()) * range / d);
+    }
+    // cast on a borrowed key: its own rank 1, no upgrades; the key gets its skill, rank and cooldown back afterwards
+    const std::size_t s = std::size_t(Slot::G);
+    const SkillDef* keep = u.skill[s];
+    const AbilityRt keep_ab = u.ab[s];
+    const std::uint8_t keep_up = u.upgrades[s];
+    const std::int16_t keep_size = u.practice_size[s];
+    const Order keep_cast = u.cast;
+    u.skill[s] = &k, u.ab[s] = {}, u.ab[s].rank = 1, u.upgrades[s] = 0, u.practice_size[s] = 0;
+    u.cast = {OrderKind::Cast, target, x, y, std::uint8_t(s)};
+    cast_skill(u, Slot::G, x, y, target);
+    u.skill[s] = keep, u.ab[s] = keep_ab, u.upgrades[s] = keep_up, u.practice_size[s] = keep_size, u.cast = keep_cast;
+    return true;
+}
+
+bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, std::int32_t y, std::uint32_t target) {
+    const std::size_t sl = std::size_t(slot);
+    auto ally_near = [&](std::int32_t reach) -> Unit* {  // the allied champion nearest the point (within reach of me), else me
+        Unit* best = &u;
+        std::int64_t bd = dist2(u.ux(), u.uy(), x, y);
+        for (Unit& o : units)
+            if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= sq(reach))
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), x, y); dd < bd && dd <= sq(250)) bd = dd, best = &o;
+        if (Unit* t = find(target); t && t->alive && t->team == u.team && t->kind == UnitKind::Champion && dist2(t->ux(), t->uy(), u.ux(), u.uy()) <= sq(reach)) best = t;
+        return best;
+    };
+    auto tree_or_ward = [&](std::int32_t reach, bool wards) -> bool {  // a tree near the point (it breaks), or an enemy / own ward
+        if (wards)
+            for (Unit& o : units)
+                if (o.alive && o.ward && dist2(o.ux(), o.uy(), x, y) <= sq(120) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= sq(reach + 100)) {
+                    deal_damage(&u, o, 1'000'000, SubElement::Physical, true, false);
+                    return true;
+                }
+        if (dist2(x, y, u.ux(), u.uy()) > sq(reach + 32)) return false;
+        for (int r = 0; r <= 2; ++r)  // the cell clicked, else the nearest one around it
+            for (int cy = y / kCellUnits - r; cy <= y / kCellUnits + r; ++cy)
+                for (int cx = x / kCellUnits - r; cx <= x / kCellUnits + r; ++cx)
+                    if (Grid::in_bounds(cx, cy) && grid.at(cx, cy).tree() == Tree::Alive) return break_cell(cx, cy), true;
+        return false;
+    };
+    switch (d.active) {
+        case ItemActive::Skill: {
+            const SkillDef* k = item_skill(d.skill);
+            const bool charged = d.passive == ItemPassive::KillCharges;  // (an urn: each use takes a charge)
+            if (charged && !u.item_charges[sl]) return refuse(u, "no charges (an enemy champion dying near you gives one)"), false;
+            if (k && k->kind == SkillKind::Blink && now_ms - u.hit_by_champ_ms < 3'000) return refuse(u, "you cannot blink: a champion hurt you"), false;
+            if (!k || !cast_item_skill(u, *k, x, y, target)) return false;
+            if (charged) --u.item_charges[sl];
+            return true;
+        }
+        case ItemActive::Teleport: {  // to the own building (pv 1: or ally) nearest the point, after a channel of pms
+            const Unit* best = nullptr;
+            for (const Unit& o : units)
+                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (d.pv && o.kind != UnitKind::Champion) ||
+                                                    (d.pv && o.kind == UnitKind::Champion && &o != &u)))
+                    if (!best || dist2(o.ux(), o.uy(), x, y) < dist2(best->ux(), best->uy(), x, y)) best = &o;
+            auto [tx, ty] = fountain(u.team);
+            if (best && dist2(best->ux(), best->uy(), x, y) < dist2(tx, ty, x, y)) tx = best->ux(), ty = best->uy();
+            u.tp_x = tx, u.tp_y = ty;
+            u.order = {OrderKind::Recall};
+            u.path.clear();
+            u.channel_end_ms = now_ms + std::max(500, d.pms);
+            u.channel_interrupt = kIntRecall;
+            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            return true;
+        }
+        case ItemActive::EatTree: {  // a tree: regeneration for pms; an ally clicked: one charge for them
+            if (Unit* a = ally_near(400); a != &u && d.charges) {
+                if (!stack_charges(*a, u.items[sl])) {
+                    const int as = bag_slot(a->items, d);
+                    if (as < 0) return refuse(u, "their bag is full"), false;
+                    put_in_bag(*a, as, u.items[sl], 1);
+                }
+                return true;
+            }
+            if (!tree_or_ward(165, false)) return refuse(u, "use it on a tree next to you"), false;
+            u.regen_until = now_ms + d.pms, u.regen_hp = d.pv * 100, u.regen_res = 0;
+            return true;
+        }
+        case ItemActive::CutTree:
+            if (!tree_or_ward(d.prange > 0 ? d.prange : 350, true)) return refuse(u, "use it on a tree or a ward"), false;
+            return true;
+        case ItemActive::Refresh:  // every skill and every other item ready again
+            for (AbilityRt& a : u.ab) a.cd_end_ms = std::min(a.cd_end_ms, now_ms), a.charges_used = 0;
+            for (std::size_t s = 0; s < u.item_cd_ms.size(); ++s)
+                if (s != sl && u.items[s] >= 0 && kItems[std::size_t(u.items[s])].active != ItemActive::Refresh) u.item_cd_ms[s] = now_ms;
+            return true;
+        case ItemActive::Midas: {  // a minion / monster (not a boss) near the point: it dies, I get pv gold and pv2 XP
+            Unit* t = find(target);
+            if (!t || !t->alive || t->team == u.team || (t->kind != UnitKind::Minion && t->kind != UnitKind::Monster) || t->master)
+                for (Unit& o : units)
+                    if (o.alive && o.team != u.team && (o.kind == UnitKind::Minion || o.kind == UnitKind::Monster) && !o.master && !o.ward &&
+                        dist2(o.ux(), o.uy(), x, y) <= sq(250))
+                        t = &o;
+            if (!t || !t->alive || t->team == u.team || dist2(t->ux(), t->uy(), u.ux(), u.uy()) > sq(750)) return refuse(u, "use it on a minion or a monster near you"), false;
+            reward(u, *t, d.pv, d.pv2);
+            dmg_type_ = 2;
+            deal_damage(&u, *t, 1'000'000, SubElement::Physical, false, false);
+            dmg_type_ = 0;
+            return true;
+        }
+        case ItemActive::Bottle: {
+            for (auto it = pickups.begin(); it != pickups.end(); ++it)  // a rune near the point and me: kept in the bottle
+                if (it->kind == 2 && power_rune(RuneKind(it->what)) && !u.item_state[sl] && dist2(it->x, it->y, x, y) <= sq(250) &&
+                    dist2(it->x, it->y, u.ux(), u.uy()) <= sq(kPickupReach + 100)) {
+                    u.item_state[sl] = std::uint8_t(1 + it->what);
+                    add_feed(std::format("{} bottles the {} rune", u.name, kRuneNames[std::size_t(it->what)]));
+                    pickups.erase(it);
+                    u.item_charges[sl] = std::uint8_t(d.charges);  // (a rune fills it too)
+                    return true;
+                }
+            if (u.item_state[sl]) {  // the kept rune
+                take_rune(u, RuneKind(u.item_state[sl] - 1));
+                u.item_state[sl] = 0;
+                return true;
+            }
+            if (!u.item_charges[sl]) return refuse(u, "the bottle is empty (it fills at the fountain)"), false;
+            Unit* a = ally_near(350);
+            a->regen_until = now_ms + d.pms, a->regen_hp = d.pv * 100 * 1'000 / std::max(1, d.pms), a->regen_res = d.pv2 * 100 * 1'000 / std::max(1, d.pms);
+            --u.item_charges[sl];
+            return true;
+        }
+        case ItemActive::Wand: {
+            if (!u.item_charges[sl]) return refuse(u, "no charges yet (enemy skills cast near you fill it)"), false;
+            heal(u, u.item_charges[sl] * d.pv * 100, &u);
+            u.res = std::min(u.res_max, u.res + u.item_charges[sl] * d.pv2 * 100);
+            u.item_charges[sl] = 0;
+            return true;
+        }
+        case ItemActive::Toggle:
+            u.item_state[sl] = std::uint8_t((u.item_state[sl] + 1) % (d.pv >= 2 ? d.pv : 2));
+            recompute_stats(u);
+            return true;
+        case ItemActive::Consume: {  // used up for good — by me or by the ally clicked
+            Unit* a = ally_near(400);
+            a->used_up.push_back(u.items[sl]);
+            add_feed(std::format("{} uses up the {}", a->name, d.name));
+            put_in_bag(u, slot, -1, 0);
+            recompute_stats(u);
+            if (a != &u) recompute_stats(*a);
+            return true;
+        }
+        case ItemActive::Drink: {  // healing (pv HP, pv2 mana) at once (pms 0) or over pms, for me or the ally nearest the point
+            Unit* a = ally_near(350);
+            if (d.pv < 0) {  // paid with health (a bone ring)
+                u.hp = std::max(1, u.hp + d.pv * 100);
+                u.res = std::min(u.res_max, u.res + d.pv2 * 100);
+            } else if (d.pms <= 0) {
+                heal(*a, d.pv * 100, &u);
+                a->res = std::min(a->res_max, a->res + d.pv2 * 100);
+            } else {
+                a->regen_until = now_ms + d.pms, a->regen_hp = d.pv * 100 * 1'000 / d.pms, a->regen_res = d.pv2 * 100 * 1'000 / d.pms;
+            }
+            return true;
+        }
+        case ItemActive::Smoke:  // allies around me: hidden, a little faster, until an enemy comes near
+            for (Unit& o : units)
+                if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= sq(d.prange > 0 ? d.prange : 1'200)) {
+                    o.smoke_until = now_ms + d.pms;
+                    o.st.add(StatusKind::Invisible, o.smoke_until, 0, u.id);
+                    o.st.add(StatusKind::Haste, o.smoke_until, 15, u.id);
+                }
+            return true;
+        case ItemActive::Reflect:
+            u.return_until = now_ms + d.pms;
+            return true;
+        default: return false;
     }
 }
 

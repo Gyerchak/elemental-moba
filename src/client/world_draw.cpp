@@ -184,6 +184,10 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
         }
         for (int team = 0; team < 2; ++team)  // [U-617] the shops, in their row ([U-652] a 3D model)
             if (shop_point(Team(team)).second / kCellUnits == y) draw_shop(team);
+        if (allows(Mech::SecretShop))  // [U-657] the secret shops (Dota-like), in their row: the shop's model with a violet banner
+            for (const CellPt& c : cur_map().secret_shops)
+                for (const CellPt p : {c, mirror(c)})
+                    if (p.second == y) draw_secret_shop(p);
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
             for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);
     }
@@ -1237,6 +1241,71 @@ void GameView::draw_paths(NetClient& net) {
 }
 
 // ---------------------------------------------------------------- pings [U-246]
+// [U-657] Dota-like things on the map: items and neutral items lying on the ground, runes (a glowing orb in the rune's colour, its
+// name when near) and couriers (a small bird flying in its team's colour, its owner's name)
+void GameView::draw_pickups(NetClient& net, double now_s) {
+    static constexpr Rgba kRuneCol[] = {{70, 120, 255, 255}, {255, 70, 50, 255}, {255, 225, 80, 255}, {175, 120, 255, 255}, {80, 220, 90, 255},
+                                        {240, 100, 230, 255}, {150, 210, 255, 255}, {255, 190, 40, 255}, {60, 170, 230, 255}, {210, 170, 255, 255}};
+    static_assert(std::size(kRuneCol) == std::size_t(RuneKind::Count));
+    for (const net::NetPickup& p : net.cur.pickups) {
+        const float bob = 6.f * float(std::sin(now_s * 3 + p.id));
+        const WorldPt g = world_pt(float(p.x), float(p.y), 0);
+        if (!g.ok) continue;
+        if (p.kind == 2 && p.what >= 0 && p.what < std::int16_t(RuneKind::Count)) {  // a rune
+            const Rgba c = kRuneCol[std::size_t(p.what)];
+            const WorldPt t = world_pt(float(p.x), float(p.y), 40 + bob);
+            soft_disc(r_, g.x, g.y, 40 * g.s, 40 * g.s * g.flat, {c.r, c.g, c.b, 110}, true);
+            if (!t.ok) continue;
+            soft_disc(r_, t.x, t.y, 26 * t.s, 26 * t.s, {c.r, c.g, c.b, 150}, true);
+            fill_circle(r_, t.x, t.y, 12 * t.s, c, 18);
+            circle(r_, t.x, t.y, 12 * t.s, {255, 255, 255, 210}, 18);
+            if (view_.zoom > 0.5f) {
+                const std::string n = tr(kRuneNames[std::size_t(p.what)]);
+                text(r_, t.x - text_w(n) / 2, t.y - 26 * t.s - 10, n, {c.r, c.g, c.b, 255});
+            }
+        } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground
+            const float sz = std::max(14.f, 30 * g.s);
+            fill_ellipse(r_, g.x, g.y, sz * 0.7f, sz * 0.7f * g.flat, {0, 0, 0, 100}, 16);
+            const float ix = g.x - sz / 2, iy = g.y - sz - 4 * g.s + bob * 0.3f * g.s;
+            if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size())) {
+                draw_item_icon(r_, p.what, ix, iy, sz);
+            } else if (p.kind == 1 && p.what >= 0 && std::size_t(p.what) < neutral_items().size()) {
+                const ItemDef& d = neutral_items()[std::size_t(p.what)].item;
+                if (SDL_Texture* tex = res_.item_icon(d.name)) {
+                    const SDL_FRect dst{ix, iy, sz, sz};
+                    SDL_RenderTexture(r_, tex, nullptr, &dst);
+                } else {
+                    fill_rect(r_, ix, iy, sz, sz, {70, 120, 60, 255});
+                }
+                rect(r_, ix, iy, sz, sz, {150, 230, 120});  // a neutral item: a green frame
+            }
+        } else if (p.kind == 3) {  // a courier: a small bird, wings beating
+            const auto it = net.roster.find(p.id);
+            const Rgba tc = team_colour(it != net.roster.end() ? it->second.team : 2);
+            const WorldPt t = world_pt(float(p.x), float(p.y), 110 + bob);
+            fill_ellipse(r_, g.x, g.y, 14 * g.s, 14 * g.s * g.flat, {0, 0, 0, 80}, 12);
+            if (!t.ok) continue;
+            const float w = 22 * t.s, flap = 10 * t.s * float(std::sin(now_s * 12 + p.id));
+            fill_ellipse(r_, t.x, t.y, 10 * t.s, 7 * t.s, {235, 220, 190, 255}, 14);
+            line(r_, t.x - 4 * t.s, t.y, t.x - w, t.y - flap, tc), line(r_, t.x + 4 * t.s, t.y, t.x + w, t.y - flap, tc);
+            line(r_, t.x - 4 * t.s, t.y + 1, t.x - w, t.y - flap + 2, tc), line(r_, t.x + 4 * t.s, t.y + 1, t.x + w, t.y - flap + 2, tc);
+            fill_rect(r_, t.x - 4 * t.s, t.y + 5 * t.s, 8 * t.s, 6 * t.s, {150, 100, 50, 255});  // the parcel it carries
+            if (view_.zoom > 0.5f && it != net.roster.end() && p.id == net.my_unit) {  // (only mine is named: they wait together at home)
+                const std::string n = trf("{}'s courier", it->second.name);
+                text(r_, t.x - text_w(n) / 2, t.y - 22 * t.s - 10, n, {230, 230, 230, 220});
+            }
+        }
+    }
+}
+
+const net::NetPickup* GameView::pickup_at(const NetClient& net, float wx, float wy) const {
+    const net::NetPickup* best = nullptr;
+    float bd = 90.f;  // units around the click
+    for (const net::NetPickup& p : net.cur.pickups)
+        if (const float d = std::hypot(float(p.x) - wx, float(p.y) - wy); p.kind <= 2 && d < bd) bd = d, best = &p;
+    return best;
+}
+
 // [U-407] travel companions: a simple drawn animal per kind (placeholder until the models are made); the rider
 // stands on its back while it carries them home
 void GameView::draw_companions(NetClient& net, double now_s) {
@@ -1604,6 +1673,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
         ground_fill(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 28}, 96);
         ground_ring(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 170}, 96);
     }
+    if (allows(Mech::SecretShop))  // [U-657] the ring of every secret shop (Dota-like)
+        for (const CellPt& c : cur_map().secret_shops)
+            for (const CellPt p : {c, mirror(c)})
+                ground_ring(r_, view_, float(p.first * kCellUnits + 16), float(p.second * kCellUnits + 16), float(kSecretShopRange), {190, 130, 255, 110}, 64);
     for (const DrawUnit& du : draw_)  // enemy turret ranges, for my safety
         if (set_.dev_mode && du.u.alive && du.u.kind == std::uint8_t(UnitKind::Turret) && du.u.team != net.my_team)  // [U-576] developer view only
             ground_ring(r_, view_, du.x, du.y, 680 + 75, {255, 80, 60, 70}, 64);
@@ -1811,6 +1884,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_skill_objects(net, now_s);  // [U-614]
     draw_ghosts(net);
     draw_companions(net, now_s);  // [U-407] under the riders
+    draw_pickups(net, now_s);     // [U-657]
     if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
     if (!ground_pass_) draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
     draw_wall_damage(net);  // [U-288][U-341] falling pieces fly over everything

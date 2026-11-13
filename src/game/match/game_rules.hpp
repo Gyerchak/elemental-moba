@@ -91,6 +91,8 @@ enum class Mech : std::uint8_t {
     // [U-657] Smite section items (worker items-smite: mechanics/smite.cpp; item stacks: economy.cpp)
     PhysicalPenetration, ItemStacks, ItemEvolution, Consumables, SmiteItems,
     ItemEffects,  // [U-656] League section: the data effects of items (ItemDef use_*, blade_*, on_hit_slow, stacks …)
+    // [U-657] Dota-like section (worker items-dota: mechanics/dota.cpp)
+    SecretShop, Runes, ItemDropping, ItemRules,
     Count
 };
 struct MechInfo {
@@ -125,6 +127,8 @@ inline constexpr MechInfo kMechs[] = {
     {"item_evolution", "Items that upgrade at a level or by stacks", kSecSmite}, {"consumables", "Potions and elixirs", kSecSmite},
     {"smite_items", "The Smite-like item roster", kSecSmite},
     {"item_effects", "Item passives and actives", kSecLeague},  // [U-656]
+    {"secret_shop", "Secret shops", kSecDota}, {"runes", "Runes on the map", kSecDota}, {"item_dropping", "Dropping and picking up items", kSecDota},
+    {"item_rules", "Dota-like item passives and stacking rules", kSecDota},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

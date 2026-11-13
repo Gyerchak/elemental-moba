@@ -264,6 +264,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         if (src->kind == UnitKind::Champion && has_passive(*src, PassiveId::ChiFlow)) src->res = std::min(src->res_max, src->res + 2'000);
     }
     // [U-337] damage: to HP / only into a shield (LoL: a shield keeps the channel going)
+    hund = dota_item_hurt(dst, src, hund);  // [U-657] Dota-like items: the auto shield, barriers, damage returned (dota.cpp)
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
@@ -570,6 +571,7 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
     passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, dmg, sub, physical);  // [U-473] on-hit damage (lol.cpp; [U-614] charged, double hits, cards)
     dota_on_hit(u, primary);           // [U-476] bash, mana break (dota.cpp)
+    dota_item_on_hit(u, primary, dmg); // [U-657] the Dota-like item passives (cleave, armour cut, slows, procs …)
     if (u.jbuff == std::uint8_t(JungleBuff::Ember) && u.jbuff_until > now_ms && primary.alive) {  // [U-366]
         apply_cc(u.stats, u.id, primary, StatusKind::Burn, 2'000, lol_buff(&u, primary.stats.health.total() / 200));  // 1 %/s over 2 s ([U-484] buff power)
         apply_cc(u.stats, u.id, primary, StatusKind::Slow, 1'000, lol_buff(&u, kEmberSlowPct));
@@ -693,6 +695,7 @@ void World::on_kill(Unit* killer, Unit& dead) {
             if (k && k->team != Team::Neutral) kt = k->team;  // [U-383] the credited champion's team (also after a monster finished it)
             if (kt == Team::Neutral) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             ++dead.deaths;
+            dota_champion_died(dead);  // [U-657] urns fill, items that fall where it died (dota.cpp)
             // [U-495] −3 s: after the timer the companion still has to fetch the body
             dead.respawn_ms = now_ms + std::max<std::int64_t>(1'000, std::min<std::int64_t>(60'000, 8'000 + 2'000LL * dead.level) - 3'000);
             try_revive(dead);  // [U-614] a revive shortens it
@@ -863,8 +866,10 @@ void World::on_kill(Unit* killer, Unit& dead) {
         case UnitKind::Inhibitor:
         case UnitKind::Nexus: {
             clearance_dirty = true;  // its wall is gone [X-95]
+            const bool denied = k && k->team == dead.team;  // [U-657] Dota-like: a denied turret gives the enemies half its gold
+            if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             for (Unit& o : units)
-                if (o.kind == UnitKind::Champion && o.team == kt) o.gold += dead.kind == UnitKind::Inhibitor ? 50 : 150;
+                if (o.kind == UnitKind::Champion && o.team == kt) o.gold += (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1);
             add_feed(std::format("{} {} destroyed", dead.team == Team::FireNation ? "Fire" : "Earth",
                                  dead.kind == UnitKind::Turret ? "turret" : dead.kind == UnitKind::Inhibitor ? "inhibitor" : "NATION SHRINE"));
             announce(dead.kind == UnitKind::Turret ? AnnounceKind::TurretDestroyed : dead.kind == UnitKind::Inhibitor ? AnnounceKind::InhibitorDestroyed

@@ -554,6 +554,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::vector<NetMix> new_mixes;  // [U-640]
             const std::uint16_t nm = r.get<std::uint16_t>();
             for (int i = 0; i < nm && !r.bad(); ++i) new_mixes.push_back(r.get<NetMix>());
+            s.pickups.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 400));  // [U-657]
+            for (auto& p : s.pickups) p = r.get<NetPickup>();
             if (r.bad() || r.get<std::uint32_t>() != kSnapshotEnd || r.bad()) {  // [U-487] out of step: drop it, keep the last good one
                 ++bad_snapshots;
                 return;
@@ -566,6 +568,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             mixes_got += std::uint32_t(new_mixes.size());
             // [U-487] never trust indices: an item number outside the list is "no item"
             for (auto& it : s.me.items)
+                if (it >= std::int16_t(kItems.size())) it = -1;
+            for (auto& it : s.me.stash)  // [U-657]
                 if (it >= std::int16_t(kItems.size())) it = -1;
             for (auto& sc : s.scores)  // (the scoreboard and the tooltips name these items too)
                 for (auto& it : sc.items)

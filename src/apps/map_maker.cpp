@@ -103,7 +103,8 @@ constexpr const char* kToolNames[] = {"Brush", "Rectangle", "Line", "Fill", "Sca
 constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "Drag a line (brush size = width)", "Fills the connected area of the same kind", "Paints only some cells: for forests and bushes", "Click a cell: its value becomes the current one"};
 
 // ---- what can be placed
-enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Swamp, Volcano, Waypoint, T1, T2, T3, Inhib };
+enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Swamp, Volcano, Waypoint, T1, T2, T3, Inhib,
+                               SecretShop, PowerRune, BountyRune, WisdomRune };  // [U-657]
 struct ObjLook { Obj kind; const char* name; const char* tip; const char* tag; Rgba col; };
 constexpr ObjLook kObjs[] = {
     {Obj::Base, "Base centre", "The middle of the base of the Fire side (the Earth side is its mirror)", "BASE", {255, 190, 90}},
@@ -122,6 +123,11 @@ constexpr ObjLook kObjs[] = {
     {Obj::Storm, "Storm", "A stormy place: lightning strikes there at random times (mirrored)", "STM", {150, 170, 230}},  // [U-562]
     {Obj::Swamp, "Swamp", "Mud and murky water with reeds and a few gnarled trees: slows walkers, a source of mud and water (mirrored)", "SWP", {120, 132, 70}},  // [U-638]
     {Obj::Volcano, "Volcano", "A mountain with a lava crater, burning lava streams and cooled black rock; it erupts now and then (mirrored)", "VOL", {230, 100, 45}},
+    // [U-657] Dota-like places (mirrored): a secret shop sells its own items; rune spots (each power rune at one of the power spots)
+    {Obj::SecretShop, "Secret shop", "Dota-like: its own items are sold only here (mirrored)", "SEC", {190, 130, 255}},
+    {Obj::PowerRune, "Power rune spot", "Dota-like: each power rune appears at one of these (mirrored)", "PWR", {90, 140, 255}},
+    {Obj::BountyRune, "Bounty rune spot", "Dota-like: a bounty rune (gold for the team) appears at each (mirrored)", "BNT", {255, 200, 50}},
+    {Obj::WisdomRune, "Wisdom rune spot", "Dota-like: a wisdom rune (experience) appears at each (mirrored)", "WIS", {210, 170, 255}},
 };
 [[nodiscard]] const ObjLook& look_of(Obj k) {
     for (const ObjLook& o : kObjs)
@@ -476,7 +482,8 @@ void MapMaker::rotate_doc(MapDoc& d, int quarters) {
         for (CellPt& p : lane) turn(p);
     for (LaneStructs& l : d.lane_structs)
         for (CellPt* p : {&l.t1, &l.t2, &l.t3, &l.inhib}) turn(*p);
-    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits, &d.storms, &d.swamps, &d.volcanoes})
+    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits, &d.storms, &d.swamps, &d.volcanoes, &d.secret_shops, &d.rune_power,
+                       &d.rune_bounty, &d.rune_wisdom})
         for (CellPt& p : *list) turn(p);
     for (auto& [p, name] : d.epics) turn(p);
     for (MapDoc::Spot& sp : d.spots) turn(sp.cell);
@@ -628,7 +635,8 @@ bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
         return false;
     };
     if (list(d_.nexus_turrets, Obj::NexusTurret) || list(d_.camps, Obj::Camp) || list(d_.aggro_camps, Obj::AggroCamp) || list(d_.buff_camps, Obj::BuffCamp) || list(d_.dark_spirits, Obj::DarkSpirit) || list(d_.storms, Obj::Storm) ||
-        list(d_.swamps, Obj::Swamp) || list(d_.volcanoes, Obj::Volcano))  // [U-638]
+        list(d_.swamps, Obj::Swamp) || list(d_.volcanoes, Obj::Volcano) ||  // [U-638]
+        list(d_.secret_shops, Obj::SecretShop) || list(d_.rune_power, Obj::PowerRune) || list(d_.rune_bounty, Obj::BountyRune) || list(d_.rune_wisdom, Obj::WisdomRune))  // [U-657]
         return true;
     for (int n = 0; n < int(d_.epics.size()); ++n)
         if (near(d_.epics[std::size_t(n)].first)) return kind = Obj::Epic, i = n, true;
@@ -653,6 +661,10 @@ void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
         case Obj::Storm: d_.storms[std::size_t(i)] = to; break;
         case Obj::Swamp: d_.swamps[std::size_t(i)] = to; break;  // [U-638]
         case Obj::Volcano: d_.volcanoes[std::size_t(i)] = to; break;
+        case Obj::SecretShop: d_.secret_shops[std::size_t(i)] = to; break;  // [U-657]
+        case Obj::PowerRune: d_.rune_power[std::size_t(i)] = to; break;
+        case Obj::BountyRune: d_.rune_bounty[std::size_t(i)] = to; break;
+        case Obj::WisdomRune: d_.rune_wisdom[std::size_t(i)] = to; break;
         case Obj::Epic: d_.epics[std::size_t(i)].first = to; break;
         case Obj::Spot: d_.spots[std::size_t(i)].cell = to; break;
         case Obj::Waypoint: d_.lanes[std::size_t(i)][std::size_t(j)] = to; break;
@@ -680,6 +692,10 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
         case Obj::Storm: del(d_.storms); break;
         case Obj::Swamp: del(d_.swamps); break;  // [U-638]
         case Obj::Volcano: del(d_.volcanoes); break;
+        case Obj::SecretShop: del(d_.secret_shops); break;  // [U-657]
+        case Obj::PowerRune: del(d_.rune_power); break;
+        case Obj::BountyRune: del(d_.rune_bounty); break;
+        case Obj::WisdomRune: del(d_.rune_wisdom); break;
         case Obj::Epic: d_.epics.erase(d_.epics.begin() + i); break;
         case Obj::Spot: d_.spots.erase(d_.spots.begin() + i); break;
         case Obj::Waypoint:
@@ -709,6 +725,10 @@ void MapMaker::place_object(CellPt at) {
         case Obj::Storm: if (d_.storms.size() < std::size_t(kMaxPlaces)) d_.storms.push_back(at); break;
         case Obj::Swamp: if (d_.swamps.size() < std::size_t(kMaxPlaces)) d_.swamps.push_back(at); break;  // [U-638]
         case Obj::Volcano: if (d_.volcanoes.size() < std::size_t(kMaxPlaces)) d_.volcanoes.push_back(at); break;
+        case Obj::SecretShop: if (d_.secret_shops.size() < 8) d_.secret_shops.push_back(at); break;  // [U-657]
+        case Obj::PowerRune: if (d_.rune_power.size() < 8) d_.rune_power.push_back(at); break;
+        case Obj::BountyRune: if (d_.rune_bounty.size() < 8) d_.rune_bounty.push_back(at); break;
+        case Obj::WisdomRune: if (d_.rune_wisdom.size() < 8) d_.rune_wisdom.push_back(at); break;
         case Obj::Epic: d_.epics.push_back({at, place_monster_}); break;
         case Obj::Spot: d_.spots.push_back({at, place_monster_, place_mirrored_}); break;
         default: break;
@@ -1087,6 +1107,10 @@ void MapMaker::tab_objects(float x, float y0, float w) {
             case Obj::Storm: return int(d_.storms.size());
             case Obj::Swamp: return int(d_.swamps.size());  // [U-638]
             case Obj::Volcano: return int(d_.volcanoes.size());
+            case Obj::SecretShop: return int(d_.secret_shops.size());  // [U-657]
+            case Obj::PowerRune: return int(d_.rune_power.size());
+            case Obj::BountyRune: return int(d_.rune_bounty.size());
+            case Obj::WisdomRune: return int(d_.rune_wisdom.size());
             case Obj::Epic: return int(d_.epics.size());
             case Obj::Spot: return int(d_.spots.size());
             default: return -1;
@@ -1411,6 +1435,14 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         y += 28;
         static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
         if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
+        y += 30;
+        // [U-657] Dota-like runes: how often each kind appears at its spots (Objects: rune spots); 0 = never
+        int rp = ru.rune_power_s, rb = ru.rune_bounty_s, rw = ru.rune_wisdom_s;
+        if (slider(r, ui, 61, x, y, w, rp, 0, 600, tr("Power runes every (s)"))) ru.rune_power_s = rp, dirty_ = true;
+        y += 26;
+        if (slider(r, ui, 62, x, y, w, rb, 0, 600, tr("Bounty runes every (s)"))) ru.rune_bounty_s = rb, dirty_ = true;
+        y += 26;
+        if (slider(r, ui, 63, x, y, w, rw, 0, 1'200, tr("Wisdom runes every (s)"))) ru.rune_wisdom_s = rw, dirty_ = true;
         y += 34;
         // [U-638] the places (Objects: Swamp, Volcano): how many of them are used, how big; eruptions; rain as a water source
         auto num = [&](int id, const char* label, int& v, int lo, int hi, const char* tip) {
@@ -1509,6 +1541,10 @@ void MapMaker::draw_objects() {
     for (const CellPt& c : d_.aggro_camps) mark(c, look_of(Obj::AggroCamp));
     for (const CellPt& c : d_.buff_camps) mark(c, look_of(Obj::BuffCamp));
     for (const CellPt& c : d_.dark_spirits) mark(c, look_of(Obj::DarkSpirit));
+    for (const CellPt& c : d_.secret_shops) mark(c, look_of(Obj::SecretShop));  // [U-657]
+    for (const CellPt& c : d_.rune_power) mark(c, look_of(Obj::PowerRune));
+    for (const CellPt& c : d_.rune_bounty) mark(c, look_of(Obj::BountyRune));
+    for (const CellPt& c : d_.rune_wisdom) mark(c, look_of(Obj::WisdomRune));
     for (const CellPt& c : d_.storms) {  // [U-562] with how far it reaches (and at the mirror point)
         mark(c, look_of(Obj::Storm));
         for (const CellPt p : {c, mirror(c)})

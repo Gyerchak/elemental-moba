@@ -80,7 +80,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     gfx::init_text(ren_);  // [U-250] font text
     SDL_StopTextInput(win_);  // only on while typing: with an IME (Wayland) letters would never reach the game
     res_.init(ren_, set_.resource_pack);
-    set_item_icon_source([this](int i) { return res_.item_icon(kItems[std::size_t(i)].name); });  // [U-257]
+    set_item_icon_source([this](int i) { const ItemDef& d = kItems[std::size_t(i)]; return res_.item_icon(d.icon.empty() ? d.name : d.icon); });  // [U-257] ([U-656] or the picture of its other version)
     gfx::set_icon_source([this](const std::string& rel) { return res_.file(rel); });  // [U-626] stat icons in text
     audio_.init();
     audio_.set_volumes(set_);
@@ -220,6 +220,8 @@ int App::run() {
         c.first_wave_ms = opt_.first_wave_ms;
         c.players_are_bots = opt_.autoplay;
         if (!opt_.practice_map.empty() && map_index(opt_.practice_map) >= 0) c.map = map_index(opt_.practice_map);  // [U-518] (tests)
+        if (const char* rs = std::getenv("EM_RULESET")) c.ruleset = std::uint8_t(std::atoi(rs));      // [U-657] (tests: 2 = Dota-like)
+        if (const char* fe = std::getenv("EM_FEATURES")) c.features = std::uint16_t(std::atoi(fe));    // [U-657] (tests: Feature bits)
         std::string err;
         if (!start_server(c, &err)) {
             SDL_Log("server: %s", err.c_str());

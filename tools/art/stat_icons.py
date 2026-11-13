@@ -793,6 +793,7 @@ STATS = {
     "intelligence": book,
     "hp_regen": heart_cut(mark_up),
     "mana_regen": drop_regen,
+    "mana": drop,  # [U-656] max mana
     "magic_resist": shield_cut(sparkle, 0.5),
     "evasion": figure,
     "bash_chance": hammer,

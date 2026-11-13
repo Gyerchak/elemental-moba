@@ -677,9 +677,10 @@ void World::recompute_stats(Unit& u) {
             if (kItems[std::size_t(it)].ghost && !u.st.has(StatusKind::Break)) u.collide &= std::uint8_t(~kCollUnit);  // [U-367] ([U-614] Break)
         }
     if (feature(kFeatNeutralItems) && u.neutral >= 0) {  // [U-478] ([U-624] with the other items: its flat part used to miss every %)
-        add_item(s, kNeutralItems[std::size_t(u.neutral)].item);
-        item_pct_bonuses(pcts, kNeutralItems[std::size_t(u.neutral)].item);
+        add_item(s, neutral_items()[std::size_t(u.neutral)].item);
+        item_pct_bonuses(pcts, neutral_items()[std::size_t(u.neutral)].item);
     }
+    dota_item_stats(u, s, pcts);  // [U-657] switched / used-up items, the Dota-like stacking rules (dota.cpp)
     if (has_passive(u, PassiveId::MistForm)) u.collide &= std::uint8_t(~kCollUnit);
     if (has_passive(u, PassiveId::Rooted)) s.tenacity += 2'000;
     if (has_passive(u, PassiveId::MetalSkin)) s.defence.bonus += 1'500;
@@ -721,6 +722,8 @@ void World::recompute_stats(Unit& u) {
     u.scepter = false;
     for (std::int16_t it : u.items)
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
+    for (std::int16_t it : u.used_up)  // [U-657] a scepter used up for good still counts
+        if (kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
     if (u.lotus_until > now_ms) s.cast_speed += kLotusCastSpeed * std::max(0, 10'000 + s.buff_power) / 10'000;  // [X-46][U-114] ([U-484] buff power)
     if (u.tmp_size_until > now_ms) s.model_size += u.tmp_size;     // [U-129]
     s.model_size += d.model_size + u.practice_model;               // [U-510][U-517]
@@ -744,7 +747,7 @@ void World::recompute_stats(Unit& u) {
     u.res_max = d.res_max;
     u.res_regen = d.res_regen;
     if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana and +0.05 mana regen per point
-        u.res_max += s.intelligence * 12;
+        u.res_max += s.intelligence * 12 + s.mana;  // ([U-656] + max mana from items)
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
     u.water_max = d.avatar && d.resource != ResourceKind::Water ? elements::kAvatarWaterMax : 0;  // [U-339]
@@ -828,12 +831,15 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Buyback: dota_buyback(u); return;  // [U-478]
         case CmdKind::Glyph: dota_glyph(u); return;
         case CmdKind::Talent: dota_talent(u, c.slot / 2, c.slot % 2); return;
+        case CmdKind::Courier: dota_courier_cmd(u, c.slot); return;  // [U-657]
         case CmdKind::Sell:
             if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
                 shop_step(u, [&] {
-                    u.gold += kItems[std::size_t(u.items[c.slot])].cost * 70 / 100;
-                    u.items[c.slot] = -1;
-                    u.item_impact[c.slot] = 0;
+                    const ItemDef& d = kItems[std::size_t(u.items[c.slot])];
+                    // [U-657] a charged item sells for what is left of it
+                    const std::int32_t worth = d.charges ? d.cost * u.item_charges[c.slot] / d.charges : d.cost;
+                    u.gold += worth * 70 / 100;
+                    put_in_bag(u, c.slot, -1, 0);
                     recompute_stats(u);
                 });
             return;
@@ -887,9 +893,11 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         case CmdKind::Attack: {
             const Unit* t = find(c.target);
-            // [U-416] Dota-like: an own minion under 50 % HP may be attacked (a deny: no gold, less XP for the enemy)
-            const bool deny = t && t->team == u.team && t->kind == UnitKind::Minion && denies_allowed(cfg.ruleset) && allows(Mech::Denies) &&  // [U-591]
-                              t->hp * 2 < t->stats.health.total();
+            // [U-416] Dota-like: an own minion under 50 % HP may be attacked (a deny: no gold, less XP for the enemy); [U-657] an own
+            // turret under 10 % HP (the enemies get half its gold), an own ward at any time
+            const bool deny = t && t->team == u.team && t != &u && denies_allowed(cfg.ruleset) && allows(Mech::Denies) &&  // [U-591]
+                              ((t->kind == UnitKind::Minion && (t->ward || t->hp * 2 < t->stats.health.total())) ||
+                               (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 10 < t->stats.health.total()));
             if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) u.order = {OrderKind::Attack, c.target};
             else refuse(u, "can't attack that (not visible / ally)");
             break;
@@ -1004,12 +1012,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::UseItem:  // [U-654] an active with a range (wards) aimed out of it: with the walk-in bit, walk there first
             if (const std::int64_t range = item_range(u, c.slot);
                 c.item > 0 && (c.item & kCastWalkIn) && range > 0 && dist2(u.ux(), u.uy(), c.x, c.y) > range * range) {
-                u.order = {OrderKind::UseItem, 0, c.x, c.y, c.slot};
+                u.order = {OrderKind::UseItem, c.target, c.x, c.y, c.slot};
                 path_to(u, c.x, c.y);
             } else {
-                use_item(u, c.slot, c.x, c.y);
+                use_item(u, c.slot, c.x, c.y, c.target);
             }
             break;
+        case CmdKind::DropItem: dota_drop_item(u, c.slot, c.x, c.y); break;  // [U-657]
+        case CmdKind::PickUp: dota_pick_up(u, c.target); break;
         case CmdKind::Portal: {  // [X-54][U-350] channel 8 s (= recall) at a pole portal → the other one
             if (cur_map().portal.first < 0) {  // [U-420]
                 refuse(u, "this map has no spirit portals");
@@ -1052,6 +1062,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             if (in_base(u)) return refuse(u, "you are already at home");
             u.order = {OrderKind::Recall};
             u.path.clear();
+            u.tp_x = u.tp_y = -1;  // [U-657] home (not where a teleport item would go)
             u.channel_end_ms = now_ms + kClassicRecallMs;  // [U-574] League's 8 s
             u.channel_interrupt = kIntRecall;  // [U-337]
             u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
@@ -1100,6 +1111,8 @@ void World::step() {
     step_tethers();     // [U-456]
     step_kit();         // [U-614]
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
+    step_couriers();    // [U-657]
+    step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_kicks();       // [U-614]
     separate_minions();  // [U-299]

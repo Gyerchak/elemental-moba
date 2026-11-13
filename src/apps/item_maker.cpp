@@ -229,7 +229,8 @@ private:
         static_assert(std::size(kActives) == std::size_t(ItemActive::Use) + 1);
         choice("group", "Group", kGroups[std::size_t(d.group)], {kGroups, kGroups + 4});
         choice("limit", "How many one champion may carry", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
-        choice("active", "Use (key)", kActives[std::size_t(d.active)], {kActives, std::end(kActives)});
+        // ([U-657] the Dota-like actives come after Use: shown, not chosen here — they need their item's own numbers)
+        choice("active", "Use (key)", std::size_t(d.active) < std::size(kActives) ? kActives[std::size_t(d.active)] : "Dota-like", {kActives, std::end(kActives)});
         if (d.active != ItemActive::None) number("active_cd_ms", "Use: cooldown (ms)", d.active_cd_ms, 0, 300000, 1001);
         if (d.active != ItemActive::None && py > y - 30 && py < y + h &&  // [U-614] used up by its use (wards, dust)
             button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Used up when used"), d.consumed ? tr("ON") : tr("OFF")), d.consumed))

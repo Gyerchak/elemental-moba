@@ -144,6 +144,68 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) L.push_back(tr(d.info) + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
     if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", d.upgrade));  // [U-614]
     if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
+    // [U-656][U-657] the Dota-like items: where sold, charges, drops, the active, the passive (dota.cpp)
+    if (d.secret && allows(Mech::SecretShop)) L.push_back(tr("Sold only at a secret shop."));
+    if (d.charges) L.push_back(trf("Charges: {} (more of it stack in one slot).", d.charges));
+    if (d.drop == 1) L.push_back(tr("Cannot be dropped."));
+    if (d.drop == 2 && allows(Mech::ItemDropping)) L.push_back(tr("Falls to the ground where its carrier dies: anyone may take it."));
+    const auto s1000 = [](std::int32_t ms) { return std::format("{:g}", ms / 1000.0); };
+    switch (d.active) {
+        case ItemActive::Skill:
+            if (const SkillDef* k = item_skill(d.skill)) L.push_back(std::format("{}: {}{}", tr("Active"), tr(k->desc), cd));
+            break;
+        case ItemActive::Teleport: L.push_back(trf(d.pv ? "Active: after {} s you appear at the own building or ally nearest the cursor." : "Active: after {} s you appear at the own building nearest the cursor.", s1000(d.pms)) + cd); break;
+        case ItemActive::EatTree: L.push_back(trf("Use on a tree: +{} HP a second for {} s (on an ally: gives them one).", d.pv, s1000(d.pms))); break;
+        case ItemActive::CutTree: L.push_back(tr("Use on a tree or a ward: it breaks.") + cd); break;
+        case ItemActive::Refresh: L.push_back(tr("Active: every skill and every other item is ready again.") + cd); break;
+        case ItemActive::Midas: L.push_back(trf("Active: a minion or monster dies; you get {} gold and {} XP.", d.pv, d.pv2) + cd); break;
+        case ItemActive::Bottle: L.push_back(trf("Use: +{} HP and +{} mana over {} s (refills at the fountain); on a rune: keeps it for later.", d.pv, d.pv2, s1000(d.pms))); break;
+        case ItemActive::Wand: L.push_back(trf("Active: +{} HP and +{} mana per charge.", d.pv, d.pv2) + cd); break;
+        case ItemActive::Toggle:
+            L.push_back(d.pv >= 2 ? tr("Active: switches which of its bonuses counts.") : trf("Active: on / off; while on, its first bonus counts and you lose {} HP a second.", d.pv2));
+            break;
+        case ItemActive::Consume: L.push_back(d.pv ? trf("Use: used up for good, {}% of its stats stay (or give it to an ally).", d.pv) : tr("Use: used up for good, its stats stay (or give it to an ally).")); break;
+        case ItemActive::Drink:  // (only what it gives; who and what stops it on a line of its own: the panel is narrow)
+            if (d.pv < 0) {
+                L.push_back(trf("Active: pay {} HP for {} mana.", -d.pv, d.pv2) + cd);
+                break;
+            }
+            if (d.pv > 0 && d.pv2 > 0) L.push_back(d.pms ? trf("Use: +{} HP and +{} mana over {} s.", d.pv, d.pv2, s1000(d.pms)) : trf("Use: +{} HP and +{} mana at once.", d.pv, d.pv2));
+            else if (d.pv > 0) L.push_back(d.pms ? trf("Use: +{} HP over {} s.", d.pv, s1000(d.pms)) : trf("Use: +{} HP at once.", d.pv));
+            else L.push_back(d.pms ? trf("Use: +{} mana over {} s.", d.pv2, s1000(d.pms)) : trf("Use: +{} mana at once.", d.pv2));
+            L.push_back(d.pms ? tr("You or an ally; a champion's hit stops it.") : tr("You or an ally."));
+            break;
+        case ItemActive::Smoke: L.push_back(trf("Use: allies within {} are hidden for {} s, until an enemy champion comes near.", d.prange, s1000(d.pms))); break;
+        case ItemActive::Reflect: L.push_back(trf("Active: for {} s, {}% of the damage champions deal to you goes back to them.", s1000(d.pms), d.pv2) + cd); break;
+        default: break;
+    }
+    if (d.passive != ItemPassive::None && allows(Mech::ItemRules)) {
+        const std::int32_t pv = d.pv, pv2 = d.pv2, rg = d.prange;
+        std::string p;
+        switch (d.passive) {
+            case ItemPassive::Cleave: p = trf("Passive: melee autoattacks also hit enemies within {} of the target for {}%.", rg, pv); break;
+            case ItemPassive::ArmorCut: p = trf("Passive: autoattacks take {} defence for {} s.", pv, s1000(d.pms)); break;
+            case ItemPassive::SlowOnHit:
+                p = pv2 ? trf("Passive: autoattacks slow by {}% and poison for {} a second, for {} s.", pv, pv2, s1000(d.pms)) : trf("Passive: autoattacks slow by {}% for {} s.", pv, s1000(d.pms));
+                break;
+            case ItemPassive::BurnAura: p = trf("Passive: enemies within {} take {} damage a second.", rg, pv); break;
+            case ItemPassive::ProcDamage: p = trf("Passive: {}% chance on hit: +{} magic damage.", pv2, pv); break;
+            case ItemPassive::SpellBlock: p = trf("Passive: blocks one enemy skill, ready again {} s later.", s1000(d.pms)); break;
+            case ItemPassive::DamageReturn: p = trf("Passive: {}% of the damage champions deal to you goes back to them.", pv); break;
+            case ItemPassive::MaxHpRegen: p = trf("Passive: regenerates {}% of max HP a second ({} s after damage from champions).", std::format("{:g}", pv / 100.0), s1000(d.pms)); break;
+            case ItemPassive::EnemyArmorAura: p = trf("Passive: enemies within {} lose {} defence.", rg, pv); break;
+            case ItemPassive::MinionDamage: p = trf("Passive: +{}% autoattack damage to minions and monsters (ranged {}%).", pv, pv2); break;
+            case ItemPassive::WandCharges: p = trf("Passive: a charge (up to {}) when an enemy champion casts near you.", pv); break;
+            case ItemPassive::KillCharges: p = trf("Passive: a charge (up to {}) when an enemy champion dies near you; the active uses one.", pv); break;
+            case ItemPassive::BarrierCharges: p = trf("Passive: a charge every {} s (up to {}); a champion's hit turns them into a {} shield each.", s1000(d.pms), pv, pv2); break;
+            case ItemPassive::AutoShield: p = trf("Passive: falling under {}% HP by a champion's hit: no damage for {} s, crowd control off (again 90 s later).", pv2, s1000(d.pms)); break;
+            case ItemPassive::ExtraShots: p = trf("Passive: ranged autoattacks: {}% chance to hit 2 more enemies within {} for {}%.", pv2, rg, pv); break;
+            case ItemPassive::PoisonMaxHp: p = trf("Passive: autoattacks poison for {}% of max HP a second, {} s.", std::format("{:g}", pv / 100.0), s1000(d.pms)); break;
+            case ItemPassive::RegenCutAura: p = trf("Passive: enemies within {} regenerate {}% less.", rg, pv); break;
+            default: break;
+        }
+        if (!p.empty()) L.push_back(p + " " + tr("(Two of one kind: only the strongest works.)"));
+    }
     if (d.feature) L.push_back(tr("Only in matches with its feature switched on."));
     if (!d.mod.empty()) L.push_back(std::format("{} '{}'", tr("Mod item: only in game versions with the mod"), d.mod));
     if (d.limit == BuyLimit::One || d.unique) L.push_back(tr("Limit: only one."));

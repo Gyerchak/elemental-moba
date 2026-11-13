@@ -920,6 +920,7 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] int default_q(int champ);  // [U-178] first allowed Q
 // [U-71][U-76..U-79] Special skills (F/G) that this element may pick.
 [[nodiscard]] std::span<const SkillDef> specials();
+[[nodiscard]] const SkillDef* item_skill(std::string_view name);  // [U-657] what an item's active casts (game/skills/item_skills.hpp; nullptr = none)
 // [U-296] the awakened element of a non-bender and its skill for Q (1) … R (4); nullptr = keep the old one
 [[nodiscard]] Element awaken_element_for(const ChampionDef& c, std::int64_t damage_taken_from_champions);
 [[nodiscard]] const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot);

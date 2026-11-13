@@ -82,8 +82,8 @@ void World::level_up(Unit& u, Slot s) {
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
-              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&
-              kItemSecLeague == kSecLeague);  // [U-614][U-656][U-657]
+              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects));  // [U-614][U-656][U-657]
+static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemSecDota == kSecDota && kItemSecSmite == kSecSmite);  // [U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.masterwork && !allows(Mech::Forging)) return false;  // [U-614] only forged (stasis items: ItemDef::mech)
@@ -108,8 +108,8 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (d.evolution) return false;  // [U-657] only reached by evolving
     // [U-656][U-657] a core version and its section version are never sold together (two switches, see ItemDef):
-    if (d.section && !allowed().any_section(d.section)) return false;     // a League version: only where its section is on
-    if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League core version: not where its section takes over
+    if (d.section && !allowed().any_section(d.section)) return false;     // a League / Dota version: only where its section is on
+    if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League / Dota core version: not where its section takes over
     if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // a Smite core version: not where its Smite version is sold
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
@@ -120,9 +120,14 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
 
 void World::buy(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
-    const bool by_courier = !in_shop(u) && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
-    if (!in_shop(u) && u.alive && !by_courier && !lol_forge_here(u)) return refuse(u, "stand inside the shop ring at your shop");  // [X-100][U-617]
     const ItemDef& d = kItems[std::size_t(item)];
+    // [U-657] Dota-like: secret shop items only at a secret shop (where nothing else is sold)
+    const bool secret = d.secret && allows(Mech::SecretShop), at_secret = u.alive && in_secret_shop(u);
+    if (secret && !at_secret) return refuse(u, "sold only at a secret shop (a gold circle in the jungle)");
+    const bool in_range = secret ? at_secret : in_shop(u);
+    const bool by_courier = !in_range && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
+    if (!in_range && u.alive && !by_courier && !lol_forge_here(u))
+        return refuse(u, at_secret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop");  // [X-100][U-617]
     if (!item_available(d, cfg.features, cfg.ruleset)) return refuse(u, "this item is switched off in this match / version");  // [U-416][U-478]
     if (d.masterwork) return refuse(u, "a masterwork is only forged, never sold");  // [U-614]
     // [U-261] parts I carry are used up; I pay only the rest
@@ -136,20 +141,27 @@ void World::buy(Unit& u, int item) {
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
     }
-    // [U-508] what the courier is bringing counts too: two "only one" items could be ordered on the way
-    for (const Unit::Delivery& dv : u.courier) {
-        if ((d.unique || d.limit == BuyLimit::One) && dv.item == item) return refuse(u, "you can carry only one of this item");
-        if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(dv.item)].group == d.group)
+    // [U-508] what the courier is bringing counts too: two "only one" items could be ordered on the way ([U-657] the stash and
+    // what the courier carries)
+    std::vector<std::int16_t> coming(u.stash.begin(), u.stash.end());
+    for (const Courier& c : couriers)
+        if (c.owner == u.id) coming.insert(coming.end(), c.carry.begin(), c.carry.end());
+    for (const std::int16_t it : coming) {
+        if (it < 0) continue;
+        if ((d.unique || d.limit == BuyLimit::One) && it == item) return refuse(u, "you can carry only one of this item");
+        if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
     }
-    if (by_courier) {  // [U-478] paid now; the parts go with the courier; the item arrives after its trip
+    if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
+        if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)
-            if (plan.used[s]) u.items[s] = -1, u.item_impact[s] = 0;
-        const auto [fx_, fy_] = fountain(u.team);
-        const std::int64_t trip = isqrt(dist2(fx_, fy_, u.ux(), u.uy())) * 1'000 / 600 + 1'500;  // 600 units / s
-        u.courier.push_back({std::int16_t(item), now_ms + trip});
+            if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
         u.gold -= plan.price;
         recompute_stats(u);
+        return;
+    }
+    if (!has_parts(d) && stack_charges(u, item)) {  // [U-657] more charges of an item I carry: no new slot
+        u.gold -= plan.price;
         return;
     }
     // [U-322] where it goes: boots → the boots slot, special items → the special slot, the rest → slots 1…8
@@ -165,11 +177,8 @@ void World::buy(Unit& u, int item) {
         return refuse(u, d.group == ItemGroup::Boots ? "the boots slot is taken" : d.group == ItemGroup::Special ? "the special slot is taken"
                                                                                   : "inventory full (8 items)");
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (plan.used[s]) {
-            u.items[s] = -1;
-            u.item_impact[s] = 0;
-        }
-    u.items[std::size_t(free_slot)] = std::int16_t(item);
+        if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
+    put_in_bag(u, free_slot, std::int16_t(item), d.charges);  // [U-657] with its charges
     u.gold -= plan.price;
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
 }
@@ -191,8 +200,7 @@ void World::undo_shop(Unit& u) {
     u.shop_log.pop_back();
     if (st.after != u.items) return u.shop_log.clear();  // something else changed my items (a used consumable, a courier delivery): the history is stale
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] != st.before[s]) u.item_impact[s] = 0;
-    u.items = st.before;
+        if (u.items[s] != st.before[s]) put_in_bag(u, int(s), st.before[s], st.before[s] >= 0 ? kItems[std::size_t(st.before[s])].charges : 0);  // ([U-657] its charges)
     u.gold += st.gold_cost;
     recompute_stats(u);
 }
@@ -203,12 +211,22 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     return (a == ItemActive::Ward || a == ItemActive::SentryWard) && allows(Mech::Wards) ? kWardRange : 0;
 }
 
-void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y) {
+void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y, std::uint32_t target) {
     if (slot < 0 || slot >= kItemSlots || slot == kBootsSlot) return;  // [U-322] boots never have an active
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.active >= ItemActive::Skill) {  // [U-657] the Dota-like actives (dota.cpp): false = refused, nothing used
+        if (d.charges && d.consumed && !u.item_charges[std::size_t(slot)]) return;
+        const std::int16_t was = u.items[std::size_t(slot)];
+        if (!dota_use_item(u, slot, d, target_x, target_y, target)) return;
+        ++u.item_impact[std::size_t(slot)];  // [U-209] times used
+        if (u.items[std::size_t(slot)] != was) return;  // (used up for good / given away)
+        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
+        return;
+    }
     switch (d.active) {
         case ItemActive::LotusTile:  // [U-114][X-46]
             ++u.item_impact[std::size_t(slot)];  // [U-209] times used
@@ -289,9 +307,10 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             ++u.item_impact[std::size_t(slot)];
             break;
         case ItemActive::None: return;
+        default: return;  // ([U-657] the Dota-like ones above)
     }
     u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
-    if (d.consumed) u.items[std::size_t(slot)] = -1, recompute_stats(u);  // [U-614] used up (wards, dust)
+    if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);  // [U-614] used up (wards, dust; [U-657] the last charge)
 }
 
 // ---------------------------------------------------------------- [U-656][U-657] item effects of every item set
@@ -332,14 +351,17 @@ void World::item_stack_stats(Stats& s, const Unit& u) const {
                 add_stat(s, d.stack_key, d.stack_value * u.item_stack[sl].n);
 }
 
-// every tick (living champions): a potion's heal spread over its time, the stacks that come with time (stack_on 3)
+// every tick (living champions): a potion's heal / mana spread over its time, the stacks that come with time (stack_on 3)
 void World::items_step(Unit& u) {
-    if (u.pot_left > 0) {
-        const std::int64_t dt = 1'000 / std::max<std::int64_t>(1, cfg.tick_hz), left = std::max<std::int64_t>(dt, u.pot_until - now_ms);
-        const std::int32_t part = std::int32_t(std::min<std::int64_t>(u.pot_left, std::int64_t(u.pot_left) * dt / left));
-        u.pot_left -= part;
-        if (part > 0) heal(u, part);  // (the giver's power is already in it)
-    }
+    const auto spread = [&](std::int32_t& left, std::int64_t until) {  // this tick's part of what is still to come until then
+        const std::int64_t dt = 1'000 / std::max<std::int64_t>(1, cfg.tick_hz), rest = std::max<std::int64_t>(dt, until - now_ms);
+        const std::int32_t part = std::int32_t(std::min<std::int64_t>(left, std::int64_t(left) * dt / rest));
+        left -= part;
+        return part;
+    };
+    if (u.pot_left > 0)
+        if (const std::int32_t part = spread(u.pot_left, u.pot_until); part > 0) heal(u, part);  // (the giver's power is already in it)
+    if (u.pot_res_left > 0) u.res = std::min(u.res_max, u.res + spread(u.pot_res_left, u.pot_res_until));  // [U-657]
     bool stacked = false;
     for (std::size_t sl = 0; sl < u.items.size(); ++sl) {
         if (u.items[sl] < 0) continue;
@@ -353,9 +375,9 @@ void World::items_step(Unit& u) {
     smite_evolve(u);
 }
 
-// died: a potion's heal ends, the stacks of stack_reset items are lost
+// died: a potion's heal / mana ends, the stacks of stack_reset items are lost
 void World::items_on_death(Unit& dead) {
-    dead.pot_left = 0;
+    dead.pot_left = dead.pot_res_left = 0;
     for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
         if (dead.items[sl] >= 0 && kItems[std::size_t(dead.items[sl])].stack_reset) dead.item_stack[sl].n = 0;
 }
@@ -374,6 +396,10 @@ void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int3
             if (d.use_heal > 0) {
                 if (d.use_ms > 0) o.pot_left += std::int32_t(lol_given_heal(&u, o, d.use_heal)), o.pot_until = now_ms + d.use_ms;  // spread over use_ms (items_step)
                 else heal(o, d.use_heal, &u);
+            }
+            if (d.use_mana > 0) {  // [U-657]
+                if (d.use_ms > 0) o.pot_res_left += d.use_mana, o.pot_res_until = now_ms + d.use_ms;
+                else o.res = std::min(o.res_max, o.res + d.use_mana);
             }
             if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id);
             if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id);

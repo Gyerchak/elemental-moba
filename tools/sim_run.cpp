@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
     MatchConfig cfg;
     cfg.seed = argc > 2 ? std::uint32_t(std::atoi(argv[2])) : 1;
     if (const char* rs = std::getenv("EM_RULESET")) cfg.ruleset = std::uint8_t(std::atoi(rs));  // [U-416] 1 LoL-like, 2 Dota-like
+    if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
     if (const char* mp = std::getenv("EM_MAP")) cfg.map = std::uint8_t(std::max(0, map_index(mp)));  // [U-420] e.g. twisted_grove
     World w(cfg);
     const bool profile = argc > 3 && std::string_view(argv[3]) == "--profile";  // [U-287]

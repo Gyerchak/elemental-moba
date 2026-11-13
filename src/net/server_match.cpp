@@ -727,10 +727,19 @@ void Server::send_snapshot(Player& p) {
         m.buyback_left_ms = std::int32_t(std::max<std::int64_t>(0, me->buyback_ready_ms - W.now_ms));
         m.glyph_left_ms = std::int32_t(std::max<std::int64_t>(0, W.glyph_ready[tm] - W.now_ms));
         m.glyph_active_ms = std::int32_t(std::max<std::int64_t>(0, W.glyph_until[tm] - W.now_ms));
-        m.courier_n = std::uint8_t(std::min<std::size_t>(me->courier.size(), 255));
-        std::int64_t next = 0;
-        for (const Unit::Delivery& dv : me->courier) next = next == 0 ? dv.at_ms : std::min(next, dv.at_ms);
-        m.courier_left_ms = next ? std::int32_t(std::max<std::int64_t>(0, next - W.now_ms)) : 0;
+        // [U-657] the stash and my courier
+        static_assert(std::size(NetMe{}.stash) == std::size_t(kStashSlots));
+        int coming = 0;
+        for (std::size_t k = 0; k < me->stash.size(); ++k) m.stash[k] = me->stash[k], coming += me->stash[k] >= 0;
+        for (const Courier& c : W.couriers)
+            if (c.owner == me->id) {
+                for (const std::int16_t it : c.carry) coming += it >= 0;
+                m.courier_state = std::uint8_t(c.state == 0 ? 1 : c.state == 1 ? 2 : c.state == 2 ? 3 : 4);
+                m.courier_burst_ms = std::int32_t(std::max<std::int64_t>(0, c.burst_ready - W.now_ms));
+                if (c.state == 1) m.courier_left_ms = std::int32_t(isqrt(dist2(c.x, c.y, me->ux(), me->uy())) * 1'000 / (kCourierSpeed * (c.burst_until > W.now_ms ? 2 : 1)));
+            }
+        m.courier_n = std::uint8_t(coming);
+        for (int i = 0; i < kItemSlots; ++i) m.item_charges[i] = me->item_charges[std::size_t(i)], m.item_state[i] = me->item_state[std::size_t(i)];
         for (int t = 0; t < 4; ++t) m.talents[t] = me->talents[std::size_t(t)];
         m.level = std::uint8_t(std::min(me->level, 255));
         m.neutral = me->neutral;
@@ -776,6 +785,20 @@ void Server::send_snapshot(Player& p) {
         p.mixes_sent_ms = W.now_ms;
         w.put<std::uint16_t>(std::uint16_t(mx.size()));
         for (const NetMix& m : mx) w.put(m);
+    }
+    {  // [U-657] things on the map my team sees (couriers of my team always)
+        std::vector<NetPickup> pk2;
+        const VisionMap& vm = W.vision[std::size_t(team) & 1];
+        for (const Pickup& p : W.pickups)
+            if (vm.cell(p.x / kCellUnits, p.y / kCellUnits) && pk2.size() < 300)
+                pk2.push_back({p.id, p.x, p.y, p.what, p.kind, p.charges});
+        for (const Courier& c : W.couriers) {
+            const Unit* o = W.find(c.owner);
+            if (o && (o->team == team || vm.cell(c.x / kCellUnits, c.y / kCellUnits)) && pk2.size() < 340)
+                pk2.push_back({c.owner, c.x, c.y, -1, 3, std::uint8_t(std::uint8_t(o->companion) + 16 * c.state)});
+        }
+        w.put<std::uint16_t>(std::uint16_t(pk2.size()));
+        for (const NetPickup& p : pk2) w.put(p);
     }
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();

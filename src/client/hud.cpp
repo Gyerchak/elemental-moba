@@ -847,6 +847,12 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 fill_rect(r_, sx + 2, sy + 2, 36, 36, {0, 0, 0, 150});
                 text(r_, sx + 6, sy + 14, std::format("{}s", me.item_cd_ms[i] / 1000), {255, 220, 120});
             }
+            // [U-657] its charges (bottom right), switched on / a kept rune (a green dot)
+            if (d.charges || d.passive == ItemPassive::WandCharges || d.passive == ItemPassive::KillCharges || d.passive == ItemPassive::BarrierCharges) {
+                const std::string ch = std::format("{}", me.item_charges[i]);
+                text(r_, sx + 36 - text_w(ch), sy + 26, ch, {255, 255, 255});
+            }
+            if (me.item_state[i]) fill_rect(r_, sx + 3, sy + 31, 5, 5, {120, 255, 120, 255});
             if (hover(ui, sx, sy, 38, 38)) {
                 // [U-209] what this item's effect did this game
                 std::string impact;
@@ -858,7 +864,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                     else if (item_more(d, StatKey::RegenCutOnHit)) impact = std::format(" — {} {}", tr("regen cut"), me.item_impact[i]);
                     else if (d.grievous_on_hit || item_more(d, StatKey::GrievousOnHit)) impact = std::format(" — {} {}", tr("healing cut"), me.item_impact[i]);
                 }
-                const std::string t = std::format("{} ({} g){}{}", d.name, d.cost,
+                const std::string t = std::format("{} ({} g){}{}", tr(d.name), d.cost,
                                                   d.active != ItemActive::None ? std::format(" — {} {}", tr("active, key"), i + 1) : "", impact);
                 const float tx = std::min(sx, W - text_w(t) - 12);  // stays on the screen
                 fill_rect(r_, tx, sy - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
@@ -911,10 +917,18 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     }
     {
         float ly = above - 16;
-        if ((net.features & kFeatCourier) && me.courier_n > 0)
-            text(r_, ix, ly, std::format("{}: {} {}, {} {} s", tr("Courier"), me.courier_n, tr("items"), tr("next in"), (me.courier_left_ms + 999) / 1000), {200, 230, 255}), ly -= 14;
-        if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(kNeutralItems.size()))
-            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), kNeutralItems[std::size_t(me.neutral)].item.name, kNeutralItems[std::size_t(me.neutral)].tier), {190, 230, 160});
+        if ((net.features & kFeatCourier) && me.courier_n > 0) {  // ([U-657] the stash and the flying courier)
+            static constexpr const char* kState[] = {"", "waits at home", "on its way", "going home", "fetching the stash"};
+            text(r_, ix, ly, std::format("{}: {} {}, {}{}", tr("Courier"), me.courier_n, tr("items"), tr(kState[std::min<int>(me.courier_state, 4)]),
+                                         me.courier_state == 2 ? std::format(" ({} s)", (me.courier_left_ms + 999) / 1000) : std::string()),
+                 {200, 230, 255}), ly -= 14;
+            float sx2 = ix;
+            for (const std::int16_t st : me.stash)
+                if (st >= 0) draw_item_icon(r_, st, sx2, ly - 6, 18), sx2 += 20;
+            if (sx2 > ix) ly -= 22;
+        }
+        if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size()))
+            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), tr(neutral_items()[std::size_t(me.neutral)].item.name), neutral_items()[std::size_t(me.neutral)].tier), {190, 230, 160});
     }
     if ((net.features & kFeatTalents)) {  // a talent to choose: two buttons above the skills
         const auto rit = net.roster.find(net.my_unit);

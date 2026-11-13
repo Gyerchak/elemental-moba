@@ -7,12 +7,6 @@
 
 namespace em {
 
-namespace {
-// Amount for this tick of a per-second rate, exact over time (no rounding drift).
-std::int64_t per_tick(std::int64_t per_s, std::uint64_t tick, std::uint32_t hz) {
-    return per_s * std::int64_t(tick) / hz - per_s * std::int64_t(tick - 1) / hz;
-}
-}  // namespace
 
 void World::regen(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
@@ -34,7 +28,7 @@ void World::regen(Unit& u) {
         u.flask_next_ms = now_ms + 1'000;
     }
     if (u.kind == UnitKind::Champion) passive_proc(u, nullptr, 3);
-    if (!u.courier.empty()) dota_courier_step(u);  // [U-478]  // [U-416] passives on a timer (e.g. a heal every N s)
+    step_dota_items(u);  // [U-657] Dota-like item regeneration, passives, auras (dota.cpp)  // [U-416] passives on a timer (e.g. a heal every N s)
     // [U-339] the Avatar's small water pool: refills slowly, fast next to water, full on pole ice
     if (u.water_max > 0) {
         const int big = big_water_near(u);

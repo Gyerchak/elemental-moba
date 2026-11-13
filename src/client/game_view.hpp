@@ -77,6 +77,8 @@ private:
     // [U-637] the height and colours of a wall: a cell raised by a skill, or a wall segment of `level` (one look for every camera)
     struct WallLook { float h; gfx::Rgba side, top; };
     [[nodiscard]] static WallLook wall_look(Wall w, int level, bool segment);
+    void draw_pickups(NetClient& net, double now_s);  // [U-657] items / runes on the ground, couriers
+    [[nodiscard]] const net::NetPickup* pickup_at(const NetClient& net, float wx, float wy) const;  // [U-657] an item / rune near the point
     [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
     void draw_terrain_row(NetClient& net, int y);
     // [U-634] a bush = a tuft of long grass over its cell; at(dx, dy, h) = the screen point of the cell centre + (dx, dy) at height h,
@@ -400,9 +402,11 @@ private:
     SDL_Texture* mesh_batch_tex_ = nullptr;
     void flush_meshes();
     Mesh3D lump_;                          // a rock / iceberg / wall block, built for each one drawn
-    std::array<Mesh3D, 2> shop_mesh_;      // [U-652] per team (its banner colour)
-    std::array<gfx::Rgba, 2> shop_banner_{};
+    std::array<Mesh3D, 3> shop_mesh_;      // [U-652] per team (its banner colour); [U-657] 2: the secret shops (violet)
+    std::array<gfx::Rgba, 3> shop_banner_{};
     void draw_shop(int team, gfx::Rgba tint = {255, 255, 255, 255});       // [U-652] the shop as a 3D model, in every camera
+    void draw_secret_shop(CellPt at, gfx::Rgba tint = {255, 255, 255, 255});  // [U-657] a secret shop (Dota-like): the same model, violet, smaller
+    void draw_stall(int look, float x, float y, float s, std::string_view label, gfx::Rgba tint);  // (both: look = the banner's team colour)
     struct RockSize { std::uint32_t hash; float radius, height; };
     [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);
     void draw_rock(int x, int y, bool berg, gfx::Rgba tint = {255, 255, 255, 255});  // [U-611][U-637] a map rock / iceberg as a 3D lump
@@ -418,7 +422,7 @@ private:
     bool mouth_was_ = false;
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
-    // what stands on the map in the turning camera, far ones first; i = the decor index / the shop's team / the wall segment / the cell / the volcano's index in map_places
+    // what stands on the map in the turning camera, far ones first; i = the decor index / the shop's team (2: [U-657] a secret shop) / the wall segment / the cell / the volcano's index in map_places
     enum class UpKind : std::uint8_t { Tree, Bush, Decor, Shop, Rock, Berg, WallCell, Segment, SwampTree, Volcano };  // ([U-637] rocks, icebergs, walls; [U-638] swamp trees, volcanoes)
     struct Upright { float s; UpKind kind; float x, y; float size; int i; };
     std::vector<Upright> uprights_;

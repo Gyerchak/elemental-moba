@@ -56,10 +56,12 @@ struct MapRules {
     bool eruptions = true;
     int eruption_every_s = 45;
     bool rain_water = true;
+    int rune_power_s = 120, rune_bounty_s = 180, rune_wisdom_s = 420;  // [U-657] Dota-like runes: every this many seconds (0 = none)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
 // "swamps", "swamp_size", "volcanoes", "volcano_size", "eruptions", "eruption_every_s", "rain_water" [U-638],
+// "rune_power_s", "rune_bounty_s", "rune_wisdom_s" [U-657],
 // "rule.<key>" [U-590], "allow.<name>" [U-591] ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
@@ -96,6 +98,9 @@ struct MapDef {
     int storm_radius = 12;           // cells
     int storm_every_ms = 7'000;      // on average, per place
     std::vector<CellPt> swamps, volcanoes;  // [U-638] (also at the mirror point); how many are used, their size: rules
+    // [U-657] Dota-like places (also at the mirror point): secret shops (their own items), rune spots (power: one of them gets each
+    // power rune; bounty / wisdom: every spot)
+    std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
     MapRules rules;                  // [U-574][U-578]
 };
 // [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included

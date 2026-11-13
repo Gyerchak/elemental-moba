@@ -38,6 +38,8 @@ std::vector<MapDef> make_maps() {
         .storms = {{100, 200}},  // [U-562] a stormy wood between the top and middle lanes (and its mirror)
         .swamps = {{312, 440}},     // [U-638] in the forest by the bottom lane's jungle (and its mirror)
         .volcanoes = {{70, 168}},   // [U-638] in the open field between the top lane and the sea (and its mirror)
+        .secret_shops = {{175, 330}},  // [U-657] (Claude idea places; a rune moves to the nearest walkable ground)
+        .rune_power = {{220, 250}}, .rune_bounty = {{130, 340}, {200, 410}}, .rune_wisdom = {{70, 300}},
     });
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
@@ -57,6 +59,8 @@ std::vector<MapDef> make_maps() {
         .buff_camps = {{120, 256}},
         .epics = {{{256, 256}, "Swamp Monster"}},
         .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 45'000, .period_ms = 30'000},
+        .secret_shops = {{160, 190}},  // [U-657]
+        .rune_power = {{230, 220}}, .rune_bounty = {{175, 256}}, .rune_wisdom = {{100, 200}},
     });
     return m;
 }
@@ -126,6 +130,9 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "eruptions") return read_int(value, x, 0, 1) && ((r.eruptions = x != 0), true);
     if (key == "eruption_every_s") return read_int(value, r.eruption_every_s, 10, 600);
     if (key == "rain_water") return read_int(value, x, 0, 1) && ((r.rain_water = x != 0), true);
+    if (key == "rune_power_s") return read_int(value, x, 0, 3'600) && ((r.rune_power_s = x), true);  // [U-657]
+    if (key == "rune_bounty_s") return read_int(value, x, 0, 3'600) && ((r.rune_bounty_s = x), true);
+    if (key == "rune_wisdom_s") return read_int(value, x, 0, 3'600) && ((r.rune_wisdom_s = x), true);
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
     return false;
@@ -138,7 +145,9 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"skills_hit_structures", std::to_string(r.skills_hit_structures)},  // [U-614]
         {"swamps", std::to_string(r.swamps)}, {"swamp_size", std::to_string(r.swamp_size)}, {"volcanoes", std::to_string(r.volcanoes)},  // [U-638]
         {"volcano_size", std::to_string(r.volcano_size)}, {"eruptions", std::to_string(r.eruptions)}, {"eruption_every_s", std::to_string(r.eruption_every_s)},
-        {"rain_water", std::to_string(r.rain_water)}};
+        {"rain_water", std::to_string(r.rain_water)},
+        {"rune_power_s", std::to_string(r.rune_power_s)}, {"rune_bounty_s", std::to_string(r.rune_bounty_s)},  // [U-657]
+        {"rune_wisdom_s", std::to_string(r.rune_wisdom_s)}};
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
     return out;

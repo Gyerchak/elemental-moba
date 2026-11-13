@@ -327,7 +327,7 @@ bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std
                 (o.id == u.id || dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(std::max(d.radius, 600)) * std::max(d.radius, 600)))
                 for (std::size_t sl = 0; sl < o.items.size(); ++sl)
                     if (const int up = o.items[sl] >= 0 ? item_index(kItems[std::size_t(o.items[sl])].upgrade) : -1; up >= 0) {
-                        o.items[sl] = std::int16_t(up), o.item_impact[sl] = 0;
+                        put_in_bag(o, int(sl), std::int16_t(up), kItems[std::size_t(up)].charges);  // ([U-657] its charges / state too)
                         recompute_stats(o);
                         add_feed(std::format("{} forged {}", u.name, kItems[std::size_t(up)].name));
                         break;
