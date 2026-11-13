@@ -87,6 +87,8 @@ enum class Mech : std::uint8_t {
     // [U-589 … U-614] League section worker (mechanics/lol.cpp)
     Execution, Devour, Takedowns, Stasis, BorrowedSkills, Disguise, Brittle, Bailout, Berserk, Teleports, Cards, Style, Forging,
     Portals, Shroud, Stacks, Drain, Seeking, Grit, Avenge, AllyTargets,
+    // [U-657] Smite section items (worker items-smite: mechanics/smite.cpp)
+    PhysicalPenetration, ItemStacks, ItemEvolution, Consumables, SmiteItems,
     Count
 };
 struct MechInfo {
@@ -117,6 +119,9 @@ inline constexpr MechInfo kMechs[] = {
     {"portals", "Portals", kSecLeague}, {"shroud", "Shrouds", kSecLeague}, {"permanent_stacks", "Permanent stacks", kSecLeague},
     {"drain", "Skill drain", kSecLeague}, {"seeking", "Seeking the wounded", kSecLeague}, {"grit", "Grit", kSecLeague},
     {"avenge", "Avenging allies", kSecLeague}, {"ally_targets", "Skills aimed at allies", kSecLeague},
+    {"physical_penetration", "Penetration works on physical hits too", kSecSmite}, {"item_stacks", "Items that stack on hits, kills or time", kSecSmite},
+    {"item_evolution", "Items that upgrade at a level or by stacks", kSecSmite}, {"consumables", "Potions and elixirs", kSecSmite},
+    {"smite_items", "The Smite-like item roster", kSecSmite},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
