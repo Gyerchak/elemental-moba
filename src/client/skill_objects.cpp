@@ -16,6 +16,84 @@ const SkillDef* GameView::fx_def(const net::NetFx& f) const {
     return list[std::min<int>(f.vslot, 8)];
 }
 
+// [U-639] the own picture of an effect (Options: own pictures on): vis.sheet, or its cast stage's own one (stageN.sheet), told apart
+// by the shape the stage makes (geo, then the size nearest to the effect's)
+SDL_Texture* GameView::skill_picture(const net::NetFx& f) {
+    const SkillDef* d = set_.fx_own_pictures ? fx_def(f) : nullptr;
+    if (!d) return nullptr;
+    std::string_view sheet = d->vis.sheet;
+    int best = 1 << 30;
+    for (std::size_t i = 0; i < d->stages.size(); ++i) {
+        const SkillDef::CastStage& st = d->stages[i];
+        if (d->casts < 2 || st.kind == SkillKind::None || d->stage_sheet[i].empty()) continue;
+        if ((st.geo != Geo::Auto ? st.geo : d->geo) != Geo(f.geo)) continue;
+        const int off = std::abs((st.range ? st.range : d->range) - f.length) + std::abs((st.width ? st.width : d->width) - f.width) +
+                        std::abs((st.radius ? st.radius : d->radius) - f.radius);
+        if (off < best) best = off, sheet = d->stage_sheet[i];
+    }
+    if (sheet.empty()) return nullptr;
+    // the champion's own folder first (champions/<id>/skills/: a champion pack brings its pictures along), then the pack's skills/
+    const std::string id = Resources::champion_id(f.vchamp), key = res_.pack() + "|" + id + "|" + std::string(sheet);
+    if (const auto it = skill_pics_.find(key); it != skill_pics_.end()) return it->second;  // (looked up once, not every frame)
+    SDL_Texture* t = res_.texture("champions/" + id + "/skills/" + std::string(sheet));
+    if (!t) t = res_.texture("skills/" + std::string(sheet));
+    return skill_pics_[key] = t;
+}
+
+// [U-639] the skill a unit is casting now (a champion's own slots; its second form's Q … R while transformed)
+const SkillDef* GameView::cast_skill(const net::NetUnit& u) const {
+    if (!u.casting || u.champ < 0 || std::size_t(u.champ) >= champions().size()) return nullptr;
+    const ChampionDef& cd = champions()[std::size_t(u.champ)];
+    const int slot = u.casting - 1;
+    if ((u.anim_flags & 1) && slot >= int(Slot::Q) && slot <= int(Slot::R) && cd.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)
+        return &cd.form[std::size_t(slot - int(Slot::Q))];
+    switch (Slot(slot)) {
+        case Slot::W: return &cd.w;
+        case Slot::E: return &cd.e;
+        case Slot::R: return &cd.r;
+        case Slot::T: return &cd.t;
+        case Slot::Y: return &cd.y;
+        default: return nullptr;
+    }
+}
+
+// [U-639] a skill's wind-up: a cone / line swing that starts at the caster shows where it will land while it is cast (the caster faces
+// its aim): the exact edge, the sweet spot and its own picture, brighter as the hit comes (League's Darkin Blade: dodge the edge)
+void GameView::draw_windups(NetClient& net, double now_s) {
+    for (const DrawUnit& du : draw_) {
+        const net::NetUnit& u = du.u;
+        const SkillDef* d = u.alive ? cast_skill(u) : nullptr;
+        if (!d || d->cast_ms < 150) continue;
+        const SkillDef::CastStage* st = d->casts > 1 && u.cast_stage < d->stages.size() && d->stages[u.cast_stage].kind != SkillKind::None ? &d->stages[u.cast_stage] : nullptr;
+        const SkillKind kind = st ? st->kind : d->kind;
+        const Geo geo = st && st->geo != Geo::Auto ? st->geo : d->geo;
+        if (kind != SkillKind::Cone || geo_is_poly(geo)) continue;
+        const auto am = anim_mem_.find(u.id);
+        const float q = am == anim_mem_.end() ? 0.f : std::clamp(float((now_s - am->second.cast_from) * 1000.0 / d->cast_ms), 0.f, 1.f);
+        const float fl = std::max(1.f, std::hypot(float(u.fx), float(u.fy)));
+        const Dir dir{std::int32_t(float(u.fx) / fl * float(kOne)), std::int32_t(float(u.fy) / fl * float(kOne))};
+        const std::int32_t len = st && st->range ? st->range : d->range, wid = st && st->width ? st->width : d->width;
+        const std::int32_t rad = st && st->radius ? st->radius : d->radius, inner = st && st->inner >= 0 ? st->inner : d->inner;
+        const Shape s = fx_shape(FxKind::Cone, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, Flow::Plain, 0, 0, std::uint8_t(geo), inner);
+        Rgba col = d->vis.colour ? hex(d->vis.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255};
+        net::NetFx f{};  // (the effect it will be: its picture)
+        f.vchamp = std::int16_t(u.champ), f.geo = std::uint8_t(geo), f.length = std::int16_t(len), f.width = std::int16_t(wid), f.radius = std::int16_t(rad);
+        f.vslot = std::uint8_t(u.casting - 1 == int(Slot::P) ? 0 : std::clamp(u.casting - 2, 1, 5));
+        if (SDL_Texture* pic = skill_picture(f))
+            fill_shape_picture(r_, view_, s, pic, float(u.fx), float(u.fy), d->vis.frames - 1, std::max<int>(1, d->vis.frames), with_alpha({255, 255, 255, 255}, std::uint8_t(40 + 110 * q)));  // (its whole look: the last frame)
+        else
+            fill_shape(r_, view_, s, with_alpha(col, std::uint8_t(25 + 55 * q)));
+        outline_shape(r_, view_, s, with_alpha(col, std::uint8_t(120 + 120 * q)), 1.5f);
+        const std::int16_t spct = st && st->sweet_pct >= 0 ? st->sweet_pct : d->sweet_pct;
+        if (spct > 0) {
+            const SweetZone z = st && st->sweet_zone != SweetZone::Auto ? st->sweet_zone : d->sweet_zone;
+            const int size = st && st->sweet_size > 0 ? st->sweet_size : d->sweet_size;
+            if (const Shape sw = sweet_shape(FxKind::Cone, geo, z, size, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, d->sweet_from); !sw.empty())
+                outline_shape(r_, view_, sw, {255, 120, 230, std::uint8_t(140 + 100 * q)}, 1.5f);
+        }
+    }
+}
+
 void GameView::draw_skill_objects(NetClient& net, double now_s) {
     const DrawUnit* me = me_unit();
     // ---- the walked path: my own positions, kept here (the server keeps its own); shown when one of my skills uses it

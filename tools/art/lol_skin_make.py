@@ -25,6 +25,7 @@ One League animation used by several keys is rendered once; the other keys get `
 Everything it writes from a League mod is LOCAL (the champion folder is in .gitignore). Nothing is downloaded.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -62,8 +63,15 @@ def to_png(dds: Path, png: Path):
     subprocess.run(["magick", str(dds), str(png)], check=True)
 
 
+def wears_form(sk, key):
+    """[U-639] the transformed form (form_* keys, the League ULT animations) wears the skin's own glowing texture"""
+    return bool(sk.get("form_texture")) and key.startswith(("form_", "lol_ult_"))
+
+
 def plan(mp, sk, base: Path):
-    """→ {render key: spec for lol_skin.py}, {key: render key} (`use` lines), [(key, League name, render key)] for the README"""
+    """→ {render key: spec for lol_skin.py}, {key: render key} (`use` lines), [(key, League name, render key)] for the README.
+    [U-639] Animations with the same frames (byte-identical League files — the mod has many —, the same texture, rate and time)
+    are rendered and packed once; the other keys get `use` lines."""
     folders = [Path(sk["mesh"]).parent / "Animations", Path("Base/Animations")]
     files = {}  # lower-case League name → file (the skin's own folder first)
     for folder in folders:
@@ -71,26 +79,30 @@ def plan(mp, sk, base: Path):
             files.setdefault(f.stem.lower(), f)
     render, uses, legend, first = {}, {}, [], {}
     times = mp.get("times", {})
+
+    def add(key, f, spec):
+        same = (hashlib.md5(f.read_bytes()).hexdigest(), wears_form(sk, key), spec.get("time"), spec["rate"], spec["max"])
+        if same in first:  # the same frames as another key
+            uses[key] = first[same]
+        else:
+            first[same] = key
+            render[key] = spec
+        legend.append((key, f.stem, uses.get(key, key)))
+
     for key, name in {**mp["anims"], **sk.get("anims", {})}.items():
         f = files.get(name.lower())
         if not f:
             print(f"  ({sk['name']}: no animation {name} for {key} — skipped)")
             continue
-        if f in first and key not in times:  # rendered for another key already
-            uses[key] = first[f]
-        else:
-            first.setdefault(f, key)
-            render[key] = {"file": str(f), "rate": mp.get("rate", 5), "max": mp.get("max_frames", 5), "time": times.get(key)}
-        legend.append((key, f.stem, uses.get(key, key)))
+        add(key, f, {"file": str(f), "rate": mp.get("rate", 5), "max": mp.get("max_frames", 5), "time": times.get(key)})
     if mp.get("extras") == "all":  # [U-595] every other animation of the mod (not other skins' own ones)
         prefix = mp["champion"].lower() + "_"
+        used = {str(Path(sp["file"])) for sp in render.values()} | {str(files[n.lower()]) for n in mp["anims"].values() if n.lower() in files}
         for low, f in files.items():
-            if f in first or "skin" in low:
+            if str(f) in used or "skin" in low:
                 continue
-            key = "lol_" + (low[len(prefix):] if low.startswith(prefix) else low)
-            first[f] = key
-            render[key] = {"file": str(f), "rate": mp.get("extra_rate", 5), "max": mp.get("extra_max_frames", 5)}
-            legend.append((key, f.stem, key))
+            add("lol_" + (low[len(prefix):] if low.startswith(prefix) else low), f,
+                {"file": str(f), "rate": mp.get("extra_rate", 5), "max": mp.get("extra_max_frames", 5)})
     return render, uses, legend
 
 
@@ -124,7 +136,7 @@ def main():
             glow = work / "glow_texture.png"
             to_png(base / sk["form_texture"], glow)
             for key, spec in render.items():
-                if key.startswith(("form_", "lol_ult_")):
+                if wears_form(sk, key):
                     spec["texture"] = str(glow)
         # one frame folder per quality (a test at other numbers keeps the others)
         size = f"{mp['ppm']}ppm_{mp.get('samples', 12)}s" if mp.get("ppm") else f"{mp['px']}px"  # [U-639]
@@ -238,8 +250,11 @@ def pack_pages(mp, skin, sk, frames_dir: Path, model: Path, frames, uses):
                 pg, x, y = place[(key, f, d)]
                 pw, ph = size[(key, f, d)]
                 src = Image.open(frames_dir / f"{key}_{d}_{f}.png")
+                pad = 8  # (the box's clear margin may reach past the rendered window)
+                big = Image.new("RGBA", (src.width + 2 * pad, src.height + 2 * pad), (0, 0, 0, 0))
+                big.paste(src, (pad, pad))
                 # the render pixels that land on this box (exact: the feet point stays on the same spot in every key)
-                pic = src.resize((pw, ph), Image.LANCZOS, box=(w / 2 + b[0] / sc, feet + b[1] / sc, w / 2 + b[2] / sc, feet + b[3] / sc))
+                pic = big.resize((pw, ph), Image.LANCZOS, box=(pad + w / 2 + b[0] / sc, pad + feet + b[1] / sc, pad + w / 2 + b[2] / sc, pad + feet + b[3] / sc))
                 pics[pg].paste(pic, (x, y))
                 tiles.append(f"t {pg} {x} {y} {pw} {ph} {fx + b[0]} {fy + b[1]} {b[2] - b[0]} {b[3] - b[1]}")
     for pic, name in zip(pics, files):
@@ -253,7 +268,7 @@ def pack_pages(mp, skin, sk, frames_dir: Path, model: Path, frames, uses):
 
 
 def pack(mp, skin, sk, frames_dir: Path, base: Path, uses, legend):
-    frames = json.loads((frames_dir / "frames.json").read_text())
+    frames = {k: v for k, v in json.loads((frames_dir / "frames.json").read_text()).items() if k not in uses}  # ([U-639] one copy of the same frames)
     dst = OUT / "resourcepacks" / "default" / "champions" / mp["champion"] / "skins" / skin
     model = dst / "model"
     if all(len(v) == 5 for v in frames.values()):  # [U-639] rendered in windows: trimmed frames on pages

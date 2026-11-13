@@ -285,6 +285,10 @@ private:
         std::uint8_t sub = 0;
         double seen = 0;
         std::array<std::pair<float, float>, 12> hist{};
+        Shape shape{};               // [U-639] a swing from the caster (line / cone): its flash and mark lie on this shape, not on the caster
+        SDL_Texture* pic = nullptr;  // … its own picture (the mark fades it out), drawn along (dx, dy), frame pf of pn
+        float dx = 1, dy = 0;
+        std::uint8_t pf = 0, pn = 1;
     };
     std::unordered_map<std::uint32_t, FxTrack> fx_track_;
     struct FxMark {
@@ -292,6 +296,10 @@ private:
         double t0, dur;
         std::uint32_t col;
         bool flash;  // an expanding ring (start / impact) — otherwise a fading ground mark
+        Shape shape{};               // [U-639] not empty: the flash / mark of this exact shape (a swing), with its picture if it has one
+        SDL_Texture* pic = nullptr;
+        float dx = 1, dy = 0;
+        std::uint8_t pf = 0, pn = 1;
     };
     std::vector<FxMark> fx_marks_;
     void draw_fx_look(const net::NetFx& f, const Shape& s, std::uint32_t col, double now_s);
@@ -301,6 +309,10 @@ private:
     void draw_skill_objects(NetClient& net, double now_s);       // on the ground (under the units)
     void draw_skill_objects_over(NetClient& net, double now_s);  // over the units
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
+    SDL_Texture* skill_picture(const net::NetFx& f);                    // [U-639] its own picture (or its cast stage's), nullptr = none
+    std::unordered_map<std::string, SDL_Texture*> skill_pics_;          // [U-639] pack | champion | file → picture (nullptr: none)
+    [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
+    void draw_windups(NetClient& net, double now_s);                    // [U-639] swings being cast: where they will land
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]

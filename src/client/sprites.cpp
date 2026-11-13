@@ -313,16 +313,27 @@ bool SpriteSheet::page_needed(std::size_t p) const {
     if (p >= pages.size()) return false;
     if (!pages[p].use_only) return true;
     for (const auto& [key, to] : use)  // [U-639] extra animations: only when a `use` line plays one of them
-        if (auto a = anims.find(to); a != anims.end())
-            for (std::size_t i = std::size_t(std::max(0, a->second.col)) * std::size_t(dirs); i < std::size_t(std::max(0, a->second.col + a->second.n)) * std::size_t(dirs) && i < tiles.size(); ++i)
+        if (const Anim* a = used(key))
+            for (std::size_t i = std::size_t(std::max(0, a->col)) * std::size_t(dirs); i < std::size_t(std::max(0, a->col + a->n)) * std::size_t(dirs) && i < tiles.size(); ++i)
                 if (tiles[i].page == p) return true;
     return false;
 }
 
+// [U-639] a `use` line may name a key that is itself a `use` (the pack keeps one copy of identical animations): followed a few steps
+const SpriteSheet::Anim* SpriteSheet::used(const std::string& key) const {
+    std::string to = key;
+    for (int step = 0; step < 4; ++step) {
+        const auto u = use.find(to);
+        if (u == use.end()) break;
+        to = u->second;
+        if (auto a = anims.find(to); a != anims.end()) return &a->second;
+    }
+    return nullptr;
+}
+
 const SpriteSheet::Anim* SpriteSheet::find(std::string key) const {
     for (int guard = 0; guard < 12 && !key.empty(); ++guard) {
-        if (auto u = use.find(key); u != use.end())
-            if (auto a = anims.find(u->second); a != anims.end()) return &a->second;
+        if (const Anim* a = used(key)) return a;
         if (auto a = anims.find(key); a != anims.end()) return &a->second;
         key = anim_fallback(key);
     }

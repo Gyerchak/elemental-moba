@@ -50,6 +50,7 @@ struct SpriteSheet {
     std::vector<Page> pages;
     std::vector<Tile> tiles;
     [[nodiscard]] bool page_needed(std::size_t p) const;
+    [[nodiscard]] const Anim* used(const std::string& key) const;  // the animation a `use` line (chain) plays for key, nullptr = none
     // the animation for a key: remap → exact → fallback chain (client/anim.hpp); nullptr only for an empty sheet
     [[nodiscard]] const Anim* find(std::string key) const;
 };
