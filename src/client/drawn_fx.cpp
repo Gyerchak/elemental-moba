@@ -259,7 +259,7 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
 // [U-638] a volcano: a cone of dark basalt facets lit from the west and above, lava streams glowing down it where
 // the map's streams run, the crater's lava lake, smoke rising. The same mountain in the classic view and under the turning
 // camera (world_pt); only the facets turned to the eye are drawn, so the cone needs no sorting.
-void GameView::draw_volcano(const MapPlace& p) {
+void GameView::draw_volcano(const MapPlace& p, Rgba light) {
     const float now = float(SDL_GetTicks() % 3'600'000) / 1000.f;
     const CellPt c = p.mirror ? mirror(p.at) : p.at;
     const float cx = float(c.first * kCellUnits + kCellUnits / 2), cy = float(c.second * kCellUnits + kCellUnits / 2);
@@ -304,8 +304,8 @@ void GameView::draw_volcano(const MapPlace& p) {
             if (!toward_eye((a.x + e.x) / 2, (a.y + e.y) / 2, (a.h + e.h) / 2, nx, ny, nh)) continue;
             // (the light comes from the west, high and a little from the south: the faces turned to the classic view are lit too)
             const float lit = std::clamp(-0.6f * nx + 0.15f * ny + 0.78f * nh, 0.f, 1.f) * (0.88f + 0.24f * rnd01(seed, std::uint32_t(300 + band * kN + i)));
-            const Rgba dark = band == 0 ? Rgba{52, 46, 43, 255} : Rgba{42, 37, 36, 255}, light = band == 0 ? Rgba{150, 136, 120, 255} : Rgba{128, 114, 104, 255};
-            quad(a, b, e, d, mixc(dark, light, std::clamp(int(lit * 100), 0, 100)));
+            const Rgba dark = band == 0 ? Rgba{52, 46, 43, 255} : Rgba{42, 37, 36, 255}, bright = band == 0 ? Rgba{150, 136, 120, 255} : Rgba{128, 114, 104, 255};
+            quad(a, b, e, d, mulc(mixc(dark, bright, std::clamp(int(lit * 100), 0, 100)), light));
             edges.push_back({a, d});  // the ridge between two faces: a thin dark line
         }
     if (!idx.empty()) SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));

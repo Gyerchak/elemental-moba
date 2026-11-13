@@ -24,6 +24,10 @@ struct Rgba {
     auto m = [&](std::uint8_t x, std::uint8_t y) { return std::uint8_t((x * (100 - pct) + y * pct) / 100); };
     return {m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a)};
 }
+[[nodiscard]] constexpr Rgba mulc(Rgba a, Rgba b) {  // [U-637] one colour as a filter over another (a tint × a light)
+    auto m = [&](std::uint8_t x, std::uint8_t y) { return std::uint8_t(x * y / 255); };
+    return {m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a)};
+}
 
 void set_color(SDL_Renderer* r, Rgba c);
 // [U-268] resource bar colours: calm flame (steady warm orange), rage (chaotic flame: flickers red ↔ orange)

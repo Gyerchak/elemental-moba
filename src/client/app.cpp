@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <format>
 #include <random>
 #include <ranges>
@@ -429,6 +430,19 @@ int App::run() {
         auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
         const auto w3 = clock::now();
         frame_parts_ms_ = {ms(w1 - w0), ms(w2 - w1), ms(w3 - w2)};  // [U-636]
+        if (screen_ == Screen::Game && SDL_getenv("EM_FRAME_STATS")) {  // [U-637] (a test: the mean and the worst whole frame of every 5 s, to stderr;
+            static double sum = 0, worst = 0, from = now_s_;                // cpu = the processor time of the whole game per frame, all threads)
+            static std::clock_t cpu0 = std::clock();
+            static int n = 0;
+            const double whole = ms(w3 - w0);
+            sum += whole, worst = std::max(worst, whole), ++n;
+            if (now_s_ - from >= 5) {
+                const std::clock_t cpu = std::clock();
+                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu\n", n, sum / n, worst,
+                             double(cpu - cpu0) * 1000.0 / CLOCKS_PER_SEC / n, net_.cur.units.size());
+                sum = worst = 0, n = 0, from = now_s_, cpu0 = cpu;
+            }
+        }
         if (w3 - w0 > std::chrono::milliseconds(200)) {
             std::error_code ec;
             std::filesystem::create_directories("logs", ec);

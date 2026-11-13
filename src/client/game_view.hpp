@@ -17,6 +17,7 @@
 #include "client/postfx.hpp"
 #include "client/particles.hpp"
 #include "client/item_browser.hpp"
+#include "client/mesh3d.hpp"
 #include "client/face_track.hpp"
 #include "client/voice_link.hpp"
 #include "client/net_client.hpp"
@@ -25,6 +26,7 @@
 #include "client/audio.hpp"
 #include "client/resources.hpp"
 #include "client/settings.hpp"
+#include "core/world_clock.hpp"
 #include "game/mechanics/vision.hpp"
 #include "map/places.hpp"
 
@@ -72,8 +74,9 @@ private:
     std::unordered_map<int, std::vector<std::size_t>> seg_rows_;         // row → segments centred there
     void draw_segment(const net::NetWallSeg& s);
     void terrain_until(NetClient& net, float screen_y);
-    // [U-617] the shop building of a team; pt(dx, h) = the screen point at a sideways offset (world units) and a height; k = pixels per unit
-    void draw_shop_building(int team, const std::function<SDL_FPoint(float, float)>& pt, float k);
+    // [U-637] the height and colours of a wall: a cell raised by a skill, or a wall segment of `level` (one look for every camera)
+    struct WallLook { float h; gfx::Rgba side, top; };
+    [[nodiscard]] static WallLook wall_look(Wall w, int level, bool segment);
     [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
     void draw_terrain_row(NetClient& net, int y);
     // [U-634] a bush = a tuft of long grass over its cell; at(dx, dy, h) = the screen point of the cell centre + (dx, dy) at height h,
@@ -362,7 +365,7 @@ private:
     void draw_storms(double now_s);
     void draw_comet(std::int64_t real_ms, float horizon, double now_s);  // [U-565] the comet in the sky (horizon < 0: the classic view, no sky)                         // [U-562] dark rainy patches over the map's stormy places
     void draw_sky_bolt(const net::NetFx& f, double now_s);  // [U-562] a natural strike: from high in the sky, from its side
-    void draw_volcano(const MapPlace& p);                    // [U-638] the mountain, its lava and smoke (classic view and turning camera)
+    void draw_volcano(const MapPlace& p, Rgba light = {255, 255, 255, 255});  // [U-638] the mountain, its lava and smoke (classic view and turning camera; light: [U-637] the night / fog over its rock there)
     void draw_lava_rock(const net::NetFx& f);                // [U-638] an eruption's burning rock in the air
     void draw_comet_tint();  // [U-558] the red wash over the scene while the comet is near
     float comet_q_ = 0;      // [U-558] how near the comet is (0 none … 1 its power is on), set by draw_comet each frame
@@ -378,9 +381,33 @@ private:
         float ex = 0, ey = 0, eh = 0;      // the eye
         float yaw = 0, pitch = 0;          // radians; yaw 0 looks along +x
         float f = 800, cx = 0, cy = 0;     // focal length, screen centre
+        float cyw = 1, syw = 0, cp = 1, sp = 0;  // [U-637] cos / sin of yaw and pitch (set once per frame: project runs for every corner)
         [[nodiscard]] WorldPt project(float x, float y, float h) const;
     } cam3d_;
     bool ground_pass_ = false;
+    // [U-637] real 3D models of the still things (client/mesh3d.hpp), drawn by the camera that is on: (x, y) the foot point, the
+    // front turned to (fx, fy), k = world units per model unit, fall 0…1 = how far a destroyed building has leaned and sunk.
+    // Returns the screen box of what was drawn (clicks pick by it).
+    Meshes meshes_;
+    SDL_FRect draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, float k, gfx::Rgba tint = {255, 255, 255, 255}, float fall = 0);
+    struct MeshPt { float x, y, far, wx, wy, wh; bool ok; };
+    std::vector<MeshPt> mesh_pts_;
+    struct MeshTri { float far; int i; float light; };
+    std::vector<MeshTri> mesh_order_;
+    // the turning camera gathers what draw_mesh makes (far → near, in drawing order) and draws it in one call per picture: hundreds of
+    // trees, rocks and grass tufts as single calls cost more than the drawing itself. Anything drawn another way flushes it first.
+    std::vector<SDL_Vertex> mesh_batch_;
+    SDL_Texture* mesh_batch_tex_ = nullptr;
+    void flush_meshes();
+    Mesh3D lump_;                          // a rock / iceberg / wall block, built for each one drawn
+    std::array<Mesh3D, 2> shop_mesh_;      // [U-652] per team (its banner colour)
+    std::array<gfx::Rgba, 2> shop_banner_{};
+    void draw_shop(int team, gfx::Rgba tint = {255, 255, 255, 255});       // [U-652] the shop as a 3D model, in every camera
+    struct RockSize { std::uint32_t hash; float radius, height; };
+    [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);
+    void draw_rock(int x, int y, bool berg, gfx::Rgba tint = {255, 255, 255, 255});  // [U-611][U-637] a map rock / iceberg as a 3D lump
+    [[nodiscard]] float building_turn() const { return classic_view_.flip ? -1.f : 1.f; }  // [U-637] the side the classic view shows (sheet direction 1)
+    [[nodiscard]] gfx::Rgba cell_light(float wx, float wy) const;  // [U-637] the night / fog over a place, as a tint (the turning camera's standing things)
     FaceTrack face_;                 // [U-551]
     float cam_yaw_ = 0, cam_pitch_ = 0.32f, base_bearing_ = 0, cam_unit_scale_ = 1.f, cam_zoom_ = 1.f;
     gfx::View classic_view_;
@@ -391,13 +418,14 @@ private:
     bool mouth_was_ = false;
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
-    static constexpr int kUprightShop = 1000;  // [U-617] Upright::kind of the shops (+ team); smaller: 0 tree, 1 bush, 2+ decor of the map
-    static constexpr int kUprightSwampTree = 1100, kUprightVolcano = 1200;  // [U-638] (+ the index in map_places for a volcano)
-    struct Upright { float s; int kind; float x, y; float size; };
+    // what stands on the map in the turning camera, far ones first; i = the decor index / the shop's team / the wall segment / the cell / the volcano's index in map_places
+    enum class UpKind : std::uint8_t { Tree, Bush, Decor, Shop, Rock, Berg, WallCell, Segment, SwampTree, Volcano };  // ([U-637] rocks, icebergs, walls; [U-638] swamp trees, volcanoes)
+    struct Upright { float s; UpKind kind; float x, y; float size; int i; };
     std::vector<Upright> uprights_;
     std::size_t upright_next_ = 0;
     void camera_begin(NetClient& net, const DrawUnit* mine);
     void draw_3d(NetClient& net, double now_s, gfx::Ui& ui);
+    void draw_sky(const SkyState& sky, float horizon, double now_s);  // [U-645]
     void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
     void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
     void uprights_until(NetClient& net, float scale);
