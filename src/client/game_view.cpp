@@ -102,7 +102,7 @@ GameView::~GameView() {
 const SDL_Surface* GameView::ground_texture(int which) {
     static constexpr const char* kNames[kGroundTextures] = {
         "grass", "dirt", "glacier", "shallow_water", "sand", "structure_stone", "wood", "deep_water", "lava", "", "", "stone_road",
-        "forest_path", "burned", "ash", "bush", "tree_canopy", "mud"};
+        "forest_path", "burned", "ash", "bush", "tree_canopy", "mud", "swamp_water", "basalt"};  // [U-638] the last two: a swamp's water, a volcano's rock
     if (which < 0 || which >= kGroundTextures) return nullptr;
     if (!ground_tried_[std::size_t(which)]) {
         ground_tried_[std::size_t(which)] = true;
@@ -120,7 +120,8 @@ void GameView::paint_cell(int x, int y, Cell c) {
     {  // [U-502] the animated ground: open water (not frozen / walled) and lava
         const Surface sf = c.surface();
         const bool open = c.wall() == Wall::None;
-        const std::uint32_t m = pack(Rgba{std::uint8_t(open && (sf == Surface::Water || sf == Surface::DeepWater) ? 255 : 0),
+        const bool murky = sf == Surface::Water && place_at(PlaceKind::Swamp, x, y);  // [U-638] a swamp's water barely glints
+        const std::uint32_t m = pack(Rgba{std::uint8_t(open && (sf == Surface::Water || sf == Surface::DeepWater) ? (murky ? 70 : 255) : 0),
                                           std::uint8_t(open && sf == Surface::Magma ? 255 : 0), 0, 255});
         std::uint32_t& mp = mask_px_[std::size_t(y) * std::size_t(kGridSize) + std::size_t(x)];
         if (mp != m) mp = m, mask_dirty_ = true;
@@ -133,10 +134,13 @@ void GameView::paint_cell(int x, int y, Cell c) {
         int which = 0;
         bool wall = false;
     };
-    auto look_of = [&](Cell k) {
+    auto look_of = [&](Cell k, int kx, int ky) {
         Look l;
         l.base = cell_colour(k);
         l.which = k.surface() == Surface::Mud ? 17 : int(k.surface());  // [U-527]
+        if (k.surface() == Surface::Water && place_at(PlaceKind::Swamp, kx, ky)) l.which = 18, l.base = {66, 84, 58};  // [U-638] murky water
+        else if (k.surface() == Surface::Stone && place_at(PlaceKind::Volcano, kx, ky)) l.which = 19, l.base = {50, 47, 48};  // cooled black rock
+        else if (k.surface() == Surface::Dryland && place_at(PlaceKind::Volcano, kx, ky)) l.which = 14, l.base = {112, 106, 100};  // ash
         if (k.tree() == Tree::Burned || k.tree() == Tree::Destroyed) l.which = 13;
         else if (k.bush() == Bush::Burned) l.which = 14;
         else if (k.bush() == Bush::Alive) l.which = 15;
@@ -151,13 +155,13 @@ void GameView::paint_cell(int x, int y, Cell c) {
         const std::uint8_t* p = static_cast<const std::uint8_t*>(l.t->pixels) + std::size_t(ty) * std::size_t(l.t->pitch) + std::size_t(tx) * std::size_t(SDL_BYTESPERPIXEL(l.t->format));
         return mixc(l.base, Rgba{p[0], p[1], p[2], 255}, 70);
     };
-    const Look me = look_of(c);
+    const Look me = look_of(c, x, y);
     Look around[3][3];
     bool plain = true;  // no different neighbour: the fast way
     for (int ny = -1; ny <= 1; ++ny)
         for (int nx = -1; nx <= 1; ++nx) {
             Look& n = around[ny + 1][nx + 1];
-            n = Grid::in_bounds(x + nx, y + ny) ? look_of(net_seen_for_paint_->at(x + nx, y + ny)) : me;
+            n = Grid::in_bounds(x + nx, y + ny) ? look_of(net_seen_for_paint_->at(x + nx, y + ny), x + nx, y + ny) : me;
             if (me.wall || n.wall) n = me;  // walls stay sharp
             plain = plain && n.which == me.which && n.base.r == me.base.r && n.base.g == me.base.g && n.base.b == me.base.b;
         }
@@ -436,7 +440,7 @@ void GameView::cast_at_cursor(NetClient& net, int slot) {
     net.send_cmd(c);
 }
 
-// [U-340] is there water to bend at this point? (river / sea / glacier, an ice wall, a puddle / ice patch)
+// [U-340] is there water to bend at this point? (river / sea / glacier, an ice wall, a puddle / ice patch, [U-638] rain)
 bool GameView::source_at(const NetClient& net, float wx, float wy, const SkillDef* d) const {
     const int cx = int(wx) / kCellUnits, cy = int(wy) / kCellUnits;
     if (d && d->kind == SkillKind::StonePush) {  // [U-406] a lifted stone (a boulder) near the cursor
@@ -446,7 +450,9 @@ bool GameView::source_at(const NetClient& net, float wx, float wy, const SkillDe
         return false;
     }
     if (d && d->sub == SubElement::Earth) {  // [U-378] earth: a rock (any stone wall); [U-513] mud, shallow water
-        if (wx >= 0 && wy >= 0 && Grid::in_bounds(cx, cy) && (net.seen.at(cx, cy).wall() == Wall::Stone || net.seen.at(cx, cy).surface() == Surface::Water)) return true;
+        if (wx >= 0 && wy >= 0 && Grid::in_bounds(cx, cy) &&
+            (net.seen.at(cx, cy).wall() == Wall::Stone || net.seen.at(cx, cy).surface() == Surface::Water || net.seen.at(cx, cy).surface() == Surface::Mud))  // ([U-638] the map's mud too, as the server takes it)
+            return true;
         for (const auto& c : net.cur.clouds)
             if (c.kind == std::uint8_t(CloudKind::Mud) && (c.x - wx) * (c.x - wx) + (c.y - wy) * (c.y - wy) <= float(c.radius) * float(c.radius)) return true;
         return false;
@@ -460,7 +466,7 @@ bool GameView::source_at(const NetClient& net, float wx, float wy, const SkillDe
         if ((c.kind == std::uint8_t(CloudKind::Puddle) || c.kind == std::uint8_t(CloudKind::IcePatch) || c.kind == std::uint8_t(CloudKind::Mud)) &&
             (c.x - wx) * (c.x - wx) + (c.y - wy) * (c.y - wy) <= float(c.radius) * float(c.radius))
             return true;
-    return false;
+    return wx >= 0 && wy >= 0 && in_rain(std::int32_t(wx), std::int32_t(wy));  // [U-638] rain: any point of a stormy place
 }
 
 // [U-402] steering (control 1): while the key of a steerable skill is held, the cursor goes to the server ~20× a

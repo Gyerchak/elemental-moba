@@ -51,7 +51,7 @@ Cell swamp_cell(Cell c, const MapPlace& p, int x, int y, double d) {
     c.set_tree(Tree::None), c.set_bush(Bush::None), c.set_elevation(0), c.set_walk(Walk::Walk);
     c.set_vision_fog(SenseBlock::None), c.set_skill_fog(SenseBlock::None);
     // reeds (brush: they hide who stands inside) along the edges of the water, a few on the rim
-    if ((std::abs(w - wet) < 0.07 && hash(x, y, 63) % 100 < 70) || (d > 0.8 && hash(x, y, 65) % 100 < 30)) c.set_bush(Bush::Alive), c.set_vision_fog(SenseBlock::Brush);
+    if ((std::abs(w - wet) < 0.05 && hash(x, y, 63) % 100 < 55) || (d > 0.8 && hash(x, y, 65) % 100 < 20)) c.set_bush(Bush::Alive), c.set_vision_fog(SenseBlock::Brush);
     // a few gnarled trees: at most one 2 × 2 tree in every 9 × 9 block, on mud
     const std::uint32_t b = hash(x / 9, y / 9, salt_of(p.at) + 2);
     const int ox = 1 + int(b / 7 % 6), oy = 1 + int(b / 61 % 6);

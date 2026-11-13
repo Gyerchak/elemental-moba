@@ -31,8 +31,8 @@ struct ModView {
 
 // Sky effects for a unit of this element (empty for none). Order: day/night, moon, eclipse, comet, alignment.
 [[nodiscard]] std::vector<ModView> env_modifiers(Element e, const SkyState& s);
-// Terrain under the unit.
-[[nodiscard]] std::vector<ModView> terrain_modifiers(const Cell& c, Element e);
+// Terrain under the unit (cell cx, cy: [U-638] the places of the map too).
+[[nodiscard]] std::vector<ModView> terrain_modifiers(const Cell& c, Element e, int cx, int cy);
 // One status / extra buff from the wire (kind < kModWireBase = StatusKind, else ModKind).
 [[nodiscard]] ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms);
 // Status bits of a NetUnit (no timers).

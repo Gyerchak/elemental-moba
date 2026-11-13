@@ -31,6 +31,7 @@ TEX = {
     "lava": "molten lava with dark crust and glowing cracks", "glacier": "blue-white glacier ice with deep cracks", "ice": "smooth pale blue frozen ice sheet with soft faint white veins, low contrast", "snow": "fresh soft snow",
     "wood": "weathered wooden planks all running in one direction, small nails, no border", "rock_wall": "rough grey rock surface", "mud": "wet dark mud with footprints", "ash": "grey volcanic ash ground", "burned": "scorched burned ground, charcoal",
     "tree_canopy": "dense tree canopy from straight above, layered green leaves", "bush": "dense green bush leaves from straight above",
+    "swamp_water": "murky shallow swamp water, dark olive brown, drifts of duckweed, a few dead leaves", "basalt": "cooled black volcanic basalt rock, cracked plates, fine pores",  # [U-638] (without ComfyUI: tools/art/place_textures.py)
 }
 ALT_LOOK = {
     "grass": "autumn meadow, short golden and rust grass, fallen red leaves", "dirt": "dark reddish earth with small stones", "forest_path": "forest path covered with orange fallen leaves",
@@ -39,6 +40,7 @@ ALT_LOOK = {
     "lava": "molten lava with black crust", "glacier": "pale frosted glacier ice", "ice": "smooth pale grey frozen ice with soft faint veins, low contrast", "snow": "thin fresh snow evenly covering the ground, soft white with faint grey shadows, no earth showing",
     "wood": "old dark planks all running in one direction, no border", "rock_wall": "dark mossy rock surface", "mud": "wet reddish mud", "ash": "dark ash with embers", "burned": "scorched ground with red embers",
     "tree_canopy": "autumn tree canopy from straight above, red and orange leaves", "bush": "autumn bush from straight above, orange and red leaves",
+    "swamp_water": "murky brown swamp water with fallen orange leaves", "basalt": "dark grey cooled lava rock with rust coloured cracks",  # [U-638]
 }
 STYLE = "hand painted fantasy game art, rich detail, confident brush work, cinematic light, Eastern fantasy world of the four elements, one original character, no text, no letters, no logo, no frame"
 
