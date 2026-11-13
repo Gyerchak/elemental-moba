@@ -923,6 +923,10 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] bool special_allowed(int special, Element e);
 [[nodiscard]] bool special_allowed(int special, const ChampionDef& c);  // [U-279] the Avatar may take any bender special
 
+// sub-element names as players read them (index = SubElement)
+inline constexpr std::string_view kSubElementNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",
+                                                        "Metal armour", "Fire", "Blue fire", "Lightning", "Combustion", "Physical"};
+static_assert(std::size(kSubElementNames) == std::size_t(SubElement::Physical) + 1);
 [[nodiscard]] constexpr const char* element_name(Element e) {
     switch (e) {
         case Element::Water: return "Water";

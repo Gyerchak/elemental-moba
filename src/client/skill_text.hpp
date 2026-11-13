@@ -14,6 +14,12 @@ std::string cond_line(const SkillDef::Cond& c);               // [U-602] one "if
 std::string scale_line(const SkillDef& s);                    // [U-607] its scaling in words ("" = none)
 std::string scaling_text(const SkillDef& s);                  // [U-626] its damage ratios with the stats' icons ("+60% ⟨EP⟩ +40% ⟨ATK⟩")
 std::vector<std::string> champion_lines(const ChampionDef& c); // base stats, growth per level, autoattack, body
+// [U-640][U-641] combined abilities in words (translated): a part ("Fire", "key W", "any Tornado", a skill's name), a level
+// ("strong: +20% per ability"), a rule's name, and what a skill combines with (its key on champion c: slot, −1 none)
+std::string mix_part_text(const MixPart& p);
+std::string mix_level_text(MixLevel l);
+std::string mix_rule_name(const MixRule& r, const SkillDef* outcome);
+std::vector<std::string> mix_lines(const SkillDef& d, const ChampionDef* c, int slot);
 // [U-483][U-586] one stat bonus as text ("+12 Attack", "+5% of Health"); mult = how many pieces / ranks
 std::string fmt_mod(const StatMod& m, int mult = 1);
 // [U-586] what a whole loadout gives, summed per stat (setup editor, loading screen, the match)

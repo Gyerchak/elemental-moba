@@ -499,9 +499,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->grit_pct && allows(Mech::Grit)) L.push_back(trf("Stores {}% of the damage you take as grit (up to 25% of your max health)", d->grit_pct));
         if (d->grit_use && allows(Mech::Grit)) L.push_back(trf("Turns your grit into a shield of {}% of it", stat_icon(StatIcon::Shield) + std::to_string(d->grit_use)));
         if (d->avenge && allows(Mech::Avenge)) L.push_back(tr("Killing the champion that killed an ally (in the last 60 s) brings that ally back"));
+        for (const std::string& ln : mix_lines(*d, cd, i)) L.push_back(ln);  // [U-640] what it combines with when skills meet
         if (cd)  // [U-579] combinations with this key
             for (const ChampionDef::Combo& k : cd->combos) {
-                if (k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;
+                if (k.meets() || k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;
                 std::string keys;
                 for (std::uint8_t s : k.keys)
                     if (s) keys += (keys.empty() ? "" : " + ") + std::string(kKeys[s]);
@@ -1210,6 +1211,44 @@ void GameView::draw_loadout_side(NetClient& net, Ui& ui) {
     const float h = draw_loadout_card(it->second, x, y, w, false, it->second.team == net.my_team);
     if (button(r_, ui, x + w - 24, y + 4, 20, 18, "x")) loadout_shown_ = 0;  // clicked off
     if (hover(ui, x, y, w, h)) mouse_on_hud_ = true;
+}
+
+// ------------------------------------------------------------------ [U-640] skills that met: a short label at the spot, drawn like the
+// drawn look of the elements (a flat band in the effect's colour with a dark ink line): "Firestorm — strong +40%"
+void GameView::draw_mix_labels(NetClient& net, double now_s) {
+    for (const LocalMix& lm : net.mixes) {
+        const net::NetMix& m = lm.m;
+        std::string s;
+        std::uint32_t col = 0xffffff;
+        if (m.kind == 2) {  // an enemy clash
+            if (m.rule >= std::size(kClashRules)) continue;
+            const ClashRule& r = kClashRules[m.rule];
+            s = m.n > 0 ? trf("{} — {}% left", tr(r.says), m.n) : trf("{} — both gone", tr(r.says));
+            col = 0xffb090;
+        } else {
+            const MixRule* r = nullptr;
+            const SkillDef* outcome = nullptr;
+            if (m.champ < 0 && m.rule < std::size(kMixRules)) r = &kMixRules[m.rule];
+            else if (m.champ >= 0 && std::size_t(m.champ) < champions().size() && m.rule < champions()[std::size_t(m.champ)].combos.size()) {
+                const ChampionDef::Combo& k = champions()[std::size_t(m.champ)].combos[m.rule];
+                r = &k.meet, outcome = k.skill.kind != SkillKind::None ? &k.skill : nullptr;
+            }
+            if (!r || m.level > 3) continue;
+            const std::string name = mix_rule_name(*r, outcome);
+            const int pct = mix_pct(MixLevel(m.level), m.n);
+            s = m.kind == 1 ? trf("{} — unique", name) : pct > 0 ? trf("{} — {} +{}%", name, tr(kMixLevelNames[m.level]), pct) : trf("{} — {}", name, tr(kMixLevelNames[m.level]));
+            if (m.fx < std::size(kMixFx)) col = kMixFx[m.fx].colour;
+        }
+        const float t = float(now_s - lm.born);
+        const float a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f), pop = 1.f + 0.25f * std::max(0.f, 1.f - t * 5.f);
+        const float sc = 1.15f * pop, w = text_w(s, sc) + 16, h = 16 * sc + 8;
+        const float x = view_.sx(float(m.x)) - w / 2, y = view_.sy(float(m.y)) - 70 - 22 * std::min(t, 1.f);
+        const std::uint8_t r = std::uint8_t(col >> 16), g = std::uint8_t(col >> 8), b = std::uint8_t(col);
+        const bool light = r * 3 + g * 6 + b > 1'500;  // (dark ink on light bands, white on dark ones)
+        fill_rect(r_, x, y, w, h, {r, g, b, std::uint8_t(215 * a)});
+        for (float k = 0; k < 2; ++k) rect(r_, x - k, y - k, w + 2 * k, h + 2 * k, {22, 16, 26, std::uint8_t(235 * a)});  // the ink line
+        text(r_, x + 8, y + 4, s, light ? Rgba{24, 18, 28, std::uint8_t(255 * a)} : Rgba{255, 255, 255, std::uint8_t(255 * a)}, sc);
+    }
 }
 
 // ------------------------------------------------------------------ gold / XP pop-ups [U-159]

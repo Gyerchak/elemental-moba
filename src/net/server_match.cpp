@@ -763,6 +763,17 @@ void Server::send_snapshot(Player& p) {
     p.rewards_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(rw.size()));
     for (const NetReward& r : rw) w.put(r);
+    // [U-640] skills that met where my team sees (or that my team made): a label at the spot
+    {
+        std::vector<NetMix> mx;
+        const VisionMap& vm = W.vision[std::size_t(team) & 1];
+        for (const MixEvent& m : W.mix_events)
+            if (m.ms > p.mixes_sent_ms && mx.size() < 60 && (m.team == team || vm.cell(m.x / kCellUnits, m.y / kCellUnits)))
+                mx.push_back({m.x, m.y, m.ms, m.kind, m.rule, std::uint8_t(m.level), m.n, std::uint8_t(m.fx), 0, m.champ, 0});
+        p.mixes_sent_ms = W.now_ms;
+        w.put<std::uint16_t>(std::uint16_t(mx.size()));
+        for (const NetMix& m : mx) w.put(m);
+    }
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();
     send(p.peer, w, false);

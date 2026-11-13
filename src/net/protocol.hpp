@@ -409,6 +409,13 @@ struct NetReward {  // [U-159]
     std::int32_t x, y, gold, xp;
     std::int64_t ms;
 };
+struct NetMix {  // [U-640] skills met (World::MixEvent): a short label at the spot
+    std::int32_t x, y;
+    std::int64_t ms;
+    std::uint8_t kind, rule, level, n, fx, pad;  // kind 0 a combination, 1 a unique outcome, 2 an enemy clash (n = % left)
+    std::int8_t champ;                           // whose rule (−1 = the built-in table)
+    std::uint8_t pad2;
+};
 
 // Private state of the player's own champion.
 struct NetMe {

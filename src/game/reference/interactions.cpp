@@ -6,7 +6,6 @@
 #include <format>
 
 #include "core/combos.hpp"
-#include "game/champions/custom.hpp"
 #include "core/elements.hpp"
 #include "core/sky_effects.hpp"
 #include "core/wall_rules.hpp"
@@ -18,8 +17,7 @@
 namespace em {
 
 namespace {
-constexpr const char* kSubNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",
-                                     "Metal armour", "Fire", "Blue fire", "Lightning", "Combustion", "Physical"};
+constexpr const auto& kSubNames = kSubElementNames;
 constexpr const char* kElNames[] = {"Water", "Earth", "Fire", "Air", "None"};
 const char* hit_name(WallHit h) {
     switch (h) {
@@ -193,7 +191,7 @@ std::vector<MixMatch> mix_partners(const SkillDef& d, const ChampionDef* c, int 
 std::string mix_part_english(const MixPart& p) {
     switch (p.by) {
         case MixBy::Element: return p.value < 4 ? kElNames[p.value] : "?";
-        case MixBy::Sub: return p.value < std::size(kSubNames) ? kSubNames[p.value] : "?";
+        case MixBy::Sub: return std::string(p.value < std::size(kSubNames) ? kSubNames[p.value] : std::string_view("?"));
         case MixBy::Kind: return std::format("any {}", p.value < std::size(kSkillKindNames) ? kSkillKindNames[p.value] : std::string_view("?"));
         case MixBy::Skill: return std::string(p.skill);
         case MixBy::Key: return std::format("key {}", p.value < 9 ? "PQWERTYFG"[p.value] : '?');

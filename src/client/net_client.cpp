@@ -289,6 +289,7 @@ void NetClient::poll(double now_s) {
     std::erase_if(feed, [&](const TextLine& t) { return now_s - t.born > 12; });
     std::erase_if(hits, [&](const LocalHit& h) { return now_s - h.born > 0.9; });
     std::erase_if(rewards, [&](const LocalReward& r) { return now_s - r.born > 1.6; });
+    std::erase_if(mixes, [&](const LocalMix& m) { return now_s - m.born > 2.2; });
     if (chat.size() > 200) chat.erase(chat.begin(), chat.begin() + std::ptrdiff_t(chat.size() - 200));
 }
 
@@ -549,6 +550,9 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             const std::uint16_t nr = r.get<std::uint16_t>();
             std::vector<NetReward> new_rewards;
             for (int i = 0; i < nr && !r.bad(); ++i) new_rewards.push_back(r.get<NetReward>());
+            std::vector<NetMix> new_mixes;  // [U-640]
+            const std::uint16_t nm = r.get<std::uint16_t>();
+            for (int i = 0; i < nm && !r.bad(); ++i) new_mixes.push_back(r.get<NetMix>());
             if (r.bad() || r.get<std::uint32_t>() != kSnapshotEnd || r.bad()) {  // [U-487] out of step: drop it, keep the last good one
                 ++bad_snapshots;
                 return;
@@ -556,6 +560,9 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (const NetWave& wv : new_waves) waves.push_back({wv, now_s});
             for (const NetHit& h : new_hits) hits.push_back({h, now_s});
             for (const NetReward& rw : new_rewards) rewards.push_back({rw, now_s});
+            for (const NetMix& m : new_mixes)  // [U-640] (never trust indices: checked where they are drawn)
+                if (mixes.size() < 40) mixes.push_back({m, now_s});
+            mixes_got += std::uint32_t(new_mixes.size());
             // [U-487] never trust indices: an item number outside the list is "no item"
             for (auto& it : s.me.items)
                 if (it >= std::int16_t(kItems.size())) it = -1;
@@ -574,8 +581,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             ++good_snapshots;
             if (SDL_getenv("EM_FORGET_BASES") && good_snapshots % 300 == 0) forget_bases();  // (a test: the SnapAck 0 way back)
             if (SDL_getenv("EM_NET_STATS") && good_snapshots % 640 == 0)  // (a test: every ~10 s)
-                std::fprintf(stderr, "client tick %llu good %u bad %u base misses %u delta %d units %zu\n", static_cast<unsigned long long>(s.tick), good_snapshots,
-                             bad_snapshots, base_misses, sb ? 1 : 0, s.units.size());
+                std::fprintf(stderr, "client tick %llu good %u bad %u base misses %u delta %d units %zu mix labels %u\n", static_cast<unsigned long long>(s.tick), good_snapshots,
+                             bad_snapshots, base_misses, sb ? 1 : 0, s.units.size(), mixes_got);
             prev = have_snapshot ? std::move(cur) : s;
             cur = std::move(s);
             {  // [U-338] position history for the delayed interpolation

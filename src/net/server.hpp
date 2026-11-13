@@ -127,6 +127,7 @@ private:
         std::int64_t waves_sent_ms = -1;
         std::int64_t hits_sent_ms = -1;
         std::int64_t rewards_sent_ms = -1;
+        std::int64_t mixes_sent_ms = -1;  // [U-640]
         std::int64_t fail_sent_ms = -1;
         struct SentUnits { std::uint64_t tick = 0; std::vector<NetUnit> units; std::vector<NetScore> scores; NetMe me{}; };  // [U-572] what was sent (units sorted by id)
         std::array<SentUnits, kSnapBases> sent{};
@@ -145,7 +146,7 @@ private:
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {
             acked = 0, sent = {};
-            waves_sent_ms = hits_sent_ms = rewards_sent_ms = fail_sent_ms = -1;
+            waves_sent_ms = hits_sent_ms = rewards_sent_ms = mixes_sent_ms = fail_sent_ms = -1;
             lights_sent_tick = ~0ull;
         }
     };
