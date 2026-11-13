@@ -448,7 +448,7 @@ void GameView::run_test_casts(NetClient& net, double now_s) {  // [U-639] see te
     for (TestCast& c : test_casts_)
         if (!c.sent && test_ready_ && t >= c.at) {
             c.sent = true;
-            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(c.slot), .item = cast_flags(), .x = std::int32_t(me->x + c.dx), .y = std::int32_t(me->y + c.dy)});
+            net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(c.slot), .item = cast_flags(c.slot), .x = std::int32_t(me->x + c.dx), .y = std::int32_t(me->y + c.dy)});
         }
 }
 
