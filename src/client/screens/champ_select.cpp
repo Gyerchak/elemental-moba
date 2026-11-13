@@ -749,6 +749,7 @@ void App::pick_cycle_test() {
         if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) show_loadout_ = true, setup_tab_ = std::clamp(std::atoi(tab), 0, 4);
         pick_sends_ = 0, net_.lobby_msgs = 0;
         pick_doing_ = "start";
+        autotest_picked_ = true;              // (the autotest's own pick: not here, this test picks)
         if (n == 0) pick_cycle_end_ = now_s_;  // (no picks: only the click / the picture)
         return;
     }
