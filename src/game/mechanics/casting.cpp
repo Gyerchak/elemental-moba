@@ -45,7 +45,7 @@ std::uint8_t World::combo_pressed(Unit& u, std::uint8_t slot) {
     for (std::size_t ci = 0; ci < cd.combos.size(); ++ci) {
         const ChampionDef::Combo& k = cd.combos[ci];
         const int n = int(std::ranges::count_if(k.keys, [](std::uint8_t x) { return x != 0; }));
-        if (k.skill.kind == SkillKind::None || n < 2 || k.keys[std::size_t(n - 1)] == 0) continue;
+        if (k.meets() || k.skill.kind == SkillKind::None || n < 2 || k.keys[std::size_t(n - 1)] == 0) continue;  // ([U-640] a meet rule is no key combination)
         // the last n presses, oldest first: earlier ones (if pressed within the window), then this one
         std::array<std::uint8_t, 3> seq{};
         bool fresh = true;
