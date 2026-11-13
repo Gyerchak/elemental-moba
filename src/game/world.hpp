@@ -26,7 +26,13 @@ namespace em {
 
 inline constexpr std::int32_t kSub = 256;  // [X-04] positions: 1 game unit = 256 sub-units (Q24.8)
 inline constexpr int kTeams = 2;
+// Amount for this tick of a per-second rate, exact over time (no rounding drift).
+[[nodiscard]] constexpr std::int64_t per_tick(std::int64_t per_s, std::uint64_t tick, std::uint32_t hz) {
+    return per_s * std::int64_t(tick) / hz - per_s * std::int64_t(tick - 1) / hz;
+}
 inline constexpr std::int32_t kShopRange = 1'700;  // [X-100][U-400] game units around the fountain (was 1 100)
+inline constexpr int kStashSlots = 6;               // [U-657] the stash at the fountain (Courier)
+inline constexpr std::int32_t kSecretShopRange = 600;  // [U-657] game units around a secret shop of the map
 
 enum class UnitKind : std::uint8_t { Champion, Minion, Turret, Inhibitor, Nexus, Monster, Boss };
 enum class MinionType : std::uint8_t { Melee, Ranged, Siege, Super };
@@ -55,6 +61,10 @@ enum class CmdKind : std::uint8_t {
     PracticeSize,   // [U-517] practice tool: slot = skill (255 = the model), x = change in %, y = 1: back to normal
     UndoShop,       // [U-619] take back my last shop buy / sell (only while I am still in the shop range and nothing else changed my items)
     UpgradeSkill,   // [U-614] slot = skill: buy one upgrade with the champion's own currency (in the shop range, or dead)
+    // [U-657] Dota-like section (dota.cpp)
+    DropItem,       // slot = bag slot: put it on the ground at x / y (near me)
+    PickUp,         // target = a thing on the ground (an item, a rune): walk there and take it
+    Courier,        // slot: 0 bring the stash to me, 1 go home (keeping what it carries), 2 a burst of speed
 };
 
 // [U-407] travel companions (see struct Companion)
@@ -260,8 +270,6 @@ struct Unit {
     std::uint16_t pass_cats = 0;
     // [U-478] switchable Dota features
     std::int64_t buyback_ready_ms = 0;  // Buyback: its cooldown
-    struct Delivery { std::int16_t item = -1; std::int64_t at_ms = 0; };
-    std::vector<Delivery> courier;      // Courier: items on their way
     // [U-619] my last shop buys / sells, newest last: the bag before and after, and the gold the step cost (negative = gained)
     struct ShopStep { std::array<std::int16_t, kItemSlots> before, after; std::int32_t gold_cost = 0; };
     std::vector<ShopStep> shop_log;
@@ -494,6 +502,23 @@ struct Unit {
     std::uint8_t chain_n = 0, double_n = 0;    // autoattacks toward the next charged one / the next double hit
     std::array<std::int64_t, 2> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal)
     std::int64_t seek_next_ms = 0;
+    // ---- [U-656][U-657] worker items-dota: the Dota-like items and section (dota.cpp)
+    std::array<std::uint8_t, kItemSlots> item_charges{};  // uses left of a charged item (ItemDef charges) per bag slot
+    std::array<std::uint8_t, kItemSlots> item_state{};    // per bag slot: a switched item is on (1); a bottle keeps a rune (1 + RuneKind)
+    std::array<std::int16_t, kStashSlots> stash = [] {   // Courier: bought away from the shop, waiting at the fountain
+        std::array<std::int16_t, kStashSlots> a{};
+        a.fill(-1);
+        return a;
+    }();
+    std::array<std::uint8_t, kStashSlots> stash_charges{};
+    std::vector<std::int16_t> used_up;      // items used up for good (ItemActive::Consume): their stats stay (pv %, 0 = all)
+    std::int64_t hit_by_champ_ms = -100'000;  // the last damage from an enemy champion (blinks wait, regeneration stops)
+    std::int64_t regen_until = 0;           // a regeneration item / rune heals until then (damage from a champion ends it) …
+    std::int32_t regen_hp = 0, regen_res = 0;  // … this much a second (hundredths)
+    std::int64_t smoke_until = 0;           // hidden in smoke: seen by no enemy until it attacks or an enemy champion comes near
+    std::int64_t return_until = 0;          // a returning item's active: damage from champions goes back until then
+    std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
+    std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -744,6 +769,31 @@ struct Companion {
     bool revive = false;        // [U-495] fetching a dead champion's body (+50 % speed, no cooldown)
 };
 
+// [U-657] Dota-like section: things on the ground to pick up (dropped items, neutral items, runes) and the couriers
+enum class RuneKind : std::uint8_t { DoubleDamage, Haste, Illusion, Invisibility, Regeneration, Arcane, Shield, Bounty, Water, Wisdom, Count };
+inline constexpr const char* kRuneNames[] = {"Double damage", "Haste", "Illusion", "Invisibility", "Regeneration", "Arcane", "Shield",
+                                             "Bounty", "Water", "Wisdom"};
+static_assert(std::size(kRuneNames) == std::size_t(RuneKind::Count));
+struct Pickup {
+    std::uint32_t id = 0;
+    std::uint8_t kind = 0;        // 0 an item, 1 a neutral item, 2 a rune
+    std::int16_t what = -1;       // the item / neutral item (index) / RuneKind
+    std::uint8_t charges = 0;
+    std::uint8_t spot = 0;        // runes: the spot list (0 power, 1 bounty, 2 wisdom)
+    std::int32_t x = 0, y = 0;    // game units
+    std::int64_t ms = 0;          // when it was put there
+};
+inline constexpr std::int32_t kPickupReach = 150;  // units: taken from this close
+struct Courier {
+    std::uint32_t owner = 0;
+    std::int32_t x = 0, y = 0;    // game units
+    std::uint8_t state = 0;       // 0 waits at the fountain, 1 brings items, 2 goes home
+    std::array<std::int16_t, kStashSlots> carry{-1, -1, -1, -1, -1, -1};
+    std::array<std::uint8_t, kStashSlots> carry_charges{};
+    std::int64_t burst_until = 0, burst_ready = 0;
+};
+inline constexpr std::int32_t kCourierSpeed = 700;  // units / s (a burst: twice as fast for 5 s, every 60 s)
+
 // The terrain timers: walls collapse [U-24], trees regrow [U-14], lava cools [X-56], fog clears [X-57].
 enum class CellTimerKind : std::uint8_t { Restore, LavaToStone, Regrow };
 struct CellTimer {
@@ -920,6 +970,7 @@ public:
     void step_falcons();
     std::vector<std::uint8_t> cloud_cells; // cloud_mask() for vision
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
+    void break_cell(int cx, int cy);       // a tree / bush there breaks (regrows later) [U-657]
     void scorch(const Effect& e);          // [U-227][U-244] burn / break trees and set the ground on fire under a skill
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]
     void dry(Unit& u);                     // [U-241] remove wet
@@ -1142,8 +1193,33 @@ public:
     void dota_buyback(Unit& u);
     void dota_glyph(Unit& u);
     void dota_talent(Unit& u, int tier, int side);
-    void dota_courier_step(Unit& u);
     void dota_neutral_drop(Unit& killer, const Unit& monster);
+    // ---- [U-656][U-657] worker items-dota: Dota-like shop, couriers, things on the ground, runes, item passives (dota.cpp)
+    std::vector<Pickup> pickups;
+    std::vector<Courier> couriers;
+    std::uint32_t next_pickup_id = 1;
+    std::array<std::int64_t, 3> rune_next_ms{};  // the next power / bounty / wisdom runes (0 = not counted yet)
+    std::array<std::array<std::uint8_t, 5>, 2> neutral_drops{};  // Dota-like neutral items dropped per team and tier
+    [[nodiscard]] bool in_secret_shop(const Unit& u) const;
+    [[nodiscard]] static int bag_slot(const Bag& bag, const ItemDef& d);  // where a new item goes (boots / special / 1…8; −1 = full)
+    void put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges);
+    bool stack_charges(Unit& u, int item);                     // a charged item already in the bag: its charges grow (true = done)
+    bool to_stash(Unit& u, int item);                          // bought away from the shop: into the stash (false = it is full)
+    void dota_courier_cmd(Unit& u, std::uint8_t what);
+    void step_couriers();
+    void dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y);
+    void dota_pick_up(Unit& u, std::uint32_t id);              // within reach: take it now
+    void drop_pickup(std::uint8_t kind, std::int16_t what, std::uint8_t charges, std::int32_t x, std::int32_t y);
+    void step_runes();
+    void take_rune(Unit& u, RuneKind k);
+    bool dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, std::int32_t y, std::uint32_t target);  // the Dota-like actives
+    void dota_item_stats(Unit& u, Stats& s, StatPcts& pcts);   // switched / used-up items, the stacking rules (recompute_stats)
+    void dota_item_on_hit(Unit& u, Unit& target, std::int32_t dmg);  // autoattack passives
+    std::int32_t dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund);  // damage taken (hundredths): returns, barriers, the auto shield → what is left
+    void dota_champion_died(Unit& dead);                       // urns gain charges, items that fall where it died
+    bool cast_item_skill(Unit& u, const SkillDef& k, std::int32_t x, std::int32_t y, std::uint32_t target);  // false = refused
+    void step_dota_items(Unit& u);                             // auras, regeneration, charges over time
+    [[nodiscard]] int item_with_passive(const Unit& u, ItemPassive p) const;  // the bag slot whose item has it strongest (−1: none)
     // ---- [U-614] Dota-like / Smite-like sections (worker dota): dota.cpp, smite.cpp
     [[nodiscard]] bool keystone_on(const Unit& u, KeystoneId k) const;  // the keystone works (has it, not under Break)
     void step_dota();                                                    // break, steals, multicasts, attaching, auras, wards
@@ -1252,7 +1328,7 @@ public:
     void buy(Unit& u, int item);
     void shop_step(Unit& u, const std::function<void()>& act);  // [U-619] run a buy / sell and log it for the undo
     void undo_shop(Unit& u);
-    void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0);
+    void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0, std::uint32_t target = 0);
     // sim_senses.cpp
     void step_vision(int only_team = -1);  // −1 = every team
     void step_senses();

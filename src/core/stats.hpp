@@ -114,6 +114,7 @@ struct Stats {
     // (non-physical) / true damage; skills apply this % of my on-hit effects; charged autoattacks (every 4th) throw lightning of
     // chain_dmg (hundredths) to up to 5 enemies; every 3rd autoattack hits again for double_hit % of it (its on-hits too)
     std::int32_t damage_dealt = 0, physical_vamp = 0, magic_vamp = 0, true_vamp = 0, on_hit_skills = 0, chain_dmg = 0, double_hit = 0;
+    std::int32_t mana = 0;  // [U-656] Dota-like: + max mana (hundredths; champions whose resource is mana)
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -142,6 +143,7 @@ enum class StatKey : std::uint8_t {
     CcCritChance, CcDurCritChance, CcEffCritChance, CcCritDamage,
     SkillCritChance, SkillCritDamage,                                                       // [U-590] Smite-like
     DamageDealt, PhysicalVamp, MagicVamp, TrueVamp, OnHitSkills, ChainDamage, DoubleHit,   // [U-614] League section
+    Mana,                                                                                   // [U-656] Dota-like items: + max mana
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -157,7 +159,7 @@ inline constexpr const char* kStatKeyNames[] = {
     "ranged_evasion", "ranged_elemental_evasion", "melee_evasion", "untouchable", "effect_chance", "any_crit_chance",
     "double_crit_chance", "very_chance", "very_damage", "cc_crit_chance", "cc_duration_crit_chance", "cc_effect_crit_chance",
     "cc_crit_damage", "skill_crit_chance", "skill_crit_damage", "damage_dealt", "physical_vamp", "magic_vamp", "true_vamp",
-    "on_hit_skills", "chain_damage", "double_hit"};
+    "on_hit_skills", "chain_damage", "double_hit", "mana"};
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -252,6 +254,7 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::OnHitSkills: s.on_hit_skills += v; break;
         case StatKey::ChainDamage: s.chain_dmg += v; break;
         case StatKey::DoubleHit: s.double_hit += v; break;
+        case StatKey::Mana: s.mana += v; break;  // [U-656]
         case StatKey::Count: break;
     }
 }
@@ -352,6 +355,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::OnHitSkills: return s.on_hit_skills;
         case StatKey::ChainDamage: return s.chain_dmg;
         case StatKey::DoubleHit: return s.double_hit;
+        case StatKey::Mana: return s.mana;  // [U-656]
         case StatKey::Count: return 0;
     }
     return 0;

@@ -48,9 +48,11 @@ struct MapRules {
     RuleValues values;               // [U-590] level 3 of the rule values (game_rules.hpp): "rule.<key>"
     AllowList allow;                 // [U-591] what the map allows / disallows (game_rules.hpp): "allow.<name>"
     bool skills_hit_structures = true;  // [U-614] off: skills do not hurt turrets, inhibitors, shrines (autoattacks still do)
+    int rune_power_s = 120, rune_bounty_s = 180, rune_wisdom_s = 420;  // [U-657] Dota-like runes: every this many seconds (0 = none)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
+// "rune_power_s", "rune_bounty_s", "rune_wisdom_s" [U-657],
 // "rule.<key>" [U-590], "allow.<name>" [U-591] ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
@@ -86,6 +88,9 @@ struct MapDef {
     std::vector<CellPt> storms;
     int storm_radius = 12;           // cells
     int storm_every_ms = 7'000;      // on average, per place
+    // [U-657] Dota-like places (also at the mirror point): secret shops (their own items), rune spots (power: one of them gets each
+    // power rune; bounty / wisdom: every spot)
+    std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
     MapRules rules;                  // [U-574][U-578]
 };
 

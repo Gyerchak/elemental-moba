@@ -16,7 +16,39 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // [U-614] worker dota: spell immunity (Dota), wards (Dota / Smite), relics (Smite): a cleanse
                                        // with a short crowd-control immunity, a sprint, a reveal of invisible enemies around
                                        SpellImmunity, Ward, SentryWard, Cleanse, Sprint, Reveal,
-                                       Stasis };  // [U-589] League section
+                                       Stasis,  // [U-589] League section
+                                       // [U-657] worker items-dota (mechanics/dota.cpp): casts its item skill (ItemDef::skill); a teleport
+                                       // to an own building (pv 1: or ally) after pms; eats a tree (pv HP / s for pms; an ally clicked gets
+                                       // a charge); cuts a tree or kills a ward; refreshes every cooldown; turns a minion / monster into pv
+                                       // gold + pv2 XP; a bottle (charges: pv HP + pv2 mana over pms; keeps a rune); a wand (pv HP + pv2
+                                       // mana per charge); switched on / off (pv ≥ 2: that many states, one `more` row each; pv2 HP / s
+                                       // lost while on); used up for good (pv % of its stats stay, 0 = all; an ally clicked gets it);
+                                       // a drink (pv HP + pv2 mana, over pms or at once; for me or an ally); smoke (allies within prange
+                                       // hidden for pms); damage returned at pv2 % for pms (ItemPassive::DamageReturn)
+                                       Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect };
+// [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
+// Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
+enum class ItemPassive : std::uint8_t {
+    None,
+    Cleave,       // melee autoattacks also hit enemies within prange of the target for pv % of the damage
+    ArmorCut,     // autoattacks take pv defence from the target for pms
+    SlowOnHit,    // autoattacks slow by pv % for pms (pv2: damage per second of a poison for that time, points)
+    BurnAura,     // enemies within prange take pv damage per second (points)
+    ProcDamage,   // autoattacks: pv2 % chance of pv magic damage (points) that cannot be evaded
+    SpellBlock,   // blocks one enemy skill, ready again pms after it worked
+    DamageReturn, // pv % of the damage champions deal to me goes back to them
+    MaxHpRegen,   // pv hundredths of a % of max HP regenerated per second (not for pms after damage from champions)
+    EnemyArmorAura,  // enemies within prange lose pv defence
+    MinionDamage, // autoattacks deal pv % more damage to minions and monsters (melee; ranged pv2 %)
+    WandCharges,  // gains a charge (up to pv) when an enemy champion within 1 200 casts a skill; the use spends them all
+    KillCharges,  // gains a charge (up to pv) when an enemy champion dies within 1 400
+    BarrierCharges,  // gains a charge every pms (up to pv); taking damage from a champion spends them all as a shield of pv2 each
+    AutoShield,   // falling under pv2 % HP by a champion's hit: no damage for pms, crowd control off (ready again 90 s later)
+    ExtraShots,   // ranged autoattacks: pv2 % chance to hit up to 2 more enemies within prange for pv % damage
+    PoisonMaxHp,  // autoattacks poison: pv hundredths of a % of the target's max HP per second for pms
+    RegenCutAura, // enemies within prange regenerate pv % less
+    Count
+};
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
@@ -33,6 +65,8 @@ inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
 // [U-614] the game_rules Mech (index) of some items (checked against the Mech enum in economy.cpp)
 inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35,
                               kItemMechStasis = 39;  // [U-589] League section
+// [U-656] the sections (game_rules.hpp kSec…, checked in economy.cpp) an item may be sold in / hidden in
+inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 
 struct ItemDef {
     std::string_view name;
@@ -84,6 +118,16 @@ struct ItemDef {
     // never sold, only forged
     std::string_view upgrade{};
     bool masterwork = false;
+    // [U-656][U-657] worker items-dota: sections, the Dota-like shop and its item rules (mechanics/dota.cpp)
+    std::uint8_t section = 0;      // kItemSec… bits: sold only where one of these sections is on (0 = everywhere) …
+    std::uint8_t replaced_in = 0;      // … not sold where one of these is on (a core version whose section version is sold there)
+    std::string_view icon{};       // its picture is this item's (empty = its own)
+    bool secret = false;           // Dota-like: sold only at a secret shop of the map
+    std::uint8_t charges = 0;      // it comes with this many uses; more of it stack in one slot (0 = not a charged item)
+    std::uint8_t drop = 0;         // Dota-like: 0 can be dropped, 1 never leaves its owner, 2 falls where its carrier dies
+    std::string_view skill{};      // active Skill: the item skill it casts (item_skill(), game/skills/item_skills.hpp)
+    ItemPassive passive = ItemPassive::None;            // Dota-like passive (see ItemPassive) …
+    std::int32_t pv = 0, pv2 = 0, pms = 0, prange = 0;  // … its numbers
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -250,12 +294,24 @@ inline constexpr std::array kBuiltinItems = {
             .more = {{{StatKey::PhysicalVamp, 800}, {StatKey::MagicVamp, 800}, {StatKey::TrueVamp, 1'500}}}, .mod = "lol"},
 };
 
+// [U-478] feature Neutral items: jungle monsters drop these (one neutral slot per champion; a better tier replaces it).
+struct NeutralItem { ItemDef item; std::uint8_t tier; };
+}  // namespace em
+#include "core/items_dota.hpp"  // [U-656] worker items-dota: kItemsDota, kNeutralItemsDota
+namespace em {
+
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
-[[nodiscard]] inline std::vector<ItemDef>& item_store() {
-    static std::vector<ItemDef> v(kBuiltinItems.begin(), kBuiltinItems.end());
+// [U-656] the built-in ones = kBuiltinItems, then the sections' own lists in a fixed order (League, Dota, Smite)
+[[nodiscard]] inline std::vector<ItemDef> builtin_items() {
+    std::vector<ItemDef> v(kBuiltinItems.begin(), kBuiltinItems.end());
+    v.insert(v.end(), kItemsDota.begin(), kItemsDota.end());  // [U-656] worker items-dota
     return v;
 }
-inline void restore_items() { item_store().assign(kBuiltinItems.begin(), kBuiltinItems.end()); }
+[[nodiscard]] inline std::vector<ItemDef>& item_store() {
+    static std::vector<ItemDef> v = builtin_items();
+    return v;
+}
+inline void restore_items() { item_store() = builtin_items(); }
 struct ItemTable {
     const ItemDef& operator[](std::size_t i) const { return item_store()[i]; }
     [[nodiscard]] std::size_t size() const { return item_store().size(); }
@@ -315,6 +371,7 @@ inline std::int32_t take(const Bag& bag, std::array<bool, kItemSlots>& used, int
     return b;
 }
 
+// ([U-656] the Dota-like items: tools/items/dota_items.py checks their parts and recipes — a compile-time check is too long here)
 // every part of a built-in item exists and no recipe is negative
 static_assert([] {
     auto price = [](std::string_view n) -> std::int32_t {
@@ -334,9 +391,7 @@ static_assert([] {
     return true;
 }());
 
-// [U-478] feature Neutral items: jungle monsters drop these (one neutral slot per champion; a better tier replaces it).
-// Tier = 1 + minutes / 10 (max 4). Claude ideas.
-struct NeutralItem { ItemDef item; std::uint8_t tier; };
+// [U-478] Neutral items (Claude ideas). Tier = 1 + minutes / 10 (max 4); [U-657] the Dota-like ones: 5 tiers (dota.cpp).
 inline constexpr std::array kNeutralItems = {
     NeutralItem{ItemDef{.name = "Mossy Charm", .health = 6'000, .more = {{{StatKey::HpRegen, 200}}}}, 1},
     NeutralItem{ItemDef{.name = "Fang Trinket", .attack = 800, .attack_speed = 1'000}, 1},
@@ -350,6 +405,15 @@ inline constexpr std::array kNeutralItems = {
     NeutralItem{ItemDef{.name = "Ancient Crown", .health = 20'000, .attack = 2'000, .elemental_power = 3'000}, 4},
     NeutralItem{ItemDef{.name = "Eclipse Shard", .more = {{{StatKey::SkillAmp, 1'500}, {StatKey::MagicResist, 1'500}}}}, 4},
 };
+// [U-657] every neutral item: the built-in ones, then the Dota-like ones (Unit::neutral is an index here)
+[[nodiscard]] inline const std::vector<NeutralItem>& neutral_items() {
+    static const std::vector<NeutralItem> v = [] {
+        std::vector<NeutralItem> a(kNeutralItems.begin(), kNeutralItems.end());
+        a.insert(a.end(), kNeutralItemsDota.begin(), kNeutralItemsDota.end());
+        return a;
+    }();
+    return v;
+}
 
 constexpr void add_item(Stats& s, const ItemDef& i) {
     s.health.bonus += i.health;

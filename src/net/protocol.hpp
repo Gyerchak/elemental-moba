@@ -469,6 +469,12 @@ struct NetMe {
     std::uint8_t upgrades[kSkillSlots];  // … and the skill upgrades bought with it
     std::uint8_t pad12[3];
     std::int16_t lent[kSkillSlots];      // [U-614] a borrowed (League) or stolen (skill stealing) skill on each key (1 + skill_ref; 0 = my own)
+    // [U-657] Dota-like: the stash at the fountain, my items' charges and states (switched on, a kept rune), my courier
+    // (courier_n / courier_left_ms above: items in the stash + on the courier, when it reaches me)
+    std::int16_t stash[6];
+    std::uint8_t item_charges[kItemSlots], item_state[kItemSlots];
+    std::uint8_t courier_state, pad13[3];  // 0 none, 1 waits at home, 2 brings items, 3 goes home, 4 fetches the stash
+    std::int32_t courier_burst_ms;         // its burst: ready in (0 = ready)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)
@@ -476,6 +482,15 @@ struct NetCompanion {
     std::uint32_t owner;
     std::int32_t x, y;
     std::uint8_t kind, carrying, pad[2];
+};
+
+// [U-657] Dota-like things on the map my team sees: items and neutral items on the ground, runes, couriers (my team's always)
+struct NetPickup {
+    std::uint32_t id;      // couriers: the owner
+    std::int32_t x, y;
+    std::int16_t what;     // the item / neutral item (index) / RuneKind
+    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier
+    std::uint8_t extra;    // couriers: CompanionKind + 16 × state; items: charges
 };
 
 // [U-365] every jungle camp: where, what, alive or the respawn time (public, like LoL timers)

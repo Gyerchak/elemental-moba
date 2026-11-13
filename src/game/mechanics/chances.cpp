@@ -67,7 +67,7 @@ bool World::roll_crit(const Unit& u, std::int32_t& dmg, const SkillDef* skill, b
     if (u.kind != UnitKind::Champion) return false;
     const Stats& s = u.stats;
     std::int64_t c = s.any_crit_chance, mult = s.crit_damage;
-    if (!skill && champions()[std::size_t(u.champ)].crits) c += s.crit_chance;
+    if (!skill && (champions()[std::size_t(u.champ)].crits || allows(Mech::ItemRules))) c += s.crit_chance;  // [U-657] Dota-like: everyone crits with items
     if (skill) {
         if (skill->crit == 1 || (skill->crit == 2 && !sweet)) return false;
         c += s.skill_crit_chance;

@@ -48,6 +48,7 @@ MapDef def_of(const MapDoc& d) {
     for (const MapDoc::Spot& s : d.spots) m.spots.push_back({s.cell, keep(s.monster), s.mirrored});
     m.epic_islands = d.epic_islands, m.exact_terrain = d.exact_terrain, m.turn_for_team = d.turn_for_team;
     m.storms = d.storms, m.storm_radius = d.storm_radius, m.storm_every_ms = d.storm_every_ms;  // [U-562]
+    m.secret_shops = d.secret_shops, m.rune_power = d.rune_power, m.rune_bounty = d.rune_bounty, m.rune_wisdom = d.rune_wisdom;  // [U-657]
     m.minions = d.minions;
     m.rules = d.rules;  // [U-574][U-578]
     m.features = d.features;
@@ -78,6 +79,7 @@ MapDoc doc_of(const MapDef& m) {
     for (const MonsterSpot& s : m.spots) d.spots.push_back({s.cell, std::string(s.monster), s.mirrored});
     d.epic_islands = m.epic_islands, d.exact_terrain = m.exact_terrain, d.turn_for_team = m.turn_for_team;
     d.storms = m.storms, d.storm_radius = m.storm_radius, d.storm_every_ms = m.storm_every_ms;  // [U-562]
+    d.secret_shops = m.secret_shops, d.rune_power = m.rune_power, d.rune_bounty = m.rune_bounty, d.rune_wisdom = m.rune_wisdom;  // [U-657]
     d.minions = m.minions;
     d.rules = m.rules;  // [U-574][U-578]
     d.features = m.features;
@@ -111,6 +113,10 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const CellPt& p : d.dark_spirits) line_pt(t, "dark_spirit", p);
     for (const CellPt& p : d.storms) line_pt(t, "storm", p);  // [U-562]
     if (!d.storms.empty()) t += std::format("storm_radius {}\nstorm_every_ms {}\n", d.storm_radius, d.storm_every_ms);
+    for (const CellPt& p : d.secret_shops) line_pt(t, "secret_shop", p);  // [U-657]
+    for (const CellPt& p : d.rune_power) line_pt(t, "rune_power", p);
+    for (const CellPt& p : d.rune_bounty) line_pt(t, "rune_bounty", p);
+    for (const CellPt& p : d.rune_wisdom) line_pt(t, "rune_wisdom", p);
     for (const auto& [c, n] : d.epics) t += std::format("epic {} {} {}\n", c.first, c.second, n);
     for (const MapDoc::Spot& s : d.spots) t += std::format("spot {} {} {} {}\n", s.cell.first, s.cell.second, s.mirrored ? 1 : 0, s.monster);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
@@ -183,6 +189,10 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "buff_camp") pts(d.buff_camps);
         else if (key == "dark_spirit") pts(d.dark_spirits);
         else if (key == "storm") pts(d.storms);  // [U-562]
+        else if (key == "secret_shop") pts(d.secret_shops);  // [U-657]
+        else if (key == "rune_power") pts(d.rune_power);
+        else if (key == "rune_bounty") pts(d.rune_bounty);
+        else if (key == "rune_wisdom") pts(d.rune_wisdom);
         else if (key == "storm_radius") { in >> d.storm_radius; d.storm_radius = std::clamp(d.storm_radius, 2, 120); }
         else if (key == "storm_every_ms") { in >> d.storm_every_ms; d.storm_every_ms = std::clamp(d.storm_every_ms, 1'000, 600'000); }
         else if (key == "epic") {

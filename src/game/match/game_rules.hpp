@@ -87,6 +87,8 @@ enum class Mech : std::uint8_t {
     // [U-589 … U-614] League section worker (mechanics/lol.cpp)
     Execution, Devour, Takedowns, Stasis, BorrowedSkills, Disguise, Brittle, Bailout, Berserk, Teleports, Cards, Style, Forging,
     Portals, Shroud, Stacks, Drain, Seeking, Grit, Avenge, AllyTargets,
+    // [U-657] Dota-like section (worker items-dota: mechanics/dota.cpp)
+    SecretShop, Runes, ItemDropping, ItemRules,
     Count
 };
 struct MechInfo {
@@ -117,6 +119,8 @@ inline constexpr MechInfo kMechs[] = {
     {"portals", "Portals", kSecLeague}, {"shroud", "Shrouds", kSecLeague}, {"permanent_stacks", "Permanent stacks", kSecLeague},
     {"drain", "Skill drain", kSecLeague}, {"seeking", "Seeking the wounded", kSecLeague}, {"grit", "Grit", kSecLeague},
     {"avenge", "Avenging allies", kSecLeague}, {"ally_targets", "Skills aimed at allies", kSecLeague},
+    {"secret_shop", "Secret shops", kSecDota}, {"runes", "Runes on the map", kSecDota}, {"item_dropping", "Dropping and picking up items", kSecDota},
+    {"item_rules", "Dota-like item passives and stacking rules", kSecDota},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

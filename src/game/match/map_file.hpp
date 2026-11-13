@@ -28,6 +28,7 @@ struct MapDoc {
     std::vector<Spot> spots;
     bool epic_islands = false, exact_terrain = true, turn_for_team = true;
     std::vector<CellPt> storms;  // [U-562]
+    std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;  // [U-657]
     int storm_radius = 12, storm_every_ms = 7'000;
     MapRules rules;  // [U-574][U-578]
     MinionWaves minions;

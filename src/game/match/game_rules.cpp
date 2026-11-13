@@ -85,16 +85,19 @@ std::int32_t rule_value(RuleKey k, int champ) {
 
 std::uint8_t stat_sections(StatKey k) {
     switch (k) {
-        case StatKey::Lifesteal: case StatKey::Omnivamp: case StatKey::ChampionVamp: case StatKey::CritChance: case StatKey::CritDamage:
-        case StatKey::Spellvamp: case StatKey::OnHitDamage: case StatKey::OnHitMaxHp: case StatKey::AbilityPower: case StatKey::MagicPen:
+        case StatKey::Omnivamp: case StatKey::ChampionVamp:
+        case StatKey::OnHitMaxHp: case StatKey::AbilityPower: case StatKey::MagicPen:
         case StatKey::MagicPenPct: case StatKey::SkillPower: case StatKey::MagicPower: case StatKey::SelfHeal: case StatKey::HealShieldPower:
-        case StatKey::BuffPower: case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit:
+        case StatKey::BuffPower: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit:
         case StatKey::DamageDealt: case StatKey::PhysicalVamp: case StatKey::MagicVamp: case StatKey::TrueVamp: case StatKey::OnHitSkills:  // [U-614]
-        case StatKey::ChainDamage: case StatKey::DoubleHit:
             return kSecLeague;
+        // [U-656] Dota 2 has them too (lifesteal, crits, spell lifesteal, on-hit damage, healing cut, chain lightning, echo strikes)
+        case StatKey::Lifesteal: case StatKey::CritChance: case StatKey::CritDamage: case StatKey::Spellvamp: case StatKey::OnHitDamage:
+        case StatKey::GrievousOnHit: case StatKey::ChainDamage: case StatKey::DoubleHit:
+            return kSecLeague | kSecDota;
         case StatKey::Strength: case StatKey::Agility: case StatKey::Intelligence: case StatKey::ManaRegen: case StatKey::MagicResist:
         case StatKey::BashChance: case StatKey::BashMs: case StatKey::BashDamage: case StatKey::DamageBlock: case StatKey::BlockChance:
-        case StatKey::TrueStrike: case StatKey::ManaBreak: case StatKey::HealAmp:
+        case StatKey::TrueStrike: case StatKey::ManaBreak: case StatKey::HealAmp: case StatKey::Mana:  // ([U-656] Mana)
             return kSecDota;
         case StatKey::AutoEvasion: return kSecDota | kSecMargonem;  // Dota's evasion is the autoattack evasion
         case StatKey::SkillCritChance: case StatKey::SkillCritDamage: return kSecSmite;

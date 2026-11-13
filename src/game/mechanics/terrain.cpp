@@ -306,6 +306,19 @@ void World::burn_cell(int cx, int cy) {  // [U-14] burns now, regrows later (bus
     }
 }
 
+// a tree / bush broken, not burned: the same regrow time, no smoke ([U-657] also cut or eaten by items)
+void World::break_cell(int cx, int cy) {
+    const Cell cell = grid.at(cx, cy);
+    if (cell.tree() != Tree::Alive && cell.bush() != Bush::Alive) return;
+    Cell broken = cell;
+    broken.set_tree(cell.tree() == Tree::Alive ? Tree::Destroyed : cell.tree());
+    broken.set_bush(cell.bush() == Bush::Alive ? Bush::Burned : cell.bush());
+    broken.set_vision_fog(SenseBlock::None);
+    broken.set_skill_fog(SenseBlock::None);
+    remember(cell_timers, cx, cy, cell.raw(), now_ms + elements::kTreeRegrowMs, CellTimerKind::Regrow);
+    set_cell(cx, cy, broken);
+}
+
 // [U-227][U-244] trees under the skill burn (fire) or break (other destroyers); fire on the ground keeps burning
 void World::scorch(const Effect& e) {
     if (!e.def) return;
@@ -324,17 +337,8 @@ void World::scorch(const Effect& e) {
                     if (!Grid::in_bounds(x, y) || !touches(c, Circle{x * kCellUnits + 16, y * kCellUnits + 16, 0})) continue;
                     const Cell cell = grid.at(x, y);
                     if (cell.tree() != Tree::Alive && cell.bush() != Bush::Alive) continue;
-                    if (fire) {
-                        burn_cell(x, y);
-                    } else {  // broken, not burned: same regrow time, no smoke
-                        Cell broken = cell;
-                        broken.set_tree(cell.tree() == Tree::Alive ? Tree::Destroyed : cell.tree());
-                        broken.set_bush(cell.bush() == Bush::Alive ? Bush::Burned : cell.bush());
-                        broken.set_vision_fog(SenseBlock::None);
-                        broken.set_skill_fog(SenseBlock::None);
-                        remember(cell_timers, x, y, cell.raw(), now_ms + elements::kTreeRegrowMs, CellTimerKind::Regrow);
-                        set_cell(x, y, broken);
-                    }
+                    if (fire) burn_cell(x, y);
+                    else break_cell(x, y);
                 }
         }
     if (ground && e.kind != FxKind::Field) {  // a small burning patch where it landed
