@@ -201,7 +201,7 @@ void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
 
 void GameView::uprights_until(NetClient& net, float scale) {  // what stands on the map: far ones first, the units between them
     const SpriteSheet* tree = sprites_.get("tree");
-    const auto blades_to_batch = [&](Rgba light) {  // the blades' buffer (grass, [U-638] a swamp tree) joins the wall blocks' batch, in the light over it
+    const auto blades_to_batch = [&](Rgba light) {  // the blades' buffer (grass) joins the wall blocks' batch, in the light over it
         for (const int k : grass_i_) {
             SDL_Vertex v = grass_v_[std::size_t(k)];
             v.color.r *= float(light.r) / 255.f, v.color.g *= float(light.g) / 255.f, v.color.b *= float(light.b) / 255.f;
@@ -252,14 +252,7 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
                 draw_mesh(lump_, u.x, u.y, -float(s.dy), float(s.dx), light);  // (the block's length along the segment)
                 break;
             }
-            case UpKind::SwampTree:  // [U-638] the swamp's gnarled tree (its blades join the batch, like the grass)
-                if (!cam3d_.project(u.x + 16, u.y + 16, 400).ok) break;  // (a tree reaching behind the eye: not drawn, like the grass)
-                swamp_tree(cx, cy, p.s, [&](float dx, float dy, float h) {
-                    const WorldPt q = cam3d_.project(u.x + 16 + dx, u.y + 16 + dy, h);
-                    return SDL_FPoint{q.x, q.y};
-                });
-                blades_to_batch(light);
-                break;
+            case UpKind::SwampTree: draw_swamp_tree(cx, cy, light); break;  // [U-638][U-663] the swamp's gnarled tree, a model like the others
             case UpKind::Volcano: {  // [U-638] the mountain: drawn at once, so the models before it go first
                 const auto& vs = map_places(PlaceKind::Volcano);
                 if (std::size_t(u.i) < vs.size()) flush_meshes(), draw_volcano(vs[std::size_t(u.i)], light);

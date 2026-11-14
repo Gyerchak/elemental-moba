@@ -393,10 +393,10 @@ def swamp_tree(k, i):
     dark leaf clumps, grey-green moss hanging from them; about 6.5 m high (the game scales it per tree)"""
     import random
     rnd = random.Random(31 + i * 17)
-    bark = k.mat("bark", (0.045, 0.032, 0.022), rough=0.85, vary=0.35, grain=14)
-    root_m = k.mat("roots", (0.05, 0.036, 0.025), rough=0.9, vary=0.3, grain=10, top=0.7, top_rgb=(0.06, 0.08, 0.03))
-    leaf = k.mat("leaf", (0.035, 0.06, 0.02), vary=0.35, grain=5, top=0.45, top_rgb=(0.085, 0.12, 0.035))
-    moss = k.mat("moss", (0.2, 0.24, 0.12), vary=0.3, grain=25)
+    bark = k.mat("bark", (0.075, 0.052, 0.032), rough=0.85, vary=0.35, grain=14)  # (the colours of the old drawn tree)
+    root_m = k.mat("roots", (0.065, 0.046, 0.03), rough=0.9, vary=0.3, grain=10, top=0.7, top_rgb=(0.07, 0.09, 0.035))
+    leaf = k.mat("leaf", (0.045, 0.07, 0.022), vary=0.4, grain=5, top=0.45, top_rgb=(0.1, 0.14, 0.042))
+    moss = k.mat("moss", (0.25, 0.3, 0.16), vary=0.35, grain=25)
     for j in range(5):  # roots: out of the trunk, arched, into the mud
         a = j / 5 * 2 * math.pi + rnd.uniform(-0.3, 0.3)
         L = rnd.uniform(1.0, 1.6)
@@ -405,8 +405,9 @@ def swamp_tree(k, i):
                [0.24, 0.17, 0.11, 0.06], root_m, v=7)
     lean = rnd.uniform(-0.7, 0.7)
     side = rnd.uniform(-0.4, 0.4)
-    trunk = [(0, 0, 0), (lean * 0.15, side * 0.1, 1.1), (lean * 0.45 + 0.2, side * 0.3, 2.2), (lean * 0.75 - 0.3, side * 0.5, 3.3),
-             (lean * 0.9, side * 0.7, 4.3), (lean, side, 5.2)]
+    bend = [rnd.uniform(-0.35, 0.35) for _ in range(6)]
+    trunk = [(0, 0, 0), (lean * 0.15 + bend[0], side * 0.1 - bend[1] * 0.5, 1.1), (lean * 0.45 + 0.25 + bend[2], side * 0.3 + bend[3] * 0.5, 2.2),
+             (lean * 0.75 - 0.35 + bend[4], side * 0.5 - bend[5] * 0.5, 3.3), (lean * 0.9 + bend[1], side * 0.7, 4.3), (lean, side, 5.2)]
     k.tube("trunk", trunk, [0.55, 0.42, 0.36, 0.31, 0.26, 0.2], bark, v=10)
     for j in range(3):  # knots
         p = trunk[1 + j]
@@ -426,14 +427,14 @@ def swamp_tree(k, i):
     top = trunk[-1]
     k.clump("crown", 350 + i, 1.1, (top[0], top[1], top[2] + 0.45), leaf, rough=0.45, squash=0.7)
     for j, e in enumerate(ends):  # moss hanging from the limbs
-        for q in range(3):
-            f = 0.45 + 0.2 * q
+        for q in range(5):
+            f = 0.3 + 0.16 * q
             sx = trunk[3][0] + (e[0] - trunk[3][0]) * f
             sy = trunk[3][1] + (e[1] - trunk[3][1]) * f
             sz = trunk[3][2] + (e[2] - trunk[3][2]) * f - 0.1
-            L = rnd.uniform(1.0, 2.4)
+            L = rnd.uniform(1.2, 2.8)
             k.tube(f"moss{j}_{q}", [(sx, sy, sz), (sx + 0.08, sy, sz - L * 0.4), (sx - 0.05, sy + 0.05, sz - L * 0.75), (sx + 0.03, sy, sz - L)],
-                   [0.07, 0.06, 0.04, 0.015], moss, v=5)
+                   [0.1, 0.08, 0.05, 0.015], moss, v=5)
 
 
 def portal(k):

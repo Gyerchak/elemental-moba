@@ -86,8 +86,8 @@ private:
     // px = pixels per world unit there. The blades go into grass_v_ / grass_i_; flush_grass() draws them in one call.
     void grass_tuft(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at);
     void flush_grass();
-    // [U-638] a gnarled swamp tree over its 2 × 2 cells (x, y = the top-left one); at() from the middle of the four (into the grass batch)
-    void swamp_tree(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at);
+    // [U-638][U-663] a gnarled swamp tree over its 2 × 2 cells (x, y = the top-left one): a model (swamp_tree_0 … 2) through draw_model
+    void draw_swamp_tree(int x, int y, Rgba tint = {255, 255, 255, 255});
     [[nodiscard]] bool swamp_tree_at(const NetClient& net, int x, int y) const;  // the top-left cell of a swamp's tree
     std::vector<SDL_Vertex> grass_v_;
     std::vector<int> grass_i_;

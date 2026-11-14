@@ -299,8 +299,7 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const float sx = view_.sx(wx), gy = view_.sy(wy);
             if (trees && c.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y)) {  // [U-638] a gnarled swamp tree over its 2 × 2 cells
-                if (swamp_tree_at(net, x, y))
-                    swamp_tree(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + 16 + dx), view_.sy_h(wy + 16 + dy, h)}; });
+                if (swamp_tree_at(net, x, y)) draw_swamp_tree(x, y);
             } else if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
                 if (tree) {  // [U-258] Blender model; size varies a little per cell ([U-663] and its turn)
                     const float sz = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
@@ -402,66 +401,14 @@ bool GameView::swamp_tree_at(const NetClient& net, int x, int y) const {
            (y == 0 || net.seen.at(x, y - 1).tree() != Tree::Alive);
 }
 
-// [U-638] a gnarled swamp tree: spreading roots, a crooked leaning trunk, a few bent limbs with dark leaf clumps, grey-green
-// moss hanging down. Trunk and limbs are bands as wide on the screen from every side (like the reeds' blades), the clumps are
-// round on the screen, so the same tree stands under the turning camera. About 1.7 × a (×3) champion's height.
-void GameView::swamp_tree(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at) {
-    std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
-    const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
-    const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
-    const float t = float(SDL_GetTicks() % 100'000) / 1000.f, sway = std::sin(t * 0.9f + float(x) * 0.3f) * 3.f;
-    struct P3 { float x, y, h; };
-    auto band = [&](P3 a, P3 b, float wa, float wb, Rgba ca, Rgba cb) {  // a limb from a to b, wa / wb wide (world units)
-        const SDL_FPoint p = at(a.x, a.y, a.h), q = at(b.x, b.y, b.h);
-        const float dx = q.x - p.x, dy = q.y - p.y, l = std::max(0.01f, std::hypot(dx, dy)), nx = -dy / l, ny = dx / l;
-        const float sa = wa * px / 2, sb = wb * px / 2;
-        const int k = int(grass_v_.size());
-        grass_v_.push_back({{p.x + nx * sa, p.y + ny * sa}, col(ca), {}});
-        grass_v_.push_back({{p.x - nx * sa, p.y - ny * sa}, col(ca), {}});
-        grass_v_.push_back({{q.x - nx * sb, q.y - ny * sb}, col(cb), {}});
-        grass_v_.push_back({{q.x + nx * sb, q.y + ny * sb}, col(cb), {}});
-        grass_i_.insert(grass_i_.end(), {k, k + 1, k + 2, k, k + 2, k + 3});
-    };
-    auto clump = [&](P3 c, float r, Rgba in, Rgba out) {  // round on the screen, ragged; a lit part up-left (the light of the rocks)
-        const SDL_FPoint m0 = at(c.x, c.y, c.h);
-        for (int layer = 0; layer < 2; ++layer) {
-            const float rr = r * px * (layer ? 0.55f : 1.f);
-            const SDL_FPoint m{m0.x - (layer ? rr * 0.45f : 0.f), m0.y - (layer ? rr * 0.45f : 0.f)};
-            const int k = int(grass_v_.size());
-            grass_v_.push_back({m, col(layer ? mixc(in, {190, 200, 120, 255}, 25) : in), {}});
-            for (int i = 0; i < 10; ++i) {
-                const float a = float(i) / 10 * 6.2831853f, wob = 0.7f + 0.45f * rnd();
-                grass_v_.push_back({{m.x + std::cos(a) * rr * wob, m.y + std::sin(a) * rr * wob * 0.8f}, col(layer ? in : out), {}});
-                grass_i_.insert(grass_i_.end(), {k, k + 1 + i, k + 1 + (i + 1) % 10});
-            }
-        }
-    };
-    const float s = 1.25f + 0.25f * rnd();  // its size (for the ×3 champions)
-    const Rgba bark{58, 46, 36, 255}, bark_hi{92, 76, 56, 255}, leaf_dark{48, 66, 38, 245}, leaf{88, 106, 58, 245}, moss{150, 162, 118, 210};
-    for (int i = 0; i < 4; ++i) {  // roots: arched into the mud
-        const float a = float(i) / 4 * 6.2831853f + rnd(), l = (34.f + rnd() * 20.f) * s;
-        band({0, 0, 26 * s}, {std::cos(a) * l, std::sin(a) * l * 0.6f, 0}, 16 * s, 5 * s, bark, bark);
+// [U-638][U-663] a gnarled swamp tree (roots, a crooked trunk, bent limbs with dark leaf clumps, hanging moss): one of the modelled
+// trees (tools/art/world_models.py swamp_tree_0 … 2), its look, turn and size (about 1.7 × a ×3 champion) from its cell, in every camera
+void GameView::draw_swamp_tree(int x, int y, Rgba tint) {
+    const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
+    if (const SpriteSheet* s = sprites_.get(std::format("swamp_tree_{}", h % 3))) {
+        const auto [fx, fy] = cell_turn(x, y);
+        draw_model(*s, "idle", 0, false, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), 0, fx, fy, 1.25f + 0.25f * float(h >> 8 & 0xFF) / 255.f, tint);
     }
-    const float lean = (rnd() - 0.5f) * 50.f * s;
-    const P3 trunk[4] = {{0, 0, 0}, {lean * 0.3f, 0, 70 * s}, {lean * 0.8f - 10 * s, 0, 140 * s}, {lean + sway, 0, 200 * s}};
-    constexpr float kW[4] = {40, 30, 24, 18};
-    for (int i = 0; i < 3; ++i) band(trunk[i], trunk[i + 1], kW[i] * s, kW[i + 1] * s, i == 0 ? bark : bark_hi, bark_hi);
-    std::array<P3, 3> ends{};
-    for (int i = 0; i < 3; ++i) {  // bent limbs, each with a crook halfway
-        const P3 from = trunk[i == 0 ? 2 : 3];
-        const float a = float(i) / 3 * 6.2831853f + rnd() * 0.8f, out = (70.f + rnd() * 50.f) * s;
-        const P3 knee{from.x + std::cos(a) * out * 0.5f, from.y + std::sin(a) * out * 0.3f, from.h + (10.f + rnd() * 30.f) * s};
-        ends[std::size_t(i)] = {from.x + std::cos(a + 0.5f) * out + sway, from.y + std::sin(a + 0.5f) * out * 0.5f, knee.h + (20.f + rnd() * 30.f) * s};
-        band(from, knee, 13 * s, 9 * s, bark_hi, bark_hi);
-        band(knee, ends[std::size_t(i)], 9 * s, 4 * s, bark_hi, bark);
-    }
-    for (const P3& e : ends) clump(e, (28.f + rnd() * 14.f) * s, leaf, leaf_dark);
-    clump({trunk[3].x, trunk[3].y, trunk[3].h + 20 * s}, 38 * s, leaf, leaf_dark);
-    for (const P3& e : ends)  // moss hanging from the limbs, swaying a little
-        for (int k = 0; k < 2; ++k) {
-            const P3 top{e.x * (0.55f + 0.2f * float(k)), e.y * (0.55f + 0.2f * float(k)), e.h - 12 * s};
-            band(top, {top.x + sway * 1.5f, top.y, top.h - (50.f + rnd() * 60.f) * s}, 4 * s, 1.5f * s, moss, with_alpha(moss, 60));
-        }
 }
 
 // ---------------------------------------------------------------- [U-290] fog fade
