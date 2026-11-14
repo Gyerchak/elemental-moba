@@ -444,7 +444,7 @@ def portal(k):
     rnd = random.Random(9)
     stone = k.mat("menhir", (0.13, 0.135, 0.12), vary=0.3, grain=4, top=0.75, top_rgb=(0.06, 0.1, 0.04))
     flags = k.mat("flags", (0.16, 0.16, 0.15), vary=0.3, grain=6)
-    rune = k.mat("spirit_rune", (0.55, 0.85, 1.0), emit=3.0, vary=0.05)
+    rune = k.mat("spirit_rune", (0.3, 0.62, 1.0), emit=2.2, vary=0.05)
     for i in range(8):
         a = i / 8 * 2 * math.pi
         h = rnd.uniform(1.7, 2.4)
@@ -452,7 +452,7 @@ def portal(k):
         ob.location = (math.cos(a) * 3.3, math.sin(a) * 3.3, -0.05)
         ob.rotation_euler = (rnd.uniform(-0.08, 0.08), rnd.uniform(-0.08, 0.08), a)
         ob.scale = (1.0, 0.7, 1.0)
-        k.box(f"rune{i}", (0.16, 0.05, 0.5), (math.cos(a) * 2.93, math.sin(a) * 2.93, h * 0.4), rune, bevel=0.01, rot=(0, 0, a + math.pi / 2))
+        k.box(f"rune{i}", (0.2, 0.08, 0.6), (math.cos(a) * 2.86, math.sin(a) * 2.86, h * 0.35), rune, bevel=0.015, rot=(0, 0, a + math.pi / 2))
         for j in range(2):  # the flagstones of the ring between this stone and the next
             b = a + (j + 1) / 3 * 2 * math.pi / 8
             if rnd.random() < 0.8:
@@ -491,7 +491,7 @@ def rune(k, i):
             crystal(f"c{j}", 0.13, 0.4 + 0.05 * j, x=math.cos(a) * 0.17, y=math.sin(a) * 0.17)
     elif i == 3:
         k.ball("core", 0.2, (0, 0, 0.42), k.mat("clear", lin, rough=0.05, emit=0.8, alpha=0.4), sub=1, scale=(0.62, 0.62, 1.5))
-        k.tube("wisp", [(0.25 * math.cos(t * 1.4), 0.25 * math.sin(t * 1.4), 0.1 + t * 0.12) for t in range(7)], [0.03, 0.04, 0.04, 0.035, 0.03, 0.02, 0.01], dim, v=6)
+        k.tube("wisp", [(0.26 * math.cos(t * 0.45), 0.26 * math.sin(t * 0.45), 0.08 + t * 0.035) for t in range(22)], [0.035 * (1 - t / 24) + 0.006 for t in range(22)], dim, v=6)
     elif i == 4:
         crystal("core", 0.18, 0.42)
         for j in range(4):
@@ -550,7 +550,7 @@ def courier(k):
     import bpy
     fur = k.mat("fur", (0.42, 0.24, 0.09), rough=0.8, vary=0.25, grain=20)
     belly = k.mat("belly", (0.75, 0.62, 0.42), rough=0.8, vary=0.15, grain=20)
-    wing_m = k.mat("wing", (0.55, 0.42, 0.25), rough=0.6, vary=0.2, grain=12)
+    wing_m = k.mat("wing", (0.32, 0.2, 0.1), rough=0.6, vary=0.3, grain=12)
     tip = k.mat("wing_tip", (0.12, 0.06, 0.03), vary=0.2)
     eye = k.mat("eye", (0.01, 0.01, 0.012), rough=0.15)
     leather = k.mat("satchel", (0.18, 0.06, 0.02), rough=0.55, vary=0.25, grain=18)
@@ -590,8 +590,8 @@ def courier(k):
         w = k._obj(f"wing{s}", me, wing_m)
         w.modifiers.new("thick", "SOLIDIFY").thickness = 0.015
         w.parent = pv
-        t = k.ball(f"wing_tip{s}", 0.05, (s * 0.72, 0, 0), tip, sub=1, scale=(1.4, 1.0, 0.3))
-        t.parent = pv
+        bone = k.tube(f"wing_bone{s}", [(0, -0.11, 0.01), (s * 0.35, -0.19, 0.05), (s * 0.72, -0.08, 0.03)], [0.025, 0.018, 0.008], tip, v=6)
+        bone.parent = pv
         wings.append((pv, s))
 
     def posed(anim, f, n):

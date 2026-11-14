@@ -1096,6 +1096,19 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
     fx_draw_ = cur.fx;
     comp_draw_ = cur.companions;
+    if (const char* at = SDL_getenv("EM_PICKUP_SHOWCASE"))  // [U-663] (a test: x,y in cells — every rune, a dropped item, a neutral item, my courier, every companion)
+        if (int cx = 0, cy = 0; std::sscanf(at, "%d,%d", &cx, &cy) == 2) {
+            const std::int32_t x = cx * kCellUnits, y = cy * kCellUnits;
+            if (std::ranges::none_of(net.cur.pickups, [](const net::NetPickup& p) { return p.id >= 990'000; })) {
+                for (int k = 0; k < int(RuneKind::Count); ++k)
+                    net.cur.pickups.push_back({990'000u + std::uint32_t(k), x + (k % 5 - 2) * 110, y - 260 + (k / 5) * 110, std::int16_t(k), 2, 0});
+                net.cur.pickups.push_back({990'100, x - 220, y + 10, 0, 0, 1});
+                net.cur.pickups.push_back({990'101, x - 60, y + 10, 0, 1, 0});
+                net.cur.pickups.push_back({net.my_unit, x + 160, y + 10, -1, 3, 16});
+            }
+            for (int k = 0; k < int(CompanionKind::Count); ++k)
+                comp_draw_.push_back({990'200u + std::uint32_t(k), x + (k - 4) * 190, y + 330, std::uint8_t(k), 0, {}});
+        }
     if (fa && fb) {
         for (auto& f : fx_draw_) {  // [U-597] place, size, turn and life of each effect glide every frame (its shape grew in 64 Hz steps)
             const auto ia = fa->fx.find(f.id), ib = fb->fx.find(f.id);

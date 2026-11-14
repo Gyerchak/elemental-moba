@@ -78,7 +78,9 @@ private:
     // [U-637] the height and colours of a wall: a cell raised by a skill, or a wall segment of `level` (one look for every camera)
     struct WallLook { float h; gfx::Rgba side, top; };
     [[nodiscard]] static WallLook wall_look(Wall w, int level, bool segment);
-    void draw_pickups(NetClient& net, double now_s);  // [U-657] items / runes on the ground, couriers
+    void draw_pickups(NetClient& net, double now_s);  // [U-657] items / runes on the ground, couriers: their ground parts ([U-663] and, in the classic view, draw_pickup)
+    void draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba light);  // [U-663] pickup i standing: its model (draw_model), icon, name
+    std::unordered_map<std::uint32_t, std::pair<std::pair<float, float>, std::pair<float, float>>> courier_face_;  // [U-663] a courier's last place, the way it flew
     [[nodiscard]] const net::NetPickup* pickup_at(const NetClient& net, float wx, float wy) const;  // [U-657] an item / rune near the point
     [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building ([U-657] or a secret shop) under the cursor?
     void draw_terrain_row(NetClient& net, int y);
@@ -437,7 +439,7 @@ private:
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
     // what stands on the map in the turning camera, far ones first; i = the decor index / the shop (draw_shop) / the wall segment / the cell / the volcano's index in map_places
-    enum class UpKind : std::uint8_t { Tree, Bush, Decor, Shop, Rock, Berg, WallCell, Segment, SwampTree, Volcano };  // ([U-637] rocks, icebergs, walls; [U-638] swamp trees, volcanoes)
+    enum class UpKind : std::uint8_t { Tree, Bush, Decor, Shop, Rock, Berg, WallCell, Segment, SwampTree, Volcano, Pickup, Companion, Portal };  // ([U-637] rocks, icebergs, walls; [U-638] swamp trees, volcanoes; [U-663] runes / items / couriers, companions, the spirit portals)
     struct Upright { float s; UpKind kind; float x, y; float size; int i; };
     std::vector<Upright> uprights_;
     std::size_t upright_next_ = 0;
@@ -462,7 +464,11 @@ private:
     std::vector<std::pair<float, float>> draw_path_;
     double steer_sent_ = 0;
     void update_controls(NetClient& net, double now_s);
-    void draw_companions(NetClient& net, double now_s);  // [U-399] when an effect was first seen (rise animations)
+    void draw_companions(double now_s);  // [U-399] when an effect was first seen (rise animations)
+    void draw_companion(std::size_t i, double now_s, Rgba light);  // [U-663] comp_draw_[i] standing: its model (draw_model), its name
+    void draw_portal(int i, Rgba light = {255, 255, 255, 255});    // [U-350][U-663] spirit portal i (0 / 1): its stone ring (a model) and its light column
+    [[nodiscard]] std::pair<float, float> portal_at(int i) const;
+    void light_column(float x, float y, float half, Rgba outer, Rgba core);  // [U-663] a standing column of light (portals), in every camera
     // [U-259] my events → sounds
     int snd_level_ = 0, snd_items_ = -1, snd_gold_ = 0, snd_notice_ = -1;
     bool snd_recall_ = false, snd_welcome_ = false, snd_end_ = false;
