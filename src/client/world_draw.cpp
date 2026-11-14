@@ -634,8 +634,10 @@ void GameView::draw_ghosts(NetClient& net) {
 // [U-258] which model sprite a unit uses
 // [U-548][U-647] a champion standing on the lobby's stage, big and animated: its best front picture (its skin's model → models_lobby →
 // models_hd → models) at `px_per_m` screen pixels per metre, never wider than `max_w`; the texture is made for `tex_px_per_m` (the
-// stage's size: crisp, one texture for every place on the stage). [U-636] Loaded in the background: its icon until then (a worse
-// picture when the best one takes long). `anim` (cast / attack) plays once from `anim_at`, then idle. Returns the picture's box.
+// stage's size: crisp, one texture for every place on the stage). [U-636] Loaded in the background (a worse picture when the best one
+// takes long); [U-665] until then the model this place showed before stays, or nothing: never the icon (it flashed up between two
+// models); the icon only for a champion without any model. `anim` (cast / attack) plays once from `anim_at`, then idle. Returns the
+// picture's box.
 SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                      std::uint8_t shade, std::string_view anim, double anim_at) {
     if (champ < 0) return {};
@@ -644,10 +646,21 @@ SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x
     if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
     for (const char* d : {"models_lobby/", "models_hd/", "models/"}) dirs.push_back(d + id);
     const SpriteSheet* sheet = nullptr;
+    bool coming = false;  // a model of it is on the way
+    std::string& shown = lobby_shown_[{std::lround(x), std::lround(feet_y)}];
     for (const std::string& d : dirs) {
         double waited = -1;
-        if ((sheet = sprites_.preview(d, tex_px_per_m, now_s, waited))) break;
+        if ((sheet = sprites_.preview(d, tex_px_per_m, now_s, waited))) {
+            shown = d;
+            break;
+        }
+        coming = coming || waited >= 0;
         if (waited >= 0 && waited < 0.4) break;  // on the way: a moment for it before a worse one is taken
+    }
+    if (!sheet && coming) {  // the one shown here before, standing still in idle until the new one is ready
+        double waited = -1;
+        if (shown.empty() || !(sheet = sprites_.preview(shown, tex_px_per_m, now_s, waited))) return {};
+        anim = {};
     }
     if (!sheet) {
         const float s = std::min(max_w * 0.5f, px_per_m);

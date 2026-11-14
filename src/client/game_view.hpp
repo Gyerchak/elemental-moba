@@ -55,6 +55,7 @@ public:
     // [U-548][U-647] a champion on the lobby's stage (big, animated, loaded in the background); returns its box on the screen
     SDL_FRect draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                std::uint8_t shade, std::string_view anim = {}, double anim_at = 0);
+    std::map<std::pair<long, long>, std::string> lobby_shown_;  // [U-665] the model each place of the stage showed last (its folder)
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
     // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
     float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally);

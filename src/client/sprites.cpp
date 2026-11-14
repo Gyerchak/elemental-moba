@@ -175,34 +175,89 @@ void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
 // laid out like a one-direction sheet (the drawing code reads it as it is)
 std::pair<std::unique_ptr<SpriteSheet>, SDL_Surface*> cut_front(const std::string& txt, const std::string& png, int px_per_m) {
     std::unique_ptr<SpriteSheet> s = parse_sheet(txt);
-    SDL_Surface* full = s->anims.empty() ? nullptr : SDL_LoadPNG(png.c_str());
-    if (!full) return {nullptr, nullptr};
-    SDL_SetSurfaceBlendMode(full, SDL_BLENDMODE_NONE);  // (copied as it is, see-through parts too)
     std::vector<std::pair<std::string, SpriteSheet::Anim>> keep;
     for (const char* name : {"idle", "cast", "attack"})
         if (const SpriteSheet::Anim* a = s->find(name)) keep.push_back({name, *a});
+    if (keep.empty()) return {nullptr, nullptr};
     int frames = 0;
     for (const auto& k : keep) frames += k.second.n;
-    const int fp = std::max(1, s->px), out = std::clamp(int(std::ceil(float(px_per_m) * s->ortho_m)), 16, fp);  // (never bigger than drawn)
-    const int wrap = std::clamp(8192 / out, 1, std::max(1, frames)), rows = (frames + wrap - 1) / wrap;
-    SDL_Surface* pic = SDL_CreateSurface(wrap * out, rows * out, SDL_PIXELFORMAT_RGBA32);
+    const int fp = std::max(1, s->px), row = s->dirs > 2 ? 2 : 0;  // the front
+    // [U-665] a sheet of trimmed tiles on pages [U-639] (Aatrox): each frame put together from its tile; the frame is cut to the square
+    // round every tile shown (its 9.8 m frame held a small model). It cut grid cells of the first page instead: wild pieces of other frames.
+    const bool paged = !s->pages.empty();
+    const std::size_t view = std::size_t(s->view(row, 0)), views = std::size_t(std::max(1, s->views()));
+    const auto tile_of = [&](const SpriteSheet::Anim& a, int fr) -> const SpriteSheet::Tile* {
+        const std::size_t i = std::size_t(std::max(0, a.col + fr)) * views + view;
+        return i < s->tiles.size() && s->tiles[i].w > 0 ? &s->tiles[i] : nullptr;
+    };
+    float x0 = 0, y0 = 0, side = float(fp);
+    if (paged && std::ranges::none_of(keep, [](const auto& k) { return k.second.ortho > 0; })) {  // (an animation with its own frame: the whole frame)
+        float bx0 = float(fp), by0 = float(fp), bx1 = 0, by1 = 0;
+        for (const auto& [name, a] : keep)
+            for (int fr = 0; fr < a.n; ++fr)
+                if (const SpriteSheet::Tile* t = tile_of(a, fr))
+                    bx0 = std::min(bx0, t->fx), by0 = std::min(by0, t->fy), bx1 = std::max(bx1, t->fx + t->fw), by1 = std::max(by1, t->fy + t->fh);
+        if (bx1 > bx0 && by1 > by0)
+            side = std::ceil(std::max(bx1 - bx0, by1 - by0)) + 2, x0 = std::floor((bx0 + bx1 - side) / 2), y0 = std::floor((by0 + by1 - side) / 2);
+    }
     auto v = std::make_unique<SpriteSheet>();
-    v->px = fp, v->dirs = 1, v->ortho_m = s->ortho_m, v->ax = s->ax, v->ay = s->ay, v->wrap = wrap, v->tex_scale = float(out) / float(fp);
-    const int row = s->dirs > 2 ? 2 : 0;  // the front
+    v->px = int(side), v->dirs = 1, v->ortho_m = s->ortho_m * side / float(fp), v->ax = (s->ax * float(fp) - x0) / side, v->ay = (s->ay * float(fp) - y0) / side;
+    const int out = std::clamp(int(std::ceil(float(px_per_m) * v->ortho_m)), 16, v->px);  // (never bigger than drawn)
+    const int wrap = std::clamp(8192 / out, 1, std::max(1, frames)), rows = (frames + wrap - 1) / wrap;
+    v->wrap = wrap, v->tex_scale = float(out) / side;
+    SDL_Surface* pic = SDL_CreateSurface(wrap * out, rows * out, SDL_PIXELFORMAT_RGBA32);
+    if (!pic) return {nullptr, nullptr};
     int at = 0;
     for (auto& [name, a] : keep) {
         SpriteSheet::Anim na = a;
-        na.col = at;
-        for (int fr = 0; fr < a.n && pic; ++fr, ++at) {
-            const SDL_Point c = s->cell(a.col + fr, row, 0);
-            const SDL_Rect src{c.x * fp, c.y * fp, fp, fp}, dst{(at % wrap) * out, (at / wrap) * out, out, out};
+        na.col = at, at += a.n;
+        v->anims[name] = na;
+    }
+    const auto cell_of = [&](int k) { return SDL_Point{(k % wrap) * out, (k / wrap) * out}; };
+    if (paged) {  // page by page (each is decoded once, only when a frame shown here lies on it)
+        const float k = float(out) / side;
+        for (std::size_t pg = 0; pg < s->pages.size(); ++pg) {
+            const auto on_page = [&](const auto& k) {
+                for (int fr = 0; fr < k.second.n; ++fr)
+                    if (const SpriteSheet::Tile* t = tile_of(k.second, fr); t && t->page == pg) return true;
+                return false;
+            };
+            if (std::ranges::none_of(keep, on_page)) continue;
+            SDL_Surface* page = SDL_LoadPNG((folder_of(txt) + "/" + s->pages[pg].file).c_str());
+            if (!page) continue;
+            SDL_SetSurfaceBlendMode(page, SDL_BLENDMODE_NONE);
+            int n = 0;
+            for (const auto& [name, a] : keep)
+                for (int fr = 0; fr < a.n; ++fr, ++n) {
+                    const SpriteSheet::Tile* t = tile_of(a, fr);
+                    if (!t || t->page != pg) continue;
+                    const SDL_Point c = cell_of(n);
+                    const SDL_Rect src{int(t->x), int(t->y), int(t->w), int(t->h)};
+                    SDL_Rect dst{c.x + int(std::lround((t->fx - x0) * k)), c.y + int(std::lround((t->fy - y0) * k)), std::max(1, int(std::lround(t->fw * k))), std::max(1, int(std::lround(t->fh * k)))};
+                    SDL_Rect clip{c.x, c.y, out, out};  // (never into the neighbour frame)
+                    SDL_SetSurfaceClipRect(pic, &clip);
+                    SDL_BlitSurfaceScaled(page, &src, pic, &dst, SDL_SCALEMODE_LINEAR);
+                }
+            SDL_DestroySurface(page);
+        }
+        SDL_SetSurfaceClipRect(pic, nullptr);
+        return {std::move(v), pic};
+    }
+    SDL_Surface* full = SDL_LoadPNG(png.c_str());
+    if (!full) {
+        SDL_DestroySurface(pic);
+        return {nullptr, nullptr};
+    }
+    SDL_SetSurfaceBlendMode(full, SDL_BLENDMODE_NONE);  // (copied as it is, see-through parts too)
+    int n = 0;
+    for (const auto& [name, a] : keep)
+        for (int fr = 0; fr < a.n; ++fr, ++n) {
+            const SDL_Point c = s->cell(a.col + fr, row, 0), d = cell_of(n);
+            const SDL_Rect src{c.x * fp, c.y * fp, fp, fp}, dst{d.x, d.y, out, out};
             if (out == fp) SDL_BlitSurface(full, &src, pic, &dst);
             else SDL_BlitSurfaceScaled(full, &src, pic, &dst, SDL_SCALEMODE_LINEAR);
         }
-        v->anims[name] = na;
-    }
     SDL_DestroySurface(full);
-    if (!pic) v.reset();
     return {std::move(v), pic};
 }
 }  // namespace
