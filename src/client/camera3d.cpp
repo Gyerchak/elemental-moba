@@ -1,9 +1,10 @@
 // [U-552] The camera that can turn: a map that turns, behind the champion (like Smite), first person.
 // What lies on the ground (the map, skills' shapes, fog) is drawn by the usual code into a texture around the camera and laid on the ground in perspective;
-// units, trees and buildings stand on it as the same pictures, chosen by the side they are seen from. The game itself does not change.
+// units, trees, rocks and buildings stand on it as the same model pictures (draw_model: the side and the height they are seen from).
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <vector>
 
 #include "client/game_view.hpp"
@@ -18,7 +19,6 @@ using namespace gfx;
 
 namespace {
 constexpr int kRt = 2048;
-constexpr float kTreeModelPx = 110;  // [U-637] a tree taller than this on the screen is drawn as its 3D model, a smaller one as its picture
 constexpr float kPi = 3.14159265f;
 [[nodiscard]] float rnd_sky(std::uint32_t i, std::uint32_t k) {  // [U-645] 0…1, fixed per star
     std::uint32_t h = i * 2'654'435'761u ^ k * 40'503u;
@@ -37,11 +37,6 @@ GameView::WorldPt GameView::Cam3D::project(float x, float y, float h) const {
     if (depth < 12.f) return {};
     const float s = f / depth;
     return {cx + right * s, this->cy - up * s, s, std::clamp(sp + (eh - h) / depth * cp, 0.1f, 1.f), true};
-}
-
-int GameView::camera_sprite_dir(float fx, float fy) const {  // the picture of the side I see: facing as seen from the camera
-    const float cyw = std::cos(cam3d_.yaw), syw = std::sin(cam3d_.yaw);
-    return sprite_dir(-fx * syw + fy * cyw, -(fx * cyw + fy * syw), false);
 }
 
 bool GameView::camera_hides(const NetClient& net, const DrawUnit& d) const { return set_.camera_mode == 3 && d.u.id == net.my_unit; }
@@ -151,74 +146,34 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     cam_unit_scale_ = 1.f;
 }
 
-// [U-637] a 3D model in whichever camera is on: each corner placed, the faces turned away dropped, the rest drawn far → near
-// in one call, each face lit by the sheets' sun (from the classic view's left front, so a model and its sheet look alike)
-SDL_FRect GameView::draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, float k, Rgba tint, float fall) {
+// [U-637][U-663] a wall block (convex) in the turning camera: each corner placed, the faces turned away dropped (no face of a convex
+// body lies in front of another, so the order cannot matter), each face lit by the sheets' sun; gathered into the batch
+void GameView::draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, Rgba tint) {
     const float fl = std::hypot(fx, fy), cs = fl > 0 ? fy / fl : 1.f, sn = fl > 0 ? -fx / fl : 0.f;  // the model's +y turns to (fx, fy)
-    const float q = fall * fall * (3 - 2 * fall), lc = std::cos(-0.2443f * q), ls = std::sin(-0.2443f * q), drop = 0.02f * m.top * q;
-    const bool persp = cam3d_.on && !ground_pass_, flip = classic_view_.flip;
-    if (persp && std::hypot(cam3d_.ex - x, cam3d_.ey - y) < m.reach * k * 0.8f && cam3d_.eh < m.top * k)
-        return {};  // the eye inside it (first person against a building): only the insides of its floors would show
     mesh_pts_.resize(m.v.size());
     for (std::size_t i = 0; i < m.v.size(); ++i) {
         const Mesh3D::Vtx& a = m.v[i];
-        float my = a.y, mh = a.h;
-        if (q > 0) {  // destroyed: it leans back and sinks, like its sheet's death frames
-            const float y2 = my * lc + mh * ls;
-            mh = std::max((-my * ls + mh * lc) * (1 - 0.78f * q) - drop, 0.f), my = y2;
-        }
-        const float wx = x + (a.x * cs - my * sn) * k, wy = y + (a.x * sn + my * cs) * k, wh = mh * k;
-        if (persp) {
-            const WorldPt s = cam3d_.project(wx, wy, wh);
-            mesh_pts_[i] = {s.x, s.y, s.ok ? cam3d_.f / s.s : 0.f, wx, wy, wh, s.ok};
-        } else {
-            mesh_pts_[i] = {view_.sx(wx), view_.sy_h(wy, wh), -(view_.fx(wy) * view_.hz + wh * view_.gy), wx, wy, wh, true};
-        }
+        const float wx = x + a.x * cs - a.y * sn, wy = y + a.x * sn + a.y * cs;
+        const WorldPt s = cam3d_.project(wx, wy, a.h);
+        mesh_pts_[i] = {s.x, s.y, wx, wy, a.h, s.ok};
     }
-    const float sun_x = flip ? 0.602f : -0.602f, sun_y = flip ? -0.395f : 0.395f, sun_h = 0.694f;
-    const float sw = persp ? cam3d_.cx * 2 : view_.sw, sh = persp ? cam3d_.cy * 2 : view_.sh;
-    mesh_order_.clear();
-    for (std::size_t i = 0; i < m.t.size(); ++i) {
-        const Mesh3D::Tri& t = m.t[i];
+    const float sun_x = classic_view_.flip ? 0.602f : -0.602f, sun_y = classic_view_.flip ? -0.395f : 0.395f, sun_h = 0.694f;
+    for (const Mesh3D::Tri& t : m.t) {
         const MeshPt &A = mesh_pts_[std::size_t(t.a)], &B = mesh_pts_[std::size_t(t.b)], &C = mesh_pts_[std::size_t(t.c)];
         if (!A.ok || !B.ok || !C.ok) continue;
-        if ((A.x < 0 && B.x < 0 && C.x < 0) || (A.x > sw && B.x > sw && C.x > sw) || (A.y < 0 && B.y < 0 && C.y < 0) || (A.y > sh && B.y > sh && C.y > sh)) continue;
-        float nx = t.nx * cs - t.ny * sn, ny = t.nx * sn + t.ny * cs, nh = t.nh;  // its normal, turned with the model
-        if (q > 0) {  // (leaning: from the corners; outward = (C − A) × (B − A), a glb's turn)
-            const float ux = C.wx - A.wx, uy = C.wy - A.wy, uh = C.wh - A.wh, vx = B.wx - A.wx, vy = B.wy - A.wy, vh = B.wh - A.wh;
-            nx = uy * vh - uh * vy, ny = uh * vx - ux * vh, nh = ux * vy - uy * vx;
-            const float nl = std::sqrt(nx * nx + ny * ny + nh * nh);
-            if (nl <= 0) continue;
-            nx /= nl, ny /= nl, nh /= nl;
-        }
-        const float see = persp ? nx * (cam3d_.ex - A.wx) + ny * (cam3d_.ey - A.wy) + nh * (cam3d_.eh - A.wh) : ny * (flip ? -view_.hz : view_.hz) + nh * view_.gy;
-        if (see <= 0) continue;
-        const float sun = std::max(0.f, nx * sun_x + ny * sun_y + nh * sun_h);
-        mesh_order_.push_back({(A.far + B.far + C.far) / 3 - t.over, int(i), std::clamp(0.6f + 0.42f * sun + 0.06f * nh, 0.f, 1.f)});
+        const float nx = t.nx * cs - t.ny * sn, ny = t.nx * sn + t.ny * cs, nh = t.nh;  // its normal, turned with the model
+        if (nx * (cam3d_.ex - A.wx) + ny * (cam3d_.ey - A.wy) + nh * (cam3d_.eh - A.wh) <= 0) continue;
+        const float light = std::clamp(0.6f + 0.42f * std::max(0.f, nx * sun_x + ny * sun_y + nh * sun_h) + 0.06f * nh, 0.f, 1.f);
+        const SDL_FColor c{float(t.col.r) * float(tint.r) * light / 65025.f, float(t.col.g) * float(tint.g) * light / 65025.f,
+                           float(t.col.b) * float(tint.b) * light / 65025.f, float(t.col.a) * float(tint.a) / 65025.f};
+        for (const MeshPt* q : {&A, &B, &C}) mesh_batch_.push_back({{q->x, q->y}, c, {}});
     }
-    std::ranges::sort(mesh_order_, std::greater{}, &MeshTri::far);
-    if (mesh_batch_tex_ != m.tex) flush_meshes();
-    mesh_batch_tex_ = m.tex;
-    SDL_FRect box{1e9f, 1e9f, -1e9f, -1e9f};
-    for (const MeshTri& o : mesh_order_) {
-        const Mesh3D::Tri& t = m.t[std::size_t(o.i)];
-        const SDL_FColor c{float(t.col.r) * float(tint.r) * o.light / 65025.f, float(t.col.g) * float(tint.g) * o.light / 65025.f,
-                           float(t.col.b) * float(tint.b) * o.light / 65025.f, float(t.col.a) * float(tint.a) / 65025.f};
-        for (const int vi : {t.a, t.b, t.c}) {
-            const MeshPt& p = mesh_pts_[std::size_t(vi)];
-            box = {std::min(box.x, p.x), std::min(box.y, p.y), std::max(box.w, p.x), std::max(box.h, p.y)};
-            mesh_batch_.push_back({{p.x, p.y}, c, {m.v[std::size_t(vi)].u, m.v[std::size_t(vi)].v}});
-        }
-    }
-    if (!persp) flush_meshes();  // (the classic view draws its rows one by one)
-    if (mesh_order_.empty()) return {};
-    return {box.x, box.y, box.w - box.x, box.h - box.y};
 }
 
 void GameView::flush_meshes() {
     if (mesh_batch_.empty()) return;
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-    SDL_RenderGeometry(r_, mesh_batch_tex_, mesh_batch_.data(), int(mesh_batch_.size()), nullptr, 0);
+    SDL_RenderGeometry(r_, nullptr, mesh_batch_.data(), int(mesh_batch_.size()), nullptr, 0);
     mesh_batch_.clear();
 }
 
@@ -231,60 +186,19 @@ GameView::RockSize GameView::rock_size(int x, int y, bool berg) {
     return berg ? RockSize{h, (24 + float(h / 7 % 8)) * wide, (90 + float(h % 60)) * k} : RockSize{h, (23 + float(h / 7 % 7)) * wide, (46 + float(h % 30)) * k};
 }
 
-// the same lump in every camera (its shape from the cell, like the classic view's facets were)
+// [U-663] the rock / iceberg of a cell, in every camera: one of a few modelled lumps (tools/art/world_models.py: rock_0 … rock_3 with moss
+// on every 3rd, iceberg_0 … 2), turned and sized by the cell
 void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
     const RockSize r = rock_size(x, y, berg);
-    if (berg) build_lump(lump_, r.hash >> 4, r.radius, r.height, 0.12f, {172, 216, 240, 235}, {232, 247, 255, 240});
-    else build_lump(lump_, r.hash >> 4, r.radius, r.height, 0.f, {138, 131, 121, 255}, r.hash % 3 == 0 ? Rgba{92, 114, 66, 255} : Rgba{162, 155, 143, 255});  // (moss on every 3rd)
-    draw_mesh(lump_, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 1, 1, tint);
-}
-
-// [U-659][U-660] every building: the sheet in the classic view (direction 1, turned 3/4), the model in the turning cameras, a soft shadow
-// as wide as its picture; destroyed (fall > 0): the death frames / the model leaning and sinking
-SDL_FRect GameView::draw_building(const std::string& kind, int team, float x, float y, float k, Rgba tint, float fall) {
-    std::string id;
-    const SpriteSheet* sh = nation_sheet(kind, team, id);
-    const SpriteSheet::Anim* idle = sh ? sh->find("idle") : nullptr;
-    const WorldPt p = world_pt(x, y, 0);
-    if (!idle || !p.ok) return {};
-    flush_meshes();  // (what stands farther away, before this shadow)
-    if (set_.fx_shadows) real_ground(x, y, (idle->x1 - idle->x0) * sh->ortho_m * kUnitsPerMetre * k / 2, {0, 0, 0, 120}, false);
-    const float turn = building_turn();
-    const bool persp = cam3d_.on && !ground_pass_;
-    if (const Mesh3D* m = persp ? meshes_.get(id) : nullptr) {
-        const SDL_FRect box = draw_mesh(*m, x, y, turn, turn, k, tint, fall);
-        flush_meshes();
-        return box;
+    const std::string id = berg ? std::format("iceberg_{}", r.hash % 3) : std::format("rock_{}", r.hash % 3 == 0 ? 3u : r.hash / 3 % 3);
+    if (const SpriteSheet* s = sprites_.get(id)) {
+        const auto [fx, fy] = cell_turn(x, y);
+        draw_model(*s, "idle", 0, false, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, fx, fy, r.height / kUnitsPerMetre, tint);
     }
-    const SpriteSheet::Anim* death = fall > 0 ? sh->find("death") : nullptr;  // (the frame the fall has reached, held on the last)
-    Sprites::draw(r_, *sh, death ? "death" : "idle", death ? double(fall) * death->n / std::max(1, death->fps) : 0, persp ? camera_sprite_dir(turn, turn) : 1,
-                  p.x, p.y, p.s * k, tint, death != nullptr);
-    return Sprites::drawn;
-}
-
-const SpriteSheet* GameView::nation_sheet(const std::string& kind, int team, std::string& id) {
-    if (team == int(Team::FireNation) || team == int(Team::EarthNation))
-        if (const SpriteSheet* s = sprites_.get(id = kind + (team == int(Team::EarthNation) ? "_earth" : "_fire"))) return s;
-    return sprites_.get(id = kind);
-}
-
-bool GameView::building_hit(const SDL_FRect& box, float x, float y, float reach, float wx, float wy, float mx, float my) {
-    if (std::hypot(wx - x, wy - y) <= reach) return true;              // the ground hitbox
-    return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;  // and the picture as drawn (any camera, like a unit's [U-627])
-}
-
-// [U-617][U-659] the shop: its nation's building (art/raw/structure_front/shop_<nation>.png → tools/art/structure_models.py), as big as the
-// other buildings (the size rule); the name over it
-void GameView::draw_shop(int team, Rgba tint) {
-    const auto [sx, sy] = shop_point(Team(team));
-    SDL_FRect& box = shop_box_[std::size_t(team & 1)];
-    box = draw_building("shop", team, float(sx), float(sy), structure_scale(), tint);
-    if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr("SHOP"))) / 2), std::round(box.y - 14), tr("SHOP"), {255, 230, 140});
 }
 
 void GameView::uprights_until(NetClient& net, float scale) {  // what stands on the map: far ones first, the units between them
     const SpriteSheet* tree = sprites_.get("tree");
-    const Mesh3D* tree_mesh = meshes_.get("tree");  // [U-637] near trees are the model; far ones its picture (the same tree, fewer faces)
     for (; upright_next_ < uprights_.size() && uprights_[upright_next_].s < scale; ++upright_next_) {
         const Upright& u = uprights_[upright_next_];
         const WorldPt p = cam3d_.project(u.x, u.y, 0);
@@ -293,12 +207,12 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
         const Rgba light = cell_light(u.x, u.y);  // [U-637] the night / fog over it, as the classic view lays it
         switch (u.kind) {
             case UpKind::Shop: draw_shop(u.i, light); break;  // [U-617][U-659]
-            case UpKind::Tree: {  // the same shade per tree as the classic view
-                const Rgba shade = mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40);
-                if (tree_mesh && tree_mesh->top * u.size * p.s > kTreeModelPx) draw_mesh(*tree_mesh, u.x, u.y, 0, building_turn(), u.size, mulc(shade, light));
-                else if (tree) flush_meshes(), Sprites::draw(r_, *tree, "idle", 0, 0, p.x, p.y, p.s * u.size, mulc(shade, light), false);
+            case UpKind::Tree:  // the same tree, turn and shade per cell as the classic view
+                if (tree) {
+                    const auto [fx, fy] = cell_turn(cx, cy);
+                    draw_model(*tree, "idle", 0, false, u.x, u.y, 0, fx, fy, u.size, mulc(mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (cx * 13 + cy) % 40), light));
+                }
                 break;
-            }
             case UpKind::Bush: {  // [U-634] long grass, the same blades as in the classic view
                 bool behind = false;  // a blade behind the eye (first person): the tuft is not drawn
                 grass_tuft(cx, cy, p.s, [&](float dx, float dy, float h) {
@@ -306,8 +220,7 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
                     behind = behind || !q.ok;
                     return SDL_FPoint{q.x, q.y};
                 });
-                if (!behind && !grass_i_.empty()) {  // its blades join the models' batch (no picture), in the light over it
-                    if (mesh_batch_tex_) flush_meshes(), mesh_batch_tex_ = nullptr;
+                if (!behind && !grass_i_.empty()) {  // its blades join the wall blocks' batch, in the light over it
                     for (const int k : grass_i_) {
                         SDL_Vertex v = grass_v_[std::size_t(k)];
                         v.color.r *= float(light.r) / 255.f, v.color.g *= float(light.g) / 255.f, v.color.b *= float(light.b) / 255.f;
@@ -324,7 +237,7 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
             case UpKind::WallCell: {  // [U-637] a wall raised by a skill: the block of the classic view
                 const WallLook w = wall_look(net.seen.at(cx, cy).wall(), 0, false);
                 build_block(lump_, 16, 16, w.h, w.side, w.top);
-                draw_mesh(lump_, u.x, u.y, 0, 1, 1, light);
+                draw_mesh(lump_, u.x, u.y, 0, 1, light);
                 break;
             }
             case UpKind::Segment: {  // [U-443] a wall segment: a turned block, the classic view's height and colours
@@ -332,7 +245,7 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
                 const net::NetWallSeg& s = net.cur.segs[std::size_t(u.i)];
                 const WallLook w = wall_look(Wall(s.kind), s.level, true);
                 build_block(lump_, float(s.len) / 2, float(s.thick) / 2, w.h, w.side, w.top);
-                draw_mesh(lump_, u.x, u.y, -float(s.dy), float(s.dx), 1, light);  // (the block's length along the segment)
+                draw_mesh(lump_, u.x, u.y, -float(s.dy), float(s.dx), light);  // (the block's length along the segment)
                 break;
             }
         }

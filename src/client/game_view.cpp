@@ -77,7 +77,6 @@ std::string mmss(std::int64_t ms) {
 
 GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) : r_(r), set_(s), res_(res), audio_(audio) {
     sprites_.init(&res_);  // [U-258]
-    meshes_.init(&res_);   // [U-637]
     // [U-257] the ground: ground_px_ pixels per cell, painted from the pack's surface textures
     fog_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
 
@@ -238,7 +237,7 @@ void GameView::reset() {
         ground_tried_[i] = false;
     }
     // [U-389] nothing of the last match may leak into the next one
-    companion_last_x_.clear(), companion_last_y_.clear(), companion_dir_.clear();
+    companion_last_x_.clear(), companion_last_y_.clear(), companion_face_.clear();
     cc_max_.clear(), cc_last_.clear(), fx_born_.clear(), pings_seen_.clear(), fx_track_.clear(), fx_marks_.clear();
     drawing_slot_ = -1, draw_path_.clear(), src_x_ = src_y_ = -1;
     show_recap_ = show_events_ = false;

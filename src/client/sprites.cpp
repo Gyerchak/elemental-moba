@@ -26,6 +26,11 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
             ls >> k;
             if (k == "frame_px") ls >> s->px;
             else if (k == "dirs") ls >> s->dirs;
+            else if (k == "pitches") {  // [U-663]
+                s->pitches.clear();
+                for (float d; ls >> d;) s->pitches.push_back(d);
+                if (s->pitches.empty()) s->pitches.push_back(51.7f);
+            } else if (k == "grid") ls >> s->grid;
             else if (k == "ortho_m") ls >> s->ortho_m;
             else if (k == "anchor") ls >> s->ax >> s->ay;
             else if (k == "wrap") ls >> s->wrap;  // [U-486]
@@ -40,6 +45,7 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
                 SpriteSheet::Anim a;
                 ls >> name >> a.col >> a.n >> a.fps;
                 s->anims[name] = a;
+                s->cols = std::max(s->cols, a.col + a.n);
             }
         }
     return s;
@@ -54,9 +60,9 @@ void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
     for (auto& [name, a] : s.anims) {
         int x0 = fp, y0 = fp, x1 = -1, y1 = -1;
         for (int fr = 0; fr < a.n; ++fr) {
-            const int i = a.col + fr, cx = s.wrap > 0 ? i % s.wrap : i, block = s.wrap > 0 ? i / s.wrap : 0;
-            for (int row = 0; row < s.dirs; ++row) {
-                const int ox = cx * fp, oy = (block * s.dirs + row) * fp;
+            for (int row = 0; row < s.dirs * int(s.pitches.size()); ++row) {
+                const SDL_Point c = s.cell(a.col + fr, row % s.dirs, row / s.dirs);
+                const int ox = c.x * fp, oy = c.y * fp;
                 if (ox + fp > rgba->w || oy + fp > rgba->h) continue;
                 for (int y = 0; y < fp; y += 2) {  // (every 2nd pixel: fast enough on the loading thread)
                     const auto* line = static_cast<const std::uint8_t*>(rgba->pixels) + std::size_t(oy + y) * std::size_t(rgba->pitch) + std::size_t(ox) * 4;
@@ -224,8 +230,25 @@ const SpriteSheet::Anim* SpriteSheet::find(std::string key) const {
     return anims.empty() ? nullptr : &anims.begin()->second;
 }
 
+SDL_Point SpriteSheet::cell(int col, int dir, int pitch) const {
+    const int rows = dirs * int(pitches.size()), row = std::clamp(pitch, 0, int(pitches.size()) - 1) * dirs + (dirs > 1 ? ((dir % dirs) + dirs) % dirs : 0);
+    if (grid > 0) {  // one after another, `grid` per row
+        const int k = row * cols + col;
+        return {k % grid, k / grid};
+    }
+    // [U-486] wrapped sheets: frame column i sits in block i / wrap (each block = all the rows), column i % wrap
+    return {wrap > 0 ? col % wrap : col, (wrap > 0 ? col / wrap : 0) * rows + row};
+}
+
+int SpriteSheet::pitch_of(float deg) const {
+    int best = 0;
+    for (int i = 1; i < int(pitches.size()); ++i)
+        if (std::abs(pitches[std::size_t(i)] - deg) < std::abs(pitches[std::size_t(best)] - deg)) best = i;
+    return best;
+}
+
 void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& anim, double t, int dir, float sx, float sy, float scale,
-                   gfx::Rgba tint, bool hold) {
+                   gfx::Rgba tint, bool hold, int pitch) {
     const SpriteSheet::Anim* ap = s.find(anim);
     if (!ap) return;
     const SpriteSheet::Anim& a = *ap;
@@ -236,24 +259,25 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     int next = f + 1;
     if (hold) f = std::min(f, last - 1), next = std::min(next, last - 1);
     else f %= last, next %= last;
-    const int row = s.dirs > 1 ? ((dir % s.dirs) + s.dirs) % s.dirs : 0;
     const float size = s.ortho_m * kUnitsPerMetre * scale;  // the frame width on screen
     // [U-389] whole pixels: fractional positions made thin lines shimmer while moving / zoomed out
     // [U-608] whole pixels of the TARGET (a lower quality draws into a smaller picture); none under the turning camera, where the ground
     // under a unit moves by fractions: a rounded picture jumped against it (shaking buildings) and its size popped by a pixel
     const float px = pixel;
     auto snap = [px](float v) { return px > 0 ? std::round(v / px) * px : v; };
-    const SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * s.ay), snap(size), snap(size)};
+    SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * s.ay), snap(size), snap(size)};
     if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 60'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
+    // [U-663] sinking: the picture moves down by that part of its height and only what is still over the ground line shows
+    const float keep = sink > 0 ? std::clamp(s.ay - sink * std::max(0.f, s.ay - a.y0), 0.f, 1.f) : 1.f, drop = (s.ay - keep) * size;
     auto frame_rect = [&](int fr) {
         // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
-        // [U-486] wrapped sheets: frame i sits in block i / wrap (each block = `dirs` rows), column i % wrap
-        const int i = a.col + fr, cx = s.wrap > 0 ? i % s.wrap : i, block = s.wrap > 0 ? i / s.wrap : 0;
+        const SDL_Point c = s.cell(a.col + fr, dir, pitch);
         const float k = s.tex_scale, fp = float(s.px) * k;  // [U-502] (the sheet may be a scaled copy)
-        return SDL_FRect{float(cx) * fp + 0.5f, float(block * s.dirs + row) * fp + 0.5f, fp - 1.f, fp - 1.f};
+        return SDL_FRect{float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, (fp - 1.f) * (sink > 0 ? keep : 1.f)};
     };
-    drawn = {dst.x + dst.w * a.x0, dst.y + dst.h * a.y0, dst.w * (a.x1 - a.x0), dst.h * (a.y1 - a.y0)};  // [U-627]
+    if (sink > 0) dst.y += drop, dst.h *= keep;
+    drawn = {dst.x + size * a.x0, dst.y + size * a.y0, size * (a.x1 - a.x0), std::min(size * (a.y1 - a.y0), dst.h - size * a.y0)};  // [U-627]
     SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
     SDL_SetTextureAlphaMod(s.tex, tint.a);
     const SDL_FRect src = frame_rect(f);

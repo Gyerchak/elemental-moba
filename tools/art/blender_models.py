@@ -1,11 +1,11 @@
 """[U-258] Runs INSIDE Blender (headless):  blender -b -P tools/art/blender_models.py -- <manifest.json> <out dir>
 
-Builds simple low-poly placeholder models from primitives (no artist needed), poses them frame by frame and
-renders every animation in 8 directions with the game's camera (orthographic, 51.7° down = the tilted view).
-Each model also gets saved as .glb (for a later real 3D renderer).
+Builds simple low-poly placeholder models of the units from primitives (no artist needed), poses them frame by frame and
+renders every animation in 8 directions with the game's camera ([U-663] tools/art/render_views.py, like every model; the still
+things of the map are tools/art/world_models.py and structure_models.py).
 
 Manifest: a list of {"id", "kind", "body", "colour", "accent", "front" (picture or ""), "px", "ortho", "anims"}.
-Output:   <out>/<id>/<anim>_<dir>_<frame>.png  (the driver packs them into one sheet).
+Output:   <out>/<id>/<anim>_<row>_<frame>.png  (the driver packs them into one sheet).
 """
 import bpy
 import json
@@ -16,62 +16,8 @@ import sys
 argv = sys.argv[sys.argv.index("--") + 1:]
 MANIFEST = json.load(open(argv[0]))
 OUT = argv[1]
-PITCH = math.radians(51.7)  # game view: ground squash 0.78, height factor 0.62
-
-
-# ---------------------------------------------------------------- scene
-def reset():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    sc.render.engine = "CYCLES"
-    sc.cycles.device = "CPU"
-    if os.environ.get("EM_GPU"):  # [U-501] render on the graphics card when it can
-        prefs = bpy.context.preferences.addons["cycles"].preferences
-        for kind in ("OPTIX", "CUDA"):
-            try:
-                prefs.compute_device_type = kind
-                prefs.get_devices()
-                if any(d.type == kind for d in prefs.devices):
-                    for d in prefs.devices:
-                        d.use = d.type == kind
-                    sc.cycles.device = "GPU"
-                    break
-            except TypeError:
-                pass
-    sc.cycles.samples = 16
-    sc.cycles.use_denoising = True
-    sc.render.film_transparent = True
-    sc.render.image_settings.file_format = "PNG"
-    sc.render.image_settings.color_mode = "RGBA"
-    sc.view_settings.view_transform = "Standard"
-    world = bpy.data.worlds.new("w")
-    world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.58, 0.65, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.45
-    sc.world = world
-    sun = bpy.data.lights.new("sun", "SUN")
-    sun.energy = 2.4
-    so = bpy.data.objects.new("sun", sun)
-    so.rotation_euler = (math.radians(40), math.radians(-25), math.radians(-30))
-    sc.collection.objects.link(so)
-    return sc
-
-
-def camera(sc, ortho, px, anchor_y):
-    cam = bpy.data.cameras.new("cam")
-    cam.type = "ORTHO"
-    cam.ortho_scale = ortho
-    co = bpy.data.objects.new("cam", cam)
-    sc.collection.objects.link(co)
-    sc.camera = co
-    d = 30.0
-    co.location = (0, -d * math.cos(PITCH), d * math.sin(PITCH))
-    co.rotation_euler = (math.pi / 2 - PITCH, 0, 0)
-    # the ground point (0,0,0) lands at anchor_y of the picture height (from the top)
-    cam.shift_y = anchor_y - 0.5
-    sc.render.resolution_x = px
-    sc.render.resolution_y = px
-    return co
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import render_views  # noqa: E402  [U-663] the one scene, camera and views of every sheet
 
 
 def material(name, rgb, image=None, projector=None, rough=0.75, emit=0.0):
@@ -295,39 +241,6 @@ def hitbox_model(m, root):
     return J
 
 
-def structure(m, root):
-    k = m["kind"]
-    stone = material("stone", hexrgb(m["colour"]))
-    acc = material("acc", hexrgb(m["accent"]), rough=0.4)
-    fire = material("fire", (1.0, 0.45, 0.1), emit=6.0)
-    if k == "turret":
-        part("cyl", "base", root, (0, 0, 0.6), mat=stone, r1=1.1, r2=0.95, d=1.2, v=8)
-        part("cyl", "tower", root, (0, 0, 2.6), mat=stone, r1=0.8, r2=0.6, d=2.8, v=8)
-        part("cyl", "ring", root, (0, 0, 4.05), mat=acc, r1=0.75, r2=0.75, d=0.15, v=8)
-        part("cyl", "bowl", root, (0, 0, 4.3), mat=acc, r1=0.35, r2=0.7, d=0.4, v=8)
-        part("ico", "flame", root, (0, 0, 4.7), mat=fire, r=0.35, sub=1)
-    elif k == "inhibitor":
-        part("cyl", "plinth", root, (0, 0, 0.3), mat=stone, r1=1.0, r2=0.9, d=0.6, v=6)
-        part("ico", "crystal", root, (0, 0, 1.4), scale=(0.6, 0.6, 1.2), mat=material("cr", hexrgb(m["accent"]), emit=1.5, rough=0.2), r=0.8, sub=1)
-    elif k == "nexus":
-        part("cube", "floor", root, (0, 0, 0.3), scale=(3.4, 3.4, 0.6), mat=stone)
-        for i, (s, z) in enumerate(((2.6, 1.4), (2.0, 2.5), (1.4, 3.4))):
-            part("cube", f"wall{i}", root, (0, 0, z - 0.35), scale=(s * 0.8, s * 0.8, 0.7), mat=stone)
-            part("cyl", f"roof{i}", root, (0, 0, z + 0.25), mat=acc, r1=s * 0.85, r2=s * 0.35, d=0.5, v=4, rot=(0, 0, math.radians(45)))
-        part("ico", "orb", root, (0, 0, 4.2), mat=material("orb", hexrgb(m["accent"]), emit=4.0), r=0.45, sub=2)
-    elif k == "tree":
-        bark = material("bark", (0.36, 0.24, 0.13))
-        leaf = material("leaf", hexrgb(m["colour"]))
-        part("cyl", "trunk", root, (0, 0, 0.9), mat=bark, r1=0.22, r2=0.14, d=1.8, v=7)
-        for i, (r, z) in enumerate(((1.4, 2.0), (1.1, 2.9), (0.75, 3.7))):
-            part("cyl", f"cone{i}", root, (0, 0, z), mat=leaf, r1=r, r2=0.05, d=1.4, v=8)
-    elif k == "bush":
-        leaf = material("leaf", hexrgb(m["colour"]))
-        for i, (x, y, r) in enumerate(((0, 0, 0.55), (0.45, 0.2, 0.42), (-0.4, 0.25, 0.4), (0.1, -0.35, 0.38))):
-            part("ico", f"b{i}", root, (x, y, r * 0.8), mat=leaf, r=r, sub=1)
-    return {}
-
-
 # ---------------------------------------------------------------- poses
 def pose(J, kind, anim, t):
     """Set the joints for animation `anim` at phase t (0..1)."""
@@ -402,7 +315,7 @@ for m in MANIFEST:
     if os.path.exists(os.path.join(out, "done")):
         continue
     os.makedirs(out, exist_ok=True)
-    sc = reset()
+    sc = render_views.scene(samples=16, sky=(0.55, 0.58, 0.65), sky_strength=0.45, sun_energy=2.4)
     root = empty("root", (0, 0, 0))
     k = m["kind"]
     if k == "humanoid":
@@ -411,31 +324,13 @@ for m in MANIFEST:
     elif k == "quad":
         J = quadruped(m, root, size=m.get("size", 1.0))
         kind = "quad"
-    elif k == "hitbox":  # [U-304]
+    else:  # [U-304] "hitbox"
         J = hitbox_model(m, root)
         kind = "hitbox"
-    else:
-        J = structure(m, root)
-        kind = "static"
     for o in J.values():
         o["z0"] = o.location.z
-    camera(sc, m["ortho"], m["px"], m.get("anchor", 0.8))
-    bpy.ops.export_scene.gltf(filepath=os.path.join(out, "model.glb"), export_format="GLB")  # for a future 3D renderer
-    dirs = m.get("dirs", 8)
-    for anim in m.get("anims", ["idle"]):
-        # structures: one idle frame; their "death" = 5 frames of collapsing, the last one is the ruin [U-310]
-        n = FRAMES.get(anim, 1) if kind != "static" else (5 if anim == "death" else 1)
-        for d in range(dirs):
-            # direction d: facing the world angle d × 45° (0 = screen right, 2 = towards the camera)
-            root.rotation_euler.z = math.radians(90 - d * 45) if dirs > 1 else 0
-            for f in range(n):
-                if kind == "static":  # [U-310] collapse: tilt, sink and squash; the last frame is the rubble (end state)
-                    t = f / max(1, n - 1) if anim == "death" else 0.0
-                    root.rotation_euler.x = math.radians(28) * t
-                    root.location.z = -0.45 * t * max(1.0, m["ortho"] / 4)
-                    root.scale = (1 + 0.25 * t, 1 + 0.25 * t, 1 - 0.7 * t)
-                pose(J, kind, anim, f / n)
-                sc.render.filepath = os.path.join(out, f"{anim}_{d}_{f}.png")
-                bpy.ops.render.render(write_still=True)
+    render_views.camera(sc, m["ortho"], m["px"], m.get("anchor", 0.8))
+    frames = {anim: FRAMES.get(anim, 1) for anim in m.get("anims", ["idle"])}
+    render_views.render(sc, root, out, frames, lambda anim, f, n: pose(J, kind, anim, f / n), m.get("dirs", 8))
     open(os.path.join(out, "done"), "w").write("ok")
     print("MODEL DONE", m["id"], flush=True)

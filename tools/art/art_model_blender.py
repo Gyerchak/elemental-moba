@@ -5,7 +5,7 @@
 The full-body front picture is cut out (flood fill of the plain background), its silhouette is inflated into a rounded,
 closed body (thickness from the distance to the edge), the picture is the texture. Arms, legs, head and torso get soft
 weights from the body's proportions; poses rotate them around their joints with numpy. Same camera + light as
-blender_models.py; frames <anim>_<dir>_<frame>.png.
+every sheet (render_views.py); frames <anim>_<row>_<frame>.png.
 """
 import json
 import math
@@ -17,8 +17,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import frame_fit  # noqa: E402  [U-630]
+import render_views  # noqa: E402  [U-663]
 
-PITCH = math.radians(51.7)
 
 
 def load_picture(path):
@@ -29,8 +29,9 @@ def load_picture(path):
     return img, px.reshape(h, w, 4)[::-1]  # row 0 = the top of the picture
 
 
-def silhouette(px, gw):
-    """the figure on a grid gw wide: flood fill from the border through background-like pixels, largest piece kept"""
+def silhouette(px, gw, smoke=False):
+    """the figure on a grid gw wide: flood fill from the border through background-like pixels, largest piece kept.
+    smoke: light grey pixels count as background too ([U-592] the fire turret's smoke plume became a white lump on its roof)"""
     h, w = px.shape[:2]
     gh = int(gw * h / w)
     ys = (np.arange(gh) + 0.5) * h / gh
@@ -41,6 +42,8 @@ def silhouette(px, gw):
     else:
         bg_col = np.median(np.concatenate([g[0], g[-1], g[:, 0], g[:, -1]]), axis=0)
         near = np.abs(g - bg_col).max(axis=2) < 0.10
+        if smoke:
+            near |= (g.max(axis=2) - g.min(axis=2) < 0.10) & (g.min(axis=2) > 0.5)
         seen = np.zeros((gh, gw), bool)
         stack = [(y, x) for y in range(gh) for x in (0, gw - 1) if near[y, x]] + [(y, x) for x in range(gw) for y in (0, gh - 1) if near[y, x]]
         while stack:
@@ -148,7 +151,7 @@ def build_solid(job):
     back half mirrored and darker), the tops of the slabs show the row they belong to: a tower turned round its axis, a hall with walls and a roof.
     Same return as build()."""
     img, px = load_picture(job["picture"])
-    mask = silhouette(px, job.get("grid", 150))
+    mask = silhouette(px, job.get("grid", 150), job.get("smoke", False))
     gh, gw = mask.shape
     rows = np.where(mask.any(axis=1))[0]
     top, bottom = rows[0], rows[-1]
@@ -314,16 +317,6 @@ def rotate(v, weight, joint, ax=0.0, ay=0.0):
     return p + j
 
 
-def rigid_pose(v0, height, anim, t):
-    """[U-541] a building: it stands still; when destroyed it sinks and leans"""
-    v = v0.copy()
-    if anim == "death":
-        q = t * t * (3 - 2 * t)
-        v = rotate(v, np.ones(len(v)), (0, 0, 0), ax=-math.radians(14) * q)
-        v[:, 2] = np.maximum(v[:, 2] * (1 - 0.78 * q) - 0.02 * height * q, 0.0)
-    return v
-
-
 def spin(v, angle):
     """the whole body turned around the up axis"""
     c, s = math.cos(angle), math.sin(angle)
@@ -459,49 +452,9 @@ def pose(v0, w, j, height, anim, t, style=""):
 
 def main():
     job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    sc.render.engine = "CYCLES"
-    sc.cycles.device = "CPU"
-    if os.environ.get("EM_GPU"):
-        prefs = bpy.context.preferences.addons["cycles"].preferences
-        for kind in ("OPTIX", "CUDA"):
-            try:
-                prefs.compute_device_type = kind
-                prefs.get_devices()
-                if any(d.type == kind for d in prefs.devices):
-                    for d in prefs.devices:
-                        d.use = d.type == kind
-                    sc.cycles.device = "GPU"
-                    break
-            except TypeError:
-                pass
-    sc.cycles.samples = job.get("samples", 24)
-    sc.cycles.use_denoising = True
-    sc.render.film_transparent = True
-    sc.render.image_settings.file_format = "PNG"
-    sc.render.image_settings.color_mode = "RGBA"
-    sc.view_settings.view_transform = "Standard"
-    world = bpy.data.worlds.new("w")
-    world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.75, 0.77, 0.82, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.85
-    sc.world = world
-    sun = bpy.data.lights.new("sun", "SUN")
-    sun.energy = 1.8
-    so = bpy.data.objects.new("sun", sun)
-    so.rotation_euler = (math.radians(40), math.radians(-25), math.radians(-30))
-    sc.collection.objects.link(so)
-    cam = bpy.data.cameras.new("cam")
-    cam.type = "ORTHO"
-    cam.ortho_scale = job["ortho"]
-    co = bpy.data.objects.new("cam", cam)
-    sc.collection.objects.link(co)
-    sc.camera = co
-    co.location = (0, -30 * math.cos(PITCH), 30 * math.sin(PITCH))
-    co.rotation_euler = (math.pi / 2 - PITCH, 0, 0)
-    cam.shift_y = job["anchor"] - 0.5
-    sc.render.resolution_x = sc.render.resolution_y = job["px"]
+    sc = render_views.scene(samples=job.get("samples", 24))  # [U-663] the one scene and camera of every sheet
+    render_views.camera(sc, job["ortho"], job["px"], job["anchor"])
+    cam = sc.camera.data
 
     img, v0, uv, faces, face_back, scale, mask, info, _ = (build_solid if job.get("sides") else build)(job)  # [U-631]
     _, px_full = img, np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
@@ -554,44 +507,31 @@ def main():
     sc.collection.objects.link(ob)
     out = job["out"]
     os.makedirs(out, exist_ok=True)
-    if job.get("sides"):  # [U-637] the solid building as a real 3D model (out/model.glb) for the turning cameras, as big as the game shows it
-        back = np.empty(len(me.polygons), np.int32)
-        me.polygons.foreach_get("material_index", back)
-        me.polygons.foreach_set("material_index", np.zeros_like(back))  # (the game lights its sides itself: one material, the picture)
-        root.scale = (job.get("display_k", 1.0),) * 3
-        bpy.ops.export_scene.gltf(filepath=os.path.join(out, "model.glb"), export_format="GLB")
-        root.scale = (1.0, 1.0, 1.0)
-        me.polygons.foreach_set("material_index", back)
-        if job.get("glb_only"):
-            return
     rigid = job.get("rigid")
 
     def posed(anim, f, n):
         t = f / max(1, n - 1) if anim == "death" else f / n
-        return rigid_pose(v0, height, anim, t) if rigid else pose(v0, w, j, height, anim, t, job.get("style", ""))
+        return v0.copy() if rigid else pose(v0, w, j, height, anim, t, job.get("style", ""))  # (a building stands still: [U-663] the game sinks a destroyed one)
+
+    def set_pose(anim, f, n):
+        me.vertices.foreach_set("co", posed(anim, f, n).astype(np.float32).reshape(-1))
+        me.update()
 
     def turn(d):  # the picture has no real side view: "sideways" is drawn as a 3/4 view (the front stays visible)
         ang = (90 - d * 45 + 180) % 360 - 180
-        if job.get("sides"):  # [U-631] a solid building has real sides: the real turn
-            return ang
         turned = {0: 0, 45: 30, 90: 60, 135: 125, 180: 180}[abs(ang)]
         return turned if ang >= 0 else -turned
 
-    dirs = [2] if rigid and not job.get("sides") else list(range(8))  # (a flat building always shows its front; [U-631] a solid one turns)
+    # [U-631] a solid building has real sides: the real turns, [U-663] in as many directions and camera heights as the job asks
+    dirs, pitches = job.get("dirs", 8), job.get("pitches", [render_views.CLASSIC])
+    turns = None if job.get("sides") else turn
     if job.get("fit"):  # [U-630] a frame big enough for every pose (the death fall was cut at the frame's sides)
         ext = frame_fit.Extent()
         for anim, n in job["frames"].items():
             for f in range(n):
-                ext.add(posed(anim, f, n), [turn(d) for d in dirs])
+                ext.add(posed(anim, f, n), [turns(d) if turns else render_views.turn(d, dirs) for d in range(dirs)], pitches)
         frame_fit.apply(job, ext, cam, sc)
-    for anim, n in job["frames"].items():
-        for f in range(n):
-            me.vertices.foreach_set("co", posed(anim, f, n).astype(np.float32).reshape(-1))
-            me.update()
-            for d in dirs:
-                root.rotation_euler.z = math.radians(turn(d))
-                sc.render.filepath = os.path.join(out, f"{anim}_{0 if len(dirs) == 1 else d}_{f}.png")
-                bpy.ops.render.render(write_still=True)
+    render_views.render(sc, root, out, job["frames"], set_pose, dirs, pitches, turns)
     open(os.path.join(out, "done"), "w").write("ok")
 
 

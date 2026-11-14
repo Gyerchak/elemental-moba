@@ -157,6 +157,79 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
     return {60 * k, {84, 78, 70, 255}, {120, 112, 100, 255}};
 }
 
+// [U-663] THE way to draw a model that stands on the map, in every camera (the classic view is one of them): sheet s, animation `anim`
+// at t seconds (hold: stay on its last frame), its foot point (x, y) `lift` units above the ground, facing (fx, fy) (0, 0 = towards
+// the camera), k its size. The side shown = its facing against the line the camera sees it along; the camera height = the rendered
+// pitch nearest to the angle it is seen from; a still model with many sides (16+) fades from one side's picture into the next while
+// the view turns. Returns the screen box of its picture (clicks pick by it: unit_at, building_hit). ENGINE-EXTRAS.md [X-296].
+SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
+                               Rgba tint) {
+    constexpr float kPi = 3.14159265f;
+    float sx, sy, scale, side, deg;  // side: the facing on the screen (0 = right, clockwise); deg: how high the eye is over it
+    if (cam3d_.on && !ground_pass_) {
+        const WorldPt p = cam3d_.project(x, y, lift);
+        if (!p.ok) return {};
+        const float vx = x - cam3d_.ex, vy = y - cam3d_.ey, d = std::hypot(vx, vy);
+        const float lx = d > 1 ? vx / d : cam3d_.cyw, ly = d > 1 ? vy / d : cam3d_.syw;  // the line it is seen along
+        side = fx == 0 && fy == 0 ? kPi / 2 : std::atan2(-(fx * lx + fy * ly), -fx * ly + fy * lx);
+        deg = std::atan2(cam3d_.eh - lift, std::max(d, 1.f)) * 180 / kPi;
+        sx = p.x, sy = p.y, scale = p.s * k;
+    } else {
+        side = fx == 0 && fy == 0 ? kPi / 2 : view_.flip ? std::atan2(-fy, -fx) : std::atan2(fy, fx);
+        deg = std::asin(std::clamp(view_.gy, 0.f, 1.f)) * 180 / kPi;
+        sx = view_.sx(x), sy = view_.sy_h(y, lift), scale = view_.zoom * k;
+    }
+    flush_meshes();  // (the wall blocks and grass gathered so far lie behind it)
+    const float q = side / (2 * kPi / float(std::max(1, s.dirs))), lo = std::floor(q), w = q - lo;
+    const int pitch = s.pitch_of(deg);
+    Sprites::draw(r_, s, anim, t, int(lo) + (w >= 0.5f ? 1 : 0), sx, sy, scale, tint, hold, pitch);
+    const SDL_FRect box = Sprites::drawn;
+    if (const float m = std::min(w, 1 - w); s.dirs >= 16 && m > 0.02f)  // between two sides: the other one shows through (no jump while turning)
+        Sprites::draw(r_, s, anim, t, int(lo) + (w >= 0.5f ? 0 : 1), sx, sy, scale, with_alpha(tint, std::uint8_t(float(tint.a) * m)), hold, pitch);
+    Sprites::drawn = box;
+    return box;
+}
+
+std::pair<float, float> GameView::cell_turn(int x, int y) {  // [U-663] a tree / rock of a cell looks its own way (the same in every camera)
+    const float a = float((std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u) % 360) * 3.14159265f / 180;
+    return {std::cos(a), std::sin(a)};
+}
+
+// [U-659][U-660] every building (turrets, inhibitors, nexus, the air temple, the shops …): its nation's model, turned as the classic view
+// shows it (3/4: building_turn), with a soft shadow as wide as its picture; destroyed (fall 0 → 1): it leans and sinks into the ground
+SDL_FRect GameView::draw_building(const std::string& kind, int team, float x, float y, float k, Rgba tint, float fall) {
+    std::string id;
+    const SpriteSheet* sh = nation_sheet(kind, team, id);
+    const SpriteSheet::Anim* idle = sh ? sh->find("idle") : nullptr;
+    if (!idle) return {};
+    const float q = fall * fall * (3 - 2 * fall);
+    flush_meshes();  // (what stands farther away, before this shadow)
+    if (set_.fx_shadows) real_ground(x, y, (idle->x1 - idle->x0) * sh->ortho_m * kUnitsPerMetre * k / 2 * (1 - 0.4f * q), {0, 0, 0, 120}, false);
+    Sprites::sink = 0.78f * q, Sprites::tilt = 7 * q;
+    const SDL_FRect box = draw_model(*sh, "idle", 0, false, x, y, 0, building_turn(), building_turn(), k, tint);
+    Sprites::sink = Sprites::tilt = 0;
+    return box;
+}
+
+const SpriteSheet* GameView::nation_sheet(const std::string& kind, int team, std::string& id) {
+    if (team == int(Team::FireNation) || team == int(Team::EarthNation))
+        if (const SpriteSheet* s = sprites_.get(id = kind + (team == int(Team::EarthNation) ? "_earth" : "_fire"))) return s;
+    return sprites_.get(id = kind);
+}
+
+bool GameView::building_hit(const SDL_FRect& box, float x, float y, float reach, float wx, float wy, float mx, float my) {
+    if (std::hypot(wx - x, wy - y) <= reach) return true;                          // the ground hitbox
+    return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;  // and the picture as drawn (any camera, like a unit's [U-627])
+}
+
+// [U-617][U-659] the shop: its nation's building, as big as the other buildings (the size rule); the name over it
+void GameView::draw_shop(int team, Rgba tint) {
+    const auto [sx, sy] = shop_point(Team(team));
+    SDL_FRect& box = shop_box_[std::size_t(team & 1)];
+    box = draw_building("shop", team, float(sx), float(sy), structure_scale(), tint);
+    if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr("SHOP"))) / 2), std::round(box.y - 14), tr("SHOP"), {255, 230, 140});
+}
+
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     const auto [sx, sy] = shop_point(Team(my_team_));
     return building_hit(shop_box_[std::size_t(my_team_ & 1)], float(sx), float(sy), float(kShopHitbox) * structure_scale(), wx, wy, mx, my);
@@ -188,9 +261,10 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const float sx = view_.sx(wx), gy = view_.sy(wy);
             if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
-                if (tree) {  // [U-258] Blender model; size varies a little per cell
+                if (tree) {  // [U-258] Blender model; size varies a little per cell ([U-663] and its turn)
                     const float sz = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
-                    Sprites::draw(r_, *tree, "idle", 0, 0, sx, gy, z * sz * tk, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
+                    const auto [fx, fy] = cell_turn(x, y);
+                    draw_model(*tree, "idle", 0, false, wx, wy, 0, fx, fy, sz * tk, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
                 } else {
                     fill_rect(r_, sx - 3 * z * tk, view_.sy_h(wy, 50 * tk), 6 * z * tk, gy - view_.sy_h(wy, 50 * tk), {70, 50, 30, 255});
                     fill_circle(r_, sx, view_.sy_h(wy, 75 * tk), 34 * z * tk, {32, 88, 38, 255}, 14);
@@ -731,9 +805,9 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     const SpriteSheet::Anim* da = sheet->find("death");
                     const float fall = u.alive || !da ? 0.f : std::clamp(float(now_s - am.died) * float(da->fps) / float(std::max(1, da->n)), 0.f, 1.f);
                     Sprites::drawn = draw_building(model_id(u), u.team, du.x, du.y, float(u.model_pct) / 100.f, tint, fall);
-                } else {
-                    const int sdir = cam3d_.on ? camera_sprite_dir(float(u.fx), float(u.fy)) : sprite_dir(float(u.fx), float(u.fy), view_.flip);
-                    Sprites::draw(r_, *sheet, an, t, sdir, view_.sx(du.x), gy, z * float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint, hold);  // [U-536]
+                } else {  // [U-663] draw_model, like everything that stands ([U-536] its size; half in the water while swimming)
+                    Sprites::drawn = draw_model(*sheet, an, t, hold, du.x, du.y, anim == AnimSlot::Swim ? lift - 14 / std::max(0.35f, view_.hz) : lift, float(u.fx),
+                                                float(u.fy), float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint);
                 }
                 Sprites::tilt = 0;
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
@@ -1134,12 +1208,11 @@ void GameView::draw_companions(NetClient& net, double now_s) {
             auto [lx, fresh] = companion_last_x_.try_emplace(c.owner, float(c.x));
             auto [ly, fresh2] = companion_last_y_.try_emplace(c.owner, float(c.y));
             const float ddx = float(c.x) - lx->second, ddy = float(c.y) - ly->second;
-            int& dir = companion_dir_[c.owner];
+            auto& face = companion_face_[c.owner];
             double& moved_at = companion_moved_[c.owner];
-            if (ddx * ddx + ddy * ddy > 18.f * 18.f) dir = sprite_dir(ddx, ddy, view_.flip), lx->second = float(c.x), ly->second = float(c.y);  // (a real step, not a wobble: no turning back and forth)
+            if (ddx * ddx + ddy * ddy > 18.f * 18.f) face = {ddx, ddy}, lx->second = float(c.x), ly->second = float(c.y);  // (a real step, not a wobble: no turning back and forth)
             if (ddx != 0 || ddy != 0) moved_at = now_s;
-            Sprites::draw(r_, *sh, c.carrying || now_s - moved_at < 0.25 ? "walk" : "idle", now_s, dir, sx, view_.sy_h(wy, h), z,
-                          {255, 255, 255, 255}, false);
+            draw_model(*sh, c.carrying || now_s - moved_at < 0.25 ? "walk" : "idle", now_s, false, wx, wy, h, face.first, face.second, 1, {255, 255, 255, 255});  // [U-663]
             continue;
         }
         switch (k) {

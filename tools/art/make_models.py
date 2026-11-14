@@ -5,18 +5,20 @@
 
 1. builds the model list (champions from ./build/dump_content + minions, monsters, structures, trees)
 2. runs Blender headless (tools/art/blender_models.py): primitives → posed frames, 8 directions
-3. packs every model's frames into resourcepacks/default/models/<id>/sheet.png + sheet.txt (+ model.glb)
+3. packs every model's frames into resourcepacks/default/models/<id>/sheet.png + sheet.txt
 
-sheet.txt (read by the game, see client/sprites.hpp):
+sheet.txt (read by the game, see client/sprites.hpp; ENGINE-EXTRAS.md [X-296]):
     frame_px 128          one frame is 128 × 128 px
-    dirs 8                rows: direction 0 = facing screen right, then 45° steps clockwise (2 = towards the camera)
+    dirs 8                rows: direction 0 = facing screen right, then equal steps clockwise (2 of 8 = towards the camera)
+    pitches 51.7 30 10    [U-663] the camera heights rendered (degrees; one block of `dirs` rows each; none = 51.7 only)
+    grid 9                [U-663] frames one after another, 9 per row (row index = pitch · dirs + dir, then the frames)
     ortho_m 2.6           the picture is 2.6 m wide; the game uses 38.9 game units per metre (champion 1.8 m = 70 units)
     anchor 0.5 0.8        where the model's ground point is in a frame (fractions of width / height)
     anim walk 2 6 10      name, first column, frames, frames per second
 """
 import json
+import math
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -108,12 +110,7 @@ def manifest():
         {"id": "companion_deer_cat", "kind": "quad", "size": 1.2, "colour": "c49868", "accent": "f2e8d2", "px": 144, "ortho": 3.4, "anims": ["idle", "walk"],
          "body": [0.32, 0.85, 0.36], "legs": 1.35, "tail": 0.35, "parts": ["antlers", "ears"]},
         {"id": "companion_dragon", "kind": "quad", "size": 2.1, "colour": "c02818", "accent": "e8b030", "px": 176, "ortho": 5.0, "anchor": 0.7, "anims": ["idle", "walk"]},
-        # structures + nature (1 direction, 1 frame)
-        {"id": "turret", "kind": "turret", "colour": "8a8a90", "accent": "c8a050", "px": 256, "ortho": 6.0, "anchor": 0.85, "dirs": 1, "anims": ["idle", "death"]},
-        {"id": "inhibitor", "kind": "inhibitor", "colour": "707078", "accent": "60d0ff", "px": 192, "ortho": 3.6, "anchor": 0.8, "dirs": 1, "anims": ["idle", "death"]},
-        {"id": "nexus", "kind": "nexus", "colour": "8a8478", "accent": "e0b040", "px": 256, "ortho": 8.0, "anchor": 0.78, "dirs": 1, "anims": ["idle", "death"]},
-        {"id": "tree", "kind": "tree", "colour": "2f6b2a", "accent": "000000", "px": 160, "ortho": 5.5, "anchor": 0.85, "dirs": 1, "anims": ["idle"]},
-        {"id": "bush", "kind": "bush", "colour": "3f7f3a", "accent": "000000", "px": 96, "ortho": 2.6, "anchor": 0.75, "dirs": 1, "anims": ["idle"]},
+        # ([U-663] the still things of the map: tools/art/structure_models.py and world_models.py)
     ]
     # [U-304] hitbox circles from the game → "hitbox" models get them
     bodies = {}
@@ -134,29 +131,40 @@ def pack(m):
         m = {**m, **json.loads((src / "fit.json").read_text())}
         m["ortho"] = round(m["ortho"] * m.get("display_k", 1), 3)  # [U-631] a building is shown bigger than it was rendered
     dst.mkdir(parents=True, exist_ok=True)
-    dirs = m.get("dirs", 8)
-    static = m["kind"] in ("turret", "inhibitor", "nexus", "tree", "bush")
+    dirs, pitches = m.get("dirs", 8), m.get("pitches", [51.7])
+    rows = dirs * len(pitches)  # [U-663] one row per view (render_views.py: <anim>_<row>_<frame>.png)
+    static = m["kind"] == "still"  # [U-663] a still model (buildings, trees, rocks): one frame per animation (a destroyed building sinks in the game)
     cols, lines = [], []
     col = 0
     for a in m["anims"]:
-        n = (5 if a == "death" else 1) if static else FRAMES[a]  # structures: 5 collapse frames [U-310]
+        n = 1 if static else FRAMES[a]
         lines.append(f"anim {a} {col} {n} {FPS[a]}")
         cols += [(a, f) for f in range(n)]
         col += n
-    # [U-501] never wider than 4096 px (what every GPU loads): long sheets wrap into blocks of `dirs` rows
-    wrap = 4096 // m["px"] if len(cols) * m["px"] > 4096 else len(cols)
-    blocks = [cols[i:i + wrap] for i in range(0, len(cols), wrap)]
-    files = [str(src / f"{b[i][0]}_{d}_{b[i][1]}.png") if i < len(b) else "null:" for b in blocks for d in range(dirs) for i in range(wrap)]
-    subprocess.run(["magick", "montage", *files, "-tile", f"{wrap}x{len(blocks) * dirs}", "-geometry", f"{m['px']}x{m['px']}+0+0", "-background", "none",
-                    str(dst / "sheet.png")], check=True)
-    if wrap != len(cols):
-        lines.insert(0, f"wrap {wrap}")
+    px = m["px"]
+    if rows * px > 4096:  # [U-663] many views (a still model): the frames one after another, `grid` per row, within 4096 × 4096 px
+        total = rows * len(cols)
+        grid = math.ceil(math.sqrt(total))
+        if px > 4096 // grid:  # (smaller frames, the same metres: the picture is a little less sharp)
+            print(f"{m['id']}: frames {px} -> {4096 // grid} px to fit 4096 px", flush=True)
+            px = m["px"] = 4096 // grid
+        files = [str(src / f"{cols[k % len(cols)][0]}_{k // len(cols)}_{cols[k % len(cols)][1]}.png") for k in range(total)]
+        tile = f"{grid}x{math.ceil(total / grid)}"
+        lines.insert(0, f"grid {grid}")
+    else:  # [U-501] never wider than 4096 px (what every GPU loads): long sheets wrap into blocks of all the rows
+        wrap = 4096 // px if len(cols) * px > 4096 else len(cols)
+        blocks = [cols[i:i + wrap] for i in range(0, len(cols), wrap)]
+        files = [str(src / f"{b[i][0]}_{d}_{b[i][1]}.png") if i < len(b) else "null:" for b in blocks for d in range(rows) for i in range(wrap)]
+        tile = f"{wrap}x{len(blocks) * rows}"
+        if wrap != len(cols):
+            lines.insert(0, f"wrap {wrap}")
+    if len(pitches) > 1:
+        lines.insert(0, "pitches " + " ".join(f"{p:g}" for p in pitches))
+    subprocess.run(["magick", "montage", *files, "-tile", tile, "-geometry", f"{px}x{px}+0+0", "-background", "none", str(dst / "sheet.png")], check=True)
     anchor = m.get("anchor", 0.8)
     (dst / "sheet.txt").write_text(
-        "# [U-258] placeholder model sprite sheet (made by tools/art/make_models.py from a Blender model)\n"
+        "# [U-258] model sprite sheet (made by tools/art/make_models.py from a Blender model)\n"
         f"frame_px {m['px']}\ndirs {dirs}\northo_m {m['ortho']}\nanchor 0.5 {anchor}\n" + "\n".join(lines) + "\n")
-    if (src / "model.glb").exists():
-        shutil.copy(src / "model.glb", dst / "model.glb")
 
 
 def main():

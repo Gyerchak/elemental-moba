@@ -19,9 +19,16 @@ namespace em {
 
 inline constexpr float kUnitsPerMetre = 38.9f;  // champion 1.8 m = 70 game units
 
+// [U-663] ONE model format for everything that stands on the map (units, buildings, trees, rocks …): `dirs N` directions (the model
+// turned in N equal steps, 0 = facing screen right, then clockwise; 8 for animated units, more for still things), `pitches a b …` the
+// camera heights it was rendered from (degrees above the ground, the first = the classic view's 51.7; none = only that one), per
+// animation its frames. Frames sit in rows (pitch · dirs + dir) and columns (the animations' frames), or with `grid C` one after
+// another, C per row (a still model with many views). ENGINE-EXTRAS.md [X-296].
 struct SpriteSheet {
     SDL_Texture* tex = nullptr;
     int px = 128, dirs = 8;
+    std::vector<float> pitches{51.7f};  // [U-663] degrees above the ground, one row block each
+    int grid = 0, cols = 1;             // [U-663] `grid C` (0: rows × columns), cols = the frame columns of all animations
     float ortho_m = 2.6f, ax = 0.5f, ay = 0.8f;
     struct Anim {
         int col = 0, n = 1, fps = 6;
@@ -35,6 +42,8 @@ struct SpriteSheet {
     bool owned = false;                      // … a scaled copy of ours (destroyed on a quality change)
     // the animation for a key: remap → exact → fallback chain (client/anim.hpp); nullptr only for an empty sheet
     [[nodiscard]] const Anim* find(std::string key) const;
+    [[nodiscard]] SDL_Point cell(int col, int dir, int pitch) const;  // [U-663] where a frame sits in the sheet (in frames)
+    [[nodiscard]] int pitch_of(float deg) const;                       // [U-663] the rendered pitch nearest to a view from `deg` above
 };
 
 class Sprites {
@@ -52,10 +61,12 @@ public:
     // a sheet in any pack folder, e.g. "champions/ember_monk/skins/comet/model" (a skin's own model)
     const SpriteSheet* get_dir(const std::string& dir);
     // Draws one frame. (sx, sy) = the ground point on the screen; `scale` = screen px per game unit × size;
-    // dir 0…7 (0 = facing screen right, clockwise); t = seconds into the animation; hold = stop on the last frame.
+    // dir 0…dirs-1 (0 = facing screen right, clockwise); t = seconds into the animation; hold = stop on the last frame; pitch = the
+    // rendered camera height (SpriteSheet::pitch_of). World objects are drawn through GameView::draw_model, which picks dir and pitch.
     static void draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& anim, double t, int dir, float sx, float sy,
-                     float scale, gfx::Rgba tint = {}, bool hold = false);
+                     float scale, gfx::Rgba tint = {}, bool hold = false, int pitch = 0);
     static inline float tilt = 0;       // [U-508] degrees, for the next draw (tumbling in the air)
+    static inline float sink = 0;       // [U-663] 0…1 of its height under the ground, for the next draw (a collapsing building)
     static inline bool smooth = false;  // [U-501] blend each frame into the next (much smoother motion, any frame count)
     static inline float pixel = 1.f;    // [U-608] one pixel of the target in drawing units (positions snap to it); 0 = no snapping (the turning camera)
     static inline SDL_FRect drawn{};    // [U-627] the screen box of the picture the last draw() made (its opaque part): clicks pick by it
