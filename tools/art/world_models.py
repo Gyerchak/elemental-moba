@@ -7,8 +7,8 @@ every other model (tools/art/render_views.py: many sides, three camera heights; 
 
 Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion — stone base, posts, walls, counter with goods, a
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
-rock arch, violet lanterns), tree, rock_0 … rock_3 (rock_3 has moss), iceberg_0 … iceberg_2. Colour reference for the shops: the
-ComfyUI pictures art/raw/structure_front/shop_<nation>.png (tools/art/hq_art.py structures).
+rock arch, violet lanterns), turret_* / inhibitor_* / nexus_* of each nation, air_temple, tree, rock_0 … rock_3 (rock_3 has moss),
+iceberg_0 … iceberg_2. Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png (tools/art/hq_art.py structures, temple).
 """
 import json
 import math
@@ -29,6 +29,13 @@ MODELS = {
     "shop_fire": (7.5, 0.8, 448, *BUILDING_VIEWS),
     "shop_earth": (7.5, 0.8, 448, *BUILDING_VIEWS),
     "secret_shop": (7.0, 0.75, 448, *BUILDING_VIEWS),
+    "turret_fire": (6.0, 0.85, 448, *BUILDING_VIEWS),
+    "turret_earth": (6.0, 0.85, 448, *BUILDING_VIEWS),
+    "inhibitor_fire": (6.0, 0.75, 384, *BUILDING_VIEWS),
+    "inhibitor_earth": (6.0, 0.75, 384, *BUILDING_VIEWS),
+    "nexus_fire": (11.0, 0.72, 448, *BUILDING_VIEWS),
+    "nexus_earth": (11.0, 0.72, 448, *BUILDING_VIEWS),
+    "air_temple": (17.0, 0.7, 448, *BUILDING_VIEWS),
     "tree": (5.5, 0.85, 256, 8, NATURE_VIEWS),
     **{f"rock_{i}": (1.6, 0.7, 160, 16, NATURE_VIEWS) for i in range(4)},
     **{f"iceberg_{i}": (1.5, 0.8, 160, 16, NATURE_VIEWS) for i in range(3)},
@@ -193,6 +200,142 @@ def secret_shop(k):
     k.sack("sack", 0.25, (-1.4, -1.9, 0), k.mat("sackcloth", (0.3, 0.24, 0.16), vary=0.25, grain=20), wood)
 
 
+# [U-661] the lane buildings of the two nations: fire = dark basalt, red lacquer, gold, a burning brazier / flame heart;
+# earth = sandstone, green, bronze, a glowing green crystal
+TOWER_LOOKS = {
+    "fire": {"stone": (0.06, 0.05, 0.045), "accent": (0.33, 0.03, 0.02), "roof": (0.36, 0.035, 0.02), "metal": (0.05, 0.045, 0.045),
+             "trim": (0.75, 0.48, 0.08), "glow": (1.0, 0.32, 0.04), "banner": (0.5, 0.03, 0.02)},
+    "earth": {"stone": (0.30, 0.28, 0.21), "accent": (0.05, 0.19, 0.07), "roof": (0.05, 0.19, 0.065), "metal": (0.36, 0.22, 0.07),
+              "trim": (0.5, 0.32, 0.1), "glow": (0.15, 1.0, 0.3), "banner": (0.05, 0.21, 0.07)},
+}
+
+
+def tower_mats(k, nation):
+    L = TOWER_LOOKS[nation]
+    return {"stone": k.mat("stone", L["stone"], vary=0.25, grain=4, bands=2.5), "plain": k.mat("plain", L["stone"], vary=0.2, grain=5),
+            "accent": k.mat("accent", L["accent"], rough=0.45, vary=0.15), "tiles": k.mat("tiles", L["roof"], rough=0.5, vary=0.2, grain=10, bands=6.0),
+            "metal": k.mat("metal", L["metal"], rough=0.35, metal=0.8, vary=0.1), "trim": k.mat("trim", L["trim"], rough=0.3, metal=0.7, vary=0.1),
+            "glow": k.mat("glow", L["glow"], emit=1.4, vary=0.05), "dark": k.mat("dark", (0.02, 0.018, 0.015), vary=0.1),
+            "banner": k.mat("banner", L["banner"], vary=0.15)}
+
+
+def heart(k, M, nation, z, size):
+    """the glowing heart on top: a brazier with a flame (fire) or a crystal (earth), `size` metres high, standing at z"""
+    if nation == "fire":
+        k.cyl("brazier", size * 0.28, size * 0.45, size * 0.3, (0, 0, z), M["metal"], v=12)
+        k.ring("brazier_rim", size * 0.45, 0.04, (0, 0, z + size * 0.3), M["trim"], seg=16)
+        k.cyl("flame", size * 0.36, 0.02, size * 0.75, (0, 0, z + size * 0.25), M["glow"], v=10, bevel=0)
+        k.cyl("flame2", size * 0.22, 0.02, size * 0.55, (size * 0.12, 0.05, z + size * 0.3), M["glow"], v=8, bevel=0, rot=(0, 0.25, 0))
+    else:
+        k.cyl("socket", size * 0.3, size * 0.22, size * 0.15, (0, 0, z), M["trim"], v=12)
+        k.ball("crystal", size * 0.42, (0, 0, z + size * 0.5), M["glow"], sub=1, scale=(0.8, 0.8, 1.6))
+
+
+def turret(k, nation):
+    """[U-661] a defence tower: a stone foot, a tapering shaft with bands and window slits, a lookout with a railing, a pointed roof, the heart"""
+    M = tower_mats(k, nation)
+    k.cyl("plinth", 1.35, 1.2, 0.7, (0, 0, 0), M["plain"], v=8, smooth=False, bevel=0.05)
+    k.ring("plinth_ring", 1.22, 0.05, (0, 0, 0.7), M["trim"], seg=16)
+    k.cyl("shaft", 0.95, 0.68, 4.7, (0, 0, 0.7), M["stone"], v=8, smooth=False, bevel=0.03)
+    for i, (z, r) in enumerate(((1.4, 0.93), (2.9, 0.84), (4.5, 0.74))):
+        k.cyl(f"band{i}", r + 0.04, r + 0.03, 0.2, (0, 0, z), M["accent"], v=8, smooth=False, bevel=0.02)
+    for i in range(4):  # window slits on four sides
+        a = i * math.pi / 2
+        k.box(f"slit{i}", (0.16, 0.12, 0.55), (math.sin(a) * 0.8, -math.cos(a) * 0.8, 3.4), M["dark"], bevel=0.01, rot=(0, 0, a))
+    k.cyl("emblem", 0.3, 0.3, 0.05, (0, -0.9, 2.25), M["trim"], v=16, bevel=0.01, rot=(math.pi / 2, 0, 0))
+    k.cyl("deck", 1.25, 1.15, 0.3, (0, 0, 5.4), M["accent"], v=8, smooth=False, bevel=0.03)
+    for i in range(8):
+        a = (i + 0.5) * math.pi / 4
+        k.cyl(f"rail_post{i}", 0.05, 0.05, 0.5, (math.cos(a) * 1.12, math.sin(a) * 1.12, 5.7), M["metal"], v=6, bevel=0)
+    k.ring("rail", 1.12, 0.045, (0, 0, 6.2), M["trim"], seg=24)
+    k.cyl("chamber", 0.8, 0.75, 1.15, (0, 0, 5.7), M["stone"], v=8, smooth=False, bevel=0.02)
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4
+        k.box(f"window{i}", (0.34, 0.1, 0.5), (math.sin(a) * 0.74, -math.cos(a) * 0.74, 6.0), M["dark"], bevel=0.01, rot=(0, 0, a))
+    k.cyl("roof", 1.45, 0.06, 1.55, (0, 0, 6.85), M["tiles"], v=8, smooth=False, bevel=0.02)
+    k.ring("roof_rim", 1.42, 0.05, (0, 0, 6.88), M["trim"], seg=8)
+    heart(k, M, nation, 8.35, 0.9)
+
+
+def inhibitor(k, nation):
+    """[U-661] a small shrine: a round stone plinth, six columns with a ring beam and horns, the big crystal / flame heart rising in the middle"""
+    M = tower_mats(k, nation)
+    k.cyl("step", 2.05, 2.0, 0.15, (0, 0, 0), M["plain"], v=24, bevel=0.03)
+    k.cyl("plinth", 1.9, 1.85, 0.4, (0, 0, 0.15), M["stone"], v=24, bevel=0.04)
+    k.ring("plinth_ring", 1.86, 0.04, (0, 0, 0.55), M["trim"], seg=32)
+    k.cyl("dais", 0.85, 0.7, 0.55, (0, 0, 0.55), M["accent"], v=12, bevel=0.03)
+    for i in range(6):
+        a = (i + 0.5) * math.pi / 3
+        x, y = math.cos(a) * 1.5, math.sin(a) * 1.5
+        k.cyl(f"col{i}", 0.15, 0.13, 2.3, (x, y, 0.55), M["accent"], v=10)
+        k.cyl(f"cap{i}", 0.2, 0.24, 0.16, (x, y, 2.85), M["trim"], v=10)
+        k.cyl(f"horn{i}", 0.09, 0.01, 0.6, (x * 1.02, y * 1.02, 3.0), M["trim"], v=6, bevel=0, rot=(-y * 0.25, x * 0.25, 0))
+    k.ring("beam", 1.5, 0.11, (0, 0, 3.0), M["accent"], seg=36, tube=8)
+    if nation == "fire":
+        k.ball("core", 0.62, (0, 0, 2.0), M["glow"], sub=2, scale=(1, 1, 1.15))
+        k.cyl("core_flame", 0.42, 0.02, 1.6, (0, 0, 2.3), M["glow"], v=10, bevel=0)
+    else:
+        k.ball("core", 0.62, (0, 0, 2.2), M["glow"], sub=1, scale=(0.75, 0.75, 1.85))
+    k.ring("halo", 0.95, 0.03, (0, 0, 2.2), M["trim"], seg=24)
+
+
+def nexus(k, nation):
+    """[U-661] the great temple: a terrace with steps, three storeys under three roofs with upturned eaves, the heart on top, two banners"""
+    M = tower_mats(k, nation)
+    k.box("terrace", (6.4, 6.4, 0.8), (0, 0, 0), M["stone"], bevel=0.06)
+    for i in range(3):
+        k.box(f"stair{i}", (2.2, 0.35, 0.8 - i * 0.26), (0, -3.38 - i * 0.33, 0), M["plain"], bevel=0.03)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            k.cyl(f"col{sx}{sy}", 0.22, 0.2, 1.5, (sx * 2.15, sy * 2.15, 0.8), M["accent"], v=10)
+    k.box("hall1", (4.3, 4.3, 1.5), (0, 0, 0.8), M["plain"], bevel=0.04)
+    k.box("door", (1.0, 0.1, 1.15), (0, -2.15, 0.8), M["dark"], bevel=0.02)
+    k.box("door_trim", (1.2, 0.12, 0.12), (0, -2.17, 1.95), M["trim"], bevel=0.01)
+    k.roof("roof1", 4.6, 4.6, 0.9, 0.6, (0, 0, 2.3), M["tiles"], curve=0.32, under=M["accent"], edge=M["trim"])
+    k.box("hall2", (3.0, 3.0, 1.2), (0, 0, 3.05), M["plain"], bevel=0.04)
+    k.roof("roof2", 3.2, 3.2, 0.8, 0.45, (0, 0, 4.25), M["tiles"], curve=0.25, under=M["accent"], edge=M["trim"])
+    k.box("hall3", (1.8, 1.8, 1.0), (0, 0, 4.95), M["plain"], bevel=0.03)
+    k.roof("roof3", 2.0, 2.0, 0.75, 0.4, (0, 0, 5.95), M["tiles"], curve=0.2, under=M["accent"], edge=M["trim"])
+    k.cyl("pedestal", 0.45, 0.35, 0.5, (0, 0, 6.65), M["trim"], v=12)
+    heart(k, M, nation, 7.1, 2.0)
+    for sx in (-1, 1):  # banners at the front corners of the terrace
+        k.cyl(f"pole{sx}", 0.05, 0.045, 3.2, (sx * 2.9, -2.9, 0.8), M["metal"], v=8)
+        k.box(f"bar{sx}", (0.7, 0.05, 0.05), (sx * 2.9 - sx * 0.3, -2.9, 3.85), M["metal"], bevel=0)
+        k.flag(f"flag{sx}", 0.55, 1.4, (sx * 2.9 - sx * 0.32, -2.9, 3.85), M["banner"])
+
+
+def air_temple(k):
+    """[U-661] the air nomads' temple: a white stone hall on a terrace, four slender towers and a tall middle one with blue pointed roofs and golden tops"""
+    white = k.mat("white", (0.62, 0.58, 0.5), vary=0.12, grain=5, bands=2.0)
+    plain = k.mat("plain", (0.68, 0.64, 0.56), vary=0.1, grain=6)
+    blue = k.mat("blue", (0.05, 0.15, 0.45), rough=0.45, vary=0.18, grain=10, bands=5.0)
+    gold = k.mat("gold", (0.85, 0.6, 0.12), rough=0.25, metal=0.85, vary=0.08)
+    dark = k.mat("dark", (0.03, 0.03, 0.04), vary=0.1)
+    k.box("terrace", (9.8, 7.6, 1.0), (0, 0, 0), white, bevel=0.08)
+    for i in range(3):
+        k.box(f"stair{i}", (2.6, 0.4, 1.0 - i * 0.32), (0, -4.0 - i * 0.38, 0), plain, bevel=0.03)
+    k.box("hall", (6.4, 4.4, 3.2), (0, 0, 1.0), plain, bevel=0.05)
+    for i, x in enumerate((-2.0, 0.0, 2.0)):  # arches on the front, the back and the sides
+        k.box(f"arch{i}", (0.9, 0.1, 1.9 if x else 2.3), (x, -2.21, 1.0), dark, bevel=0.03)
+        k.box(f"arch_b{i}", (0.9, 0.1, 1.9), (x, 2.21, 1.0), dark, bevel=0.03)
+    k.box("band", (6.5, 4.5, 0.15), (0, 0, 3.9), gold, bevel=0.02)
+    k.roof("roof", 6.4, 4.4, 1.5, 0.6, (0, 0, 4.2), blue, curve=0.25, under=plain, edge=gold)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x, y = sx * 4.1, sy * 2.95
+            k.cyl(f"tower{sx}{sy}", 0.78, 0.68, 6.5, (x, y, 1.0), white, v=12, bevel=0.03)
+            k.ring(f"tower_band{sx}{sy}", 0.72, 0.05, (x, y, 6.2), gold, seg=16)
+            k.box(f"tower_win{sx}{sy}", (0.3, 0.1, 0.6), (x, y - sy * 0.7, 5.6), dark, bevel=0.01)
+            k.cyl(f"tower_roof{sx}{sy}", 1.05, 0.03, 2.6, (x, y, 7.5), blue, v=12, smooth=False, bevel=0.02)
+            k.ball(f"tower_ball{sx}{sy}", 0.17, (x, y, 10.15), gold, sub=2)
+            k.cyl(f"tower_spike{sx}{sy}", 0.05, 0.01, 0.55, (x, y, 10.25), gold, v=6, bevel=0)
+    k.cyl("middle", 1.15, 1.05, 4.9, (0, 0, 4.6), white, v=12, bevel=0.03)
+    k.ring("middle_band", 1.1, 0.06, (0, 0, 9.2), gold, seg=24)
+    k.cyl("middle_roof", 1.6, 0.04, 3.0, (0, 0, 9.5), blue, v=12, smooth=False, bevel=0.02)
+    k.ball("middle_ball", 0.25, (0, 0, 12.55), gold, sub=2)
+    k.cyl("middle_spike", 0.06, 0.01, 0.55, (0, 0, 12.7), gold, v=6, bevel=0)
+
+
 def build(mid):
     """inside Blender: the model `mid` under world_kit's root"""
     import world_kit as k
@@ -200,6 +343,10 @@ def build(mid):
         shop(k, mid[5:])
     elif mid == "secret_shop":
         secret_shop(k)
+    elif mid.split("_")[0] in ("turret", "inhibitor", "nexus") and mid.count("_") == 1:
+        {"turret": turret, "inhibitor": inhibitor, "nexus": nexus}[mid.split("_")[0]](k, mid.split("_")[1])
+    elif mid == "air_temple":
+        air_temple(k)
     elif mid == "tree":  # (the tree as it was: a trunk and three cones of leaves)
         bark, leaf = k.mat("bark", (0.36, 0.24, 0.13)), k.mat("leaf", (0.18, 0.42, 0.16), vary=0.25)
         k.cyl("trunk", 0.22, 0.14, 1.8, (0, 0, 0), bark, v=7)

@@ -110,7 +110,7 @@ def manifest():
         {"id": "companion_deer_cat", "kind": "quad", "size": 1.2, "colour": "c49868", "accent": "f2e8d2", "px": 144, "ortho": 3.4, "anims": ["idle", "walk"],
          "body": [0.32, 0.85, 0.36], "legs": 1.35, "tail": 0.35, "parts": ["antlers", "ears"]},
         {"id": "companion_dragon", "kind": "quad", "size": 2.1, "colour": "c02818", "accent": "e8b030", "px": 176, "ortho": 5.0, "anchor": 0.7, "anims": ["idle", "walk"]},
-        # ([U-663] the still things of the map: tools/art/structure_models.py and world_models.py)
+        # ([U-663] the still things of the map: tools/art/world_models.py)
     ]
     # [U-304] hitbox circles from the game → "hitbox" models get them
     bodies = {}
@@ -129,7 +129,6 @@ def pack(m):
     dst = PACK / m["id"]
     if (src / "fit.json").exists():  # [U-630] the frame the renderer chose so every pose fits (tools/art/frame_fit.py)
         m = {**m, **json.loads((src / "fit.json").read_text())}
-        m["ortho"] = round(m["ortho"] * m.get("display_k", 1), 3)  # [U-631] a building is shown bigger than it was rendered
     dst.mkdir(parents=True, exist_ok=True)
     dirs, pitches = m.get("dirs", 8), m.get("pitches", [51.7])
     rows = dirs * len(pitches)  # [U-663] one row per view (render_views.py: <anim>_<row>_<frame>.png)

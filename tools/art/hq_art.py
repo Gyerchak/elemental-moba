@@ -197,7 +197,7 @@ def main():
             if not dst.exists():
                 make(RAW / "front" / f"{cid}.png", f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art", 768, 1024, 6000 + i)
                 shutil.copy(RAW / "front" / f"{cid}.png", dst)
-    if "structures" in what:  # [U-541] the buildings of the two nations (tools/art/structure_models.py makes the models)
+    if "structures" in what:  # [U-541] pictures of the buildings of the two nations ([U-661] the colour references of tools/art/world_models.py)
         looks = {"fire": "red and gold fire nation style, dark iron, burning brazier on top", "earth": "green and bronze earth kingdom style, carved stone, glowing green crystal on top"}
         shapes = {"turret": "one tall narrow defence tower, square base, tapering shaft, a lookout with a pointed roof",
                   "inhibitor": "one small wide shrine with a low roof and a big glowing crystal in the middle, on a round stone plinth",
@@ -215,7 +215,7 @@ def main():
                     make(RAW / "structures" / f"{sid}_{team}.png", f"{shape}, {look}, a single building seen straight from the front, whole building visible, standing on nothing, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art, rich detail", 768, 1024, 6500 + i * 10 + j)
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy(RAW / "structures" / f"{sid}_{team}.png", dst)
-    if "temple" in what:  # [U-350] an Air Nomad temple, a place on the base map
+    if "temple" in what:  # [U-350] an Air Nomad temple, a place on the base map (a colour reference too)
         dst = ROOT / "art" / "raw" / "structure_front" / "air_temple.png"
         if not dst.exists():
             make(RAW / "structures" / "air_temple.png", "one air nomad temple, tall slender towers with blue pointed roofs and golden tops around a white stone hall, arches, a single building seen straight from the front, whole building visible, standing on nothing, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art, rich detail", 768, 1024, 6600)

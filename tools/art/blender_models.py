@@ -2,7 +2,7 @@
 
 Builds simple low-poly placeholder models of the units from primitives (no artist needed), poses them frame by frame and
 renders every animation in 8 directions with the game's camera ([U-663] tools/art/render_views.py, like every model; the still
-things of the map are tools/art/world_models.py and structure_models.py).
+things of the map are tools/art/world_models.py).
 
 Manifest: a list of {"id", "kind", "body", "colour", "accent", "front" (picture or ""), "px", "ortho", "anims"}.
 Output:   <out>/<id>/<anim>_<row>_<frame>.png  (the driver packs them into one sheet).

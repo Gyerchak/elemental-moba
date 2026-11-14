@@ -131,6 +131,20 @@ def ball(name, r, loc, m, sub=2, scale=(1, 1, 1)):
     return _obj(name, me, m, loc, smooth=True)
 
 
+def ring(name, R, r, loc, m, seg=24, tube=6):
+    """a ring (a railing, a band round a tower): R from its middle, r thick, lying flat at loc"""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    vs = [[bm.verts.new(((R + r * math.cos(b)) * math.cos(a), (R + r * math.cos(b)) * math.sin(a), r * math.sin(b)))
+           for b in (2 * math.pi * j / tube for j in range(tube))] for a in (2 * math.pi * i / seg for i in range(seg))]
+    for i in range(seg):
+        for j in range(tube):
+            bm.faces.new((vs[i][j], vs[(i + 1) % seg][j], vs[(i + 1) % seg][(j + 1) % tube], vs[i][(j + 1) % tube]))
+    bm.to_mesh(me)
+    bm.free()
+    return _obj(name, me, m, loc, smooth=True)
+
+
 def lump(name, seed, radius, height, m, rough=0.35, spike=0.0, sub=3, flat=True):
     """a rock / an iceberg: a ball pushed in and out by noise (rough), flattened at the foot, `spike` = a higher crown"""
     me = bpy.data.meshes.new(name)
