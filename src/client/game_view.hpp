@@ -249,7 +249,11 @@ private:
     float click_x_ = 0, click_y_ = 0;
     double click_t_ = -10;
     std::vector<DrawUnit> draw_;
-    std::uint32_t local_tick_ = 0;
+    double tick_f_ = 0;  // [U-597] the server tick of this frame's moment, [U-665] with its fraction (the client's animations run on it)
+    // [U-665] a skill's exact shape (fx_shape) at this frame's moment: the shapes of the ticks before and after it mixed by the fraction,
+    // so its wobble moves every frame (it moved in tick steps, 128 a second)
+    [[nodiscard]] Shape fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir,
+                                     Flow flow, std::uint32_t seed, std::uint8_t geo = 0, std::int32_t inner = 0) const;
     double frame_ms_ = 0, last_frame_ = 0;
     gfx::Ui* ui_ = nullptr;
     bool mouse_on_hud_ = false;

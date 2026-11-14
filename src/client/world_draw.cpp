@@ -544,7 +544,7 @@ void GameView::draw_clouds(NetClient& net) {
         if (cur_map().portal.first < 0) break;  // [U-420] a map without portals
         const float wx = float(p.first * kCellUnits), wy = float(p.second * kCellUnits);
         const float sx = view_.sx(wx), gy = view_.sy(wy), top = view_.sy_h(wy, 900);
-        const float shimmer = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.02));
+        const float shimmer = 0.5f + 0.5f * float(std::sin(tick_f_ * 0.02));
         fill_rect(r_, sx - 30 * view_.zoom, top, 60 * view_.zoom, gy - top, {170, 210, 255, std::uint8_t(35 + 25 * shimmer)});
         fill_rect(r_, sx - 10 * view_.zoom, top, 20 * view_.zoom, gy - top, {235, 245, 255, std::uint8_t(60 + 40 * shimmer)});
         ground_fill(r_, view_, wx, wy, 120, {200, 230, 255, 50}, 40);
@@ -558,7 +558,7 @@ void GameView::draw_clouds(NetClient& net) {
     for (const std::vector<net::NetCloud>* list : {&net.cur.clouds, &showcase})
     for (const auto& c : *list) {
         if (c.kind == 6) {  // [U-350] someone is coming through the portal: the beam pulses bright
-            const float pulse = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.06));
+            const float pulse = 0.5f + 0.5f * float(std::sin(tick_f_ * 0.06));
             const float sx = view_.sx(float(c.x)), gy = view_.sy(float(c.y)), top = view_.sy_h(float(c.y), 900);
             fill_rect(r_, sx - 22 * view_.zoom, top, 44 * view_.zoom, gy - top, {200, 230, 255, std::uint8_t(60 + 90 * pulse)});
             ground_ring(r_, view_, float(c.x), float(c.y), 90.f + 20.f * pulse, {230, 245, 255, 220}, 40);
@@ -610,7 +610,7 @@ void GameView::draw_clouds(NetClient& net) {
         const Rgba col = c.kind == 0 ? Rgba{225, 230, 238, 120} : c.kind == 1 ? Rgba{70, 70, 74, 150}
                        : c.kind == 2 ? Rgba{205, 180, 120, 140} : Rgba{245, 248, 255, 150};
         for (int k = 0; k < 5; ++k) {
-            const float a = float(k) * 1.256f + float(local_tick_) * 0.002f;
+            const float a = float(k) * 1.256f + float(std::fmod(tick_f_ * 0.002, 6.2831853));
             ground_fill(r_, view_, float(c.x) + std::cos(a) * float(c.radius) * 0.35f, float(c.y) + std::sin(a) * float(c.radius) * 0.35f,
                         float(c.radius) * 0.7f, col, 18);
         }
@@ -1830,7 +1830,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 f.inner = decltype(f.inner)(f.inner * look / 100);
             }
         }
-        const Shape s = fx_shape(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, local_tick_, f.geo, f.inner);
+        const Shape s = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
         const SubElement sub = SubElement(f.sub);
         Rgba col = hex(element_colour(base_element(sub)));
         if (sub == SubElement::Lightning) col = hex(0xfff070);
