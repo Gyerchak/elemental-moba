@@ -136,7 +136,7 @@ struct Settings {
     int render_quality = 3;                // 0 Low 33 %, 1 Medium 50 %, 2 High 75 %, 3 Highest 100 %
     // [U-502] EFFECTS are separate: a preset, or each one by hand
     int fx_preset = 3;                     // 0 None, 1 Low, 2 Medium, 3 High, 4 Custom
-    bool fx_blend = true, fx_shadows = true, fx_glow = true, fx_bloom = true, fx_grade = true, fx_vignette = true,
+    bool fx_shadows = true, fx_glow = true, fx_bloom = true, fx_grade = true, fx_vignette = true,
          fx_sharpen = true, fx_water = true;
     int fx_particles = 0;                  // 0 off, 1 low, 2 medium, 3 high
     int fx_skills = 3;                     // [U-523] skill look: 0 flat, 1 core, 2 + glow, 3 full, [U-556] 4 best
@@ -182,7 +182,7 @@ struct Settings {
     bool fx_animations = true;             // [U-521] unit animations play (off: first frame of each, less work)
     void apply_fx_preset(int preset) {
         fx_preset = preset;
-        fx_blend = fx_shadows = preset >= 1;
+        fx_shadows = preset >= 1;
         fx_glow = fx_grade = fx_water = preset >= 2;
         fx_bloom = fx_vignette = fx_sharpen = preset >= 3;
         fx_particles = 0;  // [U-557] the shiny particles around magic: off in every preset; only by hand in Effects

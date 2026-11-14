@@ -115,7 +115,7 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     (void)ui;
 }
 
-void GameView::test_turn(float deg) { cam_yaw_ += deg * kPi / 180.f, view_fade_.clear(); }  // (each picture its own view, no fade)
+void GameView::test_turn(float deg) { cam_yaw_ += deg * kPi / 180.f; }
 
 void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     const bool at_place = SDL_getenv("EM_CAM") != nullptr;  // [U-637] (to look at a place without a person: EM_CAM, and EM_CAM_YAW in degrees)

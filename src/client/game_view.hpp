@@ -395,8 +395,6 @@ private:
     SDL_FRect draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
                          gfx::Rgba tint = {255, 255, 255, 255});
     [[nodiscard]] static std::pair<float, float> cell_turn(int x, int y);  // [U-663] the facing of a cell's tree / rock
-    struct ViewFade { int shown, before; double since; };  // [U-663] a still model's view now, the one before, since when (s)
-    std::unordered_map<std::uint64_t, ViewFade> view_fade_;
     // [U-637][U-663] a convex wall block in the turning camera (client/mesh3d.hpp): (x, y) its middle, its +y turned to (fx, fy)
     void draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, gfx::Rgba tint = {255, 255, 255, 255});
     struct MeshPt { float x, y, wx, wy, wh; bool ok; };

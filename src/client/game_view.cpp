@@ -1199,7 +1199,6 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // [U-501][U-502] the world image: scaled by the QUALITY (resolution only); shaders by the EFFECTS. HUD + aiming preview stay crisp on top.
     if (!post_tried_) post_tried_ = true, post_.init(r_);
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
-    Sprites::smooth = set_.fx_blend;
     particles_.set_density(set_.fx_particles);
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
     camera_input(net, now_s, ui);  // [U-550][U-552]

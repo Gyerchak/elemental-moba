@@ -494,13 +494,11 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     const SpriteSheet::Anim* ap = s.find(anim);
     if (!ap) return;
     const SpriteSheet::Anim& a = *ap;
-    const double pos = std::max(0.0, t) * a.fps;
-    int f = int(pos);
-    const float mix = float(pos - double(f));  // [U-501] how far towards the next frame
+    // [U-665] ONE frame of the sheet, picked by the real time: never two blended into each other (that showed both poses at once,
+    // a ghost); the sheet's own frame rate (`fps`, any number) plays exactly at every screen rate
     const int last = std::max(1, a.n);
-    int next = f + 1;
-    if (hold) f = std::min(f, last - 1), next = std::min(next, last - 1);
-    else f %= last, next %= last;
+    int f = int(std::max(0.0, t) * a.fps);
+    f = hold ? std::min(f, last - 1) : f % last;
     const float size = s.ortho_of(a) * kUnitsPerMetre * scale, ay = s.ay_of(a);  // the frame width on screen ([U-630] this animation's frame)
     // [U-389] whole pixels: fractional positions made thin lines shimmer while moving / zoomed out
     // [U-608] whole pixels of the TARGET (a lower quality draws into a smaller picture); none under the turning camera, where the ground
@@ -514,54 +512,41 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     const int view = s.view(dir, pitch);
     const SDL_FRect b = view < int(a.at_view.size()) ? a.at_view[std::size_t(view)] : SDL_FRect{a.x0, a.y0, a.x1, a.y1};  // [U-663] this view's (x0, y0, x1, y1)
     const float keep = sink > 0 ? std::clamp(ay - sink * std::max(0.f, ay - b.y), 0.f, 1.f) : 1.f, drop = (ay - keep) * size;
-    auto frame_rect = [&](int fr) {
-        // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
-        const SDL_Point c = s.cell(a.col + fr, dir, pitch);
-        const float k = s.tex_scale, fp = float(s.px) * k;  // [U-502] (the sheet may be a scaled copy)
-        return SDL_FRect{float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, (fp - 1.f) * (sink > 0 ? keep : 1.f)};
-    };
     if (sink > 0) dst.y += drop, dst.h *= keep;
     drawn = {dst.x + size * b.x, dst.y + size * b.y, size * (b.w - b.x), std::min(size * (b.h - b.y), dst.h - size * b.y)};  // [U-627]
     const SDL_FPoint pivot{size * s.ax, size * ay * 0.7f};  // (this animation's own anchor)
     if (!s.tiles.empty()) {  // [U-639] a trimmed tile: only its own box of the frame ([U-663] sinking: its part over the ground line)
         const float k = size / float(std::max(1, s.px)), ground = keep * float(s.px);
-        auto tile = [&](int fr, std::uint8_t alpha) {
-            const std::size_t i = std::size_t(a.col + fr) * std::size_t(s.views()) + std::size_t(view);
-            if (i >= s.tiles.size()) return;
-            const SpriteSheet::Tile& t = s.tiles[i];
-            if (t.w <= 0 || t.page >= s.pages.size() || !s.pages[t.page].tex) return;
-            const float part = sink > 0 && t.fh > 0 ? std::clamp((ground - t.fy) / t.fh, 0.f, 1.f) : 1.f;
-            if (part <= 0) return;
-            SDL_Texture* tex = s.pages[t.page].tex;
-            const float ps = s.pages[t.page].scale;
-            const SDL_FRect src{t.x * ps, t.y * ps, t.w * ps, t.h * ps * part};
-            const SDL_FRect to{snap(dst.x + t.fx * k), snap(dst.y + t.fy * k), t.fw * k, t.fh * k * part};
-            SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
-            SDL_SetTextureAlphaMod(tex, alpha);
-            if (tilt != 0) {
-                const SDL_FPoint pv{dst.x + pivot.x - to.x, dst.y + pivot.y - to.y};
-                SDL_RenderTextureRotated(r, tex, &src, &to, tilt, &pv, SDL_FLIP_NONE);
-            } else {
-                SDL_RenderTexture(r, tex, &src, &to);
-            }
-            SDL_SetTextureColorMod(tex, 255, 255, 255);
-            SDL_SetTextureAlphaMod(tex, 255);
-        };
-        tile(f, tint.a);
-        if (smooth && next != f && mix > 0.02f) tile(next, std::uint8_t(float(tint.a) * mix));  // [U-501]
+        const std::size_t i = std::size_t(a.col + f) * std::size_t(s.views()) + std::size_t(view);
+        if (i >= s.tiles.size()) return;
+        const SpriteSheet::Tile& t = s.tiles[i];
+        if (t.w <= 0 || t.page >= s.pages.size() || !s.pages[t.page].tex) return;
+        const float part = sink > 0 && t.fh > 0 ? std::clamp((ground - t.fy) / t.fh, 0.f, 1.f) : 1.f;
+        if (part <= 0) return;
+        SDL_Texture* tex = s.pages[t.page].tex;
+        const float ps = s.pages[t.page].scale;
+        const SDL_FRect src{t.x * ps, t.y * ps, t.w * ps, t.h * ps * part};
+        const SDL_FRect to{snap(dst.x + t.fx * k), snap(dst.y + t.fy * k), t.fw * k, t.fh * k * part};
+        SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
+        SDL_SetTextureAlphaMod(tex, tint.a);
+        if (tilt != 0) {
+            const SDL_FPoint pv{dst.x + pivot.x - to.x, dst.y + pivot.y - to.y};
+            SDL_RenderTextureRotated(r, tex, &src, &to, tilt, &pv, SDL_FLIP_NONE);
+        } else {
+            SDL_RenderTexture(r, tex, &src, &to);
+        }
+        SDL_SetTextureColorMod(tex, 255, 255, 255);
+        SDL_SetTextureAlphaMod(tex, 255);
         return;
     }
+    // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
+    const SDL_Point c = s.cell(a.col + f, dir, pitch);
+    const float fp = float(s.px) * s.tex_scale;  // [U-502] (the sheet may be a scaled copy)
+    const SDL_FRect src{float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, (fp - 1.f) * (sink > 0 ? keep : 1.f)};
     SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
     SDL_SetTextureAlphaMod(s.tex, tint.a);
-    const SDL_FRect src = frame_rect(f);
     if (tilt != 0) SDL_RenderTextureRotated(r, s.tex, &src, &dst, tilt, &pivot, SDL_FLIP_NONE);
     else SDL_RenderTexture(r, s.tex, &src, &dst);
-    if (smooth && next != f && mix > 0.02f) {  // [U-501] the next frame fades in over this one
-        const SDL_FRect src2 = frame_rect(next);
-        SDL_SetTextureAlphaMod(s.tex, std::uint8_t(float(tint.a) * mix));
-        if (tilt != 0) SDL_RenderTextureRotated(r, s.tex, &src2, &dst, tilt, &pivot, SDL_FLIP_NONE);
-        else SDL_RenderTexture(r, s.tex, &src2, &dst);
-    }
     SDL_SetTextureColorMod(s.tex, 255, 255, 255);
     SDL_SetTextureAlphaMod(s.tex, 255);
 }

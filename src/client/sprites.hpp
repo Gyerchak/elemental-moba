@@ -98,7 +98,6 @@ public:
                      float scale, gfx::Rgba tint = {}, bool hold = false, int pitch = 0);
     static inline float tilt = 0;       // [U-508] degrees, for the next draw (tumbling in the air)
     static inline float sink = 0;       // [U-663] 0…1 of its height under the ground, for the next draw (a collapsing building)
-    static inline bool smooth = false;  // [U-501] blend each frame into the next (much smoother motion, any frame count)
     static inline float pixel = 1.f;    // [U-608] one pixel of the target in drawing units (positions snap to it); 0 = no snapping (the turning camera)
     static inline SDL_FRect drawn{};    // [U-627] the screen box of the picture the last draw() made (its opaque part): clicks pick by it
 

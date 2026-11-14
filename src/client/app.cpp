@@ -484,7 +484,6 @@ bool App::anim_strip() {
     SDL_RenderClear(ren_);
     if (const SpriteSheet::Anim* a = sheet ? sheet->find(anim) : nullptr) {
         const double t = std::string_view(mode) == "ref" ? (shots_taken_ + 0.01) / std::max(1, a->fps) : now_s_ - t0;
-        Sprites::smooth = set_.fx_blend && std::string_view(mode) != "ref";  // (as the game draws it)
         Sprites::draw(ren_, *sheet, anim, t, dir, float(w / 2), float(h * 3 / 4), float(sheet->px) / (sheet->ortho_of(*a) * kUnitsPerMetre));
     }
     if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
