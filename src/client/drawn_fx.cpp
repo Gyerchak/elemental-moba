@@ -256,105 +256,99 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
     path(main.data(), 13, 0, 1, core);
 }
 
-// [U-638] a volcano: a cone of dark basalt facets lit from the west and above, lava streams glowing down it where
-// the map's streams run, the crater's lava lake, smoke rising. The same mountain in the classic view and under the turning
-// camera (world_pt); only the facets turned to the eye are drawn, so the cone needs no sorting.
+// [U-638][U-663] a volcano: its mountain is a model (tools/art/world_models.py volcano: the basalt cone with its furrows, the jagged rim,
+// the crater's lava lake), sized by the map's volcano size and turned its own way per place; over it what is light, not a body: the
+// lava streams glowing down it where the map's streams run (along the model's outline, on the side turned to the eye), the crater's
+// glow, smoke rising. The same in the classic view and under the turning camera (draw_model, world_pt).
+namespace {
+// the model's outline (radius, height) as parts of the foot radius / the height: tools/art/world_models.py VOLCANO_PROFILE
+constexpr std::array<std::array<float, 2>, 9> kVolcanoProfile{{{1.f, 0.f}, {0.93f, 0.06f}, {0.84f, 0.15f}, {0.74f, 0.28f}, {0.62f, 0.46f}, {0.53f, 0.62f},
+                                                               {0.489f, 0.86f}, {0.442f, 0.97f}, {0.4252f, 1.f}}};
+constexpr float kVolcanoModelR = 24.f;  // (the map size it was made for: the default volcano_size)
+}  // namespace
+
 void GameView::draw_volcano(const MapPlace& p, Rgba light) {
     const float now = float(SDL_GetTicks() % 3'600'000) / 1000.f;
     const CellPt c = p.mirror ? mirror(p.at) : p.at;
     const float cx = float(c.first * kCellUnits + kCellUnits / 2), cy = float(c.second * kCellUnits + kCellUnits / 2);
-    const float R = float(p.radius * kCellUnits), rb = float(kMountainDepth) * R * 1.05f, rc = float(kCraterDepth) * R * 1.25f, H = rb * 1.15f;
-    constexpr float kShoulderR = 0.62f, kShoulderH = 0.42f;  // the slopes curve in: wide and low at the foot, steep under the rim
+    const float R = float(p.radius * kCellUnits), rb = float(kMountainDepth) * R * 1.05f, rc = rb * kVolcanoProfile.back()[0], H = rb * 1.15f;
+    const SpriteSheet* sh = sprites_.get("volcano");
+    if (!sh) return;
+    const float turn = float(lava_stream_angle(p, 0));
+    draw_model(*sh, "idle", 0, false, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
+    // what lies ON the mountain is placed the way its picture was made: under the turning camera an orthographic view from the camera
+    // height of the picture shown, along the line the eye sees it, at the scale of its foot point (a perspective point drifted off
+    // the picture near the eye); the classic view is that kind of view already
     const bool persp = cam3d_.on && !ground_pass_;
-    auto toward_eye = [&](float x, float y, float h, float nx, float ny, float nh) {
-        if (persp) return nx * (cam3d_.ex - x) + ny * (cam3d_.ey - y) + nh * (cam3d_.eh - h) > 0;
+    const WorldPt foot = persp ? cam3d_.project(cx, cy, 0) : WorldPt{};
+    if (persp && !foot.ok) return;
+    const float ed = std::max(1.f, std::hypot(cx - cam3d_.ex, cy - cam3d_.ey)), lx = persp ? (cx - cam3d_.ex) / ed : 0.f, ly = persp ? (cy - cam3d_.ey) / ed : 0.f;
+    const float pitch = persp ? sh->pitches[std::size_t(sh->pitch_of(std::atan2(cam3d_.eh, ed) * 57.29578f))] / 57.29578f : 0.f;
+    const float ps = std::sin(pitch), pc = std::cos(pitch);
+    auto on_model = [&](float x, float y, float h) {
+        if (!persp) return world_pt(x, y, h);
+        const float ox = x - cx, oy = y - cy, fwd = ox * lx + oy * ly, right = -ox * ly + oy * lx;
+        return WorldPt{foot.x + right * foot.s, foot.y - (fwd * ps + h * pc) * foot.s, foot.s, ps, true};
+    };
+    auto toward_eye = [&](float nx, float ny, float nh) {
+        if (persp) return -(nx * lx + ny * ly) * pc + nh * ps > 0;
         return (view_.flip ? -ny : ny) * view_.hz + nh * view_.gy > 0;  // the classic view looks from the south (turned: the north), from above
     };
-    struct V3 { float x, y, h; };
-    constexpr int kN = 28;
-    std::array<std::array<V3, kN>, 3> ring{};  // the foot, the shoulder, the rim (a little uneven, the same every frame)
     const std::uint32_t seed = std::uint32_t(c.first * 977 + c.second);
-    for (int i = 0; i < kN; ++i) {
-        const float a = float(i) / kN * kTau, ca = std::cos(a), sa = std::sin(a), ui = float(i);
-        const float r0 = rb * (0.95f + 0.1f * rnd01(seed, std::uint32_t(ui))), r1 = rb * kShoulderR * (0.92f + 0.16f * rnd01(seed, std::uint32_t(ui + 40)));
-        const float r2 = rc * (0.88f + 0.24f * rnd01(seed, std::uint32_t(ui + 80)));
-        ring[0][std::size_t(i)] = {cx + ca * r0, cy + sa * r0, 0};
-        ring[1][std::size_t(i)] = {cx + ca * r1, cy + sa * r1, H * (kShoulderH + 0.08f * rnd01(seed, std::uint32_t(ui + 120)))};
-        ring[2][std::size_t(i)] = {cx + ca * r2, cy + sa * r2, H * (0.96f + 0.06f * rnd01(seed, std::uint32_t(ui + 160)))};
-    }
-    std::vector<SDL_Vertex> v;
-    std::vector<int> idx;
-    std::vector<std::pair<V3, V3>> edges;
-    auto quad = [&](V3 a, V3 b, V3 cc, V3 d, Rgba col) {
-        const WorldPt pa = world_pt(a.x, a.y, a.h), pb = world_pt(b.x, b.y, b.h), pc = world_pt(cc.x, cc.y, cc.h), pd = world_pt(d.x, d.y, d.h);
-        if (!pa.ok || !pb.ok || !pc.ok || !pd.ok) return;
-        const int k = int(v.size());
-        const SDL_FColor f = fc(col);
-        for (const WorldPt& q : {pa, pb, pc, pd}) v.push_back({{q.x, q.y}, f, {}});
-        idx.insert(idx.end(), {k, k + 1, k + 2, k, k + 2, k + 3});
-    };
-    for (int band = 0; band < 2; ++band)
-        for (int i = 0; i < kN; ++i) {
-            const V3 a = ring[std::size_t(band)][std::size_t(i)], b = ring[std::size_t(band)][std::size_t((i + 1) % kN)];
-            const V3 d = ring[std::size_t(band + 1)][std::size_t(i)], e = ring[std::size_t(band + 1)][std::size_t((i + 1) % kN)];
-            const float ux = b.x - a.x, uy = b.y - a.y, uh = b.h - a.h, wx = d.x - a.x, wy = d.y - a.y, wh = d.h - a.h;
-            float nx = uy * wh - uh * wy, ny = uh * wx - ux * wh, nh = ux * wy - uy * wx;  // outward
-            const float nl = std::max(1e-3f, std::sqrt(nx * nx + ny * ny + nh * nh));
-            nx /= nl, ny /= nl, nh /= nl;
-            if (!toward_eye((a.x + e.x) / 2, (a.y + e.y) / 2, (a.h + e.h) / 2, nx, ny, nh)) continue;
-            // (the light comes from the west, high and a little from the south: the faces turned to the classic view are lit too)
-            const float lit = std::clamp(-0.6f * nx + 0.15f * ny + 0.78f * nh, 0.f, 1.f) * (0.88f + 0.24f * rnd01(seed, std::uint32_t(300 + band * kN + i)));
-            const Rgba dark = band == 0 ? Rgba{52, 46, 43, 255} : Rgba{42, 37, 36, 255}, bright = band == 0 ? Rgba{150, 136, 120, 255} : Rgba{128, 114, 104, 255};
-            quad(a, b, e, d, mulc(mixc(dark, bright, std::clamp(int(lit * 100), 0, 100)), light));
-            edges.push_back({a, d});  // the ridge between two faces: a thin dark line
-        }
-    if (!idx.empty()) SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
-    for (const auto& [a, b] : edges)
-        if (const WorldPt pa = world_pt(a.x, a.y, a.h), pb = world_pt(b.x, b.y, b.h); pa.ok && pb.ok) line(r_, pa.x, pa.y, pb.x, pb.y, {24, 20, 20, 110});
     // the lava streams, on the side turned to me
-    auto surface_h = [&](float r) {  // the cone's height at a distance from the middle (rim → shoulder → foot)
-        const float sh = rb * kShoulderR, hh = H * (kShoulderH + 0.04f);
-        return r <= sh ? H + (hh - H) * (r - rc) / std::max(1.f, sh - rc) : hh * (rb - r) / std::max(1.f, rb - sh);
+    auto surface_h = [&](float r) {  // the model's height at a distance from the middle
+        const float q = r / rb;
+        for (std::size_t i = 1; i < kVolcanoProfile.size(); ++i)
+            if (q >= kVolcanoProfile[i][0]) {
+                const auto &a = kVolcanoProfile[i - 1], &b = kVolcanoProfile[i];
+                return H * (b[1] + (a[1] - b[1]) * (q - b[0]) / std::max(1e-3f, a[0] - b[0]));
+            }
+        return H;
     };
+    const Rgba lit = mixc(light, {255, 255, 255, 255}, 60);  // (lava glows: dimmed only a little by the night / fog)
     for (int k = 0; k < kLavaStreams; ++k) {
         const float th0 = float(lava_stream_angle(p, k));
-        if (!toward_eye(cx + std::cos(th0) * rb * 0.6f, cy + std::sin(th0) * rb * 0.6f, H * 0.4f, std::cos(th0) * 0.8f, std::sin(th0) * 0.8f, 0.6f)) continue;
-        SDL_FPoint prev{};
-        bool have = false;
-        for (int s = 0; s <= 8; ++s) {
-            const float r = rc + (rb - rc) * float(s) / 8, th = th0 + std::sin(r / kCellUnits * 0.35f + float(k)) * 0.12f;
-            const WorldPt q = world_pt(cx + std::cos(th) * r, cy + std::sin(th) * r, surface_h(r) + 6);
-            if (!q.ok) { have = false; continue; }
-            if (have) {
-                const float glow = 0.7f + 0.3f * std::sin(now * 2.2f + float(k) + float(s) * 0.8f);
-                const float w = std::max(1.5f, 16.f * q.s);
-                const float dx = q.x - prev.x, dy = q.y - prev.y, l = std::max(0.01f, std::hypot(dx, dy)), px = -dy / l, py = dx / l;
-                const SDL_FColor o = fc({230, std::uint8_t(70 + 40 * glow), 20, 235});
-                const Rgba hot{255, std::uint8_t(170 + 60 * glow), 80, 255};
-                const SDL_Vertex sv[4] = {{{prev.x + px * w, prev.y + py * w}, o, {}}, {{q.x + px * w, q.y + py * w}, o, {}}, {{q.x - px * w, q.y - py * w}, o, {}}, {{prev.x - px * w, prev.y - py * w}, o, {}}};
-                static constexpr int qi[6] = {0, 1, 2, 0, 2, 3};
-                SDL_RenderGeometry(r_, nullptr, sv, 4, qi, 6);
-                line(r_, prev.x, prev.y, q.x, q.y, hot);
+        if (!toward_eye(std::cos(th0) * 0.8f, std::sin(th0) * 0.8f, 0.6f)) continue;
+        constexpr int kSeg = 14;
+        std::array<WorldPt, kSeg + 1> q{};
+        bool all = true;
+        for (int s = 0; s <= kSeg; ++s) {  // from just under the rim down to the foot, meandering like the map's stream
+            const float r = rc * 1.03f + (rb * 0.99f - rc * 1.03f) * float(s) / kSeg, th = th0 + std::sin(r / kCellUnits * 0.35f + float(k)) * 0.12f;
+            q[std::size_t(s)] = on_model(cx + std::cos(th) * r, cy + std::sin(th) * r, surface_h(r) + 6);
+            all = all && q[std::size_t(s)].ok;
+        }
+        if (!all) continue;
+        // one joined band (narrow under the rim, wider below), drawn three times: the dark crust at its edges, the lava, the hot middle
+        const auto band = [&](float wk, Rgba col, float flicker) {
+            std::array<SDL_Vertex, 2 * (kSeg + 1)> v{};
+            std::array<int, 6 * kSeg> idx{};
+            for (int s = 0; s <= kSeg; ++s) {
+                const WorldPt& a = q[std::size_t(std::max(0, s - 1))];
+                const WorldPt& b = q[std::size_t(std::min(kSeg, s + 1))];
+                const float dx = b.x - a.x, dy = b.y - a.y, l = std::max(0.01f, std::hypot(dx, dy)), nx = -dy / l, ny = dx / l;
+                const float f = float(s) / kSeg, w = std::max(1.f, (7.f + 11.f * f) * q[std::size_t(s)].s * wk);
+                const float g = 0.75f + 0.25f * std::sin(now * 2.2f + float(k) * 1.7f + float(s) * 0.9f) * flicker;
+                const SDL_FColor c = fc(mulc({std::uint8_t(float(col.r) * g), std::uint8_t(float(col.g) * g), std::uint8_t(float(col.b) * g), col.a}, lit));
+                v[std::size_t(2 * s)] = {{q[std::size_t(s)].x + nx * w, q[std::size_t(s)].y + ny * w}, c, {}};
+                v[std::size_t(2 * s + 1)] = {{q[std::size_t(s)].x - nx * w, q[std::size_t(s)].y - ny * w}, c, {}};
+                if (s < kSeg) {
+                    const int i0 = 2 * s;
+                    for (int j = 0; j < 6; ++j) idx[std::size_t(6 * s + j)] = i0 + std::array{0, 1, 3, 0, 3, 2}[std::size_t(j)];
+                }
             }
-            prev = {q.x, q.y}, have = true;
-        }
+            SDL_RenderGeometry(r_, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+        };
+        band(1.9f, {70, 18, 8, 170}, 0.f);
+        band(1.f, {235, 92, 22, 240}, 1.f);
+        band(0.35f, {255, 205, 110, 230}, 1.f);
+        for (int s = 2; s <= kSeg; s += 4)  // its warm light on the rock round it
+            soft_disc(r_, q[std::size_t(s)].x, q[std::size_t(s)].y, 40 * q[std::size_t(s)].s, 30 * q[std::size_t(s)].s, {255, 110, 40, 60}, true);
     }
-    // the crater: its lava lake (seen when the eye is above the rim), and its glow
-    const WorldPt mid = world_pt(cx, cy, H * 0.95f);
-    if (toward_eye(cx, cy, H, 0, 0, 1)) {
-        Pts rim, lake;
-        for (int i = 0; i < kN; ++i) {
-            const V3& q = ring[2][std::size_t(i)];
-            const WorldPt a = world_pt(q.x, q.y, q.h), b = world_pt(cx + (q.x - cx) * 0.72f, cy + (q.y - cy) * 0.72f, H * 0.93f);
-            if (a.ok) rim.add(a.x, a.y);
-            if (b.ok) lake.add(b.x, b.y);
-        }
+    // the crater's glow over the lake
+    if (const WorldPt mid = on_model(cx, cy, H * 0.95f); mid.ok) {
         const float pulse = 0.5f + 0.5f * std::sin(now * 1.7f);
-        fill_fan(r_, rim, {74, 24, 12, 255});
-        fill_fan(r_, lake, {255, std::uint8_t(110 + 50 * pulse), 30, 255});
-        ink(r_, rim, {26, 18, 16, 200}, 1);
+        soft_disc(r_, mid.x, mid.y, rc * 2.2f * mid.s, rc * 1.6f * mid.s, {255, 120, 40, std::uint8_t(80 + 50 * pulse)}, true);
     }
-    if (mid.ok) soft_disc(r_, mid.x, mid.y, rc * 2.2f * mid.s, rc * 1.6f * mid.s, {255, 120, 40, 110}, true);
     // smoke: grey puffs rising from the crater and drifting with the wind, lit orange from below
     for (int j = 0; j < 9; ++j) {
         const float q = std::fmod(now * 0.07f + float(j) / 9.f + rnd01(seed, std::uint32_t(200 + j)) * 0.05f, 1.f);
