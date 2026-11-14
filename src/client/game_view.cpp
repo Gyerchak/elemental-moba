@@ -1154,6 +1154,21 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
     if (const char* zm = SDL_getenv("EM_ZOOM"))  // [U-639] (a test: this zoom — the classic view's, or the turning cameras' closeness)
         if (const float zv = float(std::atof(zm)); zv > 0.04f) (set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom) = zv;
+    // [U-666] (a test: EM_CAM_PATH=<vx>,<vy>,<swing>[,<period s>] with EM_CAM: the place moves vx, vy units a second and the zoom
+    // swings smoothly by ± that part once a period (1.5 s), on the frame clock (EM_FRAME_DT): consecutive --shots of a camera that pans
+    // and zooms; no panels, bars or names over the world)
+    if (const char* path = SDL_getenv("EM_CAM_PATH")) {
+        float vx = 0, vy = 0, swing = 0, period = 1.5f;
+        if (std::sscanf(path, "%f,%f,%f,%f", &vx, &vy, &swing, &period) >= 3) {
+            dir_.hud = dir_.bars = dir_.names = false;
+            static const double from = now_s;
+            const double t = now_s - from;
+            view_.cx += vx * float(t), view_.cy += vy * float(t);
+            float& zoom = set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom;
+            static const float base = zoom;
+            zoom = base * (1 + swing * float(std::sin(t * 2 * 3.14159265 / std::max(0.05f, period))));
+        }
+    }
     director_camera(net, now_ms);  // [U-549]
     if (zoom_goal_ > 0) {  // [U-584] the smooth zoom (Options → Camera: how smooth; 0 = at once)
         if (view_.zoom != zoom_seen_) {

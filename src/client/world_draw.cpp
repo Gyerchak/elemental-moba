@@ -191,6 +191,16 @@ SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, do
     // [U-665] its nearest view only, switched at once: the old view faded out over the new one for 0.18 s showed two sides at once
     // (a ghost while the camera turned); 24 sides are dense enough to switch cleanly
     Sprites::draw(r_, s, anim, t, dir, sx, sy, scale, tint, hold, pitch);
+    // [U-666] (a test: EM_MODEL_TRACE=1 writes per model and frame where its foot point and size should be — where the ground under
+    // it is drawn — and where its picture landed: frame time, sides, world x y, exact x y size, drawn x y size, side, height level)
+    static const bool trace = SDL_getenv("EM_MODEL_TRACE") != nullptr;
+    if (const SpriteSheet::Anim* a = trace ? s.find(anim) : nullptr) {
+        const int v = s.view(dir, pitch);
+        const SDL_FRect b = v < int(a->at_view.size()) ? a->at_view[std::size_t(v)] : SDL_FRect{a->x0, a->y0, a->x1, a->y1};
+        const float drawn = b.w > b.x ? Sprites::drawn.w / (b.w - b.x) : 0.f;
+        std::fprintf(stderr, "MT %.6f %d %.0f %.0f %.3f %.3f %.3f %.3f %.3f %.3f %d %d\n", last_frame_, s.dirs, x, y, sx, sy, s.ortho_of(*a) * kUnitsPerMetre * scale,
+                     Sprites::drawn.x + drawn * (s.ax - b.x), Sprites::drawn.y + drawn * (s.ay_of(*a) - b.y), drawn, dir, pitch);
+    }
     return Sprites::drawn;
 }
 
@@ -235,7 +245,7 @@ void GameView::draw_shop(int i, Rgba tint) {
     const SDL_FRect box = shop_box_[std::size_t(i)] =
         draw_building(secret ? "secret_shop" : "shop", secret ? int(Team::Neutral) : i, sx, sy, structure_scale(), tint);
     const std::string_view name = secret ? "SECRET SHOP" : "SHOP";
-    if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr(name))) / 2), std::round(box.y - 14), tr(name), {255, 230, 140});
+    if (box.h >= 30 && dir_.names) text(r_, std::round(box.x + (box.w - text_w(tr(name))) / 2), std::round(box.y - 14), tr(name), {255, 230, 140});  // ([U-666] the director's names switch)
 }
 
 std::pair<float, float> GameView::shop_at(int i) const {
