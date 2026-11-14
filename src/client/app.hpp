@@ -145,6 +145,7 @@ private:
     std::string setup_champ_search_;  // [U-432]
     SavedSetup match_setup_;           // [U-432] champion select: the loadout being tweaked for this match only
     int shots_taken_ = 0;  // [U-446]                 // [U-424] the champion list in Menu → Champions
+    bool anim_strip();     // [U-665] (a test: EM_ANIM_STRIP, see app.cpp)
     float interactions_scroll_ = 0;
     int interactions_tab_ = 0;  // [U-640] 0 combined abilities (the help page), 1 every rule
     // ---- shared

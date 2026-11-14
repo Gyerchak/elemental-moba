@@ -83,6 +83,7 @@ public:
     void preload(const std::vector<std::string>& dirs);  // [U-505] decode these on background threads
     int pump(int max_uploads);                           // uploads finished ones; returns how many are still on the way
     void set_scale(float s);  // [U-502] texture size of every sheet (1 = the original); a change reloads them
+    [[nodiscard]] double vram_mib() const;  // [U-665] the graphics memory of every loaded sheet (4 bytes a texel)
     // a sheet in any pack folder, e.g. "champions/ember_monk/skins/comet/model" (a skin's own model)
     const SpriteSheet* get_dir(const std::string& dir);
     // [U-636][U-647] champion select: only the front (direction 2) of the sheet in `dir`, with its idle / cast / attack, the frames

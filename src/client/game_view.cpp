@@ -1007,7 +1007,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {
         if (left == 0) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
             first_paint_ = true;
-            SDL_Log("models loaded in %.2f s", now_s - load_from_);  // [U-639] (how long the loading bar took)
+            SDL_Log("models loaded in %.2f s, %.0f MiB of model textures", now_s - load_from_, sprites_.vram_mib());  // [U-639] (how long the loading bar took) [U-665]
             rebuild_textures(net, net.cur.now_ms, true);
             last_fog_ = now_s;
         }

@@ -423,6 +423,19 @@ void Sprites::set_scale(float s) {
     cache_.clear();
 }
 
+double Sprites::vram_mib() const {
+    double texels = 0;
+    const auto add = [&texels](SDL_Texture* t) {
+        if (float w = 0, h = 0; t && SDL_GetTextureSize(t, &w, &h)) texels += double(w) * double(h);
+    };
+    for (const auto& [k, sh] : cache_) {
+        if (!sh) continue;
+        if (sh->pages.empty()) add(sh->tex);
+        for (const SpriteSheet::Page& pg : sh->pages) add(pg.tex);
+    }
+    return texels * 4 / (1024.0 * 1024.0);
+}
+
 bool SpriteSheet::page_needed(std::size_t p) const {
     if (p >= pages.size()) return false;
     if (!pages[p].use_only) return true;
