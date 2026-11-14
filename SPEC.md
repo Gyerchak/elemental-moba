@@ -885,3 +885,4 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-661] 2026-11-13 · Some graphics are still glitchy, even the new ones (especially the shops); their models need improvement.
 - [U-662] 2026-11-13 · Every building looks like a glitchy model; the characters' models do not look glitchy at all: buildings should be made the same kind of way as the characters, if that is the only way that works well.
 - [U-663] 2026-11-13 · Everything should be universal, under a unified system.
+- [U-665] 2026-11-14 · **Animations look unclean, low-FPS, with in-between states**: the animation system must not limit their frame rate — they play at the highest rate possible, matching the set FPS, with NO blended in-between states, everywhere in the local game.
