@@ -5,9 +5,10 @@ Reads the game content (./build/dump_content), builds one prompt per asset and s
 ComfyUI at 127.0.0.1:8188. Raw PNGs go to art/raw/<category>/<id>.png; an existing PNG is skipped, so
 the script can be re-run after new champions / skills / items are added.
 
-    python3 tools/art/gen_art.py [--only champion,skill,item,texture,screen] [--comfy-out DIR]
+    python3 tools/art/gen_art.py [--only champion,skill,item,texture,screen] [--ids a,b,c] [--comfy-out DIR]
 
---comfy-out = ComfyUI's --output-directory (the script moves finished images from there).
+--comfy-out = ComfyUI's --output-directory (the script moves finished images from there). [U-663] --ids = only these ids
+(e.g. the items `./build/dump_content --check-icons` lists as missing).
 Then tools/art/install_art.py converts the PNGs into the default resource pack (BMP, right sizes).
 """
 import zlib, argparse, json, os, shutil, subprocess, sys, time, urllib.request, uuid
@@ -29,6 +30,17 @@ ELEMENT_FX = {
     "Fire": "orange-red fire magic", "Air": "pale swirling wind magic", "None": "steel weapon and chi strike",
 }
 STYLE = "stylized fantasy game art, painterly, Avatar the Last Airbender inspired, vivid colours, clean shapes"
+# [U-663] items whose name made the model letter it into the picture: the object itself instead of the name
+ITEM_LOOK = {
+    "bark_shield": "a round shield made of thick tree bark with a mossy rim", "battle_hymn": "a bronze war horn with red cords",
+    "glowing_pebble": "a small smooth river pebble glowing soft blue-green", "mages_focus": "a glowing violet crystal orb in a silver claw mount",
+    "mossy_charm": "a stone amulet covered in green moss on a leather cord", "ogre_band": "a massive riveted iron arm band",
+    "revealing_dust": "a small open leather pouch spilling glittering golden dust", "siphon_tome": "a dark leather spellbook with a glowing red gem on the cover",
+    "spring_moss": "a clump of fresh green moss with tiny white flowers and dew drops", "thorned_chain": "a heavy iron chain wrapped with sharp thorns",
+    "unbowed_talisman": "a bronze talisman shaped like a mountain peak with a blue gem", "venom_edge": "a curved dagger dripping green venom",
+    "war_manual": "a closed old war book with a crossed swords emblem and a red ribbon", "withering_charm": "a dried black flower in a small glass vial",
+    "withering_root": "a twisted dead grey root with withered leaves",
+}
 NEG = "text, letters, watermark, signature, logo, frame, border, blurry, low quality, extra limbs"
 
 TEXTURES = {  # [?-12] every surface has its own look
@@ -102,8 +114,9 @@ def jobs(only):
             yield "mastery", ident, (f"square game talent icon: '{name}' ({desc} mastery), symbolic emblem, centered, "
                                      f"dark background, rpg icon, {STYLE}"), 512, 512
         elif kind == "item" and "item" in only:
-            yield "item", ident, (f"square item icon for a game: {name}, a single object, centered, dark background, "
-                                  f"rpg inventory icon, {STYLE}"), 512, 512
+            what = ITEM_LOOK.get(ident, name)
+            yield "item", ident, (f"square item icon for a game: {what}, a single object, centered, dark background, "
+                                  f"rpg inventory icon{', no text, no letters' if ident in ITEM_LOOK else ''}, {STYLE}"), 512, 512
     if "texture" in only:
         for ident, what in TEXTURES.items():
             yield "texture", ident, f"seamless tileable top-down texture of {what}, flat even lighting, no shadows, game texture", 512, 512
@@ -148,9 +161,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="champion,skill,item,texture,screen,source")
     ap.add_argument("--comfy-out", required=True)
+    ap.add_argument("--ids", default="")
     a = ap.parse_args()
     only = set(a.only.split(","))
-    todo = [j for j in jobs(only) if not (RAW / j[0] / f"{j[1]}.png").exists()]
+    ids = set(filter(None, a.ids.split(",")))
+    todo = [j for j in jobs(only) if not (RAW / j[0] / f"{j[1]}.png").exists() and (not ids or j[1] in ids)]
     print(f"{len(todo)} images to make", flush=True)
     client = str(uuid.uuid4())
     for n, (cat, ident, prompt, w, h) in enumerate(todo, 1):
