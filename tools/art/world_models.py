@@ -4,6 +4,7 @@ every other model (tools/art/render_views.py: many sides, three camera heights; 
 
     EM_GPU=1 python3 tools/art/world_models.py [id,id]      (all when none given; one Blender run per model)
     EM_LOW=1 …   the low-detail fallbacks in models/: a nation's building from its fire look as models/<kind>, a neutral one as itself
+    EM_GLB_ONLY=1 …   [U-667] only the real 3D asset models_hd/<id>/model.glb (tools/art/glb_export.py), not the sprite sheet
 
 Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion — stone base, posts, walls, counter with goods, a
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
@@ -48,8 +49,16 @@ MODELS = {
     "item_pouch": (0.8, 0.8, 96, 8, NATURE_VIEWS),
     "item_chest": (0.9, 0.8, 96, 8, NATURE_VIEWS),
     "courier": (1.9, 0.8, 128, 8, [51.7]),
+    "ward": (1.6, 0.85, 128, 8, NATURE_VIEWS),
+    "sentry_ward": (1.6, 0.85, 128, 8, NATURE_VIEWS),
+    "falcon": (1.6, 0.8, 112, 8, [51.7]),
 }
-ANIMATED = {"courier": ["idle", "walk"]}  # (the others are still: one picture per view)
+ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the others are still: one picture per view)
+# [U-667] every model is also a real 3D asset (glb_export.py: models_hd/<id>/model.glb): its atlas size, its actions (keys, seconds);
+# these have no sprite sheet (the sprite renderer never drew them): only the .glb
+GLB_TEX = {"volcano": 2048}
+GLB_ACTIONS = {"idle": (8, 1.0), "walk": (12, 0.6)}
+GLB_ONLY = {"ward", "sentry_ward", "falcon"}
 
 
 # [U-661] the two nations' shops: the same pavilion, each in its own stone, wood, roof tiles, trim, cloth, banner and lantern light
@@ -606,6 +615,79 @@ def courier(k):
     return posed
 
 
+def ward(k, sentry):
+    """[U-614][U-663] a ward (Dota-like): a carved wooden stake with a glowing eye at its top, ribbons and a few stones at its foot;
+    the sentry ward's eye is blue (it sees the hidden), the ward's green-gold. About 3 m (the game draws wards at half size)."""
+    wood = k.mat("stake", (0.16, 0.09, 0.04), rough=0.6, vary=0.3, grain=14, bands=6.0)
+    dark = k.mat("carving", (0.05, 0.03, 0.02), vary=0.2)
+    stone = k.mat("stones", (0.2, 0.19, 0.17), vary=0.3, grain=5)
+    glow = k.mat("eye", (0.3, 0.65, 1.0) if sentry else (0.7, 1.0, 0.25), emit=2.5, vary=0.05)
+    cloth = k.mat("ribbon", (0.1, 0.25, 0.7) if sentry else (0.45, 0.6, 0.08), vary=0.15)
+    for i in range(4):
+        ob = k.lump(f"stone{i}", 600 + i, 0.22, 0.2, stone, rough=0.3, sub=2)
+        ob.location = (math.cos(i * 1.7) * 0.32, math.sin(i * 1.7) * 0.32, 0)
+    k.cyl("stake", 0.13, 0.1, 2.3, (0, 0, 0), wood, v=8, smooth=False, bevel=0.02)
+    for z in (0.7, 1.3, 1.9):
+        k.cyl(f"band{z}", 0.125, 0.12, 0.08, (0, 0, z), dark, v=8, smooth=False, bevel=0.01)
+    k.cyl("head", 0.2, 0.24, 0.45, (0, 0, 2.3), wood, v=8, smooth=False, bevel=0.03)
+    k.ball("eye", 0.13, (0, -0.18, 2.52), glow, sub=2, scale=(1.2, 0.6, 0.8))
+    k.box("brow", (0.36, 0.08, 0.06), (0, -0.2, 2.63), dark, bevel=0.01)
+    k.cyl("spike", 0.07, 0.0, 0.35, (0, 0, 2.75), dark, v=6, bevel=0)
+    for sx in (-1, 1):
+        k.flag(f"ribbon{sx}", 0.08, 0.6, (sx * 0.2, 0, 2.35), cloth, wave=0.04, rot=(0, 0, sx * 0.5))
+
+
+def falcon(k):
+    """[U-235][U-663] a messenger falcon (a scout): a sleek brown body, pale breast, hooked beak, long pointed wings; idle = gliding
+    with slow beats, walk = flying with full beats. Returns the pose function."""
+    import bmesh
+    import bpy
+    back = k.mat("feathers", (0.18, 0.1, 0.05), rough=0.7, vary=0.3, grain=22)
+    breast = k.mat("breast", (0.7, 0.62, 0.48), rough=0.7, vary=0.2, grain=22)
+    beak = k.mat("beak", (0.75, 0.55, 0.12), rough=0.4)
+    eye = k.mat("eye", (0.01, 0.01, 0.01), rough=0.15)
+    body = bpy.data.objects.new("body_pivot", None)
+    bpy.context.scene.collection.objects.link(body)
+    body.parent, body.location = k._root, (0, 0, 0.4)
+    parts = [k.ball("body", 0.12, (0, 0, 0), back, sub=3, scale=(0.85, 2.0, 0.8)), k.ball("breast", 0.1, (0, -0.08, -0.03), breast, sub=2, scale=(0.9, 1.4, 0.8)),
+             k.ball("head", 0.085, (0, -0.25, 0.05), back, sub=2), k.cyl("beak", 0.03, 0.0, 0.08, (0, -0.32, 0.05), beak, v=8, bevel=0, rot=(math.pi / 2 + 0.3, 0, 0))]
+    for s in (-1, 1):
+        parts.append(k.ball(f"eye{s}", 0.015, (s * 0.05, -0.29, 0.08), eye, sub=1))
+    me = bpy.data.meshes.new("tail")  # a fanned tail
+    bm = bmesh.new()
+    bm.faces.new([bm.verts.new(v) for v in ((0, 0.18, 0), (0.1, 0.42, -0.02), (0, 0.45, -0.02), (-0.1, 0.42, -0.02))])
+    bm.to_mesh(me)
+    bm.free()
+    tail = k._obj("tail", me, back)
+    tail.modifiers.new("thick", "SOLIDIFY").thickness = 0.015
+    parts.append(tail)
+    for p in parts:
+        p.parent = body
+    wings = []
+    for s in (-1, 1):
+        pv = bpy.data.objects.new(f"wing_pivot{s}", None)
+        bpy.context.scene.collection.objects.link(pv)
+        pv.parent, pv.location = body, (s * 0.08, -0.04, 0.04)
+        me = bpy.data.meshes.new(f"wing{s}")
+        bm = bmesh.new()
+        bm.faces.new([bm.verts.new((s * x, y, z)) for x, y, z in ((0, -0.08, 0), (0.3, -0.1, 0.02), (0.62, 0.0, 0.0), (0.45, 0.08, 0), (0.25, 0.14, 0), (0, 0.1, 0))])
+        bm.to_mesh(me)
+        bm.free()
+        w = k._obj(f"wing{s}", me, back)
+        w.modifiers.new("thick", "SOLIDIFY").thickness = 0.02
+        w.parent = pv
+        wings.append((pv, s))
+
+    def posed(anim, f, n):
+        t = f / n
+        beat = math.sin(2 * math.pi * t)
+        for pv, s in wings:
+            pv.rotation_euler = (0, s * math.radians((45 if anim == "walk" else 12) * beat), 0)
+        body.location.z = 0.4 + 0.03 * math.sin(2 * math.pi * t + 0.8)
+        bpy.context.view_layer.update()
+    return posed
+
+
 def build(mid):
     """inside Blender: the model `mid` under world_kit's root; returns its pose function (an animated model) or None"""
     import world_kit as k
@@ -623,6 +705,10 @@ def build(mid):
         item_chest(k)
     elif mid == "courier":
         return courier(k)
+    elif mid in ("ward", "sentry_ward"):
+        ward(k, mid == "sentry_ward")
+    elif mid == "falcon":
+        return falcon(k)
     elif mid.startswith("shop_"):
         shop(k, mid[5:])
     elif mid == "secret_shop":
@@ -656,6 +742,13 @@ def blender_main():
     rv.camera(sc, job["ortho"], job["px"], job["anchor"])
     root = k.root()
     posed = build(job["id"]) or (lambda *_: None)
+    if job.get("glb"):  # [U-667] the real 3D asset instead of the sheet (its moving parts: the empties the pose function turns)
+        import bpy
+        import glb_export
+        joints = {o.name: o for o in bpy.context.scene.objects if o.type == "EMPTY" and o != root}
+        acts = {a: (*GLB_ACTIONS[a], posed) for a in job["frames"]} if joints else None
+        glb_export.export(job["glb"], root, job["tex"], joints, acts)
+        return
     frames = job.get("frames", {"idle": 1})
     ext = frame_fit.Extent()
     turns = [rv.turn(d, job["dirs"]) for d in range(job["dirs"])]
@@ -690,14 +783,20 @@ def main():
         anims = ANIMATED.get(mid, ["idle"])
         job = {"id": mid, "out": str(work), "ortho": ortho, "anchor": anchor, "px": px, "dirs": dirs, "pitches": pitches,
                "frames": {a: mm.FRAMES[a] if mid in ANIMATED else 1 for a in anims}}
-        (work / "job.json").write_text(json.dumps(job))
-        run = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")],
-                             check=True, capture_output=True, text=True)
-        tris = next((ln.split()[-1] for ln in run.stdout.splitlines() if ln.startswith("TRIANGLES")), "?")
-        mm.WORK = base
-        mm.pack({"id": out, "kind": "unit" if mid in ANIMATED else "still", "px": px, "ortho": ortho, "anchor": anchor, "dirs": dirs, "pitches": pitches,
-                 "anims": anims})
-        print("model", mid, "triangles", tris, flush=True)
+        blender = ["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")]
+        if not os.environ.get("EM_GLB_ONLY") and mid not in GLB_ONLY:  # the sprite sheet (the old renderer's fallback)
+            (work / "job.json").write_text(json.dumps(job))
+            run = subprocess.run(blender, check=True, capture_output=True, text=True)
+            tris = next((ln.split()[-1] for ln in run.stdout.splitlines() if ln.startswith("TRIANGLES")), "?")
+            mm.WORK = base
+            mm.pack({"id": out, "kind": "unit" if mid in ANIMATED else "still", "px": px, "ortho": ortho, "anchor": anchor, "dirs": dirs,
+                     "pitches": pitches, "anims": anims})
+            print("model", mid, "triangles", tris, flush=True)
+        if not low:  # [U-667] the real 3D asset, built again from scratch in its own Blender
+            job |= {"glb": str(mm.ROOT / "resourcepacks" / "default" / "models_hd" / mid / "model.glb"), "tex": GLB_TEX.get(mid, 512 if px <= 128 else 1024)}
+            (work / "job.json").write_text(json.dumps(job))
+            run = subprocess.run(blender, check=True, capture_output=True, text=True)
+            print(next((ln for ln in run.stdout.splitlines() if ln.startswith("GLB")), "GLB ? (no export)"), flush=True)
 
 
 if __name__ == "__main__":
