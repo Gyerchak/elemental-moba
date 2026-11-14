@@ -182,6 +182,11 @@ SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, do
     flush_meshes();  // (the wall blocks and grass gathered so far lie behind it)
     const int n = std::max(1, s.dirs), dir = (int(std::lround(side / (2 * kPi / float(n)))) % n + n) % n, view = s.pitch_of(deg) * n + dir;
     if (s.dirs >= 16) {  // a still model: the view it showed before fades out over the new one
+        if (const SpriteSheet::Anim* a = cam3d_.on && !ground_pass_ ? s.find(anim) : nullptr) {  // the eye inside its body (first person in a shop): it fades away
+            const float reach = (a->x1 - a->x0) * s.ortho_m * kUnitsPerMetre * k * 0.5f, d = std::hypot(x - cam3d_.ex, y - cam3d_.ey);
+            tint.a = std::uint8_t(float(tint.a) * std::clamp((d - reach * 0.8f) / (reach * 0.4f), 0.f, 1.f));
+            if (tint.a == 0) return Sprites::drawn = {};
+        }
         const std::uint64_t key = std::uint64_t(reinterpret_cast<std::uintptr_t>(&s)) * 31 ^ std::uint64_t(std::int64_t(x)) << 20 ^ std::uint64_t(std::int64_t(y));
         if (view_fade_.size() > 20'000) view_fade_.clear();
         auto [it, fresh] = view_fade_.try_emplace(key, ViewFade{view, view, 0});

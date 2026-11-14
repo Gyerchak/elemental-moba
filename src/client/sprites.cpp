@@ -59,17 +59,21 @@ void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
     const int fp = std::max(1, s.px);  // (always the original picture, before any scaling)
     for (auto& [name, a] : s.anims) {
         int x0 = fp, y0 = fp, x1 = -1, y1 = -1;
-        for (int fr = 0; fr < a.n; ++fr) {
-            for (int row = 0; row < s.dirs * int(s.pitches.size()); ++row) {
-                const SDL_Point c = s.cell(a.col + fr, row % s.dirs, row / s.dirs);
+        for (int view = 0; view < s.dirs * int(s.pitches.size()); ++view) {
+            int px0 = fp, py0 = fp, px1 = -1, py1 = -1;
+            for (int fr = 0; fr < a.n; ++fr) {
+                const SDL_Point c = s.cell(a.col + fr, view % s.dirs, view / s.dirs);
                 const int ox = c.x * fp, oy = c.y * fp;
                 if (ox + fp > rgba->w || oy + fp > rgba->h) continue;
                 for (int y = 0; y < fp; y += 2) {  // (every 2nd pixel: fast enough on the loading thread)
                     const auto* line = static_cast<const std::uint8_t*>(rgba->pixels) + std::size_t(oy + y) * std::size_t(rgba->pitch) + std::size_t(ox) * 4;
                     for (int x = 0; x < fp; x += 2)
-                        if (line[x * 4 + 3] > 40) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                        if (line[x * 4 + 3] > 40) px0 = std::min(px0, x), px1 = std::max(px1, x), py0 = std::min(py0, y), py1 = std::max(py1, y);
                 }
             }
+            if (px1 < px0) px0 = py0 = 0, px1 = py1 = fp - 2;
+            a.at_view.push_back({float(px0) / float(fp), float(py0) / float(fp), float(px1 + 2) / float(fp), float(py1 + 2) / float(fp)});
+            x0 = std::min(x0, px0), y0 = std::min(y0, py0), x1 = std::max(x1, px1), y1 = std::max(y1, py1);
         }
         if (x1 >= x0) a.x0 = float(x0) / float(fp), a.y0 = float(y0) / float(fp), a.x1 = float(x1 + 2) / float(fp), a.y1 = float(y1 + 2) / float(fp);
     }
@@ -269,7 +273,9 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 60'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
     // [U-663] sinking: the picture moves down by that part of its height and only what is still over the ground line shows
-    const float keep = sink > 0 ? std::clamp(s.ay - sink * std::max(0.f, s.ay - a.y0), 0.f, 1.f) : 1.f, drop = (s.ay - keep) * size;
+    const int view = std::clamp(pitch, 0, int(s.pitches.size()) - 1) * s.dirs + (s.dirs > 1 ? (dir % s.dirs + s.dirs) % s.dirs : 0);
+    const SDL_FRect b = view < int(a.at_view.size()) ? a.at_view[std::size_t(view)] : SDL_FRect{a.x0, a.y0, a.x1, a.y1};  // [U-663] this view's (x0, y0, x1, y1)
+    const float keep = sink > 0 ? std::clamp(s.ay - sink * std::max(0.f, s.ay - b.y), 0.f, 1.f) : 1.f, drop = (s.ay - keep) * size;
     auto frame_rect = [&](int fr) {
         // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
         const SDL_Point c = s.cell(a.col + fr, dir, pitch);
@@ -277,7 +283,7 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
         return SDL_FRect{float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, (fp - 1.f) * (sink > 0 ? keep : 1.f)};
     };
     if (sink > 0) dst.y += drop, dst.h *= keep;
-    drawn = {dst.x + size * a.x0, dst.y + size * a.y0, size * (a.x1 - a.x0), std::min(size * (a.y1 - a.y0), dst.h - size * a.y0)};  // [U-627]
+    drawn = {dst.x + size * b.x, dst.y + size * b.y, size * (b.w - b.x), std::min(size * (b.h - b.y), dst.h - size * b.y)};  // [U-627]
     SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
     SDL_SetTextureAlphaMod(s.tex, tint.a);
     const SDL_FRect src = frame_rect(f);

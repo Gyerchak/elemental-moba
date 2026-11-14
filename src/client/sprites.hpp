@@ -33,6 +33,7 @@ struct SpriteSheet {
     struct Anim {
         int col = 0, n = 1, fps = 6;
         float x0 = 0, y0 = 0, x1 = 1, y1 = 1;  // [U-627] where its picture really is in the frame (0…1, every frame and direction)
+        std::vector<SDL_FRect> at_view;        // [U-663] the same box per view (pitch · dirs + dir; x0, y0, x1, y1): each side its own
     };
     std::map<std::string, Anim> anims;
     std::map<std::string, std::string> use;  // [U-486] `use <key> <anim>`: this model plays <anim> for <key>
