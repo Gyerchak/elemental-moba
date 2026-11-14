@@ -152,6 +152,10 @@ def pack(m):
         lines.insert(0, f"grid {grid}")
     else:  # [U-501] never wider than 4096 px (what every GPU loads): long sheets wrap into blocks of all the rows
         wrap = 4096 // px if len(cols) * px > 4096 else len(cols)
+        if math.ceil(len(cols) / wrap) * rows * px > 4096:  # [U-663] the blocks would be too tall: smaller frames, all in one row
+            print(f"{m['id']}: frames {px} -> {4096 // len(cols)} px to fit 4096 px", flush=True)
+            px = m["px"] = 4096 // len(cols)
+            wrap = len(cols)
         blocks = [cols[i:i + wrap] for i in range(0, len(cols), wrap)]
         files = [str(src / f"{b[i][0]}_{d}_{b[i][1]}.png") if i < len(b) else "null:" for b in blocks for d in range(rows) for i in range(wrap)]
         tile = f"{wrap}x{len(blocks) * rows}"
@@ -177,6 +181,7 @@ def main():
             if (PACK / m["id"] / "sheet.png").exists():
                 continue
             m["px"] = m["px"] * 3 // 2
+            m["glb"] = str(PACK / m["id"] / "model.glb")  # [U-667] the real 3D asset beside the sheet (tools/art/glb_export.py)
             mf = WORK / "manifest.json"
             mf.write_text(json.dumps([m]))
             subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools" / "art" / "blender_models.py"), "--", str(mf), str(WORK)],

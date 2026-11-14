@@ -18,6 +18,9 @@ MANIFEST = json.load(open(argv[0]))
 OUT = argv[1]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_views  # noqa: E402  [U-663] the one scene, camera and views of every sheet
+import frame_fit  # noqa: E402  [U-630]
+import glb_export  # noqa: E402  [U-667]
+import world_kit  # noqa: E402  (its points(): every corner as the camera sees it)
 
 
 def material(name, rgb, image=None, projector=None, rough=0.75, emit=0.0):
@@ -331,6 +334,16 @@ for m in MANIFEST:
         o["z0"] = o.location.z
     render_views.camera(sc, m["ortho"], m["px"], m.get("anchor", 0.8))
     frames = {anim: FRAMES.get(anim, 1) for anim in m.get("anims", ["idle"])}
+    ext = frame_fit.Extent()  # [U-630][U-663] the frame holds every pose from every side (a tail, a head, a frill reached its edge)
+    for anim, n in frames.items():
+        for f in range(n):
+            pose(J, kind, anim, f / n)
+            bpy.context.view_layer.update()
+            ext.add(world_kit.points(), [render_views.turn(d, m.get("dirs", 8)) for d in range(m.get("dirs", 8))])
+    frame_fit.apply({"ortho": m["ortho"], "anchor": m.get("anchor", 0.8), "px": m["px"], "out": out}, ext, sc.camera.data, sc)
     render_views.render(sc, root, out, frames, lambda anim, f, n: pose(J, kind, anim, f / n), m.get("dirs", 8))
+    if m.get("glb"):  # [U-667] the real 3D asset: rest pose, one bone per joint, the same animations as actions
+        pose(J, kind, "idle", 0)
+        glb_export.export(m["glb"], root, 1024, J, {a: (*{"walk": (12, 0.6)}.get(a, (8, 1.0)), lambda an, k, n: pose(J, kind, an, k / n)) for a in frames})
     open(os.path.join(out, "done"), "w").write("ok")
     print("MODEL DONE", m["id"], flush=True)
