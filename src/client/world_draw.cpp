@@ -161,26 +161,26 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
 
 // [U-663] THE way to draw a model that stands on the map, in every camera (the classic view is one of them): sheet s, animation `anim`
 // at t seconds (hold: stay on its last frame), its foot point (x, y) `lift` units above the ground, facing (fx, fy) (0, 0 = towards
-// the camera), k its size. The side shown = its facing against the line the camera sees it along; the camera height = the rendered
-// pitch nearest to the angle it is seen from ([U-665] one view at a time, never two mixed). Returns the screen box of its picture
-// (clicks pick by it: unit_at, building_hit). [X-296]
+// the camera), k its size ([U-665] one view at a time, never two mixed). Returns the screen box of its picture (clicks pick by it:
+// unit_at, building_hit). [X-296]
+// [U-666] The view comes from the CAMERA, the same rule for every model (units, buildings, trees …): the side = its facing against
+// the way the camera looks, the camera height = the rendered pitch nearest to how far the camera looks down. Moving or zooming the
+// camera never changes a picture, only turning or tilting it (then every model turns together). Before, the line from the eye to each
+// model chose its side and height: as the camera panned and zoomed, buildings flipped between sides and heights (shaking).
 SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
                                Rgba tint) {
     constexpr float kPi = 3.14159265f;
-    float sx, sy, scale, side, deg;  // side: the facing on the screen (0 = right, clockwise); deg: how high the eye is over it
+    float sx, sy, scale, lx, ly, deg;  // (lx, ly): the way the camera looks on the ground; deg: how far it looks down
     if (cam3d_.on && !ground_pass_) {
         const WorldPt p = cam3d_.project(x, y, lift);
         if (!p.ok) return {};
-        const float vx = x - cam3d_.ex, vy = y - cam3d_.ey, d = std::hypot(vx, vy);
-        const float lx = d > 1 ? vx / d : cam3d_.cyw, ly = d > 1 ? vy / d : cam3d_.syw;  // the line it is seen along
-        side = fx == 0 && fy == 0 ? kPi / 2 : std::atan2(-(fx * lx + fy * ly), -fx * ly + fy * lx);
-        deg = std::atan2(cam3d_.eh - lift, std::max(d, 1.f)) * 180 / kPi;
+        lx = cam3d_.cyw, ly = cam3d_.syw, deg = cam3d_.pitch * 180 / kPi;
         sx = p.x, sy = p.y, scale = p.s * k;
-    } else {
-        side = fx == 0 && fy == 0 ? kPi / 2 : view_.flip ? std::atan2(-fy, -fx) : std::atan2(fy, fx);
-        deg = std::asin(std::clamp(view_.gy, 0.f, 1.f)) * 180 / kPi;
+    } else {  // the classic view looks north (south when turned for the Earth team)
+        lx = 0, ly = view_.flip ? 1.f : -1.f, deg = std::asin(std::clamp(view_.gy, 0.f, 1.f)) * 180 / kPi;
         sx = view_.sx(x), sy = view_.sy_h(y, lift), scale = view_.zoom * k;
     }
+    const float side = fx == 0 && fy == 0 ? kPi / 2 : std::atan2(-(fx * lx + fy * ly), -fx * ly + fy * lx);  // the facing on the screen (0 = right, clockwise)
     flush_meshes();  // (the wall blocks and grass gathered so far lie behind it)
     const int n = std::max(1, s.dirs), dir = (int(std::lround(side / (2 * kPi / float(n)))) % n + n) % n, pitch = s.pitch_of(deg);
     if (const SpriteSheet::Anim* a = s.dirs >= 16 && cam3d_.on && !ground_pass_ ? s.find(anim) : nullptr) {  // a still model with the eye inside its body (first person in a shop): it fades away

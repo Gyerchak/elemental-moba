@@ -500,55 +500,51 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     int f = int(std::max(0.0, t) * a.fps);
     f = hold ? std::min(f, last - 1) : f % last;
     const float size = s.ortho_of(a) * kUnitsPerMetre * scale, ay = s.ay_of(a);  // the frame width on screen ([U-630] this animation's frame)
-    // [U-389] whole pixels: fractional positions made thin lines shimmer while moving / zoomed out
-    // [U-608] whole pixels of the TARGET (a lower quality draws into a smaller picture); none under the turning camera, where the ground
-    // under a unit moves by fractions: a rounded picture jumped against it (shaking buildings) and its size popped by a pixel
-    const float px = pixel;
-    auto snap = [px](float v) { return px > 0 ? std::round(v / px) * px : v; };
-    SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * ay), snap(size), snap(size)};
+    // [U-666] ONE placement for every model, whatever its sheet: the frame's box from its foot point and its size, and the picture inside
+    // it (a whole frame of the grid or a trimmed tile [U-639]) at its own place in the frame, never rounded on its own. Only the foot
+    // point may stand on whole pixels (`pixel`: the panels); the size is never rounded. The world draws with pixel 0: its pictures
+    // stand exactly where the ground under them is drawn (rounding each one, its size, and each tile on its own made them jump by up
+    // to a pixel against the ground as the camera moved and the zoom changed: shaking buildings).
+    const float ox = pixel > 0 ? std::round(sx / pixel) * pixel - sx : 0.f, oy = pixel > 0 ? std::round(sy / pixel) * pixel - sy : 0.f;
+    SDL_FRect dst{sx + ox - size * s.ax, sy + oy - size * ay, size, size};
     if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 60'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
     // [U-663] sinking: the picture moves down by that part of its height and only what is still over the ground line shows
     const int view = s.view(dir, pitch);
     const SDL_FRect b = view < int(a.at_view.size()) ? a.at_view[std::size_t(view)] : SDL_FRect{a.x0, a.y0, a.x1, a.y1};  // [U-663] this view's (x0, y0, x1, y1)
-    const float keep = sink > 0 ? std::clamp(ay - sink * std::max(0.f, ay - b.y), 0.f, 1.f) : 1.f, drop = (ay - keep) * size;
-    if (sink > 0) dst.y += drop, dst.h *= keep;
+    const float keep = sink > 0 ? std::clamp(ay - sink * std::max(0.f, ay - b.y), 0.f, 1.f) : 1.f;
+    if (sink > 0) dst.y += (ay - keep) * size, dst.h *= keep;
     drawn = {dst.x + size * b.x, dst.y + size * b.y, size * (b.w - b.x), std::min(size * (b.h - b.y), dst.h - size * b.y)};  // [U-627]
-    const SDL_FPoint pivot{size * s.ax, size * ay * 0.7f};  // (this animation's own anchor)
-    if (!s.tiles.empty()) {  // [U-639] a trimmed tile: only its own box of the frame ([U-663] sinking: its part over the ground line)
-        const float k = size / float(std::max(1, s.px)), ground = keep * float(s.px);
+    // the picture: its pixels in a texture, and the box it covers in the frame (frame pixels)
+    SDL_Texture* tex = s.tex;
+    SDL_FRect src{}, in{0, 0, float(s.px), float(s.px)};
+    if (!s.tiles.empty()) {  // [U-639] a trimmed tile: only its own box of the frame
         const std::size_t i = std::size_t(a.col + f) * std::size_t(s.views()) + std::size_t(view);
         if (i >= s.tiles.size()) return;
         const SpriteSheet::Tile& t = s.tiles[i];
-        if (t.w <= 0 || t.page >= s.pages.size() || !s.pages[t.page].tex) return;
-        const float part = sink > 0 && t.fh > 0 ? std::clamp((ground - t.fy) / t.fh, 0.f, 1.f) : 1.f;
-        if (part <= 0) return;
-        SDL_Texture* tex = s.pages[t.page].tex;
+        if (t.w <= 0 || t.page >= s.pages.size() || !(tex = s.pages[t.page].tex)) return;
         const float ps = s.pages[t.page].scale;
-        const SDL_FRect src{t.x * ps, t.y * ps, t.w * ps, t.h * ps * part};
-        const SDL_FRect to{snap(dst.x + t.fx * k), snap(dst.y + t.fy * k), t.fw * k, t.fh * k * part};
-        SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
-        SDL_SetTextureAlphaMod(tex, tint.a);
-        if (tilt != 0) {
-            const SDL_FPoint pv{dst.x + pivot.x - to.x, dst.y + pivot.y - to.y};
-            SDL_RenderTextureRotated(r, tex, &src, &to, tilt, &pv, SDL_FLIP_NONE);
-        } else {
-            SDL_RenderTexture(r, tex, &src, &to);
-        }
-        SDL_SetTextureColorMod(tex, 255, 255, 255);
-        SDL_SetTextureAlphaMod(tex, 255);
-        return;
+        src = {t.x * ps, t.y * ps, t.w * ps, t.h * ps}, in = {t.fx, t.fy, t.fw, t.fh};
+    } else {  // the whole frame; half a pixel inside it: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
+        const SDL_Point c = s.cell(a.col + f, dir, pitch);
+        const float fp = float(s.px) * s.tex_scale;  // [U-502] (the sheet may be a scaled copy)
+        src = {float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, fp - 1.f};
     }
-    // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
-    const SDL_Point c = s.cell(a.col + f, dir, pitch);
-    const float fp = float(s.px) * s.tex_scale;  // [U-502] (the sheet may be a scaled copy)
-    const SDL_FRect src{float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, (fp - 1.f) * (sink > 0 ? keep : 1.f)};
-    SDL_SetTextureColorMod(s.tex, tint.r, tint.g, tint.b);
-    SDL_SetTextureAlphaMod(s.tex, tint.a);
-    if (tilt != 0) SDL_RenderTextureRotated(r, s.tex, &src, &dst, tilt, &pivot, SDL_FLIP_NONE);
-    else SDL_RenderTexture(r, s.tex, &src, &dst);
-    SDL_SetTextureColorMod(s.tex, 255, 255, 255);
-    SDL_SetTextureAlphaMod(s.tex, 255);
+    const float part = sink > 0 && in.h > 0 ? std::clamp((keep * float(s.px) - in.y) / in.h, 0.f, 1.f) : 1.f;  // [U-663] its part over the ground line
+    if (!tex || part <= 0) return;
+    const float k = size / float(std::max(1, s.px));
+    src.h *= part;
+    const SDL_FRect to{dst.x + in.x * k, dst.y + in.y * k, in.w * k, in.h * k * part};
+    SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
+    SDL_SetTextureAlphaMod(tex, tint.a);
+    if (tilt != 0) {
+        const SDL_FPoint pivot{dst.x + size * s.ax - to.x, dst.y + size * ay * 0.7f - to.y};  // (this animation's own anchor)
+        SDL_RenderTextureRotated(r, tex, &src, &to, tilt, &pivot, SDL_FLIP_NONE);
+    } else {
+        SDL_RenderTexture(r, tex, &src, &to);
+    }
+    SDL_SetTextureColorMod(tex, 255, 255, 255);
+    SDL_SetTextureAlphaMod(tex, 255);
 }
 
 int sprite_dir(float fx, float fy, bool flip) {

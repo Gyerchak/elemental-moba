@@ -1226,11 +1226,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
     }
-    // [U-608] the flat camera stands on whole pixels of the target: the ground (drawn by fractions) and the pictures on it (rounded to
-    // pixels) move together. Before, as the camera slid after my champion, each building jumped by a pixel against the ground under it.
-    Sprites::pixel = cam3d_.on ? 0.f : post_on && rscale < 1.f ? 1.f / rscale : 1.f;
+    // [U-608] the flat camera stands on whole pixels of the target (the ground is crisp while it pans). [U-666] The pictures of the world
+    // are never rounded on their own, in any camera: each stands exactly where the ground under it is drawn (Sprites::draw).
+    Sprites::pixel = 0.f;
     if (!cam3d_.on) {
-        const float px = Sprites::pixel;
+        const float px = post_on && rscale < 1.f ? 1.f / rscale : 1.f;
         cam_exact_x_ = view_.cx, cam_exact_y_ = view_.cy;
         const float ox = std::round((view_.sw / 2 - view_.fx(view_.cx) * view_.zoom) / px) * px;
         const float oy = std::round((view_.sh / 2 - view_.fx(view_.cy) * view_.zoom * view_.gy) / px) * px;
