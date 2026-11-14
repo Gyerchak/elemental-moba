@@ -20,9 +20,10 @@ def root():
     return _root
 
 
-def mat(name, rgb, rough=0.75, emit=0.0, metal=0.0, vary=0.18, grain=8.0, top=None, top_rgb=None, alpha=1.0):
+def mat(name, rgb, rough=0.75, emit=0.0, metal=0.0, vary=0.18, grain=8.0, top=None, top_rgb=None, alpha=1.0, bands=0.0):
     """a painted-looking material: the base colour broken up by soft noise (vary = how much), optionally a second colour on the
-    faces that look up (top = how steep still counts, e.g. moss or snow); emit = glows (lanterns, crystals)"""
+    faces that look up (top = how steep still counts, e.g. moss or snow); emit = glows (lanterns, crystals); bands = rows per metre
+    of darker lines across the height (roof tiles, planks)"""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -41,6 +42,21 @@ def mat(name, rgb, rough=0.75, emit=0.0, metal=0.0, vary=0.18, grain=8.0, top=No
     ramp.color_ramp.elements[1].color = (*hi, 1)
     nt.links.new(tex.outputs["Fac"], ramp.inputs["Fac"])
     col = ramp.outputs["Color"]
+    if bands > 0:  # rows: a wave over the height darkens the seams between them
+        coords = nt.nodes.new("ShaderNodeTexCoord")
+        wave = nt.nodes.new("ShaderNodeTexWave")
+        nt.links.new(coords.outputs["Object"], wave.inputs["Vector"])  # (in metres of the part)
+        wave.wave_profile = "SAW"
+        wave.bands_direction = "Z"
+        wave.inputs["Scale"].default_value = bands
+        wave.inputs["Distortion"].default_value = 0.6
+        dark = nt.nodes.new("ShaderNodeMix")
+        dark.data_type = "RGBA"
+        dark.blend_type = "MULTIPLY"
+        dark.inputs["Factor"].default_value = 0.45
+        nt.links.new(col, dark.inputs["A"])
+        nt.links.new(wave.outputs["Color"], dark.inputs["B"])
+        col = dark.outputs["Result"]
     if top_rgb is not None:  # a second colour where the surface looks up
         geo = nt.nodes.new("ShaderNodeNewGeometry")
         sep = nt.nodes.new("ShaderNodeSeparateXYZ")
@@ -74,7 +90,7 @@ def _obj(name, me, m, loc=(0, 0, 0), rot=(0, 0, 0), smooth=False):
     return ob
 
 
-def _bevel(ob, width, segs=2):
+def _bevel(ob, width, segs=1):
     if width <= 0:
         return ob
     mod = ob.modifiers.new("bevel", "BEVEL")
@@ -138,31 +154,91 @@ def lump(name, seed, radius, height, m, rough=0.35, spike=0.0, sub=3, flat=True)
     return _obj(name, me, m, smooth=not flat)
 
 
-def roof(name, w, d, h, eave, loc, m, tiers=1, curve=0.0, bevel=0.02):
-    """a hip roof (a pyramid cut flat at the ridge) w × d at its eaves, h high, its edges `eave` beyond the walls under it;
-    curve > 0 lifts the corners (an eastern roof)"""
+def roof(name, w, d, h, eave, loc, m, curve=0.0, under=None, edge=None, thick=0.12):
+    """a hip roof over walls w × d: its eaves stick out `eave`, it rises h to a short ridge; curve = how much the eave corners turn
+    up (an eastern roof); the underside (soffit) closes it at the wall line in `under`, the eave's edge in `edge` (default: the roof's)"""
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
     W, D = w / 2 + eave, d / 2 + eave
-    rx, ry = max(0.05, (w - d) / 2) if w > d else 0.05, max(0.05, (d - w) / 2) if d > w else 0.05
-    lo = [bm.verts.new((sx * W, sy * D, curve * 0.6 if curve else 0)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    mid = [bm.verts.new((sx * (W * 0.55 + rx * 0.45), sy * (D * 0.55 + ry * 0.45), h * 0.45)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    top = [bm.verts.new((sx * rx, sy * ry, h)) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    under = [bm.verts.new((v.co.x, v.co.y, v.co.z - 0.08)) for v in lo]
-    for k in range(4):
-        a, b = k, (k + 1) % 4
-        bm.faces.new((lo[a], lo[b], mid[b], mid[a]))
-        bm.faces.new((mid[a], mid[b], top[b], top[a]))
-        bm.faces.new((under[b], under[a], lo[a], lo[b]))
-    bm.faces.new(top)
-    bm.faces.new(list(reversed(under)))
-    if curve:  # the corners rise, the middle of each eave stays low
-        for v in lo + under:
-            v.co.z += curve * 0.4
+    rx, ry = (max(0.04, (w - d) / 2), 0.04) if w >= d else (0.04, max(0.04, (d - w) / 2))
+
+    def ring(z, sx, sy, lift):  # 8 corners round a rectangle: corner, middle of the side, … (anticlockwise from −x −y)
+        pts = []
+        for cx, cy in ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)):
+            corner = cx != 0 and cy != 0
+            pts.append(bm.verts.new((cx * sx, cy * sy, z + (lift if corner else 0))))
+        return pts
+    eave_r = ring(0.0, W, D, curve)
+    mid_r = ring(h * 0.42, W * 0.5 + rx * 0.5, D * 0.5 + ry * 0.5, curve * 0.25)
+    top_r = ring(h, rx, ry, 0.0)
+    fascia = ring(-thick, W, D, curve)
+    inner = ring(-thick, w / 2, d / 2, 0.0)
+
+    def band(a, b, mi=0):
+        for k in range(8):
+            f = bm.faces.new((a[k], a[(k + 1) % 8], b[(k + 1) % 8], b[k]))
+            f.material_index = mi
+    band(eave_r, mid_r)
+    band(mid_r, top_r)
+    bm.faces.new(top_r)
+    band(fascia, eave_r, 2)
+    band(inner, fascia, 1)
+    bm.faces.new(list(reversed(inner))).material_index = 1
     bm.normal_update()
     bm.to_mesh(me)
     bm.free()
-    return _bevel(_obj(name, me, m, loc), bevel, 1)
+    ob = _obj(name, me, m, loc)
+    me.materials.append(under or m)
+    me.materials.append(edge or m)
+    return ob
+
+
+def coin(name, r, loc, face, rim, hole=None):
+    """a big coin standing up, its face to the front (−y): a rim, the face, a square hole through the middle (hole = its material)"""
+    cyl(name + "_rim", r, r, 0.14, loc, rim, v=32, bevel=0.03, rot=(math.pi / 2, 0, 0))
+    cyl(name, r * 0.86, r * 0.86, 0.17, loc, face, v=32, bevel=0.02, rot=(math.pi / 2, 0, 0))
+    if hole is not None:
+        box(name + "_hole", (r * 0.32, 0.2, r * 0.32), (loc[0], loc[1] - 0.085, loc[2] - r * 0.16), hole, bevel=0.01)
+
+
+def lantern(name, loc, glow, frame, size=0.22, cord=0.25):
+    """a paper lantern hanging `cord` under loc: a glowing body between two dark caps"""
+    x, y, z = loc
+    cyl(name + "_cord", 0.012, 0.012, cord, (x, y, z - cord), frame, v=6, bevel=0)
+    zc = z - cord - size * 1.3
+    ball(name, size, (x, y, zc + size * 0.65), glow, sub=2, scale=(1, 1, 1.25))
+    cyl(name + "_top", size * 0.55, size * 0.4, size * 0.18, (x, y, zc + size * 1.4), frame, v=10, bevel=0.01)
+    cyl(name + "_bot", size * 0.4, size * 0.55, size * 0.15, (x, y, zc - 0.02), frame, v=10, bevel=0.01)
+
+
+def jar(name, r, h, loc, m, lid=None):
+    """a pot: a wide belly, a narrower neck, a lid"""
+    x, y, z = loc
+    cyl(name, r * 0.75, r, h * 0.55, (x, y, z), m, v=14, bevel=0.02)
+    cyl(name + "_s", r, r * 0.55, h * 0.35, (x, y, z + h * 0.55), m, v=14, bevel=0.01)
+    cyl(name + "_n", r * 0.45, r * 0.5, h * 0.12, (x, y, z + h * 0.88), lid or m, v=12, bevel=0.01)
+
+
+def sack(name, r, loc, m, cord=None):
+    """a grain sack: a squashed ball with a tied neck"""
+    x, y, z = loc
+    ball(name, r, (x, y, z + r * 0.62), m, sub=2, scale=(1, 0.85, 0.7))
+    cyl(name + "_n", r * 0.25, r * 0.12, r * 0.45, (x, y, z + r * 1.0), cord or m, v=8, bevel=0)
+
+
+def crate(name, s, loc, m, band=None, rot=0.0):
+    """a wooden crate (s metres a side) with dark bands round it"""
+    x, y, z = loc
+    box(name, (s, s, s), (x, y, z), m, bevel=0.03, rot=(0, 0, rot))
+    if band is not None:
+        box(name + "_b", (s * 1.03, s * 1.03, s * 0.12), (x, y, z + s * 0.44), band, bevel=0.01, rot=(0, 0, rot))
+
+
+def scroll(name, length, r, loc, paper, rod, rot=0.0):
+    """a rolled scroll lying down, its rods sticking out"""
+    cyl(name, r, r, length, loc, paper, v=10, bevel=0.005, rot=(0, math.pi / 2, rot))
+    cyl(name + "_rod", r * 0.45, r * 0.45, length * 1.25, (loc[0] - length * 0.12 * math.cos(rot), loc[1] - length * 0.12 * math.sin(rot), loc[2]), rod, v=6, bevel=0,
+        rot=(0, math.pi / 2, rot))
 
 
 def cloth(name, w, d, sag, loc, m, tilt=0.35, stripes=None, n=16):

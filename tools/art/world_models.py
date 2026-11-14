@@ -3,10 +3,15 @@
 every other model (tools/art/render_views.py: many sides, three camera heights; make_models.pack). Out: resourcepacks/default/models_hd/<id>.
 
     EM_GPU=1 python3 tools/art/world_models.py [id,id]      (all when none given; one Blender run per model)
+    EM_LOW=1 …   the low-detail fallbacks in models/: a nation's building from its fire look as models/<kind>, a neutral one as itself
 
-Ids: tree, rock_0 … rock_3 (rock_3 has moss), iceberg_0 … iceberg_2.
+Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion — stone base, posts, walls, counter with goods, a
+striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
+rock arch, violet lanterns), tree, rock_0 … rock_3 (rock_3 has moss), iceberg_0 … iceberg_2. Colour reference for the shops: the
+ComfyUI pictures art/raw/structure_front/shop_<nation>.png (tools/art/hq_art.py structures).
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -16,18 +21,186 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 # id: (frame width in metres, feet line, frame px, directions, camera heights) — the frame grows by itself when the model needs it
-from render_views import STILL_PITCHES as NATURE_VIEWS  # noqa: E402
+from render_views import STILL_DIRS, STILL_PITCHES  # noqa: E402
+
+NATURE_VIEWS = STILL_PITCHES
+BUILDING_VIEWS = (STILL_DIRS, STILL_PITCHES)
 MODELS = {
+    "shop_fire": (7.5, 0.8, 448, *BUILDING_VIEWS),
+    "shop_earth": (7.5, 0.8, 448, *BUILDING_VIEWS),
+    "secret_shop": (7.0, 0.75, 448, *BUILDING_VIEWS),
     "tree": (5.5, 0.85, 256, 8, NATURE_VIEWS),
     **{f"rock_{i}": (1.6, 0.7, 160, 16, NATURE_VIEWS) for i in range(4)},
     **{f"iceberg_{i}": (1.5, 0.8, 160, 16, NATURE_VIEWS) for i in range(3)},
 }
 
 
+# [U-661] the two nations' shops: the same pavilion, each in its own stone, wood, roof tiles, trim, cloth, banner and lantern light
+SHOP_LOOKS = {
+    "fire": {"stone": (0.07, 0.06, 0.055), "wood": (0.045, 0.018, 0.012), "roof": (0.36, 0.035, 0.02), "trim": (0.75, 0.48, 0.08),
+             "cloth": (0.55, 0.04, 0.02), "cloth2": (0.80, 0.55, 0.12), "banner": (0.50, 0.03, 0.02), "glow": (1.0, 0.42, 0.10)},
+    "earth": {"stone": (0.36, 0.30, 0.21), "wood": (0.15, 0.075, 0.03), "roof": (0.05, 0.19, 0.065), "trim": (0.45, 0.28, 0.10),
+              "cloth": (0.06, 0.24, 0.07), "cloth2": (0.55, 0.45, 0.25), "banner": (0.05, 0.21, 0.07), "glow": (1.0, 0.78, 0.32)},
+}
+
+
+def goods(k, x0, x1, y, z, wood, trim, seed):
+    """jars, crates, sacks, scrolls and a pile of coins along a counter / shelf from x0 to x1 at height z"""
+    import random
+    rnd = random.Random(seed)
+    clay = k.mat("clay", (0.42, 0.16, 0.07), vary=0.2)
+    glaze = k.mat("glaze", (0.08, 0.20, 0.32), rough=0.3, vary=0.15)
+    cloth = k.mat("sackcloth", (0.42, 0.33, 0.20), vary=0.25, grain=20)
+    paper = k.mat("paper", (0.80, 0.72, 0.52), vary=0.1)
+    gold = k.mat("gold", (0.85, 0.6, 0.12), rough=0.3, metal=0.8, vary=0.1)
+    x, i = x0, 0
+    while x < x1 - 0.15:
+        kind = rnd.choice(("jar", "jar", "crate", "scrolls", "coins", "sack"))
+        if kind == "jar":
+            r = rnd.uniform(0.11, 0.16)
+            k.jar(f"jar{seed}_{i}", r, r * 2.4, (x + r, y + rnd.uniform(-0.05, 0.05), z), rnd.choice((clay, glaze)), trim)
+            x += r * 2 + 0.06
+        elif kind == "crate":
+            c = rnd.uniform(0.22, 0.3)
+            k.crate(f"crate{seed}_{i}", c, (x + c / 2, y, z), wood, trim, rot=rnd.uniform(-0.2, 0.2))
+            x += c + 0.06
+        elif kind == "scrolls":
+            for j in range(3):
+                k.scroll(f"scroll{seed}_{i}_{j}", 0.32, 0.04, (x + 0.02, y - 0.08 + j * 0.08, z + 0.04 + (0.07 if j == 1 else 0)), paper, wood, rot=0.1)
+            x += 0.42
+        elif kind == "coins":
+            for j in range(4):
+                k.cyl(f"coins{seed}_{i}_{j}", 0.07, 0.07, 0.025, (x + 0.08 + (j % 2) * 0.05, y + (j // 2) * 0.05, z + j * 0.02), gold, v=12, bevel=0.005)
+            x += 0.25
+        else:
+            k.sack(f"sack{seed}_{i}", 0.17, (x + 0.17, y, z), cloth, wood)
+            x += 0.38
+        i += 1
+
+
+def shop(k, nation):
+    """[U-661] a merchant pavilion: its front (counter, awning, coin sign) looks to −y"""
+    L = SHOP_LOOKS[nation]
+    stone = k.mat("stone", L["stone"], vary=0.25, grain=4, bands=3.0)
+    wood = k.mat("wood", L["wood"], rough=0.45, vary=0.22, grain=14)
+    planks = k.mat("planks", tuple(c * 1.25 for c in L["wood"]), vary=0.25, grain=18, bands=9.0)
+    tiles = k.mat("tiles", L["roof"], rough=0.5, vary=0.2, grain=10, bands=6.0)
+    trim = k.mat("trim", L["trim"], rough=0.35, metal=0.6, vary=0.1)
+    cloth, cloth2 = k.mat("cloth", L["cloth"], vary=0.12), k.mat("cloth2", L["cloth2"], vary=0.12)
+    banner = k.mat("banner", L["banner"], vary=0.15)
+    glow = k.mat("glow", L["glow"], emit=2.2, vary=0.05)
+    gold = k.mat("coin", (0.9, 0.62, 0.12), rough=0.25, metal=0.85, vary=0.08)
+    dark = k.mat("dark", (0.03, 0.025, 0.02), vary=0.1)
+    # the stone base, a step at the front, the wooden floor
+    k.box("base", (4.8, 3.6, 0.4), (0, 0, 0), stone, bevel=0.06)
+    k.box("step", (2.0, 0.5, 0.2), (0, -2.05, 0), stone, bevel=0.04)
+    k.box("floor", (4.4, 3.2, 0.1), (0, 0, 0.4), planks, bevel=0.02)
+    # posts on stone feet, the beams round their tops
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            k.cyl(f"foot{sx}{sy}", 0.2, 0.17, 0.15, (sx * 2.0, sy * 1.4, 0.5), stone, v=10)
+            k.cyl(f"post{sx}{sy}", 0.13, 0.12, 2.5, (sx * 2.0, sy * 1.4, 0.6), wood, v=12)
+    for sy in (-1, 1):
+        k.box(f"beam_y{sy}", (4.35, 0.2, 0.26), (0, sy * 1.4, 2.85), wood, bevel=0.03)
+        k.box(f"trim_y{sy}", (4.4, 0.22, 0.06), (0, sy * 1.4, 3.08), trim, bevel=0.01)
+    for sx in (-1, 1):
+        k.box(f"beam_x{sx}", (0.2, 2.9, 0.26), (sx * 2.0, 0, 2.85), wood, bevel=0.03)
+    # walls: the back wall to the beam, low side walls; shelves with goods on the back wall
+    k.box("back_wall", (3.9, 0.14, 2.35), (0, 1.35, 0.5), planks, bevel=0.02)
+    for sx in (-1, 1):
+        k.box(f"side_wall{sx}", (0.12, 2.6, 1.1), (sx * 1.95, 0, 0.5), planks, bevel=0.02)
+    for z in (1.55, 2.15):
+        k.box(f"shelf{z}", (3.4, 0.38, 0.06), (0, 1.1, z), wood, bevel=0.01)
+        goods(k, -1.6, 1.6, 1.1, z + 0.06, wood, trim, int(z * 10))
+    # the counter with goods on it
+    k.box("counter", (3.4, 0.7, 1.0), (0, -0.95, 0.5), planks, bevel=0.03)
+    k.box("counter_top", (3.6, 0.86, 0.08), (0, -0.95, 1.5), wood, bevel=0.02)
+    k.box("counter_trim", (3.62, 0.04, 0.12), (0, -1.39, 1.4), trim, bevel=0.01)
+    goods(k, -1.65, 1.65, -0.95, 1.58, wood, trim, 7 if nation == "fire" else 11)
+    # goods on the ground beside it
+    sackcloth = k.mat("sack_out", (0.42, 0.33, 0.2), vary=0.25, grain=20)
+    k.sack("sack_l1", 0.3, (-2.65, -1.55, 0.0), sackcloth, wood)
+    k.sack("sack_l2", 0.24, (-2.2, -2.05, 0.0), sackcloth, wood)
+    k.crate("crate_r", 0.5, (2.55, -1.75, 0.0), planks, trim, rot=0.25)
+    k.cyl("barrel", 0.28, 0.3, 0.75, (2.95, -0.9, 0.0), planks, v=14, bevel=0.03)
+    k.cyl("barrel_hoop", 0.31, 0.31, 0.06, (2.95, -0.9, 0.5), trim, v=14, bevel=0.01)
+    # the striped awning over the counter, lanterns under the front beam
+    k.cloth("awning", 4.3, 1.15, 0.12, (0, -1.5, 2.82), cloth, tilt=0.42, stripes=(cloth2, 9))
+    for sx in (-1, 1):
+        k.lantern(f"lantern{sx}", (sx * 1.65, -1.42, 2.72), glow, dark, size=0.16, cord=0.2)
+    # the lower roof, the upper storey, the upper roof, the coin sign on top
+    k.roof("roof1", 4.0, 2.8, 1.05, 0.65, (0, 0, 3.12), tiles, curve=0.3, under=wood, edge=trim)
+    k.box("storey", (2.0, 1.4, 0.75), (0, 0, 3.95), planks, bevel=0.03)
+    k.box("storey_trim", (2.08, 1.48, 0.07), (0, 0, 4.65), trim, bevel=0.01)
+    for sx in (-1, 1):
+        k.box(f"window{sx}", (0.5, 0.05, 0.35), (sx * 0.5, -0.72, 4.15), dark, bevel=0.01)
+    k.roof("roof2", 2.0, 1.4, 0.8, 0.45, (0, 0, 4.72), tiles, curve=0.22, under=wood, edge=trim)
+    k.cyl("finial", 0.07, 0.05, 0.45, (0, 0, 5.5), trim, v=8)
+    k.coin("coin_sign", 0.48, (0, 0.08, 6.38), gold, trim, dark)
+    # the team banner: a pole with a gold knob, a crossbar, the cloth in the nation's colour with a gold disc
+    k.cyl("pole", 0.05, 0.045, 4.7, (2.55, -1.0, 0.4), wood, v=8)
+    k.ball("pole_knob", 0.09, (2.55, -1.0, 5.15), gold, sub=1)
+    k.box("crossbar", (0.8, 0.05, 0.05), (2.9, -1.0, 4.9), wood, bevel=0)
+    k.flag("banner", 0.64, 1.7, (2.95, -1.0, 4.9), banner)
+    k.cyl("banner_disc", 0.16, 0.16, 0.03, (2.95, -1.03, 4.15), gold, v=20, bevel=0.005, rot=(math.pi / 2, 0, 0))
+
+
+def secret_shop(k):
+    """[U-660] a hidden trader under a rock arch: a small stall, a curtain, crates and potions, violet lanterns (one neutral look)"""
+    rock = k.mat("arch_rock", (0.06, 0.055, 0.05), vary=0.3, grain=4, top=0.8, top_rgb=(0.04, 0.08, 0.025))
+    flat = k.mat("flat_rock", (0.09, 0.085, 0.08), vary=0.3, grain=5)
+    wood = k.mat("wood", (0.14, 0.08, 0.04), rough=0.5, vary=0.25, grain=14)
+    planks = k.mat("planks", (0.2, 0.12, 0.06), vary=0.25, grain=18, bands=9.0)
+    curtain = k.mat("curtain", (0.12, 0.03, 0.18), vary=0.15)
+    violet = k.mat("violet", (0.45, 0.12, 0.95), emit=2.0, vary=0.05)
+    dark = k.mat("dark", (0.03, 0.025, 0.03), vary=0.1)
+    potion = k.mat("potion", (0.35, 0.08, 0.6), rough=0.15, emit=1.5, vary=0.1)
+    # the rock arch: two pillars, a big rock behind, a slab across the top
+    k.lump("rock_l", 3, 1.25, 3.3, rock, rough=0.25)
+    k.lump("rock_r", 5, 1.1, 2.9, rock, rough=0.25)
+    k.lump("rock_b", 9, 2.0, 3.6, rock, rough=0.2)
+    k.lump("rock_t", 13, 2.6, 1.3, rock, rough=0.2)
+    import bpy
+    for name, loc, sc in (("rock_l", (-2.1, 0.2, 0), (1, 1, 1)), ("rock_r", (2.0, 0.35, 0), (1, 1, 1)), ("rock_b", (0, 1.5, 0), (1.2, 0.7, 1)),
+                          ("rock_t", (0, 0.4, 2.75), (1.15, 0.55, 1))):
+        ob = bpy.data.objects[name]
+        ob.location, ob.scale = loc, sc
+    # flat stones on the ground in front
+    for i, (x, y) in enumerate(((-0.8, -1.6), (0.5, -1.9), (1.3, -1.3))):
+        ob = k.lump(f"flag{i}", 21 + i, 0.45, 0.12, flat, rough=0.15, sub=2)
+        ob.location = (x, y, 0)
+    # the stall: a counter, two posts, a curtain behind, a hanging sign
+    k.box("counter", (2.4, 0.6, 0.95), (0, -0.45, 0), planks, bevel=0.03)
+    k.box("counter_top", (2.6, 0.75, 0.07), (0, -0.45, 0.95), wood, bevel=0.02)
+    for sx in (-1, 1):
+        k.cyl(f"post{sx}", 0.09, 0.08, 2.5, (sx * 1.25, -0.6, 0), wood, v=10)
+    k.box("lintel", (2.7, 0.14, 0.16), (0, -0.6, 2.42), wood, bevel=0.02)
+    k.box("curtain", (2.6, 0.06, 2.3), (0, 0.55, 0), curtain, bevel=0.02)
+    goods(k, -1.15, 1.15, -0.45, 1.02, wood, dark, 23)
+    for i in range(5):  # little glowing bottles
+        x = -0.9 + i * 0.42
+        k.ball(f"potion{i}", 0.07, (x, -0.72, 1.1), potion, sub=2, scale=(1, 1, 1.3))
+        k.cyl(f"potion{i}_neck", 0.025, 0.02, 0.08, (x, -0.72, 1.17), dark, v=6, bevel=0)
+    # violet lanterns under the arch and on the lintel
+    for i, (x, y, z) in enumerate(((-0.9, -0.6, 2.4), (0.9, -0.6, 2.4), (0, -0.2, 3.0))):
+        k.lantern(f"lantern{i}", (x, y, z), violet, dark, size=0.15, cord=0.25)
+    # a crooked sign post with a glowing eye-like rune, crates and a sack outside
+    k.cyl("sign_post", 0.06, 0.05, 1.9, (-2.0, -1.5, 0), wood, v=8, rot=(0, 0.12, 0))
+    k.box("sign", (0.7, 0.07, 0.45), (-1.95, -1.55, 1.35), planks, bevel=0.02, rot=(0, 0, 0.1))
+    k.cyl("sign_rune", 0.12, 0.12, 0.03, (-1.95, -1.6, 1.58), violet, v=16, bevel=0.005, rot=(math.pi / 2, 0, 0))
+    k.crate("crate_a", 0.45, (1.8, -1.3, 0), planks, dark, rot=0.3)
+    k.crate("crate_b", 0.35, (1.85, -1.3, 0.45), planks, dark, rot=-0.2)
+    k.sack("sack", 0.25, (-1.4, -1.9, 0), k.mat("sackcloth", (0.3, 0.24, 0.16), vary=0.25, grain=20), wood)
+
+
 def build(mid):
     """inside Blender: the model `mid` under world_kit's root"""
     import world_kit as k
-    if mid == "tree":  # (the tree as it was: a trunk and three cones of leaves)
+    if mid.startswith("shop_"):
+        shop(k, mid[5:])
+    elif mid == "secret_shop":
+        secret_shop(k)
+    elif mid == "tree":  # (the tree as it was: a trunk and three cones of leaves)
         bark, leaf = k.mat("bark", (0.36, 0.24, 0.13)), k.mat("leaf", (0.18, 0.42, 0.16), vary=0.25)
         k.cyl("trunk", 0.22, 0.14, 1.8, (0, 0, 0), bark, v=7)
         for i, (r, z) in enumerate(((1.4, 1.3), (1.1, 2.2), (0.75, 3.0))):
@@ -65,18 +238,26 @@ def main():
     import make_models as mm
     sys.argv = saved
     only = set(filter(None, (sys.argv[1] if len(sys.argv) > 1 else "").split(",")))
+    low = bool(os.environ.get("EM_LOW"))
+    base = mm.WORK / ("world_low" if low else "world")
     for mid, (ortho, anchor, px, dirs, pitches) in MODELS.items():
-        if only and mid not in only:
+        out = mid
+        if low:  # the low-detail fallbacks: buildings only (a nation's from its fire look: models/<kind>), 2/3 of the pixels
+            if mid.endswith("_earth") or (dirs, pitches) != BUILDING_VIEWS:
+                continue
+            out, px = mid.removesuffix("_fire"), px * 2 // 3 // 4 * 4
+            mm.PACK = mm.ROOT / "resourcepacks" / "default" / "models"
+        if only and mid not in only and out not in only:
             continue
-        work = mm.WORK / "world" / mid
+        work = base / out
         work.mkdir(parents=True, exist_ok=True)
         job = {"id": mid, "out": str(work), "ortho": ortho, "anchor": anchor, "px": px, "dirs": dirs, "pitches": pitches}
         (work / "job.json").write_text(json.dumps(job))
         run = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")],
                              check=True, capture_output=True, text=True)
         tris = next((ln.split()[-1] for ln in run.stdout.splitlines() if ln.startswith("TRIANGLES")), "?")
-        mm.WORK = work.parent
-        mm.pack({"id": mid, "kind": "still", "px": px, "ortho": ortho, "anchor": anchor, "dirs": dirs, "pitches": pitches, "anims": ["idle"]})
+        mm.WORK = base
+        mm.pack({"id": out, "kind": "still", "px": px, "ortho": ortho, "anchor": anchor, "dirs": dirs, "pitches": pitches, "anims": ["idle"]})
         print("model", mid, "triangles", tris, flush=True)
 
 
