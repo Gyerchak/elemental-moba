@@ -28,6 +28,11 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
             ls >> k;
             if (k == "frame_px") ls >> s->px;
             else if (k == "dirs") ls >> s->dirs;
+            else if (k == "pitches") {  // [U-663]
+                s->pitches.clear();
+                for (float d; ls >> d;) s->pitches.push_back(d);
+                if (s->pitches.empty()) s->pitches.push_back(51.7f);
+            } else if (k == "grid") ls >> s->grid;
             else if (k == "ortho_m") ls >> s->ortho_m;
             else if (k == "anchor") ls >> s->ax >> s->ay;
             else if (k == "wrap") ls >> s->wrap;  // [U-486]
@@ -44,6 +49,7 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
                 if (ls >> a.ortho) ls >> a.ay;  // [U-630] (optional)
                 else a.ortho = 0;
                 s->anims[name] = a;
+                s->cols = std::max(s->cols, a.col + a.n);
             }
             else if (k == "page") {  // [U-639]
                 SpriteSheet::Page pg;
@@ -64,14 +70,23 @@ std::unique_ptr<SpriteSheet> parse_sheet(const std::string& txt) {
     return s;
 }
 
-// [U-639] the box of every animation from its tiles (no pixels to scan)
+// [U-639] the box of every animation from its tiles (no pixels to scan); [U-663] per view too, like measure_boxes
 void measure_tiles(SpriteSheet& s) {
     const float fp = float(std::max(1, s.px));
+    const std::size_t views = std::size_t(std::max(1, s.views()));
     for (auto& [name, a] : s.anims) {
         float x0 = fp, y0 = fp, x1 = 0, y1 = 0;
-        for (std::size_t i = std::size_t(std::max(0, a.col)) * std::size_t(s.dirs); i < std::size_t(std::max(0, a.col + a.n)) * std::size_t(s.dirs) && i < s.tiles.size(); ++i)
-            if (const SpriteSheet::Tile& t = s.tiles[i]; t.w > 0)
-                x0 = std::min(x0, t.fx), y0 = std::min(y0, t.fy), x1 = std::max(x1, t.fx + t.fw), y1 = std::max(y1, t.fy + t.fh);
+        for (std::size_t v = 0; v < views; ++v) {
+            float vx0 = fp, vy0 = fp, vx1 = 0, vy1 = 0;
+            for (int fr = 0; fr < a.n; ++fr)
+                if (const std::size_t i = std::size_t(std::max(0, a.col + fr)) * views + v; i < s.tiles.size() && s.tiles[i].w > 0) {
+                    const SpriteSheet::Tile& t = s.tiles[i];
+                    vx0 = std::min(vx0, t.fx), vy0 = std::min(vy0, t.fy), vx1 = std::max(vx1, t.fx + t.fw), vy1 = std::max(vy1, t.fy + t.fh);
+                }
+            if (vx1 > vx0) x0 = std::min(x0, vx0), y0 = std::min(y0, vy0), x1 = std::max(x1, vx1), y1 = std::max(y1, vy1);
+            else vx0 = vy0 = 0, vx1 = vy1 = fp;  // (nothing in this view: the whole frame)
+            a.at_view.push_back({vx0 / fp, vy0 / fp, vx1 / fp, vy1 / fp});
+        }
         if (x1 > x0) a.x0 = x0 / fp, a.y0 = y0 / fp, a.x1 = x1 / fp, a.y1 = y1 / fp;
     }
 }
@@ -135,17 +150,21 @@ void measure_boxes(SpriteSheet& s, SDL_Surface* pic) {
     const int fp = std::max(1, s.px);  // (always the original picture, before any scaling)
     for (auto& [name, a] : s.anims) {
         int x0 = fp, y0 = fp, x1 = -1, y1 = -1;
-        for (int fr = 0; fr < a.n; ++fr) {
-            const int i = a.col + fr, cx = s.wrap > 0 ? i % s.wrap : i, block = s.wrap > 0 ? i / s.wrap : 0;
-            for (int row = 0; row < s.dirs; ++row) {
-                const int ox = cx * fp, oy = (block * s.dirs + row) * fp;
+        for (int view = 0; view < s.views(); ++view) {
+            int px0 = fp, py0 = fp, px1 = -1, py1 = -1;
+            for (int fr = 0; fr < a.n; ++fr) {
+                const SDL_Point c = s.cell(a.col + fr, view % s.dirs, view / s.dirs);
+                const int ox = c.x * fp, oy = c.y * fp;
                 if (ox + fp > rgba->w || oy + fp > rgba->h) continue;
                 for (int y = 0; y < fp; y += 2) {  // (every 2nd pixel: fast enough on the loading thread)
                     const auto* line = static_cast<const std::uint8_t*>(rgba->pixels) + std::size_t(oy + y) * std::size_t(rgba->pitch) + std::size_t(ox) * 4;
                     for (int x = 0; x < fp; x += 2)
-                        if (line[x * 4 + 3] > 40) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                        if (line[x * 4 + 3] > 40) px0 = std::min(px0, x), px1 = std::max(px1, x), py0 = std::min(py0, y), py1 = std::max(py1, y);
                 }
             }
+            if (px1 < px0) px0 = py0 = 0, px1 = py1 = fp - 2;
+            a.at_view.push_back({float(px0) / float(fp), float(py0) / float(fp), float(px1 + 2) / float(fp), float(py1 + 2) / float(fp)});
+            x0 = std::min(x0, px0), y0 = std::min(y0, py0), x1 = std::max(x1, px1), y1 = std::max(y1, py1);
         }
         if (x1 >= x0) a.x0 = float(x0) / float(fp), a.y0 = float(y0) / float(fp), a.x1 = float(x1 + 2) / float(fp), a.y1 = float(y1 + 2) / float(fp);
     }
@@ -175,8 +194,8 @@ std::pair<std::unique_ptr<SpriteSheet>, SDL_Surface*> cut_front(const std::strin
         SpriteSheet::Anim na = a;
         na.col = at;
         for (int fr = 0; fr < a.n && pic; ++fr, ++at) {
-            const int i = a.col + fr, cx = s->wrap > 0 ? i % s->wrap : i, block = s->wrap > 0 ? i / s->wrap : 0;
-            const SDL_Rect src{cx * fp, (block * s->dirs + row) * fp, fp, fp}, dst{(at % wrap) * out, (at / wrap) * out, out, out};
+            const SDL_Point c = s->cell(a.col + fr, row, 0);
+            const SDL_Rect src{c.x * fp, c.y * fp, fp, fp}, dst{(at % wrap) * out, (at / wrap) * out, out, out};
             if (out == fp) SDL_BlitSurface(full, &src, pic, &dst);
             else SDL_BlitSurfaceScaled(full, &src, pic, &dst, SDL_SCALEMODE_LINEAR);
         }
@@ -409,7 +428,7 @@ bool SpriteSheet::page_needed(std::size_t p) const {
     if (!pages[p].use_only) return true;
     for (const auto& [key, to] : use)  // [U-639] extra animations: only when a `use` line plays one of them
         if (const Anim* a = used(key))
-            for (std::size_t i = std::size_t(std::max(0, a->col)) * std::size_t(dirs); i < std::size_t(std::max(0, a->col + a->n)) * std::size_t(dirs) && i < tiles.size(); ++i)
+            for (std::size_t i = std::size_t(std::max(0, a->col)) * std::size_t(views()); i < std::size_t(std::max(0, a->col + a->n)) * std::size_t(views()) && i < tiles.size(); ++i)
                 if (tiles[i].page == p) return true;
     return false;
 }
@@ -436,8 +455,29 @@ const SpriteSheet::Anim* SpriteSheet::find(std::string key) const {
     return anims.empty() ? nullptr : &anims.begin()->second;
 }
 
+int SpriteSheet::view(int dir, int pitch) const {
+    return std::clamp(pitch, 0, int(pitches.size()) - 1) * dirs + (dirs > 1 ? ((dir % dirs) + dirs) % dirs : 0);
+}
+
+SDL_Point SpriteSheet::cell(int col, int dir, int pitch) const {
+    const int rows = views(), row = view(dir, pitch);
+    if (grid > 0) {  // one after another, `grid` per row
+        const int k = row * cols + col;
+        return {k % grid, k / grid};
+    }
+    // [U-486] wrapped sheets: frame column i sits in block i / wrap (each block = all the rows), column i % wrap
+    return {wrap > 0 ? col % wrap : col, (wrap > 0 ? col / wrap : 0) * rows + row};
+}
+
+int SpriteSheet::pitch_of(float deg) const {
+    int best = 0;
+    for (int i = 1; i < int(pitches.size()); ++i)
+        if (std::abs(pitches[std::size_t(i)] - deg) < std::abs(pitches[std::size_t(best)] - deg)) best = i;
+    return best;
+}
+
 void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& anim, double t, int dir, float sx, float sy, float scale,
-                   gfx::Rgba tint, bool hold) {
+                   gfx::Rgba tint, bool hold, int pitch) {
     const SpriteSheet::Anim* ap = s.find(anim);
     if (!ap) return;
     const SpriteSheet::Anim& a = *ap;
@@ -448,36 +488,41 @@ void Sprites::draw(SDL_Renderer* r, const SpriteSheet& s, const std::string& ani
     int next = f + 1;
     if (hold) f = std::min(f, last - 1), next = std::min(next, last - 1);
     else f %= last, next %= last;
-    const int row = s.dirs > 1 ? ((dir % s.dirs) + s.dirs) % s.dirs : 0;
-    const float size = s.ortho_of(a) * kUnitsPerMetre * scale, ay = s.ay_of(a);  // the frame width on screen
+    const float size = s.ortho_of(a) * kUnitsPerMetre * scale, ay = s.ay_of(a);  // the frame width on screen ([U-630] this animation's frame)
     // [U-389] whole pixels: fractional positions made thin lines shimmer while moving / zoomed out
     // [U-608] whole pixels of the TARGET (a lower quality draws into a smaller picture); none under the turning camera, where the ground
     // under a unit moves by fractions: a rounded picture jumped against it (shaking buildings) and its size popped by a pixel
     const float px = pixel;
     auto snap = [px](float v) { return px > 0 ? std::round(v / px) * px : v; };
-    const SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * ay), snap(size), snap(size)};
+    SDL_FRect dst{snap(sx - size * s.ax), snap(sy - size * ay), snap(size), snap(size)};
     if (!std::isfinite(dst.x) || !std::isfinite(dst.y) || !(size > 0) || size > 60'000.f || std::abs(dst.x) > 60'000.f || std::abs(dst.y) > 60'000.f)
         return;  // [U-467] a bad position must never become a screen-wide texture
+    // [U-663] sinking: the picture moves down by that part of its height and only what is still over the ground line shows
+    const int view = s.view(dir, pitch);
+    const SDL_FRect b = view < int(a.at_view.size()) ? a.at_view[std::size_t(view)] : SDL_FRect{a.x0, a.y0, a.x1, a.y1};  // [U-663] this view's (x0, y0, x1, y1)
+    const float keep = sink > 0 ? std::clamp(ay - sink * std::max(0.f, ay - b.y), 0.f, 1.f) : 1.f, drop = (ay - keep) * size;
     auto frame_rect = [&](int fr) {
         // half a pixel inside the frame: the smooth filter must never read the NEIGHBOUR frame (thin lines / specks) [U-338]
-        // [U-486] wrapped sheets: frame i sits in block i / wrap (each block = `dirs` rows), column i % wrap
-        const int i = a.col + fr, cx = s.wrap > 0 ? i % s.wrap : i, block = s.wrap > 0 ? i / s.wrap : 0;
+        const SDL_Point c = s.cell(a.col + fr, dir, pitch);
         const float k = s.tex_scale, fp = float(s.px) * k;  // [U-502] (the sheet may be a scaled copy)
-        return SDL_FRect{float(cx) * fp + 0.5f, float(block * s.dirs + row) * fp + 0.5f, fp - 1.f, fp - 1.f};
+        return SDL_FRect{float(c.x) * fp + 0.5f, float(c.y) * fp + 0.5f, fp - 1.f, (fp - 1.f) * (sink > 0 ? keep : 1.f)};
     };
-    drawn = {dst.x + dst.w * a.x0, dst.y + dst.h * a.y0, dst.w * (a.x1 - a.x0), dst.h * (a.y1 - a.y0)};  // [U-627]
+    if (sink > 0) dst.y += drop, dst.h *= keep;
+    drawn = {dst.x + size * b.x, dst.y + size * b.y, size * (b.w - b.x), std::min(size * (b.h - b.y), dst.h - size * b.y)};  // [U-627]
     const SDL_FPoint pivot{size * s.ax, size * ay * 0.7f};  // (this animation's own anchor)
-    if (!s.tiles.empty()) {  // [U-639] a trimmed tile: only its own box of the frame
-        const float k = size / float(std::max(1, s.px));
+    if (!s.tiles.empty()) {  // [U-639] a trimmed tile: only its own box of the frame ([U-663] sinking: its part over the ground line)
+        const float k = size / float(std::max(1, s.px)), ground = keep * float(s.px);
         auto tile = [&](int fr, std::uint8_t alpha) {
-            const std::size_t i = std::size_t(a.col + fr) * std::size_t(s.dirs) + std::size_t(row);
+            const std::size_t i = std::size_t(a.col + fr) * std::size_t(s.views()) + std::size_t(view);
             if (i >= s.tiles.size()) return;
             const SpriteSheet::Tile& t = s.tiles[i];
             if (t.w <= 0 || t.page >= s.pages.size() || !s.pages[t.page].tex) return;
+            const float part = sink > 0 && t.fh > 0 ? std::clamp((ground - t.fy) / t.fh, 0.f, 1.f) : 1.f;
+            if (part <= 0) return;
             SDL_Texture* tex = s.pages[t.page].tex;
             const float ps = s.pages[t.page].scale;
-            const SDL_FRect src{t.x * ps, t.y * ps, t.w * ps, t.h * ps};
-            const SDL_FRect to{snap(dst.x + t.fx * k), snap(dst.y + t.fy * k), t.fw * k, t.fh * k};
+            const SDL_FRect src{t.x * ps, t.y * ps, t.w * ps, t.h * ps * part};
+            const SDL_FRect to{snap(dst.x + t.fx * k), snap(dst.y + t.fy * k), t.fw * k, t.fh * k * part};
             SDL_SetTextureColorMod(tex, tint.r, tint.g, tint.b);
             SDL_SetTextureAlphaMod(tex, alpha);
             if (tilt != 0) {

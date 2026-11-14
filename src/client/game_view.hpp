@@ -41,6 +41,7 @@ public:
     void handle_event(const SDL_Event& e, NetClient& net);
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
     void record_frame(double now_s);      // [U-549]
+    void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
     FaceTrack& face() { return face_; }   // [U-551]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
@@ -79,7 +80,7 @@ private:
     [[nodiscard]] static WallLook wall_look(Wall w, int level, bool segment);
     void draw_pickups(NetClient& net, double now_s);  // [U-657] items / runes on the ground, couriers
     [[nodiscard]] const net::NetPickup* pickup_at(const NetClient& net, float wx, float wy) const;  // [U-657] an item / rune near the point
-    [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building under the cursor?
+    [[nodiscard]] bool shop_clicked(float wx, float wy, float mx, float my) const;  // my team's shop building ([U-657] or a secret shop) under the cursor?
     void draw_terrain_row(NetClient& net, int y);
     // [U-634] a bush = a tuft of long grass over its cell; at(dx, dy, h) = the screen point of the cell centre + (dx, dy) at height h,
     // px = pixels per world unit there. The blades go into grass_v_ / grass_i_; flush_grass() draws them in one call.
@@ -387,29 +388,42 @@ private:
         [[nodiscard]] WorldPt project(float x, float y, float h) const;
     } cam3d_;
     bool ground_pass_ = false;
-    // [U-637] real 3D models of the still things (client/mesh3d.hpp), drawn by the camera that is on: (x, y) the foot point, the
-    // front turned to (fx, fy), k = world units per model unit, fall 0…1 = how far a destroyed building has leaned and sunk.
-    // Returns the screen box of what was drawn (clicks pick by it).
-    Meshes meshes_;
-    SDL_FRect draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, float k, gfx::Rgba tint = {255, 255, 255, 255}, float fall = 0);
-    struct MeshPt { float x, y, far, wx, wy, wh; bool ok; };
+    // [U-663] THE way to draw any model that stands on the map — units, minions, monsters, companions, buildings, shops, decor, trees,
+    // rocks, icebergs — in every camera (ENGINE-EXTRAS.md [X-296]): sheet s, animation anim at t s (hold = stay on the last frame), the
+    // foot point (x, y) lift units up, facing (fx, fy) ((0, 0) = towards the camera), k its size; picks the side and the camera height
+    // it is seen from. Returns the screen box of its picture (picking).
+    SDL_FRect draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
+                         gfx::Rgba tint = {255, 255, 255, 255});
+    [[nodiscard]] static std::pair<float, float> cell_turn(int x, int y);  // [U-663] the facing of a cell's tree / rock
+    struct ViewFade { int shown, before; double since; };  // [U-663] a still model's view now, the one before, since when (s)
+    std::unordered_map<std::uint64_t, ViewFade> view_fade_;
+    // [U-637][U-663] a convex wall block in the turning camera (client/mesh3d.hpp): (x, y) its middle, its +y turned to (fx, fy)
+    void draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, gfx::Rgba tint = {255, 255, 255, 255});
+    struct MeshPt { float x, y, wx, wy, wh; bool ok; };
     std::vector<MeshPt> mesh_pts_;
-    struct MeshTri { float far; int i; float light; };
-    std::vector<MeshTri> mesh_order_;
-    // the turning camera gathers what draw_mesh makes (far → near, in drawing order) and draws it in one call per picture: hundreds of
-    // trees, rocks and grass tufts as single calls cost more than the drawing itself. Anything drawn another way flushes it first.
+    // the turning camera gathers the wall blocks and grass blades (no picture) and draws them in one call: hundreds of grass tufts as
+    // single calls cost more than the drawing itself. Anything drawn another way flushes it first.
     std::vector<SDL_Vertex> mesh_batch_;
-    SDL_Texture* mesh_batch_tex_ = nullptr;
     void flush_meshes();
-    Mesh3D lump_;                          // a rock / iceberg / wall block, built for each one drawn
-    std::array<Mesh3D, 3> shop_mesh_;      // [U-652] per team (its banner colour); [U-657] 2: the secret shops (violet)
-    std::array<gfx::Rgba, 3> shop_banner_{};
-    void draw_shop(int team, gfx::Rgba tint = {255, 255, 255, 255});       // [U-652] the shop as a 3D model, in every camera
-    void draw_secret_shop(CellPt at, gfx::Rgba tint = {255, 255, 255, 255});  // [U-657] a secret shop (Dota-like): the same model, violet, smaller
-    void draw_stall(int look, float x, float y, float s, std::string_view label, gfx::Rgba tint);  // (both: look = the banner's team colour)
+    Mesh3D lump_;                          // a wall block, built for each one drawn
+    // [U-659][U-660] anything built that stands on the map (turrets, inhibitors, nexus, the air temple, the shops, the secret shop …):
+    // the model `kind` of `team` (nation_sheet; Team::Neutral = one look) at the foot point (x, y), k its size, through draw_model, turned
+    // as the classic view shows it (3/4); a soft shadow under it; fall 0…1 = how far a destroyed one has sunk. Returns its screen box
+    // (for building_hit).
+    SDL_FRect draw_building(const std::string& kind, int team, float x, float y, float k, gfx::Rgba tint = {255, 255, 255, 255}, float fall = 0);
+    // [U-541][U-659] a building's look for its nation (<kind>_fire / <kind>_earth), else the one for every team (<kind>); id = the one found
+    const SpriteSheet* nation_sheet(const std::string& kind, int team, std::string& id);
+    // [U-660] a click on a building: within `reach` world units of its foot point (x, y) on the ground, or on its drawn box (screen mx, my)
+    [[nodiscard]] static bool building_hit(const SDL_FRect& box, float x, float y, float reach, float wx, float wy, float mx, float my);
+    // [U-617][U-659] shop i, a building like the others, its name over it: i 0 / 1 = that team's shop, [U-657] i ≥ 2 = a secret shop
+    // (Dota-like: the map's secret_shops and their mirrors); shop_at = its foot point, shop_count = how many this match has
+    void draw_shop(int i, gfx::Rgba tint = {255, 255, 255, 255});
+    [[nodiscard]] std::pair<float, float> shop_at(int i) const;
+    [[nodiscard]] int shop_count() const;
+    std::vector<SDL_FRect> shop_box_;  // [U-659] each shop's screen box as drawn this frame (any camera): a click on mine or a secret one opens the shop
     struct RockSize { std::uint32_t hash; float radius, height; };
     [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);
-    void draw_rock(int x, int y, bool berg, gfx::Rgba tint = {255, 255, 255, 255});  // [U-611][U-637] a map rock / iceberg as a 3D lump
+    void draw_rock(int x, int y, bool berg, gfx::Rgba tint = {255, 255, 255, 255});  // [U-611][U-663] a map rock / iceberg (its model)
     [[nodiscard]] float building_turn() const { return classic_view_.flip ? -1.f : 1.f; }  // [U-637] the side the classic view shows (sheet direction 1)
     [[nodiscard]] gfx::Rgba cell_light(float wx, float wy) const;  // [U-637] the night / fog over a place, as a tint (the turning camera's standing things)
     FaceTrack face_;                 // [U-551]
@@ -422,7 +436,7 @@ private:
     bool mouth_was_ = false;
     double next_arrow_ms_ = 0;
     SDL_Texture* ground_rt_ = nullptr;
-    // what stands on the map in the turning camera, far ones first; i = the decor index / the shop's team (2: [U-657] a secret shop) / the wall segment / the cell / the volcano's index in map_places
+    // what stands on the map in the turning camera, far ones first; i = the decor index / the shop (draw_shop) / the wall segment / the cell / the volcano's index in map_places
     enum class UpKind : std::uint8_t { Tree, Bush, Decor, Shop, Rock, Berg, WallCell, Segment, SwampTree, Volcano };  // ([U-637] rocks, icebergs, walls; [U-638] swamp trees, volcanoes)
     struct Upright { float s; UpKind kind; float x, y; float size; int i; };
     std::vector<Upright> uprights_;
@@ -433,7 +447,6 @@ private:
     void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
     void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
     void uprights_until(NetClient& net, float scale);
-    [[nodiscard]] int camera_sprite_dir(float fx, float fy) const;
     [[nodiscard]] bool camera_hides(const NetClient& net, const DrawUnit& d) const;
     VoiceLink voice_;                // [U-553][U-554]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]
@@ -443,7 +456,7 @@ private:
     std::unordered_map<std::uint32_t, std::pair<float, float>> companion_smooth_;  // [U-543]
     std::unordered_map<std::uint32_t, double> companion_moved_;
     std::unordered_map<std::uint32_t, float> companion_last_x_, companion_last_y_;  // facing of the companion models
-    std::unordered_map<std::uint32_t, int> companion_dir_;
+    std::unordered_map<std::uint32_t, std::pair<float, float>> companion_face_;  // [U-663] (the way it last walked)
     // [U-402] mouse control while a cast key is held
     int drawing_slot_ = -1;                       // a wall being drawn (control 2)
     std::vector<std::pair<float, float>> draw_path_;

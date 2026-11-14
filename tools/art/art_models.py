@@ -44,7 +44,7 @@ def main():
         (work / "done").unlink(missing_ok=True)
         job = {"picture": str(pic), "out": str(work), "ortho": ORTHO, "px": PX, "anchor": ANCHOR, "height": HEIGHT, "samples": 16, "frames": mm.FRAMES, "fit": True}
         if LOBBY:
-            job["dirs"] = [2]  # the front (as the game's direction 2)
+            job["dirs"] = 1  # the front only (the game's direction 2 of 8: render_views turns 1 direction to face the camera)
         (work / "job.json").write_text(json.dumps(job))
         subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

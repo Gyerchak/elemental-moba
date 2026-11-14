@@ -125,7 +125,8 @@ Languages: `lang/<code>.txt` (Polish included). Resource packs: `resourcepacks/<
 ```sh
 python3 tools/art/gen_art.py --comfy-out <ComfyUI output folder>   # ComfyUI must run; skips existing pictures
 python3 tools/art/install_art.py                                    # art/raw → resourcepacks/default (PNG)
-python3 tools/art/make_models.py                                    # Blender → resourcepacks/default/models/<id>/sheet.png + model.glb
+python3 tools/art/make_models.py                                    # Blender → resourcepacks/default/models/<id>/sheet.png + sheet.txt
+python3 tools/art/world_models.py                                   # buildings, shops, trees, rocks, icebergs → models_hd/<id> (EM_LOW=1: models/)
 python3 tools/art/make_sounds.py                                    # effects (numpy) + announcer EN (piper-tts) / PL (espeak-ng)
 ```
 

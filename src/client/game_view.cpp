@@ -77,7 +77,6 @@ std::string mmss(std::int64_t ms) {
 
 GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) : r_(r), set_(s), res_(res), audio_(audio) {
     sprites_.init(&res_);  // [U-258]
-    meshes_.init(&res_);   // [U-637]
     // [U-257] the ground: ground_px_ pixels per cell, painted from the pack's surface textures
     fog_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
 
@@ -249,7 +248,7 @@ void GameView::reset() {
         ground_tried_[i] = false;
     }
     // [U-389] nothing of the last match may leak into the next one
-    companion_last_x_.clear(), companion_last_y_.clear(), companion_dir_.clear();
+    companion_last_x_.clear(), companion_last_y_.clear(), companion_face_.clear();
     cc_max_.clear(), cc_last_.clear(), fx_born_.clear(), pings_seen_.clear(), fx_track_.clear(), fx_marks_.clear();
     drawing_slot_ = -1, draw_path_.clear(), src_x_ = src_y_ = -1;
     show_recap_ = show_events_ = false;
@@ -997,8 +996,10 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         std::error_code ec;
         for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models_hd", ec))  // [U-541] mobs and buildings that only have this one
             if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) dirs.push_back("models_hd/" + n);
-        for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models", ec))  // mobs, structures, companions, trees …
-            if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) dirs.push_back("models/" + n);
+        // mobs, companions … ([U-663] not a low-detail fallback whose HD original or nation looks exist: it is never shown then)
+        const auto has_hd = [&](const std::string& n) { return std::filesystem::exists("resourcepacks/default/models_hd/" + n, ec) || std::filesystem::exists("resourcepacks/default/models_hd/" + n + "_fire", ec); };
+        for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models", ec))
+            if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end() && !has_hd(n)) dirs.push_back("models/" + n);
         sprites_.preload(dirs);
         preload_total_ = sprites_.pump(0);
         load_from_ = now_s;

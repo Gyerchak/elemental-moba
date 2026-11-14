@@ -880,3 +880,8 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-662] Every building looks like a glitchy model; characters do not: **buildings made the same kind of way as characters**.
 - [U-663] **Everything universal, under one unified system.**
 - [U-664] In the current test the **FPS is much lower than expected** (the ping is improved). Everything should be improved.
+- [U-659] 2026-11-13 · **The shop model glitches** whenever it is seen from another direction; it feels vector-drawn, not a standard 3D model. Everything must be consistent in the system: the shop is a building made and drawn exactly like the others.
+- [U-660] 2026-11-13 · The **secret shop** is made wrongly again (hand-drawn): it must be the same kind of 3D object as everything. Rule for the whole system: every object that stands on the map is a model made through the same pipeline and drawn by the same code — no hand-drawn (vector) world objects.
+- [U-661] 2026-11-13 · Some graphics are still glitchy, even the new ones (especially the shops); their models need improvement.
+- [U-662] 2026-11-13 · Every building looks like a glitchy model; the characters' models do not look glitchy at all: buildings should be made the same kind of way as the characters, if that is the only way that works well.
+- [U-663] 2026-11-13 · Everything should be universal, under a unified system.

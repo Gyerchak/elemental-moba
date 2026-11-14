@@ -26,14 +26,19 @@ class Extent:
     def merge(self, o):
         self.side, self.up, self.down = max(self.side, o.side), max(self.up, o.up), max(self.down, o.down)
 
-    def add(self, co, turns_deg):
-        """co: (N, 3) vertices in Blender space (z up, feet at 0); turns_deg: the model's turns about z for the 8 directions"""
+    def add(self, co, turns_deg, pitches_deg=None):
+        """co: (N, 3) vertices in Blender space (z up, feet at 0); turns_deg: the model's turns about z for the directions;
+        [U-663] pitches_deg: the camera heights it is rendered from (default: the classic one)"""
         co = np.asarray(co, dtype=np.float64)
+        for p in pitches_deg or [math.degrees(PITCH)]:
+            self._add(co, turns_deg, math.radians(p))
+
+    def _add(self, co, turns_deg, pitch):
         for a in turns_deg:
             c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
             x = co[:, 0] * c - co[:, 1] * s
             y = co[:, 0] * s + co[:, 1] * c
-            u = y * math.sin(PITCH) + co[:, 2] * math.cos(PITCH)  # up on the picture
+            u = y * math.sin(pitch) + co[:, 2] * math.cos(pitch)  # up on the picture
             self.side = max(self.side, float(np.abs(x).max()))
             self.up, self.down = max(self.up, float(u.max())), max(self.down, float(-u.min()))
 
