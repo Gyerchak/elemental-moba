@@ -160,8 +160,8 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
 // [U-663] THE way to draw a model that stands on the map, in every camera (the classic view is one of them): sheet s, animation `anim`
 // at t seconds (hold: stay on its last frame), its foot point (x, y) `lift` units above the ground, facing (fx, fy) (0, 0 = towards
 // the camera), k its size. The side shown = its facing against the line the camera sees it along; the camera height = the rendered
-// pitch nearest to the angle it is seen from; a still model with many sides (16+) fades from one side's picture into the next while
-// the view turns. Returns the screen box of its picture (clicks pick by it: unit_at, building_hit). ENGINE-EXTRAS.md [X-296].
+// pitch nearest to the angle it is seen from; when a still model (16+ sides) changes to another view, the old one fades out over
+// 0.18 s (no jump while the camera turns). Returns the screen box of its picture (clicks pick by it: unit_at, building_hit). [X-296]
 SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
                                Rgba tint) {
     constexpr float kPi = 3.14159265f;
@@ -180,14 +180,22 @@ SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, do
         sx = view_.sx(x), sy = view_.sy_h(y, lift), scale = view_.zoom * k;
     }
     flush_meshes();  // (the wall blocks and grass gathered so far lie behind it)
-    const float q = side / (2 * kPi / float(std::max(1, s.dirs))), lo = std::floor(q), w = q - lo;
-    const int pitch = s.pitch_of(deg);
-    Sprites::draw(r_, s, anim, t, int(lo) + (w >= 0.5f ? 1 : 0), sx, sy, scale, tint, hold, pitch);
-    const SDL_FRect box = Sprites::drawn;
-    if (const float m = std::min(w, 1 - w); s.dirs >= 16 && m > 0.02f)  // between two sides: the other one shows through (no jump while turning)
-        Sprites::draw(r_, s, anim, t, int(lo) + (w >= 0.5f ? 0 : 1), sx, sy, scale, with_alpha(tint, std::uint8_t(float(tint.a) * m)), hold, pitch);
-    Sprites::drawn = box;
-    return box;
+    const int n = std::max(1, s.dirs), dir = (int(std::lround(side / (2 * kPi / float(n)))) % n + n) % n, view = s.pitch_of(deg) * n + dir;
+    if (s.dirs >= 16) {  // a still model: the view it showed before fades out over the new one
+        const std::uint64_t key = std::uint64_t(reinterpret_cast<std::uintptr_t>(&s)) * 31 ^ std::uint64_t(std::int64_t(x)) << 20 ^ std::uint64_t(std::int64_t(y));
+        if (view_fade_.size() > 20'000) view_fade_.clear();
+        auto [it, fresh] = view_fade_.try_emplace(key, ViewFade{view, view, 0});
+        const double now = double(SDL_GetTicks()) / 1000.0;
+        if (it->second.shown != view) it->second = {view, it->second.shown, now};
+        const float fade = fresh ? 0.f : 1.f - float(now - it->second.since) / 0.18f;
+        Sprites::draw(r_, s, anim, t, view % n, sx, sy, scale, tint, hold, view / n);
+        const SDL_FRect box = Sprites::drawn;
+        if (fade > 0 && it->second.before != view)
+            Sprites::draw(r_, s, anim, t, it->second.before % n, sx, sy, scale, with_alpha(tint, std::uint8_t(float(tint.a) * fade)), hold, it->second.before / n);
+        return Sprites::drawn = box;
+    }
+    Sprites::draw(r_, s, anim, t, dir, sx, sy, scale, tint, hold, view / n);
+    return Sprites::drawn;
 }
 
 std::pair<float, float> GameView::cell_turn(int x, int y) {  // [U-663] a tree / rock of a cell looks its own way (the same in every camera)

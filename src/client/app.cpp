@@ -335,6 +335,7 @@ int App::run() {
                     SDL_SaveBMP(s, f.c_str());
                     SDL_DestroySurface(s);
                 }
+            if (const char* step = SDL_getenv("EM_CAM_YAW_STEP"); step && view_) view_->test_turn(float(std::atof(step)));  // [U-663] (a turn-around in one run)
             if (++shots_taken_ >= std::max(1, opt_.shots)) shot_done_ = true, quit_ = true;
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]

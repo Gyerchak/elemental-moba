@@ -40,6 +40,7 @@ public:
     void handle_event(const SDL_Event& e, NetClient& net);
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
     void record_frame(double now_s);      // [U-549]
+    void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
     FaceTrack& face() { return face_; }   // [U-551]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
@@ -352,6 +353,8 @@ private:
     SDL_FRect draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
                          gfx::Rgba tint = {255, 255, 255, 255});
     [[nodiscard]] static std::pair<float, float> cell_turn(int x, int y);  // [U-663] the facing of a cell's tree / rock
+    struct ViewFade { int shown, before; double since; };  // [U-663] a still model's view now, the one before, since when (s)
+    std::unordered_map<std::uint64_t, ViewFade> view_fade_;
     // [U-637][U-663] a convex wall block in the turning camera (client/mesh3d.hpp): (x, y) its middle, its +y turned to (fx, fy)
     void draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, gfx::Rgba tint = {255, 255, 255, 255});
     struct MeshPt { float x, y, wx, wy, wh; bool ok; };

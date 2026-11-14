@@ -115,10 +115,12 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     (void)ui;
 }
 
+void GameView::test_turn(float deg) { cam_yaw_ += deg * kPi / 180.f, view_fade_.clear(); }  // (each picture its own view, no fade)
+
 void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     const bool at_place = SDL_getenv("EM_CAM") != nullptr;  // [U-637] (to look at a place without a person: EM_CAM, and EM_CAM_YAW in degrees)
     const float mx = mine && !at_place ? mine->x : view_.cx, my = mine && !at_place ? mine->y : view_.cy;
-    if (const char* yaw = SDL_getenv("EM_CAM_YAW")) cam_yaw_set_ = true, cam_yaw_ = float(std::atof(yaw)) * kPi / 180.f;
+    if (const char* yaw = SDL_getenv("EM_CAM_YAW"); yaw && !cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = float(std::atof(yaw)) * kPi / 180.f;
     if (const char* pitch = SDL_getenv("EM_CAM_PITCH")) cam_pitch_ = float(std::atof(pitch)) * kPi / 180.f;  // [U-645] (modes 2 / 3: below 0 looks up)
     if (!cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = net.my_team == 1 ? kPi / 2 : -kPi / 2;  // towards the other base
     Cam3D& c = cam3d_;
