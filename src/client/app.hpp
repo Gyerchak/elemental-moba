@@ -108,6 +108,8 @@ private:
     std::vector<PickFrame> pick_frames_;
     std::string pick_doing_;
     int pick_cycle_n_ = 0, pick_cycle_next_ = -1, pick_sends_ = 0;
+    int pick_frames_saved_ = 0;  // [U-665] (EM_PICK_FRAMES)
+    double pick_frame_at_ = 0;
     double pick_cycle_end_ = -1;
     double pick_sent_at_ = -100;  // [U-636] when my last pick went to the server
     bool pick_clicked_ = false;

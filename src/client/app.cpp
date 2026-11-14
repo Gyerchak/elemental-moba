@@ -405,6 +405,14 @@ int App::run() {
         }
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
+        // [U-665] (with the EM_PICK_CYCLE test: EM_PICK_FRAMES=<prefix> saves a picture every 40 ms from the first pick on,
+        // <prefix>_<n>.bmp, at most 400: what the stage shows while a model is on the way)
+        if (const char* pf = SDL_getenv("EM_PICK_FRAMES"); pf && screen_ == Screen::ChampSelect && pick_cycle_n_ >= 1 && pick_frames_saved_ < 400 && now_s_ >= pick_frame_at_)
+            if (SDL_Surface* s = (SDL_FlushRenderer(ren_), SDL_RenderReadPixels(ren_, nullptr))) {
+                SDL_SaveBMP(s, std::format("{}_{:03}.bmp", pf, pick_frames_saved_++).c_str());
+                SDL_DestroySurface(s);
+                pick_frame_at_ = now_s_ + 0.04;
+            }
         if (pick_cycle_n_ == -1 && !quit_) {  // [U-636] (the EM_PICK_CYCLE test is over: EM_PICK_SHOT = a picture of champion select, then quit)
             if (const char* shot = SDL_getenv("EM_PICK_SHOT"))
                 if (SDL_Surface* s = (SDL_FlushRenderer(ren_), SDL_RenderReadPixels(ren_, nullptr))) {  // (without the flush: one line only)
