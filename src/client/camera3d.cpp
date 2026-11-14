@@ -201,7 +201,7 @@ void GameView::draw_rock(int x, int y, bool berg, Rgba tint) {
 
 void GameView::uprights_until(NetClient& net, float scale) {  // what stands on the map: far ones first, the units between them
     const SpriteSheet* tree = sprites_.get("tree");
-    const auto blades_to_batch = [&](Rgba light) {  // the blades' buffer (grass, [U-638] a swamp tree) joins the wall blocks' batch, in the light over it
+    const auto blades_to_batch = [&](Rgba light) {  // the blades' buffer (grass) joins the wall blocks' batch, in the light over it
         for (const int k : grass_i_) {
             SDL_Vertex v = grass_v_[std::size_t(k)];
             v.color.r *= float(light.r) / 255.f, v.color.g *= float(light.g) / 255.f, v.color.b *= float(light.b) / 255.f;
@@ -252,19 +252,15 @@ void GameView::uprights_until(NetClient& net, float scale) {  // what stands on 
                 draw_mesh(lump_, u.x, u.y, -float(s.dy), float(s.dx), light);  // (the block's length along the segment)
                 break;
             }
-            case UpKind::SwampTree:  // [U-638] the swamp's gnarled tree (its blades join the batch, like the grass)
-                if (!cam3d_.project(u.x + 16, u.y + 16, 400).ok) break;  // (a tree reaching behind the eye: not drawn, like the grass)
-                swamp_tree(cx, cy, p.s, [&](float dx, float dy, float h) {
-                    const WorldPt q = cam3d_.project(u.x + 16 + dx, u.y + 16 + dy, h);
-                    return SDL_FPoint{q.x, q.y};
-                });
-                blades_to_batch(light);
-                break;
+            case UpKind::SwampTree: draw_swamp_tree(cx, cy, light); break;  // [U-638][U-663] the swamp's gnarled tree, a model like the others
             case UpKind::Volcano: {  // [U-638] the mountain: drawn at once, so the models before it go first
                 const auto& vs = map_places(PlaceKind::Volcano);
                 if (std::size_t(u.i) < vs.size()) flush_meshes(), draw_volcano(vs[std::size_t(u.i)], light);
                 break;
             }
+            case UpKind::Pickup: draw_pickup(net, std::size_t(u.i), last_frame_, light); break;           // [U-663] a rune, a thing on the ground, a courier
+            case UpKind::Companion: draw_companion(std::size_t(u.i), last_frame_, light); break;     // [U-663] a travel companion, standing
+            case UpKind::Portal: flush_meshes(), draw_portal(u.i, light); break;                     // [U-663] a spirit portal's stones and light
         }
     }
     flush_meshes();  // (a unit is drawn next)
@@ -461,6 +457,15 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
         const auto [sx, sy] = shop_at(i);
         if (const WorldPt p = c.project(sx, sy, 0); p.ok) uprights_.push_back({p.s, UpKind::Shop, sx, sy, 1.f, i});
     }
+    for (std::size_t i = 0; i < net.cur.pickups.size(); ++i)  // [U-663] runes, things on the ground, couriers
+        if (const WorldPt p = c.project(float(net.cur.pickups[i].x), float(net.cur.pickups[i].y), 0); p.ok)
+            uprights_.push_back({p.s, UpKind::Pickup, float(net.cur.pickups[i].x), float(net.cur.pickups[i].y), 1.f, int(i)});
+    for (std::size_t i = 0; i < comp_draw_.size(); ++i)  // [U-663] the travel companions (where draw_companions glided them to)
+        if (const auto it = companion_smooth_.find(comp_draw_[i].owner); it != companion_smooth_.end())
+            if (const WorldPt p = c.project(it->second.first, it->second.second, 0); p.ok)
+                uprights_.push_back({p.s, UpKind::Companion, it->second.first, it->second.second, 1.f, int(i)});
+    for (int i = 0; i < 2 && cur_map().portal.first >= 0; ++i)  // [U-663] the spirit portals
+        if (const auto [px, py] = portal_at(i); c.project(px, py, 0).ok) uprights_.push_back({c.project(px, py, 0).s, UpKind::Portal, px, py, 1.f, i});
     int di = 0;
     for (const auto& [at, model] : cur_map().decor) {
         for (const CellPt pt : {at, mirror(at)}) {
@@ -497,6 +502,11 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
         draw_hits(net, now_s);
         view_ = keep;
     }
+    for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands (its ring lies in the ground texture)
+        if (cl.kind == 6) {
+            const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.06))));
+            light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
+        }
     if (dir_.particles)
         for (const Particle& q : particles_.all()) {
             const float life = std::clamp(q.life / q.max, 0.f, 1.f);

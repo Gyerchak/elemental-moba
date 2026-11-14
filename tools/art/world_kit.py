@@ -20,10 +20,10 @@ def root():
     return _root
 
 
-def mat(name, rgb, rough=0.75, emit=0.0, metal=0.0, vary=0.18, grain=8.0, top=None, top_rgb=None, alpha=1.0, bands=0.0):
+def mat(name, rgb, rough=0.75, emit=0.0, metal=0.0, vary=0.18, grain=8.0, top=None, top_rgb=None, alpha=1.0, bands=0.0, emit_vary=False):
     """a painted-looking material: the base colour broken up by soft noise (vary = how much), optionally a second colour on the
     faces that look up (top = how steep still counts, e.g. moss or snow); emit = glows (lanterns, crystals); bands = rows per metre
-    of darker lines across the height (roof tiles, planks)"""
+    of darker lines across the height (roof tiles, planks); emit_vary = the glow follows the noise too (lava with a crust)"""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -75,6 +75,8 @@ def mat(name, rgb, rough=0.75, emit=0.0, metal=0.0, vary=0.18, grain=8.0, top=No
     if emit > 0:
         b.inputs["Emission Color"].default_value = (*rgb, 1)
         b.inputs["Emission Strength"].default_value = emit
+        if emit_vary:  # [U-663]
+            nt.links.new(col, b.inputs["Emission Color"])
     return m
 
 
@@ -166,6 +168,93 @@ def lump(name, seed, radius, height, m, rough=0.35, spike=0.0, sub=3, flat=True)
     bm.to_mesh(me)
     bm.free()
     return _obj(name, me, m, smooth=not flat)
+
+
+def lathe(name, profile, m, seg=48, seed=0, wobble=0.0, gullies=0.0, rough=0.0, steps=1, loc=(0, 0, 0), flat=True):
+    """[U-663] a body turned round z (a mountain, a bowl): profile = [(r, z), …] from the foot upwards / inwards, closed by a point
+    where r = 0; wobble = how much the whole outline goes in and out (noise over the angle), gullies = how deep the furrows running
+    down it are (× r, finer noise over the angle, a little twisted by the height), rough = lumps all over (metres), steps = rings
+    between two profile points"""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    rnd = random.Random(seed)
+    off = Vector((rnd.uniform(-50, 50), rnd.uniform(-50, 50), rnd.uniform(-50, 50)))
+    rings, pts = [], []
+    for (r0, z0), (r1, z1) in zip(profile, profile[1:]):
+        n = 1 if r1 <= 0 else steps
+        pts += [(r0 + (r1 - r0) * j / n, z0 + (z1 - z0) * j / n) for j in range(n)]
+    pts.append(profile[-1])
+    for r, z in pts:
+        if r <= 0:
+            rings.append([bm.verts.new((0, 0, z))])
+            continue
+        ring_v = []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            d = Vector((math.cos(a), math.sin(a), 0))
+            k = 1 + wobble * noise.noise(d * 1.4 + off) + gullies * noise.noise(Vector((d.x * 9, d.y * 9, z * 0.05)) + off)
+            p = Vector((d.x * r * k, d.y * r * k, z))
+            if rough > 0:
+                p += noise.noise_vector(p * 0.7 + off) * rough
+            ring_v.append(bm.verts.new(p))
+        rings.append(ring_v)
+    for a, b in zip(rings, rings[1:]):
+        if len(b) == 1:
+            for i in range(seg):
+                bm.faces.new((a[i], a[(i + 1) % seg], b[0]))
+        elif len(a) == 1:
+            for i in range(seg):
+                bm.faces.new((a[0], b[(i + 1) % seg], b[i]))
+        else:
+            for i in range(seg):
+                bm.faces.new((a[i], a[(i + 1) % seg], b[(i + 1) % seg], b[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    return _obj(name, me, m, loc, smooth=not flat)
+
+
+def tube(name, pts, radii, m, v=8, smooth=True):
+    """[U-663] a bent limb / root / hanging strand through the points [(x, y, z), …], radii = its thickness at each point (the ends
+    are closed)"""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    P = [Vector(p) for p in pts]
+    rings, n = [], None
+    for i, p in enumerate(P):
+        t = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+        if n is None:  # the first side vector: anything across the tube
+            n = t.cross(Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))).normalized()
+        else:  # carried along without twisting
+            n = (n - t * n.dot(t)).normalized()
+        b = t.cross(n)
+        r = radii[i]
+        rings.append([bm.verts.new(p + (n * math.cos(2 * math.pi * k / v) + b * math.sin(2 * math.pi * k / v)) * r) for k in range(v)])
+    for a, c in zip(rings, rings[1:]):
+        for k in range(v):
+            bm.faces.new((a[k], a[(k + 1) % v], c[(k + 1) % v], c[k]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    return _obj(name, me, m, smooth=smooth)
+
+
+def clump(name, seed, r, loc, m, rough=0.4, squash=0.75, sub=2):
+    """[U-663] a clump of leaves (or a cloud of moss): a ball pushed in and out by noise, a little flattened"""
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
+    rnd = random.Random(seed)
+    off = Vector((rnd.uniform(-50, 50), rnd.uniform(-50, 50), rnd.uniform(-50, 50)))
+    for vt in bm.verts:
+        d = vt.co.normalized()
+        k = 1 + noise.noise(d * 1.8 + off) * rough + noise.noise(d * 4.5 + off) * rough * 0.4
+        vt.co = Vector((d.x * r * k, d.y * r * k, d.z * r * k * squash))
+    bm.to_mesh(me)
+    bm.free()
+    return _obj(name, me, m, loc)
 
 
 def roof(name, w, d, h, eave, loc, m, curve=0.0, under=None, edge=None, thick=0.12):

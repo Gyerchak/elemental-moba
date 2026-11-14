@@ -249,6 +249,35 @@ void GameView::draw_shop(int i, Rgba tint) {
     if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr(name))) / 2), std::round(box.y - 14), tr(name), {255, 230, 140});
 }
 
+// [U-350][U-663] a spirit portal (i 0 / 1: the map's and its mirror): its ring of standing stones (a model: portal) and over it the
+// column of soft light reaching up to the sky (an effect), shimmering
+void GameView::draw_portal(int i, Rgba light) {
+    const auto [wx, wy] = portal_at(i);
+    if (const SpriteSheet* s = sprites_.get("portal")) draw_model(*s, "idle", 0, false, wx, wy, 0, i ? -1.f : 1.f, 0, 1, light);
+    const float shimmer = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.02));
+    light_column(wx, wy, 30, {170, 210, 255, std::uint8_t(35 + 25 * shimmer)}, {235, 245, 255, std::uint8_t(60 + 40 * shimmer)});
+}
+
+std::pair<float, float> GameView::portal_at(int i) const {
+    const CellPt p = i == 0 ? cur_map().portal : mirror(cur_map().portal);
+    return {float(p.first * kCellUnits), float(p.second * kCellUnits)};
+}
+
+// [U-663] a column of light standing at (x, y) from the ground up to 900, `half` units wide on each side (a third of it the bright
+// core), fading out at the top; turned to the eye in every camera
+void GameView::light_column(float x, float y, float half, Rgba outer, Rgba core) {
+    const WorldPt g = world_pt(x, y, 0), t = world_pt(x, y, 900);
+    if (!g.ok || !t.ok) return;
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_ADD);
+    for (const auto& [w, c] : {std::pair{half, outer}, std::pair{half / 3, core}}) {
+        const SDL_FColor a{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}, b{a.r, a.g, a.b, 0};
+        const SDL_Vertex v[4] = {{{g.x - w * g.s, g.y}, a, {}}, {{g.x + w * g.s, g.y}, a, {}}, {{t.x + w * t.s, t.y}, b, {}}, {{t.x - w * t.s, t.y}, b, {}}};
+        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
+    }
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+}
+
 std::pair<float, float> GameView::shop_at(int i) const {
     if (i < 2) {
         const auto [sx, sy] = shop_point(Team(i));
@@ -282,6 +311,9 @@ void GameView::terrain_until(NetClient& net, float screen_y) {
             const int cy = (p.mirror ? mirror(p.at) : p.at).second, r = p.radius;
             if (cy + r >= terr_y0_ && cy - r <= terr_y1_ && std::clamp(cy, terr_y0_, terr_y1_) == y) draw_volcano(p);
         }
+        if (cur_map().portal.first >= 0)  // [U-350][U-663] the spirit portals, in their row
+            for (int i = 0; i < 2; ++i)
+                if (portal_at(i).second / kCellUnits == y) draw_portal(i);
         for (int i = 0; i < shop_count(); ++i)  // [U-617] the shops, in their row ([U-659] buildings like the others; [U-657] the secret shops)
             if (int(shop_at(i).second) / kCellUnits == y) draw_shop(i);
         if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
@@ -299,8 +331,7 @@ void GameView::draw_terrain_row(NetClient& net, int y) {
             const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
             const float sx = view_.sx(wx), gy = view_.sy(wy);
             if (trees && c.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y)) {  // [U-638] a gnarled swamp tree over its 2 × 2 cells
-                if (swamp_tree_at(net, x, y))
-                    swamp_tree(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + 16 + dx), view_.sy_h(wy + 16 + dy, h)}; });
+                if (swamp_tree_at(net, x, y)) draw_swamp_tree(x, y);
             } else if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
                 if (tree) {  // [U-258] Blender model; size varies a little per cell ([U-663] and its turn)
                     const float sz = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
@@ -402,66 +433,14 @@ bool GameView::swamp_tree_at(const NetClient& net, int x, int y) const {
            (y == 0 || net.seen.at(x, y - 1).tree() != Tree::Alive);
 }
 
-// [U-638] a gnarled swamp tree: spreading roots, a crooked leaning trunk, a few bent limbs with dark leaf clumps, grey-green
-// moss hanging down. Trunk and limbs are bands as wide on the screen from every side (like the reeds' blades), the clumps are
-// round on the screen, so the same tree stands under the turning camera. About 1.7 × a (×3) champion's height.
-void GameView::swamp_tree(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at) {
-    std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
-    const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
-    const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
-    const float t = float(SDL_GetTicks() % 100'000) / 1000.f, sway = std::sin(t * 0.9f + float(x) * 0.3f) * 3.f;
-    struct P3 { float x, y, h; };
-    auto band = [&](P3 a, P3 b, float wa, float wb, Rgba ca, Rgba cb) {  // a limb from a to b, wa / wb wide (world units)
-        const SDL_FPoint p = at(a.x, a.y, a.h), q = at(b.x, b.y, b.h);
-        const float dx = q.x - p.x, dy = q.y - p.y, l = std::max(0.01f, std::hypot(dx, dy)), nx = -dy / l, ny = dx / l;
-        const float sa = wa * px / 2, sb = wb * px / 2;
-        const int k = int(grass_v_.size());
-        grass_v_.push_back({{p.x + nx * sa, p.y + ny * sa}, col(ca), {}});
-        grass_v_.push_back({{p.x - nx * sa, p.y - ny * sa}, col(ca), {}});
-        grass_v_.push_back({{q.x - nx * sb, q.y - ny * sb}, col(cb), {}});
-        grass_v_.push_back({{q.x + nx * sb, q.y + ny * sb}, col(cb), {}});
-        grass_i_.insert(grass_i_.end(), {k, k + 1, k + 2, k, k + 2, k + 3});
-    };
-    auto clump = [&](P3 c, float r, Rgba in, Rgba out) {  // round on the screen, ragged; a lit part up-left (the light of the rocks)
-        const SDL_FPoint m0 = at(c.x, c.y, c.h);
-        for (int layer = 0; layer < 2; ++layer) {
-            const float rr = r * px * (layer ? 0.55f : 1.f);
-            const SDL_FPoint m{m0.x - (layer ? rr * 0.45f : 0.f), m0.y - (layer ? rr * 0.45f : 0.f)};
-            const int k = int(grass_v_.size());
-            grass_v_.push_back({m, col(layer ? mixc(in, {190, 200, 120, 255}, 25) : in), {}});
-            for (int i = 0; i < 10; ++i) {
-                const float a = float(i) / 10 * 6.2831853f, wob = 0.7f + 0.45f * rnd();
-                grass_v_.push_back({{m.x + std::cos(a) * rr * wob, m.y + std::sin(a) * rr * wob * 0.8f}, col(layer ? in : out), {}});
-                grass_i_.insert(grass_i_.end(), {k, k + 1 + i, k + 1 + (i + 1) % 10});
-            }
-        }
-    };
-    const float s = 1.25f + 0.25f * rnd();  // its size (for the ×3 champions)
-    const Rgba bark{58, 46, 36, 255}, bark_hi{92, 76, 56, 255}, leaf_dark{48, 66, 38, 245}, leaf{88, 106, 58, 245}, moss{150, 162, 118, 210};
-    for (int i = 0; i < 4; ++i) {  // roots: arched into the mud
-        const float a = float(i) / 4 * 6.2831853f + rnd(), l = (34.f + rnd() * 20.f) * s;
-        band({0, 0, 26 * s}, {std::cos(a) * l, std::sin(a) * l * 0.6f, 0}, 16 * s, 5 * s, bark, bark);
+// [U-638][U-663] a gnarled swamp tree (roots, a crooked trunk, bent limbs with dark leaf clumps, hanging moss): one of the modelled
+// trees (tools/art/world_models.py swamp_tree_0 … 2), its look, turn and size (about 1.7 × a ×3 champion) from its cell, in every camera
+void GameView::draw_swamp_tree(int x, int y, Rgba tint) {
+    const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
+    if (const SpriteSheet* s = sprites_.get(std::format("swamp_tree_{}", h % 3))) {
+        const auto [fx, fy] = cell_turn(x, y);
+        draw_model(*s, "idle", 0, false, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), 0, fx, fy, 1.25f + 0.25f * float(h >> 8 & 0xFF) / 255.f, tint);
     }
-    const float lean = (rnd() - 0.5f) * 50.f * s;
-    const P3 trunk[4] = {{0, 0, 0}, {lean * 0.3f, 0, 70 * s}, {lean * 0.8f - 10 * s, 0, 140 * s}, {lean + sway, 0, 200 * s}};
-    constexpr float kW[4] = {40, 30, 24, 18};
-    for (int i = 0; i < 3; ++i) band(trunk[i], trunk[i + 1], kW[i] * s, kW[i + 1] * s, i == 0 ? bark : bark_hi, bark_hi);
-    std::array<P3, 3> ends{};
-    for (int i = 0; i < 3; ++i) {  // bent limbs, each with a crook halfway
-        const P3 from = trunk[i == 0 ? 2 : 3];
-        const float a = float(i) / 3 * 6.2831853f + rnd() * 0.8f, out = (70.f + rnd() * 50.f) * s;
-        const P3 knee{from.x + std::cos(a) * out * 0.5f, from.y + std::sin(a) * out * 0.3f, from.h + (10.f + rnd() * 30.f) * s};
-        ends[std::size_t(i)] = {from.x + std::cos(a + 0.5f) * out + sway, from.y + std::sin(a + 0.5f) * out * 0.5f, knee.h + (20.f + rnd() * 30.f) * s};
-        band(from, knee, 13 * s, 9 * s, bark_hi, bark_hi);
-        band(knee, ends[std::size_t(i)], 9 * s, 4 * s, bark_hi, bark);
-    }
-    for (const P3& e : ends) clump(e, (28.f + rnd() * 14.f) * s, leaf, leaf_dark);
-    clump({trunk[3].x, trunk[3].y, trunk[3].h + 20 * s}, 38 * s, leaf, leaf_dark);
-    for (const P3& e : ends)  // moss hanging from the limbs, swaying a little
-        for (int k = 0; k < 2; ++k) {
-            const P3 top{e.x * (0.55f + 0.2f * float(k)), e.y * (0.55f + 0.2f * float(k)), e.h - 12 * s};
-            band(top, {top.x + sway * 1.5f, top.y, top.h - (50.f + rnd() * 60.f) * s}, 4 * s, 1.5f * s, moss, with_alpha(moss, 60));
-        }
 }
 
 // ---------------------------------------------------------------- [U-290] fog fade
@@ -540,14 +519,10 @@ void GameView::draw_wall_cracks(int x, int y, float top) {
 
 // ---------------------------------------------------------------- clouds: steam, smoke, sand, snow [U-241]
 void GameView::draw_clouds(NetClient& net) {
-    // [U-350] the spirit portals: a column of soft light at both poles, always (like the spirit portals in Korra)
+    // [U-350] the spirit portals at both poles: their light on the ground ([U-663] the stone ring and the column: draw_portal, standing)
     for (const auto& p : {cur_map().portal, mirror(cur_map().portal)}) {
         if (cur_map().portal.first < 0) break;  // [U-420] a map without portals
         const float wx = float(p.first * kCellUnits), wy = float(p.second * kCellUnits);
-        const float sx = view_.sx(wx), gy = view_.sy(wy), top = view_.sy_h(wy, 900);
-        const float shimmer = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.02));
-        fill_rect(r_, sx - 30 * view_.zoom, top, 60 * view_.zoom, gy - top, {170, 210, 255, std::uint8_t(35 + 25 * shimmer)});
-        fill_rect(r_, sx - 10 * view_.zoom, top, 20 * view_.zoom, gy - top, {235, 245, 255, std::uint8_t(60 + 40 * shimmer)});
         ground_fill(r_, view_, wx, wy, 120, {200, 230, 255, 50}, 40);
         ground_ring(r_, view_, wx, wy, 120, {220, 240, 255, 160}, 40);
     }
@@ -558,10 +533,9 @@ void GameView::draw_clouds(NetClient& net) {
                                 std::uint8_t(a == 0 ? SubElement::Earth : a == 1 ? SubElement::Water : a == 2 ? SubElement::Fire : SubElement::Air)});
     for (const std::vector<net::NetCloud>* list : {&net.cur.clouds, &showcase})
     for (const auto& c : *list) {
-        if (c.kind == 6) {  // [U-350] someone is coming through the portal: the beam pulses bright
+        if (c.kind == 6) {  // [U-350] someone is coming through the portal: the beam pulses bright ([U-663] standing: the turning cameras draw it with the effects)
             const float pulse = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.06));
-            const float sx = view_.sx(float(c.x)), gy = view_.sy(float(c.y)), top = view_.sy_h(float(c.y), 900);
-            fill_rect(r_, sx - 22 * view_.zoom, top, 44 * view_.zoom, gy - top, {200, 230, 255, std::uint8_t(60 + 90 * pulse)});
+            if (!cam3d_.on) light_column(float(c.x), float(c.y), 22, {200, 230, 255, std::uint8_t(60 + 90 * pulse)}, {235, 245, 255, std::uint8_t(60 + 90 * pulse)});
             ground_ring(r_, view_, float(c.x), float(c.y), 90.f + 20.f * pulse, {230, 245, 255, 220}, 40);
             continue;
         }
@@ -1330,60 +1304,78 @@ void GameView::draw_paths(NetClient& net) {
     }
 }
 
-// ---------------------------------------------------------------- pings [U-246]
-// [U-657] Dota-like things on the map: items and neutral items lying on the ground, runes (a glowing orb in the rune's colour, its
-// name when near) and couriers (a small bird flying in its team's colour, its owner's name)
+// ---------------------------------------------------------------- [U-657][U-663] Dota-like things on the map
+// Items and neutral items lying on the ground (a tied pouch / a small chest: models, the item's icon floating over it), runes (each
+// its own glowing model, floating, its name when near) and couriers (the winged courier model, its team's light under it, its owner's
+// name). Each has a ground part (shadow, glow: in the turning cameras it lies in the ground texture) and a standing part (draw_model:
+// in the turning cameras among the units, uprights_until).
+namespace {
+constexpr Rgba kRuneCol[] = {{70, 120, 255, 255}, {255, 70, 50, 255}, {255, 225, 80, 255}, {175, 120, 255, 255}, {80, 220, 90, 255},
+                             {240, 100, 230, 255}, {150, 210, 255, 255}, {255, 190, 40, 255}, {60, 170, 230, 255}, {210, 170, 255, 255}};
+static_assert(std::size(kRuneCol) == std::size_t(RuneKind::Count));
+[[nodiscard]] bool is_rune(const net::NetPickup& p) { return p.kind == 2 && p.what >= 0 && p.what < std::int16_t(RuneKind::Count); }
+}  // namespace
+
 void GameView::draw_pickups(NetClient& net, double now_s) {
-    static constexpr Rgba kRuneCol[] = {{70, 120, 255, 255}, {255, 70, 50, 255}, {255, 225, 80, 255}, {175, 120, 255, 255}, {80, 220, 90, 255},
-                                        {240, 100, 230, 255}, {150, 210, 255, 255}, {255, 190, 40, 255}, {60, 170, 230, 255}, {210, 170, 255, 255}};
-    static_assert(std::size(kRuneCol) == std::size_t(RuneKind::Count));
-    for (const net::NetPickup& p : net.cur.pickups) {
-        const float bob = 6.f * float(std::sin(now_s * 3 + p.id));
+    for (std::size_t i = 0; i < net.cur.pickups.size(); ++i) {
+        const net::NetPickup& p = net.cur.pickups[i];
         const WorldPt g = world_pt(float(p.x), float(p.y), 0);
         if (!g.ok) continue;
-        if (p.kind == 2 && p.what >= 0 && p.what < std::int16_t(RuneKind::Count)) {  // a rune
+        if (is_rune(p)) {  // its light on the ground
             const Rgba c = kRuneCol[std::size_t(p.what)];
-            const WorldPt t = world_pt(float(p.x), float(p.y), 40 + bob);
             soft_disc(r_, g.x, g.y, 40 * g.s, 40 * g.s * g.flat, {c.r, c.g, c.b, 110}, true);
-            if (!t.ok) continue;
-            soft_disc(r_, t.x, t.y, 26 * t.s, 26 * t.s, {c.r, c.g, c.b, 150}, true);
-            fill_circle(r_, t.x, t.y, 12 * t.s, c, 18);
-            circle(r_, t.x, t.y, 12 * t.s, {255, 255, 255, 210}, 18);
-            if (view_.zoom > 0.5f) {
-                const std::string n = tr(kRuneNames[std::size_t(p.what)]);
-                text(r_, t.x - text_w(n) / 2, t.y - 26 * t.s - 10, n, {c.r, c.g, c.b, 255});
-            }
-        } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground
-            const float sz = std::max(14.f, 30 * g.s);
-            fill_ellipse(r_, g.x, g.y, sz * 0.7f, sz * 0.7f * g.flat, {0, 0, 0, 100}, 16);
-            const float ix = g.x - sz / 2, iy = g.y - sz - 4 * g.s + bob * 0.3f * g.s;
-            if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size())) {
-                draw_item_icon(r_, p.what, ix, iy, sz);
-            } else if (p.kind == 1 && p.what >= 0 && std::size_t(p.what) < neutral_items().size()) {
-                const ItemDef& d = neutral_items()[std::size_t(p.what)].item;
-                if (SDL_Texture* tex = res_.item_icon(d.name)) {
-                    const SDL_FRect dst{ix, iy, sz, sz};
-                    SDL_RenderTexture(r_, tex, nullptr, &dst);
-                } else {
-                    fill_rect(r_, ix, iy, sz, sz, {70, 120, 60, 255});
-                }
-                rect(r_, ix, iy, sz, sz, {150, 230, 120});  // a neutral item: a green frame
-            }
-        } else if (p.kind == 3) {  // a courier: a small bird, wings beating
+        } else if (p.kind <= 1) {
+            fill_ellipse(r_, g.x, g.y, 18 * g.s, 18 * g.s * g.flat, {0, 0, 0, 100}, 16);
+        } else if (p.kind == 3) {  // a courier: its shadow and its team's light under it
             const auto it = net.roster.find(p.id);
             const Rgba tc = team_colour(it != net.roster.end() ? it->second.team : 2);
-            const WorldPt t = world_pt(float(p.x), float(p.y), 110 + bob);
-            fill_ellipse(r_, g.x, g.y, 14 * g.s, 14 * g.s * g.flat, {0, 0, 0, 80}, 12);
-            if (!t.ok) continue;
-            const float w = 22 * t.s, flap = 10 * t.s * float(std::sin(now_s * 12 + p.id));
-            fill_ellipse(r_, t.x, t.y, 10 * t.s, 7 * t.s, {235, 220, 190, 255}, 14);
-            line(r_, t.x - 4 * t.s, t.y, t.x - w, t.y - flap, tc), line(r_, t.x + 4 * t.s, t.y, t.x + w, t.y - flap, tc);
-            line(r_, t.x - 4 * t.s, t.y + 1, t.x - w, t.y - flap + 2, tc), line(r_, t.x + 4 * t.s, t.y + 1, t.x + w, t.y - flap + 2, tc);
-            fill_rect(r_, t.x - 4 * t.s, t.y + 5 * t.s, 8 * t.s, 6 * t.s, {150, 100, 50, 255});  // the parcel it carries
-            if (view_.zoom > 0.5f && it != net.roster.end() && p.id == net.my_unit) {  // (only mine is named: they wait together at home)
-                const std::string n = trf("{}'s courier", it->second.name);
-                text(r_, t.x - text_w(n) / 2, t.y - 22 * t.s - 10, n, {230, 230, 230, 220});
+            fill_ellipse(r_, g.x, g.y, 16 * g.s, 16 * g.s * g.flat, {0, 0, 0, 80}, 12);
+            ground_ring(r_, view_, float(p.x), float(p.y), 26, with_alpha(tc, 150), 20);
+        }
+        if (!ground_pass_) draw_pickup(net, i, now_s, {255, 255, 255, 255});  // (the turning cameras stand it among the units)
+    }
+}
+
+void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba light) {
+    if (i >= net.cur.pickups.size()) return;
+    const net::NetPickup& p = net.cur.pickups[i];
+    const float x = float(p.x), y = float(p.y), bob = 6.f * float(std::sin(now_s * 3 + p.id));
+    const float near_k = cam3d_.on ? std::clamp(1.f - (std::hypot(x - cam3d_.ex, y - cam3d_.ey) - 1200.f) / 600.f, 0.f, 1.f) : view_.zoom > 0.5f ? 1.f : 0.f;  // names only near
+    if (is_rune(p)) {
+        const Rgba c = kRuneCol[std::size_t(p.what)];
+        if (const WorldPt t = world_pt(x, y, 56 + bob); t.ok) soft_disc(r_, t.x, t.y, 40 * t.s, 40 * t.s, {c.r, c.g, c.b, 90}, true);  // its glow (light)
+        const SpriteSheet* s = sprites_.get(std::format("rune_{}", p.what));
+        const SDL_FRect box = s ? draw_model(*s, "idle", 0, false, x, y, 26 + bob, 0, 0, 1.7f, light) : SDL_FRect{};  // (it always shows its face)
+        if (near_k > 0 && box.w > 0) {
+            const std::string n = tr(kRuneNames[std::size_t(p.what)]);
+            text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, with_alpha(c, std::uint8_t(255 * near_k)));
+        }
+    } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground: the pouch (a neutral item: the chest), its icon floating over it
+        const auto [fx, fy] = cell_turn(int(p.id % 977), int(p.id / 977 % 977));
+        if (const SpriteSheet* s = sprites_.get(p.kind == 0 ? "item_pouch" : "item_chest")) draw_model(*s, "idle", 0, false, x, y, 0, fx, fy, 1.5f, light);
+        const WorldPt t = world_pt(x, y, 62 + bob * 0.5f);
+        if (!t.ok) return;
+        const float sz = std::clamp(30 * t.s, 14.f, 64.f), ix = t.x - sz / 2, iy = t.y - sz;
+        if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size())) {
+            draw_item_icon(r_, p.what, ix, iy, sz);
+        } else if (p.kind == 1 && p.what >= 0 && std::size_t(p.what) < neutral_items().size()) {
+            if (SDL_Texture* tex = res_.item_icon(neutral_items()[std::size_t(p.what)].item.name)) {
+                const SDL_FRect dst{ix, iy, sz, sz};
+                SDL_RenderTexture(r_, tex, nullptr, &dst);
+            } else {
+                fill_rect(r_, ix, iy, sz, sz, {70, 120, 60, 255});
             }
+            rect(r_, ix, iy, sz, sz, {150, 230, 120});  // a neutral item: a green frame
+        }
+    } else if (p.kind == 3) {  // a courier: flying, its wings beating (it flies on while it brings / goes home)
+        const auto it = net.roster.find(p.id);
+        auto& [last, face] = courier_face_[p.id];
+        if (const float dx = x - last.first, dy = y - last.second; dx * dx + dy * dy > 18.f * 18.f) face = {dx, dy}, last = {x, y};
+        const SpriteSheet* s = sprites_.get("courier");
+        const SDL_FRect box = s ? draw_model(*s, p.extra / 16 ? "walk" : "idle", now_s, false, x, y, 110 + bob, face.first, face.second, 1.3f, light) : SDL_FRect{};
+        if (near_k > 0 && box.w > 0 && it != net.roster.end() && p.id == net.my_unit) {  // (only mine is named: they wait together at home)
+            const std::string n = trf("{}'s courier", it->second.name);
+            text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, {230, 230, 230, std::uint8_t(220 * near_k)});
         }
     }
 }
@@ -1396,10 +1388,9 @@ const net::NetPickup* GameView::pickup_at(const NetClient& net, float wx, float 
     return best;
 }
 
-// [U-407] travel companions: a simple drawn animal per kind (placeholder until the models are made); the rider
-// stands on its back while it carries them home
-void GameView::draw_companions(NetClient& net, double now_s) {
-    const float z = view_.zoom;
+// [U-407][U-663] travel companions: the model of its kind (tools/art/make_models.py companion_<name>) through draw_model, standing in
+// every camera (the turning cameras stand it among the units: uprights_until); the rider stands on its back while it carries them home
+void GameView::draw_companions(double now_s) {
     struct KeepPrev {  // the owners seen this frame become "seen before" for the next frame
         GameView& g;
         ~KeepPrev() {
@@ -1407,96 +1398,51 @@ void GameView::draw_companions(NetClient& net, double now_s) {
             for (const auto& c : g.comp_draw_) g.comp_prev_.push_back(c.owner);
         }
     } keep{*this};
-    for (const auto& c : comp_draw_) {
+    for (std::size_t i = 0; i < comp_draw_.size(); ++i) {
+        const net::NetCompanion& c = comp_draw_[i];
         // [U-543] snapshots come less often than frames: it glides between them instead of hopping, and it is not fooled by still frames
         auto [sm, new_sm] = companion_smooth_.try_emplace(c.owner, std::pair<float, float>{float(c.x), float(c.y)});
         const float far2 = (float(c.x) - sm->second.first) * (float(c.x) - sm->second.first) + (float(c.y) - sm->second.second) * (float(c.y) - sm->second.second);
         const float follow = far2 > 900.f * 900.f ? 1.f : 1.f - float(std::exp(-frame_ms_ / 70.0));  // (a jump: at once) [U-597] the same at every frame rate
         sm->second.first += (float(c.x) - sm->second.first) * follow, sm->second.second += (float(c.y) - sm->second.second) * follow;
-        const float wx = sm->second.first, wy = sm->second.second;
-        const float sx = view_.sx(wx), gy = view_.sy(wy);
-        const float edge = 200 + 200 * z;  // [U-630] the biggest companion picture (5 m) at this zoom: it may show while its feet are off the screen
-        if (sx < -edge || gy < -edge || sx > view_.sw + edge || gy > view_.sh + edge) continue;
-        const float bob = float(std::sin(now_s * 10)) * 3 * z;
         const CompanionKind k = CompanionKind(std::min<int>(c.kind, int(CompanionKind::Count) - 1));
         if (std::ranges::find(comp_prev_, c.owner) == comp_prev_.end())  // [U-407] its call when it shows up (sounds/companion_<kind>.wav)
             audio_.play(res_.sound(std::format("companion_{}", int(k))), SoundCat::Effects, 0.8f);
+        // [U-389] the facing changes only when it really moved (it stood still = keep the last direction)
+        auto [lx, fresh] = companion_last_x_.try_emplace(c.owner, float(c.x));
+        auto [ly, fresh2] = companion_last_y_.try_emplace(c.owner, float(c.y));
+        const float ddx = float(c.x) - lx->second, ddy = float(c.y) - ly->second;
+        if (ddx * ddx + ddy * ddy > 18.f * 18.f) companion_face_[c.owner] = {ddx, ddy}, lx->second = float(c.x), ly->second = float(c.y);  // (a real step, not a wobble)
+        if (ddx != 0 || ddy != 0) companion_moved_[c.owner] = now_s;
         const bool flies = k == CompanionKind::SkyBison || k == CompanionKind::Dragon;
-        const float h = flies ? 70.f : 0.f, top = view_.sy_h(wy, h) + bob;
-        ground_fill(r_, view_, wx, wy, flies ? 60.f : 40.f, {0, 0, 0, 70}, 18);  // shadow
-        // the model (tools/art/make_models.py: companion_<name>) — the drawn shapes below are the fallback
-        static const char* kModel[] = {"companion_sky_bison", "companion_polar_bear_dog", "companion_monkey_cat", "companion_shirshu",
-                                       "companion_badgermole", "companion_dragon", "companion_rhino_lizard", "companion_running_lizard", "companion_deer_cat"};
-        if (const SpriteSheet* sh = view_.hz > 0 ? sprites_.get(kModel[std::size_t(k)]) : nullptr) {
-            // [U-389] the facing changes only when it really moved (it stood still = keep the last direction)
-            auto [lx, fresh] = companion_last_x_.try_emplace(c.owner, float(c.x));
-            auto [ly, fresh2] = companion_last_y_.try_emplace(c.owner, float(c.y));
-            const float ddx = float(c.x) - lx->second, ddy = float(c.y) - ly->second;
-            auto& face = companion_face_[c.owner];
-            double& moved_at = companion_moved_[c.owner];
-            if (ddx * ddx + ddy * ddy > 18.f * 18.f) face = {ddx, ddy}, lx->second = float(c.x), ly->second = float(c.y);  // (a real step, not a wobble: no turning back and forth)
-            if (ddx != 0 || ddy != 0) moved_at = now_s;
-            draw_model(*sh, c.carrying || now_s - moved_at < 0.25 ? "walk" : "idle", now_s, false, wx, wy, h, face.first, face.second, 1, {255, 255, 255, 255});  // [U-663]
-            continue;
-        }
-        switch (k) {
-            case CompanionKind::SkyBison:  // big white body, brown arrow, six legs
-                fill_ellipse(r_, sx, top, 58 * z, 30 * z, {245, 240, 230, 255}, 24);
-                fill_ellipse(r_, sx + 46 * z, top - 8 * z, 20 * z, 16 * z, {240, 235, 225, 255}, 16);
-                fill_rect(r_, sx - 30 * z, top - 26 * z, 70 * z, 6 * z, {150, 100, 60, 255});
-                for (int l = 0; l < 3; ++l) fill_rect(r_, sx - 30 * z + float(l) * 26 * z, top + 20 * z, 8 * z, 12 * z, {230, 225, 215, 255});
-                break;
-            case CompanionKind::PolarBearDog:
-                fill_ellipse(r_, sx, top - 22 * z, 40 * z, 22 * z, {250, 250, 252, 255}, 20);
-                fill_ellipse(r_, sx + 34 * z, top - 34 * z, 15 * z, 13 * z, {250, 250, 252, 255}, 14);
-                for (int l = 0; l < 4; ++l) fill_rect(r_, sx - 28 * z + float(l) * 17 * z, top - 6 * z, 7 * z, 10 * z, {235, 235, 240, 255});
-                break;
-            case CompanionKind::MonkeyCat:
-                fill_ellipse(r_, sx, top - 16 * z, 22 * z, 14 * z, {200, 140, 70, 255}, 16);
-                fill_circle(r_, sx + 18 * z, top - 26 * z, 10 * z, {210, 150, 80, 255}, 12);
-                line(r_, sx - 20 * z, top - 18 * z, sx - 36 * z, top - 36 * z + bob, {190, 130, 60, 255});
-                break;
-            case CompanionKind::Shirshu:  // long low body, no eyes, a long tongue
-                fill_ellipse(r_, sx, top - 16 * z, 46 * z, 15 * z, {120, 105, 140, 255}, 20);
-                fill_ellipse(r_, sx + 42 * z, top - 18 * z, 13 * z, 10 * z, {135, 120, 150, 255}, 14);
-                line(r_, sx + 54 * z, top - 16 * z, sx + 68 * z, top - 12 * z + bob, {220, 90, 120, 255});
-                break;
-            case CompanionKind::Badgermole:  // digs: a mound of earth moving with it
-                fill_ellipse(r_, sx, top - 10 * z, 40 * z, 18 * z, {110, 90, 70, 255}, 20);
-                fill_ellipse(r_, sx + 30 * z, top - 18 * z, 14 * z, 11 * z, {90, 75, 60, 255}, 14);
-                for (int d = 0; d < 4; ++d) fill_circle(r_, sx - 30 * z - float(d) * 10 * z, gy - float(d % 2) * 4 * z, 4 * z, {130, 110, 85, 200}, 6);
-                break;
-            case CompanionKind::RhinoLizard:  // [U-560] wide, low, a horn on the nose, spines on the back
-                fill_ellipse(r_, sx, top - 16 * z, 50 * z, 19 * z, {102, 117, 90, 255}, 22);
-                fill_ellipse(r_, sx + 44 * z, top - 20 * z, 16 * z, 12 * z, {110, 125, 96, 255}, 14);
-                line(r_, sx + 56 * z, top - 26 * z, sx + 66 * z, top - 40 * z, {220, 203, 142, 255});
-                for (int s = 0; s < 4; ++s) line(r_, sx - 24 * z + float(s) * 14 * z, top - 33 * z, sx - 20 * z + float(s) * 14 * z, top - 42 * z, {220, 203, 142, 255});
-                break;
-            case CompanionKind::RunningLizard:  // [U-560] thin, high legs, a frill behind the head, a long tail
-                fill_ellipse(r_, sx, top - 28 * z, 30 * z, 10 * z, {184, 116, 60, 255}, 18);
-                fill_ellipse(r_, sx + 30 * z, top - 34 * z, 11 * z, 8 * z, {190, 122, 66, 255}, 12);
-                fill_ellipse(r_, sx + 22 * z, top - 38 * z, 4 * z, 11 * z, {58, 42, 32, 255}, 10);
-                line(r_, sx - 28 * z, top - 28 * z, sx - 58 * z, top - 20 * z + bob, {184, 116, 60, 255});
-                for (int l = 0; l < 2; ++l) line(r_, sx - 10 * z + float(l) * 20 * z, top - 20 * z, sx - 12 * z + float(l) * 20 * z + bob, top, {160, 100, 50, 255});
-                break;
-            case CompanionKind::DeerCat:  // [U-560] slim, long legs, antlers and pointed ears
-                fill_ellipse(r_, sx, top - 32 * z, 26 * z, 12 * z, {196, 152, 104, 255}, 18);
-                fill_circle(r_, sx + 26 * z, top - 44 * z, 9 * z, {200, 158, 110, 255}, 12);
-                line(r_, sx + 24 * z, top - 52 * z, sx + 18 * z, top - 70 * z, {242, 232, 210, 255});
-                line(r_, sx + 30 * z, top - 52 * z, sx + 36 * z, top - 70 * z, {242, 232, 210, 255});
-                for (int l = 0; l < 4; ++l) fill_rect(r_, sx - 18 * z + float(l) * 11 * z, top - 22 * z, 3 * z, 22 * z, {180, 138, 92, 255});
-                break;
-            default:  // Dragon: long red body with gold, wings
-                fill_ellipse(r_, sx, top, 54 * z, 14 * z, {190, 40, 30, 255}, 22);
-                fill_ellipse(r_, sx + 50 * z, top - 6 * z, 15 * z, 11 * z, {200, 50, 35, 255}, 14);
-                line(r_, sx - 10 * z, top, sx - 30 * z, top - 40 * z + bob * 3, {230, 180, 60, 255});
-                line(r_, sx + 10 * z, top, sx - 4 * z, top - 42 * z + bob * 3, {230, 180, 60, 255});
-                break;
-        }
-        if (!c.carrying) {  // coming: the name over it
-            const std::string n = tr(kCompanionNames[std::size_t(k)]);
-            text(r_, sx - text_w(n, 0.8f) / 2, top - 50 * z, n, {230, 230, 230}, 0.8f);
-        }
+        ground_fill(r_, view_, sm->second.first, sm->second.second, flies ? 60.f : 40.f, {0, 0, 0, 70}, 18);  // shadow
+        if (!ground_pass_) draw_companion(i, now_s, {255, 255, 255, 255});
+    }
+}
+
+void GameView::draw_companion(std::size_t i, double now_s, Rgba light) {
+    if (i >= comp_draw_.size()) return;
+    const net::NetCompanion& c = comp_draw_[i];
+    const auto sm = companion_smooth_.find(c.owner);
+    if (sm == companion_smooth_.end()) return;
+    const float wx = sm->second.first, wy = sm->second.second;
+    if (!cam3d_.on) {
+        const float edge = 200 + 200 * view_.zoom;  // [U-630] the biggest companion picture (5 m) at this zoom: it may show while its feet are off the screen
+        if (const float sx = view_.sx(wx), gy = view_.sy(wy); sx < -edge || gy < -edge || sx > view_.sw + edge || gy > view_.sh + edge) return;
+    }
+    const CompanionKind k = CompanionKind(std::min<int>(c.kind, int(CompanionKind::Count) - 1));
+    static const char* kModel[] = {"companion_sky_bison", "companion_polar_bear_dog", "companion_monkey_cat", "companion_shirshu",
+                                   "companion_badgermole", "companion_dragon", "companion_rhino_lizard", "companion_running_lizard", "companion_deer_cat"};
+    const SpriteSheet* sh = sprites_.get(kModel[std::size_t(k)]);
+    if (!sh) return;
+    const bool flies = k == CompanionKind::SkyBison || k == CompanionKind::Dragon;
+    const auto face = companion_face_[c.owner];
+    const double moved = companion_moved_[c.owner];
+    const float h = (flies ? 70.f : 0.f) + float(std::sin(now_s * 10)) * 3;
+    const SDL_FRect box = draw_model(*sh, c.carrying || now_s - moved < 0.25 ? "walk" : "idle", now_s, false, wx, wy, h, face.first, face.second, 1, light);  // [U-663]
+    if (!c.carrying && box.w > 0) {  // coming: the name over it
+        const std::string n = tr(kCompanionNames[std::size_t(k)]);
+        text(r_, box.x + box.w / 2 - text_w(n, 0.8f) / 2, box.y - 12, n, {230, 230, 230}, 0.8f);
     }
 }
 
@@ -1972,7 +1918,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_tethers(net, now_s);
     draw_skill_objects(net, now_s);  // [U-614]
     draw_ghosts(net);
-    draw_companions(net, now_s);  // [U-407] under the riders
+    draw_companions(now_s);  // [U-407] under the riders
     draw_pickups(net, now_s);     // [U-657]
     if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
     if (!ground_pass_) draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
