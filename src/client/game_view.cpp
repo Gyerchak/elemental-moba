@@ -937,8 +937,10 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         std::error_code ec;
         for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models_hd", ec))  // [U-541] mobs and buildings that only have this one
             if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) dirs.push_back("models_hd/" + n);
-        for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models", ec))  // mobs, structures, companions, trees …
-            if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) dirs.push_back("models/" + n);
+        // mobs, companions … ([U-663] not a low-detail fallback whose HD original or nation looks exist: it is never shown then)
+        const auto has_hd = [&](const std::string& n) { return std::filesystem::exists("resourcepacks/default/models_hd/" + n, ec) || std::filesystem::exists("resourcepacks/default/models_hd/" + n + "_fire", ec); };
+        for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models", ec))
+            if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end() && !has_hd(n)) dirs.push_back("models/" + n);
         sprites_.preload(dirs);
         preload_total_ = sprites_.pump(0);
     }
