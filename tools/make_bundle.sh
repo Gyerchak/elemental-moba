@@ -19,8 +19,7 @@ git archive --format=tar.gz --prefix=elemental-moba/ --add-virtual-file="element
 LOCAL=()
 for p in custom_champions/aatrox.champ custom_champions/taliyah.champ custom_champions/_server/aatrox.champ custom_champions/_server/taliyah.champ \
          resourcepacks/default/champions/aatrox resourcepacks/default/champions/taliyah \
-         resourcepacks/default/models/aatrox resourcepacks/default/models/taliyah \
-         resourcepacks/default/models_hd/aatrox resourcepacks/default/models_hd/taliyah; do
+         resourcepacks/default/models3d/aatrox*.glb resourcepacks/default/models3d/taliyah*.glb; do  # ([U-667] their 3D models)
     [ -e "$p" ] && LOCAL+=("$p")
 done
 [ ${#LOCAL[@]} -eq 0 ] || tar czf "$DEST/elemental-moba-local.tar.gz" "${LOCAL[@]}"
