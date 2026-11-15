@@ -1,7 +1,7 @@
 // [U-667] em_view3d: the 3D renderer alone (src/render3d, docs/RENDER3D.md). The default map's real terrain (the game's own map code),
 // its turrets / inhibitors / nexuses, rocks and trees as instanced models, and N animated champions from .glb files.
 //
-//   em_view3d [--units N] [--trees N] [--quality 0..3] [--cam 0..4] [--size WxH] [--hour H] [--fog] [--novsync] [--at X,Y]
+//   em_view3d [--units N] [--trees N] [--quality 0..3] [--cam 0..4] [--size WxH] [--hour H] [--fog] [--novsync] [--at X,Y] [--zoom Z]
 //             [--frames N] [--shot file.png] [--pack resourcepacks/default]
 //
 // Keys: 1 classic, 2 the map turns, 3 behind, 4 first person, 5 free (WASD, right mouse = look, Space / C = up / down);
@@ -149,7 +149,7 @@ int main(int argc, char** argv) {
 
     // ---- the loop
     CamInput ci;
-    ci.zoom = 0.85f, ci.body = terrain_scale(), ci.pitch = 0.35f, ci.yaw = -1.5708f;
+    ci.zoom = std::stof(arg(argc, argv, "--zoom", "0.85")), ci.body = terrain_scale(), ci.pitch = 0.35f, ci.yaw = -1.5708f;
     ci.eye = {float(at_x * kCellUnits), 1400.f, float(at_y * kCellUnits) + 1600.f};
     // picking: the nearest champion body the ray through a window point meets (it is drawn brighter)
     const auto pick = [&](float wx, float wy) {
