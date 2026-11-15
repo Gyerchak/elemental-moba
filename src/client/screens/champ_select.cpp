@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <print>
@@ -177,13 +179,15 @@ void App::champ_select() {
         if (s.id == net_.my_id) my_accept = s.accept;
     const bool accept_open = my_accept != 0 && net_.accept_left_s > 0;
     const bool click_under = ui_.clicked, rclick_under = ui_.rclicked;
-    const float wheel_under = ui_.wheel;
+    const float wheel_under = ui_.wheel, mx_under = ui_.mx, my_under = ui_.my;
     // [U-636] the loadout overlay is on top too: a click / the wheel inside it never reaches what is under it (a click on a rune
-    // picked the champion under it, changed the Q option / setup or pressed Ready; the wheel scrolled the grid)
+    // picked the champion under it, changed the Q option / setup or pressed Ready; the wheel scrolled the grid). [U-668] Nor does the
+    // mouse itself: nothing under it is hovered (the pick panel's Q / G / H buttons under the overlay showed their descriptions, and
+    // the panel and the grid moved in the strip under the overlay as the mouse went over the runes)
     const bool overlay = show_loadout_ && pick_champ_ >= 0 && !banning;
     const float lox = W < 1500 ? 16 : 270, loy = 70, low = W - 2 * lox, loh = H - 150;  // [U-596] the whole width on a small screen
     const bool in_overlay = overlay && hover(ui_, lox - 6, loy - 30, low + 12, loh + 36);
-    if (accept_open || in_overlay) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
+    if (accept_open || in_overlay) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0, ui_.mx = ui_.my = -1e6f;
     // ---- header
     // [U-636] All Random: the server draws everyone's champion at the start, whatever was picked (the screen still said "choose")
     std::uint8_t my_rules = net_.mode;
@@ -336,7 +340,7 @@ void App::champ_select() {
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
-            if (over_grid && !banning && !ready_ && !in_overlay && !accept_open) hovered = i;  // [U-647] (locked in: my champion stays)
+            if (over_grid && !banning && !ready_) hovered = i;  // [U-647] (locked in: my champion stays)
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
                 set_.save();
@@ -364,6 +368,7 @@ void App::champ_select() {
     // ---- [U-548][U-647] the stage: my champion (or the one I hover in the grid) big and animated in the middle, allies at the sides
     if (stage_w > 0) {
         const float sx0 = gx + gw + 10, sw = stage_w - 14, sy0 = 86, sh = H - 86 - 56;
+        sweep_.stage = {sx0, sy0, sw, sh};  // [U-668] (EM_PICK_SWEEP)
         fill_rect(ren_, sx0, sy0, sw, sh, {12, 14, 22, 170});
         rect(ren_, sx0, sy0, sw, sh, {90, 90, 110, 200});
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
@@ -389,8 +394,10 @@ void App::champ_select() {
             const std::string nm = fit_text(it->second->name, 150);
             text(ren_, ax - text_w(nm) / 2, ay + 8, nm, {200, 200, 215});
         }
-        // [U-647] the champion hovered in the grid for a moment is shown in my place; a new one casts, lock-in attacks, the mouse on it casts
-        const int shown = stage_hover_ >= 0 && now_s_ - stage_hover_at_ > 0.12 ? stage_hover_ : pick_champ_;
+        // [U-647] the champion hovered in the grid for a moment is shown in my place; a new one casts, lock-in attacks, the mouse on it casts.
+        // [U-668] Going back to my pick waits that moment too: the gap between two icons flipped the stage to my champion and on to the
+        // next one (two swaps and casts per icon as the mouse went over the grid)
+        const int shown = now_s_ - stage_hover_at_ > 0.12 ? (stage_hover_ >= 0 ? stage_hover_ : pick_champ_) : stage_champ_;
         if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
         if (shown >= 0) {  // me, in front, big, with my skin
             fill_ellipse(ren_, cx, floor_y, 0.62f * ppm, 0.19f * ppm, {0, 0, 0, 120}, 28);
@@ -458,10 +465,11 @@ void App::champ_select() {
             if (hover(ui_, at, py, 168, 22)) tip = std::string(specials()[std::size_t(i)].desc);
         }
         py += 26;
-        if (!tip.empty()) {  // the hovered skill, in its own line (never on top of buttons)
-            text(ren_, px0, py + 2, fit_text(tip, pw), {190, 190, 210});
-            py += 18;
-        }
+        // the hovered option's description, in its own line (never on top of buttons). [U-668] The line is always there: it came only
+        // while an option was hovered, so the panel grew, the grid over it shrank and both moved under the mouse — off the option the
+        // line went, the panel shrank, back on it … every frame (the shaking)
+        if (!tip.empty()) text(ren_, px0, py + 2, fit_text(tip, pw), {190, 190, 210});
+        py += 18;
         // skins of this champion in my resource pack [U-197][U-200]
         text(ren_, px0, py + 4, tr("Skin:"), {255, 220, 140});
         ChampPrefs& pr = set_.prefs(c.name);
@@ -600,7 +608,8 @@ void App::champ_select() {
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (overlay) {
-        if (in_overlay && !accept_open) ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under;  // [U-636] (its own)
+        if (in_overlay && !accept_open)  // [U-636][U-668] (its own)
+            ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
         const float ox = lox, oy = loy, ow = low, oh = loh;
         fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 245});
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
@@ -610,7 +619,7 @@ void App::champ_select() {
         if (!(match_setup_.loadout == pick_loadout_)) pick_loadout_ = match_setup_.loadout, send_pick();
     }
     if (accept_open) {  // [U-623] like League: accept or decline in time; who does not answer leaves the queue
-        ui_.clicked = click_under;
+        ui_.clicked = click_under, ui_.mx = mx_under, ui_.my = my_under;
         const float bw2 = 480, bh2 = 190, ox = (W - bw2) / 2, oy = H / 2 - bh2 / 2;
         const int left = std::max(0, net_.accept_left_s - int(now_s_ - net_.accept_at));
         int asked = 0, yes = 0;
@@ -701,6 +710,7 @@ void App::pick_cycle_test() {
         if (n == 0) pick_cycle_end_ = now_s_;  // (no picks: only the click / the picture)
         return;
     }
+    if (pick_cycle_n_ >= n && now_s_ - pick_cycle_end_ >= 2.0 && pick_sweep()) return;  // [U-668] (its frames are not timed)
     pick_frames_.push_back({frame_parts_ms_[0], frame_parts_ms_[1], frame_parts_ms_[2], pick_doing_});  // (the frame before this one)
     if (pick_cycle_n_ < n) {
         if (pick_frames_.size() % std::size_t(every) == 0) {
@@ -760,6 +770,95 @@ void App::pick_cycle_test() {
     std::println("[pick-cycle] my pick here {}, the server holds {} for me: {}{}", name(pick_champ_), name(server_pick),
                  server_pick == pick_champ_ ? "in sync" : "DIFFERENT", twice ? "; a champion is held TWICE" : "");
     pick_cycle_n_ = linger > 0 ? -2 : -1, pick_cycle_end_ = now_s_;  // (done: App::run takes the picture and quits, after EM_PICK_LINGER s)
+}
+
+// [U-668] (a test: EM_PICK_SWEEP=<step>[,<frames>], after the EM_PICK_CYCLE picks and their 2 s: the mouse goes row by row over the
+//  screen (EM_PICK_SWEEP_AREA=x0,y0,x1,y1: only there) in steps of <step> pixels, <frames> frames at each place (default 2), once
+//  for each state of EM_PICK_SWEEP_STATES (default c01234a: c = the loadout overlay closed, a digit = open on that tab, a = the Build
+//  tab's item browser). Every frame's picture at a place is compared with the first one there (a colour channel more than 24 off:
+//  the stage's champion shows ~4 % through the overlay); while the overlay is closed the stage is left out (its champion moves). The
+//  places where it changed are printed, then the EM_PICK_CYCLE results. EM_PICK_SWEEP_SHOT=<prefix>: each state's picture at the
+//  last place, <prefix>_<state>.bmp.)
+bool App::pick_sweep() {
+    const char* spec = SDL_getenv("EM_PICK_SWEEP");
+    PickSweep& s = sweep_;
+    if (!spec || s.done) return false;
+    if (!s.started) {
+        s.started = true;
+        int w = 0, h = 0;
+        SDL_GetRenderOutputSize(ren_, &w, &h);
+        const int step = std::max(1, std::atoi(spec));
+        if (const char* f = std::strchr(spec, ',')) s.frames = std::max(2, std::atoi(f + 1));
+        int x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
+        if (const char* a = SDL_getenv("EM_PICK_SWEEP_AREA")) std::sscanf(a, "%d,%d,%d,%d", &x0, &y0, &x1, &y1);
+        for (int y = y0; y <= y1; y += step)
+            for (int x = x0; x <= x1; x += step) s.at.push_back({float(x), float(y)});
+        s.states = SDL_getenv("EM_PICK_SWEEP_STATES") ? SDL_getenv("EM_PICK_SWEEP_STATES") : "c01234a";
+    }
+    if (s.state >= s.states.size() || s.at.empty()) return !(s.done = true);
+    const char st = s.states[s.state];
+    show_loadout_ = st != 'c', build_adding_ = st == 'a';
+    if (show_loadout_) setup_tab_ = build_adding_ ? 3 : std::clamp(st - '0', 0, 4);
+    ui_.mx = s.at[s.pos].x, ui_.my = s.at[s.pos].y;
+    ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
+    return true;
+}
+
+void App::pick_sweep_check() {
+    PickSweep& s = sweep_;
+    if (!s.started || s.done || s.state >= s.states.size()) return;
+    if (s.frame < 0) {  // (a moment for the new state: its pictures load)
+        ++s.frame, s.stage_last = stage_champ_;
+        return;
+    }
+    s.stage_swaps += stage_champ_ != s.stage_last, s.stage_last = stage_champ_;
+    SDL_FlushRenderer(ren_);
+    SDL_Surface* pic = SDL_RenderReadPixels(ren_, nullptr);
+    if (!pic) return;
+    const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> keep(pic, SDL_DestroySurface);
+    const int w = pic->w, h = pic->h, bpp = SDL_BYTESPERPIXEL(pic->format), row = w * bpp;
+    const auto* px = static_cast<const std::uint8_t*>(pic->pixels);
+    if (s.frame == 0) {
+        s.first.resize(std::size_t(row) * std::size_t(h));
+        for (int y = 0; y < h; ++y) std::memcpy(s.first.data() + std::size_t(y) * std::size_t(row), px + std::size_t(y) * std::size_t(pic->pitch), std::size_t(row));
+        s.here = 0;
+    } else {
+        const bool skip = !show_loadout_ && s.stage.w > 0;
+        int n = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; ++y) {
+            const std::uint8_t* a = s.first.data() + std::size_t(y) * std::size_t(row);
+            const std::uint8_t* b = px + std::size_t(y) * std::size_t(pic->pitch);
+            const bool stage_row = skip && float(y) >= s.stage.y && float(y) < s.stage.y + s.stage.h;
+            for (int x = 0; x < w; ++x) {
+                if (stage_row && float(x) >= s.stage.x && float(x) < s.stage.x + s.stage.w) continue;
+                bool diff = false;
+                for (int k = 0; k < bpp; ++k) diff = diff || std::abs(int(a[x * bpp + k]) - int(b[x * bpp + k])) > 24;
+                if (diff) ++n, x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+            }
+        }
+        if (n > s.here) s.here = n, s.here_box = {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+    }
+    if (++s.frame < s.frames) return;
+    s.frame = 0;
+    const SDL_FPoint at = s.at[s.pos];
+    if (s.here > 0) {
+        ++s.shaking;
+        if (s.here > s.worst) s.worst = s.here, s.worst_box = s.here_box;
+        if (s.lines.size() < 10)
+            s.lines.push_back(std::format("[pick-sweep]   mouse at {},{}: {} px changed in x {}..{}, y {}..{}", at.x, at.y, s.here, s.here_box.x,
+                                          s.here_box.x + s.here_box.w - 1, s.here_box.y, s.here_box.y + s.here_box.h - 1));
+    }
+    if (++s.pos < s.at.size()) return;
+    const char st = s.states[s.state];
+    if (const char* shot = SDL_getenv("EM_PICK_SWEEP_SHOT")) SDL_SaveBMP(pic, std::format("{}_{}.bmp", shot, st).c_str());  // (the last place's picture)
+    std::println("[pick-sweep] {}x{} {}: {} places, {} frames each: the stage's champion changed {} times; the picture moved at {} place(s){}", w, h,
+                 st == 'c' ? std::string("loadout overlay closed") : st == 'a' ? std::string("loadout overlay, item browser") : std::format("loadout overlay, tab {}", st),
+                 s.at.size(), s.frames, s.stage_swaps, s.shaking,
+                 s.worst ? std::format(", at most {} px (x {}..{}, y {}..{})", s.worst, s.worst_box.x, s.worst_box.x + s.worst_box.w - 1, s.worst_box.y,
+                                       s.worst_box.y + s.worst_box.h - 1)
+                         : std::string());
+    for (const std::string& l : s.lines) std::println("{}", l);
+    s.lines.clear(), s.shaking = s.worst = s.stage_swaps = 0, s.pos = 0, s.frame = -30, ++s.state;
 }
 
 std::string lan_address() { return tool::lan_address(); }  // [U-506]

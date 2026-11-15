@@ -405,6 +405,7 @@ int App::run() {
         }
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
+        if (screen_ == Screen::ChampSelect) pick_sweep_check();  // [U-668] (EM_PICK_SWEEP)
         // [U-665] (with the EM_PICK_CYCLE test: EM_PICK_FRAMES=<prefix> saves a picture every 40 ms from the first pick on,
         // <prefix>_<n>.bmp, at most 400: what the stage shows while a model is on the way)
         if (const char* pf = SDL_getenv("EM_PICK_FRAMES"); pf && screen_ == Screen::ChampSelect && pick_cycle_n_ >= 1 && pick_frames_saved_ < 400 && now_s_ >= pick_frame_at_)

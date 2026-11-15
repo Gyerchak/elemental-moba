@@ -113,6 +113,23 @@ private:
     double pick_cycle_end_ = -1;
     double pick_sent_at_ = -100;  // [U-636] when my last pick went to the server
     bool pick_clicked_ = false;
+    // [U-668] (a test, EM_PICK_SWEEP): the mouse in small steps over champion select, a few frames at each place; the picture of
+    // every frame there must be the same as the first one (else something moves with the mouse: a shaking layout)
+    bool pick_sweep();        // sets the mouse for this frame; false when there is no sweep (any more)
+    void pick_sweep_check();  // after the frame: its picture compared
+    struct PickSweep {
+        std::vector<SDL_FPoint> at;  // the places of one sweep
+        std::string states;          // c = the loadout overlay closed, 0…4 = open on that tab
+        std::size_t state = 0, pos = 0;
+        int frame = -30, frames = 2;  // (frame < 0: waiting for the screen to settle after a state change)
+        SDL_FRect stage{};            // (left out while the overlay is closed: its champion moves)
+        std::vector<std::uint8_t> first;
+        int here = 0, shaking = 0, worst = 0;  // pixels changed: the most at this place / places where it changed / the most of all
+        int stage_last = -2, stage_swaps = 0;  // how often the stage's champion changed
+        SDL_Rect here_box{}, worst_box{};
+        std::vector<std::string> lines;
+        bool started = false, done = false;
+    } sweep_;
     // [U-647] the stage: who stands in my place (my pick, or the champion hovered in the grid), which animation plays once
     int stage_champ_ = -1, stage_hover_ = -1;
     double stage_hover_at_ = 0, stage_anim_at_ = -10;
