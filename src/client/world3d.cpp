@@ -366,8 +366,13 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     r3d_->set_ground_overlay(layer_rt_, su, sv, ou, ov);
     r3d::Camera rc = cam3_;
     rc.w = std::max(1.f, std::round(W * rs)), rc.h = std::max(1.f, std::round(H * rs_y));
-    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    r3d_->begin(rc, scene_light(sky), now_s);
+    std::int64_t sky_ms = net.start_ms + net.cur.now_ms;
+    if (const char* t = SDL_getenv("EM_SKY_MS")) sky_ms = std::atoll(t);  // (a test: the sky of that moment of a match: the stars, the moon, the comet …)
+    const SkyState sky = map_sky(sky_ms);
+    comet_update(sky.real_ms);  // [U-565] (in the sky of the turning cameras; the classic view: effects3d)
+    r3d::Light light = scene_light(sky);
+    light.comet = cam3_.ortho ? 0.f : comet_q_;
+    r3d_->begin(rc, light, now_s);
     // ---- 3. the top layer: what stands and flies in 2D (the units between them)
     layer_target(top_rt_, top_w_, top_h_, int(W), int(H));
     hands3d_.clear();
@@ -395,7 +400,6 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
                 real_puff(q.x, q.y, q.h, q.size, with_alpha(q.c, std::uint8_t(float(q.c.a) * life)), q.add);
             }
     }
-    comet_update(sky.real_ms);  // [U-565] (the comet itself: effects3d)
     draw_comet_tint();  // [U-558] the red wash stays 2D
     draw_wheels();
     view_ = keep;
@@ -918,7 +922,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
             const CellPt c = i % 2 == 0 ? m.storms[i / 2] : mirror(m.storms[i / 2]);
             fx.storm(float(c.first * kCellUnits + kCellUnits / 2), float(c.second * kCellUnits + kCellUnits / 2), float(m.storm_radius * kCellUnits));
         }
-    if (comet_q_ > 0) fx.comet(comet_q_);  // [U-565]
+    if (comet_q_ > 0 && cam3_.ortho) fx.comet(comet_q_);  // [U-565] (the turning cameras: in the sky, sky.frag)
 }
 
 }  // namespace em

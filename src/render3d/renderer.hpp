@@ -31,6 +31,10 @@ struct Light {
     Vec3 sky_col{0.4f, 0.45f, 0.54f}, ground_col{0.2f, 0.17f, 0.14f};
     Vec3 zenith{0.18f, 0.36f, 0.8f}, horizon{0.62f, 0.74f, 0.88f};
     float haze = 1.f / 60'000.f;     // per unit of distance (perspective cameras only)
+    // [U-645] the sky's own things (sky.frag): the sun's and the moon's angles on their arc (0 = rising in the east), the planets in a row,
+    // the moon over the sun (an eclipse), how dark it is (the stars), the moon's light, [U-565] the comet (0 … 1: set by the game)
+    float sun_arc = 0, moon_arc = 0, stars = 0, moon_light = 0, comet = 0;
+    bool planets = false, eclipse = false;
 };
 // [U-645] the sky clock's light: the sun by day (orange when low), the moon at night (as bright as its phase)
 [[nodiscard]] Light sky_light(const SkyState& s);

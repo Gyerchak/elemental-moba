@@ -43,7 +43,8 @@ struct FrameU {
 };
 struct SkyU {
     float inv_view_proj[16];
-    float zenith[4], horizon[4], sun_dir[4], sun_col[4];
+    float zenith[4], horizon[4];
+    float arc[4], night[4];  // [U-645] sky.frag: the sun's and the moon's angles, the planets, the eclipse; the dark, the moon, time, the comet
 };
 
 Vec3 mixv(Vec3 a, Vec3 b, float t) { return lerp(a, b, std::clamp(t, 0.f, 1.f)); }
@@ -52,8 +53,17 @@ Vec3 mixv(Vec3 a, Vec3 b, float t) { return lerp(a, b, std::clamp(t, 0.f, 1.f));
 
 Light sky_light(const SkyState& s) {
     Light l;
-    const float day = float(sunlight1000(s.second_of_day)) / 1000.f;
+    float day = float(sunlight1000(s.second_of_day)) / 1000.f;
     const float a = (float(s.second_of_day) / 86'400.f - 0.25f) * 6.2832f;  // 06:00 = the sun rises in the east, noon = high
+    // [U-645] the moon: the sun's angle minus its age (new: beside the sun, full: opposite); in an eclipse it slides over the sun (from 2.2
+    // sun radii before noon to as far after it, darkest at noon) and the day darkens
+    l.sun_arc = a, l.moon_arc = a - float(s.moon_age_days) / float(WorldClock::kMoonCycleDays) * 6.2832f;
+    if (s.solar_eclipse) {
+        const float k = float(s.real_ms - eclipse_noon_ms(s.game_day)) / 30'000.f;
+        l.eclipse = std::abs(k) < 1.5f, l.moon_arc = a + 0.07f * k;
+        day *= std::clamp(std::abs(k), 0.f, 1.f);
+    }
+    l.planets = s.planetary_alignment, l.stars = 1 - day, l.moon_light = float(s.moon_light_pct) / 100.f;
     const float moon = float(s.moon_light_pct) / 100.f;
     const Vec3 sun = normalize(Vec3{std::cos(a), std::sin(a), 0.45f});
     const float low = std::clamp(1 - sun.y * 3, 0.f, 1.f);  // near the horizon: orange
@@ -545,7 +555,9 @@ SDL_Texture* Renderer::end() {
     if (SDL_GPUGraphicsPipeline* p = stage_ ? nullptr : pipeline(Pipe::Sky, false)) {
         SkyU su{};
         std::memcpy(su.inv_view_proj, cam_.inv_view_proj.m, 64);
-        put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, 1), put(su.sun_dir, normalize(l.sun_dir), l.sun_up), put(su.sun_col, l.sun_col, 1);
+        put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, 1);
+        su.arc[0] = l.sun_arc, su.arc[1] = l.moon_arc, su.arc[2] = l.planets ? 1.f : 0.f, su.arc[3] = l.eclipse ? 1.f : 0.f;
+        su.night[0] = l.stars, su.night[1] = l.moon_light, su.night[2] = float(std::fmod(time_, 600.0)), su.night[3] = l.comet;
         SDL_BindGPUGraphicsPipeline(rp, p);
         SDL_PushGPUFragmentUniformData(cmd, 0, &su, sizeof(su));
         SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);

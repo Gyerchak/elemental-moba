@@ -390,7 +390,6 @@ float GameView::comet_update(std::int64_t real_ms) {
     constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
     comet_q_ = 0;
     if (!(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
-    if (const char* t = SDL_getenv("EM_SKY_MS")) real_ms = std::atoll(t);  // (a test: look at the comet without playing 29 minutes)
     const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
     if (real_ms < land - kApproach || real_ms > gone + kFade) return 0;
     const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
