@@ -125,6 +125,7 @@ private:
         SDL_FRect stage{};            // (left out while the overlay is closed: its champion moves)
         std::vector<std::uint8_t> first;
         int here = 0, shaking = 0, worst = 0;  // pixels changed: the most at this place / places where it changed / the most of all
+        int stage_last = -2, stage_swaps = 0;  // how often the stage's champion changed
         SDL_Rect here_box{}, worst_box{};
         std::vector<std::string> lines;
         bool started = false, done = false;

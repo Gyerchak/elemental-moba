@@ -394,8 +394,10 @@ void App::champ_select() {
             const std::string nm = fit_text(it->second->name, 150);
             text(ren_, ax - text_w(nm) / 2, ay + 8, nm, {200, 200, 215});
         }
-        // [U-647] the champion hovered in the grid for a moment is shown in my place; a new one casts, lock-in attacks, the mouse on it casts
-        const int shown = stage_hover_ >= 0 && now_s_ - stage_hover_at_ > 0.12 ? stage_hover_ : pick_champ_;
+        // [U-647] the champion hovered in the grid for a moment is shown in my place; a new one casts, lock-in attacks, the mouse on it casts.
+        // [U-668] Going back to my pick waits that moment too: the gap between two icons flipped the stage to my champion and on to the
+        // next one (two swaps and casts per icon as the mouse went over the grid)
+        const int shown = now_s_ - stage_hover_at_ > 0.12 ? (stage_hover_ >= 0 ? stage_hover_ : pick_champ_) : stage_champ_;
         if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
         if (shown >= 0) {  // me, in front, big, with my skin
             fill_ellipse(ren_, cx, floor_y, 0.62f * ppm, 0.19f * ppm, {0, 0, 0, 120}, 28);
@@ -806,9 +808,10 @@ void App::pick_sweep_check() {
     PickSweep& s = sweep_;
     if (!s.started || s.done || s.state >= s.states.size()) return;
     if (s.frame < 0) {  // (a moment for the new state: its pictures load)
-        ++s.frame;
+        ++s.frame, s.stage_last = stage_champ_;
         return;
     }
+    s.stage_swaps += stage_champ_ != s.stage_last, s.stage_last = stage_champ_;
     SDL_FlushRenderer(ren_);
     SDL_Surface* pic = SDL_RenderReadPixels(ren_, nullptr);
     if (!pic) return;
@@ -848,14 +851,14 @@ void App::pick_sweep_check() {
     if (++s.pos < s.at.size()) return;
     const char st = s.states[s.state];
     if (const char* shot = SDL_getenv("EM_PICK_SWEEP_SHOT")) SDL_SaveBMP(pic, std::format("{}_{}.bmp", shot, st).c_str());  // (the last place's picture)
-    std::println("[pick-sweep] {}x{} {}: {} places, {} frames each: the picture moved at {} place(s){}", w, h,
+    std::println("[pick-sweep] {}x{} {}: {} places, {} frames each: the stage's champion changed {} times; the picture moved at {} place(s){}", w, h,
                  st == 'c' ? std::string("loadout overlay closed") : st == 'a' ? std::string("loadout overlay, item browser") : std::format("loadout overlay, tab {}", st),
-                 s.at.size(), s.frames, s.shaking,
+                 s.at.size(), s.frames, s.stage_swaps, s.shaking,
                  s.worst ? std::format(", at most {} px (x {}..{}, y {}..{})", s.worst, s.worst_box.x, s.worst_box.x + s.worst_box.w - 1, s.worst_box.y,
                                        s.worst_box.y + s.worst_box.h - 1)
                          : std::string());
     for (const std::string& l : s.lines) std::println("{}", l);
-    s.lines.clear(), s.shaking = s.worst = 0, s.pos = 0, s.frame = -30, ++s.state;
+    s.lines.clear(), s.shaking = s.worst = s.stage_swaps = 0, s.pos = 0, s.frame = -30, ++s.state;
 }
 
 std::string lan_address() { return tool::lan_address(); }  // [U-506]
