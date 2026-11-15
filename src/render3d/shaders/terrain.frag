@@ -1,0 +1,56 @@
+#version 450
+// [U-667] The ground's colour: each cell's surface picks a layer of the ground textures; the four cells around a pixel are mixed with
+// wavy borders (no square cells); open water and lava move; the light map lays the fog of war and the night over it.
+#include "common.glsl"
+layout(location = 0) in vec3 v_world;
+layout(location = 1) in vec3 v_nrm;
+layout(location = 0) out vec4 o_color;
+layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' textures (sRGB)
+layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent)
+layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
+layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), q = fract(p);
+    q = q * q * (3.0 - 2.0 * q);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), q.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), q.x), q.y);
+}
+float fbm(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 3.7) + 0.15 * noise(p * 4.3 + 9.1); }
+void main() {
+    vec2 cell = v_world.xz / f.map.y;
+    vec2 wob = vec2(fbm(cell * 0.9), fbm(cell * 0.9 + 17.0)) - 0.5;  // wavy borders between surfaces
+    vec2 c = cell - 0.5 + wob * 0.7;
+    vec2 i0 = floor(c), q = c - i0;
+    vec2 uv = v_world.xz / f.map.w;
+    vec3 col = vec3(0.0);
+    float wsum = 0.0, water = 0.0, lava = 0.0, shade_k = 0.0, dent = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 ic = clamp(ivec2(i0) + o, ivec2(0), ivec2(int(f.map.z) - 1));
+        vec4 cl = texelFetch(u_cells, ic, 0);
+        float w = (o.x == 1 ? q.x : 1.0 - q.x) * (o.y == 1 ? q.y : 1.0 - q.y);
+        w = w * w * w + 1e-4;  // sharper borders
+        int flags = int(cl.g * 255.0 + 0.5);
+        col += w * texture(u_ground, vec3(uv, cl.r * 255.0)).rgb;
+        water += w * float(flags & 1), lava += w * float((flags >> 1) & 1), shade_k += w * float((flags >> 2) & 1), dent += w * float((flags >> 3) & 1);
+        wsum += w;
+    }
+    col /= wsum, water /= wsum, lava /= wsum, shade_k /= wsum, dent /= wsum;
+    col *= 1.0 - 0.35 * shade_k - 0.4 * dent;  // under the trees' crowns; a dent in the ground
+    vec3 n = normalize(v_nrm);
+    vec3 lit = shade(f, col, n);
+    float t = f.eye.w;
+    if (water > 0.01) {  // water: two noise fields moving against each other, light lines where they meet; the sky's light on it
+        vec2 p = cell;
+        float ca = pow(1.0 - abs(fbm(p * 0.45 + vec2(t * 0.16, t * 0.07)) - fbm(p * 0.6 - vec2(t * 0.12, -t * 0.09))), 9.0);
+        vec3 wc = shade(f, mix(col, to_linear(vec3(0.72, 0.92, 1.0)), ca * 0.5), vec3(0, 1, 0));
+        lit = mix(lit, wc, water);
+    }
+    if (lava > 0.01) {  // lava: a slow crust, glowing cracks that pulse; it shines by itself
+        vec2 p = cell;
+        float g = fbm(p * 0.3 + vec2(t * 0.05, -t * 0.03)) + 0.06 * sin(t * 1.6 + p.x * 0.4 + p.y * 0.3);
+        float hot = smoothstep(0.42, 0.68, g);
+        lit = mix(lit, to_linear(mix(vec3(0.55, 0.07, 0.01), vec3(1.0, 0.82, 0.25), hot)) * 1.4, lava);
+    }
+    o_color = vec4(to_srgb(place_light(f, lit, v_world, u_light)), 1.0);
+}

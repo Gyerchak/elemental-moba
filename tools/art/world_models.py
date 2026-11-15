@@ -9,6 +9,9 @@ Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
 rock arch, violet lanterns), turret_* / inhibitor_* / nexus_* of each nation, air_temple, tree, rock_0 … rock_3 (rock_3 has moss),
 iceberg_0 … iceberg_2. Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png (tools/art/hq_art.py structures, temple).
+
+[U-667] EM_GLB=1 …   the real 3D model instead of a sheet: resourcepacks/default/models3d/<id>.glb (tools/art/glb_export.py: the parts'
+painted materials baked into one texture, the accent / banner parts marked to take the team colour)
 """
 import json
 import math
@@ -40,6 +43,10 @@ MODELS = {
     **{f"rock_{i}": (1.6, 0.7, 160, 16, NATURE_VIEWS) for i in range(4)},
     **{f"iceberg_{i}": (1.5, 0.8, 160, 16, NATURE_VIEWS) for i in range(3)},
 }
+
+
+# [U-667] the materials whose parts take the team colour in the 3D renderer (the _TEAM vertex attribute)
+GLB_TEAM_MATS = {"accent", "banner", "cloth"}
 
 
 # [U-661] the two nations' shops: the same pavilion, each in its own stone, wood, roof tiles, trim, cloth, banner and lantern light
@@ -369,6 +376,14 @@ def blender_main():
     import world_kit as k
     job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
     sc = rv.scene(samples=24, sun_soft=8.0)
+    if job.get("glb"):  # [U-667] the model itself, for the 3D renderer (no camera, no frames)
+        import glb_export
+        k.root()
+        build(job["id"])
+        print("TRIANGLES", job["id"], k.triangles(), flush=True)
+        glb_export.bake_atlas(job.get("atlas", 1024), GLB_TEAM_MATS, os.path.join(job["out"], "atlas.png"))
+        glb_export.export(job["glb"])
+        return
     rv.camera(sc, job["ortho"], job["px"], job["anchor"])
     root = k.root()
     build(job["id"])
@@ -387,6 +402,23 @@ def main():
     only = set(filter(None, (sys.argv[1] if len(sys.argv) > 1 else "").split(",")))
     low = bool(os.environ.get("EM_LOW"))
     base = mm.WORK / ("world_low" if low else "world")
+    if os.environ.get("EM_GLB"):  # [U-667] one .glb per model, no sheets
+        dst = mm.ROOT / "resourcepacks" / "default" / "models3d"
+        dst.mkdir(parents=True, exist_ok=True)
+        for mid in MODELS:
+            if only and mid not in only:
+                continue
+            work = base / "glb" / mid
+            work.mkdir(parents=True, exist_ok=True)
+            job = {"id": mid, "out": str(work), "glb": str(dst / f"{mid}.glb"), "atlas": 2048 if mid.split("_")[0] in ("nexus", "air", "shop") else 1024}
+            (work / "job.json").write_text(json.dumps(job))
+            run = subprocess.run(["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")],
+                                 check=True, capture_output=True, text=True)
+            tris = next((ln.split()[-1] for ln in run.stdout.splitlines() if ln.startswith("TRIANGLES")), "?")
+            if not (dst / f"{mid}.glb").exists():  # (an error inside Blender does not change its exit code)
+                sys.exit(f"glb {mid} failed:\n{run.stderr[-3000:]}")
+            print("glb", mid, "triangles", tris, flush=True)
+        return
     for mid, (ortho, anchor, px, dirs, pitches) in MODELS.items():
         out = mid
         if low:  # the low-detail fallbacks: buildings only (a nation's from its fire look: models/<kind>), 2/3 of the pixels
