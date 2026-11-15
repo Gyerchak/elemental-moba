@@ -94,6 +94,7 @@ GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) :
 GameView::~GameView() {
     SDL_DestroyTexture(map_tex_);
     SDL_DestroyTexture(fog_tex_);
+    SDL_DestroyTexture(layer_rt_), SDL_DestroyTexture(top_rt_);  // [U-667]
     for (SDL_Surface* s : ground_src_)
         if (s) SDL_DestroySurface(s);
 }
@@ -235,6 +236,7 @@ void GameView::reset() {
     particles_.clear();
     preload_started_ = false;
     first_paint_ = false;
+    r3d_ground_ = false, terrain_dirty_ = true, light_sent_ = {-2, -2};  // [U-667] this map's pack and ground
     // [U-497] the ground textures come from THIS match's map pack: forget the last match's (they stuck to every later map)
     for (std::size_t i = 0; i < ground_src_.size(); ++i) {
         if (ground_src_[i]) SDL_DestroySurface(ground_src_[i]);
@@ -371,6 +373,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
             else fog_px_[i] = pack(night_tint(std::uint8_t((100 - lit) * 135 / 100)));
         }
     net.grid_dirty = false;
+    terrain_dirty_ = terrain_dirty_ || changed;  // [U-667] the 3D ground follows what my team has seen
     if (changed) {  // [U-257] repaint only the cells that changed; upload only that rectangle
         int x0 = kGridSize, y0 = kGridSize, x1 = -1, y1 = -1;
         for (int y = 0; y < kGridSize; ++y)
@@ -1269,7 +1272,12 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
-    if (cam3d_.on) draw_3d(net, now_s, ui);
+    {  // [U-667] the world in 3D (Options → Graphics; EM_WORLD3D=0 / 1 for a test), else the 2D world
+        static const char* force = SDL_getenv("EM_WORLD3D");
+        w3d_ = (force ? std::atoi(force) != 0 : set_.world_3d) && !set_.dev_mode && world3d_ready();
+    }
+    if (w3d_) draw_world3d(net, now_s, ui);
+    else if (cam3d_.on) draw_3d(net, now_s, ui);
     else draw_world(net, now_s);
     if (post_on) {
         const SkyState psky = map_sky(net.start_ms + cur.now_ms);
@@ -1288,7 +1296,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     Sprites::pixel = 1.f;  // [U-608] (the panels draw on the window's own pixels)
     gfx::flush_text(r_);
     play_sounds(net);
-    if (!cam3d_.on) draw_indicator(net);  // ([U-552] it lies on the ground there, already drawn)
+    if (!cam3d_.on && !w3d_) draw_indicator(net);  // ([U-552][U-667] it lies on the ground there, already drawn)
     if (dir_.hud) {  // ([U-584] watching too: the spectator boards take the place of my panel)
         draw_hud(net, now_s, ui);
     } else {

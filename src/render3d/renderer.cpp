@@ -31,7 +31,7 @@ struct ShaderDef {
 constexpr auto kV = SDL_GPU_SHADERSTAGE_VERTEX;
 constexpr auto kF = SDL_GPU_SHADERSTAGE_FRAGMENT;
 const ShaderDef kShaders[7] = {EM_SH(sky_vert, kV, 0, 0, 0),     EM_SH(sky_frag, kF, 0, 0, 1),  EM_SH(terrain_vert, kV, 0, 0, 1),
-                               EM_SH(terrain_frag, kF, 3, 0, 1), EM_SH(mesh_vert, kV, 0, 0, 1), EM_SH(skin_vert, kV, 0, 1, 1),
+                               EM_SH(terrain_frag, kF, 4, 0, 1), EM_SH(mesh_vert, kV, 0, 0, 1), EM_SH(skin_vert, kV, 0, 1, 1),
                                EM_SH(mesh_frag, kF, 2, 0, 2)};
 #undef EM_SH
 
@@ -39,6 +39,7 @@ const ShaderDef kShaders[7] = {EM_SH(sky_vert, kV, 0, 0, 0),     EM_SH(sky_frag,
 struct FrameU {
     float view_proj[16];
     float eye[4], sun_dir[4], sun_col[4], sky_col[4], ground_col[4], haze_col[4], map[4];
+    float overlay[4];  // [U-667] the ground layer: uv = world.xz * xy + zw
 };
 struct SkyU {
     float inv_view_proj[16];
@@ -219,6 +220,11 @@ int Renderer::load_model(const std::string& path) {
     std::string err;
     std::unique_ptr<ModelData> d = load_glb(path, &err);
     if (!d) return SDL_SetError("%s", err.c_str()), -1;
+    return add_model(std::move(d));
+}
+
+int Renderer::add_model(std::unique_ptr<ModelData> d) {
+    if (!dev_ || !d || d->vertices.empty() || d->indices.empty()) return -1;
     GpuModel g;
     const auto vbytes = std::uint32_t(d->vertices.size() * sizeof(Vertex)), ibytes = std::uint32_t(d->indices.size() * 4);
     SDL_GPUBufferCreateInfo bi{SDL_GPU_BUFFERUSAGE_VERTEX, vbytes, 0};
@@ -282,6 +288,12 @@ bool Renderer::set_ground(const std::string& dir) {
 
 void Renderer::set_terrain(const Grid& g) { terrain_.update(g); }
 
+void Renderer::set_ground_overlay(SDL_Texture* t, float su, float sv, float ou, float ov) {
+    overlay_ = t ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(t), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr)) : nullptr;
+    overlay_map_[0] = su, overlay_map_[1] = sv, overlay_map_[2] = ou, overlay_map_[3] = ov;
+    if (!overlay_) overlay_map_[0] = overlay_map_[1] = 0, overlay_map_[2] = overlay_map_[3] = -1;  // (no layer: every uv outside)
+}
+
 void Renderer::set_light_map(std::span<const std::uint32_t> px) {
     if (px.size() == light_px_.size()) std::ranges::copy(px, light_px_.begin());
     else std::ranges::fill(light_px_, 0u);
@@ -334,6 +346,11 @@ SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull) {
     pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;  // reversed depth: nearer = bigger
     SDL_GPUColorTargetDescription ct{};
     ct.format = color_fmt_;
+    if (p == Pipe::Mesh || p == Pipe::Skin) {  // [U-644][U-667] a see-through model: its alpha = covered samples; the picture keeps alpha 1
+        pi.multisample_state.enable_alpha_to_coverage = samples_ > 1;
+        ct.blend_state.enable_color_write_mask = true;
+        ct.blend_state.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
+    }
     pi.target_info.color_target_descriptions = &ct;
     pi.target_info.num_color_targets = 1;
     pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -491,7 +508,8 @@ SDL_Texture* Renderer::end() {
     put(fu.eye, cam_.eye, float(std::fmod(time_, 3600.0)));
     put(fu.sun_dir, normalize(l.sun_dir), l.sun_up), put(fu.sun_col, l.sun_col, 0), put(fu.sky_col, l.sky_col, 0), put(fu.ground_col, l.ground_col, 0);
     put(fu.haze_col, l.horizon, cam_.ortho ? 0.f : l.haze);
-    fu.map[0] = 1.f / float(kMapUnits), fu.map[1] = float(kCellUnits), fu.map[2] = float(kGridSize), fu.map[3] = 4.f * float(kCellUnits);
+    fu.map[0] = 1.f / float(kMapUnits), fu.map[1] = float(kCellUnits), fu.map[2] = float(kGridSize), fu.map[3] = 32.f * float(kCellUnits);  // ([U-667] one repeat = 32 cells, as the 2D ground painted them [U-257])
+    std::memcpy(fu.overlay, overlay_map_, sizeof(fu.overlay));
     if (SDL_GPUGraphicsPipeline* p = pipeline(Pipe::Sky, false)) {
         SkyU su{};
         std::memcpy(su.inv_view_proj, cam_.inv_view_proj.m, 64);
@@ -508,8 +526,8 @@ SDL_Texture* Renderer::end() {
         const SDL_GPUBufferBinding vb{terrain_vb_, 0}, ib{terrain_ib_, 0};
         SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
         SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-        const SDL_GPUTextureSamplerBinding tsb[3] = {{ground_, s_repeat_}, {cells_, s_nearest_}, {lightmap_, s_clamp_}};
-        SDL_BindGPUFragmentSamplers(rp, 0, tsb, 3);
+        const SDL_GPUTextureSamplerBinding tsb[4] = {{ground_, s_repeat_}, {cells_, s_nearest_}, {lightmap_, s_clamp_}, {overlay_ ? overlay_ : white_, s_clamp_}};
+        SDL_BindGPUFragmentSamplers(rp, 0, tsb, 4);
         for (int c = 0; c < kChunks * kChunks; ++c)
             if (frustum_.box(terrain_.chunk_lo(c), terrain_.chunk_hi(c))) {
                 SDL_DrawGPUIndexedPrimitives(rp, kChunkCells * kChunkCells * 6, 1, 0, c * kChunkVerts, 0);
@@ -538,7 +556,7 @@ SDL_Texture* Renderer::end() {
                 SDL_GPUTexture* t = part.texture >= 0 && g.tex[std::size_t(part.texture)] ? g.tex[std::size_t(part.texture)] : white_;
                 const SDL_GPUTextureSamplerBinding tsb[2] = {{t, s_repeat_}, {lightmap_, s_clamp_}};
                 SDL_BindGPUFragmentSamplers(rp, 0, tsb, 2);
-                const float pu[4] = {part.alpha_cut, 0, 0, 0};
+                const float pu[4] = {part.alpha_cut, samples_ > 1 ? 0.f : 1.f, 0, 0};  // ([U-644] no MSAA: see-through by a pattern)
                 SDL_PushGPUFragmentUniformData(cmd, 1, pu, sizeof(pu));
                 SDL_DrawGPUIndexedPrimitives(rp, part.count, n, part.first, 0, 0);
                 ++stats_.draws;

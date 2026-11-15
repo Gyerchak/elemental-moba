@@ -9,6 +9,7 @@ struct Frame {
     vec4 ground_col;// rgb = the light bounced from below
     vec4 haze_col;  // rgb = the far haze, w = its density per unit
     vec4 map;       // x = 1 / map units, y = cell units, z = cells per side, w = units per ground-texture repeat
+    vec4 overlay;   // [U-667] the ground layer's place: uv = world.xz * xy + zw (terrain.frag)
 };
 vec3 to_linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 to_srgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }

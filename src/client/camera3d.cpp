@@ -146,6 +146,10 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     c.cyw = std::cos(c.yaw), c.syw = std::sin(c.yaw), c.cp = std::cos(c.pitch), c.sp = std::sin(c.pitch);
     // sprites are rendered for a unit size; here the size comes from the distance
     cam_unit_scale_ = 1.f;
+    // [U-667] the same camera for the 3D world (render3d/camera.cpp makes the same eye from these: the 2D layers line up with it)
+    cam_in_ = {};
+    cam_in_.focus = {mx, 0, my}, cam_in_.zoom = cam_zoom_, cam_in_.yaw = c.yaw, cam_in_.pitch = c.pitch, cam_in_.body = body_k;
+    cam_in_.fov_y = 2 * std::atan(c.cy / c.f);
 }
 
 // [U-637][U-663] a wall block (convex) in the turning camera: each corner placed, the faces turned away dropped (no face of a convex
@@ -356,6 +360,90 @@ void GameView::draw_sky(const SkyState& sky, float horizon, double now_s) {
     }
 }
 
+// [U-637] what stands around (gcx, gcy) in the turning cameras: the same things the classic view stands up (draw_terrain_row), in the
+// same order of checks, far ones first (uprights_until draws them between the units)
+void GameView::collect_uprights(NetClient& net, float gcx, float gcy) {
+    const Cam3D& c = cam3d_;
+    uprights_.clear(), upright_next_ = 0;
+    const int rc = int((set_.camera_mode == 1 ? 3000.f : 2300.f) / kCellUnits);
+    const int ccx = int(gcx) / kCellUnits, ccy = int(gcy) / kCellUnits;
+    for (int y = std::max(0, ccy - rc); y <= std::min(kGridSize - 1, ccy + rc); ++y)
+        for (int x = std::max(0, ccx - rc); x <= std::min(kGridSize - 1, ccx + rc); ++x) {
+            const Cell cell = net.seen.at(x, y);
+            UpKind k;
+            float size = 1;
+            const bool swamp = cell.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y);  // [U-638] its own gnarled tree, once per 2 × 2
+            if (set_.tree_models && swamp) {
+                if (!swamp_tree_at(net, x, y)) continue;
+                k = UpKind::SwampTree;
+            } else if (set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) k = UpKind::Tree, size = (0.5f + float((x * 31 + y * 17) % 5) * 0.04f) * terrain_scale();
+            else if (set_.tree_models && cell.bush() == Bush::Alive) k = UpKind::Bush;  // [U-634] grass on every bush cell
+            else if (cell.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) continue;  // (in its segment)
+            else if (cell.walk() == Walk::Blocked && cell.surface() == Surface::Stone && cell.elevation() >= 1 && cell.wall() == Wall::Stone) k = UpKind::Rock;  // ([U-638] not a volcano's mountain)
+            else if (cell.wall() == Wall::Ice && cell.walk() == Walk::Blocked && cell.surface() == Surface::Glacier) k = UpKind::Berg;
+            else if (cell.wall() != Wall::None) k = UpKind::WallCell;
+            else continue;
+            const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
+            const WorldPt p = c.project(wx, wy, 0);
+            const float half = 75.f * terrain_scale() * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
+            if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
+            uprights_.push_back({p.s, k, wx, wy, size, y * kGridSize + x});
+        }
+    for (std::size_t i = 0; i < map_places(PlaceKind::Volcano).size(); ++i) {  // [U-638] the volcanoes: a mountain stands among the rest
+        const MapPlace& vp = map_places(PlaceKind::Volcano)[i];
+        const CellPt vc = vp.mirror ? mirror(vp.at) : vp.at;
+        const float wx = float(vc.first * kCellUnits + 16), wy = float(vc.second * kCellUnits + 16);
+        if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, UpKind::Volcano, wx, wy, 1.f, int(i)});
+    }
+    for (int i = 0; i < shop_count(); ++i) {  // [U-617] the shops ([U-657] and the secret shops)
+        const auto [sx, sy] = shop_at(i);
+        if (const WorldPt p = c.project(sx, sy, 0); p.ok) uprights_.push_back({p.s, UpKind::Shop, sx, sy, 1.f, i});
+    }
+    for (std::size_t i = 0; i < net.cur.pickups.size(); ++i)  // [U-663] runes, things on the ground, couriers
+        if (const WorldPt p = c.project(float(net.cur.pickups[i].x), float(net.cur.pickups[i].y), 0); p.ok)
+            uprights_.push_back({p.s, UpKind::Pickup, float(net.cur.pickups[i].x), float(net.cur.pickups[i].y), 1.f, int(i)});
+    for (std::size_t i = 0; i < comp_draw_.size(); ++i)  // [U-663] the travel companions (where draw_companions glided them to)
+        if (const auto it = companion_smooth_.find(comp_draw_[i].owner); it != companion_smooth_.end())
+            if (const WorldPt p = c.project(it->second.first, it->second.second, 0); p.ok)
+                uprights_.push_back({p.s, UpKind::Companion, it->second.first, it->second.second, 1.f, int(i)});
+    for (int i = 0; i < 2 && cur_map().portal.first >= 0; ++i)  // [U-663] the spirit portals
+        if (const auto [px, py] = portal_at(i); c.project(px, py, 0).ok) uprights_.push_back({c.project(px, py, 0).s, UpKind::Portal, px, py, 1.f, i});
+    int di = 0;
+    for (const auto& [at, model] : cur_map().decor) {
+        for (const CellPt pt : {at, mirror(at)}) {
+            const float wx = float(pt.first * kCellUnits + 16), wy = float(pt.second * kCellUnits + 16);
+            if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, UpKind::Decor, wx, wy, 1.f, di});
+        }
+        ++di;
+    }
+    for (std::size_t i = 0; i < net.cur.segs.size(); ++i)  // [U-443] the walls raised by skills, in segments
+        if (const WorldPt p = c.project(float(net.cur.segs[i].x), float(net.cur.segs[i].y), 0); p.ok)
+            uprights_.push_back({p.s, UpKind::Segment, float(net.cur.segs[i].x), float(net.cur.segs[i].y), 1.f, int(i)});
+    std::ranges::sort(uprights_, {}, &Upright::s);
+}
+
+// what flies: skills in the Realistic look, thrown things, natural strikes, an eruption's rocks — standing in the air over the ground
+// (world_pt: the turning camera's view, else the classic one)
+void GameView::draw_flying(double now_s) {
+    for (const auto& real : fx_draw_) {
+        const FxKind k = FxKind(real.kind);
+        const net::NetFx f = from_hand(real, k == FxKind::TowerShot ? 240.f : 40.f);  // [U-632]
+        if (k == FxKind::Steam || k == FxKind::Lantern || k == FxKind::Barrier || k == FxKind::Orb) continue;  // ([U-614] a barrier: skill_objects.cpp)
+        const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
+        if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
+            draw_sky_bolt(f, now_s);
+            continue;
+        }
+        if (k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) {  // [U-638] an eruption's rock in the air
+            draw_lava_rock(f);
+            continue;
+        }
+        if (set_.fx_skills >= 4 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Heal) draw_real(f, col, now_s);
+        else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder) real_puff(float(f.x), float(f.y), k == FxKind::TowerShot ? 240.f : 40.f, std::max(10.f, float(f.radius) * 0.8f), with_alpha(mixc(col, {255, 255, 255, 255}, 30), 235), true);
+        fx_raise_ = 0;
+    }
+}
+
 void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     Cam3D& c = cam3d_;
     const View keep = view_;
@@ -420,85 +508,13 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     mesh(map_tex_, 0, 0, float(kMapUnits), 0, 0, 1, 96, false);
     if (dir_.fog) mesh(fog_tex_, 0, 0, float(kMapUnits), 0, 0, 1, 96, false);
     mesh(ground_rt_, gcx - span / 2, gcy - span / 2, span, 0, 0, 1, 72, true);
-    // ---- 3. what stands: trees, bushes, rocks, icebergs, walls, buildings of the map (far first), the units between them;
-    // [U-637] the same things the classic view stands up (draw_terrain_row), in the same order of checks
-    uprights_.clear(), upright_next_ = 0;
-    const int rc = int((set_.camera_mode == 1 ? 3000.f : 2300.f) / kCellUnits);
-    const int ccx = int(gcx) / kCellUnits, ccy = int(gcy) / kCellUnits;
-    for (int y = std::max(0, ccy - rc); y <= std::min(kGridSize - 1, ccy + rc); ++y)
-        for (int x = std::max(0, ccx - rc); x <= std::min(kGridSize - 1, ccx + rc); ++x) {
-            const Cell cell = net.seen.at(x, y);
-            UpKind k;
-            float size = 1;
-            const bool swamp = cell.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y);  // [U-638] its own gnarled tree, once per 2 × 2
-            if (set_.tree_models && swamp) {
-                if (!swamp_tree_at(net, x, y)) continue;
-                k = UpKind::SwampTree;
-            } else if (set_.tree_models && cell.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) k = UpKind::Tree, size = (0.5f + float((x * 31 + y * 17) % 5) * 0.04f) * terrain_scale();
-            else if (set_.tree_models && cell.bush() == Bush::Alive) k = UpKind::Bush;  // [U-634] grass on every bush cell
-            else if (cell.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) continue;  // (in its segment)
-            else if (cell.walk() == Walk::Blocked && cell.surface() == Surface::Stone && cell.elevation() >= 1 && cell.wall() == Wall::Stone) k = UpKind::Rock;  // ([U-638] not a volcano's mountain)
-            else if (cell.wall() == Wall::Ice && cell.walk() == Walk::Blocked && cell.surface() == Surface::Glacier) k = UpKind::Berg;
-            else if (cell.wall() != Wall::None) k = UpKind::WallCell;
-            else continue;
-            const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
-            const WorldPt p = c.project(wx, wy, 0);
-            const float half = 75.f * terrain_scale() * p.s;  // [U-630] half the widest tree picture on the screen: a tree beside the camera is wider than any fixed margin
-            if (!p.ok || p.x < -300 - half || p.x > view_.sw + 300 + half) continue;
-            uprights_.push_back({p.s, k, wx, wy, size, y * kGridSize + x});
-        }
-    for (std::size_t i = 0; i < map_places(PlaceKind::Volcano).size(); ++i) {  // [U-638] the volcanoes: a mountain stands among the rest
-        const MapPlace& vp = map_places(PlaceKind::Volcano)[i];
-        const CellPt vc = vp.mirror ? mirror(vp.at) : vp.at;
-        const float wx = float(vc.first * kCellUnits + 16), wy = float(vc.second * kCellUnits + 16);
-        if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, UpKind::Volcano, wx, wy, 1.f, int(i)});
-    }
-    for (int i = 0; i < shop_count(); ++i) {  // [U-617] the shops ([U-657] and the secret shops)
-        const auto [sx, sy] = shop_at(i);
-        if (const WorldPt p = c.project(sx, sy, 0); p.ok) uprights_.push_back({p.s, UpKind::Shop, sx, sy, 1.f, i});
-    }
-    for (std::size_t i = 0; i < net.cur.pickups.size(); ++i)  // [U-663] runes, things on the ground, couriers
-        if (const WorldPt p = c.project(float(net.cur.pickups[i].x), float(net.cur.pickups[i].y), 0); p.ok)
-            uprights_.push_back({p.s, UpKind::Pickup, float(net.cur.pickups[i].x), float(net.cur.pickups[i].y), 1.f, int(i)});
-    for (std::size_t i = 0; i < comp_draw_.size(); ++i)  // [U-663] the travel companions (where draw_companions glided them to)
-        if (const auto it = companion_smooth_.find(comp_draw_[i].owner); it != companion_smooth_.end())
-            if (const WorldPt p = c.project(it->second.first, it->second.second, 0); p.ok)
-                uprights_.push_back({p.s, UpKind::Companion, it->second.first, it->second.second, 1.f, int(i)});
-    for (int i = 0; i < 2 && cur_map().portal.first >= 0; ++i)  // [U-663] the spirit portals
-        if (const auto [px, py] = portal_at(i); c.project(px, py, 0).ok) uprights_.push_back({c.project(px, py, 0).s, UpKind::Portal, px, py, 1.f, i});
-    int di = 0;
-    for (const auto& [at, model] : cur_map().decor) {
-        for (const CellPt pt : {at, mirror(at)}) {
-            const float wx = float(pt.first * kCellUnits + 16), wy = float(pt.second * kCellUnits + 16);
-            if (const WorldPt p = c.project(wx, wy, 0); p.ok) uprights_.push_back({p.s, UpKind::Decor, wx, wy, 1.f, di});
-        }
-        ++di;
-    }
-    for (std::size_t i = 0; i < net.cur.segs.size(); ++i)  // [U-443] the walls raised by skills, in segments
-        if (const WorldPt p = c.project(float(net.cur.segs[i].x), float(net.cur.segs[i].y), 0); p.ok)
-            uprights_.push_back({p.s, UpKind::Segment, float(net.cur.segs[i].x), float(net.cur.segs[i].y), 1.f, int(i)});
-    std::ranges::sort(uprights_, {}, &Upright::s);
+    // ---- 3. what stands: trees, bushes, rocks, icebergs, walls, buildings of the map (far first), the units between them
+    collect_uprights(net, gcx, gcy);
     draw_units(net, now_s);
     view_ = keep;
     // ---- 4. what flies: skills in the Realistic look, thrown things, sparks if they are on
     if (dir_.effects) {
-        for (const auto& real : fx_draw_) {
-            const FxKind k = FxKind(real.kind);
-            const net::NetFx f = from_hand(real, k == FxKind::TowerShot ? 240.f : 40.f);  // [U-632]
-            if (k == FxKind::Steam || k == FxKind::Lantern || k == FxKind::Barrier || k == FxKind::Orb) continue;  // ([U-614] a barrier: skill_objects.cpp)
-            const Rgba col = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
-            if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning) {  // [U-562] lightning from the sky
-                draw_sky_bolt(f, now_s);
-                continue;
-            }
-            if (k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) {  // [U-638] an eruption's rock in the air
-                draw_lava_rock(f);
-                continue;
-            }
-            if (set_.fx_skills >= 4 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Heal) draw_real(f, col, now_s);
-            else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder) real_puff(float(f.x), float(f.y), k == FxKind::TowerShot ? 240.f : 40.f, std::max(10.f, float(f.radius) * 0.8f), with_alpha(mixc(col, {255, 255, 255, 255}, 30), 235), true);
-            fx_raise_ = 0;
-        }
+        draw_flying(now_s);
         draw_hits(net, now_s);
         view_ = keep;
     }

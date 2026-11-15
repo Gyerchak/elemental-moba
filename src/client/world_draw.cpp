@@ -694,6 +694,77 @@ AnimSlot GameView::anim_of(const net::NetUnit& u) const {
     return AnimSlot::Walk;
 }
 
+// [U-486][U-667] the animation KEY for what a unit does now (client/anim.hpp; a sheet or a 3D model falls back / remaps it), how far into
+// it (t: seconds; frozen = 0), hold = stay on its last pose; walking: the caller times the steps by the unit's walk phase
+GameView::AnimKey GameView::anim_key(const net::NetUnit& u, AnimSlot anim, const AnimMem& am, double now_s) const {
+    AnimKey k{"idle", now_s, false, false};
+    std::string& an = k.name;
+    double& t = k.t;
+    bool& hold = k.hold;
+    const bool form = (u.anim_flags & 1) != 0, dashing = (u.anim_flags & 2) != 0, hasted = (u.anim_flags & 4) != 0;
+    if (!u.alive) an = "death", t = now_s - am.died, hold = true;
+    else if (u.emote != 255 && u.emote < std::size(kEmoteNames)) an = "emote_" + std::string(kEmoteNames[u.emote]);
+    else if (anim == AnimSlot::Frozen || anim == AnimSlot::Stunned || anim == AnimSlot::Bloodbent) {
+        an = anim == AnimSlot::Frozen ? "frozen" : anim == AnimSlot::Stunned ? "stunned" : "bloodbent";
+        t = 0;  // frozen still
+    } else if (anim == AnimSlot::FlyEnemy) an = "airborne";
+    else if (anim == AnimSlot::Recall) an = "recall", t = now_s - am.cast_from;
+    else if (u.casting) {
+        constexpr const char* kSlotKey[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
+        const int sl = std::min<int>(u.casting - 1, int(std::size(kSlotKey)) - 1);
+        an = std::string("cast_") + kSlotKey[std::max(0, sl)];
+        const ChampionDef* cdp = u.champ >= 0 && u.champ < int(champions().size()) ? &champions()[std::size_t(u.champ)] : nullptr;
+        const SkillDef* sd = cdp && sl >= 0 ? (sl == 0 ? &cdp->p : sl == 2 ? &cdp->w : sl == 3 ? &cdp->e : sl == 4 ? &cdp->r : sl == 5 ? &cdp->t : sl == 6 ? &cdp->y : nullptr) : nullptr;
+        if (sd && sd->casts > 1) an += std::to_string(u.cast_stage + 1);  // cast_w1 / cast_w2 / cast_w3
+        t = now_s - am.cast_from, hold = true;
+    } else if (now_s - am.attacked < 0.32) {
+        an = am.crit ? "crit" : am.attack_n % 2 ? "attack2" : "attack";  // alternating swings, crits their own
+        t = now_s - am.attacked, hold = true;
+    } else if (dashing) an = "dash";
+    else if (now_s - am.moved < 0.15) {
+        an = hasted ? "run" : "walk", k.walking = true;
+    } else if (anim == AnimSlot::Asleep) an = "asleep";  // [U-524]
+    else if (anim == AnimSlot::Charmed) an = "charmed";
+    else if (anim == AnimSlot::Silenced) an = "silenced";
+    else if (anim == AnimSlot::Burning) an = "burning";
+    else if (anim == AnimSlot::Swim) an = "swim";
+    if (form && u.alive) an = "form_" + an;  // transformed: form_walk, form_attack … (falls back to the normal one)
+    return k;
+}
+
+// [U-260][U-508][U-524][U-589][U-633][U-644] the look of what happens to a unit, as a tint of its model: frozen = iced, burning = glowing
+// red, wet / slowed = bluish, fear, charm, sleep, hex, polymorph, a golden statue; invisible / in a bush = see-through (alpha); dead =
+// grey; a short flash in the colour of a hit. tc = its team colour (minions take it)
+Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim, const AnimMem& am, Rgba tc, double now_s) const {
+    const net::NetUnit& u = du.u;
+    const UnitKind kind = UnitKind(u.kind);
+    const bool statue = has_status(u, StatusKind::Stasis);
+    // [U-260] the look of what happens to it: frozen = iced skin, burning = glowing red, wet / slowed = bluish
+    Rgba tint{255, 255, 255, 255};
+    if (kind == UnitKind::Minion) tint = mixc(tint, tc, 55);
+    if (has_status(u, StatusKind::Wet) || has_status(u, StatusKind::Slow)) tint = mixc(tint, {170, 200, 255, 255}, 35);
+    if (anim == AnimSlot::Burning || has_status(u, StatusKind::Burn))
+        tint = mixc(tint, {255, 110, 40, 255}, int(35 + 20 * std::sin(now_s * 14)));
+    if (anim == AnimSlot::Frozen) tint = statue ? mixc(tint, {255, 196, 60, 255}, 88) : mixc(tint, {150, 215, 255, 255}, 70);  // ([U-589] gold)
+    // [U-508] statuses that had no look at all: fear = dark purple, hex / polymorph = small + coloured, invisible = see-through (only allies get it)
+    if (has_status(u, StatusKind::Fear) || has_status(u, StatusKind::Terrify)) tint = mixc(tint, {120, 60, 170, 255}, 55);
+    if (has_status(u, StatusKind::Charm)) tint = mixc(tint, {255, 170, 210, 255}, 45);  // [U-524]
+    if (has_status(u, StatusKind::Sleep)) tint = mixc(tint, {130, 130, 200, 255}, 45);
+    if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
+    if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
+    if (has_status(u, StatusKind::Invisible)) tint.a = 110;
+    {  // [U-644] standing in a bush: drawn at about 75 % (like League of Legends), for everyone who sees it
+        const int bx = int(du.x) / kCellUnits, by = int(du.y) / kCellUnits;
+        if (u.alive && kind != UnitKind::Turret && kind != UnitKind::Inhibitor && kind != UnitKind::Nexus && Grid::in_bounds(bx, by) &&
+            net.grid.at(bx, by).bush() == Bush::Alive)
+            tint.a = std::min<std::uint8_t>(tint.a, 191);
+    }
+    if (!u.alive) tint = {150, 150, 150, 220};
+    if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
+        tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
+    return tint;
+}
+
 void GameView::draw_units(NetClient& net, double now_s) {
     float z = view_.zoom;  // ([U-552] the turning camera gives each unit its own)
     std::vector<const DrawUnit*> order;
@@ -882,63 +953,15 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(sr), view_.ry(sr), {0, 0, 0, std::uint8_t(std::clamp(120.f - lift * 0.7f, 30.f, 120.f))});
                 }
                 // [U-486] the animation KEY for what the unit does (client/anim.hpp); the sheet falls back / remaps it
-                std::string an = "idle";
-                double t = now_s;
-                bool hold = false;
-                const bool form = (u.anim_flags & 1) != 0, dashing = (u.anim_flags & 2) != 0, hasted = (u.anim_flags & 4) != 0;
-                if (!u.alive) an = "death", t = now_s - am.died, hold = true;
-                else if (u.emote != 255 && u.emote < std::size(kEmoteNames)) an = "emote_" + std::string(kEmoteNames[u.emote]);
-                else if (anim == AnimSlot::Frozen || anim == AnimSlot::Stunned || anim == AnimSlot::Bloodbent) {
-                    an = anim == AnimSlot::Frozen ? "frozen" : anim == AnimSlot::Stunned ? "stunned" : "bloodbent";
-                    t = 0;  // frozen still
-                } else if (anim == AnimSlot::FlyEnemy) an = "airborne";
-                else if (anim == AnimSlot::Recall) an = "recall", t = now_s - am.cast_from;
-                else if (u.casting) {
-                    constexpr const char* kSlotKey[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
-                    const int sl = std::min<int>(u.casting - 1, int(std::size(kSlotKey)) - 1);
-                    an = std::string("cast_") + kSlotKey[std::max(0, sl)];
-                    const ChampionDef* cdp = u.champ >= 0 && u.champ < int(champions().size()) ? &champions()[std::size_t(u.champ)] : nullptr;
-                    const SkillDef* sd = cdp && sl >= 0 ? (sl == 0 ? &cdp->p : sl == 2 ? &cdp->w : sl == 3 ? &cdp->e : sl == 4 ? &cdp->r : sl == 5 ? &cdp->t : sl == 6 ? &cdp->y : nullptr) : nullptr;
-                    if (sd && sd->casts > 1) an += std::to_string(u.cast_stage + 1);  // cast_w1 / cast_w2 / cast_w3
-                    t = now_s - am.cast_from, hold = true;
-                } else if (now_s - am.attacked < 0.32) {
-                    an = am.crit ? "crit" : am.attack_n % 2 ? "attack2" : "attack";  // alternating swings, crits their own
-                    t = now_s - am.attacked, hold = true;
-                } else if (dashing) an = "dash";
-                else if (now_s - am.moved < 0.15) {
-                    an = hasted ? "run" : "walk";
-                    if (const SpriteSheet::Anim* w = sheet->find(form ? "form_" + an : an))  // frames follow the real steps
-                        t = double(u.walk % 1024) / 1024.0 * w->n / std::max(1, w->fps);
-                } else if (anim == AnimSlot::Asleep) an = "asleep";  // [U-524]
-                else if (anim == AnimSlot::Charmed) an = "charmed";
-                else if (anim == AnimSlot::Silenced) an = "silenced";
-                else if (anim == AnimSlot::Burning) an = "burning";
-                else if (anim == AnimSlot::Swim) an = "swim";
-                if (form && u.alive) an = "form_" + an;  // transformed: form_walk, form_attack … (falls back to the normal one)
-                // [U-260] the look of what happens to it: frozen = iced skin, burning = glowing red, wet / slowed = bluish
-                Rgba tint{255, 255, 255, 255};
-                if (kind == UnitKind::Minion) tint = mixc(tint, tc, 55);
-                if (has_status(u, StatusKind::Wet) || has_status(u, StatusKind::Slow)) tint = mixc(tint, {170, 200, 255, 255}, 35);
-                if (anim == AnimSlot::Burning || has_status(u, StatusKind::Burn))
-                    tint = mixc(tint, {255, 110, 40, 255}, int(35 + 20 * std::sin(now_s * 14)));
-                if (anim == AnimSlot::Frozen) tint = statue ? mixc(tint, {255, 196, 60, 255}, 88) : mixc(tint, {150, 215, 255, 255}, 70);  // ([U-589] gold)
-                // [U-508] statuses that had no look at all: fear = dark purple, hex / polymorph = small + coloured, invisible = see-through (only allies get it)
+                AnimKey ak = anim_key(u, anim, am, now_s);
+                if (ak.walking)
+                    if (const SpriteSheet::Anim* w = sheet->find(ak.name))  // frames follow the real steps
+                        ak.t = double(u.walk % 1024) / 1024.0 * w->n / std::max(1, w->fps);
+                std::string& an = ak.name;
+                double& t = ak.t;
+                bool& hold = ak.hold;
                 const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
-                if (has_status(u, StatusKind::Fear) || has_status(u, StatusKind::Terrify)) tint = mixc(tint, {120, 60, 170, 255}, 55);
-                if (has_status(u, StatusKind::Charm)) tint = mixc(tint, {255, 170, 210, 255}, 45);  // [U-524]
-                if (has_status(u, StatusKind::Sleep)) tint = mixc(tint, {130, 130, 200, 255}, 45);
-                if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
-                if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
-                if (has_status(u, StatusKind::Invisible)) tint.a = 110;
-                {  // [U-644] standing in a bush: drawn at about 75 % (like League of Legends), for everyone who sees it
-                    const int bx = int(du.x) / kCellUnits, by = int(du.y) / kCellUnits;
-                    if (u.alive && kind != UnitKind::Turret && kind != UnitKind::Inhibitor && kind != UnitKind::Nexus && Grid::in_bounds(bx, by) &&
-                        net.grid.at(bx, by).bush() == Bush::Alive)
-                        tint.a = std::min<std::uint8_t>(tint.a, 191);
-                }
-                if (!u.alive) tint = {150, 150, 150, 220};
-                if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
-                    tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
+                Rgba tint = unit_tint(net, du, anim, am, tc, now_s);
                 if (cam3d_.on) tint = mulc(tint, cell_light(du.x, du.y));  // [U-637] under the same night / fog as the classic view
                 float gy = view_.sy_h(du.y, lift);
                 if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
@@ -1695,7 +1718,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     const Snapshot& cur = net.cur;
     const float z = view_.zoom;
     // map + fog: the visible world rectangle (from the 4 screen corners), clamped to the map
-    fill_rect(r_, 0, 0, view_.sw, view_.sh, {12, 30, 70, 255});
+    if (!w3d_) fill_rect(r_, 0, 0, view_.sw, view_.sh, {12, 30, 70, 255});  // ([U-667] the 3D world: its ground layer stays clear)
     const float wx0 = std::clamp(std::min(view_.wx(0), view_.wx(view_.sw)), 0.f, float(kMapUnits));
     const float wx1 = std::clamp(std::max(view_.wx(0), view_.wx(view_.sw)), 0.f, float(kMapUnits));
     const float wy0 = std::clamp(std::min(view_.wy(0), view_.wy(view_.sh)), 0.f, float(kMapUnits));
@@ -1710,7 +1733,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (view_.flip) SDL_RenderTextureRotated(r_, t, &s, &d, 180.0, nullptr, SDL_FLIP_NONE);  // [U-174]
         else SDL_RenderTexture(r_, t, &s, &d);
     };
-    draw_layer(map_tex_, float(ground_px_));
+    if (!w3d_) draw_layer(map_tex_, float(ground_px_));  // ([U-667] the 3D world draws its own ground)
     if (set_.fx_water && !ground_pass_ && post_.ready() && src.w > 0 && src.h > 0 && mask_tex_) {  // [U-502] animated water + lava
         if (mask_dirty_) SDL_UpdateTexture(mask_tex_, nullptr, mask_px_.data(), kGridSize * 4), mask_dirty_ = false;
         post_.draw_water(mask_tex_, src, d, view_.flip, float(std::fmod(now_s, 3'600.0)), float(kGridSize));
@@ -1892,7 +1915,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         }
         if (f.feeds) text(r_, view_.sx(float(f.x)) - 12, view_.sy(float(f.y)) - 4, std::format("x{}", f.feeds + 1), {255, 255, 255}, 2);
         if (k == FxKind::Lantern) fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 140), 10 * z + 3, {255, 220, 120, 255});
-        if (view_.hz > 0 && !pictured && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {  // ([U-639] an own picture is the projectile itself)
+        if (view_.hz > 0 && !w3d_ && !pictured && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {  // ([U-667] the 3D world: draw_flying)  // ([U-639] an own picture is the projectile itself)
             float h = k == FxKind::TowerShot ? 240.f : 40.f;
             if (k == FxKind::Boulder) {  // [U-399] the boulder is pulled out of the ground (0.4 s), with broken earth around
                 auto [it, fresh] = fx_born_.try_emplace(f.id, now_s);
@@ -1944,11 +1967,18 @@ void GameView::draw_world(NetClient& net, double now_s) {
     if (dir_.effects && !ground_pass_) draw_hits(net, now_s);
     // fog + night on top [U-75][U-108][U-115][U-117]
     update_fog_fade(now_s);  // [U-290]
-    if (dir_.fog) draw_layer(fog_tex_, 1.f);
+    if (dir_.fog && !w3d_) draw_layer(fog_tex_, 1.f);  // ([U-667] the 3D world: the renderer's light map)
     draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees)
-    if (!cam3d_.on) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s), draw_comet_tint();  // [U-565][U-558]
+    if (!cam3d_.on && !w3d_) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s), draw_comet_tint();  // [U-565][U-558]
     for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
     sky_bolts_.clear();
+    // [U-667] the 3D world's classic view draws these over its picture (draw_world3d); the turning cameras lay them here, as before
+    if (!w3d_ || cam3d_.on) draw_world_over(net, now_s);
+    if (!w3d_) draw_wheels();
+}
+
+void GameView::draw_world_over(NetClient& net, double now_s) {
+    const Snapshot& cur = net.cur;
     draw_rewards(net, now_s);
     draw_mix_labels(net, now_s);  // [U-640]
     for (const auto& f : cur.falcons)  // my team's falcons [U-235]
@@ -1966,6 +1996,9 @@ void GameView::draw_world(NetClient& net, double now_s) {
             line(r_, view_.sx(tx + (dx * 5 + dy * 4)), view_.sy(ty + (dy * 5 - dx * 4)), view_.sx(tx), view_.sy(ty), cc);
         }
     }
+}
+
+void GameView::draw_wheels() {
     if (ping_wheel_ && ui_) {  // [U-246][U-414] the wheel while dragging: icons (icons/pings/<kind>.png), the chosen one lit
         const float cx = ping_x_, cy = ping_y_;
         fill_circle(r_, cx, cy, 110, {0, 0, 0, 110}, 40);

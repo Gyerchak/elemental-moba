@@ -8,6 +8,7 @@ layout(location = 0) out vec4 o_color;
 layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' textures (sRGB)
 layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent)
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
+layout(set = 2, binding = 3) uniform sampler2D u_overlay;      // [U-667] the ground layer (skill shapes, rings, the aim …), premultiplied
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -31,7 +32,8 @@ void main() {
         float w = (o.x == 1 ? q.x : 1.0 - q.x) * (o.y == 1 ? q.y : 1.0 - q.y);
         w = w * w + 1e-4;  // (a little sharper than straight mixing)
         int flags = int(cl.g * 255.0 + 0.5);
-        col += w * texture(u_ground, vec3(uv, cl.r * 255.0)).rgb;
+        // [U-667] the 2D ground's scale (map.w = 32 cells), with a finer copy of the same texture for the close cameras
+        col += w * mix(texture(u_ground, vec3(uv, cl.r * 255.0)).rgb, texture(u_ground, vec3(uv * 8.0, cl.r * 255.0)).rgb, 0.3);
         water += w * float(flags & 1), lava += w * float((flags >> 1) & 1), shade_k += w * float((flags >> 2) & 1), dent += w * float((flags >> 3) & 1);
         wsum += w;
     }
@@ -52,5 +54,12 @@ void main() {
         float hot = smoothstep(0.42, 0.68, g);
         lit = mix(lit, to_linear(mix(vec3(0.55, 0.07, 0.01), vec3(1.0, 0.82, 0.25), hot)) * 1.4, lava);
     }
-    o_color = vec4(to_srgb(place_light(f, lit, v_world, u_light)), 1.0);
+    vec3 srgb = to_srgb(place_light(f, lit, v_world, u_light));
+    // [U-667] what the 2D code lays on the ground (drawn over a clear picture: premultiplied), over the lit ground, as bright as drawn
+    vec2 ouv = v_world.xz * f.overlay.xy + f.overlay.zw;
+    if (ouv.x >= 0.0 && ouv.y >= 0.0 && ouv.x <= 1.0 && ouv.y <= 1.0) {
+        vec4 ov = texture(u_overlay, ouv);
+        srgb = ov.rgb + srgb * (1.0 - ov.a);
+    }
+    o_color = vec4(srgb, 1.0);
 }

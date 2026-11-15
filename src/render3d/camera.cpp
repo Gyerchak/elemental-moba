@@ -22,8 +22,8 @@ Camera make_camera(CamMode mode, const CamInput& in, float w, float h) {
     const Vec3 up{0, 1, 0};
     switch (mode) {
         case CamMode::Classic: {  // far away and orthographic: what the classic view draws, now as real geometry
-            const float back = 8000.f, s = in.flip ? -1.f : 1.f;
-            const Vec3 eye = in.focus + Vec3{0, std::sin(kClassicPitch) * back, s * std::cos(kClassicPitch) * back};
+            const float back = 8000.f, s = in.flip ? -1.f : 1.f, p = in.tilt > 0 ? std::min(in.tilt, 1.5707f) : kClassicPitch;
+            const Vec3 eye = in.focus + Vec3{0, std::sin(p) * back, s * std::cos(p) * back};
             return finish(look_at(eye, in.focus, up), ortho_rz(w / in.zoom, h / in.zoom, 10.f, back * 2.f), eye, true, w, h);
         }
         case CamMode::Turning: {  // camera3d.cpp mode 1: 1500 units away / zoom, 0.92 rad above the ground

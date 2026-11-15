@@ -5734,3 +5734,4 @@ Lava hurts you and your allies too ({}% of its damage)=Lawa rani też ciebie i t
 Attacks from deep water=Atakuje z głębokiej wody
 Waterbending only=Tylko magia wody
 Yes=Tak
+3D world=Świat 3D
