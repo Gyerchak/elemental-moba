@@ -157,7 +157,7 @@ void main() {
         c = vec4(d.fill.rgb, d.fill.a * alpha);
     } else if (pat == 10) {  // a skill's own picture laid on the hitbox, along its direction (frame q.z of q.w side by side)
         vec2 dir = d.q.xy, side = vec2(-dir.y, dir.x);
-        float u = (dot(p, dir) - d.r.z) / max(d.r.x, 1.0) * 0.5 + 0.5, v = dot(p, side) / max(d.r.y, 1.0) * 0.5 + 0.5;
+        float u = (dot(p, dir) - d.r.z) / max(d.r.x, 1.0) * 0.5 + 0.5, v = (dot(p, side) - d.r.w) / max(d.r.y, 1.0) * 0.5 + 0.5;
         vec4 tex = texture(u_pic, vec2((clamp(u, 0.0, 1.0) + d.q.z) / max(d.q.w, 1.0), v));
         c = vec4(tex.rgb * d.fill.rgb, tex.a * d.fill.a * inside * step(0.0, u) * step(u, 1.0) * step(0.0, v) * step(v, 1.0));
     } else if (pat == 11) {  // a storm's shadow: dark, soft at its edge

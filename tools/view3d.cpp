@@ -455,7 +455,7 @@ int main(int argc, char** argv) {
     bool running = true, look = false;
     const auto t0 = std::chrono::steady_clock::now();
     auto last = t0, report = t0;
-    double sum_ms = 0, max_ms = 0, cpu_sum = 0, bench_ms = 0;
+    double sum_ms = 0, max_ms = 0, cpu_sum = 0, bench_ms = 0, bench_cpu = 0;
     int n = 0, frame = 0, bench_n = 0;
     while (running) {
         SDL_Event e;
@@ -512,7 +512,7 @@ int main(int argc, char** argv) {
             }
         if (!units.empty()) ci.focus = ground(units[0].x, units[0].z);
         else ci.focus = ground(float(at_x * kCellUnits), float(at_y * kCellUnits));
-        if (fx_on && mode < 2) ci.focus = fx_centre;  // [U-667] the classic and turning cameras look at the effects
+        if (fx_on && (mode < 2 || units.empty())) ci.focus = fx_centre;  // [U-667] the classic and turning cameras look at the effects
         if (mode >= 2 && !units.empty() && units[0].radius > 0) ci.yaw = std::atan2(std::cos(units[0].yaw), std::sin(units[0].yaw));
         int out_w = W, out_h = H;
         SDL_GetCurrentRenderOutputSize(ren, &out_w, &out_h);
@@ -586,6 +586,15 @@ int main(int argc, char** argv) {
                 const Vec3 shield_at = ground(units.empty() ? sheet_x : units[0].x, units.empty() ? sheet_y : units[0].z) + Vec3{0, champ.hi.y * k_champ * 0.5f, 0};
                 fx.shield(shield_at, champ.hi.y * k_champ * 0.6f, fx_hex(0x9fe0ff));
                 fx.chain(ground(sheet_x - 600, sheet_y + 560) + Vec3{0, 60, 0}, ground(sheet_x - 150, sheet_y + 470) + Vec3{0, 60, 0}, fx_hex(0x78beff), true);  // [U-456]
+                if (own_pic >= 0) {  // [U-639] a ribbon with an own picture scrolling along it
+                    std::array<FxPoint, 12> arc{};
+                    for (int i = 0; i < 12; ++i) {
+                        const float a = float(i) / 11 * 2.4f + 2.0f;
+                        arc[std::size_t(i)] = {ground(sheet_x - 1250 + std::cos(a) * 160, sheet_y - 60 + std::sin(a) * 160) + Vec3{0, 50, 0}, 34, {255, 255, 255, 255}};
+                    }
+                    fx.group(arc[6].p);
+                    fx.ribbon(arc, FxBlend::Alpha, FxPattern::Picture, 0, float(now) * 0.6f, 0, own_pic);
+                }
             }
             if (fx_fight > 0)  // a big fight: N effects of every kind and element round the crowd, each born again when its time is up
                 for (int i = 0; i < fx_fight; ++i) {
@@ -611,10 +620,17 @@ int main(int argc, char** argv) {
                     fx_list.push_back(f);
                 }
             if (!replay.empty()) {  // the recorded frame of this moment, the camera on the thickest crowd of effects
-                const std::int64_t want = replay.front().ms + std::int64_t((replay_from + now) * 1000.0);
-                auto it = std::ranges::upper_bound(replay, want, {}, &FxFrame::ms);
+                const double want = double(replay.front().ms) + (replay_from + now) * 1000.0;
+                auto it = std::ranges::upper_bound(replay, std::int64_t(want), {}, &FxFrame::ms);
                 const FxFrame& fr = *std::prev(it == replay.begin() ? std::next(it) : it);
-                fx_list.insert(fx_list.end(), fr.fx.begin(), fr.fx.end());
+                const FxFrame* nx = it != replay.end() ? &*it : nullptr;  // (the moves between two records: smooth at any frame rate, as the client's snapshots)
+                const float q = nx ? std::clamp(float((want - double(fr.ms)) / double(std::max<std::int64_t>(1, nx->ms - fr.ms))), 0.f, 1.f) : 0.f;
+                for (net::NetFx f : fr.fx) {
+                    if (nx)
+                        if (const auto o = std::ranges::find(nx->fx, f.id, &net::NetFx::id); o != nx->fx.end())
+                            f.x = std::int32_t(float(f.x) + float(o->x - f.x) * q), f.y = std::int32_t(float(f.y) + float(o->y - f.y) * q);
+                    fx_list.push_back(f);
+                }
                 int best = -1, best_n = 0;
                 for (std::size_t i = 0; i < fr.fx.size(); ++i) {
                     int nb = 0;
@@ -623,7 +639,7 @@ int main(int argc, char** argv) {
                 }
                 if (best >= 0) {
                     const Vec3 want_c = ground(float(fr.fx[std::size_t(best)].x), float(fr.fx[std::size_t(best)].y));
-                    fx_centre = length(want_c - fx_centre) > 3000.f ? want_c : lerp(fx_centre, want_c, std::min(1.f, dt * 2.f));
+                    fx_centre = frame == 0 || length(want_c - fx_centre) > 1500.f ? want_c : lerp(fx_centre, want_c, std::min(1.f, dt * 3.f));
                 }
             }
             FxOwn own;
@@ -670,7 +686,7 @@ int main(int argc, char** argv) {
         const auto done = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(done - now_tp).count();
         ++frame, ++n, sum_ms += ms, max_ms = std::max(max_ms, ms), cpu_sum += cpu_ms;
-        if (frame > 30) bench_ms += ms, ++bench_n;  // (the first frames compile pipelines and fill caches)
+        if (frame > 30) bench_ms += ms, bench_cpu += cpu_ms, ++bench_n;  // (the first frames compile pipelines and fill caches)
         if (std::chrono::duration<double>(done - report).count() >= 1.0) {
             std::println("{:6.0f} FPS  frame {:.2f} ms (max {:.2f})  cpu {:.2f} ms  | {}", 1000.0 * n / sum_ms, sum_ms / n, max_ms, cpu_sum / n, hud);
             report = done, n = 0, sum_ms = max_ms = cpu_sum = 0;
@@ -679,8 +695,13 @@ int main(int argc, char** argv) {
     }
     if (bench_n > 0) {
         const Renderer::Stats& st = r3.stats();
-        std::println("RESULT mode {} units {} trees {} MSAA {}x {}x{}: mean frame {:.3f} ms = {:.0f} FPS over {} frames; last frame: {} draws, {} instances, {} culled, {} chunks, {:.2f} M triangles",
-                     mode, n_units, n_trees, r3.samples(), W, H, bench_ms / bench_n, 1000.0 * bench_n / bench_ms, bench_n, st.draws, st.instances, st.culled, st.chunks, double(st.triangles) / 1e6);
+        const Effects::Stats& fs = r3.effects().stats();
+        std::println("RESULT mode {} units {} trees {} MSAA {}x {}x{}: mean frame {:.3f} ms = {:.0f} FPS over {} frames (cpu {:.3f} ms); last frame: {} draws, {} instances, {} culled, {} chunks, {:.2f} M triangles{}",
+                     mode, n_units, n_trees, r3.samples(), W, H, bench_ms / bench_n, 1000.0 * bench_n / bench_ms, bench_n, bench_cpu / bench_n, st.draws, st.instances, st.culled, st.chunks,
+                     double(st.triangles) / 1e6,
+                     fx_on ? std::format("; effects {}: {} groups, {} sprites, {} + {} vertices, {} decals, {} particles, {} draws", fx_list.size(), fs.groups, fs.sprites, fs.vertices,
+                                         fs.solid_vertices, fs.decals, fs.particles, fs.draws)
+                           : std::string());
     }
     return 0;
 }

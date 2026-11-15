@@ -118,18 +118,60 @@ placement 3 × 4, tint, team colour, first joint). Culled per instance by a sphe
   fitted to the visible ground; a depth-only pass with the same instance streams (still + skinned);
   PCF 3 × 3 in `mesh.frag` / `terrain.frag`. Off on Low.
 
-## 7. Skill effects in 3D (phase C)
-Effects become geometry in the same pass, after the opaque models, with the depth test on and depth
-writes off, sorted back to front, additive or alpha blended:
-- **Ribbons** (trails, beams, whips, chains): a strip of quads along a path, facing the camera.
-- **Billboards / particles** (sparks, smoke, embers): instanced quads facing the camera, soft against
-  the ground (read the depth).
-- **Meshes** (boulders, ice walls, shields, domes, water arms): small `.glb` models, also skinned or
-  animated where they move.
-- **Ground decals** (skill shapes, range circles, marked ground U-603): drawn on the terrain by
-  projecting onto it (a box decal pass), never cut by the camera.
-- Effects start at the **hand / weapon joint** (U-632): the game asks the unit's posed joint for its
-  world position (`evaluate` already has every joint's matrix).
+## 7. Skill effects in 3D (phase C) — `effects.*`, `effects_looks.cpp`, `shaders/fx_*`
+Effects are geometry in the renderer's own pass (`Renderer::effects()`, one `Effects` per renderer):
+- **The opaque pass also writes each pixel's depth value** into a second colour target (R32F, multisampled like the picture and
+  resolved): the effects read it (soft particles, decals). Depth MSAA cannot be resolved in SDL_gpu, so this is the way.
+- **Solid effect meshes** (rock prisms, ice spikes and shards, boulders) are drawn *with* the opaque world (they hide and are
+  hidden), cel faces (lit / mid / dark by the sun) with an **ink edge** (face-edge distance in uv), `fx_solid.frag`.
+- **Then one blended pass** over the same picture and depth (depth tested, not written): first the **ground decals** in the order
+  given, then the effects **back to front by group** — a group is one effect (or one flame, one particle); inside a group its layers
+  keep the order they were given (the drawn look is painted like the 2D one: rim → orange → yellow → core). Glowing particles last.
+  Alpha or additive per primitive.
+- **Billboards / particles** (`FxSprite`, instanced, 64 B): facing the eye, long along a world axis (flames, sparks, rain) or flat on
+  the ground; the shape is drawn by the fragment shader (glow, disc, ring, flame teardrop, star with an edge, cel puff with its
+  shadow crescent, spark, fleck) — crisp at any size, **soft** where they meet the ground / a model (quality ≥ 1).
+- **Ribbons / trails / beams** (`ribbon`, `band`, `bolt_line`): strips through points, width and colour per point, facing the eye
+  (or lying in a given plane); patterns: flat, water streaks running along the flow, a soft glow across, dashes, a picture.
+  Lightning = a jagged line in three layers (flat cyan bands in the drawn look, additive glows in the soft one), forks.
+- **Ground decals** (`FxDecal`): a box over the ground (back faces: never cut by the camera, even inside it); the fragment finds
+  the ground point under the pixel from the depth value and paints the **exact hitbox** (a union of the server's circles, a polygon,
+  a ring) — only on ground that faces up. Looks: plain fill + edge (telegraphs, levels 0–3, hitbox outlines, sweet spots), glow,
+  scorch, frost, glowing cracks, marked ground (U-603), twisting ground (U-561), lava pool, water pool, shock rings, a skill's **own
+  picture** laid on its hitbox along its direction (U-639), a storm's shadow.
+- **Hands** (U-632): `find_hand(model, "armR")` once per model (the arm's farthest skinned point), `hand_point(...)` every frame
+  from the posed joints; `Effects::set_hands` — a projectile's first point is the nearest hand of its team, it glides to its own
+  path over 250 units (as the 2D `from_hand`).
+- **Real time** everywhere (`Renderer::begin`'s time): every wobble, flicker and spin moves every frame (U-665).
+- **Quality** (`set_quality`, from `Renderer::set_quality`): particles 300 / 1 200 / 3 000 / 7 000, flames / rocks / spikes 50–100 %,
+  soft particles from 1.
+
+### The description table (`Effects::add(NetFx, FxView, FxOwn, NetFxPoly*)`)
+The reference is the 2D code it replaces (`drawn_fx.cpp`, `realistic_fx.cpp`, `world_draw.cpp` draw_world / draw_fx_look,
+`skill_objects.cpp`, `particles.cpp`):
+
+| FxView | what is drawn |
+|---|---|
+| `dev` | flat fill of the real hitbox + a white outline (developer view) |
+| level 0 | the hitbox: fill (`vfill` or by kind) + a lighter 1.5 px edge; projectiles as balls out of the hand; boulders |
+| level 1 / 2 / 3 | + a hotter core (55 % circles, the heat's core colour), + a glow on the ground, + a stronger core |
+| level 4 `drawn` | the drawn look (U-558, fx-spec.md): water ribbons in three blues with white streaks, rings, splashes, pools; ice spikes and shards with frost puffs; steam puffs with hooks; layered flames and lobed fireballs (blue fire, combustion, comet ×1.25); inked rock prisms with dust, pebbles and shock rings, lava cracks → lava pool, metal stripes, rolling boulders; air strokes / tornado / Gale Wall; cyan lightning with forks, charging arcs, strike flicker |
+| level 4 soft | the soft look (U-556): light, foam, ripples, smoke, crystals, dust |
+| every level | particles (trail + bursts), the glow under it, trails (`vtrail`), start / end flashes and marks (`vflash`, `vmark_ms`), `vglow` edge, telegraphs (edge + sweet spot), own pictures (U-639), feeds label |
+| map / objects | natural sky bolts (warm white, U-562), eruption rocks (U-638), barriers, orbs, dropped things (U-614) |
+
+### What the game calls (phase D)
+Per frame between `Renderer::begin` and `end`:
+1. `fx.set_hands(...)` — every champion's `hand_point` (+ team).
+2. for each `net.cur.fx` (the look size U-538 applied first): `fx.add(f, view, own, poly)`; `view` from Options (`fx_skills`,
+   `drawn_fx()`, `dev_mode`, `show_hitboxes_real`, `fx_glow`, particles, `comet_q_`); `own.picture` = `Renderer::fx_picture(surface)`
+   of the skill's own sheet (once per sheet), frames / fps / mode from `SkillDef::vis`; `poly` for `Geo::Custom`.
+3. `fx.marked(...)` for `CloudKind::Marked` clouds, `fx.storm(...)` per storm place, `fx.hit(...)` per new hit (the unit's middle,
+   its size, the element colour, the hit's age), `fx.chain(...)` per tether, `fx.shield(...)` per shielded unit, `fx.comet(q)`.
+4. Mix labels: `fx.label(at, text, colour, alpha, scale)`; after `end()`, `fx.screen_labels()` gives their pixels for the HUD.
+5. The comet's red wash stays a 2D rectangle over the picture (`draw_comet_tint`).
+
+`em_view3d --fx` shows all of it; `--fx-record F --minutes M` + `--fx-replay F` play a bot match's real effects (`net_fx()`).
 
 ## 8. Picking
 A click / the cross makes `Camera::ray`; units are **capsules** (foot → head at their size), buildings
@@ -181,6 +223,7 @@ champion **LODs** (phase B) bring it back (13 k → ~4 k triangles at distance).
 | `src/render3d/terrain.*` | the terrain mesh and the per-cell look |
 | `src/render3d/camera.*` | the five cameras, rays, capsule picking |
 | `src/render3d/renderer.*` | device interop, pipeline cache, uploads, the pass, sky light |
+| `src/render3d/effects.*`, `effects_looks.cpp` | phase C: the effect primitives and their pass; the description table (NetFx → primitives) |
 | `src/render3d/shaders/*` | GLSL + generated SPIR-V |
 | `tools/view3d.cpp` | `em_view3d` (`--check`, `--lineup`) |
 | `tools/art/glb_export.py` | Blender: the one exporter (atlas bake, rig from joint empties, export) |

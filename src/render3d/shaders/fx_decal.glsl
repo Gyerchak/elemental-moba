@@ -7,7 +7,7 @@ struct Decal {
     vec4 edge;    // rgba
     vec4 p;       // x = pattern, y = edge width (pixels), z = age (s), w = seed
     vec4 q;       // the pattern's numbers
-    vec4 r;       // picture: half length along its direction, half width, offset along it; w = ink of a pattern
+    vec4 r;       // picture: half length along its direction, half width, its middle along it and across it
     vec4 pad;
     vec4 pts[12]; // circles (x, z, r, 0) from the centre; polygon corners as pairs (x0, z0, x1, z1)
 };

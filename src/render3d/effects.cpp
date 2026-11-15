@@ -144,7 +144,7 @@ void Effects::strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, F
             GpuVertex v{};
             const Vec3 p = k ? c - s : c + s;
             v.pos[0] = p.x, v.pos[1] = p.y, v.pos[2] = p.z;
-            if (pat == FxPattern::Picture) v.uv[0] = total > 0 ? (u - u0) / total : 0, v.uv[1] = k ? 1.f : 0.f;
+            if (pat == FxPattern::Picture) v.uv[0] = (total > 0 ? (u - u0) / total : 0) + u0, v.uv[1] = k ? 1.f : 0.f;  // (u0: how far it has scrolled, pictures)
             else v.uv[0] = u, v.uv[1] = k ? -1.f : 1.f;
             put_col(v.col, pts[i].col);
             std::memcpy(v.info, info, 4);
@@ -349,22 +349,22 @@ void Effects::decal(const FxDecal& d) {
     }
     const float m = 6;  // (room for the edge line)
     const float cx = d.x + (lx + hx) / 2, cz = d.z + (lz + hz) / 2, hx2 = (hx - lx) / 2 + m, hz2 = (hz - lz) / 2 + m;
-    // the ground's height range under it, with room above for a slope between the samples
+    // the ground's height range under it (samples about every three cells), with room for a slope between the samples
     float ylo = 1e30f, yhi = -1e30f;
-    const int steps = std::clamp(int(std::max(hx2, hz2) / 48.f), 2, 10);
+    const int steps = std::clamp(int(std::max(hx2, hz2) / 96.f), 1, 6);
     for (int j = 0; j <= steps; ++j)
         for (int i = 0; i <= steps; ++i) {
             const float y = ground(cx - hx2 + 2 * hx2 * float(i) / float(steps), cz - hz2 + 2 * hz2 * float(j) / float(steps));
             ylo = std::min(ylo, y), yhi = std::max(yhi, y);
         }
     put4(g.box, cx, cz, hx2, hz2);
-    put4(g.span, ylo - 30, yhi + 26, float(int(d.shape)), float(d.n));
+    put4(g.span, ylo - 40, yhi + 40, float(int(d.shape)), float(d.n));
     put_colf(g.fill, d.fill), put_colf(g.edge, d.edge);
     put4(g.p, float(int(d.look)), d.edge_px, d.age, d.seed);
     put4(g.q, d.q[0], d.q[1], d.q[2], d.q[3]);
-    put4(g.r, d.pic_half_len, d.pic_half_wide, d.pic_off, 0);
     // the shape's numbers from the box's middle
     const float ox = d.x - cx, oz = d.z - cz;
+    put4(g.r, d.pic_half_len, d.pic_half_wide, d.pic_off + ox * d.q[0] + oz * d.q[1], d.pic_side_off - ox * d.q[1] + oz * d.q[0]);
     for (std::size_t i = 0; i < 12; ++i) {
         const auto& p = d.pts[i];
         if (d.shape == FxDecalShape::Polygon) put4(g.pts[i], p[0] + ox, p[1] + oz, p[2] + ox, p[3] + oz);
@@ -584,8 +584,10 @@ void Effects::prepare(const Light& light) {
         if (m.flash) {  // an impact flash: the shape brightening out
             d.fill = fx_fade(fx_mix(m.col, {255, 255, 255, 255}, 0.35f), (1 - q) * 110.f / 255.f);
             d.edge = fx_fade(fx_mix(m.col, {255, 255, 255, 255}, 0.45f), (1 - q) * 230.f / 255.f), d.edge_px = 2;
-        } else {  // a mark: darker, fading
-            d.fill = fx_fade(fx_mix(m.col, {0, 0, 0, 255}, 0.55f), (1 - q) * 120.f / 255.f), d.edge = {};
+        } else if (d.look == FxDecalLook::Frost) {  // a frost mark: pale, white cracks
+            d.fill = fx_fade(fx_hex(0xC4E8FB), (1 - q) * 140.f / 255.f), d.edge = {};
+        } else {  // a mark: darker (a scorch: broken by soot), fading
+            d.fill = fx_fade(fx_mix(m.col, {0, 0, 0, 255}, d.look == FxDecalLook::Scorch ? 0.8f : 0.55f), (1 - q) * (d.look == FxDecalLook::Scorch ? 200.f : 120.f) / 255.f), d.edge = {};
         }
         decal(d);
     }

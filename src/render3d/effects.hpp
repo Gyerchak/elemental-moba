@@ -93,13 +93,15 @@ struct FxDecal {
     float age = 0;                          // seconds (animated looks)
     float seed = 0;
     std::array<float, 4> q{};               // the look's numbers (effects.cpp FxDecalLook notes)
-    int picture = -1;                       // Picture: Effects::picture id
-    float pic_half_len = 0, pic_half_wide = 0, pic_off = 0;
+    int picture = -1;                       // Picture: Effects::picture id, laid over the shape's box along q[0], q[1] (fx_fit_picture)
+    float pic_half_len = 0, pic_half_wide = 0, pic_off = 0, pic_side_off = 0;
 };
 // the exact hitbox as a decal: a union of circles (the server's Shape), a polygon (Poly), a ring, a disc
 [[nodiscard]] FxDecal fx_decal(const Shape& s);
 [[nodiscard]] FxDecal fx_decal(const Poly& p);
 [[nodiscard]] FxDecal fx_ring_decal(float x, float z, float r, float hole);
+// [U-639] a picture laid over the decal's shape along (dx, dz): the shape's own box in that direction (as the 2D fill_shape_picture)
+void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int frames);
 [[nodiscard]] FxDecal fx_disc_decal(float x, float z, float r);
 
 // ---- U-632: where a projectile starts — the caster's hand
@@ -150,7 +152,8 @@ public:
     // ---- primitives (between Renderer::begin and end)
     void group(Vec3 anchor);     // what follows is one effect, sorted as one by this point's distance (its own layers keep their order)
     void sprite(const FxSprite& s);
-    // a strip through the points facing the eye (shift: the band's middle moved across it, × its half width; u0: where its pattern starts)
+    // a strip through the points facing the eye (shift: the band's middle moved across it, × its half width; u0: where its pattern
+    // starts, in units — a Picture: how many pictures it has scrolled, the picture laid once along the whole strip)
     void ribbon(std::span<const FxPoint> pts, FxBlend blend, FxPattern pat = FxPattern::Flat, float shift = 0, float u0 = 0, float soft = 0, int picture = -1);
     // a strip lying on its path's own plane (no turning to the eye): a standing wall (side = up) or a band on the ground (side = across)
     void band(std::span<const FxPoint> pts, Vec3 side, FxBlend blend, FxPattern pat = FxPattern::Flat, float soft = 0);
@@ -182,6 +185,9 @@ public:
     void twist(const net::NetFx& f);                             // [U-561] twisting ground (add() calls it for its fields)
     void chain(Vec3 a, Vec3 b, FxColor col, bool links);         // [U-456][U-524] a tether / a grapple
     void shield(Vec3 at, float r, FxColor col);                  // a unit's shield
+    // [U-639] a swing being cast (a cone / line from the caster): where it will land, brighter as the hit comes (q 0 … 1), its sweet
+    // spot, its own picture (its last frame) when it has one
+    void windup(const Shape& s, const Shape* sweet, FxColor col, float q, int picture, float dx, float dz, int frames);
 
     // ---- after Renderer::end
     [[nodiscard]] const std::vector<FxLabel>& screen_labels() const { return labels_out_; }

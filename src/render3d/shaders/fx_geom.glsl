@@ -28,7 +28,7 @@ vec4 fx_geom(FxFrame f, vec2 uv, vec4 col, vec3 nrm, uvec4 info, vec3 world, sam
         float rim = pow(1.0 - abs(dot(normalize(nrm), to_eye)), 3.0);
         col.rgb = mix(col.rgb, vec3(1.0), rim * 0.6 * float(info.z));
     } else if (pat == 6u) {
-        col *= texture(pic, uv);
+        col *= texture(pic, vec2(fract(uv.x), uv.y));  // (scrolling along the strip)
     } else if (pat == 7u) {
         col.a *= step(fract(uv.x / 30.0 - t * 1.6), 0.66);
     }

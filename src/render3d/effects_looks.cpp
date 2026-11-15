@@ -112,6 +112,25 @@ FxDecal fx_decal(const Poly& p) {
     }
     return d.n >= 3 ? bounds_done(d, (lx + hx) / 2, (lz + hz) / 2) : FxDecal{};
 }
+void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int frames) {
+    const float l = std::max(1e-3f, std::hypot(dx, dz));
+    dx /= l, dz /= l;
+    float f0 = 1e9f, f1 = -1e9f, s0 = 1e9f, s1 = -1e9f;
+    const auto add = [&](float x, float z, float r) {
+        const float fw = x * dx + z * dz, sd = -x * dz + z * dx;
+        f0 = std::min(f0, fw - r), f1 = std::max(f1, fw + r), s0 = std::min(s0, sd - r), s1 = std::max(s1, sd + r);
+    };
+    if (d.shape == FxDecalShape::Polygon)
+        for (int i = 0; i < d.n; ++i) add(d.pts[std::size_t(i / 2)][std::size_t(i % 2 * 2)], d.pts[std::size_t(i / 2)][std::size_t(i % 2 * 2 + 1)], 0);
+    else if (d.shape == FxDecalShape::Ring) add(d.pts[0][0], d.pts[0][1], d.pts[0][2]);
+    else
+        for (int i = 0; i < d.n; ++i) add(d.pts[std::size_t(i)][0], d.pts[std::size_t(i)][1], d.pts[std::size_t(i)][2]);
+    d.look = FxDecalLook::Picture, d.picture = picture;
+    d.pic_half_len = (f1 - f0) / 2, d.pic_half_wide = (s1 - s0) / 2, d.pic_off = (f0 + f1) / 2, d.pic_side_off = (s0 + s1) / 2;
+    frames = std::max(1, frames);
+    d.q = {dx, dz, float(((frame % frames) + frames) % frames), float(frames)};
+}
+
 void Effects::set_hands(std::span<const FxHand> hands) { hands_.assign(hands.begin(), hands.end()); }
 
 // ---------------------------------------------------------------- one effect
@@ -181,18 +200,22 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
     const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
     const bool pictured = own.picture >= 0 && !v.dev;
     const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), dx = float(f.dx) / dl, dz = float(f.dy) / dl;
-    if (pictured) {  // [U-510][U-639] the skill's own picture: always the size of the hitbox, along its direction
+    if (pictured) {  // [U-510][U-639] the skill's own picture: always the size of the hitbox, along its direction, laid over its exact shape
         const float life = float(f.life) / 255.f;
         const int frame = own.mode == 1 ? std::min(int(life * float(own.frames)), own.frames - 1) : int(now_ * double(own.fps));
         const float grow = own.mode == 2 ? life : 1.f;
         FxDecal d = shape_decal();
-        for (int i = 0; grow < 1.f && !polygon && i < d.n; ++i)  // a growing one grows from its start point
-            for (int c = 0; c < 3; ++c) d.pts[std::size_t(i)][std::size_t(c)] *= grow;
-        const bool line = from_caster(k, Geo(f.geo));
-        d.look = FxDecalLook::Picture, d.picture = own.picture, d.fill = kWhite;
-        d.pic_half_len = (line ? float(f.length) / 2 : float(f.radius)) * grow, d.pic_half_wide = (f.width > 0 ? float(f.width) / 2 : float(f.radius)) * grow;
-        d.pic_off = (x - d.x) * dx + (z - d.z) * dz + (line ? float(f.length) / 2 : 0.f);
-        d.q = {dx, dz, float(frame % std::max(1, own.frames)), float(std::max(1, own.frames))};
+        if (grow < 1.f) {  // a growing one grows from its start point
+            const float sx = x - d.x, sz = z - d.z;
+            if (polygon)
+                for (int i = 0; i < (d.n + 1) / 2; ++i)
+                    for (int c = 0; c < 4; ++c) d.pts[std::size_t(i)][std::size_t(c)] = (c % 2 ? sz : sx) + (d.pts[std::size_t(i)][std::size_t(c)] - (c % 2 ? sz : sx)) * grow;
+            else
+                for (int i = 0; i < d.n; ++i)
+                    d.pts[std::size_t(i)] = {sx + (d.pts[std::size_t(i)][0] - sx) * grow, sz + (d.pts[std::size_t(i)][1] - sz) * grow, std::max(1.f, d.pts[std::size_t(i)][2] * grow), 0};
+        }
+        fx_fit_picture(d, own.picture, dx, dz, frame, own.frames);
+        d.fill = kWhite;
         decal(d);
         tr.picture = own.picture;
     }
@@ -231,7 +254,7 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
         }
     if (f.feeds) label({x, ground(x, z) + 20, z}, std::format("x{}", f.feeds + 1), kWhite);
     if (k == FxKind::Lantern) sprite({.at = {x, ground(x, z) + 140, z}, .size = 12, .col = {255, 220, 120, 255}, .shape = FxShape::Disc});
-    if (pictured || v.dev) return;
+    if (pictured) return;
     if (k == FxKind::Boulder) {  // [U-399][U-406] the boulder is pulled out of the ground (0.4 s), with broken earth round it
         const float up = std::min(1.f, age / 0.4f), h = -20.f + 60.f * up;
         if (up < 1.f) {
@@ -313,7 +336,13 @@ void Effects::end_tracks() {
             t.burst_done = true;
             if (t.flash) marks_.push_back({t.shape.n ? t.shape : fx_disc_decal(t.x, t.z, t.r), now_, 0.3, true, t.col});
             burst(base_element(SubElement(t.sub)), SubElement(t.sub), {t.x, ground(t.x, t.z), t.z}, t.r, t.col);  // [U-503] impact
-            if (t.mark_ms) marks_.push_back({t.shape.n ? t.shape : fx_disc_decal(t.x, t.z, t.r), now_, t.mark_ms / 1000.0, false, t.col});
+            if (t.mark_ms) {  // the mark it leaves: fire scorches, ice frosts, the rest darkens the ground
+                FxDecal d = t.shape.n ? t.shape : fx_disc_decal(t.x, t.z, t.r);
+                const SubElement sub = SubElement(t.sub);
+                d.look = fire_family(sub) && sub != SubElement::Lightning ? FxDecalLook::Scorch : sub == SubElement::Ice ? FxDecalLook::Frost : FxDecalLook::Plain;
+                d.seed = float(it->first % 997);
+                marks_.push_back({d, now_, t.mark_ms / 1000.0, false, t.col});
+            }
         }
         if (t.seen < now_ - 3.0) it = tracks_.erase(it);
         else ++it;
@@ -1155,6 +1184,26 @@ void Effects::chain(Vec3 a, Vec3 b, FxColor col, bool links) {
     }
     for (int i = 0; i <= 10; ++i)  // [U-456] chain links
         sprite({.at = lerp(a, b, float(i) / 10), .size = 3.5f, .col = fx_fade(fx_mix(col, {40, 40, 40, 255}, i % 2 ? 0.4f : 0.f), 230.f / 255.f), .shape = FxShape::Disc});
+}
+
+void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, int picture, float dx, float dz, int frames) {
+    FxDecal d = fx_decal(s);
+    if (picture >= 0) {
+        FxDecal p = d;
+        fx_fit_picture(p, picture, dx, dz, frames - 1, frames);  // (its whole look: the last frame)
+        p.fill = fx_fade(kWhite, (40 + 110 * q) / 255.f);
+        decal(p);
+    } else {
+        d.fill = fx_fade(col, (25 + 55 * q) / 255.f);
+    }
+    d.edge = fx_fade(col, (120 + 120 * q) / 255.f), d.edge_px = 1.5f;
+    if (picture >= 0) d.fill = {};
+    decal(d);
+    if (sweet && sweet->n) {
+        FxDecal e = fx_decal(*sweet);
+        e.edge = {255, 120, 230, std::uint8_t(140 + 100 * q)}, e.edge_px = 1.5f;
+        decal(e);
+    }
 }
 
 void Effects::shield(Vec3 at, float r, FxColor col) {
