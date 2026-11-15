@@ -71,6 +71,21 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   **`_GLOW`** (0…1: shines by itself).
 - Animated models: **one skin** (≤ 256 joints), named animations **idle, walk, attack, cast, death**
   (+ extras: run, recall, emotes, each skill's own …). Translation / rotation / scale, linear or step.
+- **Bodies made from art** (phase B, `art_model_blender.py`): joints `root` (the body's place: lifts and falls), `hips`, `spine`,
+  `chest`, `neck`, `head` (bars and names sit over it), `upperarm_R/L`, `forearm_R/L`, `hand_R/L`, `armR` / `armL` (the fists: no
+  skin, at the fingertips — effects and projectiles start at `armR`), `thigh_R/L`, `shin_R/L`, `foot_R/L` (`_R` = the body's right,
+  −x). Clips: idle, walk, run, attack, attack2, crit, cast, dash, death, recall, ride, swim, emote_wave / cheer / laugh / taunt /
+  dance / joke; an attack's blow lands at **42 %** of its clip (the [U-558] element styles time their release to it). Animals
+  (companions, `quad_main`): `root`, `hips`, `spine`, `chest`, `neck`, `head`, `tail1/2`, `front_upper_R/L`, `front_lower_R/L`,
+  `hind_upper_R/L`, `hind_lower_R/L`; clips idle, walk, run, attack, death. Aatrox (`lol_skin.py`, local only): the League joints,
+  `Head` / the hand effect points renamed `head` / `armR` / `armL`.
+- **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture.
+- **Ids** (the game's `model3d`): champions by their slug; `minion_melee|ranged|siege|super` plus each nation's
+  `minion_<type>_fire|_earth`; monsters by their slug; `companion_<animal>`; buildings `<kind>_fire|_earth` (turret, inhibitor, nexus,
+  shop) and `secret_shop`, `air_temple`; `tree` (also `tree_1` slender, `tree_2` pine, `tree_burned`), `bush` (the long grass of one
+  bush cell), `shrub_0…2`, `swamp_tree_0…2`, `rock_0…3`, `iceberg_0…2`, `wall_stone|ice|metal` (one cell of a skill wall, 0.82 m
+  wide and deep, 1.5 / 1.3 / 1.8 m high), `volcano`, `portal`, `rune_0…9`, `item_pouch|chest`, `courier`, `ward`, `sentry_ward`,
+  `falcon`. **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name).
 - Made by Blender scripts through ONE exporter, `tools/art/glb_export.py`:
   - `bake_atlas(root, tex_px, png, team_mats, joints)` — a kit model (the parts under one empty): modifiers
     applied, `_TEAM` / `_GLOW` per vertex from each part's material, every painted colour × a soft ambient
