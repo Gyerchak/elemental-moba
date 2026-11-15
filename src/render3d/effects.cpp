@@ -386,7 +386,7 @@ int Effects::picture(SDL_GPUTexture* t) {
     return int(pics_.size()) - 1;
 }
 
-// ---------------------------------------------------------------- particles (as the 2D look's, src/client/particles.cpp)
+// ---------------------------------------------------------------- particles (as the old 2D look's: [U-503] embers, droplets, dust, wisps, sparks)
 void Effects::spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col) {
     static constexpr std::size_t kCap[4] = {300, 1200, 3000, 7000};
     if (parts_.size() >= kCap[std::size_t(quality_)]) return;

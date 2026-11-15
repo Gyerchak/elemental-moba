@@ -1,6 +1,6 @@
 // [U-667] The description table of the 3D effects: every effect the server sends (net::NetFx: its kind × element / sub-element,
-// shape, size, direction, life, sweet spot …) turned into the primitives of effects.hpp — as the 2D looks drew it (the reference:
-// client/drawn_fx.cpp, realistic_fx.cpp, world_draw.cpp, skill_objects.cpp, particles.cpp), now as geometry in the one 3D world.
+// shape, size, direction, life, sweet spot …) turned into the primitives of effects.hpp — as the old 2D looks drew it (client/drawn_fx.cpp,
+// realistic_fx.cpp …: [U-667] D8 removed them, they are in git history), now as geometry in the one 3D world.
 //   level 0 … 3 and the developer view: the exact hitbox on the ground (fill, edge, a hotter core, a glow), projectiles as balls
 //   level 4: the drawn look ([U-558] cel: water ribbons in three blues with white streaks, layered red-orange-yellow flames, angular inked
 //            rocks with dust, pale curved air strokes, cyan-white lightning) or the soft one ([U-556]: light, foam, smoke, crystals)
@@ -43,7 +43,7 @@ constexpr FxColor kDust = fx_hex(0xBBAB72, 210), kDustShade = fx_hex(0x8D6E3A, 2
 constexpr FxColor kLavaRed = fx_hex(0xF20E00, 230), kLavaHot = fx_hex(0xF1F763), kLavaBubble = fx_hex(0xE57F40);
 constexpr FxColor kAirBody = fx_hex(0xB4D0F5, 230), kAirRim = fx_hex(0x7E91B8, 200), kAirStreak = fx_hex(0xDDE8F7, 170);
 
-// [U-558] snap to full size: 112 % after `rise` seconds (2–3 frames at 24 fps), settles to 100 % 0.08 s later (drawn_fx.cpp pop)
+// [U-558] snap to full size: 112 % after `rise` seconds (2–3 frames at 24 fps), settles to 100 % 0.08 s later
 float pop(float a, float rise = 0.10f) {
     if (a <= 0) return 0;
     if (a < rise) {

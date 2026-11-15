@@ -4,7 +4,7 @@
 namespace em::r3d {
 
 namespace {
-constexpr float kClassicPitch = 51.7f * 3.14159265f / 180.f;  // tools/art/render_views.py CLASSIC
+constexpr float kClassicPitch = 51.7f * 3.14159265f / 180.f;  // (the classic view's: ground squash 0.78, height factor 0.62)
 constexpr float kNear = 4.f;                                 // units (10 cm)
 
 Camera finish(Mat4 view, Mat4 proj, Vec3 eye, bool ortho, float w, float h) {

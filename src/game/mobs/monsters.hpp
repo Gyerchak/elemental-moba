@@ -28,7 +28,7 @@ enum class TeamReward : std::uint8_t { None, LionTurtleStack, DragonGold, FaceSt
 
 struct MonsterDef {
     std::string_view name;
-    // [U-629] every monster's picture stands upright (models_hd: made from art), so its hitbox does too: the old four-legged
+    // [U-629] every monster's model stands upright (made from art), so its hitbox does too: the old four-legged
     // body with a tail (kBeastBody, 2 × longer than the picture) made clicks and hits land far from what was drawn
     const BodyDef* body = &kHumanoidBody;
     bool boss = false;           // an EPIC monster (objective)

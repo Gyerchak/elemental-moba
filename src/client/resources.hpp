@@ -3,14 +3,13 @@
 // missing falls back to the "default" pack, and if that is missing too the game draws placeholders):
 //
 //   resourcepacks/<pack>/pack.txt                         name + description
-//   resourcepacks/<pack>/champions/<id>/base/             icon.bmp  splash.bmp  model.txt   (no skin)
-//   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  model.txt  sounds/*.wav
-//   resourcepacks/<pack>/models/                          placeholder model descriptions (*.txt)
+//   resourcepacks/<pack>/champions/<id>/base/             icon.bmp  splash.bmp   (no skin)
+//   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  sounds/*.wav ([U-667] its 3D model: models3d/<id>__<skin>.glb)
 //   resourcepacks/<pack>/textures/                        ground / trees / bushes / walls (*.png or *.bmp)
 //   resourcepacks/<pack>/icons/skills/<slug>.png          skill icons   (slug: "Fire Lord's Mantle" → fire_lords_mantle)
 //   resourcepacks/<pack>/icons/items/<slug>.png           item icons
 //   resourcepacks/<pack>/screens/<name>.png               menu / loading / victory / defeat pictures
-//   resourcepacks/<pack>/models/<champion id>/            sprites rendered from the Blender models [U-258]
+//   resourcepacks/<pack>/models3d/<id>.glb                [U-667] the 3D models (<champion>__<skin>.glb a skin's, <id>_lod.glb far away)
 //   resourcepacks/<pack>/sounds/                          effects + interface sounds (*.wav)
 //   resourcepacks/<pack>/music/                           menu.wav  match.wav
 //
