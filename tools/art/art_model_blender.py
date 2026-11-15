@@ -1013,12 +1013,18 @@ def glb_main(job):
     prof = profile(front, H, side)
     J, arms, tw, robe = skeleton(front, H, prof)
     v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))
+    lo, hi = float(v[:, 1].min()), float(v[:, 1].max())  # (a tail, a cape, long hair behind: the origin moves just as far toward the
+    shift = (lo + hi) / 2 - np.clip((lo + hi) / 2, -0.15 * (hi - lo), 0.15 * (hi - lo))  # middle as the asset rule wants)
+    if shift:
+        v[:, 1] -= shift
+        J = {k: tuple((p[0], p[1] - shift, p[2]) for p in hj) for k, hj in J.items()}
     for pic in (front, back, side):  # (the white background must never reach the paint)
         if pic:
             bleed(pic["img"], pic["px"], pic["mask"])
     pictures = {"front": (front["img"], _proj(front, 0, 1, H)), "back": (back["img"], _proj(back, 0, -1, H)) if back else (front["img"], _proj(front, 0, 1, H))}
     if side:
-        pictures["side"] = (side["img"], _proj(side, 1, 1, H))
+        on_side = _proj(side, 1, 1, H)
+        pictures["side"] = (side["img"], lambda p: on_side(p + np.array([0.0, shift, 0.0])))  # (the picture where the body was drawn)
     clips = {anim: (secs, lambda t, a=anim: body_pose(a, t, job.get("style", ""), robe)) for anim, secs in GLB_SECONDS.items()}
     rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
 
