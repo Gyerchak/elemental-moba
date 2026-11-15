@@ -804,28 +804,46 @@ void GameView::statics3d(NetClient& net, double now_s) {
 // [U-647][U-667] D7: the champion on the stage as its real 3D model: lit, animated (idle; `anim` — cast / attack — once from anim_at), seen
 // from the front a little from above, px_per_m pixels per metre (never wider than max_w), its feet on (x, feet_y); shade dims it (the
 // allies behind). The picture comes from a renderer of its own (no sky, a clear background) and is laid on the screen like a picture.
-SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
-                                  std::string_view anim, double anim_at) {
+// [U-669] champion select's renderer (made the first time; [U-670] again every 3 s while it cannot start), its models made a slice a frame;
+// a champion's stage model (its skin's, else its own) asked to be read in the background: its id (-1: none; not ready yet: model() null)
+bool GameView::lobby3d_ready(double now_s) {
     const double now_t = double(SDL_GetTicks()) / 1000.0;
-    if (!lobby3d_ && now_t >= lobby3d_retry_at_) {  // ([U-670] again every 3 s while it cannot start)
+    if (!lobby3d_ && now_t >= lobby3d_retry_at_) {
         lobby3d_retry_at_ = now_t + 3.0;
         auto r = std::make_unique<r3d::Renderer>();
         if (r->init(r_, true)) r->set_quality(3), lobby3d_ = std::move(r);  // (the best look: MSAA 8×)
     }
-    if (!lobby3d_) return {};
-    if (lobby_pumped_ != now_s) lobby_pumped_ = now_s, (void)lobby3d_->pump(4.0);  // [U-669] (read in the background, made a slice a frame)
+    if (lobby3d_ && lobby_pumped_ != now_s) lobby_pumped_ = now_s, (void)lobby3d_->pump(4.0);
+    return lobby3d_ != nullptr;
+}
+
+int GameView::lobby_load3d(int champ, const std::string& skin) {
+    const std::string base = Resources::champion_id(champ);
     const auto load = [&](const std::string& id) {  // (models3d/<id>.glb, else the champion's own folder: as model3d)
         auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
         if (fresh) {
             std::string f = res_.file("models3d/" + id + ".glb");
-            if (f.empty()) f = res_.file("champions/" + Resources::champion_id(champ) + "/" + id + ".glb");
+            if (f.empty()) f = res_.file("champions/" + base + "/" + id + ".glb");
             if (!f.empty()) it->second = lobby3d_->load_model_async(f);
         }
         return it->second;
     };
-    const std::string base = Resources::champion_id(champ);
-    int model = skin.empty() ? -1 : load(base + "__" + skin);  // [U-667] the chosen skin's own model
-    if (model < 0 || !lobby3d_->model(model)) model = load(base);  // (its skin still on the way: the base look meanwhile)
+    const int own = skin.empty() ? -1 : load(base + "__" + skin);  // [U-667] the chosen skin's own model
+    const int plain = load(base);
+    return own >= 0 && (lobby3d_->model(own) || !lobby3d_->model(plain)) ? own : plain;  // (its skin still on the way: the base look meanwhile)
+}
+
+void GameView::preload_lobby_model(int champ, const std::string& skin, double now_s) {
+    if (champ >= 0 && want3d() && lobby3d_ready(now_s)) (void)lobby_load3d(champ, skin);
+}
+
+SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
+                                  std::string_view anim, double anim_at) {
+    if (!lobby3d_ready(now_s)) return {};
+    int model = lobby_load3d(champ, skin);
+    int& last = lobby_last3d_[{std::lround(x), std::lround(feet_y)}];  // [U-669] still on the way: the model this place showed last stays
+    if (lobby3d_->model(model)) last = model;
+    else model = last;
     const r3d::ModelData* md = lobby3d_->model(model);
     if (!md) return {};
     const float tall = std::max(0.3f, md->hi.y - md->lo.y), wide = std::max({0.3f, md->hi.x - md->lo.x, md->hi.z - md->lo.z});

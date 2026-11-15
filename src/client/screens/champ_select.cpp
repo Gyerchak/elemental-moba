@@ -353,6 +353,7 @@ void App::champ_select() {
     SDL_SetRenderClipRect(ren_, nullptr);
     res_.load_budget(-1);
     if (hovered != stage_hover_) stage_hover_ = hovered, stage_hover_at_ = now_s_;  // [U-647]
+    if (hovered >= 0) view_->preload_lobby_model(hovered, set_.prefs(roster[std::size_t(hovered)].name).skin, now_s_);  // [U-669] read while it is hovered
     if (!over_grid) ui_.clicked = grid_click, ui_.rclicked = grid_rclick;
     if (grid_rows * row_h > grid_bot - y) {  // scroll bar
         const float vis = (grid_bot - y) / (grid_rows * row_h);
@@ -644,12 +645,14 @@ void App::champ_select() {
             pick_champ_ = opt_.champ;
             pick_team_ = opt_.champ % 2;
             apply_champion_defaults(pick_champ_);
+            if (const char* sk = SDL_getenv("EM_SKIN"); sk && pick_champ_ >= 0)  // [U-667] (a test: this skin, e.g. shadow; autotests never save the settings)
+                set_.prefs(champions()[std::size_t(pick_champ_)].name).skin = sk;
             ready_ = true;
             send_pick();
             autotest_picked_ = true;
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
-            show_loadout_ = true;
+            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE");  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
             if (autotest_select_t_ < 0) autotest_select_t_ = now_s_;
             if (now_s_ - autotest_select_t_ > 1.5 && !opt_.shot.empty())
                 if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {

@@ -58,6 +58,7 @@ public:
                                std::uint8_t shade, std::string_view anim = {}, double anim_at = 0);
     std::map<std::pair<long, long>, std::string> lobby_shown_;  // [U-665] the model each place of the stage showed last (its folder)
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
+    void preload_lobby_model(int champ, const std::string& skin, double now_s);  // [U-669] the stage model read in the background (a hovered champion)
     // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
     float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally);
     void draw_special_icons(const RosterEntry& e, float x, float y, float size);  // [U-586] the Q / G / H skills in a row
@@ -451,6 +452,9 @@ private:
     // no sky, a clear background); none yet: the sprite path. Returns the model's box on the screen ({}: no 3D model)
     std::unique_ptr<r3d::Renderer> lobby3d_;
     double lobby3d_retry_at_ = 0, lobby_pumped_ = -1;  // [U-670] when to try it again; [U-669] the frame it made models in
+    std::map<std::pair<long, long>, int> lobby_last3d_;  // [U-669] the model each place of the stage showed last
+    bool lobby3d_ready(double now_s);
+    int lobby_load3d(int champ, const std::string& skin);
     std::unordered_map<std::string, int> lobby_m3d_;
     std::map<std::pair<long, long>, r3d::AnimState> lobby_anim_;
     SDL_FRect lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
