@@ -85,7 +85,9 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   shop) and `secret_shop`, `air_temple`; `tree` (also `tree_1` slender, `tree_2` pine, `tree_burned`), `bush` (the long grass of one
   bush cell), `shrub_0…2`, `swamp_tree_0…2`, `rock_0…3`, `iceberg_0…2`, `wall_stone|ice|metal` (one cell of a skill wall, 0.82 m
   wide and deep, 1.5 / 1.3 / 1.8 m high), `volcano`, `portal`, `rune_0…9`, `item_pouch|chest`, `courier`, `ward`, `sentry_ward`,
-  `falcon`. **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name).
+  `falcon`. **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name): recolour skins from
+  `tools/art/skin_models.py` (the atlas recoloured like the skin's pictures), League skins from `lol_skin_make.py --glb <folder>`
+  (local only); far away the champion's `<champion>_lod.glb`.
 - Made by Blender scripts through ONE exporter, `tools/art/glb_export.py`:
   - `bake_atlas(root, tex_px, png, team_mats, joints)` — a kit model (the parts under one empty): modifiers
     applied, `_TEAM` / `_GLOW` per vertex from each part's material, every painted colour × a soft ambient
