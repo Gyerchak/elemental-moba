@@ -17,6 +17,7 @@ a model that moves: one skin (an armature) with named looping actions (idle, wal
   bake_emit(ob, tex_px, png)  — an object whose material's emission is its colour (e.g. several pictures projected and blended) →
       that colour baked into ONE atlas on a new UV map "atlas"; the material becomes texture_material(atlas), the other UV maps and the
       colour attributes are dropped
+  joined(root)                — parts already on ONE atlas (foliage cut out by its alpha) joined into one mesh, no bake
   thinned(ob, tris)           — the mesh decimated (collapse) to about `tris` triangles, before its other modifiers (weights, UVs kept)
   export(path, body, rig)     — writes the .glb (every action on the rig's NLA tracks = one named animation) and prints
       "GLB <path> triangles <n> joints <n> actions <a,b>" (the drivers read this line: an error inside Blender keeps its exit code 0)
@@ -134,6 +135,22 @@ def bake_emit(ob, tex_px, png):
         me.color_attributes.remove(ca)
     me.materials.clear()
     me.materials.append(texture_material("atlas", img))
+
+
+def joined(root):
+    """[U-667] the parts under `root` whose materials already share ONE atlas image (e.g. foliage.py, cut out by its alpha) → one mesh
+    object, in place (no bake)"""
+    parts = [o for o in bpy.context.scene.objects if o.type == "MESH" and _under(o, root) and len(o.data.polygons) > 0]
+    for ob in parts:
+        mw = ob.matrix_world.copy()
+        ob.parent = None
+        ob.matrix_world = mw
+    select(parts)
+    if len(parts) > 1:
+        bpy.ops.object.join()
+    body = bpy.context.view_layer.objects.active
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return body
 
 
 def thinned(ob, tris):

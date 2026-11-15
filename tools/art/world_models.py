@@ -9,7 +9,9 @@ every other model (tools/art/render_views.py: many sides, three camera heights; 
 Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion — stone base, posts, walls, counter with goods, a
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
 rock arch, violet lanterns), turret_* / inhibitor_* / nexus_* of each nation, air_temple, tree, rock_0 … rock_3 (rock_3 has moss),
-iceberg_0 … iceberg_2. Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png (tools/art/hq_art.py structures, temple).
+iceberg_0 … iceberg_2; [U-667] only as .glb: tree_1 (slender), tree_2 (pine), tree_burned, bush (the long grass of one bush cell),
+shrub_0 … shrub_2 (tree / bush / shrubs: foliage.py, leaf cards cut out by their alpha), wall_stone / wall_ice / wall_metal (one cell of a
+wall a skill raises: CELL_M wide and deep, 1.5 / 1.3 / 1.8 m high, side by side along the wall). Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png (tools/art/hq_art.py structures, temple).
 
 [U-667] The real 3D asset (tools/art/glb_export.py, docs/RENDER3D.md): the parts' painted materials baked into one texture atlas, the
 accent / banner / cloth parts marked to take the team colour, glowing parts marked to glow; the moving parts (the empties the pose
@@ -56,7 +58,16 @@ MODELS = {
     "ward": (1.6, 0.85, 128, 8, NATURE_VIEWS),
     "sentry_ward": (1.6, 0.85, 128, 8, NATURE_VIEWS),
     "falcon": (1.6, 0.8, 112, 8, [51.7]),
+    # [U-667] only as real 3D models: more trees (a slender one, a pine, a burned one), the long grass of a bush cell (`bush`), leafy
+    # shrubs (foliage.py: leaf cards cut out by their alpha), the blocks of the walls skills raise (one cell each, side by side)
+    "tree_1": (6.0, 0.85, 256, 8, NATURE_VIEWS),
+    "tree_2": (6.5, 0.85, 256, 8, NATURE_VIEWS),
+    "tree_burned": (5.5, 0.85, 256, 8, NATURE_VIEWS),
+    "bush": (1.6, 0.8, 128, 8, NATURE_VIEWS),
+    **{f"shrub_{i}": (1.8, 0.8, 128, 8, NATURE_VIEWS) for i in range(3)},
+    **{f"wall_{w}": (2.0, 0.8, 128, 8, NATURE_VIEWS) for w in ("stone", "ice", "metal")},
 }
+FOLIAGE = {"tree", "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3))}  # [U-667] foliage.py
 ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the others are still: one picture per view)
 # [U-667] every model is also a real 3D asset (glb_export.py: models3d/<id>.glb): its atlas size (big models 2048, else by the sheet's
 # frame size), its actions (keys, seconds), the materials whose parts take the team colour (the _TEAM vertex attribute);
@@ -64,7 +75,8 @@ ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the oth
 GLB_TEX = {mid: 2048 for mid in ("volcano", "air_temple", "shop_fire", "shop_earth", "nexus_fire", "nexus_earth")}
 GLB_ACTIONS = {"idle": (8, 1.0), "walk": (12, 0.6)}
 GLB_TEAM_MATS = {"accent", "banner", "cloth"}
-GLB_ONLY = {"ward", "sentry_ward", "falcon"}
+GLB_ONLY = {"ward", "sentry_ward", "falcon", *(FOLIAGE - {"tree"}), "wall_stone", "wall_ice", "wall_metal"}
+CELL_M = 32 / 38.9  # [U-667] one map cell in metres (a wall block's width)
 
 
 # [U-661] the two nations' shops: the same pavilion, each in its own stone, wood, roof tiles, trim, cloth, banner and lantern light
@@ -694,7 +706,39 @@ def falcon(k):
     return posed
 
 
-def build(mid):
+def wall_block(k, kind):
+    """[U-667] one cell of a wall a skill raises (CELL_M wide and deep, standing side by side along the wall; the game sets its height):
+    stone = fitted rough blocks, ice = a cracked clear block with a jagged top, metal = riveted steel plates"""
+    import random
+    rnd = random.Random({"stone": 5, "ice": 6, "metal": 7}[kind])
+    w = CELL_M
+    if kind == "stone":  # (rough rocks side by side: a wall of them reads as one ridge of stone)
+        stone = k.mat("stone", (0.3, 0.28, 0.25), vary=0.3, grain=5, top=0.65, top_rgb=(0.38, 0.35, 0.3))
+        k.lump("rock", 41, w * 0.6, 1.5, stone, rough=0.3)
+        for i in range(3):
+            a = i * 2.1 + rnd.uniform(-0.3, 0.3)
+            k.lump(f"stone{i}", 50 + i, w * 0.28, rnd.uniform(0.35, 0.6), stone, rough=0.4).location = (math.cos(a) * w * 0.38, math.sin(a) * w * 0.38, 0)
+    elif kind == "ice":  # (a block of ice grown up in shards)
+        ice = k.mat("ice", (0.5, 0.75, 0.9), rough=0.12, vary=0.15, grain=3, top=0.55, top_rgb=(0.85, 0.94, 0.99))
+        k.lump("block", 61, w * 0.6, 1.3, ice, rough=0.22, spike=0.9, sub=2, flat=True)
+        for i in range(3):
+            a = i * 2.1 + rnd.uniform(-0.3, 0.3)
+            k.lump(f"shard{i}", 70 + i, w * 0.25, rnd.uniform(0.5, 0.9), ice, rough=0.2, spike=1.2, sub=2).location = (math.cos(a) * w * 0.35, math.sin(a) * w * 0.35, 0)
+    else:
+        steel = k.mat("steel", (0.42, 0.44, 0.48), rough=0.35, metal=0.8, vary=0.12, grain=10)
+        dark = k.mat("seam", (0.12, 0.13, 0.15), rough=0.5, metal=0.6)
+        rivet = k.mat("rivet", (0.62, 0.62, 0.6), rough=0.3, metal=0.9)
+        k.box("plate", (w, w, 1.8), (0, 0, 0), steel, bevel=0.03)
+        for z in (0.6, 1.2):  # (the seams between the plates, all four sides)
+            k.box(f"seam{z}", (w + 0.01, w + 0.01, 0.03), (0, 0, z), dark, bevel=0.005)
+        for z in (0.12, 0.72, 1.32):
+            for x in (-0.3, 0.0, 0.3):
+                for y, ry in ((-w / 2, 0), (w / 2, 0)):
+                    k.ball(f"rv{z}{x}{y}", 0.03, (x * w, y, z + 0.08), rivet, sub=1)
+        k.box("cap", (w + 0.04, w + 0.04, 0.08), (0, 0, 1.8), dark, bevel=0.02)
+
+
+def build(mid, out=None):
     """inside Blender: the model `mid` under world_kit's root; returns its pose function (an animated model) or None"""
     import world_kit as k
     if mid == "volcano":
@@ -723,11 +767,11 @@ def build(mid):
         {"turret": turret, "inhibitor": inhibitor, "nexus": nexus}[mid.split("_")[0]](k, mid.split("_")[1])
     elif mid == "air_temple":
         air_temple(k)
-    elif mid == "tree":  # (the tree as it was: a trunk and three cones of leaves)
-        bark, leaf = k.mat("bark", (0.36, 0.24, 0.13)), k.mat("leaf", (0.18, 0.42, 0.16), vary=0.25)
-        k.cyl("trunk", 0.22, 0.14, 1.8, (0, 0, 0), bark, v=7)
-        for i, (r, z) in enumerate(((1.4, 1.3), (1.1, 2.2), (0.75, 3.0))):
-            k.cyl(f"cone{i}", r, 0.05, 1.4, (0, 0, z), leaf, v=8, smooth=False)
+    elif mid in FOLIAGE:  # [U-667] trees, bushes, grass: leaf cards cut out by their alpha (foliage.py, one atlas, no bake)
+        import foliage
+        foliage.build(mid, out).parent = k._root
+    elif mid.startswith("wall_"):  # [U-667]
+        wall_block(k, mid[5:])
     elif mid.startswith("rock_"):  # height 1 m (the game sizes it per cell); rock_3 carries moss on top
         i = int(mid[5:])
         stone = k.mat("stone", (0.19, 0.18, 0.16), vary=0.25, grain=5, top=0.55 if i == 3 else None, top_rgb=(0.09, 0.15, 0.04) if i == 3 else None)
@@ -735,7 +779,7 @@ def build(mid):
     elif mid.startswith("iceberg_"):  # tall pointed ice, height 1 m
         i = int(mid[8:])
         ice = k.mat("ice", (0.36, 0.6, 0.78), rough=0.2, vary=0.12, grain=3, top=0.6, top_rgb=(0.8, 0.9, 0.97))
-        k.lump(mid, 101 + i * 13, 0.3, 1.0, ice, rough=0.28, spike=0.9, sub=2)
+        k.lump(mid, 101 + i * 13, 0.3, 1.0, ice, rough=0.28, spike=0.9, sub=3)
 
 
 def blender_main():
@@ -747,10 +791,13 @@ def blender_main():
     sc = rv.scene(samples=24, sun_soft=8.0)
     rv.camera(sc, job["ortho"], job["px"], job["anchor"])
     root = k.root()
-    posed = build(job["id"]) or (lambda *_: None)
+    posed = build(job["id"], job["out"]) or (lambda *_: None)
     if job.get("glb"):  # [U-667] the real 3D asset instead of the sheet (its moving parts: the empties the pose function turns)
         import bpy
         import glb_export
+        if job["id"] in FOLIAGE:  # (already on one atlas, cut out by its alpha: kept as it is)
+            glb_export.export(job["glb"], glb_export.joined(root))
+            return
         joints = {o.name: o for o in bpy.context.scene.objects if o.type == "EMPTY" and o != root}
         body = glb_export.bake_atlas(root, job["tex"], os.path.join(job["out"], "atlas.png"), GLB_TEAM_MATS, joints)
         glb_export.export(job["glb"], body, glb_export.rig(body, joints, {a: (*GLB_ACTIONS[a], posed) for a in job["frames"]}) if joints else None)

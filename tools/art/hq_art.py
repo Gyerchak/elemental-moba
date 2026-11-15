@@ -4,6 +4,7 @@ champion icons and splash arts. Nothing leaves this computer.
 
     EM_COMFY_OUT=<ComfyUI's --output-directory> python3 tools/art/hq_art.py [textures,alt,icons,splash]    (existing pictures are kept)
     python3 tools/art/hq_art.py install      (copies them, at the game's sizes, into the packs)
+    … hq_art.py cards                         [U-667] the 3D foliage's pictures (art/raw/cards: leaves, needles, bush, grass, bark)
 """
 import json
 import os
@@ -74,7 +75,7 @@ def make(dst, prompt, w, h, seed):
             if found:
                 time.sleep(0.2)
                 shutil.move(str(found[0]), dst)
-                print(dst.relative_to(RAW), flush=True)
+                print(dst.relative_to(RAW.parent), flush=True)
                 return
         print(f"no picture for {dst.name}, try {attempt + 2}", flush=True)
     print(f"GAVE UP on {dst}", flush=True)
@@ -135,6 +136,18 @@ PERSON = {
     "gadget_smith": "bald tinkerer with a magnifying lens on one eye, a mechanical arm and many tools", "spirit_wanderer": "pale young traveller with a spirit mask on the side of the head and faint glowing wisps",
     "hush_fang": "lean woman with sharp teeth, a wolf skin hood and a curved knife",
     "iron_warden": "a walking war machine of riveted grey steel plates with a small round-faced engineer in goggles seated in the open cockpit, piston arms with electric claws, steam venting from pipes on the back", "dark_avatar_vael": "pale young person with black glowing eyes, dark purple grey robes and black smoke around the hands",
+}
+
+
+# [U-667] foliage card pictures (name: what): the leaves are cut out of their white background by tools/art/foliage.py
+CARDS = {
+    "leaves": "a dense cluster of broad green tree leaves on thin twigs filling the whole picture, seen from the side, lush summer greens "
+              "with yellow-green sunlit tips and darker shaded leaves inside",
+    "needles": "a dense spray of dark green pine needles on a branch filling the whole picture, seen from above",
+    "bush": "a round dense clump of small glossy dark green bush leaves filling the whole picture",
+    "grass": "a tuft of long wild grass blades standing up from one point, side view, fresh green and yellow-green blades",
+    "bark": "seamless tileable flat texture of brown tree bark with deep vertical furrows, even lighting, no shadows, filling the whole "
+            "picture, hand painted fantasy game texture",
 }
 
 
@@ -223,6 +236,11 @@ def main():
             make(RAW / "structures" / "air_temple.png", "one air nomad temple, tall slender towers with blue pointed roofs and golden tops around a white stone hall, arches, a single building seen straight from the front, whole building visible, standing on nothing, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art, rich detail", 768, 1024, 6600)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(RAW / "structures" / "air_temple.png", dst)
+    if "cards" in what:  # [U-667] the pictures of the 3D foliage (tools/art/foliage.py): leaf clusters, needles, grass on white (cut out by
+        # their background), bark; in art/raw/cards (git-ignored like all raw art; the .glb files carry them)
+        cut = "isolated on a plain flat white background, no ground, no shadow, nothing else in the picture, hand painted fantasy game art texture"
+        for i, (name, look) in enumerate(CARDS.items()):
+            make(ROOT / "art" / "raw" / "cards" / f"{name}.png", f"{look}, {cut}" if name != "bark" else look, 768, 768, 7700 + i)
     if "icons" in what:
         for i, (cid, (el, name, desc)) in enumerate(champs.items()):
             make(RAW / "icons" / f"{cid}.png", f"close portrait bust of {who(cid, el, name)}, strong rim light, dark painted background, {STYLE}", 768, 768, 8000 + i)
