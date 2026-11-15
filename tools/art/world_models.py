@@ -4,12 +4,16 @@ every other model (tools/art/render_views.py: many sides, three camera heights; 
 
     EM_GPU=1 python3 tools/art/world_models.py [id,id]      (all when none given; one Blender run per model)
     EM_LOW=1 …   the low-detail fallbacks in models/: a nation's building from its fire look as models/<kind>, a neutral one as itself
-    EM_GLB_ONLY=1 …   [U-667] only the real 3D asset models_hd/<id>/model.glb (tools/art/glb_export.py), not the sprite sheet
+    EM_GLB=1 …   [U-667] only the real 3D asset resourcepacks/default/models3d/<id>.glb, no sprite sheet (a normal run makes both)
 
 Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion — stone base, posts, walls, counter with goods, a
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
 rock arch, violet lanterns), turret_* / inhibitor_* / nexus_* of each nation, air_temple, tree, rock_0 … rock_3 (rock_3 has moss),
 iceberg_0 … iceberg_2. Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png (tools/art/hq_art.py structures, temple).
+
+[U-667] The real 3D asset (tools/art/glb_export.py, docs/RENDER3D.md): the parts' painted materials baked into one texture atlas, the
+accent / banner / cloth parts marked to take the team colour, glowing parts marked to glow; the moving parts (the empties the pose
+function turns) on an armature with one action per animation.
 """
 import json
 import math
@@ -54,10 +58,12 @@ MODELS = {
     "falcon": (1.6, 0.8, 112, 8, [51.7]),
 }
 ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the others are still: one picture per view)
-# [U-667] every model is also a real 3D asset (glb_export.py: models_hd/<id>/model.glb): its atlas size, its actions (keys, seconds);
-# these have no sprite sheet (the sprite renderer never drew them): only the .glb
-GLB_TEX = {"volcano": 2048}
+# [U-667] every model is also a real 3D asset (glb_export.py: models3d/<id>.glb): its atlas size (big models 2048, else by the sheet's
+# frame size), its actions (keys, seconds), the materials whose parts take the team colour (the _TEAM vertex attribute);
+# GLB_ONLY have no sprite sheet (the sprite renderer never drew them): only the .glb
+GLB_TEX = {mid: 2048 for mid in ("volcano", "air_temple", "shop_fire", "shop_earth", "nexus_fire", "nexus_earth")}
 GLB_ACTIONS = {"idle": (8, 1.0), "walk": (12, 0.6)}
+GLB_TEAM_MATS = {"accent", "banner", "cloth"}
 GLB_ONLY = {"ward", "sentry_ward", "falcon"}
 
 
@@ -746,8 +752,8 @@ def blender_main():
         import bpy
         import glb_export
         joints = {o.name: o for o in bpy.context.scene.objects if o.type == "EMPTY" and o != root}
-        acts = {a: (*GLB_ACTIONS[a], posed) for a in job["frames"]} if joints else None
-        glb_export.export(job["glb"], root, job["tex"], joints, acts)
+        body = glb_export.bake_atlas(root, job["tex"], os.path.join(job["out"], "atlas.png"), GLB_TEAM_MATS, joints)
+        glb_export.export(job["glb"], body, glb_export.rig(body, joints, {a: (*GLB_ACTIONS[a], posed) for a in job["frames"]}) if joints else None)
         return
     frames = job.get("frames", {"idle": 1})
     ext = frame_fit.Extent()
@@ -784,7 +790,7 @@ def main():
         job = {"id": mid, "out": str(work), "ortho": ortho, "anchor": anchor, "px": px, "dirs": dirs, "pitches": pitches,
                "frames": {a: mm.FRAMES[a] if mid in ANIMATED else 1 for a in anims}}
         blender = ["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")]
-        if not os.environ.get("EM_GLB_ONLY") and mid not in GLB_ONLY:  # the sprite sheet (the old renderer's fallback)
+        if not os.environ.get("EM_GLB") and mid not in GLB_ONLY:  # the sprite sheet (the old renderer's fallback)
             (work / "job.json").write_text(json.dumps(job))
             run = subprocess.run(blender, check=True, capture_output=True, text=True)
             tris = next((ln.split()[-1] for ln in run.stdout.splitlines() if ln.startswith("TRIANGLES")), "?")
@@ -793,10 +799,9 @@ def main():
                      "pitches": pitches, "anims": anims})
             print("model", mid, "triangles", tris, flush=True)
         if not low:  # [U-667] the real 3D asset, built again from scratch in its own Blender
-            job |= {"glb": str(mm.ROOT / "resourcepacks" / "default" / "models_hd" / mid / "model.glb"), "tex": GLB_TEX.get(mid, 512 if px <= 128 else 1024)}
+            job |= {"glb": str(mm.MODELS3D / f"{mid}.glb"), "tex": GLB_TEX.get(mid, 512 if px <= 128 else 1024)}
             (work / "job.json").write_text(json.dumps(job))
-            run = subprocess.run(blender, check=True, capture_output=True, text=True)
-            print(next((ln for ln in run.stdout.splitlines() if ln.startswith("GLB")), "GLB ? (no export)"), flush=True)
+            mm.blender_glb(blender, mid)
 
 
 if __name__ == "__main__":

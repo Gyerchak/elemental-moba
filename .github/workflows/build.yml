@@ -80,6 +80,9 @@ jobs:
       - name: ONNX Runtime (control by the face, em_face; the game works without it)
         continue-on-error: true
         run: brew install onnxruntime
+      - name: Metal shaders for the 3D renderer (SPIR-V → MSL; without them the 3D view is off on macOS)
+        continue-on-error: true
+        run: brew install shaderc spirv-cross && python3 tools/build_shaders.py --msl
       - name: Build
         run: |
           export CXX="$(brew --prefix llvm)/bin/clang++"

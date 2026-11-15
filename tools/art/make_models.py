@@ -25,11 +25,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "resourcepacks" / "default" / "models"
+MODELS3D = ROOT / "resourcepacks" / "default" / "models3d"  # [U-667] the 3D renderer's models: <id>.glb (docs/RENDER3D.md)
 WORK = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(os.environ.get("OCC_BOX_SCRATCH", "/tmp/em-models")) / "models"
 FRAMES = {"idle": 2, "walk": 6, "cast": 3, "attack": 3, "death": 3}
 FPS = {"idle": 2, "walk": 10, "cast": 8, "attack": 10, "death": 5}  # (structures collapse in 1 s)
 # [U-501] HD models for Ultra quality: EM_HD=1 → 1.5 × the pixels, 2 × the frames, into models_hd/ (not in git: big; made
 # locally; a model without one simply uses the normal sheet). EM_ONLY=a,b = only these. EM_GPU=1 = render on the graphics card.
+# [U-667] An HD run also writes each model's real 3D asset MODELS3D/<id>.glb; EM_GLB=1 = only the .glb files, no sheets.
 HD = bool(os.environ.get("EM_HD"))
 if HD:
     PACK = ROOT / "resourcepacks" / "default" / "models_hd"
@@ -170,22 +172,35 @@ def pack(m):
         f"frame_px {m['px']}\ndirs {dirs}\northo_m {m['ortho']}\nanchor 0.5 {anchor}\n" + "\n".join(lines) + "\n")
 
 
+def blender_glb(cmd, what):
+    """[U-667] one Blender run that writes a .glb (tools/art/glb_export.py): its "GLB …" line (an error inside Blender keeps exit code 0)"""
+    run = subprocess.run(cmd, check=True, capture_output=True, text=True)
+    line = next((ln for ln in run.stdout.splitlines() if ln.startswith("GLB ")), "")
+    if not line:
+        sys.exit(f"glb {what} failed:\n{run.stderr[-3000:]}")
+    print(line, flush=True)
+
+
 def main():
     WORK.mkdir(parents=True, exist_ok=True)
     ms = manifest()
     if os.environ.get("EM_ONLY"):
         only = set(os.environ["EM_ONLY"].split(","))
         ms = [m for m in ms if m["id"] in only]
+    blender = ["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools" / "art" / "blender_models.py"), "--", str(WORK / "manifest.json"), str(WORK)]
+    if os.environ.get("EM_GLB"):  # [U-667] only the real 3D assets, one Blender run each
+        for m in ms:
+            (WORK / "manifest.json").write_text(json.dumps([m | {"glb": str(MODELS3D / f"{m['id']}.glb"), "glb_only": True}]))
+            blender_glb(blender, m["id"])
+        return
     if HD:  # one by one: each finished model is usable at once; a stopped run continues where it was
         for m in ms:
             if (PACK / m["id"] / "sheet.png").exists():
                 continue
             m["px"] = m["px"] * 3 // 2
-            m["glb"] = str(PACK / m["id"] / "model.glb")  # [U-667] the real 3D asset beside the sheet (tools/art/glb_export.py)
-            mf = WORK / "manifest.json"
-            mf.write_text(json.dumps([m]))
-            subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools" / "art" / "blender_models.py"), "--", str(mf), str(WORK)],
-                           check=True, stdout=subprocess.DEVNULL)
+            m["glb"] = str(MODELS3D / f"{m['id']}.glb")  # [U-667] the real 3D asset too (tools/art/glb_export.py)
+            (WORK / "manifest.json").write_text(json.dumps([m]))
+            subprocess.run(blender, check=True, stdout=subprocess.DEVNULL)
             pack(m)
             print("packed HD", m["id"], flush=True)
         return
@@ -194,10 +209,8 @@ def main():
         print(len(ms), "new models", flush=True)
         if not ms:
             return
-    mf = WORK / "manifest.json"
-    mf.write_text(json.dumps(ms))
-    subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools" / "art" / "blender_models.py"), "--", str(mf), str(WORK)],
-                   check=True)
+    (WORK / "manifest.json").write_text(json.dumps(ms))
+    subprocess.run(blender, check=True)
     for m in ms:
         pack(m)
         print("packed", m["id"], flush=True)

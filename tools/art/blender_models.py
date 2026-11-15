@@ -4,7 +4,8 @@ Builds simple low-poly placeholder models of the units from primitives (no artis
 renders every animation in 8 directions with the game's camera ([U-663] tools/art/render_views.py, like every model; the still
 things of the map are tools/art/world_models.py).
 
-Manifest: a list of {"id", "kind", "body", "colour", "accent", "front" (picture or ""), "px", "ortho", "anims"}.
+Manifest: a list of {"id", "kind", "body", "colour", "accent", "front" (picture or ""), "px", "ortho", "anims"}; [U-667] "glb": also
+the real 3D asset (resourcepacks/default/models3d/<id>.glb, tools/art/glb_export.py), "glb_only": only that, no frames.
 Output:   <out>/<id>/<anim>_<row>_<frame>.png  (the driver packs them into one sheet).
 """
 import bpy
@@ -315,7 +316,8 @@ if os.environ.get("EM_HD"):  # [U-501] HD models: twice the frames
 
 for m in MANIFEST:
     out = os.path.join(OUT, m["id"])
-    if os.path.exists(os.path.join(out, "done")):
+    glb_only = m.get("glb_only")  # [U-667] only the real 3D asset (make_models.py EM_GLB=1): no frames
+    if os.path.exists(os.path.join(out, "done")) and not glb_only:
         continue
     os.makedirs(out, exist_ok=True)
     sc = render_views.scene(samples=16, sky=(0.55, 0.58, 0.65), sky_strength=0.45, sun_energy=2.4)
@@ -332,18 +334,22 @@ for m in MANIFEST:
         kind = "hitbox"
     for o in J.values():
         o["z0"] = o.location.z
-    render_views.camera(sc, m["ortho"], m["px"], m.get("anchor", 0.8))
     frames = {anim: FRAMES.get(anim, 1) for anim in m.get("anims", ["idle"])}
-    ext = frame_fit.Extent()  # [U-630][U-663] the frame holds every pose from every side (a tail, a head, a frill reached its edge)
-    for anim, n in frames.items():
-        for f in range(n):
-            pose(J, kind, anim, f / n)
-            bpy.context.view_layer.update()
-            ext.add(world_kit.points(), [render_views.turn(d, m.get("dirs", 8)) for d in range(m.get("dirs", 8))])
-    frame_fit.apply({"ortho": m["ortho"], "anchor": m.get("anchor", 0.8), "px": m["px"], "out": out}, ext, sc.camera.data, sc)
-    render_views.render(sc, root, out, frames, lambda anim, f, n: pose(J, kind, anim, f / n), m.get("dirs", 8))
+    if not glb_only:
+        render_views.camera(sc, m["ortho"], m["px"], m.get("anchor", 0.8))
+        ext = frame_fit.Extent()  # [U-630][U-663] the frame holds every pose from every side (a tail, a head, a frill reached its edge)
+        for anim, n in frames.items():
+            for f in range(n):
+                pose(J, kind, anim, f / n)
+                bpy.context.view_layer.update()
+                ext.add(world_kit.points(), [render_views.turn(d, m.get("dirs", 8)) for d in range(m.get("dirs", 8))])
+        frame_fit.apply({"ortho": m["ortho"], "anchor": m.get("anchor", 0.8), "px": m["px"], "out": out}, ext, sc.camera.data, sc)
+        render_views.render(sc, root, out, frames, lambda anim, f, n: pose(J, kind, anim, f / n), m.get("dirs", 8))
     if m.get("glb"):  # [U-667] the real 3D asset: rest pose, one bone per joint, the same animations as actions
         pose(J, kind, "idle", 0)
-        glb_export.export(m["glb"], root, 1024, J, {a: (*{"walk": (12, 0.6)}.get(a, (8, 1.0)), lambda an, k, n: pose(J, kind, an, k / n)) for a in frames})
-    open(os.path.join(out, "done"), "w").write("ok")
+        body = glb_export.bake_atlas(root, 1024, os.path.join(out, "atlas.png"), (), J)
+        glb_export.export(m["glb"], body, glb_export.rig(body, J, {a: (*{"walk": (12, 0.6)}.get(a, (8, 1.0)), lambda an, i, n: pose(J, kind, an, i / n))
+                                                                    for a in frames}))
+    if not glb_only:
+        open(os.path.join(out, "done"), "w").write("ok")
     print("MODEL DONE", m["id"], flush=True)

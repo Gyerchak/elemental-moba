@@ -8,6 +8,9 @@ soft joints for real poses. 192 px frames, 34 frames per direction, wrapped to 4
 
 [U-647] EM_LOBBY=1: the champion select's big view instead → models_lobby/<id>: only the front, idle / cast / attack with more
 frames, a tight frame with LOBBY_PX_PER_M pixels per metre (the frame is as big as the model needs: crisp when drawn big).
+
+[U-667] EM_GLB=1: the real 3D model instead → resourcepacks/default/models3d/<id>.glb (an armature with the poses as actions;
+art_model_blender.py glb_main). EM_ART=<folder> = where art/ lies (a worktree without the raw pictures reads the main copy's).
 """
 import json
 import os
@@ -31,8 +34,26 @@ if LOBBY:  # [U-647] (frame_fit grows the 1 m frame to the model's own size; the
     ORTHO, PX = 1.0, LOBBY_PX_PER_M
 
 
+GLB_GRID = 90  # [U-667] the silhouette grid of a .glb body (150 for the sheets: ~4 × the triangles; 150 champions on screen must stay fast)
+
+
+def main_glb(only):
+    """[U-667] one .glb per champion picture (all when `only` is empty)"""
+    for pic in sorted((Path(os.environ.get("EM_ART", ROOT / "art")) / "raw" / "champion_front").glob("*.png")):
+        if only and pic.stem not in only:
+            continue
+        work = mm.WORK / "glb" / pic.stem
+        work.mkdir(parents=True, exist_ok=True)
+        job = {"picture": str(pic), "glb": str(mm.MODELS3D / f"{pic.stem}.glb"), "height": HEIGHT, "grid": GLB_GRID}
+        (work / "job.json").write_text(json.dumps(job))
+        mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")], pic.stem)
+
+
 def main():
     only = set(filter(None, (sys.argv[1] if len(sys.argv) > 1 else "").split(",")))
+    if os.environ.get("EM_GLB"):
+        main_glb(only)
+        return
     pics = sorted((ROOT / "art" / "raw" / "champion_front").glob("*.png"))
     for n, pic in enumerate(pics):
         cid = pic.stem

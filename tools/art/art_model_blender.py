@@ -6,6 +6,10 @@ The full-body front picture is cut out (flood fill of the plain background), its
 closed body (thickness from the distance to the edge), the picture is the texture. Arms, legs, head and torso get soft
 weights from the body's proportions; poses rotate them around their joints with numpy. Same camera + light as
 every sheet (render_views.py); frames <anim>_<row>_<frame>.png.
+
+[U-667] job "glb": <file> = the real 3D model instead of frames: an armature (root, spine, head, arms, legs, shins) with the same soft
+weights, the same poses as keyframes on its bones (bone_pose: the angles of pose() / style_pose(), now rotations of joints), one action
+per animation (GLB_SECONDS long), exported by glb_export.py with the picture as the one texture.
 """
 import json
 import math
@@ -380,22 +384,159 @@ def pose(v0, w, j, height, anim, t, style=""):
     return v
 
 
-def main():
-    job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
-    sc = render_views.scene(samples=job.get("samples", 24))  # [U-663] the one scene and camera of every sheet
-    render_views.camera(sc, job["ortho"], job["px"], job["anchor"])
-    cam = sc.camera.data
+# [U-667] the real 3D model: bones carry the poses. Each animation's length (seconds) and the keys per second
+GLB_SECONDS = {"idle": 2.0, "walk": 0.8, "attack": 0.5, "cast": 0.6, "death": 1.0}
+GLB_FPS = 30
 
+
+def bone_layout(j, height):
+    """bone: (head, tail, parent) in metres (z up, the front −y); the joints of weights()"""
+    h = height
+    out = {"root": ((0, 0, 0), (0, 0, 0.25 * h), None), "spine": (j["spine"], (0, 0, 0.8 * h), "root"),
+           "head": (j["head"], (0, 0, h), "spine")}
+    for side in ("R", "L"):
+        a, g = j["arm" + side], j["leg" + side]
+        out["arm" + side] = (a, (a[0], 0, 0.45 * h), "spine")
+        out["leg" + side] = (g, (g[0], 0, 0.27 * h), "root")
+        out["shin" + side] = ((g[0], 0, 0.27 * h), (g[0], 0, 0.02 * h), "leg" + side)
+    return out
+
+
+def bone_weights(v, w, height):
+    """the soft parts of weights() as skin weights that add up to 1: the arms first, then the head, the upper body, the legs (thigh /
+    shin split at the knee), the rest on the root"""
+    z = v[:, 2]
+    out = {"armR": w["armR"], "armL": w["armL"]}
+    rest = np.clip(1 - w["armR"] - w["armL"], 0, 1)
+    out["head"] = w["head"] * rest
+    rest = rest * (1 - w["head"])
+    out["spine"] = w["spine"] * rest
+    rest = rest * (1 - w["spine"])
+    shin = 1 - smooth(0.22 * height, 0.32 * height, z)
+    for side in ("R", "L"):
+        leg = w["leg" + side] * rest
+        out["leg" + side], out["shin" + side] = leg * (1 - shin), leg * shin
+    out["root"] = np.clip(rest * (1 - w["legR"] - w["legL"]), 0, 1)
+    return out
+
+
+def bone_pose(anim, t, style=""):
+    """[U-667] the pose of pose() / style_pose() as joint rotations: bone → (axis, degrees) list applied right to left in the
+    armature's axes, relative to the parent bone; "dz" = up / down (fraction of the height), "floor" = the lowest point is lifted to
+    the ground (a lunge or a fall never sinks into the floor)"""
+    s = math.sin(2 * math.pi * t)
+    out = {"dz": 0.0, "floor": False}
+    keys = None
+    if style and anim == "cast":
+        keys = STYLE_KEYS.get(style, STYLE_KEYS["None"])
+    elif style and anim == "attack":
+        keys = ATTACK_KEYS.get(style) or ([_scale(k, 0.6) for k in STYLE_KEYS[style]] if style in ("Water", "Earth", "Air") else None)
+    if keys:
+        armR, armL, legR, legL, bend, waist, turn, dz = key_at(keys, t, 0.0 if style == "Earth" else 0.3)
+        for side, leg in (("R", legR), ("L", legL)):
+            out["leg" + side] = [("X", leg)]
+            if leg < 0:  # a leg lifted forward bends at the knee
+                out["shin" + side] = [("X", -0.9 * leg)]
+        for side, sg, (ax, o) in (("R", 1, armR), ("L", -1, armL)):
+            a = ax + bend
+            out["arm" + side] = [("Z", sg * o * math.sin(math.radians(a))), ("Y", sg * o * math.cos(math.radians(a))), ("X", a)]
+        out["spine"] = [("Z", -waist), ("X", -bend)]
+        out["root"] = [("Z", turn)]
+        out["dz"], out["floor"] = dz, True
+    elif anim == "idle":
+        out.update(spine=[("X", 1.5 * s)], armR=[("X", 3 * s)], armL=[("X", -3 * s)], dz=0.006 * s)
+    elif anim == "walk":
+        out.update(legR=[("X", 26 * s)], legL=[("X", -26 * s)], armR=[("X", -24 * s)], armL=[("X", 24 * s)], spine=[("X", -4)],
+                   dz=0.012 * abs(math.cos(2 * math.pi * t)))
+    elif anim == "attack":
+        q = math.sin(math.pi * min(1.0, t * 1.2))
+        out.update(armR=[("X", -115 * q + 60 * q * t)], armL=[("X", 20 * q)], spine=[("X", -16 * q)])
+    elif anim == "cast":
+        q = math.sin(math.pi * min(1.0, t * 1.1))
+        out.update(armR=[("Y", 10 * q), ("X", -95 * q)], armL=[("Y", -10 * q), ("X", -95 * q)], head=[("X", 8 * q)])
+    elif anim == "death":  # falls on its back; the end = the body lying
+        q = min(1.0, t * 1.15)
+        q = q * q * (3 - 2 * q)
+        out.update(armR=[("Y", -35 * q)], armL=[("Y", 35 * q)], root=[("X", -86 * q)], dz=0.03 * q, floor=True)
+    return out
+
+
+def glb_main(job):
+    """[U-667] the picture's body on an armature, every animation as an action, one .glb"""
+    from mathutils import Matrix, Vector
+    import glb_export
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    ob, v0, w, j, height = body(job, glb=True)
+    sc.collection.objects.link(ob)
+    arm_data = bpy.data.armatures.new("rig")
+    arm = bpy.data.objects.new("rig", arm_data)
+    sc.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    layout = bone_layout(j, height)
+    for name, (head, tail, _) in layout.items():
+        b = arm_data.edit_bones.new(name)
+        b.head, b.tail = Vector(head), Vector(tail)
+    for name, (_, _, parent) in layout.items():
+        if parent:
+            arm_data.edit_bones[name].parent = arm_data.edit_bones[parent]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for name, wt in bone_weights(v0, w, height).items():
+        vg = ob.vertex_groups.new(name=name)
+        for i in np.nonzero(wt > 0.002)[0]:
+            vg.add([int(i)], float(wt[i]), "REPLACE")
+    ob.parent = arm
+    ob.modifiers.new("rig", "ARMATURE").object = arm
+    arm.animation_data_create()
+    sc.render.fps = GLB_FPS
+    rest = {b.name: b.matrix_local.to_3x3() for b in arm_data.bones}
+    dg = bpy.context.evaluated_depsgraph_get()
+    for anim, secs in GLB_SECONDS.items():
+        act = bpy.data.actions.new(anim)
+        arm.animation_data.action = act
+        n = max(2, round(secs * GLB_FPS))
+        for f in range(n + 1):
+            t = f / n  # (a looping animation ends on its first pose: the loop is seamless)
+            pose = bone_pose(anim, t, job.get("style", ""))
+            for pb in arm.pose.bones:
+                pb.rotation_mode = "QUATERNION"
+                r = Matrix.Identity(3)
+                for axis, deg in pose.get(pb.name, []):
+                    r = r @ Matrix.Rotation(math.radians(deg), 3, axis)
+                B = rest[pb.name]
+                pb.rotation_quaternion = (B.inverted() @ r @ B).to_quaternion()
+                pb.location = (0, 0, 0)
+            root = arm.pose.bones["root"]
+            lift = pose["dz"] * height
+            if pose["floor"]:  # the lowest corner of the posed body, then lifted onto the ground
+                dg.update()
+                me = ob.evaluated_get(dg).to_mesh()
+                low = min(v.co.z for v in me.vertices)
+                ob.evaluated_get(dg).to_mesh_clear()
+                lift = max(lift, -low) if pose["dz"] < 0 else max(0.0, -low) + lift
+            root.location = rest["root"].inverted() @ Vector((0, 0, lift))
+            for pb in arm.pose.bones:
+                pb.keyframe_insert("rotation_quaternion", frame=f)
+            root.keyframe_insert("location", frame=f)
+        track = arm.animation_data.nla_tracks.new()  # (stored on its own track, so every action is exported)
+        track.name = anim
+        track.strips.new(anim, 0, act)
+        arm.animation_data.action = None
+    glb_export.export(job["glb"], ob, arm)
+
+
+def body(job, glb=False):
+    """the body object from the picture (not linked yet) + what the poses need: rest corners, soft weights, joints, the height.
+    The back is the picture a little darker: a second material in the sheets, [U-667] a vertex colour in the .glb (one material)"""
     img, v0, uv, faces, face_back, scale, mask, info, _ = build(job)
-    _, px_full = img, np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+    px_full = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
     img.pixels.foreach_get(px_full)
     px_full = px_full.reshape(img.size[1], img.size[0], 4)[::-1]
     hair_u, hair_v = hair_uv(px_full, mask, info)
     bleed(img, px_full, mask)
     height = job["height"]
     w, j = weights(v0, height, mask, info, scale)
-    root = bpy.data.objects.new("root", None)
-    sc.collection.objects.link(root)
     me = bpy.data.meshes.new("body")
     me.from_pydata(v0.tolist(), [], faces)
     layer = me.uv_layers.new()
@@ -413,6 +554,13 @@ def main():
     layer.data.foreach_set("uv", np.array(loop_uv, dtype=np.float32))
     for p in me.polygons:
         p.use_smooth = True
+    if glb:  # [U-667] one material; the back's darkness per corner (every face is a quad)
+        import glb_export
+        me.materials.append(glb_export.texture_material("body", img))
+        shade = np.repeat(np.where(face_back == 1, 0.72, 1.0), 4).astype(np.float32)
+        col = me.color_attributes.new("Color", "BYTE_COLOR", "CORNER")
+        col.data.foreach_set("color", np.stack([shade, shade, shade, np.ones_like(shade)], axis=1).reshape(-1))
+        return bpy.data.objects.new("body", me), v0, w, j, height
     # front = the picture; back = the picture a little darker
     for name, dark in (("front", 1.0), ("back", 0.72)):
         mat = bpy.data.materials.new(name)
@@ -432,7 +580,21 @@ def main():
             nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
         me.materials.append(mat)
     me.polygons.foreach_set("material_index", face_back.astype(np.int32))
-    ob = bpy.data.objects.new("body", me)
+    return bpy.data.objects.new("body", me), v0, w, j, height
+
+
+def main():
+    job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
+    if job.get("glb"):  # [U-667]
+        glb_main(job)
+        return
+    sc = render_views.scene(samples=job.get("samples", 24))  # [U-663] the one scene and camera of every sheet
+    render_views.camera(sc, job["ortho"], job["px"], job["anchor"])
+    cam = sc.camera.data
+    ob, v0, w, j, height = body(job)
+    me = ob.data
+    root = bpy.data.objects.new("root", None)
+    sc.collection.objects.link(root)
     ob.parent = root
     sc.collection.objects.link(ob)
     out = job["out"]
