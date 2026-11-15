@@ -15,7 +15,11 @@ layout(location = 9) in vec4 i_team;
 layout(location = 10) in uvec2 i_misc;  // x = the first joint of this instance
 layout(location = 11) in uvec4 a_joints;
 layout(location = 12) in vec4 a_weights;
+#ifdef EM_MSL  // (Metal, SDL's slot order: the uniform buffers first, then the storage buffers — tools/build_shaders.py --msl)
+layout(std430, set = 0, binding = 1) readonly buffer Joints { vec4 rows[]; } joints;
+#else
 layout(std430, set = 0, binding = 0) readonly buffer Joints { vec4 rows[]; } joints;  // 3 rows per joint
+#endif
 layout(set = 1, binding = 0, std140) uniform FrameU { Frame f; };
 layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_nrm;
