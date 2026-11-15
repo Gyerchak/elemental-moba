@@ -479,7 +479,7 @@ private:
     std::unordered_map<std::string, int> fx_pics3d_;    // [U-639] own pictures given to the effects (file → id, -1: none)
     // [U-667] D3: what stands on the map's cells (trees, swamp trees, bushes, rocks, icebergs) as instances, kept per 32 × 32 chunk and
     // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
-    struct Static3D { int model; r3d::Instance in; };
+    struct Static3D { int model; r3d::Instance in; float fade = 0; };  // fade: [U-667] where it starts to fade out behind the champion / in first person (0: never)
     std::vector<std::vector<Static3D>> cells3d_;
     std::vector<std::vector<std::pair<int, int>>> walls3d_;
     std::vector<std::uint32_t> cells3d_raw_;

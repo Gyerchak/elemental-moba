@@ -111,6 +111,9 @@ int clip_for(const r3d::ModelData& m, std::string key) {
 }
 
 constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (tools/art/art_model_blender.py: the arm furthest out at 42 %)
+// [U-667] behind the champion and in first person: how far (units) trees and the small things (long grass, shrubs) are drawn; they fade
+// out over the last fifth (kFadeOut) by the see-through pattern of a unit in a bush, so nothing pops in or out
+constexpr float kTreesFade = 2600, kSmallFade = 1500, kFadeOut = 1.25f;
 
 }  // namespace
 
@@ -643,10 +646,10 @@ SDL_FRect GameView::stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, 
 void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls) {
     const Cell c = net.seen.at(x, y);
     const bool trees = set_.tree_models;
-    const auto put = [&](int model, Ph ph, float wx, float wy, float yaw, r3d::Vec3 scale, Rgba tint) {
+    const auto put = [&](int model, Ph ph, float wx, float wy, float yaw, r3d::Vec3 scale, Rgba tint, float fade = 0) {
         if (model < 0) model = placeholder3d(ph);
         if (model < 0) return;
-        Static3D st{model, {}};
+        Static3D st{model, {}, fade};
         st.in.world = r3d::trs({wx, r3d_->terrain().height(wx, wy), wy}, r3d::axis_angle({0, 1, 0}, yaw), scale);
         st.in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
         out.push_back(st);
@@ -658,7 +661,8 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
         if (!swamp_tree_at(net, x, y)) return;
         const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
         const float k = (1.25f + 0.25f * float(h >> 8 & 0xFF) / 255.f) * kUnitsPerMetre;
-        put(model3d(std::format("swamp_tree_{}", h % 3)), Ph::Lump, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), turn, {k, k, k}, {255, 255, 255, 255});
+        put(model3d(std::format("swamp_tree_{}", h % 3)), Ph::Lump, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), turn, {k, k, k}, {255, 255, 255, 255},
+            kTreesFade);
     } else if (trees && c.tree() != Tree::None && c.tree() != Tree::Destroyed && (x * 7 + y * 13) % 3 == 0) {
         // a tree on every 3rd tree cell: [U-667] one of the three kinds (round crown, slender, pine) by the cell, burned: its charred
         // trunk; its size and shade per cell
@@ -666,18 +670,18 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
         const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
         static constexpr const char* kTrees[] = {"tree", "tree_1", "tree_2"};
         const int m = model3d(c.tree() == Tree::Burned ? "tree_burned" : kTrees[h / 5 % 3]);
-        put(m >= 0 ? m : model3d("tree"), Ph::Lump, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
+        put(m >= 0 ? m : model3d("tree"), Ph::Lump, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40), kTreesFade);
     } else if (trees && c.tree() == Tree::Alive && (std::uint32_t(x) * 2'246'822'519u ^ std::uint32_t(y) * 3'266'489'917u) % 5 == 0) {
         // [U-667] the undergrowth: a leafy shrub on one in five of the other tree cells
         const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
         const float k = (0.75f + 0.08f * float(h >> 4 & 3)) * tk * kUnitsPerMetre;
-        put(model3d(std::format("shrub_{}", h % 3)), Ph::Grass, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 7 + y * 3) % 40));
+        put(model3d(std::format("shrub_{}", h % 3)), Ph::Grass, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 7 + y * 3) % 40), kSmallFade);
     } else if (trees && c.bush() == Bush::Alive) {  // [U-634][U-643] long grass over the cell ([U-638] in a swamp: reeds, taller, darker)
         const bool reed = place_at(PlaceKind::Swamp, x, y) != nullptr;
         const float gk = tk * 1.15f, h = (reed ? 68.f : 50.f) * gk, w = 60.f * (1 + 0.1f * float((x + y) % 3));
         const int bush = model3d("bush");
         put(bush, Ph::Grass, wx, wy, turn, bush >= 0 ? r3d::Vec3{kUnitsPerMetre * tk, kUnitsPerMetre * tk, kUnitsPerMetre * tk} : r3d::Vec3{w, h, w},
-            reed ? Rgba{170, 175, 140, 255} : Rgba{255, 255, 255, 255});
+            reed ? Rgba{170, 175, 140, 255} : Rgba{255, 255, 255, 255}, kSmallFade);
     } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1 && c.wall() == Wall::Stone) {  // [U-346] a map rock
         const RockSize r = rock_size(x, y, false);
         int m = model3d(std::format("rock_{}", r.hash % 3 == 0 ? 3u : r.hash / 3 % 3));
@@ -719,8 +723,28 @@ void GameView::cells3d_update(NetClient& net) {
 // skills (blocks: one per cell, a turned one per segment; darker as they break), the map's buildings, volcanoes, portals, the shops, things
 // on the ground, couriers, companions, falcons (their 2D parts — names, glows, icons — go to the top layer)
 void GameView::statics3d(NetClient& net, double now_s) {
-    for (const std::vector<Static3D>& ch : cells3d_)
-        for (const Static3D& st : ch) r3d_->draw(st.model, st.in);
+    const bool near_only = cam3d_.on && set_.camera_mode >= 2;  // [U-667] (kTreesFade)
+    for (std::size_t ci = 0; ci < cells3d_.size(); ++ci) {
+        const float half = float(r3d::kChunkCells * kCellUnits) / 2;
+        const float cx = float(int(ci) % r3d::kChunks) * 2 * half + half, cz = float(int(ci) / r3d::kChunks) * 2 * half + half;
+        const bool chunk_far = near_only && std::hypot(cx - cam3_.eye.x, cz - cam3_.eye.z) - half * 1.42f > kTreesFade * kFadeOut;
+        for (const Static3D& st : cells3d_[ci]) {
+            if (!near_only || st.fade <= 0) {
+                r3d_->draw(st.model, st.in);
+                continue;
+            }
+            if (chunk_far) continue;
+            const float d = std::hypot(st.in.world.at(0, 3) - cam3_.eye.x, st.in.world.at(2, 3) - cam3_.eye.z);
+            const float a = std::clamp((st.fade * kFadeOut - d) / (st.fade * (kFadeOut - 1)), 0.f, 1.f);
+            if (a >= 1) {
+                r3d_->draw(st.model, st.in);
+            } else if (a > 0) {
+                r3d::Instance in = st.in;
+                in.tint.w *= a;
+                r3d_->draw(st.model, in);
+            }
+        }
+    }
     // [U-667] a wall raised by a skill: its kind's block (wall_stone / wall_ice / wall_metal: one cell each) along its length and across
     // its thickness, as high as its look; darker as it breaks
     const auto block = [&](Wall w, float x, float y, float yaw, float len, float thick, const WallLook& look, int pct) {
