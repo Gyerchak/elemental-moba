@@ -9,8 +9,10 @@ soft joints for real poses. 192 px frames, 34 frames per direction, wrapped to 4
 [U-647] EM_LOBBY=1: the champion select's big view instead → models_lobby/<id>: only the front, idle / cast / attack with more
 frames, a tight frame with LOBBY_PX_PER_M pixels per metre (the frame is as big as the model needs: crisp when drawn big).
 
-[U-667] EM_GLB=1: the real 3D model instead → resourcepacks/default/models3d/<id>.glb (an armature with the poses as actions;
-art_model_blender.py glb_main). EM_ART=<folder> = where art/ lies (a worktree without the raw pictures reads the main copy's).
+[U-667] EM_GLB=1: the real 3D model instead → resourcepacks/default/models3d/<id>.glb + <id>_lod.glb (art_model_blender.py glb_main:
+depth and paint from the back / side pictures of tools/art/views_art.py, a skeleton with hands and feet, the animations as actions) for
+every champion, monster (mob_front) and minion of each nation (minion_front). EM_ART=<folder> = where art/ lies (a worktree without the
+raw pictures reads the main copy's); EM_LOCK=<file> = each Blender run waits for the shared test lock.
 """
 import json
 import os
@@ -34,19 +36,30 @@ if LOBBY:  # [U-647] (frame_fit grows the 1 m frame to the model's own size; the
     ORTHO, PX = 1.0, LOBBY_PX_PER_M
 
 
-GLB_GRID = 90  # [U-667] the silhouette grid of a .glb body (150 for the sheets: ~4 × the triangles; 150 champions on screen must stay fast)
+GLB_GRID = 150  # [U-667] the silhouette grid of a .glb body (thinned to art_model_blender.GLB_TRIS afterwards)
+# [U-667] the bodies made from art: front pictures (art/raw/<folder>) and their back / side pictures (tools/art/views_art.py);
+# the minions as one body per nation (minion_front: minion_<type>_fire / _earth)
+GLB_SOURCES = (("champion_front", "champion"), ("mob_front", "mob"), ("minion_front", "minion"))
+LOCAL_ONLY = {"aatrox", "taliyah"}  # (other games' champions: never made into files that git keeps)
 
 
 def main_glb(only):
-    """[U-667] one .glb per champion picture (all when `only` is empty)"""
-    for pic in sorted((Path(os.environ.get("EM_ART", ROOT / "art")) / "raw" / "champion_front").glob("*.png")):
-        if only and pic.stem not in only:
-            continue
-        work = mm.WORK / "glb" / pic.stem
-        work.mkdir(parents=True, exist_ok=True)
-        job = {"picture": str(pic), "glb": str(mm.MODELS3D / f"{pic.stem}.glb"), "height": HEIGHT, "grid": GLB_GRID}
-        (work / "job.json").write_text(json.dumps(job))
-        mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")], pic.stem)
+    """[U-667] one .glb (+ the far model <id>_lod.glb) per picture (all when `only` is empty); EM_LOCK = the shared test lock"""
+    import recast
+    styles = recast.styles()  # [U-558] the element's casting style (a firebender with lightning: Lightning)
+    raw = Path(os.environ.get("EM_ART", ROOT / "art")) / "raw"
+    for folder, pre in GLB_SOURCES:
+        for pic in sorted((raw / folder).glob("*.png")):
+            cid = pic.stem
+            if (only and cid not in only) or cid in LOCAL_ONLY or (folder == "mob_front" and cid.startswith("minion_")):
+                continue
+            work = mm.WORK / "glb" / cid
+            work.mkdir(parents=True, exist_ok=True)
+            job = {"picture": str(pic), "back": str(raw / f"{pre}_back" / pic.name), "side": str(raw / f"{pre}_side" / pic.name),
+                   "glb": str(mm.MODELS3D / f"{cid}.glb"), "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(work),
+                   "height": HEIGHT, "grid": GLB_GRID, "style": styles.get(cid, "None"), "tex": 2048}
+            (work / "job.json").write_text(json.dumps(job))
+            mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")], cid)
 
 
 def main():

@@ -4,6 +4,8 @@
     python3 tools/art/lol_skin_make.py <mod.fantome | unpacked folder> tools/art/lol_maps/<champion>.json [--only skin,skin]
         [--px N] [--rate R] [--max-frames M] [--max-sheet S]      (tests of the quality limits [U-597]; else the map's numbers)
     EM_GPU=1 …   renders on the graphics card
+    … --glb <file.glb>   [U-667] the base skin as one real 3D model for the 3D renderer instead (mesh, skeleton, every game key's
+                         animation; LOCAL like the rest: keep it in a git-ignored place, e.g. models3d/<champion>.glb)
 
 1. unpacks the .fantome (a zip) into the scratch folder
 2. per skin of the map: DDS texture → PNG, Blender renders every animation of the map (tools/art/lol_skin.py:
@@ -113,6 +115,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--root", default=str(ROOT), help="the game folder that gets the pack (its resourcepacks/; default: this one)")  # [U-639]
     ap.add_argument("--render-only", action="store_true")  # [U-639] frames only, the pack stays as it is
+    ap.add_argument("--glb", default="")  # [U-667] the base skin as ONE real 3D model (.glb) here instead of the sprite pack
     for k in ("px", "rate", "max-frames", "max-sheet", "ppm", "vram-mb"):  # [U-597][U-639]
         ap.add_argument("--" + k, type=int)
     a = ap.parse_args()
@@ -123,6 +126,19 @@ def main():
         if getattr(a, k) is not None:
             mp[k] = getattr(a, k)
     base = find_assets(unpack(Path(a.mod).expanduser()), mp["dir"])
+    if a.glb:  # [U-667] mesh, skeleton and every game key's League animation straight into one .glb (lol_skin.py glb_main)
+        sk = mp["skins"][mp["base_skin"]]
+        work = WORK / mp["champion"] / "glb"
+        work.mkdir(parents=True, exist_ok=True)
+        to_png(base / sk["texture"], work / "texture.png")
+        render, uses, _legend = plan(mp, sk, base)
+        anims = {key: spec["file"] for key, spec in render.items() if not key.startswith("lol_")}
+        anims |= {key: render[of]["file"] for key, of in uses.items() if of in anims}
+        job = {"skn": str(base / (sk["mesh"] + ".skn")), "skl": str(base / (sk["mesh"] + ".skl")), "texture": str(work / "texture.png"),
+               "height": mp["height"], "anims": anims, "glb": str(Path(a.glb).resolve()), "name": mp["champion"]}
+        (work / "job.json").write_text(json.dumps(job))
+        subprocess.run(["python3", str(Path(__file__).resolve().parent / "lol_skin.py"), "--", str(work / "job.json")], check=True)
+        return
     only = set(filter(None, a.only.split(",")))
     for skin, sk in mp["skins"].items():
         if only and skin not in only:

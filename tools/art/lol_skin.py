@@ -7,6 +7,9 @@ Reads the League files directly (no add-ons): .skn (mesh, v1–v4), .skl (new ri
 global joint matrix × inverse bind matrix, weighted per vertex. For every animation of ours (idle / walk / cast /
 attack / death) the League animation is sampled at even times; each pose is rendered in the 8 game directions with
 the same camera / light as tools/art/blender_models.py, as <anim>_<dir>_<frame>.png.
+
+[U-667] job "glb": <file> = the real 3D model instead (glb_main, plain python3 — no Blender): the League mesh, skeleton (its
+joints by their League names, the ones the game asks for renamed: GAME_JOINTS) and every animation of job "anims" as one .glb in our asset format.
 """
 import json
 import math
@@ -15,11 +18,14 @@ import struct
 import sys
 import time
 
-import bpy
 import numpy as np
 
+try:
+    import bpy
+except ImportError:  # [U-667] the .glb export (glb_main) runs without Blender
+    bpy = None
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import frame_fit  # noqa: E402  [U-630]
 
 PITCH = math.radians(51.7)  # (same as blender_models.py)
 FRAMES = {"idle": 2, "walk": 6, "cast": 3, "attack": 3, "death": 3}
@@ -56,7 +62,8 @@ def read_skn(path):
     bones = raw[:, 12:16].astype(np.int64)
     weights = raw[:, 16:32].copy().view("<f4").reshape(vc, 4)
     uv = raw[:, 44:52].copy().view("<f4").reshape(vc, 2)
-    return pos, bones, weights, uv, idx.reshape(-1, 3), subs
+    nrm = raw[:, 32:44].copy().view("<f4").reshape(vc, 3)  # [U-667]
+    return pos, bones, weights, uv, idx.reshape(-1, 3), subs, nrm
 
 
 def trs(t, q, s):
@@ -194,6 +201,175 @@ def pose(joints, tracks, t):
     return [glob[i] @ joints[i]["inv"] for i in range(len(joints))]
 
 
+# ---------------------------------------------------------------- [U-667] the real 3D model: League files → .glb, no Blender
+def _mat_q(m):
+    """a 3 × 3 rotation → quaternion (x, y, z, w)"""
+    t = np.trace(m)
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2
+        q = ((m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s)
+    else:
+        i = int(np.argmax(np.diag(m)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        s = math.sqrt(1.0 + m[i, i] - m[j, j] - m[k, k]) * 2
+        q = [0.0] * 4
+        q[i], q[j], q[k], q[3] = 0.25 * s, (m[j, i] + m[i, j]) / s, (m[k, i] + m[i, k]) / s, (m[k, j] - m[j, k]) / s
+    q = np.array(q)
+    return q / np.linalg.norm(q)
+
+
+def _decompose(m):
+    """4 × 4 → translation, rotation quaternion (x, y, z, w), scale"""
+    sc = np.linalg.norm(m[:3, :3], axis=0)
+    return m[:3, 3].copy(), _mat_q(m[:3, :3] / sc[None, :]), sc
+
+
+def glb_main(job):
+    """[U-667] the League mesh, skeleton and animations (job "anims": key → League .anm) → ONE .glb in our asset format
+    (docs/RENDER3D.md): metres (the model job["height"] high), Y up, the front +Z, the origin under the feet, the texture inside.
+    League space is glTF's with x mirrored: every matrix is mirrored (A · M · A⁻¹ — exact, no resampling of the rig); the joints'
+    rest = the bind pose (from the inverse bind matrices), each animation sampled at GLB_FPS from the League keys (idle / walk /
+    run / channel / dance end on their first pose: they loop)."""
+    import json as js
+    import struct as st
+    pos, bones, weights, uv, tris, _subs, nrm = read_skn(job["skn"])
+    joints, infl = read_skl(job["skl"])
+    by_id = {j["id"]: i for i, j in enumerate(joints)}
+    jb = np.vectorize(lambda x: by_id.get(int(x), 0))(np.array([infl[b] if b < len(infl) else 0 for b in bones.reshape(-1)]).reshape(bones.shape))
+    P = np.diag([-1.0, 1.0, 1.0])
+    lo, hi = (pos * [-1, 1, 1]).min(axis=0), (pos * [-1, 1, 1]).max(axis=0)
+    k = job["height"] / max(1e-6, hi[1] - lo[1])
+    feet = np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])  # (mirrored League space)
+    A = np.eye(4)
+    A[:3, :3] = k * P
+    A[:3, 3] = -k * feet
+    lin = np.eye(4)
+    lin[:3, :3] = k * P
+    lin_inv = np.linalg.inv(lin)
+    # rest: G'_j = A · G_j · lin⁻¹ (G_j the League bind global = inverse of its inverse bind matrix); the locals from them
+    G = [A @ np.linalg.inv(j["inv"]) @ lin_inv for j in joints]
+    parent = [by_id.get(j["parent"], -1) if j["parent"] >= 0 else -1 for j in joints]
+    rest = [np.linalg.inv(G[parent[i]]) @ G[i] if parent[i] >= 0 else G[i] for i in range(len(joints))]
+    ibm = np.stack([np.linalg.inv(g).T.reshape(-1) for g in G]).astype(np.float32)  # (column-major)
+
+    def local(i, tr, t):  # a joint's local matrix at time t, mirrored into our space
+        L = trs(sample(tr.get("t"), t, joints[i]["lt"]), sample(tr.get("r"), t, joints[i]["lr"], quat=True), sample(tr.get("s"), t, joints[i]["ls"]))
+        return (A if parent[i] < 0 else lin) @ L @ lin_inv
+    v = (A[:3, :3] @ pos.T).T + A[:3, 3]
+    n = (P @ nrm.T).T
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    idx = tris[:, ::-1].astype(np.uint32).ravel()  # (the mirror turns the winding: reversed)
+    w = weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-9)
+    # the binary buffer: accessors one after another (4-byte aligned)
+    blob, views, accs = bytearray(), [], []
+
+    def add(arr, comp, kind, target=None, minmax=False):
+        arr = np.ascontiguousarray(arr)
+        while len(blob) % 4:
+            blob.append(0)
+        view = {"buffer": 0, "byteOffset": len(blob), "byteLength": arr.nbytes}
+        if target:
+            view["target"] = target
+        blob.extend(arr.tobytes())
+        views.append(view)
+        a = {"bufferView": len(views) - 1, "componentType": comp, "count": int(arr.shape[0]), "type": kind}
+        if minmax:
+            a["min"], a["max"] = arr.min(axis=0).tolist(), arr.max(axis=0).tolist()
+        accs.append(a)
+        return len(accs) - 1
+    F, U16, U32 = 5126, 5123, 5125
+    attrs = {"POSITION": add(v.astype(np.float32), F, "VEC3", 34962, True), "NORMAL": add(n.astype(np.float32), F, "VEC3", 34962),
+             "TEXCOORD_0": add(uv.astype(np.float32), F, "VEC2", 34962), "JOINTS_0": add(jb.astype(np.uint16), U16, "VEC4", 34962),
+             "WEIGHTS_0": add(w.astype(np.float32), F, "VEC4", 34962)}
+    ind = add(idx, U32, "SCALAR", 34963)
+    png = open(job["texture"], "rb").read()
+    while len(blob) % 4:
+        blob.append(0)
+    views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(png)})
+    blob.extend(png)
+    img_view = len(views) - 1
+    inv_acc = add(ibm, F, "MAT4")
+    names = [j["name"] for j in joints]
+    for ours, league in GAME_JOINTS.items():  # (the joints the game asks for by name: bars over `head`, effects from `armR`)
+        k = next((names.index(n) for n in league if n in names), -1)
+        if k >= 0:
+            names[k] = ours
+    nodes = []
+    for i, j in enumerate(joints):
+        t, q, s = _decompose(rest[i])
+        nodes.append({"name": names[i], "translation": t.tolist(), "rotation": q.tolist(), "scale": s.tolist(),
+                      "children": [c for c in range(len(joints)) if parent[c] == i]})
+    roots = [i for i in range(len(joints)) if parent[i] < 0]
+    nodes.append({"name": "armature", "children": roots})
+    nodes.append({"name": job.get("name", "model"), "mesh": 0, "skin": 0})
+    anims = []
+    loop = {"idle", "idle2", "walk", "run", "channel", "emote_dance", "form_idle", "form_walk"}
+    some = np.concatenate([pos[::max(1, len(pos) // 600)], np.ones((len(pos[::max(1, len(pos) // 600)]), 1))], axis=1)
+    some_j, some_w = jb[::max(1, len(pos) // 600)], weights[::max(1, len(pos) // 600)]
+
+    def middle(tracks, t):  # where the posed body's middle stands (x, z in our space)
+        skin = pose(joints, tracks, t)
+        p = sum(some_w[:, q:q + 1] * np.einsum("vij,vj->vi", np.stack([skin[j] for j in some_j[:, q]]), some)[:, :3] for q in range(4))
+        p = (A[:3, :3] @ p.T).T + A[:3, 3]
+        return p[:, [0, 2]].mean(axis=0)
+    home = middle({}, 0.0)
+    for key, f in job["anims"].items():
+        dur, tracks = read_anm(f)
+        count = max(2, int(round(dur * GLB_FPS)))
+        times = np.linspace(0.0, dur, count + 1).astype(np.float32)
+        tr_of = [tracks.get(j["hash"]) or tracks.get(elf_lower(j["name"])) or {} for j in joints]
+        samplers, channels = [], []
+        t_acc = add(times, F, "SCALAR", minmax=True)
+        accs[t_acc]["min"], accs[t_acc]["max"] = [float(times[0])], [float(times[-1])]
+        # (as the sheets: a body the animation carries far away is pulled back to at most half its height from its spot)
+        pull = []
+        for t in times:
+            sh = middle(tracks, float(t)) - home
+            far = float(np.hypot(*sh))
+            pull.append(sh * (1 - 0.5 * job["height"] / far) if far > 0.5 * job["height"] else np.zeros(2))
+        for i in range(len(joints)):
+            if not tr_of[i] and not (parent[i] < 0 and any(np.any(p) for p in pull)):
+                continue
+            ms = [local(i, tr_of[i], float(t)) for t in times]
+            if parent[i] < 0:
+                for m, p in zip(ms, pull):
+                    m[0, 3] -= p[0]
+                    m[2, 3] -= p[1]
+            if key in loop:  # (a loop ends on its first pose)
+                ms[-1] = ms[0]
+            parts = [_decompose(m) for m in ms]
+            for path, col, kind in (("translation", 0, "VEC3"), ("rotation", 1, "VEC4"), ("scale", 2, "VEC3")):
+                vals = np.stack([p[col] for p in parts]).astype(np.float32)
+                if path == "rotation":  # (neighbouring keys on the same side: no long way round)
+                    for r in range(1, len(vals)):
+                        if np.dot(vals[r], vals[r - 1]) < 0:
+                            vals[r] = -vals[r]
+                samplers.append({"input": t_acc, "output": add(vals, F, kind), "interpolation": "LINEAR"})
+                channels.append({"sampler": len(samplers) - 1, "target": {"node": i, "path": path}})
+        anims.append({"name": key, "samplers": samplers, "channels": channels})
+    doc = {"asset": {"version": "2.0", "generator": "elemental-moba tools/art/lol_skin.py"}, "scene": 0,
+           "scenes": [{"nodes": [len(joints), len(joints) + 1]}], "nodes": nodes,
+           "skins": [{"joints": list(range(len(joints))), "inverseBindMatrices": inv_acc, "skeleton": len(joints)}],
+           "meshes": [{"primitives": [{"attributes": attrs, "indices": ind, "material": 0}]}],
+           "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.7}}],
+           "textures": [{"source": 0, "sampler": 0}], "samplers": [{"magFilter": 9729, "minFilter": 9987}],
+           "images": [{"bufferView": img_view, "mimeType": "image/png"}], "animations": anims,
+           "accessors": accs, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
+    text = js.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    blob += b"\0" * (-len(blob) % 4)
+    os.makedirs(os.path.dirname(job["glb"]), exist_ok=True)
+    with open(job["glb"], "wb") as fh:
+        fh.write(st.pack("<III", 0x46546C67, 2, 12 + 8 + len(text) + 8 + len(blob)))
+        fh.write(st.pack("<II", len(text), 0x4E4F534A) + text)
+        fh.write(st.pack("<II", len(blob), 0x004E4942) + bytes(blob))
+    print(f"GLB {job['glb']} triangles {len(tris)} joints {len(joints)} actions {','.join(job['anims'])}", flush=True)
+
+
+GLB_FPS = 30  # [U-667]
+GAME_JOINTS = {"head": ("Head",), "armR": ("R_Buffbone_Glb_Hand_Loc", "R_Hand"), "armL": ("L_Buffbone_Glb_Hand_Loc", "L_Hand")}  # [U-667]
+
+
 # ---------------------------------------------------------------- Blender
 def scene(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -248,7 +424,11 @@ def scene(job):
 
 def main():
     job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
-    pos, bones, weights, uv, tris, _subs = read_skn(job["skn"])
+    if job.get("glb"):  # [U-667]
+        glb_main(job)
+        return
+    import frame_fit  # [U-630]
+    pos, bones, weights, uv, tris, _subs, _nrm = read_skn(job["skn"])
     joints, infl = read_skl(job["skl"])
     jb = np.array([infl[b] if b < len(infl) else 0 for b in bones.reshape(-1)]).reshape(bones.shape)
     by_id = {j["id"]: i for i, j in enumerate(joints)}
@@ -376,4 +556,5 @@ def main():
         fh.write("ok")
 
 
-main()
+if __name__ == "__main__":  # (blender -P runs it as __main__ too)
+    main()
