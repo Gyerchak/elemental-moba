@@ -123,16 +123,17 @@ bool GameView::want3d() const {
 }
 
 bool GameView::world3d_ready() {
-    if (!r3d_tried_) {
-        r3d_tried_ = true;
+    const double now = double(SDL_GetTicks()) / 1000.0;
+    if (!r3d_ && now >= r3d_retry_at_) {  // ([U-670] it could not start — no GPU memory: again every 3 s)
+        r3d_retry_at_ = now + 3.0;
         auto r = std::make_unique<r3d::Renderer>();
         if (r->init(r_)) r3d_ = std::move(r);
-        else SDL_Log("3D world: %s (the 2D world is drawn)", SDL_GetError());
+        else SDL_Log("3D world: %s (tried again in 3 s)", SDL_GetError());
     }
-    if (r3d_ && !r3d_ground_) {  // the surfaces' textures of this match's packs
-        r3d_ground_ = true;
+    if (r3d_ && !r3d_ground_ && now >= ground_retry_at_) {  // the surfaces' textures of this match's packs ([U-670] again every 3 s until made)
+        ground_retry_at_ = now + 3.0;
         const std::string f = res_.file("textures/grass.png");
-        r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
+        r3d_ground_ = r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them
         std::vector<std::uint8_t> places(std::size_t(kGridSize) * kGridSize, 0);
         for (const PlaceKind k : {PlaceKind::Swamp, PlaceKind::Volcano})
@@ -169,16 +170,16 @@ bool GameView::ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const
 int GameView::model3d(const std::string& id) {
     if (const auto it = m3d_.find(id); it != m3d_.end()) return it->second;
     int m = -1;
+    std::string champ = id.substr(0, id.find("__"));
+    if (champ.ends_with("_lod")) champ.resize(champ.size() - 4);
     std::string f = res_.file("models3d/" + id + ".glb");
-    if (f.empty()) {
-        std::string champ = id.substr(0, id.find("__"));
-        if (champ.ends_with("_lod")) champ.resize(champ.size() - 4);
-        f = res_.file("champions/" + champ + "/" + id + ".glb");
-    }
-    if (!f.empty() && r3d_) {
-        m = r3d_->load_model(f);
-        if (m < 0) SDL_Log("3D model %s: %s", f.c_str(), SDL_GetError());
-        else m3d_id_[m] = id;
+    if (f.empty()) f = res_.file("champions/" + champ + "/" + id + ".glb");
+    if (!f.empty() && r3d_) {  // [U-669] read in the background (the placeholder, or its far model, until it is ready)
+        // [U-669] GPU memory: the champions keep their pictures' full size (Low / Medium: 1024 px), everything else the far models' 1024 px
+        bool hero = false;
+        for (int c = 0; c < int(champions().size()) && !hero; ++c) hero = Resources::champion_id(c) == champ;
+        m = r3d_->load_model_async(f, hero && set_.render_quality >= 2 ? 0 : 1024);
+        if (m >= 0) m3d_id_[m] = id;
     }
     return m3d_[id] = m;
 }
@@ -192,20 +193,23 @@ int GameView::nation3d(const std::string& kind, int team) {
 }
 
 const GameView::Lod3D& GameView::lod3d(int model) {
-    auto [it, fresh] = lod3d_.try_emplace(model);
-    if (!fresh) return it->second;
+    static const Lod3D kNone;
+    if (const auto it = lod3d_.find(model); it != lod3d_.end()) return it->second;
     const auto id = m3d_id_.find(model);
-    if (id == m3d_id_.end()) return it->second;
+    if (id == m3d_id_.end()) return kNone;
     const std::string base = id->second.substr(0, id->second.find("__"));  // (a skin: its champion's far model)
+    const int lod = base.ends_with("_lod") ? -1 : model3d(base + "_lod");
     const r3d::ModelData* md = r3d_->model(model);
-    const r3d::ModelData* ld = base.ends_with("_lod") ? nullptr : r3d_->model(model3d(base + "_lod"));
-    if (!md || !ld || md->joints.size() != ld->joints.size()) return it->second;
+    const r3d::ModelData* ld = r3d_->model(lod);
+    if (!md || (lod >= 0 && !ld)) return kNone;  // ([U-669] one of them still on the way: asked again next frame)
+    auto [it, fresh] = lod3d_.try_emplace(model);
+    if (!ld || md->joints.size() != ld->joints.size()) return it->second;
     for (const r3d::Clip& c : md->clips) {
         const int lc = ld->clip(c.name);
         if (lc < 0) return it->second = {};
         it->second.clips.push_back(lc);
     }
-    it->second.lod = model3d(base + "_lod");
+    it->second.lod = lod;
     return it->second;
 }
 
@@ -460,6 +464,9 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         id += "__" + skin;
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (model >= 0 && !r3d_->model(model))  // [U-669] still on the way: its far model meanwhile, if that is here
+        if (const auto mid = m3d_id_.find(model); mid != m3d_id_.end())
+            if (const int lod = model3d(mid->second.substr(0, mid->second.find("__")) + "_lod"); r3d_->model(lod)) model = lod;
     const r3d::ModelData* md = model >= 0 ? r3d_->model(model) : nullptr;
     Unit3D& s = u3d_[u.id];
     const float dt = float(std::clamp(frame_ms_ / 1000.0, 0.0, 0.1));
@@ -799,24 +806,26 @@ void GameView::statics3d(NetClient& net, double now_s) {
 // allies behind). The picture comes from a renderer of its own (no sky, a clear background) and is laid on the screen like a picture.
 SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
                                   std::string_view anim, double anim_at) {
-    if (!lobby3d_tried_) {
-        lobby3d_tried_ = true;
+    const double now_t = double(SDL_GetTicks()) / 1000.0;
+    if (!lobby3d_ && now_t >= lobby3d_retry_at_) {  // ([U-670] again every 3 s while it cannot start)
+        lobby3d_retry_at_ = now_t + 3.0;
         auto r = std::make_unique<r3d::Renderer>();
         if (r->init(r_, true)) r->set_quality(3), lobby3d_ = std::move(r);  // (the best look: MSAA 8×)
     }
     if (!lobby3d_) return {};
+    if (lobby_pumped_ != now_s) lobby_pumped_ = now_s, (void)lobby3d_->pump(4.0);  // [U-669] (read in the background, made a slice a frame)
     const auto load = [&](const std::string& id) {  // (models3d/<id>.glb, else the champion's own folder: as model3d)
         auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
         if (fresh) {
             std::string f = res_.file("models3d/" + id + ".glb");
             if (f.empty()) f = res_.file("champions/" + Resources::champion_id(champ) + "/" + id + ".glb");
-            if (!f.empty()) it->second = lobby3d_->load_model(f);
+            if (!f.empty()) it->second = lobby3d_->load_model_async(f);
         }
         return it->second;
     };
     const std::string base = Resources::champion_id(champ);
     int model = skin.empty() ? -1 : load(base + "__" + skin);  // [U-667] the chosen skin's own model
-    if (model < 0) model = load(base);
+    if (model < 0 || !lobby3d_->model(model)) model = load(base);  // (its skin still on the way: the base look meanwhile)
     const r3d::ModelData* md = lobby3d_->model(model);
     if (!md) return {};
     const float tall = std::max(0.3f, md->hi.y - md->lo.y), wide = std::max({0.3f, md->hi.x - md->lo.x, md->hi.z - md->lo.z});

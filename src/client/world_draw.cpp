@@ -618,9 +618,11 @@ void GameView::draw_ghosts(NetClient& net) {
 SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                      std::uint8_t shade, std::string_view anim, double anim_at) {
     if (champ < 0) return {};
-    if (want3d())  // [U-647][U-667] its real 3D model when it has one
-        if (const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at); box.w > 0) return box;
     const std::string id = Resources::champion_id(champ);
+    if (want3d()) {  // [U-647][U-667] its real 3D model when it has one ([U-669] nothing for the moment it is being read: never a sheet)
+        const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at);
+        if (box.w > 0 || !res_.file("models3d/" + id + ".glb").empty() || !res_.file("champions/" + id + "/" + id + ".glb").empty()) return box;
+    }
     std::vector<std::string> dirs;
     if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
     for (const char* d : {"models_lobby/", "models_hd/", "models/"}) dirs.push_back(d + id);
@@ -934,7 +936,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         const Rgba edge = kind == UnitKind::Champion ? (u.id == net.my_unit ? Rgba{255, 230, 80} : Rgba{20, 20, 20}) : Rgba{30, 30, 30, 200};
         const SpriteSheet* sheet = nullptr;
-        if (view_.hz > 0) {
+        if (view_.hz > 0 && !w3d_) {  // ([U-669] the 3D world reads no sheets: one read here took seconds)
             // [U-97][U-258] my champion with my chosen skin: that skin's own model if the pack has one
             if (u.id == net.my_unit && u.champ >= 0) {
                 const std::string& skin = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
@@ -1765,7 +1767,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
         if (view_.flip) SDL_RenderTextureRotated(r_, t, &s, &d, 180.0, nullptr, SDL_FLIP_NONE);  // [U-174]
         else SDL_RenderTexture(r_, t, &s, &d);
     };
-    if (!w3d_) draw_layer(map_tex_, float(ground_px_));  // ([U-667] the 3D world draws its own ground)
+    if (!w3d_) draw_layer(map_tex_, 1.f);  // ([U-667] the 3D world draws its own ground)
     if (set_.fx_water && !ground_pass_ && post_.ready() && src.w > 0 && src.h > 0 && mask_tex_) {  // [U-502] animated water + lava
         if (mask_dirty_) SDL_UpdateTexture(mask_tex_, nullptr, mask_px_.data(), kGridSize * 4), mask_dirty_ = false;
         post_.draw_water(mask_tex_, src, d, view_.flip, float(std::fmod(now_s, 3'600.0)), float(kGridSize));

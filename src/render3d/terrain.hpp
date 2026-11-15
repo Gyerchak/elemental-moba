@@ -26,6 +26,8 @@ struct TerrainVertex {
 
 // the ground textures' layers, in order (resourcepacks/<pack>/textures/<name>.png)
 [[nodiscard]] std::span<const char* const> ground_layers();
+// [U-669] the layer a cell's ground is drawn with (place: kPlaceSwamp / kPlaceVolcano / 0; the minimap takes its colour)
+[[nodiscard]] std::uint8_t ground_layer(Cell c, std::uint8_t place);
 
 class Terrain {
 public:

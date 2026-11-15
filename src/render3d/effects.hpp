@@ -324,6 +324,7 @@ private:
     SDL_GPUTextureFormat color_ = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     SDL_GPUShader* sh_[7] = {};  // sprite v/f, geom v/f, solid f, decal v/f
     std::unordered_map<int, SDL_GPUGraphicsPipeline*> pipes_;
+    std::unordered_map<int, double> pipe_retry_;  // [U-670] a pipeline that could not be made: when to try again
     SDL_GPUBuffer *sprite_buf_ = nullptr, *vert_buf_ = nullptr, *idx_buf_ = nullptr, *solid_vb_ = nullptr, *solid_ib_ = nullptr, *decal_buf_ = nullptr;
     std::uint32_t caps_[6] = {};
     SDL_GPUTransferBuffer* tb_ = nullptr;

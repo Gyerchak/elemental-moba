@@ -163,11 +163,7 @@ private:
     // picture every frame cost ~1 ms at 240 FPS; a rebuild comes every 0.1 s, so the fade never stopped)
     std::vector<std::uint32_t> fog_changed_;
     SDL_Rect fog_rect_{0, 0, 0, 0};
-    std::vector<std::uint32_t> map_px_, fog_px_;
-    // [U-257] textured ground
-    static constexpr int kGroundTextures = 20;  // [U-638] + swamp water, basalt
-    int ground_px_ = 8;  // [U-521] pixels per cell of the painted ground: follows the graphics quality (Low 2 … Highest 8)
-    void set_ground_quality();
+    std::vector<std::uint32_t> map_px_, fog_px_;  // ([U-669] map_px_: the minimap's ground, a pixel per cell)
     [[nodiscard]] bool stats_open() const { return expand_stats_ || (SDL_GetModState() & SDL_KMOD_ALT); }  // [U-520] Alt expands it too
     int tether_lines_ = 0;                            // [U-525]
     std::unordered_set<std::uint64_t> mud_seen_;
@@ -199,12 +195,7 @@ private:
     void draw_director(NetClient& net, std::int64_t now_ms, gfx::Ui& ui);
     void director_record(NetClient& net);
     int replay_before_pause_ = 100;                   // [X-19]
-    std::vector<std::pair<int, int>> changed_cells_;  // [U-520]
-    const Grid* net_seen_for_paint_ = nullptr;
-    std::vector<std::uint32_t> map_raw_;  // the cell each ground block was painted from
-    std::array<SDL_Surface*, kGroundTextures> ground_src_{};
-    std::array<bool, kGroundTextures> ground_tried_{};
-    const SDL_Surface* ground_texture(int which);
+    std::vector<std::uint32_t> map_raw_;  // the cell each minimap pixel was painted from
     void paint_cell(int x, int y, Cell c);
     VisionMap vis_;
     LightMap light_;
@@ -413,7 +404,8 @@ private:
     // stands; what the 2D code lays on the ground goes into a layer the terrain shows (layer_rt_), what it draws standing or in the air
     // (bars, names, effects) into a layer over the picture (top_rt_). Options → Graphics "3D world" (off: the 2D world).
     std::unique_ptr<r3d::Renderer> r3d_;
-    bool r3d_tried_ = false, r3d_ground_ = false, w3d_ = false, terrain_dirty_ = true;
+    bool r3d_ground_ = false, w3d_ = false, terrain_dirty_ = true;
+    double r3d_retry_at_ = 0, ground_retry_at_ = 0;  // [U-670] when to try the renderer / its ground textures again (they could not be made)
     int r3d_quality_ = -1;           // the quality the renderer was set to
     r3d::CamInput cam_in_;          // the turning cameras' input (camera_begin)
     r3d::Camera cam3_;              // this frame's camera (window pixels): picking, bars over the heads, the aim
@@ -458,7 +450,7 @@ private:
     // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:
     // no sky, a clear background); none yet: the sprite path. Returns the model's box on the screen ({}: no 3D model)
     std::unique_ptr<r3d::Renderer> lobby3d_;
-    bool lobby3d_tried_ = false;
+    double lobby3d_retry_at_ = 0, lobby_pumped_ = -1;  // [U-670] when to try it again; [U-669] the frame it made models in
     std::unordered_map<std::string, int> lobby_m3d_;
     std::map<std::pair<long, long>, r3d::AnimState> lobby_anim_;
     SDL_FRect lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,

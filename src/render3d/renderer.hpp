@@ -8,10 +8,14 @@
 // (anim.hpp evaluate, sampled at render time) and are skinned on the GPU.
 #include <SDL3/SDL.h>
 
+#include <condition_variable>
+#include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/world_clock.hpp"
@@ -22,6 +26,19 @@
 #include "render3d/terrain.hpp"
 
 namespace em::r3d {
+
+// [U-670] Every GPU allocation, map and command buffer of the 3D renderer goes through these: a failure (no memory left: another program —
+// ComfyUI — holds the graphics card) is logged once per kind and gives nullptr; the callers fall back (a white texture, a frame or a
+// draw skipped, a retry later) and never write into what was not made. EM_R3D_FAIL_ALLOC=<0 … 100>: that many percent fail (a test).
+namespace gpu {
+[[nodiscard]] SDL_GPUTexture* texture(SDL_GPUDevice* d, const SDL_GPUTextureCreateInfo& i);
+[[nodiscard]] SDL_GPUBuffer* buffer(SDL_GPUDevice* d, const SDL_GPUBufferCreateInfo& i);
+[[nodiscard]] SDL_GPUTransferBuffer* transfer(SDL_GPUDevice* d, const SDL_GPUTransferBufferCreateInfo& i);
+[[nodiscard]] void* map(SDL_GPUDevice* d, SDL_GPUTransferBuffer* t, bool cycle);
+[[nodiscard]] SDL_GPUCommandBuffer* commands(SDL_GPUDevice* d);
+[[nodiscard]] SDL_GPUGraphicsPipeline* pipeline(SDL_GPUDevice* d, const SDL_GPUGraphicsPipelineCreateInfo& i);
+[[nodiscard]] SDL_GPUSampler* sampler(SDL_GPUDevice* d, const SDL_GPUSamplerCreateInfo& i);
+}  // namespace gpu
 
 // the light of one moment (linear colours)
 struct Light {
@@ -56,10 +73,20 @@ public:
     [[nodiscard]] bool ready() const { return dev_ != nullptr; }
     void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2
     [[nodiscard]] int samples() const { return samples_; }
-    int load_model(const std::string& path);  // the model's id (-1 = it could not be read; SDL_GetError says why)
+    int load_model(const std::string& path);  // the model's id, read now (the tools; -1 = it could not be read; SDL_GetError says why)
     int add_model(std::unique_ptr<ModelData> d);  // [U-667] a model made in memory (the game's placeholders); its id, -1 = empty
-    [[nodiscard]] const ModelData* model(int id) const { return id >= 0 && std::size_t(id) < models_.size() ? models_[std::size_t(id)].data.get() : nullptr; }
+    // [U-669] a model read on a worker thread (the .glb and its pictures decoded there; pictures bigger than max_tex px scaled down to it,
+    // 0 = as they are) and made on the GPU in small slices by pump(): its id at once; model(id) is nullptr until it is ready (and stays so
+    // when the file cannot be read)
+    int load_model_async(const std::string& path, int max_tex = 0);
+    // [U-669] makes what the workers have read on the GPU (a model's buffers, then its textures one at a time) for about `ms` milliseconds
+    // (0: none); returns how many models are still on the way
+    int pump(double ms);
+    [[nodiscard]] const ModelData* model(int id) const { return model_ok(id) ? models_[std::size_t(id)].data.get() : nullptr; }
+    [[nodiscard]] std::int64_t vram() const { return vram_; }  // [U-669] bytes of the models' buffers and textures on the GPU
     bool set_ground(const std::string& textures_dir);  // the surfaces' textures (<dir>/<layer>.png)
+    // [U-669] a ground layer's mean colour (sRGB; a = 0: not known — no texture), for the minimap
+    [[nodiscard]] FxColor ground_mean(int layer) const { return layer >= 0 && std::size_t(layer) < ground_mean_.size() ? ground_mean_[std::size_t(layer)] : FxColor{0, 0, 0, 0}; }
     void set_terrain(const Grid& g);                   // the first time: all of it; then only what changed
     void set_places(std::vector<std::uint8_t> places) { terrain_.set_places(std::move(places)); }  // [U-667] (Terrain::set_places)
     [[nodiscard]] const Terrain& terrain() const { return terrain_; }
@@ -92,9 +119,9 @@ private:
         std::uint32_t joint_base, flags, pad;
     };
     struct GpuModel {
-        std::unique_ptr<ModelData> data;
+        std::unique_ptr<ModelData> data;  // (nullptr: still on the way)
         SDL_GPUBuffer* vb = nullptr, *ib = nullptr;
-        std::vector<SDL_GPUTexture*> tex;
+        std::vector<SDL_GPUTexture*> tex;  // [U-670] nullptr: not made (no GPU memory then): drawn white, made again later (retry_textures)
         Vec3 centre;
         float radius = 0;
         std::int64_t tris = 0;
@@ -103,15 +130,39 @@ private:
     SDL_GPUGraphicsPipeline* pipeline(Pipe p, bool cull);
     SDL_GPUTexture* texture(const SDL_Surface* s, bool srgb, bool mips);
     bool upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset = 0);
-    void targets(int w, int h);
+    bool targets(int w, int h);  // [U-670] false: they could not be made (no picture this frame)
     void add(int model, const Instance& inst, std::uint32_t joint_base, bool skinned);
-    [[nodiscard]] bool model_ok(int id) const { return id >= 0 && std::size_t(id) < models_.size(); }
+    [[nodiscard]] bool model_ok(int id) const { return id >= 0 && std::size_t(id) < models_.size() && models_[std::size_t(id)].data && models_[std::size_t(id)].ib; }
+    bool make_buffers(GpuModel& g, const ModelData& d);  // [U-670] false: no GPU memory (nothing kept)
+    SDL_GPUTexture* model_texture(ModelData& d, std::size_t i);  // [U-669] picture i of a model on the GPU (its pixels freed then)
+    void finish(int id, GpuModel g, std::unique_ptr<ModelData> d);
+    void retry_textures();  // [U-670] the textures that could not be made: again, one model at a time, every 0.5 s
+    // [U-669] reading models in the background
+    struct Making {
+        int id = -1;
+        std::unique_ptr<ModelData> data;  // nullptr: it could not be read (err)
+        std::string path, err;
+        int max_tex = 0;
+        GpuModel g;
+        bool buffers = false;
+        double retry_at = 0;
+    };
+    std::mutex read_mu_;
+    std::condition_variable_any read_cv_;
+    std::deque<Making> to_read_, read_;  // waiting for a worker; read by one (both under read_mu_)
+    std::deque<Making> making_, waiting_;  // being made on the GPU; [U-670] their buffers could not be made: again every 2 s
+    std::vector<std::jthread> readers_;
+    int on_way_ = 0;
+    std::int64_t vram_ = 0;
+    std::vector<FxColor> ground_mean_;
+    double retry_tex_at_ = 0;
 
     SDL_Renderer* ren_ = nullptr;
     SDL_GPUDevice* dev_ = nullptr;
     bool stage_ = false;             // [U-647]
     SDL_GPUShader* sh_[7] = {};      // sky v/f, terrain v/f, mesh v, skin v, mesh f
     std::map<int, SDL_GPUGraphicsPipeline*> pipes_;
+    std::map<int, double> pipe_retry_;  // [U-670] a pipeline that could not be made: when to try again
     SDL_GPUSampler* s_repeat_ = nullptr, *s_nearest_ = nullptr, *s_clamp_ = nullptr;
     SDL_GPUTexture* white_ = nullptr, *ground_ = nullptr, *cells_ = nullptr, *lightmap_ = nullptr;
     SDL_GPUTexture* overlay_ = nullptr;  // [U-667] (the SDL renderer's: not ours to release)
