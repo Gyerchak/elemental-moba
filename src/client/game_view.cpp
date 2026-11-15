@@ -1036,9 +1036,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         preload_total_ = sprites_.pump(0);
         load_from_ = now_s;
         if (want3d() && world3d_ready()) {  // [U-667] the 3D models of this match before it is shown (the roster's champions, everything else)
-            for (const auto& [id, r] : net.roster) (void)model3d(Resources::champion_id(r.champ));
-            for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))
-                if (const std::string n = e.path().stem().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) (void)model3d(n);
+            for (const auto& [id, r] : net.roster) {  // (each champion: its model, its far model, the skin it is drawn in)
+                const std::string cid = Resources::champion_id(r.champ);
+                (void)model3d(cid), (void)model3d(cid + "_lod");
+                for (const net::NetUnit& u : net.cur.units)
+                    if (u.id == id)
+                        if (const std::string sk = skin3d(net, u); !sk.empty()) (void)model3d(cid + "__" + sk);
+            }
+            for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))  // (everything but the champions)
+                if (const std::string n = e.path().stem().string(); std::ranges::find(champion_dirs, n.substr(0, n.find("__"))) == champion_dirs.end() &&
+                                                                    !(n.ends_with("_lod") && std::ranges::find(champion_dirs, n.substr(0, n.size() - 4)) != champion_dirs.end()))
+                    (void)model3d(n);
         }
     }
     if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {

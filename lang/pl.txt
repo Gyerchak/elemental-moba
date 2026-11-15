@@ -5735,3 +5735,5 @@ Attacks from deep water=Atakuje z głębokiej wody
 Waterbending only=Tylko magia wody
 Yes=Tak
 3D world=Świat 3D
+Ward=Ward
+Sentry Ward=Ward strażniczy

@@ -431,6 +431,17 @@ private:
     std::array<int, int(Ph::Count)> ph3d_{-1, -1, -1, -1, -1, -1};
     [[nodiscard]] int model3d(const std::string& id);
     [[nodiscard]] int placeholder3d(Ph p);
+    // [U-667] a model's far version (<id>_lod.glb; a skin's: its champion's): the same skeleton, its clips by name (lod < 0: none)
+    struct Lod3D { int lod = -1; std::vector<int> clips; };
+    std::unordered_map<int, Lod3D> lod3d_;
+    std::unordered_map<int, std::string> m3d_id_;  // a loaded model → its id
+    [[nodiscard]] const Lod3D& lod3d(int model);
+    // [U-667] whether a model `px` window pixels tall is drawn by its far version (by the quality; `was`: last frame's, a little margin)
+    [[nodiscard]] bool far3d(float px, bool was) const;
+    // [U-667] the skin a champion is drawn in (its folder name, "" = the base look): mine as chosen; another player's as the server sent
+    // it (Options: other players' skins), found among my own skins by its picture; "force own skins": the one I chose for that champion
+    [[nodiscard]] std::string skin3d(const NetClient& net, const net::NetUnit& u);
+    std::unordered_map<std::uint32_t, std::pair<std::size_t, std::string>> skin3d_;  // unit → the size of the picture it was found by, its skin
     // a unit's 3D state: what it plays (render-time animation), the way it faces (turned smoothly), the pose held while frozen
     struct Unit3D {
         r3d::AnimState st;
@@ -440,6 +451,7 @@ private:
         r3d::Vec3 foot, top;            // [U-627] its body as drawn (picking: a capsule from the feet to the head)
         float radius = 0;
         std::uint64_t drawn = 0;        // the frame it was drawn in
+        bool far = false;               // drawn by its far model (lod3d) last frame
     };
     std::uint64_t frame3d_ = 0;
     [[nodiscard]] bool want3d() const;  // the 3D world is wanted (Options; EM_WORLD3D=0 / 1 in a test)
@@ -449,15 +461,16 @@ private:
     bool lobby3d_tried_ = false;
     std::unordered_map<std::string, int> lobby_m3d_;
     std::map<std::pair<long, long>, r3d::AnimState> lobby_anim_;
-    SDL_FRect lobby_model3d(int champ, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade, std::string_view anim, double anim_at);
+    SDL_FRect lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
+                            std::string_view anim, double anim_at);
     float pick_sx_ = 0, pick_sy_ = 0;   // [U-667] the screen point the player points at (the cursor, or the cross)
     [[nodiscard]] bool ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const;  // where a ray meets the terrain (within reach units)
     std::unordered_map<std::uint32_t, Unit3D> u3d_;
     std::vector<r3d::JointRows> rows3d_;
     // [U-667] unit du as its 3D model (given to the renderer): k = what it does, lift / tilt (thrown up), tint (its statuses), mounted
-    // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking). Returns its box on the screen.
+    // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking), skin (skin3d). Returns its box on the screen.
     SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
-                     float fall, double now_s);
+                     float fall, const std::string& skin, double now_s);
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
     // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
     void effects3d(NetClient& net, double now_s);
@@ -474,7 +487,8 @@ private:
     void cells3d_update(NetClient& net);
     void cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls);
     void statics3d(NetClient& net, double now_s);  // everything that stands besides the units
-    [[nodiscard]] int building3d(const std::string& kind, int team);  // a building's model: its nation's look, the common one, any nation's (-1: none)
+    // a building's or a minion's model: its nation's look (<kind>_fire / _earth), the common one, any nation's (-1: none)
+    [[nodiscard]] int nation3d(const std::string& kind, int team);
     // a model standing at (x, y) `lift` over the ground, facing (fx, fy) ((0, 0): towards the camera), k × metres → units; none in
     // models3d/: the placeholder ph, ph_m metres big; anim (a moving model) at the moment t. Returns its box on the screen.
     SDL_FRect stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, float lift, float fx, float fy, float k, gfx::Rgba tint = {255, 255, 255, 255},

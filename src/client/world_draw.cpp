@@ -212,7 +212,7 @@ std::pair<float, float> GameView::cell_turn(int x, int y) {  // [U-663] a tree /
 // [U-659][U-660] every building (turrets, inhibitors, nexus, the air temple, the shops …): its nation's model, turned as the classic view
 // shows it (3/4: building_turn), with a soft shadow as wide as its picture; destroyed (fall 0 → 1): it leans and sinks into the ground
 SDL_FRect GameView::draw_building(const std::string& kind, int team, float x, float y, float k, Rgba tint, float fall) {
-    if (w3d_) return stand3d(building3d(kind, team), Ph::Tower, {6, 8, 6}, x, y, 0, building_turn(), building_turn(), k, tint);  // [U-667]
+    if (w3d_) return stand3d(nation3d(kind, team), Ph::Tower, {6, 8, 6}, x, y, 0, building_turn(), building_turn(), k, tint);  // [U-667]
     std::string id;
     const SpriteSheet* sh = nation_sheet(kind, team, id);
     const SpriteSheet::Anim* idle = sh ? sh->find("idle") : nullptr;
@@ -619,7 +619,7 @@ SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x
                                      std::uint8_t shade, std::string_view anim, double anim_at) {
     if (champ < 0) return {};
     if (want3d())  // [U-647][U-667] its real 3D model when it has one
-        if (const SDL_FRect box = lobby_model3d(champ, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at); box.w > 0) return box;
+        if (const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at); box.w > 0) return box;
     const std::string id = Resources::champion_id(champ);
     std::vector<std::string> dirs;
     if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
@@ -961,7 +961,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
                 const float fall = building && !u.alive ? std::clamp(float(now_s - am.died) / 1.2f, 0.f, 1.f) : 0.f;
                 Sprites::drawn = unit3d(du, anim_key(u, anim, am, now_s), am, lift, air_tilt, unit_tint(net, du, anim, am, tc, now_s), mounted,
-                                        float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), fall, now_s);
+                                        float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), fall, kind == UnitKind::Champion ? skin3d(net, u) : std::string(), now_s);
                 if (u.alive) pic_box_[u.id] = Sprites::drawn;
             } else if (sheet) {  // [U-258] the Blender model, as a sprite
                 if (set_.fx_shadows && !building) {  // [U-501] a soft shadow grounds the model; [U-508] it stays on the ground, fainter, when the unit is in the air ([U-660] a building's: draw_building)
