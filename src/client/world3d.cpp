@@ -348,6 +348,9 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     draw_comet_tint();  // [U-558]
     draw_wheels();
     view_ = keep;
+    // [U-667] phase C hook (src/render3d/effects.*, worker r3d-fx): the skills' 3D effects go to the renderer HERE, one call per frame with
+    // fx_draw_ (this frame's NetFx list, at the frame's moment) between begin() and end(); until then the 2D effects above (ground layer,
+    // draw_flying) stay drawn over the 3D world
     // ---- 4. the 3D picture, then the top layer over it
     SDL_Texture* pic = r3d_->end();
     if (static const bool check = SDL_getenv("EM_PICK_CHECK") != nullptr; check && frame3d_ % 240 == 0) {  // (a test: each unit's drawn middle, clicked)

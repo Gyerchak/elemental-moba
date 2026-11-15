@@ -1035,6 +1035,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         sprites_.preload(dirs);
         preload_total_ = sprites_.pump(0);
         load_from_ = now_s;
+        if (want3d() && world3d_ready()) {  // [U-667] the 3D models of this match before it is shown (the roster's champions, everything else)
+            for (const auto& [id, r] : net.roster) (void)model3d(Resources::champion_id(r.champ));
+            for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))
+                if (const std::string n = e.path().stem().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) (void)model3d(n);
+        }
     }
     if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {
         if (left == 0) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
