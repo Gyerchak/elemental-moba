@@ -77,12 +77,13 @@ Light sky_light(const SkyState& s) {
 Renderer::~Renderer() {
     if (out_) SDL_DestroyTexture(out_);
     if (!dev_) return;
+    fx_.release();
     for (auto& [k, p] : pipes_) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
     for (SDL_GPUShader* s : sh_)
         if (s) SDL_ReleaseGPUShader(dev_, s);
     for (SDL_GPUSampler* s : {s_repeat_, s_nearest_, s_clamp_})
         if (s) SDL_ReleaseGPUSampler(dev_, s);
-    for (SDL_GPUTexture* t : {white_, ground_, cells_, lightmap_, msaa_, depth_})
+    for (SDL_GPUTexture* t : {white_, ground_, cells_, lightmap_, msaa_, depth_, zbuf_, zres_})
         if (t) SDL_ReleaseGPUTexture(dev_, t);
     for (SDL_GPUBuffer* b : {terrain_vb_, terrain_ib_, inst_buf_, joint_buf_})
         if (b) SDL_ReleaseGPUBuffer(dev_, b);
@@ -148,6 +149,8 @@ bool Renderer::init(SDL_Renderer* r) {
     bi = {SDL_GPU_BUFFERUSAGE_VERTEX, std::uint32_t(kChunks * kChunks * kChunkVerts * sizeof(TerrainVertex)), 0};
     terrain_vb_ = SDL_CreateGPUBuffer(dev_, &bi);
     upload(terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2));
+    fx_ok_ = fx_.init(dev_, color_fmt_);  // [U-667] (without them: no skill effects, the world still draws)
+    if (!fx_ok_) SDL_Log("render3d: no effects (%s)", SDL_GetError());
     set_quality(2);
     return s_repeat_ && s_clamp_ && s_nearest_ && white_ && lightmap_ && cells_ && terrain_ib_ && terrain_vb_;
 }
@@ -155,8 +158,10 @@ bool Renderer::init(SDL_Renderer* r) {
 void Renderer::set_quality(int q) {
     static constexpr SDL_GPUSampleCount kCounts[4] = {SDL_GPU_SAMPLECOUNT_1, SDL_GPU_SAMPLECOUNT_2, SDL_GPU_SAMPLECOUNT_4, SDL_GPU_SAMPLECOUNT_8};
     int k = std::clamp(q, 0, 3);
-    while (k > 0 && !(SDL_GPUTextureSupportsSampleCount(dev_, color_fmt_, kCounts[k]) && SDL_GPUTextureSupportsSampleCount(dev_, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, kCounts[k]))) --k;
+    while (k > 0 && !(SDL_GPUTextureSupportsSampleCount(dev_, color_fmt_, kCounts[k]) && SDL_GPUTextureSupportsSampleCount(dev_, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, kCounts[k]) &&
+                      SDL_GPUTextureSupportsSampleCount(dev_, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, kCounts[k]))) --k;
     samples_ = 1 << k;
+    fx_.set_quality(q);  // [U-667] particles, flames, soft particles
     // the textures' sampler: anisotropic from quality 2 (the ground seen flat in the low cameras stays sharp)
     if (s_repeat_) SDL_ReleaseGPUSampler(dev_, s_repeat_);
     SDL_GPUSamplerCreateInfo si{};
@@ -212,6 +217,14 @@ bool Renderer::upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes,
     SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(dev_, tb);
     return true;
+}
+
+int Renderer::fx_picture(const SDL_Surface* s) {
+    if (!dev_ || !s) return -1;
+    SDL_Surface* rgba = SDL_ConvertSurface(const_cast<SDL_Surface*>(s), SDL_PIXELFORMAT_RGBA32);
+    const int id = fx_.picture(texture(rgba, true, false));
+    SDL_DestroySurface(rgba);
+    return id;
 }
 
 int Renderer::load_model(const std::string& path) {
@@ -332,10 +345,11 @@ SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull) {
     pi.depth_stencil_state.enable_depth_test = p != Pipe::Sky;
     pi.depth_stencil_state.enable_depth_write = p != Pipe::Sky;
     pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;  // reversed depth: nearer = bigger
-    SDL_GPUColorTargetDescription ct{};
-    ct.format = color_fmt_;
-    pi.target_info.color_target_descriptions = &ct;
-    pi.target_info.num_color_targets = 1;
+    SDL_GPUColorTargetDescription ct[2]{};
+    ct[0].format = color_fmt_;
+    ct[1].format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;  // [U-667] the depth value again, for the effects
+    pi.target_info.color_target_descriptions = ct;
+    pi.target_info.num_color_targets = 2;
     pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     pi.target_info.has_depth_stencil_target = true;
     SDL_GPUGraphicsPipeline* gp = SDL_CreateGPUGraphicsPipeline(dev_, &pi);
@@ -347,7 +361,7 @@ SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull) {
 void Renderer::targets(int w, int h) {
     if (w == w_ && h == h_ && out_ && target_samples_ == samples_) return;
     if (out_) SDL_DestroyTexture(out_);
-    for (SDL_GPUTexture** t : {&msaa_, &depth_})
+    for (SDL_GPUTexture** t : {&msaa_, &depth_, &zbuf_, &zres_})
         if (*t) SDL_ReleaseGPUTexture(dev_, *t), *t = nullptr;
     w_ = w, h_ = h, target_samples_ = samples_;
     out_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
@@ -362,6 +376,13 @@ void Renderer::targets(int w, int h) {
     }
     ti.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     depth_ = SDL_CreateGPUTexture(dev_, &ti);
+    // [U-667] the depth values as colour: multisampled like the picture, resolved into one the effects read
+    ti.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | (samples_ > 1 ? 0 : SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    zbuf_ = SDL_CreateGPUTexture(dev_, &ti);
+    if (samples_ > 1) {
+        ti.sample_count = SDL_GPU_SAMPLECOUNT_1, ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        zres_ = SDL_CreateGPUTexture(dev_, &ti);
+    }
 }
 
 void Renderer::begin(const Camera& cam, const Light& light, double time) {
@@ -370,6 +391,7 @@ void Renderer::begin(const Camera& cam, const Light& light, double time) {
     for (Batch& b : batches_) b.inst.clear();
     joints_.clear();
     stats_ = {};
+    fx_.begin(cam, time, &terrain_);  // [U-667]
 }
 
 void Renderer::add(int model, const Instance& in, std::uint32_t joint_base, bool skinned) {
@@ -408,10 +430,12 @@ void Renderer::draw_skinned(int model, const Instance& in, std::span<const Joint
 SDL_Texture* Renderer::end() {
     if (!dev_) return nullptr;
     targets(std::max(1, int(cam_.w)), std::max(1, int(cam_.h)));
-    if (!out_ || !depth_ || (samples_ > 1 && !msaa_)) return nullptr;
+    if (!out_ || !depth_ || !zbuf_ || (samples_ > 1 && (!msaa_ || !zres_))) return nullptr;
     auto* out_gpu = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(out_), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
     if (!out_gpu) return nullptr;
     SDL_FlushRenderer(ren_);  // what the 2D renderer recorded so far runs first
+    if (fx_ok_) fx_.prepare(light_);  // [U-667] the effects sorted and in their transfer buffer
+    const bool fx_solid = fx_ok_ && fx_.has_solid(), fx_blend = fx_ok_ && fx_.has_blended();
 
     // ---- what changed since the last frame goes up: the ground's chunks / cells, the light map (rare), the instances and joints (every frame)
     std::vector<int> chunks;
@@ -434,22 +458,24 @@ SDL_Texture* Renderer::end() {
     const std::uint32_t frame_bytes = inst_bytes + joint_bytes + once_bytes;
     if (frame_bytes > frame_tb_cap_ || !frame_tb_) {
         if (frame_tb_) SDL_ReleaseGPUTransferBuffer(dev_, frame_tb_);
-        frame_tb_cap_ = std::max(frame_bytes, frame_tb_cap_ * 2);
+        frame_tb_cap_ = std::max({frame_bytes, frame_tb_cap_ * 2, 4096u});
         const SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, frame_tb_cap_, 0};
         frame_tb_ = SDL_CreateGPUTransferBuffer(dev_, &tbi);
     }
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
     if (!cmd || !frame_tb_) return nullptr;
-    if (frame_bytes > 0) {
-        auto* dst = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, frame_tb_, true));  // (cycled: the GPU may still read last frame's)
+    if (frame_bytes > 0 || fx_solid || fx_blend) {
         std::uint32_t at = 0;
-        for (const Batch& b : batches_) std::memcpy(dst + at, b.inst.data(), b.inst.size() * sizeof(GpuInstance)), at += std::uint32_t(b.inst.size() * sizeof(GpuInstance));
-        std::memcpy(dst + at, joints_.data(), joint_bytes), at += joint_bytes;
-        std::vector<TerrainVertex> tv;
-        for (const int c : chunks) terrain_.chunk_vertices(c, tv), std::memcpy(dst + at, tv.data(), chunk_bytes), at += chunk_bytes;
-        if (terrain_.cells_dirty) std::memcpy(dst + at, terrain_.cell_pixels().data(), grid_bytes), at += grid_bytes;
-        if (light_dirty_) std::memcpy(dst + at, light_px_.data(), grid_bytes);
-        SDL_UnmapGPUTransferBuffer(dev_, frame_tb_);
+        if (frame_bytes > 0) {
+            auto* dst = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, frame_tb_, true));  // (cycled: the GPU may still read last frame's)
+            for (const Batch& b : batches_) std::memcpy(dst + at, b.inst.data(), b.inst.size() * sizeof(GpuInstance)), at += std::uint32_t(b.inst.size() * sizeof(GpuInstance));
+            std::memcpy(dst + at, joints_.data(), joint_bytes), at += joint_bytes;
+            std::vector<TerrainVertex> tv;
+            for (const int c : chunks) terrain_.chunk_vertices(c, tv), std::memcpy(dst + at, tv.data(), chunk_bytes), at += chunk_bytes;
+            if (terrain_.cells_dirty) std::memcpy(dst + at, terrain_.cell_pixels().data(), grid_bytes), at += grid_bytes;
+            if (light_dirty_) std::memcpy(dst + at, light_px_.data(), grid_bytes);
+            SDL_UnmapGPUTransferBuffer(dev_, frame_tb_);
+        }
         SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
         at = 0;
         const auto buf = [&](SDL_GPUBuffer* b, std::uint32_t off, std::uint32_t n, bool cycle) {
@@ -471,19 +497,25 @@ SDL_Texture* Renderer::end() {
         for (const int c : chunks) buf(terrain_vb_, std::uint32_t(c) * chunk_bytes, chunk_bytes, false);
         if (terrain_.cells_dirty) tex(cells_), terrain_.cells_dirty = false;
         if (light_dirty_) tex(lightmap_), light_dirty_ = false;
+        if (fx_solid || fx_blend) fx_.upload(cp);
         SDL_EndGPUCopyPass(cp);
     }
 
-    // ---- the pass: sky, ground, still models, skinned models
-    SDL_GPUColorTargetInfo ct{};
-    ct.clear_color = {0, 0, 0, 1};
-    ct.load_op = SDL_GPU_LOADOP_CLEAR;
-    if (samples_ > 1) ct.texture = msaa_, ct.store_op = SDL_GPU_STOREOP_RESOLVE, ct.resolve_texture = out_gpu, ct.cycle = true;
-    else ct.texture = out_gpu, ct.store_op = SDL_GPU_STOREOP_STORE;
+    // ---- the pass: sky, ground, still models, skinned models, solid effect meshes; [U-667] then (when there are any) the blended
+    // effects in a second pass over the same picture and depth: the first keeps them (multisampled), the second resolves
+    SDL_GPUColorTargetInfo ct[2]{};
+    ct[0].clear_color = {0, 0, 0, 1};
+    ct[0].load_op = SDL_GPU_LOADOP_CLEAR;
+    if (samples_ > 1 && !fx_blend) ct[0].texture = msaa_, ct[0].store_op = SDL_GPU_STOREOP_RESOLVE, ct[0].resolve_texture = out_gpu, ct[0].cycle = true;
+    else if (samples_ > 1) ct[0].texture = msaa_, ct[0].store_op = SDL_GPU_STOREOP_STORE, ct[0].cycle = true;
+    else ct[0].texture = out_gpu, ct[0].store_op = SDL_GPU_STOREOP_STORE;
+    ct[1].texture = zbuf_, ct[1].clear_color = {0, 0, 0, 0}, ct[1].load_op = SDL_GPU_LOADOP_CLEAR, ct[1].cycle = true;
+    ct[1].store_op = !fx_blend ? SDL_GPU_STOREOP_DONT_CARE : samples_ > 1 ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE;
+    if (samples_ > 1) ct[1].resolve_texture = zres_, ct[1].cycle_resolve_texture = true;
     SDL_GPUDepthStencilTargetInfo dt{};
-    dt.texture = depth_, dt.clear_depth = 0, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    dt.texture = depth_, dt.clear_depth = 0, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = fx_blend ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE, dt.cycle = true;
-    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt);
+    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, ct, 2, &dt);
     FrameU fu{};
     std::memcpy(fu.view_proj, cam_.view_proj.m, 64);
     const Light& l = light_;
@@ -546,7 +578,21 @@ SDL_Texture* Renderer::end() {
             at += n;
         }
     }
+    const Effects::Targets ft{samples_ > 1 ? zres_ : zbuf_, lightmap_, white_, s_clamp_, s_nearest_, samples_};
+    if (fx_solid) fx_.draw_solid(cmd, rp, ft);  // [U-667] rocks, ice: they hide and are hidden like any model
     SDL_EndGPURenderPass(rp);
+    if (fx_blend) {  // [U-667] the blended effects: the picture and the depth kept, the depth tested and not written
+        SDL_GPUColorTargetInfo c2{};
+        c2.texture = samples_ > 1 ? msaa_ : out_gpu, c2.load_op = SDL_GPU_LOADOP_LOAD;
+        if (samples_ > 1) c2.store_op = SDL_GPU_STOREOP_RESOLVE, c2.resolve_texture = out_gpu;
+        else c2.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPUDepthStencilTargetInfo d2{};
+        d2.texture = depth_, d2.load_op = SDL_GPU_LOADOP_LOAD, d2.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        d2.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, d2.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        SDL_GPURenderPass* rp2 = SDL_BeginGPURenderPass(cmd, &c2, 1, &d2);
+        fx_.draw_blended(cmd, rp2, ft);
+        SDL_EndGPURenderPass(rp2);
+    }
     SDL_SubmitGPUCommandBuffer(cmd);
     return out_;
 }

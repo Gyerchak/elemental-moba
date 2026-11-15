@@ -10,6 +10,7 @@ layout(location = 4) in vec4 v_extra;
 layout(location = 5) in vec4 v_tint;
 layout(location = 6) in vec4 v_team;
 layout(location = 0) out vec4 o_color;
+layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for the effects after the opaque pass (soft particles, decals)
 layout(set = 2, binding = 0) uniform sampler2D u_tex;    // the model's base colour (sRGB)
 layout(set = 2, binding = 1) uniform sampler2D u_light;  // the fog of war / night per cell
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
@@ -24,4 +25,5 @@ void main() {
     vec3 col = shade(f, albedo, n) + albedo * v_extra.y * 2.5;
     col *= v_tint.rgb;
     o_color = vec4(to_srgb(place_light(f, col, v_world, u_light)), 1.0);
+    o_depth = vec4(gl_FragCoord.z);
 }
