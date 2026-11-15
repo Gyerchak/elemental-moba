@@ -9,7 +9,9 @@
 // Keys: 1 classic, 2 the map turns, 3 behind, 4 first person, 5 free (WASD, right mouse = look, Space / C = up / down);
 // --at X,Y = the crowd's middle (cells; the trees nearest to it are placed). Q / E turn, the wheel zooms, T = one hour later, F = fog of war test, M = MSAA, click = pick a unit, Esc = quit.
 // --frames N: run N frames (vsync off), print the mean frame time, quit. --shot: save the picture after --frames (default 90).
-// --lineup: every model of models3d/ in rows round --at, each scaled to the same size, the moving ones walking (or idle).
+// --lineup: every model of models3d/ in rows round --at, each scaled to the same size, the moving ones walking (or idle);
+//   [U-667] --only a,b (names; a* = every name starting so), --turn DEG[,DEG…] (each turned: 90 = its right side to the camera, 180 =
+//   its back; several = each model once per turn, a row each), --anim NAME[,NAME…] (the animations shown: a row each), --pose F (each held at F of its length: a still picture of one pose).
 // (A run through the shared test lock: rule 18.)
 #include <SDL3/SDL.h>
 
@@ -20,6 +22,7 @@
 #include <filesystem>
 #include <print>
 #include <random>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -235,23 +238,40 @@ int main(int argc, char** argv) {
     }
     std::println("map: {} buildings, {} rocks, {} trees (of {} tree spots)", n_buildings, n_rocks, std::min<int>(n_trees, int(tree_cells.size())), tree_cells.size());
     // [U-667] --lineup: every model of models3d/ in rows round --at, 3 m big each (front to the classic camera), the moving ones walking
-    struct Shown { int model; Vec3 at; float k; AnimState anim; };
+    struct Shown { int model; Vec3 at; float k; AnimState anim; float yaw = 0; };
     std::vector<Shown> lineup;
+    const float hold = std::stof(arg(argc, argv, "--pose", "-1"));
+    std::vector<float> turns;  // [U-667] (several: each model once per turn, a row per model and animation)
+    for (const std::string list = arg(argc, argv, "--turn", "0") + ","; const auto part : std::views::split(list, ','))
+        if (!std::string_view(part).empty()) turns.push_back(std::stof(std::string(std::string_view(part))) * 3.14159265f / 180.f);
+    std::vector<std::string> anims;
+    for (const std::string list = arg(argc, argv, "--anim", "-") + ","; const auto part : std::views::split(list, ','))
+        if (!std::string_view(part).empty()) anims.emplace_back(std::string_view(part));
     if (flag(argc, argv, "--lineup")) {
-        const std::vector<std::filesystem::path> files = glb_files(dir);
-        const int per_row = std::max(1, int(std::ceil(std::sqrt(double(files.size()))))), n_rows = (int(files.size()) + per_row - 1) / per_row;
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            const int id = r3.load_model(files[i].string());
+        std::vector<std::filesystem::path> files = glb_files(dir);
+        if (const std::string only = "," + arg(argc, argv, "--only") + ","; only != ",,")  // [U-667]
+            std::erase_if(files, [&](const std::filesystem::path& f) {
+                const std::string n = f.stem().string();
+                for (std::size_t i = 0; i < n.size(); ++i)
+                    if (only.contains("," + n.substr(0, i + 1) + "*,")) return false;
+                return !only.contains("," + n + ",");
+            });
+        const std::size_t per_model = turns.size() * anims.size();
+        const int n = int(files.size() * per_model);
+        const int per_row = turns.size() > 1 ? int(turns.size()) : std::max(1, int(std::ceil(std::sqrt(double(n))))), n_rows = (n + per_row - 1) / per_row;
+        for (int i = 0; i < n; ++i) {
+            const int id = r3.load_model(files[std::size_t(i) / per_model].string());
             if (id < 0) {
                 std::println("lineup: {}", SDL_GetError());
                 continue;
             }
             const ModelData& md = *r3.model(id);
             const Vec3 sz = md.hi - md.lo;
-            const float x = float(at_x * kCellUnits) + (float(int(i) % per_row) - float(per_row - 1) / 2) * 4.f * kUnitsPerMetre;
-            const float z = float(at_y * kCellUnits) + (float(int(i) / per_row) - float(n_rows - 1) / 2) * 4.f * kUnitsPerMetre;
-            Shown sh{id, ground(x, z), 3.f * kUnitsPerMetre / std::max({sz.x, sz.y, sz.z}), {}};
-            sh.anim.play(md.clip("walk") >= 0 ? md.clip("walk") : md.clip("idle"), 0.0);
+            const float x = float(at_x * kCellUnits) + (float(i % per_row) - float(per_row - 1) / 2) * 4.f * kUnitsPerMetre;
+            const float z = float(at_y * kCellUnits) + (float(i / per_row) - float(n_rows - 1) / 2) * 4.f * kUnitsPerMetre;
+            Shown sh{id, ground(x, z), 3.f * kUnitsPerMetre / std::max({sz.x, sz.y, sz.z}), {}, turns[std::size_t(i) % turns.size()]};
+            const int want = md.clip(anims[std::size_t(i) / turns.size() % anims.size()]);  // [U-667]
+            sh.anim.play(want >= 0 ? want : md.clip("walk") >= 0 ? md.clip("walk") : md.clip("idle"), 0.0, hold < 0);
             lineup.push_back(sh);
         }
         std::println("lineup: {} models", lineup.size());
@@ -388,14 +408,14 @@ int main(int argc, char** argv) {
         for (const Still& s : stills) r3.draw(s.model, s.inst);
         for (const Shown& s : lineup) {
             const ModelData& md = *r3.model(s.model);
-            Instance in{place(s.at, 0.f, s.k), {1, 1, 1, 1}, {}};
+            Instance in{place(s.at, s.yaw, s.k), {1, 1, 1, 1}, {}};
             std::copy_n(kFire, 4, in.team);
             if (!md.skinned()) {
                 r3.draw(s.model, in);
                 continue;
             }
             shown_rows.resize(md.joints.size());
-            evaluate(md, s.anim, now, shown_rows);
+            evaluate(md, s.anim, hold >= 0 && s.anim.clip >= 0 ? double(hold * md.clips[std::size_t(s.anim.clip)].duration) : now, shown_rows);
             r3.draw_skinned(s.model, in, shown_rows);
         }
         for (Unit3& u : units) {

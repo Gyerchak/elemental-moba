@@ -14,6 +14,10 @@ a model that moves: one skin (an armature) with named looping actions (idle, wal
       empty's rest place (no rest rotation, so an empty's turn is its bone's turn), one action per animation sampled from the same
       pose function as the sprite sheet (the last key = the first: it loops)
   texture_material(name, img) — the one material: the image is the base colour
+  bake_emit(ob, tex_px, png)  — an object whose material's emission is its colour (e.g. several pictures projected and blended) →
+      that colour baked into ONE atlas on a new UV map "atlas"; the material becomes texture_material(atlas), the other UV maps and the
+      colour attributes are dropped
+  thinned(ob, tris)           — the mesh decimated (collapse) to about `tris` triangles, before its other modifiers (weights, UVs kept)
   export(path, body, rig)     — writes the .glb (every action on the rig's NLA tracks = one named animation) and prints
       "GLB <path> triangles <n> joints <n> actions <a,b>" (the drivers read this line: an error inside Blender keeps its exit code 0)
 """
@@ -35,7 +39,7 @@ def _under(ob, root):
     return False
 
 
-def _select(obs, active=None):
+def select(obs, active=None):
     bpy.ops.object.select_all(action="DESELECT")
     for ob in obs:
         ob.select_set(True)
@@ -80,7 +84,7 @@ def _bake(parts, mats, img, kind):
         node.name = "em_bake"
         node.image = img
         nt.nodes.active = node
-    _select(parts)
+    select(parts)
     if kind == "DIFFUSE":
         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=4, use_clear=True)
     else:
@@ -98,6 +102,53 @@ def texture_material(name, img):
     tex.image = img
     nt.links.new(tex.outputs["Color"], b.inputs["Base Color"])
     return m
+
+
+def bake_emit(ob, tex_px, png):
+    """[U-667] ob's material (emission = the colour) → ONE atlas image (saved as png) on a fresh UV map "atlas" over the whole mesh"""
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    me = ob.data
+    me.uv_layers.active = me.uv_layers.new(name="atlas")
+    select([ob])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    img = bpy.data.images.new("atlas", tex_px, tex_px)
+    for m in me.materials:  # (the bake writes into the image node that is active in each material)
+        node = m.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        m.node_tree.nodes.active = node
+    sc.cycles.samples = 4
+    bpy.ops.object.bake(type="EMIT", margin=8, use_clear=True, uv_layer="atlas")
+    c = np.empty(tex_px * tex_px * 4, dtype=np.float32)
+    img.pixels.foreach_get(c)
+    c[3::4] = 1.0
+    img.pixels.foreach_set(c)
+    img.filepath_raw, img.file_format = png, "PNG"
+    img.save()
+    for uv in [u for u in me.uv_layers if u.name != "atlas"]:
+        me.uv_layers.remove(uv)
+    for ca in list(me.color_attributes):
+        me.color_attributes.remove(ca)
+    me.materials.clear()
+    me.materials.append(texture_material("atlas", img))
+
+
+def thinned(ob, tris):
+    """[U-667] ob's mesh decimated to about `tris` triangles (first in its modifier stack: vertex groups and UV maps are carried)"""
+    me = ob.data
+    me.calc_loop_triangles()
+    if len(me.loop_triangles) <= tris:
+        return ob
+    select([ob])
+    dec = ob.modifiers.new("thin", "DECIMATE")
+    dec.ratio = tris / len(me.loop_triangles)
+    dec.use_collapse_triangulate = True
+    bpy.ops.object.modifier_move_to_index(modifier="thin", index=0)
+    bpy.ops.object.modifier_apply(modifier="thin")
+    return ob
 
 
 def bake_atlas(root, tex_px, png, team_mats=(), joints=None):
@@ -118,7 +169,7 @@ def bake_atlas(root, tex_px, png, team_mats=(), joints=None):
         ob.modifiers.clear()
         ob.data = me
         _marks(ob, team_mats)
-    _select(parts)
+    select(parts)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     mats = []
     for ob in parts:
@@ -131,7 +182,7 @@ def bake_atlas(root, tex_px, png, team_mats=(), joints=None):
     # 2. one atlas: a new UV map on every part, unwrapped and packed together
     for ob in parts:
         ob.data.uv_layers.active = ob.data.uv_layers.new(name="atlas")
-    _select(parts)
+    select(parts)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.004)
@@ -159,7 +210,7 @@ def bake_atlas(root, tex_px, png, team_mats=(), joints=None):
         mw = ob.matrix_world.copy()
         ob.parent = None
         ob.matrix_world = mw
-    _select(parts)
+    select(parts)
     bpy.ops.object.join()
     body = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -181,7 +232,7 @@ def rig(body, joints, actions):
     arm = bpy.data.armatures.new("rig")
     ob = bpy.data.objects.new("rig", arm)
     sc.collection.objects.link(ob)
-    _select([ob])
+    select([ob])
     bpy.ops.object.mode_set(mode="EDIT")
     along = Vector((0, 0.1, 0))  # (every bone along +y with no roll: its rest has no rotation)
     b = arm.edit_bones.new("root")
@@ -229,7 +280,7 @@ def export(path, body, rig=None):
     tris = len(me.loop_triangles)
     names = [t.name for t in rig.animation_data.nla_tracks] if rig and rig.animation_data else []
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    _select([body] + ([rig] if rig else []), body)
+    select([body] + ([rig] if rig else []), body)
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_apply=False,
                               export_texcoords=True, export_normals=True, export_attributes=True, export_vertex_color="ACTIVE",
                               export_materials="EXPORT", export_image_format="AUTO", export_skins=rig is not None,

@@ -173,12 +173,15 @@ def pack(m):
 
 
 def blender_glb(cmd, what):
-    """[U-667] one Blender run that writes a .glb (tools/art/glb_export.py): its "GLB …" line (an error inside Blender keeps exit code 0)"""
+    """[U-667] one Blender run that writes .glb files (tools/art/glb_export.py): its "GLB …" lines (an error inside Blender keeps exit
+    code 0). EM_LOCK=<file>: the run waits for the shared test lock (one heavy run at a time on this computer)"""
+    if os.environ.get("EM_LOCK"):
+        cmd = ["flock", os.environ["EM_LOCK"], *cmd]
     run = subprocess.run(cmd, check=True, capture_output=True, text=True)
-    line = next((ln for ln in run.stdout.splitlines() if ln.startswith("GLB ")), "")
-    if not line:
-        sys.exit(f"glb {what} failed:\n{run.stderr[-3000:]}")
-    print(line, flush=True)
+    lines = [ln for ln in run.stdout.splitlines() if ln.startswith("GLB ")]
+    if not lines:
+        sys.exit(f"glb {what} failed:\n{run.stdout[-2000:]}\n{run.stderr[-3000:]}")
+    print("\n".join(lines), flush=True)
 
 
 def main():

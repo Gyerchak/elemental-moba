@@ -24,6 +24,8 @@ replays/
 resourcepacks/default/models/taliyah/
 resourcepacks/default/models_hd/taliyah/
 resourcepacks/default/models_hd/aatrox/
+resourcepacks/default/models3d/aatrox*.glb
+resourcepacks/default/models3d/taliyah*.glb
 resourcepacks/**/.recast
 __pycache__/
 # [U-667] the Metal shaders are made by the macOS CI (tools/build_shaders.py --msl)
