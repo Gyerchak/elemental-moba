@@ -1285,8 +1285,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
     {  // [U-667] the world in 3D (Options → Graphics; EM_WORLD3D=0 / 1 for a test), else the 2D world
-        static const char* force = SDL_getenv("EM_WORLD3D");
-        w3d_ = (force ? std::atoi(force) != 0 : set_.world_3d) && !set_.dev_mode && world3d_ready();
+        w3d_ = want3d() && !set_.dev_mode && world3d_ready();
     }
     if (w3d_) draw_world3d(net, now_s, ui);
     else if (cam3d_.on) draw_3d(net, now_s, ui);

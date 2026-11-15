@@ -45,7 +45,8 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
     ~Renderer();
-    bool init(SDL_Renderer* r);      // false = no 3D here (no GPU device or shaders); SDL_GetError says why
+    bool init(SDL_Renderer* r, bool stage = false);  // false = no 3D here (no GPU device or shaders); SDL_GetError says why
+                                     // [U-647] stage: models alone (no sky, a clear background, the models' alpha kept: premultiplied)
     [[nodiscard]] bool ready() const { return dev_ != nullptr; }
     void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2
     [[nodiscard]] int samples() const { return samples_; }
@@ -99,6 +100,7 @@ private:
 
     SDL_Renderer* ren_ = nullptr;
     SDL_GPUDevice* dev_ = nullptr;
+    bool stage_ = false;             // [U-647]
     SDL_GPUShader* sh_[7] = {};      // sky v/f, terrain v/f, mesh v, skin v, mesh f
     std::map<int, SDL_GPUGraphicsPipeline*> pipes_;
     SDL_GPUSampler* s_repeat_ = nullptr, *s_nearest_ = nullptr, *s_clamp_ = nullptr;

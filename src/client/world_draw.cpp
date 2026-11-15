@@ -617,6 +617,8 @@ void GameView::draw_ghosts(NetClient& net) {
 SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                      std::uint8_t shade, std::string_view anim, double anim_at) {
     if (champ < 0) return {};
+    if (want3d())  // [U-647][U-667] its real 3D model when it has one
+        if (const SDL_FRect box = lobby_model3d(champ, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at); box.w > 0) return box;
     const std::string id = Resources::champion_id(champ);
     std::vector<std::string> dirs;
     if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
@@ -1258,7 +1260,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         float by = view_.sy_h(du.y, lift + H + (view_.hz > 0 ? 30.f : 0.f)) - float(body_reach(body_by_index(u.body), u.size_pct)) * z * (view_.hz > 0 ? 0.4f : 1.f) - 18;
         if (cam3d_.on || w3d_) {  // [U-637] over its picture / model as drawn ([U-667] its real head); none when far away or off the screen
             if (const auto pb = pic_box_.find(u.id); pb != pic_box_.end() && pb->second.h > 0) by = pb->second.y - bh - 8;
-            if (bars_far || bx + bw < 0 || bx > cam3d_.cx * 2 || by + bh < 0 || by > cam3d_.cy * 2) return;
+            if (bars_far || bx + bw < 0 || by + bh < 0 || (cam3d_.on && (bx > cam3d_.cx * 2 || by > cam3d_.cy * 2))) return;
         }
         const Rgba hc = u.team == net.my_team ? (u.id == net.my_unit ? Rgba{90, 220, 70} : Rgba{70, 160, 255})
                         : u.team == 2 ? Rgba{230, 170, 60} : Rgba{230, 60, 50};

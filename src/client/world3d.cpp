@@ -112,6 +112,11 @@ constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (too
 
 }  // namespace
 
+bool GameView::want3d() const {
+    static const char* force = SDL_getenv("EM_WORLD3D");
+    return force ? std::atoi(force) != 0 : set_.world_3d;
+}
+
 bool GameView::world3d_ready() {
     if (!r3d_tried_) {
         r3d_tried_ = true;
@@ -652,6 +657,61 @@ void GameView::statics3d(NetClient& net, double now_s) {
         const SDL_FRect b = stand3d(model3d("falcon"), Ph::Crystal, {1.4f, 0.3f, 0.9f}, float(f.x), float(f.y), 160, 1, 0, 1.5f, {255, 255, 255, 255}, "walk", now_s);  // (no facing on the wire)
         if (b.w > 0) text(r_, b.x + b.w / 2 - text_w(tr("falcon")) / 2, b.y - 14, tr("falcon"), {240, 230, 200});
     }
+}
+
+// [U-647][U-667] D7: the champion on the stage as its real 3D model: lit, animated (idle; `anim` — cast / attack — once from anim_at), seen
+// from the front a little from above, px_per_m pixels per metre (never wider than max_w), its feet on (x, feet_y); shade dims it (the
+// allies behind). The picture comes from a renderer of its own (no sky, a clear background) and is laid on the screen like a picture.
+SDL_FRect GameView::lobby_model3d(int champ, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade, std::string_view anim,
+                                  double anim_at) {
+    if (!lobby3d_tried_) {
+        lobby3d_tried_ = true;
+        auto r = std::make_unique<r3d::Renderer>();
+        if (r->init(r_, true)) r->set_quality(3), lobby3d_ = std::move(r);  // (the best look: MSAA 8×)
+    }
+    if (!lobby3d_) return {};
+    const std::string id = Resources::champion_id(champ);
+    auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
+    if (fresh)
+        if (const std::string f = res_.file("models3d/" + id + ".glb"); !f.empty()) it->second = lobby3d_->load_model(f);
+    const r3d::ModelData* md = lobby3d_->model(it->second);
+    if (!md) return {};
+    const float tall = std::max(0.3f, md->hi.y - md->lo.y), wide = std::max({0.3f, md->hi.x - md->lo.x, md->hi.z - md->lo.z});
+    const float ppm = std::min(px_per_m, max_w / (wide * 1.6f));
+    const float pw = std::min(max_w, std::max(wide * 1.6f, tall * 0.9f) * ppm), ph = tall * 1.3f * ppm;  // (room for its arms and a cast)
+    r3d::CamInput ci;
+    ci.focus = {0, (md->lo.y + tall * 0.55f) * kUnitsPerMetre, 0}, ci.zoom = ppm / kUnitsPerMetre, ci.tilt = 0.2f;  // (from the front: it looks along +z)
+    const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::round(pw), std::round(ph));
+    r3d::AnimState& st = lobby_anim_[{std::lround(x), std::lround(feet_y)}];
+    const int once = anim.empty() ? -1 : md->clip(anim);
+    if (once >= 0 && now_s - anim_at < double(md->clips[std::size_t(once)].duration)) {
+        st.play(once, now_s, false);
+        st.start = anim_at;
+    } else {
+        st.play(clip_for(*md, "idle"), now_s);
+    }
+    r3d::Instance in;
+    in.world = r3d::place({0, 0, 0}, 0, kUnitsPerMetre);
+    in.tint = {float(shade) / 255.f, float(shade) / 255.f, float(shade) / 255.f, 1};
+    SkyState noon{};
+    noon.second_of_day = 12 * 3600, noon.moon_light_pct = 50;
+    lobby3d_->begin(cam, r3d::sky_light(noon), now_s);
+    if (md->skinned()) {
+        rows3d_.resize(md->joints.size());
+        r3d::evaluate(*md, st, now_s, rows3d_);
+        lobby3d_->draw_skinned(it->second, in, rows3d_);
+    } else {
+        lobby3d_->draw(it->second, in);
+    }
+    SDL_Texture* pic = lobby3d_->end();
+    float fx = 0, fy = 0;
+    if (!pic || !cam.to_screen({0, 0, 0}, fx, fy)) return {};
+    SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    const SDL_FRect dst{std::round(x - fx), std::round(feet_y - fy), cam.w, cam.h};
+    SDL_RenderTexture(r_, pic, nullptr, &dst);
+    float tx = 0, ty = 0;
+    cam.to_screen({0, md->hi.y * kUnitsPerMetre, 0}, tx, ty);
+    return {x - wide * 0.5f * ppm, dst.y + ty, wide * ppm, fy - ty};
 }
 
 }  // namespace em

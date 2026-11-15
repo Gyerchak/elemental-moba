@@ -435,6 +435,14 @@ private:
         std::uint64_t drawn = 0;        // the frame it was drawn in
     };
     std::uint64_t frame3d_ = 0;
+    [[nodiscard]] bool want3d() const;  // the 3D world is wanted (Options; EM_WORLD3D=0 / 1 in a test)
+    // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:
+    // no sky, a clear background); none yet: the sprite path. Returns the model's box on the screen ({}: no 3D model)
+    std::unique_ptr<r3d::Renderer> lobby3d_;
+    bool lobby3d_tried_ = false;
+    std::unordered_map<std::string, int> lobby_m3d_;
+    std::map<std::pair<long, long>, r3d::AnimState> lobby_anim_;
+    SDL_FRect lobby_model3d(int champ, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade, std::string_view anim, double anim_at);
     float pick_sx_ = 0, pick_sy_ = 0;   // [U-667] the screen point the player points at (the cursor, or the cross)
     [[nodiscard]] bool ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const;  // where a ray meets the terrain (within reach units)
     std::unordered_map<std::uint32_t, Unit3D> u3d_;

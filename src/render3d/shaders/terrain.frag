@@ -10,7 +10,15 @@ layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = 
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
 layout(set = 2, binding = 3) uniform sampler2D u_overlay;      // [U-667] the ground layer (skill shapes, rings, the aim …), premultiplied
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// [U-667] an exact integer hash of a lattice point (the sin() hash lost its precision far from the origin: its value jumped at every
+// lattice border, and the water showed square blocks)
+float hash(vec2 p) {
+    uvec2 q = uvec2(ivec2(p));
+    uint h = q.x * 1597334677u ^ q.y * 3812015801u;
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float((h ^ (h >> 16)) >> 8) / 16777216.0;
+}
 float noise(vec2 p) {
     vec2 i = floor(p), q = fract(p);
     q = q * q * (3.0 - 2.0 * q);

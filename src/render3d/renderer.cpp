@@ -96,8 +96,8 @@ Renderer::~Renderer() {
     }
 }
 
-bool Renderer::init(SDL_Renderer* r) {
-    ren_ = r;
+bool Renderer::init(SDL_Renderer* r, bool stage) {
+    ren_ = r, stage_ = stage;
     SDL_GPUDevice* dev = SDL_GetGPURendererDevice(r);
     if (!dev) return SDL_SetError("the renderer has no GPU device (not SDL's gpu renderer)");
     const SDL_GPUShaderFormat fmts = SDL_GetGPUShaderFormats(dev);
@@ -348,7 +348,7 @@ SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull) {
     ct.format = color_fmt_;
     if (p == Pipe::Mesh || p == Pipe::Skin) {  // [U-644][U-667] a see-through model: its alpha = covered samples; the picture keeps alpha 1
         pi.multisample_state.enable_alpha_to_coverage = samples_ > 1;
-        ct.blend_state.enable_color_write_mask = true;
+        ct.blend_state.enable_color_write_mask = !stage_;  // ([U-647] a stage keeps the models' alpha over its clear background)
         ct.blend_state.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
     }
     pi.target_info.color_target_descriptions = &ct;
@@ -493,7 +493,7 @@ SDL_Texture* Renderer::end() {
 
     // ---- the pass: sky, ground, still models, skinned models
     SDL_GPUColorTargetInfo ct{};
-    ct.clear_color = {0, 0, 0, 1};
+    ct.clear_color = {0, 0, 0, stage_ ? 0.f : 1.f};
     ct.load_op = SDL_GPU_LOADOP_CLEAR;
     if (samples_ > 1) ct.texture = msaa_, ct.store_op = SDL_GPU_STOREOP_RESOLVE, ct.resolve_texture = out_gpu, ct.cycle = true;
     else ct.texture = out_gpu, ct.store_op = SDL_GPU_STOREOP_STORE;
@@ -510,7 +510,7 @@ SDL_Texture* Renderer::end() {
     put(fu.haze_col, l.horizon, cam_.ortho ? 0.f : l.haze);
     fu.map[0] = 1.f / float(kMapUnits), fu.map[1] = float(kCellUnits), fu.map[2] = float(kGridSize), fu.map[3] = 32.f * float(kCellUnits);  // ([U-667] one repeat = 32 cells, as the 2D ground painted them [U-257])
     std::memcpy(fu.overlay, overlay_map_, sizeof(fu.overlay));
-    if (SDL_GPUGraphicsPipeline* p = pipeline(Pipe::Sky, false)) {
+    if (SDL_GPUGraphicsPipeline* p = stage_ ? nullptr : pipeline(Pipe::Sky, false)) {
         SkyU su{};
         std::memcpy(su.inv_view_proj, cam_.inv_view_proj.m, 64);
         put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, 1), put(su.sun_dir, normalize(l.sun_dir), l.sun_up), put(su.sun_col, l.sun_col, 1);
