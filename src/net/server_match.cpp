@@ -170,6 +170,60 @@ void Server::send_all_cells(Player& p) {  // reconnect / late start: every cell 
     send(p.peer, w, true);
 }
 
+// [U-667] one effect as the server sends it (the snapshot; em_view3d --fx-record writes the same records for the 3D effects)
+NetFx net_fx(const World& W, const Effect& e) {
+    NetFx n{};
+    n.id = e.id;
+    n.seed = e.seed;
+    n.kind = std::uint8_t(e.kind);
+    n.team = std::uint8_t(e.team);
+    n.sub = std::uint8_t(e.sub);
+    n.flow = std::uint8_t(e.flow);
+    n.x = e.ux();
+    n.y = e.uy();
+    n.radius = std::int16_t(e.radius);
+    n.width = std::int16_t(e.width);
+    n.length = std::int16_t(e.length);
+    n.dx = std::int16_t(std::clamp(e.dir.x, -32'767, 32'767));
+    n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
+    n.feeds = std::uint8_t(e.feeds);
+    n.combo = std::uint8_t(e.mix_fx);  // [U-640] the generic effect of its last meeting (MixFx)
+    n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
+    n.ally = e.ally;
+    n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
+    n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
+    if (e.def) {  // [U-459]
+        const SkillDef::Visual& v = e.def->vis;
+        n.vcol = v.colour, n.vfill = v.fill, n.vglow = v.glow, n.vtrail = v.trail, n.vflash = v.flash, n.vpart = v.particles, n.vmark_ms = v.mark_ms;
+        n.sfrom = e.def->sweet_from;  // [U-510]
+        n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
+        n.vpad = std::uint8_t(std::int8_t(std::clamp(e.def->twist / 3, -120, 120)));  // [U-561] the ground turns: degrees a second / 3
+        const bool falling = e.kind == FxKind::Dropped && W.now_ms < e.arm_ms;  // [U-614] life = how far its flight is
+        const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 255 / e.travel_total
+                                : falling ? (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
+                                          : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
+        n.life = std::uint8_t(std::clamp<std::int64_t>(life, 0, 255));
+        n.vchamp = -1;
+        if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {
+            const ChampionDef& cd = champions()[std::size_t(ow->champ)];
+            const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
+            for (std::uint8_t q = 0; q < 9; ++q)
+                if (list[q] == e.def || (list[q]->name == e.def->name && !e.def->name.empty())) n.vchamp = std::int16_t(ow->champ), n.vslot = q;
+        }
+    }
+    if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
+        n.life = std::uint8_t(std::clamp<std::int64_t>((W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms), 0, 255));
+    if ((e.kind == FxKind::Auto || e.kind == FxKind::TowerShot) && !e.def)  // [U-541] what a monster, minion or tower throws has its own colour and trail
+        if (const Unit* ow = W.find(e.owner); ow && ow->kind != UnitKind::Champion) {
+            std::string id = ow->kind == UnitKind::Minion && ow->mtype == MinionType::Siege ? std::string("minion_siege") : ow->name;
+            for (char& c : id) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+            const std::uint32_t own = mob_colour(id);
+            n.vcol = own ? own : ow->team == Team::FireNation ? 0xff7a30u : 0x60c070u;
+            n.vtrail = 4, n.vglow = 70;
+        }
+    return n;
+}
+
 void Server::send_snapshot(Player& p) {
     const World& W = *world_;
     const Unit* me = W.find(p.unit);
@@ -294,61 +348,13 @@ void Server::send_snapshot(Player& p) {
     for (const Effect& e : W.fx) {
         if (e.dead || !W.visible_to(team, e)) continue;
         if (e.kind == FxKind::Steam && e.radius <= 1) continue;
-        NetFx n{};
-        n.id = e.id;
-        n.seed = e.seed;
-        n.kind = std::uint8_t(e.kind);
-        n.team = std::uint8_t(e.team);
-        n.sub = std::uint8_t(e.sub);
-        n.flow = std::uint8_t(e.flow);
-        n.x = e.ux();
-        n.y = e.uy();
-        n.radius = std::int16_t(e.radius);
-        n.width = std::int16_t(e.width);
-        n.length = std::int16_t(e.length);
-        n.dx = std::int16_t(std::clamp(e.dir.x, -32'767, 32'767));
-        n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
-        n.feeds = std::uint8_t(e.feeds);
-        n.combo = std::uint8_t(e.mix_fx);  // [U-640] the generic effect of its last meeting (MixFx)
-        n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
-        n.ally = e.ally;
-        n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
-        n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
-        if (e.def) {  // [U-459]
-            const SkillDef::Visual& v = e.def->vis;
-            n.vcol = v.colour, n.vfill = v.fill, n.vglow = v.glow, n.vtrail = v.trail, n.vflash = v.flash, n.vpart = v.particles, n.vmark_ms = v.mark_ms;
-            n.sfrom = e.def->sweet_from;  // [U-510]
-            n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
-            n.vpad = std::uint8_t(std::int8_t(std::clamp(e.def->twist / 3, -120, 120)));  // [U-561] the ground turns: degrees a second / 3
-            if (e.geo == std::uint8_t(Geo::Custom)) {
-                NetFxPoly fp{};
-                fp.id = e.id, fp.n = e.def->npoly;
-                for (std::size_t q = 0; q < e.def->npoly && q < std::size(fp.pts); ++q) fp.pts[q] = e.def->poly[q];
-                fpolys.push_back(fp);
-            }
-            const bool falling = e.kind == FxKind::Dropped && W.now_ms < e.arm_ms;  // [U-614] life = how far its flight is
-            const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 255 / e.travel_total
-                                    : falling ? (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
-                                              : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
-            n.life = std::uint8_t(std::clamp<std::int64_t>(life, 0, 255));
-            n.vchamp = -1;
-            if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {
-                const ChampionDef& cd = champions()[std::size_t(ow->champ)];
-                const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
-                for (std::uint8_t q = 0; q < 9; ++q)
-                    if (list[q] == e.def || (list[q]->name == e.def->name && !e.def->name.empty())) n.vchamp = std::int16_t(ow->champ), n.vslot = q;
-            }
+        const NetFx n = net_fx(W, e);
+        if (e.def && e.geo == std::uint8_t(Geo::Custom)) {  // [U-510]
+            NetFxPoly fp{};
+            fp.id = e.id, fp.n = e.def->npoly;
+            for (std::size_t q = 0; q < e.def->npoly && q < std::size(fp.pts); ++q) fp.pts[q] = e.def->poly[q];
+            fpolys.push_back(fp);
         }
-        if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
-            n.life = std::uint8_t(std::clamp<std::int64_t>((W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms), 0, 255));
-        if ((e.kind == FxKind::Auto || e.kind == FxKind::TowerShot) && !e.def)  // [U-541] what a monster, minion or tower throws has its own colour and trail
-            if (const Unit* ow = W.find(e.owner); ow && ow->kind != UnitKind::Champion) {
-                std::string id = ow->kind == UnitKind::Minion && ow->mtype == MinionType::Siege ? std::string("minion_siege") : ow->name;
-                for (char& c : id) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
-                const std::uint32_t own = mob_colour(id);
-                n.vcol = own ? own : ow->team == Team::FireNation ? 0xff7a30u : 0x60c070u;
-                n.vtrail = 4, n.vglow = 70;
-            }
         fs.push_back(n);
     }
     w.put<std::uint16_t>(std::uint16_t(fs.size()));

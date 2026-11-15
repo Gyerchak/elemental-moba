@@ -2,7 +2,8 @@
 // [U-667] THE 3D renderer: one system for everything that stands on the map (docs/RENDER3D.md). It runs on the SDL renderer's own
 // GPU device (SDL_gpu, Vulkan): its pass draws into a texture of that renderer (with a depth buffer, MSAA by quality), and the 2D
 // code then draws that texture and the HUD over it. Per frame:
-//   begin(camera, light, time) → draw(...) / draw_skinned(...) for every model → end() = the picture (an SDL_Texture to draw)
+//   begin(camera, light, time) → draw(...) / draw_skinned(...) for every model, effects().add(...) for the skill effects → end() = the
+//   picture (an SDL_Texture to draw)
 // Still models are drawn instanced (one draw per model part for all its copies); skinned ones bring their joints' matrices
 // (anim.hpp evaluate, sampled at render time) and are skinned on the GPU.
 #include <SDL3/SDL.h>
@@ -16,6 +17,7 @@
 #include "core/world_clock.hpp"
 #include "render3d/anim.hpp"
 #include "render3d/camera.hpp"
+#include "render3d/effects.hpp"
 #include "render3d/model.hpp"
 #include "render3d/terrain.hpp"
 
@@ -68,6 +70,9 @@ public:
     void draw(int model, const Instance& inst);
     void draw_skinned(int model, const Instance& inst, std::span<const JointRows> joints);
     SDL_Texture* end();              // the 3D picture (cam.w × cam.h), nullptr when not ready
+    // [U-667] phase C: the skill effects of this frame (effects.hpp); a skill's own picture as a texture for them (its id)
+    [[nodiscard]] Effects& effects() { return fx_; }
+    int fx_picture(const SDL_Surface* s);
 
     struct Stats {
         int draws = 0, instances = 0, culled = 0, chunks = 0;
@@ -114,6 +119,10 @@ private:
     SDL_GPUTextureFormat color_fmt_ = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     SDL_Texture* out_ = nullptr;     // the picture (a target texture of the SDL renderer)
     SDL_GPUTexture* msaa_ = nullptr, *depth_ = nullptr;
+    // [U-667] the opaque pass's second target: every pixel's depth value again (R32F; resolved to zres_ with MSAA), read by the effects
+    SDL_GPUTexture* zbuf_ = nullptr, *zres_ = nullptr;
+    Effects fx_;
+    bool fx_ok_ = false;
     int w_ = 0, h_ = 0, samples_ = 1, target_samples_ = 0;
     std::vector<GpuModel> models_;
     Terrain terrain_;

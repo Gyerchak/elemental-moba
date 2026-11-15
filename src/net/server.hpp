@@ -24,6 +24,9 @@ struct _ENetPeer;
 
 namespace em::net {
 
+// [U-667] one effect as the snapshot sends it (server_match.cpp; also em_view3d's effect records)
+[[nodiscard]] NetFx net_fx(const World& W, const Effect& e);
+
 struct ServerConfig {
     // ---- identity (server list [U-212])
     std::string name = "elemental-moba server";
