@@ -37,6 +37,7 @@ struct CamInput {
     float body = 1;        // the followed model's size (×3 for champions: the camera stays as far as the body is big)
     Vec3 eye;              // free: where the eye is
     float fov_y = 0.89f;   // perspective cameras (radians; 0.89 = the turning view's 51°)
+    float tilt = 0;        // [U-667] classic: how far it looks down (radians; 0 = the classic 51.7°; the director tilts it)
 };
 
 [[nodiscard]] Camera make_camera(CamMode mode, const CamInput& in, float w, float h);

@@ -53,7 +53,7 @@ endif()
 add_library(em_makers STATIC src/apps/champion_maker.cpp src/apps/map_maker.cpp src/apps/item_maker.cpp src/apps/loadout_maker.cpp src/apps/unit_maker.cpp)
 target_link_libraries(em_makers PUBLIC em_ui)
 add_executable(elemental_moba src/main.cpp ${EM_CLIENT_SRC})
-target_link_libraries(elemental_moba PRIVATE em_makers em_ui em_net)
+target_link_libraries(elemental_moba PRIVATE em_makers em_ui em_net em_render3d)  # [U-667] the 3D world
 foreach(M IN ITEMS "em_champion_maker;1" "em_map_maker;2" "em_item_maker;3" "em_loadout_maker;4" "em_unit_maker;5")
   list(GET M 0 NAME)
   list(GET M 1 NUM)

@@ -279,5 +279,16 @@ Strictly in order; each step builds and plays:
    `frame_fit.py`, the ground texture painter of the classic view, `ground_rt_`, `draw_model`,
    `mesh3d.*`; move `kUnitsPerMetre` from `client/sprites.hpp` to `core/`.
 
+**D1–D7 done** (`src/client/world3d.cpp`; Options → Graphics "3D world", on by default; `EM_WORLD3D=0 / 1` in a test). Per frame
+(`draw_world3d`): the 3D camera (classic: the flat view's own numbers, its tilt = asin(the view's squash), so the 2D drawing keeps its
+ground; the turning cameras: `camera_begin`'s input) → the **ground layer** (`draw_world` as a ground pass into a target texture the
+terrain shader lays on the ground, `Renderer::set_ground_overlay`) → `begin` → the **top layer** (bars, names, damage numbers and the
+other 2D cues into a second texture while `draw_units` / `statics3d` give the models to the renderer) → `effects3d` (phase C) → `end` →
+the 3D picture, the top layer over it, the effects' labels. Models: `models3d/<id>.glb` read the first time asked (and during the
+loading bar), else a placeholder made in code (`placeholder3d`: figure, tower, crystal, block, lump, grass). Units: `unit3d` (the
+animation state from `anim_key`, attacks timed to the hit, bars over the `head` joint, picking capsule, the `armR` fist for effects);
+cells: `cells3d_update` (instances per 32 × 32 chunk); picking: `unit_at` = rays against the bodies (`EM_PICK_CHECK=1` checks it);
+champion select: `lobby_model3d` (a second renderer in its stage mode). The 2D world is still there when the setting is off (D8 removes it).
+
 **Parallel:** B1, B2, B3, B4 and C at the same time (separate files). D1–D4 can start right away with
 the phase A test models and fill in as B delivers; D5–D7 after D1; D8 last, alone.

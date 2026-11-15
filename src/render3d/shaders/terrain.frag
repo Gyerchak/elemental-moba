@@ -7,10 +7,19 @@ layout(location = 1) in vec3 v_nrm;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for the effects after the opaque pass (soft particles, decals)
 layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' textures (sRGB)
-layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent)
+layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent, 16 murky)
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
+layout(set = 2, binding = 3) uniform sampler2D u_overlay;      // [U-667] the ground layer (skill shapes, rings, the aim …), premultiplied
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// [U-667] an exact integer hash of a lattice point (the sin() hash lost its precision far from the origin: its value jumped at every
+// lattice border, and the water showed square blocks)
+float hash(vec2 p) {
+    uvec2 q = uvec2(ivec2(p));
+    uint h = q.x * 1597334677u ^ q.y * 3812015801u;
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float((h ^ (h >> 16)) >> 8) / 16777216.0;
+}
 float noise(vec2 p) {
     vec2 i = floor(p), q = fract(p);
     q = q * q * (3.0 - 2.0 * q);
@@ -24,7 +33,7 @@ void main() {
     vec2 i0 = floor(c), q = c - i0;
     vec2 uv = v_world.xz / f.map.w;
     vec3 col = vec3(0.0);
-    float wsum = 0.0, water = 0.0, lava = 0.0, shade_k = 0.0, dent = 0.0;
+    float wsum = 0.0, water = 0.0, lava = 0.0, shade_k = 0.0, dent = 0.0, murky = 0.0;
     for (int k = 0; k < 4; ++k) {
         ivec2 o = ivec2(k & 1, k >> 1);
         ivec2 ic = clamp(ivec2(i0) + o, ivec2(0), ivec2(int(f.map.z) - 1));
@@ -32,11 +41,13 @@ void main() {
         float w = (o.x == 1 ? q.x : 1.0 - q.x) * (o.y == 1 ? q.y : 1.0 - q.y);
         w = w * w + 1e-4;  // (a little sharper than straight mixing)
         int flags = int(cl.g * 255.0 + 0.5);
-        col += w * texture(u_ground, vec3(uv, cl.r * 255.0)).rgb;
+        // [U-667] the 2D ground's scale (map.w = 32 cells), with a finer copy of the same texture for the close cameras
+        col += w * mix(texture(u_ground, vec3(uv, cl.r * 255.0)).rgb, texture(u_ground, vec3(uv * 8.0, cl.r * 255.0)).rgb, 0.3);
         water += w * float(flags & 1), lava += w * float((flags >> 1) & 1), shade_k += w * float((flags >> 2) & 1), dent += w * float((flags >> 3) & 1);
+        murky += w * float((flags >> 4) & 1);
         wsum += w;
     }
-    col /= wsum, water /= wsum, lava /= wsum, shade_k /= wsum, dent /= wsum;
+    col /= wsum, water /= wsum, lava /= wsum, shade_k /= wsum, dent /= wsum, murky /= wsum;
     col *= 1.0 - 0.35 * shade_k - 0.4 * dent;  // under the trees' crowns; a dent in the ground
     vec3 n = normalize(v_nrm);
     vec3 lit = shade(f, col, n);
@@ -44,7 +55,7 @@ void main() {
     if (water > 0.01) {  // water: two noise fields moving against each other, light lines where they meet; the sky's light on it
         vec2 p = cell;
         float ca = pow(1.0 - abs(fbm(p * 0.45 + vec2(t * 0.16, t * 0.07)) - fbm(p * 0.6 - vec2(t * 0.12, -t * 0.09))), 9.0);
-        vec3 wc = shade(f, mix(col, to_linear(vec3(0.72, 0.92, 1.0)), ca * 0.5), vec3(0, 1, 0));
+        vec3 wc = shade(f, mix(col, to_linear(vec3(0.72, 0.92, 1.0)), ca * 0.5 * (1.0 - 0.75 * murky)), vec3(0, 1, 0));  // ([U-638] a swamp: barely a glint)
         lit = mix(lit, wc, water);
     }
     if (lava > 0.01) {  // lava: a slow crust, glowing cracks that pulse; it shines by itself
@@ -53,6 +64,13 @@ void main() {
         float hot = smoothstep(0.42, 0.68, g);
         lit = mix(lit, to_linear(mix(vec3(0.55, 0.07, 0.01), vec3(1.0, 0.82, 0.25), hot)) * 1.4, lava);
     }
-    o_color = vec4(to_srgb(place_light(f, lit, v_world, u_light)), 1.0);
+    vec3 srgb = to_srgb(place_light(f, lit, v_world, u_light));
+    // [U-667] what the 2D code lays on the ground (drawn over a clear picture: premultiplied), over the lit ground, as bright as drawn
+    vec2 ouv = v_world.xz * f.overlay.xy + f.overlay.zw;
+    if (ouv.x >= 0.0 && ouv.y >= 0.0 && ouv.x <= 1.0 && ouv.y <= 1.0) {
+        vec4 ov = texture(u_overlay, ouv);
+        srgb = ov.rgb + srgb * (1.0 - ov.a);
+    }
+    o_color = vec4(srgb, 1.0);
     o_depth = vec4(gl_FragCoord.z);
 }

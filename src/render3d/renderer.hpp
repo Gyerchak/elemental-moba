@@ -47,18 +47,24 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
     ~Renderer();
-    bool init(SDL_Renderer* r);      // false = no 3D here (no GPU device or shaders); SDL_GetError says why
+    bool init(SDL_Renderer* r, bool stage = false);  // false = no 3D here (no GPU device or shaders); SDL_GetError says why
+                                     // [U-647] stage: models alone (no sky, a clear background, the models' alpha kept: premultiplied)
     [[nodiscard]] bool ready() const { return dev_ != nullptr; }
     void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2
     [[nodiscard]] int samples() const { return samples_; }
     int load_model(const std::string& path);  // the model's id (-1 = it could not be read; SDL_GetError says why)
+    int add_model(std::unique_ptr<ModelData> d);  // [U-667] a model made in memory (the game's placeholders); its id, -1 = empty
     [[nodiscard]] const ModelData* model(int id) const { return id >= 0 && std::size_t(id) < models_.size() ? models_[std::size_t(id)].data.get() : nullptr; }
     bool set_ground(const std::string& textures_dir);  // the surfaces' textures (<dir>/<layer>.png)
     void set_terrain(const Grid& g);                   // the first time: all of it; then only what changed
+    void set_places(std::vector<std::uint8_t> places) { terrain_.set_places(std::move(places)); }  // [U-667] (Terrain::set_places)
     [[nodiscard]] const Terrain& terrain() const { return terrain_; }
     // [U-637] the fog of war and the night per cell (kGridSize² RGBA as packed by the 2D view: rgb = the layer's tint, a = how much);
     // empty = everything seen
     void set_light_map(std::span<const std::uint32_t> px);
+    // [U-667] the ground layer: a target texture of the SDL renderer the 2D code drew on (skill shapes, rings, the aim …; over a clear
+    // picture, so premultiplied), laid on the terrain where uv = (x * su + ou, z * sv + ov) is inside 0 … 1; nullptr = none
+    void set_ground_overlay(SDL_Texture* t, float su, float sv, float ou, float ov);
 
     void begin(const Camera& cam, const Light& light, double time);
     void draw(int model, const Instance& inst);
@@ -99,10 +105,13 @@ private:
 
     SDL_Renderer* ren_ = nullptr;
     SDL_GPUDevice* dev_ = nullptr;
+    bool stage_ = false;             // [U-647]
     SDL_GPUShader* sh_[7] = {};      // sky v/f, terrain v/f, mesh v, skin v, mesh f
     std::map<int, SDL_GPUGraphicsPipeline*> pipes_;
     SDL_GPUSampler* s_repeat_ = nullptr, *s_nearest_ = nullptr, *s_clamp_ = nullptr;
     SDL_GPUTexture* white_ = nullptr, *ground_ = nullptr, *cells_ = nullptr, *lightmap_ = nullptr;
+    SDL_GPUTexture* overlay_ = nullptr;  // [U-667] (the SDL renderer's: not ours to release)
+    float overlay_map_[4] = {0, 0, -1, -1};
     SDL_GPUBuffer* terrain_vb_ = nullptr, *terrain_ib_ = nullptr;
     SDL_GPUBuffer* inst_buf_ = nullptr, *joint_buf_ = nullptr;
     std::uint32_t inst_cap_ = 0, joint_cap_ = 0, frame_tb_cap_ = 0;

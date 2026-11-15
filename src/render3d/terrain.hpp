@@ -17,6 +17,7 @@ inline constexpr int kChunkCells = 32;
 inline constexpr int kChunks = kGridSize / kChunkCells;  // per side
 inline constexpr int kChunkVerts = (kChunkCells + 1) * (kChunkCells + 1);
 inline constexpr float kLevelUnits = 24;                 // one elevation level, in units (0.62 m)
+inline constexpr std::uint8_t kPlaceSwamp = 1, kPlaceVolcano = 2;  // [U-667][U-638] what Terrain::set_places marks a cell as
 
 struct TerrainVertex {
     float pos[3];
@@ -30,6 +31,8 @@ class Terrain {
 public:
     void build(const Grid& g);           // everything new
     bool update(const Grid& g);          // only what changed; true = something did
+    // [U-667][U-638] the map's places per cell (kGridSize², 0 / kPlaceSwamp / kPlaceVolcano; empty = none): their own ground looks
+    void set_places(std::vector<std::uint8_t> places);
     [[nodiscard]] float height(float x, float z) const;  // the ground's height (units) at a place (units)
     void chunk_vertices(int chunk, std::vector<TerrainVertex>& out) const;
     [[nodiscard]] Vec3 chunk_lo(int chunk) const;
@@ -44,6 +47,8 @@ private:
     void chunk_range(int chunk, float& lo, float& hi) const;
     std::vector<float> h_;                // (kGridSize + 1)² corner heights
     std::vector<std::uint32_t> raw_;      // the cells as built (to find changes)
+    std::vector<std::uint8_t> place_;     // [U-667] the map's places per cell (empty: none)
+    [[nodiscard]] std::uint8_t place_of(std::size_t i) const { return i < place_.size() ? place_[i] : 0; }
     std::vector<std::uint8_t> cell_px_;
     std::array<float, kChunks * kChunks> lo_{}, hi_{};
 };

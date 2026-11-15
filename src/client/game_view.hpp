@@ -29,6 +29,7 @@
 #include "core/world_clock.hpp"
 #include "game/mechanics/vision.hpp"
 #include "map/places.hpp"
+#include "render3d/renderer.hpp"
 
 namespace em {
 
@@ -69,6 +70,8 @@ private:
     void rebuild_textures(NetClient& net, std::int64_t now_ms, bool force);
     // world_draw.cpp
     void draw_world(NetClient& net, double now_s);
+    void draw_world_over(NetClient& net, double now_s);  // rewards, skills that met, falcons, the click mark (after the fog)
+    void draw_wheels();                                    // [U-246][U-414] the ping / emote wheel while dragging
     void terrain_begin(NetClient& net);                 // [U-389]
     void draw_wall_cracks(int x, int y, float top);     // [U-438]
     std::unordered_map<std::uint32_t, std::uint8_t> wall_pct_;
@@ -292,9 +295,13 @@ private:
         bool crit = false;          // [U-486] the last autoattack was a crit
         std::uint32_t attack_n = 0; // [U-486] swings so far (alternating attack / attack2)
         double hit = -10;           // [U-633] when it was last hit (its picture flashes)
+        double period = 0;          // [U-667] seconds between its last two swings (its next swing winds up ahead of the hit)
         gfx::Rgba hit_col{};        // … in the colour of what hit it
     };
     std::unordered_map<std::uint32_t, AnimMem> anim_mem_;
+    struct AnimKey { std::string name; double t; bool hold, walking; };
+    [[nodiscard]] AnimKey anim_key(const net::NetUnit& u, AnimSlot anim, const AnimMem& am, double now_s) const;  // [U-486][U-667] world_draw.cpp
+    [[nodiscard]] gfx::Rgba unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim, const AnimMem& am, gfx::Rgba tc, double now_s) const;
     std::unordered_map<std::uint32_t, double> fx_born_;
     bool preload_started_ = false;  // [U-505] the models of this match are loaded before it is shown
     int preload_total_ = 0;
@@ -341,9 +348,15 @@ private:
     void draw_skill_objects_over(NetClient& net, double now_s);  // over the units
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
     SDL_Texture* skill_picture(const net::NetFx& f);                    // [U-639] its own picture (or its cast stage's), nullptr = none
+    [[nodiscard]] bool mix_label(const net::NetMix& m, std::string& s, std::uint32_t& col) const;  // [U-640] the label of skills that met (false: none)
+    void draw_label_band(float x, float bottom, const std::string& s, std::uint32_t col, float alpha, float scale);  // [U-640] a label: a band of its colour
     std::unordered_map<std::string, SDL_Texture*> skill_pics_;          // [U-639] pack | champion | file → picture (nullptr: none)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
     void draw_windups(NetClient& net, double now_s);                    // [U-639] swings being cast: where they will land
+    struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; };  // (f: the effect it will be — its picture)
+    void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast, for 2D or 3D
+    [[nodiscard]] std::string skill_sheet(const net::NetFx& f) const;  // [U-639] the own picture's file (pack-relative; "" = none)
+    [[nodiscard]] net::NetFx look_sized(net::NetFx f) const;           // [U-538] an effect at the size its look is drawn
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]
@@ -379,6 +392,7 @@ private:
     void draw_lava_rock(const net::NetFx& f);                // [U-638] an eruption's burning rock in the air
     void draw_comet_tint();  // [U-558] the red wash over the scene while the comet is near
     float comet_q_ = 0;      // [U-558] how near the comet is (0 none … 1 its power is on), set by draw_comet each frame
+    float comet_update(std::int64_t real_ms);  // [U-667] sets comet_q_; returns how strongly the comet is drawn (0: not there)
     std::unordered_map<std::uint32_t, bool> thunder_heard_;
     std::vector<net::NetFx> sky_bolts_;  // this frame's strikes  // [U-561] the turning ground: spiral cracks going round (every look level)  // [U-558] the drawn look (drawn_fx.cpp)
     [[nodiscard]] bool drawn_fx();                                        // Options, else the pack's fx/style.txt
@@ -395,6 +409,77 @@ private:
         [[nodiscard]] WorldPt project(float x, float y, float h) const;
     } cam3d_;
     bool ground_pass_ = false;
+    // ---- [U-667] the world in 3D (world3d.cpp; docs/RENDER3D.md phase D): the one 3D renderer draws the ground and everything that
+    // stands; what the 2D code lays on the ground goes into a layer the terrain shows (layer_rt_), what it draws standing or in the air
+    // (bars, names, effects) into a layer over the picture (top_rt_). Options → Graphics "3D world" (off: the 2D world).
+    std::unique_ptr<r3d::Renderer> r3d_;
+    bool r3d_tried_ = false, r3d_ground_ = false, w3d_ = false, terrain_dirty_ = true;
+    int r3d_quality_ = -1;           // the quality the renderer was set to
+    r3d::CamInput cam_in_;          // the turning cameras' input (camera_begin)
+    r3d::Camera cam3_;              // this frame's camera (window pixels): picking, bars over the heads, the aim
+    SDL_Texture* layer_rt_ = nullptr, *top_rt_ = nullptr;
+    int layer_w_ = 0, layer_h_ = 0, top_w_ = 0, top_h_ = 0;
+    std::pair<double, int> light_sent_{-2, -2};  // the fog fade last given to the renderer
+    [[nodiscard]] bool world3d_ready();             // the renderer is up (made the first time it is asked)
+    void draw_world3d(NetClient& net, double now_s, gfx::Ui& ui);
+    void draw_flying(double now_s);  // what flies (skills in the air, thrown things): over the picture, in every camera
+    SDL_Texture* layer_target(SDL_Texture*& t, int& tw, int& th, int w, int h);  // a clear target texture of this size
+    // the models: an id → the renderer's model, read from the packs' models3d/<id>.glb the first time (-1: none there); what has no
+    // model yet stands as a placeholder made in code (never a picture)
+    enum class Ph : int { Body, Tower, Box, Crystal, Lump, Grass, Count };
+    std::unordered_map<std::string, int> m3d_;
+    std::array<int, int(Ph::Count)> ph3d_{-1, -1, -1, -1, -1, -1};
+    [[nodiscard]] int model3d(const std::string& id);
+    [[nodiscard]] int placeholder3d(Ph p);
+    // a unit's 3D state: what it plays (render-time animation), the way it faces (turned smoothly), the pose held while frozen
+    struct Unit3D {
+        r3d::AnimState st;
+        float yaw = 0;
+        bool turned = false;
+        double frozen = -1;
+        r3d::Vec3 foot, top;            // [U-627] its body as drawn (picking: a capsule from the feet to the head)
+        float radius = 0;
+        std::uint64_t drawn = 0;        // the frame it was drawn in
+    };
+    std::uint64_t frame3d_ = 0;
+    [[nodiscard]] bool want3d() const;  // the 3D world is wanted (Options; EM_WORLD3D=0 / 1 in a test)
+    // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:
+    // no sky, a clear background); none yet: the sprite path. Returns the model's box on the screen ({}: no 3D model)
+    std::unique_ptr<r3d::Renderer> lobby3d_;
+    bool lobby3d_tried_ = false;
+    std::unordered_map<std::string, int> lobby_m3d_;
+    std::map<std::pair<long, long>, r3d::AnimState> lobby_anim_;
+    SDL_FRect lobby_model3d(int champ, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade, std::string_view anim, double anim_at);
+    float pick_sx_ = 0, pick_sy_ = 0;   // [U-667] the screen point the player points at (the cursor, or the cross)
+    [[nodiscard]] bool ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const;  // where a ray meets the terrain (within reach units)
+    std::unordered_map<std::uint32_t, Unit3D> u3d_;
+    std::vector<r3d::JointRows> rows3d_;
+    // [U-667] unit du as its 3D model (given to the renderer): k = what it does, lift / tilt (thrown up), tint (its statuses), mounted
+    // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking). Returns its box on the screen.
+    SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
+                     float fall, double now_s);
+    void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
+    // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
+    void effects3d(NetClient& net, double now_s);
+    std::vector<r3d::FxHand> hands3d_;                  // [U-632] this frame's hands (unit3d)
+    std::unordered_map<int, r3d::FxHandBone> hand_bone_;  // per model: its right arm's fist
+    std::unordered_map<std::string, int> fx_pics3d_;    // [U-639] own pictures given to the effects (file → id, -1: none)
+    // [U-667] D3: what stands on the map's cells (trees, swamp trees, bushes, rocks, icebergs) as instances, kept per 32 × 32 chunk and
+    // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
+    struct Static3D { int model; r3d::Instance in; };
+    std::vector<std::vector<Static3D>> cells3d_;
+    std::vector<std::vector<std::pair<int, int>>> walls3d_;
+    std::vector<std::uint32_t> cells3d_raw_;
+    bool cells3d_trees_ = true;
+    void cells3d_update(NetClient& net);
+    void cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls);
+    void statics3d(NetClient& net, double now_s);  // everything that stands besides the units
+    [[nodiscard]] int building3d(const std::string& kind, int team);  // a building's model: its nation's look, the common one, any nation's (-1: none)
+    // a model standing at (x, y) `lift` over the ground, facing (fx, fy) ((0, 0): towards the camera), k × metres → units; none in
+    // models3d/: the placeholder ph, ph_m metres big; anim (a moving model) at the moment t. Returns its box on the screen.
+    SDL_FRect stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, float lift, float fx, float fy, float k, gfx::Rgba tint = {255, 255, 255, 255},
+                      std::string_view anim = {}, double t = 0);
+    [[nodiscard]] static float unit_height(const net::NetUnit& u);  // a unit's height (units, at 100 %) when it has no model
     // [U-663] THE way to draw any model that stands on the map — units, minions, monsters, companions, buildings, shops, decor, trees,
     // rocks, icebergs — in every camera (ENGINE-EXTRAS.md [X-296]): sheet s, animation anim at t s (hold = stay on the last frame), the
     // foot point (x, y) lift units up, facing (fx, fy) ((0, 0) = towards the camera), k its size; picks the side and the camera height
@@ -452,6 +537,7 @@ private:
     void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
     void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
     void uprights_until(NetClient& net, float scale);
+    void collect_uprights(NetClient& net, float gcx, float gcy);  // [U-637] what stands around (gcx, gcy), far first
     [[nodiscard]] bool camera_hides(const NetClient& net, const DrawUnit& d) const;
     VoiceLink voice_;                // [U-553][U-554]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]

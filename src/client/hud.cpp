@@ -1248,13 +1248,11 @@ void GameView::draw_loadout_side(NetClient& net, Ui& ui) {
 
 // ------------------------------------------------------------------ [U-640] skills that met: a short label at the spot, drawn like the
 // drawn look of the elements (a flat band in the effect's colour with a dark ink line): "Firestorm — strong +40%"
-void GameView::draw_mix_labels(NetClient& net, double now_s) {
-    for (const LocalMix& lm : net.mixes) {
-        const net::NetMix& m = lm.m;
-        std::string s;
-        std::uint32_t col = 0xffffff;
+bool GameView::mix_label(const net::NetMix& m, std::string& s, std::uint32_t& col) const {
+    col = 0xffffff;
+    {
         if (m.kind == 2) {  // an enemy clash
-            if (m.rule >= std::size(kClashRules)) continue;
+            if (m.rule >= std::size(kClashRules)) return false;
             const ClashRule& r = kClashRules[m.rule];
             s = m.n > 0 ? trf("{} — {}% left", tr(r.says), m.n) : trf("{} — both gone", tr(r.says));
             col = 0xffb090;
@@ -1266,21 +1264,35 @@ void GameView::draw_mix_labels(NetClient& net, double now_s) {
                 const ChampionDef::Combo& k = champions()[std::size_t(m.champ)].combos[m.rule];
                 r = &k.meet, outcome = k.skill.kind != SkillKind::None ? &k.skill : nullptr;
             }
-            if (!r || m.level > 3) continue;
+            if (!r || m.level > 3) return false;
             const std::string name = mix_rule_name(*r, outcome);
             const int pct = mix_pct(MixLevel(m.level), m.n);
             s = m.kind == 1 ? trf("{} — unique", name) : pct > 0 ? trf("{} — {} +{}%", name, tr(kMixLevelNames[m.level]), pct) : trf("{} — {}", name, tr(kMixLevelNames[m.level]));
             if (m.fx < std::size(kMixFx)) col = kMixFx[m.fx].colour;
         }
+    }
+    return true;
+}
+
+// [U-640] a label over the world: a band of its colour with an ink line, dark text on light bands, white on dark ones; (x, bottom) = the
+// middle of its bottom edge
+void GameView::draw_label_band(float x0, float bottom, const std::string& s, std::uint32_t col, float a, float sc) {
+    const float w = text_w(s, sc) + 16, h = 16 * sc + 8, x = x0 - w / 2, y = bottom - h;
+    const std::uint8_t r = std::uint8_t(col >> 16), g = std::uint8_t(col >> 8), b = std::uint8_t(col);
+    const bool light = r * 3 + g * 6 + b > 1'500;
+    fill_rect(r_, x, y, w, h, {r, g, b, std::uint8_t(215 * a)});
+    for (float k = 0; k < 2; ++k) rect(r_, x - k, y - k, w + 2 * k, h + 2 * k, {22, 16, 26, std::uint8_t(235 * a)});  // the ink line
+    text(r_, x + 8, y + 4, s, light ? Rgba{24, 18, 28, std::uint8_t(255 * a)} : Rgba{255, 255, 255, std::uint8_t(255 * a)}, sc);
+}
+
+void GameView::draw_mix_labels(NetClient& net, double now_s) {
+    for (const LocalMix& lm : net.mixes) {
+        std::string s;
+        std::uint32_t col = 0;
+        if (!mix_label(lm.m, s, col)) continue;
         const float t = float(now_s - lm.born);
-        const float a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f), pop = 1.f + 0.25f * std::max(0.f, 1.f - t * 5.f);
-        const float sc = 1.15f * pop, w = text_w(s, sc) + 16, h = 16 * sc + 8;
-        const float x = view_.sx(float(m.x)) - w / 2, y = view_.sy(float(m.y)) - 70 - 22 * std::min(t, 1.f);
-        const std::uint8_t r = std::uint8_t(col >> 16), g = std::uint8_t(col >> 8), b = std::uint8_t(col);
-        const bool light = r * 3 + g * 6 + b > 1'500;  // (dark ink on light bands, white on dark ones)
-        fill_rect(r_, x, y, w, h, {r, g, b, std::uint8_t(215 * a)});
-        for (float k = 0; k < 2; ++k) rect(r_, x - k, y - k, w + 2 * k, h + 2 * k, {22, 16, 26, std::uint8_t(235 * a)});  // the ink line
-        text(r_, x + 8, y + 4, s, light ? Rgba{24, 18, 28, std::uint8_t(255 * a)} : Rgba{255, 255, 255, std::uint8_t(255 * a)}, sc);
+        const float a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f), sc = 1.15f * (1.f + 0.25f * std::max(0.f, 1.f - t * 5.f));
+        draw_label_band(view_.sx(float(lm.m.x)), view_.sy(float(lm.m.y)) - 70 - 22 * std::min(t, 1.f) + 16 * sc + 8, s, col, a, sc);
     }
 }
 

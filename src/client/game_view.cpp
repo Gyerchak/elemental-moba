@@ -94,6 +94,7 @@ GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) :
 GameView::~GameView() {
     SDL_DestroyTexture(map_tex_);
     SDL_DestroyTexture(fog_tex_);
+    SDL_DestroyTexture(layer_rt_), SDL_DestroyTexture(top_rt_);  // [U-667]
     for (SDL_Surface* s : ground_src_)
         if (s) SDL_DestroySurface(s);
 }
@@ -235,6 +236,7 @@ void GameView::reset() {
     particles_.clear();
     preload_started_ = false;
     first_paint_ = false;
+    r3d_ground_ = false, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
     // [U-497] the ground textures come from THIS match's map pack: forget the last match's (they stuck to every later map)
     for (std::size_t i = 0; i < ground_src_.size(); ++i) {
         if (ground_src_[i]) SDL_DestroySurface(ground_src_[i]);
@@ -294,6 +296,18 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
 // [U-627] Order: a click INSIDE a hitbox; else a click on a unit's PICTURE (the box it was really drawn in, any camera; the one
 // standing in front wins); else the nearest hitbox within the grace. Right clicks, A / D and targeted skills all ask here.
 const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_only, bool champions_only) const {
+    if (w3d_ && set_.pick_by_picture) {  // [U-667][U-627] the 3D world: the ray through the cursor (or the cross) meets the bodies as drawn — the nearest wins
+        const r3d::Ray ray = cam3_.ray(pick_sx_, pick_sy_);
+        const DrawUnit* hit = nullptr;
+        float nearest = 1e30f;
+        for (const DrawUnit& d : draw_) {
+            if (!d.u.alive || (enemies_only && d.u.team == my_team_) || (champions_only && d.u.kind != std::uint8_t(UnitKind::Champion))) continue;
+            const auto it = u3d_.find(d.u.id);
+            if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
+            if (const float t = r3d::ray_capsule(ray, it->second.foot, it->second.top, it->second.radius); t >= 0 && t < nearest) nearest = t, hit = &d;
+        }
+        if (hit) return hit;
+    }
     const DrawUnit* best = nullptr;
     float best_d = 18.f;
     // [U-569] a click on what is SEEN counts: in the tilted view a unit stands up from its feet, so the click on its body (above the ground
@@ -371,6 +385,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
             else fog_px_[i] = pack(night_tint(std::uint8_t((100 - lit) * 135 / 100)));
         }
     net.grid_dirty = false;
+    terrain_dirty_ = terrain_dirty_ || changed;  // [U-667] the 3D ground follows what my team has seen
     if (changed) {  // [U-257] repaint only the cells that changed; upload only that rectangle
         int x0 = kGridSize, y0 = kGridSize, x1 = -1, y1 = -1;
         for (int y = 0; y < kGridSize; ++y)
@@ -1020,6 +1035,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         sprites_.preload(dirs);
         preload_total_ = sprites_.pump(0);
         load_from_ = now_s;
+        if (want3d() && world3d_ready()) {  // [U-667] the 3D models of this match before it is shown (the roster's champions, everything else)
+            for (const auto& [id, r] : net.roster) (void)model3d(Resources::champion_id(r.champ));
+            for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))
+                if (const std::string n = e.path().stem().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) (void)model3d(n);
+        }
     }
     if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {
         if (left == 0) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
@@ -1269,7 +1289,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
-    if (cam3d_.on) draw_3d(net, now_s, ui);
+    {  // [U-667] the world in 3D (Options → Graphics; EM_WORLD3D=0 / 1 for a test), else the 2D world
+        w3d_ = want3d() && !set_.dev_mode && world3d_ready();
+    }
+    if (w3d_) draw_world3d(net, now_s, ui);
+    else if (cam3d_.on) draw_3d(net, now_s, ui);
     else draw_world(net, now_s);
     if (post_on) {
         const SkyState psky = map_sky(net.start_ms + cur.now_ms);
@@ -1288,7 +1312,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     Sprites::pixel = 1.f;  // [U-608] (the panels draw on the window's own pixels)
     gfx::flush_text(r_);
     play_sounds(net);
-    if (!cam3d_.on) draw_indicator(net);  // ([U-552] it lies on the ground there, already drawn)
+    if (!cam3d_.on && !w3d_) draw_indicator(net);  // ([U-552][U-667] it lies on the ground there, already drawn)
     if (dir_.hud) {  // ([U-584] watching too: the spectator boards take the place of my panel)
         draw_hud(net, now_s, ui);
     } else {

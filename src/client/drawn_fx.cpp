@@ -266,14 +266,15 @@ void GameView::draw_volcano(const MapPlace& p, Rgba light) {
     const CellPt c = p.mirror ? mirror(p.at) : p.at;
     const float cx = float(c.first * kCellUnits + kCellUnits / 2), cy = float(c.second * kCellUnits + kCellUnits / 2);
     const float R = float(p.radius * kCellUnits), rb = float(kMountainDepth) * R * 1.05f, rc = rb * kVolcanoProfile.back()[0], H = rb * 1.15f;
-    const SpriteSheet* sh = sprites_.get("volcano");
-    if (!sh) return;
+    const SpriteSheet* sh = w3d_ ? nullptr : sprites_.get("volcano");
+    if (!sh && !w3d_) return;
     const float turn = float(lava_stream_angle(p, 0));
-    draw_model(*sh, "idle", 0, false, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
+    if (w3d_) stand3d(model3d("volcano"), Ph::Lump, {18, 10, 18}, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);  // [U-667]
+    else draw_model(*sh, "idle", 0, false, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
     // what lies ON the mountain is placed the way its picture was made: under the turning camera an orthographic view from the camera
     // height of the picture shown, along the line the eye sees it, at the scale of its foot point (a perspective point drifted off
     // the picture near the eye); the classic view is that kind of view already
-    const bool persp = cam3d_.on && !ground_pass_;
+    const bool persp = cam3d_.on && !ground_pass_ && !w3d_;  // ([U-667] the 3D world's model is real: world_pt projects onto it)
     const WorldPt foot = persp ? cam3d_.project(cx, cy, 0) : WorldPt{};
     if (persp && !foot.ok) return;
     const float ed = std::max(1.f, std::hypot(cx - cam3d_.ex, cy - cam3d_.ey)), lx = persp ? (cx - cam3d_.ex) / ed : 0.f, ly = persp ? (cy - cam3d_.ey) / ed : 0.f;
@@ -385,16 +386,22 @@ void GameView::draw_lava_rock(const net::NetFx& f) {
 
 // [U-565] the comet: it comes for three minutes before it lands (29:00), burns over the world while its power lasts, then fades.
 // A white-hot head, a long tail of red, orange and yellow flame, ink edges; the sky glows red under it.
-void GameView::draw_comet(std::int64_t real_ms, float horizon, double now_s) {
+float GameView::comet_update(std::int64_t real_ms) {
     constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
     comet_q_ = 0;
-    if (!(cur_rules().sky_events & kSkyComet)) return;  // [U-578] this map has no comet
+    if (!(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
     if (const char* t = SDL_getenv("EM_SKY_MS")) real_ms = std::atoll(t);  // (a test: look at the comet without playing 29 minutes)
     const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
-    if (real_ms < land - kApproach || real_ms > gone + kFade) return;
+    if (real_ms < land - kApproach || real_ms > gone + kFade) return 0;
     const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
                                    : real_ms < gone ? 1.f : 1.f - float(real_ms - gone) / float(kFade);
     comet_q_ = real_ms < land ? std::min(q, 0.99f) : q;  // [U-558] 1 = its power is on (the flames burn bigger), < 1 = only the red wash
+    return q;
+}
+
+void GameView::draw_comet(std::int64_t real_ms, float horizon, double now_s) {
+    const float q = comet_update(real_ms);
+    if (q <= 0) return;
     const float W = float(view_.sw), Hh = float(view_.sh);
     // the sky glows red under the comet (wherever it is)
     const float gy = horizon >= 0 ? std::max(0.f, horizon) : Hh * 0.35f;
