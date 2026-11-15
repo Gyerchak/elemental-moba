@@ -586,6 +586,13 @@ int main(int argc, char** argv) {
                 const Vec3 shield_at = ground(units.empty() ? sheet_x : units[0].x, units.empty() ? sheet_y : units[0].z) + Vec3{0, champ.hi.y * k_champ * 0.5f, 0};
                 fx.shield(shield_at, champ.hi.y * k_champ * 0.6f, fx_hex(0x9fe0ff));
                 fx.chain(ground(sheet_x - 600, sheet_y + 560) + Vec3{0, 60, 0}, ground(sheet_x - 150, sheet_y + 470) + Vec3{0, 60, 0}, fx_hex(0x78beff), true);  // [U-456]
+                for (std::size_t i = 1; i < units.size() && i < 4; i += 2) {  // [U-639] two swings being cast: where they will land (one with its own picture)
+                    const Unit3& u = units[i];
+                    const float q = float(std::fmod(now - u.anim.start, double(cast_len)) / double(cast_len));
+                    const Shape sw = fx_shape(FxKind::Cone, std::int32_t(u.x), std::int32_t(u.z) - 40, 0, 220, 250, {0, -kOne}, Flow::Plain, 0, 0, 0, 0);
+                    const Shape sweet = sweet_shape(FxKind::Cone, Geo::Auto, SweetZone::Edge, 25, std::int32_t(u.x), std::int32_t(u.z) - 40, 0, 220, 250, {0, -kOne}, 0);
+                    fx.windup(sw, &sweet, fx_hex(0xff5a46), q, i == 3 ? own_pic : -1, 0, -1, 1);
+                }
                 if (own_pic >= 0) {  // [U-639] a ribbon with an own picture scrolling along it
                     std::array<FxPoint, 12> arc{};
                     for (int i = 0; i < 12; ++i) {
