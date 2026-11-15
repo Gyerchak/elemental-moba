@@ -9,7 +9,7 @@ attack / death) the League animation is sampled at even times; each pose is rend
 the same camera / light as tools/art/blender_models.py, as <anim>_<dir>_<frame>.png.
 
 [U-667] job "glb": <file> = the real 3D model instead (glb_main, plain python3 — no Blender): the League mesh, skeleton (its
-joints by their League names) and every animation of job "anims" as one .glb in our asset format.
+joints by their League names, the ones the game asks for renamed: GAME_JOINTS) and every animation of job "anims" as one .glb in our asset format.
 """
 import json
 import math
@@ -289,10 +289,15 @@ def glb_main(job):
     blob.extend(png)
     img_view = len(views) - 1
     inv_acc = add(ibm, F, "MAT4")
+    names = [j["name"] for j in joints]
+    for ours, league in GAME_JOINTS.items():  # (the joints the game asks for by name: bars over `head`, effects from `armR`)
+        k = next((names.index(n) for n in league if n in names), -1)
+        if k >= 0:
+            names[k] = ours
     nodes = []
     for i, j in enumerate(joints):
         t, q, s = _decompose(rest[i])
-        nodes.append({"name": j["name"], "translation": t.tolist(), "rotation": q.tolist(), "scale": s.tolist(),
+        nodes.append({"name": names[i], "translation": t.tolist(), "rotation": q.tolist(), "scale": s.tolist(),
                       "children": [c for c in range(len(joints)) if parent[c] == i]})
     roots = [i for i in range(len(joints)) if parent[i] < 0]
     nodes.append({"name": "armature", "children": roots})
@@ -362,6 +367,7 @@ def glb_main(job):
 
 
 GLB_FPS = 30  # [U-667]
+GAME_JOINTS = {"head": ("Head",), "armR": ("R_Buffbone_Glb_Hand_Loc", "R_Hand"), "armL": ("L_Buffbone_Glb_Hand_Loc", "L_Hand")}  # [U-667]
 
 
 # ---------------------------------------------------------------- Blender
