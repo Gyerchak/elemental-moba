@@ -236,7 +236,7 @@ void GameView::reset() {
     particles_.clear();
     preload_started_ = false;
     first_paint_ = false;
-    r3d_ground_ = false, terrain_dirty_ = true, light_sent_ = {-2, -2};  // [U-667] this map's pack and ground
+    r3d_ground_ = false, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
     // [U-497] the ground textures come from THIS match's map pack: forget the last match's (they stuck to every later map)
     for (std::size_t i = 0; i < ground_src_.size(); ++i) {
         if (ground_src_[i]) SDL_DestroySurface(ground_src_[i]);
@@ -296,6 +296,18 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
 // [U-627] Order: a click INSIDE a hitbox; else a click on a unit's PICTURE (the box it was really drawn in, any camera; the one
 // standing in front wins); else the nearest hitbox within the grace. Right clicks, A / D and targeted skills all ask here.
 const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_only, bool champions_only) const {
+    if (w3d_ && set_.pick_by_picture) {  // [U-667][U-627] the 3D world: the ray through the cursor (or the cross) meets the bodies as drawn — the nearest wins
+        const r3d::Ray ray = cam3_.ray(pick_sx_, pick_sy_);
+        const DrawUnit* hit = nullptr;
+        float nearest = 1e30f;
+        for (const DrawUnit& d : draw_) {
+            if (!d.u.alive || (enemies_only && d.u.team == my_team_) || (champions_only && d.u.kind != std::uint8_t(UnitKind::Champion))) continue;
+            const auto it = u3d_.find(d.u.id);
+            if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
+            if (const float t = r3d::ray_capsule(ray, it->second.foot, it->second.top, it->second.radius); t >= 0 && t < nearest) nearest = t, hit = &d;
+        }
+        if (hit) return hit;
+    }
     const DrawUnit* best = nullptr;
     float best_d = 18.f;
     // [U-569] a click on what is SEEN counts: in the tilted view a unit stands up from its feet, so the click on its body (above the ground

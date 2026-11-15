@@ -9,20 +9,21 @@ namespace em::r3d {
 namespace {
 
 constexpr const char* kLayers[] = {"grass", "dirt", "glacier", "shallow_water", "sand", "structure_stone", "wood", "deep_water", "lava",
-                                   "stone_road", "forest_path", "mud", "burned", "bush", "ash", "ice"};
-enum Layer : std::uint8_t { Grass, Dirt, GlacierL, Shallow, SandL, StoneL, WoodL, Deep, Lava, Road, Path, MudL, Burned, BushL, Ash, Ice };
-enum Flag : std::uint8_t { FWater = 1, FLava = 2, FShade = 4, FDent = 8 };
+                                   "stone_road", "forest_path", "mud", "burned", "bush", "ash", "ice", "swamp_water", "basalt"};
+enum Layer : std::uint8_t { Grass, Dirt, GlacierL, Shallow, SandL, StoneL, WoodL, Deep, Lava, Road, Path, MudL, Burned, BushL, Ash, Ice, SwampW, Basalt };
+enum Flag : std::uint8_t { FWater = 1, FLava = 2, FShade = 4, FDent = 8, FMurky = 16 };
 
-// a cell's look: its texture layer and flags (the same order of checks as the classic view's cell colour)
-void cell_look(Cell c, std::uint8_t* px) {
+// a cell's look: its texture layer and flags (the same order of checks as the classic view's cell colour); [U-667][U-638] in a swamp the
+// water is murky (its own texture, barely a glint), on a volcano the rock is cooled black basalt and the dry land ash
+void cell_look(Cell c, std::uint8_t place, std::uint8_t* px) {
     std::uint8_t layer = Grass, flags = 0;
     switch (c.surface()) {
         case Surface::Land: layer = Grass; break;
-        case Surface::Dryland: layer = Dirt; break;
+        case Surface::Dryland: layer = place == kPlaceVolcano ? Ash : Dirt; break;
         case Surface::Glacier: case Surface::Platinum: layer = GlacierL; break;
-        case Surface::Water: layer = Shallow, flags = FWater; break;
+        case Surface::Water: layer = place == kPlaceSwamp ? SwampW : Shallow, flags = place == kPlaceSwamp ? FWater | FMurky : FWater; break;
         case Surface::Sand: layer = SandL; break;
-        case Surface::Stone: case Surface::Metal: layer = StoneL; break;
+        case Surface::Stone: case Surface::Metal: layer = place == kPlaceVolcano ? Basalt : StoneL; break;
         case Surface::Wood: layer = WoodL; break;
         case Surface::DeepWater: layer = Deep, flags = FWater; break;
         case Surface::Magma: layer = Lava, flags = FLava; break;
@@ -74,7 +75,7 @@ void Terrain::build(const Grid& g) {
         for (int x = 0; x < kGridSize; ++x) {
             const std::size_t i = std::size_t(y) * kGridSize + std::size_t(x);
             raw_[i] = g.at(x, y).raw();
-            cell_look(g.at(x, y), &cell_px_[i * 4]);
+            cell_look(g.at(x, y), place_of(i), &cell_px_[i * 4]);
         }
     corner_heights(g, 0, 0, kGridSize, kGridSize);
     for (int c = 0; c < kChunks * kChunks; ++c) chunk_range(c, lo_[std::size_t(c)], hi_[std::size_t(c)]);
@@ -92,7 +93,7 @@ bool Terrain::update(const Grid& g) {
             if (now == was) continue;
             any = true;
             raw_[i] = now.raw();
-            cell_look(now, &cell_px_[i * 4]);
+            cell_look(now, place_of(i), &cell_px_[i * 4]);
             cells_dirty = true;
             if (now.effective_elevation() == was.effective_elevation()) continue;
             corner_heights(g, x, y, x + 1, y + 1);
@@ -104,6 +105,12 @@ bool Terrain::update(const Grid& g) {
                 }
         }
     return any;
+}
+
+void Terrain::set_places(std::vector<std::uint8_t> places) {
+    if (places == place_) return;
+    place_ = std::move(places);
+    raw_.clear();  // (every cell's look again, at the next update)
 }
 
 float Terrain::height(float x, float z) const {

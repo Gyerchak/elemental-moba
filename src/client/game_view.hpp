@@ -295,6 +295,7 @@ private:
         bool crit = false;          // [U-486] the last autoattack was a crit
         std::uint32_t attack_n = 0; // [U-486] swings so far (alternating attack / attack2)
         double hit = -10;           // [U-633] when it was last hit (its picture flashes)
+        double period = 0;          // [U-667] seconds between its last two swings (its next swing winds up ahead of the hit)
         gfx::Rgba hit_col{};        // … in the colour of what hit it
     };
     std::unordered_map<std::uint32_t, AnimMem> anim_mem_;
@@ -416,6 +417,49 @@ private:
     void draw_world3d(NetClient& net, double now_s, gfx::Ui& ui);
     void draw_flying(double now_s);  // what flies (skills in the air, thrown things): over the picture, in every camera
     SDL_Texture* layer_target(SDL_Texture*& t, int& tw, int& th, int w, int h);  // a clear target texture of this size
+    // the models: an id → the renderer's model, read from the packs' models3d/<id>.glb the first time (-1: none there); what has no
+    // model yet stands as a placeholder made in code (never a picture)
+    enum class Ph : int { Body, Tower, Box, Crystal, Lump, Grass, Count };
+    std::unordered_map<std::string, int> m3d_;
+    std::array<int, int(Ph::Count)> ph3d_{-1, -1, -1, -1, -1, -1};
+    [[nodiscard]] int model3d(const std::string& id);
+    [[nodiscard]] int placeholder3d(Ph p);
+    // a unit's 3D state: what it plays (render-time animation), the way it faces (turned smoothly), the pose held while frozen
+    struct Unit3D {
+        r3d::AnimState st;
+        float yaw = 0;
+        bool turned = false;
+        double frozen = -1;
+        r3d::Vec3 foot, top;            // [U-627] its body as drawn (picking: a capsule from the feet to the head)
+        float radius = 0;
+        std::uint64_t drawn = 0;        // the frame it was drawn in
+    };
+    std::uint64_t frame3d_ = 0;
+    float pick_sx_ = 0, pick_sy_ = 0;   // [U-667] the screen point the player points at (the cursor, or the cross)
+    [[nodiscard]] bool ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const;  // where a ray meets the terrain (within reach units)
+    std::unordered_map<std::uint32_t, Unit3D> u3d_;
+    std::vector<r3d::JointRows> rows3d_;
+    // [U-667] unit du as its 3D model (given to the renderer): k = what it does, lift / tilt (thrown up), tint (its statuses), mounted
+    // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking). Returns its box on the screen.
+    SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
+                     float fall, double now_s);
+    void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
+    // [U-667] D3: what stands on the map's cells (trees, swamp trees, bushes, rocks, icebergs) as instances, kept per 32 × 32 chunk and
+    // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
+    struct Static3D { int model; r3d::Instance in; };
+    std::vector<std::vector<Static3D>> cells3d_;
+    std::vector<std::vector<std::pair<int, int>>> walls3d_;
+    std::vector<std::uint32_t> cells3d_raw_;
+    bool cells3d_trees_ = true;
+    void cells3d_update(NetClient& net);
+    void cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls);
+    void statics3d(NetClient& net, double now_s);  // everything that stands besides the units
+    [[nodiscard]] int building3d(const std::string& kind, int team);  // a building's model: its nation's look, the common one, any nation's (-1: none)
+    // a model standing at (x, y) `lift` over the ground, facing (fx, fy) ((0, 0): towards the camera), k × metres → units; none in
+    // models3d/: the placeholder ph, ph_m metres big; anim (a moving model) at the moment t. Returns its box on the screen.
+    SDL_FRect stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, float lift, float fx, float fy, float k, gfx::Rgba tint = {255, 255, 255, 255},
+                      std::string_view anim = {}, double t = 0);
+    [[nodiscard]] static float unit_height(const net::NetUnit& u);  // a unit's height (units, at 100 %) when it has no model
     // [U-663] THE way to draw any model that stands on the map — units, minions, monsters, companions, buildings, shops, decor, trees,
     // rocks, icebergs — in every camera (ENGINE-EXTRAS.md [X-296]): sheet s, animation anim at t s (hold = stay on the last frame), the
     // foot point (x, y) lift units up, facing (fx, fy) ((0, 0) = towards the camera), k its size; picks the side and the camera height

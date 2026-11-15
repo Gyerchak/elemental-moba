@@ -266,14 +266,15 @@ void GameView::draw_volcano(const MapPlace& p, Rgba light) {
     const CellPt c = p.mirror ? mirror(p.at) : p.at;
     const float cx = float(c.first * kCellUnits + kCellUnits / 2), cy = float(c.second * kCellUnits + kCellUnits / 2);
     const float R = float(p.radius * kCellUnits), rb = float(kMountainDepth) * R * 1.05f, rc = rb * kVolcanoProfile.back()[0], H = rb * 1.15f;
-    const SpriteSheet* sh = sprites_.get("volcano");
-    if (!sh) return;
+    const SpriteSheet* sh = w3d_ ? nullptr : sprites_.get("volcano");
+    if (!sh && !w3d_) return;
     const float turn = float(lava_stream_angle(p, 0));
-    draw_model(*sh, "idle", 0, false, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
+    if (w3d_) stand3d(model3d("volcano"), Ph::Lump, {18, 10, 18}, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);  // [U-667]
+    else draw_model(*sh, "idle", 0, false, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
     // what lies ON the mountain is placed the way its picture was made: under the turning camera an orthographic view from the camera
     // height of the picture shown, along the line the eye sees it, at the scale of its foot point (a perspective point drifted off
     // the picture near the eye); the classic view is that kind of view already
-    const bool persp = cam3d_.on && !ground_pass_;
+    const bool persp = cam3d_.on && !ground_pass_ && !w3d_;  // ([U-667] the 3D world's model is real: world_pt projects onto it)
     const WorldPt foot = persp ? cam3d_.project(cx, cy, 0) : WorldPt{};
     if (persp && !foot.ok) return;
     const float ed = std::max(1.f, std::hypot(cx - cam3d_.ex, cy - cam3d_.ey)), lx = persp ? (cx - cam3d_.ex) / ed : 0.f, ly = persp ? (cy - cam3d_.ey) / ed : 0.f;

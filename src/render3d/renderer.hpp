@@ -54,6 +54,7 @@ public:
     [[nodiscard]] const ModelData* model(int id) const { return id >= 0 && std::size_t(id) < models_.size() ? models_[std::size_t(id)].data.get() : nullptr; }
     bool set_ground(const std::string& textures_dir);  // the surfaces' textures (<dir>/<layer>.png)
     void set_terrain(const Grid& g);                   // the first time: all of it; then only what changed
+    void set_places(std::vector<std::uint8_t> places) { terrain_.set_places(std::move(places)); }  // [U-667] (Terrain::set_places)
     [[nodiscard]] const Terrain& terrain() const { return terrain_; }
     // [U-637] the fog of war and the night per cell (kGridSize² RGBA as packed by the 2D view: rgb = the layer's tint, a = how much);
     // empty = everything seen
