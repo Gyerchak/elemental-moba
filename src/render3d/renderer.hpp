@@ -25,8 +25,8 @@ namespace em::r3d {
 struct Light {
     Vec3 sun_dir{0.4f, 0.8f, 0.3f};  // towards the sun (or the moon at night)
     float sun_up = 1;                // 0 … 1: how much of it reaches the ground
-    Vec3 sun_col{1.7f, 1.6f, 1.45f};
-    Vec3 sky_col{0.5f, 0.56f, 0.68f}, ground_col{0.24f, 0.21f, 0.17f};
+    Vec3 sun_col{1.0f, 0.95f, 0.86f};
+    Vec3 sky_col{0.4f, 0.45f, 0.54f}, ground_col{0.2f, 0.17f, 0.14f};
     Vec3 zenith{0.18f, 0.36f, 0.8f}, horizon{0.62f, 0.74f, 0.88f};
     float haze = 1.f / 60'000.f;     // per unit of distance (perspective cameras only)
 };

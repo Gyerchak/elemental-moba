@@ -1,11 +1,11 @@
 // [U-667] em_view3d: the 3D renderer alone (src/render3d, docs/RENDER3D.md). The default map's real terrain (the game's own map code),
 // its turrets / inhibitors / nexuses, rocks and trees as instanced models, and N animated champions from .glb files.
 //
-//   em_view3d [--units N] [--trees N] [--quality 0..3] [--cam 0..4] [--size WxH] [--hour H] [--fog] [--novsync]
+//   em_view3d [--units N] [--trees N] [--quality 0..3] [--cam 0..4] [--size WxH] [--hour H] [--fog] [--novsync] [--at X,Y]
 //             [--frames N] [--shot file.png] [--pack resourcepacks/default]
 //
 // Keys: 1 classic, 2 the map turns, 3 behind, 4 first person, 5 free (WASD, right mouse = look, Space / C = up / down);
-// Q / E turn, the wheel zooms, T = one hour later, F = fog of war test, M = MSAA, click = pick a unit, Esc = quit.
+// --at X,Y = the crowd's middle (cells; the trees nearest to it are placed). Q / E turn, the wheel zooms, T = one hour later, F = fog of war test, M = MSAA, click = pick a unit, Esc = quit.
 // --frames N: run N frames (vsync off), print the mean frame time, quit. --shot: save the picture after --frames (default 90).
 // (A run through the shared test lock: rule 18.)
 #include <SDL3/SDL.h>
@@ -58,6 +58,8 @@ int main(int argc, char** argv) {
     int W = 1920, H = 1080;
     std::sscanf(arg(argc, argv, "--size", "1920x1080").c_str(), "%dx%d", &W, &H);
     float hour = std::stof(arg(argc, argv, "--hour", "11"));
+    int at_x = 256, at_y = 256;
+    std::sscanf(arg(argc, argv, "--at", "256,256").c_str(), "%d,%d", &at_x, &at_y);
     bool fog = flag(argc, argv, "--fog");
     const bool novsync = flag(argc, argv, "--novsync") || frames > 0 || !shot.empty() || SDL_getenv("EM_NO_VSYNC");
 
@@ -108,7 +110,7 @@ int main(int argc, char** argv) {
             const Cell c = world.grid.at(x, y);
             const float wx = float(x * kCellUnits + 16), wz = float(y * kCellUnits + 16);
             const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
-            if (c.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) tree_cells.push_back({std::hypot(float(x - 256), float(y - 256)), {x, y}});
+            if (c.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) tree_cells.push_back({std::hypot(float(x - at_x), float(y - at_y)), {x, y}});
             else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1 && c.wall() == Wall::Stone) {
                 const float hgt = (46 + float(h % 30)) * (1 + terrain_scale()) / 2;  // (the game's rock_size: units)
                 stills.push_back({m_rock, {place(ground(wx, wz), float(h % 628) / 100.f, hgt), {1, 1, 1, 1}, {}}});
@@ -122,6 +124,9 @@ int main(int argc, char** argv) {
         stills.push_back({m_tree, {place(ground(float(x * kCellUnits + 16), float(y * kCellUnits + 16)), float((x * 13 + y * 7) % 628) / 100.f, k), {1, 1, 1, 1}, {}}});
     }
     std::println("map: {} buildings, {} rocks, {} trees (of {} tree spots)", n_buildings, n_rocks, std::min<int>(n_trees, int(tree_cells.size())), tree_cells.size());
+    for (const Unit& u : world.units)
+        if (u.kind == UnitKind::Turret && u.team == Team::FireNation) std::print(" turret at {},{}", u.x / kSub / kCellUnits, u.y / kSub / kCellUnits);
+    std::println("");
 
     // ---- the champions: a crowd in the middle of the map, some walking in circles, the others idle / attacking / casting / dying
     std::vector<Unit3> units(std::size_t(std::max(0, n_units)));
@@ -130,7 +135,7 @@ int main(int argc, char** argv) {
     const int c_idle = champ.clip("idle"), c_walk = champ.clip("walk"), c_attack = champ.clip("attack"), c_cast = champ.clip("cast"), c_death = champ.clip("death");
     for (int i = 0; i < n_units; ++i) {
         Unit3& u = units[std::size_t(i)];
-        u.hx = 8192.f + float(i % side - side / 2) * 190.f, u.hz = 8192.f + float(i / side - side / 2) * 190.f;
+        u.hx = float(at_x * kCellUnits) + float(i % side - side / 2) * 190.f, u.hz = float(at_y * kCellUnits) + float(i / side - side / 2) * 190.f;
         u.x = u.hx, u.z = u.hz, u.yaw = float(rng() % 628) / 100.f, u.phase = float(rng() % 628) / 100.f;
         std::copy_n(i % 2 ? kEarth : kFire, 4, u.team);
         const int pick = int(rng() % 10);
@@ -145,7 +150,30 @@ int main(int argc, char** argv) {
     // ---- the loop
     CamInput ci;
     ci.zoom = 0.85f, ci.body = terrain_scale(), ci.pitch = 0.35f, ci.yaw = -1.5708f;
-    ci.eye = {8192.f, 1400.f, 9800.f};
+    ci.eye = {float(at_x * kCellUnits), 1400.f, float(at_y * kCellUnits) + 1600.f};
+    // picking: the nearest champion body the ray through a window point meets (it is drawn brighter)
+    const auto pick = [&](float wx, float wy) {
+        int out_w = W, out_h = H;
+        SDL_GetCurrentRenderOutputSize(ren, &out_w, &out_h);
+        const Camera cam = make_camera(CamMode(mode), ci, float(out_w), float(out_h));
+        const Ray ray = cam.ray(wx * float(out_w) / float(W), wy * float(out_h) / float(H));
+        float best = 1e30f;
+        Unit3* hit = nullptr;
+        for (Unit3& u : units) {
+            u.picked = false;
+            const Vec3 foot = ground(u.x, u.z);
+            const float t = ray_capsule(ray, foot + Vec3{0, 30, 0}, foot + Vec3{0, champ.hi.y * k_champ - 30, 0}, 0.25f * k_champ);
+            if (t >= 0 && t < best) best = t, hit = &u;
+        }
+        if (hit) hit->picked = true;
+        float sx = 0, sy = 0;
+        if (hit) cam.to_screen(ground(hit->x, hit->z) + Vec3{0, champ.hi.y * k_champ / 2, 0}, sx, sy);
+        std::println("pick at {:.0f},{:.0f}: unit {} (its middle on the screen: {:.0f},{:.0f})", wx, wy, hit ? int(hit - units.data()) : -1, sx, sy);
+    };
+    // --pick X,Y: a click there on the frame before the picture (a test without a person); --pick unit = on unit 1's drawn body
+    float pick_x = -1, pick_y = -1;
+    const std::string pick_arg = arg(argc, argv, "--pick", "-1,-1");
+    std::sscanf(pick_arg.c_str(), "%f,%f", &pick_x, &pick_y);
     std::vector<JointRows> rows(champ.joints.size());
     std::vector<std::uint32_t> light_px;
     bool running = true, look = false;
@@ -173,22 +201,7 @@ int main(int argc, char** argv) {
                 ci.yaw += e.motion.xrel * 0.004f;
                 ci.pitch = std::clamp(ci.pitch + e.motion.yrel * 0.004f, -1.4f, 1.4f);
             }
-            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {  // picking: the nearest body the ray meets
-                int out_w = W, out_h = H;
-                SDL_GetCurrentRenderOutputSize(ren, &out_w, &out_h);
-                const Camera cam = make_camera(CamMode(mode), ci, float(out_w), float(out_h));
-                const Ray ray = cam.ray(e.button.x * float(out_w) / float(W), e.button.y * float(out_h) / float(H));
-                float best = 1e30f;
-                Unit3* hit = nullptr;
-                for (Unit3& u : units) {
-                    u.picked = false;
-                    const Vec3 foot = ground(u.x, u.z);
-                    const float t = ray_capsule(ray, foot + Vec3{0, 30, 0}, foot + Vec3{0, champ.hi.y * k_champ - 30, 0}, 0.25f * k_champ);
-                    if (t >= 0 && t < best) best = t, hit = &u;
-                }
-                if (hit) hit->picked = true;
-                std::println("pick: {}", hit ? int(hit - units.data()) : -1);
-            }
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) pick(e.button.x, e.button.y);
         }
         const auto now_tp = std::chrono::steady_clock::now();
         const double now = std::chrono::duration<double>(now_tp - t0).count();
@@ -203,6 +216,16 @@ int main(int argc, char** argv) {
             ci.eye = ci.eye + fw * (sp * (float(ks[SDL_SCANCODE_W]) - float(ks[SDL_SCANCODE_S]))) + rt * (sp * (float(ks[SDL_SCANCODE_D]) - float(ks[SDL_SCANCODE_A])));
             ci.eye.y += sp * (float(ks[SDL_SCANCODE_SPACE]) - float(ks[SDL_SCANCODE_C]));
         }
+        if ((pick_x >= 0 || (pick_arg == "unit" && units.size() > 1)) && frame + 2 == (frames > 0 ? frames : 90)) {
+            if (pick_arg == "unit") {  // where unit 1's middle is drawn now, in window pixels
+                int out_w = W, out_h = H;
+                SDL_GetCurrentRenderOutputSize(ren, &out_w, &out_h);
+                const Camera cam = make_camera(CamMode(mode), ci, float(out_w), float(out_h));
+                cam.to_screen(ground(units[1].x, units[1].z) + Vec3{0, champ.hi.y * k_champ / 2, 0}, pick_x, pick_y);
+                pick_x *= float(W) / float(out_w), pick_y *= float(H) / float(out_h);
+            }
+            pick(pick_x, pick_y);
+        }
         const auto cpu0 = std::chrono::steady_clock::now();
         // walkers go round their circles; the first unit is the one the cameras follow
         for (Unit3& u : units)
@@ -212,7 +235,7 @@ int main(int argc, char** argv) {
                 u.yaw = yaw_to(-std::sin(a), std::cos(a));
             }
         if (!units.empty()) ci.focus = ground(units[0].x, units[0].z);
-        else ci.focus = ground(8192, 8192);
+        else ci.focus = ground(float(at_x * kCellUnits), float(at_y * kCellUnits));
         if (mode >= 2 && !units.empty() && units[0].radius > 0) ci.yaw = std::atan2(std::cos(units[0].yaw), std::sin(units[0].yaw));
         int out_w = W, out_h = H;
         SDL_GetCurrentRenderOutputSize(ren, &out_w, &out_h);
@@ -223,7 +246,7 @@ int main(int argc, char** argv) {
             light_px.assign(std::size_t(kGridSize) * kGridSize, 0);
             for (int y = 0; y < kGridSize; ++y)
                 for (int x = 0; x < kGridSize; ++x)
-                    if (std::hypot(float(x - 256), float(y - 256)) > 28) light_px[std::size_t(y) * kGridSize + std::size_t(x)] = 60u | 66u << 8 | 90u << 16 | 200u << 24;
+                    if (std::hypot(float(x - at_x), float(y - at_y)) > 28) light_px[std::size_t(y) * kGridSize + std::size_t(x)] = 60u | 66u << 8 | 90u << 16 | 200u << 24;
             r3.set_light_map(light_px);
         } else if (!light_px.empty()) {
             light_px.clear();
@@ -267,7 +290,10 @@ int main(int argc, char** argv) {
         }
         if (frames > 0 && frame >= frames && shot.empty()) running = false;
     }
-    if (bench_n > 0) std::println("RESULT mode {} units {} trees {} MSAA {}x: mean frame {:.3f} ms = {:.0f} FPS over {} frames", mode, n_units, n_trees, r3.samples(),
-                                  bench_ms / bench_n, 1000.0 * bench_n / bench_ms, bench_n);
+    if (bench_n > 0) {
+        const Renderer::Stats& st = r3.stats();
+        std::println("RESULT mode {} units {} trees {} MSAA {}x {}x{}: mean frame {:.3f} ms = {:.0f} FPS over {} frames; last frame: {} draws, {} instances, {} culled, {} chunks, {:.2f} M triangles",
+                     mode, n_units, n_trees, r3.samples(), W, H, bench_ms / bench_n, 1000.0 * bench_n / bench_ms, bench_n, st.draws, st.instances, st.culled, st.chunks, double(st.triangles) / 1e6);
+    }
     return 0;
 }

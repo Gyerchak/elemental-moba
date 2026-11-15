@@ -19,7 +19,7 @@ float fbm(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 3.7) + 0.15 *
 void main() {
     vec2 cell = v_world.xz / f.map.y;
     vec2 wob = vec2(fbm(cell * 0.9), fbm(cell * 0.9 + 17.0)) - 0.5;  // wavy borders between surfaces
-    vec2 c = cell - 0.5 + wob * 0.7;
+    vec2 c = cell - 0.5 + wob * 1.1;
     vec2 i0 = floor(c), q = c - i0;
     vec2 uv = v_world.xz / f.map.w;
     vec3 col = vec3(0.0);
@@ -29,7 +29,7 @@ void main() {
         ivec2 ic = clamp(ivec2(i0) + o, ivec2(0), ivec2(int(f.map.z) - 1));
         vec4 cl = texelFetch(u_cells, ic, 0);
         float w = (o.x == 1 ? q.x : 1.0 - q.x) * (o.y == 1 ? q.y : 1.0 - q.y);
-        w = w * w * w + 1e-4;  // sharper borders
+        w = w * w + 1e-4;  // (a little sharper than straight mixing)
         int flags = int(cl.g * 255.0 + 0.5);
         col += w * texture(u_ground, vec3(uv, cl.r * 255.0)).rgb;
         water += w * float(flags & 1), lava += w * float((flags >> 1) & 1), shade_k += w * float((flags >> 2) & 1), dent += w * float((flags >> 3) & 1);

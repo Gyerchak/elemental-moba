@@ -59,7 +59,7 @@ Light sky_light(const SkyState& s) {
     if (day > 0.02f) {
         l.sun_dir = {sun.x, std::max(sun.y, 0.08f), sun.z};
         l.sun_dir = normalize(l.sun_dir);
-        l.sun_col = mixv({1.75f, 1.65f, 1.5f}, {1.6f, 0.85f, 0.45f}, low) * day;
+        l.sun_col = mixv({1.0f, 0.95f, 0.86f}, {1.0f, 0.55f, 0.3f}, low) * day;
         l.sun_up = 1;
     } else {  // the moon across the sky from the sun, as bright as its phase
         l.sun_dir = normalize(Vec3{-sun.x, std::max(-sun.y, 0.25f), 0.3f});
@@ -67,7 +67,7 @@ Light sky_light(const SkyState& s) {
         l.sun_up = 1;
     }
     const float amb = 0.18f + 0.82f * day;
-    l.sky_col = mixv({0.06f, 0.08f, 0.14f}, {0.5f, 0.56f, 0.68f}, amb) * (day > 0.02f ? 1.f : 0.7f + 0.6f * moon);
+    l.sky_col = mixv({0.06f, 0.08f, 0.14f}, {0.4f, 0.45f, 0.54f}, amb) * (day > 0.02f ? 1.f : 0.7f + 0.6f * moon);
     l.ground_col = l.sky_col * Vec3{0.5f, 0.42f, 0.34f};
     l.zenith = mixv({0.01f, 0.015f, 0.04f}, {0.16f, 0.34f, 0.78f}, day);
     l.horizon = mixv(mixv({0.03f, 0.04f, 0.08f}, {0.62f, 0.74f, 0.88f}, day), {0.95f, 0.5f, 0.25f}, low * day * 0.8f);
