@@ -76,7 +76,6 @@ std::string mmss(std::int64_t ms) {
 }  // namespace
 
 GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) : r_(r), set_(s), res_(res), audio_(audio) {
-    sprites_.init(&res_);  // [U-258]
     fog_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
     SDL_SetTextureScaleMode(fog_tex_, SDL_SCALEMODE_LINEAR);
     SDL_SetTextureBlendMode(fog_tex_, SDL_BLENDMODE_BLEND);
@@ -84,9 +83,6 @@ GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) :
     map_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
     if (map_tex_) SDL_SetTextureScaleMode(map_tex_, SDL_SCALEMODE_LINEAR);
     map_px_.assign(std::size_t(kGridSize) * kGridSize, 0);
-    mask_px_.assign(std::size_t(kGridSize) * kGridSize, 0);  // [U-502]
-    mask_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
-    if (mask_tex_) SDL_SetTextureBlendMode(mask_tex_, SDL_BLENDMODE_BLEND), SDL_SetTextureScaleMode(mask_tex_, SDL_SCALEMODE_LINEAR);
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);
     fog_px_.resize(std::size_t(kGridSize) * kGridSize);
 }
@@ -98,17 +94,8 @@ GameView::~GameView() {
 }
 
 // [U-669] a cell of the minimap's ground: its colour mixed with the mean colour of the texture the 3D ground draws it with (render3d
-// ground_layer: a swamp's water, a volcano's black rock and ash their own); [U-502] the animated ground's mask
+// ground_layer: a swamp's water, a volcano's black rock and ash their own)
 void GameView::paint_cell(int x, int y, Cell c) {
-    {  // [U-502] the animated ground: open water (not frozen / walled) and lava
-        const Surface sf = c.surface();
-        const bool open = c.wall() == Wall::None;
-        const bool murky = sf == Surface::Water && place_at(PlaceKind::Swamp, x, y);  // [U-638] a swamp's water barely glints
-        const std::uint32_t m = pack(Rgba{std::uint8_t(open && (sf == Surface::Water || sf == Surface::DeepWater) ? (murky ? 70 : 255) : 0),
-                                          std::uint8_t(open && sf == Surface::Magma ? 255 : 0), 0, 255});
-        std::uint32_t& mp = mask_px_[std::size_t(y) * std::size_t(kGridSize) + std::size_t(x)];
-        if (mp != m) mp = m, mask_dirty_ = true;
-    }
     const std::uint8_t place = place_at(PlaceKind::Swamp, x, y) ? r3d::kPlaceSwamp : place_at(PlaceKind::Volcano, x, y) ? r3d::kPlaceVolcano : 0;
     Rgba col = cell_colour(c);
     if (r3d_)
@@ -146,7 +133,6 @@ void GameView::reset() {
     sky_seen_once_ = false;
     sky_banners_.clear();
     anim_mem_.clear();
-    particles_.clear();
     preload_started_ = false;
     first_paint_ = false;
     r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
@@ -155,7 +141,7 @@ void GameView::reset() {
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again
     // [U-389] nothing of the last match may leak into the next one
     companion_last_x_.clear(), companion_last_y_.clear(), companion_face_.clear();
-    cc_max_.clear(), cc_last_.clear(), fx_born_.clear(), pings_seen_.clear(), fx_track_.clear(), fx_marks_.clear();
+    cc_max_.clear(), cc_last_.clear(), pings_seen_.clear(), fx_marks_.clear();
     drawing_slot_ = -1, draw_path_.clear(), src_x_ = src_y_ = -1;
     show_recap_ = show_events_ = false;
 }
@@ -200,7 +186,7 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
 // [U-627] Order: a click INSIDE a hitbox; else a click on a unit's PICTURE (the box it was really drawn in, any camera; the one
 // standing in front wins); else the nearest hitbox within the grace. Right clicks, A / D and targeted skills all ask here.
 const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_only, bool champions_only) const {
-    if (w3d_ && set_.pick_by_picture) {  // [U-667][U-627] the 3D world: the ray through the cursor (or the cross) meets the bodies as drawn — the nearest wins
+    if (set_.pick_by_picture) {  // [U-667][U-627] the ray through the cursor (or the cross) meets the bodies as drawn — the nearest wins
         const r3d::Ray ray = cam3_.ray(pick_sx_, pick_sy_);
         const DrawUnit* hit = nullptr;
         float nearest = 1e30f;
@@ -899,8 +885,6 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // pictures), made on the GPU a slice a frame while the loading bar moves; a model asked for later comes the same way (never a long frame:
     // its far model or the placeholder meanwhile)
     if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, before the models load)
-    static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
-    sprites_.set_scale(set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)]);
     if (!preload_started_ && !net.roster.empty()) {
         preload_started_ = true;
         load_from_ = now_s;
@@ -1145,8 +1129,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     // [U-501][U-502] the world image: scaled by the QUALITY (resolution only); shaders by the EFFECTS. HUD + aiming preview stay crisp on top.
     if (!post_tried_) post_tried_ = true, post_.init(r_);
+    static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
-    particles_.set_density(set_.fx_particles);
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
     camera_input(net, now_s, ui);  // [U-550][U-552]
     if (cam3d_was_) view_ = classic_view_;  // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view)
@@ -1158,9 +1142,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
     }
-    // [U-608] the flat camera stands on whole pixels of the target (the ground is crisp while it pans). [U-666] The pictures of the world
-    // are never rounded on their own, in any camera: each stands exactly where the ground under it is drawn (Sprites::draw).
-    Sprites::pixel = 0.f;
+    // [U-608] the flat camera stands on whole pixels of the target (the ground is crisp while it pans)
     if (!cam3d_.on) {
         const float px = post_on && rscale < 1.f ? 1.f / rscale : 1.f;
         cam_exact_x_ = view_.cx, cam_exact_y_ = view_.cy;
@@ -1171,12 +1153,12 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
-    {  // [U-667] the world in 3D (Options → Graphics; EM_WORLD3D=0 / 1 for a test), else the 2D world
-        w3d_ = want3d() && !set_.dev_mode && world3d_ready();
+    if (world3d_ready()) {  // [U-667] the world: the one 3D renderer
+        draw_world3d(net, now_s, ui);
+    } else {  // [U-670] (it could not start — no GPU memory: it is tried again every 3 s)
+        fill_rect(r_, 0, 0, view_.sw, view_.sh, {10, 12, 20, 255});
+        text(r_, view_.sw / 2 - text_w(tr("Starting the 3D world…")) / 2, view_.sh / 2, tr("Starting the 3D world…"), {220, 220, 230});
     }
-    if (w3d_) draw_world3d(net, now_s, ui);
-    else if (cam3d_.on) draw_3d(net, now_s, ui);
-    else draw_world(net, now_s);
     if (post_on) {
         const SkyState psky = map_sky(net.start_ms + cur.now_ms);
         PostParams pp;
@@ -1191,10 +1173,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (set_.fx_sharpen) pp.sharpen = 0.3f;
         post_.end(pp);
     }
-    Sprites::pixel = 1.f;  // [U-608] (the panels draw on the window's own pixels)
     gfx::flush_text(r_);
     play_sounds(net);
-    if (!cam3d_.on && !w3d_) draw_indicator(net);  // ([U-552][U-667] it lies on the ground there, already drawn)
     if (dir_.hud) {  // ([U-584] watching too: the spectator boards take the place of my panel)
         draw_hud(net, now_s, ui);
     } else {
@@ -2021,7 +2001,7 @@ void GameView::play_sounds(NetClient& net) {
             if (!champ) {  // its own burst
                 const std::uint32_t c = mob_colour(model_id(d.u));
                 const Rgba col = c ? hex(c) : team_colour(d.u.team);
-                particles_.burst(Element::None, SubElement::Physical, d.x, d.y, structure ? 220.f : d.u.kind == std::uint8_t(UnitKind::Boss) ? 180.f : 40.f, col, structure || d.u.kind == std::uint8_t(UnitKind::Boss) ? 3.f : 1.f);
+                burst3d(Element::None, SubElement::Physical, d.x, d.y, structure ? 220.f : d.u.kind == std::uint8_t(UnitKind::Boss) ? 180.f : 40.f, col, structure || d.u.kind == std::uint8_t(UnitKind::Boss) ? 3.f : 1.f);
             }
         }
         it->second = d.u.alive != 0;

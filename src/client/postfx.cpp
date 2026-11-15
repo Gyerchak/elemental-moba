@@ -38,10 +38,10 @@ PostFx::~PostFx() {
     if (scene_) SDL_DestroyTexture(scene_);
     if (small_a_) SDL_DestroyTexture(small_a_);
     if (small_b_) SDL_DestroyTexture(small_b_);
-    for (SDL_GPURenderState* s : {bright_, blur_h_, blur_v_, grade_, water_})
+    for (SDL_GPURenderState* s : {bright_, blur_h_, blur_v_, grade_})
         if (s) SDL_DestroyGPURenderState(s);
     if (dev_)
-        for (SDL_GPUShader* s : {sh_bright_, sh_blur_, sh_grade_, sh_water_})
+        for (SDL_GPUShader* s : {sh_bright_, sh_blur_, sh_grade_})
             if (s) SDL_ReleaseGPUShader(dev_, s);
 }
 
@@ -52,8 +52,7 @@ bool PostFx::init(SDL_Renderer* r) {
     sh_bright_ = make_shader(dev_, shaders::k_bright, sizeof(shaders::k_bright));
     sh_blur_ = make_shader(dev_, shaders::k_blur, sizeof(shaders::k_blur));
     sh_grade_ = make_shader(dev_, shaders::k_grade, sizeof(shaders::k_grade));
-    sh_water_ = make_shader(dev_, shaders::k_water, sizeof(shaders::k_water));
-    if (!sh_bright_ || !sh_blur_ || !sh_grade_ || !sh_water_) {
+    if (!sh_bright_ || !sh_blur_ || !sh_grade_) {
         SDL_Log("post-processing off: %s", SDL_GetError());
         return false;
     }
@@ -61,8 +60,7 @@ bool PostFx::init(SDL_Renderer* r) {
     blur_h_ = make_state(r, sh_blur_);
     blur_v_ = make_state(r, sh_blur_);
     grade_ = make_state(r, sh_grade_);
-    water_ = make_state(r, sh_water_);
-    ok_ = bright_ && blur_h_ && blur_v_ && grade_ && water_;
+    ok_ = bright_ && blur_h_ && blur_v_ && grade_;
     if (!ok_) SDL_Log("post-processing off: %s", SDL_GetError());
     return ok_;
 }
@@ -89,17 +87,6 @@ void PostFx::begin(int w, int h, float scale) {
     SDL_SetTextureScaleMode(scene_, scale_ < 1 ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);  // lower quality = visibly bigger pixels
     SDL_SetRenderTarget(r_, scene_);
     SDL_SetRenderScale(r_, scale_, scale_);  // all drawing keeps its window coordinates
-}
-
-void PostFx::draw_water(SDL_Texture* mask, const SDL_FRect& src, const SDL_FRect& dst, bool flip, float time, float cells) {
-    if (!ok_ || !mask) return;
-    const struct { float time, cells, a, b; } u{time, cells, 0, 0};
-    SDL_FlushRenderer(r_);
-    SDL_SetGPURenderStateFragmentUniforms(water_, 0, &u, sizeof(u));
-    SDL_SetGPURenderState(r_, water_);
-    if (flip) SDL_RenderTextureRotated(r_, mask, &src, &dst, 180.0, nullptr, SDL_FLIP_NONE);
-    else SDL_RenderTexture(r_, mask, &src, &dst);
-    SDL_SetGPURenderState(r_, nullptr);
 }
 
 void PostFx::pass(SDL_Texture* src, SDL_Texture* dst, SDL_GPURenderState* st) {

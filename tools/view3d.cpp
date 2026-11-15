@@ -36,8 +36,8 @@
 
 #include <fstream>
 
-#include "client/fx_noise.hpp"
-#include "client/sprites.hpp"  // kUnitsPerMetre
+#include "render3d/fx_noise.hpp"
+#include "core/grid.hpp"  // kUnitsPerMetre
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"

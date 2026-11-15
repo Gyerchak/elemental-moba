@@ -1,6 +1,6 @@
-// Everything drawn IN the world (under the HUD), back to front:
-//   map → shop territory → terrain models → clouds → skills → falcon ghosts → units (+ animation cues, bars,
-//   modifiers, CC timers, emotes) → paths → pings → sense waves → damage numbers → fog / night → falcons.
+// [U-667] What the 2D code still draws of the world, around the one 3D renderer (world3d.cpp): the GROUND layer laid on the 3D ground
+// (shop territory, clouds, marks, tethers' circles, ghosts, shadows and hitboxes, paths, pings, sense waves) and the cues over the 3D
+// picture (status signs, bars, names, modifiers, CC timers, emotes, damage numbers, rewards). Every model and effect is 3D.
 #include <algorithm>
 #include <functional>
 #include <tuple>
@@ -77,73 +77,20 @@ void outlined(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c, flo
 }
 }  // namespace
 
-// ---------------------------------------------------------------- trees, bushes, walls as simple models [U-202]
-// [U-389] terrain models (trees, bushes, rocks, walls) are drawn ROW BY ROW interleaved with the units (see
-// draw_units): a unit standing behind a tree / wall is now hidden by it, one in front covers it. Rows reach further
-// on the side where tall models stand below the screen edge (their tops still show) → no pop-in.
+// ---------------------------------------------------------------- walls raised by skills [U-288][U-438][U-443]
+// this frame's damaged wall cells (statics3d darkens them) and the cells each wall segment covers (its own pieces, not cell by cell)
 void GameView::terrain_begin(NetClient& net) {
-    wall_pct_.clear();  // [U-438] damaged wall cells this frame
+    wall_pct_.clear();
     for (const auto& wh : net.cur.walls) wall_pct_[std::uint32_t(wh.y) * kGridSize + std::uint32_t(wh.x)] = wh.pct;
-    // [U-443] wall segments: which cells they cover (those are not drawn one by one) and in which row each is drawn
     seg_cells_.clear();
-    seg_rows_.clear();
-    for (std::size_t i = 0; i < net.cur.segs.size(); ++i) {
-        const auto& s = net.cur.segs[i];
-        const float ax = float(s.dx) / kOne, ay = float(s.dy) / kOne, hl = float(s.len) / 2 + 16, ht = float(s.thick) / 2 + 16;
-        const int r = int((hl + ht) / kCellUnits) + 1, ccx = s.x / kCellUnits, ccy = s.y / kCellUnits;
+    for (const auto& sg : net.cur.segs) {
+        const float ax = float(sg.dx) / kOne, ay = float(sg.dy) / kOne, hl = float(sg.len) / 2 + 16, ht = float(sg.thick) / 2 + 16;
+        const int r = int((hl + ht) / kCellUnits) + 1, ccx = sg.x / kCellUnits, ccy = sg.y / kCellUnits;
         for (int y = ccy - r; y <= ccy + r; ++y)
             for (int x = ccx - r; x <= ccx + r; ++x) {
-                const float px = float(x * kCellUnits + 16 - s.x), py = float(y * kCellUnits + 16 - s.y);
+                const float px = float(x * kCellUnits + 16 - sg.x), py = float(y * kCellUnits + 16 - sg.y);
                 if (std::abs(px * ax + py * ay) <= hl && std::abs(-px * ay + py * ax) <= ht) seg_cells_.insert(std::uint32_t(y) * kGridSize + std::uint32_t(x));
             }
-        seg_rows_[ccy].push_back(i);
-    }
-    terr_on_ = !w3d_ && view_.hz > 0 && set_.tree_models && view_.zoom >= 0.2f;  // ([U-667] the 3D world stands them itself: statics3d)
-    if (!terr_on_) return;
-    const int up = int(std::ceil(300.f * terrain_scale() * view_.hz / std::max(0.1f, view_.gy) / kCellUnits)) + 1;  // tall models ([U-649] as tall as they are drawn)
-    const int lo_y = int(std::min(view_.wy(0), view_.wy(view_.sh)) / kCellUnits), hi_y = int(std::max(view_.wy(0), view_.wy(view_.sh)) / kCellUnits);
-    terr_x0_ = std::clamp(int(std::min(view_.wx(0), view_.wx(view_.sw)) / kCellUnits) - 3, 0, kGridSize - 1);
-    terr_x1_ = std::clamp(int(std::max(view_.wx(0), view_.wx(view_.sw)) / kCellUnits) + 3, 0, kGridSize - 1);
-    // the screen bottom is high world y (normal) or low world y (flipped): give that side the big margin
-    terr_y0_ = std::clamp(lo_y - (view_.flip ? up : 2), 0, kGridSize - 1);
-    terr_y1_ = std::clamp(hi_y + (view_.flip ? 2 : up), 0, kGridSize - 1);
-    terr_k_ = 0;
-}
-
-// [U-443] one wall segment as a rotated block: four sides (far ones first) and the top, at its real angle
-void GameView::draw_segment(const net::NetWallSeg& s) {
-    const float ax = float(s.dx) / kOne, ay = float(s.dy) / kOne, sx_ = -ay, sy_ = ax;
-    const float hl = float(s.len) / 2, ht = float(s.thick) / 2;
-    const WallLook look = wall_look(Wall(s.kind), s.level, true);  // [U-637]
-    const float h = look.h;
-    const float gx[4] = {float(s.x) - ax * hl - sx_ * ht, float(s.x) + ax * hl - sx_ * ht, float(s.x) + ax * hl + sx_ * ht, float(s.x) - ax * hl + sx_ * ht};
-    const float gyw[4] = {float(s.y) - ay * hl - sy_ * ht, float(s.y) + ay * hl - sy_ * ht, float(s.y) + ay * hl + sy_ * ht, float(s.y) - ay * hl + sy_ * ht};
-    const Rgba side = look.side, top = look.top;
-    auto quad = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, Rgba col) {
-        for (const SDL_FPoint& q : {a, b, c, d})  // [U-467] no screen-wide smear from a bad corner
-            if (!std::isfinite(q.x) || !std::isfinite(q.y) || std::abs(q.x) > 60'000.f || std::abs(q.y) > 60'000.f) return;
-        const SDL_FColor fc{col.r / 255.f, col.g / 255.f, col.b / 255.f, col.a / 255.f};
-        const SDL_Vertex v[4] = {{a, fc, {}}, {b, fc, {}}, {c, fc, {}}, {d, fc, {}}};
-        const int idx[6] = {0, 1, 2, 0, 2, 3};
-        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
-    };
-    SDL_FPoint g[4], t[4];
-    for (int k = 0; k < 4; ++k) g[k] = {view_.sx(gx[k]), view_.sy(gyw[k])}, t[k] = {view_.sx(gx[k]), view_.sy_h(gyw[k], h)};
-    int order[4] = {0, 1, 2, 3};  // sides sorted far → near (by their screen depth)
-    std::sort(order, order + 4, [&](int a, int b) { return g[a].y + g[(a + 1) % 4].y < g[b].y + g[(b + 1) % 4].y; });
-    for (int k : order) {
-        const int n = (k + 1) % 4;
-        const float shade = 0.75f + 0.25f * std::abs(g[n].x - g[k].x) / std::max(1.f, std::hypot(g[n].x - g[k].x, g[n].y - g[k].y));
-        quad(g[k], g[n], t[n], t[k], {std::uint8_t(side.r * shade), std::uint8_t(side.g * shade), std::uint8_t(side.b * shade), side.a});
-    }
-    quad(t[0], t[1], t[2], t[3], top);
-    // [U-438] its HP state: cracks on the top and the near side
-    const int lost = 100 - s.pct, state = lost * 3 < 100 ? 0 : lost * 3 < 200 ? 1 : 2;
-    for (int k = 0; k < (state == 0 ? 0 : state == 1 ? 2 : 5); ++k) {
-        const float f = 0.15f + 0.17f * float(k);
-        const SDL_FPoint p0{t[0].x + (t[1].x - t[0].x) * f, t[0].y + (t[1].y - t[0].y) * f}, p1{t[3].x + (t[2].x - t[3].x) * (f + 0.06f), t[3].y + (t[2].y - t[3].y) * (f + 0.06f)};
-        line(r_, p0.x, p0.y, (p0.x + p1.x) / 2 + 3, (p0.y + p1.y) / 2, {15, 15, 15, 230});
-        line(r_, (p0.x + p1.x) / 2 + 3, (p0.y + p1.y) / 2, p1.x, p1.y, {15, 15, 15, 230});
     }
 }
 
@@ -159,77 +106,15 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
     return {60 * k, {84, 78, 70, 255}, {120, 112, 100, 255}};
 }
 
-// [U-663] THE way to draw a model that stands on the map, in every camera (the classic view is one of them): sheet s, animation `anim`
-// at t seconds (hold: stay on its last frame), its foot point (x, y) `lift` units above the ground, facing (fx, fy) (0, 0 = towards
-// the camera), k its size ([U-665] one view at a time, never two mixed). Returns the screen box of its picture (clicks pick by it:
-// unit_at, building_hit). [X-296]
-// [U-666] The view comes from the CAMERA, the same rule for every model (units, buildings, trees …): the side = its facing against
-// the way the camera looks, the camera height = the rendered pitch nearest to how far the camera looks down. Moving or zooming the
-// camera never changes a picture, only turning or tilting it (then every model turns together). Before, the line from the eye to each
-// model chose its side and height: as the camera panned and zoomed, buildings flipped between sides and heights (shaking).
-SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
-                               Rgba tint) {
-    constexpr float kPi = 3.14159265f;
-    float sx, sy, scale, lx, ly, deg;  // (lx, ly): the way the camera looks on the ground; deg: how far it looks down
-    if (cam3d_.on && !ground_pass_) {
-        const WorldPt p = cam3d_.project(x, y, lift);
-        if (!p.ok) return {};
-        lx = cam3d_.cyw, ly = cam3d_.syw, deg = cam3d_.pitch * 180 / kPi;
-        sx = p.x, sy = p.y, scale = p.s * k;
-    } else {  // the classic view looks north (south when turned for the Earth team)
-        lx = 0, ly = view_.flip ? 1.f : -1.f, deg = std::asin(std::clamp(view_.gy, 0.f, 1.f)) * 180 / kPi;
-        sx = view_.sx(x), sy = view_.sy_h(y, lift), scale = view_.zoom * k;
-    }
-    const float side = fx == 0 && fy == 0 ? kPi / 2 : std::atan2(-(fx * lx + fy * ly), -fx * ly + fy * lx);  // the facing on the screen (0 = right, clockwise)
-    flush_meshes();  // (the wall blocks and grass gathered so far lie behind it)
-    const int n = std::max(1, s.dirs), dir = (int(std::lround(side / (2 * kPi / float(n)))) % n + n) % n, pitch = s.pitch_of(deg);
-    if (const SpriteSheet::Anim* a = s.dirs >= 16 && cam3d_.on && !ground_pass_ ? s.find(anim) : nullptr) {  // a still model with the eye inside its body (first person in a shop): it fades away
-        const float reach = (a->x1 - a->x0) * s.ortho_of(*a) * kUnitsPerMetre * k * 0.5f, d = std::hypot(x - cam3d_.ex, y - cam3d_.ey);
-        tint.a = std::uint8_t(float(tint.a) * std::clamp((d - reach * 0.8f) / (reach * 0.4f), 0.f, 1.f));
-        if (tint.a == 0) return Sprites::drawn = {};
-    }
-    // [U-665] its nearest view only, switched at once: the old view faded out over the new one for 0.18 s showed two sides at once
-    // (a ghost while the camera turned); 24 sides are dense enough to switch cleanly
-    Sprites::draw(r_, s, anim, t, dir, sx, sy, scale, tint, hold, pitch);
-    // [U-666] (a test: EM_MODEL_TRACE=1 writes per model and frame where its foot point and size should be — where the ground under
-    // it is drawn — and where its picture landed: frame time, sides, world x y, exact x y size, drawn x y size, side, height level)
-    static const bool trace = SDL_getenv("EM_MODEL_TRACE") != nullptr;
-    if (const SpriteSheet::Anim* a = trace ? s.find(anim) : nullptr) {
-        const int v = s.view(dir, pitch);
-        const SDL_FRect b = v < int(a->at_view.size()) ? a->at_view[std::size_t(v)] : SDL_FRect{a->x0, a->y0, a->x1, a->y1};
-        const float drawn = b.w > b.x ? Sprites::drawn.w / (b.w - b.x) : 0.f;
-        std::fprintf(stderr, "MT %.6f %d %.0f %.0f %.3f %.3f %.3f %.3f %.3f %.3f %d %d\n", last_frame_, s.dirs, x, y, sx, sy, s.ortho_of(*a) * kUnitsPerMetre * scale,
-                     Sprites::drawn.x + drawn * (s.ax - b.x), Sprites::drawn.y + drawn * (s.ay_of(*a) - b.y), drawn, dir, pitch);
-    }
-    return Sprites::drawn;
-}
-
 std::pair<float, float> GameView::cell_turn(int x, int y) {  // [U-663] a tree / rock of a cell looks its own way (the same in every camera)
     const float a = float((std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u) % 360) * 3.14159265f / 180;
     return {std::cos(a), std::sin(a)};
 }
 
-// [U-659][U-660] every building (turrets, inhibitors, nexus, the air temple, the shops …): its nation's model, turned as the classic view
-// shows it (3/4: building_turn), with a soft shadow as wide as its picture; destroyed (fall 0 → 1): it leans and sinks into the ground
-SDL_FRect GameView::draw_building(const std::string& kind, int team, float x, float y, float k, Rgba tint, float fall) {
-    if (w3d_) return stand3d(nation3d(kind, team), Ph::Tower, {6, 8, 6}, x, y, 0, building_turn(), building_turn(), k, tint);  // [U-667]
-    std::string id;
-    const SpriteSheet* sh = nation_sheet(kind, team, id);
-    const SpriteSheet::Anim* idle = sh ? sh->find("idle") : nullptr;
-    if (!idle) return {};
-    const float q = fall * fall * (3 - 2 * fall);
-    flush_meshes();  // (what stands farther away, before this shadow)
-    if (set_.fx_shadows) real_ground(x, y, (idle->x1 - idle->x0) * sh->ortho_of(*idle) * kUnitsPerMetre * k / 2 * (1 - 0.4f * q), {0, 0, 0, 120}, false);
-    Sprites::sink = 0.78f * q, Sprites::tilt = 7 * q;
-    const SDL_FRect box = draw_model(*sh, "idle", 0, false, x, y, 0, building_turn(), building_turn(), k, tint);
-    Sprites::sink = Sprites::tilt = 0;
-    return box;
-}
-
-const SpriteSheet* GameView::nation_sheet(const std::string& kind, int team, std::string& id) {
-    if (team == int(Team::FireNation) || team == int(Team::EarthNation))
-        if (const SpriteSheet* s = sprites_.get(id = kind + (team == int(Team::EarthNation) ? "_earth" : "_fire"))) return s;
-    return sprites_.get(id = kind);
+// [U-659][U-660][U-667] every building (the air temple, the shops …): its nation's 3D model, turned as the classic view shows it (3/4);
+// returns its screen box (building_hit)
+SDL_FRect GameView::draw_building(const std::string& kind, int team, float x, float y, float k, Rgba tint) {
+    return stand3d(nation3d(kind, team), Ph::Tower, {6, 8, 6}, x, y, 0, building_turn(), building_turn(), k, tint);
 }
 
 bool GameView::building_hit(const SDL_FRect& box, float x, float y, float reach, float wx, float wy, float mx, float my) {
@@ -253,8 +138,7 @@ void GameView::draw_shop(int i, Rgba tint) {
 // column of soft light reaching up to the sky (an effect), shimmering
 void GameView::draw_portal(int i, Rgba light) {
     const auto [wx, wy] = portal_at(i);
-    if (w3d_) stand3d(model3d("portal"), Ph::Lump, {7, 2, 7}, wx, wy, 0, i ? -1.f : 1.f, 0, 1, light);  // [U-667]
-    else if (const SpriteSheet* s = sprites_.get("portal")) draw_model(*s, "idle", 0, false, wx, wy, 0, i ? -1.f : 1.f, 0, 1, light);
+    stand3d(model3d("portal"), Ph::Lump, {7, 2, 7}, wx, wy, 0, i ? -1.f : 1.f, 0, 1, light);  // [U-667]
     const float shimmer = 0.5f + 0.5f * float(std::sin(tick_f_ * 0.02));
     light_column(wx, wy, 30, {170, 210, 255, std::uint8_t(35 + 25 * shimmer)}, {235, 245, 255, std::uint8_t(60 + 40 * shimmer)});
 }
@@ -264,19 +148,14 @@ std::pair<float, float> GameView::portal_at(int i) const {
     return {float(p.first * kCellUnits), float(p.second * kCellUnits)};
 }
 
-// [U-663] a column of light standing at (x, y) from the ground up to 900, `half` units wide on each side (a third of it the bright
-// core), fading out at the top; turned to the eye in every camera
+// [U-663][U-667] a column of light standing at (x, y) from the ground up to 900, `half` units wide on each side (a third of it the bright
+// core), fading out at the top: the 3D effects' glows, long along the column
 void GameView::light_column(float x, float y, float half, Rgba outer, Rgba core) {
-    const WorldPt g = world_pt(x, y, 0), t = world_pt(x, y, 900);
-    if (!g.ok || !t.ok) return;
-    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_ADD);
-    for (const auto& [w, c] : {std::pair{half, outer}, std::pair{half / 3, core}}) {
-        const SDL_FColor a{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}, b{a.r, a.g, a.b, 0};
-        const SDL_Vertex v[4] = {{{g.x - w * g.s, g.y}, a, {}}, {{g.x + w * g.s, g.y}, a, {}}, {{t.x + w * t.s, t.y}, b, {}}, {{t.x - w * t.s, t.y}, b, {}}};
-        static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
-        SDL_RenderGeometry(r_, nullptr, v, 4, idx, 6);
-    }
-    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    r3d::Effects& fx = r3d_->effects();
+    const r3d::Vec3 mid{x, r3d_->terrain().height(x, y) + 450, y};
+    fx.group(mid);
+    for (const auto& [w, c] : {std::pair{half, outer}, std::pair{half / 3, core}})
+        fx.sprite({.at = mid, .size = w, .col = {c.r, c.g, c.b, c.a}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add, .axis = {0, 450, 0}});
 }
 
 std::pair<float, float> GameView::shop_at(int i) const {
@@ -299,149 +178,9 @@ bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     return false;
 }
 
-void GameView::terrain_until(NetClient& net, float screen_y) {
-    if (!terr_on_) return;
-    for (; terr_k_ <= terr_y1_ - terr_y0_; ++terr_k_) {
-        const int y = view_.flip ? terr_y1_ - terr_k_ : terr_y0_ + terr_k_;  // back to front on screen
-        if (view_.sy(float(y * kCellUnits + 16)) > screen_y) return;
-        draw_terrain_row(net, y);
-        for (const auto& [at, model] : cur_map().decor)  // [U-350] a building of the map, in its row ([U-631] 3/4 view, like the buildings)
-            for (const CellPt p : {at, mirror(at)})
-                if (p.second == y) draw_building(std::string(model), int(Team::Neutral), float(p.first * kCellUnits + 16), float(p.second * kCellUnits + 16), 1);
-        for (const MapPlace& p : map_places(PlaceKind::Volcano)) {  // [U-638] a volcano, in the row of its middle (the nearest row drawn)
-            const int cy = (p.mirror ? mirror(p.at) : p.at).second, r = p.radius;
-            if (cy + r >= terr_y0_ && cy - r <= terr_y1_ && std::clamp(cy, terr_y0_, terr_y1_) == y) draw_volcano(p);
-        }
-        if (cur_map().portal.first >= 0)  // [U-350][U-663] the spirit portals, in their row
-            for (int i = 0; i < 2; ++i)
-                if (portal_at(i).second / kCellUnits == y) draw_portal(i);
-        for (int i = 0; i < shop_count(); ++i)  // [U-617] the shops, in their row ([U-659] buildings like the others; [U-657] the secret shops)
-            if (int(shop_at(i).second) / kCellUnits == y) draw_shop(i);
-        if (const auto it = seg_rows_.find(y); it != seg_rows_.end())  // [U-443] the segments centred on this row
-            for (std::size_t i : it->second) draw_segment(net.cur.segs[i]);
-    }
-}
-
-void GameView::draw_terrain_row(NetClient& net, int y) {
-    const SpriteSheet* tree = sprites_.get("tree");  // [U-258]
-    const float z = view_.zoom, tk = terrain_scale();  // [U-649] trees as high next to a champion as before
-    const int x0 = terr_x0_, x1 = terr_x1_;
-    const bool trees = z >= 0.3f;  // far out: only the rocks / walls (no sudden switch for everything) [U-389]
-        for (int x = x0; x <= x1; ++x) {
-            const Cell c = net.seen.at(x, y);
-            const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16);
-            const float sx = view_.sx(wx), gy = view_.sy(wy);
-            if (trees && c.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y)) {  // [U-638] a gnarled swamp tree over its 2 × 2 cells
-                if (swamp_tree_at(net, x, y)) draw_swamp_tree(x, y);
-            } else if (trees && c.tree() == Tree::Alive && ((x * 7 + y * 13) % 3 == 0)) {  // a tree on every 3rd tree cell
-                if (tree) {  // [U-258] Blender model; size varies a little per cell ([U-663] and its turn)
-                    const float sz = 0.5f + float((x * 31 + y * 17) % 5) * 0.04f;
-                    const auto [fx, fy] = cell_turn(x, y);
-                    draw_model(*tree, "idle", 0, false, wx, wy, 0, fx, fy, sz * tk, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
-                } else {
-                    fill_rect(r_, sx - 3 * z * tk, view_.sy_h(wy, 50 * tk), 6 * z * tk, gy - view_.sy_h(wy, 50 * tk), {70, 50, 30, 255});
-                    fill_circle(r_, sx, view_.sy_h(wy, 75 * tk), 34 * z * tk, {32, 88, 38, 255}, 14);
-                    fill_circle(r_, sx - 6 * z * tk, view_.sy_h(wy, 85 * tk), 20 * z * tk, {44, 110, 48, 255}, 12);
-                }
-            } else if (trees && c.bush() == Bush::Alive) {  // [U-634] long grass on every bush cell (the grown ones too)
-                grass_tuft(x, y, z, [&](float dx, float dy, float h) { return SDL_FPoint{view_.sx(wx + dx), view_.sy_h(wy + dy, h)}; });
-            } else if (c.wall() != Wall::None && seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) {
-                // [U-443] part of a wall segment: drawn as one rotated block (draw_segment), not cell by cell
-            } else if ((c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1 && c.wall() == Wall::Stone) ||  // ([U-638] not a volcano's mountain: draw_volcano)
-                       (c.wall() == Wall::Ice && c.walk() == Walk::Blocked && c.surface() == Surface::Glacier)) {
-                // [U-443][U-346] a natural map rock, [U-611] an iceberg: [U-637] the same 3D lump as in the turning cameras
-                // (shape and size from the cell), with its foot shadow; the lumps of a ridge / a berg merge
-                const bool berg = c.surface() == Surface::Glacier;
-                const RockSize rs = rock_size(x, y, berg);
-                const float rr = rs.radius * z;
-                fill_ellipse(r_, sx, gy - 2 * z, rr * 1.2f, rr * 0.55f * view_.gy, berg ? Rgba{70, 120, 170, 120} : Rgba{50, 46, 42, 190}, 14);  // foot shadow
-                draw_rock(x, y, berg);
-                draw_wall_cracks(x, y, view_.sy_h(wy, rs.height));
-            } else if (c.wall() == Wall::Stone || c.wall() == Wall::Ice || c.wall() == Wall::Metal) {  // a raised block ([U-637] its look: wall_look)
-                const WallLook w = wall_look(c.wall(), 0, false);
-                const float top = view_.sy_h(wy, w.h);
-                fill_rect(r_, sx - 16 * z, top, 32 * z, gy - top, w.side);
-                if (c.wall() != Wall::Ice) fill_rect(r_, sx - 16 * z, top - 6 * z * view_.gy, 32 * z, 12 * z * view_.gy, w.top);
-                if (c.wall() == Wall::Metal) line(r_, sx - 10 * z, top + 4 * z, sx - 10 * z, gy - 4 * z, {225, 230, 240, 200});  // [U-288] steel plates with a shine
-                draw_wall_cracks(x, y, top);
-            }
-        }
-    flush_grass();
-}
-
-// [U-634] long grass: thin blades, light yellow-green (the trees are dark blue-green), lower than the trees, swaying a little.
-// The blades of the cells in front are drawn after a unit standing inside, so they hide its feet and legs. Far away: fewer blades.
-void GameView::grass_tuft(int x, int y, float px, const std::function<SDL_FPoint(float, float, float)>& at) {
-    const int n = px < 0.12f ? 0 : px < 0.35f ? 8 : 14;
-    const float gk = terrain_scale() * 1.15f;  // [U-643] way higher (over the enlarged champions' knees) and wider than its cell
-    std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
-    const auto rnd = [&] { h = h * 1'664'525u + 1'013'904'223u; return float(h >> 8 & 0xFFFF) / 65535.f; };
-    const float t = float(SDL_GetTicks() % 100'000) / 1000.f;
-    const float wind = std::sin(t * 1.3f + float(x) * 0.35f + float(y) * 0.2f) * 4.f;  // neighbouring cells sway together, like a gust
-    // [U-638] in a swamp the brush is reeds: about twice as tall (for the ×3 champions), darker, thinner, with brown cattail heads
-    const bool reed = place_at(PlaceKind::Swamp, x, y) != nullptr;
-    if (n == 0) {  // a dot of colour is enough this far out
-        const SDL_FPoint p = at(0, 0, 14 * gk);
-        const int k = int(grass_v_.size());
-        const SDL_FColor dot = reed ? SDL_FColor{104 / 255.f, 118 / 255.f, 58 / 255.f, 230 / 255.f} : SDL_FColor{150 / 255.f, 172 / 255.f, 66 / 255.f, 230 / 255.f};
-        grass_v_.push_back({p, dot, {}});
-        for (int i = 0; i < 8; ++i) {  // (into the blades' buffer: drawn in its turn, like them)
-            const float a = float(i) * 0.785398f;
-            grass_v_.push_back({{p.x + std::cos(a) * 28 * px, p.y + std::sin(a) * 16 * px}, dot, {}});
-            grass_i_.insert(grass_i_.end(), {k, k + 1 + i, k + 1 + (i + 1) % 8});
-        }
-        return;
-    }
-    const auto col = [](Rgba c) { return SDL_FColor{float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; };
-    for (int i = 0; i < n; ++i) {
-        const float dy = -26.f + 52.f * (float(i) + rnd()) / float(n);  // back rows first ([U-643] over the cells around too)
-        // ([U-638] reeds: taller than the grass, thinner)
-        const float dx = (rnd() - 0.5f) * 60.f, hgt = ((reed ? 52.f : 38.f) + rnd() * (reed ? 30.f : 26.f)) * gk, w = ((reed ? 1.9f : 2.6f) + rnd() * 1.8f) * 1.6f;
-        const float lean = ((rnd() - 0.5f) * 12.f + wind * (0.7f + 0.6f * rnd())) * gk;
-        const float shade = 0.82f + 0.3f * rnd();
-        const auto sh = [&](Rgba c) { return Rgba{std::uint8_t(std::min(255.f, float(c.r) * shade)), std::uint8_t(std::min(255.f, float(c.g) * shade)), std::uint8_t(std::min(255.f, float(c.b) * shade)), c.a}; };
-        const SDL_FColor base = col(sh(reed ? Rgba{70, 86, 38, 255} : Rgba{104, 128, 42, 255})), mid = col(sh(reed ? Rgba{108, 126, 56, 255} : Rgba{160, 180, 66, 255}));
-        const SDL_FColor tip = col(sh(reed ? Rgba{164, 162, 94, 255} : Rgba{214, 220, 120, 255}));
-        const int k = int(grass_v_.size());
-        grass_v_.push_back({at(dx - w, dy, 0), base, {}});
-        grass_v_.push_back({at(dx + w, dy, 0), base, {}});
-        grass_v_.push_back({at(dx + w * 0.6f + lean * 0.35f, dy, hgt * 0.55f), mid, {}});
-        grass_v_.push_back({at(dx - w * 0.6f + lean * 0.35f, dy, hgt * 0.55f), mid, {}});
-        grass_v_.push_back({at(dx + lean, dy, hgt), tip, {}});
-        grass_i_.insert(grass_i_.end(), {k, k + 1, k + 2, k, k + 2, k + 3, k + 3, k + 2, k + 4});
-        if (reed && i % 3 == 0) {  // a cattail: a brown head a little below the tip
-            const SDL_FColor head = col(sh({104, 66, 36, 255}));
-            const float hx = dx + lean * 0.8f, hw = w * 1.7f;
-            const int j = int(grass_v_.size());
-            grass_v_.push_back({at(hx - hw, dy, hgt * 0.72f), head, {}});
-            grass_v_.push_back({at(hx + hw, dy, hgt * 0.72f), head, {}});
-            grass_v_.push_back({at(hx + hw, dy, hgt * 0.88f), head, {}});
-            grass_v_.push_back({at(hx - hw, dy, hgt * 0.88f), head, {}});
-            grass_i_.insert(grass_i_.end(), {j, j + 1, j + 2, j, j + 2, j + 3});
-        }
-    }
-}
-
-void GameView::flush_grass() {
-    if (grass_i_.empty()) return;
-    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-    SDL_RenderGeometry(r_, nullptr, grass_v_.data(), int(grass_v_.size()), grass_i_.data(), int(grass_i_.size()));
-    grass_v_.clear(), grass_i_.clear();
-}
-
 bool GameView::swamp_tree_at(const NetClient& net, int x, int y) const {
     return net.seen.at(x, y).tree() == Tree::Alive && (x == 0 || net.seen.at(x - 1, y).tree() != Tree::Alive) &&
            (y == 0 || net.seen.at(x, y - 1).tree() != Tree::Alive);
-}
-
-// [U-638][U-663] a gnarled swamp tree (roots, a crooked trunk, bent limbs with dark leaf clumps, hanging moss): one of the modelled
-// trees (tools/art/world_models.py swamp_tree_0 … 2), its look, turn and size (about 1.7 × a ×3 champion) from its cell, in every camera
-void GameView::draw_swamp_tree(int x, int y, Rgba tint) {
-    const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
-    if (const SpriteSheet* s = sprites_.get(std::format("swamp_tree_{}", h % 3))) {
-        const auto [fx, fy] = cell_turn(x, y);
-        draw_model(*s, "idle", 0, false, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), 0, fx, fy, 1.25f + 0.25f * float(h >> 8 & 0xFF) / 255.f, tint);
-    }
 }
 
 // ---------------------------------------------------------------- [U-290] fog fade
@@ -464,18 +203,19 @@ void GameView::update_fog_fade(double now_s) {
         SDL_UpdateTexture(fog_tex_, &fog_rect_, fog_shown_px_.data() + std::size_t(fog_rect_.y) * kGridSize + std::size_t(fog_rect_.x), kGridSize * 4);
 }
 
-// ---------------------------------------------------------------- [U-288] cracks on damaged walls
+// ---------------------------------------------------------------- [U-288][U-341] a wall breaking: its pieces (the 3D effects')
+// broken by a hit → chunks fly the hit's way and drop; by time → it crumbles down in place, dust at its foot
 void GameView::draw_wall_damage(NetClient& net) {
-    const float z = view_.zoom;
-    // [U-341] falling pieces: broken by a hit → chunks fly the hit's way and drop; by time → it crumbles down in place
+    r3d::Effects& fx = r3d_->effects();
     for (const auto& a : net.wall_anims) {
         const float t = float(last_frame_ - a.born);
         if (t < 0 || t > 1.1f) continue;
-        const float wx = float(a.b.x * kCellUnits + 16), wy = float(a.b.y * kCellUnits + 16);
-        const Rgba col = a.b.kind == std::uint8_t(Wall::Ice) ? Rgba{200, 238, 255, 255} : a.b.kind == std::uint8_t(Wall::Metal) ? Rgba{170, 176, 188, 255}
-                                                                                       : Rgba{120, 110, 98, 255};
-        const std::uint8_t al = std::uint8_t(std::clamp(255.f * (1.1f - t), 0.f, 255.f));
+        const float wx = float(a.b.x * kCellUnits + 16), wy = float(a.b.y * kCellUnits + 16), g = r3d_->terrain().height(wx, wy);
+        const r3d::FxColor col = a.b.kind == std::uint8_t(Wall::Ice) ? r3d::FxColor{200, 238, 255, 255} : a.b.kind == std::uint8_t(Wall::Metal) ? r3d::FxColor{170, 176, 188, 255}
+                                                                                                      : r3d::FxColor{120, 110, 98, 255};
+        const auto al = std::uint8_t(std::clamp(255.f * (1.1f - t), 0.f, 255.f));
         const bool pushed = a.b.dx != 0 || a.b.dy != 0;
+        fx.group({wx, g + 30, wy});
         for (int k = 0; k < 6; ++k) {
             const float spread = float((a.b.x * 13 + a.b.y * 7 + k * 29) % 40 - 20);
             float px = wx, py = wy, h;
@@ -489,33 +229,12 @@ void GameView::draw_wall_damage(NetClient& net) {
                 py += float((k * 17) % 20 - 10) * 0.6f * t;
                 h = std::max(0.f, 55.f * (1.f - t * 1.4f));
             }
-            const float sz = (5.f + float(k % 3) * 2.f) * z;
-            fill_rect(r_, view_.sx(px) - sz / 2, view_.sy_h(py, h) - sz / 2, sz, sz, with_alpha(col, al));
+            fx.sprite({.at = {px, r3d_->terrain().height(px, py) + h, py}, .size = (5.f + float(k % 3) * 2.f) * 0.6f, .col = {col.r, col.g, col.b, al},
+                       .shape = r3d::FxShape::Fleck, .rot = float(k) + t * 6});
         }
         if (!pushed && t < 0.6f)  // dust at the foot
-            ground_fill(r_, view_, wx, wy, 20.f + 40.f * t, {150, 140, 125, std::uint8_t(120 * (1.f - t / 0.6f))}, 18);
+            fx.sprite({.at = {wx, g + 12, wy}, .size = 20.f + 40.f * t, .col = {150, 140, 125, std::uint8_t(120 * (1.f - t / 0.6f))}, .shape = r3d::FxShape::Puff});
     }
-}
-
-// [U-379][U-438] the crack look of one damaged wall cell, drawn right ON the wall (inside its terrain row: drawn
-// before, the wall itself covered it). Three states: untouched (< 1/3 lost) · mildly cracked · almost torn apart.
-void GameView::draw_wall_cracks(int x, int y, float top) {
-    const auto it = wall_pct_.find(std::uint32_t(y) * kGridSize + std::uint32_t(x));
-    if (it == wall_pct_.end()) return;
-    const float z = view_.zoom;
-    const float sx = view_.sx(float(x * kCellUnits + 16)), gy = view_.sy(float(y * kCellUnits + 16));
-    const int lost = 100 - it->second;
-    const int state = lost * 3 < 100 ? 0 : lost * 3 < 200 ? 1 : 2;
-    if (state == 0) return;
-    fill_rect(r_, sx - 16 * z, top, 32 * z, gy - top, {20, 20, 20, std::uint8_t(state == 1 ? 40 : 120)});
-    const int cracks = state == 1 ? 2 : 5;
-    for (int k = 0; k < cracks; ++k) {
-        const float cx = sx + float((x * 7 + k * 11) % 20 - 10) * z;
-        line(r_, cx, top + 2, cx + 5 * z, top + (gy - top) * 0.4f, {10, 10, 10, 230});
-        line(r_, cx + 5 * z, top + (gy - top) * 0.4f, cx - 3 * z, gy - 2, {10, 10, 10, 230});
-    }
-    if (state == 2)  // chunks already missing at the top edge
-        for (int k = 0; k < 3; ++k) fill_rect(r_, sx + float((y * 5 + k * 9) % 24 - 12) * z, top - 1, 6 * z, 7 * z, {0, 0, 0, 160});
 }
 
 // ---------------------------------------------------------------- clouds: steam, smoke, sand, snow [U-241]
@@ -527,16 +246,9 @@ void GameView::draw_clouds(NetClient& net) {
         ground_fill(r_, view_, wx, wy, 120, {200, 230, 255, 50}, 40);
         ground_ring(r_, view_, wx, wy, 120, {220, 240, 255, 160}, 40);
     }
-    std::vector<net::NetCloud> showcase;  // (EM_FX_SHOWCASE: [U-603] marked ground of four elements below the sheet)
-    if (SDL_getenv("EM_FX_SHOWCASE"))
-        for (int a = 0; a < 4; ++a)
-            showcase.push_back({std::int32_t(view_.cx + (float(a) - 1.5f) * 320), std::int32_t(view_.cy - 500), 110, std::uint8_t(CloudKind::Marked),
-                                std::uint8_t(a == 0 ? SubElement::Earth : a == 1 ? SubElement::Water : a == 2 ? SubElement::Fire : SubElement::Air)});
-    for (const std::vector<net::NetCloud>* list : {&net.cur.clouds, &showcase})
-    for (const auto& c : *list) {
-        if (c.kind == 6) {  // [U-350] someone is coming through the portal: the beam pulses bright ([U-663] standing: the turning cameras draw it with the effects)
+    for (const auto& c : net.cur.clouds) {
+        if (c.kind == 6) {  // [U-350] someone is coming through the portal: a ring on the ground ([U-663][U-667] its beam: draw_world3d)
             const float pulse = 0.5f + 0.5f * float(std::sin(tick_f_ * 0.06));
-            if (!cam3d_.on) light_column(float(c.x), float(c.y), 22, {200, 230, 255, std::uint8_t(60 + 90 * pulse)}, {235, 245, 255, std::uint8_t(60 + 90 * pulse)});
             ground_ring(r_, view_, float(c.x), float(c.y), 90.f + 20.f * pulse, {230, 245, 255, 220}, 40);
             continue;
         }
@@ -558,20 +270,7 @@ void GameView::draw_clouds(NetClient& net) {
             ground_fill(r_, view_, float(c.x) - cr * 0.3f, float(c.y) - cr * 0.25f, cr * 0.2f, {170, 150, 120, 45}, 14);
             continue;
         }
-        if (c.kind == std::uint8_t(CloudKind::Marked) && w3d_) continue;  // ([U-667] the 3D world: effects3d)
-        if (c.kind == std::uint8_t(CloudKind::Marked)) {  // [U-603] marked ground: a faint tint of its element, its edge, light scratches
-            const std::uint32_t ec = element_colour(base_element(SubElement(std::min<int>(c.pad, int(SubElement::Physical)))));
-            const std::uint8_t cr = std::uint8_t(ec >> 16), cg = std::uint8_t(ec >> 8), cb = std::uint8_t(ec);
-            const float rad = float(c.radius);
-            ground_fill(r_, view_, float(c.x), float(c.y), rad, {cr, cg, cb, 30}, 32);
-            ground_ring(r_, view_, float(c.x), float(c.y), rad, {cr, cg, cb, 110}, 40);
-            for (int k = 0; k < 12; ++k) {  // the worked texture: small marks scattered the same way every frame
-                const std::uint32_t h = std::uint32_t(c.x * 13 + c.y * 7 + k * 131);
-                const float a = float(h % 628) / 100.f, rr = rad * float(h / 7 % 85) / 100.f;
-                ground_fill(r_, view_, float(c.x) + std::cos(a) * rr, float(c.y) + std::sin(a) * rr, std::max(4.f, rad * 0.05f), {cr, cg, cb, 55}, 8);
-            }
-            continue;
-        }
+        if (c.kind == std::uint8_t(CloudKind::Marked)) continue;  // [U-603] ([U-667] marked ground: effects3d)
         if (c.kind == 5) {  // [U-293] an ice patch: white-blue, with cracks of light
             ground_fill(r_, view_, float(c.x), float(c.y), float(c.radius), {200, 235, 255, 150}, 28);
             ground_ring(r_, view_, float(c.x), float(c.y), float(c.radius), {240, 250, 255, 200}, 28);
@@ -608,55 +307,19 @@ void GameView::draw_ghosts(NetClient& net) {
 }
 
 // ---------------------------------------------------------------- units [U-129][U-130][U-175][U-176][U-226]
-// [U-258] which model sprite a unit uses
-// [U-548][U-647] a champion standing on the lobby's stage, big and animated: its best front picture (its skin's model → models_lobby →
-// models_hd → models) at `px_per_m` screen pixels per metre, never wider than `max_w`; the texture is made for `tex_px_per_m` (the
-// stage's size: crisp, one texture for every place on the stage). [U-636] Loaded in the background (a worse picture when the best one
-// takes long); [U-665] until then the model this place showed before stays, or nothing: never the icon (it flashed up between two
-// models); the icon only for a champion without any model. `anim` (cast / attack) plays once from `anim_at`, then idle. Returns the
-// picture's box.
-SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
-                                     std::uint8_t shade, std::string_view anim, double anim_at) {
+// [U-548][U-647][U-667] a champion standing on champion select's stage, big and animated: its real 3D model (its skin's own when it has
+// one) at `px_per_m` screen pixels per metre, never wider than `max_w`; [U-669] read in the background, the model this place showed
+// before stays meanwhile; the icon only for a champion without any model. `anim` (cast / attack) plays once from `anim_at`, then idle.
+// Returns its box.
+SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
+                                     std::string_view anim, double anim_at) {
     if (champ < 0) return {};
     const std::string id = Resources::champion_id(champ);
-    if (want3d()) {  // [U-647][U-667] its real 3D model when it has one ([U-669] nothing for the moment it is being read: never a sheet)
-        const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at);
-        if (box.w > 0 || !res_.file("models3d/" + id + ".glb").empty() || !res_.file("champions/" + id + "/" + id + ".glb").empty()) return box;
-    }
-    std::vector<std::string> dirs;
-    if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
-    for (const char* d : {"models_lobby/", "models_hd/", "models/"}) dirs.push_back(d + id);
-    const SpriteSheet* sheet = nullptr;
-    bool coming = false;  // a model of it is on the way
-    std::string& shown = lobby_shown_[{std::lround(x), std::lround(feet_y)}];
-    for (const std::string& d : dirs) {
-        double waited = -1;
-        if ((sheet = sprites_.preview(d, tex_px_per_m, now_s, waited))) {
-            shown = d;
-            break;
-        }
-        coming = coming || waited >= 0;
-        if (waited >= 0 && waited < 0.4) break;  // on the way: a moment for it before a worse one is taken
-    }
-    if (!sheet && coming) {  // the one shown here before, standing still in idle until the new one is ready
-        double waited = -1;
-        if (shown.empty() || !(sheet = sprites_.preview(shown, tex_px_per_m, now_s, waited))) return {};
-        anim = {};
-    }
-    if (!sheet) {
-        const float s = std::min(max_w * 0.5f, px_per_m);
-        draw_icon(champ, x - s / 2, feet_y - s * 1.3f, s, false);
-        return {x - s / 2, feet_y - s * 1.3f, s, s};
-    }
-    // never wider than the room; never more than 1.5 × its own pixels (a sheet without a big view stays smaller, not blurry)
-    const float ortho = std::max(0.1f, sheet->ortho_m), ppm = std::min({px_per_m, max_w / ortho, 1.5f * float(sheet->px) * sheet->tex_scale / ortho});
-    const SpriteSheet::Anim* once = anim.empty() ? nullptr : sheet->find(std::string(anim));
-    const bool playing = once && now_s - anim_at < double(once->n) / double(std::max(1, once->fps));
-    const auto keep = std::tuple{Sprites::pixel, Sprites::tilt};
-    Sprites::pixel = 1, Sprites::tilt = 0;  // (whole screen pixels)
-    Sprites::draw(r_, *sheet, playing ? std::string(anim) : "idle", playing ? now_s - anim_at : now_s, 0, x, feet_y, ppm / kUnitsPerMetre, {shade, shade, shade, 255}, playing);
-    std::tie(Sprites::pixel, Sprites::tilt) = keep;
-    return Sprites::drawn;
+    const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at);
+    if (box.w > 0 || !res_.file("models3d/" + id + ".glb").empty() || !res_.file("champions/" + id + "/" + id + ".glb").empty()) return box;
+    const float s = std::min(max_w * 0.5f, px_per_m);
+    draw_icon(champ, x - s / 2, feet_y - s * 1.3f, s, false);
+    return {x - s / 2, feet_y - s * 1.3f, s, s};
 }
 
 std::string GameView::model_id(const net::NetUnit& u) const {
@@ -790,25 +453,17 @@ void GameView::draw_units(NetClient& net, double now_s) {
     std::vector<const DrawUnit*> order;
     for (const DrawUnit& du : draw_)
         if (dir_.shows(UnitKind(du.u.kind))) order.push_back(&du);  // [U-549]
-    // back to front; equal heights keep a FIXED order (by id) — an unstable sort swapped them every frame (flicker) [U-338]
-    // [U-637] the turning camera: by the nearest point of a building's body (a big tower beside me is in front of me, though its
-    // middle is farther); no one can stand inside that body, so whatever is behind its near edge is behind the building
+    // their cues back to front (the near ones' over the far ones'); equal places keep a FIXED order (by id) — an unstable sort swapped them
+    // every frame (flicker) [U-338]
     std::unordered_map<std::uint32_t, float> near_s;
     if (cam3d_.on)
-        for (const DrawUnit* d : order) {
-            const net::NetUnit& u = d->u;
-            float r = 0, x = d->x, y = d->y;
-            if (u.kind >= std::uint8_t(UnitKind::Turret) && u.kind <= std::uint8_t(UnitKind::Nexus)) r = float(body_reach(body_by_index(u.body), u.size_pct));
-            if (const float l = std::hypot(cam3d_.ex - x, cam3d_.ey - y); r > 0 && l > r) x += (cam3d_.ex - x) / l * r, y += (cam3d_.ey - y) / l * r;
-            near_s[u.id] = cam3d_.project(x, y, 0).s;
-        }
+        for (const DrawUnit* d : order) near_s[d->u.id] = cam3d_.project(d->x, d->y, 0).s;
     std::ranges::sort(order, [&](const DrawUnit* a, const DrawUnit* b) {
         const float ya = cam3d_.on ? near_s[a->u.id] : view_.sy(a->y), yb = cam3d_.on ? near_s[b->u.id] : view_.sy(b->y);
         return ya != yb ? ya < yb : a->u.id < b->u.id;
     });
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    if (anim_mem_.size() > 3'000) anim_mem_.clear(), hand_.clear(), u3d_.clear();  // old minions / monsters (ids are never reused)
-    if (fx_born_.size() > 2'000) fx_born_.clear();  // [U-399]
+    if (anim_mem_.size() > 3'000) anim_mem_.clear(), u3d_.clear();  // old minions / monsters (ids are never reused)
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
         if (h.h.is_auto) {
             AnimMem& am = anim_mem_[h.h.src];
@@ -833,18 +488,15 @@ void GameView::draw_units(NetClient& net, double now_s) {
     for (const DrawUnit* dp : order) {
         const DrawUnit& du = *dp;
         bool bars_far = false;  // [U-637] too far for its bars and name in the turning camera (they piled up along the horizon)
-        if (cam3d_.on) {  // [U-552] each unit stands in its own small view, placed by the camera
+        if (cam3d_.on) {  // [U-552] its cues in their own small view, placed by the camera
             if (camera_hides(net, du)) continue;
             const WorldPt fp = cam3d_.project(du.x, du.y, 0);
             if (!fp.ok) continue;
-            if (!w3d_) uprights_until(net, near_s[du.u.id]);  // (what is farther away first; [U-667] the 3D world: the renderer)
             bars_far = cam3d_.f / fp.s > kBarsFar;  // [U-637]
-            view_.cx = du.x, view_.cy = du.y, view_.zoom = fp.s * cam_unit_scale_, view_.sw = fp.x * 2, view_.sh = fp.y * 2;
+            view_.cx = du.x, view_.cy = du.y, view_.zoom = fp.s, view_.sw = fp.x * 2, view_.sh = fp.y * 2;
             // [U-637] and the camera's own tilt there (not the classic view's: its "from above" had no height, so units became flat discs)
             view_.gy = fp.flat, view_.hz = std::max(0.35f, std::sqrt(std::max(0.f, 1.f - fp.flat * fp.flat)));  // (never 0: straight below the eye too)
             z = view_.zoom;
-        } else {
-            terrain_until(net, view_.sy(du.y));  // [U-389] every terrain row behind this unit first
         }
         const auto& u = du.u;
         const UnitKind kind = UnitKind(u.kind);
@@ -879,8 +531,8 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 for (const SkillDef* sd : {&cd.w, &cd.e, &cd.r, &cd.t, &cd.y})
                     if (sd->kind == SkillKind::Transform) {
                         const Rgba c = sd->vis.colour ? hex(sd->vis.colour) : team_colour(u.team);
-                        fx_marks_.push_back({du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) / 1.5f, now_s, 0.6, std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b, true});
-                        particles_.burst(base_element(sd->sub), sd->sub, du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) * 0.5f, c, 1.f);
+                        fx_marks_.push_back({du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) / 1.5f, now_s, 0.6, std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b});
+                        burst3d(base_element(sd->sub), sd->sub, du.x, du.y, float(sd->radius > 0 ? sd->radius : 240) * 0.5f, c, 1.f);
                         break;
                     }
             }
@@ -905,7 +557,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
         Rgba tc = u.alive ? team_colour(u.team) : Rgba{60, 60, 60, 200};
         const bool statue = has_status(u, StatusKind::Stasis);  // [U-589] a golden statue
         if (anim == AnimSlot::Frozen) tc = statue ? mixc(tc, {255, 205, 70, 255}, 80) : mixc(tc, {200, 240, 255, 255}, 65);
-        const Rgba fill = kind == UnitKind::Champion && u.champ >= 0 ? mixc(tc, hex(champions()[std::size_t(u.champ)].colour), 45) : tc;
         float H = unit_height(u) * float(u.model_pct) / 100.f;  // [U-536]
         float lift = anim == AnimSlot::FlySelf ? 60.f : 0.f;
         float air_tilt = 0;
@@ -915,10 +566,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
             if (up && !air.in_air) {
                 air.in_air = true, air.air_from = now_s;
                 air.air_dur = u.cc_kind == std::uint8_t(StatusKind::Airborne) && u.cc_left_cs > 0 ? std::max(0.25, u.cc_left_cs / 100.0) : 0.6;
-                particles_.burst(Element::Earth, SubElement::Earth, du.x, du.y, 26, {150, 130, 100, 255}, 0.7f);
+                burst3d(Element::Earth, SubElement::Earth, du.x, du.y, 26, {150, 130, 100, 255}, 0.7f);
             } else if (!up && air.in_air) {
                 air.in_air = false;
-                particles_.burst(Element::Earth, SubElement::Earth, du.x, du.y, 30, {150, 130, 100, 255}, 1.f);
+                burst3d(Element::Earth, SubElement::Earth, du.x, du.y, 30, {150, 130, 100, 255}, 1.f);
             }
             if (up) {
                 const float q = std::clamp(float((now_s - air.air_from) / air.air_dur), 0.f, 1.f);
@@ -932,93 +583,20 @@ void GameView::draw_units(NetClient& net, double now_s) {
         if (anim == AnimSlot::Emote && u.emote == 2) lift += 8.f * float(std::abs(std::sin(now_s * 9)));  // dance bob
         if (u.pad_model == 1) {  // [U-556] riding the ice
             lift += 14.f;
-            if (u.alive) for (int q = 0; q < 2; ++q) particles_.trail(Element::Water, SubElement::Ice, du.x, du.y, 26.f, float(std::min(frame_ms_, 50.0)) / 1000.f, {230, 245, 255, 255}, 2.f);
+            if (u.alive) trail3d(Element::Water, SubElement::Ice, du.x, du.y, 26.f, {230, 245, 255, 255}, 4.f);
         }
-        const Rgba edge = kind == UnitKind::Champion ? (u.id == net.my_unit ? Rgba{255, 230, 80} : Rgba{20, 20, 20}) : Rgba{30, 30, 30, 200};
-        const SpriteSheet* sheet = nullptr;
-        if (view_.hz > 0 && !w3d_) {  // ([U-669] the 3D world reads no sheets: one read here took seconds)
-            // [U-97][U-258] my champion with my chosen skin: that skin's own model if the pack has one
-            if (u.id == net.my_unit && u.champ >= 0) {
-                const std::string& skin = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
-                if (!skin.empty()) sheet = sprites_.get_dir("champions/" + Resources::champion_id(u.champ) + "/skins/" + skin + "/model");
-            }
-            if (!sheet && (u.anim_flags & 1) && u.champ >= 0 && u.champ < int(champions().size()) && !champions()[std::size_t(u.champ)].form_look.empty())
-                for (std::size_t c = 0; c < champions().size() && !sheet; ++c)  // [U-614] the second form looks like another champion
-                    if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) sheet = sprites_.get(Resources::champion_id(int(c)));
-            if (!sheet) {  // [U-541] the buildings have a look for each nation
-                std::string id;
-                sheet = building ? nation_sheet(model_id(u), u.team, id) : sprites_.get(model_id(u));
-            }
-            // [U-541] minions show their team on the ground (developer view)
-            if (kind == UnitKind::Minion && u.alive && set_.dev_mode) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);  // [U-576] circles: developer view only
-        }
-        if (view_.hz > 0) {
-            // footprint = the real hitbox on the ground: a grey shadow at the chosen opacity [U-176] ([U-667] the 3D world: on its ground layer)
-            const std::uint8_t ha = std::uint8_t(std::clamp(set_.hitbox_opacity, 0, 100) * 255 / 100);
-            if (!w3d_) fill_shape(r_, view_, body, {110, 110, 110, ha});  // [U-522] one clean shape
-            if (u.id == net.my_unit && set_.dev_mode) outline_shape(r_, view_, body, {255, 230, 80, std::uint8_t(std::max<int>(ha, 60))}, 1.f);  // [U-576]
+        // [U-541][U-576] the developer view: minions show their team on the ground, my hitbox its edge
+        if (set_.dev_mode && kind == UnitKind::Minion && u.alive) ground_ring(r_, view_, du.x, du.y, 34.f, with_alpha(team_colour(u.team), 170), 24);
+        if (set_.dev_mode && u.id == net.my_unit) outline_shape(r_, view_, body, {255, 230, 80, 200}, 1.f);
+        {
             if (anim == AnimSlot::Swim) ground_ring(r_, view_, du.x, du.y, 50 + 10 * float(std::sin(now_s * 4)), {200, 230, 255, 160}, 24);
-            float gy = view_.sy_h(du.y, lift);  // its feet on the screen (the flames of a burning unit rise from them)
-            if (w3d_) {  // [U-667] the 3D model (unit3d): its box on the screen for clicks, bars and hits
+            {  // [U-667] the 3D model (unit3d): its box on the screen for clicks, bars and hits
                 const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
                 const float fall = building && !u.alive ? std::clamp(float(now_s - am.died) / 1.2f, 0.f, 1.f) : 0.f;
-                Sprites::drawn = unit3d(du, anim_key(u, anim, am, now_s), am, lift, air_tilt, unit_tint(net, du, anim, am, tc, now_s), mounted,
-                                        float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), fall, kind == UnitKind::Champion ? skin3d(net, u) : std::string(), now_s);
-                if (u.alive) pic_box_[u.id] = Sprites::drawn;
-            } else if (sheet) {  // [U-258] the Blender model, as a sprite
-                if (set_.fx_shadows && !building) {  // [U-501] a soft shadow grounds the model; [U-508] it stays on the ground, fainter, when the unit is in the air ([U-660] a building's: draw_building)
-                    const float sr = float(body_reach(body_by_index(u.body), u.size_pct)) * 1.7f;
-                    soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(sr), view_.ry(sr), {0, 0, 0, std::uint8_t(std::clamp(120.f - lift * 0.7f, 30.f, 120.f))});
-                }
-                // [U-486] the animation KEY for what the unit does (client/anim.hpp); the sheet falls back / remaps it
-                AnimKey ak = anim_key(u, anim, am, now_s);
-                if (ak.walking)
-                    if (const SpriteSheet::Anim* w = sheet->find(ak.name))  // frames follow the real steps
-                        ak.t = double(u.walk % 1024) / 1024.0 * w->n / std::max(1, w->fps);
-                std::string& an = ak.name;
-                double& t = ak.t;
-                bool& hold = ak.hold;
-                const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
-                Rgba tint = unit_tint(net, du, anim, am, tc, now_s);
-                if (cam3d_.on) tint = mulc(tint, cell_light(du.x, du.y));  // [U-637] under the same night / fog as the classic view
-                if (anim == AnimSlot::Swim) gy += 14 * z;  // half in the water
-                Sprites::tilt = air_tilt;
-                if (!set_.fx_animations && u.alive) t = 0, hold = false;  // [U-521] still pictures
-                // [U-631] a building stands still; [U-637][U-660] drawn by draw_building like every building of the map (its sheet turned
-                // 3/4 in the classic view, its 3D model in the turning cameras); destroyed: it leans and sinks over its death frames
-                if (building) {
-                    const SpriteSheet::Anim* da = sheet->find("death");
-                    const float fall = u.alive || !da ? 0.f : std::clamp(float(now_s - am.died) * float(da->fps) / float(std::max(1, da->n)), 0.f, 1.f);
-                    Sprites::drawn = draw_building(model_id(u), u.team, du.x, du.y, float(u.model_pct) / 100.f, tint, fall);
-                } else {  // [U-663] draw_model, like everything that stands ([U-536] its size; half in the water while swimming)
-                    Sprites::drawn = draw_model(*sheet, an, t, hold, du.x, du.y, anim == AnimSlot::Swim ? lift - 14 / std::max(0.35f, view_.hz) : lift, float(u.fx),
-                                                float(u.fy), float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), tint);
-                }
-                Sprites::tilt = 0;
-                if (u.alive) pic_box_[u.id] = Sprites::drawn;  // [U-627]
-                if (const SpriteSheet::Anim* ia = sheet->find("idle")) {  // [U-632] its hand: from the sheet (`hand`), else hands of a figure / the top of a building
-                    const float tall = (sheet->ay_of(*ia) - ia->y0) * sheet->ortho_of(*ia) * kUnitsPerMetre / 0.62f * float(u.model_pct) / 100.f;  // (the camera's tilt: 0.62)
-                    hand_[u.id] = {tall * (sheet->hand_up >= 0 ? sheet->hand_up : building ? 0.9f : 0.6f), tall * (sheet->hand_fwd >= 0 ? sheet->hand_fwd : building ? 0.f : 0.2f)};
-                }
-            } else {
-                SDL_FRect box{1e9f, 1e9f, -1e9f, -1e9f};  // [U-627] (x0, y0, x1, y1 while growing)
-                for (int i = 0; i < body.n; ++i) {  // the standing body (old placeholder: cylinders)
-                    const float bx = view_.sx(float(body.c[i].x)), gy = view_.sy_h(float(body.c[i].y), lift);
-                    const float rr = view_.rx(float(body.c[i].r)), top = gy - H * z * view_.hz;
-                    box = {std::min(box.x, bx - rr), std::min(box.y, top - view_.ry(float(body.c[i].r))), std::max(box.w, bx + rr), std::max(box.h, gy + view_.ry(float(body.c[i].r)))};
-                    fill_rect(r_, bx - rr, top, rr * 2, gy - top, mixc(fill, {0, 0, 0, 255}, 25));
-                    fill_ellipse(r_, bx, gy, rr, view_.ry(float(body.c[i].r)), mixc(fill, {0, 0, 0, 255}, 25), 16);
-                    fill_ellipse(r_, bx, top, rr, view_.ry(float(body.c[i].r)), fill, 16);
-                }
-                if (u.alive && body.n > 0) pic_box_[u.id] = {box.x, box.y, box.w - box.x, box.h - box.y};
+                const SDL_FRect drawn = unit3d(du, anim_key(u, anim, am, now_s), am, lift, air_tilt, unit_tint(net, du, anim, am, tc, now_s), mounted,
+                                               float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), fall, kind == UnitKind::Champion ? skin3d(net, u) : std::string(), now_s);
+                if (u.alive) pic_box_[u.id] = drawn;
             }
-            if ((sheet || w3d_) && u.alive && has_status(u, StatusKind::Burn))  // [U-260] flames on a burning unit
-                for (int k = 0; k < 7; ++k) {
-                    const float ph = float(std::fmod(now_s * 1.6 + k * 0.143, 1.0));
-                    const float fx2 = view_.sx(du.x) + float((k * 37) % 21 - 10) * z * 1.6f;
-                    const float fy2 = gy - ph * H * z * view_.hz * 1.1f;
-                    fill_circle(r_, fx2, fy2, (6 - 4 * ph) * z + 1, {255, std::uint8_t(200 - 150 * ph), 40, std::uint8_t(230 * (1 - ph))}, 8);
-                }
             if (u.alive) {  // [U-396] status animations (every status that changes the body gets a visible cue)
                 const float sx0 = view_.sx(du.x), gy0 = view_.sy(du.y);
                 const float rb = float(body_reach(body_by_index(u.body), u.size_pct));
@@ -1032,10 +610,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     }
                     ground_ring(r_, view_, du.x, du.y, rb + 18 + 10 * ph, {150, 210, 255, std::uint8_t(200 * (1 - ph))}, 24);
                 }
-                if (has_status(u, StatusKind::Shield) && !w3d_) {  // a shimmering bubble ([U-667] 3D: effects3d's dome)
-                    const std::uint8_t a = std::uint8_t(70 + 40 * std::sin(now_s * 4));
-                    fill_ellipse(r_, sx0, view_.sy_h(du.y, lift + H * 0.5f), (rb + 14) * z, (H * 0.5f + 16) * z * view_.hz + 6 * z, {200, 230, 255, a}, 24);
-                }
+                // ([U-667] a shield: effects3d's dome)
                 if (has_status(u, StatusKind::Haste))  // wind streaks behind the body
                     for (int k = 0; k < 3; ++k) {
                         const float bx = sx0 - float(u.fx) / kOne * (20 + 12 * float(k)) * z, by = view_.sy_h(du.y - float(u.fy) / kOne * (20 + 12 * float(k)), lift + 10 + 12 * float(k));
@@ -1165,7 +740,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 const float fwd = (kind == UnitKind::Boss || u.body == 4 ? 40.f : 12.f) * float(u.size_pct) / 100.f;
                 const float hx = du.x + float(face.x) * fwd / kOne, hy = du.y + float(face.y) * fwd / kOne;
                 const float hy_s = view_.sy_h(hy, lift + H + hr);
-                if (!sheet && !w3d_) fill_circle(r_, view_.sx(hx), hy_s, hr * z, mixc(fill, {255, 255, 255, 255}, 35), 14);
                 // ---- placeholder animation cues, one per slot [U-226]
                 const float hx_s = view_.sx(hx);
                 switch (anim) {
@@ -1238,21 +812,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     default: break;
                 }
             }
-        } else {  // developer view: flat circles, full hitboxes [U-198]
-            if (lift > 0)
-                for (int i = 0; i < body.n; ++i) fill_circle(r_, view_.sx(float(body.c[i].x)) + 6, view_.sy(float(body.c[i].y)) + 10, float(body.c[i].r) * z, {0, 0, 0, 70});
-            for (int i = 0; i < body.n; ++i) fill_circle(r_, view_.sx(float(body.c[i].x)), view_.sy(float(body.c[i].y)) - (lift > 0 ? 8 : 0), float(body.c[i].r) * z, fill);
-            outline_shape(r_, view_, body, edge, kind == UnitKind::Champion ? 2.f : 1.f);
-            if (kind == UnitKind::Champion || kind == UnitKind::Minion || kind == UnitKind::Monster || kind == UnitKind::Boss) {
-                const float hr = (kind == UnitKind::Minion ? 6.f : 8.f) * float(u.size_pct) / 100.f;
-                const float fwd = (kind == UnitKind::Boss || u.body == 4 ? 40.f : 20.f) * float(u.size_pct) / 100.f;
-                fill_circle(r_, view_.sx(du.x + float(face.x) * fwd / kOne), view_.sy(du.y + float(face.y) * fwd / kOne), hr * z, with_alpha(mixc(fill, {255, 255, 255, 255}, 35), 150), 12);
-            }
-            text(r_, view_.sx(du.x) + 12, view_.sy(du.y) - 4, anim_name(anim), {200, 255, 200, 160});  // dev: the slot name
+            if (set_.dev_mode) text(r_, view_.sx(du.x) + 12, view_.sy(du.y) - 4, anim_name(anim), {200, 255, 200, 160});  // dev: the slot name [U-198]
         }
         if (!u.alive) continue;
         const View unit_view = view_;  // [U-552]
-        deferred.push_back([=, this, &net] {  // [U-389] bars / names / CC timers after ALL sprites and terrain rows
+        deferred.push_back([=, this, &net] {  // [U-389] bars / names / CC timers after every unit's cues
         view_ = unit_view;
         if (!dir_.bars) return;  // [U-549]
         // ---- bars [U-155][U-166]
@@ -1261,7 +825,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const float bh = kind == UnitKind::Champion ? 10 : is_struct ? 8 : 5;
         const float bx = view_.sx(du.x) - bw / 2;
         float by = view_.sy_h(du.y, lift + H + (view_.hz > 0 ? 30.f : 0.f)) - float(body_reach(body_by_index(u.body), u.size_pct)) * z * (view_.hz > 0 ? 0.4f : 1.f) - 18;
-        if (cam3d_.on || w3d_) {  // [U-637] over its picture / model as drawn ([U-667] its real head); none when far away or off the screen
+        {  // [U-637] over its model as drawn ([U-667] its real head); none when far away or off the screen
             if (const auto pb = pic_box_.find(u.id); pb != pic_box_.end() && pb->second.h > 0) by = pb->second.y - bh - 8;
             if (bars_far || bx + bw < 0 || by + bh < 0 || (cam3d_.on && (bx > cam3d_.cx * 2 || by > cam3d_.cy * 2))) return;
         }
@@ -1326,8 +890,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         });
     }
-    if (cam3d_.on && !w3d_) uprights_until(net, 1e9f);
-    else terrain_until(net, 1e9f);  // the rows in front of every unit
     for (auto& f : deferred) f();
 }
 
@@ -1358,8 +920,7 @@ void GameView::draw_paths(NetClient& net) {
 // ---------------------------------------------------------------- [U-657][U-663] Dota-like things on the map
 // Items and neutral items lying on the ground (a tied pouch / a small chest: models, the item's icon floating over it), runes (each
 // its own glowing model, floating, its name when near) and couriers (the winged courier model, its team's light under it, its owner's
-// name). Each has a ground part (shadow, glow: in the turning cameras it lies in the ground texture) and a standing part (draw_model:
-// in the turning cameras among the units, uprights_until).
+// name). Each has a ground part (shadow, glow: on the ground layer) and a standing part ([U-667] its 3D model: draw_pickup, statics3d).
 namespace {
 constexpr Rgba kRuneCol[] = {{70, 120, 255, 255}, {255, 70, 50, 255}, {255, 225, 80, 255}, {175, 120, 255, 255}, {80, 220, 90, 255},
                              {240, 100, 230, 255}, {150, 210, 255, 255}, {255, 190, 40, 255}, {60, 170, 230, 255}, {210, 170, 255, 255}};
@@ -1367,7 +928,7 @@ static_assert(std::size(kRuneCol) == std::size_t(RuneKind::Count));
 [[nodiscard]] bool is_rune(const net::NetPickup& p) { return p.kind == 2 && p.what >= 0 && p.what < std::int16_t(RuneKind::Count); }
 }  // namespace
 
-void GameView::draw_pickups(NetClient& net, double now_s) {
+void GameView::draw_pickups(NetClient& net) {
     for (std::size_t i = 0; i < net.cur.pickups.size(); ++i) {
         const net::NetPickup& p = net.cur.pickups[i];
         const WorldPt g = world_pt(float(p.x), float(p.y), 0);
@@ -1383,7 +944,6 @@ void GameView::draw_pickups(NetClient& net, double now_s) {
             fill_ellipse(r_, g.x, g.y, 16 * g.s, 16 * g.s * g.flat, {0, 0, 0, 80}, 12);
             ground_ring(r_, view_, float(p.x), float(p.y), 26, with_alpha(tc, 150), 20);
         }
-        if (!ground_pass_) draw_pickup(net, i, now_s, {255, 255, 255, 255});  // (the turning cameras stand it among the units)
     }
 }
 
@@ -1395,17 +955,14 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
     if (is_rune(p)) {
         const Rgba c = kRuneCol[std::size_t(p.what)];
         if (const WorldPt t = world_pt(x, y, 56 + bob); t.ok) soft_disc(r_, t.x, t.y, 40 * t.s, 40 * t.s, {c.r, c.g, c.b, 90}, true);  // its glow (light)
-        const SpriteSheet* s = w3d_ ? nullptr : sprites_.get(std::format("rune_{}", p.what));
-        const SDL_FRect box = w3d_ ? stand3d(model3d(std::format("rune_{}", p.what)), Ph::Crystal, {0.7f, 0.7f, 0.7f}, x, y, 26 + bob, 0, 0, 1.7f, light)  // [U-667]
-                              : s ? draw_model(*s, "idle", 0, false, x, y, 26 + bob, 0, 0, 1.7f, light) : SDL_FRect{};  // (it always shows its face)
+        const SDL_FRect box = stand3d(model3d(std::format("rune_{}", p.what)), Ph::Crystal, {0.7f, 0.7f, 0.7f}, x, y, 26 + bob, 0, 0, 1.7f, light);  // [U-667] (it always shows its face)
         if (near_k > 0 && box.w > 0) {
             const std::string n = tr(kRuneNames[std::size_t(p.what)]);
             text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, with_alpha(c, std::uint8_t(255 * near_k)));
         }
     } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground: the pouch (a neutral item: the chest), its icon floating over it
         const auto [fx, fy] = cell_turn(int(p.id % 977), int(p.id / 977 % 977));
-        if (w3d_) stand3d(model3d(p.kind == 0 ? "item_pouch" : "item_chest"), Ph::Box, {0.5f, 0.4f, 0.5f}, x, y, 0, fx, fy, 1.5f, light);  // [U-667]
-        else if (const SpriteSheet* s = sprites_.get(p.kind == 0 ? "item_pouch" : "item_chest")) draw_model(*s, "idle", 0, false, x, y, 0, fx, fy, 1.5f, light);
+        stand3d(model3d(p.kind == 0 ? "item_pouch" : "item_chest"), Ph::Box, {0.5f, 0.4f, 0.5f}, x, y, 0, fx, fy, 1.5f, light);  // [U-667]
         const WorldPt t = world_pt(x, y, 62 + bob * 0.5f);
         if (!t.ok) return;
         const float sz = std::clamp(30 * t.s, 14.f, 64.f), ix = t.x - sz / 2, iy = t.y - sz;
@@ -1424,9 +981,7 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
         const auto it = net.roster.find(p.id);
         auto& [last, face] = courier_face_[p.id];
         if (const float dx = x - last.first, dy = y - last.second; dx * dx + dy * dy > 18.f * 18.f) face = {dx, dy}, last = {x, y};
-        const SpriteSheet* s = w3d_ ? nullptr : sprites_.get("courier");
-        const SDL_FRect box = w3d_ ? stand3d(model3d("courier"), Ph::Body, {1, 0.7f, 1}, x, y, 110 + bob, face.first, face.second, 1.3f, light, p.extra / 16 ? "walk" : "idle", now_s)  // [U-667]
-                              : s ? draw_model(*s, p.extra / 16 ? "walk" : "idle", now_s, false, x, y, 110 + bob, face.first, face.second, 1.3f, light) : SDL_FRect{};
+        const SDL_FRect box = stand3d(model3d("courier"), Ph::Body, {1, 0.7f, 1}, x, y, 110 + bob, face.first, face.second, 1.3f, light, p.extra / 16 ? "walk" : "idle", now_s);  // [U-667]
         if (near_k > 0 && box.w > 0 && it != net.roster.end() && p.id == net.my_unit) {  // (only mine is named: they wait together at home)
             const std::string n = trf("{}'s courier", it->second.name);
             text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, {230, 230, 230, std::uint8_t(220 * near_k)});
@@ -1442,8 +997,8 @@ const net::NetPickup* GameView::pickup_at(const NetClient& net, float wx, float 
     return best;
 }
 
-// [U-407][U-663] travel companions: the model of its kind (tools/art/make_models.py companion_<name>) through draw_model, standing in
-// every camera (the turning cameras stand it among the units: uprights_until); the rider stands on its back while it carries them home
+// [U-407][U-663] travel companions: where each glides to, its call, its shadow on the ground layer ([U-667] its 3D model companion_<name>:
+// draw_companion, statics3d); the rider stands on its back while it carries them home
 void GameView::draw_companions(double now_s) {
     struct KeepPrev {  // the owners seen this frame become "seen before" for the next frame
         GameView& g;
@@ -1470,7 +1025,6 @@ void GameView::draw_companions(double now_s) {
         if (ddx != 0 || ddy != 0) companion_moved_[c.owner] = now_s;
         const bool flies = k == CompanionKind::SkyBison || k == CompanionKind::Dragon;
         ground_fill(r_, view_, sm->second.first, sm->second.second, flies ? 60.f : 40.f, {0, 0, 0, 70}, 18);  // shadow
-        if (!ground_pass_) draw_companion(i, now_s, {255, 255, 255, 255});
     }
 }
 
@@ -1480,37 +1034,18 @@ void GameView::draw_companion(std::size_t i, double now_s, Rgba light) {
     const auto sm = companion_smooth_.find(c.owner);
     if (sm == companion_smooth_.end()) return;
     const float wx = sm->second.first, wy = sm->second.second;
-    if (!cam3d_.on) {
-        const float edge = 200 + 200 * view_.zoom;  // [U-630] the biggest companion picture (5 m) at this zoom: it may show while its feet are off the screen
-        if (const float sx = view_.sx(wx), gy = view_.sy(wy); sx < -edge || gy < -edge || sx > view_.sw + edge || gy > view_.sh + edge) return;
-    }
     const CompanionKind k = CompanionKind(std::min<int>(c.kind, int(CompanionKind::Count) - 1));
     static const char* kModel[] = {"companion_sky_bison", "companion_polar_bear_dog", "companion_monkey_cat", "companion_shirshu",
                                    "companion_badgermole", "companion_dragon", "companion_rhino_lizard", "companion_running_lizard", "companion_deer_cat"};
-    const SpriteSheet* sh = w3d_ ? nullptr : sprites_.get(kModel[std::size_t(k)]);
-    if (!sh && !w3d_) return;
     const bool flies = k == CompanionKind::SkyBison || k == CompanionKind::Dragon;
     const auto face = companion_face_[c.owner];
     const double moved = companion_moved_[c.owner];
     const float h = (flies ? 70.f : 0.f) + float(std::sin(now_s * 10)) * 3;
     const char* an = c.carrying || now_s - moved < 0.25 ? "walk" : "idle";
-    const SDL_FRect box = w3d_ ? stand3d(model3d(kModel[std::size_t(k)]), Ph::Body, {1.4f, 1.6f, 3}, wx, wy, h, face.first, face.second, 1, light, an, now_s)  // [U-667]
-                               : draw_model(*sh, an, now_s, false, wx, wy, h, face.first, face.second, 1, light);  // [U-663]
+    const SDL_FRect box = stand3d(model3d(kModel[std::size_t(k)]), Ph::Body, {1.4f, 1.6f, 3}, wx, wy, h, face.first, face.second, 1, light, an, now_s);  // [U-663][U-667]
     if (!c.carrying && box.w > 0) {  // coming: the name over it
         const std::string n = tr(kCompanionNames[std::size_t(k)]);
         text(r_, box.x + box.w / 2 - text_w(n, 0.8f) / 2, box.y - 12, n, {230, 230, 230}, 0.8f);
-    }
-}
-
-// [U-365] a dead camp shows its respawn time on the ground where it comes back
-void GameView::draw_camp_timers(NetClient& net) {
-    for (const auto& c : net.cur.camps) {
-        if (c.respawn_s == 0) continue;
-        const float wx = float(c.x * kCellUnits + 16), wy = float(c.y * kCellUnits + 16);
-        const float sx = view_.sx(wx), sy = view_.sy(wy);
-        if (sx < -50 || sy < -50 || sx > view_.sw + 50 || sy > view_.sh + 50) continue;
-        const std::string t = std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60);
-        text(r_, sx - text_w(t, 1.2f) / 2, sy - 8, t, c.epic ? Rgba{255, 210, 80} : Rgba{220, 220, 220}, 1.2f);
     }
 }
 
@@ -1586,26 +1121,17 @@ void GameView::draw_hits(NetClient& net, double now_s) {
             if (du.u.id == lh.h.src) src = &du;
         }
         if (!dst) continue;
-        if (!w3d_ && t < float(std::min(frame_ms_, 50.0)) / 1000.f && lh.h.amount > 0)  // [U-503] a new hit: a few sparks of its kind ([U-667] 3D: effects3d)
-            particles_.burst(lh.h.pad & 2 ? Element::None : base_element(SubElement(lh.h.sub)), SubElement(lh.h.sub), dst->x, dst->y, 18,
-                             lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub)))), lh.h.is_auto ? 0.35f : 0.7f);
         if (cam3d_.on) {  // [U-552]
             const WorldPt hp = cam3d_.project(dst->x, dst->y, 0);
             if (!hp.ok) continue;
-            view_.cx = dst->x, view_.cy = dst->y, view_.zoom = hp.s * cam_unit_scale_, view_.sw = hp.x * 2, view_.sh = hp.y * 2;
+            view_.cx = dst->x, view_.cy = dst->y, view_.zoom = hp.s, view_.sw = hp.x * 2, view_.sh = hp.y * 2;
         }
         float dx = view_.sx(dst->x), dy = view_.sy_h(dst->y, 70);
         const auto box = pic_box_.find(dst->u.id);  // [U-633] the picture as drawn: the hit lands on it, the numbers rise from its top
-        if (set_.dev_mode) {  // [U-545][U-570] lines and the white dot only in the developer view (its flat circles have no picture)
-            if (lh.h.is_auto && src && t < 0.18f) {
-                const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
-                for (int k = -1; k <= 1; ++k) line(r_, sx2 + float(k), sy2, dx + float(k), dy, {255, 255, 255, 220});
-                fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
-            }
-        } else if (lh.h.amount > 0 && box != pic_box_.end() && !w3d_) {  // a burst on the picture, at the hit height, sized to the unit ([U-667] 3D: effects3d)
-            const SDL_FRect& b = box->second;
-            const Rgba ec = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
-            draw_hit_impact(b.x + b.w / 2, b.y + b.h * 0.45f, std::clamp(b.w * (lh.h.is_auto ? 0.35f : 0.5f), 8.f, 160.f), ec, t, lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
+        if (set_.dev_mode && lh.h.is_auto && src && t < 0.18f) {  // [U-545][U-570] the developer view: a line from the attacker, a white dot
+            const float sx2 = view_.sx(src->x), sy2 = view_.sy_h(src->y, 50);
+            for (int k = -1; k <= 1; ++k) line(r_, sx2 + float(k), sy2, dx + float(k), dy, {255, 255, 255, 220});
+            fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
         }
         if (box != pic_box_.end() && !set_.dev_mode) dx = box->second.x + box->second.w / 2, dy = box->second.y + 20;  // (numbers: above the head)
         const bool mine = lh.h.src == net.my_unit, on_me = lh.h.dst == net.my_unit;
@@ -1629,14 +1155,7 @@ void GameView::draw_hits(NetClient& net, double now_s) {
     }
 }
 
-namespace {
-float rad_for_core(const net::NetFx& f) { return float(std::max<int>({int(f.radius), f.width / 2, 8})); }
-}  // namespace
-
-// ---------------------------------------------------------------- [U-459] the programmable skill look
-// Every skill effect is drawn on its EXACT hitbox (fx_shape = the server's shape); SkillDef::vis adds steps on top of
-// it: glow (soft edge rings), trail (where it was), particles (sparks inside the hitbox), flash (a ring at the start
-// and where it ends) and mark (a ground mark it leaves for mark_ms). 0 everywhere = the default for its shape.
+// [U-538] an effect at the size its look is drawn (the developer view: its real size)
 net::NetFx GameView::look_sized(net::NetFx f) const {
     if (!set_.dev_mode && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {  // [U-538] how big it looks; the developer view shows the real size
         const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
@@ -1649,69 +1168,14 @@ net::NetFx GameView::look_sized(net::NetFx f) const {
     return f;
 }
 
-void GameView::draw_fx_look(const net::NetFx& f, const Shape& s, std::uint32_t col, double now_s) {
-    const FxKind k = FxKind(f.kind);
-    const Rgba c = hex(col);
-    const float rad = float(std::max<int>({f.radius, f.width / 2, 8}));
-    if (k != FxKind::Steam && k != FxKind::Auto && k != FxKind::TowerShot)  // [U-503] particles of its bending, on the real hitbox
-        particles_.trail(base_element(SubElement(f.sub)), SubElement(f.sub), float(f.x), float(f.y), k == FxKind::Bolt || k == FxKind::Boulder ? rad * 0.5f : rad,
-                         float(std::min(frame_ms_, 50.0)) / 1000.f, c, 1.f + float(f.vpart) / 10.f);
-    if (set_.fx_glow && k != FxKind::Steam) {  // [U-501] every skill lights its surroundings (bloom picks up the bright core)
-        const bool small = k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot;
-        const float gr = rad * (small ? 3.f : k == FxKind::Field ? 1.2f : 1.7f);
-        const int ga = std::min(255, (small ? 190 : k == FxKind::Field ? 45 : 110) + f.vglow / 3);
-        soft_disc(r_, view_.sx(float(f.x)), view_.sy(float(f.y)), view_.rx(gr), view_.ry(gr), with_alpha(c, std::uint8_t(ga)), true);
-    }
-    const std::uint8_t trail = f.vtrail ? f.vtrail : k == FxKind::Bolt || k == FxKind::Boulder ? 5 : 0;
-    const std::uint8_t flash = f.vflash ? f.vflash : k == FxKind::Burst || k == FxKind::Bolt ? 1 : 0;
-    auto [it, fresh] = fx_track_.try_emplace(f.id);
-    FxTrack& t = it->second;
-    // [U-639] a swing from the caster (line / cone): its flash, sparks and mark lie on its shape, not in a circle around the caster
-    const bool swing = from_caster(k, Geo(f.geo)) && f.length > 0;
-    if (swing) t.shape = s;
-    const float mx = swing ? float(f.x) + float(f.dx) / float(kOne) * float(f.length) * 0.55f : float(f.x);
-    const float my = swing ? float(f.y) + float(f.dy) / float(kOne) * float(f.length) * 0.55f : float(f.y);
-    const float mr = swing ? std::max(rad, float(f.length) * 0.4f) : rad;
-    if (fresh && flash) fx_marks_.push_back({float(f.x), float(f.y), rad * 0.8f, now_s, 0.25, col, true, t.shape});
-    if (fresh) particles_.burst(base_element(SubElement(f.sub)), SubElement(f.sub), mx, my, mr, c, 0.6f);  // [U-503]
-    if (fresh || std::hypot(float(f.x) - t.x, float(f.y) - t.y) > 6) {  // a new trail point every few units of travel
-        std::move_backward(t.hist.begin(), t.hist.end() - 1, t.hist.end());
-        t.hist[0] = {float(f.x), float(f.y)};
-        t.nh = std::uint8_t(std::min<int>(t.nh + 1, int(t.hist.size())));
-    }
-    t.x = mx, t.y = my, t.r = mr, t.col = col, t.flash = flash, t.mark_ms = f.vmark_ms, t.seen = now_s, t.sub = f.sub;
-    for (int i = 1; i < std::min<int>(t.nh, trail + 1); ++i) {  // the trail: shrinking, fading copies behind it
-        const float q = 1.f - float(i) / float(trail + 1);
-        ground_fill(r_, view_, t.hist[std::size_t(i)].first, t.hist[std::size_t(i)].second, rad * (0.4f + 0.5f * q), with_alpha(c, std::uint8_t(110 * q)), 14);
-    }
-    if (f.vglow)
-        for (int g = 1; g <= 3; ++g)
-            outline_shape(r_, view_, s, with_alpha(mixc(c, {255, 255, 255, 255}, 30), std::uint8_t(f.vglow / (g + 1))), 2.f + float(g * f.vglow) / 60.f);
-}
-
+// [U-639] a transformation's entrance: a ring as wide as its reach flashing out on the ground
 void GameView::draw_fx_marks(double now_s) {
     std::erase_if(fx_marks_, [&](const FxMark& m) { return now_s - m.t0 > m.dur; });
-    if (fx_marks_.size() > 400) fx_marks_.erase(fx_marks_.begin(), fx_marks_.end() - 400);
     for (const FxMark& m : fx_marks_) {
         const float q = float((now_s - m.t0) / m.dur);
         const Rgba c = hex(m.col);
-        if (m.shape.n > 0) {  // [U-639] the swing's own shape: a flash of it, or its picture / colour fading where it hit
-            if (m.flash) {
-                fill_shape(r_, view_, m.shape, with_alpha(mixc(c, {255, 255, 255, 255}, 35), std::uint8_t(110 * (1 - q))));
-                outline_shape(r_, view_, m.shape, with_alpha(mixc(c, {255, 255, 255, 255}, 45), std::uint8_t(230 * (1 - q))), 2.f);
-            } else if (m.pic) {
-                fill_shape_picture(r_, view_, m.shape, m.pic, m.dx, m.dy, m.pf, m.pn, {255, 255, 255, std::uint8_t(200 * (1 - q) * (1 - q))});
-            } else {
-                fill_shape(r_, view_, m.shape, with_alpha(mixc(c, {0, 0, 0, 255}, 55), std::uint8_t(120 * (1 - q))));
-            }
-            continue;
-        }
-        if (m.flash) {
-            ground_ring(r_, view_, m.x, m.y, m.r * (0.6f + 0.9f * q), with_alpha(mixc(c, {255, 255, 255, 255}, 45), std::uint8_t(230 * (1 - q))), 32);
-            ground_fill(r_, view_, m.x, m.y, m.r * (0.5f + 0.5f * q), with_alpha(c, std::uint8_t(90 * (1 - q))), 20);
-        } else {
-            ground_fill(r_, view_, m.x, m.y, m.r, with_alpha(mixc(c, {0, 0, 0, 255}, 55), std::uint8_t(120 * (1 - q))), 20);
-        }
+        ground_ring(r_, view_, m.x, m.y, m.r * (0.6f + 0.9f * q), with_alpha(mixc(c, {255, 255, 255, 255}, 45), std::uint8_t(230 * (1 - q))), 32);
+        ground_fill(r_, view_, m.x, m.y, m.r * (0.5f + 0.5f * q), with_alpha(c, std::uint8_t(90 * (1 - q))), 20);
     }
 }
 
@@ -1726,53 +1190,18 @@ void GameView::draw_tethers(NetClient& net, double /*now_s*/) {
     for (const net::NetTether& t : net.cur.tethers) {
         Rgba c = t.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255};
         const float q = t.total_ms > 0 ? std::clamp(float(t.left_ms) / float(t.total_ms), 0.f, 1.f) : 0.f;
-        if (t.radius == 0 && w3d_) continue;  // ([U-667] the 3D world: effects3d's chain)
-        if (t.radius == 0) {  // [U-524] a grapple: an arm of water, a line of ice, a cable
-            const SubElement gs = SubElement(t.sub);
-            c = gs == SubElement::Ice ? Rgba{190, 240, 255, 255} : gs == SubElement::Metal ? Rgba{180, 186, 200, 255} : hex(element_colour(base_element(gs)));
-            const float gx0 = view_.sx(float(t.sx)), gy0 = view_.sy_h(float(t.sy), 40), gx1 = view_.sx(float(t.dx)), gy1 = view_.sy_h(float(t.dy), 30);
-            for (int w = -2; w <= 2; ++w) line(r_, gx0 + float(w), gy0, gx1 + float(w), gy1, with_alpha(c, std::uint8_t(w == 0 ? 255 : 150)));
-            fill_circle(r_, gx1, gy1, 5 + view_.zoom * 3, c, 10);
-            continue;
-        }
+        if (t.radius == 0) continue;  // [U-524] a grapple ([U-667] its line: effects3d's chain)
         ground_ring(r_, view_, float(t.ax), float(t.ay), float(t.radius), with_alpha(c, 200), 64);
         ground_fill(r_, view_, float(t.ax), float(t.ay), float(t.radius) * (1 - q), with_alpha(c, 45), 48);  // fills up until it pulls
-        const float x0 = view_.sx(float(t.sx)), y0 = view_.sy_h(float(t.sy), 40), x1 = view_.sx(float(t.dx)), y1 = view_.sy_h(float(t.dy), 40);
-        for (int i = 0; i <= 10 && !w3d_; ++i) {  // chain links ([U-667] 3D: effects3d's chain)
-            const float u = float(i) / 10.f;
-            fill_circle(r_, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 2.5f + view_.zoom, with_alpha(mixc(c, {40, 40, 40, 255}, i % 2 ? 40 : 0), 230), 6);
-        }
-        const std::string s = std::format("{:.1f}", std::max(0, t.left_ms) / 1000.0);
-        outlined(r_, x1 - text_w(s) / 2, y1 - 30, s, c, 1);
+        const std::string s = std::format("{:.1f}", std::max(0, t.left_ms) / 1000.0);  // ([U-667] its links: effects3d's chain)
+        outlined(r_, view_.sx(float(t.dx)) - text_w(s) / 2, view_.sy(float(t.dy)) - 30, s, c, 1);
     }
 }
 
-// ---------------------------------------------------------------- the whole world
+// ---------------------------------------------------------------- [U-667] the ground layer: what lies on the ground (draw_world3d lays it on
+// the 3D ground: the classic view's own pixels, the turning cameras' from above around where they look)
 void GameView::draw_world(NetClient& net, double now_s) {
-    const Snapshot& cur = net.cur;
-    const float z = view_.zoom;
-    // map + fog: the visible world rectangle (from the 4 screen corners), clamped to the map
-    if (!w3d_) fill_rect(r_, 0, 0, view_.sw, view_.sh, {12, 30, 70, 255});  // ([U-667] the 3D world: its ground layer stays clear)
-    const float wx0 = std::clamp(std::min(view_.wx(0), view_.wx(view_.sw)), 0.f, float(kMapUnits));
-    const float wx1 = std::clamp(std::max(view_.wx(0), view_.wx(view_.sw)), 0.f, float(kMapUnits));
-    const float wy0 = std::clamp(std::min(view_.wy(0), view_.wy(view_.sh)), 0.f, float(kMapUnits));
-    const float wy1 = std::clamp(std::max(view_.wy(0), view_.wy(view_.sh)), 0.f, float(kMapUnits));
-    const SDL_FRect src{wx0 / kCellUnits, wy0 / kCellUnits, (wx1 - wx0) / kCellUnits, (wy1 - wy0) / kCellUnits};
-    const float dx0 = std::min(view_.sx(wx0), view_.sx(wx1)), dy0 = std::min(view_.sy(wy0), view_.sy(wy1));
-    const SDL_FRect d{dx0, dy0, std::abs(view_.sx(wx1) - view_.sx(wx0)), std::abs(view_.sy(wy1) - view_.sy(wy0))};
-    auto draw_layer = [&](SDL_Texture* t, float px_per_cell) {
-        if (src.w <= 0 || src.h <= 0) return;
-        if (!std::isfinite(d.x) || !std::isfinite(d.y) || !std::isfinite(d.w) || !std::isfinite(d.h)) return;  // [U-467]
-        const SDL_FRect s{src.x * px_per_cell, src.y * px_per_cell, src.w * px_per_cell, src.h * px_per_cell};
-        if (view_.flip) SDL_RenderTextureRotated(r_, t, &s, &d, 180.0, nullptr, SDL_FLIP_NONE);  // [U-174]
-        else SDL_RenderTexture(r_, t, &s, &d);
-    };
-    if (!w3d_) draw_layer(map_tex_, 1.f);  // ([U-667] the 3D world draws its own ground)
-    if (set_.fx_water && !ground_pass_ && post_.ready() && src.w > 0 && src.h > 0 && mask_tex_) {  // [U-502] animated water + lava
-        if (mask_dirty_) SDL_UpdateTexture(mask_tex_, nullptr, mask_px_.data(), kGridSize * 4), mask_dirty_ = false;
-        post_.draw_water(mask_tex_, src, d, view_.flip, float(std::fmod(now_s, 3'600.0)), float(kGridSize));
-    }
-    {  // [U-149][U-617] the shop range around my shop building (the building itself is drawn with the terrain rows)
+    {  // [U-149][U-617] the shop range around my shop building
         const auto [sx, sy] = shop_point(Team(net.my_team));
         ground_fill(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 28}, 96);
         ground_ring(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 170}, 96);
@@ -1784,11 +1213,10 @@ void GameView::draw_world(NetClient& net, double now_s) {
     for (const DrawUnit& du : draw_)  // enemy turret ranges, for my safety
         if (set_.dev_mode && du.u.alive && du.u.kind == std::uint8_t(UnitKind::Turret) && du.u.team != net.my_team)  // [U-576] developer view only
             ground_ring(r_, view_, du.x, du.y, 680 + 75, {255, 80, 60, 70}, 64);
-    terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
+    terrain_begin(net);  // [U-438][U-443] the damaged wall cells, the segments' cells (statics3d)
     if (dir_.clouds) draw_clouds(net);
-    draw_fx_marks(now_s);  // [U-459] scorch marks / impact rings of skills that ended
-    if (dir_.effects && !w3d_) draw_windups(net, now_s);  // [U-639] swings being cast: where they will land ([U-667] 3D: effects3d)
-    // skills [U-131]: fluid body + exact edge
+    draw_fx_marks(now_s);
+    // skills [U-131]: the effects themselves are 3D (effects3d)
     if (const char* show = SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)
         (void)show;
         static const SubElement kS[] = {SubElement::Water, SubElement::Ice, SubElement::Fire, SubElement::BlueFire, SubElement::Earth, SubElement::Air, SubElement::Lightning, SubElement::Lava};
@@ -1835,182 +1263,21 @@ void GameView::draw_world(NetClient& net, double now_s) {
             fx_draw_.push_back(o);
         }
     }
-    for (const auto& real : fx_draw_) {
-        if (!dir_.effects || w3d_) break;  // [U-549] ([U-667] the 3D world: effects3d)
-        const auto f = look_sized(real);
-        const Shape s = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
-        const SubElement sub = SubElement(f.sub);
-        Rgba col = hex(element_colour(base_element(sub)));
-        if (sub == SubElement::Lightning) col = hex(0xfff070);
-        if (sub == SubElement::Lava) col = hex(0xff4a10);
-        if (sub == SubElement::Ice) col = hex(0xb8f0ff);
-        if (sub == SubElement::Steam) col = hex(0xe0e8f0);
-        if (sub == SubElement::BlueFire) col = hex(0x40a0ff);
-        if (sub == SubElement::Metal) col = hex(0xb8c0c8);
-        if (f.combo == std::uint8_t(MixFx::Firestorm)) col = hex(kMixFx[std::size_t(MixFx::Firestorm)].colour);  // [U-640]
-        const FxKind k = FxKind(f.kind);
-        if (k == FxKind::Steam) continue;
-        if (k == FxKind::Dropped && !f.armed) continue;  // [U-614] still in the air: draw_skill_objects shows where and when it lands
-        if (k == FxKind::Barrier || k == FxKind::Orb) continue;  // [U-614] their own look (skill_objects.cpp)
-        const std::int8_t* corners_pts = nullptr;  // [U-510] Geo::Custom
-        int corners_n = 0;
-        if (Geo(f.geo) == Geo::Custom)
-            for (const net::NetFxPoly& fp : cur.fx_polys)
-                if (fp.id == f.id) corners_pts = fp.pts, corners_n = fp.n;
-        const HeatLevel* heat = heat_of(f.pad4);  // [U-523] the fire's temperature decides its colour
-        if (heat) col = hex(heat->colour);
-        else if (fire_family(sub) && sub != SubElement::Lightning && sub != SubElement::BlueFire) col = hex(kHeat[2].colour);  // the basic fire: orange 1000
-        if (sub == SubElement::BlueFire && !heat) heat = &kHeat[5];
-        else if (fire_family(sub) && sub != SubElement::Lightning && !heat) heat = &kHeat[2];
-        if (f.vcol) col = hex(f.vcol);  // [U-459] the skill's own colour
-        if (k == FxKind::Burst && !f.armed) {  // telegraph: exact edge only (+ where the sweet spot will be [U-461])
-            if (geo_is_poly(Geo(f.geo))) outline_poly(r_, view_, fx_poly(k, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Geo(f.geo), corners_pts, corners_n), with_alpha(col, 230), 2);  // [U-510]
-            else outline_shape(r_, view_, s, with_alpha(col, 230), 2);
-            if (f.spct > 0)
-                if (const Shape sw = sweet_shape(k, Geo(f.geo), SweetZone(f.szone), f.ssize, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, f.sfrom); !sw.empty())
-                    outline_shape(r_, view_, sw, {255, 120, 230, 220}, 1.5f);
-            continue;
-        }
-        const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
-        draw_fx_look(f, s, std::uint32_t(col.r) << 16 | std::uint32_t(col.g) << 8 | col.b, now_s);  // [U-459] glow / trail / sparks: under the body
-        if (f.vpad && k == FxKind::Field && !set_.dev_mode) draw_twist(f, now_s);  // [U-561]
-        if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lightning) {  // [U-562] lightning from the sky: drawn over the night (below)
-            if (!ground_pass_ && sky_bolts_.size() < 32) sky_bolts_.push_back(f);
-            continue;
-        }
-        SDL_Texture* pic = skill_picture(f);  // [U-510][U-639] the skill's own picture wins over every look
-        if (set_.fx_skills >= 4 && !set_.dev_mode && !pic && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && !(k == FxKind::Heal)) {  // [U-556] the Realistic look: its own drawing, the hitbox stays the game's
-            if (!ground_pass_) draw_real(from_hand(f, 40.f), col, now_s), fx_raise_ = 0;  // ([U-552] the turning camera draws them standing, later) [U-632] from the hand
-            if (f.spct > 0 && set_.show_hitboxes_real)
-                outline_shape(r_, view_, s, with_alpha(col, 60), 1.f);
-            continue;
-        }
-        // [U-510] the skill's own picture: always the size of the hitbox, looping, once over its life, or growing with it
-        // [U-639] … laid over the EXACT hitbox (the union of its circles), along its direction; a growing one grows from its start point
-        const bool pictured = pic != nullptr;
-        if (const SkillDef* pd = pictured ? fx_def(f) : nullptr) {
-            const SkillDef::Visual& pv = pd->vis;
-            const float life = float(f.life) / 255.f;
-            const int frame = pv.mode == 1 ? std::min(int(life * float(pv.frames)), pv.frames - 1) : int(now_s * double(pv.fps));
-            const float grow = pv.mode == 2 ? life : 1.f;
-            const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy)));
-            const float ddx = float(f.dx) / dl, ddy = float(f.dy) / dl;
-            if (geo_is_poly(Geo(f.geo))) {
-                const bool line_shape = from_caster(k, Geo(f.geo));
-                const float hf = (line_shape ? float(f.length) / 2 : float(f.radius)) * grow;
-                const float hs = (f.width > 0 ? float(f.width) / 2 : float(f.radius)) * grow;
-                const float off = line_shape ? float(f.length) / 2 : 0.f;
-                ground_picture(r_, view_, pic, float(f.x) + ddx * off, float(f.y) + ddy * off, ddx, ddy, hf, hs, frame, pv.frames);
-            } else {
-                Shape ps = s;
-                for (int ci = 0; grow < 1.f && ci < ps.n; ++ci) {
-                    Circle& c = ps.c[std::size_t(ci)];
-                    c.x = f.x + std::int32_t(float(c.x - f.x) * grow), c.y = f.y + std::int32_t(float(c.y - f.y) * grow), c.r = std::max(1, std::int32_t(float(c.r) * grow));
-                }
-                fill_shape_picture(r_, view_, ps, pic, ddx, ddy, frame, pv.frames);
-            }
-            if (auto tr = fx_track_.find(f.id); tr != fx_track_.end()) {  // its mark fades this picture out where it hit
-                tr->second.shape = s, tr->second.pic = pic, tr->second.dx = ddx, tr->second.dy = ddy;
-                tr->second.pf = std::uint8_t(std::clamp(frame % std::max<int>(1, pv.frames), 0, 255)), tr->second.pn = std::max<std::uint8_t>(1, pv.frames);
-            }
-        }
-        if (geo_is_poly(Geo(f.geo))) {  // [U-510] an exact polygon
-            const Poly pl = fx_poly(k, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Geo(f.geo), corners_pts, corners_n);
-            if (!pictured) fill_poly(r_, view_, pl, with_alpha(col, a));
-            outline_poly(r_, view_, pl, mixc(col, {255, 255, 255, 255}, 40), 1.5f);
-        } else {
-            if (!pictured) fill_shape(r_, view_, s, with_alpha(col, a));
-            outline_shape(r_, view_, s, mixc(col, {255, 255, 255, 255}, 40), 1.5f);
-        }
-        // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
-        if (set_.fx_skills >= 1 && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
-            const Rgba core = heat ? hex(heat->core) : mixc(col, {255, 255, 255, 255}, 45);
-            const float pulse = 0.5f + 0.5f * float(std::sin(now_s * 7.0 + double(f.seed % 100)));
-            Shape inner = s;
-            for (int ci = 0; ci < inner.n; ++ci) inner.c[std::size_t(ci)].r = std::max(1, inner.c[std::size_t(ci)].r * (55 + int(pulse * 8)) / 100);
-            if (!geo_is_poly(Geo(f.geo)) && Geo(f.geo) != Geo::Ring && Geo(f.geo) != Geo::Arc) fill_shape(r_, view_, inner, with_alpha(core, std::uint8_t(set_.fx_skills >= 3 ? a * 3 / 4 : a / 2)));
-            if (set_.fx_skills >= 2) soft_disc(r_, view_.sx(float(f.x)), view_.sy(float(f.y)), view_.rx(rad_for_core(f)), view_.ry(rad_for_core(f)), with_alpha(core, std::uint8_t(heat ? 110 : 60)), true);
-        }
-        if (f.inner > 0) ground_ring(r_, view_, float(f.x), float(f.y), float(f.inner), {0, 0, 0, 120}, 40);  // [U-462] the hole
-        if (f.spct > 0) {  // [U-461] the sweet spot of this skill, on its real hitbox
-            const Shape sw = sweet_shape(k, Geo(f.geo), SweetZone(f.szone), f.ssize, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, f.sfrom);
-            if (!sw.empty()) {
-                if (!pictured) fill_shape(r_, view_, sw, {255, 80, 220, 70});  // ([U-639] an own picture shows its sweet spot itself: only the edge)
-                outline_shape(r_, view_, sw, {255, 120, 230, 220}, 1.5f);
-            }
-        }
-        if (f.feeds) text(r_, view_.sx(float(f.x)) - 12, view_.sy(float(f.y)) - 4, std::format("x{}", f.feeds + 1), {255, 255, 255}, 2);
-        if (k == FxKind::Lantern) fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 140), 10 * z + 3, {255, 220, 120, 255});
-        if (view_.hz > 0 && !w3d_ && !pictured && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot || k == FxKind::Boulder)) {  // ([U-667] the 3D world: draw_flying)  // ([U-639] an own picture is the projectile itself)
-            float h = k == FxKind::TowerShot ? 240.f : 40.f;
-            if (k == FxKind::Boulder) {  // [U-399] the boulder is pulled out of the ground (0.4 s), with broken earth around
-                auto [it, fresh] = fx_born_.try_emplace(f.id, now_s);
-                const float up = std::min(1.f, float(now_s - it->second) / 0.4f);
-                h = -20.f + 60.f * up;
-                if (up < 1.f) ground_fill(r_, view_, float(f.x), float(f.y), float(f.radius) * (1.3f - 0.3f * up), {110, 90, 70, std::uint8_t(160 * (1 - up))}, 18);
-            }
-            if (k == FxKind::Boulder) {  // [U-406] a lifted stone: shadow on the ground, a lumpy rock above it
-                const float rr = std::max(4.f, float(f.radius) * z), bx = view_.sx(float(f.x)), by = view_.sy_h(float(f.y), h);
-                ground_fill(r_, view_, float(f.x), float(f.y), float(f.radius) * 0.9f, {0, 0, 0, 80}, 16);
-                const Rgba stone = f.sub == std::uint8_t(SubElement::Lava) ? Rgba{120, 60, 40, 255} : f.sub == std::uint8_t(SubElement::Metal) ? Rgba{150, 155, 165, 255}
-                                                                                                                                              : Rgba{118, 100, 82, 255};
-                fill_circle(r_, bx, by, rr, mixc(stone, {0, 0, 0, 255}, 25), 12);
-                fill_circle(r_, bx - rr * 0.35f, by - rr * 0.2f, rr * 0.7f, stone, 10);
-                fill_circle(r_, bx + rr * 0.3f, by - rr * 0.35f, rr * 0.5f, mixc(stone, {255, 255, 255, 255}, 18), 9);
-                fill_circle(r_, bx - rr * 0.45f, by - rr * 0.5f, rr * 0.22f, mixc(stone, {255, 255, 255, 255}, 40), 6);
-            } else {
-                const net::NetFx hf = from_hand(f, h);  // [U-632] leaves the hand
-                fill_circle(r_, view_.sx(float(hf.x)), view_.sy_h(float(hf.y), h + fx_raise_), std::max(3.f, float(f.radius) * z * 0.7f),
-                            with_alpha(mixc(col, {255, 255, 255, 255}, 25), 230), 14);
-                fx_raise_ = 0;
-            }
-        }
-    }
-    for (auto it = fx_track_.begin(); it != fx_track_.end();)  // [U-459] an effect that vanished: its impact flash + mark
-        if (it->second.seen < now_s - 0.001) {
-            const FxTrack& t = it->second;
-            if (t.flash) fx_marks_.push_back({t.x, t.y, t.r, now_s, 0.3, t.col, true, t.shape});
-            particles_.burst(base_element(SubElement(t.sub)), SubElement(t.sub), t.x, t.y, t.r, hex(t.col));  // [U-503] impact
-            if (t.mark_ms) fx_marks_.push_back({t.x, t.y, t.r, now_s, t.mark_ms / 1000.0, t.col, false, t.shape, t.pic, t.dx, t.dy, t.pf, t.pn});
-            it = fx_track_.erase(it);
-        } else {
-            ++it;
-        }
     draw_tethers(net, now_s);
     draw_skill_objects(net, now_s);  // [U-614]
     draw_ghosts(net);
-    draw_companions(now_s);  // [U-407] under the riders
-    draw_pickups(net, now_s);     // [U-657]
-    if (!ground_pass_) draw_units(net, now_s);  // [U-552] (the turning camera stands them up itself)
-    else if (w3d_) unit_ground3d(net);  // [U-667] the 3D world: the units' shadows and hitboxes lie on its ground layer
-    if (!ground_pass_) draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
-    draw_wall_damage(net);  // [U-288][U-341] falling pieces fly over everything
-    particles_.step(float(std::clamp(now_s - particles_t_, 0.0, 0.1)));  // [U-503]
-    particles_t_ = now_s;
-    if (dir_.particles && !ground_pass_) particles_.draw(r_, view_);
+    draw_companions(now_s);       // [U-407] their shadows
+    draw_pickups(net);            // [U-657] their glows and shadows
+    unit_ground3d(net);           // the units' shadows and hitboxes
     draw_paths(net);
     draw_pings(net);
     draw_waves(net, now_s);
-    if (dir_.effects && !ground_pass_) draw_hits(net, now_s);
-    // fog + night on top [U-75][U-108][U-115][U-117]
-    update_fog_fade(now_s);  // [U-290]
-    if (dir_.fog && !w3d_) draw_layer(fog_tex_, 1.f);  // ([U-667] the 3D world: the renderer's light map)
-    if (!w3d_) draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees) ([U-667] 3D: effects3d)
-    if (!cam3d_.on && !w3d_) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s), draw_comet_tint();  // [U-565][U-558]
-    for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
-    sky_bolts_.clear();
-    // [U-667] the 3D world's classic view draws these over its picture (draw_world3d); the turning cameras lay them here, as before
-    if (!w3d_ || cam3d_.on) draw_world_over(net, now_s);
-    if (!w3d_) draw_wheels();
+    update_fog_fade(now_s);  // [U-290] (the light map of the 3D world, the minimap's fog)
+    if (cam3d_.on) draw_world_over(net, now_s);  // (the classic view draws these over its picture: draw_world3d)
 }
 
 void GameView::draw_world_over(NetClient& net, double now_s) {
-    const Snapshot& cur = net.cur;
     draw_rewards(net, now_s);
-    if (!w3d_) draw_mix_labels(net, now_s);  // [U-640] ([U-667] 3D: effects3d's labels)
-    for (const auto& f : cur.falcons)  // my team's falcons [U-235] ([U-667] the 3D world: its model, statics3d)
-        if (!w3d_) fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 160), 6, {240, 230, 200, 255}, 8),
-            text(r_, view_.sx(float(f.x)) + 8, view_.sy_h(float(f.y), 160) - 4, tr("falcon"), {240, 230, 200});
     if (now_s - click_t_ < 0.5) {  // [U-582] the click on the spot: a ring closing in and four arrows pointing at it
         const float k = float(now_s - click_t_) * 2, rr = 18 * (1 - k) + 4;
         const Rgba cc{120, 255, 120, std::uint8_t(220 * (1 - k * 0.6f))};

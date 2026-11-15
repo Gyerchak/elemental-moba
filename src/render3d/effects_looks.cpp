@@ -10,7 +10,7 @@
 #include <cmath>
 #include <format>
 
-#include "client/fx_noise.hpp"
+#include "render3d/fx_noise.hpp"
 #include "core/combos.hpp"
 #include "core/sky_effects.hpp"
 #include "game/match/layout.hpp"

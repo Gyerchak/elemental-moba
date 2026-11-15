@@ -1,5 +1,5 @@
 #pragma once
-// [U-665] The random numbers the skill looks are drawn with (client/drawn_fx.cpp, client/realistic_fx.cpp): the same every frame for the
+// [U-665] The random numbers the skill looks are drawn with (render3d/effects_looks.cpp): the same every frame for the
 // same keys, and wig, a random value that moves with the real time.
 #include <algorithm>
 #include <cmath>

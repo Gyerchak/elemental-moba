@@ -354,7 +354,7 @@ int App::run() {
         const auto w0 = clock::now();
         if (!sim_frames) net_.poll(now_s_);
         const auto w1 = clock::now();
-        if (!anim_strip()) frame(now_s_);
+        frame(now_s_);
         const auto w2 = clock::now();
         // [U-626] (a test: EM_POSTGAME=<page 0..2> with --autotest --shot: made-up final statistics, then the picture of the post-game screen)
         const char* post_test = SDL_getenv("EM_POSTGAME");
@@ -467,40 +467,6 @@ int App::run() {
         }
     }
     return 0;
-}
-
-// [U-665] (a test without a match: EM_ANIM_STRIP=<model id>:<anim>:<dir>[:ref] with --shots N --shot f.bmp and EM_FRAME_DT=<s>: N
-// frames of one animation drawn by Sprites::draw as the game draws it, one sheet pixel = one screen pixel, at the simulated frame
-// times; `ref` = each frame of the sheet once, alone: the pictures every frame of the strip must equal one of)
-bool App::anim_strip() {
-    static const char* spec = SDL_getenv("EM_ANIM_STRIP");
-    if (!spec || !ren_) return false;
-    static Sprites sprites;
-    static const SpriteSheet* sheet = nullptr;
-    static char id[64] = {}, anim[32] = {}, mode[8] = {};
-    static int dir = 2;
-    static double t0 = -1;
-    if (t0 < 0) {
-        std::sscanf(spec, "%63[^:]:%31[^:]:%d:%7s", id, anim, &dir, mode);
-        sprites.init(&res_);
-        sheet = sprites.get(id);
-        t0 = now_s_;
-    }
-    int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
-    SDL_SetRenderDrawColor(ren_, 40, 44, 52, 255);
-    SDL_RenderClear(ren_);
-    if (const SpriteSheet::Anim* a = sheet ? sheet->find(anim) : nullptr) {
-        const double t = std::string_view(mode) == "ref" ? (shots_taken_ + 0.01) / std::max(1, a->fps) : now_s_ - t0;
-        Sprites::draw(ren_, *sheet, anim, t, dir, float(w / 2), float(h * 3 / 4), float(sheet->px) / (sheet->ortho_of(*a) * kUnitsPerMetre));
-    }
-    if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
-        const std::string f = opt_.shot.empty() ? std::string("strip.bmp") : opt_.shot;
-        SDL_SaveBMP(s, std::format("{}_{:03}.bmp", f.substr(0, f.rfind('.')), shots_taken_).c_str());
-        SDL_DestroySurface(s);
-    }
-    if (++shots_taken_ >= std::max(1, opt_.shots)) quit_ = true;
-    return true;
 }
 
 // [U-529] a maker inside this window; when it is left, what it saved counts at once

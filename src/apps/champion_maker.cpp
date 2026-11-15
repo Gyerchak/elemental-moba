@@ -25,12 +25,12 @@
 #include "client/locale.hpp"
 #include "client/resources.hpp"
 #include "client/skill_text.hpp"
-#include "client/sprites.hpp"
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
 #include "game/champions/custom.hpp"
 #include "game/content.hpp"
 #include "game/world.hpp"
+#include "render3d/renderer.hpp"
 
 using namespace em;
 using namespace em::gfx;
@@ -602,10 +602,10 @@ const std::vector<ChampField>& champ_fields() {
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }
 
-// ================================================================ an imported model sheet (kept in memory until Save)
+// ================================================================ [U-667] the champion's 3D model (a .glb; copied into the pack on Save)
 struct ModelEdit {
-    std::string png;      // the picked file
-    SpriteSheet view;     // what the preview draws (its numbers can be changed without loading again)
+    std::string glb;      // the picked (or built) file
+    int model = -1;       // the preview renderer's model
     bool loaded = false;
     bool from_pack = false;
 };
@@ -640,7 +640,7 @@ public:
         for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".wav") got_file("sound_" + std::string(1, slot_), path);
         else if ((tab_ == 1 || tab_ == 3) && (ext == ".png" || ext == ".bmp")) got_file("picture_" + std::string(1, slot_), path);
-        else got_file("model", path);
+        else got_file(ext == ".glb" ? "model" : "build", path);  // [U-667] a .glb is the model; a picture or another 3D file: Blender makes one
     }
 
 private:
@@ -667,7 +667,7 @@ private:
     int tilt_ = 72;                 // [U-531] how the camera looks at it: 100 = from above
     int turn_from_ = 0;             // [U-531] dragging on the preview turns the model
     float turn_mx_ = -1;
-    bool model_special_ = false, sheet_special_ = false;  // [U-536] changing the model's size or how its sheet is read: only when asked for
+    bool model_special_ = false;  // [U-536] changing the model's size: only when asked for
     int draw_mode_ = 0;             // [U-536] 1: draw the body's hitbox with the mouse, 2: draw the skill's shape
     std::vector<std::pair<float, float>> stroke_;
     bool stroking_ = false;
@@ -679,7 +679,7 @@ private:
     std::string anim_key_ = "idle";
     // resources
     std::unique_ptr<Resources> res_;
-    std::unique_ptr<Sprites> sprites_;
+    std::unique_ptr<r3d::Renderer> r3d_;  // [U-667] the preview's 3D renderer (a stage: the model alone over the preview)
     Audio audio_;
     ModelEdit model_;
     std::map<std::string, std::string> picked_;  // what → file: "sound_w", "picture_w", "icon", "splash"
@@ -718,9 +718,8 @@ private:
     std::string build_dir_;
     void start_model_build(const std::string& file);
     void poll_model_build();
-    void load_model(const std::string& png);
+    void load_model(const std::string& glb);
     void load_pack_model();
-    void write_sheet(const fs::path& dir) const;
     // ---- drawing
     void toolbar();
     void tab_champion(float x, float& y, float w);
@@ -851,8 +850,7 @@ bool Maker::init(const std::string& open) {
     fs::create_directories("resourcepacks/_maker", ec);
     res_ = std::make_unique<Resources>();
     res_->init(win.ren(), "_maker");
-    sprites_ = std::make_unique<Sprites>();
-    sprites_->init(res_.get());
+    if (auto r = std::make_unique<r3d::Renderer>(); r->init(win.ren(), true)) r->set_quality(3), r3d_ = std::move(r);  // [U-667] (none: no model shown)
     audio_.init();
     if (!open.empty()) open_file(open);
     else new_champion();
@@ -875,7 +873,8 @@ void Maker::ask_file(const std::string& what, bool picture) {
     static const SDL_DialogFileFilter kPic[] = {{"PNG / BMP", "png;bmp"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
     static const SDL_DialogFileFilter kModel[] = {{"Picture / 3D", "png;jpg;jpeg;webp;glb;gltf;fbx;obj"}};
-    SDL_ShowOpenFileDialog(on_files, this, win.win(), what == "build" ? kModel : picture ? kPic : kWav, 1, nullptr, false);
+    static const SDL_DialogFileFilter kGlb[] = {{"3D model (glTF binary)", "glb"}};
+    SDL_ShowOpenFileDialog(on_files, this, win.win(), what == "build" ? kModel : what == "model" ? kGlb : picture ? kPic : kWav, 1, nullptr, false);
 }
 
 void Maker::got_file(const std::string& what, const std::string& path) {
@@ -904,13 +903,13 @@ void Maker::got_file(const std::string& what, const std::string& path) {
     status_ = trf("picked {}", fs::path(path).filename().string());
 }
 
-// [U-510] Blender makes the sheet in the background; the tool stays usable
+// [U-510][U-667] Blender makes the 3D model (.glb) in the background; the tool stays usable
 void Maker::start_model_build(const std::string& file) {
     if (build_proc_) {
         status_ = tr("a model is being built already");
         return;
     }
-    build_dir_ = std::format("resourcepacks/_maker/models/m{}_built", ++import_n_);
+    build_dir_ = std::format("resourcepacks/_maker/models3d/m{}_built.glb", ++import_n_);
     const char* args[] = {"python3", "tools/art/model_from_file.py", file.c_str(), build_dir_.c_str(), nullptr};
     build_proc_ = SDL_CreateProcess(args, false);
     status_ = build_proc_ ? tr("Blender is building the model: this takes some minutes, you can keep working") : std::string(SDL_GetError());
@@ -923,69 +922,35 @@ void Maker::poll_model_build() {
     SDL_DestroyProcess(build_proc_);
     build_proc_ = nullptr;
     std::error_code ec;
-    const fs::path png = fs::path(build_dir_) / "sheet.png";
-    if (code != 0 || !fs::exists(png, ec)) {
+    if (code != 0 || !fs::exists(build_dir_, ec)) {
         status_ = tr("the model could not be built from this file");
         return;
     }
-    load_model(png.string());
+    load_model(build_dir_);
 }
 
-// Reads sheet.txt next to the picture when there is one; a lone picture becomes a simple sheet (the numbers can be set).
-void Maker::load_model(const std::string& png) {
-    std::error_code ec;
-    const std::string dir = std::format("m{}_model", ++import_n_);
-    const fs::path to = fs::path("resourcepacks/_maker/models") / dir;
-    fs::create_directories(to, ec);
-    fs::copy_file(png, to / "sheet.png", fs::copy_options::overwrite_existing, ec);
-    const fs::path txt = fs::path(png).parent_path() / "sheet.txt";
-    bool had_txt = fs::exists(txt, ec);
-    if (had_txt) {
-        fs::copy_file(txt, to / "sheet.txt", fs::copy_options::overwrite_existing, ec);
-    } else {
-        int pw = 0, ph = 0;
-        if (SDL_Texture* t = res_->texture("models/" + dir + "/sheet.png")) {
-            float fw = 0, fh = 0;
-            SDL_GetTextureSize(t, &fw, &fh);
-            pw = int(fw), ph = int(fh);
-        }
-        const int dirs = ph > 0 && pw > ph && ph % 8 == 0 ? 8 : 1;
-        const int px = std::max(1, ph / dirs), cols = std::max(1, pw / px);
-        std::ofstream out(to / "sheet.txt");
-        out << std::format("frame_px {}\ndirs {}\northo_m 2.6\nanchor 0.5 0.85\nanim idle 0 {} 8\n", px, dirs, cols);
-    }
-    sprites_ = std::make_unique<Sprites>();
-    sprites_->init(res_.get());
-    const SpriteSheet* s = sprites_->get_dir("models/" + dir);
-    if (!s) {
-        status_ = tr("this picture could not be read as a model");
+// [U-667] a .glb file as the champion's model (the preview reads it now; Save copies it into the pack)
+void Maker::load_model(const std::string& glb) {
+    const int m = r3d_ ? r3d_->load_model(glb) : -1;
+    if (m < 0) {
+        status_ = trf("this file could not be read as a 3D model: {}", r3d_ ? std::string(SDL_GetError()) : std::string("no 3D"));
         return;
     }
-    model_.png = png, model_.view = *s, model_.loaded = true, model_.from_pack = false;
+    model_ = {glb, m, true, false};
     dirty_ = true;
     anim_key_ = "idle";
-    status_ = had_txt ? tr("model loaded with its sheet.txt") : tr("picture loaded: set its frames below");
+    status_ = tr("model loaded with its animations");
 }
 
 // What the champion has already: its own model, else its base's (only a preview: the game draws its own model only)
 void Maker::load_pack_model() {
     model_ = {};
-    sprites_ = std::make_unique<Sprites>();
-    sprites_->init(res_.get());
-    const SpriteSheet* s = sprites_->get(id_of(d_.name));
-    if (!s) s = sprites_->get(id_of(d_.base));
-    if (s) model_.view = *s, model_.loaded = true, model_.from_pack = true;
-}
-
-void Maker::write_sheet(const fs::path& dir) const {
-    const SpriteSheet& s = model_.view;
-    std::ofstream out(dir / "sheet.txt");
-    out << "# made with the champion maker\n" << std::format("frame_px {}\ndirs {}\northo_m {:.3f}\nanchor {:.3f} {:.3f}\n", s.px, s.dirs, s.ortho_m, s.ax, s.ay);
-    if (s.wrap > 0) out << std::format("wrap {}\n", s.wrap);
-    if (s.hand_fwd >= 0 && s.hand_up >= 0) out << std::format("hand {:.3f} {:.3f}\n", s.hand_fwd, s.hand_up);  // [U-632] (was lost on saving)
-    for (const auto& [k, a] : s.anims)
-        out << std::format("anim {} {} {} {}", k, a.col, a.n, a.fps) << (a.ortho > 0 ? std::format(" {:.3f} {:.4f}", a.ortho, s.ay_of(a)) : "") << '\n';  // [U-630]
-    for (const auto& [k, a] : s.use) out << std::format("use {} {}\n", k, a);
+    for (const std::string& id : {id_of(d_.name), id_of(d_.base)})
+        if (const std::string f = res_->file("models3d/" + id + ".glb"); !f.empty() && r3d_)
+            if (const int m = r3d_->load_model(f); m >= 0) {
+                model_ = {f, m, true, true};
+                return;
+            }
 }
 
 void Maker::save() {
@@ -998,12 +963,9 @@ void Maker::save() {
     const Draft before = d_;
     // ---- what was picked goes to its final place
     const fs::path pack = "resourcepacks/default";
-    if (model_.loaded && !model_.from_pack) {
-        fs::create_directories(pack / "models" / id, ec);
-        fs::copy_file(model_.png, pack / "models" / id / "sheet.png", fs::copy_options::overwrite_existing, ec);
-        write_sheet(pack / "models" / id);
-    } else if (model_.loaded && model_.from_pack && fs::exists(pack / "models" / id / "sheet.txt", ec)) {
-        write_sheet(pack / "models" / id);
+    if (model_.loaded && !model_.from_pack) {  // [U-667] its 3D model
+        fs::create_directories(pack / "models3d", ec);
+        fs::copy_file(model_.glb, pack / "models3d" / (id + ".glb"), fs::copy_options::overwrite_existing, ec);
     }
     for (const auto& [what, path] : picked_) {
         if (what.starts_with("play_") || what.starts_with("show_")) continue;
@@ -2051,31 +2013,21 @@ void Maker::tab_model(float x, float& y, float w) {
         }
     }
     py += 8;
-    text(r, x, py, fit_text(tr("Model: a sprite sheet (PNG). With a sheet.txt beside it, its animations come along."), w), {255, 220, 150});
+    text(r, x, py, fit_text(tr("Model: a 3D model (.glb) with its skeleton and animations."), w), {255, 220, 150});
     py += 20;
     if (button(r, ui, x, py, 240, 28, tr("Load a model file"))) ask_file("model", true);
     if (button(r, ui, x + 250, py, 200, 28, tr("Use what it has already"))) load_pack_model();
     py += 32;
-    if (hover(ui, x, py, w, 28)) tip_ = tr("A full-body picture or a 3D file (.glb .gltf .fbx .obj): Blender renders all 8 directions and the animations");
+    if (hover(ui, x, py, w, 28)) tip_ = tr("A full-body picture or a 3D file (.gltf .fbx .obj): Blender makes a 3D model (.glb) of it");
     if (button(r, ui, x, py, 450, 28, build_proc_ ? tr("Blender is building the model...") : tr("Build a model from a picture or a 3D file"), build_proc_ != nullptr)) ask_file("build", true);
     py += 44;
     text_field(r, ui, 11, x, py, w - 90, path_text_, tr("or paste a file path (or drop a file on this window)"));
-    if (button(r, ui, x + w - 80, py, 80, 28, tr("Load"))) got_file("model", path_text_);
+    if (button(r, ui, x + w - 80, py, 80, 28, tr("Load"))) got_file(path_text_.ends_with(".glb") ? "model" : "build", path_text_);
     py += 38;
-    if (model_.loaded) {
-        SpriteSheet& s = model_.view;
-        text(r, x, py, model_.from_pack ? tr("Showing the model it already has (or its base's)") : trf("Loaded: {}", fs::path(model_.png).filename().string()), {170, 240, 180});
+    if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr) {
+        text(r, x, py, model_.from_pack ? tr("Showing the model it already has (or its base's)") : trf("Loaded: {}", fs::path(model_.glb).filename().string()), {170, 240, 180});
         py += 18;
-        auto ival = [&](const char* id, const char* label, int& v, int lo, int hi) {
-            if (slider(r, ui, id_for(std::string("m") + id), x, py, w, v, lo, hi, tr(label))) dirty_ = true;
-            py += 24;
-        };
-        auto fval = [&](const char* id, const char* label, float& v, float scale, int lo, int hi) {
-            int iv = int(std::lround(v * scale));
-            if (slider(r, ui, id_for(std::string("m") + id), x, py, w, iv, lo, hi, tr(label))) v = float(iv) / scale, dirty_ = true;
-            py += 24;
-        };
-        // [U-536] special settings: they can put a model out of step with its hitbox or break its animations, so they are closed at first
+        // [U-536] a special setting: it can put the model out of step with its hitbox, so it is closed at first
         if (hover(ui, x, py, w, 26)) tip_ = tr("Only if the model should look bigger or smaller than its hitbox");
         if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Special: change the size of the model"), model_special_ ? tr("ON") : tr("OFF")), model_special_)) model_special_ = !model_special_;
         py += 28;
@@ -2083,79 +2035,15 @@ void Maker::tab_model(float x, float& y, float w) {
             int ms = cur_.model_scale;
             if (slider(r, ui, id_for("model_scale"), x, py, w, ms, 20, 300, tr("Size of the model %"))) set_champ("model_scale", std::to_string(ms));
             py += 26;
-            fval("ax", "Feet: left - right %", s.ax, 100.f, 0, 100);
-            fval("ay", "Feet: top - bottom %", s.ay, 100.f, 0, 100);
-            text(r, x, py, fit_text(tr("Line the feet up with the hitbox in the preview: they belong together."), w), {150, 150, 170});
-            py += 22;
         }
-        if (hover(ui, x, py, w, 26)) tip_ = tr("Only for a sheet you made yourself: wrong numbers here break the animations");
-        if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Special: how the picture file is read"), sheet_special_ ? tr("ON") : tr("OFF")), sheet_special_)) sheet_special_ = !sheet_special_;
-        py += 28;
-        if (sheet_special_) {
-            ival("px", "Frame size (pixels)", s.px, 16, 1024);
-            ival("dirs", "Rows (directions)", s.dirs, 1, 8);
-            ival("wrap", "Frames per row (0 = one long row)", s.wrap, 0, 64);
-            fval("or", "Model size in the world", s.ortho_m, 100.f, 20, 1200);
-        }
-        text(r, x, py, fit_text(tr("Animations in the file"), w, 2), {255, 220, 150}, 2);
+        text(r, x, py, fit_text(tr("Animations in the file (click: play it)"), w, 2), {255, 220, 150}, 2);
         py += 26;
-        std::string remove;
-        for (auto& [k, a] : s.anims) {
-            if (in_view(py)) {
-                if (button(r, ui, x, py, 130, 22, k, anim_key_ == k)) anim_key_ = k;
-                int col = a.col, n = a.n, fps = a.fps;
-                const std::string b = "an" + k;
-                const float third = (w - 170) / 3;
-                auto small = [&](const char* id, float sx, int& v, int lo, int hi, const char* lab) {
-                    text(r, sx, py + 6, tr(lab), {200, 200, 210});
-                    const float bar = sx + 46, bl = third - 90;  // label, bar, typed number: each has its own place [U-577]
-                    if (slider_bar(r, ui, id_for(b + id), bar, py, bl, 34, v, lo, hi)) dirty_ = true;
-                };
-                small("c", x + 136, col, 0, 256, "start");
-                small("n", x + 136 + third, n, 1, 128, "count");
-                small("f", x + 136 + 2 * third, fps, 1, 60, "fps");
-                a.col = col, a.n = n, a.fps = fps;
-                if (button(r, ui, x + w - 24, py, 22, 22, "x")) remove = k;
-            }
-            py += 26;
-        }
-        if (!remove.empty()) s.anims.erase(remove), dirty_ = true;
-        if (button(r, ui, x, py, 200, 24, tr("Add an animation"))) {
-            std::vector<Pick> items;
-            for (std::string_view k : kAnimKeys) items.push_back({std::string(k), std::string(k), ""});
-            for (char sl : std::string_view("qwerty")) items.push_back({std::format("cast_{}", sl), std::format("cast_{}", sl), ""});
-            for (std::string_view k : kEmoteNames) items.push_back({std::format("emote_{}", k), std::format("emote_{}", k), ""});
-            open_picker(tr("Which animation"), std::move(items), [this](const std::string& v) {
-                model_.view.anims[v] = {0, 1, 8};
-                anim_key_ = v;
-                dirty_ = true;
-            });
-        }
-        py += 34;
-        text(r, x, py, fit_text(tr("What each action plays (empty = the usual fallback)"), w, 2), {255, 220, 150}, 2);
-        py += 26;
-        std::vector<std::string> actions(std::begin(kAnimKeys), std::end(kAnimKeys));
-        for (char sl : std::string_view("qwerty")) actions.push_back(std::format("cast_{}", sl));
-        const float cw = (w - 4) / 2;
+        const float cw = (w - 4) / 3;
         int col = 0;
-        for (const std::string& act : actions) {
-            if (in_view(py)) {
-                const auto u = s.use.find(act);
-                const SpriteSheet::Anim* a = s.find(act);
-                std::string plays = u != s.use.end() ? u->second : s.anims.contains(act) ? act : tr("fallback");
-                if (button(r, ui, x + cw * float(col), py, cw - 4, 22, fit_text(std::format("{} > {}", act, plays), cw - 12), anim_key_ == act)) {
-                    anim_key_ = act;
-                    std::vector<Pick> items{{tr("(usual fallback)"), "", ""}};
-                    for (const auto& [k, an] : s.anims) items.push_back({k, k, std::format("{} {}", an.n, tr("frames"))});
-                    open_picker(trf("{} plays", act), std::move(items), [this, act](const std::string& v) {
-                        if (v.empty()) model_.view.use.erase(act);
-                        else model_.view.use[act] = v;
-                        dirty_ = true;
-                    });
-                }
-                (void)a;
-            }
-            if (++col == 2) col = 0, py += 26;
+        for (const r3d::Clip& c : md->clips) {
+            if (in_view(py) && button(r, ui, x + cw * float(col), py, cw - 4, 22, fit_text(std::format("{} ({:.1f} s)", c.name, c.duration), cw - 12), anim_key_ == c.name))
+                anim_key_ = c.name;
+            if (++col == 3) col = 0, py += 26;
         }
         if (col) py += 26;
         py += 8;
@@ -2333,9 +2221,32 @@ void Maker::preview(float x, float y, float w, float h) {
         const Shape b = mover ? place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, hit_pct) : body;
         fill_shape(r, v, b, {255, 255, 255, 40});  // [U-522] one clean shape
         outline_shape(r, v, b, {255, 230, 80, 255}, 1.5f);
-        if (model_.loaded) {
-            const int dir = tab_ == 2 ? dir_ : sprite_dir(float(aim.x), float(aim.y), false);
-            Sprites::draw(r, model_.view, key, win.now_s, dir, v.sx(bx), v.sy(by), v.zoom * float(both_pct * cur_.model_scale / 100) / 100.f);
+        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr) {  // [U-667] its 3D model, seen as the preview's camera sees the ground
+            const float yaw = tab_ == 2 ? r3d::yaw_to(float(std::cos(dir_a)), float(std::sin(dir_a))) : r3d::yaw_to(float(aim.x), float(aim.y));
+            r3d::CamInput ci;
+            ci.focus = {cwx, 0, v.wy(y + h / 2)}, ci.zoom = v.zoom, ci.tilt = std::asin(std::clamp(v.gy, 0.05f, 1.f));
+            const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::round(w), std::round(h));
+            r3d::Instance in;
+            in.world = r3d::place({bx, 0, by}, yaw, kUnitsPerMetre * float(both_pct * cur_.model_scale / 100) / 100.f);
+            int clip = md->clip(key);
+            if (clip < 0) clip = md->clip("idle");
+            r3d::AnimState st;
+            st.play(std::max(clip, 0), 0.0);
+            SkyState noon{};
+            noon.second_of_day = 12 * 3600, noon.moon_light_pct = 50;
+            r3d_->begin(cam, r3d::sky_light(noon), win.now_s);
+            if (md->skinned()) {
+                std::vector<r3d::JointRows> rows(md->joints.size());
+                r3d::evaluate(*md, st, win.now_s, rows);
+                r3d_->draw_skinned(model_.model, in, rows);
+            } else {
+                r3d_->draw(model_.model, in);
+            }
+            if (SDL_Texture* pic = r3d_->end()) {
+                SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+                const SDL_FRect dst{x, y, cam.w, cam.h};
+                SDL_RenderTexture(r, pic, nullptr, &dst);
+            }
         }
     };
     if (!mover) draw_champion(cwx, cwy, anim_key_);

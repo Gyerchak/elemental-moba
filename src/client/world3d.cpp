@@ -11,14 +11,17 @@
 #include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <span>
 
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
+#include "core/sky_effects.hpp"
 #include "core/world_clock.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "render3d/fx_noise.hpp"
 
 namespace em {
 
@@ -115,12 +118,12 @@ constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (too
 // out over the last fifth (kFadeOut) by the see-through pattern of a unit in a bush, so nothing pops in or out
 constexpr float kTreesFade = 2600, kSmallFade = 1500, kFadeOut = 1.25f;
 
-}  // namespace
+// [U-638] the volcano model's outline (radius, height) as parts of the foot radius / the height: tools/art/world_models.py VOLCANO_PROFILE
+constexpr std::array<std::array<float, 2>, 9> kVolcanoProfile{{{1.f, 0.f}, {0.93f, 0.06f}, {0.84f, 0.15f}, {0.74f, 0.28f}, {0.62f, 0.46f}, {0.53f, 0.62f},
+                                                               {0.489f, 0.86f}, {0.442f, 0.97f}, {0.4252f, 1.f}}};
+constexpr float kVolcanoModelR = 24.f;  // (the map size it was made for: the default volcano_size)
 
-bool GameView::want3d() const {
-    static const char* force = SDL_getenv("EM_WORLD3D");
-    return force ? std::atoi(force) != 0 : set_.world_3d;
-}
+}  // namespace
 
 bool GameView::world3d_ready() {
     const double now = double(SDL_GetTicks()) / 1000.0;
@@ -295,6 +298,122 @@ int GameView::placeholder3d(Ph p) {
     return id;
 }
 
+// [U-556][U-667] a place in the world on the screen, `h` units over the flat ground: the ground layer's own view, the turning cameras' (the
+// cues over the units, a pickup's icon), else the classic view's
+GameView::WorldPt GameView::world_pt(float x, float y, float h) const {
+    if (cam3d_.on && !ground_pass_) return cam3d_.project(x, y, h);
+    return {view_.sx(x), view_.sy_h(y, h), view_.zoom, view_.gy, true};
+}
+
+// [U-503][U-667] bending particles of the game itself (dust when a unit is thrown up and lands, ice under a surfer, a death, a
+// transformation): the 3D effects' particles, only with the Options' particles on
+void GameView::burst3d(Element el, SubElement sub, float x, float y, float r, Rgba c, float power) {
+    if (r3d_ && dir_.particles && set_.fx_particles > 0) r3d_->effects().burst(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, power);
+}
+void GameView::trail3d(Element el, SubElement sub, float x, float y, float r, Rgba c, float boost) {
+    if (r3d_ && dir_.particles && set_.fx_particles > 0) r3d_->effects().trail(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, boost);
+}
+
+// [U-558] the top level of "Look of skills": Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"),
+// drawn without one
+bool GameView::drawn_fx() {
+    if (set_.fx_style == 1) return true;
+    if (set_.fx_style == 2) return false;
+    const std::string key = res_.pack();
+    if (key != fx_style_pack_) {
+        fx_style_pack_ = key;
+        fx_style_drawn_ = true;
+        if (const std::string path = res_.file("fx/style.txt"); !path.empty()) {
+            std::ifstream in(path);
+            std::string w;
+            while (in >> w) {
+                if (w.starts_with('#')) {
+                    std::getline(in, w);
+                    continue;
+                }
+                fx_style_drawn_ = w != "soft";
+                break;
+            }
+        }
+    }
+    return fx_style_drawn_;
+}
+
+// [U-565] the comet: it comes for three minutes before it lands (29:00), burns over the world while its power lasts, then fades
+// (comet_q_: 0 none … 1 its power is on; the sky of the turning cameras and effects3d draw it); returns how strongly it shows
+float GameView::comet_update(std::int64_t real_ms) {
+    constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
+    comet_q_ = 0;
+    if (!(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
+    const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
+    if (real_ms < land - kApproach || real_ms > gone + kFade) return 0;
+    const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
+                                   : real_ms < gone ? 1.f : 1.f - float(real_ms - gone) / float(kFade);
+    comet_q_ = real_ms < land ? std::min(q, 0.99f) : q;  // [U-558] 1 = its power is on (the flames burn bigger), < 1 = only the red wash
+    return q;
+}
+
+// [U-558] while the comet is near, everything is washed red: one rect over the screen after the world, before the panels
+void GameView::draw_comet_tint() {
+    if (comet_q_ > 0) fill_rect(r_, 0, 0, float(view_.sw), float(view_.sh), hex(0x6C1901, std::uint8_t(25.5f * comet_q_)));
+}
+
+// [U-638][U-663][U-667] a volcano: its mountain is a model (tools/art/world_models.py volcano: the basalt cone with its furrows, the jagged
+// rim, the crater's lava lake), sized by the map's volcano size and turned along its first stream; over it, as the 3D effects, what is
+// light and not a body: the lava streams glowing down it where the map's streams run (crust, lava, the hot middle, flickering), their
+// warm light, the crater's glow, the smoke rising and drifting with the wind, lit orange from below
+void GameView::draw_volcano(const MapPlace& p, Rgba light) {
+    const float now = float(SDL_GetTicks() % 3'600'000) / 1000.f;
+    const CellPt c = p.mirror ? mirror(p.at) : p.at;
+    const float cx = float(c.first * kCellUnits + kCellUnits / 2), cy = float(c.second * kCellUnits + kCellUnits / 2);
+    const float R = float(p.radius * kCellUnits), rb = float(kMountainDepth) * R * 1.05f, rc = rb * kVolcanoProfile.back()[0], H = rb * 1.15f;
+    const float turn = float(lava_stream_angle(p, 0));
+    stand3d(model3d("volcano"), Ph::Lump, {18, 10, 18}, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
+    const auto surface_h = [&](float r) {  // the model's height at a distance from the middle
+        const float q = r / rb;
+        for (std::size_t i = 1; i < kVolcanoProfile.size(); ++i)
+            if (q >= kVolcanoProfile[i][0]) {
+                const auto &a = kVolcanoProfile[i - 1], &b = kVolcanoProfile[i];
+                return H * (b[1] + (a[1] - b[1]) * (q - b[0]) / std::max(1e-3f, a[0] - b[0]));
+            }
+        return H;
+    };
+    r3d::Effects& fx = r3d_->effects();
+    const float base = r3d_->terrain().height(cx, cy);
+    const std::uint32_t seed = std::uint32_t(c.first * 977 + c.second);
+    for (int k = 0; k < kLavaStreams; ++k) {
+        constexpr int kSeg = 14;
+        const float th0 = float(lava_stream_angle(p, k));
+        std::array<r3d::FxPoint, kSeg + 1> crust{}, lava{}, hot{};
+        for (int s = 0; s <= kSeg; ++s) {  // from just under the rim down to the foot, meandering like the map's stream
+            const float r = rc * 1.03f + (rb * 0.99f - rc * 1.03f) * float(s) / kSeg, th = th0 + std::sin(r / kCellUnits * 0.35f + float(k)) * 0.12f;
+            const r3d::Vec3 at{cx + std::cos(th) * r, base + surface_h(r) + 6, cy + std::sin(th) * r};
+            const float w = 7.f + 11.f * float(s) / kSeg, g = 0.75f + 0.25f * std::sin(now * 2.2f + float(k) * 1.7f + float(s) * 0.9f);
+            crust[std::size_t(s)] = {at, w * 1.9f, {70, 18, 8, 170}};
+            lava[std::size_t(s)] = {at, w, {std::uint8_t(235 * g), std::uint8_t(92 * g), std::uint8_t(22 * g), 240}};
+            hot[std::size_t(s)] = {at, w * 0.35f, {255, std::uint8_t(205 * g), std::uint8_t(110 * g), 230}};
+        }
+        fx.group(crust[kSeg / 2].p);
+        fx.ribbon(crust, r3d::FxBlend::Alpha);
+        fx.ribbon(lava, r3d::FxBlend::Alpha);
+        fx.ribbon(hot, r3d::FxBlend::Add);
+        for (int s = 2; s <= kSeg; s += 4) fx.sprite({.at = lava[std::size_t(s)].p, .size = 40, .col = {255, 110, 40, 60}, .blend = r3d::FxBlend::Add});  // its warm light
+    }
+    const float pulse = 0.5f + 0.5f * std::sin(now * 1.7f);  // the crater's glow over the lake
+    const r3d::Vec3 crater{cx, base + H * 0.95f, cy};
+    fx.group(crater);
+    fx.sprite({.at = crater, .size = rc * 2.2f, .col = {255, 120, 40, std::uint8_t(80 + 50 * pulse)}, .blend = r3d::FxBlend::Add, .aspect = 0.7f});
+    for (int j = 0; j < 9; ++j) {  // smoke: grey puffs rising from the crater and drifting with the wind, lit orange from below
+        const float q = std::fmod(now * 0.07f + float(j) / 9.f + rnd01(seed, std::uint32_t(200 + j)) * 0.05f, 1.f);
+        const r3d::Vec3 at{cx + q * 260.f + (rnd01(seed, std::uint32_t(220 + j)) - 0.5f) * 60.f, base + H + 30.f + q * 720.f, cy - q * 70.f};
+        const float a = std::min(1.f, q * 8.f) * (1.f - q);
+        const int warm = int((1 - q) * 35);
+        fx.group(at);
+        fx.sprite({.at = at, .size = 80.f + q * 220.f, .col = {std::uint8_t(128 + (200 - 128) * warm / 100), std::uint8_t(122 + (100 - 122) * warm / 100),
+                                                         std::uint8_t(118 + (50 - 118) * warm / 100), std::uint8_t(235 * a)}});
+    }
+}
+
 SDL_Texture* GameView::layer_target(SDL_Texture*& t, int& tw, int& th, int w, int h) {
     if (!t || tw != w || th != h) {
         if (t) SDL_DestroyTexture(t);
@@ -377,33 +496,22 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     r3d::Light light = scene_light(sky);
     light.comet = cam3_.ortho ? 0.f : comet_q_;
     r3d_->begin(rc, light, now_s);
-    // ---- 3. the top layer: what stands and flies in 2D (the units between them)
+    // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers
     layer_target(top_rt_, top_w_, top_h_, int(W), int(H));
     hands3d_.clear();
     if (terrain_dirty3d) cells3d_update(net);  // [U-667] D3
     statics3d(net, now_s);
-    if (!cam3d_.on) {
-        draw_units(net, now_s);
-        draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
-        if (dir_.particles) particles_.draw(r_, view_);
-        if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the effects themselves: effects3d)
-        draw_world_over(net, now_s);
-    } else {
-        draw_units(net, now_s);
-        view_ = keep;
-        if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the effects themselves: effects3d)
-        view_ = keep;
-        for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands
-            if (cl.kind == 6) {
-                const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
-                light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
-            }
-        if (dir_.particles)
-            for (const Particle& q : particles_.all()) {
-                const float life = std::clamp(q.life / q.max, 0.f, 1.f);
-                real_puff(q.x, q.y, q.h, q.size, with_alpha(q.c, std::uint8_t(float(q.c.a) * life)), q.add);
-            }
-    }
+    draw_units(net, now_s);
+    view_ = keep;
+    draw_skill_objects_over(now_s);  // [U-614] held things
+    if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the hits themselves: effects3d)
+    view_ = keep;
+    if (!cam3d_.on) draw_world_over(net, now_s);  // (the turning cameras: on the ground layer)
+    for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands
+        if (cl.kind == 6) {
+            const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
+            light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
+        }
     draw_comet_tint();  // [U-558] the red wash stays 2D
     draw_wheels();
     view_ = keep;
@@ -565,9 +673,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     else r3d_->draw(model, in);
     // ---- [U-632] its hand (where its attacks and skills leave: the 3D effects take the real fist of a moving model), and its box on the
     // screen: from the feet to the top of the head
-    hand_[u.id] = {tall * (building ? 0.9f : 0.6f), tall * (building ? 0.f : 0.2f)};
-    if (u.alive && kind == UnitKind::Champion) {
-        r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * hand_[u.id].fwd, hand_[u.id].up, std::cos(s.yaw) * hand_[u.id].fwd};
+    if (u.alive && kind == UnitKind::Champion) {  // (a model without its fist: in front of the chest)
+        r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * tall * 0.2f, tall * 0.6f, std::cos(s.yaw) * tall * 0.2f};
         if (md && md->skinned()) {
             auto [hb, fresh] = hand_bone_.try_emplace(model);
             if (fresh) hb->second = r3d::find_hand(*md, "armR");
@@ -652,7 +759,15 @@ SDL_FRect GameView::stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, 
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
-// [U-667] D3: what stands on one cell, in the same order of checks as the 2D rows (draw_terrain_row): a swamp's gnarled tree (once per
+// [U-611][U-637] a map rock or iceberg: its hash, half width and height (world units) from its cell. [U-649] taller next to the bigger
+// champions (half their growth: a rock as tall as them became a stake), and wider, so the lumps of a ridge still merge into one stone wall
+GameView::RockSize GameView::rock_size(int x, int y, bool berg) {
+    const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+    const float k = (1 + terrain_scale()) / 2, wide = 1 + (k - 1) * 0.4f;
+    return berg ? RockSize{h, (24 + float(h / 7 % 8)) * wide, (90 + float(h % 60)) * k} : RockSize{h, (23 + float(h / 7 % 7)) * wide, (46 + float(h % 30)) * k};
+}
+
+// [U-667] D3: what stands on one cell (the same order of checks as the old 2D rows): a swamp's gnarled tree (once per
 // 2 × 2), a tree on every 3rd tree cell, long grass on a bush cell, a natural rock, an iceberg; a cell walled by a skill: in `walls`
 void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls) {
     const Cell c = net.seen.at(x, y);
@@ -834,7 +949,7 @@ int GameView::lobby_load3d(int champ, const std::string& skin) {
 }
 
 void GameView::preload_lobby_model(int champ, const std::string& skin, double now_s) {
-    if (champ >= 0 && want3d() && lobby3d_ready(now_s)) (void)lobby_load3d(champ, skin);
+    if (champ >= 0 && lobby3d_ready(now_s)) (void)lobby_load3d(champ, skin);
 }
 
 SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
@@ -899,6 +1014,12 @@ void GameView::effects3d(NetClient& net, double now_s) {
             if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_DestroySurface(sf);
         return it->second;
     };
+    for (const net::NetFx& f : fx_draw_)  // [U-562] a natural strike: its thunder, once
+        if (FxKind(f.kind) == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning && !thunder_heard_[f.id]) {
+            if (thunder_heard_.size() > 500) thunder_heard_.clear();
+            thunder_heard_[f.id] = true;
+            audio_.play(res_.sound("hit_Lightning"), SoundCat::Effects, 1.f);
+        }
     if (dir_.effects) {
         r3d::FxView v;
         v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;
@@ -924,9 +1045,23 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 const Unit3D& b = it->second;
                 fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
             }
-        for (const DrawUnit& du : draw_)  // a unit's shield
-            if (const auto it = u3d_.find(du.u.id); du.u.alive && ((net::status_mask(du.u) >> int(StatusKind::Shield)) & 1) && it != u3d_.end() && it->second.drawn == frame3d_)
-                fx.shield((it->second.foot + it->second.top) * 0.5f, std::max(it->second.radius * 1.5f, (it->second.top.y - it->second.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+        for (const DrawUnit& du : draw_) {
+            const auto it = u3d_.find(du.u.id);
+            if (!du.u.alive || it == u3d_.end() || it->second.drawn != frame3d_) continue;
+            const Unit3D& b = it->second;
+            const std::uint64_t st = net::status_mask(du.u);
+            if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
+                fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+            if ((st >> int(StatusKind::Burn)) & 1) {  // [U-260] flames on a burning unit, rising from its feet up its body
+                fx.group(b.foot);
+                for (int k = 0; k < 7; ++k) {
+                    const float ph = float(std::fmod(now_s * 1.6 + k * 0.143, 1.0)), a = float(k) * 2.4f;
+                    const r3d::Vec3 at = b.foot + r3d::Vec3{std::cos(a) * b.radius * 0.6f, (b.top.y - b.foot.y) * 1.1f * ph, std::sin(a) * b.radius * 0.6f};
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, 14 * (1 - ph) + 4, 0}, (6 - 4 * ph) + 1, {255, std::uint8_t(200 - 150 * ph), 40, std::uint8_t(230 * (1 - ph))},
+                                            r3d::FxBlend::Add));
+                }
+            }
+        }
         for (const net::NetTether& t : net.cur.tethers) {  // [U-456][U-524] tethers (chain links) and grapples (a line of water, ice, a cable)
             const SubElement gs = SubElement(t.sub);
             const Rgba c = t.radius != 0 ? (t.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255})
@@ -944,6 +1079,10 @@ void GameView::effects3d(NetClient& net, double now_s) {
     if (dir_.clouds)
         for (const net::NetCloud& c : net.cur.clouds)  // [U-603] marked ground
             if (c.kind == std::uint8_t(CloudKind::Marked)) fx.marked(float(c.x), float(c.y), float(c.radius), SubElement(std::min<int>(c.pad, int(SubElement::Physical))));
+    if (SDL_getenv("EM_FX_SHOWCASE"))  // (the showcase: marked ground of four elements below the sheet)
+        for (int a = 0; a < 4; ++a)
+            fx.marked(view_.cx + (float(a) - 1.5f) * 320, view_.cy - 500, 110, a == 0 ? SubElement::Earth : a == 1 ? SubElement::Water : a == 2 ? SubElement::Fire : SubElement::Air);
+    draw_wall_damage(net);  // [U-288][U-341] walls breaking
     if (const MapDef& m = cur_map(); !m.storms.empty())  // [U-562] the stormy places: a dark shadow and slanting rain
         for (std::size_t i = 0; i < m.storms.size() * 2; ++i) {
             const CellPt c = i % 2 == 0 ? m.storms[i / 2] : mirror(m.storms[i / 2]);

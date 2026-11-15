@@ -132,7 +132,6 @@ struct Settings {
     bool minimap = true;
     bool show_chat = true;
     bool tree_models = true;               // [U-202]
-    bool world_3d = true;                  // [U-667] the world drawn by the one 3D renderer (off = the 2D world)
     // [U-502] QUALITY = resolution only: Highest = the originals, the others are scaled-down versions (world image + model textures)
     int render_quality = 3;                // 0 Low 33 %, 1 Medium 50 %, 2 High 75 %, 3 Highest 100 %
     // [U-502] EFFECTS are separate: a preset, or each one by hand

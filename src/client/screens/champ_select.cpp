@@ -370,9 +370,8 @@ void App::champ_select() {
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
         SDL_SetRenderClipRect(ren_, &sclip);
         const float cx = sx0 + sw / 2, floor_y = sy0 + sh * 0.86f;
-        // screen pixels per metre: a 2 m frame as wide as the stage; one texture size for the whole stage (crisp at that size)
+        // screen pixels per metre: a 2 m frame as wide as the stage
         const float ppm = std::min((sw - 8) / 2.f, (floor_y - sy0 - 30) / 1.7f);
-        const int tex_ppm = int(std::ceil(ppm / 16)) * 16;
         fill_ellipse(ren_, cx, floor_y, sw * 0.46f, sh * 0.09f, {60, 66, 90, 150}, 48);
         int my_team = 0;
         for (const auto& s : net_.lobby)
@@ -386,7 +385,7 @@ void App::champ_select() {
             const Place& p = kPlaces[std::size_t(it->first)];
             const float ax = cx + p.dx * sw, ay = floor_y + p.dy * sh;
             fill_ellipse(ren_, ax, ay, 0.45f * ppm * p.scale, 0.14f * ppm * p.scale, {0, 0, 0, 90}, 20);
-            view_->draw_lobby_model(it->second->champ, "", ax, ay, ppm * p.scale, sw * 0.4f, tex_ppm, now_s_, p.shade);
+            view_->draw_lobby_model(it->second->champ, "", ax, ay, ppm * p.scale, sw * 0.4f, now_s_, p.shade);
             const std::string nm = fit_text(it->second->name, 150);
             text(ren_, ax - text_w(nm) / 2, ay + 8, nm, {200, 200, 215});
         }
@@ -395,7 +394,7 @@ void App::champ_select() {
         if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
         if (shown >= 0) {  // me, in front, big, with my skin
             fill_ellipse(ren_, cx, floor_y, 0.62f * ppm, 0.19f * ppm, {0, 0, 0, 120}, 28);
-            const SDL_FRect box = view_->draw_lobby_model(shown, set_.prefs(roster[std::size_t(shown)].name).skin, cx, floor_y, ppm, sw - 8, tex_ppm,
+            const SDL_FRect box = view_->draw_lobby_model(shown, set_.prefs(roster[std::size_t(shown)].name).skin, cx, floor_y, ppm, sw - 8,
                                                           now_s_, shown == pick_champ_ ? 255 : 210, stage_anim_, stage_anim_at_);
             const bool on = hover(ui_, box.x + box.w * 0.25f, box.y + box.h * 0.2f, box.w * 0.5f, box.h * 0.75f);
             if (on && !stage_mouse_on_) stage_anim_ = "cast", stage_anim_at_ = now_s_;
