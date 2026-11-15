@@ -1,0 +1,221 @@
+# The one 3D renderer (U-667)
+
+**Rule:** everything that stands on the map — champions, minions, monsters, buildings, shops, trees, rocks,
+walls, skill effects — is a real 3D model drawn by ONE renderer, from any camera. No pictures rendered
+from 3D, no in-between frames. 2D stays only for the HUD and menus.
+
+Phase A (this document's code) is the foundation: `src/render3d/` + the viewer `em_view3d`.
+Phases B–D (at the end) move the game onto it.
+
+---
+
+## 1. Where it runs
+
+- The game window keeps SDL3's **gpu renderer** (Vulkan). The 3D renderer uses **the same GPU device**:
+  `SDL_GetGPURendererDevice(renderer)`. No second device, no second window.
+- The 3D pass draws into a **target texture of the SDL renderer** (`SDL_CreateTexture(…, TARGET)`);
+  its GPU texture comes from `SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER`. With MSAA the pass draws into
+  its own multisample texture and **resolves** into that one.
+- Order in a frame:
+  1. `SDL_FlushRenderer()` — what the 2D renderer recorded so far runs first.
+  2. Our own command buffer: one copy pass (instances, joints, changed terrain chunks, light map),
+     one render pass (sky → terrain → still models → skinned models → later: effects), submit.
+  3. `SDL_RenderTexture(picture)` — the 2D renderer draws the 3D picture, then the post effects
+     (`PostFx`, unchanged: the picture goes into its scene texture) and the HUD on top.
+- Depth: `D32_FLOAT`, **reversed** (near = 1, far = 0, compare "greater"): exact from the eyes in
+  first person (near plane 4 units = 10 cm) to the far side of the map.
+
+## 2. World space
+
+- Render space = **game units**: x = east, **y = up**, z = the game's y (south). 32 units = one cell,
+  38.9 units = 1 m (`kUnitsPerMetre`).
+- Models are in **metres** (glTF). A model's placement matrix scales metres → units and applies the
+  size rules (U-629: champions ×3, minions ×2, buildings ×2 …): `place(at, yaw, kUnitsPerMetre × size)`.
+- A model's front is **+Z**; `yaw_to(fx, fy)` turns it to the game's facing.
+
+## 3. Cameras (`camera.hpp`)
+
+One `Camera` = view + projection + eye. The same world for every mode (U-637):
+
+| mode | camera |
+|---|---|
+| Classic | orthographic, 51.7° above the ground (the old ground squash 0.78 / height 0.62), `zoom` px per unit, north up; flipped 180° for the Earth side |
+| Turning (1) | perspective, 51° tall, 1500 units / zoom away, 0.92 rad high; the map turns with yaw |
+| Behind (2) | over the shoulder, as far back as the body is big (×3 champions) |
+| First person (3) | from the model's eyes |
+| Free | director / spectator: any eye, yaw, pitch, fov |
+
+The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the framing.
+`Camera::ray(px, py)` gives the picking ray; `to_screen` places names and health bars.
+
+## 4. Terrain (`terrain.hpp`)
+
+- A real mesh from the 512 × 512 grid: each cell **corner** height = the mean elevation of the cells
+  around it × `kLevelUnits` (24 units = 0.62 m per level). One level slopes, two make a cliff.
+- **16 × 16 chunks** of 32 × 32 cells, each culled by its box; only the chunks a change touches are
+  rebuilt (a skill raising ground = `set_terrain(grid)` again: it compares the cells).
+- The look per cell goes to the GPU as a 512² picture: texture layer (surface, tree floor, burned,
+  bush, ice …) and flags (water, lava, under trees, dent). The shader mixes the four cells around a
+  pixel with **wavy borders** (no square cells), from a **texture array** of the pack's ground textures.
+- Water and lava are animated in the shader (the same noise as the old `water.frag`); lava glows.
+- **Fog of war and night**: a 512² light map (the same RGBA the 2D view packs: rgb = tint, a = amount)
+  multiplies the ground AND every model at its place (`set_light_map`).
+
+## 5. Models
+
+### Asset format
+- **One `.glb` per model** in `resourcepacks/<pack>/models3d/<id>.glb`.
+- Y up, metres, the origin at the **middle of the base**, front = +Z.
+- **One base-colour texture** (an atlas). Vertex colour multiplies it.
+- Optional vertex attributes: **`_TEAM`** (0…1: this part takes the team colour, keeping its shading),
+  **`_GLOW`** (0…1: shines by itself).
+- Animated models: **one skin** (≤ 256 joints), named animations **idle, walk, attack, cast, death**
+  (+ extras: run, recall, emotes, each skill's own …). Translation / rotation / scale, linear or step.
+- Made by Blender scripts (`tools/art/glb_export.py`): kit models get their painted materials **baked
+  into one atlas**; champions get an **armature** whose bones carry the poses as keyframes.
+
+### The reader (`glb.cpp`)
+No library: a small JSON parser, accessors (all component types, normalised, strided), meshes into
+**one vertex list** (40 bytes / vertex), parts grouped by texture / two-sided / cut-out, materials
+(base colour factor + texture, emissive → glow, double-sided, alpha cut-out), PNG images through
+`SDL_LoadPNG_IO`, the skin (joints in parent-first order, inverse bind matrices, the armature node
+above them), animations. A still mesh hanging under a joint (a weapon in a hand) moves with that joint.
+
+### Still models — instancing
+Every still model is drawn **once per part for all its copies**: a per-instance stream (80 bytes:
+placement 3 × 4, tint, team colour, first joint). Culled per instance by a sphere.
+
+### Skinned models — GPU skinning, animation at render time
+- `AnimState` per unit: the clip, when it started, speed (an attack fitted to the attack speed), loop.
+- `evaluate()` samples every channel **at the exact render time**, interpolated between keys
+  (slerp for rotations): animation runs at the full frame rate, never as pictures (U-665, U-597).
+- **Cross-fade only when the clip changes** (walk → attack, 0.15 s); the same clip restarting snaps
+  to its start with no blend.
+- The joints' matrices (3 × 4 each) for all units go into **one storage buffer** per frame;
+  `skin.vert` blends 4 joints per vertex. Measured: 0.4 µs per 9-joint skeleton on the CPU.
+
+## 6. Light, sky, shadows
+- `sky_light(SkyState)`: the **sun from the sky clock** (rises east at 06:00, orange when low), the
+  **moon** at night as bright as its phase; sky / ground ambient; the sky shader (horizon → zenith,
+  the sun's disc and glow); a distance haze for the perspective cameras.
+- **Shadow map (next step, by quality):** one 2048² (High) / 4096² (Ultra) depth map from the sun,
+  fitted to the visible ground; a depth-only pass with the same instance streams (still + skinned);
+  PCF 3 × 3 in `mesh.frag` / `terrain.frag`. Off on Low.
+
+## 7. Skill effects in 3D (phase C)
+Effects become geometry in the same pass, after the opaque models, with the depth test on and depth
+writes off, sorted back to front, additive or alpha blended:
+- **Ribbons** (trails, beams, whips, chains): a strip of quads along a path, facing the camera.
+- **Billboards / particles** (sparks, smoke, embers): instanced quads facing the camera, soft against
+  the ground (read the depth).
+- **Meshes** (boulders, ice walls, shields, domes, water arms): small `.glb` models, also skinned or
+  animated where they move.
+- **Ground decals** (skill shapes, range circles, marked ground U-603): drawn on the terrain by
+  projecting onto it (a box decal pass), never cut by the camera.
+- Effects start at the **hand / weapon joint** (U-632): the game asks the unit's posed joint for its
+  world position (`evaluate` already has every joint's matrix).
+
+## 8. Picking
+A click / the cross makes `Camera::ray`; units are **capsules** (foot → head at their size), buildings
+boxes (phase D), the ground by marching `Terrain::height` along the ray (phase D). The nearest hit wins (U-609, U-616, U-627: the
+drawn body is the hitbox for picking). `em_view3d --pick unit` checks it.
+
+## 9. Quality levels
+
+| level | MSAA | filtering | shadows | extras |
+|---|---|---|---|---|
+| 0 Low | 1× | trilinear | off | half-rate far skinning (later), LOD 2 |
+| 1 Medium | 2× | trilinear | off | LOD 1 |
+| 2 High | 4× | 8× anisotropic | 2048² | |
+| 3 Ultra | 8× | 8× anisotropic | 4096² | LOD 0 everywhere |
+
+(MSAA falls back to what the GPU supports.)
+
+## 10. Shaders and platforms
+- GLSL in `src/render3d/shaders/` (`*.vert`, `*.frag`, shared `common.glsl`).
+- `python3 tools/build_shaders.py` → **SPIR-V** words in `shaders_spv.hpp` (committed; building the
+  game needs no shader compiler). Vulkan = Linux and Windows.
+- **macOS** (Metal): the CI's macOS job installs `shaderc` + `spirv-cross` with Homebrew and runs
+  `tools/build_shaders.py --msl` → `shaders_msl.hpp` (not committed). Bindings follow SDL's Metal order
+  through `--msl-decoration-binding` (`EM_MSL` moves the joints buffer behind the uniform buffer).
+- The renderer picks the format at run time: `SDL_GetGPUShaderFormats(device)` has SPIR-V → SPIR-V;
+  only MSL → the MSL header if it was built in (`__has_include`); neither → `init()` fails with the reason (no 3D).
+
+## 11. Numbers (phase A, `em_view3d`, RTX 3060, 1920 × 1080, vsync off)
+150 skinned champions (13 k triangles each, 9 joints) + 5000 tree instances + 1872 rocks + 30 buildings:
+
+| camera | MSAA 4× | MSAA 8× |
+|---|---|---|
+| classic | 1.89 ms (529 FPS) | 2.80 ms (357 FPS) |
+| turning | 1.78 ms (561 FPS) | 2.59 ms (386 FPS) |
+| behind | 1.88 ms (531 FPS) | 3.11 ms (322 FPS) |
+| first person | 1.14 ms (879 FPS) | 1.49 ms (672 FPS) |
+| free | 2.17 ms (461 FPS) | 2.78 ms (360 FPS) |
+| worst case: all 150 champions + 2600 instances in view, 3 M triangles | 3.02 ms (332 FPS) | 4.38 ms (228 FPS) |
+
+Target 240 FPS = 4.17 ms: met everywhere at 4×; at 8× only the worst case misses by 0.2 ms →
+champion **LODs** (phase B) bring it back (13 k → ~4 k triangles at distance).
+
+## 12. Files
+| file | what |
+|---|---|
+| `src/render3d/math3d.*` | vectors, quaternions, matrices, reversed-depth projections, frustum |
+| `src/render3d/model.hpp`, `glb.cpp` | the model data and the .glb reader |
+| `src/render3d/anim.*` | animation state, render-time sampling, cross-fade, skinning matrices |
+| `src/render3d/terrain.*` | the terrain mesh and the per-cell look |
+| `src/render3d/camera.*` | the five cameras, rays, capsule picking |
+| `src/render3d/renderer.*` | device interop, pipeline cache, uploads, the pass, sky light |
+| `src/render3d/shaders/*` | GLSL + generated SPIR-V |
+| `tools/view3d.cpp` | `em_view3d` |
+| `tools/art/glb_export.py` | Blender: atlas bake, export |
+| `tools/art/art_model_blender.py` (`glb` job) | Blender: champion armature + actions |
+| `tools/art/world_models.py` (`EM_GLB=1`) | Blender: buildings, trees, rocks as .glb |
+
+---
+
+## 13. Migration
+
+### Phase B — every model as `.glb` (art; Blender, one job at a time through the lock)
+Can run **in parallel with C** (different files). Inside B, the three lists can be split between
+workers, each running its Blender jobs through the shared lock.
+
+1. **B1 champions** — `tools/art/art_models.py EM_GLB=1` for all champions (exists; ~70 jobs).
+   Improve the body: a real side/back (more than an inflated picture: a second picture or modelled
+   back), hands/feet bones, more actions (run, recall, emotes, per-style casts), a LOD 1 (~4 k tris).
+   Files: `tools/art/art_model_blender.py`, `art_models.py`, `glb_export.py`.
+2. **B2 minions, monsters, companions** — the same armature path for `tools/art/blender_models.py` /
+   `mob_art.py` models (quadrupeds need their own bone layout). Files: those scripts.
+3. **B3 still things** — `world_models.py EM_GLB=1` for every id (shops, secret shop, all turrets /
+   inhibitors / nexuses of both nations, air temple, trees, rocks, icebergs), plus the missing ones:
+   bushes as grass clumps, the swamp tree, volcanoes, wall blocks (skills), map decor. Better trees
+   (alpha-cut leaf cards: `alpha_cut` already works). Files: `world_models.py`, `world_kit.py`.
+4. **B4 local Aatrox** (local only, never committed): `lol_skin.py` already has the real skeleton —
+   export its mesh, skin and animations straight to `.glb` (U-595, U-639).
+
+### Phase C — effects in 3D (code; parallel with B)
+Files: new `src/render3d/effects.*`, shaders `fx.vert` / `fx.frag`, `renderer.*` (a blended pass).
+1. Ribbons, billboards / particles, effect meshes, ground decals (section 7).
+2. A translation table: each `FxKind` / `SkillDef` look → 3D effect parameters (today's
+   `drawn_fx.cpp`, `realistic_fx.cpp`, `skill_objects.cpp`, `particles.cpp` are the reference).
+3. Effect start points from joints (U-632). Check in `em_view3d` with `EM_FX_SHOWCASE`-like scenes.
+
+### Phase D — switch the game over (code; after A, uses B's models as they come)
+Strictly in order; each step builds and plays:
+1. `src/client/game_view.*`: own a `r3d::Renderer`; init it from `App` (`app.cpp`) after the renderer.
+   Draw the 3D picture into PostFx's scene texture; HUD after. Behind a setting first ("3D world").
+2. Units: `world_draw.cpp` `draw_units` → per unit an `AnimState` (from its net animation slot, start
+   time and speed), `evaluate`, `draw_skinned`; sizes from the size rules; bush units at 75 % (U-644).
+3. Buildings, shop, trees, rocks, walls, bushes → instances (`camera3d.cpp` uprights list becomes the
+   instance list; `mesh3d.*` wall blocks become a `.glb` or a generated mesh).
+4. Terrain: `Renderer::set_terrain(net.seen)` every changed tick; `set_light_map(fog_px_)`.
+5. Cameras: `camera3d.cpp` modes → `make_camera`; the director (`director.cpp`) → `CamMode::Free`.
+6. Picking: `building_hit`, unit clicks, `aim_x_` → rays (section 8).
+7. Champion select / lobby (U-647, U-667): the real animated model in a small 3D view
+   (a second `Renderer` frame into its own texture); no icon flash.
+8. Remove the 2D world: `sprites.*` world sheets (keep sprites for UI icons only), `models/`,
+   `models_hd/`, `models_lobby/` sheets, `render_views.py` sheet rendering, `make_models.pack`,
+   `frame_fit.py`, the ground texture painter of the classic view, `ground_rt_`, `draw_model`,
+   `mesh3d.*`; move `kUnitsPerMetre` from `client/sprites.hpp` to `core/`.
+
+**Parallel:** B1, B2, B3, B4 and C at the same time (separate files). D1–D4 can start right away with
+the phase A test models and fill in as B delivers; D5–D7 after D1; D8 last, alone.
