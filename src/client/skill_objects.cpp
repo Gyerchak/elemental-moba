@@ -119,7 +119,7 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
         }
         if (FxKind(f.kind) == FxKind::Barrier) {  // a barrier: a shimmering band of its element with a bright edge
             const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
-            const Shape s = fx_shape(FxKind::Barrier, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, local_tick_);
+            const Shape s = fx_shape_now(FxKind::Barrier, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed);
             fill_shape(r_, view_, s, with_alpha(c, std::uint8_t(90 + 40 * std::sin(now_s * 6.0))));
             const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), side_x = -float(f.dy) / dl, side_y = float(f.dx) / dl, half = float(f.width) / 2;
             for (int h = 0; h < 3; ++h)  // standing: the top edge a little above the ground

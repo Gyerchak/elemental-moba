@@ -161,47 +161,46 @@ GameView::WallLook GameView::wall_look(Wall w, int level, bool segment) {
 
 // [U-663] THE way to draw a model that stands on the map, in every camera (the classic view is one of them): sheet s, animation `anim`
 // at t seconds (hold: stay on its last frame), its foot point (x, y) `lift` units above the ground, facing (fx, fy) (0, 0 = towards
-// the camera), k its size. The side shown = its facing against the line the camera sees it along; the camera height = the rendered
-// pitch nearest to the angle it is seen from; when a still model (16+ sides) changes to another view, the old one fades out over
-// 0.18 s (no jump while the camera turns). Returns the screen box of its picture (clicks pick by it: unit_at, building_hit). [X-296]
+// the camera), k its size ([U-665] one view at a time, never two mixed). Returns the screen box of its picture (clicks pick by it:
+// unit_at, building_hit). [X-296]
+// [U-666] The view comes from the CAMERA, the same rule for every model (units, buildings, trees …): the side = its facing against
+// the way the camera looks, the camera height = the rendered pitch nearest to how far the camera looks down. Moving or zooming the
+// camera never changes a picture, only turning or tilting it (then every model turns together). Before, the line from the eye to each
+// model chose its side and height: as the camera panned and zoomed, buildings flipped between sides and heights (shaking).
 SDL_FRect GameView::draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
                                Rgba tint) {
     constexpr float kPi = 3.14159265f;
-    float sx, sy, scale, side, deg;  // side: the facing on the screen (0 = right, clockwise); deg: how high the eye is over it
+    float sx, sy, scale, lx, ly, deg;  // (lx, ly): the way the camera looks on the ground; deg: how far it looks down
     if (cam3d_.on && !ground_pass_) {
         const WorldPt p = cam3d_.project(x, y, lift);
         if (!p.ok) return {};
-        const float vx = x - cam3d_.ex, vy = y - cam3d_.ey, d = std::hypot(vx, vy);
-        const float lx = d > 1 ? vx / d : cam3d_.cyw, ly = d > 1 ? vy / d : cam3d_.syw;  // the line it is seen along
-        side = fx == 0 && fy == 0 ? kPi / 2 : std::atan2(-(fx * lx + fy * ly), -fx * ly + fy * lx);
-        deg = std::atan2(cam3d_.eh - lift, std::max(d, 1.f)) * 180 / kPi;
+        lx = cam3d_.cyw, ly = cam3d_.syw, deg = cam3d_.pitch * 180 / kPi;
         sx = p.x, sy = p.y, scale = p.s * k;
-    } else {
-        side = fx == 0 && fy == 0 ? kPi / 2 : view_.flip ? std::atan2(-fy, -fx) : std::atan2(fy, fx);
-        deg = std::asin(std::clamp(view_.gy, 0.f, 1.f)) * 180 / kPi;
+    } else {  // the classic view looks north (south when turned for the Earth team)
+        lx = 0, ly = view_.flip ? 1.f : -1.f, deg = std::asin(std::clamp(view_.gy, 0.f, 1.f)) * 180 / kPi;
         sx = view_.sx(x), sy = view_.sy_h(y, lift), scale = view_.zoom * k;
     }
+    const float side = fx == 0 && fy == 0 ? kPi / 2 : std::atan2(-(fx * lx + fy * ly), -fx * ly + fy * lx);  // the facing on the screen (0 = right, clockwise)
     flush_meshes();  // (the wall blocks and grass gathered so far lie behind it)
-    const int n = std::max(1, s.dirs), dir = (int(std::lround(side / (2 * kPi / float(n)))) % n + n) % n, view = s.pitch_of(deg) * n + dir;
-    if (s.dirs >= 16) {  // a still model: the view it showed before fades out over the new one
-        if (const SpriteSheet::Anim* a = cam3d_.on && !ground_pass_ ? s.find(anim) : nullptr) {  // the eye inside its body (first person in a shop): it fades away
-            const float reach = (a->x1 - a->x0) * s.ortho_of(*a) * kUnitsPerMetre * k * 0.5f, d = std::hypot(x - cam3d_.ex, y - cam3d_.ey);
-            tint.a = std::uint8_t(float(tint.a) * std::clamp((d - reach * 0.8f) / (reach * 0.4f), 0.f, 1.f));
-            if (tint.a == 0) return Sprites::drawn = {};
-        }
-        const std::uint64_t key = std::uint64_t(reinterpret_cast<std::uintptr_t>(&s)) * 31 ^ std::uint64_t(std::int64_t(x)) << 20 ^ std::uint64_t(std::int64_t(y));
-        if (view_fade_.size() > 20'000) view_fade_.clear();
-        auto [it, fresh] = view_fade_.try_emplace(key, ViewFade{view, view, 0});
-        const double now = double(SDL_GetTicks()) / 1000.0;
-        if (it->second.shown != view) it->second = {view, it->second.shown, now};
-        const float fade = fresh ? 0.f : 1.f - float(now - it->second.since) / 0.18f;
-        Sprites::draw(r_, s, anim, t, view % n, sx, sy, scale, tint, hold, view / n);
-        const SDL_FRect box = Sprites::drawn;
-        if (fade > 0 && it->second.before != view)
-            Sprites::draw(r_, s, anim, t, it->second.before % n, sx, sy, scale, with_alpha(tint, std::uint8_t(float(tint.a) * fade)), hold, it->second.before / n);
-        return Sprites::drawn = box;
+    const int n = std::max(1, s.dirs), dir = (int(std::lround(side / (2 * kPi / float(n)))) % n + n) % n, pitch = s.pitch_of(deg);
+    if (const SpriteSheet::Anim* a = s.dirs >= 16 && cam3d_.on && !ground_pass_ ? s.find(anim) : nullptr) {  // a still model with the eye inside its body (first person in a shop): it fades away
+        const float reach = (a->x1 - a->x0) * s.ortho_of(*a) * kUnitsPerMetre * k * 0.5f, d = std::hypot(x - cam3d_.ex, y - cam3d_.ey);
+        tint.a = std::uint8_t(float(tint.a) * std::clamp((d - reach * 0.8f) / (reach * 0.4f), 0.f, 1.f));
+        if (tint.a == 0) return Sprites::drawn = {};
     }
-    Sprites::draw(r_, s, anim, t, dir, sx, sy, scale, tint, hold, view / n);
+    // [U-665] its nearest view only, switched at once: the old view faded out over the new one for 0.18 s showed two sides at once
+    // (a ghost while the camera turned); 24 sides are dense enough to switch cleanly
+    Sprites::draw(r_, s, anim, t, dir, sx, sy, scale, tint, hold, pitch);
+    // [U-666] (a test: EM_MODEL_TRACE=1 writes per model and frame where its foot point and size should be — where the ground under
+    // it is drawn — and where its picture landed: frame time, sides, world x y, exact x y size, drawn x y size, side, height level)
+    static const bool trace = SDL_getenv("EM_MODEL_TRACE") != nullptr;
+    if (const SpriteSheet::Anim* a = trace ? s.find(anim) : nullptr) {
+        const int v = s.view(dir, pitch);
+        const SDL_FRect b = v < int(a->at_view.size()) ? a->at_view[std::size_t(v)] : SDL_FRect{a->x0, a->y0, a->x1, a->y1};
+        const float drawn = b.w > b.x ? Sprites::drawn.w / (b.w - b.x) : 0.f;
+        std::fprintf(stderr, "MT %.6f %d %.0f %.0f %.3f %.3f %.3f %.3f %.3f %.3f %d %d\n", last_frame_, s.dirs, x, y, sx, sy, s.ortho_of(*a) * kUnitsPerMetre * scale,
+                     Sprites::drawn.x + drawn * (s.ax - b.x), Sprites::drawn.y + drawn * (s.ay_of(*a) - b.y), drawn, dir, pitch);
+    }
     return Sprites::drawn;
 }
 
@@ -246,7 +245,7 @@ void GameView::draw_shop(int i, Rgba tint) {
     const SDL_FRect box = shop_box_[std::size_t(i)] =
         draw_building(secret ? "secret_shop" : "shop", secret ? int(Team::Neutral) : i, sx, sy, structure_scale(), tint);
     const std::string_view name = secret ? "SECRET SHOP" : "SHOP";
-    if (box.h >= 30) text(r_, std::round(box.x + (box.w - text_w(tr(name))) / 2), std::round(box.y - 14), tr(name), {255, 230, 140});
+    if (box.h >= 30 && dir_.names) text(r_, std::round(box.x + (box.w - text_w(tr(name))) / 2), std::round(box.y - 14), tr(name), {255, 230, 140});  // ([U-666] the director's names switch)
 }
 
 // [U-350][U-663] a spirit portal (i 0 / 1: the map's and its mirror): its ring of standing stones (a model: portal) and over it the
@@ -254,7 +253,7 @@ void GameView::draw_shop(int i, Rgba tint) {
 void GameView::draw_portal(int i, Rgba light) {
     const auto [wx, wy] = portal_at(i);
     if (const SpriteSheet* s = sprites_.get("portal")) draw_model(*s, "idle", 0, false, wx, wy, 0, i ? -1.f : 1.f, 0, 1, light);
-    const float shimmer = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.02));
+    const float shimmer = 0.5f + 0.5f * float(std::sin(tick_f_ * 0.02));
     light_column(wx, wy, 30, {170, 210, 255, std::uint8_t(35 + 25 * shimmer)}, {235, 245, 255, std::uint8_t(60 + 40 * shimmer)});
 }
 
@@ -534,7 +533,7 @@ void GameView::draw_clouds(NetClient& net) {
     for (const std::vector<net::NetCloud>* list : {&net.cur.clouds, &showcase})
     for (const auto& c : *list) {
         if (c.kind == 6) {  // [U-350] someone is coming through the portal: the beam pulses bright ([U-663] standing: the turning cameras draw it with the effects)
-            const float pulse = 0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.06));
+            const float pulse = 0.5f + 0.5f * float(std::sin(tick_f_ * 0.06));
             if (!cam3d_.on) light_column(float(c.x), float(c.y), 22, {200, 230, 255, std::uint8_t(60 + 90 * pulse)}, {235, 245, 255, std::uint8_t(60 + 90 * pulse)});
             ground_ring(r_, view_, float(c.x), float(c.y), 90.f + 20.f * pulse, {230, 245, 255, 220}, 40);
             continue;
@@ -585,7 +584,7 @@ void GameView::draw_clouds(NetClient& net) {
         const Rgba col = c.kind == 0 ? Rgba{225, 230, 238, 120} : c.kind == 1 ? Rgba{70, 70, 74, 150}
                        : c.kind == 2 ? Rgba{205, 180, 120, 140} : Rgba{245, 248, 255, 150};
         for (int k = 0; k < 5; ++k) {
-            const float a = float(k) * 1.256f + float(local_tick_) * 0.002f;
+            const float a = float(k) * 1.256f + float(std::fmod(tick_f_ * 0.002, 6.2831853));
             ground_fill(r_, view_, float(c.x) + std::cos(a) * float(c.radius) * 0.35f, float(c.y) + std::sin(a) * float(c.radius) * 0.35f,
                         float(c.radius) * 0.7f, col, 18);
         }
@@ -609,8 +608,10 @@ void GameView::draw_ghosts(NetClient& net) {
 // [U-258] which model sprite a unit uses
 // [U-548][U-647] a champion standing on the lobby's stage, big and animated: its best front picture (its skin's model → models_lobby →
 // models_hd → models) at `px_per_m` screen pixels per metre, never wider than `max_w`; the texture is made for `tex_px_per_m` (the
-// stage's size: crisp, one texture for every place on the stage). [U-636] Loaded in the background: its icon until then (a worse
-// picture when the best one takes long). `anim` (cast / attack) plays once from `anim_at`, then idle. Returns the picture's box.
+// stage's size: crisp, one texture for every place on the stage). [U-636] Loaded in the background (a worse picture when the best one
+// takes long); [U-665] until then the model this place showed before stays, or nothing: never the icon (it flashed up between two
+// models); the icon only for a champion without any model. `anim` (cast / attack) plays once from `anim_at`, then idle. Returns the
+// picture's box.
 SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                      std::uint8_t shade, std::string_view anim, double anim_at) {
     if (champ < 0) return {};
@@ -619,10 +620,21 @@ SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x
     if (!skin.empty()) dirs.push_back("champions/" + id + "/skins/" + skin + "/model");
     for (const char* d : {"models_lobby/", "models_hd/", "models/"}) dirs.push_back(d + id);
     const SpriteSheet* sheet = nullptr;
+    bool coming = false;  // a model of it is on the way
+    std::string& shown = lobby_shown_[{std::lround(x), std::lround(feet_y)}];
     for (const std::string& d : dirs) {
         double waited = -1;
-        if ((sheet = sprites_.preview(d, tex_px_per_m, now_s, waited))) break;
+        if ((sheet = sprites_.preview(d, tex_px_per_m, now_s, waited))) {
+            shown = d;
+            break;
+        }
+        coming = coming || waited >= 0;
         if (waited >= 0 && waited < 0.4) break;  // on the way: a moment for it before a worse one is taken
+    }
+    if (!sheet && coming) {  // the one shown here before, standing still in idle until the new one is ready
+        double waited = -1;
+        if (shown.empty() || !(sheet = sprites_.preview(shown, tex_px_per_m, now_s, waited))) return {};
+        anim = {};
     }
     if (!sheet) {
         const float s = std::min(max_w * 0.5f, px_per_m);
@@ -633,10 +645,10 @@ SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x
     const float ortho = std::max(0.1f, sheet->ortho_m), ppm = std::min({px_per_m, max_w / ortho, 1.5f * float(sheet->px) * sheet->tex_scale / ortho});
     const SpriteSheet::Anim* once = anim.empty() ? nullptr : sheet->find(std::string(anim));
     const bool playing = once && now_s - anim_at < double(once->n) / double(std::max(1, once->fps));
-    const auto keep = std::tuple{Sprites::smooth, Sprites::pixel, Sprites::tilt};
-    Sprites::smooth = true, Sprites::pixel = 1, Sprites::tilt = 0;  // (frames blended into each other; whole screen pixels)
+    const auto keep = std::tuple{Sprites::pixel, Sprites::tilt};
+    Sprites::pixel = 1, Sprites::tilt = 0;  // (whole screen pixels)
     Sprites::draw(r_, *sheet, playing ? std::string(anim) : "idle", playing ? now_s - anim_at : now_s, 0, x, feet_y, ppm / kUnitsPerMetre, {shade, shade, shade, 255}, playing);
-    std::tie(Sprites::smooth, Sprites::pixel, Sprites::tilt) = keep;
+    std::tie(Sprites::pixel, Sprites::tilt) = keep;
     return Sprites::drawn;
 }
 
@@ -1777,7 +1789,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
                 f.inner = decltype(f.inner)(f.inner * look / 100);
             }
         }
-        const Shape s = fx_shape(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, local_tick_, f.geo, f.inner);
+        const Shape s = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
         const SubElement sub = SubElement(f.sub);
         Rgba col = hex(element_colour(base_element(sub)));
         if (sub == SubElement::Lightning) col = hex(0xfff070);

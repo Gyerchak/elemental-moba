@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 
+#include "client/fx_noise.hpp"
 #include "client/game_view.hpp"
 #include "core/elements.hpp"
 
@@ -14,11 +15,6 @@ using namespace gfx;
 
 namespace {
 constexpr float kTau = 6.2831853f;
-[[nodiscard]] float rnd01(std::uint32_t a, std::uint32_t b) {
-    std::uint32_t h = a * 2654435761u ^ (b + 0x9E3779B9u) * 2246822519u;
-    h ^= h >> 15, h *= 3266489917u, h ^= h >> 13;
-    return float(h & 0xFFFFFF) / 16777215.f;
-}
 [[nodiscard]] SDL_FColor fc(Rgba c) { return {float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; }
 void quad(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, Rgba ca, Rgba cb, Rgba cc, Rgba cd) {
     const SDL_Vertex v[4] = {{a, fc(ca), {}}, {b, fc(cb), {}}, {c, fc(cc), {}}, {d, fc(cd), {}}};
@@ -125,14 +121,14 @@ void GameView::draw_real(const net::NetFx& f, Rgba col, double now_s) {
 
     if (sub == SubElement::Lightning) {  // ------- forks that change every frame
         if (!f.vcol) col = hex(0x56D1DF);  // [U-558] a skill's lightning glows cyan (a natural strike is warm white)
-        const std::uint32_t fr = std::uint32_t(now_s * 28);
+        const float t = float(now_s);  // [U-665] the forks writhe every frame (wig at 28 keys a second; they were re-picked 28 times a second)
         const float len = moving ? std::max(R * 3, 120.f) : R;
         for (int b = 0; b < (moving ? 3 : 7); ++b) {
-            float ang = moving ? std::atan2(diry, dirx) + kTau / 2 + (rnd01(seed + fr, std::uint32_t(b)) - 0.5f) * 0.9f : rnd01(seed + fr, std::uint32_t(b)) * kTau;
+            float ang = moving ? std::atan2(diry, dirx) + kTau / 2 + (wig(seed, std::uint32_t(b), t, 28) - 0.5f) * 0.9f : wig(seed, std::uint32_t(b), t, 28) * kTau;
             float px = x, py = y, ph = moving ? 40.f : 4.f + rnd01(seed, std::uint32_t(b)) * 20;
             WorldPt a = world_pt(px, py, ph);
             for (int s = 0; s < 8 && a.ok; ++s) {
-                ang += (rnd01(seed + fr, std::uint32_t(b * 16 + s)) - 0.5f) * 1.5f;
+                ang += (wig(seed, std::uint32_t(b * 16 + s), t, 28) - 0.5f) * 1.5f;
                 const float st = len / 8;
                 px += std::cos(ang) * st, py += std::sin(ang) * st, ph += moving ? 0 : st * 0.35f;
                 const WorldPt c = world_pt(px, py, ph);

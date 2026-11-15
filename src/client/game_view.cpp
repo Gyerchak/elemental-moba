@@ -967,6 +967,23 @@ void GameView::center_on(float x, float y) {
 }
 
 
+Shape GameView::fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir,
+                              Flow flow, std::uint32_t seed, std::uint8_t geo, std::int32_t inner) const {
+    const std::uint32_t t0 = std::uint32_t(tick_f_);
+    const Shape a = fx_shape(kind, ux, uy, radius, width, length, dir, flow, seed, t0, geo, inner);
+    const Shape b = fx_shape(kind, ux, uy, radius, width, length, dir, flow, seed, t0 + 1, geo, inner);
+    if (a.n != b.n) return a;
+    const float q = float(tick_f_ - double(t0));
+    Shape s = a;
+    const auto mix = [q](std::int32_t u, std::int32_t v) { return u + std::int32_t(std::lround(float(v - u) * q)); };
+    for (int i = 0; i < s.n; ++i) {
+        Circle& c = s.c[std::size_t(i)];
+        const Circle& d = b.c[std::size_t(i)];
+        c.x = mix(c.x, d.x), c.y = mix(c.y, d.y), c.r = mix(c.r, d.r);
+    }
+    return s;
+}
+
 // ------------------------------------------------------------------ frame
 void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     ui_ = &ui;
@@ -1007,7 +1024,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {
         if (left == 0) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
             first_paint_ = true;
-            SDL_Log("models loaded in %.2f s", now_s - load_from_);  // [U-639] (how long the loading bar took)
+            SDL_Log("models loaded in %.2f s, %.0f MiB of model textures", now_s - load_from_, sprites_.vram_mib());  // [U-639] (how long the loading bar took) [U-665]
             rebuild_textures(net, net.cur.now_ms, true);
             last_fog_ = now_s;
         }
@@ -1140,7 +1157,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         hint(net.notice);
     }
     const std::int64_t now_ms = cur.now_ms + std::int64_t((now_s - cur.arrived) * 1000);
-    local_tick_ = std::uint32_t(std::max(double(cur.tick), (render_t + 0.1) * double(net.tick_hz)));  // [U-597] on the steady clock (no arrival jitter)
+    tick_f_ = std::max(double(cur.tick), (render_t + 0.1) * double(net.tick_hz));  // [U-597] on the steady clock (no arrival jitter)
     // camera [U-174] my base is always bottom-left; [U-175] tilted (game) or top-down (debug) view
     view_.flip = net.my_team == 1 && (set_.map_side == 1 || (set_.map_side == 0 && cur_map().turn_for_team));  // [U-532]
     view_.gy = set_.tilted() ? 0.78f : 1.f;
@@ -1167,6 +1184,21 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
     if (const char* zm = SDL_getenv("EM_ZOOM"))  // [U-639] (a test: this zoom — the classic view's, or the turning cameras' closeness)
         if (const float zv = float(std::atof(zm)); zv > 0.04f) (set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom) = zv;
+    // [U-666] (a test: EM_CAM_PATH=<vx>,<vy>,<swing>[,<period s>] with EM_CAM: the place moves vx, vy units a second and the zoom
+    // swings smoothly by ± that part once a period (1.5 s), on the frame clock (EM_FRAME_DT): consecutive --shots of a camera that pans
+    // and zooms; no panels, bars or names over the world)
+    if (const char* path = SDL_getenv("EM_CAM_PATH")) {
+        float vx = 0, vy = 0, swing = 0, period = 1.5f;
+        if (std::sscanf(path, "%f,%f,%f,%f", &vx, &vy, &swing, &period) >= 3) {
+            dir_.hud = dir_.bars = dir_.names = false;
+            static const double from = now_s;
+            const double t = now_s - from;
+            view_.cx += vx * float(t), view_.cy += vy * float(t);
+            float& zoom = set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom;
+            static const float base = zoom;
+            zoom = base * (1 + swing * float(std::sin(t * 2 * 3.14159265 / std::max(0.05f, period))));
+        }
+    }
     director_camera(net, now_ms);  // [U-549]
     if (zoom_goal_ > 0) {  // [U-584] the smooth zoom (Options → Camera: how smooth; 0 = at once)
         if (view_.zoom != zoom_seen_) {
@@ -1212,7 +1244,6 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // [U-501][U-502] the world image: scaled by the QUALITY (resolution only); shaders by the EFFECTS. HUD + aiming preview stay crisp on top.
     if (!post_tried_) post_tried_ = true, post_.init(r_);
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
-    Sprites::smooth = set_.fx_blend;
     particles_.set_density(set_.fx_particles);
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
     camera_input(net, now_s, ui);  // [U-550][U-552]
@@ -1225,11 +1256,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
     }
-    // [U-608] the flat camera stands on whole pixels of the target: the ground (drawn by fractions) and the pictures on it (rounded to
-    // pixels) move together. Before, as the camera slid after my champion, each building jumped by a pixel against the ground under it.
-    Sprites::pixel = cam3d_.on ? 0.f : post_on && rscale < 1.f ? 1.f / rscale : 1.f;
+    // [U-608] the flat camera stands on whole pixels of the target (the ground is crisp while it pans). [U-666] The pictures of the world
+    // are never rounded on their own, in any camera: each stands exactly where the ground under it is drawn (Sprites::draw).
+    Sprites::pixel = 0.f;
     if (!cam3d_.on) {
-        const float px = Sprites::pixel;
+        const float px = post_on && rscale < 1.f ? 1.f / rscale : 1.f;
         cam_exact_x_ = view_.cx, cam_exact_y_ = view_.cy;
         const float ox = std::round((view_.sw / 2 - view_.fx(view_.cx) * view_.zoom) / px) * px;
         const float oy = std::round((view_.sh / 2 - view_.fx(view_.cy) * view_.zoom * view_.gy) / px) * px;
@@ -1393,7 +1424,7 @@ void GameView::draw_indicator(NetClient& net) {
                 return c.element == Element::Water || c.avatar;
             }();
             for (const auto& f : fx_draw_) {  // [U-453] every visible skill's hitbox: mine / allies' blue, enemies' red
-                const Shape fs = fx_shape(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, Dir{f.dx, f.dy}, Flow(f.flow), f.seed, local_tick_, f.geo, f.inner);
+                const Shape fs = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, Dir{f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
                 if (!fs.empty()) outline_shape(r_, view_, fs, f.team == net.my_team ? Rgba{110, 190, 255, 200} : Rgba{255, 90, 80, 220}, 1.5f);
             }
             for (const DrawUnit& du : draw_) {
@@ -1481,18 +1512,18 @@ void GameView::draw_indicator(NetClient& net) {
             for (float sg : {-1.f, 1.f})
                 line(r_, view_.sx(float(ux) + sg * hw * float(side.x) / kOne), view_.sy(float(uy) + sg * hw * float(side.y) / kOne),
                      view_.sx(float(ex) + sg * hw * float(side.x) / kOne), view_.sy(float(ey) + sg * hw * float(side.y) / kOne), {255, 255, 255, 140});
-            s = fx_shape(d->kind == SkillKind::Tornado ? FxKind::Tornado : FxKind::Bolt, ex, ey, std::int32_t(hw), 0, 0, dir, flow, 1, local_tick_);
+            s = fx_shape_now(d->kind == SkillKind::Tornado ? FxKind::Tornado : FxKind::Bolt, ex, ey, std::int32_t(hw), 0, 0, dir, flow, 1);
             break;
         }
         case SkillKind::Wave: {
             const std::int32_t ex = ux + std::int32_t(float(dir.x) / kOne * range), ey = uy + std::int32_t(float(dir.y) / kOne * range);
-            s = fx_shape(FxKind::Wave, ex, ey, 0, std::int32_t(width), 0, dir, flow, 1, local_tick_);
-            const Shape start = fx_shape(FxKind::Wave, ux, uy, 0, std::int32_t(width), 0, dir, flow, 1, local_tick_);
+            s = fx_shape_now(FxKind::Wave, ex, ey, 0, std::int32_t(width), 0, dir, flow, 1);
+            const Shape start = fx_shape_now(FxKind::Wave, ux, uy, 0, std::int32_t(width), 0, dir, flow, 1);
             outline_shape(r_, view_, start, {255, 255, 255, 120});
             break;
         }
         case SkillKind::Cone: {
-            s = fx_shape(FxKind::Cone, ux, uy, 0, std::int32_t(width), std::int32_t(range), dir, flow, 1, local_tick_);
+            s = fx_shape_now(FxKind::Cone, ux, uy, 0, std::int32_t(width), std::int32_t(range), dir, flow, 1);
             // [U-451] fire cones leave burning ground (and burn trees): show that second part too
             const bool burns = d->burns_ground >= 0 ? d->burns_ground > 0 : base_element(d->sub) == Element::Fire || d->sub == SubElement::Lava;
             if (burns) {
@@ -1503,7 +1534,7 @@ void GameView::draw_indicator(NetClient& net) {
             break;
         }
         case SkillKind::Burst: case SkillKind::Field: case SkillKind::Heal: case SkillKind::Pillar: case SkillKind::MoveWater:
-            s = fx_shape(FxKind::Field, range > 0 ? px : ux, range > 0 ? py : uy, std::int32_t(std::max(radius, 48.f)), 0, 0, dir, flow, 1, local_tick_);
+            s = fx_shape_now(FxKind::Field, range > 0 ? px : ux, range > 0 ? py : uy, std::int32_t(std::max(radius, 48.f)), 0, 0, dir, flow, 1);
             if (d->kind == SkillKind::Pillar) label(float(px), float(py), tr("pillar: enemies thrown up (allies never)"), {230, 210, 160, 255});
             if (d->kind == SkillKind::MoveWater) label(float(px), float(py), tr("the water lands here (a source)"), {140, 210, 255, 255});
             if (d->kind == SkillKind::Field && d->sub == SubElement::Lava) label(float(px), float(py), tr("lava pool"), {255, 150, 80, 255});
@@ -1515,7 +1546,7 @@ void GameView::draw_indicator(NetClient& net) {
                 const float off = 40.f + width / 2;
                 bx = ux + std::int32_t(float(dir.x) / kOne * off), by = uy + std::int32_t(float(dir.y) / kOne * off);
             }
-            s = fx_shape(FxKind::Boulder, bx, by, std::int32_t(width / 2), 0, 0, dir, flow, 1, local_tick_);
+            s = fx_shape_now(FxKind::Boulder, bx, by, std::int32_t(width / 2), 0, 0, dir, flow, 1);
             if (d->casts > 1) {
                 ground_ring(r_, view_, float(bx), float(by), range, {255, 210, 150, 110}, 64);
                 label(float(bx), float(by), tr("lift — then throw within the ring"), {255, 220, 160, 255});
@@ -1579,7 +1610,7 @@ void GameView::draw_indicator(NetClient& net) {
     const bool caster = from_caster(fk, d->geo);
     const std::int32_t ax = caster || range <= 0 ? ux : px, ay = caster || range <= 0 ? uy : py;
     if (d->geo != Geo::Auto)
-        s = fx_shape(fk, ax, ay, std::int32_t(radius), std::int32_t(width), std::int32_t(range), dir, flow, 1, local_tick_, std::uint8_t(d->geo), d->inner);
+        s = fx_shape_now(fk, ax, ay, std::int32_t(radius), std::int32_t(width), std::int32_t(range), dir, flow, 1, std::uint8_t(d->geo), d->inner);
     if (geo_is_poly(d->geo)) {  // [U-510] the exact polygon
         const Poly pl = fx_poly(fk, ax, ay, std::int32_t(std::max(radius, width / 2)), std::int32_t(width), std::int32_t(range), dir, d->geo, d->poly.data(), d->npoly);
         fill_poly(r_, view_, pl, {255, 255, 255, 40});

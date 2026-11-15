@@ -115,7 +115,7 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     (void)ui;
 }
 
-void GameView::test_turn(float deg) { cam_yaw_ += deg * kPi / 180.f, view_fade_.clear(); }  // (each picture its own view, no fade)
+void GameView::test_turn(float deg) { cam_yaw_ += deg * kPi / 180.f; }
 
 void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     const bool at_place = SDL_getenv("EM_CAM") != nullptr;  // [U-637] (to look at a place without a person: EM_CAM, and EM_CAM_YAW in degrees)
@@ -504,7 +504,7 @@ void GameView::draw_3d(NetClient& net, double now_s, Ui& ui) {
     }
     for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands (its ring lies in the ground texture)
         if (cl.kind == 6) {
-            const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(double(local_tick_) * 0.06))));
+            const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
             light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
         }
     if (dir_.particles)

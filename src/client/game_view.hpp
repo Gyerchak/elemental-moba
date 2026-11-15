@@ -55,6 +55,7 @@ public:
     // [U-548][U-647] a champion on the lobby's stage (big, animated, loaded in the background); returns its box on the screen
     SDL_FRect draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, int tex_px_per_m, double now_s,
                                std::uint8_t shade, std::string_view anim = {}, double anim_at = 0);
+    std::map<std::pair<long, long>, std::string> lobby_shown_;  // [U-665] the model each place of the stage showed last (its folder)
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
     // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
     float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally);
@@ -251,7 +252,11 @@ private:
     float click_x_ = 0, click_y_ = 0;
     double click_t_ = -10;
     std::vector<DrawUnit> draw_;
-    std::uint32_t local_tick_ = 0;
+    double tick_f_ = 0;  // [U-597] the server tick of this frame's moment, [U-665] with its fraction (the client's animations run on it)
+    // [U-665] a skill's exact shape (fx_shape) at this frame's moment: the shapes of the ticks before and after it mixed by the fraction,
+    // so its wobble moves every frame (it moved in tick steps, 128 a second)
+    [[nodiscard]] Shape fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir,
+                                     Flow flow, std::uint32_t seed, std::uint8_t geo = 0, std::int32_t inner = 0) const;
     double frame_ms_ = 0, last_frame_ = 0;
     gfx::Ui* ui_ = nullptr;
     bool mouse_on_hud_ = false;
@@ -397,8 +402,6 @@ private:
     SDL_FRect draw_model(const SpriteSheet& s, const std::string& anim, double t, bool hold, float x, float y, float lift, float fx, float fy, float k,
                          gfx::Rgba tint = {255, 255, 255, 255});
     [[nodiscard]] static std::pair<float, float> cell_turn(int x, int y);  // [U-663] the facing of a cell's tree / rock
-    struct ViewFade { int shown, before; double since; };  // [U-663] a still model's view now, the one before, since when (s)
-    std::unordered_map<std::uint64_t, ViewFade> view_fade_;
     // [U-637][U-663] a convex wall block in the turning camera (client/mesh3d.hpp): (x, y) its middle, its +y turned to (fx, fy)
     void draw_mesh(const Mesh3D& m, float x, float y, float fx, float fy, gfx::Rgba tint = {255, 255, 255, 255});
     struct MeshPt { float x, y, wx, wy, wh; bool ok; };

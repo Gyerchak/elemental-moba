@@ -83,6 +83,7 @@ public:
     void preload(const std::vector<std::string>& dirs);  // [U-505] decode these on background threads
     int pump(int max_uploads);                           // uploads finished ones; returns how many are still on the way
     void set_scale(float s);  // [U-502] texture size of every sheet (1 = the original); a change reloads them
+    [[nodiscard]] double vram_mib() const;  // [U-665] the graphics memory of every loaded sheet (4 bytes a texel)
     // a sheet in any pack folder, e.g. "champions/ember_monk/skins/comet/model" (a skin's own model)
     const SpriteSheet* get_dir(const std::string& dir);
     // [U-636][U-647] champion select: only the front (direction 2) of the sheet in `dir`, with its idle / cast / attack, the frames
@@ -97,8 +98,7 @@ public:
                      float scale, gfx::Rgba tint = {}, bool hold = false, int pitch = 0);
     static inline float tilt = 0;       // [U-508] degrees, for the next draw (tumbling in the air)
     static inline float sink = 0;       // [U-663] 0…1 of its height under the ground, for the next draw (a collapsing building)
-    static inline bool smooth = false;  // [U-501] blend each frame into the next (much smoother motion, any frame count)
-    static inline float pixel = 1.f;    // [U-608] one pixel of the target in drawing units (positions snap to it); 0 = no snapping (the turning camera)
+    static inline float pixel = 1.f;    // [U-608][U-666] the foot point stands on whole pixels of this size (the panels); 0 = exactly where it is (the world, every camera)
     static inline SDL_FRect drawn{};    // [U-627] the screen box of the picture the last draw() made (its opaque part): clicks pick by it
 
 private:

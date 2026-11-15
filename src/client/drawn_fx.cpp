@@ -1,7 +1,7 @@
 // [U-556/U-558] The drawn look of the elements (the top level of "Look of skills", when the resource pack or Options choose it):
 // flat colour bands with a dark ink line, like hand-drawn animation. Water: a ribbon in three blues with white highlights.
 // Fire: layered red, orange and yellow pointed flames. Earth: angular rocks with flat lit faces and dust clouds.
-// Air: pale curved strokes with curls. Lightning: jagged white lines in blue, redrawn a few times a second.
+// Air: pale curved strokes with curls. Lightning: jagged white lines in blue that writhe ([U-665] everything moves every frame).
 // Only the picture changes: every hitbox stays the game's.
 #include <algorithm>
 #include <array>
@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "client/fx_noise.hpp"
 #include "client/game_view.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -23,11 +24,6 @@ using namespace gfx;
 
 namespace {
 constexpr float kTau = 6.2831853f;
-[[nodiscard]] float rnd01(std::uint32_t a, std::uint32_t b) {
-    std::uint32_t h = a * 2654435761u ^ (b + 0x9E3779B9u) * 2246822519u;
-    h ^= h >> 15, h *= 3266489917u, h ^= h >> 13;
-    return float(h & 0xFFFFFF) / 16777215.f;
-}
 [[nodiscard]] SDL_FColor fc(Rgba c) { return {float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f}; }
 
 constexpr int kMaxPts = 64;
@@ -62,9 +58,6 @@ void ink(SDL_Renderer* r, const Pts& s, Rgba c, int px = 2) {
         line(r, a.x, a.y + 1, b.x, b.y + 1, c);
     }
 }
-// [U-558] drawn "on twos": shapes change 12 times a second like hand-drawn animation (wobble, sway, jitter, re-picks);
-// things that travel (ribbon flow, ring spin, the comet) keep the smooth time
-[[nodiscard]] float stepped(float t) { return std::floor(t * 12.f) / 12.f; }
 // [U-558] snap to full size: 112 % after `rise` seconds (2–3 frames at 24 fps), settles to 100 % 0.08 s later
 [[nodiscard]] float pop(float a, float rise = 0.10f) {
     if (a <= 0) return 0;
@@ -219,7 +212,8 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
     }
     // [U-558] it flickers: two flashes and a last look, then gone (at most 2 bright flashes per strike)
     if (!(age < 0.08f || (age >= 0.125f && age < 0.25f) || (age >= 0.29f && age < 0.5f))) return;
-    const std::uint32_t seed = f.seed + f.id * 31u, fr = std::uint32_t(now_s * 16);
+    const std::uint32_t seed = f.seed + f.id * 31u;
+    const float t = float(now_s);  // [U-665] its jags move every frame (they were re-picked 16 times a second)
     const auto at = [&](float wx, float wy, float h) {
         WorldPt p = world_pt(wx, wy, h);
         p.y -= h * lift;
@@ -228,7 +222,7 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
     std::array<WorldPt, 13> main{};
     std::array<std::array<float, 3>, 13> wp{};
     for (int s = 0; s <= 12; ++s) {
-        const float q = float(s) / 12, jig = s == 0 || s == 12 ? 0.f : (rnd01(seed + fr, std::uint32_t(s)) - 0.5f) * 90;
+        const float q = float(s) / 12, jig = s == 0 || s == 12 ? 0.f : (wig(seed, std::uint32_t(s), t, 16) - 0.5f) * 90;
         wp[std::size_t(s)] = {sx + (x - sx) * q + jig, sy + (y - sy) * q - jig * 0.5f, 1100 * (1 - q)};
         main[std::size_t(s)] = at(wp[std::size_t(s)][0], wp[std::size_t(s)][1], wp[std::size_t(s)][2]);
     }
@@ -239,9 +233,9 @@ void GameView::draw_sky_bolt(const net::NetFx& f, double now_s) {
     const float stx = (x - sx) / 12 * 0.35f, sty = (y - sy) / 12 * 0.35f, sth = -1100.f / 12 * 0.35f;
     for (int k = 0; k < 3; ++k) {  // small forks near the top
         const auto& b = wp[std::size_t(kFrom[k])];
-        const float side = rnd01(seed + fr, std::uint32_t(40 + k)) < 0.5f ? -1.f : 1.f;
+        const float side = wig(seed, std::uint32_t(40 + k), t, 16) * 2 - 1;  // (bends smoothly from one side to the other)
         for (int s = 0; s <= 5; ++s) {
-            const float jx = s ? (rnd01(seed + fr, std::uint32_t(50 + k * 8 + s)) - 0.5f) * 90 : 0, jy = s ? (rnd01(seed + fr, std::uint32_t(90 + k * 8 + s)) - 0.5f) * 90 : 0;
+            const float jx = s ? (wig(seed, std::uint32_t(50 + k * 8 + s), t, 16) - 0.5f) * 90 : 0, jy = s ? (wig(seed, std::uint32_t(90 + k * 8 + s), t, 16) - 0.5f) * 90 : 0;
             fork[std::size_t(k)][std::size_t(s)] = at(b[0] + stx * float(s) - sty * side * float(s) * 1.2f + jx, b[1] + sty * float(s) + stx * side * float(s) * 1.2f + jy, b[2] + sth * float(s));
         }
     }
@@ -449,11 +443,11 @@ void GameView::draw_comet_tint() {
 
 // What the top level looks like: Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"), drawn without one.
 // [U-633] a unit is hit: a burst in the drawn style at the hit height — it snaps open (pointed rays round a near-white core,
-// the element's colours, no dark line), then breaks into flecks that fly out and fade; it changes 12 times a second. 0.32 s.
+// the element's colours, no dark line), then breaks into flecks that fly out and fade; [U-665] it moves every frame. 0.32 s.
 void GameView::draw_hit_impact(float sx, float sy, float size, Rgba col, float age, std::uint32_t seed) {
     constexpr float kLife = 0.32f;
     if (age < 0 || age > kLife) return;
-    const float a = stepped(age), q = a / kLife, s = size * pop(a, 0.06f);
+    const float a = age, q = a / kLife, s = size * pop(a, 0.06f);
     const Rgba light = mixc(col, {255, 255, 255, 255}, 55), core = mixc(col, {255, 255, 255, 255}, 85);
     const int rays = 5 + int(seed % 3);
     if (q < 0.45f) {  // the snap: a star of pointed rays, a lighter star inside, the core
@@ -461,7 +455,7 @@ void GameView::draw_hit_impact(float sx, float sy, float size, Rgba col, float a
             Pts star;
             const float k = layer == 0 ? 1.f : 0.55f;
             for (int i = 0; i < rays * 2; ++i) {
-                const float ang = kTau * (float(i) + rnd01(seed, std::uint32_t(i) + std::uint32_t(a * 12) * 31u) * 0.5f) / float(rays * 2);
+                const float ang = kTau * (float(i) + wig(seed, std::uint32_t(i), a) * 0.5f) / float(rays * 2);
                 const float rr = (i % 2 ? 0.32f : 0.75f + 0.25f * rnd01(seed + 7u, std::uint32_t(i))) * s * k;
                 star.add(sx + std::cos(ang) * rr, sy + std::sin(ang) * rr * 0.8f);
             }
@@ -522,8 +516,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
     const float fade = burst ? std::clamp(1.3f - age * 1.4f, 0.f, 1.f) : 1.f;
     const float brk = burst ? std::clamp((age - 0.55f) / 0.38f, 0.f, 1.f) : 0.f, keep = 1 - brk;
     const auto A = [&](Rgba c, float a = 1.f) { return with_alpha(c, std::uint8_t(std::clamp(float(c.a) * a * fade, 0.f, 255.f))); };
-    const float t = float(now_s), ts = stepped(t);  // [U-558] ts: wobble on twos
-    const std::uint32_t fr = std::uint32_t(t * 12);  // the 12 Hz re-pick
+    const float t = float(now_s);  // [U-665] every wobble, sway and jitter follows the real time (wig: the 12 Hz re-picks, eased)
     // a point with height: on a camera looking straight down height still lifts things a little, so flames and rocks stand
     const float lift = (cam3d_.on && !ground_pass_) ? 0.f : std::max(0.f, 0.6f - view_.hz) * view_.zoom;
     const auto P = [&](float px, float py, float ph) {
@@ -611,21 +604,30 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
         band(r_, p.data(), w1.data(), m, deep);
         band(r_, p.data(), w2.data(), m, midc, 0.25f);
         band(r_, p.data(), w3.data(), m, light, 0.9f);
-        const int scroll = int(t * 18);  // [U-558] two white streaks inside the band, dashes (3 on, 2 off) that run along the flow
+        // [U-558] two white streaks inside the band, dashes (3 segments on, 2 off) that run along the flow; [U-665] they slide every
+        // frame (a dash starts or ends inside a segment), they jumped a whole segment 18 times a second
+        const float run = std::fmod(t * 18, 5.f);
         for (const float kk : {-0.30f, 0.35f})
             for (int i = 0; i + 1 < m; ++i) {
-                if ((i + scroll) % 5 >= 3) continue;
                 const SDL_FPoint a = p[std::size_t(i)], b = p[std::size_t(i + 1)];
                 float qx = -(b.y - a.y), qy = b.x - a.x;
                 const float l = std::max(0.001f, std::hypot(qx, qy));
                 qx /= l, qy /= l;
                 const float oa = kk * w1[std::size_t(i)], ob = kk * w1[std::size_t(i + 1)];
-                line(r_, a.x + qx * oa, a.y + qy * oa, b.x + qx * ob, b.y + qy * ob, hi);
-                line(r_, a.x + qx * (oa + 1), a.y + qy * (oa + 1), b.x + qx * (ob + 1), b.y + qy * (ob + 1), hi);
+                const float ph = std::fmod(float(i) + run, 5.f);  // where this segment starts in the 5-long pattern
+                for (const float on : {0.f, 5.f}) {  // the dash that covers the pattern from `on` to on + 3
+                    const float u0 = std::max(0.f, on - ph), u1 = std::min(1.f, on + 3 - ph);
+                    if (u1 <= u0) continue;
+                    const auto at = [&](float u, float d) { return SDL_FPoint{a.x + (b.x - a.x) * u + qx * (oa + (ob - oa) * u + d), a.y + (b.y - a.y) * u + qy * (oa + (ob - oa) * u + d)}; };
+                    for (const float d : {0.f, 1.f}) {
+                        const SDL_FPoint s0 = at(u0, d), s1 = at(u1, d);
+                        line(r_, s0.x, s0.y, s1.x, s1.y, hi);
+                    }
+                }
             }
     };
 
-    if (sub == SubElement::Lightning) {  // ------- [U-558] jagged white lines in cyan, a new shape 12 times a second, forks; no dark edge
+    if (sub == SubElement::Lightning) {  // ------- [U-558] jagged white lines in cyan that writhe ([U-665] every frame), forks; no dark edge
         if (burst && age < 0.042f)  // a strike: one white frame first
             if (const WorldPt g = P(x, y, 0); g.ok) soft_disc(r_, g.x, g.y, R * 1.8f * g.s, R * 1.8f * g.s * g.flat, {255, 255, 255, 200}, true);
         const bool shown = !burst || age < 0.17f || (age >= 0.21f && age < 0.42f) || age >= 0.46f;  // then on, off, on
@@ -640,10 +642,10 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
         if (charging) {  // gathering: three broken arcs orbit the body
             const float rr = R * 0.95f, spin = t * 1.5f * kTau;
             for (int b = 0; b < 3; ++b) {
-                const int gap = int(rnd01(seed + fr, std::uint32_t(b + 60)) * 6);
+                const int gap = int(rnd01(seed, std::uint32_t(b + 60)) * 6);  // ([U-665] each arc keeps its gap: it spins)
                 WorldPt last{};
                 for (int s = 0; s <= 6; ++s) {
-                    const float a = spin + float(b) * kTau / 3 + float(s) / 6 * 1.2217f, d = rr + (rnd01(seed + fr, std::uint32_t(b * 16 + s)) - 0.5f) * 0.16f * R;
+                    const float a = spin + float(b) * kTau / 3 + float(s) / 6 * 1.2217f, d = rr + (wig(seed, std::uint32_t(b * 16 + s), t) - 0.5f) * 0.16f * R;
                     const WorldPt p = P(x + std::cos(a) * d, y + std::sin(a) * d, 30);
                     if (s && s - 1 != gap) add(main, nm, last, p);
                     last = p;
@@ -652,22 +654,22 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
         } else {
             const float len = moving ? std::max(R * 3, 120.f) : R;
             for (int b = 0; b < (moving ? 2 : 5); ++b) {
-                float ang = moving ? std::atan2(diry, dirx) + kTau / 2 + (rnd01(seed + fr, std::uint32_t(b)) - 0.5f) * 0.7f : rnd01(seed + fr, std::uint32_t(b)) * kTau;
+                float ang = moving ? std::atan2(diry, dirx) + kTau / 2 + (wig(seed, std::uint32_t(b), t) - 0.5f) * 0.7f : wig(seed, std::uint32_t(b), t) * kTau;
                 float px = x, py = y, ph = moving ? 40.f : 4.f + rnd01(seed, std::uint32_t(b)) * 20;
                 WorldPt a = P(px, py, ph);
                 for (int s = 0; s < 7 && a.ok; ++s) {
-                    ang += (rnd01(seed + fr, std::uint32_t(b * 16 + s)) - 0.5f) * 1.9f;
+                    ang += (wig(seed, std::uint32_t(b * 16 + s), t) - 0.5f) * 1.9f;
                     const float st = len / 7;
                     px += std::cos(ang) * st, py += std::sin(ang) * st, ph += moving ? 0 : st * 0.35f;
                     const WorldPt c = P(px, py, ph);
                     if (!c.ok) break;
                     add(main, nm, a, c);
                     if (s == 2 || s == 4) {  // a fork: four short steps off to one side
-                        const float side = rnd01(seed + fr, std::uint32_t(b * 16 + s + 200)) < 0.5f ? -1.f : 1.f;
-                        float fa = ang + side * (0.5f + 0.4f * rnd01(seed + fr, std::uint32_t(b * 16 + s + 300))), fx = px, fy = py, fh = ph;
+                        const float side = wig(seed, std::uint32_t(b * 16 + s + 200), t) * 2 - 1;  // [U-665] (bends smoothly from one side to the other)
+                        float fa = ang + side * (0.5f + 0.4f * wig(seed, std::uint32_t(b * 16 + s + 300), t)), fx = px, fy = py, fh = ph;
                         WorldPt fp = c;
                         for (int j = 0; j < 4; ++j) {
-                            fa += (rnd01(seed + fr, std::uint32_t(b * 64 + s * 8 + j + 400)) - 0.5f) * 0.8f;
+                            fa += (wig(seed, std::uint32_t(b * 64 + s * 8 + j + 400), t) - 0.5f) * 0.8f;
                             fx += std::cos(fa) * 0.4f * st, fy += std::sin(fa) * 0.4f * st, fh += moving ? 0 : 0.4f * st * 0.35f;
                             const WorldPt q = P(fx, fy, fh);
                             add(forks, nf, fp, q);
@@ -685,7 +687,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
         for (int i = 0; i < nf; ++i) bolt_seg(r_, forks[std::size_t(i)].a, forks[std::size_t(i)].b, 0, 0, kBoltCore);
         if (charging)
             for (int i = 0; i < 6; ++i) {  // sparks on the circle
-                const float a = rnd01(seed + fr, std::uint32_t(i + 90)) * kTau;
+                const float a = wig(seed, std::uint32_t(i + 90), t) * kTau;
                 if (const WorldPt p = P(x + std::cos(a) * R * 0.95f, y + std::sin(a) * R * 0.95f, 30); p.ok) fill_circle(r_, p.x, p.y, 1.5f, kBoltCore, 6);
             }
         const WorldPt h = P(x, y, moving ? 40.f : 20.f);
@@ -693,7 +695,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
             Pts s;
             const float rr = (moving ? R * 0.6f : R * 0.35f) * h.s;
             for (int i = 0; i < 10; ++i) {
-                const float a = float(i) / 10 * kTau + float(fr) * 0.7f;
+                const float a = float(i) / 10 * kTau + t * 8.4f;  // [U-665] (it turned 0.7 rad 12 times a second)
                 const float q = (i % 2 ? 0.42f : 1.f) * rr;
                 s.add(h.x + std::cos(a) * q, h.y + std::sin(a) * q);
             }
@@ -793,15 +795,15 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
             std::array<float, 18> ww{};
             for (int i = 0; i < 18; ++i) {
                 const float q = float(i) / 17, back = R * 4.8f * q;
-                const float wob = std::sin(ts * 9 + float(i) * 0.7f) * R * 0.45f * q;
-                wp[std::size_t(i)] = {x - dirx * back - diry * wob, y - diry * back + dirx * wob, 30 + std::sin(ts * 6 + float(i)) * 8 * q};
+                const float wob = std::sin(t * 9 + float(i) * 0.7f) * R * 0.45f * q;
+                wp[std::size_t(i)] = {x - dirx * back - diry * wob, y - diry * back + dirx * wob, 30 + std::sin(t * 6 + float(i)) * 8 * q};
                 ww[std::size_t(i)] = R * (0.95f - q * 0.75f);
             }
             ribbon(wp.data(), ww.data(), 18, edge, deep, midc, light, hi);
             blob(x, y, 32, R * 0.95f, midc, light, edge);
-            for (int i = 0; i < 8; ++i) {  // [U-558] spray: white teardrops thrown ahead, pointing back, a new throw 12 times a second
-                const float a = std::atan2(diry, dirx) + (rnd01(seed + fr, std::uint32_t(i)) - 0.5f) * 2.443f;
-                const float d = R * (1.f + 0.6f * rnd01(seed + fr, std::uint32_t(i + 9))), px = x + std::cos(a) * d, py = y + std::sin(a) * d, ph = 34 + rnd01(seed + fr, std::uint32_t(i + 18)) * 16;
+            for (int i = 0; i < 8; ++i) {  // [U-558] spray: white teardrops thrown ahead, pointing back ([U-665] drifting every frame)
+                const float a = std::atan2(diry, dirx) + (wig(seed, std::uint32_t(i), t) - 0.5f) * 2.443f;
+                const float d = R * (1.f + 0.6f * wig(seed, std::uint32_t(i + 9), t)), px = x + std::cos(a) * d, py = y + std::sin(a) * d, ph = 34 + wig(seed, std::uint32_t(i + 18), t) * 16;
                 flame(px, py, ph, px - dirx * R * 0.22f, py - diry * R * 0.22f, ph, R * 0.08f, hex(0xFFFFFF, 235));
             }
         } else if (ring) {  // a ring of water spinning at the feet: a closed ribbon that waves up and down
@@ -810,7 +812,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
             const float spin = t * 7.8f;
             for (int i = 0; i < 25; ++i) {
                 const float a = float(i) / 24 * kTau + spin;
-                wp[std::size_t(i)] = {x + std::cos(a) * R * 0.85f, y + std::sin(a) * R * 0.85f, 20 + std::sin(a * 3 + ts * 5) * 9};
+                wp[std::size_t(i)] = {x + std::cos(a) * R * 0.85f, y + std::sin(a) * R * 0.85f, 20 + std::sin(a * 3 + t * 5) * 9};
                 ww[std::size_t(i)] = R * 0.13f;
             }
             ribbon(wp.data(), ww.data(), 25, edge, deep, midc, light, hi);
@@ -868,8 +870,8 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
         const bool blue = sub == SubElement::BlueFire, comet = comet_q_ >= 1.f;  // the comet's power: bigger flames, a whiter core
         if (comet) pal.core = kCometCore;
         const float big = comet ? 1.25f : 1.f;
-        if (moving) {  // a fireball: a head of three lobes, a long tail swinging on twos, flecks tearing off behind
-            const float Rb = R * big, sw = (rnd01(seed + fr, 7) - 0.5f) * Rb * 0.7f;
+        if (moving) {  // a fireball: a head of three lobes, a long tail swinging, flecks tearing off behind
+            const float Rb = R * big, sw = (wig(seed, 7, t) - 0.5f) * Rb * 0.7f;
             for (int pass = 0; pass < 2; ++pass) {  // the rim lobes: their edge first, then the fill (one outline round all three)
                 const Rgba c = pass ? pal.rim : pal.edge;
                 const float g = pass ? 0.f : 1.f;
@@ -895,7 +897,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
             std::array<F, 22> fl{};
             for (int i = 0; i < n; ++i) {  // each one snaps up a moment after the one before
                 const float a = rnd01(seed, std::uint32_t(i)) * kTau, d = R * 0.85f * std::sqrt(rnd01(seed, std::uint32_t(i + 40)));
-                const float h = (50 + rnd01(seed, std::uint32_t(i + 80)) * R) * (0.85f + 0.3f * rnd01(seed + fr, std::uint32_t(i + 300))) * pop(age - float(i) * 0.012f) * big * keep * (blue ? 1.15f : 1.f);
+                const float h = (50 + rnd01(seed, std::uint32_t(i + 80)) * R) * (0.85f + 0.3f * wig(seed, std::uint32_t(i + 300), t)) * pop(age - float(i) * 0.012f) * big * keep * (blue ? 1.15f : 1.f);
                 fl[std::size_t(i)] = {x + std::cos(a) * d, y + std::sin(a) * d, h, P(x + std::cos(a) * d, y + std::sin(a) * d, 0).y, i};
             }
             std::sort(fl.begin(), fl.begin() + n, [](const F& a, const F& b) { return a.depth < b.depth; });
@@ -904,7 +906,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
             for (int j = 0; j < n; ++j) {
                 const F& q = fl[std::size_t(j)];
                 if (q.h < 6) continue;
-                const float w = (13 + R * 0.08f) * big * keep * (blue ? 0.8f : 1.f), sw = (rnd01(seed + fr, std::uint32_t(q.i)) - 0.5f) * w * 1.6f;
+                const float w = (13 + R * 0.08f) * big * keep * (blue ? 0.8f : 1.f), sw = (wig(seed, std::uint32_t(q.i), t) - 0.5f) * w * 1.6f;
                 flame(q.x, q.y, w * kB[0], q.x + sw, q.y, q.h, w, pal.edge, 1);
                 for (int l = 0; l < 4; ++l) flame(q.x, q.y, w * kB[l], q.x + sw * (1 - 0.15f * float(l)), q.y, q.h * kH[l], w * kW[l], tone[l]);
             }
@@ -1037,7 +1039,7 @@ void GameView::draw_drawn(const net::NetFx& f, Rgba col, double now_s) {
                 const float back = float(row) * 45, rise = 20 + float(row) * 26;
                 for (int i = 0; i < 24; ++i) {
                     const float u = float(i) / 23 * 2 - 1;  // across the wall
-                    const float bow = (1 - u * u) * 50 + std::sin(ts * 7 + u * 5 + float(row)) * 10;  // the middle runs ahead
+                    const float bow = (1 - u * u) * 50 + std::sin(t * 7 + u * 5 + float(row)) * 10;  // the middle runs ahead
                     const WorldPt q = P(x + px * u * half + dirx * (bow - back), y + py * u * half + diry * (bow - back), rise);
                     if (!q.ok) continue;
                     p[std::size_t(m)] = {q.x, q.y};
