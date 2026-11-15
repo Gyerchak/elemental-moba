@@ -6,7 +6,8 @@ them (a body that is not the front picture mirrored).
 
     EM_LOCK=<test.lock> python3 tools/art/views_art.py <kind> [id,id]     (ComfyUI must run; existing pictures are kept)
     kinds: champions (art/raw/champion_front → champion_back, champion_side), mobs (mob_front → mob_back, mob_side),
-           minions (mob_front/minion_* → minion_front/minion_*_fire|_earth, then their minion_back, minion_side)
+           minions (mob_front/minion_* → minion_front/minion_*_fire|_earth, then their minion_back, minion_side),
+           companions (words → companion_side: the animal facing left; then companion_front, companion_back from it)
 
 The side picture faces the picture's LEFT (we see the body's left side; its left = the body's front). Every source picture is one
 ComfyUI job (its views made together: the model loads once) run through the shared test lock (rule 18).
@@ -36,6 +37,25 @@ NATIONS = {
     "earth": "Recolour this soldier for the Earth Kingdom: green and tan cloth, bronze and dark green armour plates, keep everything else the same, " + LOOK,
 }
 LOCAL_ONLY = {"aatrox", "taliyah"}  # (other games' champions: never made here)
+# companions: their SIDE picture is made first (text to picture, facing left), then their front and back from it
+ANIMAL_LOOK = "full body side view of one animal facing left, standing on four legs, the whole animal visible, " + LOOK.replace(", the same art style", "")
+COMPANIONS = {
+    "companion_sky_bison": "a huge gentle flying bison with thick fluffy white fur, a broad flat beaver-like tail, a brown arrow mark on its head, four short thick legs",
+    "companion_polar_bear_dog": "a big strong polar bear dog, a bear-like dog with thick white fur, a black nose and dark eyes",
+    "companion_monkey_cat": "a small slender monkey-cat with big ears, short tan fur, a pale belly and a long curled tail",
+    "companion_shirshu": "a large star-nosed mole beast with violet-grey fur, a ring of pink feelers round its snout, no eyes, strong claws",
+    "companion_badgermole": "a huge badger-mole with brown fur, a white stripe down its head, small eyes and enormous digging claws",
+    "companion_rhino_lizard": "a heavy rhino-like lizard with grey-green scales, a horn on its nose, a row of spines on its back and a thick tail",
+    "companion_running_lizard": "a fast lean running lizard with long legs, orange-brown scales, a frill behind its head and a long tail",
+    "companion_deer_cat": "a graceful deer-cat with small antlers, tan fur with pale spots, cat paws and a long tail",
+    "companion_dragon": "a red eastern dragon with golden horns, a golden mane, a long body, four clawed legs and a long tail",
+}
+ANIMAL_VIEWS = {
+    "front": "Show the same animal from directly in front: front view, the whole animal, the same fur, colours and proportions, standing on "
+             "four legs, " + LOOK,
+    "back": "Show the same animal from directly behind: back view, the whole animal, the same fur, colours and proportions, standing on "
+            "four legs, " + LOOK,
+}
 
 
 def upload(path):
@@ -49,19 +69,21 @@ def upload(path):
 
 
 def graph(ref, outs, w, h, steps):
-    """the front picture as the reference latent of every edit; outs: [(prompt, seed)] → SaveImage nodes s0, s1 …"""
+    """the front picture as the reference latent of every edit (ref None: a new picture from the words alone); outs: [(prompt, seed)]
+    → SaveImage nodes s0, s1 …"""
     g = {
         "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "flux-2-klein-9b-Q8_0.gguf"}},
         "2": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "Qwen3-8B-Q8_0.gguf", "type": "flux2"}},
         "5": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
-        "10": {"class_type": "LoadImage", "inputs": {"image": ref}},
-        "12": {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0], "vae": ["5", 0]}},
         "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "text, watermark, several views, cropped, extra limbs", "clip": ["2", 0]}},
         "6": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": w, "height": h, "batch_size": 1}},
     }
+    if ref:
+        g["10"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
+        g["12"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0], "vae": ["5", 0]}}
     for i, (prompt, seed) in enumerate(outs):
         g[f"p{i}"] = {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}}
-        g[f"r{i}"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": [f"p{i}", 0], "latent": ["12", 0]}}
+        g[f"r{i}"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": [f"p{i}", 0]} | ({"latent": ["12", 0]} if ref else {})}
         g[f"k{i}"] = {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": [f"r{i}", 0], "negative": ["4", 0], "latent_image": ["6", 0],
                                                          "seed": seed, "steps": steps, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
         g[f"d{i}"] = {"class_type": "VAEDecode", "inputs": {"samples": [f"k{i}", 0], "vae": ["5", 0]}}
@@ -70,8 +92,8 @@ def graph(ref, outs, w, h, steps):
 
 
 def make(src, outs, w=768, h=1024, steps=8):
-    """outs: [(dst, prompt, seed)] — edited pictures of `src` in one ComfyUI job"""
-    ref = upload(src)
+    """outs: [(dst, prompt, seed)] — edited pictures of `src` in one ComfyUI job (src None: new pictures from the words)"""
+    ref = upload(src) if src else None
     body = json.dumps({"prompt": graph(ref, [(p, s) for _, p, s in outs], w, h, steps)}).encode()
     req = urllib.request.Request(URL + "/prompt", data=body, headers={"Content-Type": "application/json"})
     pid = json.loads(urllib.request.urlopen(req, timeout=60).read())["prompt_id"]
@@ -100,6 +122,11 @@ def jobs(kind):
         for i, pic in enumerate(sorted((RAW / folder).glob("*.png"))):
             if pic.stem not in LOCAL_ONLY:
                 out.append((pic, [(RAW / f"{pre}_{v}" / pic.name, p, seed0 + i) for v, p in VIEWS.items()]))
+    elif kind == "companions":  # (the side picture first, then its front and back)
+        for i, (cid, look) in enumerate(COMPANIONS.items()):
+            side = RAW / "companion_side" / f"{cid}.png"
+            out.append((None, [(side, f"{look}, {ANIMAL_LOOK}", 4700 + i)]))
+            out.append((side, [(RAW / f"companion_{v}" / f"{cid}.png", p, 4800 + i) for v, p in ANIMAL_VIEWS.items()]))
     elif kind == "minions":
         for i, pic in enumerate(sorted((RAW / "mob_front").glob("minion_*.png"))):
             fronts = [(RAW / "minion_front" / f"{pic.stem}_{n}.png", p, 4500 + i) for n, p in NATIONS.items()]
@@ -110,20 +137,21 @@ def jobs(kind):
 
 def main():
     if sys.argv[1] == "one":  # (inside the lock) one source picture: its missing views
-        src, outs = Path(sys.argv[2]), json.loads(sys.argv[3])
-        make(src, [(Path(d), p, s) for d, p, s in outs])
+        src, outs = (Path(sys.argv[2]) if sys.argv[2] != "-" else None), json.loads(sys.argv[3])
+        size = (1024, 768) if src is None else (768, 768) if "companion" in sys.argv[3] else (768, 1024)  # (animals: wide)
+        make(src, [(Path(d), p, s) for d, p, s in outs], *size)
         return
     only = set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(",")))
     lock = os.environ.get("EM_LOCK")
     for src, outs in jobs(sys.argv[1]):
-        if only and src.stem not in only:
+        if only and (src or outs[0][0]).stem not in only:
             continue
         missing = [(str(d), p, s) for d, p, s in outs if not d.exists()]
         if not missing:
             continue
-        if not src.exists():
+        if src and not src.exists():
             sys.exit(f"missing {src}")
-        cmd = [sys.executable, __file__, "one", str(src), json.dumps(missing)]
+        cmd = [sys.executable, __file__, "one", str(src) if src else "-", json.dumps(missing)]
         subprocess.run(["flock", lock, *cmd] if lock else cmd, check=True)
 
 
