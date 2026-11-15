@@ -386,16 +386,22 @@ void GameView::draw_lava_rock(const net::NetFx& f) {
 
 // [U-565] the comet: it comes for three minutes before it lands (29:00), burns over the world while its power lasts, then fades.
 // A white-hot head, a long tail of red, orange and yellow flame, ink edges; the sky glows red under it.
-void GameView::draw_comet(std::int64_t real_ms, float horizon, double now_s) {
+float GameView::comet_update(std::int64_t real_ms) {
     constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
     comet_q_ = 0;
-    if (!(cur_rules().sky_events & kSkyComet)) return;  // [U-578] this map has no comet
+    if (!(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
     if (const char* t = SDL_getenv("EM_SKY_MS")) real_ms = std::atoll(t);  // (a test: look at the comet without playing 29 minutes)
     const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
-    if (real_ms < land - kApproach || real_ms > gone + kFade) return;
+    if (real_ms < land - kApproach || real_ms > gone + kFade) return 0;
     const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
                                    : real_ms < gone ? 1.f : 1.f - float(real_ms - gone) / float(kFade);
     comet_q_ = real_ms < land ? std::min(q, 0.99f) : q;  // [U-558] 1 = its power is on (the flames burn bigger), < 1 = only the red wash
+    return q;
+}
+
+void GameView::draw_comet(std::int64_t real_ms, float horizon, double now_s) {
+    const float q = comet_update(real_ms);
+    if (q <= 0) return;
     const float W = float(view_.sw), Hh = float(view_.sh);
     // the sky glows red under the comet (wherever it is)
     const float gy = horizon >= 0 ? std::max(0.f, horizon) : Hh * 0.35f;

@@ -348,9 +348,15 @@ private:
     void draw_skill_objects_over(NetClient& net, double now_s);  // over the units
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
     SDL_Texture* skill_picture(const net::NetFx& f);                    // [U-639] its own picture (or its cast stage's), nullptr = none
+    [[nodiscard]] bool mix_label(const net::NetMix& m, std::string& s, std::uint32_t& col) const;  // [U-640] the label of skills that met (false: none)
+    void draw_label_band(float x, float bottom, const std::string& s, std::uint32_t col, float alpha, float scale);  // [U-640] a label: a band of its colour
     std::unordered_map<std::string, SDL_Texture*> skill_pics_;          // [U-639] pack | champion | file → picture (nullptr: none)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
     void draw_windups(NetClient& net, double now_s);                    // [U-639] swings being cast: where they will land
+    struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; };  // (f: the effect it will be — its picture)
+    void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast, for 2D or 3D
+    [[nodiscard]] std::string skill_sheet(const net::NetFx& f) const;  // [U-639] the own picture's file (pack-relative; "" = none)
+    [[nodiscard]] net::NetFx look_sized(net::NetFx f) const;           // [U-538] an effect at the size its look is drawn
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]
@@ -386,6 +392,7 @@ private:
     void draw_lava_rock(const net::NetFx& f);                // [U-638] an eruption's burning rock in the air
     void draw_comet_tint();  // [U-558] the red wash over the scene while the comet is near
     float comet_q_ = 0;      // [U-558] how near the comet is (0 none … 1 its power is on), set by draw_comet each frame
+    float comet_update(std::int64_t real_ms);  // [U-667] sets comet_q_; returns how strongly the comet is drawn (0: not there)
     std::unordered_map<std::uint32_t, bool> thunder_heard_;
     std::vector<net::NetFx> sky_bolts_;  // this frame's strikes  // [U-561] the turning ground: spiral cracks going round (every look level)  // [U-558] the drawn look (drawn_fx.cpp)
     [[nodiscard]] bool drawn_fx();                                        // Options, else the pack's fx/style.txt
@@ -452,6 +459,11 @@ private:
     SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
                      float fall, double now_s);
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
+    // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
+    void effects3d(NetClient& net, double now_s);
+    std::vector<r3d::FxHand> hands3d_;                  // [U-632] this frame's hands (unit3d)
+    std::unordered_map<int, r3d::FxHandBone> hand_bone_;  // per model: its right arm's fist
+    std::unordered_map<std::string, int> fx_pics3d_;    // [U-639] own pictures given to the effects (file → id, -1: none)
     // [U-667] D3: what stands on the map's cells (trees, swamp trees, bushes, rocks, icebergs) as instances, kept per 32 × 32 chunk and
     // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
     struct Static3D { int model; r3d::Instance in; };

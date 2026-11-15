@@ -17,6 +17,8 @@
 #include "client/locale.hpp"
 #include "core/world_clock.hpp"
 #include "game/match/maps.hpp"
+#include "game/mechanics/element_rules.hpp"
+#include "game/world.hpp"
 
 namespace em {
 
@@ -317,20 +319,19 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     r3d_->begin(rc, scene_light(sky), now_s);
     // ---- 3. the top layer: what stands and flies in 2D (the units between them)
     layer_target(top_rt_, top_w_, top_h_, int(W), int(H));
+    hands3d_.clear();
     if (terrain_dirty3d) cells3d_update(net);  // [U-667] D3
     statics3d(net, now_s);
     if (!cam3d_.on) {
         draw_units(net, now_s);
         draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
         if (dir_.particles) particles_.draw(r_, view_);
-        if (dir_.effects) draw_flying(now_s), draw_hits(net, now_s);
+        if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the effects themselves: effects3d)
         draw_world_over(net, now_s);
-        draw_comet(sky.real_ms, -1.f, now_s);  // [U-565]
     } else {
-        Cam3D& c = cam3d_;
         draw_units(net, now_s);
         view_ = keep;
-        if (dir_.effects) draw_flying(now_s), draw_hits(net, now_s);
+        if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the effects themselves: effects3d)
         view_ = keep;
         for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands
             if (cl.kind == 6) {
@@ -342,15 +343,12 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
                 const float life = std::clamp(q.life / q.max, 0.f, 1.f);
                 real_puff(q.x, q.y, q.h, q.size, with_alpha(q.c, std::uint8_t(float(q.c.a) * life)), q.add);
             }
-        const float horizon = std::clamp(c.cy - std::tan(c.pitch) * c.f, -c.cy, view_.sh * 2);
-        draw_comet(sky.real_ms, std::max(0.f, horizon), now_s);  // [U-565] in the sky, one direction of the world
     }
-    draw_comet_tint();  // [U-558]
+    comet_update(sky.real_ms);  // [U-565] (the comet itself: effects3d)
+    draw_comet_tint();  // [U-558] the red wash stays 2D
     draw_wheels();
     view_ = keep;
-    // [U-667] phase C hook (src/render3d/effects.*, worker r3d-fx): the skills' 3D effects go to the renderer HERE, one call per frame with
-    // fx_draw_ (this frame's NetFx list, at the frame's moment) between begin() and end(); until then the 2D effects above (ground layer,
-    // draw_flying) stay drawn over the 3D world
+    effects3d(net, now_s);  // [U-667] phase C: the skills' effects in 3D
     // ---- 4. the 3D picture, then the top layer over it
     SDL_Texture* pic = r3d_->end();
     if (static const bool check = SDL_getenv("EM_PICK_CHECK") != nullptr; check && frame3d_ % 240 == 0) {  // (a test: each unit's drawn middle, clicked)
@@ -371,6 +369,8 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     const SDL_FRect full{0, 0, W, H};
     if (pic) SDL_RenderTexture(r_, pic, nullptr, &full);
     if (top_rt_) SDL_RenderTexture(r_, top_rt_, nullptr, &full);
+    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())  // [U-640] the labels of skills that met, where the effects placed them
+        draw_label_band(l.x / rs, l.y / rs_y, l.text, std::uint32_t(l.col.r) << 16 | std::uint32_t(l.col.g) << 8 | l.col.b, l.alpha, l.scale);
     // ---- 5. the turning cameras: the cross, and a flat view for everything after this (the panels; the orders go to what I aim at)
     if (cam3d_.on) {
         if (cross) {
@@ -485,8 +485,18 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
     if (md && md->skinned()) r3d_->draw_skinned(model, in, rows3d_);
     else r3d_->draw(model, in);
-    // ---- [U-632] its hand (where its attacks and skills leave), and its box on the screen: from the feet to the top of the head
+    // ---- [U-632] its hand (where its attacks and skills leave: the 3D effects take the real fist of a moving model), and its box on the
+    // screen: from the feet to the top of the head
     hand_[u.id] = {tall * (building ? 0.9f : 0.6f), tall * (building ? 0.f : 0.2f)};
+    if (u.alive && kind == UnitKind::Champion) {
+        r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * hand_[u.id].fwd, hand_[u.id].up, std::cos(s.yaw) * hand_[u.id].fwd};
+        if (md && md->skinned()) {
+            auto [hb, fresh] = hand_bone_.try_emplace(model);
+            if (fresh) hb->second = r3d::find_hand(*md, "armR");
+            if (hb->second.joint >= 0) hand = r3d::hand_point(hb->second, rows3d_, in.world);
+        }
+        hands3d_.push_back({hand, u.team});
+    }
     r3d::Vec3 top = r3d::transform_point(in.world, {0, md ? md->hi.y : 1.f, 0});
     if (md && md->skinned()) {  // the real head: the "head" joint as posed now, and the rest body's top above it
         for (std::size_t j = 0; j < md->joints.size(); ++j)
@@ -715,6 +725,74 @@ SDL_FRect GameView::lobby_model3d(int champ, float x, float feet_y, float px_per
     float tx = 0, ty = 0;
     cam.to_screen({0, md->hi.y * kUnitsPerMetre, 0}, tx, ty);
     return {x - wide * 0.5f * ppm, dst.y + ty, wide * ppm, fy - ty};
+}
+
+// [U-667] phase C in the game: what the 2D looks drew for the skills, as 3D geometry of the renderer's effects pass (docs/RENDER3D.md
+// section 7): every effect the server sent at the size its look is drawn (U-538) with the Options' look, its own picture (U-639) and a
+// custom polygon; the swings being cast; marked ground, storms, hits on the units' bodies, tethers and grapples, shields, the comet,
+// the labels of skills that met. Projectiles leave the champions' hands (unit3d gathered them).
+void GameView::effects3d(NetClient& net, double now_s) {
+    r3d::Effects& fx = r3d_->effects();
+    fx.set_hands(hands3d_);
+    const auto col3 = [](Rgba c) { return r3d::FxColor{c.r, c.g, c.b, c.a}; };
+    const auto at_h = [&](float x, float y, float h) { return r3d::Vec3{x, r3d_->terrain().height(x, y) + h, y}; };
+    const auto picture = [&](const std::string& file) {  // [U-639] an own picture, given to the effects once
+        auto [it, fresh] = fx_pics3d_.try_emplace(file, -1);
+        if (fresh)
+            if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_DestroySurface(sf);
+        return it->second;
+    };
+    if (dir_.effects) {
+        r3d::FxView v;
+        v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;
+        v.particles = dir_.particles && set_.fx_particles > 0, v.comet = comet_q_;
+        for (const net::NetFx& real : fx_draw_) {
+            const net::NetFx f = look_sized(real);
+            r3d::FxOwn own;
+            if (const std::string file = skill_sheet(f); !file.empty())
+                if (const SkillDef* d = fx_def(f)) own = {picture(file), std::max<int>(1, d->vis.frames), std::max<int>(1, d->vis.fps), d->vis.mode};
+            const net::NetFxPoly* poly = nullptr;
+            if (Geo(f.geo) == Geo::Custom)
+                for (const net::NetFxPoly& fp : net.cur.fx_polys)
+                    if (fp.id == f.id) poly = &fp;
+            fx.add(f, v, own, poly);
+        }
+        windups(net, now_s, [&](const Windup& w) {  // [U-639] swings being cast: where they will land
+            const std::string file = skill_sheet(w.f);
+            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, file.empty() ? -1 : picture(file), w.dx, w.dy, w.frames);
+        });
+        for (const LocalHit& lh : net.hits)  // [U-633] a unit is hit: a burst on its body at the hit height
+            if (const auto it = u3d_.find(lh.h.dst); lh.h.amount > 0 && it != u3d_.end() && it->second.drawn == frame3d_) {
+                const Rgba c = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
+                const Unit3D& b = it->second;
+                fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
+            }
+        for (const DrawUnit& du : draw_)  // a unit's shield
+            if (const auto it = u3d_.find(du.u.id); du.u.alive && ((net::status_mask(du.u) >> int(StatusKind::Shield)) & 1) && it != u3d_.end() && it->second.drawn == frame3d_)
+                fx.shield((it->second.foot + it->second.top) * 0.5f, std::max(it->second.radius * 1.5f, (it->second.top.y - it->second.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+        for (const net::NetTether& t : net.cur.tethers) {  // [U-456][U-524] tethers (chain links) and grapples (a line of water, ice, a cable)
+            const SubElement gs = SubElement(t.sub);
+            const Rgba c = t.radius != 0 ? (t.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255})
+                         : gs == SubElement::Ice ? Rgba{190, 240, 255, 255} : gs == SubElement::Metal ? Rgba{180, 186, 200, 255} : hex(element_colour(base_element(gs)));
+            fx.chain(at_h(float(t.sx), float(t.sy), 40), at_h(float(t.dx), float(t.dy), t.radius != 0 ? 40.f : 30.f), col3(c), t.radius != 0);
+        }
+        for (const LocalMix& lm : net.mixes) {  // [U-640] skills that met: their label rises over the spot
+            std::string label;
+            std::uint32_t c = 0;
+            if (!mix_label(lm.m, label, c)) continue;
+            const float t = float(now_s - lm.born), a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f);
+            fx.label(at_h(float(lm.m.x), float(lm.m.y), 90 + 40 * std::min(t, 1.f)), label, r3d::fx_hex(c), a, 1.15f * (1.f + 0.25f * std::max(0.f, 1.f - t * 5.f)));
+        }
+    }
+    if (dir_.clouds)
+        for (const net::NetCloud& c : net.cur.clouds)  // [U-603] marked ground
+            if (c.kind == std::uint8_t(CloudKind::Marked)) fx.marked(float(c.x), float(c.y), float(c.radius), SubElement(std::min<int>(c.pad, int(SubElement::Physical))));
+    if (const MapDef& m = cur_map(); !m.storms.empty())  // [U-562] the stormy places: a dark shadow and slanting rain
+        for (std::size_t i = 0; i < m.storms.size() * 2; ++i) {
+            const CellPt c = i % 2 == 0 ? m.storms[i / 2] : mirror(m.storms[i / 2]);
+            fx.storm(float(c.first * kCellUnits + kCellUnits / 2), float(c.second * kCellUnits + kCellUnits / 2), float(m.storm_radius * kCellUnits));
+        }
+    if (comet_q_ > 0) fx.comet(comet_q_);  // [U-565]
 }
 
 }  // namespace em

@@ -558,6 +558,7 @@ void GameView::draw_clouds(NetClient& net) {
             ground_fill(r_, view_, float(c.x) - cr * 0.3f, float(c.y) - cr * 0.25f, cr * 0.2f, {170, 150, 120, 45}, 14);
             continue;
         }
+        if (c.kind == std::uint8_t(CloudKind::Marked) && w3d_) continue;  // ([U-667] the 3D world: effects3d)
         if (c.kind == std::uint8_t(CloudKind::Marked)) {  // [U-603] marked ground: a faint tint of its element, its edge, light scratches
             const std::uint32_t ec = element_colour(base_element(SubElement(std::min<int>(c.pad, int(SubElement::Physical)))));
             const std::uint8_t cr = std::uint8_t(ec >> 16), cg = std::uint8_t(ec >> 8), cb = std::uint8_t(ec);
@@ -1029,7 +1030,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     }
                     ground_ring(r_, view_, du.x, du.y, rb + 18 + 10 * ph, {150, 210, 255, std::uint8_t(200 * (1 - ph))}, 24);
                 }
-                if (has_status(u, StatusKind::Shield)) {  // a shimmering bubble
+                if (has_status(u, StatusKind::Shield) && !w3d_) {  // a shimmering bubble ([U-667] 3D: effects3d's dome)
                     const std::uint8_t a = std::uint8_t(70 + 40 * std::sin(now_s * 4));
                     fill_ellipse(r_, sx0, view_.sy_h(du.y, lift + H * 0.5f), (rb + 14) * z, (H * 0.5f + 16) * z * view_.hz + 6 * z, {200, 230, 255, a}, 24);
                 }
@@ -1583,7 +1584,7 @@ void GameView::draw_hits(NetClient& net, double now_s) {
             if (du.u.id == lh.h.src) src = &du;
         }
         if (!dst) continue;
-        if (t < float(std::min(frame_ms_, 50.0)) / 1000.f && lh.h.amount > 0)  // [U-503] a new hit: a few sparks of its kind
+        if (!w3d_ && t < float(std::min(frame_ms_, 50.0)) / 1000.f && lh.h.amount > 0)  // [U-503] a new hit: a few sparks of its kind ([U-667] 3D: effects3d)
             particles_.burst(lh.h.pad & 2 ? Element::None : base_element(SubElement(lh.h.sub)), SubElement(lh.h.sub), dst->x, dst->y, 18,
                              lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub)))), lh.h.is_auto ? 0.35f : 0.7f);
         if (cam3d_.on) {  // [U-552]
@@ -1599,7 +1600,7 @@ void GameView::draw_hits(NetClient& net, double now_s) {
                 for (int k = -1; k <= 1; ++k) line(r_, sx2 + float(k), sy2, dx + float(k), dy, {255, 255, 255, 220});
                 fill_circle(r_, dx, dy, 10.f * (1 - t * 4), {255, 255, 255, 180}, 12);
             }
-        } else if (lh.h.amount > 0 && box != pic_box_.end()) {  // a burst on the picture, at the hit height, sized to the unit
+        } else if (lh.h.amount > 0 && box != pic_box_.end() && !w3d_) {  // a burst on the picture, at the hit height, sized to the unit ([U-667] 3D: effects3d)
             const SDL_FRect& b = box->second;
             const Rgba ec = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
             draw_hit_impact(b.x + b.w / 2, b.y + b.h * 0.45f, std::clamp(b.w * (lh.h.is_auto ? 0.35f : 0.5f), 8.f, 160.f), ec, t, lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
@@ -1634,6 +1635,18 @@ float rad_for_core(const net::NetFx& f) { return float(std::max<int>({int(f.radi
 // Every skill effect is drawn on its EXACT hitbox (fx_shape = the server's shape); SkillDef::vis adds steps on top of
 // it: glow (soft edge rings), trail (where it was), particles (sparks inside the hitbox), flash (a ring at the start
 // and where it ends) and mark (a ground mark it leaves for mark_ms). 0 everywhere = the default for its shape.
+net::NetFx GameView::look_sized(net::NetFx f) const {
+    if (!set_.dev_mode && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {  // [U-538] how big it looks; the developer view shows the real size
+        const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
+        const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
+        if (const int look = list[std::min<int>(f.vslot, 8)]->vis.size_pct; look != 100) {
+            f.radius = decltype(f.radius)(f.radius * look / 100), f.width = decltype(f.width)(f.width * look / 100), f.length = decltype(f.length)(f.length * look / 100);
+            f.inner = decltype(f.inner)(f.inner * look / 100);
+        }
+    }
+    return f;
+}
+
 void GameView::draw_fx_look(const net::NetFx& f, const Shape& s, std::uint32_t col, double now_s) {
     const FxKind k = FxKind(f.kind);
     const Rgba c = hex(col);
@@ -1711,6 +1724,7 @@ void GameView::draw_tethers(NetClient& net, double /*now_s*/) {
     for (const net::NetTether& t : net.cur.tethers) {
         Rgba c = t.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255};
         const float q = t.total_ms > 0 ? std::clamp(float(t.left_ms) / float(t.total_ms), 0.f, 1.f) : 0.f;
+        if (t.radius == 0 && w3d_) continue;  // ([U-667] the 3D world: effects3d's chain)
         if (t.radius == 0) {  // [U-524] a grapple: an arm of water, a line of ice, a cable
             const SubElement gs = SubElement(t.sub);
             c = gs == SubElement::Ice ? Rgba{190, 240, 255, 255} : gs == SubElement::Metal ? Rgba{180, 186, 200, 255} : hex(element_colour(base_element(gs)));
@@ -1722,7 +1736,7 @@ void GameView::draw_tethers(NetClient& net, double /*now_s*/) {
         ground_ring(r_, view_, float(t.ax), float(t.ay), float(t.radius), with_alpha(c, 200), 64);
         ground_fill(r_, view_, float(t.ax), float(t.ay), float(t.radius) * (1 - q), with_alpha(c, 45), 48);  // fills up until it pulls
         const float x0 = view_.sx(float(t.sx)), y0 = view_.sy_h(float(t.sy), 40), x1 = view_.sx(float(t.dx)), y1 = view_.sy_h(float(t.dy), 40);
-        for (int i = 0; i <= 10; ++i) {  // chain links
+        for (int i = 0; i <= 10 && !w3d_; ++i) {  // chain links ([U-667] 3D: effects3d's chain)
             const float u = float(i) / 10.f;
             fill_circle(r_, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, 2.5f + view_.zoom, with_alpha(mixc(c, {40, 40, 40, 255}, i % 2 ? 40 : 0), 230), 6);
         }
@@ -1771,7 +1785,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     terrain_begin(net);  // [U-389] the terrain rows are drawn between the units (draw_units); cracks with them [U-438]
     if (dir_.clouds) draw_clouds(net);
     draw_fx_marks(now_s);  // [U-459] scorch marks / impact rings of skills that ended
-    if (dir_.effects) draw_windups(net, now_s);  // [U-639] swings being cast: where they will land
+    if (dir_.effects && !w3d_) draw_windups(net, now_s);  // [U-639] swings being cast: where they will land ([U-667] 3D: effects3d)
     // skills [U-131]: fluid body + exact edge
     if (const char* show = SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)
         (void)show;
@@ -1820,16 +1834,8 @@ void GameView::draw_world(NetClient& net, double now_s) {
         }
     }
     for (const auto& real : fx_draw_) {
-        if (!dir_.effects) break;  // [U-549]
-        auto f = real;
-        if (!set_.dev_mode && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {  // [U-538] how big it looks; the developer view shows the real size
-            const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
-            const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
-            if (const int look = list[std::min<int>(f.vslot, 8)]->vis.size_pct; look != 100) {
-                f.radius = decltype(f.radius)(f.radius * look / 100), f.width = decltype(f.width)(f.width * look / 100), f.length = decltype(f.length)(f.length * look / 100);
-                f.inner = decltype(f.inner)(f.inner * look / 100);
-            }
-        }
+        if (!dir_.effects || w3d_) break;  // [U-549] ([U-667] the 3D world: effects3d)
+        const auto f = look_sized(real);
         const Shape s = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
         const SubElement sub = SubElement(f.sub);
         Rgba col = hex(element_colour(base_element(sub)));
@@ -1987,7 +1993,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     // fog + night on top [U-75][U-108][U-115][U-117]
     update_fog_fade(now_s);  // [U-290]
     if (dir_.fog && !w3d_) draw_layer(fog_tex_, 1.f);  // ([U-667] the 3D world: the renderer's light map)
-    draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees)
+    if (!w3d_) draw_storms(now_s);  // [U-562] weather: seen through the fog (the strikes themselves only where my team sees) ([U-667] 3D: effects3d)
     if (!cam3d_.on && !w3d_) draw_comet(map_sky(net.start_ms + net.cur.now_ms).real_ms, -1.f, now_s), draw_comet_tint();  // [U-565][U-558]
     for (const net::NetFx& b : sky_bolts_) draw_sky_bolt(b, now_s);  // (it lights up the night)
     sky_bolts_.clear();
@@ -1999,7 +2005,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
 void GameView::draw_world_over(NetClient& net, double now_s) {
     const Snapshot& cur = net.cur;
     draw_rewards(net, now_s);
-    draw_mix_labels(net, now_s);  // [U-640]
+    if (!w3d_) draw_mix_labels(net, now_s);  // [U-640] ([U-667] 3D: effects3d's labels)
     for (const auto& f : cur.falcons)  // my team's falcons [U-235] ([U-667] the 3D world: its model, statics3d)
         if (!w3d_) fill_circle(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 160), 6, {240, 230, 200, 255}, 8),
             text(r_, view_.sx(float(f.x)) + 8, view_.sy_h(float(f.y), 160) - 4, tr("falcon"), {240, 230, 200});

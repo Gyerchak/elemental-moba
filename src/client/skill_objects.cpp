@@ -18,9 +18,9 @@ const SkillDef* GameView::fx_def(const net::NetFx& f) const {
 
 // [U-639] the own picture of an effect (Options: own pictures on): vis.sheet, or its cast stage's own one (stageN.sheet), told apart
 // by the shape the stage makes (geo, then the size nearest to the effect's)
-SDL_Texture* GameView::skill_picture(const net::NetFx& f) {
+std::string GameView::skill_sheet(const net::NetFx& f) const {
     const SkillDef* d = set_.fx_own_pictures ? fx_def(f) : nullptr;
-    if (!d) return nullptr;
+    if (!d) return {};
     std::string_view sheet = d->vis.sheet;
     int best = 1 << 30;
     for (std::size_t i = 0; i < d->stages.size(); ++i) {
@@ -31,13 +31,18 @@ SDL_Texture* GameView::skill_picture(const net::NetFx& f) {
                         std::abs((st.radius ? st.radius : d->radius) - f.radius);
         if (off < best) best = off, sheet = d->stage_sheet[i];
     }
-    if (sheet.empty()) return nullptr;
+    if (sheet.empty()) return {};
     // the champion's own folder first (champions/<id>/skills/: a champion pack brings its pictures along), then the pack's skills/
-    const std::string id = Resources::champion_id(f.vchamp), key = res_.pack() + "|" + id + "|" + std::string(sheet);
+    const std::string own = "champions/" + Resources::champion_id(f.vchamp) + "/skills/" + std::string(sheet);
+    return res_.file(own).empty() ? "skills/" + std::string(sheet) : own;
+}
+
+SDL_Texture* GameView::skill_picture(const net::NetFx& f) {
+    const std::string file = skill_sheet(f);
+    if (file.empty()) return nullptr;
+    const std::string key = res_.pack() + "|" + file;
     if (const auto it = skill_pics_.find(key); it != skill_pics_.end()) return it->second;  // (looked up once, not every frame)
-    SDL_Texture* t = res_.texture("champions/" + id + "/skills/" + std::string(sheet));
-    if (!t) t = res_.texture("skills/" + std::string(sheet));
-    return skill_pics_[key] = t;
+    return skill_pics_[key] = res_.texture(file);
 }
 
 // [U-639] the skill a unit is casting now (a champion's own slots; its second form's Q … R while transformed)
@@ -60,6 +65,17 @@ const SkillDef* GameView::cast_skill(const net::NetUnit& u) const {
 // [U-639] a skill's wind-up: a cone / line swing that starts at the caster shows where it will land while it is cast (the caster faces
 // its aim): the exact edge, the sweet spot and its own picture, brighter as the hit comes (League's Darkin Blade: dodge the edge)
 void GameView::draw_windups(NetClient& net, double now_s) {
+    windups(net, now_s, [&](const Windup& w) {
+        if (SDL_Texture* pic = skill_picture(w.f))
+            fill_shape_picture(r_, view_, w.s, pic, w.dx, w.dy, w.frames - 1, w.frames, with_alpha({255, 255, 255, 255}, std::uint8_t(40 + 110 * w.q)));  // (its whole look: the last frame)
+        else
+            fill_shape(r_, view_, w.s, with_alpha(w.col, std::uint8_t(25 + 55 * w.q)));
+        outline_shape(r_, view_, w.s, with_alpha(w.col, std::uint8_t(120 + 120 * w.q)), 1.5f);
+        if (!w.sweet.empty()) outline_shape(r_, view_, w.sweet, {255, 120, 230, std::uint8_t(140 + 100 * w.q)}, 1.5f);
+    });
+}
+
+void GameView::windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out) {
     for (const DrawUnit& du : draw_) {
         const net::NetUnit& u = du.u;
         const SkillDef* d = u.alive ? cast_skill(u) : nullptr;
@@ -75,22 +91,18 @@ void GameView::draw_windups(NetClient& net, double now_s) {
         const std::int32_t len = st && st->range ? st->range : d->range, wid = st && st->width ? st->width : d->width;
         const std::int32_t rad = st && st->radius ? st->radius : d->radius, inner = st && st->inner >= 0 ? st->inner : d->inner;
         const Shape s = fx_shape(FxKind::Cone, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, Flow::Plain, 0, 0, std::uint8_t(geo), inner);
-        Rgba col = d->vis.colour ? hex(d->vis.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255};
-        net::NetFx f{};  // (the effect it will be: its picture)
+        Windup w{s, {}, d->vis.colour ? hex(d->vis.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255}, q, {}, float(u.fx), float(u.fy),
+                 std::max<int>(1, d->vis.frames)};
+        net::NetFx& f = w.f;  // (the effect it will be: its picture)
         f.vchamp = std::int16_t(u.champ), f.geo = std::uint8_t(geo), f.length = std::int16_t(len), f.width = std::int16_t(wid), f.radius = std::int16_t(rad);
         f.vslot = std::uint8_t(u.casting - 1 == int(Slot::P) ? 0 : std::clamp(u.casting - 2, 1, 5));
-        if (SDL_Texture* pic = skill_picture(f))
-            fill_shape_picture(r_, view_, s, pic, float(u.fx), float(u.fy), d->vis.frames - 1, std::max<int>(1, d->vis.frames), with_alpha({255, 255, 255, 255}, std::uint8_t(40 + 110 * q)));  // (its whole look: the last frame)
-        else
-            fill_shape(r_, view_, s, with_alpha(col, std::uint8_t(25 + 55 * q)));
-        outline_shape(r_, view_, s, with_alpha(col, std::uint8_t(120 + 120 * q)), 1.5f);
         const std::int16_t spct = st && st->sweet_pct >= 0 ? st->sweet_pct : d->sweet_pct;
         if (spct > 0) {
             const SweetZone z = st && st->sweet_zone != SweetZone::Auto ? st->sweet_zone : d->sweet_zone;
             const int size = st && st->sweet_size > 0 ? st->sweet_size : d->sweet_size;
-            if (const Shape sw = sweet_shape(FxKind::Cone, geo, z, size, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, d->sweet_from); !sw.empty())
-                outline_shape(r_, view_, sw, {255, 120, 230, std::uint8_t(140 + 100 * q)}, 1.5f);
+            w.sweet = sweet_shape(FxKind::Cone, geo, z, size, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, d->sweet_from);
         }
+        out(w);
     }
 }
 
@@ -117,6 +129,7 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
                 line(r_, view_.sx(px - k), view_.sy(py + k), view_.sx(px + k), view_.sy(py - k), c);
             }
         }
+        if (w3d_) continue;  // ([U-667] the 3D world: barriers and falling things are effects3d's)
         if (FxKind(f.kind) == FxKind::Barrier) {  // a barrier: a shimmering band of its element with a bright edge
             const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             const Shape s = fx_shape_now(FxKind::Barrier, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed);
@@ -166,17 +179,17 @@ void spinner(SDL_Renderer* r, float sx, float sy, float size, float turn, Rgba c
 }  // namespace
 
 void GameView::draw_skill_objects_over(NetClient& /*net*/, double now_s) {
-    for (const net::NetFx& f : fx_draw_)  // [U-638] an eruption's burning rock in the air (its landing place is marked on the ground)
-        if (FxKind(f.kind) == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) draw_lava_rock(f);
+    for (const net::NetFx& f : fx_draw_)  // [U-638] an eruption's burning rock in the air (its landing place is marked on the ground) ([U-667] 3D: effects3d's)
+        if (!w3d_ && FxKind(f.kind) == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) draw_lava_rock(f);
     for (const net::NetFx& f : fx_draw_)  // a falling thing: it comes down onto its landing ring
-        if (FxKind(f.kind) == FxKind::Dropped && !f.armed) {
+        if (!w3d_ && FxKind(f.kind) == FxKind::Dropped && !f.armed) {
             const float q = float(f.life) / 255.f;
             const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             spinner(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 40.f + 260.f * (1.f - q)), view_.rx(float(std::max<int>(f.radius, 18))) * 0.8f,
                     float(now_s * 14.0), c);
         }
     for (const net::NetFx& f : fx_draw_)  // a controlled ball: a glowing sphere floating over its shadow, a ring turning round it
-        if (FxKind(f.kind) == FxKind::Orb) {
+        if (!w3d_ && FxKind(f.kind) == FxKind::Orb) {
             const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
             const float x = float(f.x), y = float(f.y), rad = float(std::max<int>(f.radius, 16)), bob = 46.f + 6.f * float(std::sin(now_s * 3.0));
             ground_fill(r_, view_, x, y, rad * 0.8f, Rgba{0, 0, 0, 80}, 16);
