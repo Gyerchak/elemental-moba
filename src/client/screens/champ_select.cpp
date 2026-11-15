@@ -179,13 +179,15 @@ void App::champ_select() {
         if (s.id == net_.my_id) my_accept = s.accept;
     const bool accept_open = my_accept != 0 && net_.accept_left_s > 0;
     const bool click_under = ui_.clicked, rclick_under = ui_.rclicked;
-    const float wheel_under = ui_.wheel;
+    const float wheel_under = ui_.wheel, mx_under = ui_.mx, my_under = ui_.my;
     // [U-636] the loadout overlay is on top too: a click / the wheel inside it never reaches what is under it (a click on a rune
-    // picked the champion under it, changed the Q option / setup or pressed Ready; the wheel scrolled the grid)
+    // picked the champion under it, changed the Q option / setup or pressed Ready; the wheel scrolled the grid). [U-668] Nor does the
+    // mouse itself: nothing under it is hovered (the pick panel's Q / G / H buttons under the overlay showed their descriptions, and
+    // the panel and the grid moved in the strip under the overlay as the mouse went over the runes)
     const bool overlay = show_loadout_ && pick_champ_ >= 0 && !banning;
     const float lox = W < 1500 ? 16 : 270, loy = 70, low = W - 2 * lox, loh = H - 150;  // [U-596] the whole width on a small screen
     const bool in_overlay = overlay && hover(ui_, lox - 6, loy - 30, low + 12, loh + 36);
-    if (accept_open || in_overlay) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
+    if (accept_open || in_overlay) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0, ui_.mx = ui_.my = -1e6f;
     // ---- header
     // [U-636] All Random: the server draws everyone's champion at the start, whatever was picked (the screen still said "choose")
     std::uint8_t my_rules = net_.mode;
@@ -338,7 +340,7 @@ void App::champ_select() {
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
-            if (over_grid && !banning && !ready_ && !in_overlay && !accept_open) hovered = i;  // [U-647] (locked in: my champion stays)
+            if (over_grid && !banning && !ready_) hovered = i;  // [U-647] (locked in: my champion stays)
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
                 set_.save();
@@ -461,10 +463,11 @@ void App::champ_select() {
             if (hover(ui_, at, py, 168, 22)) tip = std::string(specials()[std::size_t(i)].desc);
         }
         py += 26;
-        if (!tip.empty()) {  // the hovered skill, in its own line (never on top of buttons)
-            text(ren_, px0, py + 2, fit_text(tip, pw), {190, 190, 210});
-            py += 18;
-        }
+        // the hovered option's description, in its own line (never on top of buttons). [U-668] The line is always there: it came only
+        // while an option was hovered, so the panel grew, the grid over it shrank and both moved under the mouse — off the option the
+        // line went, the panel shrank, back on it … every frame (the shaking)
+        if (!tip.empty()) text(ren_, px0, py + 2, fit_text(tip, pw), {190, 190, 210});
+        py += 18;
         // skins of this champion in my resource pack [U-197][U-200]
         text(ren_, px0, py + 4, tr("Skin:"), {255, 220, 140});
         ChampPrefs& pr = set_.prefs(c.name);
@@ -603,7 +606,8 @@ void App::champ_select() {
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (overlay) {
-        if (in_overlay && !accept_open) ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under;  // [U-636] (its own)
+        if (in_overlay && !accept_open)  // [U-636][U-668] (its own)
+            ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
         const float ox = lox, oy = loy, ow = low, oh = loh;
         fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 245});
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
@@ -613,7 +617,7 @@ void App::champ_select() {
         if (!(match_setup_.loadout == pick_loadout_)) pick_loadout_ = match_setup_.loadout, send_pick();
     }
     if (accept_open) {  // [U-623] like League: accept or decline in time; who does not answer leaves the queue
-        ui_.clicked = click_under;
+        ui_.clicked = click_under, ui_.mx = mx_under, ui_.my = my_under;
         const float bw2 = 480, bh2 = 190, ox = (W - bw2) / 2, oy = H / 2 - bh2 / 2;
         const int left = std::max(0, net_.accept_left_s - int(now_s_ - net_.accept_at));
         int asked = 0, yes = 0;
