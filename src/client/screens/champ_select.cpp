@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <print>
@@ -364,6 +366,7 @@ void App::champ_select() {
     // ---- [U-548][U-647] the stage: my champion (or the one I hover in the grid) big and animated in the middle, allies at the sides
     if (stage_w > 0) {
         const float sx0 = gx + gw + 10, sw = stage_w - 14, sy0 = 86, sh = H - 86 - 56;
+        sweep_.stage = {sx0, sy0, sw, sh};  // [U-668] (EM_PICK_SWEEP)
         fill_rect(ren_, sx0, sy0, sw, sh, {12, 14, 22, 170});
         rect(ren_, sx0, sy0, sw, sh, {90, 90, 110, 200});
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
@@ -701,6 +704,7 @@ void App::pick_cycle_test() {
         if (n == 0) pick_cycle_end_ = now_s_;  // (no picks: only the click / the picture)
         return;
     }
+    if (pick_cycle_n_ >= n && now_s_ - pick_cycle_end_ >= 2.0 && pick_sweep()) return;  // [U-668] (its frames are not timed)
     pick_frames_.push_back({frame_parts_ms_[0], frame_parts_ms_[1], frame_parts_ms_[2], pick_doing_});  // (the frame before this one)
     if (pick_cycle_n_ < n) {
         if (pick_frames_.size() % std::size_t(every) == 0) {
@@ -760,6 +764,90 @@ void App::pick_cycle_test() {
     std::println("[pick-cycle] my pick here {}, the server holds {} for me: {}{}", name(pick_champ_), name(server_pick),
                  server_pick == pick_champ_ ? "in sync" : "DIFFERENT", twice ? "; a champion is held TWICE" : "");
     pick_cycle_n_ = linger > 0 ? -2 : -1, pick_cycle_end_ = now_s_;  // (done: App::run takes the picture and quits, after EM_PICK_LINGER s)
+}
+
+// [U-668] (a test: EM_PICK_SWEEP=<step>[,<frames>], after the EM_PICK_CYCLE picks and their 2 s: the mouse goes row by row over the
+//  screen (EM_PICK_SWEEP_AREA=x0,y0,x1,y1: only there) in steps of <step> pixels, <frames> frames at each place (default 2), once
+//  for each state of EM_PICK_SWEEP_STATES (default c01234: c = the loadout overlay closed, a digit = open on that tab). Every frame's
+//  picture at a place is compared with the first one there (a colour channel more than 24 off: the stage's champion shows ~4 %
+//  through the overlay); while the overlay is closed the stage is left out (its champion moves). The places where it changed are
+//  printed, then the EM_PICK_CYCLE results.)
+bool App::pick_sweep() {
+    const char* spec = SDL_getenv("EM_PICK_SWEEP");
+    PickSweep& s = sweep_;
+    if (!spec || s.done) return false;
+    if (!s.started) {
+        s.started = true;
+        int w = 0, h = 0;
+        SDL_GetRenderOutputSize(ren_, &w, &h);
+        const int step = std::max(1, std::atoi(spec));
+        if (const char* f = std::strchr(spec, ',')) s.frames = std::max(2, std::atoi(f + 1));
+        int x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
+        if (const char* a = SDL_getenv("EM_PICK_SWEEP_AREA")) std::sscanf(a, "%d,%d,%d,%d", &x0, &y0, &x1, &y1);
+        for (int y = y0; y <= y1; y += step)
+            for (int x = x0; x <= x1; x += step) s.at.push_back({float(x), float(y)});
+        s.states = SDL_getenv("EM_PICK_SWEEP_STATES") ? SDL_getenv("EM_PICK_SWEEP_STATES") : "c01234";
+    }
+    if (s.state >= s.states.size() || s.at.empty()) return !(s.done = true);
+    show_loadout_ = s.states[s.state] != 'c';
+    if (show_loadout_) setup_tab_ = std::clamp(s.states[s.state] - '0', 0, 4);
+    ui_.mx = s.at[s.pos].x, ui_.my = s.at[s.pos].y;
+    ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
+    return true;
+}
+
+void App::pick_sweep_check() {
+    PickSweep& s = sweep_;
+    if (!s.started || s.done || s.state >= s.states.size()) return;
+    if (s.frame < 0) {  // (a moment for the new state: its pictures load)
+        ++s.frame;
+        return;
+    }
+    SDL_FlushRenderer(ren_);
+    SDL_Surface* pic = SDL_RenderReadPixels(ren_, nullptr);
+    if (!pic) return;
+    const int w = pic->w, h = pic->h, bpp = SDL_BYTESPERPIXEL(pic->format), row = w * bpp;
+    const auto* px = static_cast<const std::uint8_t*>(pic->pixels);
+    if (s.frame == 0) {
+        s.first.resize(std::size_t(row) * std::size_t(h));
+        for (int y = 0; y < h; ++y) std::memcpy(s.first.data() + std::size_t(y) * std::size_t(row), px + std::size_t(y) * std::size_t(pic->pitch), std::size_t(row));
+        s.here = 0;
+    } else {
+        const bool skip = !show_loadout_ && s.stage.w > 0;
+        int n = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; ++y) {
+            const std::uint8_t* a = s.first.data() + std::size_t(y) * std::size_t(row);
+            const std::uint8_t* b = px + std::size_t(y) * std::size_t(pic->pitch);
+            const bool stage_row = skip && float(y) >= s.stage.y && float(y) < s.stage.y + s.stage.h;
+            for (int x = 0; x < w; ++x) {
+                if (stage_row && float(x) >= s.stage.x && float(x) < s.stage.x + s.stage.w) continue;
+                bool diff = false;
+                for (int k = 0; k < bpp; ++k) diff = diff || std::abs(int(a[x * bpp + k]) - int(b[x * bpp + k])) > 24;
+                if (diff) ++n, x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+            }
+        }
+        if (n > s.here) s.here = n, s.here_box = {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+    }
+    SDL_DestroySurface(pic);
+    if (++s.frame < s.frames) return;
+    s.frame = 0;
+    const SDL_FPoint at = s.at[s.pos];
+    if (s.here > 0) {
+        ++s.shaking;
+        if (s.here > s.worst) s.worst = s.here, s.worst_box = s.here_box;
+        if (s.lines.size() < 10)
+            s.lines.push_back(std::format("[pick-sweep]   mouse at {},{}: {} px changed in x {}..{}, y {}..{}", at.x, at.y, s.here, s.here_box.x,
+                                          s.here_box.x + s.here_box.w - 1, s.here_box.y, s.here_box.y + s.here_box.h - 1));
+    }
+    if (++s.pos < s.at.size()) return;
+    const char st = s.states[s.state];
+    std::println("[pick-sweep] {}x{} {}: {} places, {} frames each: the picture moved at {} place(s){}", w, h,
+                 st == 'c' ? std::string("loadout overlay closed") : std::format("loadout overlay, tab {}", st), s.at.size(), s.frames, s.shaking,
+                 s.worst ? std::format(", at most {} px (x {}..{}, y {}..{})", s.worst, s.worst_box.x, s.worst_box.x + s.worst_box.w - 1, s.worst_box.y,
+                                       s.worst_box.y + s.worst_box.h - 1)
+                         : std::string());
+    for (const std::string& l : s.lines) std::println("{}", l);
+    s.lines.clear(), s.shaking = s.worst = 0, s.pos = 0, s.frame = -30, ++s.state;
 }
 
 std::string lan_address() { return tool::lan_address(); }  // [U-506]
