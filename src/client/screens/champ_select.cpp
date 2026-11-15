@@ -772,10 +772,11 @@ void App::pick_cycle_test() {
 
 // [U-668] (a test: EM_PICK_SWEEP=<step>[,<frames>], after the EM_PICK_CYCLE picks and their 2 s: the mouse goes row by row over the
 //  screen (EM_PICK_SWEEP_AREA=x0,y0,x1,y1: only there) in steps of <step> pixels, <frames> frames at each place (default 2), once
-//  for each state of EM_PICK_SWEEP_STATES (default c01234: c = the loadout overlay closed, a digit = open on that tab). Every frame's
-//  picture at a place is compared with the first one there (a colour channel more than 24 off: the stage's champion shows ~4 %
-//  through the overlay); while the overlay is closed the stage is left out (its champion moves). The places where it changed are
-//  printed, then the EM_PICK_CYCLE results.)
+//  for each state of EM_PICK_SWEEP_STATES (default c01234a: c = the loadout overlay closed, a digit = open on that tab, a = the Build
+//  tab's item browser). Every frame's picture at a place is compared with the first one there (a colour channel more than 24 off:
+//  the stage's champion shows ~4 % through the overlay); while the overlay is closed the stage is left out (its champion moves). The
+//  places where it changed are printed, then the EM_PICK_CYCLE results. EM_PICK_SWEEP_SHOT=<prefix>: each state's picture at the
+//  last place, <prefix>_<state>.bmp.)
 bool App::pick_sweep() {
     const char* spec = SDL_getenv("EM_PICK_SWEEP");
     PickSweep& s = sweep_;
@@ -790,11 +791,12 @@ bool App::pick_sweep() {
         if (const char* a = SDL_getenv("EM_PICK_SWEEP_AREA")) std::sscanf(a, "%d,%d,%d,%d", &x0, &y0, &x1, &y1);
         for (int y = y0; y <= y1; y += step)
             for (int x = x0; x <= x1; x += step) s.at.push_back({float(x), float(y)});
-        s.states = SDL_getenv("EM_PICK_SWEEP_STATES") ? SDL_getenv("EM_PICK_SWEEP_STATES") : "c01234";
+        s.states = SDL_getenv("EM_PICK_SWEEP_STATES") ? SDL_getenv("EM_PICK_SWEEP_STATES") : "c01234a";
     }
     if (s.state >= s.states.size() || s.at.empty()) return !(s.done = true);
-    show_loadout_ = s.states[s.state] != 'c';
-    if (show_loadout_) setup_tab_ = std::clamp(s.states[s.state] - '0', 0, 4);
+    const char st = s.states[s.state];
+    show_loadout_ = st != 'c', build_adding_ = st == 'a';
+    if (show_loadout_) setup_tab_ = build_adding_ ? 3 : std::clamp(st - '0', 0, 4);
     ui_.mx = s.at[s.pos].x, ui_.my = s.at[s.pos].y;
     ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
     return true;
@@ -810,6 +812,7 @@ void App::pick_sweep_check() {
     SDL_FlushRenderer(ren_);
     SDL_Surface* pic = SDL_RenderReadPixels(ren_, nullptr);
     if (!pic) return;
+    const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> keep(pic, SDL_DestroySurface);
     const int w = pic->w, h = pic->h, bpp = SDL_BYTESPERPIXEL(pic->format), row = w * bpp;
     const auto* px = static_cast<const std::uint8_t*>(pic->pixels);
     if (s.frame == 0) {
@@ -832,7 +835,6 @@ void App::pick_sweep_check() {
         }
         if (n > s.here) s.here = n, s.here_box = {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
     }
-    SDL_DestroySurface(pic);
     if (++s.frame < s.frames) return;
     s.frame = 0;
     const SDL_FPoint at = s.at[s.pos];
@@ -845,8 +847,10 @@ void App::pick_sweep_check() {
     }
     if (++s.pos < s.at.size()) return;
     const char st = s.states[s.state];
+    if (const char* shot = SDL_getenv("EM_PICK_SWEEP_SHOT")) SDL_SaveBMP(pic, std::format("{}_{}.bmp", shot, st).c_str());  // (the last place's picture)
     std::println("[pick-sweep] {}x{} {}: {} places, {} frames each: the picture moved at {} place(s){}", w, h,
-                 st == 'c' ? std::string("loadout overlay closed") : std::format("loadout overlay, tab {}", st), s.at.size(), s.frames, s.shaking,
+                 st == 'c' ? std::string("loadout overlay closed") : st == 'a' ? std::string("loadout overlay, item browser") : std::format("loadout overlay, tab {}", st),
+                 s.at.size(), s.frames, s.shaking,
                  s.worst ? std::format(", at most {} px (x {}..{}, y {}..{})", s.worst, s.worst_box.x, s.worst_box.x + s.worst_box.w - 1, s.worst_box.y,
                                        s.worst_box.y + s.worst_box.h - 1)
                          : std::string());
