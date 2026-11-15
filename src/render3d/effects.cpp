@@ -1,0 +1,767 @@
+// [U-667] See effects.hpp. The primitives (billboards, strips, beams, effect meshes, decals, particles), their order, and the GPU side
+// of the effects: pipelines, uploads, the draws inside the opaque pass and in the blended pass.
+#include "render3d/effects.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+
+#include "core/grid.hpp"
+#include "render3d/renderer.hpp"
+#include "render3d/shaders/shaders_spv.hpp"
+#if __has_include("render3d/shaders/shaders_msl.hpp")  // [U-667] made by the macOS CI (docs/RENDER3D.md "Shaders")
+#include "render3d/shaders/shaders_msl.hpp"
+#define EM_R3D_MSL 1
+#endif
+
+namespace em::r3d {
+
+namespace {
+constexpr float kTau = 6.2831853f;
+std::uint8_t u8(float v) { return std::uint8_t(std::clamp(v, 0.f, 255.f)); }
+void put_col(std::uint8_t* d, FxColor c) { d[0] = c.r, d[1] = c.g, d[2] = c.b, d[3] = c.a; }
+void put4(float* d, float a, float b, float c, float e) { d[0] = a, d[1] = b, d[2] = c, d[3] = e; }
+void put_colf(float* d, FxColor c) { put4(d, float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(c.a) / 255.f); }
+}  // namespace
+
+FxColor fx_mix(FxColor a, FxColor b, float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    return {u8(float(a.r) + (float(b.r) - float(a.r)) * t), u8(float(a.g) + (float(b.g) - float(a.g)) * t), u8(float(a.b) + (float(b.b) - float(a.b)) * t),
+            u8(float(a.a) + (float(b.a) - float(a.a)) * t)};
+}
+FxColor fx_fade(FxColor c, float k) { return {c.r, c.g, c.b, u8(float(c.a) * k)}; }
+
+FxSprite fx_flame(Vec3 c, Vec3 tip, float rw, FxColor col, FxBlend blend) {
+    const Vec3 d = tip - c;
+    const float l = std::max(length(d), 0.01f);
+    const Vec3 u = d * (1.f / l);
+    FxSprite s;
+    s.at = (c - u * rw + tip) * 0.5f, s.size = rw, s.axis = u * ((l + rw) * 0.5f), s.col = col, s.shape = FxShape::Flame, s.blend = blend;
+    return s;
+}
+
+// ---------------------------------------------------------------- decals (from the game's shapes: effects_looks.cpp)
+FxDecal fx_ring_decal(float x, float z, float r, float hole) {
+    FxDecal d;
+    d.shape = FxDecalShape::Ring, d.x = x, d.z = z, d.n = 1, d.pts[0] = {0, 0, r, hole};
+    return d;
+}
+FxDecal fx_disc_decal(float x, float z, float r) {
+    FxDecal d;
+    d.shape = FxDecalShape::Circles, d.x = x, d.z = z, d.n = 1, d.pts[0] = {0, 0, r, 0};
+    return d;
+}
+
+// ---------------------------------------------------------------- U-632: the hand a projectile leaves
+FxHandBone find_hand(const ModelData& m, std::string_view arm) {
+    FxHandBone h;
+    for (std::size_t j = 0; j < m.joints.size(); ++j)
+        if (m.joints[j].name == arm) h.joint = int(j);
+    if (h.joint < 0) return h;
+    const Mat4 bind = inverse(m.joints[std::size_t(h.joint)].inverse_bind);
+    const Vec3 at = transform_point(bind, {});
+    float best = -1;
+    for (const Vertex& v : m.vertices)  // the arm's farthest point from its joint: the fist
+        for (int k = 0; k < 4; ++k)
+            if (v.joints[k] == h.joint && v.weights[k] >= 128)
+                if (const float d = length(Vec3{v.pos[0], v.pos[1], v.pos[2]} - at); d > best) best = d, h.bind_point = {v.pos[0], v.pos[1], v.pos[2]};
+    if (best < 0) h.bind_point = at;
+    return h;
+}
+Vec3 hand_point(const FxHandBone& h, std::span<const JointRows> joints, const Mat4& world) {
+    if (h.joint < 0 || std::size_t(h.joint) >= joints.size()) return transform_point(world, {});
+    const JointRows& r = joints[std::size_t(h.joint)];
+    const Vec3 p = h.bind_point;
+    const Vec3 posed{r.r[0][0] * p.x + r.r[0][1] * p.y + r.r[0][2] * p.z + r.r[0][3], r.r[1][0] * p.x + r.r[1][1] * p.y + r.r[1][2] * p.z + r.r[1][3],
+                     r.r[2][0] * p.x + r.r[2][1] * p.y + r.r[2][2] * p.z + r.r[2][3]};
+    return transform_point(world, posed);
+}
+
+// ---------------------------------------------------------------- the frame
+void Effects::set_quality(int q) { quality_ = std::clamp(q, 0, 3); }
+
+void Effects::begin(const Camera& cam, double now, const Terrain* ground) {
+    cam_ = cam, ground_ = ground;
+    dt_ = float(std::clamp(now - last_, 0.0, 0.1));
+    last_ = now_ = now;
+    t_ = float(std::fmod(now, 10'000.0));
+    sprites_.clear(), verts_.clear(), idx_.clear(), solid_v_.clear(), solid_i_.clear(), decals_.clear(), decal_pics_.clear(), decal_blend_.clear();
+    items_.clear(), groups_.clear(), labels_.clear(), label_at_.clear();
+    stats_ = {};
+}
+
+float Effects::ground(float x, float z) const { return ground_ ? ground_->height(x, z) : 0.f; }
+
+Vec3 Effects::to_eye(Vec3 p) const {
+    if (cam_.ortho) return Vec3{cam_.view.m[2], cam_.view.m[6], cam_.view.m[10]};  // (the view's +z: towards the eye)
+    return normalize(cam_.eye - p);
+}
+
+void Effects::group(Vec3 anchor) {
+    const Vec3 fwd{-cam_.view.m[2], -cam_.view.m[6], -cam_.view.m[10]};
+    groups_.push_back({dot(anchor - cam_.eye, fwd), std::uint32_t(items_.size()), 0});
+}
+
+void Effects::push_item(bool geom, FxBlend b, int picture, std::uint32_t first, std::uint32_t count) {
+    if (groups_.empty()) group({});
+    Group& g = groups_.back();
+    if (g.count > 0) {
+        Item& last = items_.back();
+        if (last.geom == geom && last.blend == b && last.picture == picture && last.first + last.count == first) {
+            last.count += count;
+            return;
+        }
+    }
+    items_.push_back({geom, b, picture, first, count});
+    ++g.count;
+}
+
+// ---------------------------------------------------------------- billboards
+void Effects::sprite(const FxSprite& s) {
+    GpuSprite g{};
+    put4(g.pos, s.at.x, s.at.y, s.at.z, s.size);
+    put4(g.axis, s.axis.x, s.axis.y, s.axis.z, s.rot);
+    put_col(g.col, s.col), put_col(g.col2, s.col2);
+    g.info[0] = std::uint8_t(s.shape), g.info[1] = u8(s.soft / 4.f), g.info[2] = s.param, g.info[3] = s.flat ? 1 : 0;
+    put4(g.extra, s.aspect, 0, 0, 0);
+    sprites_.push_back(g);
+    push_item(false, s.blend, -1, std::uint32_t(sprites_.size() - 1), 1);
+}
+
+// ---------------------------------------------------------------- strips: ribbons, trails, beams, bands
+void Effects::strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, FxBlend blend, FxPattern pat, float shift, float u0, float soft, int picture) {
+    const auto n = std::uint32_t(pts.size());
+    if (n < 2) return;
+    const auto base = std::uint32_t(verts_.size()), first = std::uint32_t(idx_.size());
+    float u = u0, total = 0;
+    for (std::uint32_t i = 1; i < n; ++i) total += length(pts[i].p - pts[i - 1].p);
+    const std::uint8_t info[4] = {std::uint8_t(pat), u8(soft / 4.f), 0, std::uint8_t(blend == FxBlend::Add ? 1 : 0)};
+    for (std::uint32_t i = 0; i < n; ++i) {
+        if (i) u += length(pts[i].p - pts[i - 1].p);
+        const Vec3 s = sides[i] * pts[i].half_w, c = pts[i].p + s * shift;
+        for (int k = 0; k < 2; ++k) {
+            GpuVertex v{};
+            const Vec3 p = k ? c - s : c + s;
+            v.pos[0] = p.x, v.pos[1] = p.y, v.pos[2] = p.z;
+            if (pat == FxPattern::Picture) v.uv[0] = total > 0 ? (u - u0) / total : 0, v.uv[1] = k ? 1.f : 0.f;
+            else v.uv[0] = u, v.uv[1] = k ? -1.f : 1.f;
+            put_col(v.col, pts[i].col);
+            std::memcpy(v.info, info, 4);
+            verts_.push_back(v);
+        }
+        if (i + 1 < n) {
+            const std::uint32_t a = base + 2 * i;
+            idx_.insert(idx_.end(), {a, a + 1, a + 2, a + 1, a + 3, a + 2});
+        }
+    }
+    push_item(true, blend, picture, first, std::uint32_t(idx_.size()) - first);
+}
+
+void Effects::ribbon(std::span<const FxPoint> pts, FxBlend blend, FxPattern pat, float shift, float u0, float soft, int picture) {
+    std::array<Vec3, 128> sides{};
+    const std::size_t n = std::min<std::size_t>(pts.size(), sides.size());
+    for (std::size_t i = 0; i < n; ++i) {  // each point's own across-direction: the mean of its segments, turned to the eye
+        const Vec3 tg = pts[std::min(n - 1, i + 1)].p - pts[i ? i - 1 : 0].p;
+        Vec3 s = cross(tg, to_eye(pts[i].p));
+        sides[i] = length(s) > 1e-5f ? normalize(s) : Vec3{cam_.view.m[0], cam_.view.m[4], cam_.view.m[8]};
+    }
+    strip(pts.first(n), std::span<const Vec3>(sides.data(), n), blend, pat, shift, u0, soft, picture);
+}
+
+void Effects::band(std::span<const FxPoint> pts, Vec3 side, FxBlend blend, FxPattern pat, float soft) {
+    std::array<Vec3, 128> sides{};
+    const std::size_t n = std::min<std::size_t>(pts.size(), sides.size());
+    std::fill_n(sides.begin(), n, normalize(side));
+    strip(pts.first(n), std::span<const Vec3>(sides.data(), n), blend, pat, 0, 0, soft, -1);
+}
+
+void Effects::bolt_line(std::span<const Vec3> pts, float width, FxColor outer, FxColor inner, FxColor core, bool glow) {
+    std::array<FxPoint, 64> p{};
+    const std::size_t n = std::min<std::size_t>(pts.size(), p.size());
+    const auto layer = [&](float w, FxColor c, FxBlend b, FxPattern pat) {
+        for (std::size_t i = 0; i < n; ++i) p[i] = {pts[i], w, c};
+        ribbon(std::span<const FxPoint>(p.data(), n), b, pat);
+    };
+    if (glow) {  // the soft look: wide soft glows of light, a white core
+        layer(width * 4.f, outer, FxBlend::Add, FxPattern::Glow);
+        layer(width * 1.8f, inner, FxBlend::Add, FxPattern::Glow);
+    } else {  // the drawn look: flat bands of the same hue, darkest outside (no ink line)
+        layer(width * 2.6f, outer, FxBlend::Alpha, FxPattern::Flat);
+        layer(width * 1.7f, inner, FxBlend::Alpha, FxPattern::Flat);
+    }
+    layer(width * 0.75f, core, FxBlend::Alpha, FxPattern::Flat);
+}
+
+// ---------------------------------------------------------------- effect meshes
+void Effects::tri(std::vector<GpuVertex>& vb, std::vector<std::uint32_t>& ib, Vec3 a, Vec3 b, Vec3 c, FxColor col, FxPattern pat, float ink_px, bool quad_uv,
+                  std::array<float, 6> uv) {
+    const Vec3 n = normalize(cross(b - a, c - a));
+    const auto base = std::uint32_t(vb.size());
+    if (!quad_uv) uv = {1, 0, 0, 1, 0, 0};  // (barycentric: ink on every edge)
+    const Vec3 p[3] = {a, b, c};
+    for (int k = 0; k < 3; ++k) {
+        GpuVertex v{};
+        v.pos[0] = p[k].x, v.pos[1] = p[k].y, v.pos[2] = p[k].z;
+        v.uv[0] = uv[std::size_t(2 * k)], v.uv[1] = uv[std::size_t(2 * k + 1)];
+        put_col(v.col, col);
+        v.nrm[0] = std::int8_t(n.x * 127), v.nrm[1] = std::int8_t(n.y * 127), v.nrm[2] = std::int8_t(n.z * 127);
+        v.info[0] = std::uint8_t(pat), v.info[2] = u8(ink_px);
+        vb.push_back(v);
+    }
+    ib.insert(ib.end(), {base, base + 1, base + 2});
+}
+
+void Effects::quad(bool solid, Vec3 a, Vec3 b, Vec3 c, Vec3 d, FxColor col, FxPattern pat, float ink_px) {
+    auto& vb = solid ? solid_v_ : verts_;
+    auto& ib = solid ? solid_i_ : idx_;
+    const auto first = std::uint32_t(ib.size());
+    tri(vb, ib, a, b, c, col, pat, ink_px, true, {0, 0, 1, 0, 1, 1});
+    tri(vb, ib, a, c, d, col, pat, ink_px, true, {0, 0, 1, 1, 0, 1});
+    if (!solid) push_item(true, FxBlend::Alpha, -1, first, 6);
+}
+
+void Effects::rock(Vec3 base, float h, float w, Vec3 lean, float top, FxColor lit, FxColor mid, FxColor dark, int mark, float ink_px, float yaw) {
+    if (h < 1) return;
+    constexpr int kSides = 5;
+    std::array<Vec3, kSides> lo{}, hi{};
+    for (int i = 0; i < kSides; ++i) {  // an irregular five-sided prism, narrower at the top, leaning out
+        const float a = yaw + float(i) / kSides * kTau + (i % 2 ? 0.25f : -0.1f), k = i % 2 ? 0.82f : 1.f;
+        const Vec3 o{std::cos(a) * w * k, 0, std::sin(a) * w * k};
+        lo[std::size_t(i)] = base + o - Vec3{0, 3, 0};
+        hi[std::size_t(i)] = base + o * top + lean + Vec3{0, h, 0};
+    }
+    const FxPattern pat = ink_px > 0 ? FxPattern::Cel : FxPattern::Smooth;
+    for (int i = 0; i < kSides; ++i) {
+        const int j = (i + 1) % kSides;
+        const Vec3 a = lo[std::size_t(i)], b = lo[std::size_t(j)], c = hi[std::size_t(j)], d = hi[std::size_t(i)];
+        if (mark == 2) {  // a black stripe across the metal faces, 40 … 55 % up
+            const Vec3 a1 = lerp(a, d, 0.40f), b1 = lerp(b, c, 0.40f), a2 = lerp(a, d, 0.55f), b2 = lerp(b, c, 0.55f);
+            quad(true, a, b, b1, a1, mid, pat, ink_px), quad(true, a1, b1, b2, a2, fx_hex(0x2A2D33), pat, 0), quad(true, a2, b2, c, d, mid, pat, ink_px);
+        } else {
+            quad(true, a, b, c, d, i % 2 ? mid : fx_mix(mid, dark, 0.35f), pat, ink_px);
+        }
+    }
+    const Vec3 tc = (hi[0] + hi[1] + hi[2] + hi[3] + hi[4]) * 0.2f + Vec3{0, h * 0.04f, 0};
+    for (int i = 0; i < kSides; ++i)  // the lit top: a low cap; ink only round its outside
+        tri(solid_v_, solid_i_, tc, hi[std::size_t((i + 1) % kSides)], hi[std::size_t(i)], lit, pat, ink_px, true, {0.5f, 0.5f, 0, 0.5f, 0, 0.5f});
+    if (mark == 1) {  // a glowing lava crack up the face turned to the eye
+        int best = 0;
+        float bd = -2;
+        for (int i = 0; i < kSides; ++i) {
+            const Vec3 m = (lo[std::size_t(i)] + lo[std::size_t((i + 1) % kSides)]) * 0.5f - base;
+            if (const float d = dot(normalize(Vec3{m.x, 0, m.z}), to_eye(base)); d > bd) bd = d, best = i;
+        }
+        const Vec3 a = lo[std::size_t(best)], b = lo[std::size_t((best + 1) % kSides)], c = hi[std::size_t((best + 1) % kSides)], d = hi[std::size_t(best)];
+        const Vec3 out = normalize(cross(b - a, d - a)) * -1.5f;
+        const Vec3 p0 = lerp(a, b, 0.3f) + out, p2 = lerp(d, c, 0.55f) + out, p1 = lerp(lerp(a, d, 0.5f), lerp(b, c, 0.5f), 0.6f) + out;
+        const FxPoint glow[3] = {{p0, 2.4f, fx_hex(0xF34909)}, {p1, 2.4f, fx_hex(0xF34909)}, {p2, 2.4f, fx_hex(0xF34909)}};
+        const FxPoint hot[3] = {{p0, 1.f, fx_hex(0xF1F763)}, {p1, 1.f, fx_hex(0xF1F763)}, {p2, 1.f, fx_hex(0xF1F763)}};
+        ribbon(glow, FxBlend::Alpha), ribbon(hot, FxBlend::Add);
+    }
+}
+
+void Effects::spike(Vec3 base, Vec3 tip, float w, FxColor lit, FxColor dark, float ink_px, bool solid) {
+    // a tall thin four-sided spike: a lit and a dark side (the drawn look's two faces, by the light)
+    auto& vb = solid ? solid_v_ : verts_;
+    auto& ib = solid ? solid_i_ : idx_;
+    const auto first = std::uint32_t(ib.size());
+    const Vec3 c[4] = {base + Vec3{w, -2, 0}, base + Vec3{0, -2, w}, base + Vec3{-w, -2, 0}, base + Vec3{0, -2, -w}};
+    for (int i = 0; i < 4; ++i) tri(vb, ib, c[i], tip, c[(i + 1) % 4], i < 2 ? lit : dark, FxPattern::CelTri, ink_px, false);
+    if (!solid) push_item(true, FxBlend::Alpha, -1, first, std::uint32_t(ib.size()) - first);
+}
+
+void Effects::shard(Vec3 c, Vec3 dir, float len, float wide, FxColor lit, FxColor dark, float ink_px, bool solid, FxPattern pat) {
+    // a long crystal: a diamond seen from the side (tip ahead, a shorter tail), four faces round its middle
+    auto& vb = solid ? solid_v_ : verts_;
+    auto& ib = solid ? solid_i_ : idx_;
+    const auto first = std::uint32_t(ib.size());
+    const Vec3 d = normalize(dir);
+    Vec3 s = cross(d, Vec3{0, 1, 0});
+    s = length(s) > 1e-4f ? normalize(s) : Vec3{1, 0, 0};
+    const Vec3 u = cross(s, d);
+    const Vec3 tip = c + d * (len * 0.54f), tail = c - d * (len * 0.46f);
+    const Vec3 r[4] = {c + s * wide, c + u * (wide * 0.6f), c - s * wide, c - u * (wide * 0.6f)};
+    for (int i = 0; i < 4; ++i) {
+        const Vec3 a = r[i], b = r[(i + 1) % 4];
+        const FxColor col = i == 0 || i == 1 ? lit : dark;
+        tri(vb, ib, tip, b, a, col, pat, ink_px, false), tri(vb, ib, tail, a, b, fx_mix(col, dark, 0.3f), pat, ink_px, false);
+    }
+    if (!solid) push_item(true, FxBlend::Alpha, -1, first, std::uint32_t(ib.size()) - first);
+}
+
+void Effects::boulder(Vec3 c, float r, float spin, std::uint32_t seed, FxColor col, float ink_px) {
+    // a lumpy rock: an icosahedron with every corner pushed in or out a little, turning as it rolls
+    static constexpr float kP = 1.618034f;
+    static const Vec3 kV[12] = {{-1, kP, 0}, {1, kP, 0}, {-1, -kP, 0}, {1, -kP, 0}, {0, -1, kP}, {0, 1, kP}, {0, -1, -kP}, {0, 1, -kP}, {kP, 0, -1}, {kP, 0, 1}, {-kP, 0, -1}, {-kP, 0, 1}};
+    static constexpr int kF[20][3] = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8},
+                                      {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+    const Quat q = axis_angle({0.3f, 0.2f, 1}, spin);
+    const Mat4 m = trs(c, q, {1, 1, 1});
+    std::array<Vec3, 12> v{};
+    for (int i = 0; i < 12; ++i) {
+        const std::uint32_t h = seed * 2654435761u ^ std::uint32_t(i) * 2246822519u;
+        const float k = r * (0.8f + 0.3f * float(h % 1000) / 1000.f) / 1.902f;
+        v[std::size_t(i)] = transform_point(m, kV[i] * k);
+    }
+    for (const auto& f : kF) tri(solid_v_, solid_i_, v[std::size_t(f[0])], v[std::size_t(f[1])], v[std::size_t(f[2])], col, FxPattern::CelTri, ink_px, false);
+}
+
+void Effects::dome(Vec3 c, float r, FxColor col, float rim) {
+    // a see-through ball (a shield, an orb): 12 × 8 faces, smooth light and a bright rim
+    constexpr int kA = 12, kB = 8;
+    const auto first = std::uint32_t(idx_.size()), base = std::uint32_t(verts_.size());
+    for (int j = 0; j <= kB; ++j)
+        for (int i = 0; i <= kA; ++i) {
+            const float a = float(i) / kA * kTau, b = float(j) / kB * 3.14159265f;
+            const Vec3 n{std::sin(b) * std::cos(a), std::cos(b), std::sin(b) * std::sin(a)};
+            GpuVertex v{};
+            const Vec3 p = c + n * r;
+            v.pos[0] = p.x, v.pos[1] = p.y, v.pos[2] = p.z;
+            put_col(v.col, col);
+            v.nrm[0] = std::int8_t(n.x * 127), v.nrm[1] = std::int8_t(n.y * 127), v.nrm[2] = std::int8_t(n.z * 127);
+            v.info[0] = std::uint8_t(FxPattern::Smooth), v.info[2] = u8(rim), v.info[1] = 2;
+            verts_.push_back(v);
+        }
+    for (int j = 0; j < kB; ++j)
+        for (int i = 0; i < kA; ++i) {
+            const std::uint32_t a = base + std::uint32_t(j * (kA + 1) + i), b = a + 1, cc = a + kA + 1, d = cc + 1;
+            idx_.insert(idx_.end(), {a, cc, b, b, cc, d});
+        }
+    push_item(true, FxBlend::Alpha, -1, first, std::uint32_t(idx_.size()) - first);
+}
+
+// ---------------------------------------------------------------- decals, labels, pictures
+void Effects::decal(const FxDecal& d) {
+    if (d.n <= 0 && d.shape != FxDecalShape::Box) return;
+    GpuDecal g{};
+    float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f;
+    const auto grow = [&](float x, float z, float r) { lx = std::min(lx, x - r), hx = std::max(hx, x + r), lz = std::min(lz, z - r), hz = std::max(hz, z + r); };
+    switch (d.shape) {
+        case FxDecalShape::Circles:
+            for (int i = 0; i < d.n; ++i) grow(d.pts[std::size_t(i)][0], d.pts[std::size_t(i)][1], d.pts[std::size_t(i)][2]);
+            break;
+        case FxDecalShape::Polygon:
+            for (int i = 0; i < d.n; ++i) grow(d.pts[std::size_t(i / 2)][std::size_t(i % 2 * 2)], d.pts[std::size_t(i / 2)][std::size_t(i % 2 * 2 + 1)], 0);
+            break;
+        case FxDecalShape::Ring: grow(d.pts[0][0], d.pts[0][1], d.pts[0][2]); break;
+        case FxDecalShape::Box: grow(0, 0, std::max(d.pts[0][0], d.pts[0][1])); break;
+    }
+    const float m = 6;  // (room for the edge line)
+    const float cx = d.x + (lx + hx) / 2, cz = d.z + (lz + hz) / 2, hx2 = (hx - lx) / 2 + m, hz2 = (hz - lz) / 2 + m;
+    // the ground's height range under it, with room above for a slope between the samples
+    float ylo = 1e30f, yhi = -1e30f;
+    const int steps = std::clamp(int(std::max(hx2, hz2) / 48.f), 2, 10);
+    for (int j = 0; j <= steps; ++j)
+        for (int i = 0; i <= steps; ++i) {
+            const float y = ground(cx - hx2 + 2 * hx2 * float(i) / float(steps), cz - hz2 + 2 * hz2 * float(j) / float(steps));
+            ylo = std::min(ylo, y), yhi = std::max(yhi, y);
+        }
+    put4(g.box, cx, cz, hx2, hz2);
+    put4(g.span, ylo - 30, yhi + 26, float(int(d.shape)), float(d.n));
+    put_colf(g.fill, d.fill), put_colf(g.edge, d.edge);
+    put4(g.p, float(int(d.look)), d.edge_px, d.age, d.seed);
+    put4(g.q, d.q[0], d.q[1], d.q[2], d.q[3]);
+    put4(g.r, d.pic_half_len, d.pic_half_wide, d.pic_off, 0);
+    // the shape's numbers from the box's middle
+    const float ox = d.x - cx, oz = d.z - cz;
+    for (std::size_t i = 0; i < 12; ++i) {
+        const auto& p = d.pts[i];
+        if (d.shape == FxDecalShape::Polygon) put4(g.pts[i], p[0] + ox, p[1] + oz, p[2] + ox, p[3] + oz);
+        else put4(g.pts[i], p[0] + ox, p[1] + oz, p[2], p[3]);
+    }
+    decals_.push_back(g);
+    decal_pics_.push_back(d.picture);
+    decal_blend_.push_back(d.blend);
+}
+
+void Effects::label(Vec3 at, std::string text, FxColor col, float alpha, float scale) {
+    labels_.push_back({0, 0, std::move(text), col, alpha, scale});
+    label_at_.push_back(at);
+}
+
+int Effects::picture(SDL_GPUTexture* t) {
+    if (!t) return -1;
+    pics_.push_back(t);
+    return int(pics_.size()) - 1;
+}
+
+// ---------------------------------------------------------------- particles (as the 2D look's, src/client/particles.cpp)
+void Effects::spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col) {
+    static constexpr std::size_t kCap[4] = {300, 1200, 3000, 7000};
+    if (parts_.size() >= kCap[std::size_t(quality_)]) return;
+    const auto rnd = [&] {
+        rng_ = rng_ * 1664525u + 1013904223u;
+        return float((rng_ >> 8) & 0xFFFFF) / float(0xFFFFF);
+    };
+    const float a = rnd() * kTau, d = spread * std::sqrt(rnd()), ang = rnd() * kTau, sp = (0.3f + rnd()) * power;
+    Particle q{};
+    q.p = {at.x + std::cos(a) * d, at.y, at.z + std::sin(a) * d};
+    q.v = {std::cos(ang) * sp, 0, std::sin(ang) * sp};
+    q.c = col, q.shape = FxShape::Glow;
+    const FxColor white{255, 255, 255, 255};
+    if (sub == SubElement::Lightning) {  // sparks: fast, short, white-hot
+        q.p.y += 20 + rnd() * 40, q.v = q.v * 5, q.v.y = (rnd() - 0.3f) * 240, q.max = 0.18f + rnd() * 0.22f, q.size = 3 + rnd() * 3, q.gravity = 300, q.add = true;
+        q.c = fx_mix(col, white, 0.6f), q.shape = FxShape::Spark;
+    } else if (sub == SubElement::Ice) {  // ice crystals: glitter, fall
+        q.p.y += 25 + rnd() * 50, q.v.y = 40 + rnd() * 70, q.max = 0.5f + rnd() * 0.5f, q.size = 2 + rnd() * 2, q.gravity = 260, q.add = true;
+        q.c = fx_fade(fx_mix(col, white, 0.5f), 0.7f), q.shape = FxShape::Fleck;
+    } else if (sub == SubElement::Steam) {  // steam: big soft puffs
+        q.p.y += 10 + rnd() * 30, q.v.y = 30 + rnd() * 35, q.max = 0.8f + rnd() * 0.8f, q.size = 10 + rnd() * 12, q.grow = 18, q.c = fx_fade(col, 90.f / 255.f);
+    } else if (el == Element::Fire) {  // embers: rise, glow, shrink
+        q.p.y += 8 + rnd() * 30, q.v.y = 60 + rnd() * 110, q.max = 0.45f + rnd() * 0.7f, q.size = 4 + rnd() * 5, q.grow = -4, q.add = true;
+        q.c = fx_mix(col, fx_hex(0xFFD25A), rnd() * 0.7f);
+    } else if (el == Element::Water) {  // droplets: thrown up, fall back
+        q.p.y += 8 + rnd() * 25, q.v.y = 70 + rnd() * 110, q.max = 0.45f + rnd() * 0.4f, q.size = 3 + rnd() * 3, q.gravity = 420;
+        q.c = fx_fade(fx_mix(col, fx_hex(0xE6F5FF), 0.35f), 220.f / 255.f), q.shape = FxShape::Disc;
+    } else if (el == Element::Earth) {  // dust + small stones
+        const bool stone = rnd() < 0.35f;
+        q.p.y += 4 + rnd() * 12, q.v.y = stone ? 90 + rnd() * 110 : 12 + rnd() * 25, q.max = stone ? 0.5f + rnd() * 0.3f : 0.7f + rnd() * 0.7f;
+        q.size = stone ? 3 + rnd() * 3 : 10 + rnd() * 10, q.grow = stone ? 0 : 14, q.gravity = stone ? 480 : 0;
+        q.c = stone ? fx_mix(col, fx_hex(0x3C3228), 0.5f) : fx_fade(fx_mix(col, fx_hex(0x968264), 0.6f), 95.f / 255.f);
+        q.shape = stone ? FxShape::Fleck : FxShape::Glow;
+    } else if (el == Element::Air) {  // wisps: drift, pale
+        q.p.y += 10 + rnd() * 45, q.v = q.v * 1.8f, q.v.y = 10 + rnd() * 20, q.max = 0.5f + rnd() * 0.6f, q.size = 6 + rnd() * 8, q.grow = 8, q.add = true;
+        q.c = fx_fade(fx_mix(col, white, 0.7f), 110.f / 255.f);
+    } else {  // physical: sparks
+        q.p.y += 25 + rnd() * 30, q.v = q.v * 2, q.v.y = 40 + rnd() * 80, q.max = 0.25f + rnd() * 0.3f, q.size = 3 + rnd() * 3, q.gravity = 380, q.add = true;
+        q.shape = FxShape::Spark;
+    }
+    q.life = q.max;
+    parts_.push_back(q);
+}
+
+void Effects::burst(Element el, SubElement sub, Vec3 at, float spread, FxColor col, float power) {
+    static constexpr int kN[4] = {6, 14, 24, 36};
+    const int n = int(float(kN[quality_]) * std::clamp(spread / 50.f, 0.5f, 3.f) * power);
+    for (int i = 0; i < n; ++i) spawn(el, sub, at, spread, 90.f * power, col);
+}
+
+void Effects::trail(Element el, SubElement sub, Vec3 at, float radius, FxColor col, float boost) {
+    static constexpr float kRate[4] = {5, 12, 26, 44};  // a second, for a skill the size of a bolt; big areas give more ([U-557] few: no glitter)
+    float want = kRate[quality_] * dt_ * boost * std::clamp(radius / 40.f, 0.6f, 5.f);
+    const auto r = [&] {
+        rng_ = rng_ * 1664525u + 1013904223u;
+        return float((rng_ >> 8) & 0xFFFFF) / float(0xFFFFF);
+    };
+    while (want >= 1 || (want > 0 && r() < want)) spawn(el, sub, at, radius, 40.f, col), want -= 1;
+}
+
+void Effects::step_particles() {
+    for (Particle& q : parts_) {
+        q.life -= dt_;
+        q.v.y -= q.gravity * dt_;
+        q.p = q.p + q.v * dt_;
+        q.size = std::max(0.5f, q.size + q.grow * dt_);
+        const float g = ground(q.p.x, q.p.z);
+        if (q.p.y < g) q.p.y = g, q.v = q.v * 0.3f, q.v.y = 0;
+    }
+    std::erase_if(parts_, [](const Particle& q) { return q.life <= 0; });
+    stats_.particles = int(parts_.size());
+}
+
+// ---------------------------------------------------------------- the GPU side
+namespace {
+struct ShaderDef {
+    const std::uint32_t* spv;
+    std::size_t bytes;
+    const char* msl;
+    SDL_GPUShaderStage stage;
+    Uint32 samplers, storage, uniforms;
+};
+#ifdef EM_R3D_MSL
+#define EM_SH(name, stage, smp, sto, ubo) {shaders::k_##name, sizeof(shaders::k_##name), shaders::k_##name##_msl, stage, smp, sto, ubo}
+#else
+#define EM_SH(name, stage, smp, sto, ubo) {shaders::k_##name, sizeof(shaders::k_##name), nullptr, stage, smp, sto, ubo}
+#endif
+constexpr auto kV = SDL_GPU_SHADERSTAGE_VERTEX;
+constexpr auto kF = SDL_GPU_SHADERSTAGE_FRAGMENT;
+const ShaderDef kFxShaders[7] = {EM_SH(fx_sprite_vert, kV, 0, 0, 1), EM_SH(fx_sprite_frag, kF, 2, 0, 1), EM_SH(fx_geom_vert, kV, 0, 0, 1),
+                                 EM_SH(fx_geom_frag, kF, 3, 0, 1),   EM_SH(fx_solid_frag, kF, 2, 0, 1),  EM_SH(fx_decal_vert, kV, 0, 1, 2),
+                                 EM_SH(fx_decal_frag, kF, 3, 1, 1)};
+#undef EM_SH
+enum Kind : int { kSprite, kGeom, kSolid, kDecal };
+}  // namespace
+
+bool Effects::init(SDL_GPUDevice* dev, SDL_GPUTextureFormat color) {
+    const SDL_GPUShaderFormat fmts = SDL_GetGPUShaderFormats(dev);
+    const bool spirv = fmts & SDL_GPU_SHADERFORMAT_SPIRV;
+    for (int i = 0; i < 7; ++i) {
+        const ShaderDef& d = kFxShaders[i];
+        SDL_GPUShaderCreateInfo info{};
+        if (spirv) {
+            info.code = reinterpret_cast<const Uint8*>(d.spv), info.code_size = d.bytes, info.format = SDL_GPU_SHADERFORMAT_SPIRV, info.entrypoint = "main";
+        } else if (d.msl) {
+            info.code = reinterpret_cast<const Uint8*>(d.msl), info.code_size = std::strlen(d.msl), info.format = SDL_GPU_SHADERFORMAT_MSL, info.entrypoint = "main0";
+        } else {
+            return false;
+        }
+        info.stage = d.stage, info.num_samplers = d.samplers, info.num_storage_buffers = d.storage, info.num_uniform_buffers = d.uniforms;
+        sh_[i] = SDL_CreateGPUShader(dev, &info);
+        if (!sh_[i]) return false;
+    }
+    dev_ = dev, color_ = color;
+    return true;
+}
+
+void Effects::release() {
+    if (!dev_) return;
+    for (auto& [k, p] : pipes_)
+        if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
+    for (SDL_GPUShader* s : sh_)
+        if (s) SDL_ReleaseGPUShader(dev_, s);
+    for (SDL_GPUBuffer* b : {sprite_buf_, vert_buf_, idx_buf_, solid_vb_, solid_ib_, decal_buf_})
+        if (b) SDL_ReleaseGPUBuffer(dev_, b);
+    if (tb_) SDL_ReleaseGPUTransferBuffer(dev_, tb_);
+    for (SDL_GPUTexture* t : pics_) SDL_ReleaseGPUTexture(dev_, t);
+    pipes_.clear(), pics_.clear(), dev_ = nullptr;
+}
+
+SDL_GPUGraphicsPipeline* Effects::pipeline(int kind, FxBlend b, int samples) {
+    const int key = kind | int(b) << 4 | samples << 8;
+    if (auto it = pipes_.find(key); it != pipes_.end()) return it->second;
+    SDL_GPUGraphicsPipelineCreateInfo pi{};
+    SDL_GPUVertexBufferDescription buf{};
+    SDL_GPUVertexAttribute at[6]{};
+    Uint32 nat = 0;
+    const auto attr = [&](Uint32 loc, SDL_GPUVertexElementFormat f, Uint32 off) { at[nat++] = {loc, 0, f, off}; };
+    if (kind == kSprite) {
+        pi.vertex_shader = sh_[0], pi.fragment_shader = sh_[1];
+        buf = {0, sizeof(GpuSprite), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0};
+        attr(0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(GpuSprite, pos)), attr(1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(GpuSprite, axis));
+        attr(2, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GpuSprite, col)), attr(3, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GpuSprite, col2));
+        attr(4, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, offsetof(GpuSprite, info)), attr(5, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(GpuSprite, extra));
+    } else if (kind == kGeom || kind == kSolid) {
+        pi.vertex_shader = sh_[2], pi.fragment_shader = sh_[kind == kGeom ? 3 : 4];
+        buf = {0, sizeof(GpuVertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
+        attr(0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(GpuVertex, pos)), attr(1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GpuVertex, uv));
+        attr(2, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GpuVertex, col)), attr(3, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, offsetof(GpuVertex, nrm));
+        attr(4, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, offsetof(GpuVertex, info));
+    } else {
+        pi.vertex_shader = sh_[5], pi.fragment_shader = sh_[6];
+    }
+    pi.vertex_input_state.vertex_buffer_descriptions = &buf;
+    pi.vertex_input_state.num_vertex_buffers = kind == kDecal ? 0 : 1;
+    pi.vertex_input_state.vertex_attributes = at;
+    pi.vertex_input_state.num_vertex_attributes = nat;
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = kind == kDecal ? SDL_GPU_CULLMODE_FRONT : SDL_GPU_CULLMODE_NONE;  // (a decal box: its back faces)
+    pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pi.rasterizer_state.enable_depth_clip = kind != kDecal;
+    pi.multisample_state.sample_count = SDL_GPUSampleCount(std::countr_zero(unsigned(samples)));
+    pi.depth_stencil_state.enable_depth_test = kind != kDecal;
+    pi.depth_stencil_state.enable_depth_write = kind == kSolid;
+    pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;  // reversed depth
+    SDL_GPUColorTargetDescription ct[2]{};
+    ct[0].format = color_;
+    if (kind != kSolid) {
+        SDL_GPUColorTargetBlendState& bs = ct[0].blend_state;
+        bs.enable_blend = true;
+        bs.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+        bs.dst_color_blendfactor = b == FxBlend::Add ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        bs.color_blend_op = bs.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO, bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;  // (the picture stays opaque)
+    }
+    ct[1].format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;  // (the opaque pass's second target: its depth values)
+    pi.target_info.color_target_descriptions = ct;
+    pi.target_info.num_color_targets = kind == kSolid ? 2 : 1;
+    pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    pi.target_info.has_depth_stencil_target = true;
+    SDL_GPUGraphicsPipeline* gp = SDL_CreateGPUGraphicsPipeline(dev_, &pi);
+    if (!gp) SDL_Log("render3d effects: pipeline %d: %s", kind, SDL_GetError());
+    pipes_[key] = gp;
+    return gp;
+}
+
+void Effects::prepare(const Light& light) {
+    end_tracks();
+    // the marks of skills that ended fade out on the ground
+    std::erase_if(marks_, [&](const Mark& m) { return now_ - m.t0 > m.dur; });
+    for (const Mark& m : marks_) {
+        const float q = float((now_ - m.t0) / m.dur);
+        FxDecal d = m.d;
+        if (m.flash) {  // an impact flash: the shape brightening out
+            d.fill = fx_fade(fx_mix(m.col, {255, 255, 255, 255}, 0.35f), (1 - q) * 110.f / 255.f);
+            d.edge = fx_fade(fx_mix(m.col, {255, 255, 255, 255}, 0.45f), (1 - q) * 230.f / 255.f), d.edge_px = 2;
+        } else {  // a mark: darker, fading
+            d.fill = fx_fade(fx_mix(m.col, {0, 0, 0, 255}, 0.55f), (1 - q) * 120.f / 255.f), d.edge = {};
+        }
+        decal(d);
+    }
+    // particles: each one sorted alone; the glowing ones drawn last, together (light adds up in any order)
+    step_particles();
+    std::vector<const Particle*> glowing;
+    for (const Particle& q : parts_) {
+        if (q.add) {
+            glowing.push_back(&q);
+            continue;
+        }
+        group(q.p);
+        FxSprite s;
+        s.at = q.p, s.size = q.size, s.col = fx_fade(q.c, std::min(1.f, q.life / q.max * 1.5f)), s.shape = q.shape, s.soft = 8;
+        sprite(s);
+    }
+    if (!glowing.empty()) {
+        groups_.push_back({-1e30f, std::uint32_t(items_.size()), 0});
+        for (const Particle* q : glowing) {
+            FxSprite s;
+            s.at = q->p, s.size = q->size, s.col = fx_fade(q->c, std::min(1.f, q->life / q->max * 1.5f)), s.shape = q->shape, s.blend = FxBlend::Add, s.soft = 6;
+            if (q->shape == FxShape::Spark) s.axis = normalize(q->v) * (q->size * 2.5f), s.size = q->size * 0.6f;
+            sprite(s);
+        }
+    }
+    // far first; inside a group its layers as given
+    std::vector<std::uint32_t> order(groups_.size());
+    for (std::uint32_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::ranges::stable_sort(order, [&](std::uint32_t a, std::uint32_t b) { return groups_[a].dist > groups_[b].dist; });
+    sorted_sprites_.clear(), sorted_idx_.clear(), runs_.clear();
+    for (const std::uint32_t gi : order) {
+        const Group& g = groups_[gi];
+        for (std::uint32_t k = 0; k < g.count; ++k) {
+            const Item& it = items_[g.first + k];
+            const auto at = std::uint32_t(it.geom ? sorted_idx_.size() : sorted_sprites_.size());
+            if (it.geom) sorted_idx_.insert(sorted_idx_.end(), idx_.begin() + it.first, idx_.begin() + it.first + it.count);
+            else sorted_sprites_.insert(sorted_sprites_.end(), sprites_.begin() + it.first, sprites_.begin() + it.first + it.count);
+            if (!runs_.empty()) {
+                Run& r = runs_.back();
+                if (r.geom == it.geom && r.blend == it.blend && r.picture == it.picture && r.first + r.count == at) {
+                    r.count += it.count;
+                    continue;
+                }
+            }
+            runs_.push_back({it.geom, it.blend, it.picture, at, it.count});
+        }
+    }
+    // decals: one draw per run of the same blend and picture
+    decal_first_.clear();
+    for (std::uint32_t i = 0; i < decals_.size(); ++i)
+        if (i == 0 || decal_pics_[i] != decal_pics_[i - 1] || decal_blend_[i] != decal_blend_[i - 1]) decal_first_.push_back(i);
+    // the labels' places on the screen
+    labels_out_.clear();
+    for (std::size_t i = 0; i < labels_.size(); ++i) {
+        FxLabel l = labels_[i];
+        if (cam_.to_screen(label_at_[i], l.x, l.y)) labels_out_.push_back(std::move(l));
+    }
+    // the frame's numbers (fx.glsl FxFrame)
+    float* u = frame_u_;
+    std::memcpy(u, cam_.view_proj.m, 64), std::memcpy(u + 16, cam_.inv_view_proj.m, 64);
+    const Mat4& v = cam_.view;
+    put4(u + 32, v.m[0], v.m[4], v.m[8], t_);
+    put4(u + 36, v.m[1], v.m[5], v.m[9], quality_ >= 1 ? 1.f : 0.f);
+    put4(u + 40, -v.m[2], -v.m[6], -v.m[10], cam_.ortho ? 1.f : 0.f);
+    put4(u + 44, cam_.eye.x, cam_.eye.y, cam_.eye.z, 0);
+    put4(u + 48, cam_.proj.m[10], cam_.proj.m[11], cam_.proj.m[14], cam_.proj.m[15]);
+    put4(u + 52, cam_.w, cam_.h, 1.f / std::max(cam_.w, 1.f), 1.f / std::max(cam_.h, 1.f));
+    put4(u + 56, 1.f / float(kMapUnits), 0, 0, 0);
+    const Vec3 sd = normalize(light.sun_dir);
+    put4(u + 60, sd.x, sd.y, sd.z, light.sun_up);
+    put4(u + 64, light.sun_col.x, light.sun_col.y, light.sun_col.z, 0);
+    put4(u + 68, light.sky_col.x, light.sky_col.y, light.sky_col.z, 0);
+    // everything into one transfer buffer
+    bytes_ = {std::uint32_t(sorted_sprites_.size() * sizeof(GpuSprite)), std::uint32_t(verts_.size() * sizeof(GpuVertex)), std::uint32_t(sorted_idx_.size() * 4),
+              std::uint32_t(solid_v_.size() * sizeof(GpuVertex)),    std::uint32_t(solid_i_.size() * 4),                 std::uint32_t(decals_.size() * sizeof(GpuDecal))};
+    std::uint32_t total = 0;
+    for (const std::uint32_t b : bytes_) total += b;
+    stats_.groups = int(groups_.size()), stats_.sprites = int(sorted_sprites_.size()), stats_.vertices = int(verts_.size()), stats_.solid_vertices = int(solid_v_.size());
+    stats_.decals = int(decals_.size());
+    if (!dev_ || total == 0) return;
+    if (total > tb_cap_ || !tb_) {
+        if (tb_) SDL_ReleaseGPUTransferBuffer(dev_, tb_);
+        tb_cap_ = std::max(total, tb_cap_ * 2);
+        const SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, tb_cap_, 0};
+        tb_ = SDL_CreateGPUTransferBuffer(dev_, &tbi);
+    }
+    auto* dst = static_cast<std::uint8_t*>(tb_ ? SDL_MapGPUTransferBuffer(dev_, tb_, true) : nullptr);
+    if (!dst) return void(bytes_ = {});
+    const void* src[6] = {sorted_sprites_.data(), verts_.data(), sorted_idx_.data(), solid_v_.data(), solid_i_.data(), decals_.data()};
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i < 6; ++i) std::memcpy(dst + at, src[i], bytes_[i]), at += bytes_[i];
+    SDL_UnmapGPUTransferBuffer(dev_, tb_);
+    SDL_GPUBuffer** bufs[6] = {&sprite_buf_, &vert_buf_, &idx_buf_, &solid_vb_, &solid_ib_, &decal_buf_};
+    static constexpr SDL_GPUBufferUsageFlags kUse[6] = {SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_INDEX,
+                                                        SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_INDEX,
+                                                        SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ};
+    for (std::size_t i = 0; i < 6; ++i)
+        if (bytes_[i] > caps_[i] || !*bufs[i]) {
+            if (*bufs[i]) SDL_ReleaseGPUBuffer(dev_, *bufs[i]);
+            caps_[i] = std::max({bytes_[i], caps_[i] * 2, 4096u});
+            const SDL_GPUBufferCreateInfo bi{kUse[i], caps_[i], 0};
+            *bufs[i] = SDL_CreateGPUBuffer(dev_, &bi);
+        }
+}
+
+void Effects::upload(SDL_GPUCopyPass* cp) {
+    SDL_GPUBuffer* bufs[6] = {sprite_buf_, vert_buf_, idx_buf_, solid_vb_, solid_ib_, decal_buf_};
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i < 6; ++i) {
+        if (bytes_[i] && bufs[i]) {
+            const SDL_GPUTransferBufferLocation src{tb_, at};
+            const SDL_GPUBufferRegion reg{bufs[i], 0, bytes_[i]};
+            SDL_UploadToGPUBuffer(cp, &src, &reg, true);
+        }
+        at += bytes_[i];
+    }
+}
+
+void Effects::draw_solid(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, const Targets& t) {
+    if (solid_i_.empty() || !bytes_[4]) return;
+    SDL_GPUGraphicsPipeline* p = pipeline(kSolid, FxBlend::Alpha, t.samples);
+    if (!p) return;
+    SDL_BindGPUGraphicsPipeline(rp, p);
+    SDL_PushGPUVertexUniformData(cmd, 0, frame_u_, sizeof(frame_u_));
+    SDL_PushGPUFragmentUniformData(cmd, 0, frame_u_, sizeof(frame_u_));
+    const SDL_GPUBufferBinding vb{solid_vb_, 0}, ib{solid_ib_, 0};
+    SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+    SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    const SDL_GPUTextureSamplerBinding tsb[2] = {{t.light, t.clamp}, {t.white, t.clamp}};
+    SDL_BindGPUFragmentSamplers(rp, 0, tsb, 2);
+    SDL_DrawGPUIndexedPrimitives(rp, std::uint32_t(solid_i_.size()), 1, 0, 0, 0);
+    ++stats_.draws;
+}
+
+void Effects::draw_blended(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, const Targets& t) {
+    SDL_PushGPUVertexUniformData(cmd, 0, frame_u_, sizeof(frame_u_));
+    SDL_PushGPUFragmentUniformData(cmd, 0, frame_u_, sizeof(frame_u_));
+    const auto pic = [&](int id) { return id >= 0 && std::size_t(id) < pics_.size() ? pics_[std::size_t(id)] : t.white; };
+    // the ground decals, in the order given (fills under their edges)
+    if (bytes_[5] && decal_buf_) {
+        SDL_BindGPUVertexStorageBuffers(rp, 0, &decal_buf_, 1);
+        SDL_BindGPUFragmentStorageBuffers(rp, 0, &decal_buf_, 1);
+        for (std::size_t k = 0; k < decal_first_.size(); ++k) {
+            const std::uint32_t first = decal_first_[k], end = k + 1 < decal_first_.size() ? decal_first_[k + 1] : std::uint32_t(decals_.size());
+            SDL_GPUGraphicsPipeline* p = pipeline(kDecal, decal_blend_[first], t.samples);
+            if (!p) continue;
+            SDL_BindGPUGraphicsPipeline(rp, p);
+            const std::uint32_t fu[4] = {first, 0, 0, 0};
+            SDL_PushGPUVertexUniformData(cmd, 1, fu, sizeof(fu));
+            const SDL_GPUTextureSamplerBinding tsb[3] = {{t.depth, t.nearest}, {t.light, t.clamp}, {pic(decal_pics_[first]), t.clamp}};
+            SDL_BindGPUFragmentSamplers(rp, 0, tsb, 3);
+            SDL_DrawGPUPrimitives(rp, 36, end - first, 0, 0);
+            ++stats_.draws;
+        }
+    }
+    // the effects, far first
+    for (const Run& r : runs_) {
+        SDL_GPUGraphicsPipeline* p = pipeline(r.geom ? kGeom : kSprite, r.blend, t.samples);
+        if (!p) continue;
+        SDL_BindGPUGraphicsPipeline(rp, p);
+        if (r.geom) {
+            const SDL_GPUBufferBinding vb{vert_buf_, 0}, ib{idx_buf_, 0};
+            SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+            SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            const SDL_GPUTextureSamplerBinding tsb[3] = {{t.depth, t.nearest}, {t.light, t.clamp}, {pic(r.picture), t.clamp}};
+            SDL_BindGPUFragmentSamplers(rp, 0, tsb, 3);
+            SDL_DrawGPUIndexedPrimitives(rp, r.count, 1, r.first, 0, 0);
+        } else {
+            const SDL_GPUBufferBinding vb{sprite_buf_, r.first * std::uint32_t(sizeof(GpuSprite))};
+            SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
+            const SDL_GPUTextureSamplerBinding tsb[2] = {{t.depth, t.nearest}, {t.light, t.clamp}};
+            SDL_BindGPUFragmentSamplers(rp, 0, tsb, 2);
+            SDL_DrawGPUPrimitives(rp, 6, r.count, 0, 0);
+        }
+        ++stats_.draws;
+    }
+}
+
+}  // namespace em::r3d

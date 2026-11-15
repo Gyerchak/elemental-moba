@@ -94,10 +94,10 @@ target_link_libraries(em_server PRIVATE em_ui em_net)
 # [U-667] the one 3D renderer (docs/RENDER3D.md): SDL_gpu on the SDL renderer's device, glTF models, skinning, the terrain mesh
 file(GLOB EM_R3D_SRC CONFIGURE_DEPENDS src/render3d/*.cpp)
 add_library(em_render3d STATIC ${EM_R3D_SRC})
-target_link_libraries(em_render3d PUBLIC em_core PkgConfig::SDL3)
+target_link_libraries(em_render3d PUBLIC em_game PkgConfig::SDL3)  # [U-667] (the effects read the server's NetFx and the game's hitbox shapes)
 # [U-667] its standalone viewer: the default map's terrain, buildings, trees and animated units from .glb files, frame times, --shot
 add_executable(em_view3d tools/view3d.cpp)
-target_link_libraries(em_view3d PRIVATE em_render3d em_game)
+target_link_libraries(em_view3d PRIVATE em_render3d em_net)  # [U-667] (em_net: net_fx, the effects as the server sends them)
 
 # [U-197] generates the placeholder default resource pack (run once: ./build/make_default_pack)
 add_executable(make_default_pack tools/make_default_pack.cpp)

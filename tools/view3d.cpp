@@ -10,6 +10,14 @@
 // --at X,Y = the crowd's middle (cells; the trees nearest to it are placed). Q / E turn, the wheel zooms, T = one hour later, F = fog of war test, M = MSAA, click = pick a unit, Esc = quit.
 // --frames N: run N frames (vsync off), print the mean frame time, quit. --shot: save the picture after --frames (default 90).
 // --lineup: every model of models3d/ in rows round --at, each scaled to the same size, the moving ones walking (or idle).
+// [U-667] phase C, the skill effects in 3D (render3d/effects.hpp):
+//   --fx                     every element × kind round --at (like EM_FX_SHOWCASE), map hazards, coreA objects, marked ground, a storm,
+//                            labels, hit reactions, champions casting projectiles out of their hands, an own picture on a hitbox
+//   --fx-style drawn|soft    the best look's style; --fx-level 0..4 the "Look of skills" level; --fx-dev the developer view
+//   --fx-fight N             N effects at once round the crowd (a big fight's worth: frame times)
+//   --fx-record F --minutes M  (no window) a bot match of the game's own World, every effect as the server sends it (net_fx), into F
+//   --fx-replay F [--from S] those records played back at real time (from second S), the camera on the effects
+//   --comet Q                the comet in the sky (0 … 1)
 // (A run through the shared test lock: rule 18.)
 #include <SDL3/SDL.h>
 
@@ -23,8 +31,14 @@
 #include <string>
 #include <vector>
 
+#include <fstream>
+
+#include "client/fx_noise.hpp"
 #include "client/sprites.hpp"  // kUnitsPerMetre
+#include "game/match/maps.hpp"
+#include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "net/server.hpp"     // [U-667] net_fx: the effects as the server sends them
 #include "render3d/renderer.hpp"
 
 using namespace em;
@@ -157,14 +171,128 @@ int check_models(const std::string& dir) {
     return bad;
 }
 
+// ---------------------------------------------------------------- [U-667] the effects' scenes
+// the records of --fx-record / --fx-replay: "EMFX", the size of one NetFx, then per frame: ms (int64), count (uint32), the NetFx
+struct FxFrame {
+    std::int64_t ms = 0;
+    std::vector<net::NetFx> fx;
+};
+
+int record_fx(const std::string& path, double minutes) {
+    MatchConfig cfg;
+    cfg.seed = 3;
+    World w(cfg);
+    const int ts = cur_map().team_size;
+    for (int i = 0; i < 2 * ts; ++i) w.add_champion(i < ts ? Team::FireNation : Team::EarthNation, i, int(i % 2), -1, -1, true, -1, "");
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return std::println("cannot write {}", path), 1;
+    const std::uint32_t size = sizeof(net::NetFx);
+    out.write("EMFX", 4), out.write(reinterpret_cast<const char*>(&size), 4);
+    std::size_t frames = 0, total = 0, most = 0;
+    std::vector<net::NetFx> fx;
+    while (!w.over && double(w.now_ms) < minutes * 60'000) {
+        w.step();
+        if (w.tick % 4) continue;  // (32 records a second: the snapshots' own rate is lower)
+        fx.clear();
+        for (const Effect& e : w.fx)
+            if (!e.dead && !(e.kind == FxKind::Steam && e.radius <= 1)) fx.push_back(net::net_fx(w, e));
+        const auto n = std::uint32_t(fx.size());
+        out.write(reinterpret_cast<const char*>(&w.now_ms), 8), out.write(reinterpret_cast<const char*>(&n), 4);
+        out.write(reinterpret_cast<const char*>(fx.data()), std::streamsize(n * sizeof(net::NetFx)));
+        ++frames, total += n, most = std::max<std::size_t>(most, n);
+    }
+    std::println("recorded {} frames, {} effects (at most {} at once) into {}", frames, total, most, path);
+    return 0;
+}
+
+std::vector<FxFrame> load_fx(const std::string& path) {
+    std::vector<FxFrame> out;
+    std::ifstream in(path, std::ios::binary);
+    char magic[4] = {};
+    std::uint32_t size = 0;
+    in.read(magic, 4), in.read(reinterpret_cast<char*>(&size), 4);
+    if (!in || std::string_view(magic, 4) != "EMFX" || size != sizeof(net::NetFx)) return std::println("{}: not effect records of this build", path), out;
+    for (;;) {
+        FxFrame f;
+        std::uint32_t n = 0;
+        if (!in.read(reinterpret_cast<char*>(&f.ms), 8) || !in.read(reinterpret_cast<char*>(&n), 4)) break;
+        f.fx.resize(n);
+        in.read(reinterpret_cast<char*>(f.fx.data()), std::streamsize(n * sizeof(net::NetFx)));
+        out.push_back(std::move(f));
+    }
+    std::println("{} effect frames ({:.1f} s) from {}", out.size(), out.empty() ? 0.0 : double(out.back().ms - out.front().ms) / 1000.0, path);
+    return out;
+}
+
+// the sheet of every element and kind round (cx, cy) (units), as world_draw.cpp's EM_FX_SHOWCASE, again and again so bursts are seen
+void showcase_fx(float cx, float cy, double now, std::vector<net::NetFx>& out) {
+    static const SubElement kS[] = {SubElement::Water, SubElement::Ice, SubElement::Fire, SubElement::BlueFire, SubElement::Earth, SubElement::Air, SubElement::Lightning, SubElement::Lava};
+    static const FxKind kK[] = {FxKind::Burst, FxKind::Bolt, FxKind::Field};
+    std::uint32_t id = 900'000;
+    const auto cycle = std::uint32_t(now / 1.6);
+    const auto life = std::uint8_t(std::fmod(now / 1.6, 1.0) * 255);
+    for (int a = 0; a < 8; ++a)
+        for (int b = 0; b < 4; ++b) {
+            net::NetFx f{};
+            ++id;
+            f.id = id + cycle * 64, f.seed = id;
+            f.sub = std::uint8_t(kS[a]), f.kind = std::uint8_t(b == 3 ? FxKind::Field : kK[b]), f.team = std::uint8_t(Team::FireNation);
+            f.x = std::int32_t(cx + (float(a) - 3.5f) * 260), f.y = std::int32_t(cy + (float(b) - 1.5f) * 260);
+            f.radius = b == 1 ? 26 : 95, f.width = 52, f.length = 300, f.dx = 32'000, f.dy = 0, f.armed = true, f.life = life, f.vchamp = -1;
+            f.geo = b == 3 ? std::uint8_t(Geo::Ring) : std::uint8_t(Geo::Auto), f.inner = b == 3 ? 50 : 0;
+            if (kS[a] == SubElement::Earth && b == 2) f.vpad = 25;  // [U-561] Ground Twist
+            if (kS[a] == SubElement::Air && b == 1) f.kind = std::uint8_t(FxKind::Wave), f.width = 720;  // [U-566] Gale Wall
+            out.push_back(f);
+        }
+    net::NetFx bolt{};  // [U-562] a natural strike, right of the sheet
+    bolt.id = 899'000 + std::uint32_t(now / 1.2), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning);
+    bolt.team = std::uint8_t(Team::Neutral), bolt.x = std::int32_t(cx + 1250), bolt.y = std::int32_t(cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000;
+    bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
+    out.push_back(bolt);
+    net::NetFx rock = bolt;  // [U-638] an eruption's rock in the air (from the nearest crater) onto its ring
+    rock.id = 897'000, rock.sub = std::uint8_t(SubElement::Lava), rock.armed = false, rock.life = std::uint8_t(int(now * 90) % 256);
+    rock.x = std::int32_t(cx - 1250), rock.y = std::int32_t(cy + 300), rock.radius = std::int16_t(elements::kEruptionRockRadius);
+    out.push_back(rock);
+    for (int q = 0; q < 3; ++q) {  // [U-614] a barrier, a controlled ball, a thing falling onto its landing ring
+        net::NetFx o{};
+        o.id = 898'000 + std::uint32_t(q), o.seed = 5u + std::uint32_t(q), o.vchamp = -1, o.armed = q != 2, o.dx = 0, o.dy = 32'000;
+        o.kind = std::uint8_t(q == 0 ? FxKind::Barrier : q == 1 ? FxKind::Orb : FxKind::Dropped);
+        o.sub = std::uint8_t(q == 0 ? SubElement::Air : q == 1 ? SubElement::Water : SubElement::Physical);
+        o.x = std::int32_t(cx - 300 + 300 * q), o.y = std::int32_t(cy - 600), o.radius = q == 1 ? 26 : 50, o.width = 420;
+        o.life = std::uint8_t(int(now * 120) % 256);
+        out.push_back(o);
+    }
+    for (int q = 0; q < 3; ++q) {  // [U-461][U-639] a telegraph with its sweet spot, a cone with a sweet edge, a skill with a hole
+        net::NetFx o{};
+        o.id = 896'000 + std::uint32_t(q), o.seed = 11u + std::uint32_t(q), o.vchamp = -1, o.team = std::uint8_t(Team::EarthNation), o.dx = q == 1 ? 32'000 : 0, o.dy = q == 1 ? 0 : -32'000;
+        o.kind = std::uint8_t(q == 0 ? FxKind::Burst : q == 1 ? FxKind::Cone : FxKind::Field), o.sub = std::uint8_t(q == 1 ? SubElement::Physical : SubElement::Fire);
+        o.armed = q != 0, o.spct = 30, o.radius = 110, o.width = 260, o.length = 380, o.life = 100;
+        o.geo = std::uint8_t(q == 2 ? Geo::Ring : Geo::Auto), o.inner = q == 2 ? 50 : 0;
+        o.x = std::int32_t(cx + (q == 1 ? 1000 : 1300)), o.y = std::int32_t(cy - 470 + 400 * q);
+        out.push_back(o);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    const int n_units = std::stoi(arg(argc, argv, "--units", "24")), n_trees = std::stoi(arg(argc, argv, "--trees", "5000"));
+    const int n_trees = std::stoi(arg(argc, argv, "--trees", "5000"));
     int quality = std::stoi(arg(argc, argv, "--quality", "2")), mode = std::stoi(arg(argc, argv, "--cam", "0"));
     const int frames = std::stoi(arg(argc, argv, "--frames", "0"));
     const std::string shot = arg(argc, argv, "--shot"), pack = arg(argc, argv, "--pack", "resourcepacks/default");
     if (flag(argc, argv, "--check")) return check_models(pack + "/models3d") > 0 ? 1 : 0;  // [U-667] (no window)
+    if (const std::string rec = arg(argc, argv, "--fx-record"); !rec.empty()) return record_fx(rec, std::stod(arg(argc, argv, "--minutes", "3")));  // (no window)
+    // [U-667] the effects' scenes
+    const std::string fx_replay = arg(argc, argv, "--fx-replay");
+    const int fx_fight = std::stoi(arg(argc, argv, "--fx-fight", "0"));
+    const bool fx_show = flag(argc, argv, "--fx"), fx_on = fx_show || fx_fight > 0 || !fx_replay.empty();
+    FxView fxv;
+    fxv.level = std::stoi(arg(argc, argv, "--fx-level", "4")), fxv.drawn = arg(argc, argv, "--fx-style", "drawn") != "soft", fxv.dev = flag(argc, argv, "--fx-dev");
+    const float comet_q = std::stof(arg(argc, argv, "--comet", "0"));
+    fxv.comet = comet_q;
+    const std::vector<FxFrame> replay = fx_replay.empty() ? std::vector<FxFrame>{} : load_fx(fx_replay);
+    const double replay_from = std::stod(arg(argc, argv, "--from", "0"));
+    const int n_units = std::stoi(arg(argc, argv, "--units", fx_show ? "5" : "24"));
     int W = 1920, H = 1080;
     std::sscanf(arg(argc, argv, "--size", "1920x1080").c_str(), "%dx%d", &W, &H);
     float hour = std::stof(arg(argc, argv, "--hour", "11"));
@@ -272,6 +400,11 @@ int main(int argc, char** argv) {
         std::copy_n(i % 2 ? kEarth : kFire, 4, u.team);
         const int pick = int(rng() % 10);
         const double now0 = -double(rng() % 1000) / 1000.0;  // (not all in step)
+        if (fx_show) {  // [U-667] a row in front of the effects' sheet, casting at it (their projectiles leave their hands)
+            u.hx = u.x = float(at_x * kCellUnits) + (float(i) - float(n_units - 1) / 2) * 320.f, u.hz = u.z = float(at_y * kCellUnits) + 760.f;
+            u.yaw = yaw_to(0, -1), u.anim.play(c_cast, -0.4 * i);
+            continue;
+        }
         if (pick < 4) u.radius = 60.f + float(rng() % 60), u.speed = 340.f, u.anim.play(c_walk, now0);
         else if (pick < 6) u.anim.play(c_idle, now0);
         else if (pick < 8) u.anim.play(c_attack, now0);
@@ -281,7 +414,7 @@ int main(int argc, char** argv) {
 
     // ---- the loop
     CamInput ci;
-    ci.zoom = std::stof(arg(argc, argv, "--zoom", "0.85")), ci.body = terrain_scale(), ci.pitch = 0.35f, ci.yaw = -1.5708f;
+    ci.zoom = std::stof(arg(argc, argv, "--zoom", fx_show ? "0.6" : "0.85")), ci.body = terrain_scale(), ci.pitch = 0.35f, ci.yaw = -1.5708f;
     ci.eye = {float(at_x * kCellUnits), 1400.f, float(at_y * kCellUnits) + 1600.f};
     // picking: the nearest champion body the ray through a window point meets (it is drawn brighter)
     const auto pick = [&](float wx, float wy) {
@@ -308,6 +441,17 @@ int main(int argc, char** argv) {
     std::sscanf(pick_arg.c_str(), "%f,%f", &pick_x, &pick_y);
     std::vector<JointRows> rows(champ.joints.size()), shown_rows;
     std::vector<std::uint32_t> light_px;
+    // [U-667] the effects: the champions' hands (U-632), an own picture for two skills of the sheet (U-639), where the effects are
+    const FxHandBone hand = find_hand(champ);
+    std::vector<FxHand> hands;
+    std::vector<net::NetFx> fx_list;
+    int own_pic = -1;
+    if (fx_show)
+        if (SDL_Surface* s = SDL_LoadPNG((pack + "/icons/skills/air_blade.png").c_str())) own_pic = r3.fx_picture(s), SDL_DestroySurface(s);
+    const float sheet_x = float(at_x * kCellUnits), sheet_y = float(at_y * kCellUnits);
+    Vec3 fx_centre = ground(sheet_x, sheet_y + 120);
+    const int c_cast_clip = c_cast >= 0 ? c_cast : c_idle;
+    const float cast_len = c_cast_clip >= 0 ? champ.clips[std::size_t(c_cast_clip)].duration : 1.f;
     bool running = true, look = false;
     const auto t0 = std::chrono::steady_clock::now();
     auto last = t0, report = t0;
@@ -368,6 +512,7 @@ int main(int argc, char** argv) {
             }
         if (!units.empty()) ci.focus = ground(units[0].x, units[0].z);
         else ci.focus = ground(float(at_x * kCellUnits), float(at_y * kCellUnits));
+        if (fx_on && mode < 2) ci.focus = fx_centre;  // [U-667] the classic and turning cameras look at the effects
         if (mode >= 2 && !units.empty() && units[0].radius > 0) ci.yaw = std::atan2(std::cos(units[0].yaw), std::sin(units[0].yaw));
         int out_w = W, out_h = H;
         SDL_GetCurrentRenderOutputSize(ren, &out_w, &out_h);
@@ -398,11 +543,93 @@ int main(int argc, char** argv) {
             evaluate(md, s.anim, now, shown_rows);
             r3.draw_skinned(s.model, in, shown_rows);
         }
+        hands.clear();
         for (Unit3& u : units) {
             evaluate(champ, u.anim, now, rows);
             Instance in{place(ground(u.x, u.z), u.yaw, k_champ), u.picked ? Vec4{1.6f, 1.6f, 1.3f, 1} : Vec4{1, 1, 1, 1}, {}};
             std::copy_n(u.team, 4, in.team);
             r3.draw_skinned(m_champ, in, rows);
+            if (fx_on) hands.push_back({hand_point(hand, rows, in.world), std::uint8_t(fx_show ? Team::FireNation : u.team[1] > u.team[0] ? Team::EarthNation : Team::FireNation)});
+        }
+        if (fx_on) {  // ---- [U-667] this frame's effects
+            Effects& fx = r3.effects();
+            fx.set_hands(hands);
+            fx_list.clear();
+            if (fx_show) {
+                showcase_fx(sheet_x, sheet_y, now, fx_list);
+                for (std::size_t i = 0; i < units.size(); ++i) {  // each champion casts: its projectile leaves the hand at the release of the cast
+                    static const SubElement kSub[] = {SubElement::Fire, SubElement::Water, SubElement::Lightning, SubElement::Ice, SubElement::Air, SubElement::Earth};
+                    const Unit3& u = units[i];
+                    const double since = now - u.anim.start, k = std::floor(since / double(cast_len) - 0.45);
+                    const double age = since - (k + 0.45) * double(cast_len);
+                    if (k < 0 || age > 0.9) continue;
+                    net::NetFx b{};
+                    const SubElement sub = kSub[i % 6];
+                    b.id = 880'000 + std::uint32_t(i) * 1'000 + std::uint32_t(k) % 1'000, b.seed = b.id, b.team = std::uint8_t(Team::FireNation);
+                    b.kind = std::uint8_t(sub == SubElement::Earth ? FxKind::Boulder : FxKind::Bolt), b.sub = std::uint8_t(sub);
+                    b.x = std::int32_t(u.x), b.y = std::int32_t(u.z - 20 - float(age) * 900.f), b.radius = 26, b.dx = 0, b.dy = -32'000, b.armed = true, b.vchamp = -1;
+                    b.life = std::uint8_t(std::min(255.0, age / 0.9 * 255));
+                    fx_list.push_back(b);
+                }
+                static const SubElement kMarks[4] = {SubElement::Earth, SubElement::Water, SubElement::Fire, SubElement::Air};
+                for (int a = 0; a < 4; ++a) fx.marked(sheet_x + (float(a) - 1.5f) * 340.f, sheet_y - 860, 120, kMarks[a]);  // [U-603]
+                fx.storm(sheet_x - 1250, sheet_y - 420, 230);  // [U-562]
+                static const char* kLabels[4] = {"Firestorm - strong +20%", "Steam - minimal", "Kyren: Avatar State - unique", "Clash - 34% left"};
+                static const std::uint32_t kLabelCol[4] = {0xff7030, 0xe0e8f0, 0xb0f0ff, 0xffb090};
+                for (int a = 0; a < 4; ++a) fx.label(ground(sheet_x + (float(a) - 1.5f) * 480.f, sheet_y - 760) + Vec3{0, 60, 0}, kLabels[a], fx_hex(kLabelCol[a]));  // [U-640]
+                for (std::size_t i = 0; i < units.size(); ++i) {  // [U-633] the champions are hit, again and again
+                    const float age = float(std::fmod(now + double(i) * 0.37, 0.8));
+                    const Vec3 mid = ground(units[i].x, units[i].z) + Vec3{0, champ.hi.y * k_champ * 0.55f, 0};
+                    static const std::uint32_t kHitCol[3] = {0xff6a14, 0x46a5f0, 0xa0a0a0};
+                    fx.hit(mid, 70, fx_hex(kHitCol[i % 3]), age, std::uint32_t(i * 977 + std::uint32_t(now / 0.8)));
+                }
+                const Vec3 shield_at = ground(units.empty() ? sheet_x : units[0].x, units.empty() ? sheet_y : units[0].z) + Vec3{0, champ.hi.y * k_champ * 0.5f, 0};
+                fx.shield(shield_at, champ.hi.y * k_champ * 0.6f, fx_hex(0x9fe0ff));
+                fx.chain(ground(sheet_x - 600, sheet_y + 560) + Vec3{0, 60, 0}, ground(sheet_x - 150, sheet_y + 470) + Vec3{0, 60, 0}, fx_hex(0x78beff), true);  // [U-456]
+            }
+            if (fx_fight > 0)  // a big fight: N effects of every kind and element round the crowd, each born again when its time is up
+                for (int i = 0; i < fx_fight; ++i) {
+                    static const SubElement kSub[] = {SubElement::Water, SubElement::Ice, SubElement::Blood, SubElement::Mud, SubElement::Steam, SubElement::Air, SubElement::Earth,
+                                                      SubElement::Lava, SubElement::Metal, SubElement::Fire, SubElement::BlueFire, SubElement::Lightning, SubElement::Physical};
+                    static const FxKind kKind[] = {FxKind::Bolt, FxKind::Bolt, FxKind::Burst, FxKind::Field, FxKind::Cone, FxKind::Wave, FxKind::Tornado, FxKind::Boulder, FxKind::Bolt};
+                    const auto key = std::uint32_t(i);
+                    const float len = 1.2f + 1.8f * rnd01(key, 1);
+                    const auto cyc = std::uint32_t((now + double(rnd01(key, 2) * len)) / double(len));
+                    const float age = float(std::fmod(now + double(rnd01(key, 2) * len), double(len)));
+                    net::NetFx f{};
+                    f.id = 700'000 + key * 4'096 + cyc % 4'096, f.seed = f.id;
+                    f.sub = std::uint8_t(kSub[std::size_t(rnd01(key, cyc + 3) * 12.99f)]), f.kind = std::uint8_t(kKind[std::size_t(rnd01(key, cyc + 4) * 8.99f)]);
+                    f.team = std::uint8_t(i % 2 ? Team::EarthNation : Team::FireNation);
+                    const float a = rnd01(key, cyc + 5) * 6.2832f, d = 900.f * std::sqrt(rnd01(key, cyc + 6)), da = rnd01(key, cyc + 7) * 6.2832f;
+                    const bool moving = FxKind(f.kind) == FxKind::Bolt || FxKind(f.kind) == FxKind::Boulder || FxKind(f.kind) == FxKind::Wave;
+                    f.x = std::int32_t(sheet_x + std::cos(a) * d + (moving ? std::cos(da) * age * 700.f : 0.f));
+                    f.y = std::int32_t(sheet_y + std::sin(a) * d + (moving ? std::sin(da) * age * 700.f : 0.f));
+                    f.dx = std::int16_t(std::cos(da) * 32'000), f.dy = std::int16_t(std::sin(da) * 32'000);
+                    f.radius = std::int16_t(moving ? 24 + 20 * rnd01(key, 8) : 60 + 120 * rnd01(key, 8)), f.width = std::int16_t(FxKind(f.kind) == FxKind::Wave ? 300 : 120);
+                    f.length = 380, f.armed = !(FxKind(f.kind) == FxKind::Burst && age < 0.3f), f.life = std::uint8_t(age / len * 255), f.vchamp = -1;
+                    f.geo = std::uint8_t(FxKind(f.kind) == FxKind::Field && rnd01(key, 9) < 0.3f ? Geo::Ring : Geo::Auto), f.inner = f.geo ? 40 : 0;
+                    fx_list.push_back(f);
+                }
+            if (!replay.empty()) {  // the recorded frame of this moment, the camera on the thickest crowd of effects
+                const std::int64_t want = replay.front().ms + std::int64_t((replay_from + now) * 1000.0);
+                auto it = std::ranges::upper_bound(replay, want, {}, &FxFrame::ms);
+                const FxFrame& fr = *std::prev(it == replay.begin() ? std::next(it) : it);
+                fx_list.insert(fx_list.end(), fr.fx.begin(), fr.fx.end());
+                int best = -1, best_n = 0;
+                for (std::size_t i = 0; i < fr.fx.size(); ++i) {
+                    int nb = 0;
+                    for (const net::NetFx& o : fr.fx) nb += std::hypot(float(o.x - fr.fx[i].x), float(o.y - fr.fx[i].y)) < 1500.f;
+                    if (nb > best_n) best_n = nb, best = int(i);
+                }
+                if (best >= 0) {
+                    const Vec3 want_c = ground(float(fr.fx[std::size_t(best)].x), float(fr.fx[std::size_t(best)].y));
+                    fx_centre = length(want_c - fx_centre) > 3000.f ? want_c : lerp(fx_centre, want_c, std::min(1.f, dt * 2.f));
+                }
+            }
+            FxOwn own;
+            own.picture = own_pic;
+            for (const net::NetFx& f : fx_list) fx.add(f, fxv, f.id == 896'001 || f.id == 896'002 ? own : FxOwn{});  // (two skills with an own picture)
+            if (comet_q > 0) fx.comet(comet_q);
         }
         SDL_Texture* pic = r3.end();
         const double cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpu0).count();
@@ -410,9 +637,25 @@ int main(int argc, char** argv) {
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         if (pic) SDL_RenderTexture(ren, pic, nullptr, nullptr);
+        for (const FxLabel& l : r3.effects().screen_labels()) {  // [U-640] the labels over the world: a band of their colour, dark or white text
+            const float w = float(l.text.size()) * 8.f + 16.f;
+            const SDL_FRect box{l.x - w / 2, l.y - 22, w, 16};
+            SDL_SetRenderDrawColor(ren, l.col.r, l.col.g, l.col.b, 215);
+            SDL_RenderFillRect(ren, &box);
+            SDL_SetRenderDrawColor(ren, 22, 16, 26, 235);
+            SDL_RenderRect(ren, &box);
+            const bool light = l.col.r * 3 + l.col.g * 6 + l.col.b > 1'500;
+            SDL_SetRenderDrawColor(ren, light ? 24 : 255, light ? 18 : 255, light ? 28 : 255, 255);
+            SDL_RenderDebugText(ren, box.x + 8, box.y + 4, l.text.c_str());
+        }
         const Renderer::Stats& st = r3.stats();
+        const Effects::Stats& fs = r3.effects().stats();
         const std::string hud = std::format("mode {}  MSAA {}x  {:02}:00  draws {}  instances {}  culled {}  chunks {}  triangles {:.2f} M", mode, r3.samples(), int(hour), st.draws,
-                                            st.instances, st.culled, st.chunks, double(st.triangles) / 1e6);
+                                            st.instances, st.culled, st.chunks, double(st.triangles) / 1e6) +
+                                (fx_on ? std::format("  | fx {} ({} {}): {} groups, {} sprites, {} + {} vertices, {} decals, {} particles, {} draws", fx_list.size(),
+                                                     fxv.level < 4 ? std::format("level {}", fxv.level) : fxv.drawn ? "drawn" : "soft", fxv.dev ? "dev" : "",
+                                                     fs.groups, fs.sprites, fs.vertices, fs.solid_vertices, fs.decals, fs.particles, fs.draws)
+                                       : std::string());
         SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
         SDL_RenderDebugText(ren, 8, 8, hud.c_str());  // (the 2D HUD on top of the 3D picture)
         if (!shot.empty() && frame + 1 == (frames > 0 ? frames : 90)) {

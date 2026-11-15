@@ -5,6 +5,7 @@
 layout(location = 0) in vec3 v_world;
 layout(location = 1) in vec3 v_nrm;
 layout(location = 0) out vec4 o_color;
+layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for the effects after the opaque pass (soft particles, decals)
 layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' textures (sRGB)
 layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent)
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
@@ -53,4 +54,5 @@ void main() {
         lit = mix(lit, to_linear(mix(vec3(0.55, 0.07, 0.01), vec3(1.0, 0.82, 0.25), hot)) * 1.4, lava);
     }
     o_color = vec4(to_srgb(place_light(f, lit, v_world, u_light)), 1.0);
+    o_depth = vec4(gl_FragCoord.z);
 }
