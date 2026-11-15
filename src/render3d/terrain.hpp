@@ -1,0 +1,51 @@
+#pragma once
+// [U-667] The ground as a real mesh from the map's grid (512 × 512 cells): every cell corner has a height (the mean elevation of the
+// cells around it × kLevelUnits), so hills slope and two levels make a cliff. Cut into 16 × 16 chunks of 32 × 32 cells (each one
+// culled alone, and only a changed chunk is rebuilt: a skill raising the ground). The look per cell (surface → texture layer, water,
+// lava, under trees, dents) goes to the GPU as a 512 × 512 picture the terrain shader reads.
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "core/grid.hpp"
+#include "render3d/math3d.hpp"
+
+namespace em::r3d {
+
+inline constexpr int kChunkCells = 32;
+inline constexpr int kChunks = kGridSize / kChunkCells;  // per side
+inline constexpr int kChunkVerts = (kChunkCells + 1) * (kChunkCells + 1);
+inline constexpr float kLevelUnits = 24;                 // one elevation level, in units (0.62 m)
+
+struct TerrainVertex {
+    float pos[3];
+    std::int8_t nrm[4];
+};
+
+// the ground textures' layers, in order (resourcepacks/<pack>/textures/<name>.png)
+[[nodiscard]] std::span<const char* const> ground_layers();
+
+class Terrain {
+public:
+    void build(const Grid& g);           // everything new
+    bool update(const Grid& g);          // only what changed; true = something did
+    [[nodiscard]] float height(float x, float z) const;  // the ground's height (units) at a place (units)
+    void chunk_vertices(int chunk, std::vector<TerrainVertex>& out) const;
+    [[nodiscard]] Vec3 chunk_lo(int chunk) const;
+    [[nodiscard]] Vec3 chunk_hi(int chunk) const;
+    [[nodiscard]] const std::vector<std::uint8_t>& cell_pixels() const { return cell_px_; }  // RGBA per cell
+    std::array<bool, kChunks * kChunks> dirty{};  // chunks to upload again
+    bool cells_dirty = false;
+
+private:
+    [[nodiscard]] float corner(int i, int j) const { return h_[std::size_t(j) * (kGridSize + 1) + std::size_t(i)]; }
+    void corner_heights(const Grid& g, int x0, int y0, int x1, int y1);
+    void chunk_range(int chunk, float& lo, float& hi) const;
+    std::vector<float> h_;                // (kGridSize + 1)² corner heights
+    std::vector<std::uint32_t> raw_;      // the cells as built (to find changes)
+    std::vector<std::uint8_t> cell_px_;
+    std::array<float, kChunks * kChunks> lo_{}, hi_{};
+};
+
+}  // namespace em::r3d

@@ -1,0 +1,124 @@
+#pragma once
+// [U-667] THE 3D renderer: one system for everything that stands on the map (docs/RENDER3D.md). It runs on the SDL renderer's own
+// GPU device (SDL_gpu, Vulkan): its pass draws into a texture of that renderer (with a depth buffer, MSAA by quality), and the 2D
+// code then draws that texture and the HUD over it. Per frame:
+//   begin(camera, light, time) → draw(...) / draw_skinned(...) for every model → end() = the picture (an SDL_Texture to draw)
+// Still models are drawn instanced (one draw per model part for all its copies); skinned ones bring their joints' matrices
+// (anim.hpp evaluate, sampled at render time) and are skinned on the GPU.
+#include <SDL3/SDL.h>
+
+#include <map>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "core/world_clock.hpp"
+#include "render3d/anim.hpp"
+#include "render3d/camera.hpp"
+#include "render3d/model.hpp"
+#include "render3d/terrain.hpp"
+
+namespace em::r3d {
+
+// the light of one moment (linear colours)
+struct Light {
+    Vec3 sun_dir{0.4f, 0.8f, 0.3f};  // towards the sun (or the moon at night)
+    float sun_up = 1;                // 0 … 1: how much of it reaches the ground
+    Vec3 sun_col{1.7f, 1.6f, 1.45f};
+    Vec3 sky_col{0.5f, 0.56f, 0.68f}, ground_col{0.24f, 0.21f, 0.17f};
+    Vec3 zenith{0.18f, 0.36f, 0.8f}, horizon{0.62f, 0.74f, 0.88f};
+    float haze = 1.f / 60'000.f;     // per unit of distance (perspective cameras only)
+};
+// [U-645] the sky clock's light: the sun by day (orange when low), the moon at night (as bright as its phase)
+[[nodiscard]] Light sky_light(const SkyState& s);
+
+struct Instance {
+    Mat4 world;                      // model metres → units (math3d.hpp place)
+    Vec4 tint{1, 1, 1, 1};           // multiplies the lit colour (a selected unit: brighter)
+    std::uint8_t team[4] = {0, 0, 0, 0};  // rgb = the team colour, a = how much the marked parts take it
+};
+
+class Renderer {
+public:
+    Renderer() = default;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+    ~Renderer();
+    bool init(SDL_Renderer* r);      // false = no 3D here (no GPU device or shaders); SDL_GetError says why
+    [[nodiscard]] bool ready() const { return dev_ != nullptr; }
+    void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2
+    [[nodiscard]] int samples() const { return samples_; }
+    int load_model(const std::string& path);  // the model's id (-1 = it could not be read; SDL_GetError says why)
+    [[nodiscard]] const ModelData* model(int id) const { return id >= 0 && std::size_t(id) < models_.size() ? models_[std::size_t(id)].data.get() : nullptr; }
+    bool set_ground(const std::string& textures_dir);  // the surfaces' textures (<dir>/<layer>.png)
+    void set_terrain(const Grid& g);                   // the first time: all of it; then only what changed
+    [[nodiscard]] const Terrain& terrain() const { return terrain_; }
+    // [U-637] the fog of war and the night per cell (kGridSize² RGBA as packed by the 2D view: rgb = the layer's tint, a = how much);
+    // empty = everything seen
+    void set_light_map(std::span<const std::uint32_t> px);
+
+    void begin(const Camera& cam, const Light& light, double time);
+    void draw(int model, const Instance& inst);
+    void draw_skinned(int model, const Instance& inst, std::span<const JointRows> joints);
+    SDL_Texture* end();              // the 3D picture (cam.w × cam.h), nullptr when not ready
+
+    struct Stats {
+        int draws = 0, instances = 0, culled = 0, chunks = 0;
+        std::int64_t triangles = 0;
+    };
+    [[nodiscard]] const Stats& stats() const { return stats_; }
+
+private:
+    struct GpuInstance {             // 80 bytes, the instance stream of mesh.vert / skin.vert
+        float m[3][4];
+        float tint[4];
+        std::uint8_t team[4];
+        std::uint32_t joint_base, flags, pad;
+    };
+    struct GpuModel {
+        std::unique_ptr<ModelData> data;
+        SDL_GPUBuffer* vb = nullptr, *ib = nullptr;
+        std::vector<SDL_GPUTexture*> tex;
+        Vec3 centre;
+        float radius = 0;
+        std::int64_t tris = 0;
+    };
+    enum class Pipe : int { Sky, Terrain, Mesh, Skin };
+    SDL_GPUGraphicsPipeline* pipeline(Pipe p, bool cull);
+    SDL_GPUTexture* texture(const SDL_Surface* s, bool srgb, bool mips);
+    bool upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset = 0);
+    void targets(int w, int h);
+    void add(int model, const Instance& inst, std::uint32_t joint_base, bool skinned);
+    [[nodiscard]] bool model_ok(int id) const { return id >= 0 && std::size_t(id) < models_.size(); }
+
+    SDL_Renderer* ren_ = nullptr;
+    SDL_GPUDevice* dev_ = nullptr;
+    SDL_GPUShader* sh_[7] = {};      // sky v/f, terrain v/f, mesh v, skin v, mesh f
+    std::map<int, SDL_GPUGraphicsPipeline*> pipes_;
+    SDL_GPUSampler* s_repeat_ = nullptr, *s_nearest_ = nullptr, *s_clamp_ = nullptr;
+    SDL_GPUTexture* white_ = nullptr, *ground_ = nullptr, *cells_ = nullptr, *lightmap_ = nullptr;
+    SDL_GPUBuffer* terrain_vb_ = nullptr, *terrain_ib_ = nullptr;
+    SDL_GPUBuffer* inst_buf_ = nullptr, *joint_buf_ = nullptr;
+    std::uint32_t inst_cap_ = 0, joint_cap_ = 0, frame_tb_cap_ = 0;
+    SDL_GPUTransferBuffer* frame_tb_ = nullptr;
+    SDL_GPUTextureFormat color_fmt_ = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    SDL_Texture* out_ = nullptr;     // the picture (a target texture of the SDL renderer)
+    SDL_GPUTexture* msaa_ = nullptr, *depth_ = nullptr;
+    int w_ = 0, h_ = 0, samples_ = 1, target_samples_ = 0;
+    std::vector<GpuModel> models_;
+    Terrain terrain_;
+    std::vector<std::uint32_t> light_px_;
+    bool light_dirty_ = false;
+    // this frame
+    Camera cam_;
+    Light light_;
+    Frustum frustum_;
+    double time_ = 0;
+    struct Batch { int model; bool skinned; std::vector<GpuInstance> inst; };
+    std::vector<Batch> batches_;     // per model and kind, reused frame to frame
+    std::vector<float> joints_;      // 12 floats per joint
+    Stats stats_;
+};
+
+}  // namespace em::r3d
