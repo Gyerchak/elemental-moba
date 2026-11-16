@@ -16,14 +16,22 @@ layout(std430, set = 2, binding = 1) readonly buffer Decals { Decal d[]; } decal
 layout(std430, set = 2, binding = 3) readonly buffer Decals { Decal d[]; } decals;
 #endif
 layout(set = 3, binding = 0, std140) uniform FxU { FxFrame f; };
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// [U-667] exact integer hashes (the sin() hash lost its precision far from the origin and turned blocky): a lattice point's (the cell
+// p lies in), and a key pair's (seed, k) by their bits
+uint hash_u(uvec2 q) {
+    uint h = q.x * 1597334677u ^ q.y * 3812015801u;
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return h ^ (h >> 16);
+}
+float hash(vec2 p) { return float(hash_u(uvec2(ivec2(floor(p)))) >> 8) / 16777216.0; }
 float noise(vec2 p) {
     vec2 i = floor(p), q = fract(p);
     q = q * q * (3.0 - 2.0 * q);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), q.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), q.x), q.y);
 }
 float fbm(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.1 + 3.7) + 0.15 * noise(p * 4.3 + 9.1); }
-float rnd(float seed, float k) { return hash(vec2(seed * 0.0137 + k * 1.31, k * 0.71 + 3.1)); }
+float rnd(float seed, float k) { return float(hash_u(uvec2(floatBitsToUint(seed), floatBitsToUint(k))) >> 8) / 16777216.0; }
 // the shape's signed distance (units; < 0 inside)
 float shape_sd(Decal d, vec2 p) {
     int n = int(d.span.w), kind = int(d.span.z);

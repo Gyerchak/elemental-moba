@@ -37,14 +37,6 @@ std::string GameView::skill_sheet(const net::NetFx& f) const {
     return res_.file(own).empty() ? "skills/" + std::string(sheet) : own;
 }
 
-SDL_Texture* GameView::skill_picture(const net::NetFx& f) {
-    const std::string file = skill_sheet(f);
-    if (file.empty()) return nullptr;
-    const std::string key = res_.pack() + "|" + file;
-    if (const auto it = skill_pics_.find(key); it != skill_pics_.end()) return it->second;  // (looked up once, not every frame)
-    return skill_pics_[key] = res_.texture(file);
-}
-
 // [U-639] the skill a unit is casting now (a champion's own slots; its second form's Q … R while transformed)
 const SkillDef* GameView::cast_skill(const net::NetUnit& u) const {
     if (!u.casting || u.champ < 0 || std::size_t(u.champ) >= champions().size()) return nullptr;
@@ -63,18 +55,8 @@ const SkillDef* GameView::cast_skill(const net::NetUnit& u) const {
 }
 
 // [U-639] a skill's wind-up: a cone / line swing that starts at the caster shows where it will land while it is cast (the caster faces
-// its aim): the exact edge, the sweet spot and its own picture, brighter as the hit comes (League's Darkin Blade: dodge the edge)
-void GameView::draw_windups(NetClient& net, double now_s) {
-    windups(net, now_s, [&](const Windup& w) {
-        if (SDL_Texture* pic = skill_picture(w.f))
-            fill_shape_picture(r_, view_, w.s, pic, w.dx, w.dy, w.frames - 1, w.frames, with_alpha({255, 255, 255, 255}, std::uint8_t(40 + 110 * w.q)));  // (its whole look: the last frame)
-        else
-            fill_shape(r_, view_, w.s, with_alpha(w.col, std::uint8_t(25 + 55 * w.q)));
-        outline_shape(r_, view_, w.s, with_alpha(w.col, std::uint8_t(120 + 120 * w.q)), 1.5f);
-        if (!w.sweet.empty()) outline_shape(r_, view_, w.sweet, {255, 120, 230, std::uint8_t(140 + 100 * w.q)}, 1.5f);
-    });
-}
-
+// its aim): the exact edge, the sweet spot and its own picture, brighter as the hit comes (League's Darkin Blade: dodge the edge;
+// [U-667] effects3d draws them)
 void GameView::windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out) {
     for (const DrawUnit& du : draw_) {
         const net::NetUnit& u = du.u;
@@ -129,23 +111,7 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
                 line(r_, view_.sx(px - k), view_.sy(py + k), view_.sx(px + k), view_.sy(py - k), c);
             }
         }
-        if (w3d_) continue;  // ([U-667] the 3D world: barriers and falling things are effects3d's)
-        if (FxKind(f.kind) == FxKind::Barrier) {  // a barrier: a shimmering band of its element with a bright edge
-            const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
-            const Shape s = fx_shape_now(FxKind::Barrier, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Flow(f.flow), f.seed);
-            fill_shape(r_, view_, s, with_alpha(c, std::uint8_t(90 + 40 * std::sin(now_s * 6.0))));
-            const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), side_x = -float(f.dy) / dl, side_y = float(f.dx) / dl, half = float(f.width) / 2;
-            for (int h = 0; h < 3; ++h)  // standing: the top edge a little above the ground
-                line(r_, view_.sx(x - side_x * half), view_.sy_h(y - side_y * half, float(10 + 20 * h)), view_.sx(x + side_x * half),
-                     view_.sy_h(y + side_y * half, float(10 + 20 * h)), with_alpha(mixc(c, {255, 255, 255, 255}, 40), std::uint8_t(220 - 60 * h)));
-        }
-        if (FxKind(f.kind) == FxKind::Dropped && !f.armed) {  // a thing in the air: where it lands, a ring closing in as it comes
-            const float q = float(f.life) / 255.f;
-            const Rgba c = f.vcol ? hex(f.vcol, 220) : hex(element_colour(base_element(SubElement(f.sub))), 220);
-            ground_ring(r_, view_, x, y, rad, c, 32);
-            ground_ring(r_, view_, x, y, rad + (1.f - q) * 60.f, with_alpha(c, std::uint8_t(90 + 120 * q)), 32);
-            ground_fill(r_, view_, x, y, rad * q, Rgba{0, 0, 0, 70}, 16);  // its shadow grows
-        }
+        // ([U-667] barriers, things in the air and their landing rings: effects3d's)
     }
     for (int slot = 0; slot < kSkillSlots && me; ++slot) {
         const SkillDef* d = skill_of(net, slot);
@@ -166,43 +132,16 @@ void GameView::draw_skill_objects(NetClient& net, double now_s) {
     }
 }
 
-namespace {
-// a spinning thing (an axe, a disc): two crossing blades
-void spinner(SDL_Renderer* r, float sx, float sy, float size, float turn, Rgba c) {
-    for (int k = 0; k < 2; ++k) {
-        const float a = turn + float(k) * 1.5707963f, ca = std::cos(a) * size, sa = std::sin(a) * size * 0.6f;
-        line(r, sx - ca, sy - sa, sx + ca, sy + sa, c);
-        line(r, sx - ca, sy - sa + 1, sx + ca, sy + sa + 1, c);
-        fill_circle(r, sx + ca, sy + sa, 2.5f, c, 8);
-    }
-}
-}  // namespace
-
-void GameView::draw_skill_objects_over(NetClient& /*net*/, double now_s) {
-    for (const net::NetFx& f : fx_draw_)  // [U-638] an eruption's burning rock in the air (its landing place is marked on the ground) ([U-667] 3D: effects3d's)
-        if (!w3d_ && FxKind(f.kind) == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lava) draw_lava_rock(f);
-    for (const net::NetFx& f : fx_draw_)  // a falling thing: it comes down onto its landing ring
-        if (!w3d_ && FxKind(f.kind) == FxKind::Dropped && !f.armed) {
-            const float q = float(f.life) / 255.f;
-            const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
-            spinner(r_, view_.sx(float(f.x)), view_.sy_h(float(f.y), 40.f + 260.f * (1.f - q)), view_.rx(float(std::max<int>(f.radius, 18))) * 0.8f,
-                    float(now_s * 14.0), c);
+// [U-614][U-667] a held thing spins over the hand (the 3D effects': two crossing blades, a star turning); eruption rocks, falling things
+// and controlled balls are effects3d's
+void GameView::draw_skill_objects_over(double now_s) {
+    r3d::Effects& fx = r3d_->effects();
+    for (const DrawUnit& du : draw_)
+        if (const auto it = u3d_.find(du.u.id); du.u.alive && (du.u.anim_flags & 32) && it != u3d_.end() && it->second.drawn == frame3d_) {
+            const r3d::Vec3 at = it->second.top + r3d::Vec3{0, 30, 0};
+            fx.group(at);
+            fx.sprite({.at = at, .size = 16, .col = {230, 230, 240, 255}, .col2 = {60, 60, 70, 255}, .shape = r3d::FxShape::Star, .rot = float(now_s * 16.0), .param = 4});
         }
-    for (const net::NetFx& f : fx_draw_)  // a controlled ball: a glowing sphere floating over its shadow, a ring turning round it
-        if (!w3d_ && FxKind(f.kind) == FxKind::Orb) {
-            const Rgba c = f.vcol ? hex(f.vcol) : hex(element_colour(base_element(SubElement(f.sub))));
-            const float x = float(f.x), y = float(f.y), rad = float(std::max<int>(f.radius, 16)), bob = 46.f + 6.f * float(std::sin(now_s * 3.0));
-            ground_fill(r_, view_, x, y, rad * 0.8f, Rgba{0, 0, 0, 80}, 16);
-            const float sx = view_.sx(x), sy = view_.sy_h(y, bob), rr = view_.rx(rad);
-            soft_disc(r_, sx, sy, rr * 1.8f, rr * 1.8f, with_alpha(c, 90), true);
-            fill_circle(r_, sx, sy, rr * 0.75f, with_alpha(mixc(c, {255, 255, 255, 255}, 35), 235), 20);
-            fill_circle(r_, sx - rr * 0.25f, sy - rr * 0.25f, rr * 0.25f, Rgba{255, 255, 255, 200}, 10);
-            const float a = float(now_s * 2.5);
-            ellipse(r_, sx, sy, rr * 1.2f, rr * 0.45f + rr * 0.2f * std::sin(a), with_alpha(c, 200), 24);
-        }
-    for (const DrawUnit& du : draw_)  // a held thing spins over the hand
-        if (du.u.alive && (du.u.anim_flags & 32))
-            spinner(r_, view_.sx(du.x + 18), view_.sy_h(du.y, 70.f), view_.rx(16.f), float(now_s * 16.0), Rgba{230, 230, 240, 255});
 }
 
 }  // namespace em

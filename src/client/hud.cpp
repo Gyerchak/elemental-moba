@@ -1285,17 +1285,6 @@ void GameView::draw_label_band(float x0, float bottom, const std::string& s, std
     text(r_, x + 8, y + 4, s, light ? Rgba{24, 18, 28, std::uint8_t(255 * a)} : Rgba{255, 255, 255, std::uint8_t(255 * a)}, sc);
 }
 
-void GameView::draw_mix_labels(NetClient& net, double now_s) {
-    for (const LocalMix& lm : net.mixes) {
-        std::string s;
-        std::uint32_t col = 0;
-        if (!mix_label(lm.m, s, col)) continue;
-        const float t = float(now_s - lm.born);
-        const float a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f), sc = 1.15f * (1.f + 0.25f * std::max(0.f, 1.f - t * 5.f));
-        draw_label_band(view_.sx(float(lm.m.x)), view_.sy(float(lm.m.y)) - 70 - 22 * std::min(t, 1.f) + 16 * sc + 8, s, col, a, sc);
-    }
-}
-
 // ------------------------------------------------------------------ gold / XP pop-ups [U-159]
 void GameView::draw_rewards(NetClient& net, double now_s) {
     if (!set_.show_rewards) return;

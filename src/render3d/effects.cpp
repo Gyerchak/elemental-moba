@@ -386,7 +386,7 @@ int Effects::picture(SDL_GPUTexture* t) {
     return int(pics_.size()) - 1;
 }
 
-// ---------------------------------------------------------------- particles (as the 2D look's, src/client/particles.cpp)
+// ---------------------------------------------------------------- particles (as the old 2D look's: [U-503] embers, droplets, dust, wisps, sparks)
 void Effects::spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col) {
     static constexpr std::size_t kCap[4] = {300, 1200, 3000, 7000};
     if (parts_.size() >= kCap[std::size_t(quality_)]) return;
@@ -519,7 +519,7 @@ void Effects::release() {
 
 SDL_GPUGraphicsPipeline* Effects::pipeline(int kind, FxBlend b, int samples) {
     const int key = kind | int(b) << 4 | samples << 8;
-    if (auto it = pipes_.find(key); it != pipes_.end()) return it->second;
+    if (auto it = pipes_.find(key); it != pipes_.end() && (it->second || now_ < pipe_retry_[key])) return it->second;  // ([U-670] a failed one: again after 1 s)
     SDL_GPUGraphicsPipelineCreateInfo pi{};
     SDL_GPUVertexBufferDescription buf{};
     SDL_GPUVertexAttribute at[6]{};
@@ -568,8 +568,8 @@ SDL_GPUGraphicsPipeline* Effects::pipeline(int kind, FxBlend b, int samples) {
     pi.target_info.num_color_targets = kind == kSolid ? 2 : 1;
     pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     pi.target_info.has_depth_stencil_target = true;
-    SDL_GPUGraphicsPipeline* gp = SDL_CreateGPUGraphicsPipeline(dev_, &pi);
-    if (!gp) SDL_Log("render3d effects: pipeline %d: %s", kind, SDL_GetError());
+    SDL_GPUGraphicsPipeline* gp = gpu::pipeline(dev_, pi);
+    if (!gp) pipe_retry_[key] = now_ + 1.0;
     pipes_[key] = gp;
     return gp;
 }
@@ -672,9 +672,9 @@ void Effects::prepare(const Light& light) {
         if (tb_) SDL_ReleaseGPUTransferBuffer(dev_, tb_);
         tb_cap_ = std::max(total, tb_cap_ * 2);
         const SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, tb_cap_, 0};
-        tb_ = SDL_CreateGPUTransferBuffer(dev_, &tbi);
+        if (!(tb_ = gpu::transfer(dev_, tbi))) tb_cap_ = 0;  // [U-670] (no effects this frame; made again next frame)
     }
-    auto* dst = static_cast<std::uint8_t*>(tb_ ? SDL_MapGPUTransferBuffer(dev_, tb_, true) : nullptr);
+    auto* dst = static_cast<std::uint8_t*>(gpu::map(dev_, tb_, true));
     if (!dst) return void(bytes_ = {});
     const void* src[6] = {sorted_sprites_.data(), verts_.data(), sorted_idx_.data(), solid_v_.data(), solid_i_.data(), decals_.data()};
     std::uint32_t at = 0;
@@ -689,8 +689,10 @@ void Effects::prepare(const Light& light) {
             if (*bufs[i]) SDL_ReleaseGPUBuffer(dev_, *bufs[i]);
             caps_[i] = std::max({bytes_[i], caps_[i] * 2, 4096u});
             const SDL_GPUBufferCreateInfo bi{kUse[i], caps_[i], 0};
-            *bufs[i] = SDL_CreateGPUBuffer(dev_, &bi);
+            if (!(*bufs[i] = gpu::buffer(dev_, bi))) caps_[i] = 0;
         }
+    for (std::size_t i = 0; i < 6; ++i)
+        if (bytes_[i] && !*bufs[i]) return void(bytes_ = {});  // [U-670] one could not be made: no effects this frame
 }
 
 void Effects::upload(SDL_GPUCopyPass* cp) {
@@ -745,6 +747,7 @@ void Effects::draw_blended(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, con
     }
     // the effects, far first
     for (const Run& r : runs_) {
+        if (r.geom ? !bytes_[1] || !bytes_[2] : !bytes_[0]) continue;  // ([U-670] its buffers could not be made this frame)
         SDL_GPUGraphicsPipeline* p = pipeline(r.geom ? kGeom : kSprite, r.blend, t.samples);
         if (!p) continue;
         SDL_BindGPUGraphicsPipeline(rp, p);

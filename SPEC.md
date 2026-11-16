@@ -893,3 +893,5 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-669] **The loading screen freezes** (frozen, laggy, does nothing visible).
 - [U-670] **The game crashes before the match starts** (found: SIGSEGV in the 3D renderer's texture upload when the GPU had no memory left — ComfyUI was running at the same time; the code did not check failed GPU allocations).
 - [U-671] Once everything is done: move every dead file — dead code, dead graphics, files with no use in the current game — out of the project into the box's work folder: work/elemental-moba/xDeadFiles/ (same relative paths).
+- [U-669] **The loading screen freezes** (frozen, laggy, does nothing visible).
+- [U-670] **The game crashes before the match starts** (found: SIGSEGV in the 3D renderer's texture upload when the GPU had no memory left — ComfyUI was running at the same time; the code did not check failed GPU allocations).

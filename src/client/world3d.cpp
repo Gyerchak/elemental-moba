@@ -11,14 +11,17 @@
 #include <cctype>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <span>
 
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
+#include "core/sky_effects.hpp"
 #include "core/world_clock.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "render3d/fx_noise.hpp"
 
 namespace em {
 
@@ -111,25 +114,29 @@ int clip_for(const r3d::ModelData& m, std::string key) {
 }
 
 constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (tools/art/art_model_blender.py: the arm furthest out at 42 %)
+// [U-667] behind the champion and in first person: how far (units) trees and the small things (long grass, shrubs) are drawn; they fade
+// out over the last fifth (kFadeOut) by the see-through pattern of a unit in a bush, so nothing pops in or out
+constexpr float kTreesFade = 2600, kSmallFade = 1500, kFadeOut = 1.25f;
+
+// [U-638] the volcano model's outline (radius, height) as parts of the foot radius / the height: tools/art/world_models.py VOLCANO_PROFILE
+constexpr std::array<std::array<float, 2>, 9> kVolcanoProfile{{{1.f, 0.f}, {0.93f, 0.06f}, {0.84f, 0.15f}, {0.74f, 0.28f}, {0.62f, 0.46f}, {0.53f, 0.62f},
+                                                               {0.489f, 0.86f}, {0.442f, 0.97f}, {0.4252f, 1.f}}};
+constexpr float kVolcanoModelR = 24.f;  // (the map size it was made for: the default volcano_size)
 
 }  // namespace
 
-bool GameView::want3d() const {
-    static const char* force = SDL_getenv("EM_WORLD3D");
-    return force ? std::atoi(force) != 0 : set_.world_3d;
-}
-
 bool GameView::world3d_ready() {
-    if (!r3d_tried_) {
-        r3d_tried_ = true;
+    const double now = double(SDL_GetTicks()) / 1000.0;
+    if (!r3d_ && now >= r3d_retry_at_) {  // ([U-670] it could not start — no GPU memory: again every 3 s)
+        r3d_retry_at_ = now + 3.0;
         auto r = std::make_unique<r3d::Renderer>();
         if (r->init(r_)) r3d_ = std::move(r);
-        else SDL_Log("3D world: %s (the 2D world is drawn)", SDL_GetError());
+        else SDL_Log("3D world: %s (tried again in 3 s)", SDL_GetError());
     }
-    if (r3d_ && !r3d_ground_) {  // the surfaces' textures of this match's packs
-        r3d_ground_ = true;
+    if (r3d_ && !r3d_ground_ && now >= ground_retry_at_) {  // the surfaces' textures of this match's packs ([U-670] again every 3 s until made)
+        ground_retry_at_ = now + 3.0;
         const std::string f = res_.file("textures/grass.png");
-        r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
+        r3d_ground_ = r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them
         std::vector<std::uint8_t> places(std::size_t(kGridSize) * kGridSize, 0);
         for (const PlaceKind k : {PlaceKind::Swamp, PlaceKind::Volcano})
@@ -161,22 +168,73 @@ bool GameView::ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const
     return false;
 }
 
+// [U-667] the packs' models3d/<id>.glb; else a champion's own local model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
+// <champion>_lod or <champion>__<skin>: Aatrox's League skins are made there, never committed)
 int GameView::model3d(const std::string& id) {
     if (const auto it = m3d_.find(id); it != m3d_.end()) return it->second;
     int m = -1;
-    if (const std::string f = res_.file("models3d/" + id + ".glb"); !f.empty() && r3d_) {
-        m = r3d_->load_model(f);
-        if (m < 0) SDL_Log("3D model %s: %s", f.c_str(), SDL_GetError());
+    std::string champ = id.substr(0, id.find("__"));
+    if (champ.ends_with("_lod")) champ.resize(champ.size() - 4);
+    std::string f = res_.file("models3d/" + id + ".glb");
+    if (f.empty()) f = res_.file("champions/" + champ + "/" + id + ".glb");
+    if (!f.empty() && r3d_) {  // [U-669] read in the background (the placeholder, or its far model, until it is ready)
+        // [U-669] GPU memory: the champions keep their pictures' full size (Low / Medium: 1024 px), everything else the far models' 1024 px
+        bool hero = false;
+        for (int c = 0; c < int(champions().size()) && !hero; ++c) hero = Resources::champion_id(c) == champ;
+        m = r3d_->load_model_async(f, hero && set_.render_quality >= 2 ? 0 : 1024);
+        if (m >= 0) m3d_id_[m] = id;
     }
     return m3d_[id] = m;
 }
 
-int GameView::building3d(const std::string& kind, int team) {
+int GameView::nation3d(const std::string& kind, int team) {
     if (team == int(Team::FireNation) || team == int(Team::EarthNation))
         if (const int m = model3d(kind + (team == int(Team::EarthNation) ? "_earth" : "_fire")); m >= 0) return m;
     for (const std::string& id : {kind, kind + "_fire", kind + "_earth"})  // (any nation's: the team colour marks it)
         if (const int m = model3d(id); m >= 0) return m;
     return -1;
+}
+
+const GameView::Lod3D& GameView::lod3d(int model) {
+    static const Lod3D kNone;
+    if (const auto it = lod3d_.find(model); it != lod3d_.end()) return it->second;
+    const auto id = m3d_id_.find(model);
+    if (id == m3d_id_.end()) return kNone;
+    const std::string base = id->second.substr(0, id->second.find("__"));  // (a skin: its champion's far model)
+    const int lod = base.ends_with("_lod") ? -1 : model3d(base + "_lod");
+    const r3d::ModelData* md = r3d_->model(model);
+    const r3d::ModelData* ld = r3d_->model(lod);
+    if (!md || (lod >= 0 && !ld)) return kNone;  // ([U-669] one of them still on the way: asked again next frame)
+    auto [it, fresh] = lod3d_.try_emplace(model);
+    if (!ld || md->joints.size() != ld->joints.size()) return it->second;
+    for (const r3d::Clip& c : md->clips) {
+        const int lc = ld->clip(c.name);
+        if (lc < 0) return it->second = {};
+        it->second.clips.push_back(lc);
+    }
+    it->second.lod = lod;
+    return it->second;
+}
+
+bool GameView::far3d(float px, bool was) const {
+    static constexpr float kFarPx[] = {260, 170, 100, 0};  // [U-667] docs/RENDER3D.md section 9: Low … Ultra (Ultra: always the full model)
+    const float at = kFarPx[std::clamp(set_.render_quality, 0, 3)];
+    return px < at * (was ? 1.12f : 0.88f);
+}
+
+std::string GameView::skin3d(const NetClient& net, const net::NetUnit& u) {
+    if (u.champ < 0 || std::size_t(u.champ) >= champions().size()) return {};
+    const std::string& chosen = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
+    if (u.id == net.my_unit || (set_.force_own_skins && !set_.server_skins_only)) return chosen;
+    const auto sent = net.skins.find(u.id);
+    if (!set_.show_other_skins || sent == net.skins.end()) return {};
+    auto& [size, skin] = skin3d_[u.id];
+    if (size != sent->second.size()) {  // a new picture: which of my skins of this champion it is (the same splash file)
+        size = sent->second.size(), skin.clear();
+        for (const std::string& s : res_.skins_of(u.champ))
+            if (res_.skin_upload(u.champ, s) == sent->second) skin = s;
+    }
+    return skin;
 }
 
 int GameView::placeholder3d(Ph p) {
@@ -238,6 +296,122 @@ int GameView::placeholder3d(Ph p) {
         case Ph::Count: break;
     }
     return id;
+}
+
+// [U-556][U-667] a place in the world on the screen, `h` units over the flat ground: the ground layer's own view, the turning cameras' (the
+// cues over the units, a pickup's icon), else the classic view's
+GameView::WorldPt GameView::world_pt(float x, float y, float h) const {
+    if (cam3d_.on && !ground_pass_) return cam3d_.project(x, y, h);
+    return {view_.sx(x), view_.sy_h(y, h), view_.zoom, view_.gy, true};
+}
+
+// [U-503][U-667] bending particles of the game itself (dust when a unit is thrown up and lands, ice under a surfer, a death, a
+// transformation): the 3D effects' particles, only with the Options' particles on
+void GameView::burst3d(Element el, SubElement sub, float x, float y, float r, Rgba c, float power) {
+    if (r3d_ && dir_.particles && set_.fx_particles > 0) r3d_->effects().burst(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, power);
+}
+void GameView::trail3d(Element el, SubElement sub, float x, float y, float r, Rgba c, float boost) {
+    if (r3d_ && dir_.particles && set_.fx_particles > 0) r3d_->effects().trail(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, boost);
+}
+
+// [U-558] the top level of "Look of skills": Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"),
+// drawn without one
+bool GameView::drawn_fx() {
+    if (set_.fx_style == 1) return true;
+    if (set_.fx_style == 2) return false;
+    const std::string key = res_.pack();
+    if (key != fx_style_pack_) {
+        fx_style_pack_ = key;
+        fx_style_drawn_ = true;
+        if (const std::string path = res_.file("fx/style.txt"); !path.empty()) {
+            std::ifstream in(path);
+            std::string w;
+            while (in >> w) {
+                if (w.starts_with('#')) {
+                    std::getline(in, w);
+                    continue;
+                }
+                fx_style_drawn_ = w != "soft";
+                break;
+            }
+        }
+    }
+    return fx_style_drawn_;
+}
+
+// [U-565] the comet: it comes for three minutes before it lands (29:00), burns over the world while its power lasts, then fades
+// (comet_q_: 0 none … 1 its power is on; the sky of the turning cameras and effects3d draw it); returns how strongly it shows
+float GameView::comet_update(std::int64_t real_ms) {
+    constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
+    comet_q_ = 0;
+    if (!(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
+    const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
+    if (real_ms < land - kApproach || real_ms > gone + kFade) return 0;
+    const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
+                                   : real_ms < gone ? 1.f : 1.f - float(real_ms - gone) / float(kFade);
+    comet_q_ = real_ms < land ? std::min(q, 0.99f) : q;  // [U-558] 1 = its power is on (the flames burn bigger), < 1 = only the red wash
+    return q;
+}
+
+// [U-558] while the comet is near, everything is washed red: one rect over the screen after the world, before the panels
+void GameView::draw_comet_tint() {
+    if (comet_q_ > 0) fill_rect(r_, 0, 0, float(view_.sw), float(view_.sh), hex(0x6C1901, std::uint8_t(25.5f * comet_q_)));
+}
+
+// [U-638][U-663][U-667] a volcano: its mountain is a model (tools/art/world_models.py volcano: the basalt cone with its furrows, the jagged
+// rim, the crater's lava lake), sized by the map's volcano size and turned along its first stream; over it, as the 3D effects, what is
+// light and not a body: the lava streams glowing down it where the map's streams run (crust, lava, the hot middle, flickering), their
+// warm light, the crater's glow, the smoke rising and drifting with the wind, lit orange from below
+void GameView::draw_volcano(const MapPlace& p, Rgba light) {
+    const float now = float(SDL_GetTicks() % 3'600'000) / 1000.f;
+    const CellPt c = p.mirror ? mirror(p.at) : p.at;
+    const float cx = float(c.first * kCellUnits + kCellUnits / 2), cy = float(c.second * kCellUnits + kCellUnits / 2);
+    const float R = float(p.radius * kCellUnits), rb = float(kMountainDepth) * R * 1.05f, rc = rb * kVolcanoProfile.back()[0], H = rb * 1.15f;
+    const float turn = float(lava_stream_angle(p, 0));
+    stand3d(model3d("volcano"), Ph::Lump, {18, 10, 18}, cx, cy, 0, std::cos(turn), std::sin(turn), float(p.radius) / kVolcanoModelR, light);
+    const auto surface_h = [&](float r) {  // the model's height at a distance from the middle
+        const float q = r / rb;
+        for (std::size_t i = 1; i < kVolcanoProfile.size(); ++i)
+            if (q >= kVolcanoProfile[i][0]) {
+                const auto &a = kVolcanoProfile[i - 1], &b = kVolcanoProfile[i];
+                return H * (b[1] + (a[1] - b[1]) * (q - b[0]) / std::max(1e-3f, a[0] - b[0]));
+            }
+        return H;
+    };
+    r3d::Effects& fx = r3d_->effects();
+    const float base = r3d_->terrain().height(cx, cy);
+    const std::uint32_t seed = std::uint32_t(c.first * 977 + c.second);
+    for (int k = 0; k < kLavaStreams; ++k) {
+        constexpr int kSeg = 14;
+        const float th0 = float(lava_stream_angle(p, k));
+        std::array<r3d::FxPoint, kSeg + 1> crust{}, lava{}, hot{};
+        for (int s = 0; s <= kSeg; ++s) {  // from just under the rim down to the foot, meandering like the map's stream
+            const float r = rc * 1.03f + (rb * 0.99f - rc * 1.03f) * float(s) / kSeg, th = th0 + std::sin(r / kCellUnits * 0.35f + float(k)) * 0.12f;
+            const r3d::Vec3 at{cx + std::cos(th) * r, base + surface_h(r) + 6, cy + std::sin(th) * r};
+            const float w = 7.f + 11.f * float(s) / kSeg, g = 0.75f + 0.25f * std::sin(now * 2.2f + float(k) * 1.7f + float(s) * 0.9f);
+            crust[std::size_t(s)] = {at, w * 1.9f, {70, 18, 8, 170}};
+            lava[std::size_t(s)] = {at, w, {std::uint8_t(235 * g), std::uint8_t(92 * g), std::uint8_t(22 * g), 240}};
+            hot[std::size_t(s)] = {at, w * 0.35f, {255, std::uint8_t(205 * g), std::uint8_t(110 * g), 230}};
+        }
+        fx.group(crust[kSeg / 2].p);
+        fx.ribbon(crust, r3d::FxBlend::Alpha);
+        fx.ribbon(lava, r3d::FxBlend::Alpha);
+        fx.ribbon(hot, r3d::FxBlend::Add);
+        for (int s = 2; s <= kSeg; s += 4) fx.sprite({.at = lava[std::size_t(s)].p, .size = 40, .col = {255, 110, 40, 60}, .blend = r3d::FxBlend::Add});  // its warm light
+    }
+    const float pulse = 0.5f + 0.5f * std::sin(now * 1.7f);  // the crater's glow over the lake
+    const r3d::Vec3 crater{cx, base + H * 0.95f, cy};
+    fx.group(crater);
+    fx.sprite({.at = crater, .size = rc * 2.2f, .col = {255, 120, 40, std::uint8_t(80 + 50 * pulse)}, .blend = r3d::FxBlend::Add, .aspect = 0.7f});
+    for (int j = 0; j < 9; ++j) {  // smoke: grey puffs rising from the crater and drifting with the wind, lit orange from below
+        const float q = std::fmod(now * 0.07f + float(j) / 9.f + rnd01(seed, std::uint32_t(200 + j)) * 0.05f, 1.f);
+        const r3d::Vec3 at{cx + q * 260.f + (rnd01(seed, std::uint32_t(220 + j)) - 0.5f) * 60.f, base + H + 30.f + q * 720.f, cy - q * 70.f};
+        const float a = std::min(1.f, q * 8.f) * (1.f - q);
+        const int warm = int((1 - q) * 35);
+        fx.group(at);
+        fx.sprite({.at = at, .size = 80.f + q * 220.f, .col = {std::uint8_t(128 + (200 - 128) * warm / 100), std::uint8_t(122 + (100 - 122) * warm / 100),
+                                                         std::uint8_t(118 + (50 - 118) * warm / 100), std::uint8_t(235 * a)}});
+    }
 }
 
 SDL_Texture* GameView::layer_target(SDL_Texture*& t, int& tw, int& th, int w, int h) {
@@ -315,36 +489,29 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     r3d_->set_ground_overlay(layer_rt_, su, sv, ou, ov);
     r3d::Camera rc = cam3_;
     rc.w = std::max(1.f, std::round(W * rs)), rc.h = std::max(1.f, std::round(H * rs_y));
-    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    r3d_->begin(rc, scene_light(sky), now_s);
-    // ---- 3. the top layer: what stands and flies in 2D (the units between them)
+    std::int64_t sky_ms = net.start_ms + net.cur.now_ms;
+    if (const char* t = SDL_getenv("EM_SKY_MS")) sky_ms = std::atoll(t);  // (a test: the sky of that moment of a match: the stars, the moon, the comet …)
+    const SkyState sky = map_sky(sky_ms);
+    comet_update(sky.real_ms);  // [U-565] (in the sky of the turning cameras; the classic view: effects3d)
+    r3d::Light light = scene_light(sky);
+    light.comet = cam3_.ortho ? 0.f : comet_q_;
+    r3d_->begin(rc, light, now_s);
+    // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers
     layer_target(top_rt_, top_w_, top_h_, int(W), int(H));
     hands3d_.clear();
     if (terrain_dirty3d) cells3d_update(net);  // [U-667] D3
     statics3d(net, now_s);
-    if (!cam3d_.on) {
-        draw_units(net, now_s);
-        draw_skill_objects_over(net, now_s);  // [U-614] held and falling things
-        if (dir_.particles) particles_.draw(r_, view_);
-        if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the effects themselves: effects3d)
-        draw_world_over(net, now_s);
-    } else {
-        draw_units(net, now_s);
-        view_ = keep;
-        if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the effects themselves: effects3d)
-        view_ = keep;
-        for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands
-            if (cl.kind == 6) {
-                const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
-                light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
-            }
-        if (dir_.particles)
-            for (const Particle& q : particles_.all()) {
-                const float life = std::clamp(q.life / q.max, 0.f, 1.f);
-                real_puff(q.x, q.y, q.h, q.size, with_alpha(q.c, std::uint8_t(float(q.c.a) * life)), q.add);
-            }
-    }
-    comet_update(sky.real_ms);  // [U-565] (the comet itself: effects3d)
+    draw_units(net, now_s);
+    view_ = keep;
+    draw_skill_objects_over(now_s);  // [U-614] held things
+    if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the hits themselves: effects3d)
+    view_ = keep;
+    if (!cam3d_.on) draw_world_over(net, now_s);  // (the turning cameras: on the ground layer)
+    for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands
+        if (cl.kind == 6) {
+            const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
+            light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
+        }
     draw_comet_tint();  // [U-558] the red wash stays 2D
     draw_wheels();
     view_ = keep;
@@ -389,18 +556,25 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
 // its size follows the size rules (model_pct); the team colour goes to the parts the model marks. A unit without a .glb stands as a
 // placeholder figure that bobs, leans into its swings and falls when it dies.
 SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, Rgba tint, bool mounted, float size,
-                           float fall, double now_s) {
+                           float fall, const std::string& skin, double now_s) {
     const net::NetUnit& u = du.u;
     const UnitKind kind = UnitKind(u.kind);
     const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
     const bool form = (u.anim_flags & 1) != 0;
-    // ---- the model: its own ([U-614] a second form: the champion it looks like; [U-541] a building: its nation's), else a placeholder
+    // ---- the model: its own ([U-614] a second form: the champion it looks like; its skin: <champion>__<skin>; [U-541] a building, a minion:
+    // its nation's), else a placeholder
     int model = -1;
     std::string id = model_id(u);
-    if (form && u.champ >= 0 && u.champ < int(champions().size()) && !champions()[std::size_t(u.champ)].form_look.empty())
+    if (form && u.champ >= 0 && u.champ < int(champions().size()) && !champions()[std::size_t(u.champ)].form_look.empty()) {
         for (std::size_t c = 0; c < champions().size(); ++c)
             if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) id = Resources::champion_id(int(c));
-    model = building ? building3d(id, u.team) : model3d(id);
+    } else if (!skin.empty() && model3d(id + "__" + skin) >= 0) {
+        id += "__" + skin;
+    }
+    model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (model >= 0 && !r3d_->model(model))  // [U-669] still on the way: its far model meanwhile, if that is here
+        if (const auto mid = m3d_id_.find(model); mid != m3d_id_.end())
+            if (const int lod = model3d(mid->second.substr(0, mid->second.find("__")) + "_lod"); r3d_->model(lod)) model = lod;
     const r3d::ModelData* md = model >= 0 ? r3d_->model(model) : nullptr;
     Unit3D& s = u3d_[u.id];
     const float dt = float(std::clamp(frame_ms_ / 1000.0, 0.0, 0.1));
@@ -447,8 +621,6 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             else s.st.speed = speed, s.st.loop = loop;
             if (start >= 0) s.st.start = start;
         }
-        rows3d_.resize(md->joints.size());
-        r3d::evaluate(*md, s.st, at, rows3d_);
     } else if (!building) {  // ---- a placeholder: the whole body moves
         double from = 0;
         float spd = 1;
@@ -465,6 +637,20 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     r3d::Vec3 foot{du.x, r3d_->terrain().height(du.x, du.y) + lift + bob * tall, du.y};
     if (k.name.ends_with("swim")) foot.y -= tall * 0.45f;
     if (building && fall > 0) foot.y -= tall * 0.78f * fall * fall * (3 - 2 * fall);  // a destroyed building sinks (no death frames)
+    // ---- small on the screen: its far model (the same skeleton, the clips by name); the pose sampled now
+    if (md && md->skinned()) {
+        r3d::AnimState st = s.st;
+        if (const Lod3D& l = lod3d(model); l.lod >= 0) {
+            float fx = 0, fy = 0, tx = 0, ty = 0;
+            s.far = cam3_.to_screen(foot, fx, fy) && cam3_.to_screen(foot + r3d::Vec3{0, tall, 0}, tx, ty) && far3d(std::abs(fy - ty), s.far);
+            if (s.far) {
+                const auto to_lod = [&](int c) { return c >= 0 && std::size_t(c) < l.clips.size() ? l.clips[std::size_t(c)] : c; };
+                model = l.lod, md = r3d_->model(model), st.clip = to_lod(st.clip), st.from = to_lod(st.from);
+            }
+        }
+        rows3d_.resize(md->joints.size());
+        r3d::evaluate(*md, st, at, rows3d_);
+    }
     r3d::Quat q = r3d::axis_angle({0, 1, 0}, s.yaw);
     if (lean != 0) q = r3d::mul(q, r3d::axis_angle({1, 0, 0}, lean));
     if (tilt != 0) q = r3d::mul(q, r3d::axis_angle({0, 0, 1}, tilt * 3.14159f / 180.f));  // [U-508] the tumble of a unit thrown up
@@ -487,9 +673,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     else r3d_->draw(model, in);
     // ---- [U-632] its hand (where its attacks and skills leave: the 3D effects take the real fist of a moving model), and its box on the
     // screen: from the feet to the top of the head
-    hand_[u.id] = {tall * (building ? 0.9f : 0.6f), tall * (building ? 0.f : 0.2f)};
-    if (u.alive && kind == UnitKind::Champion) {
-        r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * hand_[u.id].fwd, hand_[u.id].up, std::cos(s.yaw) * hand_[u.id].fwd};
+    if (u.alive && kind == UnitKind::Champion) {  // (a model without its fist: in front of the chest)
+        r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * tall * 0.2f, tall * 0.6f, std::cos(s.yaw) * tall * 0.2f};
         if (md && md->skinned()) {
             auto [hb, fresh] = hand_bone_.try_emplace(model);
             if (fresh) hb->second = r3d::find_hand(*md, "armR");
@@ -548,12 +733,18 @@ SDL_FRect GameView::stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, 
     r3d::Instance in;
     in.world = md ? r3d::place(foot, r3d::yaw_to(fx, fy), km) : r3d::trs(foot, r3d::axis_angle({0, 1, 0}, r3d::yaw_to(fx, fy)), ph_m * km);
     in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
-    if (md && md->skinned()) {  // a moving model: its animation looping on the clock (no state: idle / walk switch at once)
+    if (md && md->skinned()) {  // a moving model: its animation looping on the clock (no state: idle / walk switch at once); small: its far model
+        const r3d::ModelData* dm = md;
+        int dmodel = model;
+        float fx0 = 0, fy0 = 0, tx = 0, ty = 0;
+        if (const Lod3D& l = lod3d(model); l.lod >= 0 && cam3_.to_screen(foot, fx0, fy0) && cam3_.to_screen(foot + r3d::Vec3{0, (md->hi.y - md->lo.y) * km, 0}, tx, ty) &&
+                                           far3d(std::abs(fy0 - ty), false))
+            dmodel = l.lod, dm = r3d_->model(l.lod);
         r3d::AnimState st;
-        st.play(clip_for(*md, std::string(anim.empty() ? "idle" : anim)), 0.0);
-        rows3d_.resize(md->joints.size());
-        r3d::evaluate(*md, st, t, rows3d_);
-        r3d_->draw_skinned(model, in, rows3d_);
+        st.play(clip_for(*dm, std::string(anim.empty() ? "idle" : anim)), 0.0);
+        rows3d_.resize(dm->joints.size());
+        r3d::evaluate(*dm, st, t, rows3d_);
+        r3d_->draw_skinned(dmodel, in, rows3d_);
     } else {
         r3d_->draw(model, in);
     }
@@ -568,15 +759,23 @@ SDL_FRect GameView::stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, 
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
-// [U-667] D3: what stands on one cell, in the same order of checks as the 2D rows (draw_terrain_row): a swamp's gnarled tree (once per
+// [U-611][U-637] a map rock or iceberg: its hash, half width and height (world units) from its cell. [U-649] taller next to the bigger
+// champions (half their growth: a rock as tall as them became a stake), and wider, so the lumps of a ridge still merge into one stone wall
+GameView::RockSize GameView::rock_size(int x, int y, bool berg) {
+    const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+    const float k = (1 + terrain_scale()) / 2, wide = 1 + (k - 1) * 0.4f;
+    return berg ? RockSize{h, (24 + float(h / 7 % 8)) * wide, (90 + float(h % 60)) * k} : RockSize{h, (23 + float(h / 7 % 7)) * wide, (46 + float(h % 30)) * k};
+}
+
+// [U-667] D3: what stands on one cell (the same order of checks as the old 2D rows): a swamp's gnarled tree (once per
 // 2 × 2), a tree on every 3rd tree cell, long grass on a bush cell, a natural rock, an iceberg; a cell walled by a skill: in `walls`
 void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls) {
     const Cell c = net.seen.at(x, y);
     const bool trees = set_.tree_models;
-    const auto put = [&](int model, Ph ph, float wx, float wy, float yaw, r3d::Vec3 scale, Rgba tint) {
+    const auto put = [&](int model, Ph ph, float wx, float wy, float yaw, r3d::Vec3 scale, Rgba tint, float fade = 0) {
         if (model < 0) model = placeholder3d(ph);
         if (model < 0) return;
-        Static3D st{model, {}};
+        Static3D st{model, {}, fade};
         st.in.world = r3d::trs({wx, r3d_->terrain().height(wx, wy), wy}, r3d::axis_angle({0, 1, 0}, yaw), scale);
         st.in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
         out.push_back(st);
@@ -588,16 +787,27 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
         if (!swamp_tree_at(net, x, y)) return;
         const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
         const float k = (1.25f + 0.25f * float(h >> 8 & 0xFF) / 255.f) * kUnitsPerMetre;
-        put(model3d(std::format("swamp_tree_{}", h % 3)), Ph::Lump, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), turn, {k, k, k}, {255, 255, 255, 255});
-    } else if (trees && c.tree() == Tree::Alive && (x * 7 + y * 13) % 3 == 0) {  // a tree on every 3rd tree cell, its size and shade per cell
+        put(model3d(std::format("swamp_tree_{}", h % 3)), Ph::Lump, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), turn, {k, k, k}, {255, 255, 255, 255},
+            kTreesFade);
+    } else if (trees && c.tree() != Tree::None && c.tree() != Tree::Destroyed && (x * 7 + y * 13) % 3 == 0) {
+        // a tree on every 3rd tree cell: [U-667] one of the three kinds (round crown, slender, pine) by the cell, burned: its charred
+        // trunk; its size and shade per cell
         const float k = (0.5f + float((x * 31 + y * 17) % 5) * 0.04f) * tk * kUnitsPerMetre;
-        put(model3d("tree"), Ph::Lump, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40));
+        const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+        static constexpr const char* kTrees[] = {"tree", "tree_1", "tree_2"};
+        const int m = model3d(c.tree() == Tree::Burned ? "tree_burned" : kTrees[h / 5 % 3]);
+        put(m >= 0 ? m : model3d("tree"), Ph::Lump, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40), kTreesFade);
+    } else if (trees && c.tree() == Tree::Alive && (std::uint32_t(x) * 2'246'822'519u ^ std::uint32_t(y) * 3'266'489'917u) % 5 == 0) {
+        // [U-667] the undergrowth: a leafy shrub on one in five of the other tree cells
+        const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
+        const float k = (0.75f + 0.08f * float(h >> 4 & 3)) * tk * kUnitsPerMetre;
+        put(model3d(std::format("shrub_{}", h % 3)), Ph::Grass, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 7 + y * 3) % 40), kSmallFade);
     } else if (trees && c.bush() == Bush::Alive) {  // [U-634][U-643] long grass over the cell ([U-638] in a swamp: reeds, taller, darker)
         const bool reed = place_at(PlaceKind::Swamp, x, y) != nullptr;
         const float gk = tk * 1.15f, h = (reed ? 68.f : 50.f) * gk, w = 60.f * (1 + 0.1f * float((x + y) % 3));
         const int bush = model3d("bush");
         put(bush, Ph::Grass, wx, wy, turn, bush >= 0 ? r3d::Vec3{kUnitsPerMetre * tk, kUnitsPerMetre * tk, kUnitsPerMetre * tk} : r3d::Vec3{w, h, w},
-            reed ? Rgba{170, 175, 140, 255} : Rgba{255, 255, 255, 255});
+            reed ? Rgba{170, 175, 140, 255} : Rgba{255, 255, 255, 255}, kSmallFade);
     } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1 && c.wall() == Wall::Stone) {  // [U-346] a map rock
         const RockSize r = rock_size(x, y, false);
         int m = model3d(std::format("rock_{}", r.hash % 3 == 0 ? 3u : r.hash / 3 % 3));
@@ -639,24 +849,58 @@ void GameView::cells3d_update(NetClient& net) {
 // skills (blocks: one per cell, a turned one per segment; darker as they break), the map's buildings, volcanoes, portals, the shops, things
 // on the ground, couriers, companions, falcons (their 2D parts — names, glows, icons — go to the top layer)
 void GameView::statics3d(NetClient& net, double now_s) {
-    for (const std::vector<Static3D>& ch : cells3d_)
-        for (const Static3D& st : ch) r3d_->draw(st.model, st.in);
-    const int box = placeholder3d(Ph::Box);
-    const auto block = [&](float x, float y, float yaw, float len, float thick, const WallLook& w, int pct) {
-        const Rgba c = mixc(w.side, {0, 0, 0, 255}, (100 - std::clamp(pct, 0, 100)) * 2 / 5);
+    const bool near_only = cam3d_.on && set_.camera_mode >= 2;  // [U-667] (kTreesFade)
+    for (std::size_t ci = 0; ci < cells3d_.size(); ++ci) {
+        const float half = float(r3d::kChunkCells * kCellUnits) / 2;
+        const float cx = float(int(ci) % r3d::kChunks) * 2 * half + half, cz = float(int(ci) / r3d::kChunks) * 2 * half + half;
+        const bool chunk_far = near_only && std::hypot(cx - cam3_.eye.x, cz - cam3_.eye.z) - half * 1.42f > kTreesFade * kFadeOut;
+        for (const Static3D& st : cells3d_[ci]) {
+            if (!near_only || st.fade <= 0) {
+                r3d_->draw(st.model, st.in);
+                continue;
+            }
+            if (chunk_far) continue;
+            const float d = std::hypot(st.in.world.at(0, 3) - cam3_.eye.x, st.in.world.at(2, 3) - cam3_.eye.z);
+            const float a = std::clamp((st.fade * kFadeOut - d) / (st.fade * (kFadeOut - 1)), 0.f, 1.f);
+            if (a >= 1) {
+                r3d_->draw(st.model, st.in);
+            } else if (a > 0) {
+                r3d::Instance in = st.in;
+                in.tint.w *= a;
+                r3d_->draw(st.model, in);
+            }
+        }
+    }
+    // [U-667] a wall raised by a skill: its kind's block (wall_stone / wall_ice / wall_metal: one cell each) along its length and across
+    // its thickness, as high as its look; darker as it breaks
+    const auto block = [&](Wall w, float x, float y, float yaw, float len, float thick, const WallLook& look, int pct) {
+        int m = model3d(w == Wall::Ice ? "wall_ice" : w == Wall::Metal ? "wall_metal" : "wall_stone");
+        const r3d::ModelData* md = r3d_->model(m);
+        if (!md) m = placeholder3d(Ph::Box);
+        const Rgba c = mixc(md ? Rgba{255, 255, 255, 255} : look.side, {0, 0, 0, 255}, (100 - std::clamp(pct, 0, 100)) * 2 / 5);
+        const int n = std::max(1, int(std::lround(len / kCellUnits))), across = std::max(1, int(std::lround(thick / kCellUnits)));
+        const r3d::Vec3 size = md ? md->hi - md->lo : r3d::Vec3{1, 1, 1};
+        const r3d::Vec3 scale{len / float(n) / std::max(0.01f, size.x), look.h / std::max(0.01f, size.y), thick / float(across) / std::max(0.01f, size.z)};
+        const float cs = std::cos(yaw), sn = std::sin(yaw);  // (local +x → (cs, -sn) on the ground, +z → (sn, cs))
         r3d::Instance in;
-        in.world = r3d::trs({x, r3d_->terrain().height(x, y), y}, r3d::axis_angle({0, 1, 0}, yaw), {len, w.h, thick});
-        in.tint = {float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, float(w.side.a) / 255.f};
-        r3d_->draw(box, in);
+        in.tint = {float(c.r) / 255.f, float(c.g) / 255.f, float(c.b) / 255.f, md ? 1.f : float(look.side.a) / 255.f};
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < across; ++j) {
+                const float a = (float(i) + 0.5f) * len / float(n) - len / 2, b = (float(j) + 0.5f) * thick / float(across) - thick / 2;
+                const float px = x + a * cs + b * sn, py = y - a * sn + b * cs;
+                in.world = r3d::trs({px, r3d_->terrain().height(px, py), py}, r3d::axis_angle({0, 1, 0}, yaw), scale);
+                r3d_->draw(m, in);
+            }
     };
     for (const auto& ch : walls3d_)
         for (const auto& [x, y] : ch)
-            if (!seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) {  // (a segment's cells: its own turned block)
+            if (!seg_cells_.contains(std::uint32_t(y) * kGridSize + std::uint32_t(x))) {  // (a segment's cells: its own pieces)
                 const auto it = wall_pct_.find(std::uint32_t(y) * kGridSize + std::uint32_t(x));
-                block(float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 32, 32, wall_look(net.seen.at(x, y).wall(), 0, false), it != wall_pct_.end() ? it->second : 100);
+                const Wall w = net.seen.at(x, y).wall();
+                block(w, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 32, 32, wall_look(w, 0, false), it != wall_pct_.end() ? it->second : 100);
             }
     for (const net::NetWallSeg& sg : net.cur.segs)  // [U-443] along its line: local +x → (dx, dy)
-        block(float(sg.x), float(sg.y), std::atan2(-float(sg.dy), float(sg.dx)), float(sg.len), float(sg.thick), wall_look(Wall(sg.kind), sg.level, true), sg.pct);
+        block(Wall(sg.kind), float(sg.x), float(sg.y), std::atan2(-float(sg.dy), float(sg.dx)), float(sg.len), float(sg.thick), wall_look(Wall(sg.kind), sg.level, true), sg.pct);
     for (const auto& [at, model] : cur_map().decor)  // [U-350] the map's buildings
         for (const CellPt pt : {at, mirror(at)}) draw_building(std::string(model), int(Team::Neutral), float(pt.first * kCellUnits + 16), float(pt.second * kCellUnits + 16), 1);
     for (const MapPlace& p : map_places(PlaceKind::Volcano)) draw_volcano(p);  // [U-638]
@@ -675,19 +919,47 @@ void GameView::statics3d(NetClient& net, double now_s) {
 // [U-647][U-667] D7: the champion on the stage as its real 3D model: lit, animated (idle; `anim` — cast / attack — once from anim_at), seen
 // from the front a little from above, px_per_m pixels per metre (never wider than max_w), its feet on (x, feet_y); shade dims it (the
 // allies behind). The picture comes from a renderer of its own (no sky, a clear background) and is laid on the screen like a picture.
-SDL_FRect GameView::lobby_model3d(int champ, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade, std::string_view anim,
-                                  double anim_at) {
-    if (!lobby3d_tried_) {
-        lobby3d_tried_ = true;
+// [U-669] champion select's renderer (made the first time; [U-670] again every 3 s while it cannot start), its models made a slice a frame;
+// a champion's stage model (its skin's, else its own) asked to be read in the background: its id (-1: none; not ready yet: model() null)
+bool GameView::lobby3d_ready(double now_s) {
+    const double now_t = double(SDL_GetTicks()) / 1000.0;
+    if (!lobby3d_ && now_t >= lobby3d_retry_at_) {
+        lobby3d_retry_at_ = now_t + 3.0;
         auto r = std::make_unique<r3d::Renderer>();
         if (r->init(r_, true)) r->set_quality(3), lobby3d_ = std::move(r);  // (the best look: MSAA 8×)
     }
-    if (!lobby3d_) return {};
-    const std::string id = Resources::champion_id(champ);
-    auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
-    if (fresh)
-        if (const std::string f = res_.file("models3d/" + id + ".glb"); !f.empty()) it->second = lobby3d_->load_model(f);
-    const r3d::ModelData* md = lobby3d_->model(it->second);
+    if (lobby3d_ && lobby_pumped_ != now_s) lobby_pumped_ = now_s, (void)lobby3d_->pump(4.0);
+    return lobby3d_ != nullptr;
+}
+
+int GameView::lobby_load3d(int champ, const std::string& skin) {
+    const std::string base = Resources::champion_id(champ);
+    const auto load = [&](const std::string& id) {  // (models3d/<id>.glb, else the champion's own folder: as model3d)
+        auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
+        if (fresh) {
+            std::string f = res_.file("models3d/" + id + ".glb");
+            if (f.empty()) f = res_.file("champions/" + base + "/" + id + ".glb");
+            if (!f.empty()) it->second = lobby3d_->load_model_async(f);
+        }
+        return it->second;
+    };
+    const int own = skin.empty() ? -1 : load(base + "__" + skin);  // [U-667] the chosen skin's own model
+    const int plain = load(base);
+    return own >= 0 && (lobby3d_->model(own) || !lobby3d_->model(plain)) ? own : plain;  // (its skin still on the way: the base look meanwhile)
+}
+
+void GameView::preload_lobby_model(int champ, const std::string& skin, double now_s) {
+    if (champ >= 0 && lobby3d_ready(now_s)) (void)lobby_load3d(champ, skin);
+}
+
+SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
+                                  std::string_view anim, double anim_at) {
+    if (!lobby3d_ready(now_s)) return {};
+    int model = lobby_load3d(champ, skin);
+    int& last = lobby_last3d_[{std::lround(x), std::lround(feet_y)}];  // [U-669] still on the way: the model this place showed last stays
+    if (lobby3d_->model(model)) last = model;
+    else model = last;
+    const r3d::ModelData* md = lobby3d_->model(model);
     if (!md) return {};
     const float tall = std::max(0.3f, md->hi.y - md->lo.y), wide = std::max({0.3f, md->hi.x - md->lo.x, md->hi.z - md->lo.z});
     const float ppm = std::min(px_per_m, max_w / (wide * 1.6f));
@@ -712,9 +984,9 @@ SDL_FRect GameView::lobby_model3d(int champ, float x, float feet_y, float px_per
     if (md->skinned()) {
         rows3d_.resize(md->joints.size());
         r3d::evaluate(*md, st, now_s, rows3d_);
-        lobby3d_->draw_skinned(it->second, in, rows3d_);
+        lobby3d_->draw_skinned(model, in, rows3d_);
     } else {
-        lobby3d_->draw(it->second, in);
+        lobby3d_->draw(model, in);
     }
     SDL_Texture* pic = lobby3d_->end();
     float fx = 0, fy = 0;
@@ -742,6 +1014,12 @@ void GameView::effects3d(NetClient& net, double now_s) {
             if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_DestroySurface(sf);
         return it->second;
     };
+    for (const net::NetFx& f : fx_draw_)  // [U-562] a natural strike: its thunder, once
+        if (FxKind(f.kind) == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && SubElement(f.sub) == SubElement::Lightning && !thunder_heard_[f.id]) {
+            if (thunder_heard_.size() > 500) thunder_heard_.clear();
+            thunder_heard_[f.id] = true;
+            audio_.play(res_.sound("hit_Lightning"), SoundCat::Effects, 1.f);
+        }
     if (dir_.effects) {
         r3d::FxView v;
         v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;
@@ -767,9 +1045,23 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 const Unit3D& b = it->second;
                 fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
             }
-        for (const DrawUnit& du : draw_)  // a unit's shield
-            if (const auto it = u3d_.find(du.u.id); du.u.alive && ((net::status_mask(du.u) >> int(StatusKind::Shield)) & 1) && it != u3d_.end() && it->second.drawn == frame3d_)
-                fx.shield((it->second.foot + it->second.top) * 0.5f, std::max(it->second.radius * 1.5f, (it->second.top.y - it->second.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+        for (const DrawUnit& du : draw_) {
+            const auto it = u3d_.find(du.u.id);
+            if (!du.u.alive || it == u3d_.end() || it->second.drawn != frame3d_) continue;
+            const Unit3D& b = it->second;
+            const std::uint64_t st = net::status_mask(du.u);
+            if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
+                fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+            if ((st >> int(StatusKind::Burn)) & 1) {  // [U-260] flames on a burning unit, rising from its feet up its body
+                fx.group(b.foot);
+                for (int k = 0; k < 7; ++k) {
+                    const float ph = float(std::fmod(now_s * 1.6 + k * 0.143, 1.0)), a = float(k) * 2.4f;
+                    const r3d::Vec3 at = b.foot + r3d::Vec3{std::cos(a) * b.radius * 0.6f, (b.top.y - b.foot.y) * 1.1f * ph, std::sin(a) * b.radius * 0.6f};
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, 14 * (1 - ph) + 4, 0}, (6 - 4 * ph) + 1, {255, std::uint8_t(200 - 150 * ph), 40, std::uint8_t(230 * (1 - ph))},
+                                            r3d::FxBlend::Add));
+                }
+            }
+        }
         for (const net::NetTether& t : net.cur.tethers) {  // [U-456][U-524] tethers (chain links) and grapples (a line of water, ice, a cable)
             const SubElement gs = SubElement(t.sub);
             const Rgba c = t.radius != 0 ? (t.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255})
@@ -787,12 +1079,16 @@ void GameView::effects3d(NetClient& net, double now_s) {
     if (dir_.clouds)
         for (const net::NetCloud& c : net.cur.clouds)  // [U-603] marked ground
             if (c.kind == std::uint8_t(CloudKind::Marked)) fx.marked(float(c.x), float(c.y), float(c.radius), SubElement(std::min<int>(c.pad, int(SubElement::Physical))));
+    if (SDL_getenv("EM_FX_SHOWCASE"))  // (the showcase: marked ground of four elements below the sheet)
+        for (int a = 0; a < 4; ++a)
+            fx.marked(view_.cx + (float(a) - 1.5f) * 320, view_.cy - 500, 110, a == 0 ? SubElement::Earth : a == 1 ? SubElement::Water : a == 2 ? SubElement::Fire : SubElement::Air);
+    draw_wall_damage(net);  // [U-288][U-341] walls breaking
     if (const MapDef& m = cur_map(); !m.storms.empty())  // [U-562] the stormy places: a dark shadow and slanting rain
         for (std::size_t i = 0; i < m.storms.size() * 2; ++i) {
             const CellPt c = i % 2 == 0 ? m.storms[i / 2] : mirror(m.storms[i / 2]);
             fx.storm(float(c.first * kCellUnits + kCellUnits / 2), float(c.second * kCellUnits + kCellUnits / 2), float(m.storm_radius * kCellUnits));
         }
-    if (comet_q_ > 0) fx.comet(comet_q_);  // [U-565]
+    if (comet_q_ > 0 && cam3_.ortho) fx.comet(comet_q_);  // [U-565] (the turning cameras: in the sky, sky.frag)
 }
 
 }  // namespace em

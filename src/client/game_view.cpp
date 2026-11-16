@@ -76,17 +76,13 @@ std::string mmss(std::int64_t ms) {
 }  // namespace
 
 GameView::GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio) : r_(r), set_(s), res_(res), audio_(audio) {
-    sprites_.init(&res_);  // [U-258]
-    // [U-257] the ground: ground_px_ pixels per cell, painted from the pack's surface textures
     fog_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
-
     SDL_SetTextureScaleMode(fog_tex_, SDL_SCALEMODE_LINEAR);
     SDL_SetTextureBlendMode(fog_tex_, SDL_BLENDMODE_BLEND);
-    ground_px_ = 0;
-    set_ground_quality();
-    mask_px_.assign(std::size_t(kGridSize) * kGridSize, 0);  // [U-502]
-    mask_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
-    if (mask_tex_) SDL_SetTextureBlendMode(mask_tex_, SDL_BLENDMODE_BLEND), SDL_SetTextureScaleMode(mask_tex_, SDL_SCALEMODE_LINEAR);
+    // [U-669] the minimap's ground: one pixel per cell (the 3D world paints the real ground itself)
+    map_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize, kGridSize);
+    if (map_tex_) SDL_SetTextureScaleMode(map_tex_, SDL_SCALEMODE_LINEAR);
+    map_px_.assign(std::size_t(kGridSize) * kGridSize, 0);
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);
     fog_px_.resize(std::size_t(kGridSize) * kGridSize);
 }
@@ -95,116 +91,20 @@ GameView::~GameView() {
     SDL_DestroyTexture(map_tex_);
     SDL_DestroyTexture(fog_tex_);
     SDL_DestroyTexture(layer_rt_), SDL_DestroyTexture(top_rt_);  // [U-667]
-    for (SDL_Surface* s : ground_src_)
-        if (s) SDL_DestroySurface(s);
 }
 
-// [U-257] one ground texture per surface (resourcepacks/<pack>/textures/<name>.png), read once into memory
-const SDL_Surface* GameView::ground_texture(int which) {
-    static constexpr const char* kNames[kGroundTextures] = {
-        "grass", "dirt", "glacier", "shallow_water", "sand", "structure_stone", "wood", "deep_water", "lava", "", "", "stone_road",
-        "forest_path", "burned", "ash", "bush", "tree_canopy", "mud", "swamp_water", "basalt"};  // [U-638] the last two: a swamp's water, a volcano's rock
-    if (which < 0 || which >= kGroundTextures) return nullptr;
-    if (!ground_tried_[std::size_t(which)]) {
-        ground_tried_[std::size_t(which)] = true;
-        const std::string f = *kNames[which] ? res_.file(std::string("textures/") + kNames[which] + ".png") : std::string();
-        if (!f.empty())
-            if (SDL_Surface* s = SDL_LoadPNG(f.c_str())) {
-                ground_src_[std::size_t(which)] = SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32);
-                SDL_DestroySurface(s);
-            }
-    }
-    return ground_src_[std::size_t(which)];
-}
-
+// [U-669] a cell of the minimap's ground: its colour mixed with the mean colour of the texture the 3D ground draws it with (render3d
+// ground_layer: a swamp's water, a volcano's black rock and ash their own)
 void GameView::paint_cell(int x, int y, Cell c) {
-    {  // [U-502] the animated ground: open water (not frozen / walled) and lava
-        const Surface sf = c.surface();
-        const bool open = c.wall() == Wall::None;
-        const bool murky = sf == Surface::Water && place_at(PlaceKind::Swamp, x, y);  // [U-638] a swamp's water barely glints
-        const std::uint32_t m = pack(Rgba{std::uint8_t(open && (sf == Surface::Water || sf == Surface::DeepWater) ? (murky ? 70 : 255) : 0),
-                                          std::uint8_t(open && sf == Surface::Magma ? 255 : 0), 0, 255});
-        std::uint32_t& mp = mask_px_[std::size_t(y) * std::size_t(kGridSize) + std::size_t(x)];
-        if (mp != m) mp = m, mask_dirty_ = true;
-    }
-    // [U-520] soft ground: a cell's look (its colour + texture); where a neighbour looks different the two blend across the
-    // border, with a little noise, so coasts and paths are no longer stairs of cells. Walls stay sharp.
-    struct Look {
-        Rgba base;
-        const SDL_Surface* t = nullptr;
-        int which = 0;
-        bool wall = false;
-    };
-    auto look_of = [&](Cell k, int kx, int ky) {
-        Look l;
-        l.base = cell_colour(k);
-        l.which = k.surface() == Surface::Mud ? 17 : int(k.surface());  // [U-527]
-        if (k.surface() == Surface::Water && place_at(PlaceKind::Swamp, kx, ky)) l.which = 18, l.base = {66, 84, 58};  // [U-638] murky water
-        else if (k.surface() == Surface::Stone && place_at(PlaceKind::Volcano, kx, ky)) l.which = 19, l.base = {50, 47, 48};  // cooled black rock
-        else if (k.surface() == Surface::Dryland && place_at(PlaceKind::Volcano, kx, ky)) l.which = 14, l.base = {112, 106, 100};  // ash
-        if (k.tree() == Tree::Burned || k.tree() == Tree::Destroyed) l.which = 13;
-        else if (k.bush() == Bush::Burned) l.which = 14;
-        else if (k.bush() == Bush::Alive) l.which = 15;
-        else if (k.tree() == Tree::Alive) l.which = 16;
-        l.wall = k.wall() != Wall::None;
-        l.t = l.wall ? nullptr : ground_texture(l.which);
-        return l;
-    };
-    auto pixel = [&](const Look& l, int wx, int wy) {  // 256 px of texture span 32 cells; the texture keeps 70 % of its own look
-        if (!l.t) return l.base;
-        const int tx = (wx * l.t->w / (32 * ground_px_)) % l.t->w, ty = (wy * l.t->h / (32 * ground_px_)) % l.t->h;  // one tile = 32 cells at every quality
-        const std::uint8_t* p = static_cast<const std::uint8_t*>(l.t->pixels) + std::size_t(ty) * std::size_t(l.t->pitch) + std::size_t(tx) * std::size_t(SDL_BYTESPERPIXEL(l.t->format));
-        return mixc(l.base, Rgba{p[0], p[1], p[2], 255}, 70);
-    };
-    const Look me = look_of(c, x, y);
-    Look around[3][3];
-    bool plain = true;  // no different neighbour: the fast way
-    for (int ny = -1; ny <= 1; ++ny)
-        for (int nx = -1; nx <= 1; ++nx) {
-            Look& n = around[ny + 1][nx + 1];
-            n = Grid::in_bounds(x + nx, y + ny) ? look_of(net_seen_for_paint_->at(x + nx, y + ny), x + nx, y + ny) : me;
-            if (me.wall || n.wall) n = me;  // walls stay sharp
-            plain = plain && n.which == me.which && n.base.r == me.base.r && n.base.g == me.base.g && n.base.b == me.base.b;
-        }
-    auto put = [&](int i, int j, Rgba px) { map_px_[std::size_t(y * ground_px_ + j) * std::size_t(kGridSize * ground_px_) + std::size_t(x * ground_px_ + i)] = pack(px); };
-    for (int j = 0; j < ground_px_; ++j)
-        for (int i = 0; i < ground_px_; ++i) {
-            const int wx = x * ground_px_ + i, wy = y * ground_px_ + j;
-            if (plain) {
-                put(i, j, pixel(me, wx, wy));
-                continue;
-            }
-            // how far this pixel lies towards the next cell (0 … 0.5), moved a little by noise
-            const std::uint32_t h = (std::uint32_t(wx) * 73856093u) ^ (std::uint32_t(wy) * 19349663u);
-            const float jitter = float((h ^ (h >> 11)) % 100) / 100.f * 0.28f - 0.14f;
-            const float fx = (float(i) + 0.5f) / float(ground_px_) - 0.5f, fy = (float(j) + 0.5f) / float(ground_px_) - 0.5f;
-            const float ax = std::clamp(std::abs(fx) + jitter, 0.f, 0.5f), ay = std::clamp(std::abs(fy) + jitter, 0.f, 0.5f);
-            const int sx = fx > 0 ? 2 : 0, sy = fy > 0 ? 2 : 0;
-            const Rgba c00 = pixel(me, wx, wy), c10 = pixel(around[1][sx], wx, wy), c01 = pixel(around[sy][1], wx, wy), c11 = pixel(around[sy][sx], wx, wy);
-            auto mix = [&](std::uint8_t a, std::uint8_t b, std::uint8_t d, std::uint8_t e) {
-                const float top = float(a) * (1 - ax) + float(b) * ax, bot = float(d) * (1 - ax) + float(e) * ax;
-                return std::uint8_t(top * (1 - ay) + bot * ay);
-            };
-            put(i, j, Rgba{mix(c00.r, c10.r, c01.r, c11.r), mix(c00.g, c10.g, c01.g, c11.g), mix(c00.b, c10.b, c01.b, c11.b), 255});
-        }
-}
-
-// [U-521] the map follows the graphics quality like the champions do: the ground is painted at this many pixels per cell
-void GameView::set_ground_quality() {
-    static constexpr int kPx[] = {2, 4, 6, 8};
-    const int want = kPx[std::clamp(set_.render_quality, 0, 3)];
-    if (want == ground_px_ && map_tex_) return;
-    ground_px_ = want;
-    if (map_tex_) SDL_DestroyTexture(map_tex_);
-    map_tex_ = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, kGridSize * ground_px_, kGridSize * ground_px_);
-    if (map_tex_) SDL_SetTextureScaleMode(map_tex_, SDL_SCALEMODE_LINEAR);
-    map_px_.assign(std::size_t(kGridSize) * kGridSize * ground_px_ * ground_px_, 0);
-    map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // everything is painted again
+    const std::uint8_t place = place_at(PlaceKind::Swamp, x, y) ? r3d::kPlaceSwamp : place_at(PlaceKind::Volcano, x, y) ? r3d::kPlaceVolcano : 0;
+    Rgba col = cell_colour(c);
+    if (r3d_)
+        if (const r3d::FxColor m = r3d_->ground_mean(r3d::ground_layer(c, place)); m.a) col = mixc(col, {m.r, m.g, m.b, 255}, 70);
+    map_px_[std::size_t(y) * kGridSize + std::size_t(x)] = pack(col);
 }
 
 void GameView::reset() {
     leave = false;
-    set_ground_quality();
     pending_ = -1;
     show_shop_ = show_score_ = chat_open_ = false;
     shop_opened_ = false;
@@ -233,25 +133,15 @@ void GameView::reset() {
     sky_seen_once_ = false;
     sky_banners_.clear();
     anim_mem_.clear();
-    particles_.clear();
     preload_started_ = false;
     first_paint_ = false;
-    r3d_ground_ = false, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
-    // [U-497] the ground textures come from THIS match's map pack: forget the last match's (they stuck to every later map)
-    for (std::size_t i = 0; i < ground_src_.size(); ++i) {
-        if (ground_src_[i]) SDL_DestroySurface(ground_src_[i]);
-        ground_src_[i] = nullptr, ground_tried_[i] = false;
-    }
+    r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
     sent_companion_ = -1;
     my_emotes_ = load_own_emotes(), my_emotes_loaded_ = true;  // [U-414]
-    for (std::size_t i = 0; i < ground_src_.size(); ++i) {  // [U-420] the ground textures of THIS map's pack
-        if (ground_src_[i]) SDL_DestroySurface(ground_src_[i]);
-        ground_src_[i] = nullptr;
-        ground_tried_[i] = false;
-    }
+    map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again
     // [U-389] nothing of the last match may leak into the next one
     companion_last_x_.clear(), companion_last_y_.clear(), companion_face_.clear();
-    cc_max_.clear(), cc_last_.clear(), fx_born_.clear(), pings_seen_.clear(), fx_track_.clear(), fx_marks_.clear();
+    cc_max_.clear(), cc_last_.clear(), pings_seen_.clear(), fx_marks_.clear();
     drawing_slot_ = -1, draw_path_.clear(), src_x_ = src_y_ = -1;
     show_recap_ = show_events_ = false;
 }
@@ -296,7 +186,7 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
 // [U-627] Order: a click INSIDE a hitbox; else a click on a unit's PICTURE (the box it was really drawn in, any camera; the one
 // standing in front wins); else the nearest hitbox within the grace. Right clicks, A / D and targeted skills all ask here.
 const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_only, bool champions_only) const {
-    if (w3d_ && set_.pick_by_picture) {  // [U-667][U-627] the 3D world: the ray through the cursor (or the cross) meets the bodies as drawn — the nearest wins
+    if (set_.pick_by_picture) {  // [U-667][U-627] the ray through the cursor (or the cross) meets the bodies as drawn — the nearest wins
         const r3d::Ray ray = cam3_.ray(pick_sx_, pick_sy_);
         const DrawUnit* hit = nullptr;
         float nearest = 1e30f;
@@ -386,7 +276,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
         }
     net.grid_dirty = false;
     terrain_dirty_ = terrain_dirty_ || changed;  // [U-667] the 3D ground follows what my team has seen
-    if (changed) {  // [U-257] repaint only the cells that changed; upload only that rectangle
+    if (changed) {  // [U-257][U-669] the minimap: repaint only the cells that changed; upload only that rectangle
         int x0 = kGridSize, y0 = kGridSize, x1 = -1, y1 = -1;
         for (int y = 0; y < kGridSize; ++y)
             for (int x = 0; x < kGridSize; ++x) {
@@ -394,29 +284,12 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
                 std::uint32_t& old = map_raw_[std::size_t(y) * kGridSize + std::size_t(x)];
                 if (old == c.raw()) continue;
                 old = c.raw();
-                changed_cells_.push_back({x, y});
+                paint_cell(x, y, c);
+                x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
             }
-        // [U-520] a changed cell repaints its neighbours too: they blend into it (all reads are done now)
-        net_seen_for_paint_ = &net.seen;
-        const bool whole = changed_cells_.size() > 20'000;
-        if (whole) {
-            for (int y = 0; y < kGridSize; ++y)
-                for (int x = 0; x < kGridSize; ++x) paint_cell(x, y, net.seen.at(x, y));
-            x0 = y0 = 0, x1 = y1 = kGridSize - 1;
-        } else {
-            for (const auto& [cx, cy] : changed_cells_)
-                for (int ny = cy - 1; ny <= cy + 1; ++ny)
-                    for (int nx = cx - 1; nx <= cx + 1; ++nx)
-                        if (Grid::in_bounds(nx, ny)) {
-                            paint_cell(nx, ny, net.seen.at(nx, ny));
-                            x0 = std::min(x0, nx), y0 = std::min(y0, ny), x1 = std::max(x1, nx), y1 = std::max(y1, ny);
-                        }
-        }
-        changed_cells_.clear();
         if (x1 >= 0) {
-            const SDL_Rect rr{x0 * ground_px_, y0 * ground_px_, (x1 - x0 + 1) * ground_px_, (y1 - y0 + 1) * ground_px_};
-            const int pitch = kGridSize * ground_px_ * 4;
-            SDL_UpdateTexture(map_tex_, &rr, map_px_.data() + std::size_t(rr.y) * std::size_t(kGridSize * ground_px_) + std::size_t(rr.x), pitch);
+            const SDL_Rect rr{x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+            SDL_UpdateTexture(map_tex_, &rr, map_px_.data() + std::size_t(rr.y) * kGridSize + std::size_t(rr.x), kGridSize * 4);
         }
     }
     // [U-204] smooth fog edges: a 3 × 3 blur of the alpha (off in the developer view)
@@ -1008,43 +881,36 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     SDL_GetRenderOutputSize(r_, &w, &h);
     view_.sw = float(w);
     view_.sh = float(h);
-    // [U-505] everything the match can show is decoded BEFORE it is shown (on threads, a short loading bar), never during play
+    // [U-505][U-669] everything the match can show is read BEFORE it is shown: the 3D models on worker threads (the .glb files and their
+    // pictures), made on the GPU a slice a frame while the loading bar moves; a model asked for later comes the same way (never a long frame:
+    // its far model or the placeholder meanwhile)
     if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, before the models load)
-    static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
-    sprites_.set_scale(set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)]);
     if (!preload_started_ && !net.roster.empty()) {
         preload_started_ = true;
-        std::vector<std::string> dirs;
-        std::vector<std::string> champion_dirs;
-        for (int c = 0; c < int(champions().size()); ++c) champion_dirs.push_back(Resources::champion_id(c));
-        for (const auto& [id, r] : net.roster) {
-            const std::string cid = Resources::champion_id(r.champ);
-            dirs.push_back("models_hd/" + cid), dirs.push_back("models/" + cid);
-            if (id == net.my_unit) {
-                const std::string& skin = set_.prefs(champions()[std::size_t(r.champ)].name).skin;
-                if (!skin.empty()) dirs.push_back("champions/" + cid + "/skins/" + skin + "/model");
-            }
-        }
-        std::error_code ec;
-        for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models_hd", ec))  // [U-541] mobs and buildings that only have this one
-            if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) dirs.push_back("models_hd/" + n);
-        // mobs, companions … ([U-663] not a low-detail fallback whose HD original or nation looks exist: it is never shown then)
-        const auto has_hd = [&](const std::string& n) { return std::filesystem::exists("resourcepacks/default/models_hd/" + n, ec) || std::filesystem::exists("resourcepacks/default/models_hd/" + n + "_fire", ec); };
-        for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models", ec))
-            if (const std::string n = e.path().filename().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end() && !has_hd(n)) dirs.push_back("models/" + n);
-        sprites_.preload(dirs);
-        preload_total_ = sprites_.pump(0);
         load_from_ = now_s;
-        if (want3d() && world3d_ready()) {  // [U-667] the 3D models of this match before it is shown (the roster's champions, everything else)
-            for (const auto& [id, r] : net.roster) (void)model3d(Resources::champion_id(r.champ));
+        if (world3d_ready()) {  // [U-667] the roster's champions (their skins, far models), everything else but the other champions
+            std::vector<std::string> champion_dirs;
+            for (int c = 0; c < int(champions().size()); ++c) champion_dirs.push_back(Resources::champion_id(c));
+            for (const auto& [id, r] : net.roster) {
+                const std::string cid = Resources::champion_id(r.champ);
+                (void)model3d(cid), (void)model3d(cid + "_lod");
+                for (const net::NetUnit& u : net.cur.units)
+                    if (u.id == id)
+                        if (const std::string sk = skin3d(net, u); !sk.empty()) (void)model3d(cid + "__" + sk);
+            }
+            std::error_code ec;
             for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))
-                if (const std::string n = e.path().stem().string(); std::ranges::find(champion_dirs, n) == champion_dirs.end()) (void)model3d(n);
+                if (const std::string n = e.path().stem().string(); std::ranges::find(champion_dirs, n.substr(0, n.find("__"))) == champion_dirs.end() &&
+                                                                    !(n.ends_with("_lod") && std::ranges::find(champion_dirs, n.substr(0, n.size() - 4)) != champion_dirs.end()))
+                    (void)model3d(n);
+            preload_total_ = r3d_->pump(0);
         }
     }
-    if (const int left = sprites_.pump(2); left > 0 || (preload_started_ && !first_paint_ && net.have_snapshot)) {
-        if (left == 0) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
+    const int left = r3d_ ? r3d_->pump(first_paint_ ? 2.0 : 12.0) : 0;
+    if (preload_started_ && !first_paint_) {
+        if (left == 0 && net.have_snapshot) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
             first_paint_ = true;
-            SDL_Log("models loaded in %.2f s, %.0f MiB of model textures", now_s - load_from_, sprites_.vram_mib());  // [U-639] (how long the loading bar took) [U-665]
+            SDL_Log("models loaded in %.2f s, %.0f MiB of 3D models on the GPU", now_s - load_from_, r3d_ ? double(r3d_->vram()) / 1048576.0 : 0.0);  // [U-639][U-669]
             rebuild_textures(net, net.cur.now_ms, true);
             last_fog_ = now_s;
         }
@@ -1263,8 +1129,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     // [U-501][U-502] the world image: scaled by the QUALITY (resolution only); shaders by the EFFECTS. HUD + aiming preview stay crisp on top.
     if (!post_tried_) post_tried_ = true, post_.init(r_);
+    static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
-    particles_.set_density(set_.fx_particles);
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
     camera_input(net, now_s, ui);  // [U-550][U-552]
     if (cam3d_was_) view_ = classic_view_;  // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view)
@@ -1276,9 +1142,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
     }
-    // [U-608] the flat camera stands on whole pixels of the target (the ground is crisp while it pans). [U-666] The pictures of the world
-    // are never rounded on their own, in any camera: each stands exactly where the ground under it is drawn (Sprites::draw).
-    Sprites::pixel = 0.f;
+    // [U-608] the flat camera stands on whole pixels of the target (the ground is crisp while it pans)
     if (!cam3d_.on) {
         const float px = post_on && rscale < 1.f ? 1.f / rscale : 1.f;
         cam_exact_x_ = view_.cx, cam_exact_y_ = view_.cy;
@@ -1289,12 +1153,12 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (post_on) post_.begin(w, h, rscale);
     gfx::defer_text(post_on && rscale < 1.f);  // [U-502] world text stays readable at every quality
-    {  // [U-667] the world in 3D (Options → Graphics; EM_WORLD3D=0 / 1 for a test), else the 2D world
-        w3d_ = want3d() && !set_.dev_mode && world3d_ready();
+    if (world3d_ready()) {  // [U-667] the world: the one 3D renderer
+        draw_world3d(net, now_s, ui);
+    } else {  // [U-670] (it could not start — no GPU memory: it is tried again every 3 s)
+        fill_rect(r_, 0, 0, view_.sw, view_.sh, {10, 12, 20, 255});
+        text(r_, view_.sw / 2 - text_w(tr("Starting the 3D world…")) / 2, view_.sh / 2, tr("Starting the 3D world…"), {220, 220, 230});
     }
-    if (w3d_) draw_world3d(net, now_s, ui);
-    else if (cam3d_.on) draw_3d(net, now_s, ui);
-    else draw_world(net, now_s);
     if (post_on) {
         const SkyState psky = map_sky(net.start_ms + cur.now_ms);
         PostParams pp;
@@ -1309,10 +1173,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (set_.fx_sharpen) pp.sharpen = 0.3f;
         post_.end(pp);
     }
-    Sprites::pixel = 1.f;  // [U-608] (the panels draw on the window's own pixels)
     gfx::flush_text(r_);
     play_sounds(net);
-    if (!cam3d_.on && !w3d_) draw_indicator(net);  // ([U-552][U-667] it lies on the ground there, already drawn)
     if (dir_.hud) {  // ([U-584] watching too: the spectator boards take the place of my panel)
         draw_hud(net, now_s, ui);
     } else {
@@ -2139,7 +2001,7 @@ void GameView::play_sounds(NetClient& net) {
             if (!champ) {  // its own burst
                 const std::uint32_t c = mob_colour(model_id(d.u));
                 const Rgba col = c ? hex(c) : team_colour(d.u.team);
-                particles_.burst(Element::None, SubElement::Physical, d.x, d.y, structure ? 220.f : d.u.kind == std::uint8_t(UnitKind::Boss) ? 180.f : 40.f, col, structure || d.u.kind == std::uint8_t(UnitKind::Boss) ? 3.f : 1.f);
+                burst3d(Element::None, SubElement::Physical, d.x, d.y, structure ? 220.f : d.u.kind == std::uint8_t(UnitKind::Boss) ? 180.f : 40.f, col, structure || d.u.kind == std::uint8_t(UnitKind::Boss) ? 3.f : 1.f);
             }
         }
         it->second = d.u.alive != 0;

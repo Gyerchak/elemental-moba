@@ -320,7 +320,8 @@ struct NetUnit {
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
 };
 [[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) { return u.status | std::uint64_t(u.status_hi) << 32; }
-inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
+// ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
+inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward"};
 
 struct NetFx {
     std::uint32_t id, seed;

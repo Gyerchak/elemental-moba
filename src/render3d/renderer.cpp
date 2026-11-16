@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
+#include <unordered_set>
 
 #include "render3d/shaders/shaders_spv.hpp"
 #if __has_include("render3d/shaders/shaders_msl.hpp")  // [U-667] made by the macOS CI from the SPIR-V (docs/RENDER3D.md "Shaders")
@@ -43,17 +45,67 @@ struct FrameU {
 };
 struct SkyU {
     float inv_view_proj[16];
-    float zenith[4], horizon[4], sun_dir[4], sun_col[4];
+    float zenith[4], horizon[4];
+    float arc[4], night[4];  // [U-645] sky.frag: the sun's and the moon's angles, the planets, the eclipse; the dark, the moon, time, the comet
 };
 
 Vec3 mixv(Vec3 a, Vec3 b, float t) { return lerp(a, b, std::clamp(t, 0.f, 1.f)); }
 
+// [U-670] (a test: EM_R3D_FAIL_ALLOC=N makes N % of the GPU allocations fail, as with the graphics card full)
+bool test_fail(const char* what) {
+    static const int pct = [] {
+        const char* e = SDL_getenv("EM_R3D_FAIL_ALLOC");
+        return e ? std::clamp(std::atoi(e), 0, 100) : 0;
+    }();
+    if (pct == 0) return false;
+    static std::uint32_t n = 0;
+    std::uint32_t h = ++n * 2'654'435'761u;
+    h ^= h >> 15, h *= 2'246'822'519u, h ^= h >> 13;
+    if (h % 100 >= std::uint32_t(pct)) return false;
+    SDL_SetError("EM_R3D_FAIL_ALLOC: %s failed on purpose", what);
+    return true;
+}
+// [U-670] said once per kind: what could not be made, and why
+template <class T>
+T* checked(T* p, const char* what) {
+    static std::unordered_set<const char*> said;
+    if (!p && said.insert(what).second) SDL_Log("render3d: %s could not be made (%s): drawn without it, tried again later", what, SDL_GetError());
+    return p;
+}
+
 }  // namespace
+
+namespace gpu {
+SDL_GPUTexture* texture(SDL_GPUDevice* d, const SDL_GPUTextureCreateInfo& i) {
+    return checked(test_fail("a texture") ? nullptr : SDL_CreateGPUTexture(d, &i), "a texture");
+}
+SDL_GPUBuffer* buffer(SDL_GPUDevice* d, const SDL_GPUBufferCreateInfo& i) { return checked(test_fail("a buffer") ? nullptr : SDL_CreateGPUBuffer(d, &i), "a buffer"); }
+SDL_GPUTransferBuffer* transfer(SDL_GPUDevice* d, const SDL_GPUTransferBufferCreateInfo& i) {
+    return checked(test_fail("a transfer buffer") ? nullptr : SDL_CreateGPUTransferBuffer(d, &i), "a transfer buffer");
+}
+void* map(SDL_GPUDevice* d, SDL_GPUTransferBuffer* t, bool cycle) {
+    return t ? checked(test_fail("a mapped buffer") ? nullptr : SDL_MapGPUTransferBuffer(d, t, cycle), "a mapped buffer") : nullptr;
+}
+SDL_GPUCommandBuffer* commands(SDL_GPUDevice* d) { return checked(test_fail("a command buffer") ? nullptr : SDL_AcquireGPUCommandBuffer(d), "a command buffer"); }
+SDL_GPUGraphicsPipeline* pipeline(SDL_GPUDevice* d, const SDL_GPUGraphicsPipelineCreateInfo& i) {
+    return checked(test_fail("a pipeline") ? nullptr : SDL_CreateGPUGraphicsPipeline(d, &i), "a pipeline");
+}
+SDL_GPUSampler* sampler(SDL_GPUDevice* d, const SDL_GPUSamplerCreateInfo& i) { return checked(test_fail("a sampler") ? nullptr : SDL_CreateGPUSampler(d, &i), "a sampler"); }
+}  // namespace gpu
 
 Light sky_light(const SkyState& s) {
     Light l;
-    const float day = float(sunlight1000(s.second_of_day)) / 1000.f;
+    float day = float(sunlight1000(s.second_of_day)) / 1000.f;
     const float a = (float(s.second_of_day) / 86'400.f - 0.25f) * 6.2832f;  // 06:00 = the sun rises in the east, noon = high
+    // [U-645] the moon: the sun's angle minus its age (new: beside the sun, full: opposite); in an eclipse it slides over the sun (from 2.2
+    // sun radii before noon to as far after it, darkest at noon) and the day darkens
+    l.sun_arc = a, l.moon_arc = a - float(s.moon_age_days) / float(WorldClock::kMoonCycleDays) * 6.2832f;
+    if (s.solar_eclipse) {
+        const float k = float(s.real_ms - eclipse_noon_ms(s.game_day)) / 30'000.f;
+        l.eclipse = std::abs(k) < 1.5f, l.moon_arc = a + 0.07f * k;
+        day *= std::clamp(std::abs(k), 0.f, 1.f);
+    }
+    l.planets = s.planetary_alignment, l.stars = 1 - day, l.moon_light = float(s.moon_light_pct) / 100.f;
     const float moon = float(s.moon_light_pct) / 100.f;
     const Vec3 sun = normalize(Vec3{std::cos(a), std::sin(a), 0.45f});
     const float low = std::clamp(1 - sun.y * 3, 0.f, 1.f);  // near the horizon: orange
@@ -89,6 +141,8 @@ Renderer::~Renderer() {
     for (SDL_GPUBuffer* b : {terrain_vb_, terrain_ib_, inst_buf_, joint_buf_})
         if (b) SDL_ReleaseGPUBuffer(dev_, b);
     if (frame_tb_) SDL_ReleaseGPUTransferBuffer(dev_, frame_tb_);
+    for (std::deque<Making>* q : {&making_, &waiting_})
+        for (Making& m : *q) models_[std::size_t(m.id)] = std::move(m.g);  // (what was made of them so far)
     for (GpuModel& m : models_) {
         if (m.vb) SDL_ReleaseGPUBuffer(dev_, m.vb);
         if (m.ib) SDL_ReleaseGPUBuffer(dev_, m.ib);
@@ -123,9 +177,9 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     si.max_lod = 16;
     si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    s_clamp_ = SDL_CreateGPUSampler(dev_, &si);
+    s_clamp_ = gpu::sampler(dev_, si);
     si.min_filter = si.mag_filter = SDL_GPU_FILTER_NEAREST, si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST, si.max_lod = 0;
-    s_nearest_ = SDL_CreateGPUSampler(dev_, &si);
+    s_nearest_ = gpu::sampler(dev_, si);
     SDL_Surface* w = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_RGBA32);
     SDL_FillSurfaceRect(w, nullptr, 0xffffffffu);
     white_ = texture(w, true, false);
@@ -134,8 +188,8 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     SDL_GPUTextureCreateInfo ti{};
     ti.type = SDL_GPU_TEXTURETYPE_2D, ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     ti.width = ti.height = kGridSize, ti.layer_count_or_depth = 1, ti.num_levels = 1;
-    lightmap_ = SDL_CreateGPUTexture(dev_, &ti);
-    cells_ = SDL_CreateGPUTexture(dev_, &ti);
+    lightmap_ = gpu::texture(dev_, ti);
+    cells_ = gpu::texture(dev_, ti);
     light_px_.assign(std::size_t(kGridSize) * kGridSize, 0);
     light_dirty_ = true;
     // one chunk's triangles; every chunk uses them with its own first vertex
@@ -146,14 +200,14 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
             idx.insert(idx.end(), {a, c, b, b, c, d});
         }
     SDL_GPUBufferCreateInfo bi{SDL_GPU_BUFFERUSAGE_INDEX, std::uint32_t(idx.size() * 2), 0};
-    terrain_ib_ = SDL_CreateGPUBuffer(dev_, &bi);
+    terrain_ib_ = gpu::buffer(dev_, bi);
     bi = {SDL_GPU_BUFFERUSAGE_VERTEX, std::uint32_t(kChunks * kChunks * kChunkVerts * sizeof(TerrainVertex)), 0};
-    terrain_vb_ = SDL_CreateGPUBuffer(dev_, &bi);
-    upload(terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2));
+    terrain_vb_ = gpu::buffer(dev_, bi);
+    const bool idx_up = upload(terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2));
     fx_ok_ = fx_.init(dev_, color_fmt_);  // [U-667] (without them: no skill effects, the world still draws)
     if (!fx_ok_) SDL_Log("render3d: no effects (%s)", SDL_GetError());
     set_quality(2);
-    return s_repeat_ && s_clamp_ && s_nearest_ && white_ && lightmap_ && cells_ && terrain_ib_ && terrain_vb_;
+    return s_repeat_ && s_clamp_ && s_nearest_ && white_ && lightmap_ && cells_ && terrain_ib_ && terrain_vb_ && idx_up;  // ([U-670] else: tried again later)
 }
 
 void Renderer::set_quality(int q) {
@@ -164,12 +218,14 @@ void Renderer::set_quality(int q) {
     samples_ = 1 << k;
     fx_.set_quality(q);  // [U-667] particles, flames, soft particles
     // the textures' sampler: anisotropic from quality 2 (the ground seen flat in the low cameras stays sharp)
-    if (s_repeat_) SDL_ReleaseGPUSampler(dev_, s_repeat_);
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = si.mag_filter = SDL_GPU_FILTER_LINEAR, si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
     si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     si.max_lod = 16, si.enable_anisotropy = q >= 2, si.max_anisotropy = q >= 2 ? 8.f : 1.f;
-    s_repeat_ = SDL_CreateGPUSampler(dev_, &si);
+    if (SDL_GPUSampler* sm = gpu::sampler(dev_, si)) {  // ([U-670] none: the old one stays)
+        if (s_repeat_) SDL_ReleaseGPUSampler(dev_, s_repeat_);
+        s_repeat_ = sm;
+    }
 }
 
 // a texture from a picture: sRGB colours for what the eye sees, with mip levels (generated on the GPU)
@@ -181,16 +237,23 @@ SDL_GPUTexture* Renderer::texture(const SDL_Surface* s, bool srgb, bool mips) {
     ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | (mips ? SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : 0);
     ti.width = Uint32(s->w), ti.height = Uint32(s->h), ti.layer_count_or_depth = 1;
     ti.num_levels = mips ? Uint32(std::bit_width(Uint32(std::max(s->w, s->h)))) : 1;
-    SDL_GPUTexture* t = SDL_CreateGPUTexture(dev_, &ti);
+    SDL_GPUTexture* t = gpu::texture(dev_, ti);
     if (!t) return nullptr;
     const auto bytes = Uint32(s->w * s->h * 4);
     SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
-    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev_, &tbi);
-    auto* dst = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, tb, false));
+    SDL_GPUTransferBuffer* tb = gpu::transfer(dev_, tbi);
+    auto* dst = static_cast<std::uint8_t*>(gpu::map(dev_, tb, false));
+    SDL_GPUCommandBuffer* cmd = dst ? gpu::commands(dev_) : nullptr;
+    SDL_GPUCopyPass* cp = cmd ? SDL_BeginGPUCopyPass(cmd) : nullptr;
+    if (!cp) {  // [U-670] no memory for its upload: no texture (the caller draws white and tries again later)
+        if (dst) SDL_UnmapGPUTransferBuffer(dev_, tb);
+        if (cmd) SDL_CancelGPUCommandBuffer(cmd);
+        if (tb) SDL_ReleaseGPUTransferBuffer(dev_, tb);
+        SDL_ReleaseGPUTexture(dev_, t);
+        return nullptr;
+    }
     for (int y = 0; y < s->h; ++y) std::memcpy(dst + std::size_t(y * s->w * 4), static_cast<const std::uint8_t*>(s->pixels) + std::size_t(y * s->pitch), std::size_t(s->w * 4));
     SDL_UnmapGPUTransferBuffer(dev_, tb);
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
-    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     const SDL_GPUTextureTransferInfo src{tb, 0, 0, 0};
     SDL_GPUTextureRegion reg{};
     reg.texture = t, reg.w = Uint32(s->w), reg.h = Uint32(s->h), reg.d = 1;
@@ -199,18 +262,25 @@ SDL_GPUTexture* Renderer::texture(const SDL_Surface* s, bool srgb, bool mips) {
     if (mips && ti.num_levels > 1) SDL_GenerateMipmapsForGPUTexture(cmd, t);
     SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(dev_, tb);
+    vram_ += std::int64_t(bytes) * (mips ? 4 : 3) / 3;
     return t;
 }
 
 bool Renderer::upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset) {
     if (!dst || !bytes) return false;
     SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
-    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev_, &tbi);
-    if (!tb) return false;
-    std::memcpy(SDL_MapGPUTransferBuffer(dev_, tb, false), data, bytes);
+    SDL_GPUTransferBuffer* tb = gpu::transfer(dev_, tbi);
+    void* mem = gpu::map(dev_, tb, false);
+    SDL_GPUCommandBuffer* cmd = mem ? gpu::commands(dev_) : nullptr;
+    SDL_GPUCopyPass* cp = cmd ? SDL_BeginGPUCopyPass(cmd) : nullptr;
+    if (!cp) {  // [U-670]
+        if (mem) SDL_UnmapGPUTransferBuffer(dev_, tb);
+        if (cmd) SDL_CancelGPUCommandBuffer(cmd);
+        if (tb) SDL_ReleaseGPUTransferBuffer(dev_, tb);
+        return false;
+    }
+    std::memcpy(mem, data, bytes);
     SDL_UnmapGPUTransferBuffer(dev_, tb);
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
-    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     const SDL_GPUTransferBufferLocation src{tb, 0};
     const SDL_GPUBufferRegion reg{dst, offset, bytes};
     SDL_UploadToGPUBuffer(cp, &src, &reg, false);
@@ -239,19 +309,117 @@ int Renderer::load_model(const std::string& path) {
 int Renderer::add_model(std::unique_ptr<ModelData> d) {
     if (!dev_ || !d || d->vertices.empty() || d->indices.empty()) return -1;
     GpuModel g;
-    const auto vbytes = std::uint32_t(d->vertices.size() * sizeof(Vertex)), ibytes = std::uint32_t(d->indices.size() * 4);
+    if (!make_buffers(g, *d)) return -1;
+    for (std::size_t i = 0; i < d->images.size(); ++i) g.tex.push_back(model_texture(*d, i));
+    models_.emplace_back();
+    finish(int(models_.size()) - 1, std::move(g), std::move(d));
+    return int(models_.size()) - 1;
+}
+
+bool Renderer::make_buffers(GpuModel& g, const ModelData& d) {
+    const auto vbytes = std::uint32_t(d.vertices.size() * sizeof(Vertex)), ibytes = std::uint32_t(d.indices.size() * 4);
     SDL_GPUBufferCreateInfo bi{SDL_GPU_BUFFERUSAGE_VERTEX, vbytes, 0};
-    g.vb = SDL_CreateGPUBuffer(dev_, &bi);
+    g.vb = gpu::buffer(dev_, bi);
     bi = {SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
-    g.ib = SDL_CreateGPUBuffer(dev_, &bi);
-    if (!upload(g.vb, d->vertices.data(), vbytes) || !upload(g.ib, d->indices.data(), ibytes)) return -1;
-    for (const auto& img : d->images) g.tex.push_back(texture(img.get(), true, true));
+    g.ib = g.vb ? gpu::buffer(dev_, bi) : nullptr;
+    if (!upload(g.vb, d.vertices.data(), vbytes) || !upload(g.ib, d.indices.data(), ibytes)) {  // [U-670] (nothing half made is kept)
+        for (SDL_GPUBuffer** b : {&g.vb, &g.ib})
+            if (*b) SDL_ReleaseGPUBuffer(dev_, *b), *b = nullptr;
+        return false;
+    }
+    vram_ += vbytes + ibytes;
+    return true;
+}
+
+SDL_GPUTexture* Renderer::model_texture(ModelData& d, std::size_t i) {
+    SDL_GPUTexture* t = texture(d.images[i].get(), true, true);
+    if (t) d.images[i].reset();  // [U-669] (on the GPU now: its pixels are not kept; [U-670] kept when it failed, for retry_textures)
+    return t;
+}
+
+void Renderer::finish(int id, GpuModel g, std::unique_ptr<ModelData> d) {
     g.centre = (d->lo + d->hi) * 0.5f;
     g.radius = length(d->hi - d->lo) * 0.5f * (d->skinned() ? 1.6f : 1.f);  // (a skinned body reaches out of its rest box)
     g.tris = std::int64_t(d->indices.size() / 3);
     g.data = std::move(d);
-    models_.push_back(std::move(g));
+    models_[std::size_t(id)] = std::move(g);
+}
+
+void Renderer::retry_textures() {
+    for (GpuModel& g : models_) {
+        bool tried = false;
+        for (std::size_t i = 0; g.data && i < g.tex.size(); ++i)
+            if (!g.tex[i] && i < g.data->images.size() && g.data->images[i]) g.tex[i] = model_texture(*g.data, i), tried = true;
+        if (tried) return;  // (one model at a time)
+    }
+}
+
+int Renderer::load_model_async(const std::string& path, int max_tex) {
+    if (!dev_ || path.empty()) return -1;
+    if (readers_.empty())  // three readers: the game keeps the other processors
+        for (int i = 0; i < 3; ++i)
+            readers_.emplace_back([this](std::stop_token st) {
+                for (;;) {
+                    Making m;
+                    {
+                        std::unique_lock lock(read_mu_);
+                        if (!read_cv_.wait(lock, st, [&] { return !to_read_.empty(); })) return;
+                        m = std::move(to_read_.front());
+                        to_read_.pop_front();
+                    }
+                    m.data = load_glb(m.path, &m.err);
+                    for (std::size_t k = 0; m.data && m.max_tex > 0 && k < m.data->images.size(); ++k)  // (smaller pictures: less GPU memory)
+                        if (SDL_Surface* im = m.data->images[k].get(); im && std::max(im->w, im->h) > m.max_tex) {
+                            const float f = float(m.max_tex) / float(std::max(im->w, im->h));
+                            if (SDL_Surface* sc = SDL_ScaleSurface(im, std::max(1, int(float(im->w) * f)), std::max(1, int(float(im->h) * f)), SDL_SCALEMODE_LINEAR))
+                                m.data->images[k].reset(sc);
+                        }
+                    const std::scoped_lock lock(read_mu_);
+                    read_.push_back(std::move(m));
+                }
+            });
+    models_.emplace_back();
+    Making m;
+    m.id = int(models_.size()) - 1, m.path = path, m.max_tex = max_tex;
+    {
+        const std::scoped_lock lock(read_mu_);
+        to_read_.push_back(std::move(m));
+    }
+    read_cv_.notify_one();
+    ++on_way_;
     return int(models_.size()) - 1;
+}
+
+int Renderer::pump(double ms) {
+    if (!dev_) return 0;
+    const Uint64 t0 = SDL_GetTicksNS();
+    {
+        const std::scoped_lock lock(read_mu_);
+        while (!read_.empty()) making_.push_back(std::move(read_.front())), read_.pop_front();
+    }
+    const double now = double(t0) / 1e9;
+    while (!waiting_.empty() && now >= waiting_.front().retry_at) making_.push_back(std::move(waiting_.front())), waiting_.pop_front();  // [U-670]
+    while (!making_.empty() && double(SDL_GetTicksNS() - t0) / 1e6 < ms) {  // one slice at a time: a model's buffers, or one texture
+        Making& m = making_.front();
+        const bool counted = m.retry_at == 0;  // (one that waited is not on the way any more: the loading ended without it)
+        if (!m.data || m.data->vertices.empty() || m.data->indices.empty()) {
+            SDL_Log("3D model %s: %s", m.path.c_str(), m.err.empty() ? "empty" : m.err.c_str());
+            on_way_ -= counted ? 1 : 0;
+            making_.pop_front();
+        } else if (!m.buffers) {
+            if ((m.buffers = make_buffers(m.g, *m.data))) continue;
+            m.retry_at = now + 2.0, on_way_ -= counted ? 1 : 0;  // [U-670] no GPU memory: again in 2 s, the placeholder meanwhile
+            waiting_.push_back(std::move(m));
+            making_.pop_front();
+        } else if (m.g.tex.size() < m.data->images.size()) {
+            m.g.tex.push_back(model_texture(*m.data, m.g.tex.size()));
+        } else {
+            finish(m.id, std::move(m.g), std::move(m.data));
+            on_way_ -= counted ? 1 : 0;
+            making_.pop_front();
+        }
+    }
+    return on_way_;
 }
 
 bool Renderer::set_ground(const std::string& dir) {
@@ -263,12 +431,21 @@ bool Renderer::set_ground(const std::string& dir) {
     ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     ti.width = ti.height = kSide, ti.layer_count_or_depth = Uint32(names.size()), ti.num_levels = Uint32(std::bit_width(Uint32(kSide)));
     if (ground_) SDL_ReleaseGPUTexture(dev_, ground_);
-    ground_ = SDL_CreateGPUTexture(dev_, &ti);
-    if (!ground_) return false;
+    ground_ = gpu::texture(dev_, ti);
     const Uint32 layer_bytes = kSide * kSide * 4;
     SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, layer_bytes * Uint32(names.size()), 0};
-    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev_, &tbi);
-    auto* dst = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, tb, false));
+    SDL_GPUTransferBuffer* tb = ground_ ? gpu::transfer(dev_, tbi) : nullptr;
+    auto* dst = static_cast<std::uint8_t*>(gpu::map(dev_, tb, false));
+    SDL_GPUCommandBuffer* cmd = dst ? gpu::commands(dev_) : nullptr;
+    SDL_GPUCopyPass* cp = cmd ? SDL_BeginGPUCopyPass(cmd) : nullptr;
+    if (!cp) {  // [U-670] no memory: no ground (the caller tries again later)
+        if (dst) SDL_UnmapGPUTransferBuffer(dev_, tb);
+        if (cmd) SDL_CancelGPUCommandBuffer(cmd);
+        if (tb) SDL_ReleaseGPUTransferBuffer(dev_, tb);
+        if (ground_) SDL_ReleaseGPUTexture(dev_, ground_), ground_ = nullptr;
+        return false;
+    }
+    ground_mean_.assign(names.size(), FxColor{0, 0, 0, 0});
     for (std::size_t i = 0; i < names.size(); ++i) {  // each picture at 512², a missing one = mid grey
         std::uint8_t* px = dst + i * layer_bytes;
         std::memset(px, 128, layer_bytes);
@@ -279,14 +456,17 @@ bool Renderer::set_ground(const std::string& dir) {
         }
         SDL_Surface* sc = SDL_ScaleSurface(s, kSide, kSide, SDL_SCALEMODE_LINEAR);
         SDL_Surface* rgba = sc ? SDL_ConvertSurface(sc, SDL_PIXELFORMAT_RGBA32) : nullptr;
-        if (rgba)
+        if (rgba) {
             for (int y = 0; y < kSide; ++y) std::memcpy(px + y * kSide * 4, static_cast<std::uint8_t*>(rgba->pixels) + y * rgba->pitch, kSide * 4);
+            std::uint64_t sum[3] = {};  // [U-669] its mean colour (the minimap)
+            for (Uint32 k = 0; k < layer_bytes; k += 4) sum[0] += px[k], sum[1] += px[k + 1], sum[2] += px[k + 2];
+            const std::uint64_t n = layer_bytes / 4;
+            ground_mean_[i] = {std::uint8_t(sum[0] / n), std::uint8_t(sum[1] / n), std::uint8_t(sum[2] / n), 255};
+        }
         SDL_DestroySurface(rgba), SDL_DestroySurface(sc), SDL_DestroySurface(s);
     }
     SDL_UnmapGPUTransferBuffer(dev_, tb);
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
-    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
-    for (std::size_t i = 0; i < names.size(); ++i) {
+    for (std::size_t i = 0; i < names.size(); ++i) {  // (the uploads)
         const SDL_GPUTextureTransferInfo src{tb, Uint32(i * layer_bytes), 0, 0};
         SDL_GPUTextureRegion reg{};
         reg.texture = ground_, reg.layer = Uint32(i), reg.w = reg.h = kSide, reg.d = 1;
@@ -296,6 +476,7 @@ bool Renderer::set_ground(const std::string& dir) {
     SDL_GenerateMipmapsForGPUTexture(cmd, ground_);
     SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(dev_, tb);
+    vram_ += std::int64_t(layer_bytes) * std::int64_t(names.size()) * 4 / 3;
     return true;
 }
 
@@ -315,7 +496,7 @@ void Renderer::set_light_map(std::span<const std::uint32_t> px) {
 
 SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull) {
     const int key = int(p) | (cull ? 16 : 0) | samples_ << 8;
-    if (auto it = pipes_.find(key); it != pipes_.end()) return it->second;
+    if (auto it = pipes_.find(key); it != pipes_.end() && (it->second || time_ < pipe_retry_[key])) return it->second;  // ([U-670] a failed one: again after 1 s)
     SDL_GPUGraphicsPipelineCreateInfo pi{};
     SDL_GPUVertexBufferDescription bufs[2]{};
     SDL_GPUVertexAttribute at[13]{};
@@ -369,41 +550,48 @@ SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull) {
     pi.target_info.num_color_targets = 2;
     pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     pi.target_info.has_depth_stencil_target = true;
-    SDL_GPUGraphicsPipeline* gp = SDL_CreateGPUGraphicsPipeline(dev_, &pi);
-    if (!gp) SDL_Log("render3d: pipeline %d: %s", int(p), SDL_GetError());
+    SDL_GPUGraphicsPipeline* gp = gpu::pipeline(dev_, pi);
+    if (!gp) pipe_retry_[key] = time_ + 1.0;
     pipes_[key] = gp;
     return gp;
 }
 
-void Renderer::targets(int w, int h) {
-    if (w == w_ && h == h_ && out_ && target_samples_ == samples_) return;
-    if (out_) SDL_DestroyTexture(out_);
+bool Renderer::targets(int w, int h) {
+    const auto made = [&] { return out_ && depth_ && zbuf_ && (samples_ == 1 || (msaa_ && zres_)); };
+    if (w == w_ && h == h_ && target_samples_ == samples_ && made()) return true;
+    if (out_) SDL_DestroyTexture(out_), out_ = nullptr;
     for (SDL_GPUTexture** t : {&msaa_, &depth_, &zbuf_, &zres_})
         if (*t) SDL_ReleaseGPUTexture(dev_, *t), *t = nullptr;
     w_ = w, h_ = h, target_samples_ = samples_;
-    out_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
-    if (!out_) return;
+    out_ = test_fail("the picture") ? nullptr : SDL_CreateTexture(ren_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h);
+    if (!checked(out_, "the picture")) return false;
     SDL_SetTextureBlendMode(out_, SDL_BLENDMODE_NONE);
     SDL_GPUTextureCreateInfo ti{};
     ti.type = SDL_GPU_TEXTURETYPE_2D, ti.width = Uint32(w), ti.height = Uint32(h), ti.layer_count_or_depth = 1, ti.num_levels = 1;
     ti.sample_count = SDL_GPUSampleCount(std::countr_zero(unsigned(samples_)));
     if (samples_ > 1) {
         ti.format = color_fmt_, ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-        msaa_ = SDL_CreateGPUTexture(dev_, &ti);
+        msaa_ = gpu::texture(dev_, ti);
     }
     ti.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    depth_ = SDL_CreateGPUTexture(dev_, &ti);
+    depth_ = gpu::texture(dev_, ti);
     // [U-667] the depth values as colour: multisampled like the picture, resolved into one the effects read
     ti.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | (samples_ > 1 ? 0 : SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    zbuf_ = SDL_CreateGPUTexture(dev_, &ti);
+    zbuf_ = gpu::texture(dev_, ti);
     if (samples_ > 1) {
         ti.sample_count = SDL_GPU_SAMPLECOUNT_1, ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        zres_ = SDL_CreateGPUTexture(dev_, &ti);
+        zres_ = gpu::texture(dev_, ti);
     }
+    if (!made() && samples_ > 1) {  // [U-670] no memory for the multisampled targets: half the samples (the next frame tries those)
+        samples_ /= 2;
+        return false;
+    }
+    return made();
 }
 
 void Renderer::begin(const Camera& cam, const Light& light, double time) {
     cam_ = cam, light_ = light, time_ = time;
+    if (time - retry_tex_at_ > 0.5) retry_tex_at_ = time, retry_textures();  // [U-670]
     frustum_ = frustum_of(cam.view_proj);
     for (Batch& b : batches_) b.inst.clear();
     joints_.clear();
@@ -446,8 +634,7 @@ void Renderer::draw_skinned(int model, const Instance& in, std::span<const Joint
 
 SDL_Texture* Renderer::end() {
     if (!dev_) return nullptr;
-    targets(std::max(1, int(cam_.w)), std::max(1, int(cam_.h)));
-    if (!out_ || !depth_ || !zbuf_ || (samples_ > 1 && (!msaa_ || !zres_))) return nullptr;
+    if (!targets(std::max(1, int(cam_.w)), std::max(1, int(cam_.h)))) return nullptr;  // ([U-670] no picture this frame)
     auto* out_gpu = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(out_), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
     if (!out_gpu) return nullptr;
     SDL_FlushRenderer(ren_);  // what the 2D renderer recorded so far runs first
@@ -457,7 +644,7 @@ SDL_Texture* Renderer::end() {
     // ---- what changed since the last frame goes up: the ground's chunks / cells, the light map (rare), the instances and joints (every frame)
     std::vector<int> chunks;
     for (int c = 0; c < kChunks * kChunks; ++c)
-        if (terrain_.dirty[std::size_t(c)]) chunks.push_back(c), terrain_.dirty[std::size_t(c)] = false;
+        if (terrain_.dirty[std::size_t(c)]) chunks.push_back(c);
     std::uint32_t inst_n = 0;
     for (const Batch& b : batches_) inst_n += std::uint32_t(b.inst.size());
     const std::uint32_t inst_bytes = inst_n * sizeof(GpuInstance), joint_bytes = std::uint32_t(joints_.size() * 4);
@@ -468,7 +655,7 @@ SDL_Texture* Renderer::end() {
         if (b) SDL_ReleaseGPUBuffer(dev_, b);
         cap = std::max(need, cap * 2);
         const SDL_GPUBufferCreateInfo bi{use, cap, 0};
-        b = SDL_CreateGPUBuffer(dev_, &bi);
+        if (!(b = gpu::buffer(dev_, bi))) cap = 0;  // [U-670] (made again next frame)
     };
     grow(inst_buf_, inst_cap_, std::max(inst_bytes, 80u * 64), SDL_GPU_BUFFERUSAGE_VERTEX);
     grow(joint_buf_, joint_cap_, std::max(joint_bytes, 48u * 64), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
@@ -477,14 +664,20 @@ SDL_Texture* Renderer::end() {
         if (frame_tb_) SDL_ReleaseGPUTransferBuffer(dev_, frame_tb_);
         frame_tb_cap_ = std::max({frame_bytes, frame_tb_cap_ * 2, 4096u});
         const SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, frame_tb_cap_, 0};
-        frame_tb_ = SDL_CreateGPUTransferBuffer(dev_, &tbi);
+        if (!(frame_tb_ = gpu::transfer(dev_, tbi))) frame_tb_cap_ = 0;
     }
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
-    if (!cmd || !frame_tb_) return nullptr;
+    // [U-670] anything of this frame that could not be made: no picture this frame (the 2D layers still draw), all tried again next frame
+    if (!frame_tb_ || !inst_buf_ || !joint_buf_) return nullptr;
+    auto* dst = frame_bytes > 0 ? static_cast<std::uint8_t*>(gpu::map(dev_, frame_tb_, true)) : nullptr;  // (cycled: the GPU may still read last frame's)
+    if (frame_bytes > 0 && !dst) return nullptr;
+    SDL_GPUCommandBuffer* cmd = gpu::commands(dev_);
+    if (!cmd) {
+        if (dst) SDL_UnmapGPUTransferBuffer(dev_, frame_tb_);
+        return nullptr;
+    }
     if (frame_bytes > 0 || fx_solid || fx_blend) {
         std::uint32_t at = 0;
         if (frame_bytes > 0) {
-            auto* dst = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(dev_, frame_tb_, true));  // (cycled: the GPU may still read last frame's)
             for (const Batch& b : batches_) std::memcpy(dst + at, b.inst.data(), b.inst.size() * sizeof(GpuInstance)), at += std::uint32_t(b.inst.size() * sizeof(GpuInstance));
             std::memcpy(dst + at, joints_.data(), joint_bytes), at += joint_bytes;
             std::vector<TerrainVertex> tv;
@@ -494,6 +687,8 @@ SDL_Texture* Renderer::end() {
             SDL_UnmapGPUTransferBuffer(dev_, frame_tb_);
         }
         SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
+        if (!cp) return SDL_CancelGPUCommandBuffer(cmd), nullptr;
+        for (const int c : chunks) terrain_.dirty[std::size_t(c)] = false;  // (on their way up now)
         at = 0;
         const auto buf = [&](SDL_GPUBuffer* b, std::uint32_t off, std::uint32_t n, bool cycle) {
             if (!n) return;
@@ -533,6 +728,7 @@ SDL_Texture* Renderer::end() {
     dt.texture = depth_, dt.clear_depth = 0, dt.load_op = SDL_GPU_LOADOP_CLEAR, dt.store_op = fx_blend ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     dt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, dt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE, dt.cycle = true;
     SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, ct, 2, &dt);
+    if (!rp) return SDL_SubmitGPUCommandBuffer(cmd), nullptr;  // [U-670] (the uploads above still go)
     FrameU fu{};
     std::memcpy(fu.view_proj, cam_.view_proj.m, 64);
     const Light& l = light_;
@@ -545,7 +741,9 @@ SDL_Texture* Renderer::end() {
     if (SDL_GPUGraphicsPipeline* p = stage_ ? nullptr : pipeline(Pipe::Sky, false)) {
         SkyU su{};
         std::memcpy(su.inv_view_proj, cam_.inv_view_proj.m, 64);
-        put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, 1), put(su.sun_dir, normalize(l.sun_dir), l.sun_up), put(su.sun_col, l.sun_col, 1);
+        put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, 1);
+        su.arc[0] = l.sun_arc, su.arc[1] = l.moon_arc, su.arc[2] = l.planets ? 1.f : 0.f, su.arc[3] = l.eclipse ? 1.f : 0.f;
+        su.night[0] = l.stars, su.night[1] = l.moon_light, su.night[2] = float(std::fmod(time_, 600.0)), su.night[3] = l.comet;
         SDL_BindGPUGraphicsPipeline(rp, p);
         SDL_PushGPUFragmentUniformData(cmd, 0, &su, sizeof(su));
         SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
@@ -607,9 +805,10 @@ SDL_Texture* Renderer::end() {
         SDL_GPUDepthStencilTargetInfo d2{};
         d2.texture = depth_, d2.load_op = SDL_GPU_LOADOP_LOAD, d2.store_op = SDL_GPU_STOREOP_DONT_CARE;
         d2.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, d2.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-        SDL_GPURenderPass* rp2 = SDL_BeginGPURenderPass(cmd, &c2, 1, &d2);
-        fx_.draw_blended(cmd, rp2, ft);
-        SDL_EndGPURenderPass(rp2);
+        if (SDL_GPURenderPass* rp2 = SDL_BeginGPURenderPass(cmd, &c2, 1, &d2)) {
+            fx_.draw_blended(cmd, rp2, ft);
+            SDL_EndGPURenderPass(rp2);
+        }
     }
     SDL_SubmitGPUCommandBuffer(cmd);
     return out_;

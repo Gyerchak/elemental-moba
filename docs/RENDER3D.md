@@ -5,7 +5,7 @@ walls, skill effects — is a real 3D model drawn by ONE renderer, from any came
 from 3D, no in-between frames. 2D stays only for the HUD and menus.
 
 Phase A (this document's code) is the foundation: `src/render3d/` + the viewer `em_view3d`.
-Phases B–D (at the end) move the game onto it.
+Phases B–D (at the end) moved the game onto it; since D8 it is the game's only world (no 2D world, no sprite sheets).
 
 ---
 
@@ -57,7 +57,8 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
 - The look per cell goes to the GPU as a 512² picture: texture layer (surface, tree floor, burned,
   bush, ice …) and flags (water, lava, under trees, dent). The shader mixes the four cells around a
   pixel with **wavy borders** (no square cells), from a **texture array** of the pack's ground textures.
-- Water and lava are animated in the shader (the same noise as the old `water.frag`); lava glows.
+- Water and lava are animated in the shader (noise from an exact integer hash: a sin() hash turned blocky far from the origin); lava
+  glows.
 - **Fog of war and night**: a 512² light map (the same RGBA the 2D view packs: rgb = tint, a = amount)
   multiplies the ground AND every model at its place (`set_light_map`).
 
@@ -79,7 +80,10 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   (companions, `quad_main`): `root`, `hips`, `spine`, `chest`, `neck`, `head`, `tail1/2`, `front_upper_R/L`, `front_lower_R/L`,
   `hind_upper_R/L`, `hind_lower_R/L`; clips idle, walk, run, attack, death. Aatrox (`lol_skin.py`, local only): the League joints,
   `Head` / the hand effect points renamed `head` / `armR` / `armL`.
-- **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture.
+- **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture. The game
+  draws a unit (or a companion) by its far model when it is small on the screen: under 260 / 170 / 100 px tall at Low / Medium /
+  High, never at Ultra (12 % margin both ways: no flicker); the clips are mapped by name (`GameView::lod3d`). A skin's far model is its
+  champion's.
 - **Ids** (the game's `model3d`): champions by their slug; `minion_melee|ranged|siege|super` plus each nation's
   `minion_<type>_fire|_earth`; monsters by their slug; `companion_<animal>`; buildings `<kind>_fire|_earth` (turret, inhibitor, nexus,
   shop) and `secret_shop`, `air_temple`; `tree` (also `tree_1` slender, `tree_2` pine, `tree_burned`), `bush` (the long grass of one
@@ -107,6 +111,23 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   rest pose ≠ bind pose, no idle, idle / walk that do not loop, a body flying apart. Exit code 1 on any.
   `em_view3d --lineup` stands every model in rows (3 m each, the moving ones walking) to look at them.
 
+### In the game (`src/client/world3d.cpp`)
+- **Ids**: units by `model_id` (minions and buildings by their nation: `nation3d`, `<kind>_fire|_earth` first; wards are units named
+  Ward / Sentry Ward → `ward`, `sentry_ward`); a champion in its **skin**: mine as chosen in champion select, another player's as the
+  server sent it (Options: other players' skins; found among my own skins by its splash picture), with "force own skins" the one I
+  chose for that champion (`skin3d`); a champion's local models (Aatrox's League skins) are also read from `champions/<champion>/<id>.glb`.
+- **Cells**: trees (`tree`, `tree_1`, `tree_2` by the cell; `tree_burned` where one burned), shrubs (`shrub_0…2` on one in five of the
+  other tree cells), long grass (`bush`), swamp trees, rocks, icebergs; walls raised by skills = `wall_stone|ice|metal` pieces, one per
+  cell (a segment: along its length and across its thickness), as high as their look. Behind the champion and in first person, trees
+  fade out from 2600 units, grass and shrubs from 1500 (the see-through pattern; no popping).
+- **Loading** ([U-669]): `Renderer::load_model_async` reads the .glb and its pictures on three worker threads; `Renderer::pump(ms)`
+  makes them on the GPU a slice at a time (a model's buffers, then one texture) — the loading screen pumps 12 ms a frame and shows the
+  real progress, the match 2 ms a frame; a model asked for later draws its far model or the placeholder until it is ready. Textures of
+  models that are not champions are made at 1024 px (the far models' size): the models' GPU memory in a match 1571 → 899 MiB.
+- **No GPU memory** ([U-670]): every allocation, map and command buffer goes through `r3d::gpu::` (logged once per kind, nullptr
+  back); textures fall back to white and are made again later, a frame that cannot be made is skipped, the renderer and its ground
+  start again every 3 s. `EM_R3D_FAIL_ALLOC=N`: N % of them fail (a test).
+
 ### The reader (`glb.cpp`)
 No library: a small JSON parser, accessors (all component types, normalised, strided), meshes into
 **one vertex list** (40 bytes / vertex), parts grouped by texture / two-sided / cut-out, materials
@@ -129,8 +150,11 @@ placement 3 × 4, tint, team colour, first joint). Culled per instance by a sphe
 
 ## 6. Light, sky, shadows
 - `sky_light(SkyState)`: the **sun from the sky clock** (rises east at 06:00, orange when low), the
-  **moon** at night as bright as its phase; sky / ground ambient; the sky shader (horizon → zenith,
-  the sun's disc and glow); a distance haze for the perspective cameras.
+  **moon** at night as bright as its phase; sky / ground ambient; a distance haze for the perspective cameras.
+- The sky shader (`sky.frag`, [U-645]): horizon → zenith, the sun's disc and glow, the stars at night (fixed places, a twinkle), the
+  moon on its arc lit from the sun's side as a ball (its phase is the clock's), the eclipse (the dark moon slides over the sun, the
+  corona, the day darkens), the five planets in a row during the alignment, the comet with its red glow (the classic camera sees no
+  sky: its comet is `Effects::comet`). `EM_SKY_MS=<ms>` sets the sky's moment in a test.
 - **Shadow map (next step, by quality):** one 2048² (High) / 4096² (Ultra) depth map from the sun,
   fitted to the visible ground; a depth-only pass with the same instance streams (still + skinned);
   PCF 3 × 3 in `mesh.frag` / `terrain.frag`. Off on Low.
@@ -164,8 +188,8 @@ Effects are geometry in the renderer's own pass (`Renderer::effects()`, one `Eff
   soft particles from 1.
 
 ### The description table (`Effects::add(NetFx, FxView, FxOwn, NetFxPoly*)`)
-The reference is the 2D code it replaces (`drawn_fx.cpp`, `realistic_fx.cpp`, `world_draw.cpp` draw_world / draw_fx_look,
-`skill_objects.cpp`, `particles.cpp`):
+The reference was the 2D code it replaced (`drawn_fx.cpp`, `realistic_fx.cpp`, `world_draw.cpp` draw_world / draw_fx_look,
+`skill_objects.cpp`, `particles.cpp`; removed by D8, in git history):
 
 | FxView | what is drawn |
 |---|---|
@@ -187,6 +211,9 @@ Per frame between `Renderer::begin` and `end`:
    its size, the element colour, the hit's age), `fx.chain(...)` per tether, `fx.shield(...)` per shielded unit, `fx.comet(q)`.
 4. Mix labels: `fx.label(at, text, colour, alpha, scale)`; after `end()`, `fx.screen_labels()` gives their pixels for the HUD.
 5. The comet's red wash stays a 2D rectangle over the picture (`draw_comet_tint`).
+6. Also the game's own: bending particles (`burst3d` / `trail3d`: dust of a knock-up, ice under a surfer, a death, a transformation),
+   light columns (portals), a wall breaking, flames on burning units, the held thing's spinner, the volcano's lava streams, glow and
+   smoke, the storms' clouds, the thunder of a natural strike.
 
 `em_view3d --fx` shows all of it; `--fx-record F --minutes M` + `--fx-replay F` play a bot match's real effects (`net_fx()`).
 
@@ -242,6 +269,8 @@ champion **LODs** (phase B) bring it back (13 k → ~4 k triangles at distance).
 | `src/render3d/renderer.*` | device interop, pipeline cache, uploads, the pass, sky light |
 | `src/render3d/effects.*`, `effects_looks.cpp` | phase C: the effect primitives and their pass; the description table (NetFx → primitives) |
 | `src/render3d/shaders/*` | GLSL + generated SPIR-V |
+| `src/render3d/fx_noise.hpp` | the effects' fixed and moving random numbers |
+| `src/client/world3d.cpp` | the game's side: the frame, models, units, cells, statics, picking, champion select, effects3d, the sky's moment |
 | `tools/view3d.cpp` | `em_view3d` (`--check`, `--lineup`) |
 | `tools/art/glb_export.py` | Blender: the one exporter (atlas bake, rig from joint empties, export) |
 | `tools/art/art_model_blender.py` (`glb` job) | Blender: champion armature + actions |
@@ -294,7 +323,7 @@ Strictly in order; each step builds and plays:
 8. Remove the 2D world: `sprites.*` world sheets (keep sprites for UI icons only), `models/`,
    `models_hd/`, `models_lobby/` sheets, `render_views.py` sheet rendering, `make_models.pack`,
    `frame_fit.py`, the ground texture painter of the classic view, `ground_rt_`, `draw_model`,
-   `mesh3d.*`; move `kUnitsPerMetre` from `client/sprites.hpp` to `core/`.
+   `mesh3d.*`; move `kUnitsPerMetre` from `client/sprites.hpp` to `core/`. **Done** (see below).
 
 **D1–D7 done** (`src/client/world3d.cpp`; Options → Graphics "3D world", on by default; `EM_WORLD3D=0 / 1` in a test). Per frame
 (`draw_world3d`): the 3D camera (classic: the flat view's own numbers, its tilt = asin(the view's squash), so the 2D drawing keeps its
@@ -305,7 +334,16 @@ the 3D picture, the top layer over it, the effects' labels. Models: `models3d/<i
 loading bar), else a placeholder made in code (`placeholder3d`: figure, tower, crystal, block, lump, grass). Units: `unit3d` (the
 animation state from `anim_key`, attacks timed to the hit, bars over the `head` joint, picking capsule, the `armR` fist for effects);
 cells: `cells3d_update` (instances per 32 × 32 chunk); picking: `unit_at` = rays against the bodies (`EM_PICK_CHECK=1` checks it);
-champion select: `lobby_model3d` (a second renderer in its stage mode). The 2D world is still there when the setting is off (D8 removes it).
+champion select: `lobby_model3d` (a second renderer in its stage mode).
+
+**D8 done**: the setting and its switch are gone; the 3D world is the only world (the developer view too). Removed (moved to
+work/elemental-moba/xDeadFiles): `sprites.*`, `mesh3d.*`, `particles.*`, `drawn_fx.cpp`, `realistic_fx.cpp`, `water.frag`, the sheet
+folders `models/`, `models_hd/`, `models_lobby/`, the turning cameras' billboard / ground-texture path, `draw_model`, the terrain rows,
+the classic ground painter (the minimap keeps a pixel per cell), the sheet pipeline in tools/art; `kUnitsPerMetre` is in
+`core/grid.hpp`, `fx_noise.hpp` in render3d/. Still drawn in 2D by design: the ground layer (rings, the aim, clouds of mud / puddles /
+smoke, ghosts, shadows and hitboxes, paths, pings, sense waves, tethers' circles) laid on the 3D ground, and over the picture the cues:
+status signs, bars, names, modifiers, CC timers, emotes, damage numbers, rewards, the comet's red wash; the HUD, menus, icons, splash
+art, the minimap. The champion maker shows the champion's 3D model.
 
 **Parallel:** B1, B2, B3, B4 and C at the same time (separate files). D1–D4 can start right away with
 the phase A test models and fill in as B delivers; D5–D7 after D1; D8 last, alone.

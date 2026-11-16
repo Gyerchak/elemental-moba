@@ -12,6 +12,7 @@ inline constexpr int kMapUnits = 16'384;
 inline constexpr int kCellUnits = 32;
 inline constexpr int kGridSize = kMapUnits / kCellUnits;
 static_assert(kGridSize == 512);
+inline constexpr float kUnitsPerMetre = 38.9f;  // [U-667] a champion of 1.8 m = 70 game units (the 3D models are in metres)
 
 class Grid {
 public:

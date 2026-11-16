@@ -199,19 +199,15 @@ pack used only while the version is active); `resource_pack = <name>` links a pa
 Switch packs on and order them (^ / v). Like Minecraft: for the same file, the pack HIGHER in the list wins. After
 your packs come the game version's pack, the map's pack and `default`.
 
-## 10. Models, skins and animations (`sheet.txt`)
+## 10. Models, skins and animations (`.glb`)
 
-A model is `…/model/sheet.png` + `sheet.txt` (made by `tools/art/make_models.py`, or from a League mod by
-`tools/art/lol_skin_make.py`). A skin's model: `resourcepacks/<pack>/champions/<champion>/skins/<skin>/model/`
-(+ `splash.png`, `icon.png`).
-
-    frame_px 112          one frame
-    dirs 8                8 directions (rows)
-    ortho_m 3.9           frame width in metres
-    anchor 0.5 0.86       the ground point in the frame
-    wrap 16               (optional) 16 frames per block row; blocks stacked — for big sheets
-    anim <key> <first frame> <frames> <fps>
-    use <key> <other key> (optional) play <other key> for <key>
+[U-667] A champion's model is one 3D file, `resourcepacks/<pack>/models3d/<champion>.glb` (glTF binary: Y up, metres, the origin at the
+middle of the feet, the front looking along +Z, one base-colour texture, one skin with its animations by the names below; the rules:
+docs/RENDER3D.md section 5). Far away the game draws `<champion>_lod.glb` (the same skeleton, fewer triangles). A skin's model is
+`models3d/<champion>__<skin>.glb` (two underscores; `<skin>` = the skin's folder, `resourcepacks/<pack>/champions/<champion>/skins/<skin>/`
+with its `splash.png`, `icon.png`). Made by `tools/art/art_models.py` (from the champion's art), `tools/art/skin_models.py` (a recoloured
+skin), `tools/art/lol_skin_make.py --glb` (from a League mod, local only) or the champion maker (a .glb, or Blender builds one from a
+picture or another 3D file).
 
 Animation keys the game asks for (a model needs only `idle`; a missing key falls back step by step):
 

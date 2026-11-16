@@ -1,6 +1,6 @@
 // [U-667] The description table of the 3D effects: every effect the server sends (net::NetFx: its kind × element / sub-element,
-// shape, size, direction, life, sweet spot …) turned into the primitives of effects.hpp — as the 2D looks drew it (the reference:
-// client/drawn_fx.cpp, realistic_fx.cpp, world_draw.cpp, skill_objects.cpp, particles.cpp), now as geometry in the one 3D world.
+// shape, size, direction, life, sweet spot …) turned into the primitives of effects.hpp — as the old 2D looks drew it (client/drawn_fx.cpp,
+// realistic_fx.cpp …: [U-667] D8 removed them, they are in git history), now as geometry in the one 3D world.
 //   level 0 … 3 and the developer view: the exact hitbox on the ground (fill, edge, a hotter core, a glow), projectiles as balls
 //   level 4: the drawn look ([U-558] cel: water ribbons in three blues with white streaks, layered red-orange-yellow flames, angular inked
 //            rocks with dust, pale curved air strokes, cyan-white lightning) or the soft one ([U-556]: light, foam, smoke, crystals)
@@ -10,7 +10,7 @@
 #include <cmath>
 #include <format>
 
-#include "client/fx_noise.hpp"
+#include "render3d/fx_noise.hpp"
 #include "core/combos.hpp"
 #include "core/sky_effects.hpp"
 #include "game/match/layout.hpp"
@@ -43,7 +43,7 @@ constexpr FxColor kDust = fx_hex(0xBBAB72, 210), kDustShade = fx_hex(0x8D6E3A, 2
 constexpr FxColor kLavaRed = fx_hex(0xF20E00, 230), kLavaHot = fx_hex(0xF1F763), kLavaBubble = fx_hex(0xE57F40);
 constexpr FxColor kAirBody = fx_hex(0xB4D0F5, 230), kAirRim = fx_hex(0x7E91B8, 200), kAirStreak = fx_hex(0xDDE8F7, 170);
 
-// [U-558] snap to full size: 112 % after `rise` seconds (2–3 frames at 24 fps), settles to 100 % 0.08 s later (drawn_fx.cpp pop)
+// [U-558] snap to full size: 112 % after `rise` seconds (2–3 frames at 24 fps), settles to 100 % 0.08 s later
 float pop(float a, float rise = 0.10f) {
     if (a <= 0) return 0;
     if (a < rise) {
@@ -1111,6 +1111,12 @@ void Effects::storm(float x, float z, float r) {
         const float px = x + rx, pz = z + rz;
         sprite({.at = {px - 5, ground(px, pz) + h - 20, pz}, .size = 0.9f, .col = {175, 190, 180, 90}, .shape = FxShape::Spark, .axis = Vec3{-10, -40, 0} * 0.5f});
     }
+    if (!cam_.ortho)  // [U-562][U-645] its clouds high over it (the turning cameras look up at them): soft dark puffs drifting slowly round
+        for (std::uint32_t k = 0; k < 14; ++k) {
+            const float a = rnd01(k, 7) * kTau + t_ * 0.02f, d = r * 0.8f * std::sqrt(rnd01(k, 8)), pr = r * (0.3f + 0.25f * rnd01(k, 9));
+            const float px = x + std::cos(a) * d, pz = z + std::sin(a) * d;
+            sprite({.at = {px, ground(px, pz) + 950 + 300 * rnd01(k, 10), pz}, .size = pr, .col = {64, 68, 76, 150}, .shape = FxShape::Glow, .aspect = 0.6f});
+        }
 }
 
 void Effects::hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed) {
@@ -1139,21 +1145,12 @@ void Effects::hit(Vec3 at, float size, FxColor col, float age, std::uint32_t see
 }
 
 void Effects::comet(float q) {
-    // [U-565] the comet: a white-hot head, a long tail of red, orange and yellow flame up and to the right, sparks falling off it. Under
-    // the classic camera it hangs where the 2D view had it (high on the right of the screen); under the others high over the map's middle
-    if (q <= 0) return;
-    float px = cam_.w * 0.72f, py = cam_.h * 0.13f;
-    Vec3 head;
-    float upp;  // units per pixel there
-    if (cam_.ortho) {
-        const Ray r = cam_.ray(px, py);
-        head = r.o + r.d * 200.f, upp = 2.f / (cam_.proj.m[0] * cam_.w);
-    } else {
-        const float dist = std::hypot(float(kMapUnits / 2) - cam_.eye.x, float(kMapUnits / 2) - cam_.eye.z);
-        head = {float(kMapUnits / 2), std::max(800.f, dist * 0.12f) + ground(kMapUnits / 2.f, kMapUnits / 2.f), float(kMapUnits / 2)};
-        upp = length(head - cam_.eye) * 2.f / (cam_.proj.m[5] * cam_.h);
-        (void)py, (void)px;
-    }
+    // [U-565] the comet under the classic camera (it sees no sky; the other cameras have it in the sky, sky.frag): a white-hot head, a long
+    // tail of red, orange and yellow flame up and to the right, sparks falling off it, where the 2D view had it (high on the right)
+    if (q <= 0 || !cam_.ortho) return;
+    const Ray r = cam_.ray(cam_.w * 0.72f, cam_.h * 0.13f);
+    const Vec3 head = r.o + r.d * 200.f;
+    const float upp = 2.f / (cam_.proj.m[0] * cam_.w);  // units per pixel
     const float scale = std::min(cam_.w, cam_.h) / 1080.f * upp;
     const float R = (12 + 22 * q) * scale, L = (160 + 420 * q) * scale;
     const Vec3 right{cam_.view.m[0], cam_.view.m[4], cam_.view.m[8]}, up{cam_.view.m[1], cam_.view.m[5], cam_.view.m[9]};

@@ -48,6 +48,12 @@ int chunk_of(int cx, int cy) { return cy * kChunks + cx; }
 
 std::span<const char* const> ground_layers() { return kLayers; }
 
+std::uint8_t ground_layer(Cell c, std::uint8_t place) {
+    std::uint8_t px[4];
+    cell_look(c, place, px);
+    return px[0];
+}
+
 void Terrain::corner_heights(const Grid& g, int x0, int y0, int x1, int y1) {
     for (int j = std::max(0, y0); j <= std::min(kGridSize, y1); ++j)
         for (int i = std::max(0, x0); i <= std::min(kGridSize, x1); ++i) {

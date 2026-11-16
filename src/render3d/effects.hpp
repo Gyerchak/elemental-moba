@@ -181,7 +181,7 @@ public:
     void marked(float x, float z, float r, SubElement sub);     // [U-603] marked ground
     void storm(float x, float z, float r);                       // [U-562] a stormy place: a dark shadow and slanting rain
     void hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed);  // [U-633] a unit is hit (its middle, its size)
-    void comet(float q);                                         // [U-565] the comet in the sky (q: 0 … 1, 1 = its power is on)
+    void comet(float q);                                         // [U-565] the comet under the classic camera (q: 0 … 1, 1 = its power is on)
     void twist(const net::NetFx& f);                             // [U-561] twisting ground (add() calls it for its fields)
     void chain(Vec3 a, Vec3 b, FxColor col, bool links);         // [U-456][U-524] a tether / a grapple
     void shield(Vec3 at, float r, FxColor col);                  // a unit's shield
@@ -324,6 +324,7 @@ private:
     SDL_GPUTextureFormat color_ = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     SDL_GPUShader* sh_[7] = {};  // sprite v/f, geom v/f, solid f, decal v/f
     std::unordered_map<int, SDL_GPUGraphicsPipeline*> pipes_;
+    std::unordered_map<int, double> pipe_retry_;  // [U-670] a pipeline that could not be made: when to try again
     SDL_GPUBuffer *sprite_buf_ = nullptr, *vert_buf_ = nullptr, *idx_buf_ = nullptr, *solid_vb_ = nullptr, *solid_ib_ = nullptr, *decal_buf_ = nullptr;
     std::uint32_t caps_[6] = {};
     SDL_GPUTransferBuffer* tb_ = nullptr;
