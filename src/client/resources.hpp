@@ -38,7 +38,7 @@ public:
     void init(SDL_Renderer* r, std::string packs);
     [[nodiscard]] static std::vector<std::string> split_packs(const std::string& packs);
     [[nodiscard]] std::vector<std::string> packs() const;          // folders in resourcepacks/
-    [[nodiscard]] std::vector<std::string> skins_of(int champ) const;  // skin folders of a champion
+    [[nodiscard]] std::vector<std::string> skins_of(int champ) const;  // skin folders of a champion ([U-667] and its skins that are only a 3D model)
     SDL_Texture* champion_icon(int champ, const std::string& skin);
     SDL_Texture* champion_splash(int champ, const std::string& skin);
     SDL_Texture* texture(const std::string& relative);             // e.g. "textures/tree.bmp" (.png tried first)

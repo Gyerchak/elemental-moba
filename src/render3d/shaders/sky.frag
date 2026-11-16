@@ -1,6 +1,6 @@
 #version 450
-// [U-667][U-645] The sky by direction, all from the game's sky clock: the horizon colour fading up into the zenith colour, the sun's disc
-// and glow; at night the stars (fixed places, a slow twinkle); the moon on its arc, lit on the sun's side as a real ball (so its phase is
+// [U-667][U-645] The sky by direction, all from the game's sky clock: the sea below the horizon, the horizon colour fading up into the
+// zenith colour, the sun's disc and glow; at night the stars (fixed places, a slow twinkle); the moon on its arc, lit on the sun's side as a real ball (so its phase is
 // the clock's); in an eclipse the dark moon slides over the sun and the corona glows round it; the five planets in a row on the same arc
 // during the alignment; [U-565] the comet high in the north-east, its tail of flame, and the red glow it lays over the sky.
 #include "common.glsl"
@@ -39,6 +39,8 @@ void main() {
     vec3 col = mix(s.horizon.rgb, s.zenith.rgb, pow(up, 0.55));
     float above = smoothstep(-0.02, 0.03, dir.y);  // (nothing of the sky below the horizon)
     float dark = s.night.x, moon_k = s.night.y, t = s.night.z, comet = s.night.w;
+    // below the horizon: the sea around the map, in the same light (the classic camera looks down onto it beyond the map's edge)
+    col = mix(col, to_linear(mix(vec3(0.18, 0.408, 0.627), vec3(0.055, 0.157, 0.329), dark)), 1.0 - smoothstep(-0.04, 0.0, dir.y));
     // ---- the stars: one may sit in each small cell of directions, away from its borders; a slow twinkle; fainter in moonlight
     if (dark > 0.02) {
         ivec3 c = ivec3(floor(dir * 80.0));
