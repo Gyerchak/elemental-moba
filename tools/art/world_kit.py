@@ -13,7 +13,7 @@ _root = None
 
 
 def root():
-    """the empty every part hangs under (render_views turns it)"""
+    """the empty every part hangs under (at the foot point; [U-667] glb_export.bake_atlas joins the parts under it)"""
     global _root
     _root = bpy.data.objects.new("root", None)
     bpy.context.scene.collection.objects.link(_root)
@@ -396,30 +396,3 @@ def flag(name, w, h, loc, m, wave=0.06, rot=(0, 0, 0)):
     mod.thickness = 0.02
     return ob
 
-
-def points():
-    """every corner of the model as the camera will see it (modifiers applied), for the frame fit"""
-    dg = bpy.context.evaluated_depsgraph_get()
-    out = []
-    for ob in bpy.context.scene.objects:
-        if ob.type != "MESH":
-            continue
-        ev = ob.evaluated_get(dg)
-        me = ev.to_mesh()
-        mw = ob.matrix_world
-        out += [tuple(mw @ v.co) for v in me.vertices]
-        ev.to_mesh_clear()
-    return out
-
-
-def triangles():
-    """how many triangles the model has (modifiers applied): the report's number"""
-    dg = bpy.context.evaluated_depsgraph_get()
-    n = 0
-    for ob in bpy.context.scene.objects:
-        if ob.type == "MESH":
-            me = ob.evaluated_get(dg).to_mesh()
-            me.calc_loop_triangles()
-            n += len(me.loop_triangles)
-            ob.evaluated_get(dg).to_mesh_clear()
-    return n

@@ -6,13 +6,14 @@ ground), the front along glTF +Z (Blender's −Y, the side the classic camera se
 texture (an atlas) on one UV map; the vertex attributes _TEAM (0 … 1: takes the team colour) and _GLOW (0 … 1: shines by itself);
 a model that moves: one skin (an armature) with named looping actions (idle, walk …).
 
+  scene(samples)              — [U-667] an empty scene for the bakes: Cycles, `samples` per texel (EM_GPU=1: gpu(sc), the graphics card)
   bake_atlas(root, tex_px, png, team_mats, joints) — a kit model (world_kit.py / blender_models.py parts under the empty `root`) →
       ONE mesh object: every part's modifiers and scale applied, _TEAM / _GLOW per vertex from its material, one UV map ("atlas")
       over all parts, their painted colours × a soft ambient occlusion baked into one tex_px² image (saved as `png`), the parts
       joined in place with texture_material(atlas); with `joints` every part is weighted 1 to its joint (the still parts: "root")
   rig(body, joints, actions)  — the moving parts (joint empties) → an armature: a still "root" bone + one bone per joint at the
-      empty's rest place (no rest rotation, so an empty's turn is its bone's turn), one action per animation sampled from the same
-      pose function as the sprite sheet (the last key = the first: it loops)
+      empty's rest place (no rest rotation, so an empty's turn is its bone's turn), one action per animation sampled from the
+      model's pose function (the last key = the first: it loops)
   texture_material(name, img) — the one material: the image is the base colour
   bake_emit(ob, tex_px, png)  — an object whose material's emission is its colour (e.g. several pictures projected and blended) →
       that colour baked into ONE atlas on a new UV map "atlas"; the material becomes texture_material(atlas), the other UV maps and the
@@ -30,6 +31,37 @@ import numpy as np
 from mathutils import Vector
 
 FPS = 24  # the actions' frame rate (scene frames → seconds in the file)
+
+
+def gpu(sc):
+    """[U-667] EM_GPU=1: Cycles on the graphics card when it can"""
+    if not os.environ.get("EM_GPU"):
+        return
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA"):
+        try:
+            prefs.compute_device_type = kind
+            prefs.get_devices()
+            if any(d.type == kind for d in prefs.devices):
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                sc.cycles.device = "GPU"
+                return
+        except TypeError:
+            pass
+
+
+def scene(samples=16):
+    """[U-667] an empty scene for bake_atlas: Cycles on the processor (or gpu()), `samples` per texel, a world (its ambient
+    occlusion distance is the AO bake's)"""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    gpu(sc)
+    sc.cycles.samples = samples
+    sc.world = bpy.data.worlds.new("w")
+    return sc
 
 
 def _under(ob, root):

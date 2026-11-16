@@ -125,15 +125,16 @@ Languages: `lang/<code>.txt` (Polish included). Resource packs: `resourcepacks/<
 ```sh
 python3 tools/art/gen_art.py --comfy-out <ComfyUI output folder>   # ComfyUI must run; skips existing pictures
 python3 tools/art/install_art.py                                    # art/raw → resourcepacks/default (PNG)
-python3 tools/art/make_models.py                                    # Blender → resourcepacks/default/models/<id>/sheet.png + sheet.txt
-python3 tools/art/world_models.py                                   # buildings, shops, trees, rocks, icebergs → models_hd/<id> (EM_LOW=1: models/)
+python3 tools/art/art_models.py                                     # champions, monsters, minions, companions from their art → models3d/<id>.glb + <id>_lod.glb
+python3 tools/art/make_models.py                                    # the placeholder units without art (Blender) → models3d/<id>.glb
+python3 tools/art/world_models.py                                   # buildings, shops, trees, rocks, icebergs, walls … → models3d/<id>.glb
 python3 tools/art/make_sounds.py                                    # effects (numpy) + announcer EN (piper-tts) / PL (espeak-ng)
 ```
 
 ### Own content (tests made for Hubert, 2026-10-25)
 
 - **Own champion:** `custom_champions/sky_monk_tenzo.champ` → Menu → *Own champions* → enable *Sky Monk Tenzo*.
-- **Resource pack:** `resourcepacks/hubert-test/` → Options → Graphics → pack *hubert-test*: Tenzo's pictures + model, and an Ember Monk skin *comet* (pictures + model; pick it under *Skin* in champion select).
+- **Resource pack:** `resourcepacks/hubert-test/` → Options → Graphics → pack *hubert-test*: Tenzo's pictures, and an Ember Monk skin *comet* (its pictures; pick it under *Skin* in champion select — [U-667] a skin's 3D look is `models3d/ember_monk__comet.glb`, which it has not got yet: the base model shows).
 - **Own version:** `versions/balance-test/version.txt` → Menu → *Version* (click to switch). Practice / hosting then run it.
 
 ### Tools

@@ -1,17 +1,15 @@
-"""[U-504] Champion art → a textured 3D model → sprite frames (run INSIDE Blender, called by tools/art/art_models.py).
+"""[U-504][U-667] A full-body picture → a real 3D model (.glb) for the game (run INSIDE Blender, called by tools/art/art_models.py and
+tools/art/model_from_file.py).
 
     blender -b --factory-startup -P tools/art/art_model_blender.py -- job.json
 
-The full-body front picture is cut out (flood fill of the plain background), its silhouette is inflated into a rounded,
-closed body (thickness from the distance to the edge), the picture is the texture. Arms, legs, head and torso get soft
-weights from the body's proportions; poses rotate them around their joints with numpy. Same camera + light as
-every sheet (render_views.py); frames <anim>_<row>_<frame>.png.
-
-[U-667] job "glb": <file> = the real 3D model instead of frames (glb_main): the body's depth from a SIDE picture, its back and sides
-painted from the BACK / SIDE pictures (job "back", "side": tools/art/views_art.py), all three baked into one atlas; a skeleton found in
-the silhouette (root, hips, spine, chest, neck, head, upperarm / forearm / hand and thigh / shin / foot on each side: _R = the body's
-right; armR / armL = the fists, no skin); skin weights; every animation of GLB_SECONDS as an action (the [U-558] casting style of job "style" as cast / attack);
-job "lod": the same body on about LOD_TRIS triangles (the far model).
+glb_main: the front picture (job "picture") is cut out (flood fill of the plain background) and its silhouette becomes a closed body:
+its depth row by row from a SIDE picture (without one: inflated, the thickness from the distance to the edge), its back and sides
+painted from the BACK / SIDE pictures (job "back", "side": tools/art/views_art.py; without them the front picture paints it all round),
+baked into one atlas; a skeleton found in the silhouette (root, hips, spine, chest, neck, head, upperarm / forearm / hand and thigh /
+shin / foot on each side: _R = the body's right; armR / armL = the fists, no skin); skin weights; every animation of GLB_SECONDS as an
+action (the [U-558] casting style of job "style" as cast / attack) → job "glb"; job "lod": the same body on about LOD_TRIS triangles
+(the far model). Job "kind" quad: an animal from its side picture (quad_main).
 """
 import json
 import math
@@ -22,9 +20,6 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import frame_fit  # noqa: E402  [U-630]
-import render_views  # noqa: E402  [U-663]
-
 
 
 def load_picture(path):
@@ -109,54 +104,6 @@ def distance(mask):
     return d
 
 
-def build(job):
-    img, px = load_picture(job["picture"])
-    mask = silhouette(px, job.get("grid", 150))
-    gh, gw = mask.shape
-    rows = np.where(mask.any(axis=1))[0]
-    top, bottom = rows[0], rows[-1]
-    H_cells = bottom - top + 1
-    d = distance(mask)
-    # thickness: round like a tube, limited so wide robes do not become barrels
-    dmax = float(d.max())
-    thick = 0.85 * np.sqrt(np.clip(d * (2.0 * dmax - d), 0, None)) * np.minimum(1.0, 0.55 + d / max(1.0, dmax))
-    scale = job["height"] / float(H_cells)
-    # feet centre = x 0
-    foot = mask[bottom - int(H_cells * 0.12):bottom + 1].any(axis=0)
-    cols = np.where(foot)[0]
-    cx = (cols[0] + cols[-1]) / 2 if len(cols) else gw / 2
-    index = {}
-    verts, uvs, back_flags = [], [], []
-    def vert(ix, iy, side):
-        key = (ix, iy, side)
-        if key in index:
-            return index[key]
-        # a grid corner: its thickness = the mean of the 4 cells around it (0 on the edge: front and back meet there)
-        cells = [(iy - a, ix - b) for a in (0, 1) for b in (0, 1) if 0 <= iy - a < gh and 0 <= ix - b < gw]
-        inside = all(mask[c] for c in cells) and len(cells) == 4
-        t = float(np.mean([thick[c] for c in cells])) if inside else 0.0
-        if t == 0.0 and side == 1:  # the edge: shared with the front
-            return vert(ix, iy, 0)
-        key = (ix, iy, side)
-        index[key] = len(verts)
-        verts.append(((ix - cx) * scale, (t if side else -t) * scale, (bottom + 1 - iy) * scale))
-        uvs.append(((ix) / gw, 1.0 - iy / gh))
-        back_flags.append(side)
-        return index[key]
-    faces, face_back = [], []
-    for y in range(gh):
-        for x in range(gw):
-            if not mask[y, x]:
-                continue
-            a, b, c, e = vert(x, y, 0), vert(x + 1, y, 0), vert(x + 1, y + 1, 0), vert(x, y + 1, 0)
-            faces.append((e, c, b, a))
-            face_back.append(0)
-            a, b, c, e = vert(x, y, 1), vert(x + 1, y, 1), vert(x + 1, y + 1, 1), vert(x, y + 1, 1)
-            faces.append((a, b, c, e))
-            face_back.append(1)
-    return img, np.array(verts, dtype=np.float64), np.array(uvs, dtype=np.float32), faces, np.array(face_back), scale, mask, (top, bottom, cx), np.array(back_flags)
-
-
 def bleed(img, px, mask, rounds=14):
     """the background colour must never reach the texture: outside the figure, repeat the nearest figure colours"""
     h, w = px.shape[:2]
@@ -182,101 +129,9 @@ def bleed(img, px, mask, rounds=14):
     img.update()
 
 
-def hair_uv(px, mask, info):
-    """a texel of the hair: among the head's pixels, the dark end (the back of the head is painted with it)"""
-    top, bottom, cx = info
-    h, w = px.shape[:2]
-    gh, gw = mask.shape
-    y0, y1 = int(top * h / gh), int((top + 0.14 * (bottom - top)) * h / gh)
-    half = int(0.09 * (bottom - top) * w / gw)
-    xc = int(cx * w / gw)
-    box = px[y0:y1, max(0, xc - half):xc + half, :3]
-    lum = box.mean(axis=2)
-    keep = lum < 0.9
-    if not keep.any():
-        return 0.5, 1.0 - (y0 + 2) / h
-    t = np.percentile(lum[keep], 25)
-    ys, xs = np.where(keep & (np.abs(lum - t) < 0.02))
-    i = len(ys) // 2
-    return (max(0, xc - half) + xs[i]) / w, 1.0 - (y0 + ys[i]) / h
-
-
 def smooth(e0, e1, v):
     t = np.clip((v - e0) / (e1 - e0), 0, 1)
     return t * t * (3 - 2 * t)
-
-
-def weights(v, height, mask, info, scale):
-    """soft body parts from proportions: arms outside the torso, legs under the hips, the head on top"""
-    top, bottom, cx = info
-    z = v[:, 2] / height
-    x = v[:, 0]
-    # torso half width: the narrowest figure width between the chest and the waist (the arms are outside it)
-    widths = []
-    for f in np.linspace(0.58, 0.74, 9):
-        row = int(bottom - f * (bottom - top))
-        col = np.where(mask[row])[0]
-        if len(col):
-            # the run of cells around the centre = the torso
-            c = int(cx)
-            l, r = c, c
-            while l > 0 and mask[row, l - 1]:
-                l -= 1
-            while r < mask.shape[1] - 1 and mask[row, r + 1]:
-                r += 1
-            widths.append((r - l + 1) / 2 * scale)
-    tw = float(np.clip(np.median(widths) if widths else 0.2 * height, 0.10 * height, 0.17 * height))
-    w = {}
-    arm_zone = smooth(0.40, 0.46, z) * (1 - smooth(0.84, 0.88, z))
-    w["armR"] = smooth(tw * 0.9, tw * 1.35, -x) * arm_zone
-    w["armL"] = smooth(tw * 0.9, tw * 1.35, x) * arm_zone
-    leg = 1 - smooth(0.40, 0.52, z)
-    w["legR"] = leg * smooth(0.0, 0.05 * height, -x + 0.02 * height)
-    w["legL"] = leg * smooth(0.0, 0.05 * height, x + 0.02 * height)
-    w["head"] = smooth(0.84, 0.88, z)
-    w["spine"] = smooth(0.45, 0.70, z)
-    joints = {"armR": (-tw, 0, 0.82 * height), "armL": (tw, 0, 0.82 * height), "legR": (-0.08 * height, 0, 0.50 * height),
-              "legL": (0.08 * height, 0, 0.50 * height), "head": (0, 0, 0.85 * height), "spine": (0, 0, 0.48 * height)}
-    return w, joints
-
-
-def rot_x(a):
-    c, s = math.cos(a), math.sin(a)
-    return lambda p: np.stack([p[:, 0], p[:, 1] * c - p[:, 2] * s, p[:, 1] * s + p[:, 2] * c], axis=1)
-
-
-def rotate(v, weight, joint, ax=0.0, ay=0.0):
-    """rotate by weight × angle around a joint (x: swing forward / back; y: out to the side)"""
-    out = v.copy()
-    j = np.array(joint)
-    p = v - j
-    a = weight * ax
-    if ax:
-        c, s = np.cos(a), np.sin(a)
-        y, z = p[:, 1] * c - p[:, 2] * s, p[:, 1] * s + p[:, 2] * c
-        p = np.stack([p[:, 0], y, z], axis=1)
-    if ay:
-        b = weight * ay
-        c, s = np.cos(b), np.sin(b)
-        x, z = p[:, 0] * c + p[:, 2] * s, -p[:, 0] * s + p[:, 2] * c
-        p = np.stack([x, p[:, 1], z], axis=1)
-    return p + j
-
-
-def spin(v, angle):
-    """the whole body turned around the up axis"""
-    c, s = math.cos(angle), math.sin(angle)
-    return np.stack([v[:, 0] * c - v[:, 1] * s, v[:, 0] * s + v[:, 1] * c, v[:, 2]], axis=1)
-
-
-def twist(v, weight, joint, az):
-    """[U-558] turn around the up axis by weight × angle around a joint (the waist); positive turns the right shoulder back,
-    away from the target"""
-    j = np.array(joint)
-    p = v - j
-    a = -weight * az
-    c, s = np.cos(a), np.sin(a)
-    return np.stack([p[:, 0] * c - p[:, 1] * s, p[:, 0] * s + p[:, 1] * c, p[:, 2]], axis=1) + j
 
 
 # [U-558] three key poses per style (degrees; from the reference videos, work notes fx-spec.md M2): K0 gather, K1 release, K2 hold.
@@ -315,85 +170,6 @@ def key_at(keys, t, recover):
     if t < 2 / 3:
         return _mix(k1, k2, sm(3 * t - 1))
     return _mix(k2, _scale(k2, 1 - recover), sm(min(1.0, 3 * t - 2)))
-
-
-def style_pose(v, w, j, height, anim, t, style):
-    """[U-558] how the body moves while bending, by style (from the martial arts of the shows and the reference videos):
-    water flows (crossed arms low, then one arm pushes, the other opens), earth is rooted (knee up, stomp, two fists, held),
-    fire is quick (chamber, a punch with a lunge, a little recoil), air goes round (arm overhead, a turning sweep, both palms push),
-    lightning circles the arms (crane stance), then points; without bending: a weapon strike from overhead.
-    Every style = three key poses (gather, release, hold), so even three frames read."""
-    if anim == "cast":
-        keys = STYLE_KEYS.get(style, STYLE_KEYS["None"])
-    elif style in ATTACK_KEYS:
-        keys = ATTACK_KEYS[style]
-    elif style in ("Water", "Earth", "Air"):
-        keys = [_scale(k, 0.6) for k in STYLE_KEYS[style]]
-    else:
-        return None
-    armR, armL, legR, legL, bend, waist, turn, dz = key_at(keys, t, 0.0 if style == "Earth" else 0.3)
-    r = math.radians
-    z0 = v[:, 2].copy()
-    for side, ax in (("legR", r(legR)), ("legL", r(legL))):
-        v = rotate(v, w[side], j[side], ax=ax)
-        if ax < 0:  # a leg lifted forward bends at the knee: the shin hangs down (a straight leg would be a kick, out of the frame)
-            knee = rotate(np.array([[j[side][0], 0.0, 0.27 * height]]), np.ones(1), j[side], ax=ax)[0]
-            v = rotate(v, w[side] * (1 - smooth(0.22 * height, 0.32 * height, z0)), knee, ax=-0.9 * ax)
-    # the arms are set against the torso, then carried by its bend and twist (the bend is added back first, so the table's arm
-    # angles stay angles in the world); the arm parts follow the torso as a whole from the shoulder
-    for side, sg, (ax, out) in (("armR", 1, armR), ("armL", -1, armL)):
-        a = r(ax + bend)
-        # "out": a hanging arm swings out to the side (about the forward axis), a raised one opens sideways (about the up axis)
-        v = rotate(v, w[side], j[side], ax=a, ay=sg * r(out) * math.cos(a))
-        v = twist(v, w[side], j[side], -sg * r(out) * math.sin(a))
-    torso = np.maximum(w["spine"], np.maximum(w["armR"], w["armL"]))
-    v = rotate(v, torso, j["spine"], ax=-r(bend))  # (a positive x rotation tips what is above the joint forward)
-    v = twist(v, torso, j["spine"], r(waist))
-    v = spin(v, r(turn))
-    # down into the stance (or up), but the lowest foot stays on the ground: a lunge lowers the hips, nothing sinks into the floor
-    v[:, 2] += max(dz * height, -float(v[:, 2].min()))
-    return v
-
-
-def pose(v0, w, j, height, anim, t, style=""):
-    """a pose; forward = −Y, so a negative x rotation lifts a hanging limb forward"""
-    v = v0.copy()
-    if style and anim in ("cast", "attack"):
-        styled = style_pose(v, w, j, height, anim, t, style)
-        if styled is not None:
-            return styled
-    s = math.sin(2 * math.pi * t)
-    r = math.radians
-    if anim == "idle":
-        v = rotate(v, w["spine"], j["spine"], ax=r(1.5) * s)
-        v = rotate(v, w["armR"], j["armR"], ax=r(3) * s)
-        v = rotate(v, w["armL"], j["armL"], ax=-r(3) * s)
-        v[:, 2] += 0.006 * height * s
-    elif anim == "walk":
-        v = rotate(v, w["legR"], j["legR"], ax=r(26) * s)
-        v = rotate(v, w["legL"], j["legL"], ax=-r(26) * s)
-        v = rotate(v, w["armR"], j["armR"], ax=-r(24) * s)
-        v = rotate(v, w["armL"], j["armL"], ax=r(24) * s)
-        v = rotate(v, w["spine"], j["spine"], ax=-r(4))
-        v[:, 2] += 0.012 * height * abs(math.cos(2 * math.pi * t))
-    elif anim == "attack":
-        q = math.sin(math.pi * min(1.0, t * 1.2))
-        v = rotate(v, w["armR"], j["armR"], ax=-r(115) * q + r(60) * q * t)
-        v = rotate(v, w["armL"], j["armL"], ax=r(20) * q)
-        v = rotate(v, w["spine"], j["spine"], ax=-r(16) * q)
-    elif anim == "cast":
-        q = math.sin(math.pi * min(1.0, t * 1.1))
-        v = rotate(v, w["armR"], j["armR"], ax=-r(95) * q, ay=r(10) * q)
-        v = rotate(v, w["armL"], j["armL"], ax=-r(95) * q, ay=-r(10) * q)
-        v = rotate(v, w["head"], j["head"], ax=r(8) * q)
-    elif anim == "death":  # falls on its back; the last frame = the body lying
-        q = min(1.0, t * 1.15)
-        q = q * q * (3 - 2 * q)
-        v = rotate(v, w["armR"], j["armR"], ay=-r(35) * q)
-        v = rotate(v, w["armL"], j["armL"], ay=r(35) * q)
-        v = rotate(v, np.ones(len(v)), (0, 0, 0), ax=-r(86) * q)
-        v[:, 2] = np.maximum(v[:, 2], 0.0) + 0.03 * height * q
-    return v
 
 
 # [U-667] THE REAL 3D BODY (.glb) — more than the front picture inflated: its depth row by row from a SIDE picture of the same figure,
@@ -1037,7 +813,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     import glb_export
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
-    render_views.gpu(sc)
+    glb_export.gpu(sc)  # [U-667]
     H = job["height"]
     me = bpy.data.meshes.new("body")
     me.from_pydata(v.tolist(), [], faces)
@@ -1301,95 +1077,8 @@ def quad_pose(anim, t):
     return P
 
 
-def body(job):
-    """the body object from the picture (not linked yet) + what the poses need: rest corners, soft weights, joints, the height.
-    The back is the picture a little darker (a second material)"""
-    img, v0, uv, faces, face_back, scale, mask, info, _ = build(job)
-    px_full = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
-    img.pixels.foreach_get(px_full)
-    px_full = px_full.reshape(img.size[1], img.size[0], 4)[::-1]
-    hair_u, hair_v = hair_uv(px_full, mask, info)
-    bleed(img, px_full, mask)
-    height = job["height"]
-    w, j = weights(v0, height, mask, info, scale)
-    me = bpy.data.meshes.new("body")
-    me.from_pydata(v0.tolist(), [], faces)
-    layer = me.uv_layers.new()
-    # the back of the head must not show the face: back faces there read the hair row instead
-    top, bottom, _cx = info
-    gh = mask.shape[0]
-    loop_uv = []
-    head_v = 1.0 - (top + 0.15 * (bottom - top)) / gh
-    for poly, back in zip(me.polygons, face_back):
-        for vi in poly.vertices:
-            u, vv = uv[vi]
-            if back and vv > head_v:  # (one hair texel, with a little variation down the head)
-                u, vv = hair_u, hair_v
-            loop_uv += [u, vv]
-    layer.data.foreach_set("uv", np.array(loop_uv, dtype=np.float32))
-    for p in me.polygons:
-        p.use_smooth = True
-    # front = the picture; back = the picture a little darker
-    for name, dark in (("front", 1.0), ("back", 0.72)):
-        mat = bpy.data.materials.new(name)
-        mat.use_nodes = True
-        nt = mat.node_tree
-        bsdf = nt.nodes["Principled BSDF"]
-        bsdf.inputs["Roughness"].default_value = 0.65
-        tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = img
-        tex.interpolation = "Cubic"
-        if dark < 1:
-            mul = nt.nodes.new("ShaderNodeHueSaturation")
-            mul.inputs["Value"].default_value = dark
-            nt.links.new(tex.outputs["Color"], mul.inputs["Color"])
-            nt.links.new(mul.outputs["Color"], bsdf.inputs["Base Color"])
-        else:
-            nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-        me.materials.append(mat)
-    me.polygons.foreach_set("material_index", face_back.astype(np.int32))
-    return bpy.data.objects.new("body", me), v0, w, j, height
-
-
 def main():
-    job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
-    if job.get("glb"):  # [U-667]
-        glb_main(job)
-        return
-    sc = render_views.scene(samples=job.get("samples", 24))  # [U-663] the one scene and camera of every sheet
-    render_views.camera(sc, job["ortho"], job["px"], job["anchor"])
-    cam = sc.camera.data
-    ob, v0, w, j, height = body(job)
-    me = ob.data
-    root = bpy.data.objects.new("root", None)
-    sc.collection.objects.link(root)
-    ob.parent = root
-    sc.collection.objects.link(ob)
-    out = job["out"]
-    os.makedirs(out, exist_ok=True)
-    def posed(anim, f, n):
-        t = f / max(1, n - 1) if anim == "death" else f / n
-        return pose(v0, w, j, height, anim, t, job.get("style", ""))
-
-    def set_pose(anim, f, n):
-        me.vertices.foreach_set("co", posed(anim, f, n).astype(np.float32).reshape(-1))
-        me.update()
-
-    def turn(d):  # the picture has no real side view: "sideways" is drawn as a 3/4 view (the front stays visible)
-        ang = (render_views.turn(d, dirs) + 180) % 360 - 180
-        turned = {0: 0, 45: 30, 90: 60, 135: 125, 180: 180}[abs(round(ang))]
-        return turned if ang >= 0 else -turned
-
-    # [U-663] the views the job asks for ([U-647] dirs 1 = only the front, the game's direction 2 of 8: the champion select's big view)
-    dirs, pitches = job.get("dirs", 8), job.get("pitches", [render_views.CLASSIC])
-    if job.get("fit"):  # [U-630] a frame big enough for every pose (the death fall was cut at the frame's sides)
-        ext = frame_fit.Extent()
-        for anim, n in job["frames"].items():
-            for f in range(n):
-                ext.add(posed(anim, f, n), [turn(d) for d in range(dirs)], pitches)
-        frame_fit.apply(job, ext, cam, sc)
-    render_views.render(sc, root, out, job["frames"], set_pose, dirs, pitches, turn)
-    open(os.path.join(out, "done"), "w").write("ok")
+    glb_main(json.load(open(sys.argv[sys.argv.index("--") + 1])))  # [U-667]
 
 
 main()

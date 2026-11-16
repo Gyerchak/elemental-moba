@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""[U-520] Monsters and minions get what champions have: full-body art (local ComfyUI) → an art model (Blender) in models_hd/<id>.
+"""[U-520] Monsters and minions get what champions have: full-body art (local ComfyUI) in art/raw/mob_front/<id>.png; [U-667] their 3D
+models (.glb) are made from it by tools/art/art_models.py, like the champions'.
 
-    python3 tools/art/mob_art.py art        (ComfyUI must run: ~/ComfyUI/start-comfyui.sh; existing pictures are kept)
-    EM_GPU=1 python3 tools/art/mob_art.py models [id,id]
+    python3 tools/art/mob_art.py            (ComfyUI must run: ~/ComfyUI/start-comfyui.sh; existing pictures are kept)
 
 Everything stays on this computer. Structures keep their own models.
 """
 import json
 import os
 import shutil
-import subprocess
-import sys
 import time
 import urllib.request
 import uuid
@@ -79,39 +77,5 @@ def art():
             raise SystemExit(f"no picture for {mid}")
 
 
-def models(only):
-    os.environ["EM_HD"] = "1"
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    saved = sys.argv
-    sys.argv = saved[:1]
-    import make_models as mm
-    sys.argv = saved
-    for pic in sorted(RAW.glob("*.png")):
-        mid = pic.stem
-        if only and mid not in only:
-            continue
-        work = mm.WORK / ("mob_" + mid)
-        work.mkdir(parents=True, exist_ok=True)
-        (work / "done").unlink(missing_ok=True)
-        frames = {k: mm.FRAMES[k] for k in mm.MOB}
-        job = {"picture": str(pic), "out": str(work), "ortho": 2.6, "px": 192, "anchor": 0.85, "height": 1.9, "samples": 12, "frames": frames, "fit": True}
-        (work / "job.json").write_text(json.dumps(job))
-        subprocess.run(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")],
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        old = mm.WORK
-        mm.WORK = work.parent
-        link = work.parent / mid
-        if link.exists() or link.is_symlink():
-            link.unlink()
-        link.symlink_to(work.name)
-        mm.pack({"id": mid, "kind": "humanoid", "px": 192, "ortho": 2.6, "anchor": 0.85, "anims": mm.MOB})
-        mm.WORK = old
-        print("model", mid, flush=True)
-
-
 if __name__ == "__main__":
-    what = sys.argv[1] if len(sys.argv) > 1 else "art"
-    if what == "art":
-        art()
-    else:
-        models(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
+    art()
