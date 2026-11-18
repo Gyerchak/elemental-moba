@@ -637,7 +637,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const float tall = md ? (md->hi.y - md->lo.y) * k_m : height;
     r3d::Vec3 foot{du.x, r3d_->terrain().height(du.x, du.y) + lift + bob * tall, du.y};
     if (k.name.ends_with("swim")) foot.y -= tall * 0.45f;
-    if (building && fall > 0) foot.y -= tall * 0.78f * fall * fall * (3 - 2 * fall);  // a destroyed building sinks (no death frames)
+    if (building && fall > 0) foot.y -= tall * 1.05f * fall * fall * (3 - 2 * fall);  // a destroyed building sinks out of sight ([U-310] its rubble stays, below)
     // ---- small on the screen: its far model (the same skeleton, the clips by name); the pose sampled now
     if (md && md->skinned()) {
         r3d::AnimState st = s.st;
@@ -672,6 +672,18 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
     if (md && md->skinned()) r3d_->draw_skinned(model, in, rows3d_);
     else r3d_->draw(model, in);
+    // [U-310] a destroyed structure leaves its rubble (<kind>_rubble_<nation>, else structure_rubble): it rises out of the ground as the
+    // building sinks and stays
+    if (building && fall > 0.55f) {
+        int rm = nation3d(id + "_rubble", u.team);
+        if (rm < 0) rm = model3d("structure_rubble");
+        if (const r3d::ModelData* rd = r3d_->model(rm)) {
+            const float e = std::clamp((fall - 0.55f) / 0.45f, 0.f, 1.f);
+            r3d::Instance ri = in;
+            ri.world = r3d::trs({du.x, r3d_->terrain().height(du.x, du.y) - rd->hi.y * k_m * (1 - e * e * (3 - 2 * e)), du.y}, r3d::axis_angle({0, 1, 0}, s.yaw), {k_m, k_m, k_m});
+            r3d_->draw(rm, ri);
+        }
+    }
     // ---- [U-632] its hand (where its attacks and skills leave: the 3D effects take the real fist of a moving model), and its box on the
     // screen: from the feet to the top of the head
     if (u.alive && kind == UnitKind::Champion) {  // (a model without its fist: in front of the chest)
