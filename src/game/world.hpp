@@ -951,7 +951,9 @@ public:
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
-    void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);
+    // ([fin-bending] [U-242] stack / reapply: a skill's own rule, SkillDef fx_stack / fx_reapply; 0 = per source, up to max_stacks, refreshed)
+    void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source,
+                        std::uint8_t stack = 0, std::uint8_t reapply = 0);
     void step_timed_stats(Unit& u);
     [[nodiscard]] bool zone_protects(const Unit* src, const Unit& dst) const;  // [U-614] Field zones (SkillDef zone)
     void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units

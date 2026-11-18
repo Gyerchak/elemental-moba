@@ -5785,3 +5785,22 @@ Bend strength (100 = weight 1.00)=Siła zginania (100 = ciężar 1,00)
 The heaviest wall it can push: 100 = a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 = 100=Najcięższa ściana, którą może pchnąć: 100 = zwykła ściana (3 części grubości 66); × twoja siła żywiołu dla ziemi (lodu u magów wody); 0 = 100
 Bends snow=Zgina śnieg
 Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')=Powietrze: bierze śnieg obok ciebie (chmurę śniegu, lodowiec, lód) i zostawia chmurę śniegu tam, gdzie spada (zasięg w 'needs range')
+# [fin-bending] [U-242] reguły kumulowania efektów
+Stacking: {}; {}{}=Kumulowanie: {}; {}{}
+ (one source = the skill)= (jedno źródło = umiejętność)
+the effect's usual rule=zwykła reguła efektu
+values add up=wartości się sumują
+values multiply=wartości się mnożą
+(1 + a %) × (1 + b %) − 1=(1 + a %) × (1 + b %) − 1
+each covers part of what is left=każde pokrywa część tego, co zostało
+only the strongest counts=liczy się tylko najsilniejsze
+one value only: the first stays=tylko jedna wartość: zostaje pierwsza
+keeps the longer time=zostaje dłuższy czas
+the time starts again=czas liczy się od nowa
+a new one is ignored while one is on=nowe jest pomijane, dopóki trwa poprzednie
+the newest replaces the older=najnowsze zastępuje starsze
+every source its own, the same source refreshes=każde źródło osobno, to samo źródło odświeża
+every application stacks=każde nałożenie się kumuluje
+Its effects again: values=Jej efekty ponownie: wartości
+Its effects again: time / sources=Jej efekty ponownie: czas / źródła
+One source is=Jedno źródło to

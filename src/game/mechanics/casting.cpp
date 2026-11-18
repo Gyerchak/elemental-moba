@@ -359,7 +359,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
     if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
     if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
-        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
+        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub, status_rule(d, d.self_cc));  // ([U-242])
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
         if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
     // [U-602] the cast-time condition rows: another skill instead, another kind this time, a dash to the thing that passes

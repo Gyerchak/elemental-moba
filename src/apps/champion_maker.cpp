@@ -546,6 +546,12 @@ const std::vector<Page>& skill_pages() {
             SI("bend_strength", "Bend strength (100 = weight 1.00)", bend_strength, 0, 2000, 10,
                "The heaviest wall it can push: 100 = a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 = 100"),
             SB("snow_bend", "Bends snow", snow_bend, "Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')"),
+            Field{"fx_stack", "Its effects again: values", FT::Enum, 0, 0, 0, "Its non-CC status (shield, haste, burn, bleeding …) and stat changes meeting the same effect: how the values combine",
+                  [](const SkillDef& s) { return int(s.fx_stack); }, {std::begin(kStackRuleNames), std::end(kStackRuleNames)}, {}, false},
+            Field{"fx_reapply", "Its effects again: time / sources", FT::Enum, 0, 0, 0, "Refresh the time, keep the first, the newest replaces, every source its own, every application a stack",
+                  [](const SkillDef& s) { return int(s.fx_reapply); }, {std::begin(kReapplyNames), std::end(kReapplyNames)}, {}, false},
+            Field{"fx_source", "One source is", FT::Enum, 0, 0, 0, "For 'per source': the unit that put it, or the skill (the same skill of anyone = one source)",
+                  [](const SkillDef& s) { return int(s.fx_source); }, {std::begin(kFxSourceNames), std::end(kFxSourceNames)}, {}, false},
         }},
     };
     return pages;

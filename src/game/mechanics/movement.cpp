@@ -721,9 +721,36 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
 
 // [U-614] a stat change for a time. The same source, stat and sign again: one more stack (up to max_stacks) and the time
 // starts again. Champions: recompute_stats takes them in the stat order; other units get the amount added now.
-void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source) {
+void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source,
+                           std::uint8_t stack, std::uint8_t reapply) {
     if (key == StatKey::Count || value == 0 || ms <= 0 || !u.alive || u.is_structure()) return;
-    auto it = std::ranges::find_if(u.tstats, [&](const Unit::TimedStat& t) { return t.source == source && t.key == key && t.pct == pct && (t.value < 0) == (value < 0); });
+    // [fin-bending] [U-242] a skill's own rule meets the same stat change of ANY source: the first stays (2), the newest replaces (3),
+    // the strongest (5) / one value only (6), values multiply / diminish (2 … 4: one change of the combined value), every
+    // application stacks whatever its source (reapply 5)
+    const auto same = [&](const Unit::TimedStat& t) { return t.key == key && t.pct == pct && (t.value < 0) == (value < 0); };
+    const auto drop = [&](auto at) {
+        if (u.kind != UnitKind::Champion) add_stat(u.stats, at->key, -at->applied);
+        return u.tstats.erase(at);
+    };
+    if (stack || reapply)
+        if (auto any = std::ranges::find_if(u.tstats, same); any != u.tstats.end()) {
+            if (reapply == 2) return;
+            const bool stronger = std::abs(value) > std::abs(any->value);
+            if (reapply == 3 || (stack == 5 && stronger)) {
+                drop(any);
+            } else if (stack == 5 || stack == 6) {
+                any->until = now_ms + ms;
+                return;
+            } else if (stack >= 2 && stack <= 4) {
+                const std::int64_t one = pct ? 10'000 : 100;
+                const auto combined = std::int32_t(combine_values(stack, std::int64_t(any->value) * any->stacks, value, one));
+                drop(any);
+                max_stacks = 1, value = combined;
+            } else if (reapply == 5) {
+                source = any->source;  // every application stacks onto the one change, whoever put it
+            }
+        }
+    auto it = std::ranges::find_if(u.tstats, [&](const Unit::TimedStat& t) { return t.source == source && same(t); });
     const bool more = it == u.tstats.end() || it->stacks < std::max<std::uint8_t>(1, max_stacks);
     if (it == u.tstats.end()) it = u.tstats.insert(u.tstats.end(), {key, value, pct, 0, 0, source, 0});
     it->until = now_ms + ms;

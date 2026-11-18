@@ -1633,6 +1633,9 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             else if (f == "drop_heal_pct") ok = num(sk.drop_heal_pct, 0, 100);
             else if (f == "bend_strength") ok = num(sk.bend_strength, 0, 2'000);  // [fin-bending] [U-314]
             else if (f == "snow_bend") ok = num(sk.snow_bend, 0, 1);            // [fin-bending] [U-247]
+            else if (f == "fx_stack") ok = num(sk.fx_stack, 0, 6);              // [fin-bending] [U-242]
+            else if (f == "fx_reapply") ok = num(sk.fx_reapply, 0, 5);
+            else if (f == "fx_source") ok = num(sk.fx_source, 0, 1);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);

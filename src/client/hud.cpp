@@ -285,6 +285,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         else if (d->cc == StatusKind::FreezingDamage) L.push_back(trf("Frostbite {} s: {} cold damage a second", sec1(cc_ms), cc_val / 100));
         else if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
         if (knock) L.push_back(trf("Knock back {}", knock));
+        if (d->fx_stack || d->fx_reapply)  // [fin-bending] [U-242] its own stacking rule
+            L.push_back(trf("Stacking: {}; {}{}", tr(kStackRuleText[std::min<int>(d->fx_stack, 6)]), tr(kReapplyText[std::min<int>(d->fx_reapply, 5)]),
+                            d->fx_source == 1 ? tr(" (one source = the skill)") : ""));
         // [U-638] where its element comes from on the map: rain for water, mud for mud, lava for lava
         if (base_element(d->sub) == Element::Water && !cur_map().storms.empty() && cur_rules().rain_water)
             L.push_back(trf("Rain: a water source in the stormy places ({}% of one)", elements::kRainWaterPct));

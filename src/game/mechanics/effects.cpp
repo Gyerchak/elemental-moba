@@ -33,7 +33,7 @@ void World::pick_up(Effect& e, Unit& by) {
     if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again (empowered autoattacks)
     lol_picked(e, by);              // [U-614] League: healing, a picked-up skill
     if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
-        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub);
+        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub, status_rule(*e.def, e.def->drop_buff));  // ([U-242])
     if (e.def->empower_hits > 0) empower_autos(by, *e.def);
 }
 
@@ -349,8 +349,10 @@ void World::effect_hits(Effect& e) {
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
                 if (c.key != StatKey::Count && c.how != 1 && !(o.team != e.team && o.st.immune_to(kCcDebuff) && c.value < 0)) {
-                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
-                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
+                    // ([fin-bending] [U-242] the skill's own stacking rule; one source = the unit, or the skill)
+                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.def->fx_source == 1 ? 0x8000'0000u | skill_tag(*e.def) : e.owner,
+                                   e.def->fx_stack, e.def->fx_reapply);
+                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id, e.def->fx_stack, e.def->fx_reapply);
                 }
         if (owner && e.def && o.team != e.team && !e.auto_shot) dota_skill_hit(*owner, o, *e.def);  // [U-614] skill stealing, mana burn (dota.cpp)
         if (!o.alive) continue;
@@ -377,7 +379,7 @@ void World::effect_hits(Effect& e) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
-            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? e.def->cc_rule : 0);
+            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? status_rule(*e.def, cc) : 0);  // ([fin-bending] [U-242] non-CC: its own rule)
         }
         unavoid_cc_ = false;
         // [U-241] water soaks, fire dries

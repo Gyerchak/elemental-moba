@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "core/stat_rules.hpp"
 #include "core/stats.hpp"
 
 namespace em {
@@ -136,7 +137,13 @@ struct Status {
     std::int64_t until_ms = 0;
     std::int32_t value = 0;
     std::uint32_t source = 0;  // unit id
+    std::uint16_t tag = 0;     // [fin-bending] [U-242] the skill that put it (skill_tag), for "one source = one skill"
 };
+// [fin-bending] [U-242] a NON-crowd-control effect's own rule (SkillDef fx_*), packed into StatusSet::apply's `rule`
+inline constexpr int kFxRule = 1 << 30;
+[[nodiscard]] constexpr int pack_fx_rule(int stack, int reapply, bool per_skill, std::uint16_t tag) {
+    return kFxRule | (stack & 15) | (reapply & 15) << 4 | (per_skill ? 256 : 0) | int(tag) << 12;
+}
 
 class StatusSet {
 public:
@@ -149,6 +156,7 @@ public:
     constexpr void apply(StatusKind k, std::int64_t now_ms, std::int64_t base_ms, std::int32_t value,
                          std::uint32_t source, const Stats& attacker, const Stats& target, int rule = 0) {
         const std::int64_t ms = is_cc(k) ? cc_duration_ms(base_ms, attacker, target, ignores_tenacity(k)) : base_ms;
+        if (rule & kFxRule) return apply_rule(k, now_ms + ms, value, source, rule);  // [fin-bending] [U-242]
         if (rule != 0)
             for (int i = 0; i < n_; ++i)
                 if (s_[i].kind == k) {
@@ -190,6 +198,30 @@ public:
                 if (s_[i].until_ms < s_[first].until_ms) first = i;
             s_[first] = {k, until_ms, value, source};
         }
+    }
+    // [fin-bending] [U-242] an effect with its own rule (pack_fx_rule): `stack` how the values meet (1 + StackRule, 0 = the bigger;
+    // shields add up), `reapply` what the time and the sources do (1 + ReapplyRule, 0 = keeps the longer time); one source = the
+    // unit, or (per_skill) the skill that put it
+    constexpr void apply_rule(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source, int rule) {
+        const int stack = rule & 15, re = rule >> 4 & 15;
+        const bool per_skill = (rule & 256) != 0;
+        const auto tag = std::uint16_t(rule >> 12);
+        int at = -1;
+        for (int i = 0; i < n_ && at < 0; ++i)
+            if (s_[i].kind == k && (re != 4 || (per_skill ? s_[i].tag == tag : s_[i].source == source))) at = i;
+        if (at < 0 || re == 5) {  // the first one, or every application its own stack
+            if (n_ < kMax) s_[n_++] = {k, until_ms, value, source, tag};
+            return;
+        }
+        Status& s = s_[at];
+        if (re == 2) return;  // the first stays
+        if (re == 3) {        // the newest replaces it
+            s = {k, until_ms, value, source, tag};
+            return;
+        }
+        s.until_ms = re == 0 ? std::max(s.until_ms, until_ms) : until_ms;
+        s.value = std::int32_t(stack == 0 && k == StatusKind::Shield ? std::int64_t(s.value) + value : combine_values(stack, s.value, value, 100));
+        s.source = source, s.tag = tag;
     }
     constexpr void expire(std::int64_t now_ms) {
         int w = 0;
@@ -370,6 +402,24 @@ static_assert([] {  // [fin-bending] [U-59] every root holds the feet; [U-614] a
     s.add(StatusKind::Bleed, 2'000, 100, 2);
     s.add(StatusKind::Cooling, 2'000, 30, 3);
     return s.value(StatusKind::Bleed) == 500 && s.size() == 4 && s.move_speed_pct() == 70;
+}());
+static_assert([] {  // [fin-bending] [U-242] own rules: values add up + refresh; the first stays; per source; diminishing
+    StatusSet s;
+    Stats a;
+    const int add = pack_fx_rule(1, 1, false, 7), first = pack_fx_rule(0, 2, false, 7), per = pack_fx_rule(1, 4, false, 7), dim = pack_fx_rule(4, 1, false, 7);
+    s.apply(StatusKind::Haste, 0, 1'000, 20, 1, a, a, add);
+    s.apply(StatusKind::Haste, 500, 1'000, 20, 2, a, a, add);
+    if (s.value(StatusKind::Haste) != 40 || s.size() != 1 || s[0].until_ms != 1'500) return false;
+    s.apply(StatusKind::Grievous, 0, 1'000, 30, 1, a, a, first);
+    s.apply(StatusKind::Grievous, 0, 3'000, 60, 2, a, a, first);
+    if (s.value(StatusKind::Grievous) != 30) return false;
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, per);
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 2, a, a, per);
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, per);
+    if (s.size() != 4 || s.value(StatusKind::Burn) != 200) return false;
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 1, a, a, dim);
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 2, a, a, dim);
+    return s.value(StatusKind::DamageReduction) == 75;
 }());
 static_assert([] {
     StatusSet s;
