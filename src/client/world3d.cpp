@@ -733,6 +733,11 @@ SDL_FRect GameView::stand3d(int model, Ph ph, r3d::Vec3 ph_m, float x, float y, 
     r3d::Instance in;
     in.world = md ? r3d::place(foot, r3d::yaw_to(fx, fy), km) : r3d::trs(foot, r3d::axis_angle({0, 1, 0}, r3d::yaw_to(fx, fy)), ph_m * km);
     in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
+    if (md && !cam3_.ortho && cam3_.eye.y < foot.y + (md->hi.y - md->lo.y) * km) {  // [U-663][U-667] the eye inside a still model (first person in a shop): it fades away
+        const float reach = std::max(md->hi.x - md->lo.x, md->hi.z - md->lo.z) * 0.5f * km, d = std::hypot(x - cam3_.eye.x, y - cam3_.eye.z);
+        in.tint.w *= std::clamp((d - reach * 0.8f) / (reach * 0.4f), 0.f, 1.f);
+        if (in.tint.w <= 0) return {};
+    }
     if (md && md->skinned()) {  // a moving model: its animation looping on the clock (no state: idle / walk switch at once); small: its far model
         const r3d::ModelData* dm = md;
         int dmodel = model;

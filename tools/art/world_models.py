@@ -1,81 +1,51 @@
 #!/usr/bin/env python3
-"""[U-661][U-663] The still things of the map as real Blender models (tools/art/world_kit.py) → their sprite sheets, the same way as
-every other model (tools/art/render_views.py: many sides, three camera heights; make_models.pack). Out: resourcepacks/default/models_hd/<id>.
+"""[U-661][U-663][U-667] The still things of the map as real Blender models (tools/art/world_kit.py) → real 3D models for the game:
+resourcepacks/default/models3d/<id>.glb (tools/art/glb_export.py, docs/RENDER3D.md "Asset format").
 
-    EM_GPU=1 python3 tools/art/world_models.py [id,id]      (all when none given; one Blender run per model)
-    EM_LOW=1 …   the low-detail fallbacks in models/: a nation's building from its fire look as models/<kind>, a neutral one as itself
-    EM_GLB=1 …   [U-667] only the real 3D asset resourcepacks/default/models3d/<id>.glb, no sprite sheet (a normal run makes both)
+    EM_GPU=1 python3 tools/art/world_models.py [id,id]      (all when none given; one Blender run per model; EM_LOCK=<file>: each
+                                                             run waits for the shared test lock)
 
 Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion — stone base, posts, walls, counter with goods, a
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
 rock arch, violet lanterns), turret_* / inhibitor_* / nexus_* of each nation, air_temple, tree, rock_0 … rock_3 (rock_3 has moss),
-iceberg_0 … iceberg_2; [U-667] only as .glb: tree_1 (slender), tree_2 (pine), tree_burned, bush (the long grass of one bush cell),
-shrub_0 … shrub_2 (tree / bush / shrubs: foliage.py, leaf cards cut out by their alpha), wall_stone / wall_ice / wall_metal (one cell of a
-wall a skill raises: CELL_M wide and deep, 1.5 / 1.3 / 1.8 m high, side by side along the wall). Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png (tools/art/hq_art.py structures, temple).
+iceberg_0 … iceberg_2, volcano, swamp_tree_0 … 2, portal, rune_0 … 9, item_pouch, item_chest, courier, ward, sentry_ward, falcon;
+[U-667] tree_1 (slender), tree_2 (pine), tree_burned, bush (the long grass of one bush cell), shrub_0 … shrub_2 (tree / bush / shrubs:
+foliage.py, leaf cards cut out by their alpha), wall_stone / wall_ice / wall_metal (one cell of a wall a skill raises: CELL_M wide and
+deep, 1.5 / 1.3 / 1.8 m high, side by side along the wall). Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png
+(tools/art/hq_art.py structures, temple).
 
-[U-667] The real 3D asset (tools/art/glb_export.py, docs/RENDER3D.md): the parts' painted materials baked into one texture atlas, the
-accent / banner / cloth parts marked to take the team colour, glowing parts marked to glow; the moving parts (the empties the pose
-function turns) on an armature with one action per animation.
+The parts' painted materials are baked into one texture atlas, the accent / banner / cloth parts marked to take the team colour,
+glowing parts marked to glow; the moving parts (the empties the pose function turns) on an armature with one action per animation.
 """
 import json
 import math
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-# id: (frame width in metres, feet line, frame px, directions, camera heights) — the frame grows by itself when the model needs it
-from render_views import STILL_DIRS, STILL_PITCHES  # noqa: E402
-
-NATURE_VIEWS = STILL_PITCHES
-BUILDING_VIEWS = (STILL_DIRS, STILL_PITCHES)
-MODELS = {
-    "shop_fire": (7.5, 0.8, 448, *BUILDING_VIEWS),
-    "shop_earth": (7.5, 0.8, 448, *BUILDING_VIEWS),
-    "secret_shop": (7.0, 0.75, 448, *BUILDING_VIEWS),
-    "turret_fire": (6.0, 0.85, 448, *BUILDING_VIEWS),
-    "turret_earth": (6.0, 0.85, 448, *BUILDING_VIEWS),
-    "inhibitor_fire": (6.0, 0.75, 384, *BUILDING_VIEWS),
-    "inhibitor_earth": (6.0, 0.75, 384, *BUILDING_VIEWS),
-    "nexus_fire": (11.0, 0.72, 448, *BUILDING_VIEWS),
-    "nexus_earth": (11.0, 0.72, 448, *BUILDING_VIEWS),
-    "air_temple": (17.0, 0.7, 448, *BUILDING_VIEWS),
-    "tree": (5.5, 0.85, 256, 8, NATURE_VIEWS),
-    **{f"rock_{i}": (1.6, 0.7, 160, 16, NATURE_VIEWS) for i in range(4)},
-    **{f"iceberg_{i}": (1.5, 0.8, 160, 16, NATURE_VIEWS) for i in range(3)},
+MODELS = [  # [U-667] one .glb each
+    "shop_fire", "shop_earth", "secret_shop", "turret_fire", "turret_earth", "inhibitor_fire", "inhibitor_earth", "nexus_fire", "nexus_earth",
+    "air_temple", "tree", *(f"rock_{i}" for i in range(4)), *(f"iceberg_{i}" for i in range(3)),
     # [U-663] the rest of what stands on the map: the volcano's mountain (the map's volcano_size 24; the game scales it by its size),
     # the swamp's gnarled trees, the spirit portal's ring of standing stones, the Dota-like runes / dropped items, the courier
-    "volcano": (18.0, 0.72, 512, 16, NATURE_VIEWS),
-    **{f"swamp_tree_{i}": (7.5, 0.85, 320, 8, NATURE_VIEWS) for i in range(3)},
-    "portal": (8.0, 0.7, 320, 8, NATURE_VIEWS),
-    **{f"rune_{i}": (1.0, 0.9, 96, 8, NATURE_VIEWS) for i in range(10)},
-    "item_pouch": (0.8, 0.8, 96, 8, NATURE_VIEWS),
-    "item_chest": (0.9, 0.8, 96, 8, NATURE_VIEWS),
-    "courier": (1.9, 0.8, 128, 8, [51.7]),
-    "ward": (1.6, 0.85, 128, 8, NATURE_VIEWS),
-    "sentry_ward": (1.6, 0.85, 128, 8, NATURE_VIEWS),
-    "falcon": (1.6, 0.8, 112, 8, [51.7]),
-    # [U-667] only as real 3D models: more trees (a slender one, a pine, a burned one), the long grass of a bush cell (`bush`), leafy
-    # shrubs (foliage.py: leaf cards cut out by their alpha), the blocks of the walls skills raise (one cell each, side by side)
-    "tree_1": (6.0, 0.85, 256, 8, NATURE_VIEWS),
-    "tree_2": (6.5, 0.85, 256, 8, NATURE_VIEWS),
-    "tree_burned": (5.5, 0.85, 256, 8, NATURE_VIEWS),
-    "bush": (1.6, 0.8, 128, 8, NATURE_VIEWS),
-    **{f"shrub_{i}": (1.8, 0.8, 128, 8, NATURE_VIEWS) for i in range(3)},
-    **{f"wall_{w}": (2.0, 0.8, 128, 8, NATURE_VIEWS) for w in ("stone", "ice", "metal")},
-}
+    "volcano", *(f"swamp_tree_{i}" for i in range(3)), "portal", *(f"rune_{i}" for i in range(10)), "item_pouch", "item_chest", "courier",
+    "ward", "sentry_ward", "falcon",
+    # [U-667] more trees (a slender one, a pine, a burned one), the long grass of a bush cell (`bush`), leafy shrubs (foliage.py: leaf
+    # cards cut out by their alpha), the blocks of the walls skills raise (one cell each, side by side)
+    "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3)), *(f"wall_{w}" for w in ("stone", "ice", "metal")),
+]
 FOLIAGE = {"tree", "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3))}  # [U-667] foliage.py
-ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the others are still: one picture per view)
-# [U-667] every model is also a real 3D asset (glb_export.py: models3d/<id>.glb): its atlas size (big models 2048, else by the sheet's
-# frame size), its actions (keys, seconds), the materials whose parts take the team colour (the _TEAM vertex attribute);
-# GLB_ONLY have no sprite sheet (the sprite renderer never drew them): only the .glb
-GLB_TEX = {mid: 2048 for mid in ("volcano", "air_temple", "shop_fire", "shop_earth", "nexus_fire", "nexus_earth")}
+ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the others are still)
+# [U-667] the texture atlas (px) when not 1024 (foliage.py makes its own), the actions (keys, seconds), the materials whose parts take
+# the team colour (the _TEAM vertex attribute)
+TEX = {**{mid: 2048 for mid in ("volcano", "air_temple", "shop_fire", "shop_earth", "nexus_fire", "nexus_earth")},
+       **{mid: 512 for mid in (*(f"rune_{i}" for i in range(10)), "item_pouch", "item_chest", "courier", "ward", "sentry_ward", "falcon",
+                               "wall_stone", "wall_ice", "wall_metal")}}
 GLB_ACTIONS = {"idle": (8, 1.0), "walk": (12, 0.6)}
 GLB_TEAM_MATS = {"accent", "banner", "cloth"}
-GLB_ONLY = {"ward", "sentry_ward", "falcon", *(FOLIAGE - {"tree"}), "wall_stone", "wall_ice", "wall_metal"}
 CELL_M = 32 / 38.9  # [U-667] one map cell in metres (a wall block's width)
 
 
@@ -783,72 +753,32 @@ def build(mid, out=None):
 
 
 def blender_main():
-    import bpy  # noqa: F401
-    import frame_fit
-    import render_views as rv
+    import bpy
+    import glb_export
     import world_kit as k
     job = json.load(open(sys.argv[sys.argv.index("--") + 1]))
-    sc = rv.scene(samples=24, sun_soft=8.0)
-    rv.camera(sc, job["ortho"], job["px"], job["anchor"])
+    glb_export.scene(samples=24)
     root = k.root()
     posed = build(job["id"], job["out"]) or (lambda *_: None)
-    if job.get("glb"):  # [U-667] the real 3D asset instead of the sheet (its moving parts: the empties the pose function turns)
-        import bpy
-        import glb_export
-        if job["id"] in FOLIAGE:  # (already on one atlas, cut out by its alpha: kept as it is)
-            glb_export.export(job["glb"], glb_export.joined(root))
-            return
-        joints = {o.name: o for o in bpy.context.scene.objects if o.type == "EMPTY" and o != root}
-        body = glb_export.bake_atlas(root, job["tex"], os.path.join(job["out"], "atlas.png"), GLB_TEAM_MATS, joints)
-        glb_export.export(job["glb"], body, glb_export.rig(body, joints, {a: (*GLB_ACTIONS[a], posed) for a in job["frames"]}) if joints else None)
+    if job["id"] in FOLIAGE:  # [U-667] (already on one atlas, cut out by its alpha: kept as it is)
+        glb_export.export(job["glb"], glb_export.joined(root))
         return
-    frames = job.get("frames", {"idle": 1})
-    ext = frame_fit.Extent()
-    turns = [rv.turn(d, job["dirs"]) for d in range(job["dirs"])]
-    for anim, n in frames.items():  # [U-630] every pose must fit (the wings of an animated one)
-        for f in range(n):
-            posed(anim, f, n)
-            ext.add(k.points(), turns, job["pitches"])
-    frame_fit.apply(job, ext, sc.camera.data, sc)
-    print("TRIANGLES", job["id"], k.triangles(), flush=True)
-    rv.render(sc, root, job["out"], frames, posed, job["dirs"], job["pitches"])
+    joints = {o.name: o for o in bpy.context.scene.objects if o.type == "EMPTY" and o != root}  # (the moving parts: the empties the pose function turns)
+    body = glb_export.bake_atlas(root, job["tex"], os.path.join(job["out"], "atlas.png"), GLB_TEAM_MATS, joints)
+    glb_export.export(job["glb"], body, glb_export.rig(body, joints, {a: (*GLB_ACTIONS[a], posed) for a in job["anims"]}) if joints else None)
 
 
 def main():
-    os.environ["EM_HD"] = "1"
-    saved, sys.argv = sys.argv, sys.argv[:1]
     import make_models as mm
-    sys.argv = saved
     only = set(filter(None, (sys.argv[1] if len(sys.argv) > 1 else "").split(",")))
-    low = bool(os.environ.get("EM_LOW"))
-    base = mm.WORK / ("world_low" if low else "world")
-    for mid, (ortho, anchor, px, dirs, pitches) in MODELS.items():
-        out = mid
-        if low:  # the low-detail fallbacks: buildings only (a nation's from its fire look: models/<kind>), 2/3 of the pixels
-            if mid.endswith("_earth") or (dirs, pitches) != BUILDING_VIEWS:
-                continue
-            out, px = mid.removesuffix("_fire"), px * 2 // 3 // 4 * 4
-            mm.PACK = mm.ROOT / "resourcepacks" / "default" / "models"
-        if only and mid not in only and out not in only:
+    for mid in MODELS:  # [U-667] each built again from scratch in its own Blender
+        if only and mid not in only:
             continue
-        work = base / out
+        work = mm.WORK / "world" / mid
         work.mkdir(parents=True, exist_ok=True)
-        anims = ANIMATED.get(mid, ["idle"])
-        job = {"id": mid, "out": str(work), "ortho": ortho, "anchor": anchor, "px": px, "dirs": dirs, "pitches": pitches,
-               "frames": {a: mm.FRAMES[a] if mid in ANIMATED else 1 for a in anims}}
-        blender = ["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")]
-        if not os.environ.get("EM_GLB") and mid not in GLB_ONLY:  # the sprite sheet (the old renderer's fallback)
-            (work / "job.json").write_text(json.dumps(job))
-            run = subprocess.run(blender, check=True, capture_output=True, text=True)
-            tris = next((ln.split()[-1] for ln in run.stdout.splitlines() if ln.startswith("TRIANGLES")), "?")
-            mm.WORK = base
-            mm.pack({"id": out, "kind": "unit" if mid in ANIMATED else "still", "px": px, "ortho": ortho, "anchor": anchor, "dirs": dirs,
-                     "pitches": pitches, "anims": anims})
-            print("model", mid, "triangles", tris, flush=True)
-        if not low:  # [U-667] the real 3D asset, built again from scratch in its own Blender
-            job |= {"glb": str(mm.MODELS3D / f"{mid}.glb"), "tex": GLB_TEX.get(mid, 512 if px <= 128 else 1024)}
-            (work / "job.json").write_text(json.dumps(job))
-            mm.blender_glb(blender, mid)
+        job = {"id": mid, "out": str(work), "glb": str(mm.MODELS3D / f"{mid}.glb"), "tex": TEX.get(mid, 1024), "anims": ANIMATED.get(mid, ["idle"])}
+        (work / "job.json").write_text(json.dumps(job))
+        mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(HERE / "world_models.py"), "--", str(work / "job.json")], mid)
 
 
 if __name__ == "__main__":
