@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <unordered_map>
 
 namespace em::loc {
@@ -66,6 +67,52 @@ std::string tr_numbers(std::string_view english) {
     return out;
 }
 
+namespace {
+// [U-508] a line built from one of these English patterns, translated: every {} = what stands between the fixed words (each
+// piece translated on its own: names stay, map / mode names change). false = no pattern fits
+bool by_pattern(std::string_view line, std::span<const std::string_view> patterns, std::string& out) {
+    for (std::string_view pat : patterns) {
+        const auto key = g_table.find(std::string(pat));
+        if (key == g_table.end()) continue;
+        std::vector<std::string> args;
+        std::size_t at = 0, from = 0;
+        bool ok = true;
+        for (std::size_t brace = pat.find("{}"); ok && brace != std::string_view::npos; brace = pat.find("{}", from)) {
+            const std::string_view before = pat.substr(from, brace - from);
+            if (!args.empty() || !before.empty()) {
+                const std::size_t hit = line.find(before, at);
+                if (hit == std::string_view::npos || (args.empty() && hit != 0)) { ok = false; break; }
+                if (!args.empty()) args.back() = std::string(line.substr(at, hit - at));
+                at = hit + before.size();
+            }
+            args.emplace_back();
+            from = brace + 2;
+        }
+        if (!ok || args.empty()) continue;
+        const std::string_view tail = pat.substr(from);
+        if (line.size() < at + tail.size() || line.substr(line.size() - tail.size()) != tail) continue;
+        args.back() = std::string(line.substr(at, line.size() - tail.size() - at));
+        std::string built;
+        std::size_t n = 0;
+        const std::string& t = key->second;
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            if (t[i] == '{' && i + 1 < t.size() && t[i + 1] == '}' && n < args.size()) built += tr(args[n++]), ++i;
+            else built += t[i];
+        }
+        out = std::move(built);
+        return true;
+    }
+    return false;
+}
+// the translated lines met so far (per language): a line is matched once, then read from here every frame
+std::unordered_map<std::string, std::string>& cache_of(int which) {
+    static std::unordered_map<std::string, std::string> caches[2];
+    static std::string cached_for;
+    if (cached_for != g_code) caches[0].clear(), caches[1].clear(), cached_for = g_code;
+    return caches[which];
+}
+}  // namespace
+
 // [U-508] the server sends match events as finished English text with names inside. The longest patterns come first.
 const std::string& tr_feed(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
@@ -79,47 +126,30 @@ const std::string& tr_feed(std::string_view line) {
         "{} steals {} from {}", "{} takes the {}'s extra life", "{} uses the extra life", "{}: multicast x{}",  // [U-614] dota
         "{} takes the {} rune", "{} bottles the {} rune", "{} uses up the {}", "{} drops the {}", "A tier {} neutral item drops for {}",  // [U-657]
     };
-    static std::unordered_map<std::string, std::string> cache;
-    static std::string cached_for;
-    if (cached_for != g_code) cache.clear(), cached_for = g_code;
+    auto& cache = cache_of(0);
     const std::string whole(line);
     if (auto it = cache.find(whole); it != cache.end()) return it->second;
     std::string out = whole;
-    if (auto it = g_table.find(whole); it != g_table.end()) {
-        out = it->second;
-    } else if (!g_table.empty()) {
-        for (std::string_view pat : kPatterns) {
-            const auto key = g_table.find(std::string(pat));
-            if (key == g_table.end()) continue;
-            std::vector<std::string> args;  // every {} = what stands between the fixed words
-            std::size_t at = 0, from = 0;
-            bool ok = true;
-            for (std::size_t brace = pat.find("{}"); ok && brace != std::string_view::npos; brace = pat.find("{}", from)) {
-                const std::string_view before = pat.substr(from, brace - from);
-                if (!args.empty() || !before.empty()) {
-                    const std::size_t hit = line.find(before, at);
-                    if (hit == std::string_view::npos || (args.empty() && hit != 0)) { ok = false; break; }
-                    if (!args.empty()) args.back() = std::string(line.substr(at, hit - at));
-                    at = hit + before.size();
-                }
-                args.emplace_back();
-                from = brace + 2;
-            }
-            if (!ok || args.empty()) continue;
-            const std::string_view tail = pat.substr(from);
-            if (line.size() < at + tail.size() || line.substr(line.size() - tail.size()) != tail) continue;
-            args.back() = std::string(line.substr(at, line.size() - tail.size() - at));
-            std::string built;
-            std::size_t n = 0;
-            const std::string& t = key->second;
-            for (std::size_t i = 0; i < t.size(); ++i) {
-                if (t[i] == '{' && i + 1 < t.size() && t[i + 1] == '}' && n < args.size()) built += tr(args[n++]), ++i;
-                else built += t[i];
-            }
-            out = std::move(built);
-            break;
-        }
-    }
+    if (auto it = g_table.find(whole); it != g_table.end()) out = it->second;
+    else if (!g_table.empty()) by_pattern(line, kPatterns, out);
+    return cache.try_emplace(whole, std::move(out)).first->second;
+}
+
+// [fin-net][U-103][U-182] the server's own chat lines and refusals (English with names / numbers inside); else as tr_numbers
+const std::string& tr_server(std::string_view line) {
+    static constexpr std::string_view kPatterns[] = {
+        "Map: {} — mode: {} — systems: {} — features: {}", "Match found: {} — {} ({} players). Pick your champions!",
+        "Match found: {} — {}. Accept it within {} s!", "this server does not allow {} players", "server runs version {}",
+        "too many logins from your address — try again in {} min", "{} sent you a friend request", "{} is already your friend",
+        "{} is not online here", "{} owns the lobby now", "friend request sent to {}", "Pick your champion: {} s", "{} registered",
+        "{} joined", "to {}",
+    };
+    auto& cache = cache_of(1);
+    const std::string whole(line);
+    if (auto it = cache.find(whole); it != cache.end()) return it->second;
+    std::string out;
+    if (auto it = g_table.find(whole); it != g_table.end()) out = it->second;
+    else if (g_table.empty() || !by_pattern(line, kPatterns, out)) out = tr_numbers(line);
     return cache.try_emplace(whole, std::move(out)).first->second;
 }
 

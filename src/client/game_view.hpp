@@ -37,6 +37,11 @@ public:
     ~GameView();
     void reset();
     void handle_event(const SDL_Event& e, NetClient& net);
+    // [U-333] a key went down / up (every screen: a key let go in a menu never stays held); UNKNOWN = all let go (focus lost)
+    void note_key(SDL_Scancode k, bool down) {
+        if (k == SDL_SCANCODE_UNKNOWN) keys_down_.fill(false);
+        else if (k > SDL_SCANCODE_UNKNOWN && k < SDL_SCANCODE_COUNT) keys_down_[std::size_t(k)] = down;
+    }
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
     void record_frame(double now_s);      // [U-549]
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
@@ -93,6 +98,7 @@ private:
     double plan_t_ = -10;
     void draw_minion_targets();                // [U-232] the developer view: a line from each minion to what it attacks
     [[nodiscard]] bool key_held(Action a) const;   // [U-333] the key of that action is held now (a modifier: either side)
+    std::array<bool, SDL_SCANCODE_COUNT> keys_down_{};  // [U-333] keys down as their events said (App::run: every key event)
     void draw_pings(NetClient& net);
     void draw_waves(NetClient& net, double now_s);
     void draw_hits(NetClient& net, double now_s);

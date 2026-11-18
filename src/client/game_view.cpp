@@ -735,14 +735,14 @@ void GameView::self_cast(NetClient& net, int slot) {
     net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(slot), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
 }
 
-// [U-333] the key of an action held now; a modifier key counts on either side (Left or Right Shift / Ctrl / Alt)
+// [U-333] the key of an action held now (the keyboard's state or the key events seen); a modifier counts on either side
 bool GameView::key_held(Action a) const {
+    const bool* ks = SDL_GetKeyboardState(nullptr);
+    const auto down = [&](SDL_Scancode s) { return s > SDL_SCANCODE_UNKNOWN && s < SDL_SCANCODE_COUNT && (keys_down_[std::size_t(s)] || ks[s]); };
     const SDL_Scancode k = set_.keys[std::size_t(a)];
-    const SDL_Keymod m = SDL_GetModState();
-    if (k == SDL_SCANCODE_LSHIFT || k == SDL_SCANCODE_RSHIFT) return (m & SDL_KMOD_SHIFT) != 0;
-    if (k == SDL_SCANCODE_LCTRL || k == SDL_SCANCODE_RCTRL) return (m & SDL_KMOD_CTRL) != 0;
-    if (k == SDL_SCANCODE_LALT || k == SDL_SCANCODE_RALT) return (m & SDL_KMOD_ALT) != 0;
-    return k > SDL_SCANCODE_UNKNOWN && k < SDL_SCANCODE_COUNT && SDL_GetKeyboardState(nullptr)[k];
+    for (const auto& [l, r] : {std::pair{SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}, {SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL}, {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}})
+        if (k == l || k == r) return down(l) || down(r);
+    return down(k);
 }
 
 // [U-333] a move order from a right click: plain = a new way (the plan is gone), append = one more point at the end of the planned
@@ -1634,7 +1634,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             const Rgba col = c.channel == net::Chat::Team ? Rgba{140, 200, 255} : c.channel == net::Chat::All ? Rgba{255, 255, 255}
                            : c.channel == net::Chat::Whisper ? Rgba{230, 140, 255} : c.channel == net::Chat::System ? Rgba{255, 220, 120}
                                                                                                                   : Rgba{200, 255, 200};
-            text(r_, 10, cy, fit_text(std::format("[{}] {}: {}", net::chat_name(c.channel), c.from, c.text), W - 250), col);  // [U-389]
+            const bool sys = c.channel == net::Chat::System, echo = c.channel == net::Chat::Whisper && c.from.starts_with("to ");  // [U-182] (see champ_select)
+            text(r_, 10, cy, fit_text(std::format("[{}] {}: {}", tr(net::chat_name(c.channel)), sys || echo ? tr_server(c.from) : c.from, sys ? tr_server(c.text) : c.text), W - 250), col);  // [U-389]
             cy += 12;
         }
     if (chat_open_) {
