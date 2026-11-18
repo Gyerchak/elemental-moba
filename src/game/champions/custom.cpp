@@ -877,7 +877,7 @@ const std::vector<SkillDef>& skill_templates() {
         });
         add("@sweeping_rush", "A dash through enemies: the ones on its way are knocked up and pulled along to its end", [](SkillDef& s) {  // (Yone R-like)
             s.kind = SkillKind::Dash, s.range = 1'000, s.width = 225, s.speed = 2'000, s.cast_ms = 750, s.dmg = 200, s.dmg_rank = 200, s.ad = 80, s.cd_ms = 120'000,
-            s.ultimate = true, s.pass_units = true, s.cc = StatusKind::Airborne, s.cc_ms = 750, s.pull_to = 1, s.pull = 250, s.grapple_speed = 2'000;
+            s.ultimate = true, s.pass_units = true, s.cc = StatusKind::Airborne, s.cc_ms = 750, s.knock = 350;  // (the push goes the dash's way: to its end)
         });
         add("@bouncing_bomb", "A bomb at a point that bounces on twice along the way, each bounce half as far", [](SkillDef& s) {  // (Ziggs Q-like)
             s.kind = SkillKind::Burst, s.range = 850, s.radius = 180, s.delay_ms = 500, s.bounce = 2, s.dmg = 85, s.dmg_rank = 45, s.ad = 0, s.ap = 65, s.cd_ms = 5'000;
