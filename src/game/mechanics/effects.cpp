@@ -345,6 +345,13 @@ void World::effect_hits(Effect& e) {
             if (o.alive && o.pulled) wall_stop(o, e, false);
         }
         lol_skill_hit(e, owner, o, sweet, hp_before);  // [U-594][U-614] League: drain, execution, brittle (lol.cpp)
+        // [fin-bending] [U-312] a hit that killed it: a single-target bolt ends there unless pass_on_kill lets it fly on. (Before, the
+        // killed unit was skipped here before stops_at, so every bolt flew on after a kill and pass_on_kill was never asked.)
+        const auto killed = [&] {
+            if (stops_at(e, o)) e.dead = true;
+            return e.dead;
+        };
+        if (!o.alive && killed()) return;
         if (!o.alive) continue;
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
@@ -355,6 +362,7 @@ void World::effect_hits(Effect& e) {
                     if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id, e.def->fx_stack, e.def->fx_reapply);
                 }
         if (owner && e.def && o.team != e.team && !e.auto_shot) dota_skill_hit(*owner, o, *e.def);  // [U-614] skill stealing, mana burn (dota.cpp)
+        if (!o.alive && killed()) return;  // ([fin-bending] [U-312])
         if (!o.alive) continue;
         if (owner && e.def && o.kind == UnitKind::Champion && &o != owner) {  // [U-614] gold and XP as skill effects
             if (e.def->gold_give) give_gold(*owner, o, *e.def);
