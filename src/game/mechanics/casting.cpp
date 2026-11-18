@@ -299,6 +299,7 @@ void World::finish_cast(Unit& u) {
 
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
     const SkillDef& d = *u.skill[std::size_t(slot)];
+    if (d.summoner && cast_summoner(u, d, slot, tx, ty, target)) return;  // [fin-sections] [U-575] League-like summoner spells (world.cpp)
     ResolvedAbility r = resolved(u, slot);
     // [U-456] a multicast whose casts differ: this cast's own shape / size / damage
     SkillKind kind = d.kind;

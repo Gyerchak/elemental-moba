@@ -1454,6 +1454,11 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    // ---- [fin-sections] sections worker: summoner spells (world.cpp), scepter skills, couriers and shrines (dota.cpp), Smite deployables
+    // and objective buffs (smite.cpp)
+    bool cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);  // [U-575] false: the usual cast goes on
+    bool bot_summoners(Unit& u);                                           // [U-575] a bot's summoner spells (true: it used one)
+    [[nodiscard]] std::pair<int, int> bot_summoner_picks(const ChampionDef& c) const;  // [U-575] Flash-like + one that fits the role
 };
 
 // Small shared helpers for effects.

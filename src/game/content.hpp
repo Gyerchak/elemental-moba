@@ -600,6 +600,12 @@ struct SkillDef {
     // [U-639] skill look: the own picture (vis.sheet, same frames / fps / mode) of each cast stage of a multicast (stageN.sheet); the
     // client tells the stages apart by their shape (geo, then size). Empty: vis.sheet
     std::array<std::string_view, 3> stage_sheet{};
+    // ---- [fin-sections] sections worker
+    std::uint8_t summoner = 0;         // [U-575] a League-like summoner spell (Summoner, game/skills/summoners.hpp): World::cast_summoner acts
+    // [U-657] Dota-like scepter (Mech::Scepter): the skill (by name, any champion's, Q option or special) this ultimate becomes while its
+    // champion carries a scepter (scepter_add 0), or that is added on a free key (Y, else T; scepter_add 1) — on top of the stat upgrade
+    std::string_view scepter_skill{};
+    std::uint8_t scepter_add = 0;
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -929,6 +935,9 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot);
 [[nodiscard]] bool special_allowed(int special, Element e);
 [[nodiscard]] bool special_allowed(int special, const ChampionDef& c);  // [U-279] the Avatar may take any bender special
+// [fin-sections] [U-575] the summoner spells sit in specials() right after the elemental specials (allowed where Mech::SummonerSpells is)
+[[nodiscard]] bool is_summoner_special(int special);
+[[nodiscard]] int summoner_special(std::uint8_t summoner);  // its index in specials() (−1: none)
 
 // sub-element names as players read them (index = SubElement)
 inline constexpr std::string_view kSubElementNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",
