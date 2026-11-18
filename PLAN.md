@@ -341,6 +341,17 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
   - [ ] More than 8 directions for sprites (needs engine changes); the full-quality Aatrox re-render with fitted frames (local only)
 
 
-## M34 — After the 3D move (2026-11-18)
-- [~] Combustion can backfire [U-672]: a cast of a combustion skill broken by a stun-like hold (stun, fear, hex, polymorph, sleep, charm, taunt, terrify), knock-up, silence or any displacement (knock, pull, throw, carry) blows up on the caster and the allies the blast touches instead of just stopping (next tick, the skill's own size, picture and damage × the rule `combustion_backfire_pct`, 100 % by default, 0 = it only breaks; nobody's kill); slow, root, blind, freeze, mute / subdue and bloodbending only break it. Written, **not built or played yet**: build (`cmake --build build`), then in a match cast Ember Monk's R and stun / knock it up / silence it during the 0.35 s cast
+## M34 — Real 3D, the last wave (2026-11-12 … 18)
+- [x] Champion select fixed and bigger, animated 3D champions [U-636][U-647]; no shaking loadout panel [U-668]
+- [x] Map: swamps and volcanoes [U-638]; bushes higher and wider, units in them 75 % visible [U-643][U-644]; heights of trees, rocks, icebergs [U-649]
+- [x] Element interactions as one formula, combined abilities in the champion maker [U-640][U-641]
+- [x] Simulation hunt: no autoattacks from deep water, minions keep out of water and no longer stick at buildings [U-650 … U-653]; out of range per ability [U-654]; death recap with damage dealt [U-655]
+- [x] Own versions of every League, Dota 2 and Smite item; Dota section (secret shop, courier, drops, deny, runes, neutral items) [U-656][U-657]
+- [x] Lava hurts its caster and allies too [U-658]
+- [x] Every object on the map is a model of one system, shops and secret shop included [U-659 … U-663]
+- [x] REAL 3D [U-667]: one renderer for units, buildings, objects, effects, the sky and the ground (Vulkan via SDL_gpu, skeletal animation on the GPU, 338 .glb models, 3D skins); the 2D world removed; smooth animation at any frame rate [U-665]; nothing shakes with the camera or zoom [U-666]; the same graphics in every camera mode, with a sky [U-637][U-645]
+- [x] Frame time 2–3 ms [U-664]; loading 8 s → 1.8 s and in the background [U-669]; no crash when the GPU is out of memory [U-670]
+- [x] Combustion can backfire [U-672]: a cast of a combustion skill broken by a stun-like hold (stun, fear, hex, polymorph, sleep, charm, taunt, terrify), knock-up, silence or any displacement (knock, pull, throw, carry) blows up on the caster and the allies the blast touches instead of just stopping (next tick, the skill's own size, picture and damage × the rule `combustion_backfire_pct`, 100 % by default, 0 = it only breaks; nobody's kill); slow, root, blind, freeze, mute / subdue and bloodbending only break it. Built; to play: cast Ember Monk's R and stun / knock it up / silence it during the 0.35 s cast
+- [~] The full audit of every request [U-648] and the last bug hunt [U-642][U-646]: the open items of the audit (`work/20261109-2130-worktrees/audit-*.md` in the box) are being built in six branches (wt-fin-*)
+- [ ] Dead files moved out to the box's `work/elemental-moba/xDeadFiles/` [U-671] — last, after the merges
   - [ ] Later, if it plays well: other "wrong-way" interactions of the elements the same way (see `docs/INTERACTIONS.md`), a per-skill switch, the backfire hitting enemies standing in the blast too
