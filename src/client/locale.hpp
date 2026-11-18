@@ -16,6 +16,8 @@ void load(const std::string& code);                    // "en", "pl", …
 [[nodiscard]] std::string tr_numbers(std::string_view english);
 // [U-508] a match event from the server with names in it ("Aang slew Zuko") → the translated sentence (cached)
 [[nodiscard]] const std::string& tr_feed(std::string_view line);
+// [U-103][U-182] the server's chat lines and refusals ("Ann joined", "wrong account password", "server runs version x") → translated
+[[nodiscard]] const std::string& tr_server(std::string_view line);
 // [U-508] a translated format string: the key keeps its {} ; a translation that does not fit falls back to English
 template <class... A>
 [[nodiscard]] std::string trf(std::string_view fmt, const A&... a) {
@@ -34,5 +36,6 @@ namespace em {
 using loc::tr;
 using loc::tr_numbers;
 using loc::tr_feed;
+using loc::tr_server;
 using loc::trf;
 }
