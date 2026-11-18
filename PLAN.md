@@ -340,3 +340,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
   - [ ] League list leftovers (throw after a hook, Azir / Illaoi / Maokai more than summons, old Corki package, Bard chimes); Dota shrines, scepter upgrades that swap a skill
   - [ ] More than 8 directions for sprites (needs engine changes); the full-quality Aatrox re-render with fitted frames (local only)
 
+
+## M34 — After the 3D move (2026-11-18)
+- [~] Combustion can backfire [U-672]: a cast of a combustion skill broken by a stun-like hold (stun, fear, hex, polymorph, sleep, charm, taunt, terrify), knock-up, silence or any displacement (knock, pull, throw, carry) blows up on the caster and the allies the blast touches instead of just stopping (next tick, the skill's own size, picture and damage × the rule `combustion_backfire_pct`, 100 % by default, 0 = it only breaks; nobody's kill); slow, root, blind, freeze, mute / subdue and bloodbending only break it. Written, **not built or played yet**: build (`cmake --build build`), then in a match cast Ember Monk's R and stun / knock it up / silence it during the 0.35 s cast
+  - [ ] Later, if it plays well: other "wrong-way" interactions of the elements the same way (see `docs/INTERACTIONS.md`), a per-skill switch, the backfire hitting enemies standing in the blast too

@@ -21,6 +21,10 @@ enum InterruptBit : std::uint32_t {
 inline constexpr std::uint32_t kIntHardCC = kIntStun | kIntAirborne | kIntFrozen | kIntBloodbound | kIntSilence | kIntMute |
                                             kIntKnock | kIntLiftedEnemy;
 inline constexpr std::uint32_t kIntDefaultCast = kIntHardCC;                                                    // skills
+// [U-672] the crowd control that makes a cast of COMBUSTION backfire (it blows up on the caster and allies near them instead of just
+// breaking): a stun-like hold (stun, fear, hex, sleep, charm, taunt …), knock-up, silence, and any displacement. Not slows, roots,
+// blinds, freezing (the cold quenches it), mute / subdue (the bending is blocked, so nothing builds up) or bloodbending.
+inline constexpr std::uint32_t kIntBackfire = kIntStun | kIntAirborne | kIntSilence | kIntKnock;
 inline constexpr std::uint32_t kIntRecall = kIntHardCC | kIntRoot | kIntDamageHp | kIntMove | kIntLiftedAlly;  // recall
 inline constexpr std::uint32_t kIntPortal = kIntRecall;                                                         // spirit portal
 inline constexpr std::int64_t kClassicRecallMs = 8'000;  // [U-574] the classic recall channel (a map setting)

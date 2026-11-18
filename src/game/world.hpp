@@ -996,6 +996,7 @@ public:
     std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage
     DmgTag dmg_tag_{};                     // [U-254] source of the next hit (set around deal_damage; Other = guess)
     bool own_lava_ = false;                // [U-658] the next hit is own / allied lava: its maker is no attacker (set around deal_damage / apply_hit)
+    bool backfire_ = false;                // [U-672] the own_lava_ hit is a combustion backfire (the kill feed says so; set around deal_damage)
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
     std::vector<DeathRecap> recaps;        // [U-262] (the server sends and clears them)
     bool first_blood = false;
@@ -1059,6 +1060,11 @@ public:
     std::vector<ElevLayer> elev_layers_;     // [U-440]
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
+    // [U-672] a combustion cast broken by a stun / knock-up / silence / displacement (interrupt, combat.cpp): it blows up on the caster and
+    // the allies near them at the next tick (step_backfires), for the rule value combustion_backfire_pct of the skill's damage
+    struct Backfire { std::uint32_t unit = 0; const SkillDef* def = nullptr; std::uint8_t slot = 0; };
+    std::vector<Backfire> backfires_;
+    void step_backfires();
     // ---- [U-614] coreA: the walked path and trails (movement.cpp)
     static constexpr std::int64_t kPathStepMs = 100, kPathKeepMs = 10'000;
     void record_path(Unit& u);

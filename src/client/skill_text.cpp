@@ -9,6 +9,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/resources.hpp"
+#include "core/channel_rules.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/reference/interactions.hpp"
 
@@ -159,6 +160,16 @@ std::string lava_line(const SkillDef& s, int champ) {
     return pct <= 0 ? std::string() : pct >= 100 ? tr("Lava hurts you and your allies too") : trf("Lava hurts you and your allies too ({}% of its damage)", pct);
 }
 
+// [U-672] combustion backfires (World::step_backfires): a damaging skill of combustion, by the rule combustion_backfire_pct
+std::string backfire_line(const SkillDef& s, int champ) {
+    if (s.sub != SubElement::Combustion || s.ally || s.cast_ms <= 0 || (s.dmg <= 0 && s.dmg_rank <= 0 && s.ep <= 0 && s.ad <= 0 && s.bonus_ad <= 0)) return {};
+    if (s.interrupt && !(s.interrupt & kIntBackfire)) return {};  // (its cast is not broken by any of those)
+    const std::int32_t pct = rule_value(RuleKey::CombustionBackfire, champ) / 100;
+    return pct <= 0 ? std::string()
+           : pct >= 100 ? tr("Combustion backfires on you and your allies when a stun, knock-up, silence or displacement breaks the cast")
+                        : trf("Combustion backfires on you and your allies when a stun, knock-up, silence or displacement breaks the cast ({}% of its damage)", pct);
+}
+
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
     L.push_back(std::format("{} — {} ({}){}", s.name, tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
@@ -205,6 +216,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.ground) L.push_back(tr("ground skill: can't reach units in the air"));
     if (s.reach_height >= 0) L.push_back(std::format("{} {}", tr("reaches height"), s.reach_height));
     if (std::string ln = lava_line(s); !ln.empty()) L.push_back(ln);  // [U-658]
+    if (std::string ln = backfire_line(s); !ln.empty()) L.push_back(ln);  // [U-672]
     for (const SkillDef::Cond& c : s.conds)  // [U-602]
         if (std::string ln = c.what ? cond_line(c) : std::string(); !ln.empty()) L.push_back(ln);
     if (std::string ln = scale_line(s); !ln.empty()) L.push_back(ln);  // [U-607]

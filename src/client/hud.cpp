@@ -288,6 +288,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->sub == SubElement::Mud) L.push_back(trf("By mud (a swamp): +{}% damage", elements::kGroundSourceBonusPct));
         if (d->sub == SubElement::Lava) L.push_back(trf("By lava (a volcano): +{}% damage", elements::kGroundSourceBonusPct));
         if (std::string ln = lava_line(*d, it != net.roster.end() ? it->second.champ : -1); !ln.empty()) L.push_back(ln);  // [U-658]
+        if (std::string ln = backfire_line(*d, it != net.roster.end() ? it->second.champ : -1); !ln.empty()) L.push_back(ln);  // [U-672]
         if (d->geo != Geo::Auto) L.push_back(trf("Shape: {}{}", kGeoNames[int(d->geo)], d->inner ? trf(" (hole {})", d->inner) : ""));
         if (d->sweet_pct > 0 && !(d->casts > 1 && d->stages[0].kind != SkillKind::None))
             L.push_back(trf("Sweet spot +{}% in {}", d->sweet_pct, zone_text(d->sweet_zone, d->sweet_size, fx_of(d->kind), d->geo)));

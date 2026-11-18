@@ -62,6 +62,12 @@ void World::interrupt(Unit& u, std::uint32_t event) {
         // [U-508] chi block stops only the bending it blocks: a water block leaves a fire cast and weapon skills alone
         if (d && !chi_blocked(u, base_element(skill_sub(u, *d)))) mask &= ~std::uint32_t(kIntMute);
         if (mask & event) {
+            // [U-672] combustion backfires: a cast of it broken by a stun-like hold, knock-up, silence or displacement does not
+            // just stop, it blows up on the caster and the allies near them (step_backfires, next tick); a slow, root, blind,
+            // freeze or mute only breaks it
+            if (d && (event & kIntBackfire) && skill_sub(u, *d) == SubElement::Combustion &&
+                rule_value(RuleKey::CombustionBackfire, u.kind == UnitKind::Champion ? u.champ : -1) > 0)
+                backfires_.push_back({u.id, d, u.cast.slot});
             u.casting = false;
             u.windup_end_ms = 0;
         }
@@ -71,6 +77,55 @@ void World::interrupt(Unit& u, std::uint32_t event) {
         u.st.remove(StatusKind::Channel);
         u.order = {};
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Arrival && c.owner == u.id; });  // nobody comes
+    }
+}
+
+// [U-672] combustion backfires: the cast that was broken blows up on the caster, with the skill's own size and damage (by the rule
+// value combustion_backfire_pct), and hurts every ally of theirs the blast touches. Never enemies, buildings, walls or the ground's
+// elements; nobody's kill (like own lava: no kill, assist, gold or statistics), but the feed says what happened. The blast is a
+// picture only (an effect that already went off); the damage is dealt here.
+void World::step_backfires() {
+    if (backfires_.empty()) return;
+    const std::vector<Backfire> list = std::move(backfires_);
+    backfires_.clear();
+    for (const Backfire& b : list) {
+        Unit* c = find(b.unit);
+        if (!c || !c->alive || !b.def || b.slot >= c->skill.size()) continue;
+        const SkillDef& d = *b.def;
+        const std::int64_t pct = rule_value(RuleKey::CombustionBackfire, c->kind == UnitKind::Champion ? c->champ : -1);
+        const ResolvedAbility r = resolved(*c, Slot(b.slot));
+        const std::int64_t dmg = r.damage * pct / 10'000;
+        if (dmg <= 0) continue;
+        Effect e;
+        e.kind = FxKind::Burst;
+        e.team = c->team;
+        e.owner = c->id;
+        e.def = &d;
+        e.sub = skill_sub(*c, d);
+        e.flow = flow_of(e.sub);
+        e.x = c->x;
+        e.y = c->y;
+        e.radius = std::int32_t(std::max<std::int64_t>(80, r.radius > 0 ? r.radius : r.width > 0 ? r.width / 2 : 150));
+        e.arm_ms = now_ms;
+        e.end_ms = now_ms + 300;
+        e.next_tick_ms = now_ms;  // it has "gone off" already: step_effects does not hit with it
+        fx.reserve(fx.size() + 64);  // (scorch() may add effects while it holds this one)
+        Effect& f = spawn_fx(e);
+        const Shape sh = shape_of(f);
+        scorch(f);
+        add_feed(std::format("{}'s combustion backfired!", c->name));
+        for (std::size_t i = 0; i < units.size(); ++i) {  // (by index: a death may add units)
+            c = find(b.unit);                              // (the caster stays the source even if their own blast killed them)
+            Unit& o = units[i];
+            if (!c || !o.alive || o.team != c->team || o.is_structure() || o.kind == UnitKind::Inhibitor) continue;
+            if (o.id != c->id && !touches(sh, hitbox(o))) continue;
+            dmg_tag_ = {DmgFrom::Skill};
+            dmg_tag_.slot = b.slot;
+            own_lava_ = backfire_ = true;  // (own_lava_ is the "nobody's kill" switch; backfire_ words the kill feed)
+            deal_damage(c, o, std::int32_t(dmg), e.sub, false, false, &c->stats);
+            own_lava_ = backfire_ = false;
+            dmg_tag_ = {};
+        }
     }
 }
 
@@ -776,7 +831,9 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 if (k->multi >= 2) announce(AnnounceKind(int(AnnounceKind::DoubleKill) + std::min(k->multi, 5) - 2), k->id, dead.id, k->team);
                 else if (k->spree >= 3) announce(AnnounceKind(int(AnnounceKind::KillingSpree) + std::min(k->spree, 8) - 3), k->id, dead.id, k->team);
             } else {
-                if (lava_by && lava_by != &dead) add_feed(std::format("{} burned in the lava of an ally ({})", dead.name, lava_by->name));  // [U-658]
+                if (backfire_ && lava_by && lava_by != &dead) add_feed(std::format("{} was blown up by the combustion of an ally ({})", dead.name, lava_by->name));  // [U-672]
+                else if (backfire_) add_feed(std::format("{} was blown up by their own combustion", dead.name));
+                else if (lava_by && lava_by != &dead) add_feed(std::format("{} burned in the lava of an ally ({})", dead.name, lava_by->name));  // [U-658]
                 else if (own_lava) add_feed(std::format("{} burned in their own lava", dead.name));
                 else add_feed(std::format("{} died", dead.name));
                 announce(AnnounceKind::Executed, killer ? killer->id : 0, dead.id, kt);

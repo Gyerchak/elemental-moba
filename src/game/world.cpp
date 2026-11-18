@@ -1142,6 +1142,7 @@ void World::step() {
     step_units();
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
+    step_backfires();   // [U-672]
     step_kit();         // [U-614]
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
     step_couriers();    // [U-657]
