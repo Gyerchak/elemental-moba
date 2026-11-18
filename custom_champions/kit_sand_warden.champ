@@ -1,0 +1,11 @@
+# [fin-kits] [U-614] Example champion: summons that guard their spot, march to a point, a dash to them, striking tentacles, hidden saplings.
+base = Ember Monk
+name = Sand Warden
+mage = 0
+p = @storm_stacks           # attack speed stacks on every autoattack hit
+q = @turret_summon          # a turret that shoots (3 charges)
+w = @sand_soldier           # a soldier that holds its spot (summon_ai 1)
+e = @soldier_march          # the standing soldiers fly to the point (summon_move)
+r = @soldier_dash           # a dash to my summon nearest the point (my_summon : dash_to)
+t = @tentacles              # a striker (summon_ai 3)
+y = @saplings               # a hidden trap (summon_ai 2)
