@@ -598,30 +598,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (u.alive) pic_box_[u.id] = drawn;
             }
             if (u.alive) {  // [U-396] status animations (every status that changes the body gets a visible cue)
-                const float sx0 = view_.sx(du.x), gy0 = view_.sy(du.y);
+                const float sx0 = view_.sx(du.x);
                 const float rb = float(body_reach(body_by_index(u.body), u.size_pct));
                 const float ph = float(std::fmod(now_s, 1.0));
-                if (has_status(u, StatusKind::WaterRide)) {  // a column of water carries the rider: rising rings + spray
-                    const float top = view_.sy_h(du.y, lift);
-                    fill_rect(r_, sx0 - 16 * z, top, 32 * z, gy0 - top, {70, 150, 240, 150});
-                    for (int k = 0; k < 4; ++k) {
-                        const float f = float(std::fmod(now_s * 1.5 + k * 0.25, 1.0));
-                        fill_ellipse(r_, sx0, gy0 - (gy0 - top) * f, 18 * z * (1.2f - f * 0.4f), 5 * z, {190, 230, 255, std::uint8_t(200 * (1 - f))}, 14);
-                    }
-                    ground_ring(r_, view_, du.x, du.y, rb + 18 + 10 * ph, {150, 210, 255, std::uint8_t(200 * (1 - ph))}, 24);
-                }
                 // ([U-667] a shield: effects3d's dome)
-                if (has_status(u, StatusKind::Haste))  // wind streaks behind the body
-                    for (int k = 0; k < 3; ++k) {
-                        const float bx = sx0 - float(u.fx) / kOne * (20 + 12 * float(k)) * z, by = view_.sy_h(du.y - float(u.fy) / kOne * (20 + 12 * float(k)), lift + 10 + 12 * float(k));
-                        line(r_, bx, by, bx - float(u.fx) / kOne * 22 * z, by - float(u.fy) / kOne * 6 * z, {230, 240, 255, std::uint8_t(180 - 50 * k)});
-                    }
-                if (has_status(u, StatusKind::Root))  // stone / vines grip the feet
-                    for (int k = 0; k < 6; ++k) {
-                        const float a = float(k) * 1.047f;
-                        const float px = du.x + std::cos(a) * rb, py = du.y + std::sin(a) * rb;
-                        line(r_, view_.sx(px), view_.sy(py), view_.sx(px), view_.sy_h(py, 18), {110, 140, 70, 230});
-                    }
+                // ([U-396] water column, haste, root: skill_cues3d)
                 if (has_status(u, StatusKind::Redirect))  // crackling sparks around the hands
                     for (int k = 0; k < 4; ++k) {
                         const float a = float(now_s * 9) + float(k) * 1.57f;

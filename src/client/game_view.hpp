@@ -375,6 +375,8 @@ private:
         float radius = 0;
         std::uint64_t drawn = 0;        // the frame it was drawn in
         bool far = false;               // drawn by its far model (lod3d) last frame
+        float last_x = 0, last_z = 0;   // [U-396] where it was the frame before (a jump = a blink)
+        std::uint64_t last_seen = 0;
     };
     std::uint64_t frame3d_ = 0;
     // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:
@@ -396,6 +398,7 @@ private:
     // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking), skin (skin3d). Returns its box on the screen.
     SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
                      float fall, const std::string& skin, double now_s);
+    void skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s);  // [U-396] the 3D looks of skills that only change the body
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
     // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
     void effects3d(NetClient& net, double now_s);

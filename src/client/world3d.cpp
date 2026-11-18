@@ -1017,6 +1017,73 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
     return {x - wide * 0.5f * ppm, dst.y + ty, wide * ppm, fy - ty};
 }
 
+// [U-396] Skills that make no effect of their own, only change the body, get their look here (skill_audit: the kinds without an Effect):
+// WaterSpout (WaterRide: a column of water with rings and spray), Haste / Flight / AvatarState (wind streaks, whirling cloud under the
+// feet), a root (vines round the feet), Blink (a flash where it left and where it landed: a jump of the body in one frame).
+void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s) {
+    r3d::Effects& fx = r3d_->effects();
+    using r3d::FxColor, r3d::FxBlend, r3d::Vec3;
+    const auto has = [&](StatusKind k) { return (net::status_mask(u) >> int(k)) & 1; };
+    const float ground = r3d_->terrain().height(du.x, du.y), tall = std::max(1.f, b.top.y - b.foot.y + b.radius), r = std::max(b.radius, 14.f);
+    const float fxd = float(u.fx) / kOne, fyd = float(u.fy) / kOne;  // where it looks
+    // a blink: the body jumped further than any walk or dash in one frame (not a knock-up, not the frame after it came into view)
+    if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) {
+        for (const auto [x, z] : {std::pair{b.last_x, b.last_z}, std::pair{du.x, du.y}}) {
+            const Vec3 at{x, r3d_->terrain().height(x, z) + tall * 0.5f, z};
+            fx.group(at);
+            fx.sprite({.at = at, .size = tall * 0.9f, .col = {170, 215, 255, 200}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+            fx.sprite({.at = {x, at.y - tall * 0.5f + 4, z}, .size = r * 2.2f, .col = {220, 240, 255, 230}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 200, .flat = true});
+            fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
+        }
+    }
+    b.last_x = du.x, b.last_z = du.y, b.last_seen = frame3d_;
+    if (has(StatusKind::WaterRide)) {  // a column of water carries the rider: flowing streaks, rising rings, spray
+        const float top = std::max(ground + 20.f, b.foot.y - b.radius);
+        fx.group({du.x, ground, du.y});
+        const FxColor deep{50, 130, 235, 170}, pale{200, 235, 255, 200};
+        for (const float side : {-1.f, 1.f}) {
+            const Vec3 sd{side * 7.f, 0, 0};
+            const r3d::FxPoint pts[] = {{{du.x, ground, du.y}, 20.f, deep}, {Vec3{du.x, ground + (top - ground) * 0.5f, du.y} + sd * 0.6f, 15.f, pale}, {Vec3{du.x, top, du.y} + sd, 12.f, deep}};
+            fx.ribbon(pts, FxBlend::Alpha, r3d::FxPattern::Streaks, float(now_s) * (side > 0 ? 1.2f : -0.9f));
+        }
+        for (int k = 0; k < 4; ++k) {
+            const float f = float(std::fmod(now_s * 1.5 + k * 0.25, 1.0));
+            fx.sprite({.at = {du.x, ground + (top - ground) * f, du.y}, .size = (r + 8.f) * (1.2f - 0.4f * f), .col = {190, 230, 255, std::uint8_t(200 * (1 - f))}, .shape = r3d::FxShape::Ring,
+                       .blend = FxBlend::Add, .param = 150, .flat = true});
+        }
+        for (int k = 0; k < 6; ++k) {  // spray at its foot
+            const float f = float(std::fmod(now_s * 1.1 + k * 0.17, 1.0)), a = float(k) * 1.047f + float(now_s);
+            fx.sprite({.at = {du.x + std::cos(a) * (r + 14.f * f), ground + 14.f * std::sin(f * 3.14f), du.y + std::sin(a) * (r + 14.f * f)}, .size = 4.f * (1 - f) + 1.f,
+                       .col = {230, 245, 255, std::uint8_t(220 * (1 - f))}, .shape = r3d::FxShape::Disc, .blend = FxBlend::Add});
+        }
+    }
+    if (has(StatusKind::Haste) && (fxd != 0 || fyd != 0)) {  // wind streaks trailing behind the body
+        const float l = std::max(1e-3f, std::hypot(fxd, fyd)), bx = -fxd / l, bz = -fyd / l;
+        fx.group(b.foot);
+        for (int k = 0; k < 3; ++k) {
+            const float h = tall * (0.25f + 0.22f * float(k)), sw = float(k - 1) * r * 0.7f;
+            const Vec3 head = b.foot - Vec3{0, b.radius, 0} + Vec3{-bz * sw, h, bx * sw};
+            const r3d::FxPoint pts[] = {{head, 2.f, {235, 245, 255, 150}}, {head + Vec3{bx, 0, bz} * (26.f + 8.f * float(k)), 1.5f, {235, 245, 255, 60}}, {head + Vec3{bx, 0, bz} * (60.f + 12.f * float(k)), 0.5f, {235, 245, 255, 0}}};
+            fx.ribbon(pts, FxBlend::Add, r3d::FxPattern::Glow);
+        }
+    }
+    if (has(StatusKind::Flying)) {  // whirling cloud under the feet (flight, the Avatar State)
+        fx.group(b.foot);
+        for (int k = 0; k < 5; ++k) {
+            const float a = float(now_s) * 2.2f + float(k) * 1.2566f, rr = r * (0.9f + 0.25f * std::sin(a * 1.7f));
+            fx.sprite({.at = {du.x + std::cos(a) * rr, b.foot.y - b.radius + 6.f, du.y + std::sin(a) * rr}, .size = r * 0.55f, .col = {235, 242, 250, 150}, .col2 = {160, 175, 195, 120},
+                       .shape = r3d::FxShape::Puff, .param = 1});
+        }
+    }
+    if (has(StatusKind::Root)) {  // vines grip the feet: curved green spikes round the body, leaning in
+        fx.group({du.x, ground, du.y});
+        for (int k = 0; k < 6; ++k) {
+            const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
+            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 26.f + 6.f * float(k % 2), du.y + ez * (r * 0.55f)}, 5.f, {120, 170, 70, 255}, {55, 95, 35, 255}, 1.f, false);
+        }
+    }
+}
+
 // [U-667] phase C in the game: what the 2D looks drew for the skills, as 3D geometry of the renderer's effects pass (docs/RENDER3D.md
 // section 7): every effect the server sent at the size its look is drawn (U-538) with the Options' look, its own picture (U-639) and a
 // custom polygon; the swings being cast; marked ground, storms, hits on the units' bodies, tethers and grapples, shields, the comet,
@@ -1066,8 +1133,9 @@ void GameView::effects3d(NetClient& net, double now_s) {
         for (const DrawUnit& du : draw_) {
             const auto it = u3d_.find(du.u.id);
             if (!du.u.alive || it == u3d_.end() || it->second.drawn != frame3d_) continue;
-            const Unit3D& b = it->second;
+            Unit3D& b = it->second;
             const std::uint64_t st = net::status_mask(du.u);
+            skill_cues3d(b, du.u, du, now_s);
             if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
                 fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
             if ((st >> int(StatusKind::Burn)) & 1) {  // [U-260] flames on a burning unit, rising from its feet up its body
