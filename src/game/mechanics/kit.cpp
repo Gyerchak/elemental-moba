@@ -393,7 +393,7 @@ void World::effect_ended(const Effect& e) {
     if (!e.def || e.kind != FxKind::Bolt || e.dash || e.auto_shot) return;
     const SkillDef& d = *e.def;
     if (d.split && !e.piece) split_bolt(e);
-    if (d.bounce > e.jumps && e.nhit > 0) {  // the nearest other enemy (champions first)
+    if (d.bounce > e.jumps && e.nhit > 0 && e.travel_left > 0) {  // it ended on a hit (not at the end of its way): the nearest other enemy (champions first)
         const Unit* best = nullptr;
         std::int64_t bd = 0;
         const std::int64_t reach = std::max<std::int32_t>(100, d.bounce_range);

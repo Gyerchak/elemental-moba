@@ -55,7 +55,7 @@ const GroundMark* World::my_ground(const Unit& me, int id, std::int32_t x, std::
     const GroundMark* best = nullptr;
     std::int64_t bd = 0;
     for (const GroundMark& g : ground_marks) {
-        if (g.owner != me.id || (id && g.id != id)) continue;
+        if (g.owner != me.id || (id && g.id != id) || g.on) continue;  // ([fin-kits] side marks on units are not marked ground)
         const std::int64_t d2 = dist2(g.x, g.y, x, y), r = reach < 0 ? g.radius : std::int64_t(reach);
         if (d2 <= r * r && (!best || d2 < bd)) best = &g, bd = d2;
     }
@@ -160,7 +160,7 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
         const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, u.ux(), u.uy())));
         const std::int64_t ex = u.ux() + (tx - u.ux()) * range / len, ey = u.uy() + (ty - u.uy()) * range / len;  // the aimed line, range long
         for (const GroundMark& g : ground_marks) {
-            if (g.owner != u.id || (c.value && g.id != c.value)) continue;
+            if (g.owner != u.id || (c.value && g.id != c.value) || g.on) continue;  // ([fin-kits] not the side marks on units)
             const std::int64_t r2 = std::int64_t(g.radius) * g.radius;
             const bool on = what == CondIf::MeOnGround ? dist2(g.x, g.y, u.ux(), u.uy()) <= r2
                           : what == CondIf::OnGround  ? dist2(g.x, g.y, tx, ty) <= r2
