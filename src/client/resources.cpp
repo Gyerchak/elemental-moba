@@ -196,9 +196,28 @@ std::vector<std::uint8_t> Resources::skin_upload(int champ, const std::string& s
     if (skin.empty()) return {};
     const std::string f = find_image("champions/" + champion_id(champ) + "/skins/" + skin + "/splash.bmp");
     if (f.empty()) return {};
-    std::ifstream in(f, std::ios::binary);
-    std::vector<std::uint8_t> b((std::istreambuf_iterator<char>(in)), {});
-    return b.size() <= 512 * 1024 ? b : std::vector<std::uint8_t>{};
+    // [fin-ui][U-98] the server takes a small BMP only, but packs keep their skin pictures as PNG (the default pack has no splash.bmp):
+    // read the picture, shrink it to 256 px wide at most and save it as a BMP in memory. The same call on both sides gives the same bytes
+    // (GameView::skin3d finds which of my skins a received picture is by comparing them).
+    SDL_Surface* s = f.ends_with(".png") ? SDL_LoadPNG(f.c_str()) : SDL_LoadBMP(f.c_str());
+    if (!s) return {};
+    if (s->w > 256) {
+        if (SDL_Surface* h = SDL_ScaleSurface(s, 256, std::max(1, s->h * 256 / s->w), SDL_SCALEMODE_LINEAR)) SDL_DestroySurface(s), s = h;
+    }
+    std::vector<std::uint8_t> b;
+    if (SDL_IOStream* io = SDL_IOFromDynamicMem()) {
+        if (SDL_SaveBMP_IO(s, io, false)) {
+            const Sint64 n = SDL_GetIOSize(io);
+            if (n > 0 && n <= 512 * 1024) {
+                b.resize(std::size_t(n));
+                SDL_SeekIO(io, 0, SDL_IO_SEEK_SET);
+                SDL_ReadIO(io, b.data(), b.size());
+            }
+        }
+        SDL_CloseIO(io);
+    }
+    SDL_DestroySurface(s);
+    return b;
 }
 
 const Sound* Resources::load_sound(const std::string& path) {

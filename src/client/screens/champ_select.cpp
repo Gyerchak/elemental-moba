@@ -661,6 +661,7 @@ void App::champ_select() {
                 set_.prefs(champions()[std::size_t(pick_champ_)].name).skin = sk;
             ready_ = true;
             send_pick();
+            send_skin();  // [fin-ui] (as the Ready click does: the others get my skin picture)
             autotest_picked_ = true;
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
