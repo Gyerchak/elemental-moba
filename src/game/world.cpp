@@ -396,6 +396,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     const int extra = has_passive(u, PassiveId::MistForm) ? 10 : 0;
     // [U-464] skill power for every skill + the power of its kind (arcane / martial); elemental = elemental power
     b.power_pct += (u.stats.skill_amp + (d->arcane ? u.stats.arcane_power : skill_sub(u, *d) == SubElement::Physical ? u.stats.martial_power : 0)) / 100;
+    if (strength_covers(u, *d)) b.power_pct += (u.stats.elemental_strength - 100) / 2;  // [fin-bending] [U-314] +0.5 % per 0.01 above 1.00
     const std::uint32_t rank = std::max<std::uint32_t>(1, u.ab[std::size_t(s)].rank);
     if (const std::int32_t grow = u.practice_size[std::size_t(s) % u.practice_size.size()]; grow) {  // [U-517] grows from the existing shape
         b.width_pct += grow, b.radius_pct += grow;
@@ -578,7 +579,7 @@ int World::water_source_pct(const Unit& u, std::int32_t sx, std::int32_t sy) con
 
 // [U-510] what the skill relies on and is not here (empty = fine)
 std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
-    if (!d.needs) return {};
+    if (!d.needs && !d.snow_bend) return {};  // ([fin-bending] [U-247] snow bending checks below)
     const std::int32_t range = std::max<std::int32_t>(d.needs_range, 32);
     const int r = range / kCellUnits + 1, cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
     auto near_cell = [&](auto&& pred) {
@@ -698,6 +699,7 @@ void World::recompute_stats(Unit& u) {
     s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
     // [U-590] the multipliers' bases come from the rule values (version / champion / map / game: game_rules.hpp)
     s.crit_damage = rule_value(RuleKey::CritDamage, u.champ), s.skill_crit_damage = rule_value(RuleKey::SkillCritDamage, u.champ);
+    s.elemental_strength = d.avatar ? 110 : 100;  // [fin-bending] [U-314] 1.00 the standard; the Avatar a little stronger
     s.very_damage = rule_value(RuleKey::VeryDamage, u.champ), s.cc_crit_damage = rule_value(RuleKey::CcCritDamage, u.champ);
     const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;

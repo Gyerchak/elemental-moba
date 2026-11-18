@@ -5753,8 +5753,6 @@ Frostbite {} s: {} cold damage a second=Odmrożenie {} s: {} obrażeń od zimna 
 A close cut: the enemies hit bleed for 4 s (physical damage every second); more cuts, more bleeding (up to 5)=Bliskie cięcie: trafieni wrogowie krwawią przez 4 s (obrażenia fizyczne co sekundę); więcej cięć, silniejsze krwawienie (do 5)
 A vine that holds the first enemy's feet (a plant root: fire frees it)=Pnącze, które chwyta stopy pierwszego wroga (korzenie roślin: ogień je uwalnia)
 Cold ground for 3 s: enemies on it are cooled (slowed); wet ones start freezing=Zimna ziemia na 3 s: wrogowie na niej są wychładzani (spowolnieni); mokrzy zaczynają zamarzać
-Iron Armour=Żelazna zbroja
-Needs a metalbending special first (or a metalbender): a very strong iron shield, +10 % model size; lightning hits you +25 % while it holds=Najpierw potrzebna specjalna umiejętność metalu (albo mag metalu): bardzo mocna żelazna tarcza, +10 % rozmiaru modelu; dopóki trwa, piorun trafia cię o 25 % mocniej
 Earth Tide=Ziemna fala
 Water-style earthbending: the ground rolls forward like a wave, carries enemies along and slows them=Magia ziemi w stylu wody: ziemia toczy się naprzód jak fala, niesie wrogów ze sobą i ich spowalnia
 Dust Sweep=Zamach pyłu
@@ -5777,3 +5775,13 @@ Snow Gust=Śnieżny podmuch
 Snow bending: takes a snow cloud, or the snow of glacier and ice, near you and throws it at a point: a snow cloud for 4 s (it blocks sight) and a weak blind (30 %); needs snow close by=Zginanie śniegu: bierze chmurę śniegu albo śnieg z lodowca i lodu obok ciebie i rzuca go w punkt: chmura śniegu na 4 s (zasłania widok) i słabe oślepienie (30 %); potrzebny śnieg w pobliżu
 needs snow nearby (glacier, ice or a snow cloud)=potrzebny śnieg w pobliżu (lodowiec, lód albo chmura śniegu)
 Pick a metalbending special on G first=Najpierw wybierz specjalną umiejętność metalu na G
+# [fin-bending] [U-314] ciężar ścian i siła żywiołu
+Elemental strength=Siła żywiołu
+elemental strength=siła żywiołu
+too heavy to bend: wall weight {:.2f}, your bending {:.2f}=za ciężka do zgięcia: ciężar ściany {:.2f}, twoje zginanie {:.2f}
+Needs a metalbending special first (or a metalbender): a very strong iron shield, +10 % model size; lightning hits you +25 % while it holds. While picked: +0.10 elemental strength=Najpierw potrzebna specjalna umiejętność metalu (albo mag metalu): bardzo mocna żelazna tarcza, +10 % rozmiaru modelu; dopóki trwa, piorun trafia cię o 25 % mocniej. Gdy wybrana: +0,10 siły żywiołu
+Bending=Zginanie
+Bend strength (100 = weight 1.00)=Siła zginania (100 = ciężar 1,00)
+The heaviest wall it can push: 100 = a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 = 100=Najcięższa ściana, którą może pchnąć: 100 = zwykła ściana (3 części grubości 66); × twoja siła żywiołu dla ziemi (lodu u magów wody); 0 = 100
+Bends snow=Zgina śnieg
+Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')=Powietrze: bierze śnieg obok ciebie (chmurę śniegu, lodowiec, lód) i zostawia chmurę śniegu tam, gdzie spada (zasięg w 'needs range')

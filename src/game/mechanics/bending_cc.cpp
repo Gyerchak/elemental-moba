@@ -74,6 +74,20 @@ bool World::bends_metal(const Unit& u) const {
     return false;
 }
 
+// [fin-bending] [U-314] elemental strength works for: earth skills of earthbenders, ice skills of waterbenders, every bending skill of
+// an Avatar (and for those only the stat counts: the others bend with the standard 1.00)
+bool World::strength_covers(const Unit& u, const SkillDef& d) const {
+    if (u.kind != UnitKind::Champion) return false;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    const SubElement s = skill_sub(u, d);
+    if (c.avatar) return base_element(s) != Element::None;
+    return (c.element == Element::Earth && base_element(s) == Element::Earth) || (c.element == Element::Water && s == SubElement::Ice);
+}
+std::int32_t World::bend_power(const Unit& u, const SkillDef& d) const {
+    const std::int64_t base = d.bend_strength > 0 ? d.bend_strength : 100;
+    return std::int32_t(strength_covers(u, d) ? base * std::max(0, u.stats.elemental_strength) / 100 : base);
+}
+
 inline constexpr std::int32_t kFreezeSolidMs = 900;  // [U-59] Freezing + a freezing hit of another source = frozen solid this long
 
 bool World::bending_cc(const Unit& dst, std::uint32_t src, StatusKind& k, std::int32_t& ms, std::int32_t& value) const {

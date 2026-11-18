@@ -1047,7 +1047,9 @@ public:
     void call_companion(Unit& u);  // [U-364] Lion Turtle stacks per team (permanent)
     struct WallMove { std::vector<std::uint32_t> segs; std::int32_t dx = 0, dy = 0; int steps = 0; std::int64_t next_ms = 0; };
     std::vector<WallMove> wall_moves_;           // [?-41]
-    bool push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range);
+    // [?-41] 1 pushed, 0 no wall in reach; [fin-bending] [U-314] 2 too heavy for this bend power (100 = weight 1.00)
+    int push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range, std::int32_t power = 100);
+    [[nodiscard]] std::int32_t wall_group_weight(std::uint32_t seg) const;  // [U-314] the weight of the wall this piece belongs to
     void step_wall_moves();
     void apply_unit_tweak(Unit& u);             // [U-546]
     void unit_cast_skills(Unit& u);             // [U-546]
@@ -1248,6 +1250,8 @@ public:
     void bending_cc_landed(Unit& dst, StatusKind k);  // what it ends when it has landed (cold puts burns out, a burn warms …)
     void warm(Unit& u);                               // fire: the cold statuses and the plant / ice roots end
     void step_dots(Unit& u);                          // frostbite and bleeding: gathered, dealt every 0.5 s
+    [[nodiscard]] bool strength_covers(const Unit& u, const SkillDef& d) const;  // [U-314] elemental strength works for this skill
+    [[nodiscard]] std::int32_t bend_power(const Unit& u, const SkillDef& d) const;  // [U-314] the heaviest wall it bends (100 = 1.00)
     // [U-247] snow near u (terrain.cpp): −1 none, a snow cloud's index (bending it takes it away), clouds.size() = the ground's snow
     [[nodiscard]] std::ptrdiff_t find_snow(const Unit& u, std::int32_t range) const;
     // ---- [U-476] Dota 2 mechanics (game/mechanics/dota.cpp)

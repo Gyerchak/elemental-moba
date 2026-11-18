@@ -115,6 +115,10 @@ struct Stats {
     // chain_dmg (hundredths) to up to 5 enemies; every 3rd autoattack hits again for double_hit % of it (its on-hits too)
     std::int32_t damage_dealt = 0, physical_vamp = 0, magic_vamp = 0, true_vamp = 0, on_hit_skills = 0, chain_dmg = 0, double_hit = 0;
     std::int32_t mana = 0;  // [U-656] Dota-like: + max mana (hundredths; champions whose resource is mana)
+    // ---- [fin-bending] [U-314] ELEMENTAL STRENGTH, 100 = 1.00 = the standard: how heavy a wall the bender bends (World::bend_power) and
+    // a little more damage (+0.5 % per 0.01 above 1.00) — for the skills it covers: earth skills of earthbenders, ice skills of
+    // waterbenders, every bending skill of an Avatar (World::strength_covers). Items, runes, buffs: flat (+0.10) or % (+10 %)
+    std::int32_t elemental_strength = 0;
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -144,6 +148,7 @@ enum class StatKey : std::uint8_t {
     SkillCritChance, SkillCritDamage,                                                       // [U-590] Smite-like
     DamageDealt, PhysicalVamp, MagicVamp, TrueVamp, OnHitSkills, ChainDamage, DoubleHit,   // [U-614] League section
     Mana,                                                                                   // [U-656] Dota-like items: + max mana
+    ElementalStrength,                                                                      // [fin-bending] [U-314]
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -159,7 +164,8 @@ inline constexpr const char* kStatKeyNames[] = {
     "ranged_evasion", "ranged_elemental_evasion", "melee_evasion", "untouchable", "effect_chance", "any_crit_chance",
     "double_crit_chance", "very_chance", "very_damage", "cc_crit_chance", "cc_duration_crit_chance", "cc_effect_crit_chance",
     "cc_crit_damage", "skill_crit_chance", "skill_crit_damage", "damage_dealt", "physical_vamp", "magic_vamp", "true_vamp",
-    "on_hit_skills", "chain_damage", "double_hit", "mana"};
+    "on_hit_skills", "chain_damage", "double_hit", "mana",
+    "elemental_strength"};  // ([fin-bending] [U-314])
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -255,6 +261,7 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::ChainDamage: s.chain_dmg += v; break;
         case StatKey::DoubleHit: s.double_hit += v; break;
         case StatKey::Mana: s.mana += v; break;  // [U-656]
+        case StatKey::ElementalStrength: s.elemental_strength += v; break;  // [fin-bending] [U-314]
         case StatKey::Count: break;
     }
 }
@@ -356,6 +363,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ChainDamage: return s.chain_dmg;
         case StatKey::DoubleHit: return s.double_hit;
         case StatKey::Mana: return s.mana;  // [U-656]
+        case StatKey::ElementalStrength: return s.elemental_strength;  // [fin-bending] [U-314]
         case StatKey::Count: return 0;
     }
     return 0;
@@ -371,6 +379,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
         case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
         case StatKey::ChainDamage: return false;  // [U-614] flat damage
+        case StatKey::ElementalStrength: return false;  // [fin-bending] [U-314] points (1.00 = 100)
         default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590][U-614] every one of them is a %
     }
 }

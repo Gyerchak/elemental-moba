@@ -904,7 +904,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 if (chosen && d2 > 120LL * 120) continue;
                 if (best < 0 || d2 < best) best = d2, rock = &f;
             }
-            if (!rock && push_wall(u, tx, ty, std::int32_t(d.range))) break;  // [?-41] no stone, but a whole wall: it slides away from the bender
+            const int pushed = rock ? 0 : push_wall(u, tx, ty, std::int32_t(d.range), bend_power(u, d));  // [?-41] no stone, but a whole wall: it slides away
+            if (pushed == 1) break;
+            if (pushed == 2) {  // [fin-bending] [U-314] too heavy (push_wall said so)
+                u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
+                break;
+            }
             if (!rock) {
                 refuse(u, std::format("{}: no lifted stone or wall in reach", d.name));
                 u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;

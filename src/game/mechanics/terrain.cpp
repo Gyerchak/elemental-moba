@@ -3,6 +3,7 @@
 #include <cmath>
 #include "core/wall_rules.hpp"
 #include <algorithm>
+#include <format>
 
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -427,7 +428,17 @@ void World::lava_melts_walls() {
 
 // [?-41] Stone Push on a raised wall: the whole wall (everything raised together with that piece) slides away from the bender, step by step.
 // Stone and metal only. Units are pushed out as by any rising wall; it stops where the ground does not allow it.
-bool World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range) {
+// [fin-bending] [U-314] the weight of a wall: the area of every piece raised together with this one (the pieces a push moves)
+std::int32_t World::wall_group_weight(std::uint32_t seg) const {
+    const auto it = segs.find(seg);
+    if (it == segs.end()) return 0;
+    std::int64_t area = 0;
+    for (const auto& [id, sg] : segs)
+        if (sg.until_ms == it->second.until_ms && sg.team == it->second.team && sg.kind == it->second.kind) area += std::int64_t(kWallSegLen) * sg.thick;
+    return wall_weight(area);
+}
+
+int World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range, std::int32_t power) {
     std::uint32_t best = 0;
     std::int64_t bd = 160LL * 160;
     for (const auto& [id, sg] : segs) {
@@ -435,7 +446,11 @@ bool World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t ra
         if (dist2(sg.x, sg.y, u.ux(), u.uy()) > std::int64_t(range) * range) continue;
         if (const std::int64_t dd = dist2(sg.x, sg.y, tx, ty); dd < bd || (dd == bd && id < best)) bd = dd, best = id;
     }
-    if (!best) return false;
+    if (!best) return 0;
+    if (const std::int32_t wt = wall_group_weight(best); wt > power) {  // [fin-bending] [U-314] a weak skill cannot bend a heavy wall
+        refuse(u, std::format("too heavy to bend: wall weight {:.2f}, your bending {:.2f}", wt / 100.0, power / 100.0));
+        return 2;
+    }
     const WallSeg& first = segs[best];
     WallMove m;
     for (const auto& [id, sg] : segs)
@@ -445,7 +460,7 @@ bool World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t ra
     m.dx = away.x * 40 / kOne, m.dy = away.y * 40 / kOne;
     m.steps = 8, m.next_ms = now_ms;
     wall_moves_.push_back(std::move(m));
-    return true;
+    return 1;
 }
 
 void World::step_wall_moves() {

@@ -662,6 +662,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (me.mres) put(StatKey::MagicResist, "Magic resistance", std::format("{}%", me.mres / 100));
             if (me.eva) put(StatKey::Evasion, "Evasion", std::format("{}%", me.eva / 100));
             if (me.hp_regen) put(StatKey::HpRegen, "Health regeneration", std::format("{:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
+            if (me.elem_strength) put(StatKey::ElementalStrength, "Elemental strength", std::format("{:.2f}", me.elem_strength / 100.0));  // [fin-bending] [U-314]
             // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
             if (me.heal_cut || me.cut_total[0]) put(StatKey::GrievousOnHit, "Healing cut on hit (HP it took away)", std::format("{}% {}", me.heal_cut / 100, me.cut_total[0]));
             if (me.regen_cut || me.cut_total[1]) put(StatKey::RegenCutOnHit, "Regeneration cut on hit (HP it took away)", std::format("{}% {}", me.regen_cut / 100, me.cut_total[1]));

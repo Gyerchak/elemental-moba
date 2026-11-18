@@ -486,6 +486,7 @@ struct NetMe {
     std::uint8_t item_charges[kItemSlots], item_state[kItemSlots];
     std::uint8_t courier_state, pad13[3];  // 0 none, 1 waits at home, 2 brings items, 3 goes home, 4 fetches the stash
     std::int32_t courier_burst_ms;         // its burst: ready in (0 = ready)
+    std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

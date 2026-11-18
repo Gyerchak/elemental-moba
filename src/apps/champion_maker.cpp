@@ -542,6 +542,11 @@ const std::vector<Page>& skill_pages() {
             SI("grit_use", "Grit into a shield %", grit_use, 0, 500, 5, "This skill turns your grit into a shield"),
             SB("avenge", "Avenge allies", avenge, "A passive: killing the champion that killed an ally in the last 60 s brings that ally back"),
         }},
+        {"Bending", {  // [fin-bending] [U-314][U-247][U-242]
+            SI("bend_strength", "Bend strength (100 = weight 1.00)", bend_strength, 0, 2000, 10,
+               "The heaviest wall it can push: 100 = a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 = 100"),
+            SB("snow_bend", "Bends snow", snow_bend, "Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')"),
+        }},
     };
     return pages;
 }

@@ -750,6 +750,7 @@ void Server::send_snapshot(Player& p) {
         m.level = std::uint8_t(std::min(me->level, 255));
         m.neutral = me->neutral;
         m.heal_amp = me->stats.heal_amp;  // [U-481]
+        m.elem_strength = me->stats.elemental_strength;  // [fin-bending] [U-314]
         m.companion_left_ms = std::int32_t(std::max<std::int64_t>(0, me->companion_ready_ms - W.now_ms));  // [U-508]
         for (const Companion& c : W.companions)
             if (c.owner == me->id && !c.revive && !c.carrying) m.companion_coming = 1;
