@@ -1120,7 +1120,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
 void World::step() {
     if (over) return;
     // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
-    // keeps one body-only look on the first Fire champion from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
+    // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
     // 2 s), 4 magic stance
     static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
     static const int cue = std::getenv("EM_TEST_CUES") ? std::atoi(std::getenv("EM_TEST_CUES")) : -1;
@@ -1133,9 +1133,10 @@ void World::step() {
                 killed = true;
                 break;
             }
-    if (cue >= 0 && now_ms >= 4'000 && now_ms % 1'000 < 1'000 / cfg.tick_hz)
+    if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
         for (Unit& u : units)
-            if (u.kind == UnitKind::Champion && u.team == Team::FireNation && u.alive) {
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive) {
+                if (now_ms < 5'000) u.x = 256 * kCellUnits * kSub, u.y = 256 * kCellUnits * kSub, u.order = {};  // (the middle of the map: EM_CAM=256,256)
                 const std::int64_t until = now_ms + 1'500;
                 switch (cue) {
                     case 0: u.st.add(StatusKind::WaterRide, until, 0, u.id); break;

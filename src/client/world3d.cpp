@@ -1071,7 +1071,7 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
         for (int k = 0; k < 3; ++k) {
             const float h = tall * (0.25f + 0.22f * float(k)), sw = float(k - 1) * r * 0.7f;
             const Vec3 head = b.foot - Vec3{0, b.radius, 0} + Vec3{-bz * sw, h, bx * sw};
-            const r3d::FxPoint pts[] = {{head, 2.f, {235, 245, 255, 150}}, {head + Vec3{bx, 0, bz} * (26.f + 8.f * float(k)), 1.5f, {235, 245, 255, 60}}, {head + Vec3{bx, 0, bz} * (60.f + 12.f * float(k)), 0.5f, {235, 245, 255, 0}}};
+            const r3d::FxPoint pts[] = {{head, 5.f, {235, 245, 255, 230}}, {head + Vec3{bx, 0, bz} * (40.f + 10.f * float(k)), 3.5f, {235, 245, 255, 130}}, {head + Vec3{bx, 0, bz} * (90.f + 16.f * float(k)), 1.f, {235, 245, 255, 0}}};
             fx.ribbon(pts, FxBlend::Add, r3d::FxPattern::Glow);
         }
     }
@@ -1085,10 +1085,10 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
     }
     if (u.anim_flags & 64) {  // [U-396] a magic stance: a violet ring turning at the feet, sparks rising round the body
         fx.group(b.foot);
-        fx.sprite({.at = {du.x, ground + 3.f, du.y}, .size = r * 1.7f, .col = {190, 130, 255, 200}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 215, .flat = true, .rot = float(now_s)});
+        fx.sprite({.at = {du.x, ground + 3.f, du.y}, .size = r * 1.7f, .col = {170, 100, 255, 110}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 215, .flat = true, .rot = float(now_s)});
         for (int k = 0; k < 5; ++k) {
             const float f = float(std::fmod(now_s * 0.9 + k * 0.2, 1.0)), a = float(k) * 1.2566f + float(now_s) * 1.5f;
-            fx.sprite({.at = {du.x + std::cos(a) * r * 1.1f, ground + tall * f, du.y + std::sin(a) * r * 1.1f}, .size = 4.f * (1 - f) + 1.5f, .col = {215, 170, 255, std::uint8_t(230 * (1 - f))},
+            fx.sprite({.at = {du.x + std::cos(a) * r * 1.1f, ground + tall * f, du.y + std::sin(a) * r * 1.1f}, .size = 7.f * (1 - f) + 2.f, .col = {215, 170, 255, std::uint8_t(230 * (1 - f))},
                        .shape = r3d::FxShape::Star, .blend = FxBlend::Add});
         }
     }
@@ -1096,7 +1096,7 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
         fx.group({du.x, ground, du.y});
         for (int k = 0; k < 6; ++k) {
             const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
-            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 26.f + 6.f * float(k % 2), du.y + ez * (r * 0.55f)}, 5.f, {120, 170, 70, 255}, {55, 95, 35, 255}, 1.f, false);
+            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 40.f + 8.f * float(k % 2), du.y + ez * (r * 0.55f)}, 9.f, {150, 215, 80, 255}, {70, 130, 40, 255}, 1.f, false);
         }
     }
 }
