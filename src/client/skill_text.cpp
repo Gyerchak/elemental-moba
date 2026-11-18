@@ -69,7 +69,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::Group: when = trf("the target is a {}", tr(kChampGroupNames[std::size_t(std::clamp(v, 0, 15))])); break;
         case CondIf::UnitIs: when = tr("the target is one of the chosen unit kinds"); break;
         case CondIf::Ranged: when = tr("the target is ranged"); break;
-        case CondIf::Ally: when = trf("{} is near you", v >= 0 && std::size_t(v) < champions().size() ? std::string(champions()[std::size_t(v)].name) : "?"); break;
+        case CondIf::Ally: when = trf("{} is near you", v >= 0 && std::size_t(v) < champions().size() ? tr(champions()[std::size_t(v)].name) : "?"); break;
         case CondIf::AllyElement: when = trf("an ally {} champion is near you", tr(element_name(Element(std::clamp(v, 0, 4))))); break;
         case CondIf::AllyRole: when = trf("an ally {} is near you", tr(role_name(Role(std::clamp(v, 0, 5))))); break;
         case CondIf::Sky: {
@@ -177,7 +177,7 @@ std::string backfire_line(const SkillDef& s, int champ) {
 
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
-    L.push_back(std::format("{} — {} ({}){}", s.name, tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
+    L.push_back(std::format("{} — {} ({}){}", tr(s.name), tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
                             s.ultimate ? "  · " + tr("ULTIMATE") : ""));
     if (!s.desc.empty()) L.push_back(std::string(s.desc));
     // [U-291] its own passive, cast stages, rank rule

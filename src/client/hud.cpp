@@ -648,7 +648,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         fill_rect(r_, x0 + 60, y0 + 62, 22, 18, {0, 0, 0, 220});
         text(r_, x0 + 62, y0 + 66, std::format("{}", mu->level), {255, 230, 120}, 1.5f);
     }
-    text(r_, x0 + 8, y0 + 84, std::string(cd.name), hex(cd.colour));
+    text(r_, x0 + 8, y0 + 84, tr(cd.name), hex(cd.colour));
     text(r_, x0 + 8, y0 + 96, utf8_cut(it->second.name, 11), {200, 200, 210});
     fill_rect(r_, x0 + 8, y0 + 110, 72, 5, {30, 30, 30, 255});
     fill_rect(r_, x0 + 8, y0 + 110, 72 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 5, {190, 120, 255});
@@ -766,7 +766,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             } else {
                 const Rgba ec = hex(element_colour(base_element(d->sub)));
                 fill_circle(r_, sx + 25, sy + 25, 16, with_alpha(ec, learned ? 200 : 60), 16);
-                text(r_, sx + 25 - text_w(utf8_cut(d->name, 5)) / 2, sy + 21, utf8_cut(d->name, 5), learned ? Rgba{255, 255, 255} : Rgba{110, 110, 110});
+                text(r_, sx + 25 - text_w(utf8_cut(tr(d->name), 5)) / 2, sy + 21, utf8_cut(tr(d->name), 5), learned ? Rgba{255, 255, 255} : Rgba{110, 110, 110});
             }
         }
         if (cd_left > 0 && learned && me.cd_total_ms[i] > 0) {  // [U-444] a clockwise sweep + the exact time
@@ -1072,7 +1072,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     switch (k) {
         case UnitKind::Champion: {
             const auto r = net.roster.find(u.id);
-            title = std::format("{} — {}", r != net.roster.end() ? r->second.name : "?", champions()[std::size_t(std::max<int>(0, u.champ))].name);
+            title = std::format("{} — {}", r != net.roster.end() ? r->second.name : "?", tr(champions()[std::size_t(std::max<int>(0, u.champ))].name));
             break;
         }
         case UnitKind::Minion: {
@@ -1148,7 +1148,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
                                   : i == 2 ? &c.w : i == 3 ? &c.e : i == 4 ? &c.r : i == 5 ? &c.t : i == 6 ? &c.y
                                   : spec >= 0 ? &specials()[std::size_t(spec)] : nullptr;
                 if (!d) continue;
-                std::string line = std::format("{} {:<18}{} {} {}", kKeys[i], d->name, d->ultimate ? " (" + tr("ult") + ")" : "", tr("rank"), sc->rank[i]);
+                std::string line = std::format("{} {:<18}{} {} {}", kKeys[i], tr(d->name), d->ultimate ? " (" + tr("ult") + ")" : "", tr("rank"), sc->rank[i]);
                 if (!d->passive_desc.empty()) line += "  +" + tr("passive");
                 if (sc->dmg[i] > 0) line += std::format("  {} {}", tr("dmg"), sc->dmg[i]);
                 line += std::format("  cd {} s", sec1(sc->cd_total[i]));
@@ -1239,7 +1239,7 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     float ly = y + 6;
     if (!compact) {
         draw_icon(e.champ, x + 6, ly, 22, false);
-        text(r_, x + 34, ly + 7, fit_text(std::format("{} - {}", e.name, champions()[std::size_t(std::max<int>(0, e.champ))].name), w - 40), {255, 230, 150});
+        text(r_, x + 34, ly + 7, fit_text(std::format("{} - {}", e.name, tr(champions()[std::size_t(std::max<int>(0, e.champ))].name)), w - 40), {255, 230, 150});
         ly += head;
         draw_special_icons(e, x + 8, ly, 28);
         ly += skills;

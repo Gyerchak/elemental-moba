@@ -166,6 +166,20 @@ private:
     int shots_taken_ = 0;  // [U-446]                 // [U-424] the champion list in Menu → Champions
     float interactions_scroll_ = 0;
     int interactions_tab_ = 0;  // [U-640] 0 combined abilities (the help page), 1 every rule
+    // ---- screens/friends.cpp [fin-net]: [U-103] accounts on registration servers, [U-182] friends per server
+    void account_fields(float x, float y);              // the account password (stars), Register, Remember (one row, 840 wide)
+    void prepare_account(const std::string& server);    // what the next join says about my account ("host:port")
+    void update_friends();                              // every frame: after joining my list goes to the server; answers are kept
+    void friends_panel(float x, float y, float w, float h);  // champion select: online friends, requests, add / remove, chat
+    float server_friends(float x, float y, float w, const std::string& server, const ServerInfo& in);  // the server list (returns the height)
+    [[nodiscard]] std::string server_key() const;       // "host:port" of the server I am on
+    [[nodiscard]] static bool account_reason(std::string_view why);  // a refusal about the account (back to Multiplayer, not the menu)
+    std::string acct_pass_;                             // [U-103] typed, held only in memory, never saved
+    bool acct_register_ = false, acct_remember_ = true;
+    bool acct_used_key_ = false;                        // the last join logged in with a remembered key
+    int welcome_seen_ = 0;
+    bool friends_open_ = false;
+    std::string friend_add_, friend_msg_, friend_sel_;
     // ---- shared
     void ingame_menu();  // Esc in a match: live options, leave [U-207]
 
@@ -219,6 +233,8 @@ private:
     int item_filter_ = -1, item_sort_ = 0, item_selected_ = -1, build_selected_ = -1, setup_selected_ = 0;
     std::string item_search_;
     int info_champ_ = 0;
+    std::string skin_nick_edit_;  // [fin-ui][U-98]
+    int info_tab_ = 0;  // [U-325] 0 = kit, 1..4 = the magic stance of an element (non-benders)
     ItemBrowser shop_;
     // ---- state
     double match_start_s_ = -1, loading_since_ = -1, over_since_ = -1;

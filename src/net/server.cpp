@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <thread>
 
@@ -198,6 +199,7 @@ bool Server::start(std::string* error) {
     }
     if (cfg_.allow_custom_champions) load_custom_champions();  // [U-277]
     if (cfg_.ranked && !cfg_.practice) ratings_.load(std::format("server_data/ratings_{}.txt", cfg_.port));  // [U-276]
+    if (cfg_.registration && !cfg_.practice) accounts_.load(std::format("server_data/accounts_{}.txt", cfg_.port));  // [U-103]
     ENetAddress addr{};
     addr.host = cfg_.loopback_only ? ENET_HOST_ANY : ENET_HOST_ANY;
     if (cfg_.loopback_only) enet_address_set_host(&addr, "127.0.0.1");
@@ -238,6 +240,7 @@ void Server::drop(int pid) {
     p.connected = false;
     p.peer = nullptr;
     p.new_match();  // [U-572] a new connection starts from whole snapshots
+    p.friends_sent.clear(), p.hello.asked_ms = -1;  // [U-182] (a new connection learns its online friends again) [U-103]
     if (p.joined) --players;
     p.joined = false;
     if (world_ && p.unit) {  // [X-22] keep the champion: a bot plays it until the player reconnects
@@ -308,6 +311,8 @@ void Server::run(std::stop_token stop) {
             }
         }
         if (!world_) lobby_timer();  // [U-276]
+        check_logins();                                         // [U-103]
+        if (wall_ms() - friends_ms_ >= 1'000) send_friends();  // [U-182] who of each player's friends is online (joins, leaves, matches)
         if (lobby_dirty_ && wall_ms() - lobby_sent_ms_ >= 50) send_lobby();  // [U-636] picks / bans: at most 20 lobbies a second
         if (voice_ && world_ && world_->now_ms - voice_pos_ms_ >= 200) voice_pos_ms_ = world_->now_ms, voice_positions();  // [U-553] where everyone is (for proximity)
         // fixed ticks; catch up at most 4 behind
@@ -386,6 +391,13 @@ void Server::run(std::stop_token stop) {
             if (world_->tick % std::uint64_t(std::max(1, cfg_.snap_div)) == 0)
                 for (Player& p : players_)
                     if (p.connected && (p.unit || p.spectator)) send_snapshot(p);
+            {  // [U-330] this tick's whole work (the world, the messages, the snapshots): the average of each second goes out
+                tick_sum_ms_ += std::chrono::duration<double, std::milli>(clock::now() - s0).count(), ++tick_n_;
+                if (const std::int64_t t = wall_ms(); t - tick_avg_at_ >= 1'000) {
+                    tick_cs = int(std::lround(tick_sum_ms_ * 100 / std::max(1, tick_n_)));
+                    tick_sum_ms_ = 0, tick_n_ = 0, tick_avg_at_ = t;
+                }
+            }
             if (world_->over) {  // [U-179] statistics now, back to the lobby a few seconds later
                 finish_match();
                 break;

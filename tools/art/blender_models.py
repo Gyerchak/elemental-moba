@@ -142,15 +142,15 @@ def humanoid(m, root, height=1.8, width=1.0, weapon=None):
         part("ico", "orb", J["shR"], (0, -0.12, 0.13 * h), mat=material("orb", acc, emit=2.0), r=0.08)
     elif weapon == "greatsword":  # [U-460] a huge two-handed blade with a glowing eye at the guard
         blade = material("blade", tuple(c * 0.55 for c in col), rough=0.35)
-        part("cube", "gs_blade", J["shR"], (0, -0.55, -0.62 * h), scale=(0.035, 1.1, 0.16), mat=blade)
-        part("cube", "gs_edge", J["shR"], (0, -0.55, -0.5 * h), scale=(0.02, 1.05, 0.03), mat=trim)
+        part("cube", "gs_blade", J["shR"], (0, -0.35, -0.62 * h), scale=(0.035, 0.7, 0.16), mat=blade)
+        part("cube", "gs_edge", J["shR"], (0, -0.35, -0.5 * h), scale=(0.02, 0.66, 0.03), mat=trim)
         part("cube", "gs_guard", J["shR"], (0, 0.05, -0.62 * h), scale=(0.08, 0.08, 0.32), mat=dark)
         part("sphere", "gs_eye", J["shR"], (0.045, 0.05, -0.62 * h), mat=material("gs_eye", acc, emit=4.0), r=0.045)
     for ex in m.get("extras", []):  # [U-460] programmable add-ons from the .champ (model.extras = wings horns …)
         if ex == "wings":
             wing = material("wing", tuple(c * 0.6 for c in col), rough=0.6)
             for side, sx in (("R", -1), ("L", 1)):
-                part("cube", f"wing{side}", J["hip"], (sx * 0.38 * width, 0.22, 0.55 * h), rot=(math.radians(-15), math.radians(sx * 35), 0),
+                part("cube", f"wing{side}", J["hip"], (sx * 0.38 * width, 0.5, 0.55 * h), rot=(math.radians(-15), math.radians(sx * 35), 0),
                      scale=(0.42, 0.03, 0.34 * h), mat=wing)
         elif ex == "horns":
             for side, sx in (("R", -1), ("L", 1)):

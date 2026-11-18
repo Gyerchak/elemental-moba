@@ -8,9 +8,11 @@
 //   server_lobby.cpp  hello, lobby, draft + bans, chat channels, skins, server-list ping
 //   server_match.cpp  match start, snapshots, terrain diffs, final statistics, back to the lobby
 #include "net/ranking.hpp"
+#include "net/accounts.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -53,7 +55,7 @@ struct ServerConfig {
     bool loopback_only = false;
     std::uint64_t host_secret = 0;        // the hosting client proves it is the host
     bool allow_duplicate_names = false;   // [U-102]
-    bool registration = false;            // [U-103] unique nicknames + login (placeholder)
+    bool registration = false;            // [U-103] unique nicknames: every player registers a nickname with a password, then logs in (accounts.hpp)
     std::uint8_t allowed_platforms = kAllPlatforms;  // [U-213] default: every system
     // ---- draft [U-181]
     bool bans = false;                    // ban phase: OFF in the draft modes for now
@@ -108,6 +110,7 @@ public:
     std::atomic<bool> in_match{false};
     std::atomic<std::int64_t> match_ms{0};
     std::atomic<double> tick_load{0};  // fraction of the tick budget used
+    std::atomic<int> tick_cs{0};       // [U-330] the server's own work per tick, average of the last second, in 0.01 ms (sent in snapshots)
     struct ReplayChampion {
         std::uint8_t team = 0, bot = 0;
         std::int32_t champ = 0, q = -1, f = -1, g = -1, slot_id = -1;
@@ -123,6 +126,17 @@ public:
     };
 
 private:
+    // [U-103] what a player said in its Hello, kept while its login is checked (registration servers)
+    struct Hello {
+        std::string name;
+        std::uint64_t secret = 0;
+        std::uint8_t platform = 0;
+        bool allow_skins = true, watching = false;
+        AccountMode account = AccountMode::None;
+        Bytes16 cnonce{}, snonce{}, salt{};
+        std::uint32_t iterations = 0;
+        std::int64_t asked_ms = -1;  // when the login question went out (−1 = no login running)
+    };
     struct Player {
         _ENetPeer* peer = nullptr;
         LobbySlot slot;
@@ -145,6 +159,10 @@ private:
         std::uint64_t lights_sent_tick = ~0ull;  // [U-280]
         std::vector<std::uint8_t> skin;  // [U-200] BMP bytes
         std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4> emotes;  // [U-414] PNG + WAV
+        Hello hello;                       // [U-103]
+        std::vector<std::string> friends;  // [U-182] the friend list its client keeps for this server …
+        std::vector<std::string> asked;    // … the friend requests it sent that wait for an answer
+        std::vector<std::pair<std::string, std::uint8_t>> friends_sent;  // … and the online friends it was told last
         // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {
@@ -191,8 +209,24 @@ private:
     void on_ban(Player& p, Reader& r);
     void on_chat(Player& p, Reader& r);
     void on_skin(Player& p, Reader& r);
-    void on_status_query(Player& p);
+    void on_status_query(Player& p, Reader& q);  // ([U-182] q: the friends asked about)
     void send_lobby();
+    // [U-103] joining after the checks (and the login on a registration server); a refusal says why and closes the connection
+    void reject(Player& p, std::string_view why);
+    void join(int pid, Hello h);  // (a copy: a reconnect clears the Player that held it)
+    void start_login(int pid, Hello h);
+    void on_login(int pid, Reader& r);
+    void check_logins();  // a login question nobody answers in 20 s closes the connection
+    Accounts accounts_;
+    struct LoginTries { std::int64_t since_ms = 0; int tries = 0, fails = 0; };
+    std::map<std::uint32_t, LoginTries> login_tries_;  // [U-103] per address: logins in the last 15 min (rate limit)
+    // [U-182] friends: requests, answers, removals; who is online is sent to each player when it changes (send_friends)
+    void on_friend(Player& p, Reader& r);
+    void send_friends();
+    std::int64_t friends_ms_ = 0;
+    double tick_sum_ms_ = 0;  // [U-330] the ticks of this second
+    int tick_n_ = 0;
+    std::int64_t tick_avg_at_ = 0;
     // [U-636] picks / bans mark the lobby changed; it is sent at most every 50 ms (each pick sent the whole lobby to everyone at once:
     // n players picking fast = n x n messages)
     bool lobby_dirty_ = false;

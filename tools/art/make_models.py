@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MODELS3D = ROOT / "resourcepacks" / "default" / "models3d"  # [U-667] the 3D renderer's models: <id>.glb (docs/RENDER3D.md)
+MODELS3D = Path(os.environ.get("EM_MODELS3D", ROOT / "resourcepacks" / "default" / "models3d"))  # (EM_MODELS3D: another folder, for a test)  # [U-667] the 3D renderer's models: <id>.glb (docs/RENDER3D.md)
 WORK = Path(os.environ.get("OCC_BOX_SCRATCH", "/tmp/em-models")) / "models"  # [U-667] (main() takes another from its argument)
 HUMAN = ["idle", "walk", "cast", "attack", "death"]
 MOB = ["idle", "walk", "attack", "death"]
@@ -34,10 +34,11 @@ def manifest():
         body = f[4].split(" ")[1] if " " in f[4] else "humanoid"
         out.append({"id": f[1], "kind": "humanoid", "body": body, "colour": f[5], "accent": f[6],
                     "front": str(ROOT / "art" / "raw" / "champion_front" / f"{f[1]}.png"), "anims": HUMAN})
-    # [U-460] own champions (custom_champions/*.champ): the model comes from their model.* keys
+    # [U-460] own champions (custom_champions/*.champ): the 3D model comes from their model.* keys (the same Blender job and .glb as every
+    # placeholder unit: EM_ONLY=<id> make_models.py; the champion maker's model button does it from a picture instead)
     #   model.body = humanoid / slim / broad, model.height = 2.1, model.weapon = sword / staff / greatsword,
     #   model.extras = wings horns pauldrons glow_eyes, model.accent = ff2020 (colour = the champion's colour)
-    for f in sorted((ROOT / "custom_champions").glob("*.champ")):
+    for f in sorted(Path(os.environ.get("EM_CHAMP_DIR", ROOT / "custom_champions")).glob("*.champ")):  # (EM_CHAMP_DIR: another folder, for a test)
         kv = {}
         for line in f.read_text(errors="replace").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):

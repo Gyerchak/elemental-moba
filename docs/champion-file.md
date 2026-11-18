@@ -29,7 +29,7 @@ Stat BONUSES (`learned.*`, `talentN.*`, item `more`) are different: `learned.att
     colour = ff9933
     crits = 1                # [U-463] its autoattacks can crit (crit chance 0 %, crit damage 175 % — items add chance)
 
-Model (made by `tools/art/make_models.py`): `model.body = humanoid / slim / broad`, `model.height = 2.1`,
+Model (3D body, `EM_ONLY=<id> python3 tools/art/make_models.py` → `models3d/<id>.glb`, `<id>` = the name in lower case with `_`): `model.body = humanoid / slim / broad`, `model.height = 2.1`,
 `model.weapon = sword / staff / greatsword`, `model.extras = wings horns pauldrons glow_eyes`, `model.accent = ff2020`.
 
 ## 2. Skills: start from a standard skill, change the numbers

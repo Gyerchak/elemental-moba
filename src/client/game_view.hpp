@@ -86,6 +86,13 @@ private:
     void draw_ghosts(NetClient& net);
     void draw_units(NetClient& net, double now_s);
     void draw_paths(NetClient& net);
+    // [fin-net] [U-333] the planned way (Shift + right click): my clicks at once, the server's list once it can have answered
+    void draw_plan(NetClient& net, double now_s);
+    void plan_click(NetClient& net, float wx, float wy, bool append, double now_s);
+    std::vector<std::pair<float, float>> plan_;
+    double plan_t_ = -10;
+    void draw_minion_targets();                // [U-232] the developer view: a line from each minion to what it attacks
+    [[nodiscard]] bool key_held(Action a) const;   // [U-333] the key of that action is held now (a modifier: either side)
     void draw_pings(NetClient& net);
     void draw_waves(NetClient& net, double now_s);
     void draw_hits(NetClient& net, double now_s);
@@ -375,6 +382,8 @@ private:
         float radius = 0;
         std::uint64_t drawn = 0;        // the frame it was drawn in
         bool far = false;               // drawn by its far model (lod3d) last frame
+        float last_x = 0, last_z = 0;   // [U-396] where it was the frame before (a jump = a blink)
+        std::uint64_t last_seen = 0;
     };
     std::uint64_t frame3d_ = 0;
     // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:
@@ -396,6 +405,7 @@ private:
     // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking), skin (skin3d). Returns its box on the screen.
     SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
                      float fall, const std::string& skin, double now_s);
+    void skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s);  // [U-396] the 3D looks of skills that only change the body
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
     // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
     void effects3d(NetClient& net, double now_s);

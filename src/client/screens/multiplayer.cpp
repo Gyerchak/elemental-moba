@@ -44,7 +44,8 @@ void App::multiplayer() {
         infos_.assign(set_.servers.size(), {});
         for (const ServerEntry& s : set_.servers) {
             const auto [host, port] = split_address(s.address);
-            pings_.push_back(std::async(std::launch::async, [host, port] { return ping_server(host, port); }));
+            std::vector<std::string> fr = set_.friends_on(std::format("{}:{}", host, port));  // [U-182] which of them are there?
+            pings_.push_back(std::async(std::launch::async, [host, port, fr] { return ping_server(host, port, 800, fr); }));
         }
     };
     if (infos_.size() != set_.servers.size()) refresh();
@@ -96,20 +97,26 @@ void App::multiplayer() {
             ui_.clicked = false;
         }
     }
-    // [U-276] the selected server's ranking (top 10)
-    if (selected_server_ >= 0 && selected_server_ < int(infos_.size()) && !infos_[std::size_t(selected_server_)].ranking.empty() && float(w) > x + 1'200) {
-        float ry = 70;
+    // [U-276] the selected server's ranking (top 10); [U-182] my friends there under it
+    if (selected_server_ >= 0 && selected_server_ < int(infos_.size()) && float(w) > x + 1'200) {
+        const ServerInfo& in = infos_[std::size_t(selected_server_)];
+        const auto [fh, fp] = split_address(set_.servers[std::size_t(selected_server_)].address);
         const float rx = x + 860;
-        text(ren_, rx, ry, tr("Ranking on this server"), {255, 220, 140}, 1.5f);
-        ry += 24;
-        int place = 1;
-        for (const auto& e : infos_[std::size_t(selected_server_)].ranking) {
-            text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, net::tier_name(e.lp), e.wins, e.losses), 330),
-                 {220, 220, 230});
-            ry += 16;
+        float ry = 70 + server_friends(rx, 70, 330, std::format("{}:{}", fh, fp), in);
+        if (!in.ranking.empty()) {
+            if (ry > 70) ry += 10;
+            text(ren_, rx, ry, tr("Ranking on this server"), {255, 220, 140}, 1.5f);
+            ry += 24;
+            int place = 1;
+            for (const auto& e : in.ranking) {
+                text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, net::tier_name(e.lp), e.wins, e.losses), 330),
+                     {220, 220, 230});
+                ry += 16;
+            }
         }
     }
-    y = std::max(y + 10, float(h) - 130);
+    y = std::max(y + 10 + 50, float(h) - 130);
+    account_fields(x, y - 42);  // [U-103] servers with registration: my account password (stars, never saved)
     const float bw = 205;
     if (button(ren_, ui_, x, y, bw, 34, tr("Join server"), false, selected_server_ >= 0)) net_.password = set_.servers[std::size_t(selected_server_)].password, connect_to(set_.servers[std::size_t(selected_server_)].address);
     if (button(ren_, ui_, x + 211, y, bw, 34, tr("Direct connect"))) edit_index_ = -2, edit_name_.clear(), edit_pass_.clear(), edit_addr_ = direct_addr_, go(Screen::ServerEdit);
@@ -149,6 +156,15 @@ void App::server_edit() {  // add / edit / direct connect
     y += 60;
     text_field(ren_, ui_, 33, x, y, 520, edit_pass_, tr("Password (if the server has one)"));  // [U-374]
     y += 60;
+    if (direct) {  // [U-103] the account on a server with registration
+        text_field(ren_, ui_, 90, x, y, 520, acct_pass_, tr("Account password (servers with registration)"), true);
+        y += 34;
+        if (button(ren_, ui_, x, y, 255, 28, std::format("{}: {}", tr("Register this nickname"), acct_register_ ? tr("ON") : tr("OFF")), acct_register_))
+            acct_register_ = !acct_register_;
+        if (button(ren_, ui_, x + 265, y, 255, 28, std::format("{}: {}", tr("Remember my login"), acct_remember_ ? tr("ON") : tr("OFF")), acct_remember_))
+            acct_remember_ = !acct_remember_;
+        y += 46;
+    }
     if (direct && button(ren_, ui_, x + 270, y, 250, 36, tr("Only watch"))) {  // [X-20]
         direct_addr_ = edit_addr_;
         net_.password = edit_pass_;
@@ -164,7 +180,7 @@ void App::server_edit() {  // add / edit / direct connect
             return;
         }
         if (edit_index_ < 0) set_.servers.push_back({edit_name_, edit_addr_, edit_pass_});
-        else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_};
+        else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_, set_.servers[std::size_t(edit_index_)].skin_mode};  // [fin-ui] (keeps its skin mode)
         set_.save();
         infos_.clear();
         go(Screen::Multiplayer);

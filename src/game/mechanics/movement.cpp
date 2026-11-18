@@ -214,7 +214,7 @@ void World::follow_path(Unit& u) {
         path_to(u, px * kCellUnits + kCellUnits / 2, py * kCellUnits + kCellUnits / 2);
     }
     if (u.path_i >= u.path.size()) {
-        if (u.order.kind == OrderKind::Move) u.order = {};
+        if (u.order.kind == OrderKind::Move && !next_waypoint(u)) u.order = {};
         return;
     }
     // [U-357] look ahead: skip waypoints while the straight line to a later one keeps the whole body clear
@@ -257,6 +257,17 @@ void World::follow_path(Unit& u) {
         const std::int32_t gy = last ? ty / kSub : (u.path.back().second * kCellUnits + 16);
         path_to(u, gx, gy);
     }
+}
+
+// [U-333] the plan is only followed while its first point is the Move being walked (any other order that took over ends it)
+bool World::next_waypoint(Unit& u) {
+    if (u.waypoints.empty() || u.waypoints.front() != std::pair{u.order.x, u.order.y}) return u.waypoints.clear(), false;
+    u.waypoints.erase(u.waypoints.begin());
+    if (u.waypoints.empty()) return false;
+    const auto [x, y] = u.waypoints.front();
+    u.order = {OrderKind::Move, 0, x, y};
+    path_to(u, x, y);
+    return true;
 }
 
 void World::step_units() {
