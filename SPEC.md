@@ -895,3 +895,4 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-671] Once everything is done: move every dead file — dead code, dead graphics, files with no use in the current game — out of the project into the box's work folder: work/elemental-moba/xDeadFiles/ (same relative paths).
 - [U-669] **The loading screen freezes** (frozen, laggy, does nothing visible).
 - [U-670] **The game crashes before the match starts** (found: SIGSEGV in the 3D renderer's texture upload when the GPU had no memory left — ComfyUI was running at the same time; the code did not check failed GPU allocations).
+- [U-672] 2026-11-18 · **Combustion can backfire**: if the caster is hit by certain crowd control while casting a combustion skill, it explodes on the caster (and near allies) instead — choose for now the kinds of crowd control that make sense (e.g. stun, knock-up, silence, interrupting displacement; not slows).
