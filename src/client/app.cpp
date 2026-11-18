@@ -275,6 +275,7 @@ int App::run() {
                     if (k.starts_with("Ctrl+")) k.remove_prefix(5), mod |= SDL_KMOD_LCTRL;
                     if (k.starts_with("Shift+")) k.remove_prefix(6), mod |= SDL_KMOD_LSHIFT;
                 }
+                if (k == "click" || k == "rclick") SDL_SetModState(mod);  // [U-333] (Shift+rclick: Shift held for that click; a plain one lets go)
                 for (const bool down : {true, false}) {
                     ev = {};
                     if (k == "click" || k == "rclick") {
@@ -406,6 +407,8 @@ int App::run() {
         }
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
+        if (SDL_getenv("EM_MULTIPLAYER") && screen_ == Screen::Menu && menu_frames_ == 0) go(Screen::Multiplayer);  // [U-103][U-182] (a picture of it)
+        if (SDL_getenv("EM_FRIENDS_OPEN") && screen_ == Screen::ChampSelect) friends_open_ = true;  // [U-182] (a picture of the friends panel)
         if (screen_ == Screen::ChampSelect) pick_sweep_check();  // [U-668] (EM_PICK_SWEEP)
         // [U-665] (with the EM_PICK_CYCLE test: EM_PICK_FRAMES=<prefix> saves a picture every 40 ms from the first pick on,
         // <prefix>_<n>.bmp, at most 400: what the stage shows while a model is on the way)
@@ -427,7 +430,7 @@ int App::run() {
             back_ = Screen::Menu, go(Screen::Interactions), interactions_tab_ = std::atoi(it),
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
