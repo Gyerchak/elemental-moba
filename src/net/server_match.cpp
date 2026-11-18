@@ -307,8 +307,9 @@ void Server::send_snapshot(Player& p) {
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
-                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills,
+                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
                                     // 32 = they are held things (thrown up by the hits)
+                                    | (u.magic_until > W.now_ms ? 64 : 0));  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
         if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
         us.push_back(n);
     }
