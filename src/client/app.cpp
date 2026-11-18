@@ -579,7 +579,7 @@ void App::frame(double now_s) {
         // [U-103] the account: back to Multiplayer, where the password row is (a remembered key that no longer works is forgotten)
         if (acct_used_key_ && net_.reject_reason == "wrong account password")
             std::erase_if(set_.logins, [&](const SavedLogin& l) { return l.server == server_key() && l.name == set_.name; }), set_.save();
-        status_ = std::format("{}: {}", tr("rejected"), tr_numbers(net_.reject_reason));
+        status_ = std::format("{}: {}", tr("rejected"), tr_server(net_.reject_reason));
         acct_used_key_ = false;
         stop_server();
         go(Screen::Multiplayer);
@@ -597,7 +597,7 @@ void App::frame(double now_s) {
             stop_server();
             go(Screen::Menu);
         } else {
-            status_ = std::format("{}: {}", tr("rejected"), tr_numbers(net_.reject_reason));
+            status_ = std::format("{}: {}", tr("rejected"), tr_server(net_.reject_reason));
             // [U-374] a server with a version I do not have (or the same name with other files): offer to download it
             if (net_.reject_reason.starts_with("server runs version") && net_.server_version != kOfficialVersion) version_offer_ = net_.server_version;
             stop_server();

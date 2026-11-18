@@ -1634,7 +1634,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             const Rgba col = c.channel == net::Chat::Team ? Rgba{140, 200, 255} : c.channel == net::Chat::All ? Rgba{255, 255, 255}
                            : c.channel == net::Chat::Whisper ? Rgba{230, 140, 255} : c.channel == net::Chat::System ? Rgba{255, 220, 120}
                                                                                                                   : Rgba{200, 255, 200};
-            text(r_, 10, cy, fit_text(std::format("[{}] {}: {}", net::chat_name(c.channel), c.from, c.text), W - 250), col);  // [U-389]
+            const bool sys = c.channel == net::Chat::System, echo = c.channel == net::Chat::Whisper && c.from.starts_with("to ");  // [U-182] (see champ_select)
+            text(r_, 10, cy, fit_text(std::format("[{}] {}: {}", tr(net::chat_name(c.channel)), sys || echo ? tr_server(c.from) : c.from, sys ? tr_server(c.text) : c.text), W - 250), col);  // [U-389]
             cy += 12;
         }
     if (chat_open_) {
