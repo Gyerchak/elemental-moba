@@ -220,6 +220,8 @@ private:
     void save_practice_sizes(NetClient& net);
     [[nodiscard]] std::string key_of_slot(int slot) const;
     void hint(std::string h);
+    struct MiniRect { float x, y, s; };  // [U-646]
+    [[nodiscard]] MiniRect mini_rect() const;
     bool shop_opened_ = false;  // [U-619] (the shop opens on "Recommended" the first time)
     bool show_shop_ = false, show_score_ = false, chat_open_ = false;
     std::string chat_text_;

@@ -431,6 +431,13 @@ void GameView::update_controls(NetClient& net, double now_s) {
     }
 }
 
+// [U-646] the minimap's place: bottom right over the panel; in a small window (640 x 360) smaller, left of the portrait column
+GameView::MiniRect GameView::mini_rect() const {
+    if (view_.sh >= 480) return {view_.sw - 208, view_.sh - 350, 200};
+    const float s = std::clamp(view_.sh - 236, 96.f, 200.f);
+    return {view_.sw - s - 8 - 44, view_.sh - s - 150, s};
+}
+
 void GameView::hint(std::string h) {
     hint_ = tr_numbers(h);  // [U-508] (the server's messages too)
     hint_t_ = last_frame_;
@@ -495,17 +502,17 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
         return;
     }
     src_x_ = src_y_ = -1;
-    if (d->kind == SkillKind::Passive) return hint(std::format("{} is a passive (always on)", d->name));
+    if (d->kind == SkillKind::Passive) return hint(trf("{} is a passive (always on)", tr(d->name)));
     const auto& me = net.cur.me;
     if (net.have_snapshot && me.rank[slot] == 0)
-        return hint(std::format("{} not learned: Ctrl+{} or the + button ({} skill points)", d->name, kSlotKeys[slot], me.skill_points));
+        return hint(trf("{} not learned: Ctrl+{} or the + button ({} skill points)", tr(d->name), kSlotKeys[slot], me.skill_points));
     if (net.have_snapshot && me.respawn_ms > 0) return hint("you are dead");
     if (net.have_snapshot && me.stolen_ms > 0 && me.stolen_slot == slot) return hint("the Face Stealer took this skill");
     const bool recast = d->casts > 1 && me.recast[slot] > 0;
     if (net.have_snapshot && me.cd_left_ms[slot] > 0 && !recast && !me.no_cd)
-        return hint(std::format("{} on cooldown ({:.1f} s)", d->name, me.cd_left_ms[slot] / 1000.0));
+        return hint(trf("{} on cooldown ({:.1f} s)", tr(d->name), me.cd_left_ms[slot] / 1000.0));
     if (net.have_snapshot && me.s_cost[slot] > 0 && me.res < me.s_cost[slot] * 100 && !(me.res_max > 0 && me.res == me.res_max))
-        return hint(std::format("not enough resource for {}", d->name));
+        return hint(trf("not enough resource for {}", tr(d->name)));
     if (d->full_moon_only && !bloodbending_allowed(map_sky(net.start_ms + net.cur.now_ms)))
         return hint("bloodbending only works at full moon");
     const bool self = (d->kind == SkillKind::Shield && !d->ally) || d->kind == SkillKind::Haste || d->kind == SkillKind::Flight || d->kind == SkillKind::Transform ||
@@ -516,12 +523,12 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
         drawing_slot_ = slot;
         draw_path_ = {{view_.wx(ui_->mx), view_.wy(ui_->my)}};
         pending_ = -1;
-        return hint(std::format("{}: hold the key and draw with the mouse, release to raise", d->name));
+        return hint(trf("{}: hold the key and draw with the mouse, release to raise", tr(d->name)));
     }
     if (source_first(*d) && quick && ui_ && source_at(net, view_.wx(ui_->mx), view_.wy(ui_->my), d)) {
         src_x_ = std::int32_t(view_.wx(ui_->mx)), src_y_ = std::int32_t(view_.wy(ui_->my));  // [U-340] quick cast on water: source picked
         pending_ = slot;
-        hint(std::format("{}: source picked, now click where it goes", d->name));
+        hint(trf("{}: source picked, now click where it goes", tr(d->name)));
     } else if (self || quick) {  // [U-163] quick cast per ability / all
         cast_at_cursor(net, slot);
         pending_ = -1;
@@ -754,7 +761,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             if (can_level) net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(sl)});
             else if (sd && net.cur.me.rank[sl] > 0) force_quick_ = true, cast_key(net, sl), force_quick_ = false;
             else if (net.have_snapshot && net.cur.me.skill_points <= 0) hint(tr("no skill points (one per level)"));
-            else hint(std::format("{}: {}", sd ? sd->name : "?", tr("cannot level up now — pick another skill")));
+            else hint(std::format("{}: {}", sd ? tr(sd->name) : std::string("?"), tr("cannot level up now — pick another skill")));
         } else {
             cast_key(net, sl);
         }
@@ -1234,7 +1241,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         const SkillDef* pd = pending_ >= 0 ? skill_of(net, pending_) : nullptr;
         if (pd && source_first(*pd) && src_x_ < 0 && source_at(net, wx, wy, pd)) {  // [U-340] first click: the source
             src_x_ = std::int32_t(wx), src_y_ = std::int32_t(wy);
-            hint(std::format("{}: source picked, now click where it goes", pd->name));
+            hint(trf("{}: source picked, now click where it goes", tr(pd->name)));
         } else if (pending_ >= 0) {
             cast_at_cursor(net, pending_);
             pending_ = -1;
@@ -1628,7 +1635,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
 
     // minimap [U-99]
     if (set_.minimap) {
-        const float ms = 200, mx = W - ms - 8, my = H - ms - 150;
+        const auto [mx, my, ms] = mini_rect();  // [U-646]
         const SDL_FRect md{mx, my, ms, ms};
         const double rot = view_.flip ? 180.0 : 0.0;  // [U-174] my base bottom-left on the minimap too
         SDL_RenderTextureRotated(r_, map_tex_, nullptr, &md, rot, nullptr, SDL_FLIP_NONE);
