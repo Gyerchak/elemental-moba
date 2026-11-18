@@ -536,7 +536,7 @@ void Server::on_friend(Player& p, Reader& r) {
             if (p.asked.size() >= 20) return tell(&p, "too many friend requests are waiting for an answer");
             p.asked.push_back(name);
             info(*other, FriendOp::Request, p.slot.name);
-            tell(other, std::format("{} sent you a friend request (Friends: accept or decline)", p.slot.name));
+            tell(other, std::format("{} sent you a friend request", p.slot.name));  // (Friends panel: accept / decline)
             tell(&p, std::format("friend request sent to {}", name));
             break;
         case FriendOp::Accept:
