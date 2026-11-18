@@ -99,7 +99,9 @@ void App::draw_chat_box(float x, float y, float w, float h, net::Chat channel) {
     for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && ly > y + 4; ++it) {
         if (it->channel != channel && it->channel != net::Chat::Whisper && it->channel != net::Chat::System) continue;
         const Rgba col = it->channel == net::Chat::Whisper ? Rgba{230, 140, 255} : it->channel == net::Chat::System ? Rgba{255, 220, 120} : Rgba{220, 230, 255};
-        text(ren_, x + 6, ly, std::format("{}: {}", it->from, it->text), col);
+        // [fin-net][U-182] the server's own lines (and "to Bob" of my whisper) in my language; players' words as they are
+        const bool sys = it->channel == net::Chat::System, echo = it->channel == net::Chat::Whisper && it->from.starts_with("to ");
+        text(ren_, x + 6, ly, std::format("{}: {}", sys || echo ? tr_server(it->from) : it->from, sys ? tr_server(it->text) : it->text), col);
         ly -= 13;
     }
     if (text_field(ren_, ui_, 60, x + 4, y + h - 32, w - 8, chat_text_, "") && !chat_text_.empty()) {

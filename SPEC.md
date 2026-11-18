@@ -896,3 +896,19 @@ Additions outside the plan live in `ENGINE-EXTRAS.md`, never here.
 - [U-669] **The loading screen freezes** (frozen, laggy, does nothing visible).
 - [U-670] **The game crashes before the match starts** (found: SIGSEGV in the 3D renderer's texture upload when the GPU had no memory left — ComfyUI was running at the same time; the code did not check failed GPU allocations).
 - [U-672] 2026-11-18 · **Combustion can backfire**: if the caster is hit by certain crowd control while casting a combustion skill, it explodes on the caster (and near allies) instead — choose for now the kinds of crowd control that make sense (e.g. stun, knock-up, silence, interrupting displacement; not slows). **Decided (2026-11-18):** the cast breaks as always, and for stun-like holds (stun, fear, hex, polymorph, sleep, charm, taunt, terrify), knock-up, silence and any displacement it also blows up on the caster and the allies the blast touches (the skill's own size and damage × the rule `combustion_backfire_pct`, default 100 %, 0 = off; nobody's kill; enemies are not hit). Slow, root, blind, freeze, mute / subdue and bloodbending only break it. Code: `kIntBackfire` (core/channel_rules.hpp), `World::interrupt` + `World::step_backfires` (mechanics/combat.cpp).
+
+## 42. Round 2026-11-18 (the user's play test)
+- [U-673] 2026-11-18 · **Champion select**: the setups (loadout) window is only partly fixed — it still **shakes when scrolled down**, especially scrolled down to the maximum.
+- [U-674] **No water / ice switch** for water sources (the K key "source form"): ice and water are both water, so whichever is there is drawn from — remove the switch.
+- [U-675] **Walking animation speed must match the movement speed** of the model in game (Aatrox looks great now, but his walk is far too fast for his movement speed) — for every model.
+- [U-676] Aatrox's **W**: the third stage (W3) looks good; **W1 and W2 show a weird full-white graphic**.
+- [U-677] The **camera lock button is bugged**: once locked it stays locked; it cannot be unlocked again.
+- [U-678] The **shop has no hitbox**: units walk right through it; it must block like other buildings.
+- [U-679] **Burning trees in stages**: a burning tree first loses its leaves and keeps burning (water can put it out); when it has burnt down fully it becomes a burnt-tree model that can be walked through. All of them regrow as set up; a tree that lost only its leaves regrows them much faster than a whole tree regrows.
+- [U-680] **Aspects**: the loadout has **6 options to pick**; every champion has "aspects" — pick **2** of them. They change the skills the champion already has in different ways; a skill can have up to 3 variants; some aspects exclude each other, some stack. Ultimates rarely have aspects; Q and F / G are never changed by aspects (they come from the loadout); the passive can have its own aspect.
+- [U-681] **Emotes** are shown much higher, so they never cover the champion model.
+- [U-682] Some **effects' graphics hide too much** of the game (they cover what is under / behind them).
+- [U-683] **FPS drops in the jungle**: the trees have far too many polygons.
+- [U-684] **Autoattacks look unpolished**: the projectiles do not seem to come from the hands. Improve them, and give every champion its own projectile look fitting its theme (a fireball, a bullet, an arrow, anything).
+- [U-685] **Dev mode fully simplified**: only the plain hitboxes, no graphics.
+- [U-686] Some **water skills can be drawn** while casting or holding, following the mouse (as earth walls can), at a fixed speed or a changeable speed with a speed cap.
