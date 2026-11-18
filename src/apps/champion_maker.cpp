@@ -435,6 +435,11 @@ const std::vector<Page>& skill_pages() {
             SI("buff_heal_pct", "Form: healing %", buff_heal_pct, 0, 300, 5, "Transform"),
             SI("scepter_dmg_pct", "Scepter: damage %", scepter_dmg_pct, 0, 300, 5, "0 = usual"),
             SI("scepter_cd_pct", "Scepter: cooldown %", scepter_cd_pct, 0, 90, 5, "0 = usual"),
+            Field{"scepter_skill", "Scepter: another skill", FT::Text, 0, 0, 0, "A skill's name: with a scepter the ultimate becomes it (or it is added, below)",  // [fin-sections] [U-657]
+                  {}, {}, [](const SkillDef& s) { return std::string(s.scepter_skill); }},
+            SB("scepter_add", "Scepter: add it on a free key", scepter_add, "On: the skill is added on Y (or T) when free; off: it replaces the ultimate"),
+            Field{"item_stat", "Per item carried", FT::Text, 0, 0, 0, "stat value, e.g. defence 3: + that for every item carried (Smite-like god passive)",  // [fin-sections] [U-614]
+                  {}, {}, [](const SkillDef& s) { return s.item_stat == StatKey::Count ? std::string() : std::format("{} {:g}", kStatKeyNames[int(s.item_stat)], s.item_stat_value / 100.0); }},
         }},
         {"Attacks & states", {  // [U-614] attacks / states / resources (coreB)
             Field{"auto_mode", "Switch the autoattack mode", FT::Enum, 0, 0, 0, "Casting it changes the autoattack mode (the champion's Autoattack modes)", [](const SkillDef& s) { return int(s.auto_mode); },

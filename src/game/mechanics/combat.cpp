@@ -198,13 +198,13 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
         return;
     }
-    if (physical) {  // [X-15] same formula with defence; no physical lethality [U-40]
+    if (physical) {  // [X-15] same formula with defence; [U-317] physical penetration (%, then lethality) in smite_pierce
         std::int64_t def = dst.stats.defence.total();
         if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        const std::int64_t pierced = smite_pierce(as, def);  // [U-657] Smite section: penetration works on physical hits too
+        const std::int64_t pierced = smite_pierce(as, def);  // [U-317] physical penetration; [U-657] Smite section: the elemental ones too
         dmg = mitigate(dmg, pierced);  // [U-624] a shredded (negative) defence: more damage
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
-        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (no physical penetration in the core)
+        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (without the attacker's physical penetration)
     } else {
         {  // [U-492] what it would have dealt without the attacker's penetration (elemental / magic, flat and %)
             Stats nopen = as;
@@ -852,6 +852,15 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             break;
         }
         case UnitKind::Minion: {
+            if (dead.still) {  // [fin-sections] a still object: a courier's body pays its enemy killer; shrines / deployables nothing
+                if (dead.courier_of && k && k->kind == UnitKind::Champion && k->team != dead.team) {
+                    reward(*k, dead, 50, 0);
+                    const Unit* owner = find(dead.courier_of);
+                    add_feed(std::format("{} killed the courier of {}", k->name, owner ? owner->name : std::string("?")));
+                }
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
             if (dead.master) {  // [U-614] a summon or a clone gives nothing
                 dead.respawn_ms = now_ms + 600;
                 break;
@@ -917,6 +926,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::DragonGold)  // [U-364] gold for the whole team
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
+            if (boss) smite_objective_buff(kt, dead);  // [fin-sections] [U-614] Smite-like: a buff for the whole team (smite.cpp)
             if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
                 kc->aegis_until = now_ms + 300'000;
                 add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));

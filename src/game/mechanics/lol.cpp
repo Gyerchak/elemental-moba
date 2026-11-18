@@ -525,7 +525,7 @@ void World::lol_picked(const Effect& e, Unit& by) {
         const std::size_t sl = !by.skill[std::size_t(Slot::T)] ? std::size_t(Slot::T) : !by.skill[std::size_t(Slot::Y)] ? std::size_t(Slot::Y) : by.skill.size();
         std::vector<const SkillDef*> pool;
         for (const SkillDef& s : specials())
-            if (s.kind != SkillKind::None && s.kind != SkillKind::Passive) pool.push_back(&s);
+            if (s.kind != SkillKind::None && s.kind != SkillKind::Passive && !s.summoner) pool.push_back(&s);  // ([fin-sections] no summoner spells)
         if (sl < by.skill.size() && !pool.empty()) lol_borrow(by, sl, pool[random() % pool.size()], now_ms + e.def->grant_ms, true);
     }
 }

@@ -539,6 +539,16 @@ struct Unit {
     std::int64_t return_until = 0;          // a returning item's active: damage from champions goes back until then
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
+    // ---- [fin-sections] sections worker
+    std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
+    const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
+    // a still object of the map (a minion-kind unit that never walks; its model by its name, net::kMobNames): 1 a Dota-like shrine,
+    // 2 a courier's body (Courier moves it; courier_of = its owner), 3 a Smite-like deployable
+    std::uint8_t still = 0;
+    std::uint32_t courier_of = 0;
+    std::int64_t still_until = 0, still_ready = 0;  // shrine: heals until / ready again then; deployable: gone then
+    std::uint8_t still_kind = 0;                    // deployable: 1 heals allies, 2 slows enemies, 3 sees invisible enemies
+    std::int32_t still_value = 0, still_radius = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -831,6 +841,8 @@ struct Courier {
     std::array<std::int16_t, kStashSlots> carry{-1, -1, -1, -1, -1, -1};
     std::array<std::uint8_t, kStashSlots> carry_charges{};
     std::int64_t burst_until = 0, burst_ready = 0;
+    std::uint32_t body = 0;          // [fin-sections] its body: a unit that can be attacked and killed (Unit::courier_of) …
+    std::int64_t dead_until = 0;     // … killed: back at the fountain then
 };
 inline constexpr std::int32_t kCourierSpeed = 700;  // units / s (a burst: twice as fast for 5 s, every 60 s)
 
@@ -1460,6 +1472,21 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    // ---- [fin-sections] sections worker: summoner spells (world.cpp), scepter skills, couriers and shrines (dota.cpp), Smite deployables
+    // and objective buffs (smite.cpp)
+    bool cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);  // [U-575] false: the usual cast goes on
+    bool bot_summoners(Unit& u);                                           // [U-575] a bot's summoner spells (true: it used one)
+    [[nodiscard]] std::pair<int, int> bot_summoner_picks(const ChampionDef& c) const;  // [U-575] Flash-like + one that fits the role
+    void scepter_skills(Unit& u);                                          // [U-657] recompute_stats: a scepter replaces / adds a skill
+    void section_stats(const Unit& u, Stats& s, StatPcts& pcts) const;     // recompute_stats, end of step 2: item sets, per-item passives
+    void step_sections();                                                  // every tick: shrines, deployables (World::step)
+    void step_still(Unit& u);                                              // a still object stays where it was put (movement.cpp)
+    void courier_body(Courier& c, Unit& owner);                            // [U-657] (dota.cpp) its body: made, followed, killed
+    bool shrines_made_ = false;
+    void step_shrines();                                                   // [U-657] Dota-like shrines (dota.cpp)
+    void place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // [U-614] Smite-like deployables (smite.cpp)
+    void step_deployables();
+    void smite_objective_buff(Team t, const Unit& boss);                   // [U-614] Smite-like objective buffs (smite.cpp)
 };
 
 // Small shared helpers for effects.

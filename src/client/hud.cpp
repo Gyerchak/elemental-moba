@@ -11,6 +11,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
+#include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
@@ -404,6 +405,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                                         : trf("A tether to the ally nearest the point: you follow them (it breaks beyond {}); cast again: off", d->attach_range * 2)) +
                         (d->attach_share ? " " + trf("({}% of your healing goes to them too)", d->attach_share) : std::string()));
         if (d->aura && allows(Mech::Auras)) L.push_back(trf("Aura: its stats also go to allied champions within {}", d->aura));
+        if (const auto [k, add] = data::scepter_of(*d); d->ultimate && !k.empty() && allows(Mech::Scepter))  // [fin-sections] [U-657]
+            L.push_back(trf(add ? "With a scepter: {} is added on a free key" : "With a scepter: it becomes {}", tr(k)));
+        if (d->item_stat != StatKey::Count && allows(Mech::ItemCountStats))  // [fin-sections] [U-614]
+            L.push_back(trf("{}{:+g} {} for every item you carry", stat_icon(d->item_stat), d->item_stat_value / 100.0, tr(std::string(kStatKeyNames[int(d->item_stat)]))));
         if (d->mana_burn && allows(Mech::ManaBurn))
             L.push_back(trf("Burns {} mana", d->mana_burn) + (d->mana_burn_pct ? " " + trf("and deals {}% of it as damage", d->mana_burn_pct) : std::string()));
         if (d->ward && d->summon && allows(Mech::Wards))

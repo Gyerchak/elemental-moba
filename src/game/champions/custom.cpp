@@ -326,6 +326,9 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Bolt, s.range = 700, s.width = 80, s.speed = 1'700;
             s.stat_changes[0] = {.key = StatKey::Attack, .value = 1'500, .how = 2, .ms = 5'000};
         });
+        add("@item_guardian", "Smite-like: + 3 defence for every item you carry", [](SkillDef& s) {  // [fin-sections] [U-614]
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.item_stat = StatKey::Defence, s.item_stat_value = 300;
+        });
         add("@exhaust_bolt", "The target attacks 30 % slower and its cooldowns run 20 % slower for 3 s", [](SkillDef& s) {  // [U-614]
             s.kind = SkillKind::Bolt, s.range = 800, s.width = 80, s.speed = 1'600, s.arcane = true;
             s.stat_changes[0] = {.key = StatKey::AttackSpeed, .value = -3'000, .pct = true, .ms = 3'000};
@@ -1609,6 +1612,20 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
                 sk.stack_value = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));
             }
             else if (f == "stack_size") ok = num(sk.stack_size, 0, 2'000);
+            else if (f == "scepter_skill") sk.scepter_skill = v.empty() ? std::string_view{} : keep(v);  // [fin-sections] [U-657] a skill's name
+            else if (f == "scepter_add") ok = num(sk.scepter_add, 0, 1);
+            else if (f == "item_stat") {  // [fin-sections] [U-614] e.g. w.item_stat = defence 3 (Smite-like: + per item carried)
+                std::istringstream ws{std::string(v)};
+                std::string stat, val;
+                if (!(ws >> stat >> val)) return std::format("line {}: write stat value", n);
+                sk.item_stat = StatKey::Count;
+                for (int i = 0; i < int(StatKey::Count); ++i)
+                    if (stat == kStatKeyNames[i]) sk.item_stat = StatKey(i);
+                if (sk.item_stat == StatKey::Count && stat != "none") return std::format("line {}: unknown stat '{}'", n, stat);
+                const std::optional<NumExpr> e = parse_num_expr(val);
+                if (!e) return std::format("line {}: '{}' is not a number", n, val);
+                sk.item_stat_value = std::int32_t(std::llround(std::clamp(e->v, -100'000.0, 100'000.0) * 100));
+            }
             else if (f == "drain_pct") ok = num(sk.drain_pct, 0, 500);
             else if (f == "heal_taken_pct") ok = num(sk.heal_taken_pct, 0, 500);
             else if (f == "untargetable_ms") ok = num(sk.untargetable_ms, 0, 10'000);

@@ -172,7 +172,7 @@ std::string backfire_line(const SkillDef& s, int champ) {
 
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
-    L.push_back(std::format("{} — {} ({}){}", tr(s.name), tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
+    L.push_back(std::format("{} — {} ({}){}", tr(s.name), s.summoner ? tr("summoner spell") : tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),  // ([fin-sections] summoner spells)
                             s.ultimate ? "  · " + tr("ULTIMATE") : ""));
     if (!s.desc.empty()) L.push_back(std::string(s.desc));
     // [U-291] its own passive, cast stages, rank rule

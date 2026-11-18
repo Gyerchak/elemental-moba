@@ -697,7 +697,7 @@ void Server::send_snapshot(Player& p) {
     }
     m.coins = me->coins;  // [U-614]
     for (int i = 0; i < kSkillSlots; ++i)  // [U-614] a skill that is not mine on this key: borrowed (League) or stolen (skill stealing)
-        m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);
+        m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) || me->scepter_slot == i ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);  // ([fin-sections] a scepter's skill too)
     for (int i = 0; i < kSkillSlots; ++i) m.upgrades[i] = me->upgrades[std::size_t(i)];
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;
@@ -805,11 +805,7 @@ void Server::send_snapshot(Player& p) {
         for (const Pickup& p : W.pickups)
             if (vm.cell(p.x / kCellUnits, p.y / kCellUnits) && pk2.size() < 300)
                 pk2.push_back({p.id, p.x, p.y, p.what, p.kind, p.charges});
-        for (const Courier& c : W.couriers) {
-            const Unit* o = W.find(c.owner);
-            if (o && (o->team == team || vm.cell(c.x / kCellUnits, c.y / kCellUnits)) && pk2.size() < 340)
-                pk2.push_back({c.owner, c.x, c.y, -1, 3, std::uint8_t(std::uint8_t(o->companion) + 16 * c.state)});
-        }
+        // ([fin-sections] couriers are units now: their bodies go with the units, drawn by their model, courier)
         w.put<std::uint16_t>(std::uint16_t(pk2.size()));
         for (const NetPickup& p : pk2) w.put(p);
     }
