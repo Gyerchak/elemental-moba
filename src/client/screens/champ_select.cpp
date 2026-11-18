@@ -107,9 +107,8 @@ void App::draw_chat_box(float x, float y, float w, float h, net::Chat channel) {
             const std::string rest = chat_text_.substr(3);
             const auto sp = rest.find(' ');
             if (sp != std::string::npos) net_.send_chat(net::Chat::Whisper, rest.substr(sp + 1), rest.substr(0, sp));
-        } else if (chat_text_.starts_with("/friend ")) {
-            set_.friends.push_back(chat_text_.substr(8));
-            set_.save();
+        } else if (chat_text_.starts_with("/friend ")) {  // [U-182] a friend request (the list is kept when they accept)
+            net_.send_friend(net::FriendOp::Request, chat_text_.substr(8));
         } else {
             net_.send_chat(channel, chat_text_);
         }
@@ -579,6 +578,10 @@ void App::champ_select() {
             status_ = std::format("{} {}", tr("copied:"), link);
         }
         if (!status_.empty()) text(ren_, 520, H - 20, fit_text(status_, W - 810), {200, 220, 160});  // ([U-596] beside the ban button)
+        // [fin-net][U-182] my friends on this server: online ones, requests (the count in red), chat from the list
+        const std::string fl = net_.friend_requests.empty() ? std::format("{} ({})", tr("Friends"), net_.friends_online.size())
+                                                            : std::format("{} (+{})", tr("Friends"), net_.friend_requests.size());
+        if (button(ren_, ui_, bx + 130, H - 186, 120, 30, fl, friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_;
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
@@ -605,6 +608,7 @@ void App::champ_select() {
         stop_server();
         go(Screen::Menu);
     }
+    if (friends_open_ && !overlay) friends_panel(bx - 346, 86, 340, std::min(H - 150, 470.f));  // [fin-net][U-182]
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (overlay) {

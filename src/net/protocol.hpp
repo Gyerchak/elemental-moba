@@ -61,7 +61,7 @@ inline constexpr int kMaxPlayers = 32;  // [U-09]
 
 enum class Msg : std::uint8_t {
     // client → server
-    Hello = 1, Pick, StartMatch, Command, Chat, Leave,
+    Hello = 1, Pick, StartMatch, Command, Chat, Leave,  // ([U-103] Hello ends with u8 AccountMode + 16 B client nonce)
     StatusQuery,   // [U-212] server list ping: answered with StatusReply, no join; [U-182] then u8 n + n names: which of them are online here
     Ban,           // [U-181] ban one champion in the ban phase
     SkinUpload,    // [U-200] my skin image for this match (Minecraft-like)
@@ -91,7 +91,7 @@ enum class Msg : std::uint8_t {
     AcceptMatch,   // [U-623] client → server: u8 1 = I accept the found match, 0 = I decline it
     MatchFiles,    // [U-587] server → players after a match: u8 n, then n × (file name, bytes): its replay and its match history record
     // [fin-net]
-    LoginAsk,      // [U-103] server → client (registration servers): u8 AccountMode, 16 B salt, u32 PBKDF2 rounds, 16 B server nonce
+    LoginAsk,      // [U-103] server → client (registration servers): u8 AccountMode, str nickname, 16 B salt, u32 PBKDF2 rounds, 16 B server nonce
     LoginProof,    // [U-103] client → server: u8 AccountMode, 32 B (log in: the SCRAM proof; register: the stored key) — accounts.hpp
     Friend,        // [U-182] client → server: u8 FriendOp, str name; FriendOp::List: u8 n + n names (my friends on this server)
     FriendInfo,    // [U-182] server → client: u8 FriendOp; Online: u8 n + n × (str name, u8 where: 1 lobby, 2 match, 3 watching);

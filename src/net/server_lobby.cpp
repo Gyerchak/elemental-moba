@@ -245,6 +245,7 @@ void Server::start_login(int pid, Hello h) {
     Writer w;
     w.put(Msg::LoginAsk);
     w.put(h.account);
+    w.str(h.name);  // (the name the proof is about: as this server cleaned it)
     w.put(h.salt);
     w.put<std::uint32_t>(h.iterations);
     w.put(h.snonce);
@@ -269,7 +270,7 @@ void Server::on_login(int pid, Reader& r) {
         const Account* a = accounts_.find(h.name);
         if (!a || !scram_check(a->stored, scram_auth(h.name, h.cnonce, h.snonce, h.salt), k)) {
             ++t.fails;
-            return reject(p, "wrong password");
+            return reject(p, "wrong account password");
         }
         t.fails = 0;
         h.secret = a->secret;  // the account is who I am: its ranking, my champion when I reconnect, on any computer

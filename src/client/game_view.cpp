@@ -700,8 +700,8 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         net.send_cmd({.kind = CmdKind::Ping, .slot = std::uint8_t(k), .x = std::int32_t(view_.wx(ping_x_)), .y = std::int32_t(view_.wy(ping_y_))});
         return;
     }
-    // [U-414] emote wheel: hold Ctrl, press the RIGHT button, drag towards an emote, release
-    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_RIGHT && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+    // [U-414] emote wheel: hold Ctrl ([U-333] the key set in Options), press the RIGHT button, drag towards an emote, release
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_RIGHT && key_held(Action::EmoteWheel)) {
         emote_wheel_ = true;
         ping_x_ = e.button.x;
         ping_y_ = e.button.y;
@@ -733,6 +733,32 @@ void GameView::self_cast(NetClient& net, int slot) {
         if (d.u.id == net.my_unit) me = &d;
     if (!me) return;
     net.send_cmd({.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(slot), .target = net.my_unit, .x = std::int32_t(me->x), .y = std::int32_t(me->y)});
+}
+
+// [U-333] the key of an action held now; a modifier key counts on either side (Left or Right Shift / Ctrl / Alt)
+bool GameView::key_held(Action a) const {
+    const SDL_Scancode k = set_.keys[std::size_t(a)];
+    const SDL_Keymod m = SDL_GetModState();
+    if (k == SDL_SCANCODE_LSHIFT || k == SDL_SCANCODE_RSHIFT) return (m & SDL_KMOD_SHIFT) != 0;
+    if (k == SDL_SCANCODE_LCTRL || k == SDL_SCANCODE_RCTRL) return (m & SDL_KMOD_CTRL) != 0;
+    if (k == SDL_SCANCODE_LALT || k == SDL_SCANCODE_RALT) return (m & SDL_KMOD_ALT) != 0;
+    return k > SDL_SCANCODE_UNKNOWN && k < SDL_SCANCODE_COUNT && SDL_GetKeyboardState(nullptr)[k];
+}
+
+// [U-333] a move order from a right click: plain = a new way (the plan is gone), append = one more point at the end of the planned
+// way (while I walk a plain move, its point comes first, like the server does). The plan shows at once; draw_plan takes the
+// server's list once it can have answered.
+void GameView::plan_click(NetClient& net, float wx, float wy, bool append, double now_s) {
+    net.send_cmd({.kind = CmdKind::Move, .item = append ? kMoveAppend : std::int16_t(-1), .x = std::int32_t(wx), .y = std::int32_t(wy)});
+    if (append) {
+        const DrawUnit* me = me_unit();
+        if (plan_.empty() && now_s - click_t_ < 30 && me && std::hypot(me->x - click_x_, me->y - click_y_) > 40) plan_.push_back({click_x_, click_y_});
+        if (plan_.size() < kMaxWaypoints) plan_.push_back({wx, wy});
+    } else {
+        plan_.clear();
+    }
+    plan_t_ = now_s;
+    click_x_ = wx, click_y_ = wy, click_t_ = now_s;
 }
 
 bool GameView::champs_only() const {  // [U-162] X held (or switched on)
@@ -1256,9 +1282,13 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         ui.clicked = false;
     }
     if (ui.rclicked) {  // [U-73] right click = attack / move
+        const bool append = key_held(Action::WaypointQueue);  // [U-333] Shift + right click: one more point of the planned way
+        if (!append && pending_ < 0 && !attack_move_) plan_.clear(), plan_t_ = now_s;  // (a plain right click ends the plan)
         if (pending_ >= 0 || attack_move_) {
             pending_ = -1;
             attack_move_ = 0;
+        } else if (append) {
+            plan_click(net, wx, wy, true, now_s);
         // [U-609] only enemies count for the attack click: my own minions standing in front of theirs used to win the pick → a Move into the bodies
         } else if (const net::NetPickup* pk = pickup_at(net, wx, wy)) {  // [U-657] an item / a rune on the ground: walk there and take it
             net.send_cmd({.kind = CmdKind::PickUp, .target = pk->id});
@@ -1270,8 +1300,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
                     (champions()[std::size_t(mine->second.champ)].autos.hits_bushes && net.seen.at(int(wx) / kCellUnits, int(wy) / kCellUnits).bush() == Bush::Alive))) {  // ([U-614] or a bush)
             net.send_cmd({.kind = CmdKind::AttackWall, .x = std::int32_t(wx), .y = std::int32_t(wy)});
         } else {
-            net.send_cmd({.kind = CmdKind::Move, .x = std::int32_t(wx), .y = std::int32_t(wy)});
-            click_x_ = wx, click_y_ = wy, click_t_ = now_s;
+            plan_click(net, wx, wy, false, now_s);
         }
         ui.rclicked = false;
     }
@@ -1548,7 +1577,9 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         std::string right;
         for (const auto& s : cur.scores)
             if (s.id == net.my_unit) right = std::format("CS {}", s.cs);
-        if (set_.show_perf) right = std::format("{:.0f} ms   {:.0f} fps   {}", net.ping_ms, frame_ms_ > 0 ? 1000.0 / frame_ms_ : 0.0, right);
+        if (set_.show_perf || set_.dev_mode)  // [U-330] and the server's own time per tick (average of a second)
+            right = std::format("{:.0f} ms   {} {:.2f} ms   {:.0f} fps   {}", net.ping_ms, tr("server"), cur.server_tick_cs / 100.0,
+                                frame_ms_ > 0 ? 1000.0 / frame_ms_ : 0.0, right);
         text(r_, bx0 + 472 - text_w(right), 46, right, {225, 225, 170});
     }
     // [U-253] sky: clock, sight, the next event with a countdown, and every active sky effect as a chip.
@@ -1692,7 +1723,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                 ui.clicked = false;
             }
             if (ui.rclicked) {
-                net.send_cmd({.kind = CmdKind::Move, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+                plan_click(net, wx, wy, key_held(Action::WaypointQueue), now_s);  // ([U-333] Shift: a point of the planned way)
                 ui.rclicked = false;
             }
         }

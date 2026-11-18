@@ -179,6 +179,7 @@ void App::connect_to(const std::string& address_in) {
     net_.spectator = watch_next_ || opt_.spectate;  // [X-20]
     watch_next_ = false;
     if (view_) view_->replay_total_ms = 0;  // [U-584] a live match
+    prepare_account(std::format("{}:{}", host, std::clamp(port, 1, 65'535)));  // [U-103] my account there (registration servers)
     net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.show_other_skins);  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
@@ -564,6 +565,16 @@ void App::frame(double now_s) {
             history_view_ = false;  // [U-587] this match's own post-game screen
             go(Screen::PostGame);
         }
+    }
+    update_friends();  // [U-182][U-103]
+    if (net_.state == NetClient::State::Rejected && screen_ != Screen::Menu && screen_ != Screen::Multiplayer && account_reason(net_.reject_reason)) {
+        // [U-103] the account: back to Multiplayer, where the password row is (a remembered key that no longer works is forgotten)
+        if (acct_used_key_ && net_.reject_reason == "wrong account password")
+            std::erase_if(set_.logins, [&](const SavedLogin& l) { return l.server == server_key() && l.name == set_.name; }), set_.save();
+        status_ = std::format("{}: {}", tr("rejected"), tr_numbers(net_.reject_reason));
+        acct_used_key_ = false;
+        stop_server();
+        go(Screen::Multiplayer);
     }
     if (net_.state == NetClient::State::Rejected && screen_ != Screen::Menu && screen_ != Screen::Multiplayer) {
         // [U-95] auto-fallback: the server runs another version we also have → switch and retry

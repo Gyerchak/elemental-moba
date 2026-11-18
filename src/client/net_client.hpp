@@ -13,6 +13,7 @@
 
 #include "core/grid.hpp"
 #include "game/world.hpp"
+#include "net/accounts.hpp"
 #include "net/protocol.hpp"
 
 struct _ENetHost;
@@ -41,6 +42,7 @@ struct Snapshot {
     std::vector<net::NetGhost> ghosts;
     std::vector<net::NetScore> scores;
     net::NetMe me{};
+    std::uint16_t server_tick_cs = 0;  // [U-330] the server's own time per tick (average of a second), 0.01 ms
     double arrived = 0;  // local seconds
 };
 
@@ -105,6 +107,19 @@ public:
     void send_cmd(const Cmd& c);
     void send_chat(net::Chat ch, const std::string& text, const std::string& to = {});
     void send_skin(const std::vector<std::uint8_t>& bmp);
+    // [U-103] my account on a registration server: Login / Register with this password (held only until the server asks; never
+    // saved), or log in with a remembered key (account_key, hex — never the password). After the answer: account_key_got = the
+    // key to remember, account_name = the nickname the server checked
+    net::AccountMode account = net::AccountMode::None;
+    std::string account_password, account_key, account_key_got, account_name;
+    // [U-182] friends here: who of mine is online (name, 1 lobby / 2 in a match / 3 watching), requests waiting for my answer, and
+    // what happened (Accept / Decline / Remove + who) for the app to keep in my list
+    std::vector<std::pair<std::string, std::uint8_t>> friends_online;
+    std::vector<std::string> friend_requests;
+    std::vector<std::pair<net::FriendOp, std::string>> friend_events;
+    void send_friend(net::FriendOp op, const std::string& name);
+    void send_friend_list(const std::vector<std::string>& names);
+    int welcome_seq = 0;  // [U-182] counts Welcome messages (the app sends my friend list after each)
 
     State state = State::Idle;
     std::string reject_reason, server_version, client_version, server_name, server_motd;
@@ -223,6 +238,7 @@ private:
     _ENetPeer* peer_ = nullptr;
     std::string name_;
     std::uint64_t secret_ = 0;
+    net::Bytes16 cnonce_{};  // [U-103] this connection's login nonce
     bool allow_skins_ = true;
     int drop_pct_ = 0;     // (tests: EM_NET_DROP = % of snapshots lost on the way)
     bool no_acks_ = false; // (EM_NO_ACK: never confirm a snapshot)
@@ -241,7 +257,8 @@ struct ServerInfo {
         int lp = 0, wins = 0, losses = 0;
     };
     std::vector<Ranked> ranking;
+    std::vector<std::string> friends_online;  // [U-182] which of the friends asked about are there
 };
-[[nodiscard]] ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms = 800);
+[[nodiscard]] ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms = 800, std::vector<std::string> friends = {});
 
 }  // namespace em

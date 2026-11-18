@@ -917,6 +917,42 @@ void GameView::draw_paths(NetClient& net) {
     }
 }
 
+// ---------------------------------------------------------------- [U-333] the planned way (Shift + right click)
+// A thin line from me through every point, a small ring on each (the last one bigger). For a moment after a click it is the
+// clicked plan; then the server's list (it removes each point when I reach it).
+void GameView::draw_plan(NetClient& net, double now_s) {
+    if (now_s - plan_t_ > 0.3 + net.ping_ms / 1000.0) {
+        const net::NetMe& me = net.cur.me;
+        plan_.clear();
+        for (int i = 0; i < me.way_n; ++i) plan_.push_back({float(me.way[i][0]), float(me.way[i][1])});
+    }
+    const DrawUnit* mu = me_unit();
+    if (plan_.empty() || !mu || !mu->u.alive) return;
+    const Rgba c{120, 255, 120, 190};
+    float px = mu->x, py = mu->y;
+    for (std::size_t i = 0; i < plan_.size(); ++i) {
+        const auto [x, y] = plan_[i];
+        line(r_, view_.sx(px), view_.sy(py), view_.sx(x), view_.sy(y), c);
+        ground_ring(r_, view_, x, y, i + 1 == plan_.size() ? 14.f : 9.f, c, 16);
+        px = x, py = y;
+    }
+}
+
+// [U-232] the developer view: a line from each minion to the unit it attacks now (its team's colour), a small ring on that unit
+void GameView::draw_minion_targets() {
+    if (!set_.dev_mode) return;
+    std::unordered_map<std::uint32_t, const DrawUnit*> at;
+    for (const DrawUnit& d : draw_) at[d.u.id] = &d;
+    for (const DrawUnit& d : draw_) {
+        if (d.u.kind != std::uint8_t(UnitKind::Minion) || !d.u.alive || !d.u.target) continue;
+        const auto t = at.find(d.u.target);
+        if (t == at.end()) continue;
+        const Rgba c = with_alpha(team_colour(d.u.team), 190);
+        line(r_, view_.sx(d.x), view_.sy(d.y), view_.sx(t->second->x), view_.sy(t->second->y), c);
+        ground_ring(r_, view_, t->second->x, t->second->y, 6, c, 8);
+    }
+}
+
 // ---------------------------------------------------------------- [U-657][U-663] Dota-like things on the map
 // Items and neutral items lying on the ground (a tied pouch / a small chest: models, the item's icon floating over it), runes (each
 // its own glowing model, floating, its name when near) and couriers (the winged courier model, its team's light under it, its owner's
@@ -1270,6 +1306,8 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_pickups(net);            // [U-657] their glows and shadows
     unit_ground3d(net);           // the units' shadows and hitboxes
     draw_paths(net);
+    draw_plan(net, now_s);   // [U-333]
+    draw_minion_targets();   // [U-232]
     draw_pings(net);
     draw_waves(net, now_s);
     update_fog_fade(now_s);  // [U-290] (the light map of the 3D world, the minimap's fog)
