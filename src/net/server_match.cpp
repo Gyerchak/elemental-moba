@@ -309,6 +309,7 @@ void Server::send_snapshot(Player& p) {
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills,
                                     // 32 = they are held things (thrown up by the hits)
+        if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
         us.push_back(n);
     }
     // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
@@ -758,6 +759,12 @@ void Server::send_snapshot(Player& p) {
         m.shield_break = me->stats.shield_break, m.shield_break_hit = me->stats.shield_break_on_hit;
         for (std::size_t k = 0; k < 4; ++k) m.cut_total[k] = std::int32_t(std::min<std::int64_t>(me->stat_cut[k], 2'000'000'000));
     }
+    // [U-333] my planned way, while its first point is the move I walk
+    static_assert(std::size(NetMe{}.way) == kMaxWaypoints);
+    if (me->order.kind == OrderKind::Move && !me->waypoints.empty() && me->waypoints.front() == std::pair{me->order.x, me->order.y})
+        for (const auto& [x, y] : me->waypoints)
+            if (m.way_n < kMaxWaypoints)
+                m.way[m.way_n][0] = std::int16_t(std::clamp(x, 0, kMapUnits - 1)), m.way[m.way_n][1] = std::int16_t(std::clamp(y, 0, kMapUnits - 1)), ++m.way_n;
     m.uses = champions()[std::size_t(me->champ)].crits && allows(StatKey::CritChance) ? 1 : 0;  // ([U-591] crits allowed here)
     for (const SkillDef* k : me->skill)
         if (k) m.uses |= std::uint8_t((k->arcane ? 2 : k->sub == SubElement::Physical && k->dmg > 0 ? 4 : 0) | (k->ap ? 8 : 0));  // 8 = AP skills
@@ -802,6 +809,7 @@ void Server::send_snapshot(Player& p) {
         w.put<std::uint16_t>(std::uint16_t(pk2.size()));
         for (const NetPickup& p : pk2) w.put(p);
     }
+    w.put<std::uint16_t>(std::uint16_t(std::clamp(tick_cs.load(), 0, 65'535)));  // [U-330] the server's own time per tick (0.01 ms)
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();
     send(p.peer, w, false);

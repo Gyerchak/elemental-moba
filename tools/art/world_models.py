@@ -36,15 +36,19 @@ MODELS = [  # [U-667] one .glb each
     # [U-667] more trees (a slender one, a pine, a burned one), the long grass of a bush cell (`bush`), leafy shrubs (foliage.py: leaf
     # cards cut out by their alpha), the blocks of the walls skills raise (one cell each, side by side)
     "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3)), *(f"wall_{w}" for w in ("stone", "ice", "metal")),
+    # [U-310] what a destroyed structure leaves behind (after it has sunk); [U-657] the models other systems place: a healing shrine, a
+    # placeable totem, a water tentacle, a sapling, a sand soldier, a floating spirit chime
+    *(f"{kind}_rubble_{nation}" for kind in ("turret", "inhibitor", "nexus") for nation in ("fire", "earth")), "structure_rubble",
+    "shrine", "smite_deployable", "water_tentacle", "plant_sapling", "sand_soldier", "spirit_chime",
 ]
 FOLIAGE = {"tree", "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3))}  # [U-667] foliage.py
-ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"]}  # (the others are still)
+ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"], "water_tentacle": ["idle", "attack"], "sand_soldier": ["idle", "walk", "attack"]}  # (the others are still)
 # [U-667] the texture atlas (px) when not 1024 (foliage.py makes its own), the actions (keys, seconds), the materials whose parts take
 # the team colour (the _TEAM vertex attribute)
 TEX = {**{mid: 2048 for mid in ("volcano", "air_temple", "shop_fire", "shop_earth", "nexus_fire", "nexus_earth")},
        **{mid: 512 for mid in (*(f"rune_{i}" for i in range(10)), "item_pouch", "item_chest", "courier", "ward", "sentry_ward", "falcon",
-                               "wall_stone", "wall_ice", "wall_metal")}}
-GLB_ACTIONS = {"idle": (8, 1.0), "walk": (12, 0.6)}
+                               "wall_stone", "wall_ice", "wall_metal", "smite_deployable", "water_tentacle", "plant_sapling", "sand_soldier", "spirit_chime")}}
+GLB_ACTIONS = {"idle": (8, 1.0), "walk": (12, 0.6), "attack": (12, 0.7)}
 GLB_TEAM_MATS = {"accent", "banner", "cloth"}
 CELL_M = 32 / 38.9  # [U-667] one map cell in metres (a wall block's width)
 
@@ -708,6 +712,301 @@ def wall_block(k, kind):
         k.box("cap", (w + 0.04, w + 0.04, 0.08), (0, 0, 1.8), dark, bevel=0.02)
 
 
+def scatter(k, mat, n, r0, r1, size0, size1, seed, z=0.0, rough=0.35, flat_top=None):
+    """[U-310] n small lumps of rubble between two radii (a deterministic ring of broken stone)"""
+    import random
+    rnd = random.Random(seed)
+    for i in range(n):
+        a = rnd.uniform(0, 2 * math.pi)
+        r = rnd.uniform(r0, r1)
+        s = rnd.uniform(size0, size1)
+        ob = k.lump(f"scrap{seed}_{i}", seed * 31 + i, s, s * rnd.uniform(0.5, 0.9), mat, rough=rough)
+        ob.location = (math.cos(a) * r, math.sin(a) * r, z)
+        ob.rotation_euler = (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3), rnd.uniform(0, 6.28))
+
+
+def shards(k, mat, n, r, h, z, seed, lean=0.5):
+    """[U-310] n broken crystal / flame shards standing and leaning round a middle point"""
+    import random
+    rnd = random.Random(seed)
+    for i in range(n):
+        a = i * 2 * math.pi / n + rnd.uniform(-0.3, 0.3)
+        hh = h * rnd.uniform(0.5, 1.0)
+        k.cyl(f"shard{seed}_{i}", hh * 0.16, 0.0, hh, (math.cos(a) * r, math.sin(a) * r, z), mat, v=5, bevel=0,
+              rot=(math.sin(a) * lean * rnd.uniform(0.5, 1.2), -math.cos(a) * lean * rnd.uniform(0.5, 1.2), rnd.uniform(0, 6.28)))
+
+
+def rubble(k, kind, nation):
+    """[U-310] what a destroyed structure leaves (shown after it has sunk): broken foot, stumps, fallen pieces, scorched ground, dull
+    embers of its heart. `kind` = turret, inhibitor, nexus, structure (any other: grey stone, no nation); about the old footprint, under
+    2 m high (the nexus 2.6 m)."""
+    M = tower_mats(k, nation if nation else "fire")
+    if kind == "structure":  # (neutral stone and old timber)
+        grey = k.mat("stone", (0.28, 0.26, 0.23), vary=0.3, grain=5, bands=2.0)
+        M = {**M, "stone": grey, "plain": grey, "accent": k.mat("timber", (0.16, 0.09, 0.04), rough=0.6, vary=0.3, grain=14, bands=6.0),
+             "glow": k.mat("embers", (1.0, 0.45, 0.12), emit=1.2, vary=0.1)}
+    scorch = k.mat("scorch", (0.025, 0.02, 0.018), rough=0.9, vary=0.25, grain=6)
+    k.cyl("scorch", 3.0 if kind == "nexus" else 2.2, 2.9 if kind == "nexus" else 2.1, 0.03, (0, 0, 0), scorch, v=20, bevel=0, smooth=False)
+    if kind == "turret":
+        k.cyl("plinth", 1.35, 1.2, 0.5, (0, 0, 0), M["plain"], v=8, smooth=False, bevel=0.05)
+        k.ring("plinth_ring", 1.22, 0.05, (0, 0, 0.5), M["trim"], seg=16)
+        k.cyl("stump", 0.95, 0.85, 0.9, (0.05, 0, 0.5), M["stone"], v=8, smooth=False, bevel=0.03)
+        k.lump("stump_break", 77, 0.9, 0.5, M["stone"], rough=0.5).location = (0.05, 0, 1.2)
+        k.cyl("band_low", 0.99, 0.98, 0.2, (0.05, 0, 0.7), M["accent"], v=8, smooth=False, bevel=0.02)
+        k.cyl("fallen_a", 0.82, 0.72, 1.7, (1.0, 1.0, 0.72), M["stone"], v=8, smooth=False, bevel=0.03, rot=(0, math.pi / 2, 0.9))
+        k.cyl("fallen_b", 0.7, 0.6, 1.2, (-1.8, -0.5, 0.72), M["stone"], v=8, smooth=False, bevel=0.03, rot=(0, math.pi / 2, -2.2))
+        k.cyl("fallen_band", 0.9, 0.88, 0.2, (-1.2, 1.5, 0.75), M["accent"], v=8, smooth=False, bevel=0.02, rot=(0, 1.57, 0.4))
+        k.cyl("deck_chunk", 1.1, 1.0, 0.3, (1.9, -1.2, 0.2), M["accent"], v=8, smooth=False, bevel=0.03, rot=(0.25, -0.2, 0.3))
+        for i in range(3):  # roof tiles
+            k.box(f"tile{i}", (0.8, 0.5, 0.07), (0.4 - i * 1.1, -1.9 + i * 0.5, 0.12 + i * 0.05), M["tiles"], bevel=0.01, rot=(0.2, i * 0.3, i * 1.1))
+        k.ball("ember", 0.22, (-0.3, -0.6, 0.2), M["glow"], sub=1, scale=(1.2, 1, 0.7))
+        shards(k, M["glow"], 4, 0.5, 0.55, 0.15, 11)
+        scatter(k, M["stone"], 12, 1.3, 2.5, 0.12, 0.42, 5)
+    elif kind == "inhibitor":
+        k.cyl("step", 2.05, 2.0, 0.15, (0, 0, 0), M["plain"], v=24, bevel=0.03)
+        k.cyl("plinth", 1.9, 1.85, 0.4, (0, 0, 0.15), M["stone"], v=24, bevel=0.04)
+        k.ring("plinth_ring", 1.86, 0.04, (0, 0, 0.55), M["trim"], seg=32)
+        k.cyl("dais", 0.85, 0.7, 0.35, (0, 0, 0.55), M["accent"], v=12, bevel=0.03)
+        import random
+        rnd = random.Random(21)
+        for i in range(6):
+            a = (i + 0.5) * math.pi / 3
+            x, y = math.cos(a) * 1.5, math.sin(a) * 1.5
+            if i % 3 == 2:  # a column that fell outwards
+                k.cyl(f"col{i}", 0.15, 0.13, 2.3, (x, y, 0.7), M["accent"], v=10, rot=(math.sin(a) * 1.4, -math.cos(a) * 1.4, 0))
+            else:  # a stump
+                h = rnd.uniform(0.35, 1.2)
+                k.cyl(f"col{i}", 0.15, 0.13, h, (x, y, 0.55), M["accent"], v=10)
+                k.lump(f"col_break{i}", 30 + i, 0.17, 0.14, M["accent"], rough=0.4).location = (x, y, 0.55 + h)
+            k.cyl(f"cap{i}", 0.2, 0.24, 0.16, (x * 1.5 + rnd.uniform(-0.3, 0.3), y * 1.5, 0.0), M["trim"], v=10, rot=(0.2, 0.4, i))
+        k.ring("beam_fallen", 1.5, 0.11, (0.1, 0.0, 0.22), M["accent"], seg=36, tube=8)
+        shards(k, M["glow"], 6, 0.35, 1.0, 0.5, 13, lean=0.7)
+        k.ball("core_dull", 0.3, (0, 0, 0.7), M["glow"], sub=1, scale=(1, 1, 0.8))
+        scatter(k, M["stone"], 9, 1.0, 2.1, 0.1, 0.3, 6)
+    elif kind == "nexus":
+        k.box("terrace", (6.4, 6.4, 0.8), (0, 0, 0), M["stone"], bevel=0.06)
+        for i in range(3):
+            k.box(f"stair{i}", (2.2, 0.35, 0.8 - i * 0.26), (0, -3.38 - i * 0.33, 0), M["plain"], bevel=0.03)
+        for sx, sy, h in ((-1, -1, 0.8), (1, -1, 0.3), (-1, 1, 1.2), (1, 1, 0.6)):  # column stumps
+            k.cyl(f"col{sx}{sy}", 0.22, 0.2, h, (sx * 2.15, sy * 2.15, 0.8), M["accent"], v=10)
+        for i, (w, d, h, x, y, rz) in enumerate(((4.3, 0.6, 1.4, 0, 1.85, 0), (0.6, 2.6, 0.9, -1.85, -0.4, 0), (1.6, 0.6, 0.5, 1.2, -1.85, 0), (0.6, 1.4, 0.3, 1.85, 0.4, 0.2))):
+            k.box(f"wall{i}", (w, d, h), (x, y, 0.8), M["plain"], bevel=0.04, rot=(0, 0, rz))  # what stands of the hall's walls
+        k.lump("wall_break", 91, 1.0, 0.4, M["plain"], rough=0.5).location = (0, 1.85, 2.2)
+        k.box("door_trim", (1.2, 0.12, 0.12), (0.9, -2.7, 0.8), M["trim"], bevel=0.01, rot=(0, 0, 0.5))
+        for i, (x, y, rx, ry, rz) in enumerate(((1.4, 0.8, 0.3, 0.2, 0.4), (-1.0, -1.2, -0.25, 0.3, 1.9), (0.3, -2.3, 0.4, -0.2, 3.0))):
+            k.box(f"roof{i}", (2.4, 1.8, 0.2), (x, y, 0.95), M["tiles"], bevel=0.03, rot=(rx, ry, rz))  # the roofs fallen in
+            k.box(f"roof_edge{i}", (2.4, 0.1, 0.1), (x, y, 1.15), M["trim"], bevel=0.01, rot=(rx, ry, rz))
+        k.cyl("pedestal", 0.45, 0.35, 0.25, (0, 0.3, 0.8), M["trim"], v=12, rot=(0.15, 0.1, 0))
+        if nation == "fire":  # the brazier tipped over, its embers
+            k.cyl("brazier", 0.55, 0.9, 0.7, (-0.5, -0.5, 1.0), M["metal"], v=12, rot=(1.2, 0.3, 0))
+            k.ring("brazier_rim", 0.9, 0.04, (-0.5, -1.1, 0.85), M["trim"], seg=16, tube=6)
+            k.ball("embers", 0.45, (0.2, -0.6, 0.95), M["glow"], sub=1, scale=(1.3, 1.1, 0.5))
+        else:  # the heart's crystal broken in pieces
+            k.ball("heart_core", 0.55, (0.3, 0.0, 1.3), M["glow"], sub=1, scale=(0.8, 0.8, 1.2))
+        shards(k, M["glow"], 8, 0.9, 1.4, 0.95, 17, lean=0.8)
+        k.cyl("pole", 0.05, 0.045, 3.2, (2.9, -2.9, 0.8), M["metal"], v=8, rot=(1.45, 0, 0.3))
+        k.flag("flag_fallen", 0.55, 1.4, (3.4, -2.2, 0.92), M["banner"], rot=(math.pi / 2, 0, 0.5))
+        scatter(k, M["stone"], 16, 3.0, 4.3, 0.15, 0.5, 7)
+    else:  # any other structure: a heap of stone, timber ends, embers
+        k.lump("heap", 3, 1.5, 0.9, M["stone"], rough=0.45)
+        for i, (x, y, rz) in enumerate(((1.4, 0.3, 0.4), (-1.3, 0.6, 2.2), (0.2, -1.5, 3.6))):
+            k.cyl(f"beam{i}", 0.12, 0.1, 2.0, (x, y, 0.3), M["accent"], v=6, bevel=0.01, rot=(0.25, math.pi / 2 - 0.3, rz))
+        k.ball("embers", 0.3, (0.4, -0.7, 0.2), M["glow"], sub=1, scale=(1.3, 1, 0.5))
+        scatter(k, M["stone"], 10, 1.4, 2.4, 0.1, 0.35, 8)
+
+
+def sand_ground(k):
+    """a small round of pale sand under a summon / a plant (kept low so the model stays on the ground)"""
+    return k.mat("sand", (0.78, 0.62, 0.36), rough=0.95, vary=0.2, grain=18)
+
+
+def shrine(k):
+    """[U-657] a healing shrine (Dota-like): two round stone steps, a basin of glowing green-gold water in the middle with a slender
+    pedestal and a floating leaf-shaped crystal, four pillars joined by a ring beam with hanging banners and horns. About 2.8 m high."""
+    stone = k.mat("stone", (0.42, 0.40, 0.34), vary=0.25, grain=5, bands=2.0)
+    plain = k.mat("plain", (0.34, 0.32, 0.28), vary=0.2, grain=5)
+    trim = k.mat("trim", (0.72, 0.52, 0.14), rough=0.3, metal=0.7, vary=0.1)
+    accent = k.mat("accent", (0.1, 0.36, 0.22), rough=0.45, vary=0.15)
+    banner = k.mat("banner", (0.08, 0.3, 0.18), vary=0.15)
+    water = k.mat("water", (0.3, 1.0, 0.55), emit=1.6, vary=0.06)
+    glow = k.mat("glow", (0.75, 1.0, 0.45), emit=2.4, vary=0.05)
+    k.cyl("step1", 1.75, 1.7, 0.18, (0, 0, 0), plain, v=16, bevel=0.03)
+    k.cyl("step2", 1.45, 1.4, 0.2, (0, 0, 0.18), stone, v=16, bevel=0.03)
+    k.ring("step_ring", 1.4, 0.03, (0, 0, 0.38), trim, seg=32)
+    k.cyl("basin", 0.95, 0.85, 0.32, (0, 0, 0.38), stone, v=16, bevel=0.03)
+    k.cyl("basin_water", 0.8, 0.8, 0.04, (0, 0, 0.66), water, v=16, bevel=0)
+    k.ring("basin_rim", 0.9, 0.05, (0, 0, 0.7), trim, seg=24)
+    k.cyl("pedestal", 0.16, 0.1, 0.85, (0, 0, 0.66), accent, v=10)
+    k.cyl("cup", 0.1, 0.26, 0.16, (0, 0, 1.45), trim, v=10)
+    k.ball("leaf", 0.26, (0, 0, 1.95), glow, sub=2, scale=(0.5, 0.2, 1.4))
+    k.ball("leaf2", 0.2, (0.12, 0, 1.75), glow, sub=1, scale=(0.4, 0.15, 1.0))
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4
+        x, y = math.cos(a) * 1.25, math.sin(a) * 1.25
+        k.cyl(f"foot{i}", 0.22, 0.2, 0.15, (x, y, 0.38), stone, v=8)
+        k.cyl(f"col{i}", 0.14, 0.12, 1.9, (x, y, 0.53), accent, v=10)
+        k.cyl(f"cap{i}", 0.2, 0.24, 0.14, (x, y, 2.43), trim, v=10)
+        k.cyl(f"horn{i}", 0.08, 0.01, 0.5, (x * 1.04, y * 1.04, 2.55), trim, v=6, bevel=0, rot=(-y * 0.3, x * 0.3, 0))
+        k.flag(f"banner{i}", 0.3, 0.8, (x * 0.8, y * 0.8, 2.3), banner, rot=(0, 0, a))
+    k.ring("beam", 1.25, 0.09, (0, 0, 2.4), accent, seg=32, tube=8)
+
+
+def smite_deployable(k):
+    """[U-657] a placeable totem (Smite-like deployable): a carved wooden pole on a heap of stones, a face with glowing eyes, two
+    wings, a team banner and a glowing crystal on top. About 2 m high; the banner takes the team colour."""
+    wood = k.mat("wood", (0.2, 0.11, 0.05), rough=0.6, vary=0.3, grain=14, bands=5.0)
+    dark = k.mat("carving", (0.05, 0.03, 0.02), vary=0.2)
+    stone = k.mat("stones", (0.26, 0.24, 0.2), vary=0.3, grain=5)
+    trim = k.mat("trim", (0.75, 0.52, 0.12), rough=0.3, metal=0.7, vary=0.1)
+    banner = k.mat("banner", (0.3, 0.3, 0.3), vary=0.12)
+    glow = k.mat("eye", (1.0, 0.7, 0.2), emit=2.6, vary=0.05)
+    for i in range(5):
+        k.lump(f"stone{i}", 800 + i, 0.3, 0.28, stone, rough=0.3).location = (math.cos(i * 1.26) * 0.42, math.sin(i * 1.26) * 0.42, 0)
+    k.cyl("pole", 0.22, 0.18, 1.55, (0, 0, 0.1), wood, v=8, smooth=False, bevel=0.02)
+    for z in (0.5, 0.95):
+        k.cyl(f"band{z}", 0.235, 0.23, 0.07, (0, 0, z), dark, v=8, smooth=False, bevel=0.01)
+    k.box("brow", (0.5, 0.14, 0.09), (0, -0.2, 1.2), dark, bevel=0.015)
+    k.box("beak", (0.14, 0.2, 0.18), (0, -0.25, 0.92), trim, bevel=0.02, rot=(0.25, 0, 0))
+    for s in (-1, 1):
+        k.ball(f"eye{s}", 0.065, (s * 0.12, -0.2, 1.12), glow, sub=2, scale=(1.1, 0.5, 0.9))
+        k.box(f"wing{s}", (0.5, 0.06, 0.38), (s * 0.4, 0.0, 0.85), wood, bevel=0.015, rot=(0, s * 0.35, s * -0.2))
+        k.box(f"wing_tip{s}", (0.25, 0.07, 0.15), (s * 0.68, 0.0, 0.74), dark, bevel=0.01, rot=(0, s * 0.45, s * -0.3))
+    k.cyl("crown", 0.15, 0.2, 0.15, (0, 0, 1.62), trim, v=8)
+    k.ball("crystal", 0.15, (0, 0, 1.95), glow, sub=1, scale=(0.7, 0.7, 1.5))
+    k.flag("banner", 0.24, 0.5, (0, 0.2, 1.5), banner)
+
+
+def water_tentacle(k):
+    """[U-657] a water tentacle (a waterbender's summon): five joined segments of clear blue water rising out of a splash ring, pale
+    suckers along its front, a rounded tip. About 3 m high. Returns the pose function (idle: slow sway; attack: it lashes forward)."""
+    import bpy
+    water = k.mat("water", (0.12, 0.45, 0.85), rough=0.15, vary=0.15, grain=6)
+    foam = k.mat("foam", (0.78, 0.93, 1.0), rough=0.3, vary=0.1)
+    deep = k.mat("deep", (0.05, 0.22, 0.55), rough=0.2, vary=0.15, grain=6)
+    k.ring("splash", 0.62, 0.1, (0, 0, 0.05), foam, seg=20, tube=6)
+    k.cyl("pool", 0.6, 0.6, 0.06, (0, 0, 0), deep, v=16, bevel=0, smooth=False)
+    n, seg = 5, 0.62
+    radii = [0.3, 0.26, 0.21, 0.16, 0.1, 0.04]
+    joints = []
+    prev = k._root
+    for i in range(n):
+        e = bpy.data.objects.new(f"seg{i}", None)
+        bpy.context.scene.collection.objects.link(e)
+        e.parent, e.location = prev, (0, 0, 0.0 if i == 0 else seg)
+        part = k.cyl(f"limb{i}", radii[i], radii[i + 1], seg * 1.08, (0, 0, 0), water, v=10, bevel=0)
+        part.parent = e
+        k.ball(f"joint{i}", radii[i + 1] * 1.05, (0, 0, seg), water, sub=2).parent = e
+        for j in range(3):  # suckers on the front (−y)
+            b = k.ball(f"sucker{i}_{j}", radii[i] * 0.28, (0, -radii[i] * 0.95, seg * (0.2 + 0.3 * j)), foam, sub=1, scale=(1, 0.6, 1))
+            b.parent = e
+        joints.append(e)
+        prev = e
+    k.ball("tip", 0.07, (0, 0, seg), foam, sub=1).parent = joints[-1]
+
+    def posed(anim, f, nk):
+        t = f / nk
+        for i, e in enumerate(joints):
+            if anim == "attack":  # a wind-up back, a lash forward, a recovery (the blow lands at 42 %)
+                w = math.sin(math.pi * t * 2) if t < 0.5 else math.sin(math.pi * (t - 0.5) * 2) * 0.35
+                bend = -0.35 * math.sin(math.pi * t * 2) if t < 0.25 else (1.15 * math.sin(math.pi * min(1, (t - 0.25) * 2.5)) if t < 0.65 else 0.0)
+                e.rotation_euler = (math.radians(26 * bend * (0.55 + i * 0.25)), 0, math.radians(4 * w))
+            else:
+                e.rotation_euler = (math.radians(9 * math.sin(2 * math.pi * t - i * 0.7)), math.radians(7 * math.sin(2 * math.pi * t - i * 0.7 + 1.3)), 0)
+        bpy.context.view_layer.update()
+    return posed
+
+
+def plant_sapling(k):
+    """[U-657] a sapling a plant-bender grows: a mound of dark earth, a curved stem, six leaves in pairs, a small glowing bud. About 1.2 m."""
+    import bpy
+    earth = k.mat("earth", (0.14, 0.09, 0.05), rough=0.95, vary=0.3, grain=12)
+    bark = k.mat("stem", (0.22, 0.34, 0.1), rough=0.6, vary=0.2, grain=10)
+    leaf = k.mat("leaf", (0.16, 0.5, 0.12), rough=0.5, vary=0.25, grain=8)
+    leaf2 = k.mat("leaf_pale", (0.4, 0.7, 0.18), rough=0.5, vary=0.2, grain=8)
+    bud = k.mat("bud", (1.0, 0.75, 0.3), emit=1.8, vary=0.05)
+    k.lump("mound", 4, 0.42, 0.18, earth, rough=0.3)
+    for i in range(4):
+        k.lump(f"clod{i}", 40 + i, 0.07, 0.06, earth, rough=0.3).location = (math.cos(i * 1.6) * 0.4, math.sin(i * 1.6) * 0.4, 0)
+    k.tube("stem", [(0, 0, 0.1), (0.02, 0.02, 0.4), (0.0, 0.07, 0.75), (-0.05, 0.05, 1.05)], [0.055, 0.045, 0.035, 0.02], bark, v=7)
+    for i, (z, a, size, m) in enumerate(((0.38, 0.3, 0.3, leaf), (0.38, 3.45, 0.3, leaf), (0.65, 1.6, 0.26, leaf2), (0.65, 4.75, 0.26, leaf2), (0.9, 0.2, 0.2, leaf), (0.9, 3.3, 0.2, leaf))):
+        x, y = math.cos(a) * size * 0.5, math.sin(a) * size * 0.5
+        k.ball(f"leaf{i}", size, (x, y + 0.04, z), m, sub=2, scale=(0.5, 1.0, 0.1)).rotation_euler = (0.3, 0, a + 1.57)
+    k.ball("bud", 0.075, (-0.05, 0.05, 1.12), bud, sub=2, scale=(1, 1, 1.3))
+
+
+def sand_soldier(k):
+    """[U-657] a sandbender's summon: a soldier shaped from sand — a dust cone for legs, a broad chest, a helmeted head with two glowing
+    eyes, heavy fists; the sand swirls at its feet. About 1.9 m. Returns the pose function (idle, walk, attack)."""
+    import bpy
+    sand = k.mat("sand", (0.8, 0.64, 0.36), rough=0.95, vary=0.2, grain=18)
+    dune = k.mat("sand_dark", (0.6, 0.45, 0.24), rough=0.95, vary=0.25, grain=14)
+    pale = k.mat("sand_pale", (0.92, 0.8, 0.52), rough=0.95, vary=0.15, grain=22)
+    eye = k.mat("eye", (1.0, 0.65, 0.15), emit=2.6, vary=0.05)
+    cloth = k.mat("cloth", (0.35, 0.3, 0.3), vary=0.12)
+
+    def joint(name, parent, loc):
+        e = bpy.data.objects.new(name, None)
+        bpy.context.scene.collection.objects.link(e)
+        e.parent, e.location = parent, loc
+        return e
+    k.ring("swirl", 0.55, 0.07, (0, 0, 0.06), pale, seg=18, tube=5)
+    k.ring("swirl2", 0.85, 0.05, (0, 0, 0.03), dune, seg=22, tube=5)
+    hips = joint("hips", k._root, (0, 0, 0.85))
+    parts = [k.cyl("skirt", 0.12, 0.45, 0.85, (0, 0, -0.85), dune, v=10, bevel=0, smooth=True),
+             k.ball("pelvis", 0.27, (0, 0, 0.0), sand, sub=2, scale=(1.0, 0.8, 0.8)),
+             k.ball("chest", 0.36, (0, 0, 0.42), sand, sub=2, scale=(1.15, 0.85, 0.95)),
+             k.box("belt", (0.5, 0.36, 0.08), (0, 0, 0.1), cloth, bevel=0.02),
+             k.ball("neck", 0.1, (0, 0, 0.78), sand, sub=1)]
+    for p in parts:
+        p.parent = hips
+    head = joint("head", hips, (0, 0, 0.95))
+    for p in (k.ball("skull", 0.19, (0, 0, 0.12), sand, sub=2, scale=(0.9, 0.95, 1.05)), k.cyl("helm", 0.2, 0.17, 0.12, (0, 0, 0.17), dune, v=10, bevel=0.01),
+              k.cyl("crest", 0.04, 0.0, 0.2, (0, 0.03, 0.4), pale, v=5, bevel=0), k.ball("eyeL", 0.035, (0.07, -0.165, 0.14), eye, sub=1, scale=(1.3, 0.5, 0.8)),
+              k.ball("eyeR", 0.035, (-0.07, -0.165, 0.14), eye, sub=1, scale=(1.3, 0.5, 0.8))):
+        p.parent = head
+    arms = []
+    for s in (-1, 1):
+        a = joint("arm_L" if s == 1 else "arm_R", hips, (s * 0.46, 0, 0.72))
+        for p in (k.ball(f"shoulder{s}", 0.17, (0, 0, 0), dune, sub=2), k.cyl(f"upper{s}", 0.11, 0.09, 0.42, (0, 0, -0.42), sand, v=8, bevel=0),
+                  k.ball(f"fist{s}", 0.17, (0, 0, -0.55), pale, sub=2, scale=(1.0, 1.0, 0.9))):
+            p.parent = a
+        arms.append((a, s))
+
+    def posed(anim, f, nk):
+        t = f / nk
+        w = math.sin(2 * math.pi * t)
+        hips.location.z = 0.85 + (0.025 * math.sin(4 * math.pi * t) if anim == "walk" else 0.012 * w)
+        hips.rotation_euler = (math.radians(6 if anim == "walk" else 0), 0, 0)
+        head.rotation_euler = (math.radians(3 * w), 0, 0)
+        for a, s in arms:
+            if anim == "attack":  # the right fist (−x) raised and slammed forward at 42 %
+                up = math.sin(math.pi * min(1, t / 0.42)) * (1 if t < 0.42 else 0) + (math.sin(math.pi * (1 - t) / 0.58) * 0.35 if t >= 0.42 else 0)
+                a.rotation_euler = (math.radians(-130 * up + 20 * (1 - up)) if s == -1 else math.radians(15 * w), 0, 0)
+            elif anim == "walk":
+                a.rotation_euler = (math.radians(30 * w * -s), 0, math.radians(8 * s))
+            else:
+                a.rotation_euler = (math.radians(4 * w), 0, math.radians(6 * s))
+        bpy.context.view_layer.update()
+    return posed
+
+
+def spirit_chime(k):
+    """[U-657] a small floating pickup: a glowing spirit orb inside a thin silver ring, three little chimes hanging from it on threads
+    (the game lets it bob). About 0.5 m, no part below the ground line."""
+    silver = k.mat("silver", (0.75, 0.78, 0.82), rough=0.25, metal=0.85, vary=0.08)
+    glow = k.mat("orb", (0.55, 0.85, 1.0), emit=3.0, vary=0.05)
+    jade = k.mat("jade", (0.35, 0.75, 0.7), emit=0.9, rough=0.3, vary=0.1)
+    k.ring("ring", 0.2, 0.014, (0, 0, 0.32), silver, seg=24, tube=5)
+    k.ball("orb", 0.12, (0, 0, 0.32), glow, sub=2)
+    k.cyl("top", 0.025, 0.0, 0.12, (0, 0, 0.42), silver, v=6, bevel=0)
+    for i in range(3):
+        a = i * 2 * math.pi / 3 + 0.4
+        x, y = math.cos(a) * 0.2, math.sin(a) * 0.2
+        k.cyl(f"thread{i}", 0.004, 0.004, 0.1, (x, y, 0.2), silver, v=4, bevel=0)
+        k.cyl(f"chime{i}", 0.04, 0.075, 0.12, (x, y, 0.08), jade, v=8, bevel=0.004)
+        k.ball(f"clapper{i}", 0.014, (x, y, 0.07), glow, sub=1)
+
+
 def build(mid, out=None):
     """inside Blender: the model `mid` under world_kit's root; returns its pose function (an animated model) or None"""
     import world_kit as k
@@ -729,6 +1028,20 @@ def build(mid, out=None):
         ward(k, mid == "sentry_ward")
     elif mid == "falcon":
         return falcon(k)
+    elif "_rubble" in mid:  # [U-310] turret_rubble_fire, …, structure_rubble
+        rubble(k, mid.split("_rubble")[0], mid.split("_rubble_")[1] if "_rubble_" in mid else "")
+    elif mid == "shrine":
+        shrine(k)
+    elif mid == "smite_deployable":
+        smite_deployable(k)
+    elif mid == "water_tentacle":
+        return water_tentacle(k)
+    elif mid == "plant_sapling":
+        plant_sapling(k)
+    elif mid == "sand_soldier":
+        return sand_soldier(k)
+    elif mid == "spirit_chime":
+        spirit_chime(k)
     elif mid.startswith("shop_"):
         shop(k, mid[5:])
     elif mid == "secret_shop":

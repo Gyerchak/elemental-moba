@@ -48,6 +48,11 @@ Rating* Ratings::get(const std::string& name, std::uint64_t secret) {
     return it->second.secret == secret ? &it->second : nullptr;
 }
 
+const Rating* Ratings::find(const std::string& name) const {
+    const auto it = r_.find(name);
+    return it == r_.end() ? nullptr : &it->second;
+}
+
 void Ratings::apply(std::vector<Result>& ps, int winner) {
     double sum[2] = {0, 0};
     int n[2] = {0, 0};

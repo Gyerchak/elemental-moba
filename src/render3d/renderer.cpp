@@ -33,7 +33,7 @@ struct ShaderDef {
 constexpr auto kV = SDL_GPU_SHADERSTAGE_VERTEX;
 constexpr auto kF = SDL_GPU_SHADERSTAGE_FRAGMENT;
 const ShaderDef kShaders[7] = {EM_SH(sky_vert, kV, 0, 0, 0),     EM_SH(sky_frag, kF, 0, 0, 1),  EM_SH(terrain_vert, kV, 0, 0, 1),
-                               EM_SH(terrain_frag, kF, 4, 0, 1), EM_SH(mesh_vert, kV, 0, 0, 1), EM_SH(skin_vert, kV, 0, 1, 1),
+                               EM_SH(terrain_frag, kF, 5, 0, 1), EM_SH(mesh_vert, kV, 0, 0, 1), EM_SH(skin_vert, kV, 0, 1, 1),
                                EM_SH(mesh_frag, kF, 2, 0, 2)};
 #undef EM_SH
 
@@ -42,6 +42,7 @@ struct FrameU {
     float view_proj[16];
     float eye[4], sun_dir[4], sun_col[4], sky_col[4], ground_col[4], haze_col[4], map[4];
     float overlay[4];  // [U-667] the ground layer: uv = world.xz * xy + zw
+    float mappic[4];   // [U-326] x = how much of the map's one picture covers the ground (0 … 1)
 };
 struct SkyU {
     float inv_view_proj[16];
@@ -136,7 +137,7 @@ Renderer::~Renderer() {
         if (s) SDL_ReleaseGPUShader(dev_, s);
     for (SDL_GPUSampler* s : {s_repeat_, s_nearest_, s_clamp_})
         if (s) SDL_ReleaseGPUSampler(dev_, s);
-    for (SDL_GPUTexture* t : {white_, ground_, cells_, lightmap_, msaa_, depth_, zbuf_, zres_})
+    for (SDL_GPUTexture* t : {white_, ground_, cells_, lightmap_, map_pic_, msaa_, depth_, zbuf_, zres_})
         if (t) SDL_ReleaseGPUTexture(dev_, t);
     for (SDL_GPUBuffer* b : {terrain_vb_, terrain_ib_, inst_buf_, joint_buf_})
         if (b) SDL_ReleaseGPUBuffer(dev_, b);
@@ -480,6 +481,22 @@ bool Renderer::set_ground(const std::string& dir) {
     return true;
 }
 
+bool Renderer::set_map_picture(const std::string& png, int pct) {
+    if (map_pic_) SDL_ReleaseGPUTexture(dev_, map_pic_), map_pic_ = nullptr;
+    map_pic_pct_ = float(std::clamp(pct, 0, 100)) / 100.f;
+    if (png.empty() || pct <= 0) return true;
+    SDL_Surface* s = SDL_LoadPNG(png.c_str());
+    SDL_Surface* rgba = s ? SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32) : nullptr;
+    if (rgba && std::max(rgba->w, rgba->h) > 4096) {  // (a very big picture: the longest side 4096)
+        const float k = 4096.f / float(std::max(rgba->w, rgba->h));
+        if (SDL_Surface* sc = SDL_ScaleSurface(rgba, std::max(1, int(float(rgba->w) * k)), std::max(1, int(float(rgba->h) * k)), SDL_SCALEMODE_LINEAR))
+            SDL_DestroySurface(rgba), rgba = sc;
+    }
+    if (rgba) map_pic_ = texture(rgba, true, true);
+    SDL_DestroySurface(rgba), SDL_DestroySurface(s);
+    return map_pic_ != nullptr;
+}
+
 void Renderer::set_terrain(const Grid& g) { terrain_.update(g); }
 
 void Renderer::set_ground_overlay(SDL_Texture* t, float su, float sv, float ou, float ov) {
@@ -738,6 +755,7 @@ SDL_Texture* Renderer::end() {
     put(fu.haze_col, l.horizon, cam_.ortho ? 0.f : l.haze);
     fu.map[0] = 1.f / float(kMapUnits), fu.map[1] = float(kCellUnits), fu.map[2] = float(kGridSize), fu.map[3] = 32.f * float(kCellUnits);  // ([U-667] one repeat = 32 cells, as the 2D ground painted them [U-257])
     std::memcpy(fu.overlay, overlay_map_, sizeof(fu.overlay));
+    fu.mappic[0] = map_pic_ ? map_pic_pct_ : 0.f;  // [U-326]
     if (SDL_GPUGraphicsPipeline* p = stage_ ? nullptr : pipeline(Pipe::Sky, false)) {
         SkyU su{};
         std::memcpy(su.inv_view_proj, cam_.inv_view_proj.m, 64);
@@ -756,8 +774,8 @@ SDL_Texture* Renderer::end() {
         const SDL_GPUBufferBinding vb{terrain_vb_, 0}, ib{terrain_ib_, 0};
         SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);
         SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-        const SDL_GPUTextureSamplerBinding tsb[4] = {{ground_, s_repeat_}, {cells_, s_nearest_}, {lightmap_, s_clamp_}, {overlay_ ? overlay_ : white_, s_clamp_}};
-        SDL_BindGPUFragmentSamplers(rp, 0, tsb, 4);
+        const SDL_GPUTextureSamplerBinding tsb[5] = {{ground_, s_repeat_}, {cells_, s_nearest_}, {lightmap_, s_clamp_}, {overlay_ ? overlay_ : white_, s_clamp_}, {map_pic_ ? map_pic_ : white_, s_clamp_}};
+        SDL_BindGPUFragmentSamplers(rp, 0, tsb, 5);
         for (int c = 0; c < kChunks * kChunks; ++c)
             if (frustum_.box(terrain_.chunk_lo(c), terrain_.chunk_hi(c))) {
                 SDL_DrawGPUIndexedPrimitives(rp, kChunkCells * kChunkCells * 6, 1, 0, c * kChunkVerts, 0);

@@ -1024,7 +1024,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             const bool known = std::ranges::any_of(q_options(), [&](const SkillDef& q) { return q.name == v; });
             if (!known) return std::format("line {}: '{}' is not a Q option", n, v);
             out.q_pool[std::size_t(k[1] - '1')] = keep(v);
-        } else if (k.starts_with("model.")) {  // [U-460] read by tools/art/make_models.py (the game uses the made sprite sheet)
+        } else if (k.starts_with("model.")) {  // [U-460] read by tools/art/make_models.py: it builds models3d/<id>.glb (the 3D body); the game reads nothing of it
         } else if (k.starts_with("autos.") || (k.size() > 7 && k.starts_with("autos") && k[5] >= '2' && k[5] <= '4' && k[6] == '.')) {
             // [U-217][U-393] autoattack shape; [U-614] autos2. … autos4. = the other autoattack modes (a skill or empty ammo switches)
             const int mode = k[5] == '.' ? 1 : k[5] - '0';

@@ -87,6 +87,8 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     waves.clear();
     drop_pct_ = SDL_getenv("EM_NET_DROP") ? std::clamp(std::atoi(SDL_getenv("EM_NET_DROP")), 0, 100) : 0;
     no_acks_ = SDL_getenv("EM_NO_ACK") != nullptr;
+    cnonce_ = random16(), account_key_got.clear(), account_name.clear();  // [U-103]
+    friends_online.clear(), friend_requests.clear(), friend_events.clear();  // [U-182] (another server)
     thread_ = std::jthread([this](std::stop_token st) { net_loop(st); });
     return true;
 }
@@ -198,6 +200,23 @@ void NetClient::send_chat(Chat ch, const std::string& text, const std::string& t
     w.str(text);
     send_raw(w, true);
 }
+void NetClient::send_friend(FriendOp op, const std::string& name) {  // [U-182]
+    Writer w;
+    w.put(Msg::Friend);
+    w.put(op);
+    w.str(name);
+    send_raw(w, true);
+    if (op == FriendOp::Accept || op == FriendOp::Decline) std::erase(friend_requests, name);
+}
+void NetClient::send_friend_list(const std::vector<std::string>& names) {
+    Writer w;
+    w.put(Msg::Friend);
+    w.put(FriendOp::List);
+    w.str("");
+    w.put<std::uint8_t>(std::uint8_t(std::min(names.size(), kMaxFriends)));
+    for (std::size_t i = 0; i < names.size() && i < kMaxFriends; ++i) w.str(names[i]);
+    send_raw(w, true);
+}
 void NetClient::send_skin(const std::vector<std::uint8_t>& bmp) {
     Writer w;
     w.put(Msg::SkinUpload);
@@ -277,6 +296,7 @@ void NetClient::poll(double now_s) {
             w.str(password);                       // [U-374]
             w.put<std::uint8_t>(spectator ? 1 : 0);  // [X-20]
             w.str(version_id(client_version));       // [U-375]
+            w.put(account), w.put(cnonce_);          // [U-103]
             send_raw(w, true);
         } else if (p.event == 2) {
             if (state != State::Rejected) state = State::Disconnected;
@@ -297,7 +317,54 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
     Reader r({data, n});
     const Msg m = r.get<Msg>();
     switch (m) {
+        case Msg::LoginAsk: {  // [U-103] prove the password (accounts.hpp); the slow part (PBKDF2) runs here, once per login
+            const AccountMode mode = r.get<AccountMode>();
+            const std::string name = r.str();
+            const Bytes16 salt = r.get<Bytes16>();
+            const std::uint32_t rounds = r.get<std::uint32_t>();
+            const Bytes16 snonce = r.get<Bytes16>();
+            if (r.bad() || rounds == 0 || rounds > 5'000'000 || mode != account) break;
+            Key32 ck{};
+            const bool remembered = mode == AccountMode::Login && account_password.empty() && from_hex(account_key, ck);
+            if (!remembered && account_password.empty()) {
+                disconnect();
+                reject_reason = "this server needs your account password", state = State::Rejected;
+                return;
+            }
+            if (!remembered) ck = scram_client_key(account_password, salt, rounds);
+            account_password.assign(account_password.size(), '\0'), account_password.clear();  // (gone once used)
+            account_name = name, account_key_got = to_hex(ck);
+            const Key32 out = mode == AccountMode::Register ? scram_stored_key(ck) : scram_proof(ck, scram_auth(name, cnonce_, snonce, salt));
+            Writer w;
+            w.put(Msg::LoginProof);
+            w.put(mode);
+            w.put(out);
+            send_raw(w, true);
+            break;
+        }
+        case Msg::FriendInfo: {  // [U-182]
+            const FriendOp op = r.get<FriendOp>();
+            if (op == FriendOp::Online) {
+                std::vector<std::pair<std::string, std::uint8_t>> on;
+                for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i) {
+                    std::string who = r.str();
+                    on.push_back({std::move(who), r.get<std::uint8_t>()});
+                }
+                if (!r.bad()) friends_online = std::move(on);
+                break;
+            }
+            const std::string who = r.str().substr(0, 24);
+            if (r.bad() || who.empty()) break;
+            if (op == FriendOp::Request) {
+                if (std::ranges::find(friend_requests, who) == friend_requests.end() && friend_requests.size() < 20) friend_requests.push_back(who);
+            } else if (op == FriendOp::Accept || op == FriendOp::Decline || op == FriendOp::Remove) {
+                std::erase(friend_requests, who);
+                friend_events.push_back({op, who});
+            }
+            break;
+        }
         case Msg::Welcome:
+            ++welcome_seq;  // [U-182]
             my_id = r.get<std::uint8_t>();
             server_version = r.str();
             tick_hz = r.get<std::uint32_t>();
@@ -548,6 +615,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             }
             const NetMe raw_me = s.me;
             s.me.nstatus = std::min<std::uint8_t>(s.me.nstatus, std::uint8_t(std::size(s.me.status)));  // [U-383]
+            s.me.way_n = std::min<std::uint8_t>(s.me.way_n, std::uint8_t(std::size(s.me.way)));     // [U-333]
             const std::uint16_t nr = r.get<std::uint16_t>();
             std::vector<NetReward> new_rewards;
             for (int i = 0; i < nr && !r.bad(); ++i) new_rewards.push_back(r.get<NetReward>());
@@ -556,6 +624,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (int i = 0; i < nm && !r.bad(); ++i) new_mixes.push_back(r.get<NetMix>());
             s.pickups.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 400));  // [U-657]
             for (auto& p : s.pickups) p = r.get<NetPickup>();
+            s.server_tick_cs = r.get<std::uint16_t>();  // [U-330]
             if (r.bad() || r.get<std::uint32_t>() != kSnapshotEnd || r.bad()) {  // [U-487] out of step: drop it, keep the last good one
                 ++bad_snapshots;
                 return;
@@ -759,7 +828,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
 }
 
 // ---------------------------------------------------------------- server list ping [U-212]
-ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms) {
+ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms, std::vector<std::string> friends) {
     ServerInfo info;
     info.done = true;
     ENetHost* h = enet_host_create(nullptr, 1, 2, 0, 0);
@@ -782,6 +851,8 @@ ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_
         if (ev.type == ENET_EVENT_TYPE_CONNECT) {
             Writer w;
             w.put(Msg::StatusQuery);
+            w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(friends.size(), 255)));  // [U-182] which of them are there?
+            for (std::size_t i = 0; i < friends.size() && i < 255; ++i) w.str(friends[i]);
             enet_peer_send(p, 0, enet_packet_create(w.buf.data(), w.buf.size(), ENET_PACKET_FLAG_RELIABLE));
         } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
             Reader r({ev.packet->data, ev.packet->dataLength});
@@ -803,6 +874,8 @@ ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_
                     e.losses = r.get<std::uint16_t>();
                     if (!r.bad()) info.ranking.push_back(e);
                 }
+                for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i)  // [U-182] (older servers: none)
+                    if (std::string f = r.str(); !r.bad()) info.friends_online.push_back(std::move(f));
                 info.ping_ms = double(p->roundTripTime);
             }
             enet_packet_destroy(ev.packet);
