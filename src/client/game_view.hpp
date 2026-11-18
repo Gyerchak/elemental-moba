@@ -488,7 +488,6 @@ private:
     bool snd_recall_ = false, snd_welcome_ = false, snd_end_ = false;
     [[nodiscard]] const DrawUnit* me_unit() const;
     std::uint32_t me_id_ = 0;
-    bool source_ice_ = false;  // [U-293]
     float shop_x_ = -1, shop_y_ = -1, shop_dx_ = 0, shop_dy_ = 0;  // [U-342] where the shop window is (dragged)
     bool shop_drag_ = false;
     std::uint8_t my_team_ = 0;

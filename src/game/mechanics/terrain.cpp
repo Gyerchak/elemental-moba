@@ -814,7 +814,7 @@ int World::big_water_near(const Unit& u, std::size_t* patch) const {
     const std::int64_t reach = std::int64_t(r) * kCellUnits;
     for (std::size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& p = clouds[i];
-        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud) &&
+        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud || p.kind == CloudKind::Snow) &&  // ([U-674] snow is water too)
             dist2(p.x, p.y, u.ux(), u.uy()) <= (reach + p.radius) * (reach + p.radius)) {
             if (patch) *patch = i;
             return 2;
@@ -843,7 +843,7 @@ World::WaterSource World::water_source_at(std::int32_t x, std::int32_t y, std::s
     }
     for (std::size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& p = clouds[i];
-        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud) &&
+        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud || p.kind == CloudKind::Snow) &&  // ([U-674])
             dist2(p.x, p.y, x, y) <= std::int64_t(p.radius) * p.radius) {
             if (patch) *patch = i;
             return p.kind == CloudKind::Mud ? WaterSource::Mud : WaterSource::Patch;
@@ -892,21 +892,17 @@ void World::take_from_source(const Unit& u, std::int32_t sx, std::int32_t sy) {
     }
 }
 
-int World::draw_from_water_source(const Unit& u, SubElement& sub) {
+int World::draw_from_water_source(const Unit& u, SubElement sub) {
     if (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].element != Element::Water) return 0;
     if (sub != SubElement::Water && sub != SubElement::Ice) return 0;
     const std::int64_t reach = std::int64_t(elements::kWaterSourceCells) * kCellUnits;
     for (Cloud& p : clouds) {
-        if (p.kind != CloudKind::Puddle && p.kind != CloudKind::IcePatch && p.kind != CloudKind::Mud) continue;
+        if (p.kind != CloudKind::Puddle && p.kind != CloudKind::IcePatch && p.kind != CloudKind::Mud && p.kind != CloudKind::Snow) continue;  // ([U-674])
         if (dist2(p.x, p.y, u.ux(), u.uy()) > (reach + p.radius) * (reach + p.radius)) continue;
-        p.until_ms = now_ms, p.used = true;  // used up
-        sub = u.source_ice ? SubElement::Ice : SubElement::Water;  // the bender's chosen form
+        p.until_ms = now_ms, p.used = true;  // used up (a puddle or an ice patch alike: [U-674] both are water)
         return p.kind == CloudKind::Mud ? elements::kWaterSourceBonusPct * elements::kMudWaterPct / 100 : elements::kWaterSourceBonusPct;  // [U-513]
     }
-    if (in_rain(u.ux(), u.uy())) {  // [U-638] the rain: a weak source (form chosen), never used up
-        sub = u.source_ice ? SubElement::Ice : SubElement::Water;
-        return elements::kWaterSourceBonusPct * elements::kRainWaterPct / 100;
-    }
+    if (in_rain(u.ux(), u.uy())) return elements::kWaterSourceBonusPct * elements::kRainWaterPct / 100;  // [U-638] the rain: a weak source, never used up
     return 0;
 }
 

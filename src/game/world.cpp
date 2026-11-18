@@ -856,7 +856,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (u.kind != UnitKind::Champion) return;
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&
-        c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SourceForm)
+        c.kind != CmdKind::SetAutoAttack)
         return;
     // [X-24] the server validates everything; bad input is ignored
     switch (c.kind) {
@@ -1023,9 +1023,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.order = {};
             u.path.clear();
             break;
-        case CmdKind::SourceForm:  // [U-293] waterbenders only
-            if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element == Element::Water) u.source_ice = c.slot != 0;
-            break;
+        case CmdKind::SourceForm: break;  // [U-674] the water / ice switch is gone (an old client's command does nothing)
         case CmdKind::CancelCast:  // [U-265] Z cancels the cast windup or a channel (recall, portal)
             u.casting = false;
             u.windup_end_ms = 0;

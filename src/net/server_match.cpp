@@ -655,7 +655,6 @@ void Server::send_snapshot(Player& p) {
     extra(ModKind::SkillStolen, me->stolen_until, me->stolen_slot);
     extra(ModKind::AvatarState, me->avatar_until);
     extra(ModKind::MagicStance, me->magic_until, me->magic_sub);
-    if (me->source_ice) extra(ModKind::SourceIce, W.now_ms + 1'000'000);
     for (const Unit::TimedStat& t : me->tstats) extra(t.value > 0 ? ModKind::StatUp : ModKind::StatDown, t.until, int(t.key));  // [U-614]
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].modes > 1)  // [U-614] the autoattack mode, its ammo
         extra(ModKind::AutoMode, me->auto_mode_until ? me->auto_mode_until : W.now_ms + 1'000'000, me->auto_mode + 1);

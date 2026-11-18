@@ -96,7 +96,7 @@ constexpr Look kExtra[] = {
     {"AVA", "Avatar State", "flying, +50 % power, +25 % skill size", {120, 230, 255}, false},
     {"CYC", "Elemental Cycle", "elements used in a row (4 = next skill +40 %)", {200, 255, 230}, false},
     {"MAG", "Magic stance", "your skills and autoattacks are elemental magic now", {200, 160, 255}, false},
-    {"ICE", "Ice form", "water from puddles / steam comes as ice (K switches)", {200, 240, 255}, false},
+    {"ICE", "", "", {200, 240, 255}, false},  // [U-674] (ModKind::SourceIce: no longer sent)
     {"UP", "Stat up", "for a while", {150, 230, 150}, false},  // [U-614]
     {"DWN", "Stat down", "for a while", {230, 130, 110}, true},
     {"MOD", "Autoattack mode", "the autoattacks of this mode", {255, 200, 120}, false},  // [U-614]
@@ -207,7 +207,6 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     ModView v = view(kExtra[k], value, left_ms);
     if (k == int(ModKind::SurgeStacks)) v.detail = std::format("{} / 3 — {}", value, v.detail);
     if (k == int(ModKind::Bigger)) v.detail += std::format(" (+{} %)", value);
-    if (k == int(ModKind::SourceIce)) v.left_ms = -1;
     if ((k == int(ModKind::StatUp) || k == int(ModKind::StatDown)) && value >= 0 && value < int(StatKey::Count)) {  // [U-614] which stat
         std::string n(kStatKeyNames[value]);
         std::ranges::replace(n, '_', ' ');

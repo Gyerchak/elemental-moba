@@ -349,6 +349,14 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         damage_wall(ox / kCellUnits, oy / kCellUnits, 1'000'000, rd);
         ox += rd.x * 48 / kOne, oy += rd.y * 48 / kOne;
     }
+    // [fin-bending] [U-674] water drawn out of an ice wall leaves it on the target's side, like a thrown rock. (It started inside the
+    // wall, broke on it at once and nothing flew: the cooldown was spent and the wall destroyed.)
+    if (starts_at_source && from_source && water_source_at(ox, oy) == WaterSource::IceWall) {
+        const Dir rd = dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
+        for (int k = 0; k < 8 && Grid::in_bounds(ox / kCellUnits, oy / kCellUnits) && grid.at(ox / kCellUnits, oy / kCellUnits).wall() == Wall::Ice; ++k)
+            ox += rd.x * 16 / kOne, oy += rd.y * 16 / kOne;
+        ox += rd.x * 24 / kOne, oy += rd.y * 24 / kOne;
+    }
     // [U-264] sky events (planetary alignment) stretch durations; damage-over-time has its own %
     const bool dot_skill = d.kind == SkillKind::Field && d.dmg > 0;
     const std::int32_t rk = std::max<std::int32_t>(1, u.ab[std::size_t(slot)].rank) - 1;  // [U-470] ranks above 1
@@ -477,14 +485,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_wall(u, e.sub)) / 100;  // [U-288] a wall nearby as the source
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_ground(u, e.sub)) / 100;  // [U-638] mud by mud, lava by lava
     if (from_rock) e.damage = e.damage * (100 + elements::kRockSourceBonusPct) / 100;  // [U-378]
-    if (from_source && champions()[std::size_t(u.champ)].element == Element::Water) {  // [U-340] the chosen source, form chosen
-        e.sub = u.source_ice ? SubElement::Ice : SubElement::Water;
-        e.flow = flow_of(e.sub);
+    // [U-340] the chosen source; [U-293] else a puddle / ice patch close by. [U-674] water or ice alike: the skill keeps its own element
+    if (from_source && champions()[std::size_t(u.champ)].element == Element::Water)
         e.damage = e.damage * (100 + elements::kWaterSourceBonusPct * src_pct / 100) / 100;
-    } else if (const int wb = draw_from_water_source(u, e.sub); wb > 0) {  // [U-293] a puddle / ice patch as the source (form chosen)
-        e.flow = flow_of(e.sub);
+    else if (const int wb = draw_from_water_source(u, e.sub); wb > 0)
         e.damage = e.damage * (100 + wb) / 100;
-    }
     struct GroundFx { SubElement sub; StatusKind cc; std::int32_t ms, val, dmg_pct; };
     const GroundFx* ground_fx = nullptr;
     if (d.ground_elem) {  // [U-614] the element of the ground at the aimed point (or the one I keep)
@@ -958,7 +963,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 case WaterSource::IceWall: damage_wall(u.cast.sx / kCellUnits, u.cast.sy / kCellUnits, rad); break;  // melted off
                 default: break;  // from carried water (paid as the skill's cost)
             }
-            add_cloud(u.source_ice ? CloudKind::IcePatch : CloudKind::Puddle, px, py, rad, life);
+            add_cloud(d.sub == SubElement::Ice ? CloudKind::IcePatch : CloudKind::Puddle, px, py, rad, life);  // ([U-674] what the skill makes of it)
             if (d.dmg > 0 || d.cc != StatusKind::Count || d.knock > 0) {  // the wave of water lands: a hit there
                 e.kind = FxKind::Burst;
                 e.x = px * kSub;

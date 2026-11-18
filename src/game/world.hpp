@@ -53,7 +53,7 @@ enum class CmdKind : std::uint8_t {
     Emote,          // slot = EmoteId [U-246]
     Ping,           // slot = PingKind, x / y = where [U-246]
     CancelCast,     // [U-265] Z: cancel the cast / channel (S does not)
-    SourceForm,     // [U-293] waterbenders: slot 0 = take water from sources as water, 1 = as ice
+    SourceForm,     // [U-674] unused: the water / ice switch is gone (the value stays so the commands after it keep their numbers)
     SetCompanion,   // [U-407] slot = CompanionKind
     Steer,          // [U-402] slot = skill, x / y = cursor (sent while the key is held)
     DrawPoint,      // [U-402] slot = skill, x / y = a point of the drawn path; item = 1 → the first point (clears)
@@ -388,7 +388,6 @@ struct Unit {
     std::uint8_t cycle_mask = 0;       // [U-279] Elemental Cycle: elements used (bit per element)
     bool cycle_ready = false;          //         all four used → the next skill +40 %
     bool cycle_boost = false;          //         the skill being cast now gets it
-    bool source_ice = false;           // [U-293] waterbender: water taken from sources becomes ice (else water)
     std::int32_t water = 0, water_max = 0;  // [U-339] carried water of champions whose resource is NOT water (the Avatar)
     std::int64_t magic_until = 0;      // [U-264] non-bender magic stance
     std::uint8_t awakened = 255;       // [U-296] a non-bender's awakened Element (255 = not awakened)
@@ -899,9 +898,9 @@ public:
     [[nodiscard]] bool on_ground_water(const Unit& u) const;  // [U-292] shallow water or a puddle (not frozen, not deep)
     // [U-293] cold passing through steam: the steam around (x, y) falls as water (or ice); those there get wet
     void condense_steam(std::int32_t x, std::int32_t y, std::int32_t radius, const Unit* by, bool as_ice);
-    // [U-293] a waterbender casting next to a puddle / ice patch bends from it: +15 %, the source is used up, and the
-    // skill takes the bender's chosen form (water / ice). Returns the bonus %; may change `sub`.
-    int draw_from_water_source(const Unit& u, SubElement& sub);
+    // [U-293] a waterbender casting a water / ice skill next to a puddle / ice patch (or in the rain) bends from it: + the bonus %, the
+    // source is used up. [U-674] Ice and water are both water: either is drawn from; the skill stays what it is (an ice skill is ice)
+    int draw_from_water_source(const Unit& u, SubElement sub);
     // [U-294] a big water source near the unit (river / sea / pole ice / ice wall, or a puddle / ice patch → used up
     // when `consume`). Waterbenders carry only a little water: ice walls need this.
     // returns 0 none, 1 a lasting source (river / sea / pole / ice wall), 2 a puddle / ice patch (index in *patch),

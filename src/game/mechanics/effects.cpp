@@ -853,9 +853,9 @@ void World::step_effects() {
                             (cl.kind == CloudKind::Snow && !e.def->snow_bend)) &&  // ([fin-bending] [U-247] snow bending brings snow, it does not blow it away)
                            touches(shape_of(e), Circle{cl.x, cl.y, cl.radius});
                 });
-            // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)
+            // [U-293] ice (freezing) passing through steam: the steam around it freezes into an ice patch ([U-674] the skill's own element)
             if (e.sub == SubElement::Ice && e.kind != FxKind::Steam)
-                condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, owner && owner->source_ice);
+                condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, true);
             const std::uint8_t pw = e.def ? e.def->pass_walls : 0;  // [U-614] the wall kinds / trees this skill passes
             const bool passes_wall = (c.wall() == Wall::Stone && (pw & 1)) || (c.wall() == Wall::Ice && (pw & 2)) || (c.wall() == Wall::Metal && (pw & 4));
             if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall) && !passes_wall) {

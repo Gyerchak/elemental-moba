@@ -94,8 +94,9 @@
 
 - Wet lasts 5 s (1 s for waterbenders); a wet unit cannot catch fire; the first fire hit on a wet unit −25 % and dries it
 - Water on lava cools it into stone and makes steam (3 s); Heat Draw turns steam into puddles (8 s) and gives 20 fuel
-- Ice through steam condenses it into a puddle (or an ice patch); ice patches slow
-- Water skills from a source (river, sea, glacier, puddle, ice patch, ice wall) cost no carried water; chosen source: +25 % range, +15 % damage
+- Ice through steam freezes it into an ice patch; ice patches slow
+- Water skills from a source (river, sea, glacier, puddle, ice patch, snow cloud, ice wall) cost no carried water; chosen source: +25 % range, +15 % damage
+- Ice and water are both water: a water skill draws from whichever source is there; it stays what it is (an ice skill makes ice, a water skill water)
 - Ice walls cost more water than a bender carries → need a source; an ice wall used as a source loses 30 HP; the Avatar carries 150 water (60 per skill)
 - Moving water (Draw Stream…): the water is taken from the source (a river dries for a while, a puddle moves) and lies at the target as a new source
 - Swimming: no spells (only water mobility); freezing / slowing CC on a swimmer lasts 50 % longer; ice on a swimmer = an icing stun

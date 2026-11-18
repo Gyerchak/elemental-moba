@@ -580,11 +580,6 @@ Attack range circle (hold; Ctrl \= on / off)=Zasięg ataku (przytrzymaj; Ctrl = 
 Y (ultimate)=Y (super)
 G (special)=G (specjalna)
 H (special)=H (specjalna)
-water sources → ICE=źródła wody → LÓD
-water sources → WATER=źródła wody → WODA
-Ice form=Forma lodu
-water from puddles / steam comes as ice (K switches)=woda z kałuż / pary staje się lodem (K przełącza)
-Waterbenders: water source as water / ice=Magowie wody: źródło jako woda / lód
 ice wall: needs a big water source nearby (river, sea, pole ice, a puddle)=lodowa ściana: potrzeba dużego źródła wody w pobliżu (rzeka, morze, lód biegunów, kałuża)
 cannot level up now — pick another skill=nie można teraz podnieść — wybierz inną umiejętność
 no skill points (one per level)=brak punktów umiejętności (jeden na poziom)

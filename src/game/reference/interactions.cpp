@@ -92,9 +92,10 @@ std::vector<std::string> interaction_lines() {
                   elements::kWetMs / 1000, elements::kWetWaterbenderMs / 1000, elements::kWetVsFirePct));
     l(std::format("Water on lava cools it into stone and makes steam ({} s); Heat Draw turns steam into puddles ({} s) and gives {} fuel",
                   elements::kSteamMs / 1000, elements::kPuddleMs / 1000, elements::kHeatDrawFuel / 100));
-    l("Ice through steam condenses it into a puddle (or an ice patch); ice patches slow");
-    l(std::format("Water skills from a source (river, sea, glacier, puddle, ice patch, ice wall) cost no carried water; chosen source: +{} % range, +{} % damage",
+    l("Ice through steam freezes it into an ice patch; ice patches slow");  // ([U-674])
+    l(std::format("Water skills from a source (river, sea, glacier, puddle, ice patch, snow cloud, ice wall) cost no carried water; chosen source: +{} % range, +{} % damage",
                   elements::kSourceRangePct - 100, elements::kWaterSourceBonusPct));
+    l("Ice and water are both water: a water skill draws from whichever source is there; it stays what it is (an ice skill makes ice, a water skill water)");  // [U-674]
     l(std::format("Ice walls cost more water than a bender carries → need a source; an ice wall used as a source loses {} HP; the Avatar carries {} water ({} per skill)",
                   elements::kIceWallMeltPerUse, elements::kAvatarWaterMax / 100, elements::kAvatarWaterCost / 100));
     l("Moving water (Draw Stream…): the water is taken from the source (a river dries for a while, a puddle moves) and lies at the target as a new source");
