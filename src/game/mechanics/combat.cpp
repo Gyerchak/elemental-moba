@@ -114,7 +114,7 @@ void World::step_backfires() {
         fx.reserve(fx.size() + 64);  // (scorch() may add effects while it holds this one)
         Effect& f = spawn_fx(e);
         const Shape sh = shape_of(f);
-        scorch(f);
+        scorch(f, false);  // ([fin-bending] trees burn, but no burning patch: it is the caster's team's and burned the enemies standing there)
         add_feed(std::format("{}'s combustion backfired!", c->name));
         for (std::size_t i = 0; i < units.size(); ++i) {  // (by index: a death may add units)
             c = find(b.unit);                              // (the caster stays the source even if their own blast killed them)

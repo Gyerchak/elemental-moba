@@ -356,7 +356,7 @@ void World::break_cell(int cx, int cy) {
 }
 
 // [U-227][U-244] trees under the skill burn (fire) or break (other destroyers); fire on the ground keeps burning
-void World::scorch(const Effect& e) {
+void World::scorch(const Effect& e, bool patch) {
     if (!e.def) return;
     const bool fire = fire_family(e.sub) || e.sub == SubElement::Lava;
     const bool trees = e.def->destroys_trees < 0 ? fire : e.def->destroys_trees > 0;
@@ -377,7 +377,7 @@ void World::scorch(const Effect& e) {
                     else break_cell(x, y);
                 }
         }
-    if (ground && e.kind != FxKind::Field) {  // a small burning patch where it landed
+    if (ground && patch && e.kind != FxKind::Field) {  // a small burning patch where it landed
         Effect g;
         g.kind = FxKind::Field;
         g.team = e.team;
@@ -397,9 +397,10 @@ void World::scorch(const Effect& e) {
             g.x = e.x + e.dir.x * (e.length * 2 / 3) / kOne * kSub;
             g.y = e.y + e.dir.y * (e.length * 2 / 3) / kOne * kSub;
         }
-        fx_pending_.push_back(g);  // [U-383] spawned after this tick's effect loop (never moves effects that are in use)
-        fx.back().id = next_id++;
-        fx.back().born_ms = now_ms;
+        // [U-383] spawned after this tick's effect loop (never moves effects that are in use); it gets its id then. ([fin-bending]
+        // The two lines that followed gave a new id to fx.back() — another, living effect — so e.g. a lifted stone lost its owner's
+        // track (AbilityRt::boulder) and the client saw that effect vanish and a new one appear.)
+        fx_pending_.push_back(g);
     }
 }
 

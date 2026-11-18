@@ -1030,7 +1030,7 @@ public:
     std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
     void break_cell(int cx, int cy);       // a tree / bush there breaks (regrows later) [U-657]
-    void scorch(const Effect& e);          // [U-227][U-244] burn / break trees and set the ground on fire under a skill
+    void scorch(const Effect& e, bool patch = true);  // [U-227][U-244] burn / break trees and set the ground on fire under a skill ([fin-bending] patch: the burning ground)
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]
     void dry(Unit& u);                     // [U-241] remove wet
     void reward(Unit& champ, const Unit& dead, std::int32_t gold, std::int64_t xp);
