@@ -754,8 +754,8 @@ def rubble(k, kind, nation):
         k.lump("stump_break", 77, 0.9, 0.5, M["stone"], rough=0.5).location = (0.05, 0, 1.2)
         k.cyl("band_low", 0.99, 0.98, 0.2, (0.05, 0, 0.7), M["accent"], v=8, smooth=False, bevel=0.02)
         k.cyl("fallen_a", 0.82, 0.72, 1.7, (1.0, 1.0, 0.72), M["stone"], v=8, smooth=False, bevel=0.03, rot=(0, math.pi / 2, 0.9))
-        k.cyl("fallen_b", 0.7, 0.6, 1.2, (-1.8, -0.5, 0.62), M["stone"], v=8, smooth=False, bevel=0.03, rot=(0.2, math.pi / 2, -2.2))
-        k.cyl("fallen_band", 0.9, 0.88, 0.2, (-1.2, 1.5, 0.5), M["accent"], v=8, smooth=False, bevel=0.02, rot=(0.5, 1.2, 0.4))
+        k.cyl("fallen_b", 0.7, 0.6, 1.2, (-1.8, -0.5, 0.72), M["stone"], v=8, smooth=False, bevel=0.03, rot=(0, math.pi / 2, -2.2))
+        k.cyl("fallen_band", 0.9, 0.88, 0.2, (-1.2, 1.5, 0.75), M["accent"], v=8, smooth=False, bevel=0.02, rot=(0, 1.57, 0.4))
         k.cyl("deck_chunk", 1.1, 1.0, 0.3, (1.9, -1.2, 0.2), M["accent"], v=8, smooth=False, bevel=0.03, rot=(0.25, -0.2, 0.3))
         for i in range(3):  # roof tiles
             k.box(f"tile{i}", (0.8, 0.5, 0.07), (0.4 - i * 1.1, -1.9 + i * 0.5, 0.12 + i * 0.05), M["tiles"], bevel=0.01, rot=(0.2, i * 0.3, i * 1.1))
