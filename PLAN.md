@@ -73,7 +73,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 
 - [x] enet UDP, server-authoritative, snapshots filtered by team vision, interpolation [X-01][X-02][X-24][X-93].
 - [x] Client-side prediction of own movement, lag compensation [X-02][X-03].
-- [x] Host match / host server, tick rate setting (default 128 Hz) [U-102][U-103]; headless `--server`.
+- [x] Host match / host server, tick rate setting (default 128 Hz) [U-102][U-103]; headless `--server`. [x] Registration (server.cfg `registration=1`): nickname + password accounts in server_data/accounts_<port>.txt (SCRAM-SHA-256 login, PBKDF2 from scratch: net/accounts.hpp; the password never travels or is stored; 5 wrong passwords per address = 15 min wait).
 - [x] Lobby + champion select (teams, unique picks, ready, host starts, bots fill) [U-10]; no bans / timer [X-29][?-29].
 - [x] Up to 32 slots [U-09] (tested with 2 clients + 8 bots); reconnect by nickname, bot plays meanwhile [X-22].
 
@@ -109,7 +109,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 
 - [x] Runes, specialisation trees, keystones + saved setups + per-champion defaults [U-177][U-178][X-113].
 - [x] Post-game statistics with keystone impact [U-179]; LoL-like champion select with filters / search / favourites [U-180].
-- [x] Ban phase (off by default) [U-181]; chats: lobby, team, all, whisper / friends [U-182]. [~] Friend list = names you add with /friend; no online list yet.
+- [x] Ban phase (off by default) [U-181]; chats: lobby, team, all, whisper / friends [U-182]. [x] Friends per server (settings.cfg `friend=server|name`): requests (send / accept / decline / remove) through the server, who is online (mutual lists only), chat from the list; champion select "Friends" panel, the server list's column (screens/friends.cpp).
 - [x] Q options and specials in skill pools [U-183]; skill switches: turning, walls, aim [U-184]; lightning redirection [U-185]; projectile or not [U-186].
 - [x] Champion wiki screen [U-187]; water: swimming, Ice Path, Water Spout, swim weakness, height rules [U-188..U-191][X-115][X-116].
 - [x] Damage numbers [U-192]; CC timers [U-193]; LoL-2016 minions [U-194][X-114]; XP rules [U-195]; minion pathing around structures [U-196].

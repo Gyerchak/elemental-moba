@@ -407,7 +407,7 @@ int App::run() {
         }
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
-        if (SDL_getenv("EM_MULTIPLAYER") && screen_ == Screen::Menu && menu_frames_ == 0) go(Screen::Multiplayer);  // [U-103][U-182] (a picture of it)
+        if (SDL_getenv("EM_MULTIPLAYER") && screen_ == Screen::Menu && menu_frames_ == 0) go(Screen::Multiplayer), selected_server_ = 0;  // [U-103][U-182] (a picture of it)
         if (SDL_getenv("EM_FRIENDS_OPEN") && screen_ == Screen::ChampSelect) friends_open_ = true;  // [U-182] (a picture of the friends panel)
         if (screen_ == Screen::ChampSelect) pick_sweep_check();  // [U-668] (EM_PICK_SWEEP)
         // [U-665] (with the EM_PICK_CYCLE test: EM_PICK_FRAMES=<prefix> saves a picture every 40 ms from the first pick on,
