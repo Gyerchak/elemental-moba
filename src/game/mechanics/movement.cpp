@@ -743,7 +743,8 @@ void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, s
                 return;
             } else if (stack >= 2 && stack <= 4) {
                 const std::int64_t one = pct ? 10'000 : 100;
-                const auto combined = std::int32_t(combine_values(stack, std::int64_t(any->value) * any->stacks, value, one));
+                const std::int64_t sign = value < 0 ? -1 : 1;  // (a debuff: its size combines, the sign stays: −50 % and −50 % diminishing = −75 %)
+                const auto combined = std::int32_t(sign * combine_values(stack, std::abs(std::int64_t(any->value) * any->stacks), std::abs(value), one));
                 drop(any);
                 max_stacks = 1, value = combined;
             } else if (reapply == 5) {
