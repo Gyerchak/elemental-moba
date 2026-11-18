@@ -41,6 +41,11 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     // [U-508] those options really are for this run only: the exit used to save them over the player's own choice
     set_.hold_saves = opt_.autotest_s > 0 || opt_.quality >= 0 || opt_.effects >= 0 || !opt_.lang.empty();
     if (!opt_.lang.empty()) set_.language = opt_.lang;
+    if (const char* a = SDL_getenv("EM_ACCOUNT")) {  // [U-103] (a test: "<password>[,register][,forget]" = the account row, for the next join)
+        const std::string v = a;
+        acct_pass_ = v.substr(0, v.find(',')), acct_register_ = v.find(",register") != std::string::npos, acct_remember_ = v.find(",forget") == std::string::npos;
+    }
+    if (SDL_getenv("EM_SETTINGS_SAVE")) set_.hold_saves = false;  // [U-103] (a test of what a run keeps: it may write settings.cfg)
     if (opt_.quality >= 0) set_.render_quality = std::min(opt_.quality, 3);  // [U-502]
     if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 4));
     loc::load(set_.language);  // [U-239]
@@ -271,31 +276,44 @@ int App::run() {
                     SDL_PushEvent(&ev);
                 }
                 std::string_view k = name;
+                // [U-333] "hold:<key or click>" only presses it, "release:<…>" only lets it go, "move" only moves the mouse; Ctrl+ / Shift+
+                // in front: that key really goes down before it and up after it (key events, like a keyboard; no faked modifier state)
+                const bool only_down = k.starts_with("hold:"), only_up = k.starts_with("release:");
+                k.remove_prefix(only_down ? 5 : only_up ? 8 : 0);
                 SDL_Keymod mod = SDL_KMOD_NONE;
+                std::vector<SDL_Scancode> mods;
                 for (bool more = true; more;) {
                     more = k.starts_with("Ctrl+") || k.starts_with("Shift+");
-                    if (k.starts_with("Ctrl+")) k.remove_prefix(5), mod |= SDL_KMOD_LCTRL;
-                    if (k.starts_with("Shift+")) k.remove_prefix(6), mod |= SDL_KMOD_LSHIFT;
+                    if (k.starts_with("Ctrl+")) k.remove_prefix(5), mod |= SDL_KMOD_LCTRL, mods.push_back(SDL_SCANCODE_LCTRL);
+                    if (k.starts_with("Shift+")) k.remove_prefix(6), mod |= SDL_KMOD_LSHIFT, mods.push_back(SDL_SCANCODE_LSHIFT);
                 }
-                if (k == "click" || k == "rclick") SDL_SetModState(mod);  // [U-333] (Shift+rclick: Shift held for that click; a plain one lets go)
+                const auto key_event = [&](SDL_Scancode sc, bool down, SDL_Keymod m) {
+                    SDL_Event kv{};
+                    kv.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, kv.key.windowID = SDL_GetWindowID(win_);
+                    kv.key.scancode = sc, kv.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false), kv.key.down = down, kv.key.mod = m;
+                    SDL_PushEvent(&kv);
+                };
+                for (const SDL_Scancode m : mods) key_event(m, true, mod);
                 for (const bool down : {true, false}) {
+                    if (k == "move" || (down && only_up) || (!down && only_down)) continue;
                     ev = {};
                     if (k == "click" || k == "rclick") {
                         ev.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP, ev.button.windowID = SDL_GetWindowID(win_);
                         ev.button.button = k == "click" ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT, ev.button.down = down, ev.button.x = ui_.mx, ev.button.y = ui_.my;
                         if (kx >= 0) ev.button.x = kx, ev.button.y = ky;
+                        SDL_PushEvent(&ev);
                     } else {
-                        ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, ev.key.windowID = SDL_GetWindowID(win_);
-                        ev.key.scancode = SDL_GetScancodeFromName(std::string(k).c_str());
-                        ev.key.key = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, false), ev.key.down = down, ev.key.mod = mod;
+                        key_event(SDL_GetScancodeFromName(std::string(k).c_str()), down, mod);
                     }
-                    SDL_PushEvent(&ev);
                 }
+                for (const SDL_Scancode m : mods) key_event(m, false, SDL_KMOD_NONE);
             }
         }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (ren_) SDL_ConvertEventToRenderCoordinates(ren_, &e);  // [U-389] mouse in render pixels (HiDPI / scaled screens)
+            if (view_ && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) view_->note_key(e.key.scancode, e.key.down);  // [U-333]
+            if (view_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST) view_->note_key(SDL_SCANCODE_UNKNOWN, false);
             if (e.type == SDL_EVENT_MOUSE_WHEEL) ui_.wheel += e.wheel.y;  // scroll lists [U-250]
             if (e.type == SDL_EVENT_QUIT) quit_ = true;
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
