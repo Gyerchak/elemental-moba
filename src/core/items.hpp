@@ -170,6 +170,8 @@ struct ItemDef {
     std::string_view skill{};      // active Skill: the item skill it casts (item_skill(), game/skills/item_skills.hpp)
     ItemPassive passive = ItemPassive::None;            // Dota-like passive (see ItemPassive) …
     std::int32_t pv = 0, pv2 = 0, pms = 0, prange = 0;  // … its numbers
+    // ---- [fin-sections] [U-321] a mythic item (ItemTier::Mythic): a champion carries at most one (League's old rule; World::buy)
+    bool mythic = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -343,6 +345,7 @@ struct NeutralItem { ItemDef item; std::uint8_t tier; };
 #include "core/items_lol.hpp"
 #include "core/items_dota.hpp"  // (also kNeutralItemsDota)
 #include "core/items_smite.hpp"
+#include "core/items_fin.hpp"  // [fin-sections] [U-317][U-321] items of the new stats, starters, potions
 namespace em {
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
@@ -352,6 +355,7 @@ namespace em {
     v.insert(v.end(), kItemsLol.begin(), kItemsLol.end());
     v.insert(v.end(), kItemsDota.begin(), kItemsDota.end());
     v.insert(v.end(), kItemsSmite.begin(), kItemsSmite.end());
+    v.insert(v.end(), kItemsFin.begin(), kItemsFin.end());  // [fin-sections]
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {
@@ -375,9 +379,10 @@ inline constexpr std::int32_t kMaxSlowResist = 8'000;     // [U-218] 80 %
         if (kItems[i].name == name) return int(i);
     return -1;
 }
-enum class ItemTier : std::uint8_t { Basic, Epic, Legendary };
+enum class ItemTier : std::uint8_t { Basic, Epic, Legendary, Mythic };  // ([fin-sections] [U-321] Mythic: ItemDef::mythic)
 [[nodiscard]] constexpr bool has_parts(const ItemDef& d) { return !d.from[0].empty(); }
 [[nodiscard]] inline ItemTier item_tier(const ItemDef& d) {
+    if (d.mythic) return ItemTier::Mythic;
     if (!has_parts(d)) return ItemTier::Basic;
     for (std::string_view p : d.from)
         if (!p.empty() && item_index(p) >= 0 && has_parts(kItems[std::size_t(item_index(p))])) return ItemTier::Legendary;

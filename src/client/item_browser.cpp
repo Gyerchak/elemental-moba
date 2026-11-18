@@ -8,6 +8,7 @@
 
 #include "client/locale.hpp"
 #include "client/skill_text.hpp"
+#include "core/item_sets.hpp"  // [fin-sections] [U-320]
 #include "core/stat_rules.hpp"
 #include "game/world.hpp"
 
@@ -62,6 +63,19 @@ std::string lower(std::string_view s) {
     return o;
 }
 }  // namespace
+
+// [fin-sections] [U-320] what a set gives, as one short text ("+5% attack, +150 health")
+static std::string item_set_bonus_text(const ItemSetRule& r) {
+    std::string out;
+    for (const ItemDef::More& b : r.bonus) {
+        if (b.key == StatKey::Count) continue;
+        std::string nm(kStatKeyNames[int(b.key)]);
+        std::ranges::replace(nm, '_', ' ');
+        const bool pct = b.pct || stat_is_pct(b.key);
+        out += std::format("{}{}{:+g}{} {}", out.empty() ? "" : ", ", stat_icon(b.key), b.value / 100.0, pct ? "%" : "", tr(nm));
+    }
+    return out;
+}
 
 std::vector<std::string> item_lines(const ItemDef& d) {
     std::vector<std::string> L;
@@ -210,6 +224,9 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (!d.mod.empty()) L.push_back(std::format("{} '{}'", tr("Mod item: only in game versions with the mod"), d.mod));
     if (d.limit == BuyLimit::One || d.unique) L.push_back(tr("Limit: only one."));
     if (d.limit == BuyLimit::OnePerGroup) L.push_back(tr("Limit: one item of this kind (e.g. one pair of boots)."));
+    if (d.mythic) L.push_back(tr("Mythic: you can carry only one mythic item."));  // [fin-sections] [U-321]
+    for (const ItemSetRule& r : kItemSets)  // [fin-sections] [U-320] the sets it belongs to and what they give
+        if (in_item_set(r, d)) L.push_back(trf("Set \"{}\": {} different items of it give {}", tr(r.name), r.need, item_set_bonus_text(r)));
     return L;
 }
 
@@ -225,7 +242,7 @@ void draw_item_icon(SDL_Renderer* r, int item, float x, float y, float s) {
         const SDL_FRect dst{x, y, s, s};
         SDL_RenderTexture(r, t, nullptr, &dst);
         if (d.active != ItemActive::None) fill_rect(r, x + s - 9, y + 3, 6, 6, {255, 230, 90, 255});
-        rect(r, x, y, s, s, item_tier(d) == ItemTier::Legendary ? Rgba{255, 200, 90} : item_tier(d) == ItemTier::Epic ? Rgba{190, 120, 255} : Rgba{200, 190, 150});
+        rect(r, x, y, s, s, item_tier(d) == ItemTier::Mythic ? Rgba{255, 110, 60} : item_tier(d) == ItemTier::Legendary ? Rgba{255, 200, 90} : item_tier(d) == ItemTier::Epic ? Rgba{190, 120, 255} : Rgba{200, 190, 150});  // ([fin-sections] [U-321] mythic)
         return;
     }
     Rgba c{120, 120, 130, 255};
@@ -372,7 +389,7 @@ std::vector<int> recommended_items(int role, std::uint16_t features, bool classi
     std::vector<int> out;
     int boots = -1;
     double boots_worth = -1;
-    std::array<std::vector<std::pair<double, int>>, 3> tiers;
+    std::array<std::vector<std::pair<double, int>>, 4> tiers;  // ([fin-sections] [U-321] + mythic)
     for (int i = 0; i < int(kItems.size()); ++i) {
         const ItemDef& d = kItems[std::size_t(i)];
         if ((!classic && d.classic_only) || !item_available(d, features, 0) || d.cost <= 0 || !in_class(d, role)) continue;
@@ -405,8 +422,8 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     }
     // [U-261] tiers: basic → epic → legendary
     cy += 6;
-    const char* tiers[] = {"All tiers", "Basic", "Epic", "Legendary"};
-    for (int t = -1; t < 3; ++t) {
+    const char* tiers[] = {"All tiers", "Basic", "Epic", "Legendary", "Mythic"};  // ([fin-sections] [U-321] + mythic)
+    for (int t = -1; t < 4; ++t) {
         if (button(r, ui, x + 8 + float((t + 1) % 2) * 86, cy + float((t + 1) / 2) * 25, 84, 22, tr(tiers[t + 1]), tier == t)) tier = t;
     }
     // top: sorting ("Recommended" is its own button next to the classes [U-619])
@@ -534,6 +551,13 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             text(r, tx + 8, ly, fit_text(l, tip_w - 16), {225, 225, 235});
             ly += 14;
         }
+        if (bag)  // [fin-sections] [U-320] how far my bag is in each set of this item
+            for (const ItemSetRule& sr : kItemSets)
+                if (in_item_set(sr, d)) {
+                    const int n = item_set_count(sr, *bag);
+                    text(r, tx + 8, ly, fit_text(trf("\"{}\": you carry {} of {}", tr(sr.name), n, sr.need), tip_w - 16), n >= sr.need ? Rgba{120, 255, 140} : Rgba{200, 200, 160});
+                    ly += 14;
+                }
         if (SDL_GetModState() & SDL_KMOD_ALT) {  // [U-520] Alt: the parts in words, with what each one gives
             ly += 4;
             for (std::string_view p : d.from) {

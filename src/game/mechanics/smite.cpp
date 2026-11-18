@@ -38,11 +38,13 @@ std::int32_t World::smite_progression(Unit& u) {
     return a.prog[u.prog_step++];
 }
 
-// [U-657] % penetration first, then flat, only on a defence above 0 (the stat order of [X-287], now for physical hits too)
+// [U-657] % penetration first, then flat, only on a defence above 0 (the stat order of [X-287], now for physical hits too).
+// [U-317] (fin-sections) the core's own physical penetration / lethality always; the Smite section adds the elemental ones
 std::int64_t World::smite_pierce(const Stats& a, std::int64_t def) const {
-    if (def <= 0 || !allows(Mech::PhysicalPenetration)) return def;
-    def = def * std::max<std::int64_t>(0, 10'000 - a.elemental_penetration) / 10'000;
-    return std::max<std::int64_t>(0, def - a.elemental_lethality);
+    if (def <= 0) return def;
+    const bool smite = allows(Mech::PhysicalPenetration);
+    def = def * std::max<std::int64_t>(0, 10'000 - a.physical_pen - (smite ? a.elemental_penetration : 0)) / 10'000;
+    return std::max<std::int64_t>(0, def - a.physical_lethality - (smite ? a.elemental_lethality : 0));
 }
 
 // [U-657] a starter / relic that reached its level (and its stacks, a quest) becomes the better item in the same slot

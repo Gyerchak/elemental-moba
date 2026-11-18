@@ -1,6 +1,7 @@
 // [X-05] World: setup, commands, the fixed tick, shared queries.
 #include <tuple>
 #include <chrono>
+#include "core/item_sets.hpp"  // [fin-sections] [U-320]
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
 #include "game/mobs/monsters.hpp"
@@ -397,11 +398,15 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     // [U-464] skill power for every skill + the power of its kind (arcane / martial); elemental = elemental power
     b.power_pct += (u.stats.skill_amp + (d->arcane ? u.stats.arcane_power : skill_sub(u, *d) == SubElement::Physical ? u.stats.martial_power : 0)) / 100;
     const std::uint32_t rank = std::max<std::uint32_t>(1, u.ab[std::size_t(s)].rank);
+    // [fin-sections] [U-317] ultimate haste (ultimates) / basic ability haste (the other champion skills, not the specials on G / H)
+    const std::int32_t kind_haste = d->ultimate ? u.stats.ultimate_haste : s < Slot::F ? u.stats.basic_haste : 0;
+    Stats hasted;
+    if (kind_haste) hasted = u.stats, hasted.elemental_haste += kind_haste, hasted.non_elemental_haste += kind_haste;
     if (const std::int32_t grow = u.practice_size[std::size_t(s) % u.practice_size.size()]; grow) {  // [U-517] grows from the existing shape
         b.width_pct += grow, b.radius_pct += grow;
         if (d->kind == SkillKind::Cone || d->geo == Geo::Line || d->geo == Geo::Arc || d->geo == Geo::Cone) b.size_pct += grow;
     }
-    return resolve(to_ability(*d, s), ScaleCtx{.stats = u.stats, .rank = rank, .level = std::uint32_t(u.level),
+    return resolve(to_ability(*d, s), ScaleCtx{.stats = kind_haste ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
                                                .power_pct = b.power_pct, .size_pct = b.size_pct + extra,
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
@@ -747,6 +752,8 @@ void World::recompute_stats(Unit& u) {
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
+    item_set_bonuses(s, pcts, u.items);                            // [fin-sections] [U-320] item set bonuses (flat here, % in step 3)
+    apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
     for (int k = 0; k < int(StatKey::Count); ++k)
@@ -783,6 +790,11 @@ void World::recompute_stats(Unit& u) {
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
     u.water_max = d.avatar && d.resource != ResourceKind::Water ? elements::kAvatarWaterMax : 0;  // [U-339]
+    if (const std::int64_t ar = s.adaptive_resource) {  // [fin-sections] [U-317] adaptive resource: every resource, its regeneration too
+        u.res_max = std::int32_t(std::max<std::int64_t>(0, u.res_max * (10'000 + ar) / 10'000));
+        u.res_regen = std::int32_t(std::max<std::int64_t>(0, u.res_regen * (10'000 + ar) / 10'000));
+        u.water_max = std::int32_t(std::max<std::int64_t>(0, u.water_max * (10'000 + ar) / 10'000));
+    }
     u.water = std::min(u.water, u.water_max);
     const std::int32_t new_max = s.health.total();
     if (old_max > 0) u.hp = std::max(1, u.hp + (new_max - old_max));

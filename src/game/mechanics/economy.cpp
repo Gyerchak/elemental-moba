@@ -152,6 +152,12 @@ void World::buy(Unit& u, int item) {
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
     }
+    if (d.mythic) {  // [fin-sections] [U-321] one mythic item per champion (carried, in the stash or on the courier; parts used up do not count)
+        for (std::size_t s = 0; s < u.items.size(); ++s)
+            if (u.items[s] >= 0 && !plan.used[s] && kItems[std::size_t(u.items[s])].mythic) return refuse(u, "you can carry only one mythic item");
+        for (const std::int16_t it : coming)
+            if (it >= 0 && kItems[std::size_t(it)].mythic) return refuse(u, "you can carry only one mythic item");
+    }
     if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
         if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)

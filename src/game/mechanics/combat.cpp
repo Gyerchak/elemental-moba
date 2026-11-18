@@ -198,13 +198,13 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
         return;
     }
-    if (physical) {  // [X-15] same formula with defence; no physical lethality [U-40]
+    if (physical) {  // [X-15] same formula with defence; [U-317] physical penetration (%, then lethality) in smite_pierce
         std::int64_t def = dst.stats.defence.total();
         if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        const std::int64_t pierced = smite_pierce(as, def);  // [U-657] Smite section: penetration works on physical hits too
+        const std::int64_t pierced = smite_pierce(as, def);  // [U-317] physical penetration; [U-657] Smite section: the elemental ones too
         dmg = mitigate(dmg, pierced);  // [U-624] a shredded (negative) defence: more damage
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
-        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (no physical penetration in the core)
+        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (without the attacker's physical penetration)
     } else {
         {  // [U-492] what it would have dealt without the attacker's penetration (elemental / magic, flat and %)
             Stats nopen = as;
