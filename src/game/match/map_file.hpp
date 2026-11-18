@@ -34,6 +34,7 @@ struct MapDoc {
     MapRules rules;  // [U-574][U-578]
     MinionWaves minions;
     std::uint16_t features = 0;
+    int ground_picture = 0;  // [U-326] how much of the map's one picture (textures/map_picture.png in its pack) covers the ground: 0 = none … 100 = instead of the surfaces' textures
     std::vector<std::uint32_t> cells;  // kGridSize², row by row
 };
 

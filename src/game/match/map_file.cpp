@@ -53,6 +53,7 @@ MapDef def_of(const MapDoc& d) {
     m.minions = d.minions;
     m.rules = d.rules;  // [U-574][U-578]
     m.features = d.features;
+    m.ground_picture = d.ground_picture;  // [U-326]
     m.cells = std::make_shared<const std::vector<std::uint32_t>>(d.cells);
     return m;
 }
@@ -85,6 +86,7 @@ MapDoc doc_of(const MapDef& m) {
     d.minions = m.minions;
     d.rules = m.rules;  // [U-574][U-578]
     d.features = m.features;
+    d.ground_picture = m.ground_picture;  // [U-326]
     const Grid g = map_grid(m);
     d.cells.resize(std::size_t(kGridSize) * kGridSize);
     for (int y = 0; y < kGridSize; ++y)
@@ -127,6 +129,7 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const auto& [k, v] : map_rule_lines(d.rules)) t += std::format("{} {}\n", k, v);  // [U-574][U-578]
     t += std::format("melee {}\nranged {}\nsiege_every {}\nfirst_ms {}\nperiod_ms {}\nfeatures {}\n", d.minions.melee, d.minions.ranged, d.minions.siege_every, d.minions.first_ms,
                      d.minions.period_ms, d.features);
+    if (d.ground_picture > 0) t += std::format("ground_picture {}\n", d.ground_picture);  // [U-326]
     // the cells: pairs of (how many, value), little endian
     std::string bin;
     auto put32 = [&](std::uint32_t v) { for (int i = 0; i < 4; ++i) bin += char((v >> (8 * i)) & 255); };
@@ -224,6 +227,7 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "siege_every") { in >> d.minions.siege_every; d.minions.siege_every = std::clamp(d.minions.siege_every, 0, 20); }
         else if (key == "first_ms") { in >> d.minions.first_ms; d.minions.first_ms = std::clamp<std::int64_t>(d.minions.first_ms, 1'000, 900'000); }
         else if (key == "period_ms") { in >> d.minions.period_ms; d.minions.period_ms = std::clamp<std::int64_t>(d.minions.period_ms, 5'000, 300'000); }
+        else if (key == "ground_picture") { in >> d.ground_picture; d.ground_picture = std::clamp(d.ground_picture, 0, 100); }  // [U-326]
         else if (key == "features") { int f = 0; in >> f; d.features = std::uint16_t(f); }
         else if (set_map_rule(d.rules, key, rest)) {}  // [U-574][U-578] the map's rules ([U-638] any of them: the list missed skills_hit_structures)
         else if (key == "cells") {

@@ -87,6 +87,9 @@ public:
     bool set_ground(const std::string& textures_dir);  // the surfaces' textures (<dir>/<layer>.png)
     // [U-669] a ground layer's mean colour (sRGB; a = 0: not known — no texture), for the minimap
     [[nodiscard]] FxColor ground_mean(int layer) const { return layer >= 0 && std::size_t(layer) < ground_mean_.size() ? ground_mean_[std::size_t(layer)] : FxColor{0, 0, 0, 0}; }
+    // [U-326] one picture for the whole map (stretched over the 512 × 512 cells), `pct` % of the ground's colour (100 = instead of the
+    // surfaces' textures); "" or pct 0 = none. False: it could not be read / made.
+    bool set_map_picture(const std::string& png, int pct);
     void set_terrain(const Grid& g);                   // the first time: all of it; then only what changed
     void set_places(std::vector<std::uint8_t> places) { terrain_.set_places(std::move(places)); }  // [U-667] (Terrain::set_places)
     [[nodiscard]] const Terrain& terrain() const { return terrain_; }
@@ -164,9 +167,10 @@ private:
     std::map<int, SDL_GPUGraphicsPipeline*> pipes_;
     std::map<int, double> pipe_retry_;  // [U-670] a pipeline that could not be made: when to try again
     SDL_GPUSampler* s_repeat_ = nullptr, *s_nearest_ = nullptr, *s_clamp_ = nullptr;
-    SDL_GPUTexture* white_ = nullptr, *ground_ = nullptr, *cells_ = nullptr, *lightmap_ = nullptr;
+    SDL_GPUTexture* white_ = nullptr, *ground_ = nullptr, *cells_ = nullptr, *lightmap_ = nullptr, *map_pic_ = nullptr;
     SDL_GPUTexture* overlay_ = nullptr;  // [U-667] (the SDL renderer's: not ours to release)
     float overlay_map_[4] = {0, 0, -1, -1};
+    float map_pic_pct_ = 0;  // [U-326]
     SDL_GPUBuffer* terrain_vb_ = nullptr, *terrain_ib_ = nullptr;
     SDL_GPUBuffer* inst_buf_ = nullptr, *joint_buf_ = nullptr;
     std::uint32_t inst_cap_ = 0, joint_cap_ = 0, frame_tb_cap_ = 0;
