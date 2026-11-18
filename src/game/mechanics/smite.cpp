@@ -64,3 +64,82 @@ void World::smite_evolve(Unit& u) {
 }
 
 }  // namespace em
+
+// ================================================================ [fin-sections] sections worker: deployables, objective buffs
+#include <array>
+#include <format>
+#include <string_view>
+
+#include "game/mobs/monsters.hpp"
+
+namespace em {
+
+// [U-614] Smite-like deployables (Mech::Deployables; ItemActive::Deploy items, core/items_fin.hpp): a still object of my team placed
+// within kWardRange (net::kMobNames "Smite Deployable": its model, smite_deployable). Enemies can attack it (it gives nothing). Twice a
+// second: 1 heals the allied champions inside its radius (pv HP a second), 2 slows the enemies inside (pv %), 3 sees around, invisible
+// enemies too (its radius); it is gone after pms.
+void World::place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y) {
+    if (!allows(Mech::Deployables)) return;
+    if (const std::int64_t dd = isqrt(dist2(x, y, u.ux(), u.uy())); dd > kWardRange)
+        x = u.ux() + std::int32_t((x - u.ux()) * kWardRange / dd), y = u.uy() + std::int32_t((y - u.uy()) * kWardRange / dd);
+    Unit m;
+    m.kind = UnitKind::Minion, m.team = u.team, m.still = 3, m.name = "Smite Deployable";
+    m.x = std::clamp(x, 0, kMapUnits - 1) * kSub, m.y = std::clamp(y, 0, kMapUnits - 1) * kSub;
+    m.body = &kMinionBody, m.stats.health.base = 30'000, m.stats.model_size = -4'000;
+    m.hp = m.stats.health.total();
+    m.attack_range = 0, m.as100 = 0, m.bounty = 0, m.auto_attack = false;
+    m.still_kind = std::uint8_t(d.pv2), m.still_value = d.pv, m.still_radius = std::max(100, d.prange);
+    m.still_until = now_ms + std::max(1'000, d.pms);
+    m.sight = m.still_kind == 3 ? m.still_radius : 500;
+    if (m.still_kind == 3) m.stats.true_sight = m.still_radius;
+    place_on_walkable(m);
+    m.home_x = m.x, m.home_y = m.y;
+    units_pending_.push_back(std::move(m));
+}
+
+void World::step_deployables() {
+    const bool beat = now_ms % 500 < std::int64_t(1'000 / cfg.tick_hz);
+    for (Unit& s : units) {
+        if (s.still != 3 || !s.alive) continue;
+        if (now_ms >= s.still_until) {
+            s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone, no reward)
+            continue;
+        }
+        if (!beat || s.still_kind == 3) continue;
+        for (Unit& o : units)
+            if (o.alive && o.kind == UnitKind::Champion && !o.master && dist2(o.ux(), o.uy(), s.ux(), s.uy()) <= std::int64_t(s.still_radius) * s.still_radius) {
+                if (s.still_kind == 1 && o.team == s.team) heal(o, s.still_value * 50, &s);  // (half of the HP a second)
+                if (s.still_kind == 2 && o.team != s.team) apply_cc(s.stats, s.id, o, StatusKind::Slow, 600, s.still_value);
+            }
+    }
+}
+
+// [U-614] Smite-like objective buffs (Mech::ObjectiveBuffs): killing a boss gives every champion of the team a buff (like Smite's Fire
+// Giant): timed stat changes, Claude idea numbers. A boss not in the table gives none.
+void World::smite_objective_buff(Team t, const Unit& boss) {
+    if (t == Team::Neutral || boss.mob < 0 || !allows(Mech::ObjectiveBuffs)) return;
+    struct Buff { std::string_view monster, feed; std::int32_t ms; std::array<SkillDef::StatChange, 3> stats; };
+    static constexpr Buff kBuffs[] = {  // (feed: the team, the minutes)
+        {"Lion Turtle", "The {} receive the Lion Turtle's might for {} min", 240'000,
+         {{{StatKey::Attack, 1'500, true}, {StatKey::ElementalPower, 1'500, true}, {StatKey::HpRegen, 1'500}}}},  // (Smite: the Fire Giant)
+        {"Face Stealer", "The {} receive the Face Stealer's hunger for {} min", 180'000,
+         {{{StatKey::Omnivamp, 800}, {StatKey::MoveSpeedPct, 500}, {StatKey::Haste, 1'000}}}},  // (Smite: the Pyromancer / Bull Demon kind)
+        {"Sun Dragons", "The {} receive the fire of the Sun Dragons for {} min", 180'000,
+         {{{StatKey::ElementalPower, 1'000, true}, {StatKey::Attack, 1'000, true}, {StatKey::ManaRegen, 300}}}},
+        {"Swamp Monster", "The {} receive the patience of the swamp for {} min", 180'000,
+         {{{StatKey::Haste, 1'500}, {StatKey::HpRegen, 1'000}, {StatKey::Tenacity, 1'500}}}},
+    };
+    for (const Buff& b : kBuffs) {
+        if (b.monster != kMonsters[std::size_t(boss.mob)].name) continue;
+        for (Unit& c : units)
+            if (c.kind == UnitKind::Champion && c.team == t && !c.master)
+                for (const SkillDef::StatChange& sc : b.stats)
+                    if (sc.key != StatKey::Count) add_timed_stat(c, sc.key, sc.value, sc.pct, b.ms, 1, boss.id);
+        const std::string_view team = t == Team::FireNation ? "Fire Nation" : "Earth Nation";
+        const std::int32_t mins = b.ms / 60'000;
+        add_feed(std::vformat(b.feed, std::make_format_args(team, mins)));
+        return;
+    }
+}
+
+}  // namespace em

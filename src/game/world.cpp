@@ -3,6 +3,7 @@
 #include <chrono>
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
 #include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
+#include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
 #include "game/mobs/monsters.hpp"
@@ -767,6 +768,7 @@ void World::recompute_stats(Unit& u) {
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
     for (std::int16_t it : u.used_up)  // [U-657] a scepter used up for good still counts
         if (kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
+    scepter_skills(u);  // [fin-sections] [U-657] … and it may replace / add a skill
     if (u.lotus_until > now_ms) s.cast_speed += kLotusCastSpeed * std::max(0, 10'000 + s.buff_power) / 10'000;  // [X-46][U-114] ([U-484] buff power)
     if (u.tmp_size_until > now_ms) s.model_size += u.tmp_size;     // [U-129]
     s.model_size += d.model_size + u.practice_model;               // [U-510][U-517]
@@ -1167,6 +1169,7 @@ void World::step() {
     step_kit();         // [U-614]
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
     step_couriers();    // [U-657]
+    step_sections();    // [fin-sections] shrines, deployables
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_kicks();       // [U-614]
@@ -1370,6 +1373,77 @@ bool World::bot_summoners(Unit& u) {
         }
     }
     return false;
+}
+
+}  // namespace em
+
+namespace em {
+
+namespace {
+// [fin-sections] a skill by name: any champion's, a Q option, a special (the first one found)
+const SkillDef* skill_named(std::string_view name) {
+    for (const ChampionDef& c : champions())
+        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own})
+            if (s->kind != SkillKind::None && s->name == name) return s;
+    for (const SkillDef& s : q_options())
+        if (s.name == name) return &s;
+    for (const SkillDef& s : specials())
+        if (s.name == name) return &s;
+    return nullptr;
+}
+}  // namespace
+
+// [U-657] Dota-like scepter skills (game/skills/scepter_skills.hpp; the champion's own SkillDef scepter_skill first): while it carries a
+// scepter, the ultimate is replaced by another skill on its key, or another skill is added on a free key (Y, else T) with the
+// ultimate's rank; without the scepter the key gets back what it held. A key that holds something else now (a form, a stolen or
+// borrowed skill) is left alone until it holds the ultimate again.
+void World::scepter_skills(Unit& u) {
+    if (u.kind != UnitKind::Champion || u.champ < 0) return;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    std::string_view name;
+    std::uint8_t add = 0;
+    std::size_t from = u.skill.size();
+    for (const auto& [d, s] : {std::pair{&c.r, Slot::R}, std::pair{&c.t, Slot::T}, std::pair{&c.y, Slot::Y}})
+        if (d->ultimate && from == u.skill.size()) from = std::size_t(s);
+    for (const auto& [d, s] : {std::pair{&c.r, Slot::R}, std::pair{&c.t, Slot::T}, std::pair{&c.y, Slot::Y}})
+        if (d->ultimate && !d->scepter_skill.empty() && name.empty()) name = d->scepter_skill, add = d->scepter_add, from = std::size_t(s);
+    if (name.empty())
+        for (const data::ScepterSkill& t : data::kScepterSkills)
+            if (t.champion == c.name) name = t.skill, add = t.add;
+    if (from >= u.skill.size()) return;
+    const SkillDef* own = from == std::size_t(Slot::R) ? &c.r : from == std::size_t(Slot::T) ? &c.t : &c.y;
+    const SkillDef* k = name.empty() ? nullptr : skill_named(name);
+    const bool want = u.scepter && allows(Mech::Scepter) && k;
+    if (want && u.scepter_slot == 255) {
+        std::size_t slot = from;
+        if (add) {
+            slot = u.skill.size();
+            for (Slot s : {Slot::Y, Slot::T})
+                if (slot == u.skill.size() && (!u.skill[std::size_t(s)] || u.skill[std::size_t(s)]->kind == SkillKind::None)) slot = std::size_t(s);
+            if (slot == u.skill.size()) return;  // no free key: nothing to add it on
+        } else if (u.skill[from] != own) {
+            return;  // the key holds something else now
+        }
+        u.scepter_keep = u.skill[slot], u.skill[slot] = k, u.scepter_slot = std::uint8_t(slot);
+    } else if (!want && u.scepter_slot != 255) {
+        const std::size_t slot = u.scepter_slot;
+        if (u.skill[slot] == k || !k) u.skill[slot] = u.scepter_keep;
+        if (slot != from) u.ab[slot].rank = 0;  // (an added key: gone)
+        u.scepter_slot = 255, u.scepter_keep = nullptr;
+    }
+    if (u.scepter_slot != 255 && u.scepter_slot != from) u.ab[u.scepter_slot].rank = std::uint8_t(std::max<int>(1, u.ab[from].rank));  // an added skill: the ultimate's rank
+}
+
+// every tick: the still objects of the sections (Dota-like shrines, Smite-like deployables)
+void World::step_sections() {
+    step_shrines();
+    step_deployables();
+}
+
+// a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it)
+void World::step_still(Unit& u) {
+    u.order = {}, u.path.clear();
+    if (u.still != 2) u.x = u.home_x, u.y = u.home_y;
 }
 
 }  // namespace em

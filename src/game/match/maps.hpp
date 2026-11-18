@@ -101,6 +101,7 @@ struct MapDef {
     // [U-657] Dota-like places (also at the mirror point): secret shops (their own items), rune spots (power: one of them gets each
     // power rune; bounty / wisdom: every spot)
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
+    std::vector<CellPt> shrines;     // [fin-sections] Dota-like shrines (also at the mirror point: the other team's)
     MapRules rules;                  // [U-574][U-578]
 };
 // [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included

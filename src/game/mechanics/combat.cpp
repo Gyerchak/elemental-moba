@@ -852,6 +852,15 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             break;
         }
         case UnitKind::Minion: {
+            if (dead.still) {  // [fin-sections] a still object: a courier's body pays its enemy killer; shrines / deployables nothing
+                if (dead.courier_of && k && k->kind == UnitKind::Champion && k->team != dead.team) {
+                    reward(*k, dead, 50, 0);
+                    const Unit* owner = find(dead.courier_of);
+                    add_feed(std::format("{} killed the courier of {}", k->name, owner ? owner->name : std::string("?")));
+                }
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
             if (dead.master) {  // [U-614] a summon or a clone gives nothing
                 dead.respawn_ms = now_ms + 600;
                 break;
@@ -917,6 +926,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::DragonGold)  // [U-364] gold for the whole team
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
+            if (boss) smite_objective_buff(kt, dead);  // [fin-sections] [U-614] Smite-like: a buff for the whole team (smite.cpp)
             if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
                 kc->aegis_until = now_ms + 300'000;
                 add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));

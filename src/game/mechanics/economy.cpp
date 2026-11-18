@@ -82,7 +82,8 @@ void World::level_up(Unit& u, Slot s) {
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
-              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects));  // [U-614][U-656][U-657]
+              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&  // [U-614][U-656][U-657]
+              kItemMechDeployables == std::uint8_t(Mech::Deployables));  // [fin-sections]
 static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemSecDota == kSecDota && kItemSecSmite == kSecSmite);  // [U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
@@ -214,6 +215,7 @@ void World::undo_shop(Unit& u) {
 std::int32_t World::item_range(const Unit& u, int slot) const {
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return 0;
     const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
+    if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
     return (a == ItemActive::Ward || a == ItemActive::SentryWard) && allows(Mech::Wards) ? kWardRange : 0;
 }
 
@@ -223,6 +225,14 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
+        if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
+        place_deployable(u, d, target_x, target_y);
+        ++u.item_impact[std::size_t(slot)];
+        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
+        return;
+    }
     if (d.active >= ItemActive::Skill) {  // [U-657] the Dota-like actives (dota.cpp): false = refused, nothing used
         if (d.charges && d.consumed && !u.item_charges[std::size_t(slot)]) return;
         const std::int16_t was = u.items[std::size_t(slot)];

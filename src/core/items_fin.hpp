@@ -38,6 +38,16 @@ inline constexpr std::array kItemsFin = {
             .info = "Use: gives back 80 of your resource over 10 s. Used up.", .use_ms = 10'000, .use_mana = 8'000},
     ItemDef{.name = "Lotus Broth", .cost = 120, .active = ItemActive::Use, .active_cd_ms = 1'000, .consumed = true,
             .info = "Use: heals 80 and gives back 60 of your resource over 10 s. Used up.", .use_ms = 10'000, .use_heal = 8'000, .use_mana = 6'000},
+    // [U-614] Smite-like deployables (Mech::Deployables, the Smite section; smite.cpp place_deployable): placed within 600 of you
+    ItemDef{.name = "Mending Totem", .cost = 125, .active = ItemActive::Deploy, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechDeployables,
+            .info = "Use: a totem within 600 heals allied champions within 450 for 40 a second for 15 s. Used up.", .charges = 1,
+            .pv = 40, .pv2 = 1, .pms = 15'000, .prange = 450},
+    ItemDef{.name = "Binding Stone", .cost = 150, .active = ItemActive::Deploy, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechDeployables,
+            .info = "Use: a stone within 600 slows enemy champions within 400 by 25 % for 10 s. Used up.", .charges = 1,
+            .pv = 25, .pv2 = 2, .pms = 10'000, .prange = 400},
+    ItemDef{.name = "Watchful Totem", .cost = 100, .active = ItemActive::Deploy, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechDeployables,
+            .info = "Use: a totem within 600 sees 700 around for 2 min, invisible enemies too. Used up.", .charges = 1,
+            .pv2 = 3, .pms = 120'000, .prange = 700},
 };
 
 }  // namespace em

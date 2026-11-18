@@ -29,7 +29,10 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // lost while on); used up for good (pv % of its stats stay, 0 = all; an ally clicked gets it);
                                        // a drink (pv HP + pv2 mana, over pms or at once; for me or an ally); smoke (allies within prange
                                        // hidden for pms); damage returned at pv2 % for pms (ItemPassive::DamageReturn)
-                                       Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect };
+                                       Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect,
+                                       // [fin-sections] [U-614] a Smite-like deployable (smite.cpp place_deployable): pv2 kind (1 heals allies, 2
+                                       // slows enemies, 3 sees invisible enemies), pv its strength (HP / s, slow %), prange its radius, pms its life
+                                       Deploy };
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -70,7 +73,8 @@ inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
 inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35,
                               kItemMechStasis = 39,  // [U-589] League section
                               kItemMechConsumables = 60, kItemMechSmiteItems = 61,  // [U-657] Smite section
-                              kItemMechEffects = 62;  // [U-656] League section: Mech::ItemEffects
+                              kItemMechEffects = 62,  // [U-656] League section: Mech::ItemEffects
+                              kItemMechDeployables = 69;  // [fin-sections] Smite section: Mech::Deployables
 // [U-656] the sections (game_rules.hpp kSec…, checked in economy.cpp) an item may be sold in / hidden in (ItemDef section / replaced_in)
 inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 
