@@ -519,6 +519,7 @@ void App::champ_select() {
         if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
+        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
         float ux = px0 + 60;
         if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();
@@ -535,7 +536,6 @@ void App::champ_select() {
         if (button(ren_, ui_, px0, py, 150, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
         text(ren_, px0 + 160, py + 6, fit_text(summary, pw - 160), {200, 200, 215});
         py += 30;
-        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_)) send_pick();  // [fin-sections] [U-575]
         (void)pw;  // (the editor is an overlay now [U-432])
         // how far it can scroll
         const float content = py + pick_scroll_ - ptop;
