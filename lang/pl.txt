@@ -5862,3 +5862,4 @@ it is a summon of yours=to twój przywołaniec
 it is thrown up to {} toward the point=zostaje ciśnięty do {} w stronę punktu
 per 0.1 s it waited=za każde 0,1 s czekania
 per pickup of yours taken=za każdą zebraną twoją znajdźkę
+Summons {} helpers for {} s=Przywołuje pomocników ({}) na {} s

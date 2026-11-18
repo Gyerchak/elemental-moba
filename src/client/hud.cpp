@@ -371,7 +371,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->phase_ms) L.push_back(trf("You walk through walls and trees for {} s", sec1(d->phase_ms)));
         if (d->wall_hit_pct) L.push_back(stat_icon(StatIcon::WallDamage) + trf("Damage to walls {}%", d->wall_hit_pct));  // ([U-626] icons)
         if (d->summon && d->summon_ms)
-            L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
+            L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : d->summon_ai ? "Summons {} helpers for {} s"  // ([fin-kits] how they act: below)
+                                                                                    : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
         if (d->ball & 1) L.push_back(tr("Moves your ball to the point"));
         if (d->ball & 2) L.push_back(tr("Cast from your ball"));
         if (d->ball & 4) L.push_back(tr("Sends your ball onto an ally: it follows them"));
