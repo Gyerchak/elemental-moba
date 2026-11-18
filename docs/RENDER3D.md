@@ -89,7 +89,12 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   shop) and `secret_shop`, `air_temple`; `tree` (also `tree_1` slender, `tree_2` pine, `tree_burned`), `bush` (the long grass of one
   bush cell), `shrub_0…2`, `swamp_tree_0…2`, `rock_0…3`, `iceberg_0…2`, `wall_stone|ice|metal` (one cell of a skill wall, 0.82 m
   wide and deep, 1.5 / 1.3 / 1.8 m high), `volcano`, `portal`, `rune_0…9`, `item_pouch|chest`, `courier`, `ward`, `sentry_ward`,
-  `falcon`. **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name): recolour skins from
+  `falcon`; [U-310] the rubble a destroyed structure leaves: `turret_rubble_fire|earth`, `inhibitor_rubble_fire|earth`,
+  `nexus_rubble_fire|earth`, `structure_rubble` (any other structure: grey stone and timber); [U-657] models for the systems that place
+  things: `shrine` (a healing shrine, Dota-like, 3.5 m wide), `smite_deployable` (a placeable totem, 2 m), `water_tentacle` (animated:
+  idle, attack; 3 m), `plant_sapling` (1.2 m), `sand_soldier` (animated: idle, walk, attack; joints hips, head, arm_L / arm_R; 1.9 m),
+  `spirit_chime` (a small floating pickup, 0.5 m, mostly glow). All made by `tools/art/world_models.py` and clean under `em_view3d --check`.
+  **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name): recolour skins from
   `tools/art/skin_models.py` (the atlas recoloured like the skin's pictures), League skins from `lol_skin_make.py --glb <folder>`
   (local only); far away the champion's `<champion>_lod.glb`.
 - Made by Blender scripts through ONE exporter, `tools/art/glb_export.py`:
@@ -110,6 +115,16 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   not a PNG, not one texture, not metres, under the origin, origin off the middle, corners on no joint,
   rest pose ≠ bind pose, no idle, idle / walk that do not loop, a body flying apart. Exit code 1 on any.
   `em_view3d --lineup` stands every model in rows (3 m each, the moving ones walking) to look at them.
+
+### Destroyed structures, the map's one picture, skill cues
+- [U-310] A destroyed turret / inhibitor / nexus sinks (1.2 s, out of sight); from 55 % of the sinking its rubble model (`<kind>_rubble_<nation>`,
+  else `structure_rubble`) rises out of the ground and stays until the structure lives again (`unit3d`).
+- [U-326] One picture for the whole map: the map file's line `ground_picture <1…100>` (`MapDef::ground_picture`; the map maker's slider and
+  its slot "Picture of the whole map", the pack file `textures/map_picture.png`) is stretched over the 512 × 512 cells; `terrain.frag`
+  mixes it into the ground colour by that percentage (100 = instead of the surfaces' textures, less = over them; water and lava still
+  show on top). `Renderer::set_map_picture`. The picture lives in the map's resource pack (a server sends the map file, not the picture).
+- [U-396] `GameView::skill_cues3d`: the skills that make no effect of their own but change the body: the water column (WaterRide: flowing
+  streaks, rings, spray), haste (wind streaks), flight / Avatar State (a whirling cloud), root (vines), a blink (flashes at both places).
 
 ### In the game (`src/client/world3d.cpp`)
 - **Ids**: units by `model_id` (minions and buildings by their nation: `nation3d`, `<kind>_fire|_earth` first; wards are units named
