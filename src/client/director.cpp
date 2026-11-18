@@ -270,9 +270,19 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
         ++t.n, t.gold += std::max(0, s.gold), t.levels += double(s.level) + double(s.xp_pct) / 100.0;
     }
     side[0].kills = cur.kills[0], side[1].kills = cur.kills[1];
+    // [fin-ui] a small window (640 x 360): the full top box and both boards would cover the sky box, the minimap and the side portraits,
+    // so only a small two-line score box and the bottom line stay (the numbers are in the Tab board)
+    const bool compact = W < 900 || H < 480;
     // ---- the top: Fire | time | Earth
     const float bw = std::min(560.f, W - 8), by = 4;  // [fin-ui] (narrow window: the box shrinks)
     const float bx = std::max(4.f, std::min((W - bw) / 2, W - 480 - bw - 10));  // (never under the time / sky box on the right, when there is room)
+    const float cbw = 150, cbh = 34;
+    if (compact) {
+        fill_rect(r_, 4, by, cbw, cbh, {8, 10, 18, 215});
+        rect(r_, 4, by, cbw, cbh, {120, 110, 90, 255});
+        for (int t = 0; t < 2; ++t)
+            text(r_, 8, by + 4 + float(t) * 14, fit_text(std::format("{} {}k {}", tr(t == 0 ? "Fire" : "Earth"), side[t].kills, kilo(side[t].gold)), cbw - 8), team_colour(t));
+    } else {
     fill_rect(r_, bx, by, bw, 56, {8, 10, 18, 215});
     rect(r_, bx, by, bw, 56, {120, 110, 90, 255});
     const std::int64_t diff = side[0].gold - side[1].gold;
@@ -294,13 +304,14 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
         const std::string tot = std::format("/ {}", mmss(double(std::max<std::int64_t>(replay_total_ms, now_ms))));
         text(r_, bx + bw / 2 - text_w(tot) / 2, by + 34, tot, {190, 190, 205});
     }
+    }  // [fin-ui] (the full top box)
     // ---- the bottom: both teams' boards side by side
     constexpr float kRow = 18;
     const float kTab = std::min(486.f, (W - 12) / 2);  // [fin-ui] two boards side by side, also in a 640 px window
     const bool slim = kTab < 470;  // [fin-ui] no item icons, a shorter name
     const int rows = std::max(side[0].n, side[1].n);
     const float th = 18 + float(rows) * kRow + 4, tx0 = (W - 2 * kTab - 8) / 2, ty = std::max(64.f, H - 30 - th);
-    for (int t = 0; t < 2; ++t) {
+    for (int t = 0; t < 2 && !compact; ++t) {
         const float tx = tx0 + float(t) * (kTab + 8);
         fill_rect(r_, tx, ty, kTab, th, {8, 10, 18, 215});
         rect(r_, tx, ty, kTab, th, mixc(team_colour(t), {0, 0, 0, 255}, 60));
@@ -320,14 +331,14 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
         }
     }
     // ---- the line under them: what is watched, the keys, the buttons
-    fill_rect(r_, 0, H - 26, W, 26, {0, 0, 0, 170});
+    if (!compact) fill_rect(r_, 0, H - 26, W, 26, {0, 0, 0, 170});
     const std::string line = replay ? trf("Watching: {} side ({})   speed {} % ({} {})   pause {}   10 s {} {}", tr(net.my_team == 0 ? "Fire" : "Earth"), key_name(Action::WatchVision),
                                           net.replay_speed, key_name(Action::WatchSlower), key_name(Action::WatchFaster), key_name(Action::WatchPause),
                                           key_name(Action::WatchBack), key_name(Action::WatchForward))
                                     : trf("Watching: {} side ({})", tr(net.my_team == 0 ? "Fire" : "Earth"), key_name(Action::WatchVision));
-    const float bwid = std::min(146.f, (W * 0.6f - 8) / 4), bstep = bwid + 4;  // [fin-ui] buttons shrink in a narrow window
-    text(r_, 12, H - 20, fit_text(line, W - 4 * bstep - 30, 1.2f), {235, 235, 240}, 1.2f);
-    float bx2 = W - 4 * bstep - 8;
+    const float bwid = compact ? 94.f : std::min(146.f, (W * 0.6f - 8) / 4), bstep = bwid + 4;  // [fin-ui] buttons shrink in a narrow window
+    if (!compact) text(r_, 12, H - 20, fit_text(line, W - 4 * bstep - 30, 1.2f), {235, 235, 240}, 1.2f);  // (a small window: only the buttons, between the portrait columns)
+    float bx2 = compact ? (W - 4 * bstep) / 2 : W - 4 * bstep - 8;
     auto btn = [&](const std::string& label, bool on) {
         const bool hit = button(r_, ui, bx2, H - 24, bwid, 22, fit_text(label, bwid - 6), on);
         bx2 += bstep;
@@ -337,7 +348,7 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
     if (btn(std::format("{} ({})", tr("Camera reset"), key_name(Action::WatchReset)), false)) director_reset();
     if (btn(std::format("{} ({})", tr("Follow next"), key_name(Action::WatchFollow)), dir_.follow != 0)) watch_follow_next();
     if (btn(std::format("{} ({})", tr("Hide panels"), key_name(Action::WatchPanels)), false)) watch_panels(false);
-    mouse_on_hud_ = hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty) || (set_.minimap && hover(ui, W - 208, H - 358, 208, 208));
+    mouse_on_hud_ = (compact ? hover(ui, 4, by, cbw, cbh) || hover(ui, 0, H - 26, W, 26) : hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty)) || (set_.minimap && hover(ui, W - 208, H - 358, 208, 208));
 }
 
 // A video through ffmpeg, if this computer has it (the picture goes in raw, 30 frames a second).
