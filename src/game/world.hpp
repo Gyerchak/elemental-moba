@@ -125,7 +125,7 @@ struct AbilityRt {
     std::int64_t charge_next_ms = 0;     // … the next one comes back then
     std::uint32_t reset_on = 0;          // [U-621] a champion this skill hit: its takedown until reset_until resets the cooldown
     std::int64_t reset_until = 0;
-    std::int64_t last_cast_ms = 0;       // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast)
+    std::int64_t last_cast_ms = -1;      // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast; −1 = never)
 };
 
 // [X-94] Collision layers. Every check uses the whole body border, not the centre [U-130].

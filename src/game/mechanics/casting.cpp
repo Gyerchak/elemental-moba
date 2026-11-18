@@ -304,7 +304,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     // [fin-kits] ScaleBy::Waited: a later cast of a multicast waited since the cast before, a held charge-up since it started
     const std::int64_t prev_cast = std::exchange(u.ab[std::size_t(slot)].last_cast_ms, now_ms);
     const std::int64_t wait_from = d.charge_up_ms > 0 && u.charge_from_ms > 0 ? u.charge_from_ms
-                                 : d.casts > 1 && u.cast_stage > 0 && prev_cast > 0 ? prev_cast : 0;
+                                 : d.casts > 1 && u.cast_stage > 0 && prev_cast >= 0 ? std::max<std::int64_t>(1, prev_cast) : 0;
     if (d.pop_recast && d.casts > 1 && u.cast_stage > 0) {  // [fin-kits] the recast: what this skill left out there goes off now
         pop_my_skill(u, d);
         return;
