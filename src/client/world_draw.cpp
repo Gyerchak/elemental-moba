@@ -598,30 +598,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (u.alive) pic_box_[u.id] = drawn;
             }
             if (u.alive) {  // [U-396] status animations (every status that changes the body gets a visible cue)
-                const float sx0 = view_.sx(du.x), gy0 = view_.sy(du.y);
+                const float sx0 = view_.sx(du.x);
                 const float rb = float(body_reach(body_by_index(u.body), u.size_pct));
                 const float ph = float(std::fmod(now_s, 1.0));
-                if (has_status(u, StatusKind::WaterRide)) {  // a column of water carries the rider: rising rings + spray
-                    const float top = view_.sy_h(du.y, lift);
-                    fill_rect(r_, sx0 - 16 * z, top, 32 * z, gy0 - top, {70, 150, 240, 150});
-                    for (int k = 0; k < 4; ++k) {
-                        const float f = float(std::fmod(now_s * 1.5 + k * 0.25, 1.0));
-                        fill_ellipse(r_, sx0, gy0 - (gy0 - top) * f, 18 * z * (1.2f - f * 0.4f), 5 * z, {190, 230, 255, std::uint8_t(200 * (1 - f))}, 14);
-                    }
-                    ground_ring(r_, view_, du.x, du.y, rb + 18 + 10 * ph, {150, 210, 255, std::uint8_t(200 * (1 - ph))}, 24);
-                }
                 // ([U-667] a shield: effects3d's dome)
-                if (has_status(u, StatusKind::Haste))  // wind streaks behind the body
-                    for (int k = 0; k < 3; ++k) {
-                        const float bx = sx0 - float(u.fx) / kOne * (20 + 12 * float(k)) * z, by = view_.sy_h(du.y - float(u.fy) / kOne * (20 + 12 * float(k)), lift + 10 + 12 * float(k));
-                        line(r_, bx, by, bx - float(u.fx) / kOne * 22 * z, by - float(u.fy) / kOne * 6 * z, {230, 240, 255, std::uint8_t(180 - 50 * k)});
-                    }
-                if (has_status(u, StatusKind::Root))  // stone / vines grip the feet
-                    for (int k = 0; k < 6; ++k) {
-                        const float a = float(k) * 1.047f;
-                        const float px = du.x + std::cos(a) * rb, py = du.y + std::sin(a) * rb;
-                        line(r_, view_.sx(px), view_.sy(py), view_.sx(px), view_.sy_h(py, 18), {110, 140, 70, 230});
-                    }
+                // ([U-396] water column, haste, root: skill_cues3d)
                 if (has_status(u, StatusKind::Redirect))  // crackling sparks around the hands
                     for (int k = 0; k < 4; ++k) {
                         const float a = float(now_s * 9) + float(k) * 1.57f;
@@ -914,6 +895,42 @@ void GameView::draw_paths(NetClient& net) {
             py = ny;
         }
         ground_ring(r_, view_, px, py, 14, c, 12);
+    }
+}
+
+// ---------------------------------------------------------------- [U-333] the planned way (Shift + right click)
+// A thin line from me through every point, a small ring on each (the last one bigger). For a moment after a click it is the
+// clicked plan; then the server's list (it removes each point when I reach it).
+void GameView::draw_plan(NetClient& net, double now_s) {
+    if (now_s - plan_t_ > 0.3 + net.ping_ms / 1000.0) {
+        const net::NetMe& me = net.cur.me;
+        plan_.clear();
+        for (int i = 0; i < me.way_n; ++i) plan_.push_back({float(me.way[i][0]), float(me.way[i][1])});
+    }
+    const DrawUnit* mu = me_unit();
+    if (plan_.empty() || !mu || !mu->u.alive) return;
+    const Rgba c{120, 255, 120, 190};
+    float px = mu->x, py = mu->y;
+    for (std::size_t i = 0; i < plan_.size(); ++i) {
+        const auto [x, y] = plan_[i];
+        line(r_, view_.sx(px), view_.sy(py), view_.sx(x), view_.sy(y), c);
+        ground_ring(r_, view_, x, y, i + 1 == plan_.size() ? 14.f : 9.f, c, 16);
+        px = x, py = y;
+    }
+}
+
+// [U-232] the developer view: a line from each minion to the unit it attacks now (its team's colour), a small ring on that unit
+void GameView::draw_minion_targets() {
+    if (!set_.dev_mode) return;
+    std::unordered_map<std::uint32_t, const DrawUnit*> at;
+    for (const DrawUnit& d : draw_) at[d.u.id] = &d;
+    for (const DrawUnit& d : draw_) {
+        if (d.u.kind != std::uint8_t(UnitKind::Minion) || !d.u.alive || !d.u.target) continue;
+        const auto t = at.find(d.u.target);
+        if (t == at.end()) continue;
+        const Rgba c = with_alpha(team_colour(d.u.team), 190);
+        line(r_, view_.sx(d.x), view_.sy(d.y), view_.sx(t->second->x), view_.sy(t->second->y), c);
+        ground_ring(r_, view_, t->second->x, t->second->y, 6, c, 8);
     }
 }
 
@@ -1270,6 +1287,8 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_pickups(net);            // [U-657] their glows and shadows
     unit_ground3d(net);           // the units' shadows and hitboxes
     draw_paths(net);
+    draw_plan(net, now_s);   // [U-333]
+    draw_minion_targets();   // [U-232]
     draw_pings(net);
     draw_waves(net, now_s);
     update_fog_fade(now_s);  // [U-290] (the light map of the 3D world, the minimap's fog)

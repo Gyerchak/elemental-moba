@@ -33,7 +33,7 @@ inline constexpr std::uint16_t kProtocol = 36;  // 36: match accept, match files
 //inline constexpr std::uint16_t kProtocol = 24;  // 24: own maps are sent to players [U-518]
 //inline constexpr std::uint16_t kProtocol = 23;  // 23: mud, polygon skills, skill pictures [U-510][U-513]
 //  // 22: companion cooldown on the HUD [U-508]  // 21: damage types + record, companion / body [U-491..U-495]  // 20: snapshot wall order fixed + end marker [U-487]  // 19: animation info (stage, form, dash) [U-486]  // 18: heal / shield / buff power, polymorph, setup per version [U-483][U-484]  // 17: healing received [U-481]  // 16: switchable Dota features, version mods [U-478]  // 15: LoL AP / magic pen, Dota attributes + statuses [U-474..U-476]  // 14: crits, skill powers, sweet spots + shapes [U-461..U-471]  // 13: cast stages, chains, skill visuals, proc + recast timers [U-456..U-459]  // 12: maps, lobby owner / queue, charges [U-420..U-433]  // 11: rule sets, own emotes [U-414][U-416]  // 7: ten item slots [U-322]; 8: cast sources [U-340]; 9: camps, jungle buffs [U-364..U-366]; 10: bounties, companions [U-407][U-413]
-inline constexpr std::uint32_t kSnapshotEnd = 0x5EA1ED07;  // [U-487] last 4 bytes of every snapshot
+inline constexpr std::uint32_t kSnapshotEnd = 0x5EA1ED07;  // [U-487] last 4 bytes of every snapshot ([U-330] after a u16: the server's tick time, 0.01 ms)
 inline constexpr std::size_t kSnapBases = 32;  // [U-572] how many sent unit tables each side keeps
 
 // [U-572] one record as its change against an older one: (zero bytes to skip, n bytes that differ, those bytes XOR the old) …
@@ -61,8 +61,8 @@ inline constexpr int kMaxPlayers = 32;  // [U-09]
 
 enum class Msg : std::uint8_t {
     // client → server
-    Hello = 1, Pick, StartMatch, Command, Chat, Leave,
-    StatusQuery,   // [U-212] server list ping: answered with StatusReply, no join
+    Hello = 1, Pick, StartMatch, Command, Chat, Leave,  // ([U-103] Hello ends with u8 AccountMode + 16 B client nonce)
+    StatusQuery,   // [U-212] server list ping: answered with StatusReply, no join; [U-182] then u8 n + n names: which of them are online here
     Ban,           // [U-181] ban one champion in the ban phase
     SkinUpload,    // [U-200] my skin image for this match (Minecraft-like)
     Spectate,      // [X-20] whose vision I watch (team), replay speed % (0 = pause)
@@ -90,7 +90,18 @@ enum class Msg : std::uint8_t {
     VoiceInfo,     // [U-553] server → me: the voice server's port, my key, what it allows (bits: team, near, all)
     AcceptMatch,   // [U-623] client → server: u8 1 = I accept the found match, 0 = I decline it
     MatchFiles,    // [U-587] server → players after a match: u8 n, then n × (file name, bytes): its replay and its match history record
+    // [fin-net]
+    LoginAsk,      // [U-103] server → client (registration servers): u8 AccountMode, str nickname, 16 B salt, u32 PBKDF2 rounds, 16 B server nonce
+    LoginProof,    // [U-103] client → server: u8 AccountMode, 32 B (log in: the SCRAM proof; register: the stored key) — accounts.hpp
+    Friend,        // [U-182] client → server: u8 FriendOp, str name; FriendOp::List: u8 n + n names (my friends on this server)
+    FriendInfo,    // [U-182] server → client: u8 FriendOp; Online: u8 n + n × (str name, u8 where: 1 lobby, 2 match, 3 watching);
+                   //         Request / Accept / Decline / Remove: str name (who asked / accepted / declined / removed me)
 };
+// [U-103] what a player's Hello asks for on a server with registration
+enum class AccountMode : std::uint8_t { None, Login, Register };
+// [U-182] friend messages (both ways); Online only comes from the server
+enum class FriendOp : std::uint8_t { List, Request, Accept, Decline, Remove, Online };
+inline constexpr std::size_t kMaxFriends = 100;
 inline constexpr std::size_t kVoiceFrameMax = 1'000;
 
 // [U-414] own emotes: up to 4 per player, a PNG ≤ 96 KB (≤ 256 × 256) + an optional WAV ≤ 256 KB; emote slots 6…9
@@ -318,6 +329,8 @@ struct NetUnit {
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
     std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
+    std::uint16_t pad_t;
+    std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
 };
 [[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) { return u.status | std::uint64_t(u.status_hi) << 32; }
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
@@ -483,6 +496,9 @@ struct NetMe {
     std::uint8_t item_charges[kItemSlots], item_state[kItemSlots];
     std::uint8_t courier_state, pad13[3];  // 0 none, 1 waits at home, 2 brings items, 3 goes home, 4 fetches the stash
     std::int32_t courier_burst_ms;         // its burst: ready in (0 = ready)
+    // [U-333] my planned move points (Shift + right click) in walking order, the first = where I walk now; way_n 0 = no plan
+    std::uint8_t way_n, pad14[3];
+    std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

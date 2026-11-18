@@ -99,7 +99,9 @@ void App::draw_chat_box(float x, float y, float w, float h, net::Chat channel) {
     for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && ly > y + 4; ++it) {
         if (it->channel != channel && it->channel != net::Chat::Whisper && it->channel != net::Chat::System) continue;
         const Rgba col = it->channel == net::Chat::Whisper ? Rgba{230, 140, 255} : it->channel == net::Chat::System ? Rgba{255, 220, 120} : Rgba{220, 230, 255};
-        text(ren_, x + 6, ly, std::format("{}: {}", it->from, it->text), col);
+        // [fin-net][U-182] the server's own lines (and "to Bob" of my whisper) in my language; players' words as they are
+        const bool sys = it->channel == net::Chat::System, echo = it->channel == net::Chat::Whisper && it->from.starts_with("to ");
+        text(ren_, x + 6, ly, std::format("{}: {}", sys || echo ? tr_server(it->from) : it->from, sys ? tr_server(it->text) : it->text), col);
         ly -= 13;
     }
     if (text_field(ren_, ui_, 60, x + 4, y + h - 32, w - 8, chat_text_, "") && !chat_text_.empty()) {
@@ -107,9 +109,8 @@ void App::draw_chat_box(float x, float y, float w, float h, net::Chat channel) {
             const std::string rest = chat_text_.substr(3);
             const auto sp = rest.find(' ');
             if (sp != std::string::npos) net_.send_chat(net::Chat::Whisper, rest.substr(sp + 1), rest.substr(0, sp));
-        } else if (chat_text_.starts_with("/friend ")) {
-            set_.friends.push_back(chat_text_.substr(8));
-            set_.save();
+        } else if (chat_text_.starts_with("/friend ")) {  // [U-182] a friend request (the list is kept when they accept)
+            net_.send_friend(net::FriendOp::Request, chat_text_.substr(8));
         } else {
             net_.send_chat(channel, chat_text_);
         }
@@ -583,6 +584,10 @@ void App::champ_select() {
             status_ = std::format("{} {}", tr("copied:"), link);
         }
         if (!status_.empty()) text(ren_, 520, H - 20, fit_text(status_, W - 810), {200, 220, 160});  // ([U-596] beside the ban button)
+        // [fin-net][U-182] my friends on this server: online ones, requests (the count in red), chat from the list
+        const std::string fl = net_.friend_requests.empty() ? std::format("{} ({})", tr("Friends"), net_.friends_online.size())
+                                                            : std::format("{} (+{})", tr("Friends"), net_.friend_requests.size());
+        if (button(ren_, ui_, bx + 130, H - 186, 120, 30, fl, friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_;
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
@@ -609,6 +614,7 @@ void App::champ_select() {
         stop_server();
         go(Screen::Menu);
     }
+    if (friends_open_ && !overlay) friends_panel(bx - 346, 86, 340, std::min(H - 150, 470.f));  // [fin-net][U-182]
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (overlay) {

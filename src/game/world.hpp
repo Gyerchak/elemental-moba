@@ -98,6 +98,9 @@ struct Cmd {
 inline constexpr std::int16_t kCastNoQueue = 1;  // a skill pressed during a cast is refused instead of queued
 inline constexpr std::int16_t kCastWalkIn = 2;   // a skill aimed out of range walks into range first ([U-654] every kind; on UseItem too)
 inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed this near me
+// [U-333] Cmd::item of a Move: append the point to my planned waypoints (Shift + right click) instead of replacing them
+inline constexpr std::int16_t kMoveAppend = 1;
+inline constexpr std::size_t kMaxWaypoints = 10;
 
 enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem };  // [U-654] UseItem: walking into an item's range
 struct Order {
@@ -237,6 +240,8 @@ struct Unit {
 
     Order order;
     std::vector<std::pair<std::int16_t, std::int16_t>> path;  // cells
+    // [U-333] planned move points (game units), the first = the Move order's own point; each is removed when reached. Empty = a plain move
+    std::vector<std::pair<std::int32_t, std::int32_t>> waypoints;
     std::size_t path_i = 0;
     std::int64_t repath_ms = 0;
     std::int64_t stuck_ms = 0;
@@ -1101,6 +1106,7 @@ public:
     void step_units();
     void move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed_sub);
     void follow_path(Unit& u);
+    bool next_waypoint(Unit& u);  // [U-333] the Move reached its point: on to the next planned one (false = none left)
     void path_to(Unit& u, std::int32_t tx, std::int32_t ty);
     // [U-579] skill combinations (casting.cpp): the combination this key press completes (1 + index, 0 = none) …
     [[nodiscard]] std::uint8_t combo_pressed(Unit& u, std::uint8_t slot);
