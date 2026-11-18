@@ -146,7 +146,8 @@ bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& val
 // [U-577] the bar and its typed number box without a label (a bar of `sw` pixels, then a number box `nw` wide); slider() is a label + this
 bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi);
 // Returns true when Enter is pressed in the field.
-bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label);
+// ([U-103] masked: shows * for each character and never copies — passwords)
+bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked = false);
 [[nodiscard]] inline bool hover(const Ui& ui, float x, float y, float w, float h) {
     return ui.mx >= x && ui.mx < x + w && ui.my >= y && ui.my < y + h;
 }

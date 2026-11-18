@@ -68,6 +68,8 @@ constexpr ActionInfo kInfo[kActions] = {
     {"courier_deliver", "Courier: bring my items", SDL_SCANCODE_M},  // [U-657]
     {"courier_home", "Courier: go home", SDL_SCANCODE_SEMICOLON},
     {"courier_burst", "Courier: burst of speed", SDL_SCANCODE_APOSTROPHE},
+    {"emote_wheel", "Emote wheel (hold + right click)", SDL_SCANCODE_LCTRL},             // [U-414][U-333]
+    {"waypoint_queue", "Waypoint (hold + right click)", SDL_SCANCODE_LSHIFT},           // [U-333]
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -270,7 +272,14 @@ bool Settings::load(const std::string& path) {
         else if (k == "vol_ui") vol_ui = std::clamp(to_int(v, 60), 0, 100);
         else if (k == "vol_ambient") vol_ambient = std::clamp(to_int(v, 50), 0, 100);
         else if (k == "vol_voice") vol_voice = std::clamp(to_int(v, 80), 0, 100);
-        else if (k == "friend") friends.push_back(v);
+        else if (k == "friend") {  // [U-182] server|name (an old line without a server: a friend on every server)
+            const auto p = split(v, '|');
+            if (p.size() == 2 && !p[1].empty()) friends.push_back({p[0], p[1]});
+            else if (p.size() == 1 && !v.empty()) friends.push_back({"*", v});
+        } else if (k == "login") {  // [U-103] server|name|key
+            const auto p = split(v, '|');
+            if (p.size() == 3 && p[2].size() == 64) logins.push_back({p[0], p[1], p[2]});
+        }
         else if (k == "custom_champion") custom_champions.push_back(v);
         else if (k == "server") {
             clear_lists();
@@ -435,7 +444,8 @@ void Settings::save(const std::string& path) const {
     out << "# ---- sound (0-100)\nvol_master=" << vol_master << "\nvol_music=" << vol_music << "\nvol_effects=" << vol_effects
         << "\nvol_ui=" << vol_ui << "\nvol_ambient=" << vol_ambient << "\nvol_voice=" << vol_voice << '\n';
     out << "# ---- friends, servers, setups, champions, builds, custom champions\n";
-    for (const auto& f : friends) out << "friend=" << f << '\n';
+    for (const auto& f : friends) out << "friend=" << f.server << '|' << f.name << '\n';     // [U-182]
+    for (const auto& l : logins) out << "login=" << l.server << '|' << l.name << '|' << l.key << '\n';  // [U-103] (a key, never a password)
     for (const auto& s : servers) out << "server=" << s.name << '|' << s.address << '|' << s.password << '|' << int(s.skin_mode) << '\n';
     for (const auto& s : setups) {
         out << "setup=" << s.name << '|' << int(s.loadout.keystone) << '|' << int(s.loadout.tree);

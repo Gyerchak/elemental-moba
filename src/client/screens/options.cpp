@@ -455,10 +455,11 @@ void App::options(bool in_game) {
         if (button(ren_, ui_, x + 430, by, 210, 36, reset_all_armed_ > 0 ? tr("Click again: all defaults") : tr("Everything: defaults"), reset_all_armed_ > 0)) {
             if (reset_all_armed_ > 0) {
                 const std::string keep_name = set_.name;
-                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds};
+                const std::uint64_t keep_secret = set_.player_secret;  // [U-103] (who I am on servers: a reset made me somebody else)
+                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins};
                 set_ = Settings{};
-                set_.name = keep_name;
-                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds) = keep_lists;
+                set_.name = keep_name, set_.player_secret = keep_secret;
+                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins) = keep_lists;
                 set_.default_keys();
                 changed = window_changed = true;
                 reset_all_armed_ = 0;

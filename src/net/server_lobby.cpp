@@ -20,7 +20,7 @@ namespace em::net {
 void Server::receive(int pid, Reader& r) {
     Player& p = players_[std::size_t(pid)];
     const Msg m = r.get<Msg>();
-    if (m == Msg::StatusQuery) return on_status_query(p);
+    if (m == Msg::StatusQuery) return on_status_query(p, r);
     if (m == Msg::GetVersion) {  // [U-374] (no Hello needed: a player who does not have the version cannot join yet)
         const auto files = version_files(cfg_.version);
         {
@@ -39,11 +39,13 @@ void Server::receive(int pid, Reader& r) {
         return;
     }
     if (m == Msg::Hello) return on_hello(pid, r);
+    if (m == Msg::LoginProof) return on_login(pid, r);  // [U-103] (before joining)
     if (!p.joined) return;  // everything else needs a Hello first
     switch (m) {
         case Msg::Pick: on_pick(p, r); break;
         case Msg::Ban: on_ban(p, r); break;
         case Msg::Chat: on_chat(p, r); break;
+        case Msg::Friend: on_friend(p, r); break;  // [U-182]
         case Msg::SkinUpload: on_skin(p, r); break;
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
         case Msg::SnapAck: {  // [U-572]
@@ -141,9 +143,14 @@ void Server::receive(int pid, Reader& r) {
 }
 
 // ---------------------------------------------------------------- server list ping [U-212]
-void Server::on_status_query(Player& p) {
+void Server::on_status_query(Player& p, Reader& q) {
     int n = 0;
     for (const Player& o : players_) n += o.connected && o.joined;
+    std::vector<std::string> online;  // [U-182] which of the names asked about are here (the asker's friends on this server)
+    for (int i = 0, k = q.get<std::uint8_t>(); i < k && !q.bad(); ++i) {
+        const std::string f = q.str().substr(0, 24);
+        if (!q.bad() && std::ranges::any_of(players_, [&](const Player& o) { return o.connected && o.joined && o.slot.name == f; })) online.push_back(f);
+    }
     Writer w;
     w.put(Msg::StatusReply);
     w.str(cfg_.name);
@@ -162,45 +169,129 @@ void Server::on_status_query(Player& p) {
         w.put<std::uint16_t>(std::uint16_t(r.wins));
         w.put<std::uint16_t>(std::uint16_t(r.losses));
     }
+    w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(online.size(), 255)));  // [U-182]
+    for (std::size_t i = 0; i < online.size() && i < 255; ++i) w.str(online[i]);
     send(p.peer, w, true);
     enet_peer_disconnect_later(p.peer, 0);
 }
 
 // ---------------------------------------------------------------- joining
+void Server::reject(Player& p, std::string_view why) {
+    Writer w;
+    w.put(Msg::Reject);
+    w.str(why);
+    w.str(cfg_.version);
+    w.str(version_id(cfg_.version)), w.str(cfg_.name);  // [U-525]
+    send(p.peer, w, true);
+    enet_peer_disconnect_later(p.peer, 0);
+}
+
 void Server::on_hello(int pid, Reader& r) {
     Player& p = players_[std::size_t(pid)];
-    if (p.joined) return;  // [U-383] a second Hello never joins twice
+    if (p.joined || p.hello.asked_ms >= 0) return;  // [U-383] a second Hello never joins twice ([U-103] nor starts a second login)
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::string version = r.str();
-    std::string name = r.str().substr(0, 24);
+    Hello h;
+    h.name = r.str().substr(0, 24);
     // [U-383] nicknames: no control characters or the separators of the ranking file / settings; no cut UTF-8 sequence
-    std::erase_if(name, [](char c) { return static_cast<unsigned char>(c) < 32 || c == '|' || c == '=' || c == '#'; });
-    while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0) == 0x80) name.pop_back();
-    if (!name.empty() && static_cast<unsigned char>(name.back()) >= 0xC0) name.pop_back();
-    const std::uint64_t secret = r.get<std::uint64_t>();
-    const std::uint8_t platform = r.get<std::uint8_t>();
-    const bool allow_skins = r.get<std::uint8_t>() != 0;
+    std::erase_if(h.name, [](char c) { return static_cast<unsigned char>(c) < 32 || c == '|' || c == '=' || c == '#'; });
+    while (!h.name.empty() && (static_cast<unsigned char>(h.name.back()) & 0xC0) == 0x80) h.name.pop_back();
+    if (!h.name.empty() && static_cast<unsigned char>(h.name.back()) >= 0xC0) h.name.pop_back();
+    h.secret = r.get<std::uint64_t>();
+    h.platform = r.get<std::uint8_t>();
+    h.allow_skins = r.get<std::uint8_t>() != 0;
     const std::string password = r.str();  // [U-374]
-    const bool watching = r.get<std::uint8_t>() != 0 || !cfg_.replay_file.empty();  // [X-20]
+    h.watching = r.get<std::uint8_t>() != 0 || !cfg_.replay_file.empty();  // [X-20]
     const std::string their_id = r.str();  // [U-375]
-    auto reject = [&](std::string_view why) {
-        Writer w;
-        w.put(Msg::Reject);
-        w.str(why);
-        w.str(cfg_.version);
-        w.str(version_id(cfg_.version)), w.str(cfg_.name);  // [U-525]
-        send(p.peer, w, true);
-        enet_peer_disconnect_later(p.peer, 0);
-    };
-    if (proto != kProtocol) return reject("protocol mismatch — update the game");
-    if (!cfg_.password.empty() && password != cfg_.password && !(cfg_.host_secret != 0 && secret == cfg_.host_secret)) return reject("wrong password");  // [U-374]
+    h.account = AccountMode(std::min<int>(r.get<std::uint8_t>(), int(AccountMode::Register)));  // [U-103]
+    h.cnonce = r.get<Bytes16>();
+    if (proto != kProtocol) return reject(p, "protocol mismatch — update the game");
+    if (!cfg_.password.empty() && password != cfg_.password && !(cfg_.host_secret != 0 && h.secret == cfg_.host_secret)) return reject(p, "wrong password");  // [U-374]
     // [U-95] the client falls back to the server's version itself; we only refuse unknown ones
     (void)version;
     if (their_id != version_id(cfg_.version))  // [U-375][U-525] the content counts, not what a copy is called
-        return reject(std::format("server runs version {}", cfg_.version));
-    if (!(cfg_.allowed_platforms & platform))  // [U-213]
-        return reject(std::format("this server does not allow {} players", platform_name(platform)));
-    if (name.empty()) name = std::format("Player{}", pid);
+        return reject(p, std::format("server runs version {}", cfg_.version));
+    if (!(cfg_.allowed_platforms & h.platform))  // [U-213]
+        return reject(p, std::format("this server does not allow {} players", platform_name(h.platform)));
+    if (h.name.empty()) h.name = std::format("Player{}", pid);
+    if (cfg_.registration && !cfg_.practice) return start_login(pid, std::move(h));  // [U-103]
+    join(pid, h);
+}
+
+// [U-103] a registration server: the nickname must be registered (Register: it is made now) and its password proven
+// (accounts.hpp: the password itself never comes here). Rate limit per address: 5 wrong passwords or 30 tries in 15 minutes.
+void Server::start_login(int pid, Hello h) {
+    Player& p = players_[std::size_t(pid)];
+    const std::int64_t now = wall_ms();
+    if (login_tries_.size() > 4'096) std::erase_if(login_tries_, [&](const auto& kv) { return now - kv.second.since_ms > 15 * 60'000; });
+    LoginTries& t = login_tries_[p.peer ? p.peer->address.host : 0];
+    if (now - t.since_ms > 15 * 60'000) t = {now, 0, 0};
+    if (t.fails >= 5 || t.tries >= 30)
+        return reject(p, std::format("too many logins from your address — try again in {} min", std::max<std::int64_t>(1, (t.since_ms + 15 * 60'000 - now + 59'999) / 60'000)));
+    ++t.tries;
+    const Account* a = accounts_.find(h.name);
+    if (h.account == AccountMode::None)
+        return reject(p, "this server needs an account: enter your account password (tick Register the first time)");
+    if (h.account == AccountMode::Login && !a) return reject(p, "no account with this nickname here — tick Register to make one");
+    if (h.account == AccountMode::Register) {
+        if (a) return reject(p, "this nickname is already registered here");
+        if (const Rating* rt = ratings_.find(h.name); rt && rt->secret != 0 && rt->secret != h.secret)  // its ranking belongs to another computer
+            return reject(p, "this nickname belongs to another player here");
+    }
+    h.salt = a ? a->salt : random16();
+    h.iterations = a ? a->iterations : kAccountIterations;
+    h.snonce = random16();
+    h.asked_ms = now;
+    Writer w;
+    w.put(Msg::LoginAsk);
+    w.put(h.account);
+    w.str(h.name);  // (the name the proof is about: as this server cleaned it)
+    w.put(h.salt);
+    w.put<std::uint32_t>(h.iterations);
+    w.put(h.snonce);
+    send(p.peer, w, true);
+    p.hello = std::move(h);
+}
+
+void Server::on_login(int pid, Reader& r) {
+    Player& p = players_[std::size_t(pid)];
+    const AccountMode mode = r.get<AccountMode>();
+    const Key32 k = r.get<Key32>();
+    Hello& h = p.hello;
+    if (r.bad() || h.asked_ms < 0 || mode != h.account) return;
+    h.asked_ms = -1;
+    LoginTries& t = login_tries_[p.peer ? p.peer->address.host : 0];
+    if (h.account == AccountMode::Register) {  // k = the stored key (never the password)
+        Account a;
+        a.salt = h.salt, a.iterations = h.iterations, a.stored = k, a.secret = h.secret;
+        if (!accounts_.add(h.name, a)) return reject(p, "this nickname is already registered here");  // (taken meanwhile)
+        send_chat(Chat::System, "server", std::format("{} registered", h.name), nullptr, nullptr);
+    } else {
+        const Account* a = accounts_.find(h.name);
+        if (!a || !scram_check(a->stored, scram_auth(h.name, h.cnonce, h.snonce, h.salt), k)) {
+            ++t.fails;
+            return reject(p, "wrong account password");
+        }
+        t.fails = 0;
+        h.secret = a->secret;  // the account is who I am: its ranking, my champion when I reconnect, on any computer
+    }
+    join(pid, h);
+}
+
+void Server::check_logins() {
+    const std::int64_t now = wall_ms();
+    for (Player& p : players_)
+        if (p.connected && !p.joined && p.hello.asked_ms >= 0 && now - p.hello.asked_ms > 20'000) {
+            p.hello.asked_ms = -1;
+            reject(p, "the login took too long");
+        }
+}
+
+void Server::join(int pid, Hello h) {
+    Player& p = players_[std::size_t(pid)];
+    const std::string& name = h.name;
+    const std::uint64_t secret = h.secret;
+    const bool watching = h.watching;
     auto welcome = [&](Player& to, int id) {
         Writer w;
         w.put(Msg::Welcome);
@@ -242,7 +333,7 @@ void Server::on_hello(int pid, Reader& r) {
             }
         }
         if (watching && cfg_.allow_spectators) {  // [X-20] watch the running match
-            p.joined = true, p.spectator = true, p.allow_skins = allow_skins, p.secret = secret;
+            p.joined = true, p.spectator = true, p.allow_skins = h.allow_skins, p.secret = secret;
             p.slot.id = std::uint8_t(pid), p.slot.name = name, p.slot.plays = false;
             ++players;
             welcome(p, pid);
@@ -251,20 +342,20 @@ void Server::on_hello(int pid, Reader& r) {
             if (cfg_.allow_own_emotes) send_own_emotes(&p);
             return;
         }
-        return reject("match already running");
+        return reject(p, "match already running");
     }
-    if (!cfg_.allow_duplicate_names)  // [U-102]
+    if (!cfg_.allow_duplicate_names || cfg_.registration)  // [U-102] ([U-103] a registered name is never there twice)
         for (const Player& o : players_)
-            if (o.connected && o.joined && &o != &p && o.slot.name == name) return reject("nickname already used");
+            if (o.connected && o.joined && &o != &p && o.slot.name == name) return reject(p, "nickname already used");
     p.joined = true;
-    p.allow_skins = allow_skins;
+    p.allow_skins = h.allow_skins;
     p.secret = secret;
     if (cfg_.ranked && !cfg_.practice)  // [U-276]
         if (const Rating* rt = ratings_.get(name, secret)) p.slot.lp = rt->lp;
     p.slot.id = std::uint8_t(pid);
     p.slot.name = name;
-    p.slot.platform = platform;
-    p.slot.host = cfg_.host_secret != 0 && secret == cfg_.host_secret;
+    p.slot.platform = h.platform;
+    p.slot.host = cfg_.host_secret != 0 && h.secret == cfg_.host_secret;
     // [U-422] owner: the host of a hosted lobby; on a dedicated server the first player (until handed over / left)
     if (p.slot.host || owner_ < 0 || !players_[std::size_t(owner_)].joined) owner_ = pid;
     p.slot.plays = !cfg_.queue_mode;  // [U-423] in queue mode nobody plays until their queue pops
@@ -405,6 +496,87 @@ void Server::on_chat(Player& p, Reader& r) {
         case Chat::All:
         case Chat::Lobby:
         default: send_chat(ch, p.slot.name, text, nullptr, nullptr); break;
+    }
+}
+
+// ---------------------------------------------------------------- friends [U-182]
+// Each client keeps its friend list per server (settings.cpp) and sends it on joining and when it changes. A friend shows as
+// online only while both have each other on their lists (one side removing the other ends it). Requests and answers go through
+// here, between players online on this server; chat from the list is the whisper above.
+void Server::on_friend(Player& p, Reader& r) {
+    const FriendOp op = r.get<FriendOp>();
+    const std::string name = r.str().substr(0, 24);
+    if (r.bad()) return;
+    auto info = [&](Player& to, FriendOp o, const std::string& who) {
+        Writer w;
+        w.put(Msg::FriendInfo);
+        w.put(o);
+        w.str(who);
+        send(to.peer, w, true);
+    };
+    auto tell = [&](Player* to, const std::string& text) { send_chat(Chat::System, "server", text, nullptr, to); };
+    auto has = [](const std::vector<std::string>& v, const std::string& n) { return std::ranges::find(v, n) != v.end(); };
+    Player* other = nullptr;
+    for (Player& o : players_)
+        if (o.connected && o.joined && &o != &p && o.slot.name == name) other = &o;
+    switch (op) {
+        case FriendOp::List: {
+            const int n = r.get<std::uint8_t>();
+            std::vector<std::string> list;
+            for (int i = 0; i < n && !r.bad(); ++i) list.push_back(r.str().substr(0, 24));
+            if (r.bad()) return;
+            if (list.size() > kMaxFriends) list.resize(kMaxFriends);
+            p.friends = std::move(list);
+            break;
+        }
+        case FriendOp::Request:
+            if (!other) return tell(&p, std::format("{} is not online here", name));
+            if (has(p.friends, name) && has(other->friends, p.slot.name)) return tell(&p, std::format("{} is already your friend", name));
+            if (has(p.asked, name)) return;  // (asked already: no spam)
+            if (p.asked.size() >= 20) return tell(&p, "too many friend requests are waiting for an answer");
+            p.asked.push_back(name);
+            info(*other, FriendOp::Request, p.slot.name);
+            tell(other, std::format("{} sent you a friend request", p.slot.name));  // (Friends panel: accept / decline)
+            tell(&p, std::format("friend request sent to {}", name));
+            break;
+        case FriendOp::Accept:
+        case FriendOp::Decline: {
+            if (!other || !has(other->asked, p.slot.name)) return;  // (only an open request of theirs)
+            std::erase(other->asked, p.slot.name);
+            if (op == FriendOp::Decline) return info(*other, FriendOp::Decline, p.slot.name);
+            for (auto [a, b] : {std::pair{&p, other}, std::pair{other, &p}})  // both lists here at once (their clients save them, then send them)
+                if (!has(a->friends, b->slot.name) && a->friends.size() < kMaxFriends) a->friends.push_back(b->slot.name);
+            info(*other, FriendOp::Accept, p.slot.name);
+            info(p, FriendOp::Accept, other->slot.name);
+            break;
+        }
+        case FriendOp::Remove:
+            std::erase(p.friends, name);
+            if (other) std::erase(other->friends, p.slot.name), info(*other, FriendOp::Remove, p.slot.name);
+            break;
+        default: return;
+    }
+    send_friends();
+}
+
+// [U-182] each player's friends online here (1 lobby, 2 playing the match, 3 watching); sent only when it changed
+void Server::send_friends() {
+    friends_ms_ = wall_ms();
+    for (Player& p : players_) {
+        if (!p.connected || !p.joined) continue;
+        std::vector<std::pair<std::string, std::uint8_t>> on;
+        for (const std::string& f : p.friends)
+            for (const Player& o : players_)
+                if (&o != &p && o.connected && o.joined && o.slot.name == f && std::ranges::find(o.friends, p.slot.name) != o.friends.end())
+                    on.push_back({f, std::uint8_t(o.spectator ? 3 : world_ && o.unit ? 2 : 1)});
+        if (on == p.friends_sent) continue;
+        p.friends_sent = on;
+        Writer w;
+        w.put(Msg::FriendInfo);
+        w.put(FriendOp::Online);
+        w.put<std::uint8_t>(std::uint8_t(on.size()));
+        for (const auto& [n, where] : on) w.str(n), w.put(where);
+        send(p.peer, w, true);
     }
 }
 

@@ -86,6 +86,13 @@ private:
     void draw_ghosts(NetClient& net);
     void draw_units(NetClient& net, double now_s);
     void draw_paths(NetClient& net);
+    // [fin-net] [U-333] the planned way (Shift + right click): my clicks at once, the server's list once it can have answered
+    void draw_plan(NetClient& net, double now_s);
+    void plan_click(NetClient& net, float wx, float wy, bool append, double now_s);
+    std::vector<std::pair<float, float>> plan_;
+    double plan_t_ = -10;
+    void draw_minion_targets();                // [U-232] the developer view: a line from each minion to what it attacks
+    [[nodiscard]] bool key_held(Action a) const;   // [U-333] the key of that action is held now (a modifier: either side)
     void draw_pings(NetClient& net);
     void draw_waves(NetClient& net, double now_s);
     void draw_hits(NetClient& net, double now_s);

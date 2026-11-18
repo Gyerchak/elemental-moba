@@ -39,6 +39,8 @@ enum class Action : std::uint8_t {
     CastQueue,         // [U-580] , : skill queueing on / off
     CastRangeMode,     // [U-581] . : out of range = cast at the farthest point / walk into range first
     CourierDeliver, CourierHome, CourierBurst,  // [U-657] Dota-like courier: M bring the stash, ; go home, ' burst of speed
+    EmoteWheel,        // [U-414][U-333] held + right click (drag): the emote wheel (Left Ctrl)
+    WaypointQueue,     // [U-333] held + right click: one more point of the planned way (Left Shift)
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -74,6 +76,12 @@ struct ServerEntry {    // [U-212] Minecraft-like server list
     std::string name, address;  // address = host:port
     std::string password;       // [U-374] remembered
     std::uint8_t skin_mode = 0; // [fin-ui][U-98] skins on this server: 0 my settings, 1 players' skins as sent, 2 my skins on everybody, 3 server-native only
+};
+struct Friend {         // [U-182] a friend on one server (server = the address I joined, "host:port"; "*" = on every server)
+    std::string server, name;
+};
+struct SavedLogin {     // [U-103] "remember me" on a registration server: the login key (accounts.hpp) — never the password
+    std::string server, name, key;
 };
 struct Build {          // [U-220] own item builds
     std::string name;
@@ -208,7 +216,19 @@ struct Settings {
     // ---- sound [U-201]
     int vol_master = 80, vol_music = 40, vol_effects = 80, vol_ui = 60, vol_ambient = 50, vol_voice = 80;
     // ---- lists
-    std::vector<std::string> friends;      // [U-182]
+    std::vector<Friend> friends;           // [U-182] per server
+    std::vector<SavedLogin> logins;        // [U-103]
+    [[nodiscard]] std::vector<std::string> friends_on(std::string_view server) const {  // [U-182] my friends on that server
+        std::vector<std::string> v;
+        for (const Friend& f : friends)
+            if ((f.server == server || f.server == "*") && std::ranges::find(v, f.name) == v.end()) v.push_back(f.name);
+        return v;
+    }
+    [[nodiscard]] const SavedLogin* login_for(std::string_view server, std::string_view nick) const {  // [U-103]
+        for (const SavedLogin& l : logins)
+            if (l.server == server && l.name == nick) return &l;
+        return nullptr;
+    }
     std::vector<ServerEntry> servers;      // [U-212]
     std::vector<SavedSetup> setups;        // [U-178]
     std::vector<ChampPrefs> champs;        // [U-178][U-180]

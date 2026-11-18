@@ -181,6 +181,7 @@ void App::connect_to(const std::string& address_in) {
     watch_next_ = false;
     if (view_) view_->replay_total_ms = 0;  // [U-584] a live match
     set_.connected_to = address;  // [fin-ui][U-98] the server's own skin mode
+    prepare_account(std::format("{}:{}", host, std::clamp(port, 1, 65'535)));  // [U-103] my account there (registration servers)
     net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.skins_wanted());  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
@@ -276,6 +277,7 @@ int App::run() {
                     if (k.starts_with("Ctrl+")) k.remove_prefix(5), mod |= SDL_KMOD_LCTRL;
                     if (k.starts_with("Shift+")) k.remove_prefix(6), mod |= SDL_KMOD_LSHIFT;
                 }
+                if (k == "click" || k == "rclick") SDL_SetModState(mod);  // [U-333] (Shift+rclick: Shift held for that click; a plain one lets go)
                 for (const bool down : {true, false}) {
                     ev = {};
                     if (k == "click" || k == "rclick") {
@@ -410,6 +412,8 @@ int App::run() {
         }
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
+        if (SDL_getenv("EM_MULTIPLAYER") && screen_ == Screen::Menu && menu_frames_ == 0) go(Screen::Multiplayer), selected_server_ = 0;  // [U-103][U-182] (a picture of it)
+        if (SDL_getenv("EM_FRIENDS_OPEN") && screen_ == Screen::ChampSelect) friends_open_ = true;  // [U-182] (a picture of the friends panel)
         if (screen_ == Screen::ChampSelect) pick_sweep_check();  // [U-668] (EM_PICK_SWEEP)
         // [U-665] (with the EM_PICK_CYCLE test: EM_PICK_FRAMES=<prefix> saves a picture every 40 ms from the first pick on,
         // <prefix>_<n>.bmp, at most 400: what the stage shows while a model is on the way)
@@ -431,7 +435,7 @@ int App::run() {
             back_ = Screen::Menu, go(Screen::Interactions), interactions_tab_ = std::atoi(it),
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
@@ -569,6 +573,16 @@ void App::frame(double now_s) {
             history_view_ = false;  // [U-587] this match's own post-game screen
             go(Screen::PostGame);
         }
+    }
+    update_friends();  // [U-182][U-103]
+    if (net_.state == NetClient::State::Rejected && screen_ != Screen::Menu && screen_ != Screen::Multiplayer && account_reason(net_.reject_reason)) {
+        // [U-103] the account: back to Multiplayer, where the password row is (a remembered key that no longer works is forgotten)
+        if (acct_used_key_ && net_.reject_reason == "wrong account password")
+            std::erase_if(set_.logins, [&](const SavedLogin& l) { return l.server == server_key() && l.name == set_.name; }), set_.save();
+        status_ = std::format("{}: {}", tr("rejected"), tr_numbers(net_.reject_reason));
+        acct_used_key_ = false;
+        stop_server();
+        go(Screen::Multiplayer);
     }
     if (net_.state == NetClient::State::Rejected && screen_ != Screen::Menu && screen_ != Screen::Multiplayer) {
         // [U-95] auto-fallback: the server runs another version we also have → switch and retry
