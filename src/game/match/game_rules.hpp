@@ -99,6 +99,8 @@ enum class Mech : std::uint8_t {
     SecretShop, Runes, ItemDropping, ItemRules,
     // [fin-sections] League summoner spells; Dota-like shrines; Smite-like deployables and objective buffs
     SummonerSpells, Shrines, Deployables, ObjectiveBuffs, ItemCountStats,
+    // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
+    MapPickups, Evolution,
     Count
 };
 struct MechInfo {
@@ -138,6 +140,7 @@ inline constexpr MechInfo kMechs[] = {
     {"summoner_spells", "Summoner spells on G / H", kSecLeague}, {"shrines", "Healing shrines", kSecDota},  // [fin-sections]
     {"deployables", "Deployable objects", kSecSmite}, {"objective_buffs", "Buffs of the jungle objectives", kSecSmite},
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
+    {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

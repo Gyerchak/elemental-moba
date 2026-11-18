@@ -1218,6 +1218,7 @@ void World::step() {
             drop_thing(*e.def, e.team, e.owner, e.x, e.y, e.dir, e.sub, e.src);
             fx_pending_.back().heat = e.heat;
         }
+        if (e.dead) effect_ended(e);  // [fin-kits] a projectile that splits or bounces on (kit.cpp)
     }
     std::erase_if(fx, [](const Effect& e) { return e.dead; });
     for (const Effect& p : fx_pending_) spawn_fx(p);  // [U-383] with real ids / seeds

@@ -63,6 +63,7 @@ void set_kv(Pairs& p, const std::string& k, const std::string& v) {
 constexpr std::string_view kSlots = "pwertyqfg";
 constexpr std::string_view kCombos = "123456";  // [U-579][U-641] key combinations and combined abilities: "combo1" … in the file
 constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
+constexpr std::string_view kEvolved = "HIJK";  // [fin-kits] the evolved Q W E R: "evolved.q" … in the file
 // [U-641] the settings of a combination itself (comboN.<key>); every other comboN.<key> is a field of its skill
 [[nodiscard]] bool combo_setting(std::string_view k) {
     for (std::string_view s : {"keys", "window_ms", "any_order", "meet", "who", "level", "outcome", "label", "effect"})
@@ -90,6 +91,13 @@ std::string draft_text(const Draft& d) {
         if (auto sk = d.skill.find(s); sk != d.skill.end())
             for (const auto& [k, v] : sk->second)
                 if (!k.starts_with("_")) t += std::format("form.{}.{} = {}\n", key, k, v);
+    }
+    for (std::size_t i = 0; i < kEvolved.size(); ++i) {  // [fin-kits]
+        const char s = kEvolved[i], key = "qwer"[i];
+        if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("evolved.{} = {}\n", key, c->second);
+        if (auto sk = d.skill.find(s); sk != d.skill.end())
+            for (const auto& [k, v] : sk->second)
+                if (!k.starts_with("_")) t += std::format("evolved.{}.{} = {}\n", key, k, v);
     }
     for (const auto& [k, v] : d.other) t += std::format("{} = {}\n", k, v);
     return t;
@@ -123,6 +131,9 @@ Draft draft_from_text(const std::string& text) {
         else if (k.size() == 6 && k.starts_with("form.") && std::string_view("qwer").find(k[5]) != std::string_view::npos) d.copy[kForms[std::string_view("qwer").find(k[5])]] = v;  // [U-614]
         else if (k.size() > 7 && k.starts_with("form.") && k[6] == '.' && std::string_view("qwer").find(k[5]) != std::string_view::npos)
             d.skill[kForms[std::string_view("qwer").find(k[5])]].push_back({k.substr(7), v});
+        else if (k.size() == 9 && k.starts_with("evolved.") && std::string_view("qwer").find(k[8]) != std::string_view::npos) d.copy[kEvolved[std::string_view("qwer").find(k[8])]] = v;  // [fin-kits]
+        else if (k.size() > 10 && k.starts_with("evolved.") && k[9] == '.' && std::string_view("qwer").find(k[8]) != std::string_view::npos)
+            d.skill[kEvolved[std::string_view("qwer").find(k[8])]].push_back({k.substr(10), v});
         else if (k.starts_with("model.")) d.other.push_back({k, v});
         else d.champ.push_back({k, v});
     }
@@ -321,10 +332,10 @@ const std::vector<Page>& skill_pages() {
         // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
         {"Conditions", {
             Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
-            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
-            Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size %", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size % / throw N", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
             Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
-            Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
+            Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp / waited (per 0.1 s) / pickups, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
             SI("ground_mark", "Marks the ground", ground_mark, 0, 255, 1, "Leaves a faint mark with this number on the ground (0 = none); your skills' conditions react to it"),
             SI("ground_ms", "Ground mark lasts (ms)", ground_ms, 0, 120000, 500, ""),
             SI("ground_ms_rank", "Ground mark per rank (ms)", ground_ms_rank, -20000, 20000, 250, ""),
@@ -399,7 +410,8 @@ const std::vector<Page>& skill_pages() {
             SI("summon_hp", "Summon HP", summon_hp, 0, 5000, 10, "0 = Summon % of your HP"),
             SI("summon_atk", "Summon attack", summon_atk, 0, 500, 1, "0 = Summon % of your attack"),
             SI("summon_pct", "Summon %", summon_pct, 1, 200, 5, "Of your HP / attack / defence"),
-            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"}, {}, false},
+            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster",
+                                                                                                                                                                       "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling"}, {}, false},  // ([fin-kits] the last three)
             SB("clone", "Clones of me", clone, "The summons are copies of you (your picture and name; enemies see a champion): a decoy"),
             Field{"ball", "Controlled ball", FT::Mask, 0, 0, 0, "Your own ball that lasts: this skill moves it to the point, is cast from it, or sends it onto an ally (it follows them)", [](const SkillDef& s) { return int(s.ball); }, {"Moves it", "Cast from it", "Onto an ally"}, {}, false},
             SI("vanish_ms", "Vanish (ms)", vanish_ms, 0, 5000, 100, "You are gone this long (nobody hits or sees you); you come out where you click to move, or where you recast it"),
@@ -546,6 +558,40 @@ const std::vector<Page>& skill_pages() {
             SI("grit_use", "Grit into a shield %", grit_use, 0, 500, 5, "This skill turns your grit into a shield"),
             SB("avenge", "Avenge allies", avenge, "A passive: killing the champion that killed an ally in the last 60 s brings that ally back"),
         }},
+        {"Marks, summons, evolution", {  // [fin-kits] [U-614]
+            Field{"mark_trigger", "Mark set off by", FT::Mask, 0, 0, 0, "Who sets this skill's mark (Puts mark) off by hitting the marked unit (none = only your skills that use it)",
+                  [](const SkillDef& s) { return int(s.mark_trigger); }, {"Ally autoattacks", "Ally skills", "My autoattacks", "My skills"}, {}, false},
+            SI("mark_pop", "Mark set off: damage", mark_pop, 0, 5000, 5, "Dealt by you, with this skill's damage type and element"),
+            SI("mark_pop_lvl", "Mark set off: + damage per level", mark_pop_lvl, 0, 500, 1, ""),
+            SI("mark_pop_hp", "Mark set off: % max HP", mark_pop_hp, 0, 3000, 25, "100 = 1 % of the unit's max health"),
+            SI("mark_pop_heal", "Mark set off: heal %", mark_pop_heal, 0, 300, 5, "You heal this % of its damage"),
+            Field{"mark_sides", "Marks on a side (vitals)", FT::Enum, 0, 0, 0, "On one random side of the unit, or on all four: only a hit from that side sets it off. A passive with trigger 3 puts one on the nearest enemy champion every passive cooldown",
+                  [](const SkillDef& s) { return s.mark_sides == 4 ? 2 : s.mark_sides == 1 ? 1 : 0; }, {"0", "1", "4"}},
+            SB("pop_recast", "Recast sets it off", pop_recast, "Casting it again (Casts 2+) sets off its waiting blasts and splits its flying projectiles"),
+            SB("split", "Splits", split, "A projectile that splits into 2 pieces where it ends"),
+            SI("split_deg", "Split: angle", split_deg, 0, 180, 5, "Of each piece from the way (0 = 90, right angles)"),
+            SI("split_pct", "Split: damage %", split_pct, 0, 300, 5, "Of each piece"),
+            SI("split_range", "Split: piece range", split_range, 0, 3000, 25, "0 = the skill's range"),
+            SI("bounce", "Bounces", bounce, 0, 10, 1, "A projectile jumps on to the nearest other enemy after each hit; a blast lands again further along its way"),
+            SI("bounce_range", "Bounce reach", bounce_range, 100, 2000, 25, ""),
+            SB("returns", "Comes back", returns, "A projectile flies back to you at the end of its way, hitting again"),
+            SB("recall_drops", "Calls my things back", recall_drops, "Your skills' things on the ground fly back to you as this skill, hitting on the way"),
+            Field{"summon_ai", "Summons act", FT::Enum, 0, 0, 0, "Follow you; guard their spot (Summon reach: they shoot from over 150); a hidden trap that rushes the first enemy in reach and bursts; a striker that slams a line now and then",
+                  [](const SkillDef& s) { return int(s.summon_ai); }, {"Follow me", "Guard its spot", "Hidden trap", "Striker"}, {}, false},
+            SI("summon_reach", "Summon reach", summon_reach, 0, 2000, 10, "Guard: its attack reach; trap: how near an enemy sets it off; striker: the slam's length (Width: how wide)"),
+            SI("summon_every_ms", "Striker: every (ms)", summon_every_ms, 0, 30000, 250, "0 = 3 s"),
+            SB("summon_move", "Moves my summons", summon_move, "Your guarding summons fly to the point, hitting on the way"),
+            Field{"evolve", "Evolves at", FT::Text, 0, 0, 0, "On an evolved skill (the Evolved Q W E R buttons): stat value (attack 160, ability_power 100, attack_speed 100%) or level 11",
+                  {}, {}, [](const SkillDef& s) {
+                      return s.evolve_level ? std::format("level {}", s.evolve_level)
+                           : s.evolve_stat == StatKey::Count ? std::string()
+                           : s.evolve_stat == StatKey::AttackSpeed ? std::format("attack_speed {:g}%", (s.evolve_at - 10'000) / 100.0)
+                                                                    : std::format("{} {:g}", kStatKeyNames[int(s.evolve_stat)], s.evolve_at / 100.0);
+                  }},
+            SI("pickup_ms", "Map pickups: every (ms)", pickup_ms, 0, 600000, 1000, "A passive: one of your own pickups appears this often (only your team sees them); walking over one takes it"),
+            Field{"pickup_at", "Map pickups: where", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.pickup_at); }, {"Anywhere on the map", "By my fountain"}, {}, false},
+            SI("pickup_max", "Map pickups: at most", pickup_max, 0, 20, 1, "0 = 1. Taking one gives this passive's Caught: I get, heal, gold, XP and Empowers my next skills"),
+        }},
     };
     return pages;
 }
@@ -604,6 +650,7 @@ const std::vector<ChampField>& champ_fields() {
 [[nodiscard]] const SkillDef& slot_skill(const ChampionDef& c, char s) {
     if (s >= '1' && s <= '6') return c.combos[std::size_t(s - '1')].skill;  // [U-579][U-641]
     if (s >= 'A' && s <= 'D') return c.form[std::size_t(s - 'A')];        // [U-614]
+    if (s >= 'H' && s <= 'K') return c.evolved[std::size_t(s - 'H')];     // [fin-kits]
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }
 
@@ -637,7 +684,9 @@ public:
     tool::Window win;
     void start_at(int tab, int page, char slot) {
         tab_ = std::clamp(tab, 0, 3), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
-        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos) && slot) slot_ = slot;
+        if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos ||
+             kEvolved.find(slot) != std::string_view::npos) && slot)  // ([fin-kits] evolved)
+            slot_ = slot;
     }
     // a file dropped on the window: by its kind
     void take_drop(const std::string& path) {
@@ -1397,6 +1446,19 @@ void Maker::tab_skills(float x, float& y, float w) {
         y += 30;
         if (kForms.find(slot_) != std::string_view::npos) {
             text(r, x, y, fit_text(tr("In the second form this skill is on the key (a Transform skill or a full own bar switches the form)."), w), {150, 150, 170});
+            y += 22;
+        }
+    }
+    {   // [fin-kits] the evolved Q W E R: the key becomes it for good when its "Evolves at" is reached (page Marks, summons, evolution)
+        const float bw = (w - 8) / float(kEvolved.size());
+        for (std::size_t i = 0; i < kEvolved.size(); ++i) {
+            const SkillDef& f = cur_.evolved[i];
+            const std::string label = f.kind == SkillKind::None ? trf("Evolved {}: none", "QWER"[i]) : std::format("{} {}: {}", tr("Evolved"), "QWER"[i], tr(f.name));
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kEvolved[i])) slot_ = kEvolved[i], scroll_ = 0;
+        }
+        y += 30;
+        if (kEvolved.find(slot_) != std::string_view::npos) {
+            text(r, x, y, fit_text(tr("The key becomes this skill for good when its 'Evolves at' is reached (page Marks, summons, evolution)."), w), {150, 150, 170});
             y += 22;
         }
     }
