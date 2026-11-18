@@ -534,6 +534,9 @@ struct Unit {
     std::int64_t return_until = 0;          // a returning item's active: damage from champions goes back until then
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
+    // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
+    std::int64_t bleed_acc = 0, frost_acc = 0, dot_flush_ms = 0;
+    std::uint32_t bleed_src = 0, frost_src = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1237,6 +1240,14 @@ public:
     [[nodiscard]] SubElement auto_sub(const Unit& u) const;           // what the unit's autoattack is made of
     [[nodiscard]] const char* skill_block_reason(const Unit& u, const SkillDef& d) const;  // nullptr = may cast
     [[nodiscard]] bool auto_allowed(const Unit& u) const;
+    // ---- [fin-bending] (mechanics/bending_cc.cpp; the ticks in combat.cpp): [U-59] cold and the roots of bending, [U-614] bleeding
+    [[nodiscard]] bool bends(const Unit& u, Element el) const;  // a champion bender of this element (the Avatar: of every one)
+    [[nodiscard]] bool bends_metal(const Unit& u) const;        // a metal champion, or a metalbending special picked
+    // the bending rules of a status about to land: it may turn into another (k, ms, value change); false = it does not land
+    [[nodiscard]] bool bending_cc(const Unit& dst, StatusKind& k, std::int32_t& ms, std::int32_t& value) const;
+    void bending_cc_landed(Unit& dst, StatusKind k);  // what it ends when it has landed (cold puts burns out, a burn warms …)
+    void warm(Unit& u);                               // fire: the cold statuses and the plant / ice roots end
+    void step_dots(Unit& u);                          // frostbite and bleeding: gathered, dealt every 0.5 s
     // ---- [U-476] Dota 2 mechanics (game/mechanics/dota.cpp)
     void dota_attributes(Stats& s, Unit& u, const ChampionDef& d);
     [[nodiscard]] std::int64_t dota_magic_resist(std::int64_t dmg, const Unit& dst) const;

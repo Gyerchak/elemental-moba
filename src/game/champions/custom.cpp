@@ -37,7 +37,8 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
+                                          "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "None"};  // ([fin-bending] [U-59][U-614])
 static_assert(std::size(kStatuses) == std::size_t(StatusKind::Count) + 1);  // every status by name, then "None"
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);

@@ -1057,6 +1057,21 @@ void GameView::effects3d(NetClient& net, double now_s) {
             const std::uint64_t st = net::status_mask(du.u);
             if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
                 fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+            // [fin-bending] [U-59] the roots of bending: a ring of spikes round the feet in the root's colour (vines, ice, stone, metal)
+            for (const auto& [rk, rc] : {std::pair{StatusKind::Root, 0x6e8c46u}, {StatusKind::PlantRoot, 0x46a032u}, {StatusKind::IceRoot, 0xc8f0ffu},
+                                         {StatusKind::EarthRoot, 0x96734bu}, {StatusKind::MetalRoot, 0xb4b9c8u}})
+                if ((st >> int(rk)) & 1)
+                    for (int k = 0; k < 6; ++k) {
+                        const float a = float(k) * 1.047f;
+                        const r3d::Vec3 at = b.foot + r3d::Vec3{std::cos(a) * b.radius * 0.8f, 0, std::sin(a) * b.radius * 0.8f};
+                        fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, 16, 0}, 3, {std::uint8_t(rc >> 16), std::uint8_t(rc >> 8), std::uint8_t(rc), 230}, r3d::FxBlend::Alpha));
+                    }
+            if ((st >> int(StatusKind::Bleed)) & 1)  // [fin-bending] [U-614] drops of blood falling from the body
+                for (int k = 0; k < 3; ++k) {
+                    const float ph = float(std::fmod(now_s * 1.2 + k * 0.33, 1.0)), a = float(k) * 2.1f;
+                    const r3d::Vec3 at = b.foot + r3d::Vec3{std::cos(a) * b.radius * 0.5f, (b.top.y - b.foot.y) * 0.6f * (1 - ph), std::sin(a) * b.radius * 0.5f};
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, -5, 0}, 2, {170, 15, 25, std::uint8_t(220 * (1 - ph))}, r3d::FxBlend::Alpha));
+                }
             if ((st >> int(StatusKind::Burn)) & 1) {  // [U-260] flames on a burning unit, rising from its feet up its body
                 fx.group(b.foot);
                 for (int k = 0; k < 7; ++k) {

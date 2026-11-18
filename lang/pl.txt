@@ -5728,3 +5728,21 @@ A full-body picture or a 3D file (.gltf .fbx .obj): Blender makes a 3D model (.g
 this file could not be read as a 3D model: {}=nie udało się wczytać tego pliku jako modelu 3D: {}
 model loaded with its animations=model wczytany razem z animacjami
 Animations in the file (click: play it)=Animacje w pliku (kliknij: odtwórz)
+# [fin-bending] [U-59] zimno i korzenie zginania, [U-614] krwawienie
+Cooling=Wychłodzenie
+chilled: moves slower; fire warms it up, water on it freezes=wychłodzony: porusza się wolniej; ogień go rozgrzewa, woda na nim zamarza
+Freezing=Zamarzanie
+moves slower; one more cold hit freezes it solid; fire ends it=porusza się wolniej; jeszcze jedno zimne trafienie zamraża go na kość; ogień to kończy
+takes cold damage every second; fire ends it=co sekundę otrzymuje obrażenia od zimna; ogień to kończy
+Plant root=Korzenie roślin
+vines hold the feet: cannot move; fire burns them away=pnącza trzymają stopy: nie może się ruszać; ogień je wypala
+Ice root=Lodowe unieruchomienie
+the feet are frozen to the ground: cannot move; fire melts it=stopy przymarzły do ziemi: nie może się ruszać; ogień topi lód
+Earth root=Kamienne unieruchomienie
+the feet are stuck in stone: cannot move; earthbenders are immune=stopy uwięzione w kamieniu: nie może się ruszać; magowie ziemi są odporni
+Metal root=Metalowe kajdany
+metal shackles: cannot move; lightning hurts more; metalbenders are immune=metalowe kajdany: nie może się ruszać; piorun rani mocniej; magowie metalu są odporni
+Bleeding=Krwawienie
+takes physical damage every second; more hits, more bleeding=co sekundę otrzymuje obrażenia fizyczne; więcej trafień, silniejsze krwawienie
+Bleeding (damage over time)=Krwawienie (obrażenia z czasem)
+Frostbite (damage over time)=Odmrożenie (obrażenia z czasem)

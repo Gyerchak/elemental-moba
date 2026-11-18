@@ -71,7 +71,9 @@ void World::dota_dispel(Unit& u, bool strong, bool debuffs) {
         return;
     }
     for (StatusKind k : {StatusKind::Slow, StatusKind::Silence, StatusKind::Mute, StatusKind::Disarm, StatusKind::Root, StatusKind::Blind,
-                         StatusKind::Burn, StatusKind::Grievous, StatusKind::Break})
+                         StatusKind::Burn, StatusKind::Grievous, StatusKind::Break,
+                         StatusKind::Cooling, StatusKind::Freezing, StatusKind::FreezingDamage, StatusKind::PlantRoot,  // [fin-bending] [U-59][U-614]
+                         StatusKind::IceRoot, StatusKind::EarthRoot, StatusKind::MetalRoot, StatusKind::Bleed})
         u.st.remove(k);
     if (strong)
         for (StatusKind k : {StatusKind::Stun, StatusKind::Airborne, StatusKind::Frozen, StatusKind::Fear, StatusKind::Subdue, StatusKind::Hex, StatusKind::Polymorph, StatusKind::Bloodbound})

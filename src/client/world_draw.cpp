@@ -423,6 +423,10 @@ Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim
     if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
     if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
     if (has_status(u, StatusKind::Invisible)) tint.a = 110;
+    // [fin-bending] [U-59] cold: pale blue, freezing: icier; [U-614] bleeding: a dark red pulse
+    if (has_status(u, StatusKind::Cooling) || has_status(u, StatusKind::FreezingDamage)) tint = mixc(tint, {185, 225, 255, 255}, 40);
+    if (has_status(u, StatusKind::Freezing)) tint = mixc(tint, {150, 205, 255, 255}, 58);
+    if (has_status(u, StatusKind::Bleed)) tint = mixc(tint, {200, 30, 40, 255}, int(25 + 15 * std::sin(now_s * 6)));
     {  // [U-644] standing in a bush: drawn at about 75 % (like League of Legends), for everyone who sees it
         const int bx = int(du.x) / kCellUnits, by = int(du.y) / kCellUnits;
         if (u.alive && kind != UnitKind::Turret && kind != UnitKind::Inhibitor && kind != UnitKind::Nexus && Grid::in_bounds(bx, by) &&
@@ -616,12 +620,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
                         const float bx = sx0 - float(u.fx) / kOne * (20 + 12 * float(k)) * z, by = view_.sy_h(du.y - float(u.fy) / kOne * (20 + 12 * float(k)), lift + 10 + 12 * float(k));
                         line(r_, bx, by, bx - float(u.fx) / kOne * 22 * z, by - float(u.fy) / kOne * 6 * z, {230, 240, 255, std::uint8_t(180 - 50 * k)});
                     }
-                if (has_status(u, StatusKind::Root))  // stone / vines grip the feet
-                    for (int k = 0; k < 6; ++k) {
-                        const float a = float(k) * 1.047f;
-                        const float px = du.x + std::cos(a) * rb, py = du.y + std::sin(a) * rb;
-                        line(r_, view_.sx(px), view_.sy(py), view_.sx(px), view_.sy_h(py, 18), {110, 140, 70, 230});
-                    }
+                // stone / vines grip the feet ([fin-bending] [U-59] each root in its own colour: vines, ice, stone, metal)
+                for (const auto& [rk, rc] : {std::pair{StatusKind::Root, Rgba{110, 140, 70, 230}}, {StatusKind::PlantRoot, Rgba{70, 160, 50, 240}},
+                                             {StatusKind::IceRoot, Rgba{200, 240, 255, 240}}, {StatusKind::EarthRoot, Rgba{150, 115, 75, 240}},
+                                             {StatusKind::MetalRoot, Rgba{180, 185, 200, 240}}})
+                    if (has_status(u, rk))
+                        for (int k = 0; k < 6; ++k) {
+                            const float a = float(k) * 1.047f;
+                            const float px = du.x + std::cos(a) * rb, py = du.y + std::sin(a) * rb;
+                            line(r_, view_.sx(px), view_.sy(py), view_.sx(px), view_.sy_h(py, 18), rc);
+                        }
                 if (has_status(u, StatusKind::Redirect))  // crackling sparks around the hands
                     for (int k = 0; k < 4; ++k) {
                         const float a = float(now_s * 9) + float(k) * 1.57f;

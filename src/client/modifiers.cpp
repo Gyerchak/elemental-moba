@@ -71,6 +71,15 @@ constexpr Look kStatus[] = {
     {"RFL", "Reflect", "enemy projectiles fly back", {255, 170, 240}, false},  // [U-614] coreB
     {"NSG", "Nearsighted", "sees less far", {100, 90, 120}, true},  // [U-614] coreB
     {"STS", "Stasis", "a golden statue: cannot act, cannot be targeted or hurt", {255, 205, 70}, false},  // [U-589]
+    // [fin-bending] [U-59] cold and the roots of bending, [U-614] bleeding
+    {"COL", "Cooling", "chilled: moves slower; fire warms it up, water on it freezes", {160, 215, 245}, true},
+    {"FRG", "Freezing", "moves slower; one more cold hit freezes it solid; fire ends it", {120, 190, 255}, true},
+    {"FRB", "Frostbite", "takes cold damage every second; fire ends it", {150, 225, 255}, true},
+    {"VIN", "Plant root", "vines hold the feet: cannot move; fire burns them away", {90, 170, 60}, true},
+    {"ICR", "Ice root", "the feet are frozen to the ground: cannot move; fire melts it", {190, 235, 255}, true},
+    {"STR", "Earth root", "the feet are stuck in stone: cannot move; earthbenders are immune", {160, 125, 80}, true},
+    {"MTR", "Metal root", "metal shackles: cannot move; lightning hurts more; metalbenders are immune", {175, 180, 195}, true},
+    {"BLE", "Bleeding", "takes physical damage every second; more hits, more bleeding", {190, 20, 30}, true},
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 
@@ -185,9 +194,9 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     if (kind < kModWireBase) {
         if (kind >= std::size(kStatus)) return {"?", "?", "", {200, 200, 200}, false, false, left_ms, value};
         ModView v = view(kStatus[kind], value, left_ms);
-        if (value != 0 && (kind == std::uint8_t(StatusKind::Slow) || kind == std::uint8_t(StatusKind::Haste)))
+        if (value != 0 && (kind == std::uint8_t(StatusKind::Slow) || kind == std::uint8_t(StatusKind::Haste) || is_cold_slow(StatusKind(kind))))
             v.detail += std::format(" ({} %)", value);
-        else if (value != 0 && kind == std::uint8_t(StatusKind::Burn))
+        else if (value != 0 && is_dot(StatusKind(kind)))  // ([fin-bending] frostbite, bleeding too)
             v.detail += std::format(" ({} / s)", value);
         else if (value != 0 && kind == std::uint8_t(StatusKind::Shield))
             v.detail += std::format(" ({})", value);

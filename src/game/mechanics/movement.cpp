@@ -398,6 +398,8 @@ void World::step_units() {
             dmg_tag_ = saved;
             if (!u.alive) continue;
         }
+        step_dots(u);  // [fin-bending] [U-59][U-614] frostbite and bleeding (combat.cpp)
+        if (!u.alive) continue;
         if (u.hp <= 0) {
             Unit* k = find(u.last_hitter);
             on_kill(k, u);
@@ -601,7 +603,7 @@ bool World::driven_step(Unit& u) {
     if (!fleeing) u.flee = {0, 0};
     if (!u.st.driven() || u.is_structure()) return false;
     u.casting = false;
-    const bool held = u.st.has(StatusKind::Stun) || u.st.has(StatusKind::Airborne) || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Frozen) ||
+    const bool held = u.st.has(StatusKind::Stun) || u.st.has(StatusKind::Airborne) || u.st.rooted() || u.st.has(StatusKind::Frozen) ||  // ([U-59] any root)
                       u.st.has(StatusKind::Bloodbound) || u.st.has(StatusKind::Sleep);
     if (u.st.has(StatusKind::Taunt) && !fleeing && !u.st.has(StatusKind::Charm)) {
         Unit* src = find(u.st.source_of(StatusKind::Taunt));

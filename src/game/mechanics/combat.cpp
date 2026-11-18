@@ -27,19 +27,21 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (const Mech m = status_mech(k); m != Mech::Count && !allows(m)) return;  // [U-591] not allowed in this match
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
-    if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow) return;
+    if (const StatusKind was = k; !bending_cc(dst, k, ms, value) || (k != was && dst.st.immune_to(cc_group(k)))) return;  // [fin-bending] [U-59] (bending_cc.cpp)
+    if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow && !is_cold_slow(k)) return;
     if (is_cc(k) && src_id != dst.id) {  // [U-588] an enemy's crowd control: CC evasion, then critical CC and "very" (chances.cpp)
         const Unit* src = find(src_id);
         if ((!src || src->team != dst.team) && !enemy_cc(src_stats, dst, k, ms, value)) return;
     }
     // [U-218] slow resistance: ice slows and other slows are resisted separately (cap 80 %)
-    if (k == StatusKind::Slow) {
-        const std::int32_t res = sub == SubElement::Ice ? dst.stats.slow_resist_ice : dst.stats.slow_resist;
+    if (k == StatusKind::Slow || is_cold_slow(k)) {  // ([fin-bending] [U-59] the cold slows are ice slows)
+        const std::int32_t res = sub == SubElement::Ice || is_cold_slow(k) ? dst.stats.slow_resist_ice : dst.stats.slow_resist;
         value = value * (10'000 - std::clamp(res, 0, kMaxSlowResist)) / 10'000;
     }
     // [U-190] swimming: freezing / slowing CC lasts 50 % longer
-    if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow)) ms = ms * 3 / 2;
+    if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow || is_cold_slow(k) || k == StatusKind::IceRoot)) ms = ms * 3 / 2;
     dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule);  // [U-127][U-524]
+    bending_cc_landed(dst, k);  // [fin-bending] [U-59]
     smite_hard_cc(dst, k);  // [U-614]
     if (dst.kind == UnitKind::Champion && is_cc(k)) {  // [U-343] the death recap lists crowd control too
         const Unit* src = find(src_id);
@@ -127,6 +129,31 @@ void World::step_backfires() {
             dmg_tag_ = {};
         }
     }
+}
+
+// [fin-bending] [U-59] frostbite (FreezingDamage: cold, like a burn) and [U-614] bleeding (Bleed: physical, through the defence
+// when it hits): every source's damage a second is gathered and dealt every 0.5 s through apply_hit, like burns (shields, numbers,
+// statistics, the death recap: "damage over time"). A source of the victim's own team is nobody's (like own lava).
+void World::step_dots(Unit& u) {
+    for (int k = 0; k < u.st.size(); ++k)
+        if (const Status& s = u.st[k]; s.kind == StatusKind::Bleed) u.bleed_acc += per_tick(s.value, tick, cfg.tick_hz), u.bleed_src = s.source;
+        else if (s.kind == StatusKind::FreezingDamage) u.frost_acc += per_tick(s.value, tick, cfg.tick_hz), u.frost_src = s.source;
+    const bool due = now_ms - u.dot_flush_ms >= 500;
+    if (due) u.dot_flush_ms = now_ms;
+    const auto flush = [&](std::int64_t& acc, std::uint32_t src, StatusKind k, SubElement sub, bool physical) {
+        if (acc <= 0 || !u.alive || (!due && u.st.has(k))) return;
+        std::int64_t d = std::min<std::int64_t>(std::exchange(acc, 0), 2'000'000'000);
+        if (physical) d = mitigate(d, u.stats.defence.total());
+        Unit* by = find(src);
+        const DmgTag saved = dmg_tag_;
+        dmg_tag_ = {DmgFrom::Burn};
+        own_lava_ = by && by->team == u.team;
+        apply_hit(by, u, std::int32_t(d), sub, physical, false);
+        own_lava_ = false;
+        dmg_tag_ = saved;
+    };
+    flush(u.bleed_acc, u.bleed_src, StatusKind::Bleed, SubElement::Physical, true);
+    flush(u.frost_acc, u.frost_src, StatusKind::FreezingDamage, SubElement::Ice, false);
 }
 
 // [U-456] chains: whoever is still inside the area when the chain ends is pulled to its anchor (+ cc2)
@@ -271,6 +298,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     if (dst.sleep_at && dmg_tag_.from != DmgFrom::Burn) dst.sleep_at = 0, dst.st.remove(StatusKind::Drowsy);  // (woken before it fell asleep)
     // [U-286] wet + fire: the first fire hit (skill, autoattack or burn) loses 25 %, and the water is gone.
     // Lightning is not part of this: water conducts it (+25 %, effects.cpp).
+    if (fire_family(sub) && sub != SubElement::Lightning) warm(dst);  // [fin-bending] [U-59] fire ends the cold, burns the vines, melts the ice
     if (fire_family(sub) && sub != SubElement::Lightning && dst.st.has(StatusKind::Wet) && dmg_type_ < 2) {  // ([U-492] absolute ignores it)
         hund = hund * (100 - elements::kWetVsFirePct) / 100;
         dry(dst);
@@ -721,6 +749,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     dead.pulled = false, dead.sleep_at = 0, dead.pend_cc = StatusKind::Count;  // [U-524]
     dead.carried_by = 0, dead.vanish_until = 0;  // [U-614]
     dead.burn_acc = 0;
+    dead.bleed_acc = dead.frost_acc = 0;  // [fin-bending]
     dead.windup_end_ms = 0;
     if (dead.channel_end_ms) {
         dead.channel_end_ms = 0;

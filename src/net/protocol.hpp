@@ -318,8 +318,11 @@ struct NetUnit {
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
     std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
+    std::uint16_t status_top;             // [fin-bending] bits for StatusKind 48 … 63 ([U-59] cold and roots, [U-614] bleeding)
 };
-[[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) { return u.status | std::uint64_t(u.status_hi) << 32; }
+[[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) {
+    return u.status | std::uint64_t(u.status_hi) << 32 | std::uint64_t(u.status_top) << 48;
+}
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
 inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward"};
 

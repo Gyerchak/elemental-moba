@@ -276,7 +276,7 @@ void World::effect_hits(Effect& e) {
         const bool used_mark = e.def && e.def->mark_use && (on & kFxMark) && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
-            const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
+            const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) || o.st.has(StatusKind::MetalRoot) ||  // ([U-59] shackles)
                               (o.kind == UnitKind::Champion && champions()[std::size_t(o.champ)].sub == SubElement::Metal);
             dmg = dmg * (100 + (o.st.has(StatusKind::Wet) ? elements::kLightningVsWetPct : 0) + (iron ? elements::kLightningVsIronPct : 0)) / 100;
         }

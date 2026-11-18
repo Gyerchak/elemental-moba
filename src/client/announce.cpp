@@ -218,7 +218,9 @@ SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h, boo
 std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bool mine) const {
     switch (DmgFrom(h.from)) {
         case DmgFrom::Auto: return tr("Autoattack");
-        case DmgFrom::Burn: return tr("Burn (damage over time)");
+        case DmgFrom::Burn:  // ([fin-bending] [U-59][U-614] the sub-element tells the kind of damage over time)
+            return SubElement(h.sub) == SubElement::Physical ? tr("Bleeding (damage over time)")
+                 : SubElement(h.sub) == SubElement::Ice    ? tr("Frostbite (damage over time)") : tr("Burn (damage over time)");
         case DmgFrom::Keystone: return tr("Keystone");
         case DmgFrom::Combo: return tr("Element combo");
         case DmgFrom::Chain: return tr("Lightning through water");
