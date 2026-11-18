@@ -1,4 +1,5 @@
 // [X-05] World: setup, commands, the fixed tick, shared queries.
+#include <cstdio>
 #include <cstdlib>
 #include <tuple>
 #include <chrono>
@@ -1118,34 +1119,33 @@ void World::command(std::uint32_t id, const Cmd& c) {
 
 void World::step() {
     if (over) return;
-    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<ms>
-    // from that time every 4 s the first Fire champion gets the next body-only look: water ride, haste, root, blink, magic stance
+    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
+    // keeps one body-only look on the first Fire champion from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
+    // 2 s), 4 magic stance
     static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
-    static const std::int64_t cues_at = std::getenv("EM_TEST_CUES") ? std::atoll(std::getenv("EM_TEST_CUES")) : -1;
-    if (kill_at >= 0 && now_ms >= kill_at && now_ms < kill_at + 1'000 / cfg.tick_hz + 40)
+    static const int cue = std::getenv("EM_TEST_CUES") ? std::atoi(std::getenv("EM_TEST_CUES")) : -1;
+    static bool killed = false;
+    if (kill_at >= 0 && now_ms >= kill_at && !killed)
         for (Unit& u : units)
             if (u.kind == UnitKind::Turret && u.team == Team::FireNation && u.alive) {
+                std::fprintf(stderr, "EM_KILL_TURRET: turret %u at cell %d,%d\n", u.id, u.ux() / kCellUnits, u.uy() / kCellUnits);
                 on_kill(nullptr, u);
+                killed = true;
                 break;
             }
-    if (cues_at >= 0 && now_ms >= cues_at && (now_ms - cues_at) % 4'000 < 1'000 / cfg.tick_hz)
+    if (cue >= 0 && now_ms >= 4'000 && now_ms % 1'000 < 1'000 / cfg.tick_hz)
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && u.team == Team::FireNation && u.alive) {
-                const std::int64_t until = now_ms + 3'500;
-                switch (((now_ms - cues_at) / 4'000) % 5) {
+                const std::int64_t until = now_ms + 1'500;
+                switch (cue) {
                     case 0: u.st.add(StatusKind::WaterRide, until, 0, u.id); break;
                     case 1: u.st.add(StatusKind::Haste, until, 40, u.id); break;
                     case 2: u.st.add(StatusKind::Root, until, 0, u.id); break;
-                    case 3: u.x += 420 * kSub; break;
+                    case 3: if (now_ms % 2'000 < 1'000) u.x += (now_ms / 2'000 % 2 ? -420 : 420) * kSub; break;
                     default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
                 }
                 break;
             }
-    if (now_ms % 15'000 < std::int64_t(1'000 / cfg.tick_hz) && timeline.size() < 12'000)  // [U-371]
-        for (const Unit& u : units)
-            if (u.kind == UnitKind::Champion)
-                timeline.push_back({u.id, std::int32_t(now_ms), std::int32_t(u.stat_gold), std::int32_t(u.xp), std::int32_t(u.stat_dmg_champs), std::int32_t(u.stat_dmg_taken),
-                                    std::int32_t(u.stat_healing), std::int32_t(u.cs)});
     // [U-287] optional timing of every part (profile = true)
     using clk = std::chrono::steady_clock;
     auto t = clk::now();

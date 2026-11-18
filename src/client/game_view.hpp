@@ -384,6 +384,8 @@ private:
         bool far = false;               // drawn by its far model (lod3d) last frame
         float last_x = 0, last_z = 0;   // [U-396] where it was the frame before (a jump = a blink)
         std::uint64_t last_seen = 0;
+        double blink_at = -10;          // [U-396] when it blinked, and from where (the flash fades over 0.45 s)
+        float blink_x = 0, blink_z = 0;
     };
     std::uint64_t frame3d_ = 0;
     // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:

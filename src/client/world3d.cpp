@@ -1032,14 +1032,16 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
     const auto has = [&](StatusKind k) { return (net::status_mask(u) >> int(k)) & 1; };
     const float ground = r3d_->terrain().height(du.x, du.y), tall = std::max(1.f, b.top.y - b.foot.y + b.radius), r = std::max(b.radius, 14.f);
     const float fxd = float(u.fx) / kOne, fyd = float(u.fy) / kOne;  // where it looks
-    // a blink: the body jumped further than any walk or dash in one frame (not a knock-up, not the frame after it came into view)
-    if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) {
-        for (const auto [x, z] : {std::pair{b.last_x, b.last_z}, std::pair{du.x, du.y}}) {
+    // a blink: the body jumped further than any walk or dash in one frame (not a knock-up, not the frame after it came into view); the flash
+    // at both places fades over 0.45 s
+    if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) b.blink_at = now_s, b.blink_x = b.last_x, b.blink_z = b.last_z;
+    if (const float q = float((now_s - b.blink_at) / 0.45); q >= 0 && q < 1) {
+        for (const auto [x, z] : {std::pair{b.blink_x, b.blink_z}, std::pair{du.x, du.y}}) {
             const Vec3 at{x, r3d_->terrain().height(x, z) + tall * 0.5f, z};
             fx.group(at);
-            fx.sprite({.at = at, .size = tall * 0.9f, .col = {170, 215, 255, 200}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
-            fx.sprite({.at = {x, at.y - tall * 0.5f + 4, z}, .size = r * 2.2f, .col = {220, 240, 255, 230}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 200, .flat = true});
-            fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
+            fx.sprite({.at = at, .size = tall * (0.9f + 0.5f * q), .col = {170, 215, 255, std::uint8_t(200 * (1 - q))}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+            fx.sprite({.at = {x, at.y - tall * 0.5f + 4, z}, .size = r * (1.2f + 2.f * q), .col = {220, 240, 255, std::uint8_t(230 * (1 - q))}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 200, .flat = true});
+            if (q < 0.1f) fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
         }
     }
     b.last_x = du.x, b.last_z = du.y, b.last_seen = frame3d_;
