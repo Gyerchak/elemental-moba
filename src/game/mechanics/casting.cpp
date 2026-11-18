@@ -493,8 +493,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (!g && u.taken_sub != 255 && u.taken_until > now_ms) g = SubElement(u.taken_sub);
         if (g) {
             e.sub = *g, e.flow = flow_of(e.sub);
-            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::Root, 800, 0, 100},
-                                               {SubElement::Wood, StatusKind::Root, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
+            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::IceRoot, 800, 0, 100},  // ([U-59])
+                                               {SubElement::Wood, StatusKind::PlantRoot, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
                                                {SubElement::Fire, StatusKind::Burn, 2'000, 1'500, 100}, {SubElement::Lava, StatusKind::Burn, 3'000, 2'000, 100},
                                                {SubElement::Earth, StatusKind::Count, 0, 0, 120},     {SubElement::Metal, StatusKind::Count, 0, 0, 115}};
             for (const GroundFx& f : kFx)

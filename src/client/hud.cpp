@@ -280,7 +280,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (!geo.empty()) L.push_back(geo);
         if (d->delay_ms) L.push_back(trf("Delay {} ms", d->delay_ms));
         if (dur_ms) L.push_back(trf("Lasts {} s{}", sec1(dur_ms), d->kind == SkillKind::Field ? trf(", hits every {} ms", d->tick_ms) : ""));
-        if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
+        if (d->cc == StatusKind::Bleed)  // [fin-bending] [U-614][U-59] what a damage over time does a second
+            L.push_back(trf("Bleeding {} s: {} physical damage a second, more hits stack it up to {} times", sec1(cc_ms), cc_val / 100, kBleedStacks));
+        else if (d->cc == StatusKind::FreezingDamage) L.push_back(trf("Frostbite {} s: {} cold damage a second", sec1(cc_ms), cc_val / 100));
+        else if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
         if (knock) L.push_back(trf("Knock back {}", knock));
         // [U-638] where its element comes from on the map: rain for water, mud for mud, lava for lava
         if (base_element(d->sub) == Element::Water && !cur_map().storms.empty() && cur_rules().rain_water)

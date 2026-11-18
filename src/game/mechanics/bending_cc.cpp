@@ -6,7 +6,8 @@
 // Silence (no abilities at all) is a League of Legends mechanic: lol.cpp.
 // [fin-bending] [U-59] COLD and the ROOTS OF BENDING (bending_cc below), each with its own rules:
 //   Cooling         an ice slow; puts a burn out; on a wet unit it becomes Freezing; fire ends it; firebenders: half the time
-//   Freezing        an ice slow; one more cold hit (cooling or freezing) freezes it solid (Frozen kFreezeSolidMs); fire ends it
+//   Freezing        an ice slow; a freezing hit of ANOTHER source on it freezes it solid (Frozen kFreezeSolidMs; one source
+//                   alone, e.g. a field ticking, never chains it); fire ends it. A frozen unit gets no more cold
 //   FreezingDamage  cold damage a second (frostbite, combat.cpp step_dots); a burn and fire end it, it puts a burn out
 //   PlantRoot       vines: not on fliers / water riders; fire frees (a burning unit is not caught); firebenders: half the time
 //   IceRoot         frozen feet: not on fliers / water riders; fire frees; waterbenders: half the time; wet: +50 %
@@ -73,18 +74,21 @@ bool World::bends_metal(const Unit& u) const {
     return false;
 }
 
-inline constexpr std::int32_t kFreezeSolidMs = 900;  // [U-59] Freezing + one more cold hit = frozen solid this long
+inline constexpr std::int32_t kFreezeSolidMs = 900;  // [U-59] Freezing + a freezing hit of another source = frozen solid this long
 
-bool World::bending_cc(const Unit& dst, StatusKind& k, std::int32_t& ms, std::int32_t& value) const {
+bool World::bending_cc(const Unit& dst, std::uint32_t src, StatusKind& k, std::int32_t& ms, std::int32_t& value) const {
     const bool off_ground = dst.flying() || dst.st.has(StatusKind::WaterRide);
     const bool fire = bends(dst, Element::Fire) && !champions()[std::size_t(dst.champ)].avatar;  // the inner fire (not the Avatar's)
     switch (k) {
         case StatusKind::Cooling:
         case StatusKind::Freezing:
-            if (dst.st.has(StatusKind::Freezing)) {  // already freezing: frozen solid
-                k = StatusKind::Frozen, ms = kFreezeSolidMs, value = 0;
-                return true;
-            }
+            if (dst.st.has(StatusKind::Frozen)) return false;
+            if (k == StatusKind::Freezing)
+                for (int i = 0; i < dst.st.size(); ++i)
+                    if (dst.st[i].kind == StatusKind::Freezing && dst.st[i].source != src) {  // a second bender's freezing: frozen solid
+                        k = StatusKind::Frozen, ms = kFreezeSolidMs, value = 0;
+                        return true;
+                    }
             if (k == StatusKind::Cooling && dst.st.has(StatusKind::Wet)) k = StatusKind::Freezing;  // the water on it freezes
             if (fire) ms /= 2;
             return true;

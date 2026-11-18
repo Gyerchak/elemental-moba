@@ -27,7 +27,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (const Mech m = status_mech(k); m != Mech::Count && !allows(m)) return;  // [U-591] not allowed in this match
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
-    if (const StatusKind was = k; !bending_cc(dst, k, ms, value) || (k != was && dst.st.immune_to(cc_group(k)))) return;  // [fin-bending] [U-59] (bending_cc.cpp)
+    if (const StatusKind was = k; !bending_cc(dst, src_id, k, ms, value) || (k != was && dst.st.immune_to(cc_group(k)))) return;  // [fin-bending] [U-59] (bending_cc.cpp)
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow && !is_cold_slow(k)) return;
     if (is_cc(k) && src_id != dst.id) {  // [U-588] an enemy's crowd control: CC evasion, then critical CC and "very" (chances.cpp)
         const Unit* src = find(src_id);

@@ -1244,7 +1244,7 @@ public:
     [[nodiscard]] bool bends(const Unit& u, Element el) const;  // a champion bender of this element (the Avatar: of every one)
     [[nodiscard]] bool bends_metal(const Unit& u) const;        // a metal champion, or a metalbending special picked
     // the bending rules of a status about to land: it may turn into another (k, ms, value change); false = it does not land
-    [[nodiscard]] bool bending_cc(const Unit& dst, StatusKind& k, std::int32_t& ms, std::int32_t& value) const;
+    [[nodiscard]] bool bending_cc(const Unit& dst, std::uint32_t src, StatusKind& k, std::int32_t& ms, std::int32_t& value) const;
     void bending_cc_landed(Unit& dst, StatusKind k);  // what it ends when it has landed (cold puts burns out, a burn warms …)
     void warm(Unit& u);                               // fire: the cold statuses and the plant / ice roots end
     void step_dots(Unit& u);                          // frostbite and bleeding: gathered, dealt every 0.5 s
