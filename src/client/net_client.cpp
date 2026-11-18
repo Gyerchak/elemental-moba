@@ -325,15 +325,13 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             const Bytes16 snonce = r.get<Bytes16>();
             if (r.bad() || rounds == 0 || rounds > 5'000'000 || mode != account) break;
             Key32 ck{};
-            if (mode == AccountMode::Login && account_password.empty() && from_hex(account_key, ck)) {
-                // a remembered key
-            } else if (!account_password.empty()) {
-                ck = scram_client_key(account_password, salt, rounds);
-            } else {
+            const bool remembered = mode == AccountMode::Login && account_password.empty() && from_hex(account_key, ck);
+            if (!remembered && account_password.empty()) {
                 disconnect();
                 reject_reason = "this server needs your account password", state = State::Rejected;
                 return;
             }
+            if (!remembered) ck = scram_client_key(account_password, salt, rounds);
             account_password.assign(account_password.size(), '\0'), account_password.clear();  // (gone once used)
             account_name = name, account_key_got = to_hex(ck);
             const Key32 out = mode == AccountMode::Register ? scram_stored_key(ck) : scram_proof(ck, scram_auth(name, cnonce_, snonce, salt));
