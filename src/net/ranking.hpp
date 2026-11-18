@@ -25,6 +25,7 @@ public:
     void save() const;
     // the rating of this player (a new one is created); nullptr = name taken by another secret (guest)
     Rating* get(const std::string& name, std::uint64_t secret);
+    [[nodiscard]] const Rating* find(const std::string& name) const;  // [U-103] (never creates one)
     struct Result {
         std::string name;
         std::uint64_t secret = 0;
