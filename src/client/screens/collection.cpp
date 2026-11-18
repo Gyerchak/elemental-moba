@@ -191,6 +191,7 @@ void App::champion_info() {
     const bool tabs = c.element == Element::None && !c.avatar;
     if (!tabs) info_tab_ = 0;
     if (tabs) {
+        y2 = 82;  // (under the champion's title line)
         const char* kTab[] = {"Kit", "Water", "Earth", "Fire", "Air"};
         for (int t = 0; t < 5; ++t)
             if (button(ren_, ui_, col2 + float(t) * 84, y2, 80, 22, tr(kTab[t]), info_tab_ == t)) info_tab_ = t;

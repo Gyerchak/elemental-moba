@@ -103,13 +103,15 @@ void App::options(bool in_game) {
                 };
                 group_row("Skins I see of:", set_.skin_see_groups);
                 group_row("My skins forced on:", set_.skin_force_groups);
+                y += 16;  // (the field's label is drawn above it)
                 text_field(ren_, ui_, 61, x, y, 420, skin_nick_edit_, tr("Listed nickname (Enter adds / removes it)"));
-                if (!skin_nick_edit_.empty() && (ui_.enter || button(ren_, ui_, x + 430, y, 120, 26, tr("Add / remove")))) {
+                const bool add = button(ren_, ui_, x + 430, y, 120, 26, tr("Add / remove"));
+                if (!skin_nick_edit_.empty() && (ui_.enter || add)) {
                     if (auto it = std::ranges::find(set_.skin_nicks, skin_nick_edit_); it != set_.skin_nicks.end()) set_.skin_nicks.erase(it);
                     else set_.skin_nicks.push_back(skin_nick_edit_);
                     skin_nick_edit_.clear(), changed = true;
                 }
-                y += 30;
+                y += 36;
                 std::string listed;
                 for (const std::string& n : set_.skin_nicks) listed += (listed.empty() ? "" : ", ") + n;
                 text(ren_, x, y + 4, fit_text(tr("Listed:") + " " + (listed.empty() ? "-" : listed), 640), {160, 160, 180});

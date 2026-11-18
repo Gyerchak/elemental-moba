@@ -397,6 +397,9 @@ int App::run() {
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
             screen_ = Screen::Options, options_page_ = std::atoi(pg);
+        if (const char* ic = SDL_getenv("EM_INFO_CHAMP"); ic && screen_ == Screen::Menu && menu_frames_ == 0)  // [fin-ui] (a test: the champion list on champion <n>, tab EM_INFO_TAB)
+            screen_ = Screen::ChampionInfo, info_champ_ = std::clamp(std::atoi(ic), 0, int(champions().size()) - 1), info_tab_ = SDL_getenv("EM_INFO_TAB") ? std::atoi(SDL_getenv("EM_INFO_TAB")) : 0;
+        if (const char* sc = SDL_getenv("EM_OPTIONS_SCROLL"); sc && screen_ == Screen::Options) options_scroll_ = float(std::atof(sc));  // [fin-ui] (a test: the page scrolled down)
         if (const char* st = SDL_getenv("EM_SETUP_TAB"); st && screen_ == Screen::Menu && menu_frames_ == 0) {  // [U-626] (a picture of a setup editor tab)
             if (set_.setups.empty()) {  // (only in memory: a picture run holds its saves)
                 Loadout lo;
@@ -428,7 +431,7 @@ int App::run() {
             back_ = Screen::Menu, go(Screen::Interactions), interactions_tab_ = std::atoi(it),
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
