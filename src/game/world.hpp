@@ -1248,6 +1248,8 @@ public:
     void bending_cc_landed(Unit& dst, StatusKind k);  // what it ends when it has landed (cold puts burns out, a burn warms …)
     void warm(Unit& u);                               // fire: the cold statuses and the plant / ice roots end
     void step_dots(Unit& u);                          // frostbite and bleeding: gathered, dealt every 0.5 s
+    // [U-247] snow near u (terrain.cpp): −1 none, a snow cloud's index (bending it takes it away), clouds.size() = the ground's snow
+    [[nodiscard]] std::ptrdiff_t find_snow(const Unit& u, std::int32_t range) const;
     // ---- [U-476] Dota 2 mechanics (game/mechanics/dota.cpp)
     void dota_attributes(Stats& s, Unit& u, const ChampionDef& d);
     [[nodiscard]] std::int64_t dota_magic_resist(std::int64_t dmg, const Unit& dst) const;

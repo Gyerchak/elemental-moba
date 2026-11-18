@@ -603,6 +603,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
         return "needs ice nearby";
     if ((d.needs & kNeedLava) && !near_cell([](Cell c) { return c.surface() == Surface::Magma; })) return "needs lava nearby";
     if ((d.needs & kNeedTree) && !near_cell([](Cell c) { return c.tree() == Tree::Alive; })) return "needs a tree nearby";
+    if (d.snow_bend && find_snow(u, range) < 0) return "needs snow nearby (glacier, ice or a snow cloud)";  // [fin-bending] [U-247]
     if ((d.needs & kNeedMetal) && !near_cell([](Cell c) { return c.wall() == Wall::Metal || c.surface() == Surface::Metal; })) return "needs metal nearby";
     if ((d.needs & kNeedNight) && !sky_is(int(SkyIs::Night))) return "only at night";  // ([U-602] the same sky test as the conditions)
     if ((d.needs & kNeedBush) && !(Grid::in_bounds(cx, cy) && grid.at(cx, cy).bush() == Bush::Alive)) return "only inside a bush";  // [U-614]
@@ -620,7 +621,7 @@ bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) con
     if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
-                        has_passive(caster, PassiveId::WindSense);
+                        has_passive(caster, PassiveId::WindSense) || has_passive(caster, PassiveId::KeenHearing);  // ([fin-bending] [U-77])
     const bool allowed = d.sensed_target == 1 || (d.sensed_target < 0 && senses);
     return allowed && sensed_by(caster.team, t);
 }
@@ -802,10 +803,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.body = d.body;
     u.q_pick = std::int8_t(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
     // [U-71] specials must fit the element, else take the first allowed ones
-    auto pick = [&](int want, int other) {
-        if (special_allowed(want, d) && want != other) return want;
+    auto pick = [&](int want, int other) {  // ([fin-bending] [U-76] Iron Armour: only as the second pick after metalbending)
+        if (special_allowed(want, d) && want != other && special_after_ok(want, other, d)) return want;
         for (int i = 0; i < int(specials().size()); ++i)
-            if (special_allowed(i, d) && i != other) return i;
+            if (special_allowed(i, d) && i != other && special_after_ok(i, other, d)) return i;
         return -1;
     };
     u.f_pick = std::int8_t(pick(f_pick, -1));

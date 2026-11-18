@@ -629,6 +629,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 e.end_ms = now_ms + d.trap_ms;
             }
             if (d.bush_ms > 0 && allows(Mech::Bushes)) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614] ([U-591])
+            if (const std::ptrdiff_t sn = d.snow_bend ? find_snow(u, std::max<std::int32_t>(d.needs_range, 32)) : -1; sn >= 0) {  // [fin-bending] [U-247]
+                if (std::size_t(sn) < clouds.size()) clouds.erase(clouds.begin() + sn);  // the snow cloud is bent away from where it was …
+                add_cloud(CloudKind::Snow, px, py, e.radius, d.delay_ms + dur_ms);   // … and lands at the point
+            }
             spawn_fx(e);
             break;
         }

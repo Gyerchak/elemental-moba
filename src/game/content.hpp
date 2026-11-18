@@ -121,6 +121,7 @@ enum class PassiveId : std::uint8_t {
     Lantern,      // [U-244] a lantern for non-firebenders: smaller light at night, reveals you
     WindSense,    // [U-141][U-274] always on (like the other senses): skills outside vision show as waves
     ElementalCycle, // [U-279] Avatar: 4 different elements in a row → next skill +40 %
+    KeenHearing,    // [fin-bending] [U-77] hears footsteps and fights outside vision kKeenHearingPct % as far
 };
 
 struct SkillDef {
@@ -600,6 +601,11 @@ struct SkillDef {
     // [U-639] skill look: the own picture (vis.sheet, same frames / fps / mode) of each cast stage of a multicast (stageN.sheet); the
     // client tells the stages apart by their shape (geo, then size). Empty: vis.sheet
     std::array<std::string_view, 3> stage_sheet{};
+    // ---- [fin-bending] bending worker: [U-247] snow, [U-314] wall weight
+    bool snow_bend = false;          // [U-247] air: takes snow near me (a snow cloud, glacier, ice; needs_range) and throws it: a snow cloud
+                                     // of the skill's radius at the point for dur_ms (it blocks sight; the skill's hits: a weak blind)
+    std::int16_t bend_strength = 0;  // [U-314] the heaviest wall it can bend (push), 100 = weight 1.00 = a standard wall; 0 = 100.
+                                     // × the caster's elemental strength for the skills it covers (World::bend_power)
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -929,6 +935,9 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot);
 [[nodiscard]] bool special_allowed(int special, Element e);
 [[nodiscard]] bool special_allowed(int special, const ChampionDef& c);  // [U-279] the Avatar may take any bender special
+// [fin-bending] [U-76] this special with `first` as the first pick (−1 = it is the first): Iron Armour only after a metalbending special
+// (or for a metalbender champion)
+[[nodiscard]] bool special_after_ok(int special, int first, const ChampionDef& c);
 
 // sub-element names as players read them (index = SubElement)
 inline constexpr std::string_view kSubElementNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",

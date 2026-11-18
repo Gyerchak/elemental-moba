@@ -9,6 +9,7 @@ namespace em::data {
 struct SpecialRow {
     Element element;
     SkillDef def;
+    bool after_metal = false;  // [fin-bending] [U-76] only as the second pick after a metalbending special (or for a metalbender)
 };
 constexpr SpecialRow kSpecialRows[] = {
     // earth [U-76]
@@ -157,6 +158,50 @@ constexpr SpecialRow kSpecialRows[] = {
                       .desc = "A metal cable: it catches a wall or a unit and pulls you there", .grapple = 1}},
     {Element::Earth, {.name = "Stone Pin", .kind = K::Bolt, .sub = S::Earth, .dmg = 80, .dmg_rank = 30, .ep = 40, .range = 800, .width = 110, .speed = 1'500, .cd_ms = 20'000, .cost = 40, .cc = C::Stun,
                       .desc = "Throws the target into a wall close by and holds it there (no wall, no pin)", .pin_range = 300, .wall_cc_ms = 1'400}},
+    // ---- [fin-bending] [U-76..U-79][U-247] (appended at the end: saved picks keep their numbers)
+    // earth [U-76]: iron armour (metalbending first), a water-style and an air-style skill
+    {Element::Earth, {.name = "Iron Armour", .kind = K::Shield, .sub = S::MetalArmor, .dmg = 220, .dmg_rank = 60, .ep = 45, .cast_ms = 300,
+                      .cd_ms = 45'000, .dur_ms = 5'000, .size_bonus = 1'000,
+                      .desc = "Needs a metalbending special first (or a metalbender): a very strong iron shield, +10 % model size; lightning hits you +25 % while it holds"},
+     true},
+    {Element::Earth, {.name = "Earth Tide", .kind = K::Wave, .sub = S::Earth, .dmg = 70, .dmg_rank = 30, .ep = 40, .range = 700, .width = 240,
+                      .speed = 800, .cast_ms = 300, .cd_ms = 14'000, .cc = C::Slow, .cc_ms = 1'200, .cc_val = 30, .knock = 140, .pierce = true,
+                      .desc = "Water-style earthbending: the ground rolls forward like a wave, carries enemies along and slows them", .source_first = 0}},
+    {Element::Earth, {.name = "Dust Sweep", .kind = K::Cone, .sub = S::Earth, .dmg = 50, .dmg_rank = 20, .ep = 30, .range = 420, .width = 300,
+                      .cast_ms = 100, .cd_ms = 6'000, .knock = 220,
+                      .desc = "Air-style earthbending: a light, quick sweep of dust and pebbles pushes enemies away; short cooldown"}},
+    // air [U-77]: a fire-style skill and a sharper hearing
+    {Element::Air, {.name = "Air Jab", .kind = K::Bolt, .sub = S::Air, .dmg = 70, .dmg_rank = 30, .ep = 40, .range = 750, .width = 70, .speed = 2'400,
+                    .cast_ms = 100, .cd_ms = 9'000, .casts = 2, .recast_ms = 1'500,
+                    .desc = "Fire-style airbending: two sharp, straight punches of hard air (recast once within 1.5 s)"}},
+    {Element::Air, {.name = "Keen Hearing", .kind = K::Passive, .sub = S::Air, .passive = PassiveId::KeenHearing,
+                    .desc = "Always on: you hear footsteps and fights outside vision twice as far (sound waves for your team)"}},
+    // water [U-78]: an earth-style skill, nature bending, energy bending
+    {Element::Water, {.name = "Ice Stomp", .kind = K::Burst, .sub = S::Ice, .dmg = 70, .dmg_rank = 30, .ep = 40, .radius = 220, .cast_ms = 300,
+                      .cd_ms = 16'000, .cost = 40, .delay_ms = 150, .cc = C::IceRoot, .cc_ms = 1'000,
+                      .desc = "Earth-style waterbending: stamp the ground and the water at the feet of the enemies around you freezes (ice root)"}},
+    {Element::Water, {.name = "Nature Bending", .kind = K::Burst, .sub = S::Wood, .dmg = 60, .dmg_rank = 30, .ep = 40, .range = 750, .radius = 170,
+                      .cast_ms = 300, .cd_ms = 18'000, .cost = 40, .delay_ms = 500, .cc = C::PlantRoot, .cc_ms = 1'400,
+                      .desc = "Bend the water in the plants: roots and vines burst up at a point and hold enemies (plant root); needs a tree close by",
+                      .needs = kNeedTree, .needs_range = 500}},
+    {Element::Water, {.name = "Energy Bending", .kind = K::Burst, .range = 300, .radius = 70, .cast_ms = 800, .cd_ms = 60'000,
+                      .cc = C::Mute, .cc_ms = 3'000, .targeted = true,
+                      .desc = "Energy bending, not magic: touch an enemy close by and block all of its bending for 3 s (chi block); long cooldown. "
+                              "It takes no water from around you: it changes the state of the energy in the body"}},
+    // fire [U-79]: a water-style and an air-style skill
+    {Element::Fire, {.name = "Flowing Flame", .kind = K::Bolt, .sub = S::Fire, .dmg = 80, .dmg_rank = 35, .ep = 50, .range = 1'100, .width = 80,
+                     .speed = 900, .cast_ms = 200, .cd_ms = 12'000, .cost = 30, .move = CastMove::Free,
+                     .desc = "Water-style firebending: a stream of fire that flows after your cursor while you hold the key (you can walk meanwhile)",
+                     .control = 1}},
+    {Element::Fire, {.name = "Flame Spin", .kind = K::Cone, .sub = S::Fire, .dmg = 75, .dmg_rank = 30, .ep = 40, .range = 260, .width = 360,
+                     .cast_ms = 150, .cd_ms = 9'000, .cost = 20, .knock = 180,
+                     .desc = "Air-style firebending: a spinning kick throws a ring of fire round you and pushes enemies away", .melee = true}},
+    // air [U-247]: snow bending
+    {Element::Air, {.name = "Snow Gust", .kind = K::Burst, .sub = S::Air, .dmg = 40, .dmg_rank = 15, .ep = 25, .range = 800, .radius = 200,
+                    .cast_ms = 250, .cd_ms = 16'000, .dur_ms = 4'000, .delay_ms = 300, .cc = C::Blind, .cc_ms = 1'200, .cc_val = 30,
+                    .desc = "Snow bending: takes a snow cloud, or the snow of glacier and ice, near you and throws it at a point: a snow cloud for 4 s "
+                            "(it blocks sight) and a weak blind (30 %); needs snow close by",
+                    .env_bend = true, .needs_range = 400, .snow_bend = true}},
 };
 
 }  // namespace em::data

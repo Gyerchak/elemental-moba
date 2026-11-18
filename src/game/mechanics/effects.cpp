@@ -839,7 +839,8 @@ void World::step_effects() {
             // [U-225] air that bends the environment blows steam / smoke / sand / snow clouds away
             if (e.def && e.def->env_bend && base_element(e.sub) == Element::Air)
                 std::erase_if(clouds, [&](const Cloud& cl) {  // ([U-516] clouds only: it also blew away puddles, ice, mud and portal arrivals)
-                    return (cl.kind == CloudKind::Steam || cl.kind == CloudKind::Smoke || cl.kind == CloudKind::Sand || cl.kind == CloudKind::Snow) &&
+                    return (cl.kind == CloudKind::Steam || cl.kind == CloudKind::Smoke || cl.kind == CloudKind::Sand ||
+                            (cl.kind == CloudKind::Snow && !e.def->snow_bend)) &&  // ([fin-bending] [U-247] snow bending brings snow, it does not blow it away)
                            touches(shape_of(e), Circle{cl.x, cl.y, cl.radius});
                 });
             // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)

@@ -247,6 +247,29 @@ void World::steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std
 }
 
 // [U-241] clouds are their own objects (not cell edits): they block vision like walls for both teams
+// [fin-bending] [U-247] snow an airbender can bend within `range` of u: a snow cloud (taken: it is bent away from there, so the
+// nearest one goes), else the snow of the ground — glacier, an ice wall, an ice patch (they stay)
+std::ptrdiff_t World::find_snow(const Unit& u, std::int32_t range) const {
+    std::ptrdiff_t best = -1;
+    std::int64_t bd = -1;
+    for (std::size_t i = 0; i < clouds.size(); ++i)
+        if (const Cloud& c = clouds[i]; c.kind == CloudKind::Snow && c.until_ms > now_ms)
+            if (const std::int64_t d = dist2(c.x, c.y, u.ux(), u.uy()); d <= std::int64_t(range + c.radius) * (range + c.radius) && (bd < 0 || d < bd))
+                bd = d, best = std::ptrdiff_t(i);
+    if (best >= 0) return best;
+    const auto ground = std::ptrdiff_t(clouds.size());
+    if (std::ranges::any_of(clouds, [&](const Cloud& c) {
+            return c.kind == CloudKind::IcePatch && dist2(c.x, c.y, u.ux(), u.uy()) <= std::int64_t(range + c.radius) * (range + c.radius);
+        }))
+        return ground;
+    const int r = range / kCellUnits + 1, cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
+    for (int y = cy - r; y <= cy + r; ++y)
+        for (int x = cx - r; x <= cx + r; ++x)
+            if (Grid::in_bounds(x, y) && (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r)
+                if (const Cell c = grid.at(x, y); c.surface() == Surface::Glacier || c.wall() == Wall::Ice) return ground;
+    return -1;
+}
+
 void World::add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms) {
     // [U-516] a skill flying over lava or fire adds one every tick: one cloud per spot (they were stacking up to hundreds, and
     // every cloud costs vision work each tick)
