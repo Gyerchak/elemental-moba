@@ -327,7 +327,7 @@ struct NetUnit {
     std::int16_t atk, def, edef, range;  // for the info panel [U-161]
     std::uint8_t cc_kind, emote;         // strongest crowd control now [U-193] (255 = none); emote [U-246]
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
-    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing
+    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing; [U-396] 64 a magic stance is on
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
     std::uint16_t pad_t;
     std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
