@@ -5877,3 +5877,7 @@ Valour Sign=Znak Męstwa
 Vessel Gaze=Spojrzenie Naczynia
 War Drums=Bębny Wojenne
 Warden's Mend=Opieka Strażnika
+Elemental World=Elementarny Świat
+Foggy Swamp=Mglisty Moczar
+5 v 5, three lanes, the sea between the nations, poles with spirit portals, epic monsters on sea islands=5 na 5, trzy aleje, morze między narodami, bieguny z portalami duchów, epickie potwory na wyspach
+3 v 3, two lanes around the swamp; the great banyan's roots ring the pit of the Swamp Monster=3 na 3, dwie aleje wokół moczaru; korzenie wielkiego banianu otaczają jamę Bagiennego Potwora
