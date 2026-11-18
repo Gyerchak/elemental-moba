@@ -69,7 +69,7 @@ constexpr ActionInfo kInfo[kActions] = {
     {"courier_home", "Courier: go home", SDL_SCANCODE_SEMICOLON},
     {"courier_burst", "Courier: burst of speed", SDL_SCANCODE_APOSTROPHE},
     {"emote_wheel", "Emote wheel (hold + right click)", SDL_SCANCODE_LCTRL},             // [U-414][U-333]
-    {"waypoint_queue", "Add a move point (hold + right click)", SDL_SCANCODE_LSHIFT},  // [U-333]
+    {"waypoint_queue", "Waypoint (hold + right click)", SDL_SCANCODE_LSHIFT},           // [U-333]
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
