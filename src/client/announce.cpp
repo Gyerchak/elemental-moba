@@ -38,7 +38,7 @@ std::string mmss2(std::int64_t ms) { return std::format("{:02}:{:02}", std::max<
 
 std::string GameView::unit_label(NetClient& net, std::uint32_t id) const {
     if (auto r = net.roster.find(id); r != net.roster.end())
-        return std::format("{} ({})", r->second.name, champions()[std::size_t(std::max<int>(0, r->second.champ))].name);
+        return std::format("{} ({})", r->second.name, tr(champions()[std::size_t(std::max<int>(0, r->second.champ))].name));
     for (const DrawUnit& d : draw_)
         if (d.u.id == id) {
             switch (UnitKind(d.u.kind)) {
@@ -232,7 +232,7 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
         case DmgFrom::Skill: {
             static const char* kK[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};
             const SkillDef* d = recap_skill(net, h, mine);
-            return std::format("{} [{}]", d ? std::string(d->name) : tr("Skill"), kK[std::min<int>(h.slot, 8)]);
+            return std::format("{} [{}]", d ? tr(d->name) : tr("Skill"), kK[std::min<int>(h.slot, 8)]);
         }
         default: return tr("Other");
     }
@@ -251,7 +251,7 @@ std::string GameView::recap_who(NetClient& net, const net::NetRecapHit& h) const
         case UnitKind::Nexus: return tr("Nation Shrine");
         case UnitKind::Monster:
         case UnitKind::Boss: return tr(net::kMobNames[std::min<int>(h.src_extra, int(std::size(net::kMobNames)) - 1)]);
-        case UnitKind::Champion: return h.src_extra < champions().size() ? std::string(champions()[h.src_extra].name) : tr("champion");
+        case UnitKind::Champion: return h.src_extra < champions().size() ? tr(champions()[h.src_extra].name) : tr("champion");
         default: return DmgFrom(h.from) == DmgFrom::Burn ? tr("fire") : tr("the world");
     }
 }

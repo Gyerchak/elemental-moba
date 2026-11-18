@@ -102,6 +102,7 @@ struct MapDef {
     // power rune; bounty / wisdom: every spot)
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
     MapRules rules;                  // [U-574][U-578]
+    int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
 };
 // [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included
 [[nodiscard]] const std::vector<MapPlace>& map_places(PlaceKind k);

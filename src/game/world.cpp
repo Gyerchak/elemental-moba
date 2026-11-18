@@ -921,8 +921,20 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (c.kind == CmdKind::Move || c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall || c.kind == CmdKind::AttackMove ||
         c.kind == CmdKind::Stop || c.kind == CmdKind::CancelCast || c.kind == CmdKind::Recall || c.kind == CmdKind::Portal)
         u.has_queued = false;  // [U-580] another action replaces the queued skill
+    if (c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall || c.kind == CmdKind::AttackMove || c.kind == CmdKind::Stop ||
+        c.kind == CmdKind::CancelCast || c.kind == CmdKind::Recall || c.kind == CmdKind::Portal || c.kind == CmdKind::PickUp || c.kind == CmdKind::Emote)
+        u.waypoints.clear();  // [U-333] another order ends the planned way
     switch (c.kind) {
         case CmdKind::Move:
+            // [U-333] Shift + right click: one more point at the end of the plan while a move is walked (else it starts one)
+            if (c.item == kMoveAppend && u.order.kind == OrderKind::Move) {
+                if (u.waypoints.empty() || u.waypoints.front() != std::pair{u.order.x, u.order.y}) u.waypoints = {{u.order.x, u.order.y}};
+                if (u.waypoints.size() < kMaxWaypoints) u.waypoints.push_back({c.x, c.y});
+                else refuse(u, "the planned way is full (10 points)");
+                break;
+            }
+            u.waypoints.clear();
+            if (c.item == kMoveAppend) u.waypoints.push_back({c.x, c.y});
             u.order = {OrderKind::Move, 0, c.x, c.y};
             path_to(u, c.x, c.y);
             break;

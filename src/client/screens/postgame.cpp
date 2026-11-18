@@ -15,7 +15,7 @@ using namespace gfx;
 namespace {
 // [U-587] a player's loadout in one line: Q option · specials · keystone · tree (its nodes) · runes (· classic runes / masteries)
 std::string loadout_line(const net::FinalRow& r) {
-    auto skill = [](std::span<const SkillDef> list, int i) { return i >= 0 && i < int(list.size()) ? std::string(list[std::size_t(i)].name) : std::string("-"); };
+    auto skill = [](std::span<const SkillDef> list, int i) { return i >= 0 && i < int(list.size()) ? tr(list[std::size_t(i)].name) : std::string("-"); };
     const Loadout& lo = r.loadout;
     // [U-626] the keystone, tree, nodes and shards each with their icon
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
@@ -76,9 +76,13 @@ void App::loading(double now_s) {
             const RosterEntry& e = *teams[team][k];
             const float x = 20 + float(k) * cw, y = team == 0 ? H / 2 + 10 : 40, ch = H / 2 - 60;
             SDL_Texture* splash = nullptr;
-            if (auto it = net_.skins.find(e.id); it != net_.skins.end() && (set_.show_other_skins || e.id == net_.my_unit))
-                splash = res_.texture_from_bmp(e.id, it->second);  // [U-200]
-            if (!splash) splash = res_.champion_splash(e.champ, e.id == net_.my_unit ? set_.prefs(champions()[std::size_t(e.champ)].name).skin : "");
+            // [fin-ui][U-98] the same rules as the model in the match (groups, per champion, per server)
+            const std::string_view cname = champions()[std::size_t(e.champ)].name;
+            const std::string& mine = set_.prefs(cname).skin;
+            const int policy = e.id == net_.my_unit ? 2 : set_.skin_policy(e.team == net_.my_team ? Settings::SkinWho::Ally : Settings::SkinWho::Enemy, e.name, cname);
+            if (auto it = net_.skins.find(e.id); policy == 1 && it != net_.skins.end()) splash = res_.texture_from_bmp(e.id, it->second);  // [U-200]
+            if (!splash) splash = res_.champion_splash(e.champ, policy == 2 ? mine : "");
+
             fill_rect(ren_, x, y, cw - 10, ch, {24, 24, 34, 255});
             if (splash) {
                 const SDL_FRect d{x, y, cw - 10, ch};
@@ -90,7 +94,7 @@ void App::loading(double now_s) {
             fill_rect(ren_, x + 1, y + ch - 70, cw - 12, 69, {0, 0, 0, 150});  // (readable over any splash)
             view_->draw_special_icons(e, x + 6, y + ch - 66, 28);  // [U-586] Q / G / H under the splash
             text(ren_, x + 6, y + ch - 30, fit_text(e.name, cw - 22), {255, 255, 255});
-            text(ren_, x + 6, y + ch - 16, fit_text(std::string(champions()[std::size_t(e.champ)].name), cw - 22), {200, 200, 220});
+            text(ren_, x + 6, y + ch - 16, fit_text(tr(champions()[std::size_t(e.champ)].name), cw - 22), {200, 200, 220});
             if (all) view_->draw_loadout_card(e, x + 4, y + 4, cw - 18, true, e.team == net_.my_team);
             else if (hover(ui_, x, y, cw - 10, ch)) hovered = &e, hover_x = x, hover_y = y, hover_w = cw - 10;
         }

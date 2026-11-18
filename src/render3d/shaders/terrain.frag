@@ -10,6 +10,7 @@ layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' 
 layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent, 16 murky)
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
 layout(set = 2, binding = 3) uniform sampler2D u_overlay;      // [U-667] the ground layer (skill shapes, rings, the aim …), premultiplied
+layout(set = 2, binding = 4) uniform sampler2D u_mappic;      // [U-326] one picture for the whole map (sRGB)
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
 // [U-667] an exact integer hash of a lattice point (the sin() hash lost its precision far from the origin: its value jumped at every
 // lattice border, and the water showed square blocks)
@@ -48,6 +49,8 @@ void main() {
         wsum += w;
     }
     col /= wsum, water /= wsum, lava /= wsum, shade_k /= wsum, dent /= wsum, murky /= wsum;
+    if (f.mappic.x > 0.0)  // [U-326] the map's one picture: over the surfaces' textures (a part) or instead of them (all)
+        col = mix(col, texture(u_mappic, v_world.xz * f.map.x).rgb, f.mappic.x);
     col *= 1.0 - 0.35 * shade_k - 0.4 * dent;  // under the trees' crowns; a dent in the ground
     vec3 n = normalize(v_nrm);
     vec3 lit = shade(f, col, n);

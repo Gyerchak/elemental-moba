@@ -12,7 +12,7 @@ using namespace gfx;
 void reset_options_page(Settings& s, int page) {
     const Settings d;
     switch (page) {
-        case 0: s.attack_move_cursor = d.attack_move_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
+        case 0: s.attack_move_cursor = d.attack_move_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
         case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
@@ -89,9 +89,43 @@ void App::options(bool in_game) {
             toggle(tr("Show nicknames"), set_.show_names);
             toggle(tr("Chat"), set_.show_chat);
             toggle(tr("Minimap"), set_.minimap);
+            // [fin-ui][U-98] skins: by group (allies / enemies / listed nicknames), per champion (champion select), per server
             toggle(tr("Show other players' own skins"), set_.show_other_skins);
             toggle(tr("Force my selected skins"), set_.force_own_skins);
             toggle(tr("Only server-native skins"), set_.server_skins_only);
+            {
+                const char* kGroup[] = {"allies", "enemies", "listed nicknames"};
+                auto group_row = [&](std::string_view label, std::uint8_t& mask) {
+                    text(ren_, x, y + 6, fit_text(tr(label), 200), {200, 200, 210});
+                    for (int g = 0; g < 3; ++g)
+                        if (button(ren_, ui_, x + 210 + float(g) * 144, y, 138, 26, fit_text(tr(kGroup[g]), 132), (mask >> g) & 1)) mask ^= std::uint8_t(1 << g), changed = true;
+                    y += 30;
+                };
+                group_row("Skins I see of:", set_.skin_see_groups);
+                group_row("My skins forced on:", set_.skin_force_groups);
+                y += 16;  // (the field's label is drawn above it)
+                text_field(ren_, ui_, 61, x, y, 420, skin_nick_edit_, tr("Listed nickname (Enter adds / removes it)"));
+                const bool add = button(ren_, ui_, x + 430, y, 120, 26, tr("Add / remove"));
+                if (!skin_nick_edit_.empty() && (ui_.enter || add)) {
+                    if (auto it = std::ranges::find(set_.skin_nicks, skin_nick_edit_); it != set_.skin_nicks.end()) set_.skin_nicks.erase(it);
+                    else set_.skin_nicks.push_back(skin_nick_edit_);
+                    skin_nick_edit_.clear(), changed = true;
+                }
+                y += 36;
+                std::string listed;
+                for (const std::string& n : set_.skin_nicks) listed += (listed.empty() ? "" : ", ") + n;
+                text(ren_, x, y + 4, fit_text(tr("Listed:") + " " + (listed.empty() ? "-" : listed), 640), {160, 160, 180});
+                y += 24;
+                text(ren_, x, y + 4, tr("Skins per server (click = next mode):"), {200, 200, 210});
+                y += 24;
+                const char* kMode[] = {"my settings above", "players' skins as sent", "my skins on everybody", "server-native only"};
+                for (std::size_t i = 0; i < set_.servers.size(); ++i) {
+                    ServerEntry& sv = set_.servers[i];
+                    if (button(ren_, ui_, x, y, 640, 26, fit_text(std::format("{} {} - {}", i + 1, sv.name, tr(kMode[sv.skin_mode])), 630))) sv.skin_mode = std::uint8_t((sv.skin_mode + 1) % 4), changed = true;
+                    y += 30;
+                }
+                if (set_.servers.empty()) text(ren_, x, y + 4, tr("(no saved servers)"), {160, 160, 180}), y += 24;
+            }
             break;
         }
         case 1: {  // window [U-207][U-233]
@@ -421,10 +455,11 @@ void App::options(bool in_game) {
         if (button(ren_, ui_, x + 430, by, 210, 36, reset_all_armed_ > 0 ? tr("Click again: all defaults") : tr("Everything: defaults"), reset_all_armed_ > 0)) {
             if (reset_all_armed_ > 0) {
                 const std::string keep_name = set_.name;
-                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds};
+                const std::uint64_t keep_secret = set_.player_secret;  // [U-103] (who I am on servers: a reset made me somebody else)
+                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins};
                 set_ = Settings{};
-                set_.name = keep_name;
-                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds) = keep_lists;
+                set_.name = keep_name, set_.player_secret = keep_secret;
+                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins) = keep_lists;
                 set_.default_keys();
                 changed = window_changed = true;
                 reset_all_armed_ = 0;
