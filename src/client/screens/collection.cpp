@@ -48,7 +48,7 @@ void App::items_screen() {
         text(ren_, bx, y, std::format("{}: {}", tr("Champion"), b->champ.empty() ? tr("any") : b->champ), {200, 200, 210});
         y += 16;
         for (int c = 0; c < int(champions().size()); ++c) {
-            if (button(ren_, ui_, bx + float(c % 2) * 166, y + float(c / 2) * 24, 160, 22, champions()[std::size_t(c)].name,
+            if (button(ren_, ui_, bx + float(c % 2) * 166, y + float(c / 2) * 24, 160, 22, tr(champions()[std::size_t(c)].name),
                        b->champ == champions()[std::size_t(c)].name))
                 b->champ = b->champ == champions()[std::size_t(c)].name ? "" : std::string(champions()[std::size_t(c)].name), set_.save();
         }
@@ -150,13 +150,13 @@ void App::champion_info() {
             const float by = top + float(c) * row - info_scroll_;
             if (by < top - row || by > bottom) continue;
             const bool inside = ui_.my >= top && ui_.my <= bottom;  // a click outside the clipped list is not for it
-            if (button(ren_, ui_, 20, by, 200, 26, champions()[std::size_t(c)].name, info_champ_ == c) && inside) info_champ_ = c;
+            if (button(ren_, ui_, 20, by, 200, 26, tr(champions()[std::size_t(c)].name), info_champ_ == c) && inside) info_champ_ = c;
         }
         SDL_SetRenderClipRect(ren_, nullptr);
     }
     const ChampionDef& c = champions()[std::size_t(info_champ_)];
     view_->draw_icon(info_champ_, 240, 56, 72, false);
-    text(ren_, 324, 60, std::format("{} — {} · {}", c.name, tr(role_name(c.role)), tr(element_name(c.element))), hex(c.colour), 2);
+    text(ren_, 324, 60, std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(element_name(c.element))), hex(c.colour), 2);
     float y = 92;
     for (const std::string& l : champion_lines(c)) text(ren_, 324, y, l, {225, 225, 235}), y += 13;
     y = std::max(y, 140.f) + 10;
@@ -187,6 +187,29 @@ void App::champion_info() {
         if (out && !out->desc.empty()) text(ren_, 240, y, fit_text("    " + tr(out->desc), col2 - 260), {200, 215, 225}), y += 13;
     }
     y += 6;
+    // [U-325] a non-bender has tabs per element: the magic stance it can get from the planetary alignment (60:00)
+    const bool tabs = c.element == Element::None && !c.avatar;
+    if (!tabs) info_tab_ = 0;
+    if (tabs) {
+        const char* kTab[] = {"Kit", "Water", "Earth", "Fire", "Air"};
+        for (int t = 0; t < 5; ++t)
+            if (button(ren_, ui_, col2 + float(t) * 84, y2, 80, 22, tr(kTab[t]), info_tab_ == t)) info_tab_ = t;
+        y2 += 30;
+    }
+    if (info_tab_ > 0) {
+        const Element el = Element(info_tab_ - 1);
+        text(ren_, col2, y2, fit_text(trf("Magic stance: {}", tr(element_name(el))), W - col2 - 10), {255, 220, 140});
+        y2 += 15;
+        text(ren_, col2, y2, fit_text(tr("Available from the planetary alignment at 60:00"), W - col2 - 10), {150, 230, 255});
+        y2 += 15;
+        if (c.awaken_element == el) text(ren_, col2, y2, tr("This is its own awakening element"), {200, 215, 225}), y2 += 15;
+        else if (c.awaken_element == Element::None) text(ren_, col2, y2, tr("The element is chosen by the damage it took from champions"), {200, 215, 225}), y2 += 15;
+        else text(ren_, col2, y2, trf("This champion awakens as {}", tr(element_name(c.awaken_element))), {200, 215, 225}), y2 += 15;
+        y2 += 4;
+        static constexpr const char* kKey[] = {"Q", "W", "E", "R"};
+        for (int sl = 1; sl <= 4; ++sl)
+            if (const SkillDef* sk = awakened_skill(c, el, sl)) block(col2, y2, *sk, kKey[sl - 1]);
+    } else {
     block(col2, y2, c.r, "R");
     block(col2, y2, c.t, "T");
     block(col2, y2, c.y, "Y");  // [U-289]
@@ -199,6 +222,7 @@ void App::champion_info() {
         y2 += 15;
         for (int s = 0; s < int(specials().size()); ++s)
             if (special_allowed(s, c) && y2 < H - 70) text(ren_, col2, y2, std::format("{} — {}", specials()[std::size_t(s)].name, specials()[std::size_t(s)].desc), {200, 200, 215}), y2 += 13;
+    }
     }
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
@@ -288,7 +312,7 @@ void App::replays_screen() {
                         const net::FinalRow& r = m.rows[i];
                         const bool won = r.team == m.winner;
                         mine = std::format("{}  {}  {} / {} / {}", won ? tr("Victory") : tr("Defeat"),
-                                           r.champ >= 0 && r.champ < int(champions().size()) ? std::string(champions()[std::size_t(r.champ)].name) : "?", r.kills, r.deaths, r.assists);
+                                           r.champ >= 0 && r.champ < int(champions().size()) ? tr(champions()[std::size_t(r.champ)].name) : "?", r.kills, r.deaths, r.assists);
                         mine_col = won ? Rgba{120, 230, 130} : Rgba{255, 120, 110};
                     }
                 if (mine.empty()) mine = m.winner == 0 ? tr("Fire Nation won") : m.winner == 1 ? tr("Earth Nation won") : tr("not finished");

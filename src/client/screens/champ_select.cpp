@@ -166,7 +166,7 @@ void App::champ_select() {
                 const bool had = pick_champ_ >= 0;
                 ready_ = s.ready;
                 pick_champion(s.champ);
-                status_ = had ? trf("That champion was just taken or is banned: you keep {}", roster[std::size_t(s.champ)].name)
+                status_ = had ? trf("That champion was just taken or is banned: you keep {}", tr(roster[std::size_t(s.champ)].name))
                               : trf("Your pick is back: {}", roster[std::size_t(s.champ)].name);
             } else {
                 status_ = tr("Your pick was reset: choose a champion");
@@ -234,9 +234,9 @@ void App::champ_select() {
                 }
             }
             text(ren_, x + 58, y + 8, std::format("{}{}", s.host ? "* " : "", s.name), {235, 235, 240});
-            text(ren_, x + 58, y + 22, s.champ >= 0 ? std::string(roster[std::size_t(s.champ)].name) : tr("picking…"), {180, 180, 200});
+            text(ren_, x + 58, y + 22, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"), {180, 180, 200});
             if (s.ready) text(ren_, x + 58, y + 36, tr("ready"), {120, 230, 120});
-            if (s.ban >= 0) text(ren_, x + 150, y + 36, std::format("{}: {}", tr("ban"), roster[std::size_t(s.ban)].name), {255, 120, 120});
+            if (s.ban >= 0) text(ren_, x + 150, y + 36, std::format("{}: {}", tr("ban"), tr(roster[std::size_t(s.ban)].name)), {255, 120, 120});
             if (s.lp >= 0) text(ren_, x + 140, y + 8, fit_text(net::tier_name(s.lp), 108), {230, 200, 120});  // [U-276]
             if (i_own && s.id != net_.my_id && !s.bot && button(ren_, ui_, x + 186, y + 32, 60, 18, tr("owner")))  // [U-422] hand over
                 net_.send_transfer_owner(s.id);
@@ -289,7 +289,7 @@ void App::champ_select() {
     std::vector<int> list;
     for (int i = 0; i < int(roster.size()); ++i) {
         const ChampionDef& c = roster[std::size_t(i)];
-        if (!search_.empty() && lower(c.name).find(lower(search_)) == std::string::npos) continue;
+        if (!search_.empty() && lower(c.name).find(lower(search_)) == std::string::npos && lower(tr(c.name)).find(lower(search_)) == std::string::npos) continue;
         if (filter_role_ >= 0 && int(c.role) != filter_role_) continue;
         if (filter_element_ >= 0 && int(c.element) != filter_element_) continue;
         if (filter_non_mage_ && c.mage) continue;
@@ -336,7 +336,7 @@ void App::champ_select() {
         if (pick_champ_ == i || ban_pick_ == i) rect(ren_, cx - 2, cy - 2, 72, 72, banning ? Rgba{255, 90, 90} : Rgba{255, 220, 120});
         if (set_.prefs(c.name).favourite) text(ren_, cx + 56, cy + 2, "*", {255, 230, 90}, 2);
         if (banned) text(ren_, cx + 6, cy + 30, tr("BANNED"), {255, 90, 90});
-        const std::vector<std::string> nm = wrap_lines(std::string(c.name), cell - 6);  // [U-596] the whole name (two lines at most)
+        const std::vector<std::string> nm = wrap_lines(tr(c.name), cell - 6);  // [U-596] the whole name (two lines at most)
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
         if (hover(ui_, cx, cy, 68, 68)) {
@@ -406,7 +406,7 @@ void App::champ_select() {
             const bool on = hover(ui_, box.x + box.w * 0.25f, box.y + box.h * 0.2f, box.w * 0.5f, box.h * 0.75f);
             if (on && !stage_mouse_on_) stage_anim_ = "cast", stage_anim_at_ = now_s_;
             stage_mouse_on_ = on;
-            const std::string nm = fit_text(std::string(roster[std::size_t(shown)].name), sw - 8, 2);
+            const std::string nm = fit_text(tr(roster[std::size_t(shown)].name), sw - 8, 2);
             text(ren_, cx - text_w(nm, 2) / 2, floor_y + sh * 0.05f, nm, shown == pick_champ_ ? Rgba{255, 225, 150} : Rgba{200, 200, 215}, 2);
         } else {
             const std::string t = tr("Choose a champion");
@@ -437,7 +437,7 @@ void App::champ_select() {
             return at;
         };
         const ChampionDef& c = roster[std::size_t(pick_champ_)];
-        text(ren_, px0, py, fit_text(std::format("{} — {} · {}", c.name, tr(role_name(c.role)), tr(kEl[int(c.element)])), pw, 2), hex(c.colour), 2);
+        text(ren_, px0, py, fit_text(std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(kEl[int(c.element)])), pw, 2), hex(c.colour), 2);
         py += 26;
         std::string tip;
         text(ren_, px0, py + 4, "Q:", {255, 220, 140});
@@ -445,7 +445,7 @@ void App::champ_select() {
         for (int q = 0; q < int(q_options().size()); ++q)
             if (q_allowed(pick_champ_, q)) {
                 const float at = wrap(qx, px0 + 40, 150);
-                if (button(ren_, ui_, at, py, 150, 22, fit_text(std::string(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
+                if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
                 if (hover(ui_, at, py, 150, 22)) tip = std::string(q_options()[std::size_t(q)].desc);
             }
         py += 26;
@@ -455,7 +455,7 @@ void App::champ_select() {
             if (!special_allowed(i, c)) continue;
             const bool f = pick_f_ == i, g = pick_g_ == i;
             const float at = wrap(sx, px0 + 40, 168);
-            if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? "G: " : g ? "H: " : "", specials()[std::size_t(i)].name), 164), f || g)) {
+            if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? "G: " : g ? "H: " : "", tr(specials()[std::size_t(i)].name)), 164), f || g)) {
                 if (f) pick_f_ = -1;
                 else if (g) pick_g_ = -1;
                 else if (pick_f_ < 0) pick_f_ = i;
@@ -479,6 +479,10 @@ void App::champ_select() {
         for (const std::string& sk : res_.skins_of(pick_champ_)) {
             const float at = wrap(kx, px0 + 50, 120);
             if (button(ren_, ui_, at, py, 120, 22, fit_text(sk, 116), pr.skin == sk)) pr.skin = sk, set_.save();
+        }
+        {  // [fin-ui][U-98] my skin of this champion on other players' units: by the groups / always / never
+            static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};
+            if (button(ren_, ui_, wrap(kx, px0 + 50, 230), py, 230, 22, fit_text(tr(kForce[pr.skin_force]), 226))) pr.skin_force = std::int8_t((pr.skin_force + 1) % 3), set_.save();
         }
         if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
@@ -529,7 +533,7 @@ void App::champ_select() {
             bool queued = false;
             for (const auto& s : net_.lobby)
                 if (s.id == net_.my_id) queued = s.queued;
-            if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Queue map"), maps()[std::size_t(queue_map_)].name), false, !queued))
+            if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Queue map"), tr(maps()[std::size_t(queue_map_)].name)), false, !queued))
                 queue_map_ = (queue_map_ + 1) % int(maps().size());
             if (button(ren_, ui_, bx, H - 248, 250, 26, std::format("{}: {}", tr("Mode"), tr(kGameModeNames[queue_rules_])), false, !queued))
                 queue_rules_ = (queue_rules_ + 1) % int(GameMode::Count);  // [U-454] the queue is map + game mode
@@ -539,7 +543,7 @@ void App::champ_select() {
                                                               : std::format("{} ({} {})", tr("Find a match"), same, tr("waiting")), queued))
                 net_.send_queue(!queued, queue_map_, queue_rules_);
         } else {
-            if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Map"), md.name), false, i_own))
+            if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Map"), tr(md.name)), false, i_own))
                 net_.send_lobby_config((map_index(md.id) + 1) % int(maps().size()), net_.ruleset, net_.mode);
             // [U-454] the game mode (how champions are chosen) and — separately — which systems are on
             if (button(ren_, ui_, bx, H - 248, 250, 26, std::format("{}: {}", tr("Mode"), tr(kGameModeNames[std::min<int>(net_.mode, 2)])), false, i_own))
@@ -563,7 +567,7 @@ void App::champ_select() {
             }
         }
         {  // [U-596] the map and the mode in words, wrapped (two lines each), just above their buttons
-            std::vector<std::string> d = wrap_lines(std::string(md.desc), 250);
+            std::vector<std::string> d = wrap_lines(tr(md.desc), 250);
             d.resize(std::min<std::size_t>(d.size(), 2));
             std::vector<std::string> m = wrap_lines(tr(kGameModeDescs[std::min<int>(net_.queue_mode ? queue_rules_ : net_.mode, 2)]), 250);
             m.resize(std::min<std::size_t>(m.size(), 2));
@@ -611,7 +615,7 @@ void App::champ_select() {
         if (in_overlay && !accept_open)  // [U-636][U-668] (its own)
             ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
         const float ox = lox, oy = loy, ow = low, oh = loh;
-        fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 245});
+        fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 255});  // [fin-ui] fully opaque: the stage champion showed ~4 % through it (as the other full panels)
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
         text(ren_, ox, oy - 24, tr("Loadout for this match (your saved setups stay as they are)"), {255, 220, 140});
         if (button(ren_, ui_, ox + ow - 24, oy - 28, 24, 22, "X")) show_loadout_ = false;
@@ -625,14 +629,14 @@ void App::champ_select() {
         int asked = 0, yes = 0;
         for (const auto& s : net_.lobby) asked += s.accept != 0, yes += s.accept == 2;
         fill_rect(ren_, 0, 0, W, H, {0, 0, 0, 150});
-        fill_rect(ren_, ox, oy, bw2, bh2, {22, 24, 36, 250});
+        fill_rect(ren_, ox, oy, bw2, bh2, {22, 24, 36, 255});
         rect(ren_, ox, oy, bw2, bh2, {255, 200, 110, 255});
         const std::string head = tr("MATCH FOUND");
         text(ren_, W / 2 - text_w(head, 3) / 2, oy + 16, head, {255, 215, 130}, 3);
         std::uint8_t qm = 0, qr = 0;
         for (const auto& s : net_.lobby)
             if (s.id == net_.my_id) qm = s.q_map, qr = s.q_rules;
-        const std::string what = std::format("{} — {}", maps()[std::min<std::size_t>(qm, maps().size() - 1)].name, tr(kGameModeNames[std::min<int>(qr, 2)]));
+        const std::string what = std::format("{} — {}", tr(maps()[std::min<std::size_t>(qm, maps().size() - 1)].name), tr(kGameModeNames[std::min<int>(qr, 2)]));
         text(ren_, W / 2 - text_w(what) / 2, oy + 54, what, {200, 200, 215});
         fill_rect(ren_, ox + 20, oy + 74, bw2 - 40, 6, {60, 60, 80, 255});
         fill_rect(ren_, ox + 20, oy + 74, (bw2 - 40) * float(left) / float(std::max(1, net_.accept_left_s)), 6, {255, 200, 110, 255});

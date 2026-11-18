@@ -141,7 +141,8 @@ void App::connect_local(std::uint16_t port) {
     net_.spectator = replay_starting_ || watch_next_;  // [X-19] a replay / [U-584] only watching (the bots of a practice, my hosted match)
     if (view_ && !replay_starting_) view_->replay_total_ms = 0;  // (a live match: no replay time line)
     replay_starting_ = watch_next_ = false;
-    net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.show_other_skins);
+    set_.connected_to.clear();
+    net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.skins_wanted());
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
     new_lobby();
@@ -179,7 +180,8 @@ void App::connect_to(const std::string& address_in) {
     net_.spectator = watch_next_ || opt_.spectate;  // [X-20]
     watch_next_ = false;
     if (view_) view_->replay_total_ms = 0;  // [U-584] a live match
-    net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.show_other_skins);  // [U-592] (was 0: anyone with my nickname was me)
+    set_.connected_to = address;  // [fin-ui][U-98] the server's own skin mode
+    net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.skins_wanted());  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
     new_lobby();
@@ -656,7 +658,7 @@ void App::ingame_menu() {
     fill_rect(ren_, 0, 0, float(w), float(h), {0, 0, 0, 140});
     // [U-610] wide enough for the Options tabs (940 px); every button inside the panel, none on another
     const float px = std::max(4.f, float(w) / 2 - 480), pw = std::min(960.f, float(w) - 8), y = 40;
-    fill_rect(ren_, px, 30, pw, float(h) - 60, {14, 16, 26, 245});
+    fill_rect(ren_, px, 30, pw, float(h) - 60, {14, 16, 26, 255});
     rect(ren_, px, 30, pw, float(h) - 60, {150, 130, 90});
     text(ren_, px + 20, y, tr("Game menu"), {255, 200, 120}, 3);
     if (button(ren_, ui_, px + pw - 240, y, 220, 34, tr("Resume (Esc)"))) ingame_menu_ = false;

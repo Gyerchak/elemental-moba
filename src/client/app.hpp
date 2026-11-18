@@ -219,6 +219,8 @@ private:
     int item_filter_ = -1, item_sort_ = 0, item_selected_ = -1, build_selected_ = -1, setup_selected_ = 0;
     std::string item_search_;
     int info_champ_ = 0;
+    std::string skin_nick_edit_;  // [fin-ui][U-98]
+    int info_tab_ = 0;  // [U-325] 0 = kit, 1..4 = the magic stance of an element (non-benders)
     ItemBrowser shop_;
     // ---- state
     double match_start_s_ = -1, loading_since_ = -1, over_since_ = -1;

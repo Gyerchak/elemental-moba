@@ -156,7 +156,7 @@ void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
         for (const DrawUnit& u : draw_) {
             if (UnitKind(u.u.kind) != UnitKind::Champion || u.u.champ < 0 || y > py + ph - 66) continue;
             const float bx = x + fw * float(n % 2);
-            if (button(r_, ui, bx, y, fw - 4, 24, fit_text(std::string(champions()[std::size_t(u.u.champ)].name), fw - 12), d.follow == u.u.id)) d.follow = u.u.id;
+            if (button(r_, ui, bx, y, fw - 4, 24, fit_text(tr(champions()[std::size_t(u.u.champ)].name), fw - 12), d.follow == u.u.id)) d.follow = u.u.id;
             if (++n % 2 == 0) y += 27;
         }
     } else if (d.tab == 1) {
@@ -271,7 +271,8 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
     }
     side[0].kills = cur.kills[0], side[1].kills = cur.kills[1];
     // ---- the top: Fire | time | Earth
-    const float bw = 560, bx = std::min((W - bw) / 2, W - 480 - bw - 10), by = 4;  // (never under the time / sky box on the right)
+    const float bw = std::min(560.f, W - 8), by = 4;  // [fin-ui] (narrow window: the box shrinks)
+    const float bx = std::max(4.f, std::min((W - bw) / 2, W - 480 - bw - 10));  // (never under the time / sky box on the right, when there is room)
     fill_rect(r_, bx, by, bw, 56, {8, 10, 18, 215});
     rect(r_, bx, by, bw, 56, {120, 110, 90, 255});
     const std::int64_t diff = side[0].gold - side[1].gold;
@@ -294,23 +295,25 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
         text(r_, bx + bw / 2 - text_w(tot) / 2, by + 34, tot, {190, 190, 205});
     }
     // ---- the bottom: both teams' boards side by side
-    constexpr float kRow = 18, kTab = 486;
+    constexpr float kRow = 18;
+    const float kTab = std::min(486.f, (W - 12) / 2);  // [fin-ui] two boards side by side, also in a 640 px window
+    const bool slim = kTab < 470;  // [fin-ui] no item icons, a shorter name
     const int rows = std::max(side[0].n, side[1].n);
-    const float th = 18 + float(rows) * kRow + 4, tx0 = (W - 2 * kTab - 8) / 2, ty = H - 30 - th;
+    const float th = 18 + float(rows) * kRow + 4, tx0 = (W - 2 * kTab - 8) / 2, ty = std::max(64.f, H - 30 - th);
     for (int t = 0; t < 2; ++t) {
         const float tx = tx0 + float(t) * (kTab + 8);
         fill_rect(r_, tx, ty, kTab, th, {8, 10, 18, 215});
         rect(r_, tx, ty, kTab, th, mixc(team_colour(t), {0, 0, 0, 255}, 60));
-        text(r_, tx + 26, ty + 4, tr("Champion          Lvl   K / D / A   CS   gold"), {200, 200, 210});
+        text(r_, tx + 26, ty + 4, fit_text(tr("Champion          Lvl   K / D / A   CS   gold"), kTab - 30), {200, 200, 210});
         float ry = ty + 18;
         for (const auto& s : cur.scores) {
             const auto r = net.roster.find(s.id);
             if (r == net.roster.end() || r->second.team != t) continue;
             draw_icon(r->second.champ, tx + 4, ry, 16, !s.alive);
-            text(r_, tx + 26, ry + 4, fit_text(r->second.name, 104), team_colour(t));
-            text(r_, tx + 134, ry + 4, std::format("{:5.2f}  {:>2} / {:>2} / {:>2}  {:>4}  {:>5}", double(s.level) + double(s.xp_pct) / 100.0, s.kills, s.deaths,
+            text(r_, tx + 26, ry + 4, fit_text(r->second.name, slim ? 40 : 104), team_colour(t));
+            text(r_, tx + (slim ? 70.f : 134.f), ry + 4, std::format("{:5.2f}  {:>2} / {:>2} / {:>2}  {:>4}  {:>5}", double(s.level) + double(s.xp_pct) / 100.0, s.kills, s.deaths,
                                                     s.assists, s.cs, kilo(std::max(0, s.gold))), {230, 230, 235});
-            for (int i = 0; i < kItemSlots; ++i)
+            for (int i = 0; i < kItemSlots && !slim; ++i)
                 if (s.items[i] >= 0) draw_item_icon(r_, s.items[i], tx + 326 + float(i) * 16, ry + 1, 15);
             if (!s.alive) text(r_, tx + 4, ry + 4, std::format("{}", std::max(0, s.respawn_ms / 1000)), {255, 90, 90});
             ry += kRow;
@@ -322,11 +325,12 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
                                           net.replay_speed, key_name(Action::WatchSlower), key_name(Action::WatchFaster), key_name(Action::WatchPause),
                                           key_name(Action::WatchBack), key_name(Action::WatchForward))
                                     : trf("Watching: {} side ({})", tr(net.my_team == 0 ? "Fire" : "Earth"), key_name(Action::WatchVision));
-    text(r_, 12, H - 20, fit_text(line, W - 4 * 150 - 30, 1.2f), {235, 235, 240}, 1.2f);
-    float bx2 = W - 4 * 150 - 8;
+    const float bwid = std::min(146.f, (W * 0.6f - 8) / 4), bstep = bwid + 4;  // [fin-ui] buttons shrink in a narrow window
+    text(r_, 12, H - 20, fit_text(line, W - 4 * bstep - 30, 1.2f), {235, 235, 240}, 1.2f);
+    float bx2 = W - 4 * bstep - 8;
     auto btn = [&](const std::string& label, bool on) {
-        const bool hit = button(r_, ui, bx2, H - 24, 146, 22, fit_text(label, 140), on);
-        bx2 += 150;
+        const bool hit = button(r_, ui, bx2, H - 24, bwid, 22, fit_text(label, bwid - 6), on);
+        bx2 += bstep;
         return hit;
     };
     if (btn(std::format("{} ({})", tr("Director"), key_name(Action::Director)), dir_.open)) dir_.open = !dir_.open;

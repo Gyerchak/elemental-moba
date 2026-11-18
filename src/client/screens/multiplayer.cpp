@@ -164,7 +164,7 @@ void App::server_edit() {  // add / edit / direct connect
             return;
         }
         if (edit_index_ < 0) set_.servers.push_back({edit_name_, edit_addr_, edit_pass_});
-        else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_};
+        else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_, set_.servers[std::size_t(edit_index_)].skin_mode};  // [fin-ui] (keeps its skin mode)
         set_.save();
         infos_.clear();
         go(Screen::Multiplayer);

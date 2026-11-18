@@ -68,10 +68,12 @@ struct ChampPrefs {     // [U-178][U-180] per champion (by name, so the roster o
     int q = -1, f = -1, g = -1;
     bool favourite = false;
     std::string skin;   // skin folder name in the resource pack ("" = base)
+    std::int8_t skin_force = 0;  // [fin-ui][U-98] my skin of this champion on others: 0 by the groups, 1 always, 2 never
 };
 struct ServerEntry {    // [U-212] Minecraft-like server list
     std::string name, address;  // address = host:port
     std::string password;       // [U-374] remembered
+    std::uint8_t skin_mode = 0; // [fin-ui][U-98] skins on this server: 0 my settings, 1 players' skins as sent, 2 my skins on everybody, 3 server-native only
 };
 struct Build {          // [U-220] own item builds
     std::string name;
@@ -193,6 +195,16 @@ struct Settings {
     bool show_other_skins = true;          // [U-98] default ON
     bool force_own_skins = false;          // [U-98] default OFF
     bool server_skins_only = false;        // [U-98] default OFF
+    // [fin-ui][U-98] groups: bits 1 allies, 2 enemies, 4 the listed nicknames (they count before their team)
+    std::uint8_t skin_see_groups = 7;      // whose skins (as they sent them) I see, with show_other_skins on
+    std::uint8_t skin_force_groups = 3;    // on whom my selected skin of that champion is forced, with force_own_skins on
+    std::vector<std::string> skin_nicks;   // the listed nicknames
+    std::string connected_to;              // (not saved) the address of the server I am in: picks its ServerEntry::skin_mode
+    enum class SkinWho { Own, Ally, Enemy };
+    [[nodiscard]] std::uint8_t server_skin_mode() const;
+    [[nodiscard]] bool skins_wanted() const;  // does the server send me the others' skins at all
+    // 0 = the server-native look, 1 = the skin the player sent, 2 = my own selected skin of that champion
+    [[nodiscard]] int skin_policy(SkinWho who, std::string_view nick, std::string_view champ) const;
     // ---- sound [U-201]
     int vol_master = 80, vol_music = 40, vol_effects = 80, vol_ui = 60, vol_ambient = 50, vol_voice = 80;
     // ---- lists
