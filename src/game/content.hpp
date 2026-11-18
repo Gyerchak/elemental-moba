@@ -606,6 +606,10 @@ struct SkillDef {
     // champion carries a scepter (scepter_add 0), or that is added on a free key (Y, else T; scepter_add 1) — on top of the stat upgrade
     std::string_view scepter_skill{};
     std::uint8_t scepter_add = 0;
+    // [U-614] Smite-like god passives (Mech::ItemCountStats): while learned (a passive: always) + item_stat_value of item_stat for every
+    // item carried (e.g. defence per item, like the gods whose protections grow with their build)
+    StatKey item_stat = StatKey::Count;
+    std::int32_t item_stat_value = 0;
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;

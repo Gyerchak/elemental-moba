@@ -1472,6 +1472,7 @@ public:
     bool bot_summoners(Unit& u);                                           // [U-575] a bot's summoner spells (true: it used one)
     [[nodiscard]] std::pair<int, int> bot_summoner_picks(const ChampionDef& c) const;  // [U-575] Flash-like + one that fits the role
     void scepter_skills(Unit& u);                                          // [U-657] recompute_stats: a scepter replaces / adds a skill
+    void section_stats(const Unit& u, Stats& s, StatPcts& pcts) const;     // recompute_stats, end of step 2: item sets, per-item passives
     void step_sections();                                                  // every tick: shrines, deployables (World::step)
     void step_still(Unit& u);                                              // a still object stays where it was put (movement.cpp)
     void courier_body(Courier& c, Unit& owner);                            // [U-657] (dota.cpp) its body: made, followed, killed

@@ -757,7 +757,7 @@ void World::recompute_stats(Unit& u) {
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
-    item_set_bonuses(s, pcts, u.items);                            // [fin-sections] [U-320] item set bonuses (flat here, % in step 3)
+    section_stats(u, s, pcts);                                     // [fin-sections] [U-320] item sets, [U-614] per-item passives (flat; % in step 3)
     apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
@@ -1401,15 +1401,11 @@ void World::scepter_skills(Unit& u) {
     if (u.kind != UnitKind::Champion || u.champ < 0) return;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
     std::string_view name;
-    std::uint8_t add = 0;
+    bool add = false;
     std::size_t from = u.skill.size();
     for (const auto& [d, s] : {std::pair{&c.r, Slot::R}, std::pair{&c.t, Slot::T}, std::pair{&c.y, Slot::Y}})
-        if (d->ultimate && from == u.skill.size()) from = std::size_t(s);
-    for (const auto& [d, s] : {std::pair{&c.r, Slot::R}, std::pair{&c.t, Slot::T}, std::pair{&c.y, Slot::Y}})
-        if (d->ultimate && !d->scepter_skill.empty() && name.empty()) name = d->scepter_skill, add = d->scepter_add, from = std::size_t(s);
-    if (name.empty())
-        for (const data::ScepterSkill& t : data::kScepterSkills)
-            if (t.champion == c.name) name = t.skill, add = t.add;
+        if (d->ultimate && name.empty())
+            if (const auto [k, a] = data::scepter_of(*d); !k.empty() || from == u.skill.size()) name = k, add = a, from = std::size_t(s);
     if (from >= u.skill.size()) return;
     const SkillDef* own = from == std::size_t(Slot::R) ? &c.r : from == std::size_t(Slot::T) ? &c.t : &c.y;
     const SkillDef* k = name.empty() ? nullptr : skill_named(name);
@@ -1432,6 +1428,16 @@ void World::scepter_skills(Unit& u) {
         u.scepter_slot = 255, u.scepter_keep = nullptr;
     }
     if (u.scepter_slot != 255 && u.scepter_slot != from) u.ab[u.scepter_slot].rank = std::uint8_t(std::max<int>(1, u.ab[from].rank));  // an added skill: the ultimate's rank
+}
+
+// [U-320] item set bonuses (core/item_sets.hpp); [U-614] Smite-like god passives: a stat for every item carried (SkillDef item_stat)
+void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
+    item_set_bonuses(s, pcts, u.items);
+    if (!allows(Mech::ItemCountStats) || u.st.has(StatusKind::Break)) return;
+    const std::int32_t n = std::int32_t(std::ranges::count_if(u.items, [](std::int16_t i) { return i >= 0; }));
+    for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
+        if (const SkillDef* k = u.skill[sl]; k && k->item_stat != StatKey::Count && (sl == 0 || k->kind == SkillKind::Passive || u.ab[sl].rank > 0))
+            add_stat(s, k->item_stat, k->item_stat_value * n);
 }
 
 // every tick: the still objects of the sections (Dota-like shrines, Smite-like deployables)

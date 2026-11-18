@@ -98,7 +98,7 @@ enum class Mech : std::uint8_t {
     // [U-657] Dota-like section (worker items-dota: mechanics/dota.cpp)
     SecretShop, Runes, ItemDropping, ItemRules,
     // [fin-sections] League summoner spells; Dota-like shrines; Smite-like deployables and objective buffs
-    SummonerSpells, Shrines, Deployables, ObjectiveBuffs,
+    SummonerSpells, Shrines, Deployables, ObjectiveBuffs, ItemCountStats,
     Count
 };
 struct MechInfo {
@@ -137,6 +137,7 @@ inline constexpr MechInfo kMechs[] = {
     {"item_rules", "Dota-like item passives and stacking rules", kSecDota},
     {"summoner_spells", "Summoner spells on G / H", kSecLeague}, {"shrines", "Healing shrines", kSecDota},  // [fin-sections]
     {"deployables", "Deployable objects", kSecSmite}, {"objective_buffs", "Buffs of the jungle objectives", kSecSmite},
+    {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
