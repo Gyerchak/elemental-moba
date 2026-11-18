@@ -350,6 +350,10 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         if (is_auto) src->stat_high_auto = std::max(src->stat_high_auto, hund / 100);
         dst.stat_dmg_from_champs += hund / 100;  // [U-296]
     }
+    if (src && hund > 0 && dst.hp > 0) {  // [fin-kits] marks this hit sets off (mark_trigger, side marks): kit.cpp
+        mark_set_off(src, dst, is_auto, tag.from);
+        if (!dst.alive) return;
+    }
     // ---- keystone: Elemental Surge — 3 skill hits on the same champion within 3 s [U-177]
     // ([U-508] burn ticks and passives are not skill hits: a burn alone used to fire it every 1.5 s)
     if (src && !is_auto && tag.from != DmgFrom::Burn && tag.from != DmgFrom::Passive && src->kind == UnitKind::Champion &&
@@ -598,6 +602,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         return;
     }
     if (trigger == 4 && u.hp * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
+    if (trigger == 3 && p->mark_sides && !vital_near(u, *p)) return void(u.proc_ready_ms = now_ms + 500);  // [fin-kits] a side mark: needs an enemy near
     u.proc_ready_ms = now_ms + p->proc_cd_ms;  // first: the hits below can never trigger it again
     std::int64_t dealt = 0;
     if (target && target->alive && target->team != u.team && (p->proc_dmg > 0 || p->proc_pct_max_hp > 0)) {
@@ -605,7 +610,9 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         const std::int32_t before = target->hp;
         const DmgTag saved = dmg_tag_;
         dmg_tag_ = {DmgFrom::Passive};
+        dmg_type_ = p->dmg_type;  // [fin-kits] a true-damage passive (a third-stack burst)
         deal_damage(&u, *target, std::int32_t(dmg), p->sub, p->sub == SubElement::Physical, /*is_auto=*/false);
+        dmg_type_ = 0;
         dmg_tag_ = saved;
         dealt = std::max<std::int64_t>(0, before - target->hp);
         if (target->alive && p->proc_cc != StatusKind::Count) {
@@ -617,6 +624,9 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
     if (trigger >= 5) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks
+    else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
+        for (const SkillDef::StatChange& c : p->stat_changes)
+            if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
 }
 
 void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {

@@ -1,6 +1,7 @@
 // [U-614] Core (everywhere) champion-kit mechanics a champion maker sets as data: autoattack modes (split / merged hits,
 // elements, heavy shots, ammo, range). Hooks live where the old code is (combat.cpp fire_auto, effects.cpp, casting.cpp).
 #include <algorithm>
+#include <format>
 #include "game/world.hpp"
 
 namespace em {
@@ -147,6 +148,7 @@ void World::step_kit() {
         return true;
     });
     for (Unit& u : units) {
+        step_evolution(u);  // [fin-kits]
         if (u.auto_mode_until && u.auto_mode_until <= now_ms) {
             u.auto_mode_until = 0;
             set_auto_mode(u, u.auto_mode_back);
@@ -275,6 +277,209 @@ void World::empower_autos(Unit& u, const SkillDef& d) {
     u.emp_def = &d;
     u.emp_until = now_ms + (d.empower_ms > 0 ? d.empower_ms : 6'000);
     recompute_stats(u);  // its range
+}
+
+// ======================================================================== [fin-kits] [U-614] the last kit mechanics of the League and core lists
+// ---------------------------------------------------------------- marks others set off (Leona-like), marks on a side (Fiora-like vitals)
+namespace {
+// who sets a mark off (SkillDef mark_trigger bits): 1 an ally champion's autoattack, 2 an ally champion's skill, 4 my autoattack, 8 my skill
+std::uint8_t trigger_bit(const Unit& src, const Unit& owner, bool is_auto) {
+    if (src.id == owner.id) return is_auto ? 4 : 8;
+    if (src.team != owner.team || src.kind != UnitKind::Champion) return 0;
+    return is_auto ? 1 : 2;
+}
+constexpr int kSideReach = 1'000;  // a passive's side mark goes on an enemy champion this close
+}  // namespace
+
+int World::side_of(const Unit& t, const Unit& from) const {
+    const std::int64_t dx = std::int64_t(from.ux()) - t.ux(), dy = std::int64_t(from.uy()) - t.uy();
+    return std::abs(dx) >= std::abs(dy) ? (dx >= 0 ? 1 : 3) : (dy >= 0 ? 2 : 0);
+}
+
+// A hit on dst (not a burn, a passive's or a mark's own damage): my marks with mark_trigger that this hitter may set off go off, and one
+// side mark whose side the hitter stands on
+void World::mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from) {
+    if (!src || src == &dst || !allows(Mech::Marks) || from == DmgFrom::Burn || from == DmgFrom::Passive || from == DmgFrom::Keystone) return;
+    struct Hit { Unit* owner; const SkillDef* d; std::int32_t id; };
+    std::array<Hit, 4> found{};
+    std::size_t n = 0;
+    for (int i = 0; i < dst.st.size() && n < found.size(); ++i) {
+        const Status& m = dst.st[i];
+        if (m.kind != StatusKind::Mark || m.value <= 0 || m.value > 255) continue;
+        Unit* o = find(m.source);
+        if (!o || !o->alive || o->team == dst.team) continue;
+        for (const SkillDef* s : o->skill)
+            if (s && s->mark == m.value && s->mark_trigger && !s->mark_sides && (s->mark_trigger & trigger_bit(*src, *o, is_auto))) {
+                found[n++] = {o, s, m.value};
+                break;
+            }
+    }
+    for (std::size_t i = 0; i < n && dst.alive; ++i)
+        if (dst.st.consume(StatusKind::Mark, found[i].owner->id, found[i].id)) pay_mark(*found[i].owner, dst, *found[i].d);
+    if (!dst.alive) return;
+    for (std::size_t i = 0; i < ground_marks.size(); ++i) {
+        const GroundMark g = ground_marks[i];
+        if (g.on != dst.id || !g.def) continue;
+        Unit* o = find(g.owner);
+        const std::uint8_t trig = g.def->mark_trigger ? g.def->mark_trigger : 4 | 8;
+        if (!o || !o->alive || !(trig & trigger_bit(*src, *o, is_auto)) || side_of(dst, *src) != g.side) continue;
+        ground_marks.erase(ground_marks.begin() + std::ptrdiff_t(i));
+        pay_mark(*o, dst, *g.def);
+        return;  // (one side mark a hit)
+    }
+}
+
+void World::pay_mark(Unit& owner, Unit& dst, const SkillDef& d) {
+    const std::int64_t pts = d.mark_pop + std::int64_t(d.mark_pop_lvl) * std::max(0, owner.level - 1) +
+                             std::int64_t(dst.stats.health.total()) / 100 * d.mark_pop_hp / 10'000;
+    const SubElement sub = skill_sub(owner, d);
+    wall_flash(dst, sub);  // (seen where it goes off)
+    if (pts <= 0) return;
+    const std::int32_t before = dst.hp;
+    const DmgTag keep = dmg_tag_;
+    const std::uint8_t keep_type = dmg_type_;
+    dmg_tag_ = {DmgFrom::Passive}, dmg_type_ = d.dmg_type;
+    deal_damage(&owner, dst, std::int32_t(std::min<std::int64_t>(pts, 1'000'000)), sub, sub == SubElement::Physical, false);
+    dmg_tag_ = keep, dmg_type_ = keep_type;
+    if (const std::int64_t h = std::int64_t(std::max(0, before - dst.hp)) * d.mark_pop_heal / 100; h > 0 && owner.alive) heal(owner, std::int32_t(h), &owner);
+}
+
+// side marks on o: one on a random side (it replaces my older ones of this skill there) or all four; shown as marked ground beside it
+void World::put_side_marks(const Unit& owner, const Unit& o, const SkillDef& d) {
+    if (!d.mark_sides || !o.alive || !allows(Mech::Marks)) return;
+    std::erase_if(ground_marks, [&](const GroundMark& g) { return g.on == o.id && g.owner == owner.id && g.def == &d; });
+    const int first = d.mark_sides >= 4 ? 0 : int(random() % 4), count = d.mark_sides >= 4 ? 4 : 1;
+    for (int k = 0; k < count; ++k) {
+        if (ground_marks.size() >= 96) ground_marks.erase(ground_marks.begin());  // the oldest goes (as leave_ground_mark)
+        GroundMark g{o.ux(), o.uy(), 45, now_ms + std::max(1'000, d.mark_ms), owner.id, owner.team, d.mark, skill_sub(owner, d), 0};
+        if (owner.team != Team::Neutral) g.seen = std::uint8_t(1u << (int(owner.team) & 1));
+        g.on = o.id, g.side = std::uint8_t((first + k) & 3), g.def = &d;
+        ground_marks.push_back(g);
+    }
+}
+
+bool World::vital_near(Unit& u, const SkillDef& p) {
+    const Unit* best = nullptr;
+    std::int64_t bd = std::int64_t(kSideReach) * kSideReach;
+    for (const Unit& o : units)
+        if (o.alive && o.kind == UnitKind::Champion && o.team != u.team && targetable(o) && visible_to(u.team, o))
+            if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 <= bd) best = &o, bd = d2;
+    if (best) put_side_marks(u, *best, p);
+    return best != nullptr;
+}
+
+// ---------------------------------------------------------------- skills that evolve (Kai'Sa-like)
+void World::step_evolution(Unit& u) {
+    if (u.kind != UnitKind::Champion || u.champ < 0 || !u.alive) return;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    if (std::ranges::all_of(c.evolved, [](const SkillDef& d) { return d.kind == SkillKind::None; }) || !allows(Mech::Evolution)) return;
+    for (std::size_t k = 0; k < c.evolved.size(); ++k) {
+        const SkillDef& ev = c.evolved[k];
+        const std::size_t sl = std::size_t(Slot::Q) + k;
+        if (ev.kind == SkillKind::None || ((u.evolved >> sl) & 1)) continue;
+        const bool by_stat = ev.evolve_stat != StatKey::Count && stat_value(u.stats, ev.evolve_stat) >= ev.evolve_at;
+        const bool by_level = ev.evolve_level > 0 && u.level >= ev.evolve_level;
+        if ((!by_stat && !by_level) || u.lent[sl].on || u.steal_slot == sl) continue;  // (a borrowed or stolen skill on the key: later)
+        u.evolved = std::uint8_t(u.evolved | 1u << sl);
+        if (u.form_on && c.form[k].kind != SkillKind::None) u.form_keep[k] = &ev;  // (in the second form: after it)
+        else u.skill[sl] = &ev;
+        u.ab[sl].mc = {};
+        add_feed(std::format("{}'s {} evolves", u.name, "QWER"[k]));
+    }
+}
+
+// ---------------------------------------------------------------- projectiles that split, bounce, come back; recasts that set things off
+void World::effect_ended(const Effect& e) {
+    if (!e.def || e.kind != FxKind::Bolt || e.dash || e.auto_shot) return;
+    const SkillDef& d = *e.def;
+    if (d.split && !e.piece) split_bolt(e);
+    if (d.bounce > e.jumps && e.nhit > 0) {  // the nearest other enemy (champions first)
+        const Unit* best = nullptr;
+        std::int64_t bd = 0;
+        const std::int64_t reach = std::max<std::int32_t>(100, d.bounce_range);
+        for (const Unit& o : units) {
+            if (!o.alive || o.team == e.team || o.team == Team::Neutral || o.is_structure() || !targetable(o) || already_hit(e, o.id)) continue;
+            const std::int64_t d2 = dist2(o.ux(), o.uy(), e.ux(), e.uy());
+            if (d2 > reach * reach) continue;
+            const std::int64_t key = d2 + (o.kind == UnitKind::Champion ? 0 : 4 * reach * reach);  // (any champion in reach before the rest)
+            if (!best || key < bd) best = &o, bd = key;
+        }
+        if (!best) return;
+        Effect b = e;
+        const std::int32_t step = std::max<std::int32_t>(1, std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy)));
+        b.dead = false, b.jumps = std::uint8_t(e.jumps + 1);
+        b.dir = dir_of(std::int64_t(best->x) - e.x, std::int64_t(best->y) - e.y);
+        b.vx = b.dir.x * step / kOne, b.vy = b.dir.y * step / kOne;
+        b.travel_left = std::int32_t((isqrt(dist2(best->ux(), best->uy(), e.ux(), e.uy())) + 120) * kSub);
+        b.end_ms = now_ms + 5'000;
+        fx_pending_.push_back(b);
+    }
+}
+
+void World::split_bolt(const Effect& e) {
+    const SkillDef& d = *e.def;
+    const std::int32_t step = std::max<std::int32_t>(1, std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy)));
+    const int deg = d.split_deg > 0 ? d.split_deg : 90;
+    for (const int sign : {-1, 1}) {
+        const Dir r = kDirs[std::size_t((sign * deg * 64 / 360 + 64) & 63)];  // kDirs: 64 steps a circle
+        Effect p = e;
+        p.dead = false, p.piece = true;
+        p.dir = Dir{std::int32_t((std::int64_t(e.dir.x) * r.x - std::int64_t(e.dir.y) * r.y) / kOne),
+                    std::int32_t((std::int64_t(e.dir.x) * r.y + std::int64_t(e.dir.y) * r.x) / kOne)};
+        p.vx = p.dir.x * step / kOne, p.vy = p.dir.y * step / kOne;
+        p.travel_left = (d.split_range > 0 ? d.split_range : std::max(200, d.range)) * kSub;
+        p.damage = e.damage * d.split_pct / 100;
+        p.end_ms = now_ms + 10'000;
+        fx_pending_.push_back(p);
+    }
+}
+
+bool World::pop_my_skill(Unit& u, const SkillDef& d) {
+    bool any = false;
+    for (Effect& f : fx) {
+        if (f.dead || f.owner != u.id || f.def != &d) continue;
+        if (f.kind == FxKind::Burst && now_ms < f.arm_ms) {  // a waiting blast (or trap) goes off now
+            f.trap = false, f.arm_ms = now_ms, f.end_ms = now_ms + 300;
+            any = true;
+        } else if (f.kind == FxKind::Bolt && !f.dash && !f.piece) {  // a flying projectile ends here (a splitting one splits: effect_ended)
+            f.dead = true;
+            any = true;
+        }
+    }
+    return any;
+}
+
+// CondDo::Throw: the unit takes the cast's damage and flies toward the point (at most dist), knocking up the enemies it passes
+void World::throw_unit(Unit& u, Unit& o, const Effect& e, std::int32_t x, std::int32_t y, std::int32_t dist) {
+    Effect k = e;
+    k.kind = FxKind::Bolt;  // (kick_unit: along k.dir, not away from me)
+    k.dir = x == o.ux() && y == o.uy() ? u.face : dir_of(std::int64_t(x) - o.ux(), std::int64_t(y) - o.uy());
+    const std::int32_t far = std::int32_t(std::min<std::int64_t>(dist, std::max<std::int64_t>(100, isqrt(dist2(x, y, o.ux(), o.uy())))));
+    if (e.def && e.def->mark) o.st.consume(StatusKind::Mark, u.id, e.def->mark);  // (the throw uses the bind up)
+    if (e.damage > 0) {
+        dmg_tag_ = {DmgFrom::Skill};
+        if (const std::size_t sl = slot_of(u, e.def); sl < u.skill.size()) dmg_tag_.slot = std::uint8_t(sl);
+        deal_damage(&u, o, e.damage, e.sub, e.physical, false, &e.src);
+        dmg_tag_ = {};
+    }
+    if (o.alive) kick_unit(o, k, far);
+}
+
+void World::recall_drops(Unit& u, const Effect& proto, std::int64_t speed) {
+    const std::int32_t sp = std::int32_t(std::max<std::int64_t>(600, speed) * kSub / cfg.tick_hz);
+    for (Effect& f : fx) {
+        if (f.dead || f.kind != FxKind::Dropped || f.owner != u.id) continue;
+        const std::int64_t d = isqrt(dist2(u.ux(), u.uy(), f.ux(), f.uy()));
+        f.dead = true, f.picked = true;
+        if (d < 40) continue;
+        Effect b = proto;
+        b.kind = FxKind::Bolt, b.pierce = true, b.x = f.x, b.y = f.y;
+        b.dir = dir_of(std::int64_t(u.x) - f.x, std::int64_t(u.y) - f.y);
+        b.vx = b.dir.x * sp / kOne, b.vy = b.dir.y * sp / kOne;
+        b.radius = std::max(16, proto.width / 2);
+        b.travel_left = std::int32_t(d * kSub), b.end_ms = now_ms + 6'000;
+        fx_pending_.push_back(b);
+    }
 }
 
 }  // namespace em

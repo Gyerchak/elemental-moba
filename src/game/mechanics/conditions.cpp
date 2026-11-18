@@ -125,6 +125,11 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
         case CondIf::AllyUnit:
             return t && t->id != me.id && t->team == me.team && allows(Mech::AllyTargets) &&
                    (c.value ? (c.value & cat_bit(t->category())) != 0 : t->kind == UnitKind::Champion);
+        case CondIf::Vital:  // [fin-kits] my side mark on it, and I stand on that side
+            return t && allows(Mech::Marks) && std::ranges::any_of(ground_marks, [&](const GroundMark& g) {
+                       return g.on == t->id && g.owner == me.id && (c.value == 0 || g.id == c.value) && g.side == side_of(*t, me);
+                   });
+        case CondIf::MySummon: return t && t->alive && t->master == me.id;  // [fin-kits]
         case CondIf::Count: break;
     }
     return false;
@@ -142,7 +147,7 @@ int World::effect_targets(const Effect& e) const {
 }
 
 bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
-                      std::int32_t* to_x, std::int32_t* to_y) const {
+                      std::int32_t* to_x, std::int32_t* to_y, std::uint32_t* who) const {
     const CondIf what = CondIf(c.what);
     auto at = [&](std::int32_t x, std::int32_t y) {
         if (to_x) *to_x = x, *to_y = y;
@@ -174,9 +179,10 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
     // the aimed point, within range of me)
     if (const Unit* t = target ? find(target) : nullptr; t && (what != CondIf::AllyUnit || cond_passes(c, u, t, nullptr, tx, ty) != c.negate)) {
         at(t->ux(), t->uy());
+        if (who) *who = t->id;  // [fin-kits]
         return cond_passes(c, u, t, nullptr, tx, ty) != c.negate;
     }
-    const bool ally = what == CondIf::AllyUnit;
+    const bool ally = what == CondIf::AllyUnit || what == CondIf::MySummon;  // ([fin-kits] my summons: the one nearest the point too)
     const Unit* best = nullptr;
     std::int64_t bd = ally ? -1 : range * range + 1;
     for (const Unit& o : units)
@@ -188,6 +194,7 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
             }
         }
     if (best) at(best->ux(), best->uy());
+    if (best && who) *who = best->id;  // [fin-kits]
     return best != nullptr;
 }
 
@@ -204,7 +211,7 @@ std::string_view World::cond_refuses(const Unit& u, const SkillDef& d, bool reca
 
 World::CondHit World::cond_hit(const Effect& e, const Unit& me, const Unit& t) const {
     CondHit h;
-    h.dmg_pct = scale_pct(*e.def, me, t);
+    h.dmg_pct = scale_pct(*e.def, me, t, now_ms - (e.wait_from_ms ? e.wait_from_ms : e.born_ms));  // ([fin-kits] how long it waited)
     for (std::size_t i = 0; i < e.def->conds.size(); ++i) {
         const SkillDef::Cond& c = e.def->conds[i];
         const CondDo then = CondDo(c.then);
@@ -243,6 +250,15 @@ void World::leave_ground_mark(const Unit& u, const SkillDef& d, std::int32_t x, 
 
 void World::step_ground_marks() {
     std::erase_if(ground_marks, [&](const GroundMark& g) { return now_ms >= g.until_ms; });
+    std::erase_if(ground_marks, [&](GroundMark& g) {  // [fin-kits] a side mark (vital) goes with its unit, beside it
+        if (!g.on) return false;
+        const Unit* o = find(g.on);
+        if (!o || !o->alive) return true;
+        static constexpr int kSide[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        const std::int32_t reach = body_reach(*o->body, size_pct(*o)) + g.radius / 2;
+        g.x = o->ux() + kSide[g.side & 3][0] * reach, g.y = o->uy() + kSide[g.side & 3][1] * reach;
+        return false;
+    });
     for (GroundMark& g : ground_marks)  // a team that sees the place once keeps seeing the mark
         for (int t = 0; t < kTeams; ++t)
             if (vision[std::size_t(t)].at_units(g.x, g.y)) g.seen |= std::uint8_t(1u << t);
@@ -268,7 +284,7 @@ void World::cond_flight(Effect& e) {
 }
 
 // [U-607] ---------------------------------------------------------------- scaling
-std::int32_t World::scale_pct(const SkillDef& d, const Unit& me, const Unit& t) const {
+std::int32_t World::scale_pct(const SkillDef& d, const Unit& me, const Unit& t, std::int64_t waited_ms) const {
     std::int64_t steps = 0;
     switch (ScaleBy(d.scale_by)) {
         case ScaleBy::None: case ScaleBy::Count: return 0;
@@ -281,6 +297,8 @@ std::int32_t World::scale_pct(const SkillDef& d, const Unit& me, const Unit& t) 
             break;
         case ScaleBy::MissingHp: steps = 100 - hp_pct(t); break;
         case ScaleBy::MyMissingHp: steps = 100 - hp_pct(me); break;
+        case ScaleBy::Waited: steps = std::max<std::int64_t>(0, waited_ms) / 100; break;  // [fin-kits] per 0.1 s
+        case ScaleBy::Pickups: steps = me.pickups; break;                                  // [fin-kits]
     }
     return std::int32_t(std::min<std::int64_t>(steps * d.scale_pm / 10, d.scale_max));
 }

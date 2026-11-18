@@ -179,7 +179,8 @@ template <class F> void each_skill(F&& f) {
     for (const SkillDef& s : specials())
         if (f(&s, i++)) return;
     for (const ChampionDef& c : champions()) {
-        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3]})
+        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3],
+                                  &c.evolved[0], &c.evolved[1], &c.evolved[2], &c.evolved[3]})  // ([fin-kits] evolved skills)
             if (f(s, i++)) return;
         for (const ChampionDef::Combo& k : c.combos)  // ([U-641] every combination and combined ability's skill)
             if (f(&k.skill, i++)) return;

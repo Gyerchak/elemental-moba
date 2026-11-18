@@ -155,11 +155,12 @@ std::int64_t World::aim_range(Unit& u, const Order& o) {
     const Slot s = Slot(std::min<int>(o.slot, int(Slot::Count) - 1));
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!d || d->targeted || d->aim == Aim::Facing || d->charge_up_ms > 0 || (d->ball & 2) || d->path_use || u.vanish_until > now_ms ||
-        lol_recast_ready(u, *d))
+        lol_recast_ready(u, *d) || d->follow)  // ([fin-kits] a field that goes with me: a beam from me)
         return 0;
     const AbilityRt& a = u.ab[std::size_t(s)];
     // the cast it will be: a multicast's next stage (as can_cast_now / finish_cast count it)
     const bool recast = d->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d->casts && now_ms <= a.mc.window_end_ms;
+    if (recast && d->pop_recast) return 0;  // [fin-kits] the recast sets off what is already out there
     const SkillDef::CastStage* st = d->casts > 1 ? &d->stages[recast ? std::min<std::size_t>(a.mc.casts_used, d->stages.size() - 1) : 0] : nullptr;
     if (st && st->kind == SkillKind::None) st = nullptr;
     switch (st ? st->kind : d->kind) {
@@ -300,6 +301,14 @@ void World::finish_cast(Unit& u) {
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
     const SkillDef& d = *u.skill[std::size_t(slot)];
     ResolvedAbility r = resolved(u, slot);
+    // [fin-kits] ScaleBy::Waited: a later cast of a multicast waited since the cast before, a held charge-up since it started
+    const std::int64_t prev_cast = std::exchange(u.ab[std::size_t(slot)].last_cast_ms, now_ms);
+    const std::int64_t wait_from = d.charge_up_ms > 0 && u.charge_from_ms > 0 ? u.charge_from_ms
+                                 : d.casts > 1 && u.cast_stage > 0 && prev_cast > 0 ? prev_cast : 0;
+    if (d.pop_recast && d.casts > 1 && u.cast_stage > 0) {  // [fin-kits] the recast: what this skill left out there goes off now
+        pop_my_skill(u, d);
+        return;
+    }
     // [U-456] a multicast whose casts differ: this cast's own shape / size / damage
     SkillKind kind = d.kind;
     if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
@@ -367,6 +376,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     roll_pick_ = dota_roll_row(d);  // [U-614] Dota-like random effects: the one "random" row of this cast (dota.cpp)
     std::uint8_t cond_on = 0;  // rows that passed at this cast
     int copies = 0;
+    std::uint32_t throw_on = 0;    // [fin-kits] CondDo::Throw: the unit …
+    std::int32_t throw_dist = 0;   // … and how far at most
     bool dash_to = false;
     std::int32_t dash_x = tx, dash_y = ty;
     for (int round = 0; round < 2; ++round)
@@ -375,7 +386,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             const CondDo then = CondDo(c.then);
             if (!c.what || !cond_on_cast(then) || (then == CondDo::Skill || then == CondDo::Kind) != (round == 0)) continue;
             std::int32_t wx = tx, wy = ty;
-            if (!cast_cond(c, u, tx, ty, r.range, target, &wx, &wy)) continue;
+            std::uint32_t who = 0;
+            if (!cast_cond(c, u, tx, ty, r.range, target, &wx, &wy, &who)) continue;
+            if (then == CondDo::Throw && who && !throw_on) throw_on = who, throw_dist = c.amount > 0 ? c.amount : 500;  // [fin-kits]
             cond_on = std::uint8_t(cond_on | (1u << i));
             if (then == CondDo::Skill && cond_depth_ == 0 && c.amount > 0 && std::size_t(c.amount) < u.skill.size()) {
                 const SkillDef* other = u.skill[std::size_t(c.amount)];
@@ -460,6 +473,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.heat = d.heat, e.sweet_heat = d.sweet_heat;    // [U-523]
     e.sweet_zone = std::uint8_t(d.sweet_zone), e.sweet_size = std::uint8_t(d.sweet_size);
     e.cond_on = cond_on;  // [U-602]
+    e.wait_from_ms = wait_from;  // [fin-kits]
     if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
         const SkillDef::CastStage& st = d.stages[u.cast_stage];
         e.sweet = st.sweet_pct;  // [U-456]
@@ -566,8 +580,19 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     if (!lol_cast(u, d, slot, px, py, target, std::int32_t(r.range), dur_ms, e.damage)) return;  // [U-594][U-614] League (lol.cpp)
     const std::int32_t from_x = u.ux(), from_y = u.uy();  // [U-614] (a team teleport)
-    if (d.summon > 0 && d.summon_ms > 0)  // [U-614] own minions (spirits, animals) or clones
+    if (d.summon > 0 && d.summon_ms > 0) {  // [U-614] own minions (spirits, animals) or clones
         summon(u, d, r.range > 0 ? px : u.ux(), r.range > 0 ? py : u.uy(), std::int32_t(std::int64_t(d.summon_ms) * r.dur_pct / 100));
+        for (Unit& m : units_pending_)  // [fin-kits] what a trap / striker summon hits with
+            if (m.master == u.id && m.summon_def == &d && !m.summon_hit) m.summon_hit = e.damage;
+    }
+    // [fin-kits] a throw (condition row), my standing summons sent to the point, my things on the ground called back
+    if (Unit* o = throw_on ? find(throw_on) : nullptr; o && o->alive && o->team != u.team) throw_unit(u, *o, e, tx, ty, throw_dist);
+    if (d.summon_move || d.recall_drops) {
+        Effect b = e;
+        b.width = std::int32_t(r.width);
+        if (d.summon_move) summons_move(u, b, px, py, r.speed);
+        if (d.recall_drops) recall_drops(u, b, r.speed);
+    }
     if (d.trail_ms > 0) {  // [U-614] a trail: pieces of this skill's field on my way for dur_ms (a Field skill is only the trail)
         Effect p = e;
         p.kind = FxKind::Field, p.vx = p.vy = 0, p.travel_left = 0;
@@ -630,6 +655,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             }
             if (d.bush_ms > 0 && allows(Mech::Bushes)) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614] ([U-591])
             spawn_fx(e);
+            for (int b = 1, step = int(std::max<std::int64_t>(160, isqrt(dist2(px, py, ox, oy)))); b <= d.bounce && !e.trap; ++b) {  // [fin-kits] it bounces on
+                step = std::max(40, step / 2);
+                e.x += dir.x * step / kOne * kSub, e.y += dir.y * step / kOne * kSub;
+                e.arm_ms += 300, e.end_ms += 300;
+                spawn_fx(e);
+            }
             break;
         }
         case SkillKind::Field:
@@ -658,6 +689,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                         const std::int32_t heal_here = amount + std::int32_t(pct_hp_part(d, o));  // [U-313] + % of the ally's health
                         u.stat_healing += std::max(0, std::min(heal_here, o.stats.health.total() - o.hp)) / 100;
                         heal(o, heal_here, &u);  // [U-484] my heal power
+                        if (d.dispel && allows(Mech::Dispel)) dota_dispel(o, d.dispel >= 2, true);  // [fin-kits] a heal that cleanses the allies it reaches
                     }
             }
             break;

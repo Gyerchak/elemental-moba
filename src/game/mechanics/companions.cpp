@@ -104,7 +104,11 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.stats.turn_rate.base = 900;
         m.hp = m.stats.health.total();
         m.sight = 800, m.bounty = 0;
+        m.summon_def = &d;  // [fin-kits] how it acts (summon_ai)
+        if (d.summon_ai == 1 && d.summon_reach > 150) m.attack_range = d.summon_reach, m.stats.range = Range::Ranged;  // a shooter
+        if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
         place_on_walkable(m);
+        m.home_x = m.x, m.home_y = m.y;
         units_pending_.push_back(std::move(m));
     }
 }
@@ -117,6 +121,7 @@ void World::step_summon(Unit& s) {
         return;
     }
     if (s.ward) return void(s.order = {});  // [U-614] a ward only stands and sees
+    if (s.summon_def && s.summon_def->summon_ai) return step_summon_ai(s, *m, *s.summon_def);  // [fin-kits]
     constexpr std::int64_t kLeash = 900;
     if (now_ms >= s.next_scan_ms) {
         s.next_scan_ms = now_ms + 250;
@@ -137,6 +142,96 @@ void World::step_summon(Unit& s) {
         s.order = {};
     }
     if (dist2(s.ux(), s.uy(), m->ux(), m->uy()) > 160LL * 160) move_towards(s, m->x, m->y, move_speed_sub(s));  // follow
+}
+
+// [fin-kits] [U-614] summons that do not follow me (SkillDef summon_ai): 1 guards its spot (Azir-like soldiers, turrets), 2 a hidden trap
+// that rushes the first enemy close and bursts (Maokai-like saplings), 3 a striker that slams a line now and then (Illaoi-like tentacles)
+namespace {
+// the burst / slam a summon makes: its master's, with the summoning skill's damage (at the cast) and crowd control
+Effect summon_blow(const World& w, const Unit& s, const Unit& m, const SkillDef& d) {
+    Effect b;
+    b.kind = FxKind::Burst, b.team = s.team, b.owner = m.id, b.def = &d, b.sub = w.skill_sub(m, d), b.flow = flow_of(b.sub);
+    b.x = s.x, b.y = s.y, b.radius = std::max<std::int32_t>(60, d.radius), b.damage = s.summon_hit, b.physical = b.sub == SubElement::Physical;
+    b.cc = d.cc, b.cc_ms = d.cc_ms, b.cc_val = status_value(d.cc, d.cc_val, d.cc_groups), b.src = m.stats;
+    b.arm_ms = w.now_ms, b.end_ms = w.now_ms + 300;
+    return b;
+}
+}  // namespace
+
+void World::step_summon_ai(Unit& s, const Unit& m, const SkillDef& d) {
+    auto foe = [&](const Unit& o) { return o.alive && o.team != s.team && o.team != Team::Neutral && !o.is_structure() && targetable(o) && visible_to(s.team, o); };
+    auto nearest = [&](std::int64_t reach) {  // champions first
+        const Unit* best = nullptr;
+        std::int64_t bd = 0;
+        for (const Unit& o : units)
+            if (foe(o) && vulnerable(o) && edge_gap(s, o) <= reach)
+                if (const std::int64_t k = dist2(o.ux(), o.uy(), s.ux(), s.uy()) + (o.kind == UnitKind::Champion ? 0 : 4 * reach * reach); !best || k < bd) best = &o, bd = k;
+        return best;
+    };
+    if (d.summon_ai == 1) {  // it guards its spot: what my master attacks within its reach, else the nearest enemy in it
+        if (now_ms >= s.next_scan_ms) {
+            s.next_scan_ms = now_ms + 250;
+            const Unit* t = m.order.kind == OrderKind::Attack ? find(m.order.target) : nullptr;
+            if (!t || !foe(*t) || edge_gap(s, *t) > s.attack_range) t = nearest(s.attack_range);
+            s.order = t ? Order{OrderKind::Attack, t->id} : Order{};
+        }
+        if (const Unit* t = s.order.kind == OrderKind::Attack ? find(s.order.target) : nullptr; !t || !foe(*t) || edge_gap(s, *t) > s.attack_range)
+            s.order = {};
+        if (s.order.kind != OrderKind::Attack && !s.pulled && dist2(s.ux(), s.uy(), s.home_x / kSub, s.home_y / kSub) > 24LL * 24)
+            move_towards(s, s.home_x, s.home_y, move_speed_sub(s));  // (back to its spot)
+        return;
+    }
+    s.order = {};
+    if (d.summon_ai == 2) {  // a trap: an enemy within reach makes it rush there; it bursts on touching it (or after 1.5 s)
+        const Unit* t = s.summon_on ? find(s.summon_on) : nullptr;
+        if (!t || !foe(*t)) {
+            t = nearest(d.summon_reach > 0 ? d.summon_reach : 300);
+            if (!t) return;
+            s.summon_on = t->id, s.summon_next_ms = now_ms + 1'500;
+            s.st.remove(StatusKind::Invisible);  // (seen as it rushes)
+        }
+        if (edge_gap(s, *t) <= 30 || now_ms >= s.summon_next_ms) {
+            spawn_fx(summon_blow(*this, s, m, d));
+            s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (spent)
+            return;
+        }
+        move_towards(s, t->x, t->y, move_speed_sub(s) * 2);
+        return;
+    }
+    if (d.summon_ai == 3 && now_ms >= s.summon_next_ms) {  // a striker: a line slam toward the nearest enemy in reach, after a warning
+        const std::int64_t reach = d.summon_reach > 0 ? d.summon_reach : 600;
+        const Unit* t = nearest(reach);
+        if (!t) return void(s.summon_next_ms = now_ms + 250);
+        s.summon_next_ms = now_ms + std::max(500, d.summon_every_ms > 0 ? d.summon_every_ms : 3'000);
+        Effect b = summon_blow(*this, s, m, d);
+        b.dir = s.face = dir_of(std::int64_t(t->x) - s.x, std::int64_t(t->y) - s.y);
+        b.geo = std::uint8_t(Geo::Rect), b.radius = std::int32_t(reach / 2), b.width = std::max(60, d.width);  // (2 × radius long, width wide)
+        b.x = s.x + std::int32_t(b.dir.x * reach / 2 / kOne) * kSub, b.y = s.y + std::int32_t(b.dir.y * reach / 2 / kOne) * kSub;
+        b.arm_ms = now_ms + 600, b.end_ms = b.arm_ms + 300;
+        spawn_fx(b);
+    }
+}
+
+// [fin-kits] my standing summons (summon_ai 1) fly to the point side by side, each as the skill (a pierce bolt), hitting on the way
+void World::summons_move(Unit& u, const Effect& proto, std::int32_t x, std::int32_t y, std::int64_t speed) {
+    const std::int32_t sp = std::int32_t(std::max<std::int64_t>(600, speed));
+    int i = 0;
+    for (Unit& s : units) {
+        if (!s.alive || s.master != u.id || !s.summon_def || s.summon_def->summon_ai != 1) continue;
+        const Dir off = kDirs[std::size_t((i * 21) & 63)];
+        const std::int32_t gx = std::clamp(x + (i ? off.x * 80 / kOne : 0), 0, kMapUnits - 1), gy = std::clamp(y + (i ? off.y * 80 / kOne : 0), 0, kMapUnits - 1);
+        ++i;
+        if (const std::int64_t d = isqrt(dist2(gx, gy, s.ux(), s.uy())); d > 40) {
+            Effect b = proto;
+            b.kind = FxKind::Bolt, b.pierce = true, b.x = s.x, b.y = s.y;
+            b.dir = dir_of(std::int64_t(gx) - s.ux(), std::int64_t(gy) - s.uy());
+            b.vx = b.dir.x * (sp * kSub / std::int32_t(cfg.tick_hz)) / kOne, b.vy = b.dir.y * (sp * kSub / std::int32_t(cfg.tick_hz)) / kOne;
+            b.radius = std::max(16, proto.width / 2), b.travel_left = std::int32_t(d * kSub), b.end_ms = now_ms + 5'000;
+            spawn_fx(b);
+            start_pull(s, gx * kSub, gy * kSub, sp);
+        }
+        s.home_x = gx * kSub, s.home_y = gy * kSub, s.order = {};
+    }
 }
 
 }  // namespace em
