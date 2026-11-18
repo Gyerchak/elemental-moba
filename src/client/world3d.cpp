@@ -137,7 +137,8 @@ bool GameView::world3d_ready() {
         ground_retry_at_ = now + 3.0;
         const std::string f = res_.file("textures/grass.png");
         r3d_ground_ = r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
-        r3d_->set_map_picture(cur_map().ground_picture > 0 ? res_.file("textures/map_picture.png") : std::string(), cur_map().ground_picture);  // [U-326] the map's one picture
+        const int pic_pct = SDL_getenv("EM_MAP_PICTURE") ? std::atoi(SDL_getenv("EM_MAP_PICTURE")) : cur_map().ground_picture;  // (EM_MAP_PICTURE=<%>: a test without a map file)
+        r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct);  // [U-326] the map's one picture
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them
         std::vector<std::uint8_t> places(std::size_t(kGridSize) * kGridSize, 0);
         for (const PlaceKind k : {PlaceKind::Swamp, PlaceKind::Volcano})

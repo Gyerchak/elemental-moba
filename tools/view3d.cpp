@@ -466,8 +466,9 @@ int main(int argc, char** argv) {
     std::vector<FxHand> hands;
     std::vector<net::NetFx> fx_list;
     int own_pic = -1;
+    const std::string pic_test = arg(argc, argv, "--pic-test");  // [U-639] a test picture on four skills of different shapes, all cast east
     if (fx_show)
-        if (SDL_Surface* s = SDL_LoadPNG((pack + "/icons/skills/air_blade.png").c_str())) own_pic = r3.fx_picture(s), SDL_DestroySurface(s);
+        if (SDL_Surface* s = SDL_LoadPNG(pic_test.empty() ? (pack + "/icons/skills/air_blade.png").c_str() : pic_test.c_str())) own_pic = r3.fx_picture(s), SDL_DestroySurface(s);
     const float sheet_x = float(at_x * kCellUnits), sheet_y = float(at_y * kCellUnits);
     Vec3 fx_centre = ground(sheet_x, sheet_y + 120);
     const int c_cast_clip = c_cast >= 0 ? c_cast : c_idle;
@@ -671,6 +672,19 @@ int main(int argc, char** argv) {
             }
             FxOwn own;
             own.picture = own_pic;
+            if (!pic_test.empty()) {  // a line (wave), a cone, a circle, a rectangle: each with the test picture, cast along +x
+                fx_list.clear();
+                for (int q = 0; q < 4; ++q) {
+                    net::NetFx o{};
+                    o.id = 895'000 + std::uint32_t(q), o.seed = 3, o.vchamp = -1, o.team = std::uint8_t(Team::EarthNation), o.dx = 32'000, o.dy = 0, o.armed = true, o.life = 200;
+                    o.kind = std::uint8_t(q == 0 ? FxKind::Wave : q == 1 ? FxKind::Cone : q == 2 ? FxKind::Burst : FxKind::Wave), o.sub = std::uint8_t(SubElement::Fire);
+                    o.radius = q == 2 ? 150 : 40, o.width = q == 3 ? 300 : 160, o.length = q == 0 ? 500 : 420;
+                    o.geo = std::uint8_t(q == 0 ? Geo::Line : q == 1 ? Geo::Cone : q == 2 ? Geo::Circle : Geo::Rect);
+                    o.x = std::int32_t(sheet_x - 250 + (q % 2) * 800), o.y = std::int32_t(sheet_y - 150 + (q / 2) * 450);
+                    fx_list.push_back(o);
+                }
+                for (const net::NetFx& f : fx_list) fx.add(f, fxv, own);
+            } else
             for (const net::NetFx& f : fx_list) fx.add(f, fxv, f.id == 896'001 || f.id == 896'002 ? own : FxOwn{});  // (two skills with an own picture)
             if (comet_q > 0) fx.comet(comet_q);
         }
