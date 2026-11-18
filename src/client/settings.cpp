@@ -114,6 +114,31 @@ ChampPrefs& Settings::prefs(std::string_view champ) {
     return champs.back();
 }
 
+// ---- [fin-ui][U-98] skin display: groups, per champion, per server
+std::uint8_t Settings::server_skin_mode() const {
+    for (const ServerEntry& s : servers)
+        if (!connected_to.empty() && s.address == connected_to) return s.skin_mode;
+    return 0;
+}
+bool Settings::skins_wanted() const {
+    const std::uint8_t m = server_skin_mode();
+    return m == 1 || (m == 0 && show_other_skins && !server_skins_only && skin_see_groups != 0);
+}
+int Settings::skin_policy(SkinWho who, std::string_view nick, std::string_view champ) const {
+    if (who == SkinWho::Own) return 2;
+    const std::uint8_t m = server_skin_mode();
+    if (m == 1) return 1;
+    if (m == 2) return 2;
+    if (m == 3 || server_skins_only) return 0;
+    const bool listed = std::ranges::find(skin_nicks, nick) != skin_nicks.end();
+    const int bit = listed ? 4 : who == SkinWho::Ally ? 1 : 2;
+    bool force = force_own_skins && (skin_force_groups & bit);
+    for (const ChampPrefs& p : champs)  // (a champion without an entry: the groups decide)
+        if (p.champ == champ && p.skin_force) force = p.skin_force == 1;
+    if (force) return 2;
+    return show_other_skins && (skin_see_groups & bit) ? 1 : 0;
+}
+
 bool Settings::load(const std::string& path) {
     std::ifstream in(path);
     if (!in) return false;
@@ -236,6 +261,9 @@ bool Settings::load(const std::string& path) {
         else if (k == "show_other_skins") show_other_skins = b;
         else if (k == "force_own_skins") force_own_skins = b;
         else if (k == "server_skins_only") server_skins_only = b;
+        else if (k == "skin_see_groups") skin_see_groups = std::uint8_t(std::clamp(to_int(v, 7), 0, 7));  // [fin-ui][U-98]
+        else if (k == "skin_force_groups") skin_force_groups = std::uint8_t(std::clamp(to_int(v, 3), 0, 7));
+        else if (k == "skin_nick") skin_nicks.push_back(v);
         else if (k == "vol_master") vol_master = std::clamp(to_int(v, 80), 0, 100);
         else if (k == "vol_music") vol_music = std::clamp(to_int(v, 40), 0, 100);
         else if (k == "vol_effects") vol_effects = std::clamp(to_int(v, 80), 0, 100);
@@ -247,7 +275,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "server") {
             clear_lists();
             const auto p = split(v, '|');
-            if (p.size() >= 2) servers.push_back({p[0], p[1], p.size() > 2 ? p[2] : ""});
+            if (p.size() >= 2) servers.push_back({p[0], p[1], p.size() > 2 ? p[2] : "", std::uint8_t(p.size() > 3 ? std::clamp(to_int(p[3]), 0, 3) : 0)});
         } else if (k == "setup") {
             clear_lists();
             const auto p = split(v, '|');
@@ -309,8 +337,9 @@ bool Settings::load(const std::string& path) {
             }
         } else if (k == "champ") {
             const auto p = split(v, '|');
-            if (p.size() == 7) {
+            if (p.size() == 7 || p.size() == 8) {
                 ChampPrefs& c = prefs(p[0]);
+                if (p.size() == 8) c.skin_force = std::int8_t(std::clamp(to_int(p[7]), 0, 2));  // [fin-ui][U-98]
                 c.setup = to_int(p[1]);
                 c.q = to_int(p[2]);
                 c.f = to_int(p[3]);
@@ -400,12 +429,14 @@ void Settings::save(const std::string& path) const {
         << "\nfx_glow=" << fx_glow << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette
         << "\nfx_sharpen=" << fx_sharpen << "\nfx_water=" << fx_water << "\nfx_particles=" << fx_particles << "\nfx_skills=" << fx_skills << "\nfx_style=" << fx_style << "\nfx_own_pictures=" << (fx_own_pictures ? 1 : 0) << "\nfx_animations=" << (fx_animations ? 1 : 0) << '\n';
     out << "# ---- skins / resource packs\nresource_pack=" << resource_pack << "\nshow_other_skins=" << show_other_skins
-        << "\nforce_own_skins=" << force_own_skins << "\nserver_skins_only=" << server_skins_only << '\n';
+        << "\nforce_own_skins=" << force_own_skins << "\nserver_skins_only=" << server_skins_only
+        << "\nskin_see_groups=" << int(skin_see_groups) << "\nskin_force_groups=" << int(skin_force_groups) << '\n';
+    for (const auto& n : skin_nicks) out << "skin_nick=" << n << '\n';
     out << "# ---- sound (0-100)\nvol_master=" << vol_master << "\nvol_music=" << vol_music << "\nvol_effects=" << vol_effects
         << "\nvol_ui=" << vol_ui << "\nvol_ambient=" << vol_ambient << "\nvol_voice=" << vol_voice << '\n';
     out << "# ---- friends, servers, setups, champions, builds, custom champions\n";
     for (const auto& f : friends) out << "friend=" << f << '\n';
-    for (const auto& s : servers) out << "server=" << s.name << '|' << s.address << '|' << s.password << '\n';
+    for (const auto& s : servers) out << "server=" << s.name << '|' << s.address << '|' << s.password << '|' << int(s.skin_mode) << '\n';
     for (const auto& s : setups) {
         out << "setup=" << s.name << '|' << int(s.loadout.keystone) << '|' << int(s.loadout.tree);
         for (auto n : s.loadout.nodes) out << '|' << int(n);
@@ -439,7 +470,7 @@ void Settings::save(const std::string& path) const {
         out << '\n';
     }
     for (const auto& c : champs)
-        out << "champ=" << c.champ << '|' << c.setup << '|' << c.q << '|' << c.f << '|' << c.g << '|' << c.favourite << '|' << c.skin << '\n';
+        out << "champ=" << c.champ << '|' << c.setup << '|' << c.q << '|' << c.f << '|' << c.g << '|' << c.favourite << '|' << c.skin << '|' << int(c.skin_force) << '\n';
     for (const auto& bd : builds) {
         out << "build=" << bd.name << '|' << bd.champ;
         for (auto i : bd.items) out << '|' << i;

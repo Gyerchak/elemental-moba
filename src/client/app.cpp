@@ -141,7 +141,8 @@ void App::connect_local(std::uint16_t port) {
     net_.spectator = replay_starting_ || watch_next_;  // [X-19] a replay / [U-584] only watching (the bots of a practice, my hosted match)
     if (view_ && !replay_starting_) view_->replay_total_ms = 0;  // (a live match: no replay time line)
     replay_starting_ = watch_next_ = false;
-    net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.show_other_skins);
+    set_.connected_to.clear();
+    net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.skins_wanted());
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
     new_lobby();
@@ -179,7 +180,8 @@ void App::connect_to(const std::string& address_in) {
     net_.spectator = watch_next_ || opt_.spectate;  // [X-20]
     watch_next_ = false;
     if (view_) view_->replay_total_ms = 0;  // [U-584] a live match
-    net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.show_other_skins);  // [U-592] (was 0: anyone with my nickname was me)
+    set_.connected_to = address;  // [fin-ui][U-98] the server's own skin mode
+    net_.connect(host, std::uint16_t(std::clamp(port, 1, 65'535)), set_.name, set_.player_secret, set_.version, set_.skins_wanted());  // [U-592] (was 0: anyone with my nickname was me)
     pick_champ_ = -1;
     ready_ = false;
     new_lobby();
@@ -395,6 +397,9 @@ int App::run() {
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
             screen_ = Screen::Options, options_page_ = std::atoi(pg);
+        if (const char* ic = SDL_getenv("EM_INFO_CHAMP"); ic && screen_ == Screen::Menu && menu_frames_ == 0)  // [fin-ui] (a test: the champion list on champion <n>, tab EM_INFO_TAB)
+            screen_ = Screen::ChampionInfo, info_champ_ = std::clamp(std::atoi(ic), 0, int(champions().size()) - 1), info_tab_ = SDL_getenv("EM_INFO_TAB") ? std::atoi(SDL_getenv("EM_INFO_TAB")) : 0;
+        if (const char* sc = SDL_getenv("EM_OPTIONS_SCROLL"); sc && screen_ == Screen::Options) options_scroll_ = float(std::atof(sc));  // [fin-ui] (a test: the page scrolled down)
         if (const char* st = SDL_getenv("EM_SETUP_TAB"); st && screen_ == Screen::Menu && menu_frames_ == 0) {  // [U-626] (a picture of a setup editor tab)
             if (set_.setups.empty()) {  // (only in memory: a picture run holds its saves)
                 Loadout lo;
@@ -426,7 +431,7 @@ int App::run() {
             back_ = Screen::Menu, go(Screen::Interactions), interactions_tab_ = std::atoi(it),
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
@@ -656,7 +661,7 @@ void App::ingame_menu() {
     fill_rect(ren_, 0, 0, float(w), float(h), {0, 0, 0, 140});
     // [U-610] wide enough for the Options tabs (940 px); every button inside the panel, none on another
     const float px = std::max(4.f, float(w) / 2 - 480), pw = std::min(960.f, float(w) - 8), y = 40;
-    fill_rect(ren_, px, 30, pw, float(h) - 60, {14, 16, 26, 245});
+    fill_rect(ren_, px, 30, pw, float(h) - 60, {14, 16, 26, 255});
     rect(ren_, px, 30, pw, float(h) - 60, {150, 130, 90});
     text(ren_, px + 20, y, tr("Game menu"), {255, 200, 120}, 3);
     if (button(ren_, ui_, px + pw - 240, y, 220, 34, tr("Resume (Esc)"))) ingame_menu_ = false;

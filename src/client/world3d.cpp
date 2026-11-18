@@ -225,9 +225,14 @@ bool GameView::far3d(float px, bool was) const {
 std::string GameView::skin3d(const NetClient& net, const net::NetUnit& u) {
     if (u.champ < 0 || std::size_t(u.champ) >= champions().size()) return {};
     const std::string& chosen = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
-    if (u.id == net.my_unit || (set_.force_own_skins && !set_.server_skins_only)) return chosen;
+    if (u.id == net.my_unit) return chosen;
+    // [fin-ui][U-98] by group (allies / enemies / listed nicknames), per champion and per server: Settings::skin_policy
+    const auto who = net.roster.find(u.id);
+    const int policy = set_.skin_policy(u.team == net.my_team ? Settings::SkinWho::Ally : Settings::SkinWho::Enemy, who == net.roster.end() ? std::string_view() : std::string_view(who->second.name),
+                                        champions()[std::size_t(u.champ)].name);
+    if (policy == 2) return chosen;
     const auto sent = net.skins.find(u.id);
-    if (!set_.show_other_skins || sent == net.skins.end()) return {};
+    if (policy == 0 || sent == net.skins.end()) return {};
     auto& [size, skin] = skin3d_[u.id];
     if (size != sent->second.size()) {  // a new picture: which of my skins of this champion it is (the same splash file)
         size = sent->second.size(), skin.clear();
