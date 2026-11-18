@@ -1470,15 +1470,19 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         {"Grass texture", "textures/grass.png", true}, {"Dry land texture", "textures/dirt.png", true}, {"Sand texture", "textures/sand.png", true}, {"Stone texture", "textures/structure_stone.png", true},
         {"Road texture", "textures/stone_road.png", true}, {"Path texture", "textures/forest_path.png", true}, {"Glacier texture", "textures/glacier.png", true}, {"Wood texture", "textures/wood.png", true},
         {"Shallow water texture", "textures/shallow_water.png", true}, {"Deep water texture", "textures/deep_water.png", true}, {"Lava texture", "textures/lava.png", true},
-        {"Tree picture", "textures/tree_canopy.png", true}, {"Bush picture", "textures/bush.png", true}, {"Music of the match", "music/match.wav", false},
+        {"Tree picture", "textures/tree_canopy.png", true}, {"Bush picture", "textures/bush.png", true}, {"Picture of the whole map", "textures/map_picture.png", true},
+        {"Music of the match", "music/match.wav", false},
     };
-    for (const Tex& t : kTex) {
+    for (const Tex& t : kTex) {  // ([U-326] the last: one picture for the whole map; how much of the ground it covers is the slider under the list)
         if (button(r, ui, x, y, 240, 24, tr(t.label))) ask_file(t.file, t.pic);
         std::error_code ec;
         const bool has = !d_.pack.empty() && fs::exists(fs::path("resourcepacks") / d_.pack / t.file, ec);
         text(r, x + 250, y + 8, has ? tr("own file") : tr("the game's usual one"), has ? Rgba{170, 240, 180} : Rgba{150, 150, 170});
         y += 28;
     }
+    if (hover(ui, x, y, w, 24)) tip_ = tr("0 = the map picture is not used; 100 = it replaces the surfaces' textures; in between it lies over them. One picture is stretched over the whole map.");
+    if (int g = d_.ground_picture; slider(r, ui, 64, x, y, w, g, 0, 100, tr("Whole-map picture covers the ground (%)"))) d_.ground_picture = g, dirty_ = true;  // [U-326]
+    y += 30;
     SDL_SetRenderClipRect(r, nullptr);
     if (ui.enter) ui.focus = -1;
 }

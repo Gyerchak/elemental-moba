@@ -5728,3 +5728,6 @@ A full-body picture or a 3D file (.gltf .fbx .obj): Blender makes a 3D model (.g
 this file could not be read as a 3D model: {}=nie udało się wczytać tego pliku jako modelu 3D: {}
 model loaded with its animations=model wczytany razem z animacjami
 Animations in the file (click: play it)=Animacje w pliku (kliknij: odtwórz)
+Picture of the whole map=Obraz całej mapy
+Whole-map picture covers the ground (%)=Obraz całej mapy pokrywa teren (%)
+0 = the map picture is not used; 100 = it replaces the surfaces' textures; in between it lies over them. One picture is stretched over the whole map.=0 = obraz mapy nie jest używany; 100 = zastępuje tekstury powierzchni; pośrednie wartości kładą go na wierzch. Jeden obraz jest rozciągnięty na całą mapę.
