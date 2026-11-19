@@ -134,6 +134,10 @@ struct FxOwn {                   // [U-639] the skill's own picture (Options: ow
     int frames = 1, fps = 12, mode = 0;  // SkillDef::Visual: mode 0 loops, 1 once over its life, 2 loops and grows with its life
     std::uint8_t auto_look = 0;  // [U-684] an autoattack's AutoLook (game/content.hpp; 0 = by its sub-element)
 };
+struct FxUnit {                  // [U-682] a unit's body (the capsule from its feet to its head): the skills' effects fade over it
+    Vec3 foot, top;
+    float radius = 0;
+};
 struct FxLabel {                 // a label over the world (the HUD writes it where screen_labels() says)
     float x = 0, y = 0;          // pixels (its middle, the bottom of the text)
     std::string text;
@@ -178,6 +182,9 @@ public:
 
     // ---- the description table (effects_looks.cpp)
     void set_hands(std::span<const FxHand> hands);
+    // [U-682] the units' bodies on the screen (after begin): what a skill draws in front of a body gets see-through there (down to ~45 %,
+    // soft at the box's edge), so no effect hides the unit under it; rocks and spikes in front of a body stand lower
+    void set_units(std::span<const FxUnit> units);
     // one effect the server sent, as the Options want it ([U-538] the size of its look already applied to radius / width / length)
     void add(const net::NetFx& f, const FxView& v, const FxOwn& own = {}, const net::NetFxPoly* poly = nullptr);
     void marked(float x, float z, float r, SubElement sub);     // [U-603] marked ground
@@ -277,6 +284,12 @@ private:
         FxColor col;
     };
 
+    struct UnitBox {
+        float x0, y0, x1, y1, depth;
+    };
+    std::vector<UnitBox> boxes_;
+    bool fading_ = false;   // inside add(): the skill's own primitives fade over the bodies
+    [[nodiscard]] float cover(Vec3 p) const;   // 1 = clear … ~0.45 = over a body
     void push_item(bool geom, FxBlend b, int picture, std::uint32_t first, std::uint32_t count);
     void strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, FxBlend blend, FxPattern pat, float shift, float u0, float soft, int picture);
     void tri(std::vector<GpuVertex>& vb, std::vector<std::uint32_t>& ib, Vec3 a, Vec3 b, Vec3 c, FxColor col, FxPattern pat, float ink_px, bool quad_uv,

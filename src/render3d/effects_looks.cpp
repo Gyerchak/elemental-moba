@@ -138,6 +138,11 @@ void Effects::set_hands(std::span<const FxHand> hands) { hands_.assign(hands.beg
 void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const net::NetFxPoly* poly) {
     const FxKind k = FxKind(f.kind);
     if (k == FxKind::Steam) return;  // (a cloud of steam is drawn as a cloud, not as a skill)
+    struct Fading {  // [U-682] this skill's primitives fade over the units' bodies
+        bool& on;
+        explicit Fading(bool& o) : on(o) { on = true; }
+        ~Fading() { on = false; }
+    } fading{fading_};
     auto [it, fresh] = tracks_.try_emplace(f.id);
     Track& tr = it->second;
     if (fresh || tr.seen < now_ - 1.0) tr = Track{}, tr.born = now_, fresh = true;  // (seen again after a long time: a new one)
@@ -1434,7 +1439,7 @@ void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, i
         d.fill = fx_fade(col, (25 + 55 * q) / 255.f);
     }
     d.edge = fx_fade(col, (120 + 120 * q) / 255.f), d.edge_px = 1.5f;
-    if (picture >= 0) d.fill = {};
+    if (picture >= 0) d.fill = {0, 0, 0, 0};  // [U-676] (`= {}` is FxColor's default: opaque WHITE — the full-white graphic over W1 / W2's windup)
     decal(d);
     if (sweet && sweet->n) {
         FxDecal e = fx_decal(*sweet);

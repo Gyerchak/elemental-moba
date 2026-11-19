@@ -579,6 +579,11 @@ int main(int argc, char** argv) {
         if (fx_on) {  // ---- [U-667] this frame's effects
             Effects& fx = r3.effects();
             fx.set_hands(hands);
+            if (!flag(argc, argv, "--no-unit-fade")) {  // [U-682] the effects fade over the champions' bodies (--no-unit-fade: as before)
+                std::vector<FxUnit> bodies;
+                for (const Unit3& u : units) bodies.push_back({ground(u.x, u.z), ground(u.x, u.z) + Vec3{0, (champ.hi.y - champ.lo.y) * k_champ, 0}, 0.3f * kUnitsPerMetre * k_champ / kUnitsPerMetre * 2.f});
+                fx.set_units(bodies);
+            }
             fx_list.clear();
             if (fx_show) {
                 showcase_fx(sheet_x, sheet_y, now, fx_list);

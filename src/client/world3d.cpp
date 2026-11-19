@@ -1158,8 +1158,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
     const auto picture = [&](const std::string& file) {  // [U-639] an own picture, given to the effects once
         auto [it, fresh] = fx_pics3d_.try_emplace(file, -1);
         if (fresh)
-            if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_Log("TMPPIC %s %dx%d id %d", file.c_str(), sf->w, sf->h, it->second), SDL_DestroySurface(sf);
-            else SDL_Log("TMPPIC %s load failed: %s", file.c_str(), SDL_GetError());
+            if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_DestroySurface(sf);
         return it->second;
     };
     for (const net::NetFx& f : fx_draw_)  // [U-562] a natural strike: its thunder, once
@@ -1173,6 +1172,10 @@ void GameView::effects3d(NetClient& net, double now_s) {
         v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;
         v.particles = dir_.particles && set_.fx_particles > 0 && !set_.dev_mode, v.comet = comet_q_;  // [U-685] (the developer view: only the hitboxes)
         if (set_.dev_mode) v.glow = false;
+        std::vector<r3d::FxUnit> bodies;  // [U-682] the skills' effects fade over these
+        for (const DrawUnit& du : draw_)
+            if (const auto it = u3d_.find(du.u.id); du.u.alive && it != u3d_.end() && it->second.drawn == frame3d_) bodies.push_back({it->second.foot, it->second.top, it->second.radius});
+        fx.set_units(bodies);
         for (const net::NetFx& real : fx_draw_) {
             const net::NetFx f = look_sized(real);
             r3d::FxOwn own;

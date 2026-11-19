@@ -89,6 +89,7 @@ void Effects::begin(const Camera& cam, double now, const Terrain* ground) {
     sprites_.clear(), verts_.clear(), idx_.clear(), solid_v_.clear(), solid_i_.clear(), decals_.clear(), decal_pics_.clear(), decal_blend_.clear();
     items_.clear(), groups_.clear(), labels_.clear(), label_at_.clear();
     stats_ = {};
+    boxes_.clear();
 }
 
 float Effects::ground(float x, float z) const { return ground_ ? ground_->height(x, z) : 0.f; }
@@ -118,7 +119,40 @@ void Effects::push_item(bool geom, FxBlend b, int picture, std::uint32_t first, 
 }
 
 // ---------------------------------------------------------------- billboards
-void Effects::sprite(const FxSprite& s) {
+void Effects::set_units(std::span<const FxUnit> units) {
+    boxes_.clear();
+    const Vec3 fwd{-cam_.view.m[2], -cam_.view.m[6], -cam_.view.m[10]}, right{cam_.view.m[0], cam_.view.m[4], cam_.view.m[8]};
+    for (const FxUnit& u : units) {
+        float fx = 0, fy = 0, tx = 0, ty = 0, rx = 0, ry = 0;
+        if (!cam_.to_screen(u.foot, fx, fy) || !cam_.to_screen(u.top, tx, ty) || !cam_.to_screen(u.foot + right * u.radius, rx, ry)) continue;
+        const float w = std::max(6.f, std::abs(rx - fx));
+        boxes_.push_back({fx - w, std::min(fy, ty) - w * 0.3f, fx + w, std::max(fy, ty) + w * 0.3f, dot((u.foot + u.top) * 0.5f - cam_.eye, fwd)});
+    }
+}
+
+float Effects::cover(Vec3 p) const {
+    if (boxes_.empty()) return 1.f;
+    float sx = 0, sy = 0;
+    if (!cam_.to_screen(p, sx, sy)) return 1.f;
+    const Vec3 fwd{-cam_.view.m[2], -cam_.view.m[6], -cam_.view.m[10]};
+    const float depth = dot(p - cam_.eye, fwd);
+    float k = 1.f;
+    for (const UnitBox& b : boxes_) {
+        if (depth > b.depth) continue;  // (behind the body: the depth test already hides it)
+        const float hx = (b.x1 - b.x0) * 0.5f, hy = (b.y1 - b.y0) * 0.5f;
+        const float nd = std::max(std::abs(sx - (b.x0 + b.x1) * 0.5f) / hx, std::abs(sy - (b.y0 + b.y1) * 0.5f) / hy);
+        const float e = std::clamp((1.15f - nd) / 0.45f, 0.f, 1.f);  // soft at the edge
+        k = std::min(k, 1.f - 0.55f * e * e * (3 - 2 * e));
+    }
+    return k;
+}
+
+void Effects::sprite(const FxSprite& sp) {
+    FxSprite s = sp;
+    if (fading_) {  // [U-682]
+        const float k = cover(s.at);
+        s.col.a = std::uint8_t(float(s.col.a) * k), s.col2.a = std::uint8_t(float(s.col2.a) * k);
+    }
     GpuSprite g{};
     put4(g.pos, s.at.x, s.at.y, s.at.z, s.size);
     put4(g.axis, s.axis.x, s.axis.y, s.axis.z, s.rot);
@@ -146,7 +180,9 @@ void Effects::strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, F
             v.pos[0] = p.x, v.pos[1] = p.y, v.pos[2] = p.z;
             if (pat == FxPattern::Picture) v.uv[0] = (total > 0 ? (u - u0) / total : 0) + u0, v.uv[1] = k ? 1.f : 0.f;  // (u0: how far it has scrolled, pictures)
             else v.uv[0] = u, v.uv[1] = k ? -1.f : 1.f;
-            put_col(v.col, pts[i].col);
+            FxColor pc = pts[i].col;
+            if (fading_) pc.a = std::uint8_t(float(pc.a) * cover(pts[i].p));  // [U-682]
+            put_col(v.col, pc);
             std::memcpy(v.info, info, 4);
             verts_.push_back(v);
         }
@@ -223,6 +259,7 @@ void Effects::quad(bool solid, Vec3 a, Vec3 b, Vec3 c, Vec3 d, FxColor col, FxPa
 
 void Effects::rock(Vec3 base, float h, float w, Vec3 lean, float top, FxColor lit, FxColor mid, FxColor dark, int mark, float ink_px, float yaw) {
     if (h < 1) return;
+    if (fading_) h *= 0.55f + 0.45f * (cover(base) - 0.45f) / 0.55f;  // [U-682] in front of a body: lower
     constexpr int kSides = 5;
     std::array<Vec3, kSides> lo{}, hi{};
     for (int i = 0; i < kSides; ++i) {  // an irregular five-sided prism, narrower at the top, leaning out
@@ -263,6 +300,7 @@ void Effects::rock(Vec3 base, float h, float w, Vec3 lean, float top, FxColor li
 
 void Effects::spike(Vec3 base, Vec3 tip, float w, FxColor lit, FxColor dark, float ink_px, bool solid) {
     // a tall thin four-sided spike: a lit and a dark side (the drawn look's two faces, by the light)
+    if (fading_) tip = base + (tip - base) * (0.55f + 0.45f * (cover(base) - 0.45f) / 0.55f);  // [U-682]
     auto& vb = solid ? solid_v_ : verts_;
     auto& ib = solid ? solid_i_ : idx_;
     const auto first = std::uint32_t(ib.size());
