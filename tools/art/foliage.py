@@ -270,7 +270,7 @@ def tree(kind, seed, stage="whole"):
                     M.card((0, 0, z + r * 0.3), r * 1.9, Matrix.Rotation(k * math.pi / 2 + t * 0.5, 3, "Z") @ Matrix.Rotation(0.25, 3, "X"),
                            0.6 + 0.12 * t, (0, 0, z - 0.4))
             return M, "needles"
-        M.tube([(0, 0, 0), (0.03, 0, 2.0), (0, 0.02, 4.0), (0, 0, H)], [0.2, 0.15, 0.09, 0.03], 6, dark)
+        M.tube([(0, 0, 0), (0.03, 0, 2.0), (0, 0.02, 4.0), (0, 0, H * 0.85 if bare else H)], [0.2, 0.15, 0.09, 0.06 if bare else 0.03], 6, dark)
         if bare:  # [U-679] the charred trunk with its short stubs of branches, tier by tier
             for t in range(5):
                 z = 1.4 + t * 0.85
@@ -304,8 +304,9 @@ def tree(kind, seed, stage="whole"):
                 M.card((crown[0], crown[1], crown[2] + dz * radii[2]), 2 * radii[0] * (1.0 - 0.25 * abs(dz)),
                        Matrix.Rotation(k * math.pi / 2 + t * 0.8, 3, "Z") @ Matrix.Rotation(0.35 * (t - 1), 3, "X"), 0.65 + 0.12 * t, crown)
         return M, "leaves"
-    M.tube([(0, 0, 0), (lean[0] * 0.3, lean[1] * 0.3, fork * 0.5), (lean[0], lean[1], fork), (lean[0] * 1.2, lean[1] * 1.1, H * 0.8)],
-           [0.24, 0.18, 0.15, 0.07], 6, dark)
+    top = fork + 0.9 if bare else H * 0.8  # ([U-679] bare: the top burnt off, a blunt broken end, no spike)
+    M.tube([(0, 0, 0), (lean[0] * 0.3, lean[1] * 0.3, fork * 0.5), (lean[0], lean[1], fork), (lean[0] * 1.2, lean[1] * 1.1, top)],
+           [0.24, 0.18, 0.15, 0.12 if bare else 0.07], 6, dark)
     for a in (0.5, 1.6, 2.7, 3.8, 5.0) if not tall else (0.5, 2.6, 4.7):  # the main branches up and out ([U-683] 5 / 3 all round, was 6 / 4)
         a += rnd.uniform(-0.3, 0.3)
         z0 = fork + rnd.uniform(-0.2, 0.5)

@@ -1201,6 +1201,28 @@ void World::step() {
                 }
                 break;
             }
+    // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
+    // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
+    static const char* burn = std::getenv("EM_BURN_TREES");
+    static bool burnt = false;
+    if (int bx = 0, by = 0, bms = 0; burn && !burnt && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
+        burnt = true;
+        cell_public_ = true;
+        int n = 0;
+        for (int y = by - 10; y <= by + 10; ++y)
+            for (int x = bx - 10; x <= bx + 10; ++x) {
+                if (!Grid::in_bounds(x, y) || grid.at(x, y).tree() != Tree::Alive) continue;
+                ++n;
+                burn_cell(x, y, std::abs(x - bx) <= 3);
+                if (x > bx + 3) {
+                    Effect water;
+                    water.kind = FxKind::Burst, water.sub = SubElement::Water, water.x = (x * kCellUnits + 16) * kSub, water.y = (y * kCellUnits + 16) * kSub, water.radius = 8;
+                    douse_trees(water);
+                }
+            }
+        cell_public_ = false;
+        std::fprintf(stderr, "EM_BURN_TREES: %d trees round cell %d,%d\n", n, bx, by);
+    }
     // [U-287] optional timing of every part (profile = true)
     using clk = std::chrono::steady_clock;
     auto t = clk::now();
