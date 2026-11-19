@@ -690,11 +690,46 @@ public:
                 drop.clear();
             }
             frame();
+            tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
         }
     }
     tool::Window win;
+    // [fin-ui] (a test: EM_MAKER_TOUR=<prefix>: a picture of every tab and every skill page (of the skills P and W), each scrolled to the end, as
+    //  <prefix>_<tab>_<slot>_<page>_<scroll>.bmp, then it quits; EM_MAKER_TOUR_SLOTS=pw: the slots to go through)
+    void tour() {
+        static const char* prefix = SDL_getenv("EM_MAKER_TOUR");
+        if (!prefix) return;
+        static int step = -1, wait = 0;
+        static float at = 0;
+        static std::vector<std::array<int, 3>> plan;  // tab, page, slot index
+        static std::string slots = SDL_getenv("EM_MAKER_TOUR_SLOTS") ? SDL_getenv("EM_MAKER_TOUR_SLOTS") : "pw";
+        if (plan.empty()) {
+            plan.push_back({0, 0, 0});
+            for (int sl = 0; sl < int(slots.size()); ++sl)
+                for (int pg = 0; pg < int(skill_pages().size()); ++pg) plan.push_back({1, pg, sl});
+            plan.push_back({2, 0, 0}), plan.push_back({3, 0, 0}), plan.push_back({4, 0, 0});
+            step = 0, wait = 12;
+            tab_ = plan[0][0], page_ = plan[0][1], slot_ = slots[0], scroll_ = 0;
+        }
+        if (--wait > 0) return;
+        if (SDL_Surface* pic = SDL_RenderReadPixels(win.ren(), nullptr)) {
+            SDL_SaveBMP(pic, std::format("{}_{}_{}_{:02}_{:04}.bmp", prefix, plan[std::size_t(step)][0], slots[std::size_t(plan[std::size_t(step)][2])], plan[std::size_t(step)][1], int(at)).c_str());
+            SDL_DestroySurface(pic);
+        }
+        if (at < scroll_max_) {  // the page goes on below: the next screenful
+            at = std::min(scroll_max_, at + (clip_bottom_ - clip_top_) - 40), scroll_ = at, wait = 6;
+            return;
+        }
+        at = 0, scroll_ = 0, wait = 10;
+        if (++step >= int(plan.size())) {
+            win.leave();
+            return;
+        }
+        const auto& n = plan[std::size_t(step)];
+        tab_ = n[0], page_ = n[1], slot_ = slots[std::size_t(n[2])];
+    }
     void start_at(int tab, int page, char slot) {
         tab_ = std::clamp(tab, 0, 4), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
         if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos ||
@@ -722,7 +757,9 @@ private:
     int tab_ = 0, page_ = 0;
     int auto_mode_ = 1;  // [U-614] which autoattack mode the Autoattack section edits (1 … 4)
     char slot_ = 'w';
-    float scroll_ = 0;
+    float scroll_ = 0, scroll_max_ = 0;
+    // [fin-ui] how far the page may scroll: its height measured when it was drawn
+    void scroll_end(float py_end) { scroll_max_ = std::max(0.f, py_end + scroll_ - clip_top_ - (clip_bottom_ - clip_top_) + 14); }
     std::string tip_, status_;
     std::map<std::string, std::string> typed_;  // text being typed per key
     // preview
@@ -1550,7 +1587,8 @@ void Maker::skill_editor(float x, float& y, float w) {
     clip_bottom_ = win.h - 56;
     const SDL_Rect clip{int(x - 8), int(clip_top_), int(w + 16), int(clip_bottom_ - clip_top_)};
     SDL_SetRenderClipRect(r, &clip);
-    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ -= ui.wheel * 44;
+    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui] (never past the end of the page: measured last frame, so nothing jumps)
     float py = clip_top_ + 4 - scroll_;
     const bool inside = hover(ui, x - 8, clip_top_, w + 16, clip_bottom_ - clip_top_) || ui.drag >= 0 || ui.focus >= 0;
     const bool keep_click = ui.clicked;
@@ -1581,6 +1619,7 @@ void Maker::skill_editor(float x, float& y, float w) {
             py += 28;
         }
     }
+    scroll_end(py);
     SDL_SetRenderClipRect(r, nullptr);
     if (!inside) ui.clicked = keep_click;
     y = clip_bottom_;
@@ -1789,7 +1828,8 @@ void Maker::tab_champion(float x, float& y, float w) {
     clip_bottom_ = win.h - 56;
     const SDL_Rect clip{int(x - 8), int(clip_top_), int(w + 16), int(clip_bottom_ - clip_top_)};
     SDL_SetRenderClipRect(r, &clip);
-    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ -= ui.wheel * 44;
+    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui] (never past the end of the page: measured last frame, so nothing jumps)
     float py = clip_top_ + 16 - scroll_;
     {
         const Draft before = d_;
@@ -2046,6 +2086,7 @@ void Maker::tab_champion(float x, float& y, float w) {
             }
             if (s == 1) py += 28;
         }
+    scroll_end(py);
     SDL_SetRenderClipRect(r, nullptr);
     y = clip_bottom_;
 }
@@ -2060,7 +2101,8 @@ void Maker::tab_aspects(float x, float& y, float w) {
     clip_bottom_ = win.h - 56;
     const SDL_Rect clip{int(x - 8), int(clip_top_), int(w + 16), int(clip_bottom_ - clip_top_)};
     SDL_SetRenderClipRect(r, &clip);
-    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ -= ui.wheel * 44;
+    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui] (never past the end of the page: measured last frame, so nothing jumps)
     float py = clip_top_ + 8 - scroll_;
     for (const std::string& l : wrap_lines(tr("Aspects: the player picks 2 of these 6 in the loadout. Each changes ONE skill this champion has (P W E R T Y, never Q, G or H) with skill lines, e.g. w.radius = +30%; w.cd_ms = -1000 (w.if+ / w.stat+ = the next free row). The same group number (1-9): only one of them; 0: it stacks. An ultimate only with 'ultimate'."), w))
         text(r, x, py, l, {170, 175, 195}), py += 14;
@@ -2117,6 +2159,7 @@ void Maker::tab_aspects(float x, float& y, float w) {
         text(r, x, py, fit_text(line, w), why.empty() ? Rgba{170, 220, 170} : Rgba{255, 130, 110});
         py += 30;
     }
+    scroll_end(py);
     SDL_SetRenderClipRect(r, nullptr);
     y = clip_bottom_;
 }
@@ -2129,7 +2172,8 @@ void Maker::tab_model(float x, float& y, float w) {
     clip_bottom_ = win.h - 56;
     const SDL_Rect clip{int(x - 8), int(clip_top_), int(w + 16), int(clip_bottom_ - clip_top_)};
     SDL_SetRenderClipRect(r, &clip);
-    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ -= ui.wheel * 44;
+    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui] (never past the end of the page: measured last frame, so nothing jumps)
     float py = clip_top_ + 6 - scroll_;
     // ---- the base hitbox
     text(r, x, py, tr("Hitbox"), {255, 220, 150}, 2);
@@ -2225,6 +2269,7 @@ void Maker::tab_model(float x, float& y, float w) {
     file_row("splash", tr("Big picture (PNG)"), true, x, py, w);
     file_row("sound_death", tr("Death sound (WAV)"), false, x, py, w);
     for (char s : kSlots) file_row("sound_" + std::string(1, s), trf("Sound of {} (WAV)", char(std::toupper(static_cast<unsigned char>(s)))), false, x, py, w);
+    scroll_end(py);
     SDL_SetRenderClipRect(r, nullptr);
     y = clip_bottom_;
 }

@@ -49,9 +49,20 @@ public:
     void run() {
         while (win.begin()) {
             frame();
+            tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
         }
+    }
+
+    // [fin-ui] (EM_MAKER_TOUR: every kind, its first entry chosen)
+    void tour() {
+        static tool::Tour t;
+        t.run(win, std::size(kKinds), [&](std::size_t i) {
+            kind_ = int(i), scroll_ = 0;
+            const auto all = entries();
+            chosen_ = all.empty() ? std::string() : all.front().name;
+        }, [&](std::size_t i) { return std::format("loadout{}_{}", i, kKinds[i]); });
     }
 
 private:
@@ -60,7 +71,7 @@ private:
     int kind_ = 0;
     std::string chosen_, status_, tip_, name_edit_, desc_edit_, naming_text_, pending_new_;
     bool dirty_ = false, naming_ = false, naming_new_ = false;
-    float scroll_ = 0;
+    float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
 
     void rebuild() {
         std::string e;
@@ -225,7 +236,8 @@ private:
         const float lt = top + 34;
         const SDL_Rect clip{14, int(lt), int(lw), int(bottom - lt)};
         SDL_SetRenderClipRect(r, &clip);
-        if (hover(ui, 14, lt, lw, bottom - lt)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+        if (hover(ui, 14, lt, lw, bottom - lt)) scroll_ -= ui.wheel * 44;
+        scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = lt - scroll_;
         for (const Entry& e : all) {
             if (ly > lt - 30 && ly < bottom) {
@@ -234,6 +246,7 @@ private:
             }
             ly += 30;
         }
+        scroll_max_ = std::max(0.f, ly + scroll_ - bottom + 6);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
         // ---- the chosen one
         const float x = 14 + lw + 16, w = win.w - x - 14;

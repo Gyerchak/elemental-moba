@@ -105,7 +105,13 @@ bool GameView::icon_button(Ui& ui, float x, float y, float size, std::string_vie
     fill_rect(r_, x, y, size, bh, active ? Rgba{110, 80, 30, 255} : hv ? Rgba{70, 70, 95, 255} : Rgba{38, 38, 52, 255});
     rect(r_, x, y, size, bh, hv ? Rgba{255, 220, 140} : Rgba{110, 110, 140});
     const std::string& shown = tr(label);  // [U-508]
-    text(r_, x + size / 2 - text_w(shown) / 2, y + bh / 2 - 4, shown, {235, 235, 235});
+    if (const auto sp = shown.rfind(' '); h <= 0 && text_w(shown) > size - 4 && sp != std::string::npos) {  // "AA off", "DEV on" … too wide: two lines
+        const std::string a = shown.substr(0, sp), b = shown.substr(sp + 1);
+        text(r_, x + size / 2 - text_w(a) / 2, y + size / 2 - 5, a, {235, 235, 235});
+        text(r_, x + size / 2 - text_w(b) / 2, y + size / 2 + 7, b, {235, 235, 235});
+    } else {
+        text(r_, x + size / 2 - text_w(shown) / 2, y + bh / 2 - 4, shown, {235, 235, 235});
+    }
     if (h <= 0) {
         text(r_, x + 2, y + 2, key, {255, 220, 120});  // the key only on the icon [U-169]
     } else if (hv && !key.empty()) {
@@ -683,7 +689,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         text(r_, x0 + (compact ? 28 : 62), y0 + (compact ? 31 : 66), std::format("{}", mu->level), {255, 230, 120}, compact ? 1.f : 1.5f);
     }
     if (compact) {  // (the name of the player is in the score table)
-        text(r_, x0 + 4, y0 + 46, utf8_cut(tr(cd.name), 7), hex(cd.colour));
+        text(r_, x0 + 4, y0 + 46, utf8_cut(tr(cd.name), 6), hex(cd.colour));
         fill_rect(r_, x0 + 4, y0 + 59, 40, 4, {30, 30, 30, 255});
         fill_rect(r_, x0 + 4, y0 + 59, 40 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 4, {190, 120, 255});
         if (me.skill_points > 0) text(r_, x0 + 4, y0 + 65, std::format("+{} pts", me.skill_points), {255, 220, 120});
@@ -696,8 +702,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     }
     const float sx0 = x0 + (compact ? 50 : 90);
     // [U-238] basic stats like LoL; C = all of them; the second page = my loadout and what it did
-    if (button(r_, ui, sx0, y0 - 20, 70, 18, tr("Stats"), panel_page_ == 0)) panel_page_ = 0;
-    if (button(r_, ui, sx0 + 74, y0 - 20, 80, 18, tr("Loadout"), panel_page_ == 1)) panel_page_ = 1;
+    const float tab_x = compact ? x0 : sx0;  // (compact: left of the skills' "+" buttons)
+    if (button(r_, ui, tab_x, y0 - 20, compact ? 56.f : 70.f, 18, tr("Stats"), panel_page_ == 0)) panel_page_ = 0;
+    if (button(r_, ui, tab_x + (compact ? 60.f : 74.f), y0 - 20, compact ? 64.f : 80.f, 18, tr("Loadout"), panel_page_ == 1)) panel_page_ = 1;
     if (panel_page_ == 0) {
         // [U-626] like LoL: the stat's icon, then its value; hovering one shows its name
         std::vector<std::pair<std::string, const char*>> stats;
@@ -744,7 +751,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const char* hovered_stat = nullptr;
         const std::size_t shown = compact ? 6 : 12;  // (what fits beside the skills; the rest goes in the panel above)
         for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), shown); ++k) {
-            const float tx = sx0 + float(k / 6) * 78, ty = y0 + 10 + float(k % 6) * 12;
+            const float tx = sx0 + float(k / 6) * 78, ty = y0 + (compact ? 4.f : 10.f) + float(k % 6) * 12;
             text(r_, tx, ty, stats[k].first, {205, 205, 215});
             if (hover(ui, tx, ty - 2, 76, 12)) hovered_stat = stats[k].second;
         }
@@ -788,7 +795,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (lo.runes[r2] >= 0 && ly < y0 + 118) put(std::string(shards()[r2][std::size_t(lo.runes[r2])].name), {190, 190, 205});
     }
     if (compact) {
-        text(r_, sx0, y0 + 78, std::format("{} {}", tr("gold"), me.gold), {255, 215, 80});
+        text(r_, sx0, y0 + 80, std::format("{} {}", tr("gold"), me.gold), {255, 215, 80});
         if (cd.stance) text(r_, x0 + 4, y0 + 86, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
     } else {
         text(r_, sx0, y0 + 88, std::format("{} {}", tr("gold"), me.gold), {255, 215, 80}, 1.5f);

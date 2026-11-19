@@ -164,7 +164,7 @@ picking…=wybiera…
 pierces=przebija
 pinging…=sprawdzam…
 placeholder build=wersja zastępcza
-Play=Odtwórz
+Play=Graj
 Player=Gracz
 players=graczy
 port=port
@@ -5782,7 +5782,6 @@ Bends snow=Zgina śnieg
 Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')=Powietrze: bierze śnieg obok ciebie (chmurę śniegu, lodowiec, lód) i zostawia chmurę śniegu tam, gdzie spada (zasięg w 'needs range')
 # [fin-bending] [U-242] reguły kumulowania efektów
 Stacking: {}; {}{}=Kumulowanie: {}; {}{}
- (one source = the skill)= (jedno źródło = umiejętność)
 the effect's usual rule=zwykła reguła efektu
 values add up=wartości się sumują
 values multiply=wartości się mnożą
@@ -7269,3 +7268,29 @@ Long Barrage=Długi Ostrzał
 Three casts within 10 s: each a blast anywhere up to 5 000 away, 0.6 s after the cast.=Trzy użycia w ciągu 10 s: każde to wybuch w dowolnym miejscu do 5 000 stąd, 0,6 s po użyciu.
 Wide Barrage=Szeroki Ostrzał
 Three casts within 10 s: each a wider blast anywhere up to 5 000 away, 0.6 s after the cast.=Trzy użycia w ciągu 10 s: każde to szerszy wybuch w dowolnym miejscu do 5 000 stąd, 0,6 s po użyciu.
+Target champions only=Tylko bohaterowie jako cel
+Attack range circle (hold; Ctrl = on / off)=Okrąg zasięgu ataku (przytrzymaj; Ctrl = wł. / wył.)
+Quick cast all on / off=Szybkie rzucanie wszystkiego wł. / wył.
+Item 9=Przedmiot 9
+Practice: no cooldowns (Ctrl+Shift)=Trening: bez odnowień (Ctrl+Shift)
+Practice: gold (Ctrl+Shift)=Trening: złoto (Ctrl+Shift)
+Practice: level up (Ctrl+Shift)=Trening: awans (Ctrl+Shift)
+Practice: developer view (Ctrl+Shift)=Trening: widok twórcy (Ctrl+Shift)
+Practice: save the sizes (Ctrl+Shift)=Trening: zapisz rozmiary (Ctrl+Shift)
+Practice: sizes back (Ctrl+Shift)=Trening: przywróć rozmiary (Ctrl+Shift)
+Practice: smaller (Ctrl = hitbox)=Trening: mniejszy (Ctrl = hitbox)
+Practice: bigger (Ctrl = hitbox)=Trening: większy (Ctrl = hitbox)
+Watching: the other team's vision=Oglądanie: widok drugiej drużyny
+Replay: slower=Powtórka: wolniej
+Replay: faster=Powtórka: szybciej
+Replay: pause=Powtórka: pauza
+Camera and replay director=Reżyser kamery i powtórek
+Record a video=Nagraj film
+ (one source \= the skill)= (jedno źródło = umiejętność)
+level {}=poziom {}
+Evolved (at {})=Ewolucja (przy {})
+Evolves into {} at {}=Ewoluuje w {} przy {}
+Skins per server (click \= next mode):=Skórki na serwer (kliknięcie = następny tryb):
+0 \= the map picture is not used; 100 \= it replaces the surfaces' textures; in between it lies over them. One picture is stretched over the whole map.=0 = obraz mapy nie jest używany; 100 = zastępuje tekstury powierzchni; wartości pośrednie nakładają go na nie. Jeden obraz jest rozciągnięty na całą mapę.
+The look of the autoattack's projectile (ranged) or impact (melee); Auto \= fits its theme=Wygląd pocisku (z dystansu) lub uderzenia (w zwarciu) ataku podstawowego; Auto = pasuje do motywu
+Aspects: the player picks 2 of these 6 in the loadout. Each changes ONE skill this champion has (P W E R T Y, never Q, G or H) with skill lines, e.g. w.radius \= +30%; w.cd_ms \= -1000 (w.if+ / w.stat+ \= the next free row). The same group number (1-9): only one of them; 0: it stacks. An ultimate only with 'ultimate'.=Aspekty: gracz wybiera 2 z tych 6 w zestawie. Każdy zmienia JEDNĄ umiejętność tego bohatera (P W E R T Y, nigdy Q, G ani H) liniami umiejętności, np. w.radius = +30%; w.cd_ms = -1000 (w.if+ / w.stat+ = następny wolny wiersz). Ten sam numer grupy (1-9): tylko jeden z nich; 0: kumulują się. Superumiejętność tylko z 'ultimate'.
