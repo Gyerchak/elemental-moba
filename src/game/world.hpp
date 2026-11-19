@@ -1065,8 +1065,9 @@ public:
     double prof_unit_ms = 0;      // [final-sim] profile: the slowest single unit step of the last step_units …
     std::uint32_t prof_unit = 0;  // … and its unit
     int prof_path_cells = 0;      // [final-sim] the path search cells the units' step used
-    // [U-287] A* budget per tick, in explored cells (~0.1 µs each): a tick never gets stuck in pathfinding
-    static constexpr int kPathCellsPerTick = 15'000;
+    // [U-287] A* budget per tick, in explored cells: a tick never gets stuck in pathfinding ([final-sim] a cell costs ~0.3 µs with the
+    // ×3 bodies, not 0.1: 15 000 cells were one champion's 4-4.6 ms search, the worst ticks of the bot matches at 7.2-7.5 ms; 9 000 ≈ 2.7 ms)
+    static constexpr int kPathCellsPerTick = 9'000;
     int path_budget_ = kPathCellsPerTick;
     std::vector<RewardEvent> rewards;      // last 1 s of kill rewards [X-109]
     std::vector<MixEvent> mix_events;      // [U-640] last 1 s of skills meeting
