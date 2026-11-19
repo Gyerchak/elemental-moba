@@ -207,11 +207,33 @@ tenacity (Dota "status resistance"), skill power (Dota "spell amplification"), s
 | Invisibility | item Shade Blade: invisible 10 s (attacking / casting ends it); true sight: turrets (700), Sentry Lantern (900) |
 | Glyph | the team's structures cannot be damaged for 5 s; 5 min cooldown |
 
+### 3c. Aspects [U-680] (champion maker tab "Aspects"; engine: `src/game/loadout/aspects.cpp`)
+
+The loadout's sixth part: every champion offers up to 6 aspects, the player picks 2 (saved per champion). An aspect changes
+ONE skill the champion already has with the skill lines of §3 — never Q, F or G (they come from the loadout).
+
+    aspect1.name = Wildfire Ring
+    aspect1.desc = Blaze Ring is 30 % wider and lasts 1 s longer
+    aspect1.change = w.radius = +30%; w.dur_ms = +1000      # ";" between the lines; numbers relative to the skill as it is
+    aspect1.group = 1        # the same number (1-9): only one of them (variants of a skill); 0 = it stacks with all
+    aspect2.change = w.if+ = hp_below 40 : damage 30        # if+ / stat+ = the skill's next free condition row / stat change
+    aspect6.ultimate = 1     # needed (and allowed) only on an aspect of an ultimate: at most one per champion
+    aspect3 = none           # empty a place the base champion had
+
+Rules: at most 3 aspects per skill; every line changes the same skill; it must change something. The places the base
+champion had come along; one whose skill this file replaces (`w = …`) is dropped. Two picked aspects of one skill apply in
+their order (they stack). Check: `./build/dump_content --check-champ <file>` (prints the aspects) and
+`./build/dump_content --check-aspects [-v] [<version>]` (every champion: 6 each for the built-in ones).
+
 ## 8. Game versions with mods (`versions/<name>/version.txt`)
 
 `mods = lol` switches on content that exists only in that version (items with `.mod = "lol"`: Arcane Codex,
 Hollow Wand, Void Lens → version `lol-mod`). The version's own assets live in `versions/<name>/pack/` (a resource
 pack used only while the version is active); `resource_pack = <name>` links a pack from `resourcepacks/` too.
+
+Aspects [U-680]: `aspect.<champion>.<aspect name>.<key> = value` with the keys of §3c (`name desc change group ultimate`,
+`removed = 1`); `aspect.<champion>.<new name>.place = new` adds one in a free place (6 at most). All of them are checked when
+the version loads. `allow.aspects = 0` (or a map's `allow.aspects 0`) switches aspects off: nobody's picks do anything.
 
 ## 9. Resource packs in order (Options → Graphics)
 
