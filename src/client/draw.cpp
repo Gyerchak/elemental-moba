@@ -601,7 +601,7 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
     // [U-250] the label always fits: big text if there is room, else normal size, else cut with "…"
     float sc = h >= 34 ? 2.f : 1.f;
     while (sc > 1 && text_w(label, sc) > w - 10) sc = sc > 1.6f ? 1.6f : sc > 1.3f ? 1.3f : 1.f;  // [fin-ui] (a long Polish label: a smaller big size first, not at once the small one)
-    while (sc <= 1.f && sc > 0.78f && text_w(label, sc) > w - 8) sc = std::max(0.78f, sc - 0.07f);  // [fin-lang] smaller before cutting
+    while (sc <= 1.f && sc > 0.7f && text_w(label, sc) > w - 8) sc = std::max(0.7f, sc - 0.07f);  // [fin-lang] smaller before cutting
     const std::string fitted = fit_text(std::string(label), w - 8, sc);
     text(r, x + (w - text_w(fitted, sc)) / 2, y + (h - 8 * sc) / 2, fitted, enabled ? Rgba{235, 235, 240} : Rgba{120, 120, 120}, sc);
     if (hv && ui.clicked) {

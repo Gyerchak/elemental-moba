@@ -553,7 +553,7 @@ void App::champ_select() {
                                                 tr("Aspects"), aspects_text(pick_champ_, lo.aspects));  // [U-680] [fin-aspects]
         if (button(ren_, ui_, px0, py, 150, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
         if (button(ren_, ui_, px0 + 156, py, 120, 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
-        text(ren_, px0 + 286, py + 6, fit_text(summary, pw - 286), {200, 200, 215});
+        text_fit(ren_, px0 + 286, py + 6, summary, pw - 286, {200, 200, 215});  // [fin-lang] smaller before cut
         py += 30;
         (void)pw;  // (the editor is an overlay now [U-432])
         // how far it can scroll

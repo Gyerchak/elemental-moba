@@ -122,7 +122,7 @@ void App::options(bool in_game) {
                 const char* kMode[] = {"my settings above", "players' skins as sent", "my skins on everybody", "server-native only"};
                 for (std::size_t i = 0; i < set_.servers.size(); ++i) {
                     ServerEntry& sv = set_.servers[i];
-                    if (button(ren_, ui_, x, y, 640, 26, fit_text(std::format("{} {} - {}", i + 1, sv.name, tr(kMode[sv.skin_mode])), 630))) sv.skin_mode = std::uint8_t((sv.skin_mode + 1) % 4), changed = true;
+                    if (button(ren_, ui_, x, y, 640, 26, fit_text(std::format("{} {} - {}", i + 1, tr(sv.name), tr(kMode[sv.skin_mode])), 630))) sv.skin_mode = std::uint8_t((sv.skin_mode + 1) % 4), changed = true;
                     y += 30;
                 }
                 if (set_.servers.empty()) text(ren_, x, y + 4, tr("(no saved servers)"), {160, 160, 180}), y += 24;

@@ -443,16 +443,20 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     float what_w = 152;
     for (const auto* list : {&rows, &my_rows})
         for (const Row& r : *list) what_w = std::max(what_w, std::min(250.f, text_w(r.what)));
+    float who_w = 170;  // the "who" column too (a champion with its name in brackets)
+    for (const auto* list : {&rows, &my_rows})
+        for (const Row& r : *list) who_w = std::max(who_w, std::min(250.f, text_w(r.who)));
+    const float dx = who_w - 170;
     const auto draw_rows = [&](const std::vector<Row>& list, int n, bool mine_list) {
         for (int i = 0; i < n; ++i) {
             const Row& r = list[std::size_t(i)];
-            text_fit(r_, x + 10, y + 5, r.who, 170, mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
+            text_fit(r_, x + 10, y + 5, r.who, who_w, mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
             if (SDL_Texture* ic = recap_icon(net, r.first, mine_list)) {  // [U-335]
-                const SDL_FRect d{x + 182, y + 1, 18, 18};
+                const SDL_FRect d{x + 182 + dx, y + 1, 18, 18};
                 SDL_RenderTexture(r_, ic, nullptr, &d);
             }
-            text_fit(r_, x + 204, y + 5, r.what, what_w, {210, 210, 220});
-            const float bar_x = x + 210 + what_w, bw = (200.f - (what_w - 152)) * float(r.dmg) / float(top);
+            text_fit(r_, x + 204 + dx, y + 5, r.what, what_w, {210, 210, 220});
+            const float bar_x = x + 210 + dx + what_w, bw = std::max(40.f, 200.f - (what_w - 152) - dx) * float(r.dmg) / float(top);
             fill_rect(r_, bar_x, y + 3, bw, 13, colour_of(r.physical, r.sub));
             text(r_, bar_x + 6 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
                                                       : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
