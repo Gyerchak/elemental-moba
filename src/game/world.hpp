@@ -625,6 +625,7 @@ struct Effect {
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     std::int32_t gx = 0, gy = 0, gspeed = 0;  // [U-614] Orb: where it flies to (sub) and how fast (sub per tick)
+    std::int32_t draw_step = 0;     // [U-686] a drawn skill's own speed (sub per tick; its velocity is turned every tick, never re-measured)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
@@ -1505,7 +1506,7 @@ public:
     void freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);  // [U-188] water → ice floor
     void burn_cell(int cx, int cy, bool down = false);  // [U-679] down: burnt at once (lava), else it burns in stages
     void douse_trees(const Effect& e);                   // [U-679] water on burning trees puts them out
-    void follow_drawn(Effect& e, Unit& by, std::int32_t step);  // [U-686] a drawn skill's head this tick (effects.cpp)
+    void follow_drawn(Effect& e, Unit& by);  // [U-686] a drawn skill's head this tick (effects.cpp)
     void step_terrain();
     std::vector<std::pair<int, int>> earth_events;  // [U-142] where earth was bent this tick (cells)
     std::vector<Team> earth_event_team;

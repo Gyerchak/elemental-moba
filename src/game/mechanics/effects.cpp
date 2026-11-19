@@ -606,9 +606,10 @@ void World::step_eruptions() {
 // stops (past the last point it goes on straight until the mouse draws more); 2: as far as the mouse went, at most draw_cap a second (0:
 // the skill's speed), and to the cursor itself: it waits where the mouse rests. It turns with the way; the distance comes off its travel.
 // When the drawing ends it flies on the way it faces at its own speed.
-void World::follow_drawn(Effect& e, Unit& by, std::int32_t step) {
+void World::follow_drawn(Effect& e, Unit& by) {
     const SkillDef& d = *e.def;
     const bool fixed = d.draw_speed == 1;
+    const std::int32_t step = e.draw_step;
     std::int64_t budget = std::min<std::int64_t>(e.travel_left, fixed ? step : std::int64_t(d.draw_cap > 0 ? d.draw_cap : std::max<std::int32_t>(d.speed, 1)) * kSub / cfg.tick_hz);
     std::int64_t moved = 0;
     auto& way = by.steer_path;
@@ -798,7 +799,7 @@ void World::step_effects() {
         // [U-686] a drawn skill: while its key is held (drawn_ms at most) its head follows the mouse's way (World::follow_drawn)
         bool drawn = false;
         if (e.def && e.def->control == 1 && e.def->draw_speed && !e.dash && !e.back && step > 0 && e.travel_left > 0 && now_ms < e.born_ms + drawn_ms(*e.def))
-            if (Unit* so = find(e.owner); so && steering(*so, e.def)) follow_drawn(e, *so, step), drawn = true;
+            if (Unit* so = find(e.owner); so && e.draw_step > 0 && steering(*so, e.def)) follow_drawn(e, *so), drawn = true;
         // [U-402] steered skills turn towards their caster's cursor while the cast key is held
         if (e.def && e.def->control == 1 && !e.def->draw_speed && step > 0 && e.travel_left > 0)
             if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
