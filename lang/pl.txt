@@ -6248,3 +6248,4 @@ friend request sent to {}=wysłano zaproszenie do znajomych: {}
 {} registered={} rejestruje swój nick
 team=drużyna
 friend=znajomy
+Stance (Space): fists ↔ knives; the knives are ranged, attack 80 %=Postawa (Spacja): pięści ↔ noże; noże są dystansowe, atak 80 %

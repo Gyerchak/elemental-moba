@@ -288,6 +288,7 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
         }
         if (!t.empty() || c.modes > 1) L.push_back(c.modes > 1 ? std::format("{} {} {}:{}", tr("Autoattack"), tr("mode"), m + 1, t) : tr("Autoattack") + ":" + t);
     }
+    if (c.stance) L.push_back(tr("Stance (Space): fists ↔ knives; the knives are ranged, attack 80 %"));  // [fin-ui][U-325] its own stance (not a magic one)
     L.push_back(std::format("{}: {}   {}: {}", tr("Class"), tr(role_name(c.role)), tr("Scales with"), c.mage ? tr("elemental power") : tr("attack")));
     return L;
 }
