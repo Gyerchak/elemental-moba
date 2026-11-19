@@ -61,6 +61,7 @@ constexpr int kBotPathCells = 6'000;  // explored cells of one bot path search i
 bool holds(const SkillDef& d) {
     switch (d.cc) {
         case StatusKind::Stun: case StatusKind::Root: case StatusKind::Frozen: case StatusKind::Airborne: case StatusKind::Sleep:
+        case StatusKind::PlantRoot: case StatusKind::IceRoot: case StatusKind::EarthRoot: case StatusKind::MetalRoot:  // [fin-bending] [U-59]
         case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Fear: case StatusKind::Bloodbound: case StatusKind::Terrify:
             return true;
         default: return d.knock > 0 || d.kind == SkillKind::Pillar || d.kind == SkillKind::Bloodbend;

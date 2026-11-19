@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "core/stat_rules.hpp"
 #include "core/stats.hpp"
 
 namespace em {
@@ -58,8 +59,26 @@ enum class StatusKind : std::uint8_t {
     Reflect,       // [U-614] enemy projectiles (skills and autoattacks) that reach it fly back to their owner
     Nearsight,     // [U-614] sight shrunk by value % (it can still attack, unlike Blind)
     Stasis,        // [U-589] League section: a golden statue — cannot act, cannot be targeted, takes no damage, no new effects land
+    // ---- [fin-bending] [U-59] cold and the four roots of bending (rules: mechanics/bending_cc.cpp), [U-614] bleeding
+    Cooling,        // [U-59] chilled: slowed by `value` % (an ice slow); puts a burn out; a fire hit or a burn warms it up (ends it); wet → Freezing
+    Freezing,       // [U-59] freezing up: slowed by `value` % (an ice slow); one more cold hit freezes it solid (Frozen); fire ends it
+    FreezingDamage, // [U-59] frostbite: `value` = cold damage a second (hundredths), like Burn but ice; a burn and a fire hit end it
+    PlantRoot,      // [U-59] vines hold the feet (no move); fire burns them (a fire hit or a burn frees it); not on fliers / riders
+    IceRoot,        // [U-59] the feet frozen to the ground (no move); fire melts it; waterbenders shake it off in half the time; wet: +50 %
+    EarthRoot,      // [U-59] the feet in stone (no move); earthbenders bend it away (immune); not on fliers, riders or swimmers
+    MetalRoot,      // [U-59] metal shackles (no move); metalbenders are immune; lightning on it +25 % (metal conducts)
+    Bleed,          // [U-614] bleeding: `value` = physical damage a second (hundredths, through defence); hits of one source stack (max kBleedStacks)
     Count
 };
+inline constexpr int kBleedStacks = 5;  // [fin-bending] [U-614] a source's bleed grows up to 5 × one hit's value
+// [fin-bending] [U-59] the five roots: each one holds the feet (StatusSet::rooted)
+[[nodiscard]] constexpr bool is_root(StatusKind k) {
+    return k == StatusKind::Root || k == StatusKind::PlantRoot || k == StatusKind::IceRoot || k == StatusKind::EarthRoot || k == StatusKind::MetalRoot;
+}
+// [fin-bending] [U-59] cold slows (resisted by the ice slow resistance)
+[[nodiscard]] constexpr bool is_cold_slow(StatusKind k) { return k == StatusKind::Cooling || k == StatusKind::Freezing; }
+// [fin-bending] damage over time that keeps one entry per source (and is ticked by the World)
+[[nodiscard]] constexpr bool is_dot(StatusKind k) { return k == StatusKind::Burn || k == StatusKind::FreezingDamage || k == StatusKind::Bleed; }
 
 [[nodiscard]] constexpr bool is_cc(StatusKind k) {
     switch (k) {
@@ -68,6 +87,8 @@ enum class StatusKind : std::uint8_t {
         case StatusKind::Bloodbound: case StatusKind::Fear: case StatusKind::Disarm: case StatusKind::Subdue:
         case StatusKind::Hex: case StatusKind::Break: case StatusKind::Polymorph:
         case StatusKind::Sleep: case StatusKind::Drowsy: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Terrify:
+        case StatusKind::Cooling: case StatusKind::Freezing: case StatusKind::PlantRoot: case StatusKind::IceRoot:  // [fin-bending] [U-59]
+        case StatusKind::EarthRoot: case StatusKind::MetalRoot:
             return true;
         default:
             return false;
@@ -80,6 +101,9 @@ inline constexpr const char* kCcGroupNames[] = {"Hard", "Movement", "Actions", "
     switch (k) {
         case StatusKind::Stun: case StatusKind::Airborne: case StatusKind::Frozen: case StatusKind::Sleep: case StatusKind::Bloodbound: return kCcHard;
         case StatusKind::Root: case StatusKind::Slow: case StatusKind::Drowsy: return kCcMove;
+        case StatusKind::Cooling: case StatusKind::Freezing: case StatusKind::PlantRoot: case StatusKind::IceRoot:  // [fin-bending] [U-59]
+        case StatusKind::EarthRoot: case StatusKind::MetalRoot: return kCcMove;
+        case StatusKind::FreezingDamage: case StatusKind::Bleed: return kCcDebuff;
         case StatusKind::Silence: case StatusKind::Mute: case StatusKind::Disarm: case StatusKind::Subdue: case StatusKind::Hex:
         case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: return kCcAction;
         case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Frenzy: return kCcDriven;
@@ -113,7 +137,13 @@ struct Status {
     std::int64_t until_ms = 0;
     std::int32_t value = 0;
     std::uint32_t source = 0;  // unit id
+    std::uint16_t tag = 0;     // [fin-bending] [U-242] the skill that put it (skill_tag), for "one source = one skill"
 };
+// [fin-bending] [U-242] a NON-crowd-control effect's own rule (SkillDef fx_*), packed into StatusSet::apply's `rule`
+inline constexpr int kFxRule = 1 << 30;
+[[nodiscard]] constexpr int pack_fx_rule(int stack, int reapply, bool per_skill, std::uint16_t tag) {
+    return kFxRule | (stack & 15) | (reapply & 15) << 4 | (per_skill ? 256 : 0) | int(tag) << 12;
+}
 
 class StatusSet {
 public:
@@ -126,6 +156,7 @@ public:
     constexpr void apply(StatusKind k, std::int64_t now_ms, std::int64_t base_ms, std::int32_t value,
                          std::uint32_t source, const Stats& attacker, const Stats& target, int rule = 0) {
         const std::int64_t ms = is_cc(k) ? cc_duration_ms(base_ms, attacker, target, ignores_tenacity(k)) : base_ms;
+        if (rule & kFxRule) return apply_rule(k, now_ms + ms, value, source, rule);  // [fin-bending] [U-242]
         if (rule != 0)
             for (int i = 0; i < n_; ++i)
                 if (s_[i].kind == k) {
@@ -144,9 +175,10 @@ public:
             }
         // [U-508] graded statuses: a strong short one and a weak long one live side by side (the strongest counts, each
         // ends at its own time). Before, they merged, so 99 % for 0.2 s + 10 % for 5 s made 99 % for 5 s.
-        const bool graded = k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy;
+        const bool graded = k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy ||
+                            is_cold_slow(k);  // ([fin-bending] [U-59])
         for (int i = 0; i < n_; ++i)
-            if (s_[i].kind == k && (k != StatusKind::Burn || s_[i].source == source) &&
+            if (s_[i].kind == k && (!is_dot(k) || s_[i].source == source) &&  // ([fin-bending] every damage over time: one per source)
                 (k != StatusKind::Mark || (s_[i].source == source && s_[i].value == value)) &&  // [U-622] each source's own marks
                 (!keyed(k) || s_[i].value == value)) {  // [U-614] masks do not merge into the biggest number
                 if (graded && s_[i].value != value && (s_[i].value > value) != (s_[i].until_ms > until_ms) && s_[i].until_ms != until_ms)
@@ -154,6 +186,8 @@ public:
                 s_[i].until_ms = std::max(s_[i].until_ms, until_ms);
                 // [U-508] chi block: value = a mask of elements (0 = all): two blocks add their elements, "all" stays all
                 if (k == StatusKind::Mute) s_[i].value = s_[i].value == 0 || value == 0 ? 0 : s_[i].value | value;
+                // [fin-bending] [U-614] bleeding stacks: a new hit of the same source adds its value (max kBleedStacks of it)
+                else if (k == StatusKind::Bleed) s_[i].value = std::max(s_[i].value, std::min(s_[i].value + value, value * kBleedStacks));
                 else s_[i].value = k == StatusKind::Shield ? s_[i].value + value : std::max(s_[i].value, value);
                 return;
             }
@@ -164,6 +198,30 @@ public:
                 if (s_[i].until_ms < s_[first].until_ms) first = i;
             s_[first] = {k, until_ms, value, source};
         }
+    }
+    // [fin-bending] [U-242] an effect with its own rule (pack_fx_rule): `stack` how the values meet (1 + StackRule, 0 = the bigger;
+    // shields add up), `reapply` what the time and the sources do (1 + ReapplyRule, 0 = keeps the longer time); one source = the
+    // unit, or (per_skill) the skill that put it
+    constexpr void apply_rule(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source, int rule) {
+        const int stack = rule & 15, re = rule >> 4 & 15;
+        const bool per_skill = (rule & 256) != 0;
+        const auto tag = std::uint16_t(rule >> 12);
+        int at = -1;
+        for (int i = 0; i < n_ && at < 0; ++i)
+            if (s_[i].kind == k && (re != 4 || (per_skill ? s_[i].tag == tag : s_[i].source == source))) at = i;
+        if (at < 0 || re == 5) {  // the first one, or every application its own stack
+            if (n_ < kMax) s_[n_++] = {k, until_ms, value, source, tag};
+            return;
+        }
+        Status& s = s_[at];
+        if (re == 2) return;  // the first stays
+        if (re == 3) {        // the newest replaces it
+            s = {k, until_ms, value, source, tag};
+            return;
+        }
+        s.until_ms = re == 0 ? std::max(s.until_ms, until_ms) : until_ms;
+        s.value = std::int32_t(stack == 0 && k == StatusKind::Shield ? std::int64_t(s.value) + value : combine_values(stack, s.value, value, 100));
+        s.source = source, s.tag = tag;
     }
     constexpr void expire(std::int64_t now_ms) {
         int w = 0;
@@ -239,7 +297,12 @@ public:
     [[nodiscard]] constexpr bool driven() const {  // [U-524] its feet are not its own (lol.cpp)
         return has(StatusKind::Fear) || has(StatusKind::Charm) || has(StatusKind::Taunt) || has(StatusKind::Terrify) || has(StatusKind::Frenzy);
     }
-    [[nodiscard]] constexpr bool can_move() const { return !hard_cc() && !has(StatusKind::Root); }
+    [[nodiscard]] constexpr bool rooted() const {  // [fin-bending] [U-59] any of the five roots
+        for (int i = 0; i < n_; ++i)
+            if (is_root(s_[i].kind)) return true;
+        return false;
+    }
+    [[nodiscard]] constexpr bool can_move() const { return !hard_cc() && !rooted(); }
     // [U-474] only the HARD crowd control here. Which skills / autoattacks are blocked by silence (LoL: lol.cpp) or by
     // chi block / disarm / subdue (own: bending_cc.cpp) depends on the skill → World::skill_block_reason / auto_allowed.
     // [U-476] hex (Dota) / [U-484] polymorph (LoL): no skills AND no autoattacks
@@ -247,7 +310,8 @@ public:
     [[nodiscard]] constexpr bool can_attack() const { return !locked() && !has(StatusKind::Hex) && !has(StatusKind::Polymorph); }
     // Move speed % after slows / hastes. Slows don't stack: strongest wins.
     [[nodiscard]] constexpr std::int32_t move_speed_pct() const {
-        const std::int32_t pct = std::max(10, 100 - std::max({value(StatusKind::Slow), value(StatusKind::Fear), value(StatusKind::Drowsy)}) + value(StatusKind::Haste));  // [U-508] fear's own slow
+        const std::int32_t pct = std::max(10, 100 - std::max({value(StatusKind::Slow), value(StatusKind::Fear), value(StatusKind::Drowsy),
+                                                              value(StatusKind::Cooling), value(StatusKind::Freezing)}) + value(StatusKind::Haste));  // [U-508] fear's own slow ([U-59] the cold ones)
         return has(StatusKind::Swimming) ? pct / 2 : pct;  // [U-188] swimming is slow
     }
     // [U-612] destroys `pct` % of every shield now; returns the shield HP destroyed (hundredths)
@@ -329,6 +393,33 @@ static_assert([] {  // [U-614] two immunities keep both groups; a spell shield i
     s.add(StatusKind::SpellShield, 1'000, kSpellCc, 1);
     return s.immune_to(kCcHard) && s.immune_to(kCcMove) && !s.immune_to(kCcAction) && !s.block_spell(kSpellDamage) &&
            s.block_spell(kSpellCc | kSpellDamage) && !s.has(StatusKind::SpellShield);
+}());
+static_assert([] {  // [fin-bending] [U-59] every root holds the feet; [U-614] a source's bleed stacks up to 5 ×, another source has its own
+    StatusSet s;
+    s.add(StatusKind::IceRoot, 1'000, 0, 1);
+    if (s.can_move() || !s.can_cast()) return false;
+    for (int i = 0; i < 7; ++i) s.add(StatusKind::Bleed, 2'000, 100, 1);
+    s.add(StatusKind::Bleed, 2'000, 100, 2);
+    s.add(StatusKind::Cooling, 2'000, 30, 3);
+    return s.value(StatusKind::Bleed) == 500 && s.size() == 4 && s.move_speed_pct() == 70;
+}());
+static_assert([] {  // [fin-bending] [U-242] own rules: values add up + refresh; the first stays; per source; diminishing
+    StatusSet s;
+    Stats a;
+    const int add = pack_fx_rule(1, 1, false, 7), first = pack_fx_rule(0, 2, false, 7), per = pack_fx_rule(1, 4, false, 7), dim = pack_fx_rule(4, 1, false, 7);
+    s.apply(StatusKind::Haste, 0, 1'000, 20, 1, a, a, add);
+    s.apply(StatusKind::Haste, 500, 1'000, 20, 2, a, a, add);
+    if (s.value(StatusKind::Haste) != 40 || s.size() != 1 || s[0].until_ms != 1'500) return false;
+    s.apply(StatusKind::Grievous, 0, 1'000, 30, 1, a, a, first);
+    s.apply(StatusKind::Grievous, 0, 3'000, 60, 2, a, a, first);
+    if (s.value(StatusKind::Grievous) != 30) return false;
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, per);
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 2, a, a, per);
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, per);
+    if (s.size() != 4 || s.value(StatusKind::Burn) != 200) return false;
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 1, a, a, dim);
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 2, a, a, dim);
+    return s.value(StatusKind::DamageReduction) == 75;
 }());
 static_assert([] {
     StatusSet s;

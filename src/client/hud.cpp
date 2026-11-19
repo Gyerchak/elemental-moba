@@ -281,8 +281,14 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (!geo.empty()) L.push_back(geo);
         if (d->delay_ms) L.push_back(trf("Delay {} ms", d->delay_ms));
         if (dur_ms) L.push_back(trf("Lasts {} s{}", sec1(dur_ms), d->kind == SkillKind::Field ? trf(", hits every {} ms", d->tick_ms) : ""));
-        if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
+        if (d->cc == StatusKind::Bleed)  // [fin-bending] [U-614][U-59] what a damage over time does a second
+            L.push_back(trf("Bleeding {} s: {} physical damage a second, more hits stack it up to {} times", sec1(cc_ms), cc_val / 100, kBleedStacks));
+        else if (d->cc == StatusKind::FreezingDamage) L.push_back(trf("Frostbite {} s: {} cold damage a second", sec1(cc_ms), cc_val / 100));
+        else if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
         if (knock) L.push_back(trf("Knock back {}", knock));
+        if (d->fx_stack || d->fx_reapply)  // [fin-bending] [U-242] its own stacking rule
+            L.push_back(trf("Stacking: {}; {}{}", tr(kStackRuleText[std::min<int>(d->fx_stack, 6)]), tr(kReapplyText[std::min<int>(d->fx_reapply, 5)]),
+                            d->fx_source == 1 ? tr(" (one source = the skill)") : ""));
         // [U-638] where its element comes from on the map: rain for water, mud for mud, lava for lava
         if (base_element(d->sub) == Element::Water && !cur_map().storms.empty() && cur_rules().rain_water)
             L.push_back(trf("Rain: a water source in the stormy places ({}% of one)", elements::kRainWaterPct));
@@ -698,6 +704,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (me.mres) put(StatKey::MagicResist, "Magic resistance", std::format("{}%", me.mres / 100));
             if (me.eva) put(StatKey::Evasion, "Evasion", std::format("{}%", me.eva / 100));
             if (me.hp_regen) put(StatKey::HpRegen, "Health regeneration", std::format("{:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
+            if (me.elem_strength) put(StatKey::ElementalStrength, "Elemental strength", std::format("{:.2f}", me.elem_strength / 100.0));  // [fin-bending] [U-314]
             // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
             if (me.heal_cut || me.cut_total[0]) put(StatKey::GrievousOnHit, "Healing cut on hit (HP it took away)", std::format("{}% {}", me.heal_cut / 100, me.cut_total[0]));
             if (me.regen_cut || me.cut_total[1]) put(StatKey::RegenCutOnHit, "Regeneration cut on hit (HP it took away)", std::format("{}% {}", me.regen_cut / 100, me.cut_total[1]));

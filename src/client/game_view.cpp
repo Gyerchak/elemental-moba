@@ -126,7 +126,6 @@ void GameView::reset() {
     // a new match: sounds, banners and animation memory start over
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
     snd_recall_ = snd_welcome_ = snd_end_ = false;
-    source_ice_ = false;
     announce_next_ = 0;
     announce_t_ = -100;
     sky_prev_.clear();
@@ -832,11 +831,6 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             break;
         case Action::CenterSelf: cam_started_ = false; break;  // [U-231] Space
         case Action::ExpandStats: expand_stats_ = !expand_stats_; break;  // [U-238]
-        case Action::SourceForm:  // [U-293] waterbenders: the form of water taken from sources
-            source_ice_ = !source_ice_;
-            net.send_cmd({.kind = CmdKind::SourceForm, .slot = std::uint8_t(source_ice_)});
-            hint(source_ice_ ? tr("water sources → ICE") : tr("water sources → WATER"));
-            break;
         case Action::AttackRange:  // [U-289] Ctrl + ` = always on / off (holding alone is read every frame)
             if (SDL_GetModState() & SDL_KMOD_CTRL) {
                 set_.show_attack_range = !set_.show_attack_range;

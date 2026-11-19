@@ -423,6 +423,10 @@ Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim
     if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
     if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
     if (has_status(u, StatusKind::Invisible)) tint.a = 110;
+    // [fin-bending] [U-59] cold: pale blue, freezing: icier; [U-614] bleeding: a dark red pulse
+    if (has_status(u, StatusKind::Cooling) || has_status(u, StatusKind::FreezingDamage)) tint = mixc(tint, {185, 225, 255, 255}, 40);
+    if (has_status(u, StatusKind::Freezing)) tint = mixc(tint, {150, 205, 255, 255}, 58);
+    if (has_status(u, StatusKind::Bleed)) tint = mixc(tint, {200, 30, 40, 255}, int(25 + 15 * std::sin(now_s * 6)));
     {  // [U-644] standing in a bush: drawn at about 75 % (like League of Legends), for everyone who sees it
         const int bx = int(du.x) / kCellUnits, by = int(du.y) / kCellUnits;
         if (u.alive && kind != UnitKind::Turret && kind != UnitKind::Inhibitor && kind != UnitKind::Nexus && Grid::in_bounds(bx, by) &&

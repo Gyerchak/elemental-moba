@@ -36,8 +36,8 @@ Loadout bot_loadout(int champ) {
 }  // namespace
 
 namespace {
-std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 48 kinds (NetUnit status + status_hi)
-    static_assert(int(StatusKind::Count) <= 48);
+std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 64 kinds (NetUnit status + status_hi + [fin-bending] status_top)
+    static_assert(int(StatusKind::Count) <= 64 && int(StatusKind::Count) <= kModWireBase);
     std::uint64_t b = 0;
     for (int i = 0; i < s.size(); ++i) b |= std::uint64_t(1) << int(s[i].kind);
     return b;
@@ -280,7 +280,7 @@ void Server::send_snapshot(Player& p) {
         n.res_max = u.res_max;
         n.level = std::uint16_t(u.level);
         const std::uint64_t sb = status_bits(u.st);
-        n.status = std::uint32_t(sb), n.status_hi = std::uint16_t(sb >> 32);
+        n.status = std::uint32_t(sb), n.status_hi = std::uint16_t(sb >> 32), n.status_top = std::uint16_t(sb >> 48);
         n.casting = u.casting ? std::uint8_t(u.cast.slot + 1) : 0;
         for (std::uint8_t k = 1; k < std::size(kMobNames); ++k)
             if (u.name == kMobNames[k]) n.name_id = k;
@@ -638,7 +638,7 @@ void Server::send_snapshot(Player& p) {
     }
     for (int k = 0; k < me->st.size() && m.nstatus < 20; ++k) {
         const Status& st = me->st[k];
-        m.status[m.nstatus++] = {std::uint8_t(st.kind), 0, std::int16_t(std::clamp(st.value / (st.kind == StatusKind::Shield || st.kind == StatusKind::Burn ? 100 : 1), -32'000, 32'000)),
+        m.status[m.nstatus++] = {std::uint8_t(st.kind), 0, std::int16_t(std::clamp(st.value / (st.kind == StatusKind::Shield || is_dot(st.kind) ? 100 : 1), -32'000, 32'000)),
                                  std::int32_t(std::max<std::int64_t>(0, st.until_ms - W.now_ms))};
     }
     // [U-255] keystone / item / ability buffs that are not statuses
@@ -658,7 +658,6 @@ void Server::send_snapshot(Player& p) {
     extra(ModKind::SkillStolen, me->stolen_until, me->stolen_slot);
     extra(ModKind::AvatarState, me->avatar_until);
     extra(ModKind::MagicStance, me->magic_until, me->magic_sub);
-    if (me->source_ice) extra(ModKind::SourceIce, W.now_ms + 1'000'000);
     for (const Unit::TimedStat& t : me->tstats) extra(t.value > 0 ? ModKind::StatUp : ModKind::StatDown, t.until, int(t.key));  // [U-614]
     if (me->champ >= 0 && champions()[std::size_t(me->champ)].modes > 1)  // [U-614] the autoattack mode, its ammo
         extra(ModKind::AutoMode, me->auto_mode_until ? me->auto_mode_until : W.now_ms + 1'000'000, me->auto_mode + 1);
@@ -756,6 +755,7 @@ void Server::send_snapshot(Player& p) {
         m.level = std::uint8_t(std::min(me->level, 255));
         m.neutral = me->neutral;
         m.heal_amp = me->stats.heal_amp;  // [U-481]
+        m.elem_strength = me->stats.elemental_strength;  // [fin-bending] [U-314]
         m.companion_left_ms = std::int32_t(std::max<std::int64_t>(0, me->companion_ready_ms - W.now_ms));  // [U-508]
         for (const Companion& c : W.companions)
             if (c.owner == me->id && !c.revive && !c.carrying) m.companion_coming = 1;
