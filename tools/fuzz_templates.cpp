@@ -214,7 +214,7 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
                 if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000 && !(s.kind == StatusKind::Invisible && u.kind != UnitKind::Champion))  // (wards: hidden all their life)
                     rep.fail(std::format("endless status {}", int(s.kind)),
                              std::format("seed {} mode {} t {} s: {} status {} until {} s", seed, mode, now / 1000, who, int(s.kind), s.until_ms / 1000));
-            if (u.alive && u.untargetable_until > now + 60'000)
+            if (u.alive && u.untargetable_until > now + 60'000 && u.still != 1)  // ([final-sim] a shrine is never hit: by design)
                 rep.fail("endless untargetable", std::format("seed {} mode {} t {} s: {} until {} s", seed, mode, now / 1000, who, u.untargetable_until / 1000));
             if (u.kind == UnitKind::Champion)
                 for (std::size_t s = 0; s < u.ab.size(); ++s)

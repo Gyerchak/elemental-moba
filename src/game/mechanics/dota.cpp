@@ -863,7 +863,10 @@ void World::step_dota_items(Unit& u) {
     if (const int s = item_with_passive(u, ItemPassive::SpellBlock); s >= 0) {  // a spell shield, again pms after it worked
         std::uint8_t& on = u.item_state[std::size_t(s)];
         if (on && !u.st.has(StatusKind::SpellShield)) on = 0, u.item_cd_ms[std::size_t(s)] = now_ms + kItems[std::size_t(u.items[std::size_t(s)])].pms;
-        if (!on && u.item_cd_ms[std::size_t(s)] <= now_ms) on = 1, u.st.add(StatusKind::SpellShield, now_ms + 3'600'000, 0, u.id);
+        if (!on && u.item_cd_ms[std::size_t(s)] <= now_ms) on = 1;
+        // [final-sim] kept up a moment at a time while the item is carried (it was put on for an hour: a sold item, or Break, left the
+        // shield on for that hour — the template fuzzer's "endless status 35")
+        if (on) u.st.add(StatusKind::SpellShield, now_ms + 250, 0, u.id);
     }
     if (const int s = item_with_passive(u, ItemPassive::BarrierCharges); s >= 0 && u.item_cd_ms[std::size_t(s)] <= now_ms) {
         const ItemDef& d = kItems[std::size_t(u.items[std::size_t(s)])];
