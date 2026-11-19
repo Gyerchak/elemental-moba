@@ -154,10 +154,10 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
         for (ModView& m : env_modifiers(ke, sky)) {
             auto same = std::ranges::find_if(mods, [&](const ModView& o) { return o.tag == m.tag; });
             if (same == mods.end()) {
-                if (kit_el.size() > 1) m.detail = std::string(element_name(ke)) + ": " + m.detail;
+                if (kit_el.size() > 1) m.detail = tr(element_name(ke)) + ": " + m.detail;
                 mods.push_back(std::move(m));
             } else if (!m.minor) {
-                same->detail += "  |  " + std::string(element_name(ke)) + ": " + m.detail;
+                same->detail += "  |  " + tr(element_name(ke)) + ": " + m.detail;
                 same->minor = false;
             }
         }
@@ -207,8 +207,8 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
                 for (Element ke : kit_el) {
                     const SkyBoost b = sky_boost(ke, sky);
                     L.push_back(trf("{}: power {:.1f}%  size {}%  width {}%  radius {}%  speed {}%  duration {}%  burns {}%  cooldown x{}%  XP {}%{}",
-                                            ke == Element::None ? "no element" : element_name(ke), b.power_pm() / 10.0, b.size_pct, b.width_pct,
-                                            b.radius_pct, b.speed_pct, b.dur_pct, b.dot_pct, b.cd_pct, b.xp_pct, b.muted ? "  MUTED" : ""));
+                                            tr(ke == Element::None ? "no element" : element_name(ke)), b.power_pm() / 10.0, b.size_pct, b.width_pct,
+                                            b.radius_pct, b.speed_pct, b.dur_pct, b.dot_pct, b.cd_pct, b.xp_pct, b.muted ? "  " + tr("MUTED") : std::string()));
                 }
             } else {
                 L.push_back(tr("hold Alt: every sky number for my elements"));
@@ -273,7 +273,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                                      {"duration", d->dur_ms_rank, true}, {"range", d->range_rank, false}, {"width", d->width_rank, false},
                                      {"radius", d->radius_rank, false}, {"knock back", d->knock_rank, false}, {"cost", d->cost_rank, false}})
             if (per) {  // [U-470]
-                L.push_back(ms ? trf("  {} {:+.2f} s", name, per / 1000.0) : trf("  {} {:+}", name, per));
+                L.push_back(ms ? trf("  {} {:+.2f} s", tr(name), per / 1000.0) : trf("  {} {:+}", tr(name), per));
                 any = true;
             }
         for (const SkillDef::Learned& l : d->learned)
@@ -305,7 +305,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->cc == StatusKind::Bleed)  // [fin-bending] [U-614][U-59] what a damage over time does a second
             L.push_back(trf("Bleeding {} s: {} physical damage a second, more hits stack it up to {} times", sec1(cc_ms), cc_val / 100, kBleedStacks));
         else if (d->cc == StatusKind::FreezingDamage) L.push_back(trf("Frostbite {} s: {} cold damage a second", sec1(cc_ms), cc_val / 100));
-        else if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", cc_name(d->cc), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
+        else if (d->cc != StatusKind::Count) L.push_back(trf("{} {} s{}", tr(cc_name(d->cc)), sec1(cc_ms), cc_val ? trf(" ({})", cc_val) : ""));
         if (knock) L.push_back(trf("Knock back {}", knock));
         if (d->fx_stack || d->fx_reapply)  // [fin-bending] [U-242] its own stacking rule
             L.push_back(trf("Stacking: {}; {}{}", tr(kStackRuleText[std::min<int>(d->fx_stack, 6)]), tr(kReapplyText[std::min<int>(d->fx_reapply, 5)]),
@@ -600,7 +600,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(tr("Goes over walls"));
         }
         if (d->aa_reset) L.push_back(tr("Resets your autoattack"));
-        if (d->cast_ms > 0) L.push_back(move_name(d->move));
+        if (d->cast_ms > 0) L.push_back(tr(move_name(d->move)));
         L.push_back(tr("hold Alt: formulas"));
     } else {  // Alt: how every number is built
         const double ep = me.ep_raw / 100.0, atk = me.attack_raw / 100.0, bon = me.bonus_attack_raw / 100.0;
@@ -624,8 +624,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         for (auto [name, base, per, ms] : {std::tuple{cc_name(d->cc), d->cc_ms, d->cc_ms_rank, true}, {"CC strength", d->cc_val, d->cc_val_rank, false},
                                            {"Duration", d->dur_ms, d->dur_ms_rank, true}, {"Knock back", d->knock, d->knock_rank, false}})
             if ((base || per) && !(std::string_view(name).empty()))
-                L.push_back(ms ? trf("{} = {} s{} = {} s", name, sec1(base), per ? trf(" + {}×(rank−1)", sec1(per)) : "", sec1(base + per * rk))
-                               : trf("{} = {}{} = {}", name, base, per ? trf(" + {}×(rank−1)", per) : "", base + per * rk));
+                L.push_back(ms ? trf("{} = {} s{} = {} s", tr(name), sec1(base), per ? trf(" + {}×(rank−1)", sec1(per)) : "", sec1(base + per * rk))
+                               : trf("{} = {}{} = {}", tr(name), base, per ? trf(" + {}×(rank−1)", per) : "", base + per * rk));
         // [U-464] what multiplies the skill's damage by its kind
         const bool martial = !d->arcane && d->sub == SubElement::Physical;
         if (d->dmg && (me.skill_amp || (d->arcane && me.arcane_power) || (martial && me.martial_power)))

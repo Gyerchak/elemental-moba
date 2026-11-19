@@ -7360,7 +7360,7 @@ A zone that hurts every half second=Strefa, która rani co pół sekundy
 Rush to a point, hitting on the way=Szarża do punktu, trafiająca po drodze
 A dash through units and over walls=Zryw przez jednostki i nad murami
 Teleport a short distance=Teleport na krótki dystans
-A projectile that chains its target: still close after 1.5 s = pulled back and hit again=Pocisk, który wiąże cel łańcuchem: jeśli po 1,5 s nadal jest blisko, zostaje przyciągnięty i trafiony ponownie
+A projectile that chains its target: still close after 1.5 s \= pulled back and hit again=Pocisk, który wiąże cel łańcuchem: jeśli po 1,5 s nadal jest blisko, zostaje przyciągnięty i trafiony ponownie
 A shield on yourself=Tarcza na sobie
 Heal yourself=Lecz siebie
 Run faster for a while=Biegnij szybciej przez jakiś czas
@@ -7412,14 +7412,11 @@ stance: Airbending=postawa: magia powietrza
 A champion who hit the victim in the last {} s gets the kill even when a turret / minion / monster lands the last hit=Bohater, który trafił ofiarę w ciągu ostatnich {} s, dostaje zabójstwo, nawet gdy ostatni cios zada wieża, stwór lub potwór
 A grapple is a projectile that catches the first wall or unit: it pulls you there, pulls the unit to you, or both meet halfway=Chwytak to pocisk, który łapie pierwszą ścianę lub jednostkę: przyciąga Cię tam, przyciąga jednostkę do Ciebie albo spotykacie się w połowie drogi
 A pin throws the target into a wall close by (airborne on the way), then the effect starts; without a wall nearby it does nothing=Przypięcie rzuca cel na pobliską ścianę (w powietrzu po drodze), potem zaczyna działać efekt; bez ściany w pobliżu nic nie robi
-A unit whose whole body fits on a rising segment is lifted on top: level {} = it can walk off, level {} = trapped without mobility=Jednostka, której całe ciało mieści się na unoszonym segmencie, zostaje uniesiona na jego szczyt: poziom {} = może zejść, poziom {} = uwięziona, jeśli nie ma umiejętności ruchu
 Air / fire from above (flying) pass over stone walls; water from above passes over every wall; earth stops water only partly ({} % goes on as mud)=Powietrze i ogień z góry (latające) przelatują nad kamiennymi ścianami; woda z góry przelatuje nad każdą ścianą; ziemia tylko częściowo zatrzymuje wodę ({} % leci dalej jako błoto)
 Champion kill: bounty {} gold (+{} per kill in a row, max {}; −{} per death in a row, min {}); assisters share {} %; XP {} + {} × level, shared nearby=Zabójstwo bohatera: nagroda {} złota (+{} za każde zabójstwo z rzędu, maks. {}; −{} za każdą śmierć z rzędu, min. {}); asystujący dzielą {} %; XP {} + {} × poziom, dzielone w pobliżu
 Charm: walks to the one who charmed it. Taunt: walks to the one who taunted it and attacks it. Fear: runs away from the source. Terrify: runs around in panic=Urok miłosny: idzie do tego, kto go rzucił. Prowokacja: idzie do tego, kto go sprowokował, i go atakuje. Strach: ucieka od źródła. Przerażenie: biega w panice
-Comet = {} × full moon for fire: power +{} %, sizes +{} %, cooldowns × {}, unlimited fuel=Kometa = {} × pełnia dla ognia: moc +{} %, rozmiary +{} %, odnowienia × {}, nieograniczone paliwo
 Crowd control and fights=Kontrola tłumu i walki
 Day: fire +{} % power, fuel regenerates faster towards noon; night: shorter sight (by the moon's light)=Dzień: ogień +{} % mocy, paliwo regeneruje się szybciej ku południu; noc: krótszy wzrok (zależnie od światła księżyca)
-Displacement (knock) = CC: the unit is held for distance / {} units per s=Przemieszczenie (odrzut) = kontrola: jednostka jest unieruchomiona na czas dystans / {} jednostek na s
 Every respawn: +hp_growth % HP, +attack_growth % attack, more gold and XP (per monster in monsters.hpp)=Przy każdym odrodzeniu: +hp_growth % HP, +attack_growth % ataku, więcej złota i XP (dla każdego potwora w monsters.hpp)
 Everybody collides with everybody (allies, minions, monsters); spirits, ghost items and mist form pass through=Wszyscy kolidują ze wszystkimi (sojusznicy, stwory, potwory); duchy, przedmioty widma i forma mgły przechodzą na wylot
 Fire leaves embers that glow for {} s and fade=Ogień zostawia żar, który żarzy się przez {} s i gaśnie
@@ -7448,7 +7445,6 @@ Solar eclipse: fire loses power towards the middle and is muted in the middle; p
 Some autoattacks hit walls (right click on a wall) — per champion=Niektóre autoataki trafiają w ściany (prawy przycisk na ścianie) — zależnie od bohatera
 Stone: walls that move, dents, rocks that collide=Kamień: ściany, które się przesuwają, wgniecenia, skały, które się zderzają
 Structures, bosses and debuff immune units are not moved by grapples or pins; a grapple that meets them pulls only you, if it is one that pulls you=Budowle, bossy i jednostki odporne na osłabienia nie są przesuwane przez chwytaki ani przypięcia; chwytak, który je trafi, przyciąga tylko Ciebie, o ile jest to chwytak przyciągający Ciebie
-Swimming: no spells (only water mobility); freezing / slowing CC on a swimmer lasts {} % longer; ice on a swimmer = an icing stun=Pływanie: brak zaklęć (tylko ruch w wodzie); kontrola zamrażająca / spowalniająca na pływającym trwa o {} % dłużej; lód na pływającym = ogłuszenie oblodzeniem
 The chosen animal runs from the base at {} units/s, carries the champion home at the same speed; it cannot be stopped or cancelled; the rider can be hit=Wybrane zwierzę biegnie z bazy z prędkością {} jednostek/s i odwozi bohatera do domu w tym samym tempie; nie można go zatrzymać ani anulować; jeździec może zostać trafiony
 The same effect again on a unit follows the skill's rule: keeps the longer time (usual), adds the times together, or starts the time again=Ten sam efekt ponownie na jednostce podlega regule umiejętności: zachowuje dłuższy czas (zwykle), dodaje czasy albo zaczyna odliczanie od nowa
 Thrown earth / lava bolts leave a small rock where they land; earth bolts / waves can lift a chosen rock first (click the rock, then the target): +{} % range, +{} % damage=Rzucone pociski ziemi / lawy zostawiają małą skałę tam, gdzie spadną; pociski / fale ziemi mogą najpierw unieść wybraną skałę (kliknij skałę, potem cel): +{} % zasięgu, +{} % obrażeń
@@ -7460,3 +7456,107 @@ Water on lava cools it into stone and makes steam ({} s); Heat Draw turns steam 
 Water skills from a source (river, sea, glacier, puddle, ice patch, snow cloud, ice wall) cost no carried water; chosen source: +{} % range, +{} % damage=Umiejętności wody ze źródła (rzeka, morze, lodowiec, kałuża, lodowa plama, chmura śniegu, lodowa ściana) nie kosztują noszonej wody; wybrane źródło: +{} % zasięgu, +{} % obrażeń
 Wet lasts {} s ({} s for waterbenders); a wet unit cannot catch fire; the first fire hit on a wet unit −{} % and dries it=Mokry trwa {} s ({} s dla magów wody); mokra jednostka nie może się zapalić; pierwsze trafienie ogniem w mokrą jednostkę −{} % i ją osusza
 White fire and hotter turns water on the ground into steam and melts ice patches; the sweet spot of a skill may burn at its own heat=Biały ogień i gorętszy zamienia wodę na ziemi w parę i topi lodowe plamy; najlepszy punkt umiejętności może płonąć własnym żarem
+A unit whose whole body fits on a rising segment is lifted on top: level {} \= it can walk off, level {} \= trapped without mobility=Jednostka, której całe ciało mieści się na unoszonym segmencie, zostaje uniesiona na jego szczyt: poziom {} = może zejść, poziom {} = uwięziona, jeśli nie ma umiejętności ruchu
+Comet \= {} × full moon for fire: power +{} %, sizes +{} %, cooldowns × {}, unlimited fuel=Kometa = {} × pełnia dla ognia: moc +{} %, rozmiary +{} %, odnowienia × {}, nieograniczone paliwo
+Displacement (knock) \= CC: the unit is held for distance / {} units per s=Przemieszczenie (odrzut) = kontrola: jednostka jest unieruchomiona na czas dystans / {} jednostek na s
+Swimming: no spells (only water mobility); freezing / slowing CC on a swimmer lasts {} % longer; ice on a swimmer \= an icing stun=Pływanie: brak zaklęć (tylko ruch w wodzie); kontrola zamrażająca / spowalniająca na pływającym trwa o {} % dłużej; lód na pływającym = ogłuszenie oblodzeniem
+vs ice: melts it (spent on it)=vs lód: topi go (zużyta na to)
+vs ice: stopped (damages the wall)=vs lód: zatrzymana (rani ścianę)
+vs stone / metal: stopped (damages the wall)=vs kamień / metal: zatrzymana (rani ścianę)
+ice=lód
+ice {} %=lód {} %
+stone {} %=kamień {} %
+metal {} %=metal {} %
+burn=podpalenie
+light=światło
+melts ice=topi lód
+damage {} %=obrażenia {} %
+speed {} %=szybkość {} %
+burn {} %=podpalenie {} %
+light {} %=światło {} %
+melts ice {} %=topi lód {} %
+{} gold={} złota
+respawn {} s=odrodzenie {} s
+spirit (passes through units)=duch (przechodzi przez jednostki)
+→ steals a skill from a killer=→ kradnie umiejętność zabójcy
+→ Ember buff=→ wzmocnienie Żaru
+→ Wisdom buff=→ wzmocnienie Mądrości
+→ {} gold for every team champion=→ {} złota dla każdego bohatera drużyny
+→ team +{} % power per stack=→ drużyna +{} % mocy za każdą kumulację
+Red {}=Czerwony {}
+Orange {}=Pomarańczowy {}
+Yellow {}=Żółty {}
+White {}=Biały {}
+Blue {}=Niebieski {}
+Aegis, Cheese (2nd+), Refresher Shard (3rd+), Aghanim's Blessing=Aegis, Ser (2.+), Odłamek Odświeżenia (3.+), Błogosławieństwo Aghanima
+no condition before ':'=brak warunku przed „:”
+no condition after 'not'=brak warunku po „not”
+status None=status None
+a status name (Stun, Slow, Mark …)=nazwa statusu (Stun, Slow, Mark …)
+no effect after ':'=brak efektu po „:”
+skill needs a key (Q W E R T Y F G)=umiejętność potrzebuje klawisza (Q W E R T Y F G)
+the file is too big (max 64 000 bytes)=plik jest za duży (maks. 64 000 bajtów)
+no 'base \= …'=brak „base = …”
+no 'name \= …'=brak „name = …”
+stat change=zmiana statystyki
+no description (desc)=brak opisu (desc)
+Q, F and G never change: they come from the loadout=Q, F i G nigdy się nie zmieniają: pochodzą z zestawu
+an aspect keeps the skill's name=aspekt zachowuje nazwę umiejętności
+that key has no skill=ten klawisz nie ma umiejętności
+it changes an ultimate: mark it ultimate \= 1 (ultimates rarely have aspects)=zmienia ultimat: oznacz ultimate = 1 (ultimaty rzadko mają aspekty)
+ultimate \= 1 only for an aspect that changes an ultimate=ultimate = 1 tylko dla aspektu, który zmienia ultimat
+it changes nothing=nic nie zmienia
+at most one aspect changes an ultimate=co najwyżej jeden aspekt zmienia ultimat
+an aspect description is at most 240 characters=opis aspektu ma najwyżej 240 znaków
+an aspect's change is at most 600 characters=zmiana aspektu ma najwyżej 600 znaków
+group \= 0 (stacks) … 9 (the same number: only one of them)=group = 0 (sumuje się) … 9 (ten sam numer: tylko jeden z nich)
+not a map file=to nie jest plik mapy
+the map file is too big=plik mapy jest za duży
+the file ends too early=plik kończy się za wcześnie
+the cells of the map are damaged=komórki mapy są uszkodzone
+the map has no cells=mapa nie ma komórek
+a map needs at least one lane=mapa potrzebuje co najmniej jednej linii
+every lane needs at least two points=każda linia potrzebuje co najmniej dwóch punktów
+every lane needs two turrets and an inhibitor=każda linia potrzebuje dwóch wież i inhibitora
+a map needs a base, a fountain and a nexus=mapa potrzebuje bazy, fontanny i nexusa
+keystone place \= new=miejsce kamienia kluczowego = nowe
+times picked=razy wybrano
+no free keystone place (max 8)=brak wolnego miejsca na kamień kluczowy (maks. 8)
+no free tree place (max 6)=brak wolnego miejsca na drzewko (maks. 6)
+no free place in that tier (3 per tier; remove one first)=brak wolnego miejsca w tym poziomie (3 na poziom; najpierw usuń jeden)
+an item needs a name=przedmiot potrzebuje nazwy
+too many items=za dużo przedmiotów
+at most 8 other stats on an item=najwyżej 8 innych statystyk na przedmiocie
+grievous wounds on hit (less healing)=głębokie rany przy trafieniu (mniejsze leczenie)
+crit chance (champions that crit)=szansa na trafienie krytyczne (bohaterowie z krytykami)
+arcane skill damage=obrażenia umiejętności tajemnych
+martial skill damage=obrażenia umiejętności walki
+on-hit % of the target's max HP=obrażenia przy trafieniu: % maks. HP celu
+resistance to slows=odporność na spowolnienia
+crowd control=kontrola tłumu
+crowd control strength=siła kontroli tłumu
+CC strength=siła kontroli
+Duration=Czas trwania
+Knock back=Odrzut
+cost=koszt
+can move while casting=może się ruszać podczas rzucania
+slowed while casting=spowolniony podczas rzucania
+rooted while casting=unieruchomiony podczas rzucania
+click an enemy=kliknij na wroga
+Waiting for the server...=Czekam na serwer...
+developer view on=widok dewelopera włączony
+developer view off=widok dewelopera wyłączony
+targeting champions only: ON=celowanie tylko w bohaterów: WŁ.
+targeting champions only: off=celowanie tylko w bohaterów: wył.
+Panels on the screen=Panele na ekranie
+Health bars=Paski zdrowia
+Skills and hits=Umiejętności i trafienia
+Screen effects=Efekty ekranu
+Names=Nazwy
+Fog of war=Mgła wojny
+Particles=Cząsteczki
+Clouds, puddles, mud=Chmury, kałuże, błoto
+Public test server=Publiczny serwer testowy
+My computer=Mój komputer
+MUTED=WYCISZONE
+no element=bez żywiołu

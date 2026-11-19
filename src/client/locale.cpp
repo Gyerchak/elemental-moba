@@ -2,6 +2,7 @@
 #include "client/locale.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -35,7 +36,10 @@ void load(const std::string& code) {
 const std::string& tr(std::string_view english) {
     const std::string key(english);
     if (auto it = g_table.find(key); it != g_table.end()) return it->second;
-    auto [it, _] = g_misses.try_emplace(key, key);
+    auto [it, fresh] = g_misses.try_emplace(key, key);
+    // [fin-lang] (a test: EM_TR_MISSES=<file> lists every text a non-English run asked for and had no line for)
+    if (fresh && g_code != "en")
+        if (const char* log = std::getenv("EM_TR_MISSES")) std::ofstream(log, std::ios::app) << key << '\n';
     return it->second;
 }
 

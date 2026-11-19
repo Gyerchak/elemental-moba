@@ -723,7 +723,7 @@ void App::champ_select() {
             autotest_picked_ = true;
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
-            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE");  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
+            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE") && !SDL_getenv("EM_FRIENDS_OPEN");  // [fin-lang] (the friends panel hides behind the overlay: EM_FRIENDS_OPEN=1 shows it without)  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
             if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] on that tab)
             if (const char* at = SDL_getenv("EM_PICK_HOVER"))  // ([U-680] [fin-aspects] the mouse rests there: its tooltip)
                 ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));
