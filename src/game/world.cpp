@@ -1,6 +1,11 @@
 // [X-05] World: setup, commands, the fixed tick, shared queries.
+#include <cstdio>
+#include <cstdlib>
 #include <tuple>
 #include <chrono>
+#include "core/item_sets.hpp"  // [fin-sections] [U-320]
+#include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
+#include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
 #include "game/mobs/monsters.hpp"
@@ -398,11 +403,17 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     // [U-464] skill power for every skill + the power of its kind (arcane / martial); elemental = elemental power
     b.power_pct += (u.stats.skill_amp + (d->arcane ? u.stats.arcane_power : skill_sub(u, *d) == SubElement::Physical ? u.stats.martial_power : 0)) / 100;
     const std::uint32_t rank = std::max<std::uint32_t>(1, u.ab[std::size_t(s)].rank);
+    // [fin-sections] [U-317] ultimate haste (ultimates) / basic ability haste (the other champion skills, not the specials on G / H)
+    // and [U-575] summoner spells: no haste at all, no sky / buff cooldown change (League's summoner spells ignore ability haste)
+    const std::int32_t kind_haste = d->ultimate ? u.stats.ultimate_haste : s < Slot::F ? u.stats.basic_haste : 0;
+    Stats hasted;
+    if (kind_haste) hasted = u.stats, hasted.elemental_haste += kind_haste, hasted.non_elemental_haste += kind_haste;
+    if (d->summoner) hasted = u.stats, hasted.elemental_haste = hasted.non_elemental_haste = 0, b.cd_pct = 100;
     if (const std::int32_t grow = u.practice_size[std::size_t(s) % u.practice_size.size()]; grow) {  // [U-517] grows from the existing shape
         b.width_pct += grow, b.radius_pct += grow;
         if (d->kind == SkillKind::Cone || d->geo == Geo::Line || d->geo == Geo::Arc || d->geo == Geo::Cone) b.size_pct += grow;
     }
-    return resolve(to_ability(*d, s), ScaleCtx{.stats = u.stats, .rank = rank, .level = std::uint32_t(u.level),
+    return resolve(to_ability(*d, s), ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
                                                .power_pct = b.power_pct, .size_pct = b.size_pct + extra,
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
@@ -521,11 +532,12 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (!d || d->kind == SkillKind::Passive || d->kind == SkillKind::None) return no("no active");
     const AbilityRt& a = u.ab[std::size_t(s)];
     if (a.rank == 0) return no("not learned");
-    if (!u.st.can_cast()) return no("can't cast (CC)");
+    if (!u.st.can_cast() && !(d->summoner == std::uint8_t(Summoner::Cleanse) && !u.st.has(StatusKind::Hex) && !u.st.has(StatusKind::Polymorph)))
+        return no("can't cast (CC)");  // ([fin-sections] [U-575] the cleansing summoner spell works while held, like League's)
     if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
     if (lol_recast_ready(u, *d)) return true;                                          // [U-614] League: spit out, pick a card (no cooldown)
     if (const char* why_not = lol_refuses(u, *d)) return no(why_not);                  // [U-614] League: style grade
-    if (const char* why_not = skill_block_reason(u, *d)) return no(why_not);  // [U-474] silence / chi block / disarm / subdue
+    if (const char* why_not = d->summoner ? nullptr : skill_block_reason(u, *d)) return no(why_not);  // [U-474] silence / chi block / disarm / subdue ([fin-sections] not summoner spells)
     if (u.stolen_until > now_ms && u.stolen_slot == std::uint8_t(s)) return no("stolen by the Face Stealer");
     const Element el = base_element(d->sub);
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
@@ -748,6 +760,8 @@ void World::recompute_stats(Unit& u) {
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
+    section_stats(u, s, pcts);                                     // [fin-sections] [U-320] item sets, [U-614] per-item passives (flat; % in step 3)
+    apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
     for (int k = 0; k < int(StatKey::Count); ++k)
@@ -757,6 +771,7 @@ void World::recompute_stats(Unit& u) {
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
     for (std::int16_t it : u.used_up)  // [U-657] a scepter used up for good still counts
         if (kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
+    scepter_skills(u);  // [fin-sections] [U-657] … and it may replace / add a skill
     if (u.lotus_until > now_ms) s.cast_speed += kLotusCastSpeed * std::max(0, 10'000 + s.buff_power) / 10'000;  // [X-46][U-114] ([U-484] buff power)
     if (u.tmp_size_until > now_ms) s.model_size += u.tmp_size;     // [U-129]
     s.model_size += d.model_size + u.practice_model;               // [U-510][U-517]
@@ -784,6 +799,11 @@ void World::recompute_stats(Unit& u) {
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
     u.water_max = d.avatar && d.resource != ResourceKind::Water ? elements::kAvatarWaterMax : 0;  // [U-339]
+    if (const std::int64_t ar = s.adaptive_resource) {  // [fin-sections] [U-317] adaptive resource: every resource, its regeneration too
+        u.res_max = std::int32_t(std::max<std::int64_t>(0, u.res_max * (10'000 + ar) / 10'000));
+        u.res_regen = std::int32_t(std::max<std::int64_t>(0, u.res_regen * (10'000 + ar) / 10'000));
+        u.water_max = std::int32_t(std::max<std::int64_t>(0, u.water_max * (10'000 + ar) / 10'000));
+    }
     u.water = std::min(u.water, u.water_max);
     const std::int32_t new_max = s.health.total();
     if (old_max > 0) u.hp = std::max(1, u.hp + (new_max - old_max));
@@ -809,6 +829,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
             if (special_allowed(i, d) && i != other) return i;
         return -1;
     };
+    if (bot && f_pick < 0 && g_pick < 0 && allows(Mech::SummonerSpells)) std::tie(f_pick, g_pick) = bot_summoner_picks(d);  // [fin-sections] [U-575]
     u.f_pick = std::int8_t(pick(f_pick, -1));
     u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
@@ -1008,6 +1029,10 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     refuse(u, std::format("{}: click on a visible (or sensed) enemy", d->name));
                     break;
                 }
+                if (d->hits && !(d->hits & cat_bit(t->category()))) {  // [fin-sections] a skill for some kinds of units only (Spirit Strike: monsters, minions)
+                    refuse(u, std::format("{}: not on this kind of unit", d->name));
+                    break;
+                }
                 u.order = {OrderKind::Cast, t->id, t->ux(), t->uy(), std::uint8_t(s)};  // (t->id: a sensed enemy came with target 0)
                 break;
             }
@@ -1122,11 +1147,34 @@ void World::command(std::uint32_t id, const Cmd& c) {
 
 void World::step() {
     if (over) return;
-    if (now_ms % 15'000 < std::int64_t(1'000 / cfg.tick_hz) && timeline.size() < 12'000)  // [U-371]
-        for (const Unit& u : units)
-            if (u.kind == UnitKind::Champion)
-                timeline.push_back({u.id, std::int32_t(now_ms), std::int32_t(u.stat_gold), std::int32_t(u.xp), std::int32_t(u.stat_dmg_champs), std::int32_t(u.stat_dmg_taken),
-                                    std::int32_t(u.stat_healing), std::int32_t(u.cs)});
+    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
+    // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
+    // 2 s), 4 magic stance
+    static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
+    static const int cue = std::getenv("EM_TEST_CUES") ? std::atoi(std::getenv("EM_TEST_CUES")) : -1;
+    static bool killed = false;
+    if (kill_at >= 0 && now_ms >= kill_at && !killed)
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Turret && u.team == Team::FireNation && u.alive) {
+                std::fprintf(stderr, "EM_KILL_TURRET: turret %u at cell %d,%d\n", u.id, u.ux() / kCellUnits, u.uy() / kCellUnits);
+                on_kill(nullptr, u);
+                killed = true;
+                break;
+            }
+    if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive) {
+                if (now_ms < 5'000) u.x = 256 * kCellUnits * kSub, u.y = 256 * kCellUnits * kSub, u.order = {};  // (the middle of the map: EM_CAM=256,256)
+                const std::int64_t until = now_ms + 1'500;
+                switch (cue) {
+                    case 0: u.st.add(StatusKind::WaterRide, until, 0, u.id); break;
+                    case 1: u.st.add(StatusKind::Haste, until, 40, u.id); break;
+                    case 2: u.st.add(StatusKind::Root, until, 0, u.id); break;
+                    case 3: if (now_ms % 2'000 < 1'000) u.x += (now_ms / 2'000 % 2 ? -420 : 420) * kSub; break;
+                    default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
+                }
+                break;
+            }
     // [U-287] optional timing of every part (profile = true)
     using clk = std::chrono::steady_clock;
     auto t = clk::now();
@@ -1163,6 +1211,7 @@ void World::step() {
     step_kit();         // [U-614]
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
     step_couriers();    // [U-657]
+    step_sections();    // [fin-sections] shrines, deployables
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_kicks();       // [U-614]
@@ -1199,6 +1248,7 @@ void World::step() {
             drop_thing(*e.def, e.team, e.owner, e.x, e.y, e.dir, e.sub, e.src);
             fx_pending_.back().heat = e.heat;
         }
+        if (e.dead) effect_ended(e);  // [fin-kits] a projectile that splits or bounces on (kit.cpp)
     }
     std::erase_if(fx, [](const Effect& e) { return e.dead; });
     for (const Effect& p : fx_pending_) spawn_fx(p);  // [U-383] with real ids / seeds
@@ -1223,6 +1273,226 @@ void World::step() {
     std::erase_if(mix_events, [&](const MixEvent& m) { return now_ms - m.ms > 1'000; });  // [U-640]
     std::erase_if(mix_hits_, [&](const MixHit& h) { return now_ms - h.ms > kMixWindowMs; });
     lap(10);
+}
+
+}  // namespace em
+
+// ================================================================ [fin-sections] sections worker
+namespace em {
+
+// [U-575] League-like summoner spells (game/skills/summoners.hpp; only where Mech::SummonerSpells is: special_allowed). Numbers grow
+// with the champion's level (row base + per_level); the cost, the cooldown and the charges are paid by finish_cast as for any skill.
+bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
+    const data::SummonerRow* row = data::summoner_row(d.summoner);
+    if (!row || !allows(Mech::SummonerSpells)) return true;  // (not in this match: nothing happens)
+    const std::int32_t lvl = std::max(1, u.level) - 1, value = row->base + row->per_level * lvl;
+    Unit* t = target ? find(target) : nullptr;
+    const auto tag = [&] { dmg_tag_ = {DmgFrom::Skill}, dmg_tag_.slot = std::uint8_t(slot); };
+    switch (Summoner(d.summoner)) {
+        case Summoner::Flash: return false;  // the Blink (teleport) of cast_skill
+        case Summoner::Ignite:  // a burn of `value` over 5 s (a burn is dealt after defences) + 40 % less healing
+            if (!t || !t->alive || t->team == u.team) return true;
+            apply_cc(u.stats, u.id, *t, StatusKind::Burn, 5'000, value * 100 / 5, SubElement::Fire);
+            apply_cc(u.stats, u.id, *t, StatusKind::Grievous, 5'000, 40);
+            return true;
+        case Summoner::Heal: {  // me and the ally nearest the cursor within its radius
+            Unit* ally = nullptr;
+            for (Unit& o : units)
+                if (o.alive && &o != &u && o.team == u.team && o.kind == UnitKind::Champion && !o.master &&
+                    dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d.radius) * d.radius &&
+                    (!ally || dist2(o.ux(), o.uy(), tx, ty) < dist2(ally->ux(), ally->uy(), tx, ty)))
+                    ally = &o;
+            for (Unit* o : {&u, ally})
+                if (o) heal(*o, value * 100, &u), o->st.add(StatusKind::Haste, now_ms + 2'000, lol_buff(&u, 30), u.id);
+            return true;
+        }
+        case Summoner::Exhaust:  // 30 % slower, 40 % less damage dealt for 3 s
+            if (!t || !t->alive || t->team == u.team) return true;
+            apply_cc(u.stats, u.id, *t, StatusKind::Slow, 3'000, 30);
+            add_timed_stat(*t, StatKey::DamageDealt, -4'000, false, 3'000, 1, u.id);
+            return true;
+        case Summoner::Barrier: {
+            const std::int32_t sh = lol_given_shield(&u, value * 100);
+            u.st.add(StatusKind::Shield, now_ms + 2'500, sh, u.id);
+            u.shield_sub = std::uint8_t(SubElement::Earth);
+            u.stat_shielding += sh / 100;
+            return true;
+        }
+        case Summoner::Cleanse:  // every crowd control and slow off (not knock-ups or bloodbending), enemy stat debuffs too, then tenacity
+            for (StatusKind k : {StatusKind::Stun, StatusKind::Root, StatusKind::Slow, StatusKind::Silence, StatusKind::Mute, StatusKind::Disarm,
+                                 StatusKind::Blind, StatusKind::Charm, StatusKind::Fear, StatusKind::Terrify, StatusKind::Taunt, StatusKind::Sleep,
+                                 StatusKind::Drowsy, StatusKind::Frozen, StatusKind::Burn, StatusKind::Grievous, StatusKind::Nearsight, StatusKind::Subdue})
+                u.st.remove(k);
+            u.sleep_at = 0, u.flee = {0, 0}, u.frenzy_on = 0;
+            if (std::erase_if(u.tstats, [&](const Unit::TimedStat& s) { const Unit* by = find(s.source); return s.value < 0 && (!by || by->team != u.team); }))
+                recompute_stats(u);
+            add_timed_stat(u, StatKey::Tenacity, 6'500, false, 3'000, 1, u.id);
+            return true;
+        case Summoner::Ghost: {  // through units, 24 % faster at level 1 … 48 % at level 18
+            const std::int32_t pct = value + std::min(24, 24 * lvl / 17);
+            u.st.add(StatusKind::Haste, now_ms + d.dur_ms, lol_buff(&u, pct), u.id);
+            u.ghost_until = std::max(u.ghost_until, now_ms + d.dur_ms);
+            return true;
+        }
+        case Summoner::Teleport: {  // a 4 s channel to the own building, lane minion or ward nearest the cursor
+            const Unit* best = nullptr;
+            for (const Unit& o : units)
+                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && (!o.master || o.ward))) &&
+                    (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
+                    best = &o;
+            if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
+                u.ab[std::size_t(slot)].cd_end_ms = now_ms;  // (nothing there: the spell is not used)
+                refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
+                return true;
+            }
+            u.tp_x = best->ux(), u.tp_y = best->uy();
+            u.order = {OrderKind::Recall};
+            u.path.clear();
+            u.channel_end_ms = now_ms + 4'000;
+            u.channel_interrupt = kIntHardCC | kIntMove;  // (like League's: damage does not break it, crowd control and my own orders do)
+            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            add_feed(std::format("{} opens a spirit gate", u.name));
+            return true;
+        }
+        case Summoner::Smite: {  // true damage to a monster or minion; on a monster: + 10 % of my max health
+            if (!t || !t->alive || t->team == u.team || !(d.hits & cat_bit(t->category()))) return true;
+            const bool monster = t->kind == UnitKind::Monster || t->kind == UnitKind::Boss;
+            tag();
+            dmg_type_ = 1;
+            deal_damage(&u, *t, value, SubElement::Physical, false, false);
+            dmg_type_ = 0, dmg_tag_ = {};
+            if (monster) heal(u, u.stats.health.total() / 10, &u);
+            return true;
+        }
+        case Summoner::None: case Summoner::Count: break;
+    }
+    return true;
+}
+
+// [U-575] the summoner spells a bot takes: the blink always, then one for its role (Claude idea)
+std::pair<int, int> World::bot_summoner_picks(const ChampionDef& c) const {
+    static constexpr Summoner kByRole[] = {Summoner::Ignite, Summoner::Heal, Summoner::Teleport, Summoner::Teleport, Summoner::Ignite, Summoner::Exhaust};
+    return {summoner_special(std::uint8_t(Summoner::Flash)), summoner_special(std::uint8_t(kByRole[std::min<std::size_t>(std::size_t(c.role), 5)]))};
+}
+
+// [U-575] what the generic bot logic does not do with summoner spells (bots.cpp: the blink is an escape, the burn / chi drain are
+// offensive, heal / shield / speed are used when low): the cleanse when held, the strike on a monster or minion it kills, a heal for
+// a dying ally, the gate from the fountain back to the lane
+bool World::bot_summoners(Unit& u) {
+    if (!u.alive || u.casting || u.channel_end_ms || !allows(Mech::SummonerSpells)) return false;
+    for (Slot s : {Slot::F, Slot::G}) {
+        const SkillDef* d = u.skill[std::size_t(s)];
+        if (!d || !d->summoner || !can_cast_now(u, s)) continue;
+        const data::SummonerRow* row = data::summoner_row(d->summoner);
+        const auto cast = [&](std::uint32_t target, std::int32_t x, std::int32_t y) { command(u.id, {.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = target, .x = x, .y = y}); return true; };
+        switch (Summoner(d->summoner)) {
+            case Summoner::Cleanse:
+                if (u.st.hard_cc() || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Silence)) return cast(0, u.ux(), u.uy());
+                break;
+            case Summoner::Smite:
+                for (const Unit& o : units)
+                    if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && o.hp <= row->base * 100 &&
+                        edge_gap(u, o) <= d->range && visible_to(u.team, o) && (o.kind != UnitKind::Minion || o.mtype >= MinionType::Siege))
+                        return cast(o.id, o.ux(), o.uy());
+                break;
+            case Summoner::Heal:
+                for (const Unit& o : units)
+                    if (o.alive && &o != &u && o.team == u.team && o.kind == UnitKind::Champion && o.hp * 4 < o.stats.health.total() &&
+                        dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d->radius) * d->radius)
+                        return cast(0, o.ux(), o.uy());
+                break;
+            case Summoner::Teleport: {  // home, healed, nothing more to buy: to my lane's farthest own turret
+                if (!in_base(u) || u.hp * 10 < u.stats.health.total() * 9 || u.gold >= 1'000) break;
+                const Unit* best = nullptr;
+                const auto [hx, hy] = fountain(u.team);
+                for (const Unit& o : units)
+                    if (o.alive && o.team == u.team && o.kind == UnitKind::Turret && o.lane == u.botm.lane &&
+                        (!best || dist2(o.ux(), o.uy(), hx, hy) > dist2(best->ux(), best->uy(), hx, hy)))
+                        best = &o;
+                if (best && dist2(best->ux(), best->uy(), u.ux(), u.uy()) > 4'000LL * 4'000) return cast(0, best->ux(), best->uy());
+                break;
+            }
+            default: break;
+        }
+    }
+    return false;
+}
+
+}  // namespace em
+
+namespace em {
+
+namespace {
+// [fin-sections] a skill by name: any champion's, a Q option, a special (the first one found)
+const SkillDef* skill_named(std::string_view name) {
+    for (const ChampionDef& c : champions())
+        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own})
+            if (s->kind != SkillKind::None && s->name == name) return s;
+    for (const SkillDef& s : q_options())
+        if (s.name == name) return &s;
+    for (const SkillDef& s : specials())
+        if (s.name == name) return &s;
+    return nullptr;
+}
+}  // namespace
+
+// [U-657] Dota-like scepter skills (game/skills/scepter_skills.hpp; the champion's own SkillDef scepter_skill first): while it carries a
+// scepter, the ultimate is replaced by another skill on its key, or another skill is added on a free key (Y, else T) with the
+// ultimate's rank; without the scepter the key gets back what it held. A key that holds something else now (a form, a stolen or
+// borrowed skill) is left alone until it holds the ultimate again.
+void World::scepter_skills(Unit& u) {
+    if (u.kind != UnitKind::Champion || u.champ < 0) return;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    std::string_view name;
+    bool add = false;
+    std::size_t from = u.skill.size();
+    for (const auto& [d, s] : {std::pair{&c.r, Slot::R}, std::pair{&c.t, Slot::T}, std::pair{&c.y, Slot::Y}})
+        if (d->ultimate && name.empty())
+            if (const auto [k, a] = data::scepter_of(*d); !k.empty() || from == u.skill.size()) name = k, add = a, from = std::size_t(s);
+    if (from >= u.skill.size()) return;
+    const SkillDef* own = from == std::size_t(Slot::R) ? &c.r : from == std::size_t(Slot::T) ? &c.t : &c.y;
+    const SkillDef* k = name.empty() ? nullptr : skill_named(name);
+    const bool want = u.scepter && allows(Mech::Scepter) && k;
+    if (want && u.scepter_slot == 255) {
+        std::size_t slot = from;
+        if (add) {
+            slot = u.skill.size();
+            for (Slot s : {Slot::Y, Slot::T})
+                if (slot == u.skill.size() && (!u.skill[std::size_t(s)] || u.skill[std::size_t(s)]->kind == SkillKind::None)) slot = std::size_t(s);
+            if (slot == u.skill.size()) return;  // no free key: nothing to add it on
+        } else if (u.skill[from] != own) {
+            return;  // the key holds something else now
+        }
+        u.scepter_keep = u.skill[slot], u.skill[slot] = k, u.scepter_slot = std::uint8_t(slot);
+    } else if (!want && u.scepter_slot != 255) {
+        const std::size_t slot = u.scepter_slot;
+        if (u.skill[slot] == k || !k) u.skill[slot] = u.scepter_keep;
+        if (slot != from) u.ab[slot].rank = 0;  // (an added key: gone)
+        u.scepter_slot = 255, u.scepter_keep = nullptr;
+    }
+    if (u.scepter_slot != 255 && u.scepter_slot != from) u.ab[u.scepter_slot].rank = std::uint8_t(std::max<int>(1, u.ab[from].rank));  // an added skill: the ultimate's rank
+}
+
+// [U-320] item set bonuses (core/item_sets.hpp); [U-614] Smite-like god passives: a stat for every item carried (SkillDef item_stat)
+void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
+    item_set_bonuses(s, pcts, u.items);
+    if (!allows(Mech::ItemCountStats) || u.st.has(StatusKind::Break)) return;
+    const std::int32_t n = std::int32_t(std::ranges::count_if(u.items, [](std::int16_t i) { return i >= 0; }));
+    for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
+        if (const SkillDef* k = u.skill[sl]; k && k->item_stat != StatKey::Count && (sl == 0 || k->kind == SkillKind::Passive || u.ab[sl].rank > 0))
+            add_stat(s, k->item_stat, k->item_stat_value * n);
+}
+
+// every tick: the still objects of the sections (Dota-like shrines, Smite-like deployables)
+void World::step_sections() {
+    step_shrines();
+    step_deployables();
+}
+
+// a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it)
+void World::step_still(Unit& u) {
+    u.order = {}, u.path.clear();
+    if (u.still != 2) u.x = u.home_x, u.y = u.home_y;
 }
 
 }  // namespace em

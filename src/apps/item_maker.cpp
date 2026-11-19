@@ -204,7 +204,7 @@ private:
         text(r, x, py, fit_text(std::string(d.name), w, 2), {255, 220, 150}, 2);
         py += 28;
         const ItemTier tier = item_tier(d);
-        text(r, x, py, fit_text(trf("Price {} g, recipe {} g, {}", d.cost, recipe_cost(d), tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : "Legendary")), w), {190, 190, 205});
+        text(r, x, py, fit_text(trf("Price {} g, recipe {} g, {}", d.cost, recipe_cost(d), tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : tier == ItemTier::Mythic ? "Mythic" : "Legendary")), w), {190, 190, 205});
         py += 22;
         auto number = [&](const char* key, const char* label, int v, int lo, int hi, int id) {
             if (py > y - 30 && py < y + h) {
@@ -249,6 +249,10 @@ private:
             if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Walks through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");
             if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Taken off the shop"), d.mod == "removed" ? tr("ON") : tr("OFF")), d.mod == "removed")) set("removed", d.mod == "removed" ? "0" : "1");
         }
+        py += 30;
+        if (py > y - 30 && py < y + h &&  // [fin-sections] [U-321] a mythic item: one per champion
+            button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Mythic (one per champion)"), d.mythic ? tr("ON") : tr("OFF")), d.mythic))
+            set("mythic", d.mythic ? "0" : "1");
         py += 30;
         // ---- the parts
         text(r, x, py, tr("Made of (parts)"), {255, 220, 150});

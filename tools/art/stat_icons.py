@@ -853,6 +853,16 @@ STATS = {
     "on_hit_skills": make(blade, ("star", "tr")),
     "chain_damage": make(blade, ("chain", "tr")),
     "double_hit": make(blade, ("plus", "tr")),
+    # [fin-sections] [U-317] adaptive stats (a diamond: "either"), hastes of one kind of skill, physical penetration (a fist)
+    "adaptive_resource": make(drop, ("diamond", "tr")),
+    "adaptive_damage": make(blade, ("diamond", "tr")),
+    "adaptive_speed": make(crossed_blades, ("diamond", "tr")),
+    "adaptive_penetration": make(plate_arrow, ("diamond", "tr"), "pct"),
+    "adaptive_lethality": make(dagger, ("diamond", "tr")),
+    "ultimate_haste": make(hourglass, "crown"),
+    "basic_haste": make(hourglass, "ring"),
+    "physical_pen": make(plate_arrow, ("fist", "tr"), "pct"),
+    "physical_lethality": make(dagger, ("fist", "tr")),
     # the extra numbers (kStatIconExtras)
     "resist_fire": shield_cut(flame, 0.5),
     "resist_water": shield_cut(lambda p, v=255: drop(p, v), 0.5),

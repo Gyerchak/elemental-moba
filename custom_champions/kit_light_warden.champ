@@ -1,0 +1,15 @@
+# [fin-kits] [U-614] Example champion: storm marks (every 3rd hit stuns), a light mark my autoattack sets off, a ray upgraded with
+# own coins, a stance, a rebound ward, an echo of three hits.
+base = Ember Monk
+name = Light Warden
+mage = 1
+coin_name = Sparks
+coin_takedown = 40
+coin_last_hit = 2
+p = @storm_marks
+q = @rebound_ward
+w = @illuminate
+e = @augment_ray
+r = @stance
+t = @ally_mark
+y = @essence_mark

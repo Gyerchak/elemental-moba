@@ -600,6 +600,57 @@ struct SkillDef {
     // [U-639] skill look: the own picture (vis.sheet, same frames / fps / mode) of each cast stage of a multicast (stageN.sheet); the
     // client tells the stages apart by their shape (geo, then size). Empty: vis.sheet
     std::array<std::string_view, 3> stage_sheet{};
+    // ---- [fin-sections] sections worker
+    std::uint8_t summoner = 0;         // [U-575] a League-like summoner spell (Summoner, game/skills/summoners.hpp): World::cast_summoner acts
+    // [U-657] Dota-like scepter (Mech::Scepter): the skill (by name, any champion's, Q option or special) this ultimate becomes while its
+    // champion carries a scepter (scepter_add 0), or that is added on a free key (Y, else T; scepter_add 1) — on top of the stat upgrade
+    std::string_view scepter_skill{};
+    std::uint8_t scepter_add = 0;
+    // [U-614] Smite-like god passives (Mech::ItemCountStats): while learned (a passive: always) + item_stat_value of item_stat for every
+    // item carried (e.g. defence per item, like the gods whose protections grow with their build)
+    StatKey item_stat = StatKey::Count;
+    std::int32_t item_stat_value = 0;
+    // ---- [fin-kits] [U-614] the kit mechanics still missing from the League and core lists (kit.cpp, companions.cpp, lol.cpp, conditions.cpp)
+    // marks others set off: who sets my mark (`mark`) off by hitting the marked unit (bits): 1 ally champions' autoattacks, 2 ally champions'
+    // skills, 4 my autoattacks, 8 my other skills (0 = only my skills with mark_use, the usual). Set off, it deals mark_pop (+ mark_pop_lvl per
+    // my level above 1) + mark_pop_hp of the unit's max HP (100 = 1 %) with this skill's damage type and element; I heal mark_pop_heal % of it
+    std::uint8_t mark_trigger = 0;
+    std::int16_t mark_pop = 0, mark_pop_lvl = 0, mark_pop_hp = 0, mark_pop_heal = 0;
+    // marks on a side (vitals): 1 on a random side of the unit hit (north, east, south or west on the map), 4 on all four sides. Shown on the
+    // ground beside it (it follows the unit), each one is set off (mark_trigger; 0 = my autoattacks and skills) only by a hit from its side and
+    // lasts mark_ms. A passive with proc 3 puts one on the nearest enemy champion within 1 000 every proc_cd_ms
+    std::uint8_t mark_sides = 0;
+    // a recast of this skill (casts 2+) sets off my waiting blasts of it at once and splits my flying projectiles of it (nothing new is cast)
+    bool pop_recast = false;
+    // a splitting projectile: where it ends (a hit, the end of its way or pop_recast) it splits into 2 pieces at ± split_deg (0 = 90°, right
+    // angles) of its way; each flies split_range (0 = its range) with split_pct % of its damage
+    bool split = false;
+    std::int16_t split_deg = 0, split_pct = 100, split_range = 0;
+    // bounces: a Bolt jumps after each hit to the nearest other enemy within bounce_range (champions first), `bounce` times; a Burst lands
+    // `bounce` more times further along its way (each jump half as far as the one before, 0.3 s later)
+    std::uint8_t bounce = 0;
+    std::int16_t bounce_range = 600;
+    bool returns = false;       // a Bolt flies back to me at the end of its way (it can hit everything again on the way back)
+    bool recall_drops = false;  // calls my things on the ground (drop_ms of my skills) back to me: each flies to me as this skill, hitting
+    // summons: how they act. summon_ai 0 follow me (the usual); 1 stand where made and guard: attack what I attack within summon_reach, else
+    // the nearest enemy in it (summon_reach over 150 = they shoot); 2 a hidden trap: an enemy within summon_reach makes it rush there and
+    // burst (this skill's damage, crowd control and radius); 3 a striker: every summon_every_ms it slams a line summon_reach long and `width`
+    // wide toward the nearest enemy in reach (a 0.6 s warning; this skill's damage and crowd control). summon_move: this skill sends my
+    // standing summons (1) to the aimed point: each flies there as this skill, hitting on the way
+    std::uint8_t summon_ai = 0;
+    std::int16_t summon_reach = 0;
+    std::int32_t summon_every_ms = 0;
+    bool summon_move = false;
+    // evolution: this skill is the EVOLVED form of a key (ChampionDef evolved): the key becomes it for good when my evolve_stat reaches
+    // evolve_at (stat_value units: 100 = 1 point or 1 %; attack speed: 10 000 + bonus %), or at my level evolve_level
+    StatKey evolve_stat = StatKey::Count;
+    std::int32_t evolve_at = 0;
+    std::uint8_t evolve_level = 0;
+    // map pickups for me (a passive, League section): every pickup_ms one appears (pickup_at 0 anywhere on the map, 1 by my fountain), at
+    // most pickup_max at once (0 = 1), seen by my team only. Walking over it takes it: my count grows (ScaleBy::Pickups), and I get this
+    // passive's drop_buff (drop_buff_ms, drop_buff_val), drop_heal_pct, gold_give, xp_on_hit and empower_skills (my next skills stronger)
+    std::int32_t pickup_ms = 0;
+    std::uint8_t pickup_at = 0, pickup_max = 0;
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -642,6 +693,8 @@ enum class CondIf : std::uint8_t {
     Kill,         // [U-594] League section: I killed an enemy champion myself in the last `value` ms (0 = 10 s)
     AllyUnit,     // [U-614] League section: an ally unit of the kinds in `value` (UnitCategory bits, 0 = champions); a cast picks the
                   // ally nearest the aimed point within range (e.g. {ally_unit : dash_to} = a dash to an ally)
+    Vital,        // [fin-kits] the target carries my side mark `value` (0 = any of mine; SkillDef mark_sides) and I stand on that side of it
+    MySummon,     // [fin-kits] the unit is a summon of mine; a cast picks the one nearest the aimed point within range ({my_summon : dash_to})
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -660,6 +713,8 @@ enum class CondDo : std::uint8_t {
     Copies,   // cast: amount more copies of a projectile / blast, fanned out (e.g. more stones on worked ground)
     Speed,    // flight: + amount % speed (and the same % more way to fly)
     Size,     // flight: + amount % size (radius and width)
+    Throw,    // [fin-kits] cast: the enemy the row passes for (e.g. my mark) is thrown up to `amount` units (0 = 500) toward the aimed point;
+              // it takes the cast's damage, the enemies it passes take kick_pct % of it and are knocked up kick_up_ms
     Count
 };
 // [U-607] what a skill's damage scales with (SkillDef::scale_by); the step:
@@ -672,6 +727,9 @@ enum class ScaleBy : std::uint8_t {
     Marks,         // per mark of mine on the target
     MissingHp,     // per 1 % of the target's missing health
     MyMissingHp,   // per 1 % of my missing health
+    Waited,        // [fin-kits] per 0.1 s waited: a later cast of a multicast since the cast before, a held charge-up since it started,
+                   // anything else since it was cast (a blast waiting on the ground, a trap, a field, a flight)
+    Pickups,       // [fin-kits] per map pickup of mine I took (SkillDef pickup_ms)
     Count
 };
 enum class SkyIs : std::uint8_t { Day, Night, FullMoon, NewMoon, Eclipse, Comet, Alignment, Count };
@@ -681,10 +739,12 @@ inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present
 inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
-                                                  "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit"};
+                                                  "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit",
+                                                  "vital", "my_summon"};  // ([fin-kits] the last two)
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
-                                                    "recast", "refuse", "copies", "speed", "size"};
-inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp"};
+                                                    "recast", "refuse", "copies", "speed", "size", "throw"};  // ([fin-kits] throw)
+inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp",
+                                                   "waited", "pickups"};  // ([fin-kits] the last two)
 inline constexpr std::string_view kSkyNames[] = {"day", "night", "full_moon", "new_moon", "eclipse", "comet", "alignment"};
 // [U-607] champion groups (ChampionDef::groups bits) a condition can ask for
 inline constexpr std::string_view kChampGroupNames[] = {"Monk", "Noble", "Soldier", "Spirit", "Pirate", "Bandit", "Sage", "Hunter",
@@ -692,7 +752,7 @@ inline constexpr std::string_view kChampGroupNames[] = {"Monk", "Noble", "Soldie
 static_assert(std::size(kCondNames) == std::size_t(CondIf::Count) && std::size(kCondDoNames) == std::size_t(CondDo::Count) &&
               std::size(kScaleNames) == std::size_t(ScaleBy::Count) && std::size(kSkyNames) == std::size_t(SkyIs::Count));
 // [U-602] when a row's effect works
-[[nodiscard]] constexpr bool cond_on_cast(CondDo d) { return d >= CondDo::Kind && d <= CondDo::Copies; }
+[[nodiscard]] constexpr bool cond_on_cast(CondDo d) { return (d >= CondDo::Kind && d <= CondDo::Copies) || d == CondDo::Throw; }  // ([fin-kits] throw)
 [[nodiscard]] constexpr bool cond_in_flight(CondDo d) { return d == CondDo::Speed || d == CondDo::Size; }
 [[nodiscard]] constexpr bool cond_uses_ground(CondIf c) { return c == CondIf::OnGround || c == CondIf::MeOnGround || c == CondIf::OverGround; }
 inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kMoveGrapple = 8, kNoDashAllies = 16;  // [U-614] SkillDef::no_dash
@@ -908,6 +968,9 @@ struct ChampionDef {
     std::int16_t coin_last_hit = 0, coin_takedown = 0;
     std::string_view coin_name{};
     std::int16_t xp_pct = 0, xp_keep_pct = 0;
+    // [fin-kits] [U-614] evolved skills of Q W E R (kind None = none): the key becomes it for good when its evolve_stat / evolve_level is
+    // reached (SkillDef evolve_…; kit.cpp)
+    std::array<SkillDef, 4> evolved{};
     // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
     std::array<AspectDef, kAspectOptions> aspects{};
 };
@@ -943,6 +1006,9 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 [[nodiscard]] const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot);
 [[nodiscard]] bool special_allowed(int special, Element e);
 [[nodiscard]] bool special_allowed(int special, const ChampionDef& c);  // [U-279] the Avatar may take any bender special
+// [fin-sections] [U-575] the summoner spells sit in specials() right after the elemental specials (allowed where Mech::SummonerSpells is)
+[[nodiscard]] bool is_summoner_special(int special);
+[[nodiscard]] int summoner_special(std::uint8_t summoner);  // its index in specials() (−1: none)
 
 // sub-element names as players read them (index = SubElement)
 inline constexpr std::string_view kSubElementNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",
