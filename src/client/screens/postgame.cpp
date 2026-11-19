@@ -128,7 +128,16 @@ void App::postgame() {
     auto col = [](const std::string& icon, const std::string& word, std::size_t width) {
         std::size_t chars = 0;
         for (unsigned char c : word) chars += (c & 0xC0) != 0x80;
-        return chars + 3 <= width ? icon + word : word;
+        if (chars + 3 <= width) return icon + word;
+        if (chars < width) return word;
+        std::string cut;  // [fin-ui] a Polish word wider than its column ran into the next one: cut to fit
+        std::size_t n = 0;
+        for (unsigned char c : word) {
+            n += (c & 0xC0) != 0x80;
+            if (n > width - 1) break;
+            cut += char(c);
+        }
+        return cut;
     };
     // [U-592] (record columns: "Before def." and "Best auto" are wider than 10 / 9: they ran into the column before)
     const std::string head = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 10),

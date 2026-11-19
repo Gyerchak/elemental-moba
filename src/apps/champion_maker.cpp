@@ -2026,7 +2026,7 @@ void Maker::tab_champion(float x, float& y, float w) {
             open_picker(tr("Form: look"), std::move(items), [this](const std::string& v) { set_champ("form.look", v); });
         }
         if (hover(ui, x, py, w, 24)) tip_ = tr("Another champion's model while in the form");
-        py += 28;
+        py += 46;  // [fin-ui] (the next field's label sits over its top: it overlapped this button)
         std::string now;
         for (const SkillDef::Learned& l : cur_.form_stats)
             if (l.key != StatKey::Count) now += std::format("{}{} {:g}{}", now.empty() ? "" : " ", kStatKeyNames[int(l.key)], l.base / 100.0, l.pct ? "%" : "");
@@ -2066,7 +2066,7 @@ void Maker::tab_champion(float x, float& y, float w) {
         }
     }
     py += 66;
-    text(r, x, py, fit_text(tr("Talents (feature Talents): levels 10, 15, 20, 25, left and right"), w, 2), {255, 220, 150}, 2);
+    text(r, x, py, fit_text(tr("Talents (feature Talents): levels 10, 15, 20, 25, left and right"), w, 1.5f), {255, 220, 150}, 1.5f);  // [fin-ui] (smaller: the title was cut)
     py += 26;
     for (int t = 0; t < 4; ++t)
         for (int s = 0; s < 2; ++s) {
