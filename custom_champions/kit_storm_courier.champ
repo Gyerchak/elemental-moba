@@ -2,6 +2,12 @@
 # an overdrive into chain autoattacks, a cooldown-cutting shot, a sweeping rush, a null orb.
 base = Ember Monk
 name = Storm Courier
+colour = 3a80c8
+model.body = slim
+model.height = 1.7
+model.weapon = sword
+model.extras = wings
+model.accent = 70c0ff
 mage = 0
 range = Ranged
 attack_range = 500

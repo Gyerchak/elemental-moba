@@ -1,6 +1,12 @@
 # [fin-kits] [U-614] Example champion: skills that evolve by stat thresholds (and one by level); a three-hit passive.
 base = Ember Monk
 name = Void Hunter
+colour = 3a2a60
+model.body = humanoid
+model.height = 1.85
+model.weapon = greatsword
+model.extras = horns glow_eyes
+model.accent = a060e0
 mage = 0
 p = @resonance               # every 3rd hit on the same enemy: more damage and a slow
 t = @blink

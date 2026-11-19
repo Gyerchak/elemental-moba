@@ -745,7 +745,10 @@ def rubble(k, kind, nation):
         grey = k.mat("stone", (0.28, 0.26, 0.23), vary=0.3, grain=5, bands=2.0)
         M = {**M, "stone": grey, "plain": grey, "accent": k.mat("timber", (0.16, 0.09, 0.04), rough=0.6, vary=0.3, grain=14, bands=6.0),
              "glow": k.mat("embers", (1.0, 0.45, 0.12), emit=1.2, vary=0.1)}
-    scorch = k.mat("scorch", (0.025, 0.02, 0.018), rough=0.9, vary=0.25, grain=6)
+    if kind != "structure":  # [final-look] the burnt stone was near black (unreadable at night): ash grey, with its red / gold trim kept
+        ash = k.mat("ash_stone", (0.34, 0.31, 0.29), rough=0.85, vary=0.3, grain=5, bands=2.0)
+        M = {**M, "stone": ash, "plain": k.mat("ash_plain", (0.42, 0.38, 0.35), rough=0.85, vary=0.25, grain=7, bands=2.0)}
+    scorch = k.mat("scorch", (0.06, 0.05, 0.045), rough=0.9, vary=0.25, grain=6)
     k.cyl("scorch", 3.0 if kind == "nexus" else 2.2, 2.9 if kind == "nexus" else 2.1, 0.03, (0, 0, 0), scorch, v=20, bevel=0, smooth=False)
     if kind == "turret":
         k.cyl("plinth", 1.35, 1.2, 0.5, (0, 0, 0), M["plain"], v=8, smooth=False, bevel=0.05)

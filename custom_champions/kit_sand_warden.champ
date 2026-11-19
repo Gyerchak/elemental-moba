@@ -1,6 +1,12 @@
 # [fin-kits] [U-614] Example champion: summons that guard their spot, march to a point, a dash to them, striking tentacles, hidden saplings.
 base = Ember Monk
 name = Sand Warden
+colour = b08840
+model.body = broad
+model.height = 1.95
+model.weapon = staff
+model.extras = pauldrons
+model.accent = d8b070
 mage = 0
 p = @storm_stacks           # attack speed stacks on every autoattack hit
 q = @turret_summon          # a turret that shoots (3 charges)

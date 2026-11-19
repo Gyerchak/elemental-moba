@@ -1,6 +1,8 @@
 // [U-263] Announcements: a banner in the middle-top + the announcer voice, and an "events" window with the whole
 // match history. [U-253] Sky events (eclipse, comet, full moon, alignment) are announced too.
 // [U-262] Death recap like LoL: a short line when I die, a button to open the full window with graphs.
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <format>
 
@@ -439,6 +441,9 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         }
     };
     const std::int64_t top = std::max<std::int64_t>({1, rows.empty() ? 0 : rows.front().dmg, my_rows.empty() ? 0 : my_rows.front().dmg});
+    float mx = ui.mx, my = ui.my;
+    if (const char* hv = std::getenv("EM_RECAP_HOVER")) std::sscanf(hv, "%f,%f", &mx, &my);  // (a test: the mouse rests there)
+    std::string tip_full;  // [final-look] the full skill text of a cut row (aspects make it long), shown at the mouse
     const auto draw_rows = [&](const std::vector<Row>& list, int n, bool mine_list) {
         for (int i = 0; i < n; ++i) {
             const Row& r = list[std::size_t(i)];
@@ -448,6 +453,7 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
                 SDL_RenderTexture(r_, ic, nullptr, &d);
             }
             text(r_, x + 204, y + 5, fit_text(r.what, 152), {210, 210, 220});
+            if (fit_text(r.what, 152) != r.what && mx >= x && mx < x + 362 && my >= y && my < y + 20) tip_full = r.what;
             const float bw = 200.f * float(r.dmg) / float(top);
             fill_rect(r_, x + 362, y + 3, bw, 13, colour_of(r.physical, r.sub));
             text(r_, x + 368 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
@@ -506,6 +512,13 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         }
     }
     mouse_on_hud_ |= hover(ui, x, H * 0.3f + 30, w, h_total);
+    if (!tip_full.empty()) {  // [final-look] a cut row shows all of it
+        const float tw = text_w(tip_full) + 16;
+        const float tx = std::min(mx + 14.f, view_.sw - tw - 4.f), ty = my + 16.f;
+        fill_rect(r_, tx, ty, tw, 22, {12, 12, 22, 245});
+        rect(r_, tx, ty, tw, 22, {200, 190, 255});
+        text(r_, tx + 8, ty + 5, tip_full, {235, 235, 245});
+    }
 }
 
 }  // namespace em

@@ -2,6 +2,11 @@
 # Enable it in Menu → Own champions. Check: ./build/dump_content --check-champ custom_champions/kit_patient_duelist.champ
 base = Ember Monk
 name = Patient Duelist
+colour = 7a86a8
+model.body = slim
+model.height = 1.8
+model.weapon = sword
+model.accent = c8d0e0
 mage = 0
 p = @vital_passive          # a vital on one side of the nearest enemy champion every 12 s
 w = @waited_strike          # cast 2 grows with the wait (ScaleBy waited)

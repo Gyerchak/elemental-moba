@@ -118,6 +118,7 @@ void GameView::reset() {
             TestCast c{0, 0, 400, 0, false};
             if (std::sscanf(one.c_str(), "%d@%lf:%f;%f", &c.slot, &c.at, &c.dx, &c.dy) >= 2) test_casts_.push_back(c);
         }
+    if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
@@ -324,6 +325,11 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
 }
 
 // ------------------------------------------------------------------ input
+int GameView::auto_shot() {  // [final-look]
+    if (auto_frame_ < 0) return -1;
+    return auto_frame_ >= 4 ? (auto_frame_ = -1) : auto_frame_++;
+}
+
 void GameView::run_test_casts(NetClient& net, double now_s) {  // [U-639] see test_casts_
     const DrawUnit* me = me_unit();
     if (!me) return;
@@ -965,6 +971,16 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     update_controls(net, now_s);  // [U-402]
     run_auto_play(net, set_, now_s, &match_setup, match_setup_champ);  // [U-323][U-324] auto-buy / auto-levelling from my setup (Options: off by default)
     if (!test_casts_.empty()) run_test_casts(net, now_s);  // [U-639]
+    if (auto_shot_n_ > 0 && now_s - auto_last_cmd_ > 0.5) {  // [final-look] EM_SHOT_ON_AUTO: my champion attacks the nearest enemy (a minion, a totem …) all the time
+        auto_last_cmd_ = now_s;
+        const net::NetUnit* me = nullptr;
+        for (const net::NetUnit& u : net.cur.units)
+            if (u.id == net.my_unit) me = &u;
+        const net::NetUnit* best = nullptr;
+        for (const net::NetUnit& u : net.cur.units)
+            if (me && u.alive && u.team != net.my_team && u.team != std::uint8_t(Team::Neutral) && (!best || std::hypot(double(u.x - me->x), double(u.y - me->y)) < std::hypot(double(best->x - me->x), double(best->y - me->y)))) best = &u;
+        if (best) net.send_cmd({.kind = CmdKind::Attack, .target = best->id});
+    }
     if (sent_companion_ != set_.companion) {  // [U-407] my travel companion (again whenever the option changes)
         net.send_cmd({.kind = CmdKind::SetCompanion, .slot = std::uint8_t(set_.companion)});
         sent_companion_ = set_.companion;

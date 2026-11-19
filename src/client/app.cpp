@@ -401,6 +401,13 @@ int App::run() {
             }
             quit_ = true;
         }
+        if (view_ && screen_ == Screen::Game && !opt_.shot.empty())  // [final-look] EM_SHOT_ON_AUTO: <shot>_auto<frames after the spawn>.bmp
+            if (const int af = view_->auto_shot(); af >= 0)
+                if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+                    SDL_SaveBMP(s, std::format("{}_auto{}.bmp", opt_.shot.substr(0, opt_.shot.rfind('.')), af).c_str());
+                    SDL_DestroySurface(s);
+                    if (af == 3) quit_ = true;
+                }
         // autotest: screenshot + quit
         if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::Game && match_start_s_ >= 0 && now_s_ - match_start_s_ >= opt_.autotest_s && !shot_done_) {
             // [U-446] --shots N: N frames in a row (shot_00.bmp …) → frame-to-frame glitches (flicker, jumps) can be compared
