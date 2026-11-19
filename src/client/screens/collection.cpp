@@ -477,7 +477,7 @@ void App::interactions() {
                 if (ln.starts_with("## ")) text(ren_, 20, y + 2, tr_rule(ln.substr(3)), {255, 210, 120}, 1.2f);  // [fin-lang]
                 else if (!col_x[idx].empty())
                     for (std::size_t c = 0; c < cells[idx].size(); ++c) text(ren_, col_x[idx][c], y, fit_text(cells[idx][c], W - 40 - col_x[idx][c]), {225, 225, 235});
-                else text(ren_, 36, y, fit_text(cells[idx].empty() ? ln : cells[idx][0], W - 60), {225, 225, 235});
+                else text_fit(ren_, 36, y, cells[idx].empty() ? ln : cells[idx][0], W - 60, {225, 225, 235}, 1, 0.75f);
             }
             y += ln.starts_with("## ") ? row + 8 : row;
         }

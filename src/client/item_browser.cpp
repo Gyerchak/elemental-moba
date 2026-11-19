@@ -421,7 +421,9 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     cy += 6;
     const char* tiers[] = {"All tiers", "Basic", "Epic", "Legendary", "Mythic"};  // ([fin-sections] [U-321] + mythic)
     for (int t = -1; t < 4; ++t) {
-        if (button(r, ui, x + 8 + float((t + 1) % 2) * 86, cy + float((t + 1) / 2) * 25, 84, 22, tr(tiers[t + 1]), tier == t)) tier = t;
+        // [fin-lang] "All tiers" has a row of its own (a long Polish name was cut in half a row)
+        if (t == -1) { if (button(r, ui, x + 8, cy, 170, 22, tr(tiers[0]), tier == -1)) tier = -1; }
+        else if (button(r, ui, x + 8 + float(t % 2) * 86, cy + float(t / 2 + 1) * 25, 84, 22, tr(tiers[t + 1]), tier == t)) tier = t;
     }
     // top: sorting ("Recommended" is its own button next to the classes [U-619])
     const char* sorts[] = {"Name A–Z", "Price low–high", "Price high–low", "Most stats", "Gold efficiency"};
@@ -444,25 +446,34 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     sell_slot = -1;
     undo = false;
     const float gx = x + 190, tip_w = 340, gw = w - 200 - tip_w;
+    int class_rows = 1;
     {
         const char* names[] = {"Recommended", "All classes", "Mage", "Marksman", "Fighter", "Tank", "Assassin", "Support"};
         // [fin-lang] each button as wide as its text needs ("Reco." / "Assa." were cut): the room is shared by the text widths
         float bws[8], sum = 0;
         for (int b = 0; b < 8; ++b) sum += bws[b] = text_w(tr(names[b])) + 18;
-        const float k = std::min(1.f, (gw - 7 * 4) / sum), spare = std::max(0.f, (gw - 7 * 4) - sum);
-        float bx = gx;
-        for (int b = 0; b < 8; ++b) {
-            const float bw = bws[b] * k + (k < 1.f ? 0.f : spare / 8);
-            const bool on = b == 0 ? recommended_on : (!recommended_on && role == b - 2);
-            if (button(r, ui, bx, y + 36, bw, 22, tr(names[b]), on)) {
-                recommended_on = b == 0;
-                if (b >= 1) role = b - 2;
+        // too narrow for one row at a readable size (1280 × 720): two rows of four
+        const bool two = sum + 7 * 4 > gw * 1.25f;
+        class_rows = two ? 2 : 1;
+        for (int row = 0; row < class_rows; ++row) {
+            const int b0 = two ? row * 4 : 0, b1 = two ? b0 + 4 : 8;
+            float rs = 0;
+            for (int b = b0; b < b1; ++b) rs += bws[b];
+            const float room = gw - float(b1 - b0 - 1) * 4, k = std::min(1.f, room / rs), spare = std::max(0.f, room - rs);
+            float bx = gx;
+            for (int b = b0; b < b1; ++b) {
+                const float bw = bws[b] * k + (k < 1.f ? 0.f : spare / float(b1 - b0));
+                const bool on = b == 0 ? recommended_on : (!recommended_on && role == b - 2);
+                if (button(r, ui, bx, y + 36 + float(row) * 25, bw, 22, tr(names[b]), on)) {
+                    recommended_on = b == 0;
+                    if (b >= 1) role = b - 2;
+                }
+                bx += bw + 4;
             }
-            bx += bw + 4;
         }
-        if (recommended_on && !recommended_why.empty()) text(r, gx, y + 62, fit_text(recommended_why, gw), {200, 200, 160});
+        if (recommended_on && !recommended_why.empty()) text(r, gx, y + 62 + float(class_rows - 1) * 25, fit_text(recommended_why, gw), {200, 200, 160});
     }
-    const float gy = y + (recommended_on ? 80 : 64), grid_bottom = bag ? y + h - 62 : y + h - 8, gh = grid_bottom - gy;
+    const float gy = y + (recommended_on ? 80 : 64) + float(class_rows - 1) * 25, grid_bottom = bag ? y + h - 62 : y + h - 8, gh = grid_bottom - gy;
     // grid
     std::vector<int> list;
     if (recommended_on) {
