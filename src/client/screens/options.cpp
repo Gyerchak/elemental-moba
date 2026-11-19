@@ -105,7 +105,7 @@ void App::options(bool in_game) {
                 auto group_row = [&](std::string_view label, std::uint8_t& mask) {
                     text(ren_, x, y + 6, fit_text(tr(label), 200), {200, 200, 210});
                     for (int g = 0; g < 3; ++g)
-                        if (button(ren_, ui_, x + 210 + float(g) * 144, y, 138, 26, fit_text(tr(kGroup[g]), 132), (mask >> g) & 1)) mask ^= std::uint8_t(1 << g), changed = true;
+                        if (button(ren_, ui_, x + 210 + float(g) * 144, y, 138, 26, tr(kGroup[g]), (mask >> g) & 1)) mask ^= std::uint8_t(1 << g), changed = true;
                     y += 30;
                 };
                 group_row("Skins I see of:", set_.skin_see_groups);
