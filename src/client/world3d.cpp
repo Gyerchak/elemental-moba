@@ -1075,28 +1075,36 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
     // at both places fades over 0.45 s
     if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) b.blink_at = now_s, b.blink_x = b.last_x, b.blink_z = b.last_z;
     if (const float q = float((now_s - b.blink_at) / 0.45); q >= 0 && q < 1) {
-        for (const auto [x, z] : {std::pair{b.blink_x, b.blink_z}, std::pair{du.x, du.y}}) {
-            const Vec3 at{x, r3d_->terrain().height(x, z) + tall * 0.5f, z};
+        const float fade = (1 - q) * (1 - q);
+        for (const auto [x, z] : {std::pair{b.blink_x, b.blink_z}, std::pair{du.x, du.y}}) {  // [final-look] a bright pillar of light, a glow, a ring and a star at each place (the flash was a faint glow, lost on a bright ground)
+            const float gy = r3d_->terrain().height(x, z);
+            const Vec3 at{x, gy + tall * 0.5f, z};
             fx.group(at);
-            fx.sprite({.at = at, .size = tall * (0.9f + 0.5f * q), .col = {170, 215, 255, std::uint8_t(200 * (1 - q))}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
-            fx.sprite({.at = {x, at.y - tall * 0.5f + 4, z}, .size = r * (1.2f + 2.f * q), .col = {220, 240, 255, std::uint8_t(230 * (1 - q))}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 200, .flat = true});
+            const r3d::FxPoint beam[] = {{{x, gy, z}, r * (0.9f - 0.5f * q), {150, 205, 255, std::uint8_t(230 * fade)}}, {{x, gy + tall * 0.7f, z}, r * (0.7f - 0.45f * q), {235, 248, 255, std::uint8_t(250 * fade)}},
+                                         {{x, gy + tall * 1.5f, z}, r * 0.1f, {235, 248, 255, 0}}};
+            fx.ribbon(beam, FxBlend::Add, r3d::FxPattern::Glow);
+            fx.sprite({.at = at, .size = tall * (0.9f + 0.7f * q), .col = {170, 215, 255, std::uint8_t(255 * fade)}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+            fx.sprite({.at = {x, gy + 4, z}, .size = r * (1.2f + 2.6f * q), .col = {220, 240, 255, std::uint8_t(255 * fade)}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 170, .flat = true});
+            fx.sprite({.at = at, .size = tall * (0.5f - 0.25f * q), .col = {255, 255, 255, std::uint8_t(255 * fade)}, .shape = r3d::FxShape::Star, .blend = FxBlend::Add, .rot = q * 3.f, .param = 4});
             if (q < 0.1f) fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
         }
     }
     b.last_x = du.x, b.last_z = du.y, b.last_seen = frame3d_;
-    if (has(StatusKind::WaterRide)) {  // a column of water carries the rider: flowing streaks, rising rings, spray
-        const float top = std::max(ground + 20.f, b.foot.y - b.radius);
+    if (has(StatusKind::WaterRide)) {  // a column of water carries the rider: a see-through cylinder with streaks running round it, spray at its foot
+        const float top = std::max(ground + std::max(40.f, tall * 0.4f), b.foot.y - b.radius);  // (a rider is lifted: the column reaches up to its feet, at least knee high)
         fx.group({du.x, ground, du.y});
-        const FxColor deep{50, 130, 235, 170}, pale{200, 235, 255, 200};
-        for (const float side : {-1.f, 1.f}) {
-            const Vec3 sd{side * 7.f, 0, 0};
-            const r3d::FxPoint pts[] = {{{du.x, ground, du.y}, 20.f, deep}, {Vec3{du.x, ground + (top - ground) * 0.5f, du.y} + sd * 0.6f, 15.f, pale}, {Vec3{du.x, top, du.y} + sd, 12.f, deep}};
-            fx.ribbon(pts, FxBlend::Alpha, r3d::FxPattern::Streaks, float(now_s) * (side > 0 ? 1.2f : -0.9f));
+        for (const auto [rr, col] : {std::pair{r * 0.95f + 4.f, FxColor{60, 140, 235, 110}}, std::pair{r * 0.95f + 7.f, FxColor{190, 230, 255, 120}}}) {
+            std::vector<r3d::FxPoint> loop;
+            for (int i = 0; i <= 24; ++i) {
+                const float a = float(i) / 24.f * 6.2832f;
+                loop.push_back({{du.x + std::cos(a) * rr, (ground + top) * 0.5f, du.y + std::sin(a) * rr}, (top - ground) * 0.5f, col});
+            }
+            fx.band(loop, {0, 1, 0}, FxBlend::Alpha, r3d::FxPattern::Streaks);
         }
-        for (int k = 0; k < 4; ++k) {
-            const float f = float(std::fmod(now_s * 1.5 + k * 0.25, 1.0));
-            fx.sprite({.at = {du.x, ground + (top - ground) * f, du.y}, .size = (r + 8.f) * (1.2f - 0.4f * f), .col = {190, 230, 255, std::uint8_t(200 * (1 - f))}, .shape = r3d::FxShape::Ring,
-                       .blend = FxBlend::Add, .param = 150, .flat = true});
+        for (int k = 0; k < 3; ++k) {  // rings rising up the column
+            const float f = float(std::fmod(now_s * 1.2 + k * 0.33, 1.0));
+            fx.sprite({.at = {du.x, ground + (top - ground) * f, du.y}, .size = (r + 8.f) * (1.1f - 0.3f * f), .col = {190, 230, 255, std::uint8_t(90 * (1 - f))}, .shape = r3d::FxShape::Ring,
+                       .blend = FxBlend::Add, .param = 215, .flat = true});
         }
         for (int k = 0; k < 6; ++k) {  // spray at its foot
             const float f = float(std::fmod(now_s * 1.1 + k * 0.17, 1.0)), a = float(k) * 1.047f + float(now_s);
@@ -1131,19 +1139,121 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
                        .shape = r3d::FxShape::Star, .blend = FxBlend::Add});
         }
     }
-    // vines grip the feet: curved spikes round the body, leaning in ([fin-bending] [U-59] each root of bending in its own colours:
-    // vines, frozen feet, stone, metal shackles)
-    struct RootLook { StatusKind k; FxColor tip, base; };
-    for (const RootLook& rl : {RootLook{StatusKind::Root, {150, 215, 80, 255}, {70, 130, 40, 255}}, RootLook{StatusKind::PlantRoot, {85, 190, 60, 255}, {35, 110, 30, 255}},
-                               RootLook{StatusKind::IceRoot, {220, 245, 255, 255}, {140, 200, 235, 255}}, RootLook{StatusKind::EarthRoot, {170, 130, 85, 255}, {100, 75, 50, 255}},
-                               RootLook{StatusKind::MetalRoot, {195, 200, 215, 255}, {110, 115, 130, 255}}})
-        if (has(rl.k)) {
-            fx.group({du.x, ground, du.y});
-            for (int k = 0; k < 6; ++k) {
-                const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
-                fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 40.f + 8.f * float(k % 2), du.y + ez * (r * 0.55f)}, 9.f, rl.tip, rl.base, 1.f, false);
+    // [final-look] the five roots of bending, each its own look at the feet: [Root] curved spikes, [PlantRoot] vines winding up the legs with
+    // leaves, [IceRoot] frozen crystals and frost, [EarthRoot] stone cuffs, [MetalRoot] two steel shackles with bolts
+    using r3d::fx_hex;
+    const auto ring_at = [&](float rr, float h, float a0, int n, auto&& make) {  // a closed loop round the feet
+        std::vector<r3d::FxPoint> pts;
+        for (int i = 0; i <= n; ++i) {
+            const float a = a0 + float(i) / float(n) * 6.2832f;
+            pts.push_back(make(Vec3{du.x + std::cos(a) * rr, ground + h, du.y + std::sin(a) * rr}, i));
+        }
+        return pts;
+    };
+    if (has(StatusKind::Root)) {
+        fx.group({du.x, ground, du.y});
+        for (int k = 0; k < 6; ++k) {
+            const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
+            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 40.f + 8.f * float(k % 2), du.y + ez * (r * 0.55f)}, 9.f, {150, 215, 80, 255}, {70, 130, 40, 255}, 1.f, false);
+        }
+    }
+    if (has(StatusKind::PlantRoot)) {  // four vines wind up the legs, each ends in a few leaves
+        fx.group({du.x, ground, du.y});
+        for (int v = 0; v < 5; ++v) {
+            std::array<r3d::FxPoint, 9> pts;
+            const float a0 = float(v) * 1.2566f + 0.5f, top = tall * (0.38f + 0.07f * float(v % 2));
+            for (int i = 0; i < 9; ++i) {
+                const float q = float(i) / 8.f, a = a0 + q * 4.2f, rr = r * (0.55f - 0.2f * q) + 3.f;
+                pts[std::size_t(i)] = {{du.x + std::cos(a) * rr, ground + 3.f + top * q, du.y + std::sin(a) * rr}, 5.f - 2.5f * q, i % 2 ? r3d::FxColor{70, 150, 45, 255} : r3d::FxColor{45, 115, 35, 255}};
+                if (i >= 2 && i % 3 == 2)
+                    fx.sprite({.at = pts[std::size_t(i)].p, .size = 6.f, .col = {110, 190, 70, 255}, .col2 = {40, 100, 35, 220}, .shape = r3d::FxShape::Puff, .param = 1});
+            }
+            fx.ribbon(pts, FxBlend::Alpha, r3d::FxPattern::Flat);
+        }
+    }
+    if (has(StatusKind::IceRoot)) {  // crystals through the ground round the feet, frost spreading on it
+        fx.group({du.x, ground, du.y});
+        r3d::FxDecal d = r3d::fx_disc_decal(du.x, du.y, r * 1.9f);
+        d.look = r3d::FxDecalLook::Frost, d.fill = {200, 235, 255, 60}, d.seed = float(u.id % 997);
+        fx.decal(d);
+        for (int k = 0; k < 7; ++k) {
+            const float a = float(k) * 0.8976f + 0.2f, ex = std::cos(a), ez = std::sin(a), h = (22.f + 9.f * float(k % 3)) * std::max(1.f, tall / 90.f);
+            fx.shard({du.x + ex * (r * 0.55f + 4.f), ground + h * 0.4f, du.y + ez * (r * 0.55f + 4.f)}, r3d::normalize(Vec3{-ex * 0.35f, 1.f, -ez * 0.35f}), h * 1.5f, 6.5f, fx_hex(0xdaf2ff, 190), fx_hex(0x8cc4f2, 190), 0.f, false);
+        }
+    }
+    if (has(StatusKind::EarthRoot)) {  // stone cuffs: rough rock prisms close round the ankles
+        fx.group({du.x, ground, du.y});
+        for (int k = 0; k < 6; ++k) {
+            const float a = float(k) * 1.047f + 0.4f, ex = std::cos(a), ez = std::sin(a), h = (20.f + 8.f * float((k * 5) % 3)) * std::max(1.f, tall / 90.f);
+            fx.rock({du.x + ex * (r * 0.5f + 4.f), ground, du.y + ez * (r * 0.5f + 4.f)}, h, 17.f, {-ex * h * 0.1f, 0, -ez * h * 0.1f}, 0.75f, fx_hex(0xb09a78), fx_hex(0x8b7355), fx_hex(0x5a4630), 0, 1.f, a);
+        }
+    }
+    if (has(StatusKind::MetalRoot)) {  // two steel shackles round the legs (a standing band each), studs at their joints
+        fx.group({du.x, ground, du.y});
+        for (const auto [h, hw] : {std::pair{8.f, 5.f}, std::pair{26.f, 4.f}}) {
+            const auto dark = ring_at(r * 0.42f + 3.f, h, 0.f, 20, [&](Vec3 p, int) { return r3d::FxPoint{p, hw, {95, 102, 116, 255}}; });
+            fx.band(dark, {0, 1, 0}, FxBlend::Alpha, r3d::FxPattern::Flat);
+            const auto shine = ring_at(r * 0.42f + 3.5f, h + hw * 0.45f, 0.f, 20, [&](Vec3 p, int i) { return r3d::FxPoint{p, hw * 0.28f, i % 5 < 2 ? r3d::FxColor{225, 232, 245, 255} : r3d::FxColor{160, 168, 185, 255}}; });
+            fx.band(shine, {0, 1, 0}, FxBlend::Alpha, r3d::FxPattern::Flat);
+            for (int k = 0; k < 3; ++k) {
+                const float a = float(k) * 2.094f + h;
+                fx.sprite({.at = {du.x + std::cos(a) * (r * 0.42f + 5.f), ground + h, du.y + std::sin(a) * (r * 0.42f + 5.f)}, .size = 3.2f, .col = {235, 240, 250, 255}, .shape = r3d::FxShape::Disc});
             }
         }
+    }
+    // [final-look] cold: Cooling = a low cold mist and a few snow flecks, Freezing = frost crystals growing up the legs and frost on the ground,
+    // frostbite = icy bits shaken off the body with a pale blue pulse, frozen solid = an ice prison (see-through crystals all round the body)
+    const bool cooling = has(StatusKind::Cooling), freezing = has(StatusKind::Freezing), bite = has(StatusKind::FreezingDamage), frozen = has(StatusKind::Frozen), statue = has(StatusKind::Stasis);  // (a statue: the same crystals, golden)
+    if (cooling || freezing || bite || frozen || statue) {
+        fx.group({du.x, ground, du.y});
+        const FxColor mist{205, 235, 255, 95}, shade{130, 175, 225, 70};
+        if (cooling || freezing || frozen || statue) {
+            r3d::FxDecal d = r3d::fx_disc_decal(du.x, du.y, r * (frozen || statue ? 2.1f : freezing ? 1.8f : 1.4f));
+            d.look = r3d::FxDecalLook::Frost, d.fill = statue ? r3d::FxColor{255, 225, 140, 60} : r3d::FxColor{210, 240, 255, std::uint8_t(frozen ? 70 : freezing ? 55 : 35)}, d.seed = float(u.id % 997);
+            fx.decal(d);
+            for (int k = 0; k < (statue ? 0 : 5); ++k) {  // a cold mist rolling low round the feet
+                const float f = float(std::fmod(now_s * 0.35 + k * 0.2, 1.0)), a = float(k) * 1.2566f + float(now_s) * 0.5f;
+                fx.sprite({.at = {du.x + std::cos(a) * r * 0.9f, ground + 6.f + tall * 0.25f * f, du.y + std::sin(a) * r * 0.9f}, .size = r * (0.55f + 0.35f * f), .col = fx_fade(mist, 1 - f),
+                           .col2 = fx_fade(shade, 1 - f), .shape = r3d::FxShape::Puff, .soft = 12.f, .param = 1});
+            }
+            for (int k = 0; k < (statue ? 0 : 6); ++k) {  // snow flecks drifting down
+                const float f = float(std::fmod(now_s * 0.55 + k * 0.17, 1.0)), a = float(k) * 1.047f + float(k * k);
+                fx.sprite({.at = {du.x + std::cos(a) * r * 1.1f, ground + tall * (1.f - f), du.y + std::sin(a) * r * 1.1f}, .size = 2.2f, .col = {240, 250, 255, std::uint8_t(220 * std::min(1.f, 3 * (1 - f)))},
+                           .shape = r3d::FxShape::Disc, .blend = FxBlend::Add});
+            }
+        }
+        if (freezing) {  // ice crystals climb the legs
+            for (int k = 0; k < 6; ++k) {
+                const float a = float(k) * 1.047f + 0.9f, ex = std::cos(a), ez = std::sin(a), h = tall * (0.16f + 0.07f * float(k % 3));
+                fx.shard({du.x + ex * (r * 0.95f), ground + h * 0.5f, du.y + ez * (r * 0.95f)}, r3d::normalize(Vec3{ex * 0.5f, 1.f, ez * 0.5f}), h * 1.5f, 4.5f, fx_hex(0xd8f2ff, 170), fx_hex(0x78b8f0, 170), 0.f, false);
+            }
+        }
+        if (bite) {  // frostbite: ice crystals stuck out of the body, a pale blue pulse on it, cold flecks falling off it
+            for (int k = 0; k < 4; ++k) {
+                const float a = float(k) * 1.5708f + 0.7f, ex = std::cos(a), ez = std::sin(a);
+                fx.shard({du.x + ex * r * 0.55f, ground + tall * (0.3f + 0.17f * float(k)), du.y + ez * r * 0.55f}, r3d::normalize(Vec3{ex, 0.5f, ez}), tall * 0.3f, 5.f, fx_hex(0xe8f7ff, 215), fx_hex(0x8cc4f2, 215), 0.f, false);
+            }
+            const float pulse = 0.5f + 0.5f * std::sin(float(now_s) * 5.f);
+            fx.sprite({.at = (b.foot + b.top) * 0.5f, .size = tall * 0.75f, .col = {150, 205, 255, std::uint8_t(50 + 50 * pulse)}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+            for (int k = 0; k < 5; ++k) {
+                const float f = float(std::fmod(now_s * 1.1 + k * 0.2, 1.0)), a = float(k) * 1.2566f;
+                fx.sprite({.at = {du.x + std::cos(a) * r * 0.7f, b.foot.y + tall * 0.8f * (1 - f * f), du.y + std::sin(a) * r * 0.7f}, .size = 3.f * (1 - 0.4f * f) + 1.f,
+                           .col = {190, 232, 255, std::uint8_t(240 * (1 - f))}, .shape = r3d::FxShape::Star, .blend = FxBlend::Add, .rot = a + float(now_s) * 3.f, .param = 4});
+            }
+        }
+        if (frozen || statue) {  // the ice prison: tall see-through crystals all round the body, glints on them
+            for (int k = 0; k < 6; ++k) {
+                const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
+                fx.shard({du.x + ex * r * 0.62f, ground + tall * 0.47f, du.y + ez * r * 0.62f}, r3d::normalize(Vec3{ex * 0.22f, 1.f, ez * 0.22f}), tall * (0.9f + 0.12f * float(k % 2)), r * 0.36f,
+                         statue ? fx_hex(0xffe9a0, 120) : fx_hex(0xe4f6ff, 120), statue ? fx_hex(0xd9a21e, 120) : fx_hex(0x9ccaf5, 120), 0.f, false);
+            }
+            for (int k = 0; k < 3; ++k) {
+                const float f = float(std::fmod(now_s * 0.8 + k * 0.33, 1.0));
+                fx.sprite({.at = {du.x + std::cos(float(k) * 2.4f) * r * 0.6f, ground + tall * (0.2f + 0.7f * f), du.y + std::sin(float(k) * 2.4f) * r * 0.6f}, .size = 7.f * (1 - f) + 2.f,
+                           .col = {255, 255, 255, std::uint8_t(230 * (1 - f))}, .shape = r3d::FxShape::Star, .blend = FxBlend::Add, .rot = f * 2.f, .param = 4});
+            }
+        }
+    }
 }
 
 // [U-667] phase C in the game: what the 2D looks drew for the skills, as 3D geometry of the renderer's effects pass (docs/RENDER3D.md
@@ -1219,12 +1329,21 @@ void GameView::effects3d(NetClient& net, double now_s) {
             skill_cues3d(b, du.u, du, now_s);
             if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
                 fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
-            if ((st >> int(StatusKind::Bleed)) & 1)  // [fin-bending] [U-614] drops of blood falling from the body
-                for (int k = 0; k < 3; ++k) {
-                    const float ph = float(std::fmod(now_s * 1.2 + k * 0.33, 1.0)), a = float(k) * 2.1f;
-                    const r3d::Vec3 at = b.foot + r3d::Vec3{std::cos(a) * b.radius * 0.5f, (b.top.y - b.foot.y) * 0.6f * (1 - ph), std::sin(a) * b.radius * 0.5f};
-                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, -5, 0}, 2, {170, 15, 25, std::uint8_t(220 * (1 - ph))}, r3d::FxBlend::Alpha));
+            if ((st >> int(StatusKind::Bleed)) & 1) {  // [fin-bending] [U-614] drops of blood falling from the body, [final-look] bigger, with splashes where they land and a dark red sheen
+                const float h = b.top.y - b.foot.y, gy = r3d_->terrain().height(b.foot.x, b.foot.z);
+                fx.group(b.foot);
+                for (int k = 0; k < 5; ++k) {
+                    const float ph = float(std::fmod(now_s * 1.1 + k * 0.2, 1.0)), a = float(k) * 2.1f + float(k / 3), ex = std::cos(a) * b.radius * 0.55f, ez = std::sin(a) * b.radius * 0.55f;
+                    const float y = b.foot.y + h * 0.7f * (1 - ph * ph) - h * 0.2f * ph;
+                    const r3d::Vec3 at{b.foot.x + ex, std::max(gy + 2.f, y), b.foot.z + ez};
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, 9, 0}, 5.f, {175, 10, 22, 250}, r3d::FxBlend::Alpha));
+                    if (ph > 0.85f) {  // it lands: a flat red splash that spreads
+                        const float q = (ph - 0.85f) / 0.15f;
+                        fx.sprite({.at = {at.x, gy + 1.5f, at.z}, .size = 4.f + 6.f * q, .col = {140, 8, 18, std::uint8_t(210 * (1 - q))}, .shape = r3d::FxShape::Disc, .flat = true});
+                    }
                 }
+                fx.sprite({.at = (b.foot + b.top) * 0.5f, .size = h * 0.6f, .col = {170, 10, 25, std::uint8_t(26 + 18 * std::sin(float(now_s) * 6.f))}, .shape = r3d::FxShape::Glow});
+            }
             if ((st >> int(StatusKind::Burn)) & 1) {  // [U-260] flames on a burning unit, rising from its feet up its body
                 fx.group(b.foot);
                 for (int k = 0; k < 7; ++k) {

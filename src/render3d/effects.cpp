@@ -142,7 +142,7 @@ float Effects::cover(Vec3 p) const {
         const float hx = (b.x1 - b.x0) * 0.5f, hy = (b.y1 - b.y0) * 0.5f;
         const float nd = std::max(std::abs(sx - (b.x0 + b.x1) * 0.5f) / hx, std::abs(sy - (b.y0 + b.y1) * 0.5f) / hy);
         const float e = std::clamp((1.15f - nd) / 0.45f, 0.f, 1.f);  // soft at the edge
-        k = std::min(k, 1.f - 0.55f * e * e * (3 - 2 * e));
+        k = std::min(k, 1.f - 0.65f * e * e * (3 - 2 * e));  // [final-look] (was 0.55: down to 35 %)
     }
     return k;
 }
@@ -310,7 +310,8 @@ void Effects::spike(Vec3 base, Vec3 tip, float w, FxColor lit, FxColor dark, flo
 }
 
 void Effects::shard(Vec3 c, Vec3 dir, float len, float wide, FxColor lit, FxColor dark, float ink_px, bool solid, FxPattern pat) {
-    // a long crystal: a diamond seen from the side (tip ahead, a shorter tail), four faces round its middle
+    // [final-look] a long six-sided crystal: a pointed tip, a short stretch of straight sides, a shorter tail; every face has its own normal, so the
+    // cel light shades it like a real solid from any camera (it was a flat four-sided diamond from above)
     auto& vb = solid ? solid_v_ : verts_;
     auto& ib = solid ? solid_i_ : idx_;
     const auto first = std::uint32_t(ib.size());
@@ -319,11 +320,19 @@ void Effects::shard(Vec3 c, Vec3 dir, float len, float wide, FxColor lit, FxColo
     s = length(s) > 1e-4f ? normalize(s) : Vec3{1, 0, 0};
     const Vec3 u = cross(s, d);
     const Vec3 tip = c + d * (len * 0.54f), tail = c - d * (len * 0.46f);
-    const Vec3 r[4] = {c + s * wide, c + u * (wide * 0.6f), c - s * wide, c - u * (wide * 0.6f)};
-    for (int i = 0; i < 4; ++i) {
-        const Vec3 a = r[i], b = r[(i + 1) % 4];
-        const FxColor col = i == 0 || i == 1 ? lit : dark;
-        tri(vb, ib, tip, b, a, col, pat, ink_px, false), tri(vb, ib, tail, a, b, fx_mix(col, dark, 0.3f), pat, ink_px, false);
+    constexpr int kN = 6;
+    Vec3 fore[kN], aft[kN];
+    for (int i = 0; i < kN; ++i) {
+        const float a = float(i) * (6.2831853f / float(kN)) + 0.26f, rs = std::cos(a) * wide, ru = std::sin(a) * wide * 0.72f;  // (a little flat: broader than tall)
+        fore[i] = c + d * (len * 0.2f) + s * rs + u * ru;
+        aft[i] = c - d * (len * 0.14f) + s * (rs * 0.92f) + u * (ru * 0.92f);
+    }
+    for (int i = 0; i < kN; ++i) {
+        const int j = (i + 1) % kN;
+        const FxColor col = i < kN / 2 ? lit : fx_mix(lit, dark, 0.7f);  // (the upper faces bright, the lower ones dark; the cel light adds the rest)
+        tri(vb, ib, tip, fore[j], fore[i], col, pat, ink_px, false);
+        tri(vb, ib, fore[i], fore[j], aft[j], col, pat, ink_px, false), tri(vb, ib, fore[i], aft[j], aft[i], col, pat, ink_px, false);
+        tri(vb, ib, tail, aft[i], aft[j], fx_mix(col, dark, 0.3f), pat, ink_px, false);
     }
     if (!solid) push_item(true, FxBlend::Alpha, -1, first, std::uint32_t(ib.size()) - first);
 }

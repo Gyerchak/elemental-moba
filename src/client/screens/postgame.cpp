@@ -21,6 +21,7 @@ std::string loadout_line(const net::FinalRow& r) {
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
                                 ks ? loadout_icon("keystones", ks->name, ks->mod.key) + std::string(ks->name) : loc::tr("no keystone"));
+    if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]  [final-look] (before the long tree / rune lists: the line was cut before it)
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
         const auto& tree = spec_trees()[std::size_t(lo.tree)];
         std::string nodes;
@@ -38,7 +39,6 @@ std::string loadout_line(const net::FinalRow& r) {
             runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + std::string(sh.name);
         }
     if (!runes.empty()) s += " · " + runes;
-    if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]
     int classic = 0, mastery = 0;
     for (const auto& sec : lo.classic)
         for (std::uint8_t n : sec) classic += n;
