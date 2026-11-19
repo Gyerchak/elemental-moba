@@ -55,6 +55,7 @@ struct VisionCache {
     std::uint64_t clouds_sig = 0;
     bool valid = false;
     std::vector<std::uint32_t> cells;
+    std::uint64_t built = 0;  // [final-sim] when it was last built (World tick): the longest-stale is built first
 };
 
 class VisionMap {
@@ -62,8 +63,11 @@ public:
     VisionMap() : vis_(std::size_t(kGridSize) * kGridSize, 0) {}
     // `clouds` (optional): cloud_mask() cells, blocking like walls
     // [U-592] cached: viewers that never move (their caches are filled when not valid)
+    // [final-sim] rebuilds: at most this many stale caches are built again (the longest-stale first; −1 = all); the others see with
+    // their last cells until their turn. stamp: now (VisionCache built)
     void compute(const Grid& g, std::span<const Viewer> viewers, const LightMap& light, int ambient_pct,
-                 const std::vector<std::uint8_t>* clouds = nullptr, std::span<VisionCache* const> cached = {});
+                 const std::vector<std::uint8_t>* clouds = nullptr, std::span<VisionCache* const> cached = {}, int rebuilds = -1,
+                 std::uint64_t stamp = 0);
     [[nodiscard]] bool cell(int cx, int cy) const {
         return Grid::in_bounds(cx, cy) && vis_[std::size_t(cy) * kGridSize + std::size_t(cx)] != 0;
     }
