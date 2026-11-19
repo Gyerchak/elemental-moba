@@ -458,6 +458,9 @@ void App::champ_select() {
         const bool in_panel = hover(ui_, px0, ptop, pw, pbot - ptop);
         if (in_panel) pick_scroll_ = std::max(0.f, pick_scroll_ - ui_.wheel * 40);
         if (static bool once = false; !once && SDL_getenv("EM_PICK_SCROLL")) once = true, pick_scroll_ = float(std::atof(SDL_getenv("EM_PICK_SCROLL")));  // [fin-ui] (a test: the panel starts scrolled that far; too far = the maximum)
+        // [fin-ui][U-673] the wheel (and a test's start value) is clamped BEFORE the panel is laid out, to the height measured last frame:
+        // it was clamped only after drawing, so every wheel notch at the maximum drew the panel 40 px too far for one frame and jumped back (the shaking)
+        pick_scroll_ = std::clamp(pick_scroll_, 0.f, std::max(0.f, pick_panel_h_ - 12 - (pbot - ptop)));
         // clicks outside the panel must not reach buttons scrolled out of view
         const bool saved_click = ui_.clicked;
         if (!in_panel) ui_.clicked = false;
