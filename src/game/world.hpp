@@ -1046,9 +1046,10 @@ public:
     std::vector<DeathRecap> recaps;        // [U-262] (the server sends and clears them)
     bool first_blood = false;
     // [U-287] profiler (tools/sim_run --profile; the server logs slow ticks): ms per part of the last step
-    static constexpr int kProfParts = 11;
+    // ([final-sim] "units" was everything from the units' step to the minions' spacing: split into units / sections / spacing)
+    static constexpr int kProfParts = 13;
     static constexpr const char* kProfNames[kProfParts] = {"match", "bots", "collision", "units", "effects", "terrain",
-                                                           "lights", "vision", "senses", "falcons", "cleanup"};
+                                                           "lights", "vision", "senses", "falcons", "cleanup", "sections", "spacing"};
     bool profile = false;
     std::array<double, kProfParts> prof_ms{};
     // [U-287] A* budget per tick, in explored cells (~0.1 µs each): a tick never gets stuck in pathfinding
@@ -1134,6 +1135,8 @@ public:
     bool clearance_full_ = true;
     void rebuild_collision_maps();
     [[nodiscard]] bool clearance_blocked(int x, int y) const;  // [final-sim] (rebuild_collision_maps)
+    void stamp_structures(int x0, int y0, int x1, int y1);       // [final-sim] struct_block within those cells
+    void structure_cells_changed(const Unit& s);                 // [final-sim] a structure fell / came back: its cells are built again
     [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;

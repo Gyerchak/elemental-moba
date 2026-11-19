@@ -35,6 +35,34 @@ bool World::clearance_blocked(int x, int y) const {
     return std::abs(e - grid.at(x + 1, y).effective_elevation()) > 1 || std::abs(e - grid.at(x, y + 1).effective_elevation()) > 1;
 }
 
+// [final-sim] the cells under alive structures within x0 … x1, y0 … y1 (cells) are marked in struct_block
+void World::stamp_structures(int x0, int y0, int x1, int y1) {
+    for (const Unit& s : units) {
+        if (!s.alive || !(s.is_structure() || s.kind == UnitKind::Inhibitor)) continue;
+        const Shape sh = hitbox(s);
+        for (int i = 0; i < sh.n; ++i) {
+            const Circle& c = sh.c[i];
+            const int r = c.r / kCellUnits + 1;
+            for (int y = std::max(y0, c.y / kCellUnits - r); y <= std::min(y1, c.y / kCellUnits + r); ++y)
+                for (int x = std::max(x0, c.x / kCellUnits - r); x <= std::min(x1, c.x / kCellUnits + r); ++x)
+                    if (Grid::in_bounds(x, y) &&
+                        touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits / 4}))
+                        struct_block[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
+        }
+    }
+}
+
+// [final-sim] a structure fell or came back: only the cells under it change (it rebuilt the whole map, ~6.5 ms, in late-game fights)
+void World::structure_cells_changed(const Unit& s) {
+    clearance_dirty = true;
+    const Shape sh = hitbox(s);
+    for (int i = 0; i < sh.n; ++i) {
+        const int r = sh.c[i].r / kCellUnits + 1, cx = sh.c[i].x / kCellUnits, cy = sh.c[i].y / kCellUnits;
+        clr_x0_ = std::max(0, std::min(clr_x0_, cx - r)), clr_y0_ = std::max(0, std::min(clr_y0_, cy - r));
+        clr_x1_ = std::min(kGridSize - 1, std::max(clr_x1_, cx + r)), clr_y1_ = std::min(kGridSize - 1, std::max(clr_y1_, cy + r));
+    }
+}
+
 void World::rebuild_collision_maps() {
     constexpr std::size_t N = std::size_t(kGridSize) * kGridSize;
     // [final-sim] only around the changed cells (a 512 × 512 build took ~6.5 ms: ticks of 10-13 ms in fights with ground skills).
@@ -47,6 +75,9 @@ void World::rebuild_collision_maps() {
         const int wx0 = std::max(0, ox0 - kCap), wy0 = std::max(0, oy0 - kCap);
         const int wx1 = std::min(kGridSize - 1, ox1 + kCap), wy1 = std::min(kGridSize - 1, oy1 + kCap);
         const int ww = wx1 - wx0 + 1, wh = wy1 - wy0 + 1;
+        for (int y = clr_y0_; y <= clr_y1_; ++y)  // (the structures there: one may have fallen or come back)
+            std::fill_n(struct_block.begin() + std::ptrdiff_t(y) * kGridSize + clr_x0_, clr_x1_ - clr_x0_ + 1, std::uint8_t{0});
+        stamp_structures(clr_x0_, clr_y0_, clr_x1_, clr_y1_);
         std::vector<std::uint8_t> d(std::size_t(ww) * std::size_t(wh));
         for (int y = wy0; y <= wy1; ++y)
             for (int x = wx0; x <= wx1; ++x) d[std::size_t(y - wy0) * std::size_t(ww) + std::size_t(x - wx0)] = clearance_blocked(x, y) ? 0 : kCap;
@@ -73,19 +104,7 @@ void World::rebuild_collision_maps() {
     }
     clearance_full_ = false, clr_x0_ = clr_y0_ = kGridSize, clr_x1_ = clr_y1_ = -1;
     struct_block.assign(N, 0);
-    for (const Unit& s : units) {
-        if (!s.alive || !(s.is_structure() || s.kind == UnitKind::Inhibitor)) continue;
-        const Shape sh = hitbox(s);
-        for (int i = 0; i < sh.n; ++i) {
-            const Circle& c = sh.c[i];
-            const int r = c.r / kCellUnits + 1;
-            for (int y = c.y / kCellUnits - r; y <= c.y / kCellUnits + r; ++y)
-                for (int x = c.x / kCellUnits - r; x <= c.x / kCellUnits + r; ++x)
-                    if (Grid::in_bounds(x, y) &&
-                        touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits / 4}))
-                        struct_block[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
-        }
-    }
+    stamp_structures(0, 0, kGridSize - 1, kGridSize - 1);
     // Chebyshev distance to the nearest cell a ground body cannot stand on, capped at 7.
     clearance.assign(N, 7);
     for (int y = 0; y < kGridSize; ++y)

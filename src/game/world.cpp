@@ -1212,6 +1212,7 @@ void World::step() {
     if (clearance_dirty && tick % 8 == 0) rebuild_collision_maps();  // [X-94]
     lap(2);
     step_units();
+    lap(3);
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
     step_backfires();   // [U-672]
@@ -1222,8 +1223,9 @@ void World::step() {
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_kicks();       // [U-614]
+    lap(11);  // [final-sim]
     separate_minions();  // [U-299]
-    lap(3);
+    lap(12);
     step_storms();
     step_eruptions();  // [U-638]
     step_effects();
