@@ -71,6 +71,7 @@ public:
     bool init(SDL_Renderer* r, bool stage = false);  // false = no 3D here (no GPU device or shaders); SDL_GetError says why
                                      // [U-647] stage: models alone (no sky, a clear background, the models' alpha kept: premultiplied)
     [[nodiscard]] bool ready() const { return dev_ != nullptr; }
+    void set_models_hidden(bool hidden) { models_hidden_ = hidden; }  // [U-685] draw() / draw_skinned() draw nothing (the developer view)
     void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2
     [[nodiscard]] int samples() const { return samples_; }
     int load_model(const std::string& path);  // the model's id, read now (the tools; -1 = it could not be read; SDL_GetError says why)
@@ -115,6 +116,7 @@ public:
     [[nodiscard]] const Stats& stats() const { return stats_; }
 
 private:
+    bool models_hidden_ = false;  // [U-685]
     struct GpuInstance {             // 80 bytes, the instance stream of mesh.vert / skin.vert
         float m[3][4];
         float tint[4];

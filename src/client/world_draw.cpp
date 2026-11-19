@@ -1294,6 +1294,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_ghosts(net);
     draw_companions(now_s);       // [U-407] their shadows
     draw_pickups(net);            // [U-657] their glows and shadows
+    if (set_.dev_mode) dev_cells(net);  // [U-685] trees, rocks and walls as flat squares
     unit_ground3d(net);           // the units' shadows and hitboxes
     draw_paths(net);
     draw_plan(net, now_s);   // [U-333]

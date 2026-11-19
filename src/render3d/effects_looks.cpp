@@ -167,7 +167,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
             }
         return;
     }
-    fx_look(f, v, tr, s, col);  // [U-459] glow / trail / sparks / flashes: under the body
+    if (!v.dev) fx_look(f, v, tr, s, col);  // [U-459] glow / trail / sparks / flashes: under the body ([U-685] none in the developer view)
     if (f.vpad && k == FxKind::Field && !v.dev) twist(f);  // [U-561]
     const bool best = v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
     if (best) {

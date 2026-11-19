@@ -418,6 +418,7 @@ private:
                      float fall, const std::string& skin, double now_s);
     void skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s);  // [U-396] the 3D looks of skills that only change the body
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
+    void dev_cells(NetClient& net);      // [U-685]
     // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
     void effects3d(NetClient& net, double now_s);
     std::vector<r3d::FxHand> hands3d_;                  // [U-632] this frame's hands (unit3d)

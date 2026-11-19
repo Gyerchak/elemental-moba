@@ -19,6 +19,7 @@
 //   --fx-fight N             N effects at once round the crowd (a big fight's worth: frame times)
 //   --fx-record F --minutes M  (no window) a bot match of the game's own World, every effect as the server sends it (net_fx), into F
 //   --fx-replay F [--from S] those records played back at real time (from second S), the camera on the effects
+//   --auto-looks             [U-684] every autoattack look (AutoLook) flying east and landing, one per place, five to a row
 //   --comet Q                the comet in the sky (0 … 1)
 // (A run through the shared test lock: rule 18.)
 #include <SDL3/SDL.h>
@@ -38,6 +39,7 @@
 
 #include "render3d/fx_noise.hpp"
 #include "core/grid.hpp"  // kUnitsPerMetre
+#include "game/content.hpp"  // [U-684] AutoLook
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
@@ -288,7 +290,8 @@ int main(int argc, char** argv) {
     // [U-667] the effects' scenes
     const std::string fx_replay = arg(argc, argv, "--fx-replay");
     const int fx_fight = std::stoi(arg(argc, argv, "--fx-fight", "0"));
-    const bool fx_show = flag(argc, argv, "--fx"), fx_on = fx_show || fx_fight > 0 || !fx_replay.empty();
+    const bool fx_show = flag(argc, argv, "--fx"), auto_looks = flag(argc, argv, "--auto-looks"),  // [U-684] every autoattack look flying east and landing
+               fx_on = fx_show || auto_looks || fx_fight > 0 || !fx_replay.empty();
     FxView fxv;
     fxv.level = std::stoi(arg(argc, argv, "--fx-level", "4")), fxv.drawn = arg(argc, argv, "--fx-style", "drawn") != "soft", fxv.dev = flag(argc, argv, "--fx-dev");
     const float comet_q = std::stof(arg(argc, argv, "--comet", "0"));
@@ -672,6 +675,24 @@ int main(int argc, char** argv) {
             }
             FxOwn own;
             own.picture = own_pic;
+            if (auto_looks) {  // [U-684] AutoLook 1 … 19: each flies 600 units east (1.3 s), lands (0.4 s), again; in rows of five
+                fx_list.clear();
+                for (int l = 1; l < int(AutoLook::Count); ++l) {
+                    const double cyc = (now + double(l) * 0.17) / 2.0, age = (cyc - std::floor(cyc)) * 2.0;
+                    const float x0 = sheet_x - 1500.f + float((l - 1) % 5) * 800.f, z0 = sheet_y - 700.f + float((l - 1) / 5) * 380.f;
+                    FxOwn o;
+                    o.auto_look = std::uint8_t(l);
+                    if (age < 1.3) {
+                        net::NetFx f{};
+                        f.id = 870'000 + std::uint32_t(l) * 4096 + std::uint32_t(std::floor(cyc)), f.seed = f.id, f.team = std::uint8_t(Team::FireNation);
+                        f.kind = std::uint8_t(FxKind::Auto), f.sub = std::uint8_t(SubElement::Fire), f.vchamp = -1, f.radius = 14, f.dx = 32'000, f.dy = 0, f.armed = true;
+                        f.x = std::int32_t(x0 + float(age) * 460.f), f.y = std::int32_t(z0), f.life = std::uint8_t(age / 1.3 * 255);
+                        fx.add(f, fxv, o);
+                    } else {
+                        fx.auto_impact(std::uint8_t(l), ground(x0 + 600.f, z0) + Vec3{0, 40, 0}, {1, 0, 0}, 40.f, l % 4 == 0, float(age - 1.3), std::uint32_t(l));
+                    }
+                }
+            } else
             if (!pic_test.empty()) {  // a line (wave), a cone, a circle, a rectangle: each with the test picture, cast along +x
                 fx_list.clear();
                 for (int q = 0; q < 4; ++q) {
