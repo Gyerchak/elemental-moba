@@ -460,6 +460,12 @@ private:
     gfx::View classic_view_;
     bool cam3d_was_ = false;
     bool cam_yaw_set_ = false, cam_captured_ = false;
+    // [U-677] the turning map camera (mode 1) obeys the camera lock: free, it stays where it is and the screen edges move it
+    // (in its own turned directions); locked (or Space / both buttons held) it follows me. Behind / first person always follow me.
+    bool cam_follow_ = true, cam_free_set_ = false;
+    float cam_free_x_ = 0, cam_free_y_ = 0;
+    int cam_edge_x_ = 0, cam_edge_y_ = 0;  // the screen edge the mouse touches now (-1 / 0 / 1)
+    float cam_edge_pan_ = 0;               // … how far it moves the camera this frame (world units)
     float aim_x_ = 0, aim_y_ = 0;
     int stopped_arrows_ = 1;
     bool mouth_was_ = false;

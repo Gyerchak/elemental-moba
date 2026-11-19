@@ -833,8 +833,12 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::CourierBurst: net.send_cmd({.kind = CmdKind::Courier, .slot = 2}); break;
         case Action::Score: show_score_ = true; break;
         case Action::CamLock:
+            if (set_.camera_mode >= 2) {  // [U-677] behind me / first person: the camera is always on me
+                hint(tr("this camera always follows you (the classic and the turning map camera can be free)"));
+                break;
+            }
             cam_lock_ = !cam_lock_;
-            hint(cam_lock_ ? "camera locked on you" : "camera free: mouse at the edge / arrows");
+            hint(cam_lock_ ? tr("camera locked on you") : set_.camera_mode == 1 ? tr("camera free: mouse at the screen edge") : tr("camera free: mouse at the edge / arrows"));
             break;
         case Action::CenterSelf: cam_started_ = false; break;  // [U-231] Space
         case Action::ExpandStats: expand_stats_ = !expand_stats_; break;  // [U-238]
@@ -877,6 +881,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
 void GameView::center_on(float x, float y) {
     cam_lock_ = false;
     cam_started_ = true;
+    cam_free_x_ = x, cam_free_y_ = y, cam_free_set_ = true;  // [U-677]
     view_.cx = x;
     view_.cy = y;
 }
@@ -1124,7 +1129,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
         zoom_seen_ = view_.zoom;
     }
-    if ((cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play) {
+    cam_follow_ = (cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play;  // [U-677] (the turning camera reads it)
+    cam_edge_x_ = cam_edge_y_ = 0;
+    if (set_.camera_mode == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera
+        SDL_Window* focus = SDL_GetMouseFocus();
+        if (focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h)) {
+            cam_edge_x_ = ui.mx < 6 ? -1 : ui.mx > float(w) - 6 ? 1 : 0;
+            cam_edge_y_ = ui.my < 6 ? -1 : ui.my > float(h) - 6 ? 1 : 0;
+        }
+        cam_edge_pan_ = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, cam_zoom_);
+    }
+    if (cam_follow_) {
         view_.cx = mine->x;
         view_.cy = mine->y;
     } else if (!dir_.follow && !dir_.seq_play) {
@@ -1722,6 +1737,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                 cam_lock_ = false;
                 view_.cx = wx;
                 view_.cy = wy;
+                cam_free_x_ = wx, cam_free_y_ = wy, cam_free_set_ = true;  // [U-677] the turning camera goes there too
                 ui.clicked = false;
             }
             if (ui.rclicked) {

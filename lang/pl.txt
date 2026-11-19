@@ -6249,3 +6249,7 @@ friend request sent to {}=wysłano zaproszenie do znajomych: {}
 team=drużyna
 friend=znajomy
 Stance (Space): fists ↔ knives; the knives are ranged, attack 80 %=Postawa (Spacja): pięści ↔ noże; noże są dystansowe, atak 80 %
+camera locked on you=kamera przypięta do ciebie
+camera free: mouse at the edge / arrows=kamera wolna: mysz przy krawędzi / strzałki
+camera free: mouse at the screen edge=kamera wolna: mysz przy krawędzi ekranu
+this camera always follows you (the classic and the turning map camera can be free)=ta kamera zawsze podąża za tobą (klasyczna i obracana mapa mogą być wolne)

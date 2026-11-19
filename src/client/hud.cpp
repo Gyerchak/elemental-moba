@@ -935,7 +935,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         on_action(Action::ToggleAutoAttack, false, net);
     if (icon_button(ui, bx + 42, y0 + 86, 38, set_.quick_cast_all ? "QC on" : "QC off", key_name(Action::QuickCastAll), set_.quick_cast_all))  // [U-447]
         on_action(Action::QuickCastAll, false, net);
-    if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_))  // [U-494] camera lock
+    if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ || set_.camera_mode >= 2 ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_ || set_.camera_mode >= 2))  // [U-494] camera lock
         on_action(Action::CamLock, false, net);
     // [U-580][U-581] casting switches: skill queueing, and what a point skill aimed out of range does
     if (icon_button(ui, bx + 126, y0 + 46, 38, set_.cast_queue ? "QUE on" : "QUE off", key_name(Action::CastQueue), set_.cast_queue))
