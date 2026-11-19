@@ -1126,7 +1126,7 @@ void World::respawn(Unit& u) {
     u.casting = false;
     u.has_queued = false;  // [U-580]
     // [U-383] nothing of the last life carries over
-    u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
+    u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.steer_path.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;  // ([U-686])
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
     u.walked.clear(), u.emp_hits = 0, u.emp_def = nullptr, u.carried_by = 0, u.phase_until = 0, u.vanish_until = 0, u.revive_mode = 0;  // [U-614]

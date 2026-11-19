@@ -386,6 +386,7 @@ struct Unit {
     std::int32_t steer_x = 0, steer_y = 0;
     std::int64_t steer_until = 0;       // … while the key is held (refreshed by every Steer command)
     std::vector<std::pair<std::int32_t, std::int32_t>> draw_pts;  // [U-402] the drawn wall path (max 40 points)
+    std::vector<std::pair<std::int32_t, std::int32_t>> steer_path;  // [U-686] the mouse's way while a drawn skill's key is held (oldest first, max 64)
     std::uint8_t draw_slot = 0;
     bool rage_boost = false;           // [U-268] the skill being cast was paid with rage
     std::int64_t avatar_until = 0;     // [U-279] Avatar State
@@ -1504,6 +1505,7 @@ public:
     void freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);  // [U-188] water → ice floor
     void burn_cell(int cx, int cy, bool down = false);  // [U-679] down: burnt at once (lava), else it burns in stages
     void douse_trees(const Effect& e);                   // [U-679] water on burning trees puts them out
+    void follow_drawn(Effect& e, Unit& by, std::int32_t step);  // [U-686] a drawn skill's head this tick (effects.cpp)
     void step_terrain();
     std::vector<std::pair<int, int>> earth_events;  // [U-142] where earth was bent this tick (cells)
     std::vector<Team> earth_event_team;

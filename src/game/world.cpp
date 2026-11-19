@@ -1136,6 +1136,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
         }
         case CmdKind::Steer:  // [U-402]
             u.steer_slot = c.slot, u.steer_x = c.x, u.steer_y = c.y, u.steer_until = now_ms + 200;
+            // [U-686] a drawn skill's key: the mouse's way is kept (a point every 16 units) for its head to follow
+            if (const SkillDef* sd = c.slot < u.skill.size() ? u.skill[c.slot] : nullptr; (sd && sd->draw_speed) || (u.combo_cast && u.combo_slot == c.slot && u.combo_cast->draw_speed)) {
+                const std::pair p{std::clamp(c.x, 0, kMapUnits - 1), std::clamp(c.y, 0, kMapUnits - 1)};
+                if (u.steer_path.empty() || dist2(p.first, p.second, u.steer_path.back().first, u.steer_path.back().second) >= 16 * 16) {
+                    if (u.steer_path.size() >= 64) u.steer_path.erase(u.steer_path.begin());
+                    u.steer_path.push_back(p);
+                }
+            }
             break;
         case CmdKind::DrawPoint:  // [U-402]
             if (c.item == 1 || c.slot != u.draw_slot) u.draw_pts.clear();
