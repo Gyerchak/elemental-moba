@@ -3,6 +3,7 @@
 #include "game/versions.hpp"
 #include <chrono>
 #include <ctime>
+#include <cmath>
 #include <cstdlib>
 #include <algorithm>
 #include <array>
@@ -41,6 +42,7 @@ int main(int argc, char** argv) {
         std::uint64_t tick;
         std::array<double, World::kProfParts> parts;
         double cpu = 0;  // [final-sim] the CPU time of the tick (wall time counts the moments other programs had the core)
+        std::string who;  // [final-sim] the slowest unit step of the tick (only for slow ticks)
     };
     std::vector<Slow> slow;
     std::array<double, World::kProfParts> total{};
@@ -139,7 +141,12 @@ int main(int argc, char** argv) {
         if (profile) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
             for (int k = 0; k < World::kProfParts; ++k) total[std::size_t(k)] += w.prof_ms[std::size_t(k)];
-            slow.push_back({ms, w.tick, w.prof_ms, cpu_ms});
+            std::string who;
+            if (cpu_ms > 3.0)
+                if (const Unit* su = w.find(w.prof_unit))
+                    who = std::format(" — slowest unit {} ({} ms; kind {} order {}{}{})", su->name, std::lround(w.prof_unit_ms * 10) / 10.0, int(su->kind), int(su->order.kind),
+                                      su->alive ? "" : ", dead", su->casting ? ", casting" : "");
+            slow.push_back({ms, w.tick, w.prof_ms, cpu_ms, std::move(who)});
             minute_ms += ms;
             if (slow.size() > 4'000) {  // keep the 20 slowest ([final-sim] by CPU time)
                 std::ranges::sort(slow, std::greater{}, &Slow::cpu);
@@ -188,7 +195,7 @@ int main(int argc, char** argv) {
             std::string parts;
             for (int k = 0; k < World::kProfParts; ++k)
                 if (slow[i].parts[std::size_t(k)] > 0.3) parts += std::format(" {} {:.1f}", World::kProfNames[k], slow[i].parts[std::size_t(k)]);
-            std::println("  tick {:>7} ({:>5.1f} s)  cpu {:6.2f} ms  wall {:6.2f} ms:{}", slow[i].tick, double(slow[i].tick) / 128.0, slow[i].cpu, slow[i].ms, parts);
+            std::println("  tick {:>7} ({:>5.1f} s)  cpu {:6.2f} ms  wall {:6.2f} ms:{}{}", slow[i].tick, double(slow[i].tick) / 128.0, slow[i].cpu, slow[i].ms, parts, slow[i].who);
         }
     }
     {  // [U-573] summary for comparing bot versions
