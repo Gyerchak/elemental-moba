@@ -103,12 +103,11 @@ void App::setups_screen() {
         }
         if (!setup_champ_search_.empty()) {
             std::string q = setup_champ_search_;
-            std::ranges::transform(q, q.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            q = fold(q);
             int shown = 0;
             for (const ChampionDef& c : champions()) {
-                std::string n(c.name);
-                std::ranges::transform(n, n.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
-                if (n.find(q) == std::string::npos || std::ranges::find(s.champs, std::string(c.name)) != s.champs.end()) continue;
+                const std::string n = fold(c.name), np = fold(tr(c.name));
+                if ((n.find(q) == std::string::npos && np.find(q) == std::string::npos) || std::ranges::find(s.champs, std::string(c.name)) != s.champs.end()) continue;
                 if (cy > H - 70 || ++shown > 6) break;
                 if (button(ren_, ui_, 20, cy, 300, 22, std::string(c.name))) s.champs.push_back(std::string(c.name)), set_.save();
                 cy += 24;
@@ -453,10 +452,32 @@ void App::interactions() {
         interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, y + interactions_scroll_ - top - (bottom - top) + 20));
     } else {
         interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, float(lines.size()) * row - (bottom - top)));
+        // [fin-lang] table rows: the columns of a block of rows with the same number of cells are as wide as their widest cell (Polish is longer)
+        std::vector<std::vector<std::string>> cells(lines.size());
+        std::vector<std::vector<float>> col_x(lines.size());
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            if (!lines[i].starts_with("## ")) cells[i] = tr_rule_cells(lines[i]);
+        for (std::size_t i = 0; i < lines.size();) {
+            std::size_t j = i + 1;
+            while (j < lines.size() && cells[i].size() > 1 && cells[j].size() == cells[i].size()) ++j;
+            if (cells[i].size() > 1) {
+                std::vector<float> wmax(cells[i].size(), 0.f);
+                for (std::size_t k = i; k < j; ++k)
+                    for (std::size_t c = 0; c < cells[k].size(); ++c) wmax[c] = std::max(wmax[c], text_w(cells[k][c]));
+                std::vector<float> xs(wmax.size(), 36.f);
+                for (std::size_t c = 1; c < xs.size(); ++c) xs[c] = xs[c - 1] + wmax[c - 1] + 24;
+                for (std::size_t k = i; k < j; ++k) col_x[k] = xs;
+            }
+            i = j;
+        }
+        std::size_t li = 0;
         for (const std::string& ln : lines) {
+            const std::size_t idx = li++;
             if (y > top - row && y < bottom) {
                 if (ln.starts_with("## ")) text(ren_, 20, y + 2, tr_rule(ln.substr(3)), {255, 210, 120}, 1.2f);  // [fin-lang]
-                else text(ren_, 36, y, fit_text(tr_rule(ln), W - 60), {225, 225, 235});
+                else if (!col_x[idx].empty())
+                    for (std::size_t c = 0; c < cells[idx].size(); ++c) text(ren_, col_x[idx][c], y, fit_text(cells[idx][c], W - 40 - col_x[idx][c]), {225, 225, 235});
+                else text(ren_, 36, y, fit_text(cells[idx].empty() ? ln : cells[idx][0], W - 60), {225, 225, 235});
             }
             y += ln.starts_with("## ") ? row + 8 : row;
         }

@@ -1,6 +1,7 @@
 // [U-510][U-511] See tool_shell.hpp.
 #include "client/tool_shell.hpp"
 
+#include <cstdlib>
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -80,6 +81,7 @@ std::string lan_address() {
 }
 
 std::string language_of_game() {
+    if (const char* l = std::getenv("EM_LANG")) return l;  // [fin-lang] (a test: a maker in that language, settings.cfg untouched)
     std::ifstream in("settings.cfg");
     std::string line;
     while (std::getline(in, line))

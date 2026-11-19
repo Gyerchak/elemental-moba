@@ -1065,14 +1065,14 @@ void MapMaker::tab_paint(float x, float y0, float w) {
                 text(r, bx + 26, by + 11, fit_text(tr(kSurfaceNames[i]), pw - 34), {235, 235, 240});
             }
             y += 34 * 5;
-            text(r, x, y, fit_text(tr("Only the ground: walking stays as it was. Ready made sets both."), w), {150, 150, 170});
+            text_fit(r, x, y, tr("Only the ground: walking stays as it was. Ready made sets both."), w, {150, 150, 170});
             y += 18;
             break;
         }
         case Layer::Elevation:
             slider(r, ui, 42, x, y, w, value_, kMinElevation, kMaxElevation, tr("Height"));
             y += 26;
-            text(r, x, y, fit_text(tr("Height differences of 2 or more cannot be walked: that makes cliffs."), w), {150, 150, 170});
+            text_fit(r, x, y, tr("Height differences of 2 or more cannot be walked: that makes cliffs."), w, {150, 150, 170});
             y += 18;
             break;
         case Layer::Walk: values(kWalkNames, 4); break;
@@ -1099,9 +1099,9 @@ void MapMaker::tab_objects(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     float y = y0;
-    text(r, x, y, fit_text(tr("Pick one, click on the map. Drag to move, right click removes."), w), {255, 220, 150});
+    text_fit(r, x, y, tr("Pick one, click on the map. Drag to move, right click removes."), w, {255, 220, 150});
     y += 20;
-    text(r, x, y, fit_text(tr("You place the Fire side: the Earth side is always its mirror (dim marks)."), w), {150, 150, 170});
+    text_fit(r, x, y, tr("You place the Fire side: the Earth side is always its mirror (dim marks)."), w, {150, 150, 170});
     y += 22;
     const float bw = (w - 8) / 2;
     auto count_of = [&](Obj k) -> int {
@@ -1189,9 +1189,9 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     float y = y0;
-    text(r, x, y, fit_text(tr("A lane goes from the Fire base to the Earth base: minions walk it."), w), {255, 220, 150});
+    text_fit(r, x, y, tr("A lane goes from the Fire base to the Earth base: minions walk it."), w, {255, 220, 150});
     y += 20;
-    text(r, x, y, fit_text(tr("Click on the map = a new point at the end. Drag points and turrets. Right click removes."), w), {150, 150, 170});
+    text_fit(r, x, y, tr("Click on the map = a new point at the end. Drag points and turrets. Right click removes."), w, {150, 150, 170});
     y += 24;
     const float bw = 70;
     for (int i = 0; i < int(d_.lanes.size()); ++i)
@@ -1288,7 +1288,7 @@ void MapMaker::rules_and_allowed(float x, float& y, float w) {
     y += 28;
     if (level_ > 0) {
         if (level_version_.empty()) {
-            text(r, x, y + 6, fit_text(tr("No own game version yet (make one with the item maker or in versions/)"), w), {255, 160, 140});
+            text_fit(r, x, y + 6, tr("No own game version yet (make one with the item maker or in versions/)"), w, {255, 160, 140});
             y += 28;
             return;
         }
@@ -1512,7 +1512,7 @@ void MapMaker::tab_check(float x, float y0, float w) {
         fill_rect(r, x, y, 5, 26, p.error ? Rgba{255, 90, 80, 255} : Rgba{255, 210, 90, 255});
         y += 30;
     }
-    text(r, x, y + 4, fit_text(tr("Click a line to see the place. Red = it will not work, yellow = it works but is not fair."), w), {150, 150, 170});
+    text_fit(r, x, y + 4, tr("Click a line to see the place. Red = it will not work, yellow = it works but is not fair."), w, {150, 150, 170});
 }
 
 // ---------------------------------------------------------------- the map

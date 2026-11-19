@@ -165,11 +165,47 @@ const std::string& tr_server(std::string_view line) {
 }
 
 // [fin-lang] see locale.hpp
+std::string fold(std::string_view s) {
+    // two-byte letters of Polish, upper and lower case, in the order of "aceelnoszz"
+    static constexpr std::string_view kPl[] = {"ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż"}, kUp[] = {"Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż"};
+    static constexpr char kBase[] = "acelnoszz";
+    std::string out;
+    for (std::size_t i = 0; i < s.size();) {
+        bool hit = false;
+        for (std::size_t k = 0; k < 9 && !hit; ++k)
+            for (std::string_view p : {kPl[k], kUp[k]})
+                if (s.compare(i, p.size(), p) == 0) out += kBase[k], i += p.size(), hit = true;
+        if (hit) continue;
+        const unsigned char c = static_cast<unsigned char>(s[i++]);
+        out += c < 0x80 ? char(std::tolower(c)) : char(c);
+    }
+    return out;
+}
+
+// [fin-lang] see locale.hpp
 std::string tr_rank(std::string_view line) {
     const std::size_t sp = line.find(' ');
     if (sp == std::string_view::npos) return std::string(line);
     const auto it = g_table.find("tier " + std::string(line.substr(0, sp)));
     return it == g_table.end() ? std::string(line) : it->second + std::string(line.substr(sp));
+}
+
+// [fin-lang] see locale.hpp
+std::vector<std::string> tr_rule_cells(std::string_view line) {
+    const std::string whole(line);
+    std::string squeezed;
+    for (char c : whole)
+        if (c != ' ' || squeezed.empty() || squeezed.back() != ' ') squeezed += c;
+    if (const std::string out = tr_numbers(squeezed); out != squeezed) return {out};
+    std::vector<std::string> cells;
+    for (std::size_t i = 0; i < whole.size();) {
+        if (whole[i] == ' ') { ++i; continue; }
+        std::size_t j = i;
+        while (j < whole.size() && !(whole[j] == ' ' && j + 1 < whole.size() && whole[j + 1] == ' ')) ++j;
+        cells.push_back(tr_numbers(whole.substr(i, j - i)));
+        i = j;
+    }
+    return cells.empty() ? std::vector<std::string>{whole} : cells;
 }
 
 // [fin-lang] see locale.hpp

@@ -170,7 +170,7 @@ private:
         const float x = 14 + lw + 16, w = win.w - x - 14;
         float y = top;
         if (chosen_.empty()) {
-            text(r, x, y + 6, fit_text(tr("Choose a unit on the left."), w), {200, 200, 215});
+            text_fit(r, x, y + 6, tr("Choose a unit on the left."), w, {200, 200, 215});
         } else {
             static const UnitTweak kUsual{};
             const UnitTweak* t = tweak_of(chosen_);
@@ -200,7 +200,7 @@ private:
                 y += 32;
             }
             y += 6;
-            text(r, x, y, fit_text(tr("It casts what is ready at the nearest enemy it can reach, without paying for it. A monster casts only at who it fights."), w), {170, 170, 190});
+            text_fit(r, x, y, tr("It casts what is ready at the nearest enemy it can reach, without paying for it. A monster casts only at who it fights."), w, {170, 170, 190});
             y += 26;
             if (t && button(r, ui, x, y, 240, 28, tr("Back to the usual"))) {
                 std::erase_if(doc_.lines, [&](const auto& l) { return l.key.starts_with("unit." + chosen_ + "."); });

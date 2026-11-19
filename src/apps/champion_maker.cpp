@@ -1261,7 +1261,7 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
 void Maker::page_shape(float x, float& y, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    text(r, x, y, fit_text(tr("Hitbox shape: click one. The preview shows the exact hitbox."), w), {255, 220, 150});
+    text_fit(r, x, y, tr("Hitbox shape: click one. The preview shows the exact hitbox."), w, {255, 220, 150});
     y += 18;
     const float cell = (w - 12) / 7;
     for (std::size_t i = 0; i < kGeoNames.size(); ++i) {
@@ -1310,7 +1310,7 @@ void Maker::page_shape(float x, float& y, float w) {
         edit_corners_ = false;
     }
     y += 6;
-    text(r, x, y, fit_text(tr("Sweet spot: more damage in one part of the hitbox"), w), {255, 180, 240});
+    text_fit(r, x, y, tr("Sweet spot: more damage in one part of the hitbox"), w, {255, 180, 240});
     y += 18;
     num("sweet_pct", "Bonus damage %", sk().sweet_pct, 0, 300, "0 = no sweet spot");
     const SweetZone z = sk().sweet_zone;
@@ -1328,7 +1328,7 @@ void Maker::page_time(float x, float& y, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     const SkillDef& d = sk();
-    text(r, x, y, fit_text(tr("The hitbox over the skill's life. Between two keys it changes evenly."), w), {255, 220, 150});
+    text_fit(r, x, y, tr("The hitbox over the skill's life. Between two keys it changes evenly."), w, {255, 220, 150});
     y += 20;
     int n = d.nkeys;
     auto write_key = [&](int i, int at, int size, int len, int rot, int fwd) {
@@ -1369,7 +1369,7 @@ void Maker::page_time(float x, float& y, float w) {
     if (hover(ui, x, y, w, 26)) tip_ = tr("Above 0: the keys repeat with this period (a pulsing or spinning hitbox)");
     if (slider(r, ui, id_for(std::string(1, slot_) + "loop"), x, y, w, loop, 0, 5000, tr("Repeats every (ms)"))) set_skill("key_loop_ms", std::to_string(loop / 50 * 50));
     y += 30;
-    text(r, x, y, fit_text(tr("Quick:"), w), {210, 210, 220});
+    text_fit(r, x, y, tr("Quick:"), w, {210, 210, 220});
     const float qx = x + 60;
     if (button(r, ui, qx, y - 4, 110, 24, tr("Grows"))) write_key(0, 0, 40, 40, 0, 0), write_key(1, 100, 150, 150, 0, 0);
     if (button(r, ui, qx + 114, y - 4, 110, 24, tr("Shrinks"))) write_key(0, 0, 150, 150, 0, 0), write_key(1, 100, 40, 40, 0, 0);
@@ -1379,7 +1379,7 @@ void Maker::page_time(float x, float& y, float w) {
         set_skill("key_loop_ms", "800");
     }
     y += 30;
-    text(r, x, y, fit_text(tr("Cast stages (a skill with more casts): set Casts on the Numbers page, each cast may have its own shape"), w), {150, 150, 170});
+    text_fit(r, x, y, tr("Cast stages (a skill with more casts): set Casts on the Numbers page, each cast may have its own shape"), w, {150, 150, 170});
     y += 18;
     for (int st = 1; st <= 3 && st <= d.casts; ++st) {
         const SkillDef::CastStage& s = d.stages[std::size_t(st - 1)];
@@ -1432,7 +1432,7 @@ void Maker::page_look(float x, float& y, float w) {
         if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, val, lo, hi, tr(label))) set_skill(key, std::to_string(val));
         y += 28;
     };
-    text(r, x, y, fit_text(tr("The colour and effects are drawn on the exact hitbox, so they always match its size."), w), {255, 220, 150});
+    text_fit(r, x, y, tr("The colour and effects are drawn on the exact hitbox, so they always match its size."), w, {255, 220, 150});
     y += 20;
     num("vis.size", "How big it looks %", v.size_pct, 10, 400, "Like a skin for the hitbox: only the look changes, it hits with the real size. The developer view shows the real size");
     {   // colour: R G B
@@ -1458,7 +1458,7 @@ void Maker::page_look(float x, float& y, float w) {
     num("vis.particles", "Sparks", v.particles, 0, 40, "");
     num("vis.mark_ms", "Mark on the ground (ms)", v.mark_ms, 0, 20000, "It stays this long after the skill ends");
     y += 6;
-    text(r, x, y, fit_text(tr("A picture of the skill: it is always stretched to the hitbox"), w), {255, 220, 150});
+    text_fit(r, x, y, tr("A picture of the skill: it is always stretched to the hitbox"), w, {255, 220, 150});
     y += 18;
     const std::string pic = "picture_" + std::string(1, slot_);
     file_row(pic, tr("Pick a picture (PNG)"), true, x, y, w);
@@ -1469,7 +1469,7 @@ void Maker::page_look(float x, float& y, float w) {
     for (int i = 0; i < 3; ++i)
         if (button(r, ui, x + mw * float(i), y, mw - 4, 24, tr(modes[i]), v.mode == i)) set_skill("vis.mode", std::to_string(i));
     y += 34;
-    text(r, x, y, fit_text(tr("Sound when it is cast (WAV)"), w), {255, 220, 150});
+    text_fit(r, x, y, tr("Sound when it is cast (WAV)"), w, {255, 220, 150});
     y += 18;
     file_row("sound_" + std::string(1, slot_), tr("Pick a sound"), false, x, y, w);
 }
@@ -1485,8 +1485,7 @@ void Maker::tab_skills(float x, float& y, float w) {
         const bool sel = slot_ == s;
         if (button(r, ui, x + cw * float(i), y, cw - 4, 44, "", sel)) slot_ = s, scroll_ = 0;
         text(r, x + cw * float(i) + 6, y + 6, key, {255, 220, 150}, 2);
-        const std::string nm = fit_text(tr(slot_skill(cur_, s).name), cw - 16);
-        text(r, x + cw * float(i) + 6, y + 28, nm, {225, 225, 235});
+        text_fit(r, x + cw * float(i) + 6, y + 28, tr(slot_skill(cur_, s).name), cw - 16, {225, 225, 235}, 1, 0.65f);  // [fin-lang]
     }
     y += 50;
     if (kCombos.find(slot_) != std::string_view::npos) slot_ = 'w';  // ([U-641] the combinations have their own tab)
@@ -1499,7 +1498,7 @@ void Maker::tab_skills(float x, float& y, float w) {
         }
         y += 30;
         if (kForms.find(slot_) != std::string_view::npos) {
-            text(r, x, y, fit_text(tr("In the second form this skill is on the key (a Transform skill or a full own bar switches the form)."), w), {150, 150, 170});
+            text_fit(r, x, y, tr("In the second form this skill is on the key (a Transform skill or a full own bar switches the form)."), w, {150, 150, 170});
             y += 22;
         }
     }
@@ -1512,12 +1511,12 @@ void Maker::tab_skills(float x, float& y, float w) {
         }
         y += 30;
         if (kEvolved.find(slot_) != std::string_view::npos) {
-            text(r, x, y, fit_text(tr("The key becomes this skill for good when its 'Evolves at' is reached (page Marks, summons, evolution)."), w), {150, 150, 170});
+            text_fit(r, x, y, tr("The key becomes this skill for good when its 'Evolves at' is reached (page Marks, summons, evolution)."), w, {150, 150, 170});
             y += 22;
         }
     }
     if (slot_ == 'q' || slot_ == 'f' || slot_ == 'g') {
-        text(r, x, y, fit_text(tr("Its own skill for this key: only this champion can pick it (empty = it uses the shared ones)."), w), {150, 150, 170});
+        text_fit(r, x, y, tr("Its own skill for this key: only this champion can pick it (empty = it uses the shared ones)."), w, {150, 150, 170});
         y += 18;
     }
     skill_editor(x, y, w);
@@ -1604,7 +1603,7 @@ void Maker::skill_editor(float x, float& y, float w) {
         for (const Field& f : pages[std::size_t(page_)].fields) field_row(f, x, py, w);
     if (std::string(pages[std::size_t(page_)].title) == "Ranks & passive") {  // numbers the skill gives while learned
         py += 6;
-        text(r, x, py, fit_text(tr("Stats it gives while it is learned"), w), {255, 220, 150});
+        text_fit(r, x, py, tr("Stats it gives while it is learned"), w, {255, 220, 150});
         py += 18;
         for (std::size_t i = 0; i < sk().learned.size(); ++i) {
             const SkillDef::Learned& l = sk().learned[i];
@@ -1667,7 +1666,7 @@ void Maker::tab_combined(float x, float& y, float w) {
     };
     text(r, x, y, fit_text(tr("Combined abilities: skills that meet in the world, or keys pressed together"), w, 2), {255, 220, 150}, 2);
     y += 26;
-    text(r, x, y, fit_text(tr("Meeting skills: a moving skill through another's area, or two hits on one target within 1 s. Own skills combine only for Avatars."), w), {150, 150, 170});
+    text_fit(r, x, y, tr("Meeting skills: a moving skill through another's area, or two hits on one target within 1 s. Own skills combine only for Avatars."), w, {150, 150, 170});
     y += 22;
     {
         const float bw = (w - 8) / 3;
@@ -1696,7 +1695,7 @@ void Maker::tab_combined(float x, float& y, float w) {
     if (hover(ui, x + w / 2, y, w / 2, 26)) tip_ = tr("These keys pressed one after another cast the skill below instead, on the last key");
     y += 34;
     if (!meet) {  // [U-579] keys pressed together
-        text(r, x, y, fit_text(tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w), {150, 150, 170});
+        text_fit(r, x, y, tr("These keys pressed together cast this skill instead, on the last key (its rank, its cooldown)."), w, {150, 150, 170});
         y += 22;
         const std::string tkey = std::string(1, slot_) + "keys", now = keys_text(k, " ");
         auto [it, fresh] = typed_.try_emplace(tkey, now);
@@ -1801,7 +1800,7 @@ void Maker::tab_combined(float x, float& y, float w) {
         }
         y += 32;
         if ((k.meet.who & kMixOwn) && !cur_.avatar) {
-            text(r, x, y + 4, fit_text(tr("Own skills combine only for Avatars:"), w - 220), {255, 190, 120});
+            text_fit(r, x, y + 4, tr("Own skills combine only for Avatars:"), w - 220, {255, 190, 120});
             if (button(r, ui, x + w - 210, y, 210, 24, tr("Make it an Avatar"))) set_champ("avatar", "1");
             y += 30;
         }
@@ -1814,7 +1813,7 @@ void Maker::tab_combined(float x, float& y, float w) {
     }
     y += 30;
     if (k.skill.kind == SkillKind::None && meet) {  // no skill of its own: nothing more to edit
-        text(r, x, y, fit_text(tr("It works by its level and the pair's effect. A unique skill: 'Its own skill appears' above."), w), {150, 150, 170});
+        text_fit(r, x, y, tr("It works by its level and the pair's effect. A unique skill: 'Its own skill appears' above."), w, {150, 150, 170});
         y = clip_bottom_ = win.h - 56;
         return;
     }
@@ -2181,7 +2180,7 @@ void Maker::tab_model(float x, float& y, float w) {
     // ---- the base hitbox
     text(r, x, py, tr("Hitbox"), {255, 220, 150}, 2);
     py += 24;
-    text(r, x, py, fit_text(tr("The circles the game hits. Shown on the model in the preview."), w), {170, 170, 190});
+    text_fit(r, x, py, tr("The circles the game hits. Shown on the model in the preview."), w, {170, 170, 190});
     py += 18;
     {   // [U-536] its size alone: the model and its animations stay as they are
         int hs = cur_.hitbox_pct;
@@ -2230,7 +2229,7 @@ void Maker::tab_model(float x, float& y, float w) {
         }
     }
     py += 8;
-    text(r, x, py, fit_text(tr("Model: a 3D model (.glb) with its skeleton and animations."), w), {255, 220, 150});
+    text_fit(r, x, py, tr("Model: a 3D model (.glb) with its skeleton and animations."), w, {255, 220, 150});
     py += 20;
     if (button(r, ui, x, py, 240, 28, tr("Load a model file"))) ask_file("model", true);
     if (button(r, ui, x + 250, py, 200, 28, tr("Use what it has already"))) load_pack_model();

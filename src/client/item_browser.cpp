@@ -57,11 +57,7 @@ bool in_category(const ItemDef& d, ItemCategory c) {
     }
     return false;
 }
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
+std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish letters and diacritics too
 }  // namespace
 
 // [fin-sections] [U-320] what a set gives, as one short text ("+5% attack, +150 health")
