@@ -200,6 +200,64 @@ void App::new_lobby() {
     ban_pick_ = -1, show_loadout_ = false, grid_scroll_ = pick_scroll_ = 0, stage_hover_ = stage_champ_ = -1;
 }
 
+// [fin-ui] (a test: EM_SCREEN_TOUR=<prefix> with EM_NO_VSYNC=1 and `--autotest 0`-less menu start: goes through the menu, Options (every page,
+//  each scrolled to its end too), Multiplayer, the champion list (a bender, an Avatar, a non-bender with its stance tabs), the history, the
+//  help (both tabs), the setups (every tab), own champions and the item list; a picture of each as <prefix>_<n>_<name>.bmp, then quits.
+//  It changes nothing that is saved.)
+void App::screen_tour() {
+    struct Step { std::string name; std::function<void()> set; bool scroll_end = false; };
+    static std::vector<Step> steps;
+    static int idx = -1, wait = 40;
+    static const char* prefix = SDL_getenv("EM_SCREEN_TOUR");
+    if (steps.empty()) {
+        int non_bender = 0, avatar = 0;
+        for (int i = 0; i < int(champions().size()); ++i) {
+            const ChampionDef& c = champions()[std::size_t(i)];
+            if (c.element == Element::None && !c.avatar && !non_bender) non_bender = i;
+            if (c.avatar && !avatar) avatar = i;
+        }
+        steps.push_back({"menu", [this] { go(Screen::Menu); }});
+        for (int p = 0; p < 10; ++p) {
+            steps.push_back({std::format("options{}", p), [this, p] { back_ = Screen::Menu, go(Screen::Options), options_page_ = p, options_scroll_ = 0; }});
+            steps.push_back({std::format("options{}_end", p), [this, p] { options_page_ = p; }, true});
+        }
+        steps.push_back({"multiplayer", [this] { back_ = Screen::Menu, go(Screen::Multiplayer), selected_server_ = 0; }});
+        steps.push_back({"champ0", [this] { back_ = Screen::Menu, go(Screen::ChampionInfo), info_champ_ = 0, info_tab_ = 0; }});
+        steps.push_back({"champ_avatar", [this, avatar] { info_champ_ = avatar, info_tab_ = 0; }});
+        for (int t = 0; t < 5; ++t) steps.push_back({std::format("champ_none_tab{}", t), [this, non_bender, t] { info_champ_ = non_bender, info_tab_ = t; }});
+        steps.push_back({"history", [this] { back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays); }});
+        for (int t = 0; t < 2; ++t) {
+            steps.push_back({std::format("help{}", t), [this, t] { back_ = Screen::Menu, go(Screen::Interactions), interactions_tab_ = t, interactions_scroll_ = 0; }});
+            steps.push_back({std::format("help{}_end", t), [this, t] { interactions_tab_ = t, interactions_scroll_ = 1e6f; }});
+        }
+        for (int t = 0; t < 6; ++t)
+            steps.push_back({std::format("setups{}", t), [this, t] {
+                if (set_.setups.empty()) {  // (only in memory: a tour holds its saves)
+                    Loadout lo;
+                    lo.keystone = 0, lo.tree = 0, lo.nodes = {0, 1, 0}, lo.runes = {0, 1, 2}, lo.classic[0] = {3, 3, 3, 0, 0}, lo.quints = {0, 2, -1};
+                    set_.setups.push_back({"Test", lo});
+                }
+                back_ = Screen::Menu, go(Screen::Setups), setup_tab_ = t, setup_selected_ = 0;
+            }});
+        steps.push_back({"own_champions", [this] { back_ = Screen::Menu, go(Screen::CustomChampions); }});
+        steps.push_back({"items", [this] { back_ = Screen::Menu, go(Screen::Items); }});
+    }
+    if (!prefix || --wait > 0) return;
+    if (idx >= 0) {
+        if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+            SDL_SaveBMP(s, std::format("{}_{:02}_{}.bmp", prefix, idx, steps[std::size_t(idx)].name).c_str());
+            SDL_DestroySurface(s);
+        }
+    }
+    if (++idx >= int(steps.size())) {
+        quit_ = true;
+        return;
+    }
+    steps[std::size_t(idx)].set();
+    if (steps[std::size_t(idx)].scroll_end) options_scroll_ = 1e6f;
+    wait = 14;
+}
+
 void App::go(Screen s) {
     screen_ = s;
     ui_.focus = -1;
@@ -452,6 +510,7 @@ int App::run() {
         if (const char* it = SDL_getenv("EM_INTERACTIONS"); it && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-640] (a picture of the help page: tab, scroll)
             back_ = Screen::Menu, go(Screen::Interactions), interactions_tab_ = std::atoi(it),
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
+        if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
         if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
@@ -481,8 +540,10 @@ int App::run() {
             sum += whole, worst = std::max(worst, whole), ++n;
             if (now_s_ - from >= 5) {
                 const std::clock_t cpu = std::clock();
-                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu\n", n, sum / n, worst,
-                             double(cpu - cpu0) * 1000.0 / CLOCKS_PER_SEC / n, net_.cur.units.size());
+                const r3d::Renderer* r3 = view_ ? view_->renderer3d() : nullptr;  // [fin-world] [U-683] the last frame's 3D work
+                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu  triangles %.2f M  instances %d  draws %d\n", n, sum / n, worst,
+                             double(cpu - cpu0) * 1000.0 / CLOCKS_PER_SEC / n, net_.cur.units.size(), r3 ? double(r3->stats().triangles) / 1e6 : 0.0,
+                             r3 ? r3->stats().instances : 0, r3 ? r3->stats().draws : 0);
                 sum = worst = 0, n = 0, from = now_s_, cpu0 = cpu;
             }
         }

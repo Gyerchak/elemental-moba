@@ -21,12 +21,35 @@ bool World::protected_cell(int cx, int cy) const {  // fountains + structures ca
     return Grid::in_bounds(cx, cy) && !struct_block.empty() && struct_block[std::size_t(cy) * kGridSize + std::size_t(cx)];
 }
 
+void World::make_fixed_bodies() {  // [U-678]
+    fixed_bodies_.clear();
+    const auto add = [&](std::int32_t x, std::int32_t y, bool secret) {
+        FixedBody b{shop_body(x, y, secret), 0};
+        for (int i = 0; i < b.s.n; ++i)
+            b.reach = std::max<std::int32_t>(b.reach, std::int32_t(isqrt(dist2(b.s.c[i].x, b.s.c[i].y, x, y))) + b.s.c[i].r);
+        fixed_bodies_.push_back(b);
+    };
+    for (const Team t : {Team::FireNation, Team::EarthNation}) {
+        const auto [x, y] = shop_point(t);
+        add(x, y, false);
+    }
+    if (allows(Mech::SecretShop))  // (the Dota-like ones: only where they are sold from)
+        for (const CellPt c : cur_map().secret_shops)
+            for (const CellPt p : {c, mirror(c)}) add(p.first * kCellUnits + kCellUnits / 2, p.second * kCellUnits + kCellUnits / 2, true);
+}
+
+bool World::fixed_at(std::int32_t x, std::int32_t y) const {
+    for (const FixedBody& b : fixed_bodies_)
+        if (dist2(x, y, b.s.c[0].x, b.s.c[0].y) <= std::int64_t(b.reach) * b.reach && contains(b.s, x, y)) return true;
+    return false;
+}
+
 // a ground body cannot stand on this cell (clearance 0)
 bool World::clearance_blocked(int x, int y) const {
     const Cell c = grid.at(x, y);
     // [U-298] deep water is NOT blocked for paths (you swim through it; pathfind makes it cost more)
     const bool swim = c.surface() == Surface::DeepWater && c.walk() == Walk::Blocked;
-    if ((c.walk() != Walk::Walk && !swim) || c.tree() == Tree::Alive || (c.wall() != Wall::None && !c.temp_walkable()) ||
+    if ((c.walk() != Walk::Walk && !swim) || c.tree_stands() || (c.wall() != Wall::None && !c.temp_walkable()) ||  // ([U-679] a burnt tree is walked through)
         c.effective_elevation() != c.elevation() || struct_block[std::size_t(y) * kGridSize + std::size_t(x)])
         return true;
     // [U-357] a step of more than one level (a cliff) blocks like a wall: both sides keep the body away from it
@@ -35,11 +58,13 @@ bool World::clearance_blocked(int x, int y) const {
     return std::abs(e - grid.at(x + 1, y).effective_elevation()) > 1 || std::abs(e - grid.at(x, y + 1).effective_elevation()) > 1;
 }
 
-// [final-sim] the cells under alive structures within x0 … x1, y0 … y1 (cells) are marked in struct_block
+// [final-sim] the cells under alive structures and ([U-678]) the shops within x0 … x1, y0 … y1 (cells) are marked in struct_block
 void World::stamp_structures(int x0, int y0, int x1, int y1) {
-    for (const Unit& s : units) {
-        if (!s.alive || !(s.is_structure() || s.kind == UnitKind::Inhibitor)) continue;
-        const Shape sh = hitbox(s);
+    std::vector<Shape> solid;
+    for (const Unit& s : units)
+        if (s.alive && (s.is_structure() || s.kind == UnitKind::Inhibitor)) solid.push_back(hitbox(s));
+    for (const FixedBody& b : fixed_bodies_) solid.push_back(b.s);
+    for (const Shape& sh : solid) {
         for (int i = 0; i < sh.n; ++i) {
             const Circle& c = sh.c[i];
             const int r = c.r / kCellUnits + 1;
@@ -152,7 +177,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
                             cell.walk() == Walk::FlyOnly)) ||
                  ((!open || wall_top) && std::abs(cell.effective_elevation() - ground) > 1)))
                 ++bad;
-            else if ((m & kCollTree) && cell.tree() == Tree::Alive) ++bad;
+            else if ((m & kCollTree) && cell.tree_stands()) ++bad;  // [U-679]
             else if ((m & kCollWall) && !open && cell.wall() != Wall::None) ++bad;
         }
     }
@@ -167,6 +192,12 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
             rs.add(rc);
             const std::int64_t gap = em::edge_gap(body, rs);
             if (gap < 0) bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));
+        }
+    if (m & kCollStructure)  // [U-678] the shops: like a structure
+        for (const FixedBody& fb : fixed_bodies_) {
+            const std::int64_t rr = reach + fb.reach;
+            if (dist2(xs / kSub, ys / kSub, fb.s.c[0].x, fb.s.c[0].y) > rr * rr) continue;
+            if (const std::int64_t gap = em::edge_gap(body, fb.s); gap < 0) bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));
         }
     for (const Unit& o : units) {
         if (&o == &u || !o.alive) continue;

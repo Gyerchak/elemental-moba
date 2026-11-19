@@ -118,6 +118,7 @@ void GameView::reset() {
             TestCast c{0, 0, 400, 0, false};
             if (std::sscanf(one.c_str(), "%d@%lf:%f;%f", &c.slot, &c.at, &c.dx, &c.dy) >= 2) test_casts_.push_back(c);
         }
+    if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
@@ -1041,6 +1042,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
                     net.cur.pickups.push_back({990'000u + std::uint32_t(k), x + (k % 5 - 2) * 110, y - 260 + (k / 5) * 110, std::int16_t(k), 2, 0});
                 net.cur.pickups.push_back({990'100, x - 220, y + 10, 0, 0, 1});
                 net.cur.pickups.push_back({990'101, x - 60, y + 10, 0, 1, 0});
+                net.cur.pickups.push_back({990'102, x + 60, y + 90, 0, 4, 0});  // [final-look] a spirit chime
                 net.cur.pickups.push_back({net.my_unit, x + 160, y + 10, -1, 3, 16});
             }
             for (int k = 0; k < int(CompanionKind::Count); ++k)

@@ -26,6 +26,7 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
     setup_match();
+    make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
     step_vision();  // [final-sim] the structures' rays are kept from here (their first build in a tick made the match's first ticks 15-18 ms)
 }
@@ -87,7 +88,7 @@ void World::set_cell(int cx, int cy, Cell c) {
     // [U-592] only what the collision maps read makes them dirty (a burning or wet ground did too: the whole 512 × 512 map was
     // built again, ~7 ms, as often as every tick in a fight with ground skills, since every path search rebuilt a dirty map)
     auto walk_key = [](Cell k) {
-        return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree() == Tree::Alive, k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
+        return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree_stands(), k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
     };
     if (walk_key(was) != walk_key(c)) {
         clearance_dirty = true;
@@ -508,10 +509,31 @@ std::pair<std::int32_t, std::int32_t> World::fountain(Team t) const {
 float structure_scale() { return float(rule_value(RuleKey::SizeStructure)) / 10'000.f; }
 float terrain_scale() { return float(rule_value(RuleKey::SizeChampion)) / 10'000.f; }  // [U-649]
 
+// [U-678] its near end stays kShopClear units from the fountain's middle (the champions' spawn ring, as big as they are), whatever
+// the building size: at the usual size 13 cells each way (was 7: the solid shop reached into the spawn ring)
 std::pair<std::int32_t, std::int32_t> shop_point(Team t) {
+    constexpr std::int32_t kShopClear = 360;
+    const Shape b = shop_body(0, 0, false);
+    const std::int32_t half = b.c[1].x * 1'414 / 1'000 + b.c[1].r;  // (the body lies along a diagonal: its side circle's distance)
+    const int off = std::max(7, int((kShopClear + half) * 1'000 / 1'414 / kCellUnits + 1));
     const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);
     const int mid = kGridSize / 2, side = cy < mid ? 1 : -1;
-    return {(cx + (cx < mid ? 7 : -7)) * kCellUnits + kCellUnits / 2, (cy + side * 7) * kCellUnits + kCellUnits / 2};
+    return {(cx + (cx < mid ? off : -off)) * kCellUnits + kCellUnits / 2, (cy + side * off) * kCellUnits + kCellUnits / 2};
+}
+
+// [U-678] a shop as a solid building (World::fixed_bodies_): three circles along its width — the model's base (mm: the middle circle's
+// radius, the side circles' distance and radius) × kUnitsPerMetre × the building size. Every camera draws a building turned the same
+// way (its front along the (1, 1) diagonal, the classic view's 3/4), so its width lies along (1, −1)
+Shape shop_body(std::int32_t x, std::int32_t y, bool secret) {
+    const std::int64_t size = rule_value(RuleKey::SizeStructure);  // (hundredths of %: 20'000 = × 2)
+    const auto units = [&](std::int64_t mm) { return std::int32_t(mm * 389 * size / 100'000'000); };  // (38.9 units a metre; size 10'000 = × 1)
+    const std::int32_t r_mid = units(secret ? 2'100 : 1'800), off = units(secret ? 1'600 : 1'400), r_side = units(secret ? 1'700 : 1'600);
+    const std::int32_t d = off * 1'000 / 1'414;  // (along the diagonal)
+    Shape s;
+    s.add({x, y, r_mid});
+    s.add({x + d, y - d, r_side});
+    s.add({x - d, y + d, r_side});
+    return s;
 }
 
 bool World::in_shop(const Unit& u) const {
@@ -1134,6 +1156,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
         }
         case CmdKind::Steer:  // [U-402]
             u.steer_slot = c.slot, u.steer_x = c.x, u.steer_y = c.y, u.steer_until = now_ms + 200;
+            // [U-686] a drawn skill's key: the mouse's way is kept (a point every 16 units) for its head to follow
+            if (const SkillDef* sd = c.slot < u.skill.size() ? u.skill[c.slot] : nullptr; (sd && sd->draw_speed) || (u.combo_cast && u.combo_slot == c.slot && u.combo_cast->draw_speed)) {
+                const std::pair p{std::clamp(c.x, 0, kMapUnits - 1), std::clamp(c.y, 0, kMapUnits - 1)};
+                if (u.steer_path.empty() || dist2(p.first, p.second, u.steer_path.back().first, u.steer_path.back().second) >= 16 * 16) {
+                    if (u.steer_path.size() >= 64) u.steer_path.erase(u.steer_path.begin());
+                    u.steer_path.push_back(p);
+                }
+            }
             break;
         case CmdKind::DrawPoint:  // [U-402]
             if (c.item == 1 || c.slot != u.draw_slot) u.draw_pts.clear();
@@ -1177,20 +1207,66 @@ void World::step() {
                 killed = true;
                 break;
             }
+    static bool totem_placed = false;
+    if (cue == 15 && now_ms >= 5'000 && !totem_placed)
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive)
+                for (const ItemDef& d : kItems)
+                    if (d.name == "Mending Totem") {
+                        place_deployable(u, d, u.ux() + 180, u.uy());
+                        totem_placed = true;
+                        break;
+                    }
     if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && !u.bot && u.alive) {
-                if (now_ms < 5'000) u.x = 256 * kCellUnits * kSub, u.y = 256 * kCellUnits * kSub, u.order = {};  // (the middle of the map: EM_CAM=256,256)
+                if (now_ms < 5'000) {  // (the middle of the map: EM_CAM=256,256)
+                    int cx = 256, cy = 256;
+                    if (const char* at = std::getenv("EM_TEST_CUES_AT")) std::sscanf(at, "%d,%d", &cx, &cy);
+                    u.x = cx * kCellUnits * kSub, u.y = cy * kCellUnits * kSub, u.order = {};
+                }
                 const std::int64_t until = now_ms + 1'500;
                 switch (cue) {
                     case 0: u.st.add(StatusKind::WaterRide, until, 0, u.id); break;
                     case 1: u.st.add(StatusKind::Haste, until, 40, u.id); break;
                     case 2: u.st.add(StatusKind::Root, until, 0, u.id); break;
                     case 3: if (now_ms % 2'000 < 1'000) u.x += (now_ms / 2'000 % 2 ? -420 : 420) * kSub; break;
+                    case 5: u.st.add(StatusKind::Cooling, until, 30, u.id); break;
+                    case 6: u.st.add(StatusKind::Freezing, until, 30, u.id); break;
+                    case 7: u.st.add(StatusKind::Frozen, until, 0, u.id); break;
+                    case 8: u.st.add(StatusKind::PlantRoot, until, 0, u.id); break;
+                    case 9: u.st.add(StatusKind::IceRoot, until, 0, u.id); break;
+                    case 10: u.st.add(StatusKind::EarthRoot, until, 0, u.id); break;
+                    case 11: u.st.add(StatusKind::MetalRoot, until, 0, u.id); break;
+                    case 12: u.st.add(StatusKind::Bleed, until, 100, u.id); break;
+                    case 13: u.st.add(StatusKind::FreezingDamage, until, 100, u.id); break;
+                    case 14: break;
                     default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
                 }
                 break;
             }
+    // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
+    // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
+    static const char* burn = std::getenv("EM_BURN_TREES");
+    static bool burnt = false;
+    if (int bx = 0, by = 0, bms = 0; burn && !burnt && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
+        burnt = true;
+        cell_public_ = true;
+        int n = 0;
+        for (int y = by - 10; y <= by + 10; ++y)
+            for (int x = bx - 10; x <= bx + 10; ++x) {
+                if (!Grid::in_bounds(x, y) || grid.at(x, y).tree() != Tree::Alive) continue;
+                ++n;
+                burn_cell(x, y, std::abs(x - bx) <= 3);
+                if (x > bx + 3) {
+                    Effect water;
+                    water.kind = FxKind::Burst, water.sub = SubElement::Water, water.x = (x * kCellUnits + 16) * kSub, water.y = (y * kCellUnits + 16) * kSub, water.radius = 8;
+                    douse_trees(water);
+                }
+            }
+        cell_public_ = false;
+        std::fprintf(stderr, "EM_BURN_TREES: %d trees round cell %d,%d\n", n, bx, by);
+    }
     // [U-287] optional timing of every part (profile = true)
     using clk = std::chrono::steady_clock;
     auto t = clk::now();

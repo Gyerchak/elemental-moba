@@ -5,7 +5,8 @@ the leaves are cut-out (glTF alphaMode MASK, two-sided: the renderer's alpha_cut
 light, no flat cards), their vertex colour darkens the inside and the bottom of a crown (ambient occlusion). Units: metres, z up,
 the front −y; the foot point at the origin.
 
-    tree(name, kind, seed)   kind: "broad" (round crown), "tall" (slender), "pine" (tiers of needles), "burned" (bare, charred)
+    tree(kind, seed, stage)  kind: "broad" (round crown), "tall" (slender), "pine" (tiers of needles); stage: "whole", "bare" (leafless,
+                             charred: burning or put out), "burned" (a burnt stump), "lod" (the far model)
     shrub(seed), grass_patch(seed) (the game's `bush`: long grass over one cell)
 """
 import math
@@ -130,7 +131,7 @@ class Mesh:
         self.col += col
         self.nrm += nrm
 
-    def tube(self, pts, radii, sides=8, dark=1.0, v0=0.0):
+    def tube(self, pts, radii, sides=8, dark=1.0, v0=0.0, blunt=False):
         """a branch along pts (its radius at each point), closed at its tip; bark UV round it and along it"""
         pts = [Vector(p) for p in pts]
         base = len(self.v)
@@ -157,8 +158,8 @@ class Mesh:
                 idx = [a[k][0], a[k2][0], b[k2][0], b[k][0]]
                 uvs = [(u(k), vv(a[k][2])), (u(k + 1), vv(a[k2][2])), (u(k + 1), vv(b[k2][2])), (u(k), vv(b[k][2]))]
                 self.face(idx, uvs, 0, [(dark, dark, dark, 1)] * 4, [tuple(a[k][1]), tuple(a[k2][1]), tuple(b[k2][1]), tuple(b[k][1])])
-        tip = len(self.v)  # (the tip closed by a cone point)
-        self.v.append(pts[-1] + (pts[-1] - pts[-2]).normalized() * radii[-1])
+        tip = len(self.v)  # (the tip closed by a cone point; [U-679] blunt: a low one, a broken end)
+        self.v.append(pts[-1] + (pts[-1] - pts[-2]).normalized() * radii[-1] * (0.2 if blunt else 1.0))
         last = rings[-1]
         for k in range(sides):
             k2 = (k + 1) % sides
@@ -211,52 +212,102 @@ def _rot(rnd, tilt=1.0):
             @ Matrix.Rotation(rnd.uniform(-1, 1) * tilt * 0.6, 3, "Y"))
 
 
-def _crown(M, rnd, centre, radii, n, size, tilt=1.0):
-    """leaf clusters (three crossed cards each) on and inside an ellipsoid crown; the inside and the bottom darker"""
+def _crown(M, rnd, centre, radii, n, size, tilt=1.0, per=3, inner=0.25):
+    """leaf clusters (`per` crossed cards each) on and inside an ellipsoid crown; the inside and the bottom darker. [U-683] the outer
+    clusters spread evenly over the crown (a golden-angle spiral, a little jitter): few big clusters cover it without holes; inner = the
+    share of clusters inside it (only depth no camera sees: 0 for the light models)"""
     cx, cy, cz = centre
     rx, ry, rz = radii
+    n_in = int(n * inner)
+    n_out = n - n_in
     for i in range(n):
-        inside = i >= n * 0.75
-        while True:
-            d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)))
-            if 0.2 < d.length <= 1.0:
-                break
-        d = d.normalized() * (rnd.uniform(0.2, 0.55) if inside else rnd.uniform(0.75, 1.0))
+        inside = i >= n_out
+        if inside:
+            while True:
+                d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)))
+                if 0.2 < d.length <= 1.0:
+                    break
+            d = d.normalized() * rnd.uniform(0.2, 0.55)
+        else:  # (the spiral, from the top down to near the bottom: the bottom shows only from under the tree)
+            z = 1.0 - 1.8 * (i + 0.5) / n_out
+            r = math.sqrt(max(0.0, 1.0 - z * z))
+            a = i * 2.39996 + rnd.uniform(-0.3, 0.3)
+            d = Vector((math.cos(a) * r, math.sin(a) * r, z)) * rnd.uniform(0.75, 0.95)
         p = (cx + d.x * rx, cy + d.y * ry, cz + d.z * rz)
         light = (0.6 if inside else 0.8) + 0.2 * (0.5 + 0.5 * d.z)
-        sz = size * rnd.uniform(0.8, 1.15)
+        sz = size * rnd.uniform(0.85, 1.15)
         base = _rot(rnd, tilt)
-        for k in range(3):
-            M.card(p, sz, base @ Matrix.Rotation(k * math.pi / 3, 3, "Z") @ Matrix.Rotation(0.6 * (k - 1), 3, "X"), light, centre)
+        for k in range(per):
+            M.card(p, sz, base @ Matrix.Rotation(k * math.pi / per, 3, "Z") @ Matrix.Rotation(0.6 * (k - (per - 1) / 2), 3, "X"), light, centre)
 
 
-def tree(kind, seed):
-    """a tree (4.5 … 6 m) → (Mesh, card name)"""
+def tree(kind, seed, stage="whole"):
+    """a tree (4.5 … 6 m) → (Mesh, card name). kind: "broad", "tall", "pine". [U-679] stage: "whole"; "bare" (its leaves burnt away: the
+    charred trunk and branches still standing — it burns, or the fire was put out); "burned" (burnt down: a charred stump with fallen
+    pieces, walked through); [U-683] "lod" (the far model: a few big cards on a 4-sided trunk). [U-683] The whole tree is light: a 6-sided
+    trunk, 4-sided branches, a crown of a few big clusters of 2 cards spread evenly over it (was 9 sides, 6 sides and 48 clusters of 3
+    cards, a quarter of them inside the crown where no camera sees them: the jungle's overdraw)"""
     rnd = random.Random(seed)
     M = Mesh()
+    lod, bare = stage == "lod", stage == "bare"
+    dark = 0.32 if stage in ("bare", "burned") else 1.0  # (charred)
+    if stage == "burned":  # [U-679] the stump: a broken trunk, a few charred pieces lying round it
+        h = {"broad": 1.1, "tall": 1.5, "pine": 1.3}[kind]
+        r0 = {"broad": 0.26, "tall": 0.2, "pine": 0.22}[kind]
+        M.tube([(0, 0, 0), (0.02, 0.01, h * 0.55), (rnd.uniform(-0.06, 0.06), rnd.uniform(-0.06, 0.06), h)], [r0, r0 * 0.85, r0 * 0.7], 6, dark, blunt=True)
+        for j in range(3):  # (fallen pieces: short logs on the ground, pointing away all round)
+            a = j * 2.094 + rnd.uniform(-0.3, 0.3)
+            d0, ln = rnd.uniform(0.35, 0.6), rnd.uniform(0.7, 1.3)
+            p0 = (math.cos(a) * d0, math.sin(a) * d0, 0.07)
+            M.tube([p0, (p0[0] + math.cos(a + 0.3) * ln, p0[1] + math.sin(a + 0.3) * ln, 0.05)], [0.08, 0.05], 4, dark * 0.8)
+        return M, "leaves"
     if kind == "pine":
         H = 6.0
-        M.tube([(0, 0, 0), (0.03, 0, 2.0), (0, 0.02, 4.0), (0, 0, H)], [0.2, 0.15, 0.09, 0.03], 9)
-        tiers = 7
+        if lod:  # [U-683] three tiers of 2 crossed cards on a plain trunk
+            M.tube([(0, 0, 0), (0, 0, H)], [0.18, 0.04], 4)
+            for t, (z, r) in enumerate(((1.9, 2.1), (3.3, 1.5), (4.6, 0.95))):
+                for k in range(2):
+                    M.card((0, 0, z + r * 0.3), r * 1.9, Matrix.Rotation(k * math.pi / 2 + t * 0.5, 3, "Z") @ Matrix.Rotation(0.25, 3, "X"),
+                           0.6 + 0.12 * t, (0, 0, z - 0.4))
+            return M, "needles"
+        M.tube([(0, 0, 0), (0.03, 0, 2.0), (0, 0.02, 4.0), (0, 0, H * 0.85 if bare else H)], [0.2, 0.15, 0.09, 0.06 if bare else 0.03], 6, dark, blunt=bare)
+        if bare:  # [U-679] the charred trunk with its short stubs of branches, tier by tier
+            for t in range(5):
+                z = 1.4 + t * 0.85
+                for k in range(3):
+                    a = 2 * math.pi * k / 3 + t * 0.9 + rnd.uniform(-0.3, 0.3)
+                    ln = (1.3 * (1 - t / 5) + 0.3) * rnd.uniform(0.6, 0.9)
+                    M.tube([(0, 0, z), (math.cos(a) * ln, math.sin(a) * ln, z - 0.15 * ln)], [0.045, 0.012], 4, dark)
+            return M, "leaves"
+        tiers = 5  # [U-683] was 7 tiers of 7 cards
         for t in range(tiers):  # (cards lying a little down from the trunk, tier by tier: wide below, narrow on top)
             z = 1.3 + t * (H - 1.6) / tiers
             r = 1.9 * (1 - t / tiers) + 0.35
-            for k in range(7):
-                a = 2 * math.pi * (k + rnd.random() * 0.5) / 7 + t
+            for k in range(5):
+                a = 2 * math.pi * (k + rnd.random() * 0.5) / 5 + t
                 rot = Matrix.Rotation(a, 3, "Z") @ Matrix.Rotation(math.radians(70 + rnd.uniform(-8, 8)), 3, "X")
-                M.card((math.cos(a + math.pi / 2) * r * 0.5, math.sin(a + math.pi / 2) * r * 0.5, z), r * 1.05, rot,
+                M.card((math.cos(a + math.pi / 2) * r * 0.5, math.sin(a + math.pi / 2) * r * 0.5, z), r * 1.2, rot,
                        0.55 + 0.4 * t / tiers, (0, 0, z + 0.6))
-        for k in range(3):  # (the top)
-            M.card((0, 0, H - 0.25), 0.9, Matrix.Rotation(k * math.pi / 3, 3, "Z"), 0.95, (0, 0, H - 0.6))
+        for k in range(2):  # (the top)
+            M.card((0, 0, H - 0.25), 1.0, Matrix.Rotation(k * math.pi / 2, 3, "Z"), 0.95, (0, 0, H - 0.6))
         return M, "needles"
     tall = kind == "tall"
     H = 5.6 if tall else 4.6
     lean = (rnd.uniform(-0.2, 0.2), rnd.uniform(-0.2, 0.2))
     fork = 2.4 if tall else 1.9
-    dark = 0.3 if kind == "burned" else 1.0
-    M.tube([(0, 0, 0), (lean[0] * 0.3, lean[1] * 0.3, fork * 0.5), (lean[0], lean[1], fork), (lean[0] * 1.2, lean[1] * 1.1, H * 0.8)],
-           [0.24, 0.18, 0.15, 0.07], 9, dark)
-    for j, a in enumerate((0.5, 1.3, 2.4, 3.6, 4.8, 5.7)[:6 if not tall else 4]):  # the main branches up and out
+    crown = (lean[0], lean[1], H - (1.6 if tall else 1.35))
+    radii = (1.15, 1.15, 1.7) if tall else (1.65, 1.65, 1.35)
+    if lod:  # [U-683] a 4-sided trunk and 3 crossed pairs of big cards over the crown
+        M.tube([(0, 0, 0), (lean[0], lean[1], fork), (lean[0] * 1.2, lean[1] * 1.1, H * 0.8)], [0.24, 0.15, 0.07], 4)
+        for t, dz in enumerate((-0.45, 0.1, 0.6)):
+            for k in range(2):
+                M.card((crown[0], crown[1], crown[2] + dz * radii[2]), 2 * radii[0] * (1.0 - 0.25 * abs(dz)),
+                       Matrix.Rotation(k * math.pi / 2 + t * 0.8, 3, "Z") @ Matrix.Rotation(0.35 * (t - 1), 3, "X"), 0.65 + 0.12 * t, crown)
+        return M, "leaves"
+    top = fork + 0.9 if bare else H * 0.8  # ([U-679] bare: the top burnt off, a blunt broken end, no spike)
+    M.tube([(0, 0, 0), (lean[0] * 0.3, lean[1] * 0.3, fork * 0.5), (lean[0], lean[1], fork), (lean[0] * 1.2, lean[1] * 1.1, top)],
+           [0.24, 0.18, 0.15, 0.12 if bare else 0.07], 6, dark, blunt=bare)
+    for a in (0.5, 1.6, 2.7, 3.8, 5.0) if not tall else (0.5, 2.6, 4.7):  # the main branches up and out ([U-683] 5 / 3 all round, was 6 / 4)
         a += rnd.uniform(-0.3, 0.3)
         z0 = fork + rnd.uniform(-0.2, 0.5)
         out = rnd.uniform(0.9, 1.4) * (0.75 if tall else 1.0)
@@ -264,16 +315,14 @@ def tree(kind, seed):
         p0 = (lean[0], lean[1], z0)
         p1 = (lean[0] + math.cos(a) * out * 0.55, lean[1] + math.sin(a) * out * 0.55, z0 + up * 0.6)
         p2 = (lean[0] + math.cos(a) * out, lean[1] + math.sin(a) * out, z0 + up)
-        M.tube([p0, p1, p2], [0.09, 0.06, 0.025], 6, dark, v0=fork)
-        if kind == "burned":  # (bare twigs)
+        M.tube([p0, p1, p2], [0.09, 0.06, 0.025], 4, dark, v0=fork)
+        if bare:  # [U-679] bare twigs where the leaves were
             for q in range(2):
                 b = a + rnd.uniform(-0.8, 0.8)
-                M.tube([p1, (p1[0] + math.cos(b) * 0.5, p1[1] + math.sin(b) * 0.5, p1[2] + rnd.uniform(0.2, 0.6))], [0.03, 0.01], 4, dark)
-    if kind == "burned":
+                M.tube([p1, (p1[0] + math.cos(b) * 0.5, p1[1] + math.sin(b) * 0.5, p1[2] + rnd.uniform(0.2, 0.6))], [0.03, 0.01], 3, dark)
+    if bare:
         return M, "leaves"
-    crown = (lean[0], lean[1], H - (1.6 if tall else 1.35))
-    radii = (1.15, 1.15, 1.7) if tall else (1.65, 1.65, 1.35)
-    _crown(M, rnd, crown, radii, 40 if tall else 48, 1.45 if tall else 1.65)
+    _crown(M, rnd, crown, radii, 14 if tall else 16, 1.85 if tall else 2.1, per=2, inner=0.0)
     return M, "leaves"
 
 
@@ -281,10 +330,10 @@ def shrub(seed):
     """a round leafy shrub about 1 m high, 1.3 m wide → (Mesh, card)"""
     rnd = random.Random(seed)
     M = Mesh()
-    for j in range(4):  # (a few stems from the ground)
-        a = j * math.pi / 2 + rnd.uniform(-0.4, 0.4)
-        M.tube([(0, 0, 0), (math.cos(a) * 0.25, math.sin(a) * 0.25, 0.35)], [0.035, 0.02], 5)
-    _crown(M, rnd, (0, 0, 0.62), (0.55, 0.55, 0.32), 22, 0.55, tilt=1.0)
+    for j in range(3):  # (a few stems from the ground)
+        a = j * 2.1 + rnd.uniform(-0.4, 0.4)
+        M.tube([(0, 0, 0), (math.cos(a) * 0.25, math.sin(a) * 0.25, 0.35)], [0.035, 0.02], 4)
+    _crown(M, rnd, (0, 0, 0.62), (0.55, 0.55, 0.32), 9, 0.75, tilt=1.0, per=2, inner=0.0)  # [U-683] 9 clusters of 2 (was 22 of 3)
     return M, "bush"
 
 
@@ -303,13 +352,18 @@ def grass_patch(seed):
     return M, "grass"
 
 
+TREE_KINDS = {"tree": ("broad", 3), "tree_1": ("tall", 7), "tree_2": ("pine", 11)}  # the game's tree ids: its kind, its seed
+TREE_STAGES = ("", "_bare", "_burned", "_lod")  # [U-679] whole, leafless (burning / put out), burnt down; [U-683] the far model
+
+
 def build(mid, work):
-    """the model `mid` (tree, tree_1, tree_2, tree_burned, bush, shrub_0…) as ONE object on its atlas"""
+    """the model `mid` (tree, tree_1, tree_2 and each one's _bare, _burned, _lod; bush, shrub_0…) as ONE object on its atlas"""
     if mid.startswith("shrub_"):
         M, card = shrub(400 + int(mid[6:]))
     elif mid == "bush":
         M, card = grass_patch(500)
     else:
-        kind = {"tree": "broad", "tree_1": "tall", "tree_2": "pine", "tree_burned": "burned"}[mid]
-        M, card = tree(kind, {"tree": 3, "tree_1": 7, "tree_2": 11, "tree_burned": 13}[mid])
+        base = next(b for b in sorted(TREE_KINDS, key=len, reverse=True) if mid.startswith(b))
+        kind, seed = TREE_KINDS[base]
+        M, card = tree(kind, seed, {"": "whole", "_bare": "bare", "_burned": "burned", "_lod": "lod"}[mid[len(base):]])
     return M.object(mid, materials(atlas(card, work)))

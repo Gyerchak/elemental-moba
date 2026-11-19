@@ -602,6 +602,37 @@ void World::step_eruptions() {
     }
 }
 
+// [U-686] a drawn skill's head this tick: along the mouse's way (its points, oldest first). draw_speed 1: at the skill's own speed, it never
+// stops (past the last point it goes on straight until the mouse draws more); 2: as far as the mouse went, at most draw_cap a second (0:
+// the skill's speed), and to the cursor itself: it waits where the mouse rests. It turns with the way; the distance comes off its travel.
+// When the drawing ends it flies on the way it faces at its own speed.
+void World::follow_drawn(Effect& e, Unit& by) {
+    const SkillDef& d = *e.def;
+    const bool fixed = d.draw_speed == 1;
+    const std::int32_t step = e.draw_step;
+    std::int64_t budget = std::min<std::int64_t>(e.travel_left, fixed ? step : std::int64_t(d.draw_cap > 0 ? d.draw_cap : std::max<std::int32_t>(d.speed, 1)) * kSub / cfg.tick_hz);
+    std::int64_t moved = 0;
+    auto& way = by.steer_path;
+    while (budget > 0 && (!way.empty() || !fixed)) {
+        const auto [px, py] = way.empty() ? std::pair{by.steer_x, by.steer_y} : way.front();
+        const std::int64_t dx = std::int64_t(px) * kSub - e.x, dy = std::int64_t(py) * kSub - e.y, dist = isqrt(dx * dx + dy * dy);
+        if (dist > budget) {
+            e.dir = dir_of(dx, dy);
+            e.x += std::int32_t(dx * budget / dist), e.y += std::int32_t(dy * budget / dist), moved += budget, budget = 0;
+            break;
+        }
+        if (dist > 0) e.dir = dir_of(dx, dy);
+        e.x += std::int32_t(dx), e.y += std::int32_t(dy), moved += dist, budget -= dist;
+        if (way.empty()) break;  // (at the cursor: it waits)
+        way.erase(way.begin());
+    }
+    if (fixed && budget > 0) {  // a fixed speed: the rest straight on
+        e.x += std::int32_t(std::int64_t(e.dir.x) * budget / kOne), e.y += std::int32_t(std::int64_t(e.dir.y) * budget / kOne), moved += budget;
+    }
+    e.vx = std::int32_t(std::int64_t(e.dir.x) * step / kOne), e.vy = std::int32_t(std::int64_t(e.dir.y) * step / kOne);
+    e.travel_left -= std::int32_t(moved);
+}
+
 void World::step_effects() {
     step_trails();  // [U-614]
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster
@@ -765,8 +796,12 @@ void World::step_effects() {
             }
             e.dir = dir_of(dx, dy), e.vx = e.dir.x * step / kOne, e.vy = e.dir.y * step / kOne, e.travel_left = std::int32_t(dd);
         }
+        // [U-686] a drawn skill: while its key is held (drawn_ms at most) its head follows the mouse's way (World::follow_drawn)
+        bool drawn = false;
+        if (e.def && e.def->control == 1 && e.def->draw_speed && !e.dash && !e.back && step > 0 && e.travel_left > 0 && now_ms < e.born_ms + drawn_ms(*e.def))
+            if (Unit* so = find(e.owner); so && e.draw_step > 0 && steering(*so, e.def)) follow_drawn(e, *so), drawn = true;
         // [U-402] steered skills turn towards their caster's cursor while the cast key is held
-        if (e.def && e.def->control == 1 && step > 0 && e.travel_left > 0)
+        if (e.def && e.def->control == 1 && !e.def->draw_speed && step > 0 && e.travel_left > 0)
             if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
                 const Dir want = dir_of(std::int64_t(so->steer_x) - e.ux(), std::int64_t(so->steer_y) - e.uy());
                 const std::int64_t dot = (std::int64_t(e.dir.x) * want.x + std::int64_t(e.dir.y) * want.y) / kOne;
@@ -805,7 +840,9 @@ void World::step_effects() {
                 e.vy = nd.y * step / kOne;
             }
         }
-        if (e.travel_left > 0) {
+        if (drawn) {
+            // (moved by follow_drawn)
+        } else if (e.travel_left > 0) {
             e.x += e.vx;
             e.y += e.vy;
             e.travel_left -= step;
@@ -866,10 +903,11 @@ void World::step_effects() {
             const AttackInfo ai{.sub = e.sub, .elevated = owner && owner->flying()};
             // [U-227] trees: burn (fire / lava) or break (skills marked destroys_trees)
             const bool destroys = e.def && e.def->destroys_trees >= 0 ? e.def->destroys_trees > 0 : fire_family(e.sub) || e.sub == SubElement::Lava;
-            if (destroys && (c.tree() == Tree::Alive || c.bush() == Bush::Alive)) {
+            if (destroys && (c.tree_stands() || c.bush() == Bush::Alive)) {  // ([U-679] a burning trunk breaks too)
                 if (fire_family(e.sub) || e.sub == SubElement::Lava) burn_cell(cx, cy);
                 else scorch(e);
             }
+            douse_trees(e);  // [U-679] water on a burning tree puts it out
             // [U-241] water on lava: it cools at once and turns into a steam cloud
             if (base_element(e.sub) == Element::Water && e.sub != SubElement::Ice && c.surface() == Surface::Magma) {
                 cool_lava(e.ux(), e.uy(), std::max(64, e.radius));
@@ -915,7 +953,11 @@ void World::step_effects() {
                     }
                 }
             }
-            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
+            if (c.tree_stands() && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
+                e.dead = true;
+                continue;
+            }
+            if (!(dash_over & kCollWall) && fixed_at(e.ux(), e.uy())) {  // [U-678] a shop stops a skill like a wall (through_walls passes)
                 e.dead = true;
                 continue;
             }

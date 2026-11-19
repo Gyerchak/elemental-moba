@@ -62,4 +62,26 @@ private:
     int back_armed_ = 0;
 };
 
+// [fin-ui] (a test: EM_MAKER_TOUR=<prefix>: a maker goes through its screens by itself, a picture of each as <prefix>_<name>.bmp, then it leaves.
+//  run() is called every frame after the drawing: set(i) puts screen i on, name(i) names its picture. Saves nothing.)
+class Tour {
+public:
+    template <class Set, class Name>
+    void run(Window& w, std::size_t n, Set&& set, Name&& name) {
+        if (!prefix_ || --wait_ > 0) return;
+        if (idx_ >= 0)
+            if (SDL_Surface* pic = SDL_RenderReadPixels(w.ren(), nullptr)) {
+                SDL_SaveBMP(pic, (std::string(prefix_) + "_" + name(std::size_t(idx_)) + ".bmp").c_str());
+                SDL_DestroySurface(pic);
+            }
+        if (++idx_ >= int(n)) return w.leave();
+        set(std::size_t(idx_));
+        wait_ = 10;
+    }
+
+private:
+    const char* prefix_ = SDL_getenv("EM_MAKER_TOUR");
+    int idx_ = -1, wait_ = 12;
+};
+
 }  // namespace em::tool

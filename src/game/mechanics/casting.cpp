@@ -617,6 +617,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(r.range * kSub);
             e.end_ms = now_ms + 10'000;
+            if (d.control == 1 && d.draw_speed) {  // [U-686] drawn: its head follows the mouse's way from now (World::follow_drawn)
+                u.steer_path.clear();
+                e.end_ms += drawn_ms(d);
+                e.draw_step = speed_sub;
+            }
             if (u.cast_lag_ms) {  // [X-03] what the player saw left this long ago: it starts that far along, not through a wall
                 const std::int32_t ticks = std::int32_t(cfg.tick_hz) * u.cast_lag_ms / 1'000;
                 for (std::int32_t t = 0; t < ticks && e.travel_left > 0; ++t) {

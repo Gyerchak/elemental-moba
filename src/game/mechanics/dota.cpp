@@ -689,7 +689,7 @@ void World::step_runes() {
                 for (int cy = c.second - r; cy <= c.second + r && !found; ++cy)
                     for (int cx = c.first - r; cx <= c.first + r && !found; ++cx)
                         if (Grid::in_bounds(cx, cy) && grid.at(cx, cy).walk() == Walk::Walk && grid.at(cx, cy).surface() != Surface::DeepWater &&
-                            grid.at(cx, cy).tree() != Tree::Alive)
+                            !grid.at(cx, cy).tree_stands())  // [fin-world] ([U-679])
                             c = {cx, cy}, found = 1;
             const auto [x, y] = mid(c);
             drop_pickup(2, std::int16_t(kind), 0, x, y);

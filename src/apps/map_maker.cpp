@@ -151,9 +151,16 @@ public:
                 drop.clear();
             }
             frame();
+            tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
         }
+    }
+    // [fin-ui] (EM_MAKER_TOUR: the five tabs; the Settings tab also scrolled to its end)
+    void tour() {
+        static tool::Tour t;
+        t.run(win, 6, [&](std::size_t i) { tab_ = i < 4 ? int(i) : i == 4 ? 3 : 4, scroll_ = i == 4 ? 1e6f : 0.f; if (i == 5) check_map(); },
+              [&](std::size_t i) { return std::format("map{}", i); });
     }
     void take_drop(const std::string& path);
     void start_at(int tab) { tab_ = std::clamp(tab, 0, 4); }
@@ -167,7 +174,7 @@ private:
     std::vector<MapDoc> undo_doc_;
     int tab_ = 0;
     std::string tip_, status_;
-    float scroll_ = 0;
+    float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the Settings page's height measured last frame: it never scrolls past its end)
     // view
     SDL_Texture* tex_ = nullptr;
     std::vector<std::uint32_t> px_;
@@ -1353,14 +1360,15 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     Ui& ui = win.ui;
     const SDL_Rect clip{int(x - 8), int(y0), int(w + 16), int(win.h - 56 - y0)};
     SDL_SetRenderClipRect(r, &clip);
-    if (hover(ui, x, y0, w, win.h - 56 - y0)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+    if (hover(ui, x, y0, w, win.h - 56 - y0)) scroll_ -= ui.wheel * 44;
+    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
     float y = y0 + 14 - scroll_;
     {
         const std::string before = d_.name;
         text_field(r, ui, 1, x, y, w, d_.name, tr("Map name"));
         if (d_.name != before) dirty_ = true;
     }
-    y += 40;
+    y += 50;  // [fin-ui] (the label of the next field sits over its top: it touched the name field)
     text_field(r, ui, 2, x, y, w, d_.desc, tr("Description (shown when choosing the map)"));
     y += 38;
     if (hover(ui, x, y, w, 26)) tip_ = tr("ON: the map is turned for the Earth side, so each team has its base at the bottom. OFF: everyone sees the map the same way. Players can choose in Options");
@@ -1483,6 +1491,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     if (hover(ui, x, y, w, 24)) tip_ = tr("0 = the map picture is not used; 100 = it replaces the surfaces' textures; in between it lies over them. One picture is stretched over the whole map.");
     if (int g = d_.ground_picture; slider(r, ui, 64, x, y, w, g, 0, 100, tr("Whole-map picture covers the ground (%)"))) d_.ground_picture = g, dirty_ = true;  // [U-326]
     y += 30;
+    scroll_max_ = std::max(0.f, y + scroll_ - (win.h - 56) + 14);  // [fin-ui]
     SDL_SetRenderClipRect(r, nullptr);
     if (ui.enter) ui.focus = -1;
 }
