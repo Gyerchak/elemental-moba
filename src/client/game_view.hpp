@@ -137,7 +137,7 @@ private:
     [[nodiscard]] const SkillDef* recap_skill(NetClient& net, const net::NetRecapHit& h, bool mine = false) const;
     SDL_Texture* recap_icon(NetClient& net, const net::NetRecapHit& h, bool mine = false);  // [U-335]
     void play_voice(const std::string& id);
-    bool icon_button(gfx::Ui& ui, float x, float y, float size, std::string_view label, std::string_view key, bool active);
+    bool icon_button(gfx::Ui& ui, float x, float y, float size, std::string_view label, std::string_view key, bool active, float h = 0);
     void cast_at_cursor(NetClient& net, int slot);
     [[nodiscard]] const SkillDef* skill_of(const NetClient& net, int slot) const;
     [[nodiscard]] const DrawUnit* unit_at(float wx, float wy, bool enemies_only, bool champions_only = false) const;

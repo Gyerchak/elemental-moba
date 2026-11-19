@@ -42,7 +42,7 @@ constexpr FirePal kBlueFire{fx_hex(0x3081C1), fx_hex(0x4EC3F6), fx_hex(0x99ECFC)
 constexpr FxColor kCometCore = fx_hex(0xFFFBEA);
 constexpr FxColor kDust = fx_hex(0xBBAB72, 210), kDustShade = fx_hex(0x8D6E3A, 200);
 constexpr FxColor kLavaRed = fx_hex(0xF20E00, 230), kLavaHot = fx_hex(0xF1F763), kLavaBubble = fx_hex(0xE57F40);
-constexpr FxColor kAirBody = fx_hex(0xB4D0F5, 230), kAirRim = fx_hex(0x7E91B8, 200), kAirStreak = fx_hex(0xDDE8F7, 170);
+constexpr FxColor kAirBody = fx_hex(0xB4D0F5, 150), kAirRim = fx_hex(0x7E91B8, 130), kAirStreak = fx_hex(0xDDE8F7, 130);  // [final-look] [U-682] see-through (were 230 / 200 / 170)
 
 // [U-558] snap to full size: 112 % after `rise` seconds (2–3 frames at 24 fps), settles to 100 % 0.08 s later
 float pop(float a, float rise = 0.10f) {
@@ -203,7 +203,10 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
     const bool polygon = geo_is_poly(Geo(f.geo));
     const Poly pl = polygon ? fx_poly(k, f.x, f.y, f.radius, f.width, f.length, {f.dx, f.dy}, Geo(f.geo), poly ? poly->pts : nullptr, poly ? poly->n : 0) : Poly{};
     const auto shape_decal = [&] { return polygon ? fx_decal(pl) : fx_decal(s); };
-    const std::uint8_t a = f.vfill ? f.vfill : k == FxKind::Field ? 70 : k == FxKind::Tornado ? 90 : k == FxKind::Heal ? 80 : 150;
+    // [final-look] [U-682] the fill under a skill: lighter than before, and a pale colour (air, steam, ice, light) lighter still, so a unit or another skill
+    // under it stays readable (the edge and the hotter core keep the skill itself clear)
+    const float pale = std::clamp((float(col.r) * 0.3f + float(col.g) * 0.59f + float(col.b) * 0.11f - 150.f) / 90.f, 0.f, 1.f);
+    const std::uint8_t a = std::uint8_t(float(f.vfill ? std::min<int>(f.vfill, 110) : k == FxKind::Field ? 55 : k == FxKind::Tornado ? 50 : k == FxKind::Heal ? 60 : 100) * (1.f - 0.45f * pale));
     const bool pictured = own.picture >= 0 && !v.dev;
     const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), dx = float(f.dx) / dl, dz = float(f.dy) / dl;
     if (pictured) {  // [U-510][U-639] the skill's own picture: always the size of the hitbox, along its direction, laid over its exact shape
@@ -228,7 +231,7 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
     FxDecal body = shape_decal();
     body.fill = pictured ? FxColor{0, 0, 0, 0} : fx_fade(col, float(a) / 255.f);
     body.edge = fx_mix(col, kWhite, 0.4f), body.edge_px = 1.5f;
-    if (v.dev) body.fill = fx_fade(col, float(a) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
+    if (v.dev) body.fill = fx_fade(col, float(std::max<int>(a, 120)) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
     if (!(k == FxKind::Auto && v.level >= 1 && !v.dev)) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
     // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
     if (v.level >= 1 && !v.dev && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
@@ -491,7 +494,7 @@ void Effects::look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age,
                 const float al = 1 - q;
                 const Vec3 c = P(x + std::cos(a) * d, y + std::sin(a) * d, 20 + q * 90);
                 group(c);
-                puff(c, rad, fx_fade(kSteam, al), fx_fade(kSteamShade, al));
+                puff(c, rad, fx_fade(kSteam, al * 0.6f), fx_fade(kSteamShade, al * 0.6f));  // [final-look] [U-682] see-through
                 std::array<FxPoint, 7> hook{};  // a 100° hook on the puff, in the eye's plane
                 const float a0 = rnd01(seed, std::uint32_t(i)) * kTau;
                 for (int s = 0; s <= 6; ++s) {
@@ -828,7 +831,7 @@ void Effects::look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, 
         if (sub == SubElement::Steam) {
             for (int i = 0; i < 14; ++i) {
                 const float a = rnd01(seed, std::uint32_t(i)) * kTau + age * 0.3f, d = R * rnd01(seed, std::uint32_t(i + 30));
-                puff(P(x + std::cos(a) * d, y + std::sin(a) * d, 20 + std::fmod(age * 30 + float(i) * 13, 90.f)), R * 0.45f, {235, 240, 248, 60}, false);
+                puff(P(x + std::cos(a) * d, y + std::sin(a) * d, 20 + std::fmod(age * 30 + float(i) * 13, 90.f)), R * 0.45f, {235, 240, 248, 40}, false);
             }
             return;
         }
@@ -1263,6 +1266,14 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
             trail(s * 0.5f, fx_fade(pal.core, 0.55f), fx_fade(pal.mid, 0.f), ice || look == AutoLook::MetalShard ? FxBlend::Add : FxBlend::Alpha, FxPattern::Glow);
             if (rock) drip(5, s * 1.6f, 0.f, kDust, FxShape::Puff, s * 1.2f);
             else drip(4, s * 1.4f, 0.f, pal.core, FxShape::Fleck, s);
+            // [final-look] a thin bright streak inside the trail, and small splinters tumbling off behind it (each turning as it falls back)
+            trail(s * 0.16f, fx_fade(kWhite, 0.8f), fx_fade(pal.core, 0.f), FxBlend::Add, FxPattern::Glow);
+            for (int i = 0; i < 4; ++i) {
+                const float k = float(std::fmod(double(t_) * 2.2 + double(i) / 4.0 + double(rnd01(seed, std::uint32_t(i + 70))), 1.0)), turn = t_ * 9.f + float(i) * 1.7f;
+                const Vec3 p = at - dir * (s * (0.9f + 3.6f * k)) + side * ((rnd01(seed, std::uint32_t(i + 80)) - 0.5f) * s * 1.1f * k) + Vec3{0, -s * 0.5f * k * k, 0};
+                const Vec3 sd = normalize(dir * std::cos(turn) + side * std::sin(turn) + Vec3{0, 0.35f * std::sin(turn * 0.7f), 0});
+                shard(p, sd, s * 0.9f * (1 - 0.6f * k), s * 0.2f, fx_fade(pal.mid, 1 - k), fx_fade(pal.rim, 1 - k), 0, false);
+            }
             break;
         }
         case AutoLook::Steam: case AutoLook::MudBall: {
@@ -1324,6 +1335,10 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
             shard(at, dir, s * 2.6f, s * 0.55f, pal.mid, pal.rim, 1.f, true);
             sprite({.at = at + dir * (s * 0.8f), .size = s * 0.6f, .col = kWhite, .shape = FxShape::Star, .blend = FxBlend::Add, .rot = t_ * 10.f, .param = 4});
             trail(s * 0.3f, fx_fade(kWhite, 0.6f), fx_fade(pal.rim, 0.f), FxBlend::Add, FxPattern::Glow);
+            for (const float sd : {-1.f, 1.f}) {  // [final-look] two thin speed lines running beside the blade
+                const std::array<FxPoint, 2> ln{{{at + side * (sd * s * 0.5f), s * 0.05f, fx_fade(kWhite, 0.7f)}, {at - dir * (s * 3.4f) + side * (sd * s * 0.3f), s * 0.02f, fx_fade(kWhite, 0.f)}}};
+                ribbon(ln, FxBlend::Add);
+            }
             break;
         }
     }

@@ -1192,16 +1192,40 @@ void World::step() {
                 killed = true;
                 break;
             }
+    static bool totem_placed = false;
+    if (cue == 15 && now_ms >= 5'000 && !totem_placed)
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive)
+                for (const ItemDef& d : kItems)
+                    if (d.name == "Mending Totem") {
+                        place_deployable(u, d, u.ux() + 180, u.uy());
+                        totem_placed = true;
+                        break;
+                    }
     if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && !u.bot && u.alive) {
-                if (now_ms < 5'000) u.x = 256 * kCellUnits * kSub, u.y = 256 * kCellUnits * kSub, u.order = {};  // (the middle of the map: EM_CAM=256,256)
+                if (now_ms < 5'000) {  // (the middle of the map: EM_CAM=256,256)
+                    int cx = 256, cy = 256;
+                    if (const char* at = std::getenv("EM_TEST_CUES_AT")) std::sscanf(at, "%d,%d", &cx, &cy);
+                    u.x = cx * kCellUnits * kSub, u.y = cy * kCellUnits * kSub, u.order = {};
+                }
                 const std::int64_t until = now_ms + 1'500;
                 switch (cue) {
                     case 0: u.st.add(StatusKind::WaterRide, until, 0, u.id); break;
                     case 1: u.st.add(StatusKind::Haste, until, 40, u.id); break;
                     case 2: u.st.add(StatusKind::Root, until, 0, u.id); break;
                     case 3: if (now_ms % 2'000 < 1'000) u.x += (now_ms / 2'000 % 2 ? -420 : 420) * kSub; break;
+                    case 5: u.st.add(StatusKind::Cooling, until, 30, u.id); break;
+                    case 6: u.st.add(StatusKind::Freezing, until, 30, u.id); break;
+                    case 7: u.st.add(StatusKind::Frozen, until, 0, u.id); break;
+                    case 8: u.st.add(StatusKind::PlantRoot, until, 0, u.id); break;
+                    case 9: u.st.add(StatusKind::IceRoot, until, 0, u.id); break;
+                    case 10: u.st.add(StatusKind::EarthRoot, until, 0, u.id); break;
+                    case 11: u.st.add(StatusKind::MetalRoot, until, 0, u.id); break;
+                    case 12: u.st.add(StatusKind::Bleed, until, 100, u.id); break;
+                    case 13: u.st.add(StatusKind::FreezingDamage, until, 100, u.id); break;
+                    case 14: break;
                     default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
                 }
                 break;

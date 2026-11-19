@@ -846,7 +846,8 @@ void App::pick_cycle_test() {
 //  tab's item browser). Every frame's picture at a place is compared with the first one there (a colour channel more than 24 off:
 //  the stage's champion shows ~4 % through the overlay); while the overlay is closed the stage is left out (its champion moves). The
 //  places where it changed are printed, then the EM_PICK_CYCLE results. EM_PICK_SWEEP_SHOT=<prefix>: each state's picture at the
-//  last place, <prefix>_<state>.bmp.)
+//  last place, <prefix>_<state>.bmp. EM_PICK_SWEEP_WHEEL=1: a wheel notch down in every frame; start with EM_PICK_SCROLL / EM_ITEM_SCROLL =
+//  99999 so the panels are at their maximum.)
 bool App::pick_sweep() {
     const char* spec = SDL_getenv("EM_PICK_SWEEP");
     PickSweep& s = sweep_;
@@ -868,7 +869,7 @@ bool App::pick_sweep() {
     show_loadout_ = st != 'c', build_adding_ = st == 'a';
     if (show_loadout_) setup_tab_ = build_adding_ ? 3 : std::clamp(st - '0', 0, 4);
     ui_.mx = s.at[s.pos].x, ui_.my = s.at[s.pos].y;
-    ui_.clicked = ui_.rclicked = false, ui_.wheel = 0;
+    ui_.clicked = ui_.rclicked = false, ui_.wheel = SDL_getenv("EM_PICK_SWEEP_WHEEL") ? -1.f : 0.f;  // [fin-ui][U-673] (EM_PICK_SWEEP_WHEEL: a wheel notch down in every frame, as a person turning it at the maximum)
     return true;
 }
 

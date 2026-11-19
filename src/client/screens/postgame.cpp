@@ -21,6 +21,7 @@ std::string loadout_line(const net::FinalRow& r) {
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
                                 ks ? loadout_icon("keystones", ks->name, ks->mod.key) + std::string(ks->name) : loc::tr("no keystone"));
+    if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]  [final-look] (before the long tree / rune lists: the line was cut before it)
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
         const auto& tree = spec_trees()[std::size_t(lo.tree)];
         std::string nodes;
@@ -38,7 +39,6 @@ std::string loadout_line(const net::FinalRow& r) {
             runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + std::string(sh.name);
         }
     if (!runes.empty()) s += " · " + runes;
-    if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]
     int classic = 0, mastery = 0;
     for (const auto& sec : lo.classic)
         for (std::uint8_t n : sec) classic += n;
@@ -128,7 +128,16 @@ void App::postgame() {
     auto col = [](const std::string& icon, const std::string& word, std::size_t width) {
         std::size_t chars = 0;
         for (unsigned char c : word) chars += (c & 0xC0) != 0x80;
-        return chars + 3 <= width ? icon + word : word;
+        if (chars + 3 <= width) return icon + word;
+        if (chars < width) return word;
+        std::string cut;  // [fin-ui] a Polish word wider than its column ran into the next one: cut to fit
+        std::size_t n = 0;
+        for (unsigned char c : word) {
+            n += (c & 0xC0) != 0x80;
+            if (n > width - 1) break;
+            cut += char(c);
+        }
+        return cut;
     };
     // [U-592] (record columns: "Before def." and "Best auto" are wider than 10 / 9: they ran into the column before)
     const std::string head = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 10),

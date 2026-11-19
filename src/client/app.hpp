@@ -80,7 +80,9 @@ private:
     std::string last_replay_;  // [U-549]
     std::string version_offer_, last_address_;  // [U-374]
     float replays_scroll_ = 0;
-    float options_scroll_ = 0;  // [U-592] a tall Options page scrolls
+    float options_scroll_ = 0, options_max_ = 0;
+    float setup_scroll_ = 0, setup_max_ = 0;  // [fin-ui] a tall setup tab scrolls
+    float info_text_scroll_ = 0, info_text_max_ = 0;  // [fin-ui] the champion page's text scrolls  // [U-592] a tall Options page scrolls
     void go(Screen s);
     // ---- screens/menu.cpp
     void menu();
@@ -242,6 +244,7 @@ private:
     double match_start_s_ = -1, loading_since_ = -1, over_since_ = -1;
     bool quit_ = false, shot_done_ = false, ingame_menu_ = false;
     int menu_frames_ = 0;
+    void screen_tour();  // [fin-ui] (EM_SCREEN_TOUR: every menu screen, page and tab in one run)
     int open_maker_ = 0;                // [U-529] 1 champion, 2 map, 3 item, 4 loadout, 5 unit: opens inside this window
     void run_maker();
     int options_page_ = 0;

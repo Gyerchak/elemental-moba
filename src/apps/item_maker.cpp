@@ -54,9 +54,25 @@ public:
     void run() {
         while (win.begin()) {
             frame();
+            tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
         }
+    }
+
+    // [fin-ui] (EM_MAKER_TOUR: the first item of each tier and the first with an active, each at the top and scrolled to the end)
+    void tour() {
+        static tool::Tour t;
+        static std::vector<std::string> names;
+        if (names.empty())
+            for (std::string_view want : {"Mythic", "Epic", "Basic", "active"})
+                for (const ItemDef& d : kItems)
+                    if (want == "active" ? d.active != ItemActive::None : tr(item_tier(d) == ItemTier::Basic ? "Basic" : item_tier(d) == ItemTier::Epic ? "Epic" : "Mythic") == tr(want)) {
+                        names.push_back(std::string(d.name));
+                        break;
+                    }
+        t.run(win, names.size() * 2, [&](std::size_t i) { item_ = names[i / 2], scroll_ = i % 2 ? scroll_max_ : 0.f; },
+              [&](std::size_t i) { return std::format("item{}_{}", i / 2, i % 2 ? "end" : "top"); });
     }
 
 private:
@@ -65,7 +81,7 @@ private:
     std::string item_, search_, status_, tip_, new_version_, icon_path_;
     bool dirty_ = false, naming_ = false, new_item_ = false;
     std::string naming_text_;
-    float list_scroll_ = 0, scroll_ = 0;
+    float list_scroll_ = 0, scroll_ = 0, list_max_ = 0, scroll_max_ = 0;  // [fin-ui] (the most each may scroll: its height measured last frame)
     int show_all_ = 1;
 
     void rebuild() {  // the table = the version as saved + what is being edited
@@ -171,7 +187,8 @@ private:
         const float top = y + 56, bottom = y + h;
         const SDL_Rect clip{int(x), int(top), int(w), int(bottom - top)};
         SDL_SetRenderClipRect(r, &clip);
-        if (hover(ui, x, top, w, bottom - top)) list_scroll_ = std::max(0.f, list_scroll_ - ui.wheel * 44);
+        if (hover(ui, x, top, w, bottom - top)) list_scroll_ -= ui.wheel * 44;
+        list_scroll_ = std::clamp(list_scroll_, 0.f, list_max_);  // [fin-ui]
         std::string low = search_;
         for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
         float ly = top - list_scroll_;
@@ -185,6 +202,7 @@ private:
             }
             ly += 30;
         }
+        list_max_ = std::max(0.f, ly + list_scroll_ - bottom + 6);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
     }
 
@@ -199,7 +217,8 @@ private:
         const ItemDef& d = *dp;
         const SDL_Rect clip{int(x - 4), int(y), int(w + 8), int(h)};
         SDL_SetRenderClipRect(r, &clip);
-        if (hover(ui, x, y, w, h)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+        if (hover(ui, x, y, w, h)) scroll_ -= ui.wheel * 44;
+        scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float py = y + 6 - scroll_;
         text(r, x, py, fit_text(std::string(d.name), w, 2), {255, 220, 150}, 2);
         py += 28;
@@ -313,6 +332,8 @@ private:
             text_field(r, ui, 2, x, py + 12, w - 90, icon_path_, tr("Paste a file path, or drop a file on this window"));
             if (button(r, ui, x + w - 80, py + 12, 80, 28, tr("Load"))) take_icon();
         }
+        py += 44;  // (the icon field)
+        scroll_max_ = std::max(0.f, py + scroll_ - (y + h) + 14);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
     }
 
