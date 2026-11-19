@@ -1315,6 +1315,24 @@ void GameView::effects3d(NetClient& net, double now_s) {
             thunder_heard_[f.id] = true;
             audio_.play(res_.sound("hit_Lightning"), SoundCat::Effects, 1.f);
         }
+    // [final-look] a ranged autoattack: its swing is timed to the projectile's RELEASE, so the clip's strike (42 %) is when it leaves the hand
+    if (auto_fx_seen_.size() > 2'000) auto_fx_seen_.clear();
+    for (const net::NetFx& f : fx_draw_)
+        if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && auto_fx_seen_.insert(f.id).second) {
+            const net::NetUnit* from = nullptr;
+            float best = 1e18f;
+            for (const DrawUnit& du : draw_)
+                if (du.u.alive && du.u.kind == std::uint8_t(UnitKind::Champion) && du.u.champ == f.vchamp && du.u.team == f.team)
+                    if (const float d = std::hypot(du.x - float(f.x), du.y - float(f.y)); d < best) best = d, from = &du.u;
+            if (!from) continue;
+            AnimMem& am = anim_mem_[from->id];
+            if (now_s > am.attacked) {  // a new swing (as the hits' bookkeeping in draw_units)
+                ++am.attack_n;
+                am.period = now_s - am.attacked < 3.0 ? now_s - am.attacked : 0.0;
+                am.attacked = now_s;
+            }
+            am.released = now_s;
+        }
     if (auto_shot_n_ > 0 && auto_frame_ < 0)  // [final-look] EM_SHOT_ON_AUTO: the n-th autoattack projectile of my champion (a log line: how far its attack clip had come)
         if (const auto me = net.roster.find(net.my_unit); me != net.roster.end())
             for (const net::NetFx& f : fx_draw_)

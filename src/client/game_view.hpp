@@ -271,6 +271,7 @@ private:
         bool was_alive = true, was_casting = false, was_form = false;  // ([U-639] was_form: transformed last frame)
         double air_from = -10, air_dur = 0.5;  // [U-508] thrown up: since when, for how long
         bool in_air = false;
+        double released = -10;      // [final-look] when its last autoattack projectile left (a ranged swing is timed to this, not to the hit after the flight)
         bool crit = false;          // [U-486] the last autoattack was a crit
         std::uint32_t attack_n = 0; // [U-486] swings so far (alternating attack / attack2)
         double hit = -10;           // [U-633] when it was last hit (its picture flashes)
@@ -318,6 +319,7 @@ private:
     int auto_shot_n_ = -1, auto_seen_ = 0, auto_frame_ = -1;  // [final-look] EM_SHOT_ON_AUTO
     std::unordered_set<std::uint32_t> auto_ids_;
     double auto_last_cmd_ = -10;
+    std::unordered_set<std::uint32_t> auto_fx_seen_;  // [final-look] autoattack projectiles already seen (their release times the swing)
     double test_t0_ = -1;
     bool test_ready_ = false;
     void run_test_casts(NetClient& net, double now_s);

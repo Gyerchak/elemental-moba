@@ -471,6 +471,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
         if (h.h.is_auto) {
             AnimMem& am = anim_mem_[h.h.src];
+            if (h.born - am.released < 3.0 && h.born >= am.released) {  // [final-look] a projectile hit: its swing was timed to the release (effects3d), not to this impact
+                am.crit = (h.h.pad & 8) != 0;
+                continue;
+            }
             if (h.born > am.attacked) {  // [U-486] a new swing; [U-667] its rhythm
                 ++am.attack_n, am.crit = (h.h.pad & 8) != 0;
                 am.period = h.born - am.attacked < 3.0 ? h.born - am.attacked : 0.0;
