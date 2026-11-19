@@ -150,8 +150,17 @@ void World::refresh_size_rules() {  // [U-592]
 
 // [U-536] the hitbox and the picture are two numbers: items and growing change both, a champion's hitbox_size only the first, model_scale only the second
 std::int32_t World::size_pct(const Unit& u) const {
+    if (u.size_tick == tick && u.size_model == u.stats.model_size && u.size_practice == u.practice_hitbox && u.size_body == u.body)
+        return u.size_value;  // [final-sim] (kept for the tick)
     const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-    return std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+    const std::int32_t v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+    u.size_tick = tick, u.size_model = u.stats.model_size, u.size_practice = u.practice_hitbox, u.size_body = u.body;
+    u.size_value = v, u.size_reach = std::int32_t(body_reach(*u.body, v));
+    return v;
+}
+std::int32_t World::reach_of(const Unit& u) const {  // [final-sim]
+    (void)size_pct(u);
+    return u.size_reach;
 }
 std::int32_t World::model_pct(const Unit& u) const {
     const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].model_scale : 100;

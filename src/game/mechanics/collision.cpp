@@ -157,7 +157,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         }
     }
     // structures and other units: exact circle tests
-    const std::int64_t reach = body_reach(*u.body, size_pct(u));
+    const std::int64_t reach = reach_of(u);
     // [U-386] stone skills (Heavy Stone's boulder …) are solid like walls: only what passes walls (flying) goes through
     if (m & kCollWall)
         for (const Circle& rc : rock_bodies_) {
@@ -170,13 +170,14 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         }
     for (const Unit& o : units) {
         if (&o == &u || !o.alive) continue;
+        // [final-sim] the cheap distance test first (the status scans below ran for every unit on the map, billions of times a match)
+        const std::int64_t rr = reach + reach_of(o);
+        const std::int64_t d2 = dist2(xs / kSub, ys / kSub, o.ux(), o.uy());
+        if (d2 > rr * rr) continue;
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
-        const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
-        const std::int64_t d2 = dist2(xs / kSub, ys / kSub, o.ux(), o.uy());
-        if (d2 > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(body, hitbox(o));
         // overlap depth; touching is fine. [U-653] for units the depth is how far the centres are inside each other's reach:
         // the deepest pair of body circles is not steady (two bodies of 3 circles side by side can hook into each other: every
@@ -202,16 +203,16 @@ bool World::walkable_at(const Unit& u, std::int32_t xs, std::int32_t ys, std::ui
 
 void World::resolve_overlaps(Unit& u) {
     if (u.is_structure() || u.kind == UnitKind::Inhibitor || u.flying() || !u.alive || u.riding) return;
-    const std::int64_t reach = body_reach(*u.body, size_pct(u));
+    const std::int64_t reach = reach_of(u);
     const Shape me = hitbox(u);
     for (Unit& o : units) {
         if (&o == &u || !o.alive) continue;
+        const std::int64_t rr = reach + reach_of(o);  // [final-sim] the cheap distance test first
+        if (dist2(u.ux(), u.uy(), o.ux(), o.uy()) > rr * rr) continue;
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
-        const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
-        if (dist2(u.ux(), u.uy(), o.ux(), o.uy()) > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(me, hitbox(o));
         if (gap >= 0) continue;
         Dir d = dir_of(std::int64_t(u.x) - o.x, std::int64_t(u.y) - o.y);

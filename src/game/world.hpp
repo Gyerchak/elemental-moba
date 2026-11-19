@@ -562,6 +562,11 @@ struct Unit {
     // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
     std::int64_t bleed_acc = 0, frost_acc = 0, dot_flush_ms = 0;
     std::uint32_t bleed_src = 0, frost_src = 0;
+    // ---- [final-sim] World::size_pct and the body's reach, kept for one tick (the collision loops asked ~18 000 times a tick);
+    // valid while the tick, the model size, the practice hitbox and the body are the ones it was made with
+    mutable std::uint64_t size_tick = ~0ull;
+    mutable std::int32_t size_model = 0, size_practice = 0, size_value = 0, size_reach = 0;
+    mutable const BodyDef* size_body = nullptr;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -908,6 +913,7 @@ public:
     [[nodiscard]] Shape hitbox(const Unit& u) const;
     [[nodiscard]] std::int32_t kind_size_pct(const Unit& u) const;  // [U-629] the base size of its kind (rule values), in %
     [[nodiscard]] std::int32_t size_pct(const Unit& u) const;   // the hitbox
+    [[nodiscard]] std::int32_t reach_of(const Unit& u) const;   // [final-sim] body_reach(*u.body, size_pct(u)), kept for the tick
     [[nodiscard]] std::int32_t model_pct(const Unit& u) const;  // [U-536] the picture
     [[nodiscard]] Shape shape_of(const Effect& e) const;
     [[nodiscard]] bool targetable(const Unit& u) const;
