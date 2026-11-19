@@ -6179,6 +6179,12 @@ Elemental World=Elementarny Świat
 Foggy Swamp=Mglisty Moczar
 5 v 5, three lanes, the sea between the nations, poles with spirit portals, epic monsters on sea islands=5 na 5, trzy aleje, morze między narodami, bieguny z portalami duchów, epickie potwory na wyspach
 3 v 3, two lanes around the swamp; the great banyan's roots ring the pit of the Swamp Monster=3 na 3, dwie aleje wokół moczaru; korzenie wielkiego banianu otaczają jamę Bagiennego Potwora
+{} is a passive (always on)={} jest pasywna (zawsze działa)
+{} not learned: Ctrl+{} or the + button ({} skill points)={} nie nauczona: Ctrl+{} albo przycisk + ({} punktów umiejętności)
+{} on cooldown ({:.1f} s)={} w odnowieniu ({:.1f} s)
+not enough resource for {}=za mało zasobu na: {}
+{}: hold the key and draw with the mouse, release to raise={}: przytrzymaj klawisz i rysuj myszą, puść, by wznieść
+{}: source picked, now click where it goes={}: źródło wybrane, kliknij, dokąd ma polecieć
 Picture of the whole map=Obraz całej mapy
 Whole-map picture covers the ground (%)=Obraz całej mapy pokrywa teren (%)
 0 = the map picture is not used; 100 = it replaces the surfaces' textures; in between it lies over them. One picture is stretched over the whole map.=0 = obraz mapy nie jest używany; 100 = zastępuje tekstury powierzchni; pośrednie wartości kładą go na wierzch. Jeden obraz jest rozciągnięty na całą mapę.
@@ -6242,3 +6248,4 @@ friend request sent to {}=wysłano zaproszenie do znajomych: {}
 {} registered={} rejestruje swój nick
 team=drużyna
 friend=znajomy
+Stance (Space): fists ↔ knives; the knives are ranged, attack 80 %=Postawa (Spacja): pięści ↔ noże; noże są dystansowe, atak 80 %

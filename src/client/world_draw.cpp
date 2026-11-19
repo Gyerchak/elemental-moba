@@ -764,7 +764,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     case AnimSlot::Silenced:
                         text(r_, hx_s - 4, hy_s - 26 * z, "...", {200, 120, 255});
                         break;
-                    case AnimSlot::Emote:
+                    case AnimSlot::Emote: {
+                        // [U-681] well above the model as drawn (its screen box, any camera) and over its bar and name: never on the champion
+                        const auto epb = pic_box_.find(u.id);
+                        const float ehy = epb != pic_box_.end() && epb->second.h > 0 ? epb->second.y - 120 + 40 * z : hy_s - 56;
                         if (u.emote >= net::kOwnEmoteSlot0 && u.emote < net::kOwnEmoteSlot0 + net::kOwnEmotes) {  // [U-414] an own emote
                             const int oi = u.emote - net::kOwnEmoteSlot0;
                             SDL_Texture* pic = nullptr;
@@ -776,7 +779,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             }
                             if (pic) {
                                 const float s2 = 56 * std::max(0.6f, z);
-                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(hy_s - 40 * z - s2), s2, s2};
+                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(ehy - 40 * z - s2), s2, s2};
                                 SDL_RenderTexture(r_, pic, nullptr, &d);
                             }
                         } else if (u.emote < std::size(kEmoteNames)) {
@@ -785,15 +788,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             const std::string id(kEmoteNames[u.emote]);
                             if (SDL_Texture* pic = res_.texture("emotes/" + id + "/emote.png")) {
                                 const float s2 = 56 * std::max(0.6f, z);
-                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(hy_s - 40 * z - s2), s2, s2};
+                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(ehy - 40 * z - s2), s2, s2};
                                 SDL_RenderTexture(r_, pic, nullptr, &d);
                             } else {
                                 const std::string e = tr(id);
-                                fill_rect(r_, hx_s - text_w(e) / 2 - 4, hy_s - 40 * z - 14, text_w(e) + 8, 14, {255, 255, 255, 220});
-                                text(r_, hx_s - text_w(e) / 2, hy_s - 40 * z - 11, e, {20, 20, 20});
+                                fill_rect(r_, hx_s - text_w(e) / 2 - 4, ehy - 40 * z - 14, text_w(e) + 8, 14, {255, 255, 255, 220});
+                                text(r_, hx_s - text_w(e) / 2, ehy - 40 * z - 11, e, {20, 20, 20});
                             }
                         }
                         break;
+                    }
                     default: break;
                 }
             }

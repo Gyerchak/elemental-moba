@@ -480,6 +480,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     const bool in_grid = hover(ui, gx, gy, gw, gh);
     const float rows_h = float((int(list.size()) + cols - 1) / cols) * row_h;
     if (in_grid && !choosing_stats) scroll -= ui.wheel * 60;  // [U-619] the grid scrolls (there are more items than fit)
+    if (static bool once = false; !once && SDL_getenv("EM_ITEM_SCROLL")) once = true, scroll = float(std::atof(SDL_getenv("EM_ITEM_SCROLL")));  // [fin-ui] (a test: the grid starts scrolled that far; too far = the maximum)
     scroll = std::clamp(scroll, 0.f, std::max(0.f, rows_h - gh));
     const SDL_Rect clip{int(gx), int(gy), int(gw), int(gh)};
     SDL_SetRenderClipRect(r, &clip);
