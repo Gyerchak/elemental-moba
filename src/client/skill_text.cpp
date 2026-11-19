@@ -345,7 +345,26 @@ std::string aspects_text(int champ, std::uint8_t picks) {
 
 // the lines of the skill that differ: a pair of changed lines shows only the words that changed ("radius 220 → 286")
 std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillDef& after) {
-    const std::vector<std::string> a = skill_lines(before), b = skill_lines(after);
+    std::vector<std::string> a = skill_lines(before), b = skill_lines(after);
+    // (the title line: a passive's element given only for its proc damage is no change worth a line) …
+    a.erase(a.begin()), b.erase(b.begin());
+    // … and what the skill lines do not show: a passive's trigger and the stats it gives
+    auto extra = [](const SkillDef& d, std::vector<std::string>& L) {
+        if (d.proc >= 1 && d.proc <= 4) {
+            static constexpr const char* kWhen[] = {"", "your next autoattack hit", "your next skill hit", "by itself", "falling under {}% health"};
+            std::string what;
+            auto add = [&](const std::string& part) { what += (what.empty() ? "" : ", ") + part; };
+            if (d.proc_dmg) add(trf("+{} damage", d.proc_dmg / 100));
+            if (d.proc_cc != StatusKind::Count && d.proc_cc_ms) add(std::format("{} {:g} s", tr(status_name(int(d.proc_cc))), d.proc_cc_ms / 1000.0));
+            if (d.proc_shield) add(trf("a shield of {}", d.proc_shield / 100));
+            if (d.proc_heal_max_hp) add(trf("heals {}% of max health", std::format("{:g}", d.proc_heal_max_hp / 100.0)));
+            const std::string when = d.proc == 4 ? trf(kWhen[4], d.proc_hp_pct) : tr(kWhen[d.proc]);
+            L.push_back(trf("Every {} s, {}: {}", std::format("{:g}", d.proc_cd_ms / 1000.0), when, what));
+        }
+        for (const SkillDef::Learned& l : d.learned)
+            if (l.key != StatKey::Count) L.push_back(trf("While learned: {}", fmt_mod(StatMod{l.key, l.base, l.pct})));
+    };
+    extra(before, a), extra(after, b);
     std::vector<std::string> out;
     auto words = [](const std::string& s) {
         std::vector<std::string> w;
