@@ -11,6 +11,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
+#include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
@@ -377,7 +378,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->phase_ms) L.push_back(trf("You walk through walls and trees for {} s", sec1(d->phase_ms)));
         if (d->wall_hit_pct) L.push_back(stat_icon(StatIcon::WallDamage) + trf("Damage to walls {}%", d->wall_hit_pct));  // ([U-626] icons)
         if (d->summon && d->summon_ms)
-            L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
+            L.push_back(trf(d->clone ? "Makes {} copies of you for {} s (a decoy)" : d->summon_ai ? "Summons {} helpers for {} s"  // ([fin-kits] how they act: below)
+                                                                                    : "Summons {} helpers for {} s: they follow you and attack what you attack", d->summon, sec1(d->summon_ms)));
         if (d->ball & 1) L.push_back(tr("Moves your ball to the point"));
         if (d->ball & 2) L.push_back(tr("Cast from your ball"));
         if (d->ball & 4) L.push_back(tr("Sends your ball onto an ally: it follows them"));
@@ -410,6 +412,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                                         : trf("A tether to the ally nearest the point: you follow them (it breaks beyond {}); cast again: off", d->attach_range * 2)) +
                         (d->attach_share ? " " + trf("({}% of your healing goes to them too)", d->attach_share) : std::string()));
         if (d->aura && allows(Mech::Auras)) L.push_back(trf("Aura: its stats also go to allied champions within {}", d->aura));
+        if (const auto [k, add] = data::scepter_of(*d); d->ultimate && !k.empty() && allows(Mech::Scepter))  // [fin-sections] [U-657]
+            L.push_back(trf(add ? "With a scepter: {} is added on a free key" : "With a scepter: it becomes {}", tr(k)));
+        if (d->item_stat != StatKey::Count && allows(Mech::ItemCountStats))  // [fin-sections] [U-614]
+            L.push_back(trf("{}{:+g} {} for every item you carry", stat_icon(d->item_stat), d->item_stat_value / 100.0, tr(std::string(kStatKeyNames[int(d->item_stat)]))));
         if (d->mana_burn && allows(Mech::ManaBurn))
             L.push_back(trf("Burns {} mana", d->mana_burn) + (d->mana_burn_pct ? " " + trf("and deals {}% of it as damage", d->mana_burn_pct) : std::string()));
         if (d->ward && d->summon && allows(Mech::Wards))
@@ -514,6 +520,39 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->grit_pct && allows(Mech::Grit)) L.push_back(trf("Stores {}% of the damage you take as grit (up to 25% of your max health)", d->grit_pct));
         if (d->grit_use && allows(Mech::Grit)) L.push_back(trf("Turns your grit into a shield of {}% of it", stat_icon(StatIcon::Shield) + std::to_string(d->grit_use)));
         if (d->avenge && allows(Mech::Avenge)) L.push_back(tr("Killing the champion that killed an ally (in the last 60 s) brings that ally back"));
+        // [fin-kits] [U-614] marks set off by others or from a side, recasts, projectiles that split / bounce / come back, summons, evolution, pickups
+        if ((d->mark_trigger || d->mark_sides) && (d->mark_pop || d->mark_pop_lvl || d->mark_pop_hp) && allows(Mech::Marks)) {
+            std::string who;
+            const std::uint8_t trig = d->mark_trigger ? d->mark_trigger : 4 | 8;
+            for (int b = 0; b < 4; ++b)
+                if ((trig >> b) & 1) who += (who.empty() ? "" : ", ") + tr(std::array{"ally autoattacks", "ally skills", "your autoattacks", "your skills"}[std::size_t(b)]);
+            std::string dmg = std::format("{}", d->mark_pop);
+            if (d->mark_pop_lvl) dmg = trf("{} + {} per level", dmg, d->mark_pop_lvl);
+            if (d->mark_pop_hp) dmg = trf("{} + {}% of max health", dmg, std::format("{:g}", d->mark_pop_hp / 100.0));
+            L.push_back(d->mark_sides ? trf("Marks {} side(s) of the unit: a hit from that side ({}) sets one off: {} damage", d->mark_sides, who, dmg)
+                                      : trf("Its mark is set off by {}: {} damage", who, dmg));
+            if (d->mark_pop_heal) L.push_back(trf("Set off: you heal {}% of it", stat_icon(StatIcon::Healing) + std::to_string(d->mark_pop_heal)));
+        }
+        if (d->pop_recast) L.push_back(tr("Cast again: what it left out there goes off now"));
+        if (d->split) L.push_back(trf("Splits in two where it ends ({}° from its way), each piece {}%", d->split_deg > 0 ? d->split_deg : 90, d->split_pct));
+        if (d->bounce) L.push_back(trf(d->kind == SkillKind::Bolt ? "Bounces on to {} more enemies (champions first)" : "Bounces on {} more times along its way", d->bounce));
+        if (d->returns) L.push_back(tr("Comes back to you, hitting again"));
+        if (d->recall_drops) L.push_back(tr("Calls your things on the ground back to you: each hits on its way"));
+        if (d->summon_ai == 1) L.push_back(trf("Its summons hold their spot and strike enemies within {}", d->summon_reach > 0 ? d->summon_reach : 40));
+        if (d->summon_ai == 2) L.push_back(trf("Its summons hide and wait: the first enemy within {} makes them rush there and burst", d->summon_reach > 0 ? d->summon_reach : 300));
+        if (d->summon_ai == 3) L.push_back(trf("Its summons slam a line {} long toward the nearest enemy every {} s", d->summon_reach > 0 ? d->summon_reach : 600, sec1(d->summon_every_ms > 0 ? d->summon_every_ms : 3'000)));
+        if (d->summon_move) L.push_back(tr("Sends your guarding summons to the point: they hit on the way"));
+        if (const SkillDef* ev = cd && i >= int(Slot::Q) && i <= int(Slot::R) ? &cd->evolved[std::size_t(i - int(Slot::Q))] : nullptr;
+            ev && ev->kind != SkillKind::None && (ev->evolve_stat != StatKey::Count || ev->evolve_level) && allows(Mech::Evolution)) {
+            const std::string at = ev->evolve_level ? trf("level {}", ev->evolve_level)
+                                 : std::format("{} {}", tr(kStatKeyNames[int(ev->evolve_stat)]),
+                                               ev->evolve_stat == StatKey::AttackSpeed ? std::format("+{:g}%", (ev->evolve_at - 10'000) / 100.0) : std::format("{:g}", ev->evolve_at / 100.0));
+            L.push_back(d == ev ? trf("Evolved (at {})", at) : trf("Evolves into {} at {}", tr(ev->name), at));
+        }
+        if (d->pickup_ms && allows(Mech::MapPickups))
+            L.push_back(trf(d->pickup_at ? "Every {} s a pickup of yours appears by your fountain (at most {}); walk over it to take it"
+                                         : "Every {} s a pickup of yours appears somewhere on the map (at most {}, seen by your team); walk over it to take it",
+                            sec1(d->pickup_ms), std::max<int>(1, d->pickup_max)));
         for (const std::string& ln : mix_lines(*d, cd, i)) L.push_back(ln);  // [U-640] what it combines with when skills meet
         if (cd)  // [U-579] combinations with this key
             for (const ChampionDef::Combo& k : cd->combos) {

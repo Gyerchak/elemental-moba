@@ -959,6 +959,8 @@ void GameView::draw_pickups(NetClient& net) {
             soft_disc(r_, g.x, g.y, 40 * g.s, 40 * g.s * g.flat, {c.r, c.g, c.b, 110}, true);
         } else if (p.kind <= 1) {
             fill_ellipse(r_, g.x, g.y, 18 * g.s, 18 * g.s * g.flat, {0, 0, 0, 100}, 16);
+        } else if (p.kind == 4) {  // [fin-kits] a champion's own pickup: its warm light on the ground
+            soft_disc(r_, g.x, g.y, 34 * g.s, 34 * g.s * g.flat, {255, 220, 120, 100}, true);
         } else if (p.kind == 3) {  // a courier: its shadow and its team's light under it
             const auto it = net.roster.find(p.id);
             const Rgba tc = team_colour(it != net.roster.end() ? it->second.team : 2);
@@ -997,6 +999,13 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
                 fill_rect(r_, ix, iy, sz, sz, {70, 120, 60, 255});
             }
             rect(r_, ix, iy, sz, sz, {150, 230, 120});  // a neutral item: a green frame
+        }
+    } else if (p.kind == 4) {  // [fin-kits] a champion's own pickup (a chime): floating and glowing; walking over it takes it
+        if (const WorldPt t = world_pt(x, y, 50 + bob); t.ok) soft_disc(r_, t.x, t.y, 34 * t.s, 34 * t.s, {255, 220, 120, 90}, true);
+        const SDL_FRect box = stand3d(model3d("spirit_chime"), Ph::Crystal, {0.5f, 0.6f, 0.5f}, x, y, 30 + bob, 0, 0, 1.4f, light, "idle", now_s);
+        if (near_k > 0 && box.w > 0) {
+            const std::string n = tr("Spirit Chime");
+            text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, {255, 225, 140, std::uint8_t(230 * near_k)});
         }
     } else if (p.kind == 3) {  // a courier: flying, its wings beating (it flies on while it brings / goes home)
         const auto it = net.roster.find(p.id);

@@ -206,7 +206,7 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
 // ---------------------------------------------------------------- [U-535] own items
 //   item.<name>.<key> = value    a name not there yet makes a new item (at the end of the table).
 //   keys: cost; every number of ItemDef below (points as in the shop: 25 = +25); group = None / Boots / ElementWard / Special;
-//   limit = Many / One / OnePerGroup; from = part, part, part; unique, ghost, classic_only, removed, consumed = 0 / 1;
+//   limit = Many / One / OnePerGroup; from = part, part, part; unique, ghost, classic_only, removed, consumed, mythic = 0 / 1;
 //   [U-614] aura = a range (its other stats go to allies around too), mech = a kMechs name (sold only where it is allowed);
 //   any other stat by its name (kStatKeyNames), pct_<stat> for "+x % of it".
 namespace {
@@ -242,6 +242,7 @@ std::string item_line(const std::string& name, const std::string& key, const std
     if (key == "unique") return flag(d.unique), std::string();
     if (key == "ghost") return flag(d.ghost), std::string();
     if (key == "classic_only") return flag(d.classic_only), std::string();
+    if (key == "mythic") return flag(d.mythic), std::string();  // [fin-sections] [U-321]
     if (key == "for_range") {  // [U-614] Both / Melee / Ranged
         constexpr const char* n[] = {"Both", "Melee", "Ranged"};
         for (int i = 0; i < 3; ++i)

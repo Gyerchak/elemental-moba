@@ -29,7 +29,10 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // lost while on); used up for good (pv % of its stats stay, 0 = all; an ally clicked gets it);
                                        // a drink (pv HP + pv2 mana, over pms or at once; for me or an ally); smoke (allies within prange
                                        // hidden for pms); damage returned at pv2 % for pms (ItemPassive::DamageReturn)
-                                       Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect };
+                                       Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect,
+                                       // [fin-sections] [U-614] a Smite-like deployable (smite.cpp place_deployable): pv2 kind (1 heals allies, 2
+                                       // slows enemies, 3 sees invisible enemies), pv its strength (HP / s, slow %), prange its radius, pms its life
+                                       Deploy };
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -70,7 +73,8 @@ inline constexpr std::uint16_t kFeatScepterBit = 8, kFeatInvisBit = 32;
 inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, kItemMechWards = 32, kItemMechRelics = 35,
                               kItemMechStasis = 39,  // [U-589] League section
                               kItemMechConsumables = 60, kItemMechSmiteItems = 61,  // [U-657] Smite section
-                              kItemMechEffects = 62;  // [U-656] League section: Mech::ItemEffects
+                              kItemMechEffects = 62,  // [U-656] League section: Mech::ItemEffects
+                              kItemMechDeployables = 69;  // [fin-sections] Smite section: Mech::Deployables
 // [U-656] the sections (game_rules.hpp kSec…, checked in economy.cpp) an item may be sold in / hidden in (ItemDef section / replaced_in)
 inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 
@@ -170,6 +174,8 @@ struct ItemDef {
     std::string_view skill{};      // active Skill: the item skill it casts (item_skill(), game/skills/item_skills.hpp)
     ItemPassive passive = ItemPassive::None;            // Dota-like passive (see ItemPassive) …
     std::int32_t pv = 0, pv2 = 0, pms = 0, prange = 0;  // … its numbers
+    // ---- [fin-sections] [U-321] a mythic item (ItemTier::Mythic): a champion carries at most one (League's old rule; World::buy)
+    bool mythic = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -343,6 +349,7 @@ struct NeutralItem { ItemDef item; std::uint8_t tier; };
 #include "core/items_lol.hpp"
 #include "core/items_dota.hpp"  // (also kNeutralItemsDota)
 #include "core/items_smite.hpp"
+#include "core/items_fin.hpp"  // [fin-sections] [U-317][U-321] items of the new stats, starters, potions
 namespace em {
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
@@ -352,6 +359,7 @@ namespace em {
     v.insert(v.end(), kItemsLol.begin(), kItemsLol.end());
     v.insert(v.end(), kItemsDota.begin(), kItemsDota.end());
     v.insert(v.end(), kItemsSmite.begin(), kItemsSmite.end());
+    v.insert(v.end(), kItemsFin.begin(), kItemsFin.end());  // [fin-sections]
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {
@@ -375,9 +383,10 @@ inline constexpr std::int32_t kMaxSlowResist = 8'000;     // [U-218] 80 %
         if (kItems[i].name == name) return int(i);
     return -1;
 }
-enum class ItemTier : std::uint8_t { Basic, Epic, Legendary };
+enum class ItemTier : std::uint8_t { Basic, Epic, Legendary, Mythic };  // ([fin-sections] [U-321] Mythic: ItemDef::mythic)
 [[nodiscard]] constexpr bool has_parts(const ItemDef& d) { return !d.from[0].empty(); }
 [[nodiscard]] inline ItemTier item_tier(const ItemDef& d) {
+    if (d.mythic) return ItemTier::Mythic;
     if (!has_parts(d)) return ItemTier::Basic;
     for (std::string_view p : d.from)
         if (!p.empty() && item_index(p) >= 0 && has_parts(kItems[std::size_t(item_index(p))])) return ItemTier::Legendary;

@@ -225,13 +225,13 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
         return;
     }
-    if (physical) {  // [X-15] same formula with defence; no physical lethality [U-40]
+    if (physical) {  // [X-15] same formula with defence; [U-317] physical penetration (%, then lethality) in smite_pierce
         std::int64_t def = dst.stats.defence.total();
         if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        const std::int64_t pierced = smite_pierce(as, def);  // [U-657] Smite section: penetration works on physical hits too
+        const std::int64_t pierced = smite_pierce(as, def);  // [U-317] physical penetration; [U-657] Smite section: the elemental ones too
         dmg = mitigate(dmg, pierced);  // [U-624] a shredded (negative) defence: more damage
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
-        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (no physical penetration in the core)
+        last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (without the attacker's physical penetration)
     } else {
         {  // [U-492] what it would have dealt without the attacker's penetration (elemental / magic, flat and %)
             Stats nopen = as;
@@ -377,6 +377,10 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         src->stat_high_hit = std::max(src->stat_high_hit, hund / 100);  // [U-371]
         if (is_auto) src->stat_high_auto = std::max(src->stat_high_auto, hund / 100);
         dst.stat_dmg_from_champs += hund / 100;  // [U-296]
+    }
+    if (src && hund > 0 && dst.hp > 0) {  // [fin-kits] marks this hit sets off (mark_trigger, side marks): kit.cpp
+        mark_set_off(src, dst, is_auto, tag.from);
+        if (!dst.alive) return;
     }
     // ---- keystone: Elemental Surge — 3 skill hits on the same champion within 3 s [U-177]
     // ([U-508] burn ticks and passives are not skill hits: a burn alone used to fire it every 1.5 s)
@@ -626,6 +630,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         return;
     }
     if (trigger == 4 && u.hp * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
+    if (trigger == 3 && p->mark_sides && !vital_near(u, *p)) return void(u.proc_ready_ms = now_ms + 500);  // [fin-kits] a side mark: needs an enemy near
     u.proc_ready_ms = now_ms + p->proc_cd_ms;  // first: the hits below can never trigger it again
     std::int64_t dealt = 0;
     if (target && target->alive && target->team != u.team && (p->proc_dmg > 0 || p->proc_pct_max_hp > 0)) {
@@ -633,7 +638,9 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         const std::int32_t before = target->hp;
         const DmgTag saved = dmg_tag_;
         dmg_tag_ = {DmgFrom::Passive};
+        dmg_type_ = p->dmg_type;  // [fin-kits] a true-damage passive (a third-stack burst)
         deal_damage(&u, *target, std::int32_t(dmg), p->sub, p->sub == SubElement::Physical, /*is_auto=*/false);
+        dmg_type_ = 0;
         dmg_tag_ = saved;
         dealt = std::max<std::int64_t>(0, before - target->hp);
         if (target->alive && p->proc_cc != StatusKind::Count) {
@@ -645,6 +652,9 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
     if (trigger >= 5) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks
+    else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
+        for (const SkillDef::StatChange& c : p->stat_changes)
+            if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
 }
 
 void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {
@@ -881,6 +891,15 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             break;
         }
         case UnitKind::Minion: {
+            if (dead.still) {  // [fin-sections] a still object: a courier's body pays its enemy killer; shrines / deployables nothing
+                if (dead.courier_of && k && k->kind == UnitKind::Champion && k->team != dead.team) {
+                    reward(*k, dead, 50, 0);
+                    const Unit* owner = find(dead.courier_of);
+                    add_feed(std::format("{} killed the courier of {}", k->name, owner ? owner->name : std::string("?")));
+                }
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
             if (dead.master) {  // [U-614] a summon or a clone gives nothing
                 dead.respawn_ms = now_ms + 600;
                 break;
@@ -946,6 +965,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::DragonGold)  // [U-364] gold for the whole team
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
+            if (boss) smite_objective_buff(kt, dead);  // [fin-sections] [U-614] Smite-like: a buff for the whole team (smite.cpp)
             if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
                 kc->aegis_until = now_ms + 300'000;
                 add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));

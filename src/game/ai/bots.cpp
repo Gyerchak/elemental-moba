@@ -259,6 +259,7 @@ void World::step_bot(Unit& u) {
     }
     const int hp = hp_pct(u);
     const auto [fx_, fy_] = fountain(u.team);
+    if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
 
     // ---- the plan, once a second: shopping, the team, the map
     if (now_ms >= u.botm.next_plan_ms) {

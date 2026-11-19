@@ -23,6 +23,8 @@
 #include "game/champions/iron_warden.hpp"  // [U-563]
 #include "game/skills/q_options.hpp"
 #include "game/skills/specials.hpp"
+#include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
+#include "game/match/game_rules.hpp"
 
 namespace em {
 namespace {
@@ -39,9 +41,11 @@ constexpr auto join(const std::array<ChampionDef, N>&... parts) {
 constexpr std::array kLast{data::kDarkAvatar, data::kIronWarden};  // [U-07] (at the end: the other numbers stay) [U-563]
 constexpr auto kRoster = join(kBase, data::kPackA, data::kPackB, data::kPackC, data::kPackD, kLast);
 
-constexpr auto kSpecials = [] {
-    std::array<SkillDef, std::size(data::kSpecialRows)> a{};
-    for (std::size_t i = 0; i < a.size(); ++i) a[i] = data::kSpecialRows[i].def;
+constexpr std::size_t kElementSpecials = std::size(data::kSpecialRows);
+constexpr auto kSpecials = [] {  // [fin-sections] [U-575] the elemental specials, then the summoner spells
+    std::array<SkillDef, kElementSpecials + std::size(data::kSummonerRows)> a{};
+    for (std::size_t i = 0; i < kElementSpecials; ++i) a[i] = data::kSpecialRows[i].def;
+    for (std::size_t i = 0; i < std::size(data::kSummonerRows); ++i) a[kElementSpecials + i] = data::kSummonerRows[i].def;
     return a;
 }();
 
@@ -178,7 +182,14 @@ int default_q(int champ) {
     return -1;
 }
 
+bool is_summoner_special(int special) { return special >= int(kElementSpecials) && special < int(kSpecials.size()); }  // [fin-sections] [U-575]
+int summoner_special(std::uint8_t summoner) {
+    for (std::size_t i = kElementSpecials; i < kSpecials.size(); ++i)
+        if (summoner && specials_store()[i].summoner == summoner) return int(i);
+    return -1;
+}
 bool special_allowed(int special, Element e) {
+    if (is_summoner_special(special)) return allows(Mech::SummonerSpells);  // [fin-sections] [U-575] any champion, in the League section
     if (special < 0 || special >= int(std::size(data::kSpecialRows))) return false;  // ([U-520] own ones: only their owner)
     // [U-448] no magic stance as a pick: non-benders get the stances (the whole set) only at the 60:00 alignment
     if (data::kSpecialRows[std::size_t(special)].def.kind == SkillKind::MagicStance) return false;
@@ -191,8 +202,9 @@ bool special_after_ok(int special, int first, const ChampionDef& c) {
     return first >= 0 && first != special && first < int(specials_store().size()) && metal(specials()[std::size_t(first)].sub);
 }
 bool special_allowed(int special, const ChampionDef& c) {
-    if (special >= int(std::size(data::kSpecialRows)) && special < int(specials_store().size()))
-        return g_own_special[std::size_t(special) - std::size(data::kSpecialRows)] == c.name;  // [U-520]
+    if (is_summoner_special(special)) return allows(Mech::SummonerSpells);  // [fin-sections] [U-575]
+    if (special >= int(kSpecials.size()) && special < int(specials_store().size()))
+        return g_own_special[std::size_t(special) - kSpecials.size()] == c.name;  // [U-520] ([fin-sections] after the summoner spells)
     if (special < 0 || special >= int(std::size(data::kSpecialRows))) return false;
     if (c.avatar) return data::kSpecialRows[std::size_t(special)].element != Element::None;  // [U-279] any bender special
     return special_allowed(special, c.element);

@@ -102,6 +102,9 @@ std::uint8_t stat_sections(StatKey k) {
             return kSecDota;
         case StatKey::AutoEvasion: return kSecDota | kSecMargonem;  // Dota's evasion is the autoattack evasion
         case StatKey::SkillCritChance: case StatKey::SkillCritDamage: return kSecSmite;
+        case StatKey::AdaptiveResource: case StatKey::AdaptiveDamage: case StatKey::AdaptiveSpeed: case StatKey::AdaptivePen:  // [fin-sections] [U-317]
+        case StatKey::AdaptiveLethality: case StatKey::UltimateHaste: case StatKey::BasicHaste: case StatKey::PhysicalPen:
+        case StatKey::PhysicalLethality: return kSecCore;
         case StatKey::ElementalStrength: return kSecCore;  // [fin-bending] [U-314] (after SkillEvasion in the list, but core)
         default: return k == StatKey::Evasion || k >= StatKey::SkillEvasion ? kSecMargonem : kSecCore;
     }

@@ -327,7 +327,7 @@ struct NetUnit {
     std::int16_t atk, def, edef, range;  // for the info panel [U-161]
     std::uint8_t cc_kind, emote;         // strongest crowd control now [U-193] (255 = none); emote [U-246]
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
-    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing
+    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing; [U-396] 64 a magic stance is on
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
     std::uint16_t status_top;             // [fin-bending] bits for StatusKind 48 … 63 ([U-59] cold and roots, [U-614] bleeding)
     std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
@@ -336,7 +336,9 @@ struct NetUnit {
     return u.status | std::uint64_t(u.status_hi) << 32 | std::uint64_t(u.status_top) << 48;
 }
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
-inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward"};
+inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward",
+                                     "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 16 … 18, World kMobNameList)
+                                     "Shrine", "Courier", "Smite Deployable"};  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
 
 struct NetFx {
     std::uint32_t id, seed;

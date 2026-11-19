@@ -106,6 +106,8 @@ std::string cond_line(const SkillDef::Cond& c) {
             if (!allows(Mech::AllyTargets)) return {};
             when = tr("the target is an ally");
             break;
+        case CondIf::Vital: when = tr("you hit it from the side of your vital on it"); break;  // [fin-kits]
+        case CondIf::MySummon: when = tr("it is a summon of yours"); break;
         default: return {};
     }
     const int a = c.amount;
@@ -124,6 +126,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondDo::Copies: what = trf("{} more", a); break;
         case CondDo::Speed: what = trf("{:+}% speed", a); break;
         case CondDo::Size: what = trf("{:+}% size", a); break;
+        case CondDo::Throw: what = trf("it is thrown up to {} toward the point", a > 0 ? a : 500); break;  // [fin-kits]
         default: return {};
     }
     return trf(c.negate ? "Unless {}: {}" : "If {}: {}", when, what);
@@ -132,7 +135,9 @@ std::string cond_line(const SkillDef::Cond& c) {
 std::string scale_line(const SkillDef& d) {  // [U-607]
     if (!d.scale_by || d.scale_by >= std::size(kScaleNames)) return {};
     static constexpr const char* kPer[] = {"", "per 10% of the moon", "per 10% of the sun's height", "per hit you landed on the target in the last 4 s",
-                                           "per level above 1", "per mark of yours on the target", "per 1% of the target's missing health", "per 1% of your missing health"};
+                                           "per level above 1", "per mark of yours on the target", "per 1% of the target's missing health", "per 1% of your missing health",
+                                           "per 0.1 s it waited", "per pickup of yours taken"};  // ([fin-kits] the last two)
+    static_assert(std::size(kPer) == std::size(kScaleNames));
     return trf("{:+g}% damage {} (at most {}%)", d.scale_pm / 10.0, tr(kPer[d.scale_by]), d.scale_max);
 }
 
@@ -172,7 +177,7 @@ std::string backfire_line(const SkillDef& s, int champ) {
 
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
-    L.push_back(std::format("{} — {} ({}){}", tr(s.name), tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),
+    L.push_back(std::format("{} — {} ({}){}", tr(s.name), s.summoner ? tr("summoner spell") : tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),  // ([fin-sections] summoner spells)
                             s.ultimate ? "  · " + tr("ULTIMATE") : ""));
     if (!s.desc.empty()) L.push_back(std::string(s.desc));
     // [U-291] its own passive, cast stages, rank rule

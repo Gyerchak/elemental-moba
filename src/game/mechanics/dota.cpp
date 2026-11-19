@@ -9,6 +9,7 @@
 // Units: attribute points in hundredths (1 point = 100); % stats 100 = 1 %.
 // [U-588] Evasion (auto_evasion) and true strike live in the one evasion system: World::auto_evaded (chances.cpp).
 #include <algorithm>
+#include <limits>
 #include <format>
 #include <vector>
 
@@ -181,7 +182,8 @@ template <class F> void each_skill(F&& f) {
     for (const SkillDef& s : specials())
         if (f(&s, i++)) return;
     for (const ChampionDef& c : champions()) {
-        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3]})
+        for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own, &c.form[0], &c.form[1], &c.form[2], &c.form[3],
+                                  &c.evolved[0], &c.evolved[1], &c.evolved[2], &c.evolved[3]})  // ([fin-kits] evolved skills)
             if (f(s, i++)) return;
         for (const ChampionDef::Combo& k : c.combos)  // ([U-641] every combination and combined ability's skill)
             if (f(&k.skill, i++)) return;
@@ -545,6 +547,7 @@ void World::dota_courier_cmd(Unit& u, std::uint8_t what) {
     for (Courier& k : couriers)
         if (k.owner == u.id) c = &k;
     if (!c) return;
+    if (c->dead_until > now_ms) return refuse(u, std::format("your courier was killed: back in {} s", (c->dead_until - now_ms + 999) / 1000));  // [fin-sections]
     if (what == 0) {  // bring the stash (and what it carries) to me
         const bool stash = std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; });
         if (!stash && std::ranges::all_of(c->carry, [](std::int16_t i) { return i < 0; })) return refuse(u, "the courier has nothing to bring");
@@ -567,6 +570,8 @@ void World::step_couriers() {
     for (Courier& c : couriers) {
         Unit* o = find(c.owner);
         if (!o) continue;
+        courier_body(c, *o);  // [fin-sections] its body (a unit that can be killed): made, followed, killed
+        if (c.dead_until > now_ms) continue;
         const auto [fx_, fy_] = fountain(o->team);
         const bool home = dist2(c.x, c.y, fx_, fy_) <= sq(250);
         if (home && c.state == 0 && o->alive && std::ranges::any_of(o->stash, [](std::int16_t i) { return i >= 0; })) c.state = 3;  // waiting at home: it brings the stash
@@ -1126,6 +1131,105 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
             u.return_until = now_ms + d.pms;
             return true;
         default: return false;
+    }
+}
+
+}  // namespace em
+
+// ================================================================ [fin-sections] sections worker: couriers that can be killed, shrines
+namespace em {
+
+namespace {
+constexpr std::int64_t kCourierRespawnMs = 60'000;  // a killed courier is back at the fountain this much later (Claude idea)
+constexpr std::int32_t kShrineRadius = 500;          // shrines: allies this near are healed …
+constexpr std::int64_t kShrineMs = 5'000, kShrineCooldownMs = 300'000, kShrineFirstMs = 300'000;  // … this long, then it rests; ready at 5:00
+}  // namespace
+
+// [U-657] a courier has a body: a minion-kind still unit of its owner's team (net::kMobNames "Courier": drawn by its model, courier) that
+// enemies can attack. Killed: what it carries goes back to the stash (a full stash: onto the ground), it is back at the fountain later.
+void World::courier_body(Courier& c, Unit& o) {
+    Unit* b = c.body ? find(c.body) : nullptr;
+    if (c.body && (!b || !b->alive)) {
+        for (std::size_t k = 0; k < c.carry.size(); ++k)
+            if (c.carry[k] >= 0) {
+                const auto free = std::ranges::find(o.stash, std::int16_t(-1));
+                if (free != o.stash.end()) *free = c.carry[k], o.stash_charges[std::size_t(free - o.stash.begin())] = c.carry_charges[k];
+                else drop_pickup(0, c.carry[k], c.carry_charges[k], c.x, c.y);
+                c.carry[k] = -1;
+            }
+        std::tie(c.x, c.y) = fountain(o.team);
+        c.body = 0, c.state = 0, c.dead_until = now_ms + kCourierRespawnMs;
+        return;
+    }
+    if (c.dead_until > now_ms) return;
+    if (!b) {
+        for (Unit& u : units)
+            if (u.courier_of == c.owner && u.alive) b = &u, c.body = u.id;
+        if (!b) {
+            if (std::ranges::none_of(units_pending_, [&](const Unit& p) { return p.courier_of == c.owner; })) {
+                Unit m;
+                m.kind = UnitKind::Minion, m.team = o.team, m.still = 2, m.courier_of = c.owner, m.name = "Courier";
+                m.x = m.home_x = c.x * kSub, m.y = m.home_y = c.y * kSub;
+                m.body = &kMinionBody, m.stats.health.base = 25'000, m.stats.model_size = -3'000;
+                m.hp = m.stats.health.total();
+                m.attack_range = 0, m.as100 = 0, m.sight = 500, m.bounty = 0, m.auto_attack = false;
+                m.collide = 0;  // (it flies over everything)
+                units_pending_.push_back(std::move(m));
+            }
+            return;
+        }
+    }
+    if (const std::int64_t dx = std::int64_t(c.x) * kSub - b->x, dy = std::int64_t(c.y) * kSub - b->y; dx || dy) b->face = dir_of(dx, dy);
+    b->moving = b->x != c.x * kSub || b->y != c.y * kSub;
+    b->x = c.x * kSub, b->y = c.y * kSub;
+}
+
+// [U-657] Dota-like shrines (Mech::Shrines): one of each team at every shrine spot of the map (MapDef shrines, mirrored for the other
+// team): a still unit that cannot be hurt (net::kMobNames "Shrine": its model, shrine). Ready (from 5:00), an ally champion inside its
+// radius missing a fifth of its health or two fifths of its resource wakes it: for 5 s every ally champion inside heals 60 + 2.5 % of its
+// max health and gets 30 + 2 % of its resource back a second; then it rests 5 min (its resource bar shows how far).
+void World::step_shrines() {
+    if (!allows(Mech::Shrines)) return;
+    if (!shrines_made_) {
+        shrines_made_ = true;
+        for (int side = 0; side < 2; ++side)
+            for (const CellPt& p : cur_map().shrines) {
+                const CellPt c = side == 0 ? p : mirror(p);
+                Unit m;
+                m.kind = UnitKind::Minion, m.team = side == 0 ? Team::FireNation : Team::EarthNation, m.still = 1, m.name = "Shrine";
+                m.x = (c.first * kCellUnits + kCellUnits / 2) * kSub, m.y = (c.second * kCellUnits + kCellUnits / 2) * kSub;
+                m.body = &kMinionBody, m.stats.health.base = 100'000;
+                m.hp = m.stats.health.total();
+                m.untargetable_until = std::numeric_limits<std::int64_t>::max() / 4;  // (nothing hits it)
+                m.attack_range = 0, m.as100 = 0, m.sight = 400, m.bounty = 0, m.auto_attack = false;
+                m.res_max = 10'000, m.still_ready = kShrineFirstMs;
+                place_on_walkable(m);
+                m.home_x = m.x, m.home_y = m.y;
+                units_pending_.push_back(std::move(m));
+            }
+    }
+    for (Unit& s : units) {
+        if (s.still != 1 || !s.alive) continue;
+        const bool active = s.still_until > now_ms;
+        s.res = active || now_ms >= s.still_ready ? s.res_max
+                                                  : std::int32_t(s.res_max - (s.still_ready - now_ms) * s.res_max / kShrineCooldownMs);
+        const auto inside = [&](const Unit& o) {
+            return o.alive && o.team == s.team && o.kind == UnitKind::Champion && !o.master &&
+                   dist2(o.ux(), o.uy(), s.ux(), s.uy()) <= std::int64_t(kShrineRadius) * kShrineRadius;
+        };
+        if (!active && now_ms >= s.still_ready)
+            for (const Unit& o : units)
+                if (inside(o) && (o.hp * 5 < o.stats.health.total() * 4 || (o.res_max > 0 && o.res * 5 < o.res_max * 3))) {
+                    s.still_until = now_ms + kShrineMs, s.still_ready = now_ms + kShrineCooldownMs;
+                    add_feed(std::format("{} wakes the shrine", o.name));
+                    break;
+                }
+        if (s.still_until <= now_ms) continue;
+        for (Unit& o : units)
+            if (inside(o)) {
+                heal(o, std::int32_t(per_tick(6'000 + std::int64_t(o.stats.health.total()) * 250 / 10'000, tick, cfg.tick_hz)), &s);
+                if (o.res_max > 0) o.res = std::min(o.res_max, o.res + std::int32_t(per_tick(3'000 + std::int64_t(o.res_max) * 2 / 100, tick, cfg.tick_hz)));
+            }
     }
 }
 
