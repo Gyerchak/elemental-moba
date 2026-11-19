@@ -632,7 +632,7 @@ void Renderer::add(int model, const Instance& in, std::uint32_t joint_base, bool
 }
 
 void Renderer::draw(int model, const Instance& in) {
-    if (!model_ok(model)) return;
+    if (models_hidden_ || !model_ok(model)) return;
     const GpuModel& g = models_[std::size_t(model)];
     const float scale = length(transform_dir(in.world, {1, 0, 0}));
     if (!frustum_.sphere(transform_point(in.world, g.centre), g.radius * scale)) return void(++stats_.culled);
@@ -640,7 +640,7 @@ void Renderer::draw(int model, const Instance& in) {
 }
 
 void Renderer::draw_skinned(int model, const Instance& in, std::span<const JointRows> joints) {
-    if (!model_ok(model) || joints.size() < models_[std::size_t(model)].data->joints.size()) return;
+    if (models_hidden_ || !model_ok(model) || joints.size() < models_[std::size_t(model)].data->joints.size()) return;
     const GpuModel& g = models_[std::size_t(model)];
     const float scale = length(transform_dir(in.world, {1, 0, 0}));
     if (!frustum_.sphere(transform_point(in.world, g.centre), g.radius * scale)) return void(++stats_.culled);

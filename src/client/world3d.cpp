@@ -315,10 +315,10 @@ GameView::WorldPt GameView::world_pt(float x, float y, float h) const {
 // [U-503][U-667] bending particles of the game itself (dust when a unit is thrown up and lands, ice under a surfer, a death, a
 // transformation): the 3D effects' particles, only with the Options' particles on
 void GameView::burst3d(Element el, SubElement sub, float x, float y, float r, Rgba c, float power) {
-    if (r3d_ && dir_.particles && set_.fx_particles > 0) r3d_->effects().burst(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, power);
+    if (r3d_ && !set_.dev_mode && dir_.particles && set_.fx_particles > 0) r3d_->effects().burst(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, power);
 }
 void GameView::trail3d(Element el, SubElement sub, float x, float y, float r, Rgba c, float boost) {
-    if (r3d_ && dir_.particles && set_.fx_particles > 0) r3d_->effects().trail(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, boost);
+    if (r3d_ && !set_.dev_mode && dir_.particles && set_.fx_particles > 0) r3d_->effects().trail(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, boost);
 }
 
 // [U-558] the top level of "Look of skills": Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"),
@@ -503,6 +503,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     r3d::Light light = scene_light(sky);
     light.comet = cam3_.ortho ? 0.f : comet_q_;
     r3d_->begin(rc, light, now_s);
+    r3d_->set_models_hidden(set_.dev_mode);  // [U-685] the developer view draws no models: the hitboxes on the ground layer are all of it
     // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers
     layer_target(top_rt_, top_w_, top_h_, int(W), int(H));
     hands3d_.clear();
@@ -510,12 +511,12 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     statics3d(net, now_s);
     draw_units(net, now_s);
     view_ = keep;
-    draw_skill_objects_over(now_s);  // [U-614] held things
+    if (!set_.dev_mode) draw_skill_objects_over(now_s);  // [U-614] held things
     if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the hits themselves: effects3d)
     view_ = keep;
     if (!cam3d_.on) draw_world_over(net, now_s);  // (the turning cameras: on the ground layer)
     for (const auto& cl : net.cur.clouds)  // [U-350][U-663] someone coming through a portal: its beam stands
-        if (cl.kind == 6) {
+        if (cl.kind == 6 && !set_.dev_mode) {
             const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
             light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
         }
@@ -600,7 +601,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         else return false;
         return free_body;
     };
-    const float walk_phase = float(u.walk % 1024) / 1024.f;
+    // [U-675] the walk cycle follows the ground covered, at the clip's own stride (the server counts one cycle per 90 units for everyone):
+    // a clip that strides 2 m with a 3 m model plays as far per cycle as that model really steps; unknown or extreme strides are kept near 1
+    s.walk_cycles += double(std::int16_t(std::uint16_t(u.walk - s.walk_last))) / 1024.0, s.walk_last = u.walk;
+    float walk_phase = float(u.walk % 1024) / 1024.f;
     double at = now_s;  // the moment the pose is sampled
     float lean = 0, bob = 0;  // (placeholders: their whole body leans / bobs instead)
     if (md && md->skinned()) {
@@ -623,7 +627,15 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             else if (k.name.ends_with("attack") || k.name.ends_with("attack2") || k.name.ends_with("crit")) clip = clip_for(*md, form ? "form_idle" : "idle");
             else if (!u.alive) start = am.died, loop = false;
             else if (u.casting || k.name.ends_with("recall")) start = am.cast_from, loop = k.name.ends_with("recall");
-            else if (k.walking && clip >= 0) start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
+            else if (k.walking && clip >= 0) {
+                auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
+                if (fresh) st_it->second = r3d::clip_stride(*md, clip);
+                const float cover = st_it->second * kUnitsPerMetre * size;  // [U-675] units one cycle of the clip covers
+                const double rate = cover > 1.f ? std::clamp(90.0 / double(cover), 0.4, 2.5) : 1.0;
+                walk_phase = float(std::fmod(s.walk_cycles * rate, 1.0));
+                if (walk_phase < 0) walk_phase += 1.f;
+                start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
+            }
             if (clip != s.st.clip) s.st.play(clip, now_s, loop, speed);
             else s.st.speed = speed, s.st.loop = loop;
             if (start >= 0) s.st.start = start;
@@ -699,7 +711,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             if (fresh) hb->second = r3d::find_hand(*md, "armR");
             if (hb->second.joint >= 0) hand = r3d::hand_point(hb->second, rows3d_, in.world);
         }
-        hands3d_.push_back({hand, u.team});
+        hands3d_.push_back({hand, u.team, u.champ});  // [U-684] (whose: its own autoattack leaves this one)
     }
     r3d::Vec3 top = r3d::transform_point(in.world, {0, md ? md->hi.y : 1.f, 0});
     if (md && md->skinned()) {  // the real head: the "head" joint as posed now, and the rest body's top above it
@@ -736,8 +748,35 @@ void GameView::unit_ground3d(NetClient& net) {
             const float sr = float(body_reach(body_by_index(u.body), u.size_pct)) * 1.7f;
             soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(sr), view_.ry(sr), {0, 0, 0, 110});
         }
-        if (ha > 0) fill_shape(r_, view_, place_body(body_by_index(u.body), std::int32_t(du.x), std::int32_t(du.y), {u.fx, u.fy}, u.walk, u.size_pct), {110, 110, 110, ha});  // [U-176]
+        const Shape body = place_body(body_by_index(u.body), std::int32_t(du.x), std::int32_t(du.y), {u.fx, u.fy}, u.walk, u.size_pct);
+        if (set_.dev_mode) {  // [U-685] the developer view: the plain hitbox in the team's colour with a white edge (no model is drawn)
+            if (!u.alive) continue;
+            fill_shape(r_, view_, body, with_alpha(team_colour(u.team), 150));
+            outline_shape(r_, view_, body, {255, 255, 255, 230}, 1.5f);
+        } else if (ha > 0) {
+            fill_shape(r_, view_, body, {110, 110, 110, ha});  // [U-176]
+        }
     }
+}
+
+// [U-685] the developer view's cells that block: trees, rocks, walls (flat squares in the ground layer, as the grid has them)
+void GameView::dev_cells(NetClient& net) {
+    const float hx = view_.sw / (2.f * view_.zoom) + 2.f * kCellUnits, hy = view_.sh / (2.f * view_.zoom * std::max(0.05f, view_.gy)) + 2.f * kCellUnits;
+    const int x0 = std::max(0, int((view_.cx - hx) / kCellUnits)), x1 = std::min(kGridSize - 1, int((view_.cx + hx) / kCellUnits));
+    const int y0 = std::max(0, int((view_.cy - hy) / kCellUnits)), y1 = std::min(kGridSize - 1, int((view_.cy + hy) / kCellUnits));
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) {
+            const Cell c = net.seen.at(x, y);
+            Rgba col{};
+            if (c.tree() == Tree::Alive) col = {40, 130, 60, 190};
+            else if (c.wall() == Wall::Ice) col = {170, 225, 255, 200};
+            else if (c.wall() == Wall::Metal) col = {150, 160, 175, 210};
+            else if (c.wall() != Wall::None) col = {160, 120, 80, 210};
+            else if (c.walk() == Walk::Blocked) col = {120, 120, 120, 200};
+            else continue;
+            const float ax = view_.sx(float(x * kCellUnits)), ay = view_.sy(float(y * kCellUnits)), bx = view_.sx(float((x + 1) * kCellUnits)), by = view_.sy(float((y + 1) * kCellUnits));
+            fill_rect(r_, std::min(ax, bx), std::min(ay, by), std::abs(bx - ax), std::abs(by - ay), col);
+        }
 }
 
 // [U-667] D3: one model standing on the map (a building, a shop, the portal, a rune, a courier, a companion …), given to the renderer
@@ -1131,10 +1170,17 @@ void GameView::effects3d(NetClient& net, double now_s) {
     if (dir_.effects) {
         r3d::FxView v;
         v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;
-        v.particles = dir_.particles && set_.fx_particles > 0, v.comet = comet_q_;
+        v.particles = dir_.particles && set_.fx_particles > 0 && !set_.dev_mode, v.comet = comet_q_;  // [U-685] (the developer view: only the hitboxes)
+        if (set_.dev_mode) v.glow = false;
+        std::vector<r3d::FxUnit> bodies;  // [U-682] the skills' effects fade over these
+        for (const DrawUnit& du : draw_)
+            if (const auto it = u3d_.find(du.u.id); du.u.alive && it != u3d_.end() && it->second.drawn == frame3d_) bodies.push_back({it->second.foot, it->second.top, it->second.radius});
+        fx.set_units(bodies);
         for (const net::NetFx& real : fx_draw_) {
             const net::NetFx f = look_sized(real);
             r3d::FxOwn own;
+            if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && std::size_t(f.vchamp) < champions().size())  // [U-684]
+                own.auto_look = std::uint8_t(auto_look_of(champions()[std::size_t(f.vchamp)]));
             if (const std::string file = skill_sheet(f); !file.empty())
                 if (const SkillDef* d = fx_def(f)) own = {picture(file), std::max<int>(1, d->vis.frames), std::max<int>(1, d->vis.fps), d->vis.mode};
             const net::NetFxPoly* poly = nullptr;
@@ -1143,6 +1189,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     if (fp.id == f.id) poly = &fp;
             fx.add(f, v, own, poly);
         }
+        if (!set_.dev_mode) {  // [U-685] (the developer view shows no windups, hits, cues, tethers or labels)
         windups(net, now_s, [&](const Windup& w) {  // [U-639] swings being cast: where they will land
             const std::string file = skill_sheet(w.f);
             fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, file.empty() ? -1 : picture(file), w.dx, w.dy, w.frames);
@@ -1151,7 +1198,18 @@ void GameView::effects3d(NetClient& net, double now_s) {
             if (const auto it = u3d_.find(lh.h.dst); lh.h.amount > 0 && it != u3d_.end() && it->second.drawn == frame3d_) {
                 const Rgba c = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
                 const Unit3D& b = it->second;
-                fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
+                const std::uint32_t seed = lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000);
+                if (lh.h.is_auto && !set_.dev_mode) {  // [U-684] an autoattack lands: the impact of its champion's look (a melee one: its swing too)
+                    const auto sd = std::find_if(draw_.begin(), draw_.end(), [&](const DrawUnit& d) { return d.u.id == lh.h.src; });
+                    const ChampionDef* cd = sd != draw_.end() && sd->u.kind == std::uint8_t(UnitKind::Champion) && sd->u.champ >= 0 ? &champions()[std::size_t(sd->u.champ)] : nullptr;
+                    const auto from = u3d_.find(lh.h.src);
+                    r3d::Vec3 dir{b.foot.x - (from != u3d_.end() ? from->second.foot.x : b.foot.x), 0, b.foot.z - (from != u3d_.end() ? from->second.foot.z : b.foot.z + 1)};
+                    dir = std::hypot(dir.x, dir.z) > 1e-3f ? r3d::normalize(dir) : r3d::Vec3{0, 0, 1};
+                    fx.auto_impact(std::uint8_t(cd ? auto_look_of(*cd) : auto_look_for(SubElement(lh.h.sub), true)), (b.foot + b.top) * 0.5f, dir, b.radius * 0.9f,
+                                   cd && cd->range != Range::Ranged, float(now_s - lh.born), seed);
+                } else {
+                    fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), seed);
+                }
             }
         for (const DrawUnit& du : draw_) {
             const auto it = u3d_.find(du.u.id);
@@ -1190,7 +1248,9 @@ void GameView::effects3d(NetClient& net, double now_s) {
             const float t = float(now_s - lm.born), a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f);
             fx.label(at_h(float(lm.m.x), float(lm.m.y), 90 + 40 * std::min(t, 1.f)), label, r3d::fx_hex(c), a, 1.15f * (1.f + 0.25f * std::max(0.f, 1.f - t * 5.f)));
         }
+        }
     }
+    if (set_.dev_mode) return;  // [U-685] no marked ground, wall dust, storms or comet in the developer view
     if (dir_.clouds)
         for (const net::NetCloud& c : net.cur.clouds)  // [U-603] marked ground
             if (c.kind == std::uint8_t(CloudKind::Marked)) fx.marked(float(c.x), float(c.y), float(c.radius), SubElement(std::min<int>(c.pad, int(SubElement::Physical))));

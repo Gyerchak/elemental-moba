@@ -205,6 +205,22 @@ Effects are geometry in the renderer's own pass (`Renderer::effects()`, one `Eff
 - **Quality** (`set_quality`, from `Renderer::set_quality`): particles 300 / 1 200 / 3 000 / 7 000, flames / rocks / spikes 50–100 %,
   soft particles from 1.
 
+### Walking speed, autoattack looks, developer view ([U-675] [U-684] [U-685])
+- **Walk cycle = distance covered.** The server counts one step cycle per 90 units for everyone (`walk_phase`). The client takes the clip's own
+  stride instead: `r3d::clip_stride(model, clip)` (anim.cpp, once per model + clip, cached in `GameView::stride3d_`) follows the feet (vertices
+  whose strongest joint is a foot / toe; animals: a lower leg; else the lowest vertices) through one cycle: stride = how far a foot swings
+  (back to front) / the share of the cycle it spends moving back. `unit3d` plays `walk_cycles * clamp(90 / (stride x model size), 0.4, 2.5)`;
+  an unknown stride (0) keeps the old rate. Checked: Aatrox 2.03 m a cycle (3.3 m tall), the procedural champions 0.7-1.2 m, animals 0.2-1.1 m.
+- **Autoattack looks** (`AutoLook`, content.hpp): Fireball, BlueFlame, Spark, Powder, WaterOrb, IceShard, Steam, Thorn, Blood, RockShard, Lava,
+  MetalShard, MudBall, Gust, WindBlade, Arrow, Bullet, ChiDart, Dagger. `auto_look_of(champion)`: its `auto_look` key (`.champ`
+  `auto_look = Arrow`, the champion maker's "Autoattack look"), else the theme table in roster.cpp (by name), else by its sub-element. The
+  server sends a champion's autoattack with `vchamp` = the champion and `vslot` = 9; the client gives `FxOwn::auto_look`, and the projectile
+  leaves THAT champion's `armR` hand (`FxHand::champ`) at the strike (42 % of the attack clip). `Effects::auto_projectile` draws the core,
+  trail and extras; `Effects::auto_impact` the impact (a melee attack: the swing's arc too). `em_view3d --auto-looks` shows all of them.
+- **Developer view**: `Renderer::set_models_hidden(true)` (no model is drawn: units, buildings, trees, rocks, walls), no particles / glow /
+  cues / windups / hits / tethers / labels / marked ground; what stays are flat hitboxes: units and buildings (team colour + white edge, the
+  ground layer), blocking cells (`GameView::dev_cells`: trees, rocks, walls) and the skills' hitboxes (`FxView::dev`).
+
 ### The description table (`Effects::add(NetFx, FxView, FxOwn, NetFxPoly*)`)
 The reference was the 2D code it replaced (`drawn_fx.cpp`, `realistic_fx.cpp`, `world_draw.cpp` draw_world / draw_fx_look,
 `skill_objects.cpp`, `particles.cpp`; removed by D8, in git history):

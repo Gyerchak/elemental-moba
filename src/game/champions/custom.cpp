@@ -1077,6 +1077,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             out.model_scale = std::int16_t(std::clamp(std::atoi(std::string(v).c_str()), 20, 500));
         } else if (k == "auto_heat") {  // [U-534]
             out.auto_heat = std::uint8_t(std::clamp(std::atoi(std::string(v).c_str()), 0, 9));
+        } else if (k == "auto_look") {  // [U-684] the look of its autoattack: Fireball WaterOrb RockShard WindBlade Arrow Bullet ChiDart … (Auto = by its theme)
+            const int e = enum_of(kAutoLookNames, v);
+            if (e < 0) return std::format("line {}: unknown auto_look '{}'", n, v);
+            out.auto_look = std::uint8_t(e);
         } else if (k == "groups") {  // [U-607] groups = Monk Noble (kChampGroupNames): conditions can ask for them
             out.groups = 0;
             std::istringstream ws(v);
