@@ -1,0 +1,11 @@
+# [fin-kits] [U-614] Example champion: waited strikes, marks set off by allies, vitals (marks on a side), a bind and throw.
+# Enable it in Menu → Own champions. Check: ./build/dump_content --check-champ custom_champions/kit_patient_duelist.champ
+base = Ember Monk
+name = Patient Duelist
+mage = 0
+p = @vital_passive          # a vital on one side of the nearest enemy champion every 12 s
+w = @waited_strike          # cast 2 grows with the wait (ScaleBy waited)
+e = @ally_mark              # an ally's hit sets the mark off
+r = @grand_vitals           # four vitals at once
+t = @bind_and_throw         # cast 2 throws the bound enemy (condition row "mark 61 : throw 600")
+y = @ripening_blast         # waits on the ground and grows; cast again to set it off

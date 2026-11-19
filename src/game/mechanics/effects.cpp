@@ -359,7 +359,9 @@ void World::effect_hits(Effect& e) {
             if (e.def->xp_on_hit && o.team != e.team) give_xp(*owner, e.def->xp_on_hit);
         }
         if (e.def && e.def->reveal_ms > 0 && o.team != e.team) apply_cc(e.src, e.owner, o, StatusKind::Revealed, e.def->reveal_ms, 0, e.sub);  // [U-614]
-        if (e.def && e.def->mark && !used_mark && (on & kFxMark) && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
+        if (e.def && e.def->mark_sides && (on & kFxMark) && o.team != e.team && owner)  // [fin-kits] marks on its sides (vitals)
+            put_side_marks(*owner, o, *e.def);
+        else if (e.def && e.def->mark && !used_mark && (on & kFxMark) && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
             o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
         // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment
         if (e.def && e.def->grapple && (on & kFxMove)) {
@@ -712,6 +714,22 @@ void World::step_effects() {
             continue;
         }
         if (e.kind == FxKind::Field) {
+            // [fin-kits] a steered beam (a Field shaped as a line, control 1): it turns toward its caster's cursor while the key is held
+            if (e.def && e.def->control == 1 && e.length > 0)
+                if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
+                    const Dir want = dir_of(std::int64_t(so->steer_x) - e.ux(), std::int64_t(so->steer_y) - e.uy());
+                    const std::int64_t dot = (std::int64_t(e.dir.x) * want.x + std::int64_t(e.dir.y) * want.y) / kOne;
+                    if (want.x || want.y) {
+                        if (dot < kOne - e.def->steer_turn / 8) {
+                            const std::int64_t cross = std::int64_t(e.dir.x) * want.y - std::int64_t(e.dir.y) * want.x;
+                            const std::int64_t sn = cross >= 0 ? e.def->steer_turn : -e.def->steer_turn, cs = kOne - sn * sn / (2 * kOne);
+                            e.dir = dir_of((e.dir.x * cs - e.dir.y * sn) / kOne, (e.dir.x * sn + e.dir.y * cs) / kOne);
+                        } else {
+                            e.dir = want;
+                        }
+                        e.base_dir = e.dir;
+                    }
+                }
             if (now_ms >= e.next_tick_ms) {
                 e.next_tick_ms = now_ms + e.tick_ms;
                 e.nhit = 0;  // every tick hits again
@@ -728,6 +746,15 @@ void World::step_effects() {
             e.nhit = 0;
         }
         const std::int32_t step = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
+        if (e.back) {  // [fin-kits] a returning projectile flies to its owner (wherever it walks); there it ends
+            const Unit* o = find(e.owner);
+            const std::int64_t dx = o ? std::int64_t(o->x) - e.x : 0, dy = o ? std::int64_t(o->y) - e.y : 0, dd = isqrt(dx * dx + dy * dy);
+            if (!o || !o->alive || dd <= std::max<std::int64_t>(step, 30 * kSub)) {
+                e.dead = true;
+                continue;
+            }
+            e.dir = dir_of(dx, dy), e.vx = e.dir.x * step / kOne, e.vy = e.dir.y * step / kOne, e.travel_left = std::int32_t(dd);
+        }
         // [U-402] steered skills turn towards their caster's cursor while the cast key is held
         if (e.def && e.def->control == 1 && step > 0 && e.travel_left > 0)
             if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
@@ -772,6 +799,8 @@ void World::step_effects() {
             e.x += e.vx;
             e.y += e.vy;
             e.travel_left -= step;
+        } else if (e.kind == FxKind::Bolt && !e.dash && !e.back && e.def && e.def->returns) {  // [fin-kits] it turns back (and may hit again)
+            e.back = true, e.nhit = 0, e.travel_left = 1;
         } else if (e.kind != FxKind::Tornado) {
             e.dead = true;
             // [U-359] a thrown rock (earth / lava bolt) stays where it lands

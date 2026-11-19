@@ -437,7 +437,7 @@ void World::step_units() {
         if (step_vanished(u)) continue;  // [U-614]
         if (!u.st.driven())  // [U-472][U-524] a feared, charmed … unit only does that (below)
         switch (u.kind) {
-            case UnitKind::Minion: u.master ? step_summon(u) : step_minion(u); break;  // [U-614]
+            case UnitKind::Minion: u.still ? step_still(u) : u.master ? step_summon(u) : step_minion(u); break;  // [U-614] ([fin-sections] still objects)
             case UnitKind::Turret:
             case UnitKind::Nexus: step_turret(u); break;
             case UnitKind::Monster:
@@ -923,18 +923,19 @@ bool World::step_carried(Unit& u) {
 }
 
 // [U-614] a kick: the unit (or its body) flies along the skill's way; what it passes is hit and knocked up
-void World::kick_unit(Unit& dst, const Effect& e) {
+void World::kick_unit(Unit& dst, const Effect& e, std::int32_t dist) {
     if (dst.is_structure() || dst.kind == UnitKind::Boss || kicked(dst.id)) return;
     if (dst.alive && dst.st.immune_to(kCcDisplace)) return;
     const std::int32_t speed = std::max<std::int32_t>(100, e.def->grapple_speed);
+    const std::int32_t far = dist > 0 ? dist : e.def->kick;  // [fin-kits] a throw: its own distance
     Dir d = e.dir;
     if (const Unit* o = find(e.owner); o && (o->x != dst.x || o->y != dst.y) && e.kind != FxKind::Bolt && e.kind != FxKind::Wave && !e.def->base_dirs)
         d = dir_of(std::int64_t(dst.x) - o->x, std::int64_t(dst.y) - o->y);  // a strike: away from me
     Kick k{dst.id, e.owner, e.team, e.def, d.x * speed / kOne * kSub / std::int32_t(cfg.tick_hz), d.y * speed / kOne * kSub / std::int32_t(cfg.tick_hz),
-           e.def->kick * kSub, e.damage * e.def->kick_pct / 100, e.sub, {dst.id}};
+           far * kSub, e.damage * e.def->kick_pct / 100, e.sub, {dst.id}};
     if (dst.alive) {
-        const std::int32_t ms = e.def->kick * 1'000 / speed + 60;
-        start_pull(dst, dst.x + std::int32_t(std::int64_t(d.x) * e.def->kick / kOne) * kSub, dst.y + std::int32_t(std::int64_t(d.y) * e.def->kick / kOne) * kSub, speed);
+        const std::int32_t ms = far * 1'000 / speed + 60;
+        start_pull(dst, dst.x + std::int32_t(std::int64_t(d.x) * far / kOne) * kSub, dst.y + std::int32_t(std::int64_t(d.y) * far / kOne) * kSub, speed);
         dst.pull_over = kCollUnit;  // through the units it knocks up
         dst.st.add(StatusKind::Airborne, now_ms + ms, 0, e.owner);
         note_displaced(dst, e.owner, ms);

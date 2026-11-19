@@ -525,7 +525,7 @@ void World::lol_picked(const Effect& e, Unit& by) {
         const std::size_t sl = !by.skill[std::size_t(Slot::T)] ? std::size_t(Slot::T) : !by.skill[std::size_t(Slot::Y)] ? std::size_t(Slot::Y) : by.skill.size();
         std::vector<const SkillDef*> pool;
         for (const SkillDef& s : specials())
-            if (s.kind != SkillKind::None && s.kind != SkillKind::Passive) pool.push_back(&s);
+            if (s.kind != SkillKind::None && s.kind != SkillKind::Passive && !s.summoner) pool.push_back(&s);  // ([fin-sections] no summoner spells)
         if (sl < by.skill.size() && !pool.empty()) lol_borrow(by, sl, pool[random() % pool.size()], now_ms + e.def->grant_ms, true);
     }
 }
@@ -643,6 +643,52 @@ void World::lol_step() {
             for (Unit& o : units)
                 if (o.alive && o.team == e.team && o.kind == UnitKind::Champion && dist2(o.ux(), o.uy(), e.ux(), e.uy()) <= std::int64_t(e.radius) * e.radius)
                     o.st.add(StatusKind::Invisible, now_ms + 150, 0, o.id);
+    }
+    lol_pickups();  // [fin-kits]
+}
+
+// [fin-kits] [U-614] a champion's own pickups on the map (a passive with pickup_ms: Bard-like chimes anywhere, an old-Corki-like package by
+// the fountain): one appears every pickup_ms (at most pickup_max at once), only its team sees them (server_match), and walking over one
+// takes it: the count grows (ScaleBy::Pickups) and the passive gives its drop_buff, drop_heal_pct, gold_give, xp_on_hit, empower_skills
+void World::lol_pickups() {
+    if (!allows(Mech::MapPickups)) return void(std::erase_if(pickups, [](const Pickup& p) { return p.kind == 4; }));
+    if (tick % std::max<std::uint32_t>(1, cfg.tick_hz / 8) != 0) return;
+    for (Unit& u : units) {
+        const SkillDef* p = u.kind == UnitKind::Champion ? u.skill[std::size_t(Slot::P)] : nullptr;
+        if (!p || p->pickup_ms <= 0) continue;
+        for (auto it = pickups.begin(); u.alive && it != pickups.end();) {
+            if (it->kind != 4 || it->owner != u.id || dist2(it->x, it->y, u.ux(), u.uy()) > std::int64_t(kPickupReach) * kPickupReach) {
+                ++it;
+                continue;
+            }
+            it = pickups.erase(it);
+            u.pickups = std::int16_t(std::min(u.pickups + 1, 30'000));
+            if (p->drop_buff != StatusKind::Count && p->drop_buff_ms > 0) apply_cc(u.stats, u.id, u, p->drop_buff, p->drop_buff_ms, p->drop_buff_val, p->sub);
+            if (p->drop_heal_pct > 0) heal(u, u.stats.health.total() / 100 * p->drop_heal_pct, &u);
+            if (p->gold_give > 0) u.gold += p->gold_give, u.stat_gold += p->gold_give, rewards.push_back({u.id, u.ux(), u.uy(), p->gold_give, 0, now_ms});
+            if (p->xp_on_hit > 0) give_xp(u, p->xp_on_hit);
+            if (p->empower_skills) u.esk_n = p->empower_skills, u.esk_def = p, u.esk_until = now_ms + (p->empower_skill_ms > 0 ? p->empower_skill_ms : 8'000);
+            wall_flash(u, p->sub);
+        }
+        if (u.pickup_next_ms == 0) u.pickup_next_ms = now_ms + p->pickup_ms;
+        if (now_ms < u.pickup_next_ms) continue;
+        u.pickup_next_ms = now_ms + p->pickup_ms;
+        if (std::ranges::count_if(pickups, [&](const Pickup& k) { return k.kind == 4 && k.owner == u.id; }) >= std::max<int>(1, p->pickup_max)) continue;
+        std::int32_t x = -1, y = -1;
+        if (p->pickup_at == 1) {  // by my fountain
+            const auto [fx_, fy_] = fountain(u.team);
+            const Dir off = kDirs[random() & 63];
+            x = std::clamp(fx_ + off.x * 260 / kOne, 0, kMapUnits - 1), y = std::clamp(fy_ + off.y * 260 / kOne, 0, kMapUnits - 1);
+        } else {
+            for (int tries = 0; tries < 24 && x < 0; ++tries) {  // anywhere on free walkable ground (not water, not a tree)
+                const int cx = int(random() % kGridSize), cy = int(random() % kGridSize);
+                const Cell c = grid.at(cx, cy);
+                if (c.walk() == Walk::Walk && c.surface() != Surface::DeepWater && c.tree() != Tree::Alive) x = cx * kCellUnits + 16, y = cy * kCellUnits + 16;
+            }
+        }
+        if (x < 0) continue;
+        drop_pickup(4, 0, 0, x, y);
+        pickups.back().owner = u.id;
     }
 }
 

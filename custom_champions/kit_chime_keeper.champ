@@ -1,0 +1,12 @@
+# [fin-kits] [U-614] Example champion: chimes on the map and a skill that grows with them, feathers called back, a taunting aura,
+# a cleansing heal, a locus of power.
+base = Ember Monk
+name = Chime Keeper
+mage = 1
+p = @chimes
+q = @locus
+w = @chime_bolt
+e = @feather_throw
+t = @feather_recall
+r = @aura_taunt
+y = @cleansing_glow

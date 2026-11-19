@@ -307,8 +307,9 @@ void Server::send_snapshot(Player& p) {
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
-                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0));  // 16 skills,
+                                    ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
                                     // 32 = they are held things (thrown up by the hits)
+                                    | (u.magic_until > W.now_ms ? 64 : 0));  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
         if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
         us.push_back(n);
     }
@@ -697,7 +698,9 @@ void Server::send_snapshot(Player& p) {
     }
     m.coins = me->coins;  // [U-614]
     for (int i = 0; i < kSkillSlots; ++i)  // [U-614] a skill that is not mine on this key: borrowed (League) or stolen (skill stealing)
-        m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);
+        m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) || me->scepter_slot == i ||  // ([fin-sections] a scepter's skill too)
+                                         ((me->evolved >> i) & 1)  // ([fin-kits] evolved)
+                                     ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);
     for (int i = 0; i < kSkillSlots; ++i) m.upgrades[i] = me->upgrades[std::size_t(i)];
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;
@@ -803,13 +806,11 @@ void Server::send_snapshot(Player& p) {
         std::vector<NetPickup> pk2;
         const VisionMap& vm = W.vision[std::size_t(team) & 1];
         for (const Pickup& p : W.pickups)
-            if (vm.cell(p.x / kCellUnits, p.y / kCellUnits) && pk2.size() < 300)
+            if (vm.cell(p.x / kCellUnits, p.y / kCellUnits) && pk2.size() < 300) {
+                if (const Unit* o = p.kind == 4 ? W.find(p.owner) : nullptr; p.kind == 4 && (!o || o->team != team)) continue;  // [fin-kits] its team's only
                 pk2.push_back({p.id, p.x, p.y, p.what, p.kind, p.charges});
-        for (const Courier& c : W.couriers) {
-            const Unit* o = W.find(c.owner);
-            if (o && (o->team == team || vm.cell(c.x / kCellUnits, c.y / kCellUnits)) && pk2.size() < 340)
-                pk2.push_back({c.owner, c.x, c.y, -1, 3, std::uint8_t(std::uint8_t(o->companion) + 16 * c.state)});
-        }
+            }
+        // ([fin-sections] couriers are units now: their bodies go with the units, drawn by their model, courier)
         w.put<std::uint16_t>(std::uint16_t(pk2.size()));
         for (const NetPickup& p : pk2) w.put(p);
     }

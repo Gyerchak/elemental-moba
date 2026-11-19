@@ -82,7 +82,8 @@ void World::level_up(Unit& u, Slot s) {
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
-              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects));  // [U-614][U-656][U-657]
+              kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&  // [U-614][U-656][U-657]
+              kItemMechDeployables == std::uint8_t(Mech::Deployables));  // [fin-sections]
 static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemSecDota == kSecDota && kItemSecSmite == kSecSmite);  // [U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
@@ -152,6 +153,12 @@ void World::buy(Unit& u, int item) {
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
     }
+    if (d.mythic) {  // [fin-sections] [U-321] one mythic item per champion (carried, in the stash or on the courier; parts used up do not count)
+        for (std::size_t s = 0; s < u.items.size(); ++s)
+            if (u.items[s] >= 0 && !plan.used[s] && kItems[std::size_t(u.items[s])].mythic) return refuse(u, "you can carry only one mythic item");
+        for (const std::int16_t it : coming)
+            if (it >= 0 && kItems[std::size_t(it)].mythic) return refuse(u, "you can carry only one mythic item");
+    }
     if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
         if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)
@@ -208,6 +215,7 @@ void World::undo_shop(Unit& u) {
 std::int32_t World::item_range(const Unit& u, int slot) const {
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return 0;
     const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
+    if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
     return (a == ItemActive::Ward || a == ItemActive::SentryWard) && allows(Mech::Wards) ? kWardRange : 0;
 }
 
@@ -217,6 +225,14 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
+        if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
+        place_deployable(u, d, target_x, target_y);
+        ++u.item_impact[std::size_t(slot)];
+        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
+        return;
+    }
     if (d.active >= ItemActive::Skill) {  // [U-657] the Dota-like actives (dota.cpp): false = refused, nothing used
         if (d.charges && d.consumed && !u.item_charges[std::size_t(slot)]) return;
         const std::int16_t was = u.items[std::size_t(slot)];
