@@ -27,6 +27,7 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
     setup_match();
     rebuild_collision_maps();
+    step_vision();  // [final-sim] the structures' rays are kept from here (their first build in a tick made the match's first ticks 15-18 ms)
 }
 
 std::uint32_t World::random() {  // xorshift32, deterministic [X-04]

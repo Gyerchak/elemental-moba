@@ -229,7 +229,7 @@ int special_score(const SkillDef& s, Role role) {
     const bool hard = holds(s) || s.cc == StatusKind::Mute || s.cc == StatusKind::Silence;
     const bool soft = !hard && (s.cc != StatusKind::Count || s.knock > 0);
     int sc = 20;
-    if (off) sc += w[0] * std::min(300, s.dmg + s.dmg_rank * 2 + s.ep + s.ad) / 10 + w[1] * (hard ? 15 : soft ? 6 : 0);
+    if (off) sc += w[0] * std::min(300, (s.dmg + s.dmg_rank * 2 + s.ep + s.ad) * std::max<int>(1, s.casts)) / 10 + w[1] * (hard ? 15 : soft ? 6 : 0);  // (recasts hit again)
     if (esc) sc += w[2] * 15;
     if (keep) sc += w[3] * 15;
     sc += std::clamp((30'000 - s.cd_ms) / 2'000, -10, 10);  // (cast more often)
@@ -240,21 +240,25 @@ int special_score(const SkillDef& s, Role role) {
 }
 }  // namespace
 
-// [final-sim] two element specials that fit the class: the best pair, a way out or a shield next to a fighting skill counts more.
+// [final-sim] two element specials that fit the class: the best pair; marksmen and assassins want a way out in it, tanks and supports a
+// shield or a heal.
 // Deterministic (champion data only): replays and the server's re-made bots get the same.
 std::pair<int, int> World::bot_special_picks(const ChampionDef& c) const {
     const auto sp = specials();
     std::vector<std::pair<int, int>> ok;  // (index, score)
     for (int i = 0; i < int(sp.size()); ++i)
         if (!is_summoner_special(i) && special_allowed(i, c)) ok.push_back({i, special_score(sp[std::size_t(i)], c.role)});
+    // what the class wants beside its fighting skill: marksmen and assassins a way out, tanks and supports a shield or a heal
+    const bool want_out = c.role == Role::Marksman || c.role == Role::Assassin, want_keep = c.role == Role::Tank || c.role == Role::Support;
+    const auto keeps = [](const SkillDef& d) { return d.kind == SkillKind::Shield || d.kind == SkillKind::Heal; };
     std::pair<int, int> best{-1, -1};
     int top = -1'000'000;
     for (const auto& [a, sa] : ok)
         for (const auto& [b, sb] : ok) {
             if (a == b || !special_after_ok(a, -1, c) || !special_after_ok(b, a, c)) continue;
             const SkillDef &x = sp[std::size_t(a)], &y = sp[std::size_t(b)];
-            const bool fx = offensive(x.kind), fy = offensive(y.kind);
-            const int s = sa + sb + (fx != fy ? 10 : 0) - (x.kind == y.kind ? 5 : 0);  // (two kinds of help beat two of the same)
+            const bool wanted = (want_out && (escape(x) || escape(y))) || (want_keep && (keeps(x) || keeps(y)));
+            const int s = sa + sb + (wanted ? 50 : 0) - (x.kind == y.kind ? 5 : 0);  // (two kinds of help beat two of the same)
             if (s > top || (s == top && std::pair{a, b} < best)) top = s, best = {a, b};
         }
     return best;
