@@ -737,15 +737,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             fill_circle(r_, hx_s + std::cos(a) * 16 * z, hy_s - 14 * z + std::sin(a) * 4 * z, 3 * z + 1, {255, 240, 90, 255}, 6);
                         }
                         break;
-                    case AnimSlot::Frozen:  // ice block ([U-589] stasis: a gold sheen with a slow glint running up the statue)
-                        if (statue) {
-                            fill_rect(r_, hx_s - 22 * z, hy_s - 10 * z, 44 * z, H * z * view_.hz + 20 * z, {255, 205, 80, 70});
-                            const float glint = float(std::fmod(now_s * 0.8, 1.0));
-                            fill_rect(r_, hx_s - 22 * z, hy_s - 10 * z + (H * z * view_.hz + 20 * z) * (1.f - glint), 44 * z, 4 * z + 1, {255, 245, 190, 160});
-                        } else {
-                            fill_rect(r_, hx_s - 24 * z, hy_s - 10 * z, 48 * z, H * z * view_.hz + 20 * z, {190, 235, 255, 110});
-                        }
-                        break;
+                    case AnimSlot::Frozen: break;  // [final-look] (the ice prison / the golden statue: 3D crystals, skill_cues3d; a flat rectangle was drawn here)
                     case AnimSlot::Blinded:  // hands over the eyes
                         fill_rect(r_, hx_s - 12 * z, hy_s - 3 * z, 24 * z, 5 * z, {40, 40, 40, 230});
                         break;
