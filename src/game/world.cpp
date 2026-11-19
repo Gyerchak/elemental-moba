@@ -402,6 +402,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     const int extra = has_passive(u, PassiveId::MistForm) ? 10 : 0;
     // [U-464] skill power for every skill + the power of its kind (arcane / martial); elemental = elemental power
     b.power_pct += (u.stats.skill_amp + (d->arcane ? u.stats.arcane_power : skill_sub(u, *d) == SubElement::Physical ? u.stats.martial_power : 0)) / 100;
+    if (strength_covers(u, *d)) b.power_pct += (u.stats.elemental_strength - 100) / 2;  // [fin-bending] [U-314] +0.5 % per 0.01 above 1.00
     const std::uint32_t rank = std::max<std::uint32_t>(1, u.ab[std::size_t(s)].rank);
     // [fin-sections] [U-317] ultimate haste (ultimates) / basic ability haste (the other champion skills, not the specials on G / H)
     // and [U-575] summoner spells: no haste at all, no sky / buff cooldown change (League's summoner spells ignore ability haste)
@@ -591,7 +592,7 @@ int World::water_source_pct(const Unit& u, std::int32_t sx, std::int32_t sy) con
 
 // [U-510] what the skill relies on and is not here (empty = fine)
 std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
-    if (!d.needs) return {};
+    if (!d.needs && !d.snow_bend) return {};  // ([fin-bending] [U-247] snow bending checks below)
     const std::int32_t range = std::max<std::int32_t>(d.needs_range, 32);
     const int r = range / kCellUnits + 1, cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
     auto near_cell = [&](auto&& pred) {
@@ -616,6 +617,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
         return "needs ice nearby";
     if ((d.needs & kNeedLava) && !near_cell([](Cell c) { return c.surface() == Surface::Magma; })) return "needs lava nearby";
     if ((d.needs & kNeedTree) && !near_cell([](Cell c) { return c.tree() == Tree::Alive; })) return "needs a tree nearby";
+    if (d.snow_bend && find_snow(u, range) < 0) return "needs snow nearby (glacier, ice or a snow cloud)";  // [fin-bending] [U-247]
     if ((d.needs & kNeedMetal) && !near_cell([](Cell c) { return c.wall() == Wall::Metal || c.surface() == Surface::Metal; })) return "needs metal nearby";
     if ((d.needs & kNeedNight) && !sky_is(int(SkyIs::Night))) return "only at night";  // ([U-602] the same sky test as the conditions)
     if ((d.needs & kNeedBush) && !(Grid::in_bounds(cx, cy) && grid.at(cx, cy).bush() == Bush::Alive)) return "only inside a bush";  // [U-614]
@@ -633,7 +635,7 @@ bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) con
     if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
-                        has_passive(caster, PassiveId::WindSense);
+                        has_passive(caster, PassiveId::WindSense) || has_passive(caster, PassiveId::KeenHearing);  // ([fin-bending] [U-77])
     const bool allowed = d.sensed_target == 1 || (d.sensed_target < 0 && senses);
     return allowed && sensed_by(caster.team, t);
 }
@@ -710,6 +712,7 @@ void World::recompute_stats(Unit& u) {
     s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
     // [U-590] the multipliers' bases come from the rule values (version / champion / map / game: game_rules.hpp)
     s.crit_damage = rule_value(RuleKey::CritDamage, u.champ), s.skill_crit_damage = rule_value(RuleKey::SkillCritDamage, u.champ);
+    s.elemental_strength = d.avatar ? 110 : 100;  // [fin-bending] [U-314] 1.00 the standard; the Avatar a little stronger
     s.very_damage = rule_value(RuleKey::VeryDamage, u.champ), s.cc_crit_damage = rule_value(RuleKey::CcCritDamage, u.champ);
     const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;
@@ -823,10 +826,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.body = d.body;
     u.q_pick = std::int8_t(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
     // [U-71] specials must fit the element, else take the first allowed ones
-    auto pick = [&](int want, int other) {
-        if (special_allowed(want, d) && want != other) return want;
+    auto pick = [&](int want, int other) {  // ([fin-bending] [U-76] Iron Armour: only as the second pick after metalbending)
+        if (special_allowed(want, d) && want != other && special_after_ok(want, other, d)) return want;
         for (int i = 0; i < int(specials().size()); ++i)
-            if (special_allowed(i, d) && i != other) return i;
+            if (special_allowed(i, d) && i != other && special_after_ok(i, other, d)) return i;
         return -1;
     };
     if (bot && f_pick < 0 && g_pick < 0 && allows(Mech::SummonerSpells)) std::tie(f_pick, g_pick) = bot_summoner_picks(d);  // [fin-sections] [U-575]
@@ -879,7 +882,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (u.kind != UnitKind::Champion) return;
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&
-        c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SourceForm)
+        c.kind != CmdKind::SetAutoAttack)
         return;
     // [X-24] the server validates everything; bad input is ignored
     switch (c.kind) {
@@ -1050,9 +1053,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.order = {};
             u.path.clear();
             break;
-        case CmdKind::SourceForm:  // [U-293] waterbenders only
-            if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element == Element::Water) u.source_ice = c.slot != 0;
-            break;
+        case CmdKind::SourceForm: break;  // [U-674] the water / ice switch is gone (an old client's command does nothing)
         case CmdKind::CancelCast:  // [U-265] Z cancels the cast windup or a channel (recall, portal)
             u.casting = false;
             u.windup_end_ms = 0;

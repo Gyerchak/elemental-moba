@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <string_view>
 
+
 namespace em {
 
 // How several sources of the same effect combine [U-242].
@@ -42,6 +43,29 @@ enum class ReapplyRule : std::uint8_t {
     StackPerSource,       // every source (e.g. every different item) stacks; the same source refreshes
     StackAlways,          // every application stacks
 };
+
+// [fin-bending] [U-242] every effect may choose its own rules (SkillDef fx_stack / fx_reapply / fx_source: 0 = the effect's usual):
+// the lists below are what the champion maker and the tooltips show (index = the field's value)
+inline constexpr const char* kStackRuleNames[] = {"Usual", "Add up", "Multiply", "Multiply %", "Diminishing", "Strongest", "No stacking"};
+inline constexpr const char* kStackRuleText[] = {"the effect's usual rule", "values add up", "values multiply", "(1 + a %) × (1 + b %) − 1",
+                                                 "each covers part of what is left", "only the strongest counts", "one value only: the first stays"};
+inline constexpr const char* kReapplyNames[] = {"Usual", "Refresh", "First stays", "Newest replaces", "Per source", "Always a new stack"};
+inline constexpr const char* kReapplyText[] = {"keeps the longer time", "the time starts again", "a new one is ignored while one is on",
+                                               "the newest replaces the older", "every source its own, the same source refreshes",
+                                               "every application stacks"};
+inline constexpr const char* kFxSourceNames[] = {"The unit", "The skill"};  // what one "source" is: the unit that applied it / the same skill of anyone
+// two values of one effect by a StackRule (stack = StackRule + 1; 0 = the usual: the bigger); `one` = what 100 % is in these values
+[[nodiscard]] constexpr std::int64_t combine_values(int stack, std::int64_t a, std::int64_t b, std::int64_t one) {
+    switch (stack) {
+        case 1: return a + b;
+        case 2: return a * b / one;
+        case 3: return (one + a) * (one + b) / one - one;
+        case 4: return one - (one - a) * (one - b) / one;
+        case 6: return a;
+        default: return a > b ? a : b;
+    }
+}
+static_assert(combine_values(4, 50, 50, 100) == 75 && combine_values(3, 10, 10, 100) == 21 && combine_values(1, 3, 4, 100) == 7 && combine_values(6, 3, 4, 100) == 3);
 
 [[nodiscard]] constexpr double combine(StackRule r, double a, double b) {
     switch (r) {

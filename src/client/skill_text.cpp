@@ -208,7 +208,9 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (!geo.empty()) L.push_back(geo);
     if (s.dur_ms) L.push_back(std::format("{} {} ms   {} {} ms", tr("lasts"), s.dur_ms, tr("ticks every"), s.tick_ms));
     if (s.delay_ms) L.push_back(std::format("{} {} ms", tr("delay"), s.delay_ms));
-    if (s.cc != StatusKind::Count) L.push_back(std::format("{} {} ms{}", tr(status_name(int(s.cc))), s.cc_ms, s.cc_val ? std::format(" ({})", s.cc_val) : ""));
+    if (s.cc == StatusKind::Bleed)  // [fin-bending] [U-614]
+        L.push_back(trf("Bleeding {} s: {} physical damage a second, more hits stack it up to {} times", s.cc_ms / 1000.0, s.cc_val / 100, kBleedStacks));
+    else if (s.cc != StatusKind::Count) L.push_back(std::format("{} {} ms{}", tr(status_name(int(s.cc))), s.cc_ms, s.cc_val ? std::format(" ({})", s.cc_val) : ""));
     if (s.knock) L.push_back(std::format("{} {}", tr("knock back"), s.knock));
     if (s.casts > 1) L.push_back(std::format("{} {} / {} ms", tr("recasts"), s.casts, s.recast_ms));
     if (s.pierce) L.push_back(tr("pierces"));

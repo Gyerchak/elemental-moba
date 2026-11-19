@@ -79,7 +79,7 @@ inline constexpr SkillDef kItemSkills[] = {
      .cc_ms = 6'000, .cc_val = 2'000, .desc = "Uses a charge: a cloud that burns enemies for 20 a second for 6 s"},
     // ---- around me / at a point
     {.name = "Frost Nova Ring", .kind = K::Burst, .sub = S::Ice, .dmg = 200, .range = 0, .radius = 900, .cast_ms = 0, .cd_ms = 0,
-     .cc = C::Slow, .cc_ms = 4'000, .cc_val = 40, .desc = "A ring of frost: 200 damage and 40 % slow for 4 s around you"},
+     .cc = C::Cooling, .cc_ms = 4'000, .cc_val = 40, .desc = "A ring of frost: 200 damage and 40 % slow for 4 s around you"},
     {.name = "Meteor Fall", .kind = K::Burst, .sub = S::Lava, .dmg = 250, .range = 600, .radius = 300, .cast_ms = 0, .cd_ms = 0,
      .delay_ms = 2'500, .cc = C::Stun, .cc_ms = 1'500, .desc = "After 2.5 s a meteor: 250 damage, stun 1.5 s"},
     {.name = "Blood Bomb", .kind = K::Burst, .sub = S::Blood, .dmg = 50, .range = 900, .radius = 300, .cast_ms = 0, .cd_ms = 0,

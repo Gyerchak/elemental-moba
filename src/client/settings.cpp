@@ -37,7 +37,6 @@ constexpr ActionInfo kInfo[kActions] = {
     {"expand_stats", "Show all statistics", SDL_SCANCODE_C},
     {"cancel_cast", "Cancel cast / channel", SDL_SCANCODE_Z},
     {"attack_range", "Attack range circle (hold; Ctrl = on / off)", SDL_SCANCODE_GRAVE},
-    {"source_form", "Waterbenders: water source as water / ice", SDL_SCANCODE_K},
     {"quick_cast_all", "Quick cast all on / off", SDL_SCANCODE_N},  // [U-447]
     {"item1", "Item 1", SDL_SCANCODE_1}, {"item2", "Item 2", SDL_SCANCODE_2}, {"item3", "Item 3", SDL_SCANCODE_3},
     {"item4", "Item 4", SDL_SCANCODE_4}, {"item5", "Item 5", SDL_SCANCODE_5}, {"item6", "Item 6", SDL_SCANCODE_6},
@@ -366,7 +365,7 @@ bool Settings::load(const std::string& path) {
                 for (int i = 0; i < 8; ++i) bd.items[std::size_t(i)] = std::int16_t(to_int(p[2 + std::size_t(i)]));
                 builds.push_back(bd);
             }
-        } else if (k.starts_with("key_")) {
+        } else if (k.starts_with("key_")) {  // ([U-674] a key of an action that is gone, e.g. key_source_form, is skipped)
             for (int i = 0; i < kActions; ++i)
                 if (k.substr(4) == kInfo[i].id) {
                     const SDL_Scancode sc = SDL_GetScancodeFromName(v.c_str());

@@ -201,6 +201,12 @@ bool special_allowed(int special, Element e) {
     if (data::kSpecialRows[std::size_t(special)].def.kind == SkillKind::MagicStance) return false;
     return data::kSpecialRows[std::size_t(special)].element == e;
 }
+bool special_after_ok(int special, int first, const ChampionDef& c) {
+    if (special < 0 || special >= int(std::size(data::kSpecialRows)) || !data::kSpecialRows[std::size_t(special)].after_metal) return true;
+    const auto metal = [](SubElement s) { return s == SubElement::Metal || s == SubElement::MetalArmor; };
+    if (metal(c.sub)) return true;
+    return first >= 0 && first != special && first < int(specials_store().size()) && metal(specials()[std::size_t(first)].sub);
+}
 bool special_allowed(int special, const ChampionDef& c) {
     if (is_summoner_special(special)) return allows(Mech::SummonerSpells);  // [fin-sections] [U-575]
     if (special >= int(kSpecials.size()) && special < int(specials_store().size()))

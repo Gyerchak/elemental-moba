@@ -3,6 +3,7 @@
 #include <cmath>
 #include "core/wall_rules.hpp"
 #include <algorithm>
+#include <format>
 
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -247,6 +248,29 @@ void World::steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std
 }
 
 // [U-241] clouds are their own objects (not cell edits): they block vision like walls for both teams
+// [fin-bending] [U-247] snow an airbender can bend within `range` of u: a snow cloud (taken: it is bent away from there, so the
+// nearest one goes), else the snow of the ground — glacier, an ice wall, an ice patch (they stay)
+std::ptrdiff_t World::find_snow(const Unit& u, std::int32_t range) const {
+    std::ptrdiff_t best = -1;
+    std::int64_t bd = -1;
+    for (std::size_t i = 0; i < clouds.size(); ++i)
+        if (const Cloud& c = clouds[i]; c.kind == CloudKind::Snow && c.until_ms > now_ms)
+            if (const std::int64_t d = dist2(c.x, c.y, u.ux(), u.uy()); d <= std::int64_t(range + c.radius) * (range + c.radius) && (bd < 0 || d < bd))
+                bd = d, best = std::ptrdiff_t(i);
+    if (best >= 0) return best;
+    const auto ground = std::ptrdiff_t(clouds.size());
+    if (std::ranges::any_of(clouds, [&](const Cloud& c) {
+            return c.kind == CloudKind::IcePatch && dist2(c.x, c.y, u.ux(), u.uy()) <= std::int64_t(range + c.radius) * (range + c.radius);
+        }))
+        return ground;
+    const int r = range / kCellUnits + 1, cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
+    for (int y = cy - r; y <= cy + r; ++y)
+        for (int x = cx - r; x <= cx + r; ++x)
+            if (Grid::in_bounds(x, y) && (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r)
+                if (const Cell c = grid.at(x, y); c.surface() == Surface::Glacier || c.wall() == Wall::Ice) return ground;
+    return -1;
+}
+
 void World::add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms) {
     // [U-516] a skill flying over lava or fire adds one every tick: one cloud per spot (they were stacking up to hundreds, and
     // every cloud costs vision work each tick)
@@ -332,7 +356,7 @@ void World::break_cell(int cx, int cy) {
 }
 
 // [U-227][U-244] trees under the skill burn (fire) or break (other destroyers); fire on the ground keeps burning
-void World::scorch(const Effect& e) {
+void World::scorch(const Effect& e, bool patch) {
     if (!e.def) return;
     const bool fire = fire_family(e.sub) || e.sub == SubElement::Lava;
     const bool trees = e.def->destroys_trees < 0 ? fire : e.def->destroys_trees > 0;
@@ -353,7 +377,7 @@ void World::scorch(const Effect& e) {
                     else break_cell(x, y);
                 }
         }
-    if (ground && e.kind != FxKind::Field) {  // a small burning patch where it landed
+    if (ground && patch && e.kind != FxKind::Field) {  // a small burning patch where it landed
         Effect g;
         g.kind = FxKind::Field;
         g.team = e.team;
@@ -373,9 +397,10 @@ void World::scorch(const Effect& e) {
             g.x = e.x + e.dir.x * (e.length * 2 / 3) / kOne * kSub;
             g.y = e.y + e.dir.y * (e.length * 2 / 3) / kOne * kSub;
         }
-        fx_pending_.push_back(g);  // [U-383] spawned after this tick's effect loop (never moves effects that are in use)
-        fx.back().id = next_id++;
-        fx.back().born_ms = now_ms;
+        // [U-383] spawned after this tick's effect loop (never moves effects that are in use); it gets its id then. ([fin-bending]
+        // The two lines that followed gave a new id to fx.back() — another, living effect — so e.g. a lifted stone lost its owner's
+        // track (AbilityRt::boulder) and the client saw that effect vanish and a new one appear.)
+        fx_pending_.push_back(g);
     }
 }
 
@@ -404,7 +429,17 @@ void World::lava_melts_walls() {
 
 // [?-41] Stone Push on a raised wall: the whole wall (everything raised together with that piece) slides away from the bender, step by step.
 // Stone and metal only. Units are pushed out as by any rising wall; it stops where the ground does not allow it.
-bool World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range) {
+// [fin-bending] [U-314] the weight of a wall: the area of every piece raised together with this one (the pieces a push moves)
+std::int32_t World::wall_group_weight(std::uint32_t seg) const {
+    const auto it = segs.find(seg);
+    if (it == segs.end()) return 0;
+    std::int64_t area = 0;
+    for (const auto& [id, sg] : segs)
+        if (sg.until_ms == it->second.until_ms && sg.team == it->second.team && sg.kind == it->second.kind) area += std::int64_t(kWallSegLen) * sg.thick;
+    return wall_weight(area);
+}
+
+int World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range, std::int32_t power) {
     std::uint32_t best = 0;
     std::int64_t bd = 160LL * 160;
     for (const auto& [id, sg] : segs) {
@@ -412,7 +447,11 @@ bool World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t ra
         if (dist2(sg.x, sg.y, u.ux(), u.uy()) > std::int64_t(range) * range) continue;
         if (const std::int64_t dd = dist2(sg.x, sg.y, tx, ty); dd < bd || (dd == bd && id < best)) bd = dd, best = id;
     }
-    if (!best) return false;
+    if (!best) return 0;
+    if (const std::int32_t wt = wall_group_weight(best); wt > power) {  // [fin-bending] [U-314] a weak skill cannot bend a heavy wall
+        refuse(u, std::format("too heavy to bend: wall weight {:.2f}, your bending {:.2f}", wt / 100.0, power / 100.0));
+        return 2;
+    }
     const WallSeg& first = segs[best];
     WallMove m;
     for (const auto& [id, sg] : segs)
@@ -422,7 +461,7 @@ bool World::push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t ra
     m.dx = away.x * 40 / kOne, m.dy = away.y * 40 / kOne;
     m.steps = 8, m.next_ms = now_ms;
     wall_moves_.push_back(std::move(m));
-    return true;
+    return 1;
 }
 
 void World::step_wall_moves() {
@@ -775,7 +814,7 @@ int World::big_water_near(const Unit& u, std::size_t* patch) const {
     const std::int64_t reach = std::int64_t(r) * kCellUnits;
     for (std::size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& p = clouds[i];
-        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud) &&
+        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud || p.kind == CloudKind::Snow) &&  // ([U-674] snow is water too)
             dist2(p.x, p.y, u.ux(), u.uy()) <= (reach + p.radius) * (reach + p.radius)) {
             if (patch) *patch = i;
             return 2;
@@ -804,7 +843,7 @@ World::WaterSource World::water_source_at(std::int32_t x, std::int32_t y, std::s
     }
     for (std::size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& p = clouds[i];
-        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud) &&
+        if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud || p.kind == CloudKind::Snow) &&  // ([U-674])
             dist2(p.x, p.y, x, y) <= std::int64_t(p.radius) * p.radius) {
             if (patch) *patch = i;
             return p.kind == CloudKind::Mud ? WaterSource::Mud : WaterSource::Patch;
@@ -853,21 +892,17 @@ void World::take_from_source(const Unit& u, std::int32_t sx, std::int32_t sy) {
     }
 }
 
-int World::draw_from_water_source(const Unit& u, SubElement& sub) {
+int World::draw_from_water_source(const Unit& u, SubElement sub) {
     if (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].element != Element::Water) return 0;
     if (sub != SubElement::Water && sub != SubElement::Ice) return 0;
     const std::int64_t reach = std::int64_t(elements::kWaterSourceCells) * kCellUnits;
     for (Cloud& p : clouds) {
-        if (p.kind != CloudKind::Puddle && p.kind != CloudKind::IcePatch && p.kind != CloudKind::Mud) continue;
+        if (p.kind != CloudKind::Puddle && p.kind != CloudKind::IcePatch && p.kind != CloudKind::Mud && p.kind != CloudKind::Snow) continue;  // ([U-674])
         if (dist2(p.x, p.y, u.ux(), u.uy()) > (reach + p.radius) * (reach + p.radius)) continue;
-        p.until_ms = now_ms, p.used = true;  // used up
-        sub = u.source_ice ? SubElement::Ice : SubElement::Water;  // the bender's chosen form
+        p.until_ms = now_ms, p.used = true;  // used up (a puddle or an ice patch alike: [U-674] both are water)
         return p.kind == CloudKind::Mud ? elements::kWaterSourceBonusPct * elements::kMudWaterPct / 100 : elements::kWaterSourceBonusPct;  // [U-513]
     }
-    if (in_rain(u.ux(), u.uy())) {  // [U-638] the rain: a weak source (form chosen), never used up
-        sub = u.source_ice ? SubElement::Ice : SubElement::Water;
-        return elements::kWaterSourceBonusPct * elements::kRainWaterPct / 100;
-    }
+    if (in_rain(u.ux(), u.uy())) return elements::kWaterSourceBonusPct * elements::kRainWaterPct / 100;  // [U-638] the rain: a weak source, never used up
     return 0;
 }
 

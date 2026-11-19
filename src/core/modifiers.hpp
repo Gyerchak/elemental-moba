@@ -20,7 +20,7 @@ enum class ModKind : std::uint8_t {
     AvatarState,    // [U-279]
     Cycle,          // [U-279] Elemental Cycle: elements used (value = count), or READY (value = 4)
     MagicStance,    // [U-264] non-bender magic stance (value = SubElement)
-    SourceIce,      // [U-293] waterbender: water from sources comes as ice
+    SourceIce,      // [U-674] unused: the water / ice switch is gone (kept so the kinds after it keep their wire numbers)
     StatUp,         // [U-614] a timed stat change up (value = StatKey)
     StatDown,       // [U-614] … down (debuff, shred, stolen)
     AutoMode,       // [U-614] coreB: the autoattack mode in use (value = 1 … 4)

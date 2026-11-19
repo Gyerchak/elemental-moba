@@ -38,12 +38,13 @@ constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "S
                                       "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
 constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
                                           "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis", "None"};
+                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
+                                          "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "None"};  // ([fin-bending] [U-59][U-614])
 static_assert(std::size(kStatuses) == std::size_t(StatusKind::Count) + 1);  // every status by name, then "None"
 // [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
 int status_index(std::string_view v);
 constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
-                                          "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
+                                          "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle", "KeenHearing"};
 constexpr std::string_view kElements[] = {"Water", "Earth", "Fire", "Air", "None"};
 constexpr std::string_view kResources[] = {"Water", "Fuel", "None", "Ammo", "Energy", "Rage", "Mana"};
 constexpr std::string_view kRoles[] = {"Mage", "Marksman", "Fighter", "Tank", "Assassin", "Support"};
@@ -951,6 +952,17 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Field, s.geo = Geo::Line, s.range = 1'550, s.width = 150, s.dmg = 30, s.dmg_rank = 15, s.ad = 0, s.ap = 12, s.dur_ms = 2'600, s.tick_ms = 250,
             s.follow = true, s.control = 1, s.steer_turn = 500, s.self_root_ms = 2'600, s.cd_ms = 100'000, s.ultimate = true, s.arcane = true, s.cc = StatusKind::Slow,
             s.cc_ms = 500, s.cc_val = 20;
+        });
+        // [fin-bending] [U-614] bleeding; [U-59] the roots of bending and the cold
+        add("@bleeding_cut", "A close cut: the enemies hit bleed for 4 s (physical damage every second); more cuts, more bleeding (up to 5)", [](SkillDef& s) {
+            s.kind = SkillKind::Cone, s.range = 280, s.width = 220, s.melee = true, s.cc = StatusKind::Bleed, s.cc_ms = 4'000, s.cc_val = 800;
+        });
+        add("@vine_snare", "A vine that holds the first enemy's feet (a plant root: fire frees it)", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.sub = SubElement::Wood, s.range = 850, s.width = 60, s.speed = 1'600, s.cc = StatusKind::PlantRoot, s.cc_ms = 1'200;
+        });
+        add("@frost_field", "Cold ground for 3 s: enemies on it are cooled (slowed); wet ones start freezing", [](SkillDef& s) {
+            s.kind = SkillKind::Field, s.sub = SubElement::Ice, s.range = 600, s.radius = 200, s.dur_ms = 3'000, s.dmg = 15, s.dmg_rank = 7, s.ad = 0, s.ep = 10,
+            s.cc = StatusKind::Cooling, s.cc_ms = 600, s.cc_val = 35;
         });
         return v;
     }();
@@ -1873,6 +1885,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "pickup_ms") ok = num(sk.pickup_ms, 0, 600'000);
             else if (f == "pickup_at") ok = num(sk.pickup_at, 0, 1);
             else if (f == "pickup_max") ok = num(sk.pickup_max, 0, 20);
+            else if (f == "bend_strength") ok = num(sk.bend_strength, 0, 2'000);  // [fin-bending] [U-314]
+            else if (f == "snow_bend") ok = num(sk.snow_bend, 0, 1);            // [fin-bending] [U-247]
+            else if (f == "fx_stack") ok = num(sk.fx_stack, 0, 6);              // [fin-bending] [U-242]
+            else if (f == "fx_reapply") ok = num(sk.fx_reapply, 0, 5);
+            else if (f == "fx_source") ok = num(sk.fx_source, 0, 1);
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
