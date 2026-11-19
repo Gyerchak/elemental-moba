@@ -157,7 +157,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
         L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
     if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) L.push_back(tr(d.info) + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
-    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", d.upgrade));  // [U-614]
+    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", tr(d.upgrade)));  // [U-614]
     if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     // [U-656][U-657] the Dota-like items: where sold, charges, drops, the active, the passive (dota.cpp)
     if (d.secret && allows(Mech::SecretShop)) L.push_back(tr("Sold only at a secret shop."));

@@ -109,7 +109,7 @@ void App::multiplayer() {
             ry += 24;
             int place = 1;
             for (const auto& e : in.ranking) {
-                text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, net::tier_name(e.lp), e.wins, e.losses), 330),
+                text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, tr_rank(net::tier_name(e.lp)), e.wins, e.losses), 330),
                      {220, 220, 230});
                 ry += 16;
             }

@@ -165,6 +165,14 @@ const std::string& tr_server(std::string_view line) {
 }
 
 // [fin-lang] see locale.hpp
+std::string tr_rank(std::string_view line) {
+    const std::size_t sp = line.find(' ');
+    if (sp == std::string_view::npos) return std::string(line);
+    const auto it = g_table.find("tier " + std::string(line.substr(0, sp)));
+    return it == g_table.end() ? std::string(line) : it->second + std::string(line.substr(sp));
+}
+
+// [fin-lang] see locale.hpp
 const std::string& tr_rule(std::string_view line) {
     auto& cache = cache_of(1);
     const std::string whole(line);

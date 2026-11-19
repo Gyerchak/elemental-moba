@@ -190,7 +190,7 @@ void App::postgame() {
                 ix += 20;
             }
             if (r.lp_after >= 0)  // [U-276] LP won / lost
-                text(ren_, ix + 6, y, std::format("{:+} LP  {}", r.lp_delta, net::tier_name(r.lp_after)), r.lp_delta >= 0 ? Rgba{120, 230, 120} : Rgba{255, 120, 110});
+                text(ren_, ix + 6, y, std::format("{:+} LP  {}", r.lp_delta, tr_rank(net::tier_name(r.lp_after))), r.lp_delta >= 0 ? Rgba{120, 230, 120} : Rgba{255, 120, 110});
             y += 18;
         }
         y += 12;

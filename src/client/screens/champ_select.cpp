@@ -280,7 +280,7 @@ void App::champ_select() {
             text(ren_, x + 58, y + 22, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"), {180, 180, 200});
             if (s.ready) text(ren_, x + 58, y + 36, tr("ready"), {120, 230, 120});
             if (s.ban >= 0) text(ren_, x + 150, y + 36, std::format("{}: {}", tr("ban"), tr(roster[std::size_t(s.ban)].name)), {255, 120, 120});
-            if (s.lp >= 0) text(ren_, x + 140, y + 8, fit_text(net::tier_name(s.lp), 108), {230, 200, 120});  // [U-276]
+            if (s.lp >= 0) text(ren_, x + 140, y + 8, fit_text(tr_rank(net::tier_name(s.lp)), 108), {230, 200, 120});  // [U-276]
             if (i_own && s.id != net_.my_id && !s.bot && button(ren_, ui_, x + 186, y + 32, 60, 18, tr("owner")))  // [U-422] hand over
                 net_.send_transfer_owner(s.id);
             if (net_.queue_mode && !s.plays) text(ren_, x + 186, y + 22, s.queued ? tr("queued") : tr("waiting"), {170, 170, 200});

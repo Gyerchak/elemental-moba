@@ -7560,3 +7560,20 @@ Public test server=Publiczny serwer testowy
 My computer=Mój komputer
 MUTED=WYCISZONE
 no element=bez żywiołu
+tier Iron=Żelazo
+tier Bronze=Brąz
+tier Silver=Srebro
+tier Gold=Złoto
+tier Platinum=Platyna
+tier Diamond=Diament
+tier Master=Mistrz
+blink=skok
+dash=zryw
+heal=leczenie
+wall=ściana
+Ctrl + left click and drag \= ping wheel (danger, missing, on my way, assist, bait).=Ctrl + lewy przycisk i przeciągnięcie = koło sygnałów (niebezpieczeństwo, brak wroga, idę, pomoc, przynęta).
+Ctrl + skill key \= learn / rank up.  Alt + skill / item key \= cast on yourself.=Ctrl + klawisz umiejętności = nauka / podniesienie rangi.  Alt + klawisz umiejętności / przedmiotu = rzut na siebie.
+Ctrl + Space \= switch stance.  F1…F12 \= camera on teammates.  Ctrl+1…6 \= emotes.=Ctrl + Spacja = zmiana postawy.  F1…F12 = kamera na towarzyszach.  Ctrl+1…6 = emotki.
+Practice: Ctrl+Shift+N no cooldowns, Ctrl+Shift+G gold, Ctrl+Shift+L level up.=Trening: Ctrl+Shift+N brak odnowień, Ctrl+Shift+G złoto, Ctrl+Shift+L awans na poziom.
+Practice: bigger (Ctrl \= hitbox)=Trening: większy (Ctrl = hitbox)
+Practice: smaller (Ctrl \= hitbox)=Trening: mniejszy (Ctrl = hitbox)
