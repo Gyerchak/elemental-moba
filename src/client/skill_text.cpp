@@ -12,6 +12,7 @@
 #include "core/channel_rules.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/reference/interactions.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -327,6 +328,91 @@ std::vector<std::string> loadout_stat_lines(const Loadout& lo) {
     for (std::size_t k = 0; k < sum.size(); ++k)
         if (sum[k]) out.push_back(fmt_mod({StatKey(k / 2), sum[k], (k & 1) != 0}));
     return out;
+}
+
+// ---------------------------------------------------------------- [U-680] [fin-aspects] aspects in words
+std::string aspects_text(int champ, std::uint8_t picks) {
+    if (champ < 0 || champ >= int(champions().size())) return tr("none");
+    const ChampionDef& c = champions()[std::size_t(champ)];
+    std::string out;
+    for (int i = 0; i < kAspectOptions; ++i)
+        if ((picks >> i) & 1 && !c.aspects[std::size_t(i)].name.empty()) {
+            const int sl = aspect_slot(c.aspects[std::size_t(i)]);
+            out += std::format("{}{} ({})", out.empty() ? "" : ", ", tr(c.aspects[std::size_t(i)].name), sl >= 0 ? "PQWERTYGH"[sl] : '?');
+        }
+    return out.empty() ? tr("none") : out;
+}
+
+// the lines of the skill that differ: a pair of changed lines shows only the words that changed ("radius 220 → 286")
+std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillDef& after) {
+    const std::vector<std::string> a = skill_lines(before), b = skill_lines(after);
+    std::vector<std::string> out;
+    auto words = [](const std::string& s) {
+        std::vector<std::string> w;
+        std::string cur;
+        for (char ch : s + " ")
+            if (ch == ' ') {
+                if (!cur.empty()) w.push_back(cur);
+                cur.clear();
+            } else {
+                cur += ch;
+            }
+        return w;
+    };
+    auto join = [](const std::vector<std::string>& w, std::size_t from, std::size_t to) {
+        std::string s;
+        for (std::size_t i = from; i < to; ++i) s += (s.empty() ? "" : " ") + w[i];
+        return s;
+    };
+    // the longest common sequence of lines; between two kept lines the dropped and the new ones are paired up
+    const std::size_t n = a.size(), m = b.size();
+    std::vector<std::vector<int>> L(n + 1, std::vector<int>(m + 1, 0));
+    for (std::size_t i = n; i-- > 0;)
+        for (std::size_t j = m; j-- > 0;) L[i][j] = a[i] == b[j] ? L[i + 1][j + 1] + 1 : std::max(L[i + 1][j], L[i][j + 1]);
+    std::vector<std::string> gone, came;
+    auto flush = [&] {
+        for (std::size_t k = 0; k < std::max(gone.size(), came.size()); ++k) {
+            if (k >= came.size()) out.push_back(trf("no longer: {}", gone[k]));
+            else if (k >= gone.size()) out.push_back("+ " + came[k]);
+            else {
+                const auto x = words(gone[k]), y = words(came[k]);
+                std::size_t pre = 0, suf = 0;
+                while (pre < x.size() && pre < y.size() && x[pre] == y[pre]) ++pre;
+                while (suf < x.size() - pre && suf < y.size() - pre && x[x.size() - 1 - suf] == y[y.size() - 1 - suf]) ++suf;
+                std::string head = join(y, 0, pre), tail = join(y, y.size() - suf, y.size());
+                out.push_back(std::format("{}{}{} → {}{}{}", head, head.empty() ? "" : " ", join(x, pre, x.size() - suf), join(y, pre, y.size() - suf),
+                                          tail.empty() ? "" : " ", tail));
+            }
+        }
+        gone.clear(), came.clear();
+    };
+    std::size_t i = 0, j = 0;
+    while (i < n || j < m) {
+        if (i < n && j < m && a[i] == b[j]) flush(), ++i, ++j;
+        else if (j < m && (i == n || L[i][j + 1] >= L[i + 1][j])) came.push_back(b[j++]);
+        else gone.push_back(a[i++]);
+    }
+    flush();
+    return out;
+}
+
+// an aspect's tooltip: its name, the skill it changes, what it does in words, how it goes with the others, the numbers that change
+std::vector<std::string> aspect_tip_lines(const ChampionDef& c, int i, float width) {
+    const AspectDef& a = c.aspects[std::size_t(i)];
+    const int sl = aspect_slot(a);
+    const SkillDef* base = champion_skill(c, sl);
+    if (a.name.empty() || !base) return {};
+    std::vector<std::string> L{std::string(tr(a.name)),
+                               trf("Changes {} [{}]{}", tr(base->name), "PQWERTYGH"[sl], sl == int(Slot::P) ? " · " + tr("the passive") : a.ultimate ? " · " + tr("ULTIMATE") : "")};
+    for (const std::string& l : gfx::wrap_lines(tr(a.desc), width)) L.push_back(l);
+    std::string excl;
+    for (int j = 0; j < kAspectOptions; ++j)
+        if (aspects_exclude(c, i, j)) excl += (excl.empty() ? "" : ", ") + tr(c.aspects[std::size_t(j)].name);
+    for (const std::string& l : gfx::wrap_lines(excl.empty() ? tr("Stacks: it works together with any other aspect.") : trf("Only one of: {} (they exclude each other).", excl), width))
+        L.push_back(l);
+    for (const std::string& ch : skill_change_lines(*base, aspect_applied(c, sl, std::uint8_t(1u << i))))
+        for (const std::string& l : gfx::wrap_lines(ch, width)) L.push_back(l);
+    return L;
 }
 
 }  // namespace em

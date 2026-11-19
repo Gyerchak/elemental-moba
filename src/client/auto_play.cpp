@@ -8,6 +8,7 @@
 #include "core/items.hpp"
 #include "core/modifiers.hpp"
 #include "game/content.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -32,6 +33,7 @@ const SkillDef* skill_in(const NetClient& net, const ChampionDef& d, int slot) {
         for (const LocalAnnounce& la : net.announces)
             if (la.a.kind == std::uint8_t(AnnounceKind::Awakened) && la.a.a == net.my_unit)
                 if (const SkillDef* s = awakened_skill(d, Element(std::min<std::uint32_t>(la.a.b, 4)), slot)) return s;
+    if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects)) return a;  // [U-680] [fin-aspects]
     switch (Slot(slot)) {
         case Slot::Q: return e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr;
         case Slot::W: return &d.w;

@@ -71,6 +71,7 @@ struct ChampPrefs {     // [U-178][U-180] per champion (by name, so the roster o
     bool favourite = false;
     std::string skin;   // skin folder name in the resource pack ("" = base)
     std::int8_t skin_force = 0;  // [fin-ui][U-98] my skin of this champion on others: 0 by the groups, 1 always, 2 never
+    std::int16_t aspects = -1;   // [U-680] [fin-aspects] its picked aspects (bit per place); −1 = never chosen: the suggested pair
 };
 struct ServerEntry {    // [U-212] Minecraft-like server list
     std::string name, address;  // address = host:port

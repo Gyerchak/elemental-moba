@@ -7022,4 +7022,4 @@ Scalding Vents=Parzące Wyloty
 Steam Vents deals 50 % more damage=Otwory Parowe zadają o 50 % więcej obrażeń
 Extra Plates=Dodatkowe Płyty
 Plate Armour absorbs 25 % more=Pancerz Płytowy pochłania o 25 % więcej
-Champion aspects (loadout: 2 of 6 skill changes)=Aspekty bohaterów (wyposażenie: 2 z 6 zmian umiejętności)
+Champion aspects (loadout: 2 of 6 skill changes)=Aspekty bohaterów (zestaw: 2 z 6 zmian umiejętności)

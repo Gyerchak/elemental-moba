@@ -154,6 +154,8 @@ private:
     void setups_screen();
     void setup_editor(float x, float y, float w, float h, SavedSetup& s);  // [U-318][U-319][U-323][U-324] tabs + summary
     int setup_tab_ = 0, mastery_tree_ = 0, build_sel_ = -1;
+    int aspect_champ_ = -1;            // [U-680] [fin-aspects] the champion of the setup editor's Aspects tab (champion select: mine)
+    std::string aspect_note_;          // [U-680] [fin-aspects] … and its last note (a swap, "already 2 picked")
     bool build_adding_ = false;
     void champion_info();
     void custom_champions();

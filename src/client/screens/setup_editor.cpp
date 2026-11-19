@@ -1,6 +1,7 @@
 // [U-177][U-178][U-318][U-319][U-323][U-324] The setup editor: one saved setup = everything prepared before a game.
 // Tabs: Runes (classic marks / seals / glyphs / quintessences) · Masteries (30 points, three trees) ·
-// Specialisation & Keystone (+ the rune shards) · Build (step list) · Levelling (skill order).
+// Specialisation & Keystone (+ the rune shards) · Build (step list) · Levelling (skill order) · [U-680] Aspects (2 of the
+// champion's 6, saved per champion).
 // A summary panel on the right always shows what the whole setup gives. Readable from 1280 × 720.
 #include <algorithm>
 #include <format>
@@ -8,6 +9,7 @@
 #include "client/app.hpp"
 #include "client/locale.hpp"
 #include "client/skill_text.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -259,6 +261,90 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
     return y - y0;
 }
 
+// ---------------------------------------------------------------- tab 5: aspects [U-680] [fin-aspects]
+// Six cards, 2 × 3, every size fixed (nothing moves with the mouse or the picks [U-668][U-673]); a click picks / drops one.
+// fixed: champion select (my champion); else the Setups screen picks the champion here
+float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std::uint8_t& picks, std::string& note) {
+    const float y0 = y;
+    const auto roster = champions();
+    if (roster.empty()) return 0;
+    text(c.r, x, y, fit_text(tr("Aspects — pick 2 of the 6: each changes one skill the champion already has"), w), kGold);
+    y += 16;
+    text(c.r, x, y, fit_text(tr("Q, G and H never change (they come from the loadout); ultimates rarely do. A coloured stripe: only one of that colour; the others stack."), w), kGrey);
+    y += 22;
+    champ = std::clamp(champ, 0, int(roster.size()) - 1);
+    float cx0 = x;
+    if (!fixed) {
+        if (button(c.r, c.ui, x, y, 28, 24, "<")) champ = (champ + int(roster.size()) - 1) % int(roster.size()), note.clear();
+        fill_rect(c.r, x + 32, y, 220, 24, {34, 34, 46, 235});
+        rect(c.r, x + 32, y, 220, 24, {100, 100, 130});
+        text(c.r, x + 40, y + 7, fit_text(tr(roster[std::size_t(champ)].name), 204), {235, 235, 240});
+        if (button(c.r, c.ui, x + 256, y, 28, 24, ">")) champ = (champ + 1) % int(roster.size()), note.clear();
+        cx0 = x + 296;
+    }
+    const ChampionDef& cd = roster[std::size_t(champ)];
+    int n = 0;
+    for (int i = 0; i < kAspectOptions; ++i) n += (picks >> i) & 1;
+    text(c.r, cx0, y + 7, fit_text(std::format("{}   ·   {} {} / {}", fixed ? tr(cd.name) : tr("saved for this champion"), tr("Picked"), n, kAspectPicks), x + w - cx0), kText);
+    y += 32;
+    const bool on = aspects_on();
+    const float cw = (w - 8) / 2, ch = 94;
+    for (int i = 0; i < kAspectOptions; ++i) {
+        const AspectDef& a = cd.aspects[std::size_t(i)];
+        const float cx = x + float(i % 2) * (cw + 8), cy = y + float(i / 2) * (ch + 8);
+        if (a.name.empty()) {
+            fill_rect(c.r, cx, cy, cw, ch, {24, 24, 28, 230});
+            rect(c.r, cx, cy, cw, ch, {55, 55, 62});
+            text(c.r, cx + 12, cy + 10, tr("(no aspect in this place)"), {100, 100, 110});
+            continue;
+        }
+        const int sl = aspect_slot(a);
+        const SkillDef* sk = champion_skill(cd, sl);
+        const bool picked = (picks >> i) & 1;
+        int clash = -1, same = 0, nth = 0;
+        for (int j = 0; j < kAspectOptions; ++j)
+            if (aspects_exclude(cd, i, j) || j == i) {
+                same += j == i || aspects_exclude(cd, i, j), nth += j < i;
+                if (j != i && (picks >> j) & 1) clash = j;
+            }
+        const bool hv = hover(c.ui, cx, cy, cw, ch);
+        fill_rect(c.r, cx, cy, cw, ch, picked ? Rgba{70, 50, 30, 240} : hv ? Rgba{56, 56, 76, 235} : Rgba{32, 32, 44, 228});
+        rect(c.r, cx, cy, cw, ch, picked ? Rgba{255, 200, 100} : clash >= 0 ? Rgba{140, 90, 90} : Rgba{100, 100, 130});
+        if (a.group) fill_rect(c.r, cx, cy, 5, ch, kKindColour[(a.group - 1) % 5]);
+        // the key it changes (an ultimate in red)
+        fill_rect(c.r, cx + 10, cy + 8, 26, 26, a.ultimate ? Rgba{120, 30, 30, 255} : Rgba{46, 46, 66, 255});
+        text(c.r, cx + 18, cy + 15, std::string(1, sl >= 0 ? "PQWERTYGH"[sl] : '?'), {255, 230, 150});
+        text(c.r, cx + 44, cy + 8, fit_text(tr(a.name), cw - 150), picked ? kGold : Rgba{235, 235, 240});
+        const std::string state = !on ? tr("off") : picked ? tr("picked") : clash >= 0 ? trf("swaps {}", tr(cd.aspects[std::size_t(clash)].name)) : tr("click: pick");
+        text(c.r, cx + cw - 8 - std::min(text_w(state), 100.f), cy + 8, fit_text(state, 100), picked ? Rgba{140, 230, 140} : kGrey);
+        const std::string how = same > 1 ? trf("variant {} of {}: only one", nth + 1, same) : tr("stacks with the others");
+        text(c.r, cx + 44, cy + 22, fit_text(std::format("{}{}  ·  {}", sk ? tr(sk->name) : std::string("?"), a.ultimate ? " (" + tr("ULTIMATE") + ")" : "", how), cw - 52), {170, 180, 205});
+        const std::vector<std::string> d = wrap_lines(tr(a.desc), cw - 20);
+        for (std::size_t l = 0; l < std::min<std::size_t>(d.size(), 2); ++l) text(c.r, cx + 12, cy + 42 + float(l) * 14, fit_text(d[l], cw - 20), kText);
+        if (sk) {
+            const std::vector<std::string> chg = skill_change_lines(*sk, aspect_applied(cd, sl, std::uint8_t(1u << i)));
+            if (!chg.empty()) text(c.r, cx + 12, cy + 74, fit_text(chg.size() > 1 ? std::format("{}  (+{})", chg[0], chg.size() - 1) : chg[0], cw - 20), {170, 220, 170});
+        }
+        if (hv) c.tip = aspect_tip_lines(cd, i, 400);
+        if (c.left(cx, cy, cw, ch)) {
+            c.ui.clicked = false;
+            if (!on) note = tr("Aspects are switched off in this game: nothing to pick.");
+            else if (picked) picks = std::uint8_t(picks & ~(1u << i)), note.clear();
+            else if (clash >= 0) picks = std::uint8_t((picks & ~(1u << clash)) | (1u << i)), note = trf("{} took the place of {} (only one of them).", tr(a.name), tr(cd.aspects[std::size_t(clash)].name));
+            else if (n >= kAspectPicks) note = tr("Already 2 picked: click one of them to drop it first.");
+            else picks = std::uint8_t(picks | (1u << i)), note.clear();
+            c.changed = true;
+        }
+    }
+    y += 3 * (ch + 8);
+    // one line always there (its text changes, its place never does)
+    const std::string info = !on ? tr("Aspects are switched off in this game (version or map): they do nothing now.")
+                             : note.empty() ? tr("Click a card to pick it, click it again to drop it. Hover for the exact numbers.") : note;
+    text(c.r, x, y + 2, fit_text(info, w), on ? kText : Rgba{255, 140, 120});
+    y += 20;
+    return y - y0;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- tab 3 + 4 are App members (they use the item browser / shop_)
@@ -267,13 +353,14 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     int sw = 0, sh = 0;
     SDL_GetRenderOutputSize(ren_, &sw, &sh);
     // ---- tabs
-    static const char* kTabs[] = {"Runes", "Masteries", "Specialisation & Keystone", "Build", "Levelling"};
+    static const char* kTabs[] = {"Runes", "Masteries", "Specialisation & Keystone", "Build", "Levelling", "Aspects"};  // ([U-680] [fin-aspects] 6)
+    constexpr int kTabCount = int(std::size(kTabs));
     // [U-596] each tab as wide as its name; all of them left of the summary panel (narrower together when the room is small)
-    float tab_w[5], sum = 0;
-    for (int t = 0; t < 5; ++t) sum += tab_w[t] = text_w(tr(kTabs[t])) + 30;
-    const float room = w - 270 - 12 - 4 * 6, k = std::min(1.f, room / sum);
+    float tab_w[kTabCount], sum = 0;
+    for (int t = 0; t < kTabCount; ++t) sum += tab_w[t] = text_w(tr(kTabs[t])) + 30;
+    const float room = w - 270 - 12 - float(kTabCount - 1) * 6, k = std::min(1.f, room / sum);
     float tx = x;
-    for (int t = 0; t < 5; ++t) {
+    for (int t = 0; t < kTabCount; ++t) {
         if (button(ren_, ui_, tx, y, tab_w[t] * k, 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false;
         tx += tab_w[t] * k + 6;
     }
@@ -290,6 +377,21 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         case 0: tab_runes(c, x, y, cw, lo); break;
         case 1: tab_masteries(c, x, y, cw, lo, mastery_tree_); break;
         case 2: tab_spec(c, x, y, cw, lo); break;
+        case 5: {  // [U-680] [fin-aspects] champion select: my champion, this match's copy; the Setups screen: any champion, saved at once
+            const bool here = &s == &match_setup_;
+            if (!here && aspect_champ_ < 0)
+                for (int i = 0; i < int(champions().size()) && aspect_champ_ < 0; ++i)
+                    if (std::ranges::find(s.champs, std::string(champions()[std::size_t(i)].name)) != s.champs.end()) aspect_champ_ = i;
+            int champ = std::max(0, aspect_champ_);
+            const std::int16_t saved = set_.prefs(champions()[std::size_t(champ)].name).aspects;
+            std::uint8_t picks = here ? lo.aspects : std::uint8_t(saved >= 0 ? saved : bot_aspects(champ));
+            const std::uint8_t was = picks;
+            tab_aspects(c, x, y, cw, champ, here, picks, aspect_note_);
+            if (here) lo.aspects = picks;
+            else if (picks != was) set_.prefs(champions()[std::size_t(champ)].name).aspects = picks;
+            aspect_champ_ = champ;
+            break;
+        }
         case 3: {  // build creator [U-323]
             if (build_adding_) {
                 if (button(ren_, ui_, x, y, 160, 26, tr("Done"))) build_adding_ = false;
@@ -419,6 +521,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));
         row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none")));  // ([U-636] in the language)
         row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none")), {255, 230, 150});
+        if (&s == &match_setup_) row(std::format("{}: {}", tr("Aspects"), aspects_text(aspect_champ_, lo.aspects)), {200, 190, 255});  // [U-680] [fin-aspects]
         int total = 0;
         for (const BuildStep& st : s.build) total += kItems[std::size_t(st.item)].cost;
         row(std::format("{}: {} {} · {} g", tr("Build"), s.build.size(), tr("steps"), total));

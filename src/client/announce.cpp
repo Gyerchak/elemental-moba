@@ -9,6 +9,7 @@
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
 #include "game/world.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -189,6 +190,7 @@ const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h,
     const auto r = net.roster.find(h.src);
     if (r == net.roster.end()) return nullptr;
     const ChampionDef& c = champions()[std::size_t(std::max<int>(0, r->second.champ))];
+    if (const SkillDef* a = aspect_skill(r->second.champ, h.slot, r->second.loadout.aspects)) return a;  // [U-680] [fin-aspects] as their aspects made it
     switch (h.slot) {
         case 0: return &c.p;
         case 1: return r->second.q >= 0 && r->second.q < int(q_options().size()) ? &q_options()[std::size_t(r->second.q)] : nullptr;
@@ -230,7 +232,13 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
         case DmgFrom::Skill: {
             static const char* kK[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};
             const SkillDef* d = recap_skill(net, h, mine);
-            return std::format("{} [{}]", d ? tr(d->name) : tr("Skill"), kK[std::min<int>(h.slot, 8)]);
+            // [U-680] [fin-aspects] the aspects that changed that skill, by name
+            std::string asp;
+            if (const auto r = net.roster.find(mine ? net.my_unit : h.src); r != net.roster.end() && r->second.champ >= 0 && r->second.champ < int(champions().size()))
+                for (int i = 0; i < kAspectOptions; ++i)
+                    if ((aspects_on_slot(champions()[std::size_t(r->second.champ)], h.slot, r->second.loadout.aspects) >> i) & 1)
+                        asp += (asp.empty() ? " · " : ", ") + tr(champions()[std::size_t(r->second.champ)].aspects[std::size_t(i)].name);
+            return std::format("{} [{}]{}", d ? tr(d->name) : tr("Skill"), kK[std::min<int>(h.slot, 8)], asp);
         }
         default: return tr("Other");
     }
