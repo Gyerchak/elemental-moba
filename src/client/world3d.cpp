@@ -768,7 +768,7 @@ void GameView::dev_cells(NetClient& net) {
         for (int x = x0; x <= x1; ++x) {
             const Cell c = net.seen.at(x, y);
             Rgba col{};
-            if (c.tree() == Tree::Alive) col = {40, 130, 60, 190};
+            if (c.tree_stands()) col = c.tree() == Tree::Alive ? Rgba{40, 130, 60, 190} : Rgba{90, 60, 40, 190};  // ([fin-world] [U-679] a leafless trunk: brown)
             else if (c.wall() == Wall::Ice) col = {170, 225, 255, 200};
             else if (c.wall() == Wall::Metal) col = {150, 160, 175, 210};
             else if (c.wall() != Wall::None) col = {160, 120, 80, 210};
@@ -777,6 +777,12 @@ void GameView::dev_cells(NetClient& net) {
             const float ax = view_.sx(float(x * kCellUnits)), ay = view_.sy(float(y * kCellUnits)), bx = view_.sx(float((x + 1) * kCellUnits)), by = view_.sy(float((y + 1) * kCellUnits));
             fill_rect(r_, std::min(ax, bx), std::min(ay, by), std::abs(bx - ax), std::abs(by - ay), col);
         }
+    for (int i = 0; i < shop_count(); ++i) {  // [fin-world] [U-678] the shops are solid: their hitboxes
+        const auto [sx, sy] = shop_at(i);
+        const Shape body = shop_body(std::int32_t(sx), std::int32_t(sy), i >= 2);
+        fill_shape(r_, view_, body, {200, 170, 80, 150});
+        outline_shape(r_, view_, body, {255, 255, 255, 230}, 1.5f);
+    }
 }
 
 // [U-667] D3: one model standing on the map (a building, a shop, the portal, a rune, a courier, a companion …), given to the renderer
