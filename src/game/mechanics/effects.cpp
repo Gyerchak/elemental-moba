@@ -827,10 +827,11 @@ void World::step_effects() {
             const AttackInfo ai{.sub = e.sub, .elevated = owner && owner->flying()};
             // [U-227] trees: burn (fire / lava) or break (skills marked destroys_trees)
             const bool destroys = e.def && e.def->destroys_trees >= 0 ? e.def->destroys_trees > 0 : fire_family(e.sub) || e.sub == SubElement::Lava;
-            if (destroys && (c.tree() == Tree::Alive || c.bush() == Bush::Alive)) {
+            if (destroys && (c.tree_stands() || c.bush() == Bush::Alive)) {  // ([U-679] a burning trunk breaks too)
                 if (fire_family(e.sub) || e.sub == SubElement::Lava) burn_cell(cx, cy);
                 else scorch(e);
             }
+            douse_trees(e);  // [U-679] water on a burning tree puts it out
             // [U-241] water on lava: it cools at once and turns into a steam cloud
             if (base_element(e.sub) == Element::Water && e.sub != SubElement::Ice && c.surface() == Surface::Magma) {
                 cool_lava(e.ux(), e.uy(), std::max(64, e.radius));
@@ -875,7 +876,11 @@ void World::step_effects() {
                     }
                 }
             }
-            if (c.tree() == Tree::Alive && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
+            if (c.tree_stands() && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
+                e.dead = true;
+                continue;
+            }
+            if (!(dash_over & kCollWall) && fixed_at(e.ux(), e.uy())) {  // [U-678] a shop stops a skill like a wall (through_walls passes)
                 e.dead = true;
                 continue;
             }

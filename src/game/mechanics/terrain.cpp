@@ -79,6 +79,17 @@ void remember(std::vector<CellTimer>& timers, int x, int y, std::uint32_t raw, s
         }
     timers.push_back({std::int16_t(x), std::int16_t(y), raw, at, k, false, maker});
 }
+// [U-679] a tree's next stage: its cell's timer (it keeps the ORIGINAL cell: the whole tree comes back when it ends) gets this kind
+// and time (not the later one: a fire put out grows back sooner than it would burn)
+void tree_timer(std::vector<CellTimer>& timers, int x, int y, std::uint32_t raw, std::int64_t at, CellTimerKind k) {
+    for (CellTimer& t : timers)
+        if (t.x == x && t.y == y) {
+            t.at_ms = at, t.kind = k;
+            return;
+        }
+    timers.push_back({std::int16_t(x), std::int16_t(y), raw, at, k, false, 0});
+}
+std::int64_t tree_ms(RuleKey k) { return rule_value(k) / 100; }  // [U-679] (the rule values are in hundredths: ms × 100)
 }  // namespace
 
 void World::raise_wall(std::int32_t x, std::int32_t y, Dir along, std::int32_t length, Wall kind, std::int32_t life_ms,
@@ -222,8 +233,8 @@ void World::lava_pool(std::int32_t x, std::int32_t y, std::int32_t radius, std::
                 steam_cloud(cx * kCellUnits + 16, cy * kCellUnits + 16, 32, 3'000);
                 continue;
             }
-            if (c.tree() == Tree::Alive || c.bush() == Bush::Alive) {  // [U-227] lava burns trees too
-                burn_cell(cx, cy);
+            if (c.tree_stands() || c.bush() == Bush::Alive) {  // [U-227] lava burns trees too ([U-679] down at once)
+                burn_cell(cx, cy, true);
                 c = grid.at(cx, cy);
             }
             remember(cell_timers, cx, cy, c.raw(), now_ms + life_ms, CellTimerKind::LavaToStone, maker);
@@ -291,25 +302,32 @@ void World::freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, st
         }
 }
 
-void World::burn_cell(int cx, int cy) {  // [U-14] burns now, regrows later (bushes fast)
+// [U-14] burns now, regrows later (bushes fast). [U-679] a tree in stages: its leaves burn away at once and the bare trunk keeps
+// burning (it still stands: walkers and skills stop at it; water puts it out: World::douse_trees) for tree_burn_ms, then it falls into
+// a burnt tree (walked through, no source) that grows back after tree_regrow_ms. down: burnt at once (lava)
+void World::burn_cell(int cx, int cy, bool down) {
     Cell c = grid.at(cx, cy);
     const std::uint32_t orig = c.raw();
     std::int64_t regrow = 0;
-    if (c.tree() == Tree::Alive) {
+    const bool tree = c.tree() == Tree::Alive || (down && c.tree_burning());  // (with its leaves, or bare after a fire was put out: it burns again)
+    if (tree) {
         c.set_tree(Tree::Burned);
-        c.set_vision_fog(SenseBlock::None);
+        c.set_tree_bare(!down);  // [U-679] burning (bare) / burnt
+        c.set_vision_fog(SenseBlock::None);  // (no leaves: it is seen through)
         c.set_skill_fog(SenseBlock::None);
-        regrow = elements::kTreeRegrowMs;  // [U-227] 1 game day
         add_cloud(CloudKind::Smoke, cx * kCellUnits + 16, cy * kCellUnits + 16, 40, elements::kSmokeMs);  // [U-241]
-        add_glow(cx * kCellUnits + 16, cy * kCellUnits + 16, 140, 95, elements::kTreeFireMs);  // [U-256] it burns a while
+        add_glow(cx * kCellUnits + 16, cy * kCellUnits + 16, 140, 95, down ? elements::kTreeFireMs : tree_ms(RuleKey::TreeBurnMs));  // [U-256] it burns a while
     }
     if (c.bush() == Bush::Alive) {
         c.set_bush(Bush::Burned);
         c.set_vision_fog(SenseBlock::None);
-        regrow = std::max<std::int64_t>(regrow, elements::kBushRegrowMs);
+        regrow = elements::kBushRegrowMs;
     }
-    if (!regrow) return;
-    remember(cell_timers, cx, cy, orig, now_ms + regrow, CellTimerKind::Regrow);
+    if (!tree && !regrow) return;
+    if (tree)  // (a bush there comes back with the tree)
+        tree_timer(cell_timers, cx, cy, orig, now_ms + tree_ms(down ? RuleKey::TreeRegrowMs : RuleKey::TreeBurnMs), down ? CellTimerKind::Regrow : CellTimerKind::BurnDown);
+    else
+        remember(cell_timers, cx, cy, orig, now_ms + regrow, CellTimerKind::Regrow);
     set_cell(cx, cy, c);
     // fire spreads to a neighbouring tree sometimes
     if (random() % 100 < 12) {
@@ -318,21 +336,45 @@ void World::burn_cell(int cx, int cy) {  // [U-14] burns now, regrows later (bus
     }
 }
 
-// a tree / bush broken, not burned: the same regrow time, no smoke ([U-657] also cut or eaten by items)
+// a tree / bush broken, not burned: the same regrow time, no smoke ([U-657] also cut or eaten by items; [U-679] a burning trunk too)
 void World::break_cell(int cx, int cy) {
     const Cell cell = grid.at(cx, cy);
-    if (cell.tree() != Tree::Alive && cell.bush() != Bush::Alive) return;
+    if (!cell.tree_stands() && cell.bush() != Bush::Alive) return;
     Cell broken = cell;
-    broken.set_tree(cell.tree() == Tree::Alive ? Tree::Destroyed : cell.tree());
+    broken.set_tree(cell.tree_stands() ? Tree::Destroyed : cell.tree());
+    broken.set_tree_bare(false);
     broken.set_bush(cell.bush() == Bush::Alive ? Bush::Burned : cell.bush());
     broken.set_vision_fog(SenseBlock::None);
     broken.set_skill_fog(SenseBlock::None);
-    remember(cell_timers, cx, cy, cell.raw(), now_ms + elements::kTreeRegrowMs, CellTimerKind::Regrow);
+    if (cell.tree_stands()) tree_timer(cell_timers, cx, cy, cell.raw(), now_ms + tree_ms(RuleKey::TreeRegrowMs), CellTimerKind::Regrow);  // [U-679]
+    else remember(cell_timers, cx, cy, cell.raw(), now_ms + tree_ms(RuleKey::TreeRegrowMs), CellTimerKind::Regrow);
     set_cell(cx, cy, broken);
+}
+
+// [U-679] water (water, ice, mud) on a burning tree puts the fire out: the bare trunk keeps standing and its leaves grow back after
+// tree_leaves_ms (much sooner than a whole tree); a little steam where it hissed out
+void World::douse_trees(const Effect& e) {
+    if (e.sub != SubElement::Water && e.sub != SubElement::Ice && e.sub != SubElement::Mud) return;
+    Shape sh;
+    bool have = false;
+    for (CellTimer& t : cell_timers) {
+        if (t.kind != CellTimerKind::BurnDown) continue;
+        if (!have) sh = shape_of(e), have = true;
+        const std::int32_t x = t.x * kCellUnits + kCellUnits / 2, y = t.y * kCellUnits + kCellUnits / 2;
+        if (!touches(sh, Circle{x, y, kCellUnits / 2})) continue;
+        Cell c = grid.at(t.x, t.y);
+        c.set_tree(Tree::Alive);  // (still bare)
+        set_cell(t.x, t.y, c);
+        t.kind = CellTimerKind::Regrow;
+        t.at_ms = now_ms + tree_ms(RuleKey::TreeLeavesMs);
+        std::erase_if(glows, [&](const TimedLight& g) { return g.l.x == x && g.l.y == y; });  // (its fire's light)
+        add_cloud(CloudKind::Steam, x, y, 32, 1'200);
+    }
 }
 
 // [U-227][U-244] trees under the skill burn (fire) or break (other destroyers); fire on the ground keeps burning
 void World::scorch(const Effect& e) {
+    douse_trees(e);  // [U-679]
     if (!e.def) return;
     const bool fire = fire_family(e.sub) || e.sub == SubElement::Lava;
     const bool trees = e.def->destroys_trees < 0 ? fire : e.def->destroys_trees > 0;
@@ -348,7 +390,7 @@ void World::scorch(const Effect& e) {
                 for (int x = c.x / kCellUnits - r; x <= c.x / kCellUnits + r; ++x) {
                     if (!Grid::in_bounds(x, y) || !touches(c, Circle{x * kCellUnits + 16, y * kCellUnits + 16, 0})) continue;
                     const Cell cell = grid.at(x, y);
-                    if (cell.tree() != Tree::Alive && cell.bush() != Bush::Alive) continue;
+                    if (!cell.tree_stands() && cell.bush() != Bush::Alive) continue;  // ([U-679] a burning trunk breaks too)
                     if (fire) burn_cell(x, y);
                     else break_cell(x, y);
                 }
@@ -482,6 +524,17 @@ void World::step_terrain() {
             t.kind = CellTimerKind::Restore;
             continue;  // restored by the next pass of this loop
         }
+        if (t.kind == CellTimerKind::BurnDown) {  // [U-679] burnt down: a burnt tree everybody walks through; the whole tree grows back later
+            Cell c = grid.at(t.x, t.y);
+            c.set_tree_bare(false);
+            cell_public_ = true;  // (by time, like regrowth)
+            set_cell(t.x, t.y, c);
+            cell_public_ = false;
+            t.kind = CellTimerKind::Regrow;
+            t.at_ms = now_ms + tree_ms(RuleKey::TreeRegrowMs);
+            ++i;
+            continue;
+        }
         if (t.kind == CellTimerKind::LavaToStone) {  // [X-56] cooled lava = a small stone rock for 4 s
             Cell c = grid.at(t.x, t.y);
             c.set_surface(Cell(t.raw).surface());
@@ -502,7 +555,7 @@ void World::step_terrain() {
         cell_public_ = false;
         // [U-439] terrain that comes BACK by itself (a map rock, a tree regrowing): whoever stands there is moved to the
         // closest free spot. (Walls made by skills trap on purpose; they are raised, not restored.)
-        if (const Cell back(t.raw); back.wall() != Wall::None || back.tree() == Tree::Alive || back.walk() == Walk::Blocked) {
+        if (const Cell back(t.raw); back.wall() != Wall::None || back.tree_stands() || back.walk() == Walk::Blocked) {
             const Circle cell{t.x * kCellUnits + kCellUnits / 2, t.y * kCellUnits + kCellUnits / 2, kCellUnits / 2};
             for (Unit& o : units)
                 if (o.alive && !o.flying() && !o.is_structure() && o.kind != UnitKind::Inhibitor && touches(hitbox(o), cell)) place_on_walkable(o);
@@ -531,7 +584,7 @@ void World::grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std
                 dist2(cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2, x, y) > std::int64_t(radius) * radius)
                 continue;
             Cell c = grid.at(cx, cy);
-            if (c.wall() != Wall::None || c.walk() != Walk::Walk || c.tree() == Tree::Alive || c.bush() == Bush::Alive ||
+            if (c.wall() != Wall::None || c.walk() != Walk::Walk || c.tree_stands() || c.bush() == Bush::Alive ||
                 c.surface() == Surface::Water || c.surface() == Surface::DeepWater || c.surface() == Surface::Magma)
                 continue;
             remember(cell_timers, cx, cy, c.raw(), now_ms + ms, CellTimerKind::Restore);
@@ -565,7 +618,7 @@ void World::drop_rock(std::int32_t x, std::int32_t y, bool magma) {
     const int cx = x / kCellUnits, cy = y / kCellUnits;
     if (!Grid::in_bounds(cx, cy) || protected_cell(cx, cy)) return;
     Cell c = grid.at(cx, cy);
-    if (c.wall() != Wall::None || c.walk() != Walk::Walk || c.tree() == Tree::Alive || c.surface() == Surface::Water ||
+    if (c.wall() != Wall::None || c.walk() != Walk::Walk || c.tree_stands() || c.surface() == Surface::Water ||
         c.surface() == Surface::DeepWater || c.surface() == Surface::Magma)
         return;
     const Circle cell{cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2, kCellUnits / 2};

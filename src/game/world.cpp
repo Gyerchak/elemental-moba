@@ -20,6 +20,7 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
     setup_match();
+    make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
 }
 
@@ -80,7 +81,7 @@ void World::set_cell(int cx, int cy, Cell c) {
     // [U-592] only what the collision maps read makes them dirty (a burning or wet ground did too: the whole 512 × 512 map was
     // built again, ~7 ms, as often as every tick in a fight with ground skills, since every path search rebuilt a dirty map)
     auto walk_key = [](Cell k) {
-        return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree() == Tree::Alive, k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
+        return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree_stands(), k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
     };
     if (walk_key(was) != walk_key(c)) clearance_dirty = true;
     if (was.vision_fog() != c.vision_fog() || was.wall() != c.wall() || was.effective_elevation() != c.effective_elevation())
@@ -482,10 +483,31 @@ std::pair<std::int32_t, std::int32_t> World::fountain(Team t) const {
 float structure_scale() { return float(rule_value(RuleKey::SizeStructure)) / 10'000.f; }
 float terrain_scale() { return float(rule_value(RuleKey::SizeChampion)) / 10'000.f; }  // [U-649]
 
+// [U-678] its near end stays kShopClear units from the fountain's middle (the champions' spawn ring, as big as they are), whatever
+// the building size: at the usual size 13 cells each way (was 7: the solid shop reached into the spawn ring)
 std::pair<std::int32_t, std::int32_t> shop_point(Team t) {
+    constexpr std::int32_t kShopClear = 360;
+    const Shape b = shop_body(0, 0, false);
+    const std::int32_t half = b.c[1].x * 1'414 / 1'000 + b.c[1].r;  // (the body lies along a diagonal: its side circle's distance)
+    const int off = std::max(7, int((kShopClear + half) * 1'000 / 1'414 / kCellUnits + 1));
     const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);
     const int mid = kGridSize / 2, side = cy < mid ? 1 : -1;
-    return {(cx + (cx < mid ? 7 : -7)) * kCellUnits + kCellUnits / 2, (cy + side * 7) * kCellUnits + kCellUnits / 2};
+    return {(cx + (cx < mid ? off : -off)) * kCellUnits + kCellUnits / 2, (cy + side * off) * kCellUnits + kCellUnits / 2};
+}
+
+// [U-678] a shop as a solid building (World::fixed_bodies_): three circles along its width — the model's base (mm: the middle circle's
+// radius, the side circles' distance and radius) × kUnitsPerMetre × the building size. Every camera draws a building turned the same
+// way (its front along the (1, 1) diagonal, the classic view's 3/4), so its width lies along (1, −1)
+Shape shop_body(std::int32_t x, std::int32_t y, bool secret) {
+    const std::int64_t size = rule_value(RuleKey::SizeStructure);  // (hundredths of %: 20'000 = × 2)
+    const auto units = [&](std::int64_t mm) { return std::int32_t(mm * 389 * size / 1'000'000'000); };  // (38.9 units a metre)
+    const std::int32_t r_mid = units(secret ? 2'100 : 1'800), off = units(secret ? 1'600 : 1'400), r_side = units(secret ? 1'700 : 1'600);
+    const std::int32_t d = off * 1'000 / 1'414;  // (along the diagonal)
+    Shape s;
+    s.add({x, y, r_mid});
+    s.add({x + d, y - d, r_side});
+    s.add({x - d, y + d, r_side});
+    return s;
 }
 
 bool World::in_shop(const Unit& u) const {

@@ -120,7 +120,14 @@ public:
     // bits 29-30 [X-30]
     [[nodiscard]] constexpr Bush bush() const { return Bush(get<29, 2>()); }
     constexpr void set_bush(Bush b) { set<29, 2>(std::to_underlying(b)); }
-    // bit 31 stays reserved [U-94]
+    // bit 31 [U-679] (was reserved [U-94]): the tree has lost its leaves (bare). With Tree::Alive its fire was put out (the leaves
+    // grow back soon); with Tree::Burned it still burns (then it falls: Tree::Burned, not bare = a burnt tree)
+    [[nodiscard]] constexpr bool tree_bare() const { return get<31, 1>() != 0; }
+    constexpr void set_tree_bare(bool b) { set<31, 1>(b ? 1u : 0u); }
+    // [U-679] a trunk stands here: it stops walkers and skills (a tree with or without its leaves, burning or not); a burnt or a
+    // broken tree is walked through
+    [[nodiscard]] constexpr bool tree_stands() const { return tree() == Tree::Alive || (tree() == Tree::Burned && tree_bare()); }
+    [[nodiscard]] constexpr bool tree_burning() const { return tree() == Tree::Burned && tree_bare(); }
 
     friend constexpr bool operator==(Cell, Cell) = default;
 
@@ -141,10 +148,12 @@ static_assert([] {
     c.set_tree(Tree::Burned);
     c.set_bush(Bush::Alive);
     c.set_temp_walkable(true);
+    const bool burnt = !c.tree_stands();  // [U-679]
+    c.set_tree_bare(true);
     return c.surface() == Surface::Platinum && c.elevation() == -2 && c.temp_elevation() == 6 &&
            c.effective_elevation() == 6 && c.vision_fog() == SenseBlock::Brush &&
            c.heat_fog() == SenseBlock::Partial && c.wall() == Wall::Ice && c.tree() == Tree::Burned &&
-           c.bush() == Bush::Alive && c.temp_walkable() && c.walk() == Walk::Walk;
+           c.bush() == Bush::Alive && c.temp_walkable() && c.walk() == Walk::Walk && burnt && c.tree_burning() && c.tree_stands();
 }());
 
 }  // namespace em
