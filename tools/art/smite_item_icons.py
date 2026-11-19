@@ -3,7 +3,7 @@
 coloured rim by kind of item, a cream silhouette (blade, orb, shield, heart, boot, flask, relic star), small pips for the tier,
 a gold corner for the Smite version. Items that already have an icon are left alone (--force redraws).
 
-    python3 tools/art/smite_item_icons.py [--force]
+    python3 tools/art/smite_item_icons.py [--force] [--header src/core/items_fin.hpp]
 """
 import math, re, sys
 from pathlib import Path
@@ -23,7 +23,9 @@ def slug(name):
 
 
 def names():
-    t = (ROOT / "src/core/items_smite.hpp").read_text()
+    # [fin-sections] --header <file>: another item header in the same style (src/core/items_fin.hpp)
+    h = sys.argv[sys.argv.index("--header") + 1] if "--header" in sys.argv else "src/core/items_smite.hpp"
+    t = (ROOT / h).read_text()
     return [(m.group(1), m.group(2)) for m in re.finditer(r'ItemDef\{\.name = "([^"]+)"(.*)', t)]
 
 

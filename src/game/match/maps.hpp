@@ -101,6 +101,7 @@ struct MapDef {
     // [U-657] Dota-like places (also at the mirror point): secret shops (their own items), rune spots (power: one of them gets each
     // power rune; bounty / wisdom: every spot)
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
+    std::vector<CellPt> shrines;     // [fin-sections] Dota-like shrines (also at the mirror point: the other team's)
     MapRules rules;                  // [U-574][U-578]
     int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
 };

@@ -129,6 +129,7 @@ struct AbilityRt {
     std::int64_t charge_next_ms = 0;     // … the next one comes back then
     std::uint32_t reset_on = 0;          // [U-621] a champion this skill hit: its takedown until reset_until resets the cooldown
     std::int64_t reset_until = 0;
+    std::int64_t last_cast_ms = -1;      // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast; −1 = never)
 };
 
 // [X-94] Collision layers. Every check uses the whole body border, not the centre [U-130].
@@ -191,7 +192,9 @@ inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion)
 }
 
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
-inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster"};
+inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster",
+                                               "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 14 … 18)
+                                               "Shrine", "Courier", "Smite Deployable"};  // ([fin-sections] still objects)
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -540,6 +543,24 @@ struct Unit {
     std::int64_t return_until = 0;          // a returning item's active: damage from champions goes back until then
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
+    // ---- [fin-sections] sections worker
+    std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
+    const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
+    // a still object of the map (a minion-kind unit that never walks; its model by its name, net::kMobNames): 1 a Dota-like shrine,
+    // 2 a courier's body (Courier moves it; courier_of = its owner), 3 a Smite-like deployable
+    std::uint8_t still = 0;
+    std::uint32_t courier_of = 0;
+    std::int64_t still_until = 0, still_ready = 0;  // shrine: heals until / ready again then; deployable: gone then
+    std::uint8_t still_kind = 0;                    // deployable: 1 heals allies, 2 slows enemies, 3 sees invisible enemies
+    std::int32_t still_value = 0, still_radius = 0;
+    // ---- [fin-kits] [U-614] kit mechanics (kit.cpp, companions.cpp, lol.cpp)
+    const SkillDef* summon_def = nullptr;   // a summon: the skill that made it (its summon_ai, damage, crowd control) …
+    std::int32_t summon_hit = 0;            // … that skill's damage at the cast (points)
+    std::int64_t summon_next_ms = 0;        // … a striker's next slam
+    std::uint32_t summon_on = 0;            // … a trap rushing at this unit
+    std::uint8_t evolved = 0;               // bit per key (Slot) that evolved (ChampionDef evolved)
+    std::int16_t pickups = 0;               // my map pickups taken (SkillDef pickup_ms, ScaleBy::Pickups)
+    std::int64_t pickup_next_ms = 0;        // the next one appears then
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -611,6 +632,11 @@ struct Effect {
     // [U-510] the hitbox keys work from these
     std::int32_t base_radius = 0, base_width = 0, base_length = 0, key_fwd = 0;
     Dir base_dir;
+    // ---- [fin-kits] [U-614]
+    std::int64_t wait_from_ms = 0;  // ScaleBy::Waited counts from then (0 = born_ms)
+    bool piece = false;             // a piece of a split projectile (it does not split again)
+    std::uint8_t jumps = 0;         // the bounces it already made (SkillDef bounce)
+    bool back = false;              // a returning projectile on its way back (SkillDef returns)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -654,6 +680,11 @@ struct GroundMark {  // [U-603] marked ground a skill left (SkillDef ground_mark
     std::uint8_t id = 0;                     // SkillDef::ground_mark
     SubElement sub = SubElement::Physical;   // its look (the element's colour)
     std::uint8_t seen = 0;                   // bit per team that has seen it (they keep seeing it until it ends)
+    // [fin-kits] [U-614] a side mark (vital, SkillDef mark_sides): it follows the unit `on`, beside it on `side` (0 north, 1 east, 2 south,
+    // 3 west); `def` = the skill that put it (what setting it off does)
+    std::uint32_t on = 0;
+    std::uint8_t side = 0;
+    const SkillDef* def = nullptr;
 };
 struct ElevLayer {  // [U-440] one raise of the ground on one cell: they ADD UP and each ends on its own
     std::int16_t x = 0, y = 0;
@@ -817,12 +848,13 @@ inline constexpr const char* kRuneNames[] = {"Double damage", "Haste", "Illusion
 static_assert(std::size(kRuneNames) == std::size_t(RuneKind::Count));
 struct Pickup {
     std::uint32_t id = 0;
-    std::uint8_t kind = 0;        // 0 an item, 1 a neutral item, 2 a rune
+    std::uint8_t kind = 0;        // 0 an item, 1 a neutral item, 2 a rune, [fin-kits] 4 a champion's own map pickup (SkillDef pickup_ms; what = 0)
     std::int16_t what = -1;       // the item / neutral item (index) / RuneKind
     std::uint8_t charges = 0;
     std::uint8_t spot = 0;        // runes: the spot list (0 power, 1 bounty, 2 wisdom)
     std::int32_t x = 0, y = 0;    // game units
     std::int64_t ms = 0;          // when it was put there
+    std::uint32_t owner = 0;      // [fin-kits] kind 4: the champion it is for (only it takes it; its team sees it)
 };
 inline constexpr std::int32_t kPickupReach = 150;  // units: taken from this close
 struct Courier {
@@ -832,6 +864,8 @@ struct Courier {
     std::array<std::int16_t, kStashSlots> carry{-1, -1, -1, -1, -1, -1};
     std::array<std::uint8_t, kStashSlots> carry_charges{};
     std::int64_t burst_until = 0, burst_ready = 0;
+    std::uint32_t body = 0;          // [fin-sections] its body: a unit that can be attacked and killed (Unit::courier_of) …
+    std::int64_t dead_until = 0;     // … killed: back at the fountain then
 };
 inline constexpr std::int32_t kCourierSpeed = 700;  // units / s (a burst: twice as fast for 5 s, every 60 s)
 
@@ -934,7 +968,7 @@ public:
     struct Kick { std::uint32_t unit = 0, src = 0; Team team = Team::Neutral; const SkillDef* def = nullptr; std::int32_t vx = 0, vy = 0, left = 0, dmg = 0;
                   SubElement sub = SubElement::Physical; std::vector<std::uint32_t> hit; };
     std::vector<Kick> kicks_;
-    void kick_unit(Unit& dst, const Effect& e);
+    void kick_unit(Unit& dst, const Effect& e, std::int32_t dist = 0);  // ([fin-kits] dist > 0: this far instead of the skill's kick)
     void wall_stop(Unit& dst, const Effect& e, bool now, bool pin = false);  // [U-614] SkillDef wall_cc: now (a push stopped), when its pull is stopped, at a pin's wall
     void wall_flash(const Unit& u, SubElement sub);        // the hit on the wall (seen)
     void step_barrier(Effect& b);                          // [U-614] SkillDef barrier: follow the owner, destroy what it blocks
@@ -942,6 +976,8 @@ public:
     void hit_walls_in(Effect& e, const Shape& sh);         // [U-614] an area skill with wall_hit_pct hits the wall cells it covers
     void summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms);  // [U-614] units: x, y
     void step_summon(Unit& s);
+    void summons_move(Unit& u, const Effect& proto, std::int32_t x, std::int32_t y, std::int64_t speed);  // [fin-kits] my standing summons fly there
+    void step_summon_ai(Unit& s, const Unit& m, const SkillDef& d);  // [fin-kits] a summon with summon_ai (guard, trap, striker)
     static constexpr std::int32_t kBallLeash = 1'300;  // [U-614] the ball comes back to its owner when farther
     [[nodiscard]] Effect* ball_of(std::uint32_t owner);
     void step_orb(Effect& b);
@@ -1178,6 +1214,18 @@ public:
     std::vector<Echo> echoes_;           // marks that repeat damage later (SkillDef echo_pct)
     bool echo_pop_ = false;              // (an echo's own damage is not recorded again)
     void step_kit();                     // every tick: split hits, timers of modes
+    // ---- [fin-kits] [U-614] (kit.cpp): marks others set off and marks on a side, evolution, ended projectiles, throws
+    void mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from);  // a hit on dst: the marks it sets off (SkillDef mark_trigger, mark_sides)
+    void pay_mark(Unit& owner, Unit& dst, const SkillDef& d);  // a mark set off: its damage and heal
+    void put_side_marks(const Unit& owner, const Unit& o, const SkillDef& d);  // side marks (vitals) on o
+    bool vital_near(Unit& u, const SkillDef& p);              // a passive's side mark on the nearest enemy champion (false: none near)
+    [[nodiscard]] int side_of(const Unit& t, const Unit& from) const;  // the side of t (0 north, 1 east, 2 south, 3 west) from stands on
+    void step_evolution(Unit& u);                              // a key evolves (ChampionDef evolved)
+    void effect_ended(const Effect& e);                        // a projectile ended: it splits, bounces on
+    bool pop_my_skill(Unit& u, const SkillDef& d);             // pop_recast: my waiting blasts go off, my projectiles split (true: any)
+    void throw_unit(Unit& u, Unit& o, const Effect& e, std::int32_t x, std::int32_t y, std::int32_t dist);  // CondDo::Throw
+    void recall_drops(Unit& u, const Effect& proto, std::int64_t speed);  // SkillDef recall_drops
+    void split_bolt(const Effect& e);                          // SkillDef split
     bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
     void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger
     void gain_charge(Unit& u, std::uint8_t why, const SkillDef* by = nullptr);  // a charge comes back (SkillDef charge_on bits; by = the skill that hit)
@@ -1219,6 +1267,7 @@ public:
     void lol_stacks(Stats& s, const Unit& u) const;          // recompute_stats: permanent stacks
     [[nodiscard]] bool lol_forge_here(const Unit& u) const;  // buying out of the shop (forge_anywhere)
     void lol_picked(const Effect& e, Unit& by);              // my thing on the ground picked up
+    void lol_pickups();                                      // [fin-kits] champions' own map pickups (SkillDef pickup_ms): appear, taken
     void lol_proc_self(Unit& u, const SkillDef& p);          // a takedown passive: its own buffs, reset, stacks
     void lol_devour(Unit& eater, Unit& o, const SkillDef& d, std::int32_t ms);
     void lol_hit_taken(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);  // grit, a disguise seen through, style, brittle
@@ -1356,14 +1405,15 @@ public:
     void step_ground_marks();
     // a cast-time row: passes for the cast aimed at (tx, ty) within `range`? to_x / to_y: where the thing that passes is
     bool cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
-                   std::int32_t* to_x = nullptr, std::int32_t* to_y = nullptr) const;
+                   std::int32_t* to_x = nullptr, std::int32_t* to_y = nullptr, std::uint32_t* who = nullptr) const;  // ([fin-kits] who: the unit)
     [[nodiscard]] std::string_view cond_refuses(const Unit& u, const SkillDef& d, bool recast) const;  // CondDo::Refuse / Recast ("" = may cast)
     // the hit-time rows for the target t of e (checked BEFORE the hit) + the scaling
     struct CondHit { std::int32_t dmg_pct = 0, cc_time_pct = 0, knock = 0, cc_val = -1; StatusKind cc = StatusKind::Count; bool cc_set = false, reset = false; };
     [[nodiscard]] CondHit cond_hit(const Effect& e, const Unit& me, const Unit& t) const;
     std::uint8_t cond_depth_ = 0;  // CondDo::Skill casts another skill: at most one level deep
     void cond_flight(Effect& e);                                  // CondDo::Speed / Size as a moving skill passes the ground
-    [[nodiscard]] std::int32_t scale_pct(const SkillDef& d, const Unit& me, const Unit& t) const;  // [U-607] + % damage
+    // [U-607] + % damage; [fin-kits] waited_ms: how long the skill waited (ScaleBy::Waited)
+    [[nodiscard]] std::int32_t scale_pct(const SkillDef& d, const Unit& me, const Unit& t, std::int64_t waited_ms = 0) const;
     void note_hit(Unit& t, std::uint32_t from, std::uint8_t key);  // [U-602] remember a hit (Unit::recent_hits)
     [[nodiscard]] int recent_hits_from(const Unit& t, std::uint32_t from, int key = -1) const;  // −1 any key
     [[nodiscard]] int effect_targets(const Effect& e) const;  // [U-614] CondIf::Alone: the enemies e hit + the ones it touches now
@@ -1469,6 +1519,21 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    // ---- [fin-sections] sections worker: summoner spells (world.cpp), scepter skills, couriers and shrines (dota.cpp), Smite deployables
+    // and objective buffs (smite.cpp)
+    bool cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);  // [U-575] false: the usual cast goes on
+    bool bot_summoners(Unit& u);                                           // [U-575] a bot's summoner spells (true: it used one)
+    [[nodiscard]] std::pair<int, int> bot_summoner_picks(const ChampionDef& c) const;  // [U-575] Flash-like + one that fits the role
+    void scepter_skills(Unit& u);                                          // [U-657] recompute_stats: a scepter replaces / adds a skill
+    void section_stats(const Unit& u, Stats& s, StatPcts& pcts) const;     // recompute_stats, end of step 2: item sets, per-item passives
+    void step_sections();                                                  // every tick: shrines, deployables (World::step)
+    void step_still(Unit& u);                                              // a still object stays where it was put (movement.cpp)
+    void courier_body(Courier& c, Unit& owner);                            // [U-657] (dota.cpp) its body: made, followed, killed
+    bool shrines_made_ = false;
+    void step_shrines();                                                   // [U-657] Dota-like shrines (dota.cpp)
+    void place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // [U-614] Smite-like deployables (smite.cpp)
+    void step_deployables();
+    void smite_objective_buff(Team t, const Unit& boss);                   // [U-614] Smite-like objective buffs (smite.cpp)
 };
 
 // Small shared helpers for effects.

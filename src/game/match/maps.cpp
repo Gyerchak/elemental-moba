@@ -40,6 +40,7 @@ std::vector<MapDef> make_maps() {
         .volcanoes = {{70, 168}},   // [U-638] in the open field between the top lane and the sea (and its mirror)
         .secret_shops = {{175, 330}},  // [U-657] (Claude idea places; a rune moves to the nearest walkable ground)
         .rune_power = {{220, 250}}, .rune_bounty = {{130, 340}, {200, 410}}, .rune_wisdom = {{70, 300}},
+        .shrines = {{120, 385}, {205, 395}},  // [fin-sections] in the team's own jungle (moved to the nearest free ground)
     });
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
@@ -61,6 +62,7 @@ std::vector<MapDef> make_maps() {
         .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 45'000, .period_ms = 30'000},
         .secret_shops = {{160, 190}},  // [U-657]
         .rune_power = {{230, 220}}, .rune_bounty = {{175, 256}}, .rune_wisdom = {{100, 200}},
+        .shrines = {{140, 236}},  // [fin-sections]
     });
     return m;
 }

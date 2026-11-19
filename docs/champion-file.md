@@ -82,6 +82,25 @@ Any existing skill works too: `w = Fire Whip`.
 - **Look** [U-459] — `vis.colour vis.fill vis.glow vis.trail vis.flash vis.particles vis.mark_ms`.
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
 
+### 3b. More kit mechanics [U-614] (champion maker page "Marks, summons, evolution"; examples: `custom_champions/kit_*.champ`)
+
+| Key | What it does |
+|---|---|
+| `scale = waited 6.7 100` | + % damage per 0.1 s waited: a later cast of a multicast since the cast before, a held charge-up, a blast waiting on the ground |
+| `pop_recast = 1` | the recast (casts 2+) sets off this skill's waiting blasts and splits its flying projectiles |
+| `mark_trigger` | who sets the skill's mark off by hitting the marked unit (bits): 1 ally autoattacks, 2 ally skills, 4 my autoattacks, 8 my skills |
+| `mark_pop mark_pop_lvl mark_pop_hp mark_pop_heal` | what a mark set off deals (+ per level, + % of max HP: 100 = 1 %) and how much of it heals me (%) |
+| `mark_sides = 1 / 4` | the mark sits on one random side / all four sides of the unit (vitals): only a hit from that side sets it off; a passive with `proc = 3` puts one on the nearest enemy champion every `proc_cd_ms` |
+| `if1 = vital 70 : damage 50` / `if1 = my_summon : dash_to` / `if1 = mark 61 : throw 600` | conditions *vital* (I stand on the side of my vital on it) and *my_summon*; the effect *throw N* throws the unit the row passes for toward the point |
+| `split split_deg split_pct split_range` | a projectile splits in two where it ends (0 = right angles) |
+| `bounce bounce_range` | a Bolt jumps to the next enemy after each hit (champions first); a Burst lands again further along its way |
+| `returns = 1` / `recall_drops = 1` | a projectile comes back to me / my skills' things on the ground fly back to me, hitting |
+| `summon_ai = 1 / 2 / 3`, `summon_reach`, `summon_every_ms`, `summon_move = 1` | summons that guard their spot, hide as a trap, or slam a line now and then; a skill that sends the guards to the point. Looks: `summon_look = 16` Sand Soldier, 17 Water Tentacle, 18 Plant Sapling |
+| `evolved.q = <skill>`, `evolved.q.evolve = attack 160` (or `attack_speed 100%`, `level 11`) | the key becomes the evolved skill for good when the stat (or level) is reached (League section) |
+| `pickup_ms pickup_at pickup_max` (a passive) | own pickups on the map (0 anywhere, 1 by the fountain), seen by the team; taking one gives the passive's `drop_buff`, `drop_heal_pct`, `gold_give`, `xp_on_hit`, `empower_skills`; `scale = pickups 4 200` grows with them (League section) |
+
+A Field with `geo = Line`, `follow = 1` and `control = 1` is a beam from you that turns after the cursor while the key is held.
+
 ## 4. Stat names (`learned.*`, items)
 
 `health attack elemental_power defence elemental_defence attack_speed move_speed move_speed_pct elemental_haste
