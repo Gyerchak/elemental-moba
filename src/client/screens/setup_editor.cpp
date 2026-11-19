@@ -270,8 +270,11 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
     if (roster.empty()) return 0;
     text(c.r, x, y, fit_text(tr("Aspects — pick 2 of the 6: each changes one skill the champion already has"), w), kGold);
     y += 16;
-    text(c.r, x, y, fit_text(tr("Q, G and H never change (they come from the loadout); ultimates rarely do. A coloured stripe: only one of that colour; the others stack."), w), kGrey);
-    y += 22;
+    {  // (two lines always kept for it: the layout never moves)
+        const std::vector<std::string> rules = wrap_lines(tr("Q, G and H never change (they come from the loadout); ultimates rarely do. A coloured stripe: only one of that colour; the others stack."), w);
+        for (std::size_t l = 0; l < std::min<std::size_t>(rules.size(), 2); ++l) text(c.r, x, y + float(l) * 14, fit_text(rules[l], w), kGrey);
+    }
+    y += 34;
     champ = std::clamp(champ, 0, int(roster.size()) - 1);
     float cx0 = x;
     if (!fixed) {
@@ -314,9 +317,9 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
         // the key it changes (an ultimate in red)
         fill_rect(c.r, cx + 10, cy + 8, 26, 26, a.ultimate ? Rgba{120, 30, 30, 255} : Rgba{46, 46, 66, 255});
         text(c.r, cx + 18, cy + 15, std::string(1, sl >= 0 ? "PQWERTYGH"[sl] : '?'), {255, 230, 150});
-        text(c.r, cx + 44, cy + 8, fit_text(tr(a.name), cw - 150), picked ? kGold : Rgba{235, 235, 240});
+        text(c.r, cx + 44, cy + 8, fit_text(tr(a.name), cw - 190), picked ? kGold : Rgba{235, 235, 240});
         const std::string state = !on ? tr("off") : picked ? tr("picked") : clash >= 0 ? trf("swaps {}", tr(cd.aspects[std::size_t(clash)].name)) : tr("click: pick");
-        text(c.r, cx + cw - 8 - std::min(text_w(state), 100.f), cy + 8, fit_text(state, 100), picked ? Rgba{140, 230, 140} : kGrey);
+        text(c.r, cx + cw - 8 - std::min(text_w(state), 140.f), cy + 8, fit_text(state, 140), picked ? Rgba{140, 230, 140} : kGrey);
         const std::string how = same > 1 ? trf("variant {} of {}: only one", nth + 1, same) : tr("stacks with the others");
         text(c.r, cx + 44, cy + 22, fit_text(std::format("{}{}  ·  {}", sk ? tr(sk->name) : std::string("?"), a.ultimate ? " (" + tr("ULTIMATE") + ")" : "", how), cw - 52), {170, 180, 205});
         const std::vector<std::string> d = wrap_lines(tr(a.desc), cw - 20);
