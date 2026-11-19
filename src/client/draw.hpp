@@ -52,6 +52,8 @@ void flush_text(SDL_Renderer* r);
 void init_text(SDL_Renderer* r);  // once, after the renderer exists
 // Cut `s` (UTF-8 safe) so it fits in `max_w` pixels, ending with "…" when cut [U-250] (no text over other text).
 [[nodiscard]] std::string fit_text(std::string s, float max_w, float scale = 1);
+// [fin-lang] text that does not fit is drawn smaller first (down to `min_scale`), cut with "…" only after that; returns the scale used
+float text_fit(SDL_Renderer* r, float x, float y, std::string_view s, float max_w, Rgba c = {}, float scale = 1, float min_scale = 0.75f);
 // greedy word wrap at `max_w` pixels (the setup editor, the loadout cards [U-586])
 [[nodiscard]] std::vector<std::string> wrap_lines(const std::string& s, float max_w);
 // [U-444] a cooldown sweep: the part of the square [x, y, s] still on cooldown (fraction 0 … 1), clockwise from 12 o'clock

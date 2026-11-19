@@ -229,7 +229,7 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
         case DmgFrom::Turret: return tr("Turret shot");
         case DmgFrom::Minion: return tr("Minion");
         case DmgFrom::Monster: return tr("Monster");
-        case DmgFrom::Item: return h.item >= 0 && h.item < int(kItems.size()) ? std::string(kItems[std::size_t(h.item)].name) : tr("Item");
+        case DmgFrom::Item: return h.item >= 0 && h.item < int(kItems.size()) ? tr(kItems[std::size_t(h.item)].name) : tr("Item");
         case DmgFrom::Passive: return tr("Passive");
         case DmgFrom::Skill: {
             static const char* kK[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};
@@ -439,18 +439,22 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         }
     };
     const std::int64_t top = std::max<std::int64_t>({1, rows.empty() ? 0 : rows.front().dmg, my_rows.empty() ? 0 : my_rows.front().dmg});
+    // [fin-lang] the "what" column (the skill and its aspects) is as wide as its longest line needs, up to 250: the bars give way
+    float what_w = 152;
+    for (const auto* list : {&rows, &my_rows})
+        for (const Row& r : *list) what_w = std::max(what_w, std::min(250.f, text_w(r.what)));
     const auto draw_rows = [&](const std::vector<Row>& list, int n, bool mine_list) {
         for (int i = 0; i < n; ++i) {
             const Row& r = list[std::size_t(i)];
-            text(r_, x + 10, y + 5, fit_text(r.who, 170), mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
+            text_fit(r_, x + 10, y + 5, r.who, 170, mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
             if (SDL_Texture* ic = recap_icon(net, r.first, mine_list)) {  // [U-335]
                 const SDL_FRect d{x + 182, y + 1, 18, 18};
                 SDL_RenderTexture(r_, ic, nullptr, &d);
             }
-            text(r_, x + 204, y + 5, fit_text(r.what, 152), {210, 210, 220});
-            const float bw = 200.f * float(r.dmg) / float(top);
-            fill_rect(r_, x + 362, y + 3, bw, 13, colour_of(r.physical, r.sub));
-            text(r_, x + 368 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
+            text_fit(r_, x + 204, y + 5, r.what, what_w, {210, 210, 220});
+            const float bar_x = x + 210 + what_w, bw = (200.f - (what_w - 152)) * float(r.dmg) / float(top);
+            fill_rect(r_, bar_x, y + 3, bw, 13, colour_of(r.physical, r.sub));
+            text(r_, bar_x + 6 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
                                                       : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
                                                       r.shield ? std::format(" +{}{} {}", stat_icon(StatIcon::Shield), r.shield, tr("shield")) : ""), {255, 255, 255});
             y += 20;

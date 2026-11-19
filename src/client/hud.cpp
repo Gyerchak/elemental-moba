@@ -781,18 +781,18 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         };
         if (lo.keystone >= 0) {
             const KeystoneDef& k = keystones()[std::size_t(lo.keystone)];
-            put(std::string(k.name), {255, 230, 150});
-            put(std::format("{} {}", me.keystone_impact, k.impact), {200, 230, 200});
+            put(tr(k.name), {255, 230, 150});
+            put(std::format("{} {}", me.keystone_impact, tr(k.impact)), {200, 230, 200});
         } else {
             put(tr("no keystone"), {150, 150, 160});
         }
         if (lo.tree >= 0) {
-            put(std::string(spec_trees()[std::size_t(lo.tree)].name), {220, 220, 230});
+            put(tr(spec_trees()[std::size_t(lo.tree)].name), {220, 220, 230});
             for (std::size_t t = 0; t < 3; ++t)
-                if (lo.nodes[t] >= 0) put("  " + std::string(spec_trees()[std::size_t(lo.tree)].tiers[t][std::size_t(lo.nodes[t])].name), {190, 190, 205});
+                if (lo.nodes[t] >= 0) put("  " + tr(spec_trees()[std::size_t(lo.tree)].tiers[t][std::size_t(lo.nodes[t])].name), {190, 190, 205});
         }
         for (std::size_t r2 = 0; r2 < 3; ++r2)
-            if (lo.runes[r2] >= 0 && ly < y0 + 118) put(std::string(shards()[r2][std::size_t(lo.runes[r2])].name), {190, 190, 205});
+            if (lo.runes[r2] >= 0 && ly < y0 + 118) put(tr(shards()[r2][std::size_t(lo.runes[r2])].name), {190, 190, 205});
     }
     if (compact) {
         text(r_, sx0, y0 + 80, std::format("{} {}", tr("gold"), me.gold), {255, 215, 80});
@@ -1274,7 +1274,7 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     // the text first (the height comes from it), then the card
     std::vector<std::pair<std::string, Rgba>> L;
     if (ks && !compact)
-        for (const std::string& l : wrap_lines(std::string(ks->desc), w - 16)) L.push_back({l, {200, 200, 215}});
+        for (const std::string& l : wrap_lines(tr(ks->desc), w - 16)) L.push_back({l, {200, 200, 215}});
     if (!compact) {
         if (lo.tree >= 0) {
             const SpecTree& t = spec_trees()[std::size_t(lo.tree)];
@@ -1282,15 +1282,15 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
             for (std::size_t i = 0; i < 3; ++i)
                 if (lo.nodes[i] >= 0) {
                     const SpecNode& n = t.tiers[i][std::size_t(lo.nodes[i])];
-                    nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + std::string(n.name);
+                    nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + tr(n.name);
                 }
-            L.push_back({std::format("{}: {}{}{}", tr("Tree"), loadout_icon("loadout", t.name, StatKey::Count), t.name, nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
+            L.push_back({std::format("{}: {}{}{}", tr("Tree"), loadout_icon("loadout", t.name, StatKey::Count), tr(t.name), nodes.empty() ? "" : " - " + nodes), {220, 220, 235}});
         }
         std::string sh;
         for (std::size_t r = 0; r < 3; ++r)
             if (lo.runes[r] >= 0) {
                 const RuneDef& d = shards()[r][std::size_t(lo.runes[r])];
-                sh += (sh.empty() ? "" : ", ") + stat_icon(d.mod.key) + std::string(d.name);
+                sh += (sh.empty() ? "" : ", ") + stat_icon(d.mod.key) + tr(d.name);
             }
         if (!sh.empty()) L.push_back({std::format("{}: {}", tr("Shards"), sh), {220, 220, 235}});
         if (const int mp = mastery_points(lo); mp > 0)
@@ -1308,6 +1308,15 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
             if (lo.classic[sec][k]) pics.push_back({loadout_icon("runes", classic_runes()[sec][k].name, classic_runes()[sec][k].mod.key), lo.classic[sec][k]});
     for (auto q : lo.quints)
         if (q >= 0) pics.push_back({loadout_icon("runes", quints()[std::size_t(q)].name, quints()[std::size_t(q)].mod.key), 1});
+    {  // [fin-lang] a long line (the aspects, the tree with its nodes) wraps under itself instead of ending in "…"
+        std::vector<std::pair<std::string, Rgba>> wrapped;
+        for (const auto& [l, c] : L) {
+            bool first = true;
+            for (const std::string& part : wrap_lines(l, w - 16)) wrapped.push_back({first ? part : "  " + part, c}), first = false;
+            if (first) wrapped.push_back({l, c});
+        }
+        L = std::move(wrapped);
+    }
     const float pic = compact ? 20.f : 26.f, head = compact ? 0.f : 26.f, skills = compact ? 0.f : 34.f;
     const int per_row = std::max(1, int((w - 12) / (pic + 4)));
     const float rows = pics.empty() ? 0.f : float((int(pics.size()) + per_row - 1) / per_row) * (pic + 4) + 2;
@@ -1327,7 +1336,7 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     if (!ks || !tag_picture(r_, loadout_icon("keystones", ks->name, ks->mod.key), kx, ly, 16)) {
         fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
     }
-    text(r_, kx + 22, ly + 4, fit_text(ks ? std::string(ks->name) : tr("no keystone"), w - 36), ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160});
+    text(r_, kx + 22, ly + 4, fit_text(ks ? tr(ks->name) : tr("no keystone"), w - 36), ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160});
     ly += 18;
     for (std::size_t i = 0; i < pics.size(); ++i) {
         const float px = x + 6 + float(int(i) % per_row) * (pic + 4), py = ly + float(int(i) / per_row) * (pic + 4);

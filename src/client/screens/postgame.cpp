@@ -20,7 +20,7 @@ std::string loadout_line(const net::FinalRow& r) {
     // [U-626] the keystone, tree, nodes and shards each with their icon
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
-                                ks ? loadout_icon("keystones", ks->name, ks->mod.key) + std::string(ks->name) : loc::tr("no keystone"));
+                                ks ? loadout_icon("keystones", ks->name, ks->mod.key) + loc::tr(ks->name) : loc::tr("no keystone"));
     if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]  [final-look] (before the long tree / rune lists: the line was cut before it)
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
         const auto& tree = spec_trees()[std::size_t(lo.tree)];
@@ -28,15 +28,15 @@ std::string loadout_line(const net::FinalRow& r) {
         for (int t = 0; t < 3; ++t)
             if (lo.nodes[std::size_t(t)] >= 0) {
                 const SpecNode& n = tree.tiers[std::size_t(t)][std::size_t(lo.nodes[std::size_t(t)])];
-                nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + std::string(n.name);
+                nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + tr(n.name);
             }
-        s += std::format(" · {}{} ({})", loadout_icon("loadout", tree.name, StatKey::Count), tree.name, nodes.empty() ? "-" : nodes);
+        s += std::format(" · {}{} ({})", loadout_icon("loadout", tree.name, StatKey::Count), tr(tree.name), nodes.empty() ? "-" : nodes);
     }
     std::string runes;
     for (int sl = 0; sl < 3; ++sl)
         if (lo.runes[std::size_t(sl)] >= 0 && lo.runes[std::size_t(sl)] < kMaxShards) {
             const RuneDef& sh = shards()[std::size_t(sl)][std::size_t(lo.runes[std::size_t(sl)])];
-            runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + std::string(sh.name);
+            runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + tr(sh.name);
         }
     if (!runes.empty()) s += " · " + runes;
     int classic = 0, mastery = 0;
@@ -165,7 +165,7 @@ void App::postgame() {
             std::string ks = "-";
             if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
                 const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
-                ks = std::format("{}{} ({} {})", loadout_icon("keystones", k.name, k.mod.key), k.name, r.keystone_impact, k.impact);  // [U-626]
+                ks = std::format("{}{} ({} {})", loadout_icon("keystones", k.name, k.mod.key), tr(k.name), r.keystone_impact, tr(k.impact));  // [U-626]
             }
             const std::string line = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
                                                           r.dmg_taken, r.taken_pre, std::max(0, r.taken_pre - r.dmg_taken), r.highest_hit, r.highest_auto, r.dmg_minions, r.dmg_monsters)
@@ -176,7 +176,7 @@ void App::postgame() {
                 text(ren_, x, y, fit_text(std::format("{:<22}{}", who.substr(0, 21), loadout_line(r)), W - 420), r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
                 if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
                     const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
-                    text(ren_, x + text_w(std::string(22, ' ')), y + 15, fit_text(trf("{}: {} {} · best {} · {} times · {} gold · {} XP", k.name, r.keystone_impact, k.impact, r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp), W - 600),
+                    text(ren_, x + text_w(std::string(22, ' ')), y + 15, fit_text(trf("{}: {} {} · best {} · {} times · {} gold · {} XP", tr(k.name), r.keystone_impact, tr(k.impact), r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp), W - 600),
                          {170, 210, 255});
                 }
                 y += 16;

@@ -493,7 +493,7 @@ void App::champ_select() {
             if (q_allowed(pick_champ_, q)) {
                 const float at = wrap(qx, px0 + 40, 150);
                 if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
-                if (hover(ui_, at, py, 150, 22)) tip = std::string(q_options()[std::size_t(q)].desc);
+                if (hover(ui_, at, py, 150, 22)) tip = tr(q_options()[std::size_t(q)].desc);
             }
         py += 26;
         text(ren_, px0, py + 4, "G/H:", {255, 220, 140});  // [U-289] the specials' keys
@@ -511,7 +511,7 @@ void App::champ_select() {
                 else pick_g_ = i;
                 send_pick();
             }
-            if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : std::string(specials()[std::size_t(i)].desc);
+            if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : tr(specials()[std::size_t(i)].desc);
         }
         py += 26;
         // the hovered option's description, in its own line (never on top of buttons). [U-668] The line is always there: it came only

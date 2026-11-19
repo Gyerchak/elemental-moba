@@ -396,6 +396,13 @@ std::string fit_text(std::string s, float max_w, float scale) {
     return s;
 }
 
+float text_fit(SDL_Renderer* r, float x, float y, std::string_view s, float max_w, Rgba c, float scale, float min_scale) {
+    float sc = scale;
+    while (sc > min_scale && text_w(s, sc) > max_w) sc = std::max(min_scale, sc - 0.07f);
+    text(r, x, y + (scale - sc) * 4, fit_text(std::string(s), max_w, sc), c, sc);  // (centred on the line of the full size)
+    return sc;
+}
+
 std::vector<std::string> wrap_lines(const std::string& s, float max_w) {
     std::vector<std::string> out;
     std::string cur, word;
@@ -594,6 +601,7 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
     // [U-250] the label always fits: big text if there is room, else normal size, else cut with "…"
     float sc = h >= 34 ? 2.f : 1.f;
     while (sc > 1 && text_w(label, sc) > w - 10) sc = sc > 1.6f ? 1.6f : sc > 1.3f ? 1.3f : 1.f;  // [fin-ui] (a long Polish label: a smaller big size first, not at once the small one)
+    while (sc <= 1.f && sc > 0.78f && text_w(label, sc) > w - 8) sc = std::max(0.78f, sc - 0.07f);  // [fin-lang] smaller before cutting
     const std::string fitted = fit_text(std::string(label), w - 8, sc);
     text(r, x + (w - text_w(fitted, sc)) / 2, y + (h - 8 * sc) / 2, fitted, enabled ? Rgba{235, 235, 240} : Rgba{120, 120, 120}, sc);
     if (hv && ui.clicked) {

@@ -236,7 +236,7 @@ void App::champion_info() {
         y2 += 15;
         for (int s = 0; s < int(specials().size()); ++s)
             if (special_allowed(s, c))
-                for (const std::string& part : wrap_lines(std::format("{} — {}", specials()[std::size_t(s)].name, specials()[std::size_t(s)].desc), W - col2 - 10))
+                for (const std::string& part : wrap_lines(std::format("{} — {}", tr(specials()[std::size_t(s)].name), tr(specials()[std::size_t(s)].desc)), W - col2 - 10))
                     text(ren_, col2, y2, part, {200, 200, 215}), y2 += 13;
     }
     }
@@ -378,7 +378,11 @@ void App::interactions() {
     int w = 0, h = 0;
     SDL_GetRenderOutputSize(ren_, &w, &h);
     const float W = float(w), H = float(h);
-    static const std::vector<std::string> lines = interaction_lines();
+    static const std::vector<std::string> lines = [] {  // [fin-lang] (the combined abilities and the clash are the first tab: translated there as tables)
+        std::vector<std::string> all = interaction_lines();
+        const auto from = std::ranges::find_if(all, [](const std::string& l) { return l.starts_with("## Skills against walls"); });
+        return std::vector<std::string>(from, all.end());
+    }();
     text(ren_, 20, 14, tr("Interactions"), {255, 200, 120}, 3);
     for (int t = 0; t < 2; ++t)
         if (button(ren_, ui_, 330 + 250 * float(t), 16, 240, 30, tr(t == 0 ? "Combined abilities" : "Every rule"), interactions_tab_ == t))
@@ -434,7 +438,7 @@ void App::interactions() {
                 for (const MixPart& p : k.meet.parts)
                     if (p.by != MixBy::None) parts += (parts.empty() ? "" : " + ") + mix_part_text(p);
                 const SkillDef* out = k.skill.kind != SkillKind::None ? &k.skill : nullptr;
-                cells({{d1, std::string(c.name) + ": " + parts}, {d2 + 80, mix_rule_name(k.meet, out)},
+                cells({{d1, tr(c.name) + ": " + parts}, {d2 + 80, mix_rule_name(k.meet, out)},
                        {d3 + 80, tr(k.meet.who == kMixOwn ? "own" : k.meet.who == kMixAlly ? "ally" : "own / ally") + ", " + tr(kMixLevelNames[std::size_t(k.meet.level)])},
                        {d5, out ? tr(k.meet.outcome == 1 ? "its own skill replaces them" : "its own skill appears") : tr("its level")}},
                       {150, 230, 255});
@@ -451,8 +455,8 @@ void App::interactions() {
         interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, float(lines.size()) * row - (bottom - top)));
         for (const std::string& ln : lines) {
             if (y > top - row && y < bottom) {
-                if (ln.starts_with("## ")) text(ren_, 20, y + 2, ln.substr(3), {255, 210, 120}, 1.2f);
-                else text(ren_, 36, y, fit_text(ln, W - 60), {225, 225, 235});
+                if (ln.starts_with("## ")) text(ren_, 20, y + 2, tr_rule(ln.substr(3)), {255, 210, 120}, 1.2f);  // [fin-lang]
+                else text(ren_, 36, y, fit_text(tr_rule(ln), W - 60), {225, 225, 235});
             }
             y += ln.starts_with("## ") ? row + 8 : row;
         }

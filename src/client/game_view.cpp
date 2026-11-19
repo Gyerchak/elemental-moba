@@ -441,7 +441,7 @@ GameView::MiniRect GameView::mini_rect() const {
 }
 
 void GameView::hint(std::string h) {
-    hint_ = tr_numbers(h);  // [U-508] (the server's messages too)
+    hint_ = tr_server(h);  // [U-508] (the server's messages too; [fin-lang] with a name before the reason too)
     hint_t_ = last_frame_;
 }
 

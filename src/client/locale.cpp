@@ -149,8 +149,42 @@ const std::string& tr_server(std::string_view line) {
     if (auto it = cache.find(whole); it != cache.end()) return it->second;
     std::string out;
     if (auto it = g_table.find(whole); it != g_table.end()) out = it->second;
-    else if (g_table.empty() || !by_pattern(line, kPatterns, out)) out = tr_numbers(line);
+    else if (g_table.empty() || !by_pattern(line, kPatterns, out)) {
+        out = tr_numbers(line);
+        // [fin-lang] "<skill or item name>: <reason>" (the server's refusals): the name and the reason each on their own
+        if (out == whole)
+            if (const std::size_t colon = whole.find(": "); colon != std::string::npos && colon > 0)
+                if (std::string rest = tr_numbers(std::string_view(whole).substr(colon + 2)); rest != whole.substr(colon + 2))
+                    out = tr(std::string_view(whole).substr(0, colon)) + ": " + rest;
+    }
     return cache.try_emplace(whole, std::move(out)).first->second;
+}
+
+// [fin-lang] see locale.hpp
+const std::string& tr_rule(std::string_view line) {
+    auto& cache = cache_of(1);
+    const std::string whole(line);
+    if (auto it = cache.find("\x01" + whole); it != cache.end()) return it->second;
+    std::string squeezed;  // one space between words: a key does not depend on the padding of a table
+    for (char c : whole)
+        if (c != ' ' || squeezed.empty() || squeezed.back() != ' ') squeezed += c;
+    std::string out = tr_numbers(squeezed);
+    if (out == squeezed) {  // by cells: runs of two spaces or more keep their place
+        out.clear();
+        for (std::size_t i = 0; i < whole.size();) {
+            std::size_t j = i;
+            if (whole[i] == ' ') {
+                while (j < whole.size() && whole[j] == ' ') ++j;
+                out.append(whole, i, j - i);
+            } else {
+                while (j < whole.size() && !(whole[j] == ' ' && j + 1 < whole.size() && whole[j + 1] == ' ')) ++j;
+                const std::string cell = whole.substr(i, j - i);
+                out += tr_numbers(cell);
+            }
+            i = j;
+        }
+    }
+    return cache.try_emplace("\x01" + whole, std::move(out)).first->second;
 }
 
 std::vector<std::string> languages() {
