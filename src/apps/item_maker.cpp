@@ -211,7 +211,7 @@ private:
         Ui& ui = win.ui;
         const ItemDef* dp = cur();
         if (!dp) {
-            text(r, x, y + 10, fit_text(tr("Choose an item on the left, or press New item."), w), {200, 200, 215});
+            text_fit(r, x, y + 10, tr("Choose an item on the left, or press New item."), w, {200, 200, 215});
             return;
         }
         const ItemDef& d = *dp;

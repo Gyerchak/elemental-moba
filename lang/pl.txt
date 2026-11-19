@@ -7594,3 +7594,27 @@ Ctrl + Space \= switch stance.  F1…F12 \= camera on teammates.  Ctrl+1…6 \= 
 Practice: Ctrl+Shift+N no cooldowns, Ctrl+Shift+G gold, Ctrl+Shift+L level up.=Trening: Ctrl+Shift+N brak odnowień, Ctrl+Shift+G złoto, Ctrl+Shift+L awans na poziom.
 Practice: bigger (Ctrl \= hitbox)=Trening: większy (Ctrl = hitbox)
 Practice: smaller (Ctrl \= hitbox)=Trening: mniejszy (Ctrl = hitbox)
+shadow=Cień
+comet=Kometa
+Units a second when it follows the mouse's speed (0 \= the skill's speed)=Jednostek na sekundę, gdy podąża za szybkością myszy (0 = szybkość umiejętności)
+How long it can be drawn (0 \= 3 s); then it flies on by itself=Jak długo można ją rysować (0 = 3 s); potem leci dalej sama
+Who sets this skill's mark (Puts mark) off by hitting the marked unit (none \= only your skills that use it)=Kto uruchamia znak tej umiejętności (Nakłada znak), trafiając oznaczoną jednostkę (brak = tylko Twoje umiejętności, które go używają)
+Of each piece from the way (0 \= 90, right angles)=Każdego odcinka trasy (0 = 90, kąty proste)
+0 \= the skill's range=0 = zasięg umiejętności
+0 \= 1. Taking one gives this passive's Caught: I get, heal, gold, XP and Empowers my next skills=0 = 1. Zebranie jednego daje to, co pasywa „Złapane”: otrzymuję, leczenie, złoto, PD i wzmocnienie moich następnych umiejętności
+Bend strength (100 \= weight 1.00)=Siła zginania (100 = ciężar 1,00)
+The heaviest wall it can push: 100 \= a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 \= 100=Najcięższa ściana, jaką może pchnąć: 100 = zwykła ściana (3 elementy grubości 66); × Twoja siła żywiołu dla ziemi (lód dla magów wody); 0 = 100
+Its non-CC status (shield, haste, burn, bleeding …) and stat changes meeting the same effect: how the values combine=Jej statusy bez kontroli (tarcza, przyspieszenie, podpalenie, krwawienie …) i zmiany statystyk, które spotykają ten sam efekt: jak łączą się wartości
+Refresh the time, keep the first, the newest replaces, every source its own, every application a stack=Odśwież czas, zostaw pierwszy, najnowszy zastępuje, każde źródło osobno, każde użycie jako kumulacja
+For 'per source': the unit that put it, or the skill (the same skill of anyone \= one source)=Dla „na źródło”: jednostka, która to nałożyła, albo umiejętność (ta sama umiejętność kogokolwiek = jedno źródło)
+3D model (glTF binary)=Model 3D (binarny glTF)
+Elemental MOBA - Item maker=Elemental MOBA – Kreator przedmiotów
+Elemental MOBA - Loadout maker=Elemental MOBA – Kreator zestawów
+Elemental MOBA - Unit maker=Elemental MOBA – Kreator jednostek
+Storm=Burza
+A stormy place: lightning strikes there at random times (mirrored)=Burzowe miejsce: pioruny uderzają tam w losowych chwilach (odbite lustrzanie)
+Swamps used (0 \= none)=Użyte bagna (0 = brak)
+Volcanoes used (0 \= none)=Użyte wulkany (0 = brak)
+Element / modifier=Żywioł / modyfikator
+Radius / size=Promień / rozmiar
+Range / length=Zasięg / długość

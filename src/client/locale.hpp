@@ -21,6 +21,10 @@ void load(const std::string& code);                    // "en", "pl", …
 // [fin-lang] a line of the "Every rule" reference (game/reference/interactions.cpp): numbers and padding are free, tables are
 // translated cell by cell (cells = what stands between two or more spaces)
 [[nodiscard]] const std::string& tr_rule(std::string_view line);
+// the same line as cells (a sentence = one cell; a table row = one per run of text), for drawing columns by measured width
+[[nodiscard]] std::vector<std::string> tr_rule_cells(std::string_view line);
+// [fin-lang] for searching: lower case and without diacritics, Polish letters too ("Lód", "LÓD", "lod" all fold to "lod"); other UTF-8 stays
+[[nodiscard]] std::string fold(std::string_view utf8);
 // [fin-lang] a rank as net::tier_name writes it ("Gold II  37 LP"): the tier word translated
 [[nodiscard]] std::string tr_rank(std::string_view english);
 // [U-508] a translated format string: the key keeps its {} ; a translation that does not fit falls back to English
@@ -43,6 +47,8 @@ using loc::tr_numbers;
 using loc::tr_feed;
 using loc::tr_server;
 using loc::tr_rule;
+using loc::tr_rule_cells;
 using loc::tr_rank;
+using loc::fold;
 using loc::trf;
 }

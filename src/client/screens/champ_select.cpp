@@ -28,11 +28,7 @@ namespace em {
 using namespace gfx;
 
 namespace {
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
+std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish letters and diacritics too
 
 // [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
 // row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
@@ -527,7 +523,7 @@ void App::champ_select() {
         if (button(ren_, ui_, wrap(kx, px0 + 50, 90), py, 90, 22, tr("Base"), pr.skin.empty())) pr.skin.clear(), set_.save();
         for (const std::string& sk : res_.skins_of(pick_champ_)) {
             const float at = wrap(kx, px0 + 50, 120);
-            if (button(ren_, ui_, at, py, 120, 22, fit_text(sk, 116), pr.skin == sk)) pr.skin = sk, set_.save();
+            if (button(ren_, ui_, at, py, 120, 22, tr(sk), pr.skin == sk)) pr.skin = sk, set_.save();
         }
         {  // [fin-ui][U-98] my skin of this champion on other players' units: by the groups / always / never
             static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};
