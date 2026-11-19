@@ -2,6 +2,12 @@
 # own coins, a stance, a rebound ward, an echo of three hits.
 base = Ember Monk
 name = Light Warden
+colour = e0c060
+model.body = broad
+model.height = 1.9
+model.weapon = sword
+model.extras = pauldrons
+model.accent = fff2b0
 mage = 1
 coin_name = Sparks
 coin_takedown = 40

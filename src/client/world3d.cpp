@@ -585,6 +585,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             if (const int lod = model3d(mid->second.substr(0, mid->second.find("__")) + "_lod"); r3d_->model(lod)) model = lod;
     const r3d::ModelData* md = model >= 0 ? r3d_->model(model) : nullptr;
     Unit3D& s = u3d_[u.id];
+    s.mdl = model;
     const float dt = float(std::clamp(frame_ms_ / 1000.0, 0.0, 0.1));
     // ---- the way it faces: smoothly to where it looks (snapshots turn it in steps); a building as the classic view shows it (3/4)
     const float want = building ? r3d::yaw_to(building_turn(), building_turn()) : (u.fx || u.fy) ? r3d::yaw_to(float(u.fx), float(u.fy)) : s.yaw;
@@ -699,7 +700,20 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             const float e = std::clamp((fall - 0.55f) / 0.45f, 0.f, 1.f);
             r3d::Instance ri = in;
             ri.world = r3d::trs({du.x, r3d_->terrain().height(du.x, du.y) - rd->hi.y * k_m * (1 - e * e * (3 - 2 * e)), du.y}, r3d::axis_angle({0, 1, 0}, s.yaw), {k_m, k_m, k_m});
+            ri.tint = {1.9f, 1.8f, 1.75f, 1.f};  // [final-look] the burnt stone was almost black: lifted so it reads by day and at night
             r3d_->draw(rm, ri);
+            if (e >= 1.f) {  // [final-look] dull embers glowing in the heap, a thin smoke over it
+                r3d::Effects& fx = r3d_->effects();
+                const float gy = r3d_->terrain().height(du.x, du.y), q = float(std::fmod(now_s, 1000.0));
+                fx.group({du.x, gy, du.y});
+                for (int k = 0; k < 5; ++k) {
+                    const float a = float(k) * 1.2566f + float(u.id % 7);
+                    const float fl = 0.6f + 0.4f * std::sin(q * (3.f + float(k)) + float(k));
+                    const r3d::Vec3 at{du.x + std::cos(a) * k_m * 0.9f, gy + k_m * 0.55f, du.y + std::sin(a) * k_m * 0.9f};
+                    fx.sprite({.at = at, .size = k_m * 0.9f, .col = {255, 110, 30, std::uint8_t(120 * fl)}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
+                    fx.sprite({.at = at, .size = k_m * 0.18f, .col = {255, 200, 90, std::uint8_t(230 * fl)}, .shape = r3d::FxShape::Disc, .blend = r3d::FxBlend::Add});
+                }
+            }
         }
     }
     // ---- [U-632] its hand (where its attacks and skills leave: the 3D effects take the real fist of a moving model), and its box on the
@@ -1301,6 +1315,17 @@ void GameView::effects3d(NetClient& net, double now_s) {
             thunder_heard_[f.id] = true;
             audio_.play(res_.sound("hit_Lightning"), SoundCat::Effects, 1.f);
         }
+    if (auto_shot_n_ > 0 && auto_frame_ < 0)  // [final-look] EM_SHOT_ON_AUTO: the n-th autoattack projectile of my champion (a log line: how far its attack clip had come)
+        if (const auto me = net.roster.find(net.my_unit); me != net.roster.end())
+            for (const net::NetFx& f : fx_draw_)
+                if (FxKind(f.kind) == FxKind::Auto && f.vchamp == me->second.champ && f.vslot == 9 && f.team == net.my_team && auto_ids_.insert(f.id).second && ++auto_seen_ == auto_shot_n_) {
+                    auto_frame_ = 0;
+                    if (const auto ub = u3d_.find(net.my_unit); ub != u3d_.end() && ub->second.st.clip >= 0)
+                        if (const r3d::ModelData* md = r3d_->model(ub->second.mdl))
+                            std::fprintf(stderr, "EM_SHOT_ON_AUTO: projectile %u at t=%.3f, my attack clip at %.1f %% (strike = 42 %%)\n", f.id, now_s,
+                                         100.0 * (now_s - ub->second.st.start) * double(ub->second.st.speed) / double(std::max(0.01f, md->clips[std::size_t(ub->second.st.clip)].duration)));
+                    break;
+                }
     if (dir_.effects) {
         r3d::FxView v;
         v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;

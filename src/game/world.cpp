@@ -1193,12 +1193,18 @@ void World::step() {
                 break;
             }
     static bool totem_placed = false;
-    if (cue == 15 && now_ms >= 5'000 && !totem_placed)
+    if ((cue == 15 || cue == 16) && now_ms >= 5'000 && !totem_placed)
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && !u.bot && u.alive)
                 for (const ItemDef& d : kItems)
                     if (d.name == "Mending Totem") {
-                        place_deployable(u, d, u.ux() + 180, u.uy());
+                        if (cue == 16) {
+                            Unit foe = u;
+                            foe.team = Team::EarthNation;
+                            place_deployable(foe, d, u.ux() + 300, u.uy());
+                        } else {
+                            place_deployable(u, d, u.ux() + 180, u.uy());
+                        }
                         totem_placed = true;
                         break;
                     }
@@ -1225,7 +1231,7 @@ void World::step() {
                     case 11: u.st.add(StatusKind::MetalRoot, until, 0, u.id); break;
                     case 12: u.st.add(StatusKind::Bleed, until, 100, u.id); break;
                     case 13: u.st.add(StatusKind::FreezingDamage, until, 100, u.id); break;
-                    case 14: break;
+                    case 14: case 16: break;
                     default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
                 }
                 break;

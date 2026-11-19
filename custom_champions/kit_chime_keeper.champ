@@ -2,6 +2,12 @@
 # a cleansing heal, a locus of power.
 base = Ember Monk
 name = Chime Keeper
+colour = d9a441
+model.body = slim
+model.height = 1.75
+model.weapon = staff
+model.extras = glow_eyes
+model.accent = ffd070
 mage = 1
 p = @chimes
 p.name = Wind Chimes
