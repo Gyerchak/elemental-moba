@@ -383,7 +383,9 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                 for (int i = 0; i < int(champions().size()) && aspect_champ_ < 0; ++i)
                     if (std::ranges::find(s.champs, std::string(champions()[std::size_t(i)].name)) != s.champs.end()) aspect_champ_ = i;
             int champ = std::max(0, aspect_champ_);
-            const std::int16_t saved = set_.prefs(champions()[std::size_t(champ)].name).aspects;
+            std::int16_t saved = -1;  // (only read: looking at a champion adds nothing to the settings)
+            for (const ChampPrefs& p : set_.champs)
+                if (p.champ == champions()[std::size_t(champ)].name) saved = p.aspects;
             std::uint8_t picks = here ? lo.aspects : std::uint8_t(saved >= 0 ? saved : bot_aspects(champ));
             const std::uint8_t was = picks;
             tab_aspects(c, x, y, cw, champ, here, picks, aspect_note_);
