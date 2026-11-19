@@ -599,7 +599,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         else return false;
         return free_body;
     };
-    const float walk_phase = float(u.walk % 1024) / 1024.f;
+    // [U-675] the walk cycle follows the ground covered, at the clip's own stride (the server counts one cycle per 90 units for everyone):
+    // a clip that strides 2 m with a 3 m model plays as far per cycle as that model really steps; unknown or extreme strides are kept near 1
+    s.walk_cycles += double(std::int16_t(std::uint16_t(u.walk - s.walk_last))) / 1024.0, s.walk_last = u.walk;
+    float walk_phase = float(u.walk % 1024) / 1024.f;
     double at = now_s;  // the moment the pose is sampled
     float lean = 0, bob = 0;  // (placeholders: their whole body leans / bobs instead)
     if (md && md->skinned()) {
@@ -622,7 +625,15 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             else if (k.name.ends_with("attack") || k.name.ends_with("attack2") || k.name.ends_with("crit")) clip = clip_for(*md, form ? "form_idle" : "idle");
             else if (!u.alive) start = am.died, loop = false;
             else if (u.casting || k.name.ends_with("recall")) start = am.cast_from, loop = k.name.ends_with("recall");
-            else if (k.walking && clip >= 0) start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
+            else if (k.walking && clip >= 0) {
+                auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
+                if (fresh) st_it->second = r3d::clip_stride(*md, clip);
+                const float cover = st_it->second * kUnitsPerMetre * size;  // [U-675] units one cycle of the clip covers
+                const double rate = cover > 1.f ? std::clamp(90.0 / double(cover), 0.4, 2.5) : 1.0;
+                walk_phase = float(std::fmod(s.walk_cycles * rate, 1.0));
+                if (walk_phase < 0) walk_phase += 1.f;
+                start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
+            }
             if (clip != s.st.clip) s.st.play(clip, now_s, loop, speed);
             else s.st.speed = speed, s.st.loop = loop;
             if (start >= 0) s.st.start = start;

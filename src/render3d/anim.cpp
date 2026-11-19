@@ -2,6 +2,7 @@
 #include "render3d/anim.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace em::r3d {
 
@@ -78,6 +79,64 @@ void evaluate(const ModelData& m, const AnimState& st, double now, std::span<Joi
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 4; ++c) out[j].r[r][c] = s.at(r, c);
     }
+}
+
+// [U-675] the ground a walk / run clip covers in one cycle: the feet's low vertices (a cluster per foot: left / right, and front / back
+// for an animal) are followed through the cycle in the model's space; while a cluster is on the ground (at its lowest) it slides back
+// at the body's speed: the stride is how far they swing (back to front) over the share of the cycle they spend moving back.
+float clip_stride(const ModelData& m, int clip) {
+    if (!m.skinned() || clip < 0 || std::size_t(clip) >= m.clips.size() || m.clips[std::size_t(clip)].duration <= 0.05f) return 0;
+    const float body = m.hi.y - m.lo.y, cut = m.lo.y + 0.07f * body;
+    std::vector<std::uint32_t> low;
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    for (std::uint32_t i = 0; i < m.vertices.size(); ++i) {
+        const Vertex& v = m.vertices[i];
+        if (v.pos[1] > cut) continue;
+        low.push_back(i), x0 = std::min(x0, v.pos[0]), x1 = std::max(x1, v.pos[0]), z0 = std::min(z0, v.pos[2]), z1 = std::max(z1, v.pos[2]);
+    }
+    if (low.size() < 8) return 0;
+    const bool quad = z1 - z0 > 1.5f * (x1 - x0);  // an animal: four feet
+    std::array<std::vector<std::uint32_t>, 4> feet;
+    for (const std::uint32_t i : low) {
+        const Vertex& v = m.vertices[i];
+        feet[std::size_t((v.pos[0] > (x0 + x1) / 2 ? 1 : 0) + (quad && v.pos[2] > (z0 + z1) / 2 ? 2 : 0))].push_back(i);
+    }
+    constexpr int kN = 48;
+    const float dur = m.clips[std::size_t(clip)].duration;
+    std::vector<JointRows> rows(m.joints.size());
+    std::array<std::array<float, kN>, 4> zs{};
+    AnimState st;
+    st.clip = clip;
+    for (int n = 0; n < kN; ++n) {
+        evaluate(m, st, double(dur) * n / kN, rows);
+        for (std::size_t f = 0; f < 4; ++f) {
+            float sz = 0;
+            for (const std::uint32_t i : feet[f]) {
+                const Vertex& v = m.vertices[i];
+                float pz = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const float w = float(v.weights[k]) / 255.f;
+                    if (w <= 0) continue;
+                    const JointRows& r = rows[std::min<std::size_t>(v.joints[k], rows.size() - 1)];
+                    pz += w * (r.r[2][0] * v.pos[0] + r.r[2][1] * v.pos[1] + r.r[2][2] * v.pos[2] + r.r[2][3]);
+                }
+                sz += pz;
+            }
+            zs[f][std::size_t(n)] = feet[f].empty() ? 0.f : sz / float(feet[f].size());
+        }
+    }
+    // a foot goes back only while it stands: its swing back and forth P over the share d of the cycle it moves back = a stride P / d
+    float sum = 0;
+    int count = 0;
+    for (std::size_t f = 0; f < 4; ++f) {
+        if (feet[f].empty()) continue;
+        const auto [lo_z, hi_z] = std::minmax_element(zs[f].begin(), zs[f].end());
+        int back = 0;
+        for (int n = 0; n < kN; ++n) back += zs[f][std::size_t((n + 1) % kN)] < zs[f][std::size_t(n)];
+        if (*hi_z - *lo_z < 0.03f * body) continue;  // (a foot that does not swing tells nothing)
+        sum += (*hi_z - *lo_z) / std::clamp(float(back) / kN, 0.35f, 0.8f), ++count;
+    }
+    return count ? sum / float(count) : 0.f;
 }
 
 }  // namespace em::r3d

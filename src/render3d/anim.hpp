@@ -36,4 +36,7 @@ struct JointRows {
 // a model's skinning matrices for this state at `now` (out.size() == joints)
 void evaluate(const ModelData& m, const AnimState& st, double now, std::span<JointRows> out);
 
+// [U-675] metres of ground one cycle of a walk / run clip covers (the feet's slide while they stand), 0 = cannot tell
+[[nodiscard]] float clip_stride(const ModelData& m, int clip);
+
 }  // namespace em::r3d
