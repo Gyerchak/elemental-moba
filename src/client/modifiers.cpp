@@ -71,6 +71,15 @@ constexpr Look kStatus[] = {
     {"RFL", "Reflect", "enemy projectiles fly back", {255, 170, 240}, false},  // [U-614] coreB
     {"NSG", "Nearsighted", "sees less far", {100, 90, 120}, true},  // [U-614] coreB
     {"STS", "Stasis", "a golden statue: cannot act, cannot be targeted or hurt", {255, 205, 70}, false},  // [U-589]
+    // [fin-bending] [U-59] cold and the roots of bending, [U-614] bleeding
+    {"COL", "Cooling", "chilled: moves slower; fire warms it up, water on it freezes", {160, 215, 245}, true},
+    {"FRG", "Freezing", "moves slower; one more cold hit freezes it solid; fire ends it", {120, 190, 255}, true},
+    {"FRB", "Frostbite", "takes cold damage every second; fire ends it", {150, 225, 255}, true},
+    {"VIN", "Plant root", "vines hold the feet: cannot move; fire burns them away", {90, 170, 60}, true},
+    {"ICR", "Ice root", "the feet are frozen to the ground: cannot move; fire melts it", {190, 235, 255}, true},
+    {"STR", "Earth root", "the feet are stuck in stone: cannot move; earthbenders are immune", {160, 125, 80}, true},
+    {"MTR", "Metal root", "metal shackles: cannot move; lightning hurts more; metalbenders are immune", {175, 180, 195}, true},
+    {"BLE", "Bleeding", "takes physical damage every second; more hits, more bleeding", {190, 20, 30}, true},
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 
@@ -87,7 +96,7 @@ constexpr Look kExtra[] = {
     {"AVA", "Avatar State", "flying, +50 % power, +25 % skill size", {120, 230, 255}, false},
     {"CYC", "Elemental Cycle", "elements used in a row (4 = next skill +40 %)", {200, 255, 230}, false},
     {"MAG", "Magic stance", "your skills and autoattacks are elemental magic now", {200, 160, 255}, false},
-    {"ICE", "Ice form", "water from puddles / steam comes as ice (K switches)", {200, 240, 255}, false},
+    {"ICE", "", "", {200, 240, 255}, false},  // [U-674] (ModKind::SourceIce: no longer sent)
     {"UP", "Stat up", "for a while", {150, 230, 150}, false},  // [U-614]
     {"DWN", "Stat down", "for a while", {230, 130, 110}, true},
     {"MOD", "Autoattack mode", "the autoattacks of this mode", {255, 200, 120}, false},  // [U-614]
@@ -185,9 +194,9 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     if (kind < kModWireBase) {
         if (kind >= std::size(kStatus)) return {"?", "?", "", {200, 200, 200}, false, false, left_ms, value};
         ModView v = view(kStatus[kind], value, left_ms);
-        if (value != 0 && (kind == std::uint8_t(StatusKind::Slow) || kind == std::uint8_t(StatusKind::Haste)))
+        if (value != 0 && (kind == std::uint8_t(StatusKind::Slow) || kind == std::uint8_t(StatusKind::Haste) || is_cold_slow(StatusKind(kind))))
             v.detail += std::format(" ({} %)", value);
-        else if (value != 0 && kind == std::uint8_t(StatusKind::Burn))
+        else if (value != 0 && is_dot(StatusKind(kind)))  // ([fin-bending] frostbite, bleeding too)
             v.detail += std::format(" ({} / s)", value);
         else if (value != 0 && kind == std::uint8_t(StatusKind::Shield))
             v.detail += std::format(" ({})", value);
@@ -198,7 +207,6 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     ModView v = view(kExtra[k], value, left_ms);
     if (k == int(ModKind::SurgeStacks)) v.detail = std::format("{} / 3 — {}", value, v.detail);
     if (k == int(ModKind::Bigger)) v.detail += std::format(" (+{} %)", value);
-    if (k == int(ModKind::SourceIce)) v.left_ms = -1;
     if ((k == int(ModKind::StatUp) || k == int(ModKind::StatDown)) && value >= 0 && value < int(StatKey::Count)) {  // [U-614] which stat
         std::string n(kStatKeyNames[value]);
         std::ranges::replace(n, '_', ' ');

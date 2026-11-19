@@ -43,6 +43,7 @@ inline constexpr std::int32_t kWindPeriodMs = 250;
 inline constexpr std::int32_t kHearRange = 600;
 inline constexpr std::int32_t kHearLoud = 1'600;
 inline constexpr std::int32_t kSoundPeriodMs = 400;
+inline constexpr std::int32_t kKeenHearingPct = 200;  // [fin-bending] [U-77] the Keen Hearing special: hears this % as far
 
 // [U-142] Cannot sense flying things. [?-26] Only things that MOVE make tremors.
 [[nodiscard]] constexpr bool seismic_feels(bool flying, bool airborne, bool moving) {

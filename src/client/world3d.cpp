@@ -1092,13 +1092,19 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
                        .shape = r3d::FxShape::Star, .blend = FxBlend::Add});
         }
     }
-    if (has(StatusKind::Root)) {  // vines grip the feet: curved green spikes round the body, leaning in
-        fx.group({du.x, ground, du.y});
-        for (int k = 0; k < 6; ++k) {
-            const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
-            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 40.f + 8.f * float(k % 2), du.y + ez * (r * 0.55f)}, 9.f, {150, 215, 80, 255}, {70, 130, 40, 255}, 1.f, false);
+    // vines grip the feet: curved spikes round the body, leaning in ([fin-bending] [U-59] each root of bending in its own colours:
+    // vines, frozen feet, stone, metal shackles)
+    struct RootLook { StatusKind k; FxColor tip, base; };
+    for (const RootLook& rl : {RootLook{StatusKind::Root, {150, 215, 80, 255}, {70, 130, 40, 255}}, RootLook{StatusKind::PlantRoot, {85, 190, 60, 255}, {35, 110, 30, 255}},
+                               RootLook{StatusKind::IceRoot, {220, 245, 255, 255}, {140, 200, 235, 255}}, RootLook{StatusKind::EarthRoot, {170, 130, 85, 255}, {100, 75, 50, 255}},
+                               RootLook{StatusKind::MetalRoot, {195, 200, 215, 255}, {110, 115, 130, 255}}})
+        if (has(rl.k)) {
+            fx.group({du.x, ground, du.y});
+            for (int k = 0; k < 6; ++k) {
+                const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
+                fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 40.f + 8.f * float(k % 2), du.y + ez * (r * 0.55f)}, 9.f, rl.tip, rl.base, 1.f, false);
+            }
         }
-    }
 }
 
 // [U-667] phase C in the game: what the 2D looks drew for the skills, as 3D geometry of the renderer's effects pass (docs/RENDER3D.md
@@ -1155,6 +1161,12 @@ void GameView::effects3d(NetClient& net, double now_s) {
             skill_cues3d(b, du.u, du, now_s);
             if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
                 fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
+            if ((st >> int(StatusKind::Bleed)) & 1)  // [fin-bending] [U-614] drops of blood falling from the body
+                for (int k = 0; k < 3; ++k) {
+                    const float ph = float(std::fmod(now_s * 1.2 + k * 0.33, 1.0)), a = float(k) * 2.1f;
+                    const r3d::Vec3 at = b.foot + r3d::Vec3{std::cos(a) * b.radius * 0.5f, (b.top.y - b.foot.y) * 0.6f * (1 - ph), std::sin(a) * b.radius * 0.5f};
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, -5, 0}, 2, {170, 15, 25, std::uint8_t(220 * (1 - ph))}, r3d::FxBlend::Alpha));
+                }
             if ((st >> int(StatusKind::Burn)) & 1) {  // [U-260] flames on a burning unit, rising from its feet up its body
                 fx.group(b.foot);
                 for (int k = 0; k < 7; ++k) {

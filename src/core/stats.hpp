@@ -121,6 +121,10 @@ struct Stats {
     // adaptive_damage / _lethality, physical_lethality: hundredths of points; ultimate / basic haste: like the hastes
     std::int32_t adaptive_resource = 0, adaptive_damage = 0, adaptive_speed = 0, adaptive_pen = 0, adaptive_lethality = 0;
     std::int32_t ultimate_haste = 0, basic_haste = 0, physical_pen = 0, physical_lethality = 0;
+    // ---- [fin-bending] [U-314] ELEMENTAL STRENGTH, 100 = 1.00 = the standard: how heavy a wall the bender bends (World::bend_power) and
+    // a little more damage (+0.5 % per 0.01 above 1.00) — for the skills it covers: earth skills of earthbenders, ice skills of
+    // waterbenders, every bending skill of an Avatar (World::strength_covers). Items, runes, buffs: flat (+0.10) or % (+10 %)
+    std::int32_t elemental_strength = 0;
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -152,6 +156,7 @@ enum class StatKey : std::uint8_t {
     Mana,                                                                                   // [U-656] Dota-like items: + max mana
     AdaptiveResource, AdaptiveDamage, AdaptiveSpeed, AdaptivePen, AdaptiveLethality,       // [fin-sections] [U-317]
     UltimateHaste, BasicHaste, PhysicalPen, PhysicalLethality,
+    ElementalStrength,                                                                      // [fin-bending] [U-314]
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -169,7 +174,8 @@ inline constexpr const char* kStatKeyNames[] = {
     "cc_crit_damage", "skill_crit_chance", "skill_crit_damage", "damage_dealt", "physical_vamp", "magic_vamp", "true_vamp",
     "on_hit_skills", "chain_damage", "double_hit", "mana",
     "adaptive_resource", "adaptive_damage", "adaptive_speed", "adaptive_penetration", "adaptive_lethality",  // [fin-sections] [U-317]
-    "ultimate_haste", "basic_haste", "physical_pen", "physical_lethality"};  // (physical_pen: the name physical_penetration is the Smite mechanic's)
+    "ultimate_haste", "basic_haste", "physical_pen", "physical_lethality",  // (physical_pen: the name physical_penetration is the Smite mechanic's)
+    "elemental_strength"};  // ([fin-bending] [U-314])
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -274,6 +280,7 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::BasicHaste: s.basic_haste += v; break;
         case StatKey::PhysicalPen: s.physical_pen += v; break;
         case StatKey::PhysicalLethality: s.physical_lethality += v; break;
+        case StatKey::ElementalStrength: s.elemental_strength += v; break;  // [fin-bending] [U-314]
         case StatKey::Count: break;
     }
 }
@@ -384,6 +391,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::BasicHaste: return s.basic_haste;
         case StatKey::PhysicalPen: return s.physical_pen;
         case StatKey::PhysicalLethality: return s.physical_lethality;
+        case StatKey::ElementalStrength: return s.elemental_strength;  // [fin-bending] [U-314]
         case StatKey::Count: return 0;
     }
     return 0;
@@ -401,6 +409,7 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ChainDamage: return false;  // [U-614] flat damage
         case StatKey::Mana: case StatKey::AdaptiveDamage: case StatKey::AdaptiveLethality: case StatKey::UltimateHaste:  // [fin-sections] flat points
         case StatKey::BasicHaste: case StatKey::PhysicalLethality: return false;  // ([U-656] max mana was shown as a %)
+        case StatKey::ElementalStrength: return false;  // [fin-bending] [U-314] points (1.00 = 100)
         default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590][U-614] every one of them is a %
     }
 }

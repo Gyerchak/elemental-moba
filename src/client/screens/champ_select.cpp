@@ -83,11 +83,11 @@ void App::apply_champion_defaults(int champ) {
     pick_q_ = q_allowed(champ, p.q) ? p.q : default_q(champ);
     auto first_special = [&](int other) {
         for (int i = 0; i < int(specials().size()); ++i)
-            if (special_allowed(i, c) && i != other) return i;
+            if (special_allowed(i, c) && i != other && special_after_ok(i, other, c)) return i;  // ([fin-bending] [U-76])
         return -1;
     };
-    pick_f_ = special_allowed(p.f, c) ? p.f : first_special(-1);
-    pick_g_ = special_allowed(p.g, c) && p.g != pick_f_ ? p.g : first_special(pick_f_);
+    pick_f_ = special_allowed(p.f, c) && special_after_ok(p.f, -1, c) ? p.f : first_special(-1);
+    pick_g_ = special_allowed(p.g, c) && p.g != pick_f_ && special_after_ok(p.g, pick_f_, c) ? p.g : first_special(pick_f_);
 }
 
 // [U-636] a saved setup (−1 = none) for this match: the overlay's copy gets ALL of it (it got only the runes: its build, levelling and
@@ -492,15 +492,17 @@ void App::champ_select() {
         for (int i = 0; i < int(specials().size()); ++i) {
             if (!special_allowed(i, c) || is_summoner_special(i)) continue;  // ([fin-sections] the summoner spells: their own row below)
             const bool f = pick_f_ == i, g = pick_g_ == i;
+            // [fin-bending] [U-76] Iron Armour waits for a metalbending special on G (it can only be the second pick)
+            const bool locked = !f && !g && !special_after_ok(i, pick_f_ < 0 ? -1 : pick_f_, c);
             const float at = wrap(sx, px0 + 40, 168);
-            if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? "G: " : g ? "H: " : "", tr(specials()[std::size_t(i)].name)), 164), f || g)) {
-                if (f) pick_f_ = -1;
+            if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? "G: " : g ? "H: " : "", tr(specials()[std::size_t(i)].name)), 164), f || g) && !locked) {
+                if (f) pick_f_ = -1, pick_g_ = special_after_ok(pick_g_, -1, c) ? pick_g_ : -1;
                 else if (g) pick_g_ = -1;
                 else if (pick_f_ < 0) pick_f_ = i;
                 else pick_g_ = i;
                 send_pick();
             }
-            if (hover(ui_, at, py, 168, 22)) tip = std::string(specials()[std::size_t(i)].desc);
+            if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : std::string(specials()[std::size_t(i)].desc);
         }
         py += 26;
         // the hovered option's description, in its own line (never on top of buttons). [U-668] The line is always there: it came only

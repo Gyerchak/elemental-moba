@@ -53,7 +53,7 @@ enum class CmdKind : std::uint8_t {
     Emote,          // slot = EmoteId [U-246]
     Ping,           // slot = PingKind, x / y = where [U-246]
     CancelCast,     // [U-265] Z: cancel the cast / channel (S does not)
-    SourceForm,     // [U-293] waterbenders: slot 0 = take water from sources as water, 1 = as ice
+    SourceForm,     // [U-674] unused: the water / ice switch is gone (the value stays so the commands after it keep their numbers)
     SetCompanion,   // [U-407] slot = CompanionKind
     Steer,          // [U-402] slot = skill, x / y = cursor (sent while the key is held)
     DrawPoint,      // [U-402] slot = skill, x / y = a point of the drawn path; item = 1 → the first point (clears)
@@ -391,7 +391,6 @@ struct Unit {
     std::uint8_t cycle_mask = 0;       // [U-279] Elemental Cycle: elements used (bit per element)
     bool cycle_ready = false;          //         all four used → the next skill +40 %
     bool cycle_boost = false;          //         the skill being cast now gets it
-    bool source_ice = false;           // [U-293] waterbender: water taken from sources becomes ice (else water)
     std::int32_t water = 0, water_max = 0;  // [U-339] carried water of champions whose resource is NOT water (the Avatar)
     std::int64_t magic_until = 0;      // [U-264] non-bender magic stance
     std::uint8_t awakened = 255;       // [U-296] a non-bender's awakened Element (255 = not awakened)
@@ -560,6 +559,9 @@ struct Unit {
     std::uint8_t evolved = 0;               // bit per key (Slot) that evolved (ChampionDef evolved)
     std::int16_t pickups = 0;               // my map pickups taken (SkillDef pickup_ms, ScaleBy::Pickups)
     std::int64_t pickup_next_ms = 0;        // the next one appears then
+    // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
+    std::int64_t bleed_acc = 0, frost_acc = 0, dot_flush_ms = 0;
+    std::uint32_t bleed_src = 0, frost_src = 0;
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -930,9 +932,9 @@ public:
     [[nodiscard]] bool on_ground_water(const Unit& u) const;  // [U-292] shallow water or a puddle (not frozen, not deep)
     // [U-293] cold passing through steam: the steam around (x, y) falls as water (or ice); those there get wet
     void condense_steam(std::int32_t x, std::int32_t y, std::int32_t radius, const Unit* by, bool as_ice);
-    // [U-293] a waterbender casting next to a puddle / ice patch bends from it: +15 %, the source is used up, and the
-    // skill takes the bender's chosen form (water / ice). Returns the bonus %; may change `sub`.
-    int draw_from_water_source(const Unit& u, SubElement& sub);
+    // [U-293] a waterbender casting a water / ice skill next to a puddle / ice patch (or in the rain) bends from it: + the bonus %, the
+    // source is used up. [U-674] Ice and water are both water: either is drawn from; the skill stays what it is (an ice skill is ice)
+    int draw_from_water_source(const Unit& u, SubElement sub);
     // [U-294] a big water source near the unit (river / sea / pole ice / ice wall, or a puddle / ice patch → used up
     // when `consume`). Waterbenders carry only a little water: ice walls need this.
     // returns 0 none, 1 a lasting source (river / sea / pole / ice wall), 2 a puddle / ice patch (index in *patch),
@@ -989,7 +991,9 @@ public:
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
-    void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source);
+    // ([fin-bending] [U-242] stack / reapply: a skill's own rule, SkillDef fx_stack / fx_reapply; 0 = per source, up to max_stacks, refreshed)
+    void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source,
+                        std::uint8_t stack = 0, std::uint8_t reapply = 0);
     void step_timed_stats(Unit& u);
     [[nodiscard]] bool zone_protects(const Unit* src, const Unit& dst) const;  // [U-614] Field zones (SkillDef zone)
     void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units
@@ -1066,7 +1070,7 @@ public:
     std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
     void break_cell(int cx, int cy);       // a tree / bush there breaks (regrows later) [U-657]
-    void scorch(const Effect& e);          // [U-227][U-244] burn / break trees and set the ground on fire under a skill
+    void scorch(const Effect& e, bool patch = true);  // [U-227][U-244] burn / break trees and set the ground on fire under a skill ([fin-bending] patch: the burning ground)
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]
     void dry(Unit& u);                     // [U-241] remove wet
     void reward(Unit& champ, const Unit& dead, std::int32_t gold, std::int64_t xp);
@@ -1085,7 +1089,9 @@ public:
     void call_companion(Unit& u);  // [U-364] Lion Turtle stacks per team (permanent)
     struct WallMove { std::vector<std::uint32_t> segs; std::int32_t dx = 0, dy = 0; int steps = 0; std::int64_t next_ms = 0; };
     std::vector<WallMove> wall_moves_;           // [?-41]
-    bool push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range);
+    // [?-41] 1 pushed, 0 no wall in reach; [fin-bending] [U-314] 2 too heavy for this bend power (100 = weight 1.00)
+    int push_wall(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t range, std::int32_t power = 100);
+    [[nodiscard]] std::int32_t wall_group_weight(std::uint32_t seg) const;  // [U-314] the weight of the wall this piece belongs to
     void step_wall_moves();
     void apply_unit_tweak(Unit& u);             // [U-546]
     void unit_cast_skills(Unit& u);             // [U-546]
@@ -1292,6 +1298,18 @@ public:
     [[nodiscard]] SubElement auto_sub(const Unit& u) const;           // what the unit's autoattack is made of
     [[nodiscard]] const char* skill_block_reason(const Unit& u, const SkillDef& d) const;  // nullptr = may cast
     [[nodiscard]] bool auto_allowed(const Unit& u) const;
+    // ---- [fin-bending] (mechanics/bending_cc.cpp; the ticks in combat.cpp): [U-59] cold and the roots of bending, [U-614] bleeding
+    [[nodiscard]] bool bends(const Unit& u, Element el) const;  // a champion bender of this element (the Avatar: of every one)
+    [[nodiscard]] bool bends_metal(const Unit& u) const;        // a metal champion, or a metalbending special picked
+    // the bending rules of a status about to land: it may turn into another (k, ms, value change); false = it does not land
+    [[nodiscard]] bool bending_cc(const Unit& dst, std::uint32_t src, StatusKind& k, std::int32_t& ms, std::int32_t& value) const;
+    void bending_cc_landed(Unit& dst, StatusKind k);  // what it ends when it has landed (cold puts burns out, a burn warms …)
+    void warm(Unit& u);                               // fire: the cold statuses and the plant / ice roots end
+    void step_dots(Unit& u);                          // frostbite and bleeding: gathered, dealt every 0.5 s
+    [[nodiscard]] bool strength_covers(const Unit& u, const SkillDef& d) const;  // [U-314] elemental strength works for this skill
+    [[nodiscard]] std::int32_t bend_power(const Unit& u, const SkillDef& d) const;  // [U-314] the heaviest wall it bends (100 = 1.00)
+    // [U-247] snow near u (terrain.cpp): −1 none, a snow cloud's index (bending it takes it away), clouds.size() = the ground's snow
+    [[nodiscard]] std::ptrdiff_t find_snow(const Unit& u, std::int32_t range) const;
     // ---- [U-476] Dota 2 mechanics (game/mechanics/dota.cpp)
     void dota_attributes(Stats& s, Unit& u, const ChampionDef& d);
     [[nodiscard]] std::int64_t dota_magic_resist(std::int64_t dmg, const Unit& dst) const;

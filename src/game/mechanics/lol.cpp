@@ -452,8 +452,13 @@ bool World::lol_bailout(Unit& u) {
 }
 
 void World::lol_on_death(Unit& dead, Unit*& killer) {
-    if (killer && killer != &dead && killer->team == dead.team)  // a berserk ally's kill: the one who set it berserk gets it
+    if (killer && killer != &dead && killer->team == dead.team) {  // a berserk ally's kill: the one who set it berserk gets it
         if (Unit* by = find(killer->st.source_of(StatusKind::Frenzy)); by && by->team != dead.team) killer = by;
+        // [fin-bending] … and a champion is never an ally's kill: when the frenzy had ended (a projectile or a burn landing later) or the
+        // berserker frenzied itself, the ally used to get the kill, the bounty and a kill for its own team. Now nobody's: on_kill gives
+        // it to the enemy champion who hit last within 10 s ([U-300]), like a death to a minion or turret
+        else if (dead.kind == UnitKind::Champion) killer = nullptr;
+    }
     if (killer && killer->kind == UnitKind::Champion && killer->team != dead.team && allows(Mech::Stacks)) {  // a kill by a stacking skill
         const SkillDef* by = dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < killer->skill.size() ? killer->skill[dmg_tag_.slot] : nullptr;
         if (!by || by->stack_key == StatKey::Count) by = killer->skill[std::size_t(Slot::P)];  // (a passive: any kill of mine)

@@ -329,10 +329,12 @@ struct NetUnit {
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
     std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing; [U-396] 64 a magic stance is on
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
-    std::uint16_t pad_t;
+    std::uint16_t status_top;             // [fin-bending] bits for StatusKind 48 … 63 ([U-59] cold and roots, [U-614] bleeding)
     std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
 };
-[[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) { return u.status | std::uint64_t(u.status_hi) << 32; }
+[[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) {
+    return u.status | std::uint64_t(u.status_hi) << 32 | std::uint64_t(u.status_top) << 48;
+}
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
 inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward",
                                      "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 16 … 18, World kMobNameList)
@@ -501,6 +503,7 @@ struct NetMe {
     // [U-333] my planned move points (Shift + right click) in walking order, the first = where I walk now; way_n 0 = no plan
     std::uint8_t way_n, pad14[3];
     std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
+    std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

@@ -40,8 +40,9 @@ inline constexpr std::int64_t kRecallMs = 6'000;  // recall and the spirit porta
         case StatusKind::Bloodbound: return kIntBloodbound;
         case StatusKind::Silence: return kIntSilence;
         case StatusKind::Mute: case StatusKind::Subdue: return kIntMute;  // [U-474] (a channel of bending breaks)
-        case StatusKind::Root: return kIntRoot;
-        case StatusKind::Slow: return kIntSlow;
+        case StatusKind::Root: case StatusKind::PlantRoot: case StatusKind::IceRoot: case StatusKind::EarthRoot:  // ([fin-bending] [U-59])
+        case StatusKind::MetalRoot: return kIntRoot;
+        case StatusKind::Slow: case StatusKind::Cooling: case StatusKind::Freezing: return kIntSlow;
         case StatusKind::Blind: return kIntBlind;
         default: return 0;
     }
