@@ -275,6 +275,21 @@ void World::place_on_walkable(Unit& u) {
             }
 }
 
+// [final-sim] a thing made at an aimed point (a deployable, a summon, a ward): where it does not fit (a wall, a structure, a tree), it
+// comes back toward the one who made it, 32 units at a time, before the ring search (place_on_walkable from inside a wall checked up to
+// ~6 000 places: one 16-19 ms tick in every Smite-like bot match)
+void World::place_toward(Unit& u, std::int32_t from_x, std::int32_t from_y) {
+    for (int k = 0; k < 24 && body_violations(u, u.x, u.y) > 0; ++k) {
+        const std::int64_t dx = std::int64_t(from_x) - u.ux(), dy = std::int64_t(from_y) - u.uy(), d = isqrt(dx * dx + dy * dy);
+        if (d <= 32) {
+            u.x = from_x * kSub, u.y = from_y * kSub;
+            break;
+        }
+        u.x += std::int32_t(dx * 32 / d) * kSub, u.y += std::int32_t(dy * 32 / d) * kSub;
+    }
+    place_on_walkable(u);
+}
+
 // [U-299] minions of the same team that overlap push each other apart a little every tick (30 % of the overlap,
 // only onto walkable ground) → they spread into a group instead of walking into one another. Not a hard block:
 // a minion never gets stuck behind another one.

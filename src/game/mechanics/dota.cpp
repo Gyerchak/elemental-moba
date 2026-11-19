@@ -402,7 +402,7 @@ void World::place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sig
     m.attack_range = 0, m.as100 = 0, m.sight = sight > 0 ? sight : 1'400, m.bounty = 50;
     m.auto_attack = false;
     m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // hidden: true sight shows it
-    place_on_walkable(m);
+    place_toward(m, u.ux(), u.uy());  // [final-sim]
     units_pending_.push_back(std::move(m));
 }
 
