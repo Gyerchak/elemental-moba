@@ -126,9 +126,10 @@ void World::step_senses() {
             const Team team = Team(t);
             auto heard = [&](std::int32_t x, std::int32_t y, std::int64_t range) {
                 for (const Unit& h : units)
-                    if (h.alive && h.team == team && h.kind == UnitKind::Champion &&
-                        dist2(h.ux(), h.uy(), x, y) <= range * range)
-                        return true;
+                    if (h.alive && h.team == team && h.kind == UnitKind::Champion) {
+                        const std::int64_t r = has_passive(h, PassiveId::KeenHearing) ? range * kKeenHearingPct / 100 : range;  // [fin-bending] [U-77]
+                        if (dist2(h.ux(), h.uy(), x, y) <= r * r) return true;
+                    }
                 return false;
             };
             for (Unit& o : units) {

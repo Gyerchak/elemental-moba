@@ -19,7 +19,7 @@ inline constexpr ChampionDef kIronSentinel{.name = "Iron Sentinel", .element = E
  .t = {.name = "Steel Barricade", .kind = K::Wall, .sub = S::Metal, .range = 650, .width = 220, .cast_ms = 300, .cd_ms = 20'000,
        .dur_ms = 3'000, .desc = "A short metal wall (the strongest walls)"},  // [U-289][U-291] the extra skill (Claude idea); the ultimate is Y
  .y = {.name = "Iron Prison", .kind = K::Wall, .sub = S::Metal, .dmg = 150, .dmg_rank = 75, .ad = 80, .range = 700,
-       .radius = 160, .cast_ms = 500, .cd_ms = 100'000, .dur_ms = 3'000, .cc = C::Root, .cc_ms = 1'000,
+       .radius = 160, .cast_ms = 500, .cd_ms = 100'000, .dur_ms = 3'000, .cc = C::MetalRoot, .cc_ms = 1'000,
        .desc = "Ring of metal walls around a point", .ultimate = true},
  .p = {.name = "Metal Skin", .kind = K::Passive, .passive = PassiveId::MetalSkin, .desc = "+15 defence"},
  .colour = 0xb8c0c8, .role = Role::Fighter,

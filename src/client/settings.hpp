@@ -27,7 +27,6 @@ enum class Action : std::uint8_t {
     ExpandStats,       // [U-238] C: all statistics of me and the selected unit
     CancelCast,        // [U-265] Z: cancel the cast / channel
     AttackRange,       // [U-289] ` (hold): my autoattack range circle; Ctrl + ` = always on / off
-    SourceForm,        // [U-293] K: waterbenders — water from sources comes as water / ice
     QuickCastAll,      // [U-447] N: "quick cast all" on / off
     Item1, Item2, Item3, Item4, Item5, Item6, Item7, Item8, Item9,  // [U-322] 1 = the special slot
     PushToTalk,        // [X-23] K: voice chat while held (near, or the shared channel)

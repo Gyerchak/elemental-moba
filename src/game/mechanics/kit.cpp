@@ -116,7 +116,7 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     if (!u) return true;
     if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
     auto_extras(*u, t, dmg, sub, physical);  // [U-217]
-    if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Slow, 1'000, 15);
+    if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Cooling, 1'000, 15, SubElement::Ice);  // ([fin-bending] [U-59] a cold slow)
     return true;
 }
 

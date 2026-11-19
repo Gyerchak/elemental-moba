@@ -169,8 +169,9 @@ const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood"
 const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
-                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis", "None"};
-const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle"};
+                                                "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
+                                                "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "None"};  // ([fin-bending] [U-59][U-614])
+const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle", "KeenHearing"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
 // [U-534] what the element lists show: every colour of fire by name; the element stays fire
@@ -591,6 +592,17 @@ const std::vector<Page>& skill_pages() {
             SI("pickup_ms", "Map pickups: every (ms)", pickup_ms, 0, 600000, 1000, "A passive: one of your own pickups appears this often (only your team sees them); walking over one takes it"),
             Field{"pickup_at", "Map pickups: where", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.pickup_at); }, {"Anywhere on the map", "By my fountain"}, {}, false},
             SI("pickup_max", "Map pickups: at most", pickup_max, 0, 20, 1, "0 = 1. Taking one gives this passive's Caught: I get, heal, gold, XP and Empowers my next skills"),
+        }},
+        {"Bending", {  // [fin-bending] [U-314][U-247][U-242]
+            SI("bend_strength", "Bend strength (100 = weight 1.00)", bend_strength, 0, 2000, 10,
+               "The heaviest wall it can push: 100 = a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 = 100"),
+            SB("snow_bend", "Bends snow", snow_bend, "Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')"),
+            Field{"fx_stack", "Its effects again: values", FT::Enum, 0, 0, 0, "Its non-CC status (shield, haste, burn, bleeding …) and stat changes meeting the same effect: how the values combine",
+                  [](const SkillDef& s) { return int(s.fx_stack); }, {std::begin(kStackRuleNames), std::end(kStackRuleNames)}, {}, false},
+            Field{"fx_reapply", "Its effects again: time / sources", FT::Enum, 0, 0, 0, "Refresh the time, keep the first, the newest replaces, every source its own, every application a stack",
+                  [](const SkillDef& s) { return int(s.fx_reapply); }, {std::begin(kReapplyNames), std::end(kReapplyNames)}, {}, false},
+            Field{"fx_source", "One source is", FT::Enum, 0, 0, 0, "For 'per source': the unit that put it, or the skill (the same skill of anyone = one source)",
+                  [](const SkillDef& s) { return int(s.fx_source); }, {std::begin(kFxSourceNames), std::end(kFxSourceNames)}, {}, false},
         }},
     };
     return pages;

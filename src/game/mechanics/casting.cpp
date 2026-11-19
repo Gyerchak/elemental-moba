@@ -359,6 +359,14 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         damage_wall(ox / kCellUnits, oy / kCellUnits, 1'000'000, rd);
         ox += rd.x * 48 / kOne, oy += rd.y * 48 / kOne;
     }
+    // [fin-bending] [U-674] water drawn out of an ice wall leaves it on the target's side, like a thrown rock. (It started inside the
+    // wall, broke on it at once and nothing flew: the cooldown was spent and the wall destroyed.)
+    if (starts_at_source && from_source && water_source_at(ox, oy) == WaterSource::IceWall) {
+        const Dir rd = dir_of(std::int64_t(tx) - ox, std::int64_t(ty) - oy);
+        for (int k = 0; k < 8 && Grid::in_bounds(ox / kCellUnits, oy / kCellUnits) && grid.at(ox / kCellUnits, oy / kCellUnits).wall() == Wall::Ice; ++k)
+            ox += rd.x * 16 / kOne, oy += rd.y * 16 / kOne;
+        ox += rd.x * 24 / kOne, oy += rd.y * 24 / kOne;
+    }
     // [U-264] sky events (planetary alignment) stretch durations; damage-over-time has its own %
     const bool dot_skill = d.kind == SkillKind::Field && d.dmg > 0;
     const std::int32_t rk = std::max<std::int32_t>(1, u.ab[std::size_t(slot)].rank) - 1;  // [U-470] ranks above 1
@@ -369,7 +377,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
     if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
     if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
-        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub);
+        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub, status_rule(d, d.self_cc));  // ([U-242])
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
         if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
     // [U-602] the cast-time condition rows: another skill instead, another kind this time, a dash to the thing that passes
@@ -492,14 +500,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_wall(u, e.sub)) / 100;  // [U-288] a wall nearby as the source
     if (e.damage > 0) e.damage = e.damage * (100 + draw_from_ground(u, e.sub)) / 100;  // [U-638] mud by mud, lava by lava
     if (from_rock) e.damage = e.damage * (100 + elements::kRockSourceBonusPct) / 100;  // [U-378]
-    if (from_source && champions()[std::size_t(u.champ)].element == Element::Water) {  // [U-340] the chosen source, form chosen
-        e.sub = u.source_ice ? SubElement::Ice : SubElement::Water;
-        e.flow = flow_of(e.sub);
+    // [U-340] the chosen source; [U-293] else a puddle / ice patch close by. [U-674] water or ice alike: the skill keeps its own element
+    if (from_source && champions()[std::size_t(u.champ)].element == Element::Water)
         e.damage = e.damage * (100 + elements::kWaterSourceBonusPct * src_pct / 100) / 100;
-    } else if (const int wb = draw_from_water_source(u, e.sub); wb > 0) {  // [U-293] a puddle / ice patch as the source (form chosen)
-        e.flow = flow_of(e.sub);
+    else if (const int wb = draw_from_water_source(u, e.sub); wb > 0)
         e.damage = e.damage * (100 + wb) / 100;
-    }
     struct GroundFx { SubElement sub; StatusKind cc; std::int32_t ms, val, dmg_pct; };
     const GroundFx* ground_fx = nullptr;
     if (d.ground_elem) {  // [U-614] the element of the ground at the aimed point (or the one I keep)
@@ -508,8 +513,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (!g && u.taken_sub != 255 && u.taken_until > now_ms) g = SubElement(u.taken_sub);
         if (g) {
             e.sub = *g, e.flow = flow_of(e.sub);
-            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::Root, 800, 0, 100},
-                                               {SubElement::Wood, StatusKind::Root, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
+            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::IceRoot, 800, 0, 100},  // ([U-59])
+                                               {SubElement::Wood, StatusKind::PlantRoot, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
                                                {SubElement::Fire, StatusKind::Burn, 2'000, 1'500, 100}, {SubElement::Lava, StatusKind::Burn, 3'000, 2'000, 100},
                                                {SubElement::Earth, StatusKind::Count, 0, 0, 120},     {SubElement::Metal, StatusKind::Count, 0, 0, 115}};
             for (const GroundFx& f : kFx)
@@ -655,6 +660,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 e.end_ms = now_ms + d.trap_ms;
             }
             if (d.bush_ms > 0 && allows(Mech::Bushes)) grow_bushes(px, py, e.radius, d.bush_ms);  // [U-614] ([U-591])
+            if (const std::ptrdiff_t sn = d.snow_bend ? find_snow(u, std::max<std::int32_t>(d.needs_range, 32)) : -1; sn >= 0) {  // [fin-bending] [U-247]
+                if (std::size_t(sn) < clouds.size()) clouds.erase(clouds.begin() + sn);  // the snow cloud is bent away from where it was …
+                add_cloud(CloudKind::Snow, px, py, e.radius, d.delay_ms + dur_ms);   // … and lands at the point
+            }
             spawn_fx(e);
             for (int b = 1, step = int(std::max<std::int64_t>(160, isqrt(dist2(px, py, ox, oy)))); b <= d.bounce && !e.trap; ++b) {  // [fin-kits] it bounces on
                 step = std::max(40, step / 2);
@@ -933,7 +942,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 if (chosen && d2 > 120LL * 120) continue;
                 if (best < 0 || d2 < best) best = d2, rock = &f;
             }
-            if (!rock && push_wall(u, tx, ty, std::int32_t(d.range))) break;  // [?-41] no stone, but a whole wall: it slides away from the bender
+            const int pushed = rock ? 0 : push_wall(u, tx, ty, std::int32_t(d.range), bend_power(u, d));  // [?-41] no stone, but a whole wall: it slides away
+            if (pushed == 1) break;
+            if (pushed == 2) {  // [fin-bending] [U-314] too heavy (push_wall said so)
+                u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
+                break;
+            }
             if (!rock) {
                 refuse(u, std::format("{}: no lifted stone or wall in reach", d.name));
                 u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
@@ -982,7 +996,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 case WaterSource::IceWall: damage_wall(u.cast.sx / kCellUnits, u.cast.sy / kCellUnits, rad); break;  // melted off
                 default: break;  // from carried water (paid as the skill's cost)
             }
-            add_cloud(u.source_ice ? CloudKind::IcePatch : CloudKind::Puddle, px, py, rad, life);
+            add_cloud(d.sub == SubElement::Ice ? CloudKind::IcePatch : CloudKind::Puddle, px, py, rad, life);  // ([U-674] what the skill makes of it)
             if (d.dmg > 0 || d.cc != StatusKind::Count || d.knock > 0) {  // the wave of water lands: a hit there
                 e.kind = FxKind::Burst;
                 e.x = px * kSub;
