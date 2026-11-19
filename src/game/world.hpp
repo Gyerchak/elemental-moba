@@ -40,6 +40,7 @@ enum class MinionType : std::uint8_t { Melee, Ranged, Siege, Super };
 // [U-617] the shop is a building beside each fountain (towards the middle of the map); buying / selling works within kShopRange of it
 inline constexpr std::int32_t kShopHitbox = 170;  // units: a click this close to the building (or on its picture) opens the shop
 [[nodiscard]] std::pair<std::int32_t, std::int32_t> shop_point(Team t);  // units
+[[nodiscard]] Shape shop_body(std::int32_t x, std::int32_t y, bool secret);  // [U-678] the circles of a solid shop standing at x / y (units)
 [[nodiscard]] float structure_scale();  // [U-629] the buildings' size (1 = 100 %): the shop grows with it ([U-659] a building drawn like them)
 // [U-649] how tall the map's trees, rocks, icebergs and walls are drawn (1 = 100 %): they grow with the champions' size rule, so
 // they stand as high next to a champion as before the bigger units; only the picture (the game has no heights for them)
@@ -385,6 +386,7 @@ struct Unit {
     std::int32_t steer_x = 0, steer_y = 0;
     std::int64_t steer_until = 0;       // … while the key is held (refreshed by every Steer command)
     std::vector<std::pair<std::int32_t, std::int32_t>> draw_pts;  // [U-402] the drawn wall path (max 40 points)
+    std::vector<std::pair<std::int32_t, std::int32_t>> steer_path;  // [U-686] the mouse's way while a drawn skill's key is held (oldest first, max 64)
     std::uint8_t draw_slot = 0;
     bool rage_boost = false;           // [U-268] the skill being cast was paid with rage
     std::int64_t avatar_until = 0;     // [U-279] Avatar State
@@ -623,6 +625,7 @@ struct Effect {
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     std::int32_t gx = 0, gy = 0, gspeed = 0;  // [U-614] Orb: where it flies to (sub) and how fast (sub per tick)
+    std::int32_t draw_step = 0;     // [U-686] a drawn skill's own speed (sub per tick; its velocity is turned every tick, never re-measured)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
@@ -871,7 +874,8 @@ struct Courier {
 inline constexpr std::int32_t kCourierSpeed = 700;  // units / s (a burst: twice as fast for 5 s, every 60 s)
 
 // The terrain timers: walls collapse [U-24], trees regrow [U-14], lava cools [X-56], fog clears [X-57].
-enum class CellTimerKind : std::uint8_t { Restore, LavaToStone, Regrow };
+// [U-679] BurnDown: a burning tree (bare, standing) falls into a burnt tree, then regrows
+enum class CellTimerKind : std::uint8_t { Restore, LavaToStone, Regrow, BurnDown };
 struct CellTimer {
     std::int16_t x = 0, y = 0;
     std::uint32_t raw = 0;
@@ -1103,6 +1107,12 @@ public:
     std::vector<std::uint8_t> struct_block;  // cells under alive structures (never bendable) [X-95]
     std::vector<std::uint8_t> clearance;     // cells to the nearest blocker (Chebyshev, max 7) for A*
     std::vector<Circle> rock_bodies_;        // [U-386] stone skills (boulders) this tick: they block like walls (kCollWall)
+    // [U-678] the map's buildings that are no units (each team's shop, the secret shops): solid like a structure (kCollStructure,
+    // never bent, paths go round, skills stop at them); reach = how far from the first circle's middle the shape goes (a quick test)
+    struct FixedBody { Shape s; std::int32_t reach = 0; };
+    std::vector<FixedBody> fixed_bodies_;
+    void make_fixed_bodies();
+    [[nodiscard]] bool fixed_at(std::int32_t x, std::int32_t y) const;  // inside one (units)
     std::vector<Effect> fx_pending_;         // [U-383] effects made while the effect loop runs (added after it)
     std::vector<ElevLayer> elev_layers_;     // [U-440]
     std::vector<Tether> tethers;             // [U-456]
@@ -1494,7 +1504,9 @@ public:
     [[nodiscard]] LavaCell lava_cell(const Unit& u, int cx, int cy) const;  // [U-658]
     void steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);
     void freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);  // [U-188] water → ice floor
-    void burn_cell(int cx, int cy);
+    void burn_cell(int cx, int cy, bool down = false);  // [U-679] down: burnt at once (lava), else it burns in stages
+    void douse_trees(const Effect& e);                   // [U-679] water on burning trees puts them out
+    void follow_drawn(Effect& e, Unit& by);  // [U-686] a drawn skill's head this tick (effects.cpp)
     void step_terrain();
     std::vector<std::pair<int, int>> earth_events;  // [U-142] where earth was bent this tick (cells)
     std::vector<Team> earth_event_team;

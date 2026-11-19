@@ -354,8 +354,11 @@ const std::vector<Page>& skill_pages() {
             Field{"dash_units", "Dash goes through", FT::Mask, 0, 0, 0, "Unit kinds the dash passes (usual: minions)", [](const SkillDef& s) { return int(dash_passes_units(s)); }, kCatNames},  // [U-618]
             Field{"dash_terrain", "Dash goes over", FT::Mask, 0, 0, 0, "The dasher lands behind it (usual: none; through walls: all)", [](const SkillDef& s) { return int(dash_passes_terrain(s)); }, {"Cliffs", "Trees", "Walls"}},
             SB("teleport", "Real teleport", teleport, "Blink: a teleport instead of a very fast dash"),
-            SI("control", "Mouse control", control, 0, 2, 1, "While the key is held: 1 steer the projectile, 2 draw a wall"),
+            SI("control", "Mouse control", control, 0, 2, 1, "While the key is held: 1 steer or draw the projectile, 2 draw a wall"),
             SI("steer_turn", "Steering speed", steer_turn, 0, 8000, 100, ""),
+            SI("draw_speed", "Drawn with the mouse", draw_speed, 0, 2, 1, "With mouse control 1: 0 it turns toward the cursor, 1 its head follows the drawn line at its own speed, 2 it follows the mouse as fast as it moves (up to the cap) and waits where it rests"),  // [fin-world] [U-686]
+            SI("draw_cap", "Drawn: top speed", draw_cap, 0, 8000, 50, "Units a second when it follows the mouse's speed (0 = the skill's speed)"),
+            SI("draw_ms", "Drawn: how long (ms)", draw_ms, 0, 30000, 250, "How long it can be drawn (0 = 3 s); then it flies on by itself"),
             SI("drop_ms", "Stays on the ground (ms)", drop_ms, 0, 60000, 250, "It leaves a thing where it ends (like an axe) for this long"),
             SI("drop_radius", "Thing's size", drop_radius, 8, 300, 2, "The radius of the thing on the ground"),
             SB("drop_solid", "Thing blocks the way", drop_solid, "Nobody walks through it (else it is a small stone everybody passes)"),

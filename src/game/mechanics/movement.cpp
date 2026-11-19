@@ -146,7 +146,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     // Without this the search had to explore the whole reachable map before giving up (30–40 ms spikes).
     auto fits = [&](int x, int y) { return Grid::in_bounds(x, y) && clearance[std::size_t(y) * kGridSize + std::size_t(x)] > k; };
     if (!u.flying() && !fits(gx, gy) && grid.at(gx, gy).surface() != Surface::DeepWater)
-        for (int r = 1; r <= 8; ++r) {
+        for (int r = 1; r <= 12; ++r) {  // ([U-678] 12: a click on the middle of a solid shop finds its edge)
             int best = -1, bx = gx, by = gy;
             for (int y = gy - r; y <= gy + r; ++y)
                 for (int x = gx - r; x <= gx + r; ++x) {
@@ -980,7 +980,7 @@ void World::step_kicks() {
         if (!u->alive) {  // a body: moved here (dead units do not step); a wall stops it
             if (k.left <= 0) return true;
             const std::int32_t nx = u->x + k.vx, ny = u->y + k.vy, cx = nx / kSub / kCellUnits, cy = ny / kSub / kCellUnits;
-            if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy).wall() != Wall::None || grid.at(cx, cy).tree() == Tree::Alive) return true;
+            if (!Grid::in_bounds(cx, cy) || grid.at(cx, cy).wall() != Wall::None || grid.at(cx, cy).tree_stands()) return true;
             u->x = nx, u->y = ny;
             k.left -= std::max(1, std::abs(k.vx) + std::abs(k.vy));
         } else if (!u->pulled) {
@@ -1126,7 +1126,7 @@ void World::respawn(Unit& u) {
     u.casting = false;
     u.has_queued = false;  // [U-580]
     // [U-383] nothing of the last life carries over
-    u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;
+    u.riding = false, u.steer_until = 0, u.draw_pts.clear(), u.steer_path.clear(), u.channel_end_ms = 0, u.windup_end_ms = 0;  // ([U-686])
     u.untargetable_until = 0, u.flask_revive = 0, u.emote = 255;
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
     u.walked.clear(), u.emp_hits = 0, u.emp_def = nullptr, u.carried_by = 0, u.phase_until = 0, u.vanish_until = 0, u.revive_mode = 0;  // [U-614]

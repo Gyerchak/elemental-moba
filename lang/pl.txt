@@ -6247,6 +6247,23 @@ friend request sent to {}=wysłano zaproszenie do znajomych: {}
 {} registered={} rejestruje swój nick
 team=drużyna
 friend=znajomy
+A tree burns before it falls (ms)=Drzewo płonie, zanim runie (ms)
+Burnt leaves grow back after (ms)=Spalone liście odrastają po (ms)
+A burnt or broken tree grows back after (ms)=Spalone lub złamane drzewo odrasta po (ms)
+While the key is held: 1 steer or draw the projectile, 2 draw a wall=Podczas trzymania klawisza: 1 kieruj pociskiem lub go rysuj, 2 narysuj ścianę
+Drawn with the mouse=Rysowane myszą
+With mouse control 1: 0 it turns toward the cursor, 1 its head follows the drawn line at its own speed, 2 it follows the mouse as fast as it moves (up to the cap) and waits where it rests=Przy sterowaniu myszą 1: 0 skręca w stronę kursora, 1 jego czoło podąża po narysowanej linii z własną prędkością, 2 podąża za myszą tak szybko, jak się ona porusza (do limitu) i czeka tam, gdzie mysz stoi
+Drawn: top speed=Rysowanie: największa prędkość
+Units a second when it follows the mouse's speed (0 = the skill's speed)=Jednostki na sekundę, gdy podąża z prędkością myszy (0 = prędkość umiejętności)
+Drawn: how long (ms)=Rysowanie: jak długo (ms)
+How long it can be drawn (0 = 3 s); then it flies on by itself=Jak długo można je rysować (0 = 3 s); potem leci dalej samo
+A water whip: hold the key and its head follows the line you draw with the mouse, always at its own speed=Wodny bat: przytrzymaj klawisz, a jego koniec podąża po linii, którą rysujesz myszą, zawsze z własną prędkością
+A stream of water: hold the key and it follows the mouse as fast as you move it (at most 1 200 a second) and waits where the mouse rests (3 s)=Strumień wody: przytrzymaj klawisz, a podąża za myszą tak szybko, jak ją przesuwasz (najwyżej 1200 na sekundę) i czeka tam, gdzie mysz stoi (3 s)
+Hold the key and draw a line with the mouse: an ice wall rises along it when you let go=Przytrzymaj klawisz i narysuj linię myszą: gdy puścisz, wzdłuż niej wyrośnie ściana lodu
+Water Ribbon=Wstęga Wody
+Hold the key: a ribbon of water follows your mouse as fast as you move it (at most 1 200 a second) and waits where the mouse rests, for up to 3 s; then it flies on by itself=Przytrzymaj klawisz: wstęga wody podąża za myszą tak szybko, jak ją przesuwasz (najwyżej 1200 na sekundę) i czeka tam, gdzie mysz stoi, do 3 s; potem leci dalej sama
+Water lash; counters one fire skill. Hold the key: the lash follows the line you draw with the mouse=Uderzenie wodne; neutralizuje jedną umiejętność ognia. Przytrzymaj klawisz: bicz podąża po linii, którą rysujesz myszą
+Ice wall: weaker, melts; costs 320 water: needs a source. Hold the key and draw its line with the mouse=Ściana lodu: słabsza, topnieje; kosztuje 320 wody: wymaga źródła. Przytrzymaj klawisz i narysuj jej linię myszą
 Stance (Space): fists ↔ knives; the knives are ranged, attack 80 %=Postawa (Spacja): pięści ↔ noże; noże są dystansowe, atak 80 %
 camera locked on you=kamera przypięta do ciebie
 camera free: mouse at the edge / arrows=kamera wolna: mysz przy krawędzi / strzałki

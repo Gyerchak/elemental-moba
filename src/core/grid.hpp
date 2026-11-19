@@ -34,7 +34,7 @@ public:
         if (!in_bounds(x1, y1)) return false;
         const Cell to = at(x1, y1);
         const bool open = to.temp_walkable() || (to.walk() == Walk::Walk && to.wall() == Wall::None &&
-                                                 to.tree() != Tree::Alive);
+                                                 !to.tree_stands());  // ([U-679] a bare / burning trunk too)
         return open && std::abs(to.effective_elevation() - at(x0, y0).effective_elevation()) <= 1;
     }
 

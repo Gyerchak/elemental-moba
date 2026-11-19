@@ -964,6 +964,19 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Field, s.sub = SubElement::Ice, s.range = 600, s.radius = 200, s.dur_ms = 3'000, s.dmg = 15, s.dmg_rank = 7, s.ad = 0, s.ep = 10,
             s.cc = StatusKind::Cooling, s.cc_ms = 600, s.cc_val = 35;
         });
+        // [fin-world] [U-686] water drawn with the mouse while the key is held
+        add("@drawn_whip", "A water whip: hold the key and its head follows the line you draw with the mouse, always at its own speed", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.sub = SubElement::Water, s.range = 1'300, s.width = 80, s.speed = 1'300, s.ad = 0, s.ep = 50, s.control = 1, s.draw_speed = 1;
+        });
+        add("@drawn_stream", "A stream of water: hold the key and it follows the mouse as fast as you move it (at most 1 200 a second) and waits where the mouse rests (3 s)",
+            [](SkillDef& s) {
+                s.kind = SkillKind::Bolt, s.sub = SubElement::Water, s.range = 1'800, s.width = 90, s.speed = 1'000, s.ad = 0, s.ep = 50, s.pierce = true,
+                s.control = 1, s.draw_speed = 2, s.draw_cap = 1'200, s.draw_ms = 3'000;
+            });
+        add("@drawn_ice_wall", "Hold the key and draw a line with the mouse: an ice wall rises along it when you let go", [](SkillDef& s) {
+            s.kind = SkillKind::Wall, s.sub = SubElement::Ice, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 700, s.width = 400, s.cast_ms = 0, s.dur_ms = 3'000,
+            s.cd_ms = 16'000, s.control = 2;
+        });
         return v;
     }();
     return t;
@@ -1957,6 +1970,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "proc_shield") ok = num(sk.proc_shield, 0, 100'000);
             else if (f == "proc_cc_ms") ok = num(sk.proc_cc_ms, 0, 20'000);
             else if (f == "steer_turn") ok = num(sk.steer_turn, 0, 16'000);
+            else if (f == "draw_speed") ok = num(sk.draw_speed, 0, 2);   // [fin-world] [U-686] drawn moving skills
+            else if (f == "draw_cap") ok = num(sk.draw_cap, 0, 8'000);
+            else if (f == "draw_ms") ok = num(sk.draw_ms, 0, 30'000);
             else if (f == "source_first") ok = num(sk.source_first, -1, 1);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
