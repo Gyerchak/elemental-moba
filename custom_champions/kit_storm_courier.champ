@@ -1,0 +1,17 @@
+# [fin-kits] [U-614] Example champion: a package by the fountain that empowers W, quick shots, a whip that switches the autoattacks,
+# an overdrive into chain autoattacks, a cooldown-cutting shot, a sweeping rush, a null orb.
+base = Ember Monk
+name = Storm Courier
+mage = 0
+range = Ranged
+attack_range = 500
+p = @package_drop
+q = @null_orb
+w = @burst_fire
+e = @whip_stance
+r = @chain_overdrive
+t = @mystic_shot
+y = @sweeping_rush
+autos2.shape = Chain                      # the second autoattack mode (whip stance, overdrive)
+autos2.chain_count = 3
+autos2.chain_range = 450

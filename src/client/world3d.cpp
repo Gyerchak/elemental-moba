@@ -137,7 +137,8 @@ bool GameView::world3d_ready() {
         ground_retry_at_ = now + 3.0;
         const std::string f = res_.file("textures/grass.png");
         r3d_ground_ = r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
-        r3d_->set_map_picture(cur_map().ground_picture > 0 ? res_.file("textures/map_picture.png") : std::string(), cur_map().ground_picture);  // [U-326] the map's one picture
+        const int pic_pct = SDL_getenv("EM_MAP_PICTURE") ? std::atoi(SDL_getenv("EM_MAP_PICTURE")) : cur_map().ground_picture;  // (EM_MAP_PICTURE=<%>: a test without a map file)
+        r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct);  // [U-326] the map's one picture
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them
         std::vector<std::uint8_t> places(std::size_t(kGridSize) * kGridSize, 0);
         for (const PlaceKind k : {PlaceKind::Swamp, PlaceKind::Volcano})
@@ -1042,14 +1043,16 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
     const auto has = [&](StatusKind k) { return (net::status_mask(u) >> int(k)) & 1; };
     const float ground = r3d_->terrain().height(du.x, du.y), tall = std::max(1.f, b.top.y - b.foot.y + b.radius), r = std::max(b.radius, 14.f);
     const float fxd = float(u.fx) / kOne, fyd = float(u.fy) / kOne;  // where it looks
-    // a blink: the body jumped further than any walk or dash in one frame (not a knock-up, not the frame after it came into view)
-    if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) {
-        for (const auto [x, z] : {std::pair{b.last_x, b.last_z}, std::pair{du.x, du.y}}) {
+    // a blink: the body jumped further than any walk or dash in one frame (not a knock-up, not the frame after it came into view); the flash
+    // at both places fades over 0.45 s
+    if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) b.blink_at = now_s, b.blink_x = b.last_x, b.blink_z = b.last_z;
+    if (const float q = float((now_s - b.blink_at) / 0.45); q >= 0 && q < 1) {
+        for (const auto [x, z] : {std::pair{b.blink_x, b.blink_z}, std::pair{du.x, du.y}}) {
             const Vec3 at{x, r3d_->terrain().height(x, z) + tall * 0.5f, z};
             fx.group(at);
-            fx.sprite({.at = at, .size = tall * 0.9f, .col = {170, 215, 255, 200}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
-            fx.sprite({.at = {x, at.y - tall * 0.5f + 4, z}, .size = r * 2.2f, .col = {220, 240, 255, 230}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 200, .flat = true});
-            fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
+            fx.sprite({.at = at, .size = tall * (0.9f + 0.5f * q), .col = {170, 215, 255, std::uint8_t(200 * (1 - q))}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+            fx.sprite({.at = {x, at.y - tall * 0.5f + 4, z}, .size = r * (1.2f + 2.f * q), .col = {220, 240, 255, std::uint8_t(230 * (1 - q))}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 200, .flat = true});
+            if (q < 0.1f) fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
         }
     }
     b.last_x = du.x, b.last_z = du.y, b.last_seen = frame3d_;
@@ -1079,7 +1082,7 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
         for (int k = 0; k < 3; ++k) {
             const float h = tall * (0.25f + 0.22f * float(k)), sw = float(k - 1) * r * 0.7f;
             const Vec3 head = b.foot - Vec3{0, b.radius, 0} + Vec3{-bz * sw, h, bx * sw};
-            const r3d::FxPoint pts[] = {{head, 2.f, {235, 245, 255, 150}}, {head + Vec3{bx, 0, bz} * (26.f + 8.f * float(k)), 1.5f, {235, 245, 255, 60}}, {head + Vec3{bx, 0, bz} * (60.f + 12.f * float(k)), 0.5f, {235, 245, 255, 0}}};
+            const r3d::FxPoint pts[] = {{head, 5.f, {235, 245, 255, 230}}, {head + Vec3{bx, 0, bz} * (40.f + 10.f * float(k)), 3.5f, {235, 245, 255, 130}}, {head + Vec3{bx, 0, bz} * (90.f + 16.f * float(k)), 1.f, {235, 245, 255, 0}}};
             fx.ribbon(pts, FxBlend::Add, r3d::FxPattern::Glow);
         }
     }
@@ -1091,11 +1094,20 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
                        .shape = r3d::FxShape::Puff, .param = 1});
         }
     }
+    if (u.anim_flags & 64) {  // [U-396] a magic stance: a violet ring turning at the feet, sparks rising round the body
+        fx.group(b.foot);
+        fx.sprite({.at = {du.x, ground + 3.f, du.y}, .size = r * 1.7f, .col = {170, 100, 255, 110}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 215, .flat = true, .rot = float(now_s)});
+        for (int k = 0; k < 5; ++k) {
+            const float f = float(std::fmod(now_s * 0.9 + k * 0.2, 1.0)), a = float(k) * 1.2566f + float(now_s) * 1.5f;
+            fx.sprite({.at = {du.x + std::cos(a) * r * 1.1f, ground + tall * f, du.y + std::sin(a) * r * 1.1f}, .size = 7.f * (1 - f) + 2.f, .col = {215, 170, 255, std::uint8_t(230 * (1 - f))},
+                       .shape = r3d::FxShape::Star, .blend = FxBlend::Add});
+        }
+    }
     if (has(StatusKind::Root)) {  // vines grip the feet: curved green spikes round the body, leaning in
         fx.group({du.x, ground, du.y});
         for (int k = 0; k < 6; ++k) {
             const float a = float(k) * 1.047f + 0.3f, ex = std::cos(a), ez = std::sin(a);
-            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 26.f + 6.f * float(k % 2), du.y + ez * (r * 0.55f)}, 5.f, {120, 170, 70, 255}, {55, 95, 35, 255}, 1.f, false);
+            fx.spike({du.x + ex * (r + 8.f), ground, du.y + ez * (r + 8.f)}, {du.x + ex * (r * 0.55f), ground + 40.f + 8.f * float(k % 2), du.y + ez * (r * 0.55f)}, 9.f, {150, 215, 80, 255}, {70, 130, 40, 255}, 1.f, false);
         }
     }
 }

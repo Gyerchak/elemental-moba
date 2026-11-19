@@ -31,6 +31,39 @@ std::string lower(std::string_view s) {
     for (char& c : o) c = char(std::tolower(static_cast<unsigned char>(c)));
     return o;
 }
+
+// [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
+// row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
+// that holds an elemental special, then H. true = the picks changed (the caller sends them).
+bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right, const ChampionDef& c, int& f, int& g) {
+    if (!allows(Mech::SummonerSpells)) return false;
+    text(ren, x0, py + 4, tr("Summoner spells (G/H):"), {255, 220, 140});
+    py += 24;
+    bool changed = false;
+    std::string tip;
+    float sx = x0;
+    for (int i = 0; i < int(specials().size()); ++i) {
+        if (!is_summoner_special(i) || !special_allowed(i, c)) continue;
+        if (sx + 140 > right && sx > x0) sx = x0, py += 26;
+        const bool on_f = f == i, on_g = g == i;
+        const std::string name = tr(specials()[std::size_t(i)].name);
+        if (button(ren, ui, sx, py, 140, 22, fit_text(std::format("{}{}", on_f ? "G: " : on_g ? "H: " : "", name), 136), on_f || on_g)) {
+            if (on_f) f = -1;
+            else if (on_g) g = -1;
+            else if (f < 0) f = i;
+            else if (g < 0) g = i;
+            else if (!is_summoner_special(f)) f = i;
+            else g = i;
+            changed = true;
+        }
+        if (hover(ui, sx, py, 140, 22)) tip = tr(specials()[std::size_t(i)].desc);
+        sx += 144;
+    }
+    py += 26;
+    text(ren, x0, py + 2, fit_text(tip, right - x0), {190, 190, 210});  // (the line is always there: the panel never jumps)
+    py += 18;
+    return changed;
+}
 }  // namespace
 
 // [U-178] the last full setup / Q / F / G used on this champion; first options if never set
@@ -453,7 +486,7 @@ void App::champ_select() {
         text(ren_, px0, py + 4, "G/H:", {255, 220, 140});  // [U-289] the specials' keys
         float sx = px0 + 40;
         for (int i = 0; i < int(specials().size()); ++i) {
-            if (!special_allowed(i, c)) continue;
+            if (!special_allowed(i, c) || is_summoner_special(i)) continue;  // ([fin-sections] the summoner spells: their own row below)
             const bool f = pick_f_ == i, g = pick_g_ == i;
             const float at = wrap(sx, px0 + 40, 168);
             if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? "G: " : g ? "H: " : "", tr(specials()[std::size_t(i)].name)), 164), f || g)) {
@@ -488,6 +521,7 @@ void App::champ_select() {
         if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
+        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
         float ux = px0 + 60;
         if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();

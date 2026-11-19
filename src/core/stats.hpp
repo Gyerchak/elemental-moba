@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <utility>
 
 namespace em {
 
@@ -115,6 +116,11 @@ struct Stats {
     // chain_dmg (hundredths) to up to 5 enemies; every 3rd autoattack hits again for double_hit % of it (its on-hits too)
     std::int32_t damage_dealt = 0, physical_vamp = 0, magic_vamp = 0, true_vamp = 0, on_hit_skills = 0, chain_dmg = 0, double_hit = 0;
     std::int32_t mana = 0;  // [U-656] Dota-like: + max mana (hundredths; champions whose resource is mana)
+    // ---- [fin-sections] [U-317] adaptive stats (apply_adaptive turns them into real stats at the end of step 2 of [X-287]),
+    // hastes of one kind of skill, physical penetration. adaptive_resource / _speed / _pen and physical_pen: 100 = 1 %;
+    // adaptive_damage / _lethality, physical_lethality: hundredths of points; ultimate / basic haste: like the hastes
+    std::int32_t adaptive_resource = 0, adaptive_damage = 0, adaptive_speed = 0, adaptive_pen = 0, adaptive_lethality = 0;
+    std::int32_t ultimate_haste = 0, basic_haste = 0, physical_pen = 0, physical_lethality = 0;
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
 };
@@ -144,6 +150,8 @@ enum class StatKey : std::uint8_t {
     SkillCritChance, SkillCritDamage,                                                       // [U-590] Smite-like
     DamageDealt, PhysicalVamp, MagicVamp, TrueVamp, OnHitSkills, ChainDamage, DoubleHit,   // [U-614] League section
     Mana,                                                                                   // [U-656] Dota-like items: + max mana
+    AdaptiveResource, AdaptiveDamage, AdaptiveSpeed, AdaptivePen, AdaptiveLethality,       // [fin-sections] [U-317]
+    UltimateHaste, BasicHaste, PhysicalPen, PhysicalLethality,
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -159,7 +167,9 @@ inline constexpr const char* kStatKeyNames[] = {
     "ranged_evasion", "ranged_elemental_evasion", "melee_evasion", "untouchable", "effect_chance", "any_crit_chance",
     "double_crit_chance", "very_chance", "very_damage", "cc_crit_chance", "cc_duration_crit_chance", "cc_effect_crit_chance",
     "cc_crit_damage", "skill_crit_chance", "skill_crit_damage", "damage_dealt", "physical_vamp", "magic_vamp", "true_vamp",
-    "on_hit_skills", "chain_damage", "double_hit", "mana"};
+    "on_hit_skills", "chain_damage", "double_hit", "mana",
+    "adaptive_resource", "adaptive_damage", "adaptive_speed", "adaptive_penetration", "adaptive_lethality",  // [fin-sections] [U-317]
+    "ultimate_haste", "basic_haste", "physical_pen", "physical_lethality"};  // (physical_pen: the name physical_penetration is the Smite mechanic's)
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -255,6 +265,15 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::ChainDamage: s.chain_dmg += v; break;
         case StatKey::DoubleHit: s.double_hit += v; break;
         case StatKey::Mana: s.mana += v; break;  // [U-656]
+        case StatKey::AdaptiveResource: s.adaptive_resource += v; break;  // [fin-sections] [U-317]
+        case StatKey::AdaptiveDamage: s.adaptive_damage += v; break;
+        case StatKey::AdaptiveSpeed: s.adaptive_speed += v; break;
+        case StatKey::AdaptivePen: s.adaptive_pen += v; break;
+        case StatKey::AdaptiveLethality: s.adaptive_lethality += v; break;
+        case StatKey::UltimateHaste: s.ultimate_haste += v; break;
+        case StatKey::BasicHaste: s.basic_haste += v; break;
+        case StatKey::PhysicalPen: s.physical_pen += v; break;
+        case StatKey::PhysicalLethality: s.physical_lethality += v; break;
         case StatKey::Count: break;
     }
 }
@@ -356,6 +375,15 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::ChainDamage: return s.chain_dmg;
         case StatKey::DoubleHit: return s.double_hit;
         case StatKey::Mana: return s.mana;  // [U-656]
+        case StatKey::AdaptiveResource: return s.adaptive_resource;  // [fin-sections] [U-317]
+        case StatKey::AdaptiveDamage: return s.adaptive_damage;
+        case StatKey::AdaptiveSpeed: return s.adaptive_speed;
+        case StatKey::AdaptivePen: return s.adaptive_pen;
+        case StatKey::AdaptiveLethality: return s.adaptive_lethality;
+        case StatKey::UltimateHaste: return s.ultimate_haste;
+        case StatKey::BasicHaste: return s.basic_haste;
+        case StatKey::PhysicalPen: return s.physical_pen;
+        case StatKey::PhysicalLethality: return s.physical_lethality;
         case StatKey::Count: return 0;
     }
     return 0;
@@ -371,6 +399,8 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::CcAmplify: case StatKey::SlowResist: case StatKey::HpRegenBasePct:
         case StatKey::GrievousOnHit: case StatKey::RegenCutOnHit: case StatKey::ShieldBreak: case StatKey::ShieldBreakOnHit: return true;
         case StatKey::ChainDamage: return false;  // [U-614] flat damage
+        case StatKey::Mana: case StatKey::AdaptiveDamage: case StatKey::AdaptiveLethality: case StatKey::UltimateHaste:  // [fin-sections] flat points
+        case StatKey::BasicHaste: case StatKey::PhysicalLethality: return false;  // ([U-656] max mana was shown as a %)
         default: return k >= StatKey::SkillEvasion && k < StatKey::Count;  // [U-588][U-590][U-614] every one of them is a %
     }
 }
@@ -463,5 +493,37 @@ static_assert(mitigate(1'000, 10'000) == 500 && mitigate(1'000, 0) == 1'000 && m
     }
     return std::int32_t(mitigate(raw, def));  // def in hundredths
 }
+
+// ---- [fin-sections] [U-317] adaptive stats: they become what the champion uses, at the end of step 2 of [X-287] (after every flat
+// bonus, before the "+x %": a % of elemental power also raises its adaptive part). Their own "+x %" count first (taken out of pcts).
+// Elemental = more bonus power (elemental + ability power) than bonus attack; a tie: a bender is elemental, a non-bender physical.
+//   adaptive damage → elemental power, or 60 % of it as attack (League's adaptive force: 0.6 AD or 1 AP)
+//   adaptive speed  → haste (caster: elemental haste for benders, non-elemental for non-benders) or attack speed % (everybody else)
+//   adaptive penetration / lethality → elemental, or physical penetration / lethality
+// (adaptive resource: + % of the max resource and its regeneration, World::recompute_stats, where those are known)
+constexpr void apply_adaptive(Stats& s, StatPcts* pcts, bool bender, bool caster) {
+    for (StatKey k : {StatKey::AdaptiveDamage, StatKey::AdaptiveSpeed, StatKey::AdaptivePen, StatKey::AdaptiveLethality})
+        if (pcts && (*pcts)[std::size_t(k)]) add_stat_pct(s, k, std::exchange((*pcts)[std::size_t(k)], 0));
+    const std::int64_t power = std::int64_t(s.elemental_power.bonus) + s.ability_power, atk = s.attack.bonus;
+    const bool elemental = power != atk ? power > atk : bender;
+    if (elemental) s.elemental_power.bonus += s.adaptive_damage;
+    else s.attack.bonus += s.adaptive_damage * 60 / 100;
+    if (caster) (bender ? s.elemental_haste : s.non_elemental_haste) += s.adaptive_speed;
+    else s.attack_speed.bonus += s.adaptive_speed;
+    (elemental ? s.elemental_penetration : s.physical_pen) += s.adaptive_pen;
+    (elemental ? s.elemental_lethality : s.physical_lethality) += s.adaptive_lethality;
+}
+static_assert([] {
+    Stats a;  // a fighter with bonus attack: 60 % of the adaptive damage as attack, attack speed, physical pens
+    a.attack.bonus = 2'000, a.adaptive_damage = 1'000, a.adaptive_speed = 1'500, a.adaptive_pen = 800, a.adaptive_lethality = 500;
+    apply_adaptive(a, nullptr, true, false);
+    Stats m;  // a mage with nothing yet: a bender → elemental power, elemental haste, elemental pens (+10 % of the adaptive damage first)
+    m.adaptive_damage = 1'000, m.adaptive_speed = 1'500, m.adaptive_pen = 800;
+    StatPcts p{};
+    p[std::size_t(StatKey::AdaptiveDamage)] = 1'000;
+    apply_adaptive(m, &p, true, true);
+    return a.attack.bonus == 2'600 && a.attack_speed.bonus == 1'500 && a.physical_pen == 800 && a.physical_lethality == 500 &&
+           m.elemental_power.bonus == 1'100 && m.elemental_haste == 1'500 && m.elemental_penetration == 800 && p[std::size_t(StatKey::AdaptiveDamage)] == 0;
+}());
 
 }  // namespace em

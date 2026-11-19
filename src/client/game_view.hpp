@@ -392,6 +392,8 @@ private:
         std::uint64_t last_seen = 0;
         std::uint16_t walk_last = 0;    // [U-675] the server's step counter the frame before; walk_cycles = the steps since, as cycles of 90 units
         double walk_cycles = 0;
+        double blink_at = -10;          // [U-396] when it blinked, and from where (the flash fades over 0.45 s)
+        float blink_x = 0, blink_z = 0;
     };
     std::map<std::pair<int, int>, float> stride3d_;  // [U-675] (model, clip) → metres one cycle of that clip covers (0 = unknown)
     std::uint64_t frame3d_ = 0;

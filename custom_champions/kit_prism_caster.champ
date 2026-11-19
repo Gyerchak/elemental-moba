@@ -1,0 +1,12 @@
+# [fin-kits] [U-614] Example champion: a splitting bolt, a third-stack true-damage passive, a cursor-steered beam, returning and
+# bouncing projectiles, a bouncing bomb, a charged lance.
+base = Ember Monk
+name = Prism Caster
+mage = 1
+p = @third_stack_true
+q = @charged_lance
+w = @split_bolt
+e = @returning_bolt
+r = @steered_beam
+t = @bouncing_bomb
+y = @ablaze_spread

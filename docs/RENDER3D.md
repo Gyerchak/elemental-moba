@@ -123,8 +123,11 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   its slot "Picture of the whole map", the pack file `textures/map_picture.png`) is stretched over the 512 × 512 cells; `terrain.frag`
   mixes it into the ground colour by that percentage (100 = instead of the surfaces' textures, less = over them; water and lava still
   show on top). `Renderer::set_map_picture`. The picture lives in the map's resource pack (a server sends the map file, not the picture).
+- Test hooks: `em_view3d --fx --pic-test <png>` (a test picture on a line, a cone, a circle and a rectangle skill, all cast east),
+  `EM_KILL_TURRET=<ms>` (the first Fire turret dies), `EM_TEST_CUES=<0..4>` (water ride, haste, root, blink, magic stance on the human champion,
+  moved to the middle of the map: use `EM_CAM=256,256`), `EM_MAP_PICTURE=<%>` (the map picture without a map file).
 - [U-396] `GameView::skill_cues3d`: the skills that make no effect of their own but change the body: the water column (WaterRide: flowing
-  streaks, rings, spray), haste (wind streaks), flight / Avatar State (a whirling cloud), root (vines), a blink (flashes at both places).
+  streaks, rings, spray), haste (wind streaks), flight / Avatar State (a whirling cloud), root (vines), a blink (flashes at both places), a magic stance (`anim_flags` bit 64: a violet ring and sparks).
 
 ### In the game (`src/client/world3d.cpp`)
 - **Ids**: units by `model_id` (minions and buildings by their nation: `nation3d`, `<kind>_fire|_earth` first; wards are units named
