@@ -1085,7 +1085,7 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
     }
     if (u.anim_flags & 64) {  // [U-396] a magic stance: a violet ring turning at the feet, sparks rising round the body
         fx.group(b.foot);
-        fx.sprite({.at = {du.x, ground + 3.f, du.y}, .size = r * 1.7f, .col = {170, 100, 255, 110}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 215, .flat = true, .rot = float(now_s)});
+        fx.sprite({.at = {du.x, ground + 3.f, du.y}, .size = r * 1.7f, .col = {170, 100, 255, 110}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .rot = float(now_s), .param = 215, .flat = true});
         for (int k = 0; k < 5; ++k) {
             const float f = float(std::fmod(now_s * 0.9 + k * 0.2, 1.0)), a = float(k) * 1.2566f + float(now_s) * 1.5f;
             fx.sprite({.at = {du.x + std::cos(a) * r * 1.1f, ground + tall * f, du.y + std::sin(a) * r * 1.1f}, .size = 7.f * (1 - f) + 2.f, .col = {215, 170, 255, std::uint8_t(230 * (1 - f))},
