@@ -764,7 +764,10 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     case AnimSlot::Silenced:
                         text(r_, hx_s - 4, hy_s - 26 * z, "...", {200, 120, 255});
                         break;
-                    case AnimSlot::Emote:
+                    case AnimSlot::Emote: {
+                        // [U-681] well above the model as drawn (its screen box, any camera) and over its bar and name: never on the champion
+                        const auto epb = pic_box_.find(u.id);
+                        const float ehy = epb != pic_box_.end() && epb->second.h > 0 ? epb->second.y - 120 + 40 * z : hy_s - 56;
                         if (u.emote >= net::kOwnEmoteSlot0 && u.emote < net::kOwnEmoteSlot0 + net::kOwnEmotes) {  // [U-414] an own emote
                             const int oi = u.emote - net::kOwnEmoteSlot0;
                             SDL_Texture* pic = nullptr;
@@ -776,7 +779,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             }
                             if (pic) {
                                 const float s2 = 56 * std::max(0.6f, z);
-                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(hy_s - 40 * z - s2), s2, s2};
+                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(ehy - 40 * z - s2), s2, s2};
                                 SDL_RenderTexture(r_, pic, nullptr, &d);
                             }
                         } else if (u.emote < std::size(kEmoteNames)) {
@@ -785,15 +788,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             const std::string id(kEmoteNames[u.emote]);
                             if (SDL_Texture* pic = res_.texture("emotes/" + id + "/emote.png")) {
                                 const float s2 = 56 * std::max(0.6f, z);
-                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(hy_s - 40 * z - s2), s2, s2};
+                                const SDL_FRect d{std::round(hx_s - s2 / 2), std::round(ehy - 40 * z - s2), s2, s2};
                                 SDL_RenderTexture(r_, pic, nullptr, &d);
                             } else {
                                 const std::string e = tr(id);
-                                fill_rect(r_, hx_s - text_w(e) / 2 - 4, hy_s - 40 * z - 14, text_w(e) + 8, 14, {255, 255, 255, 220});
-                                text(r_, hx_s - text_w(e) / 2, hy_s - 40 * z - 11, e, {20, 20, 20});
+                                fill_rect(r_, hx_s - text_w(e) / 2 - 4, ehy - 40 * z - 14, text_w(e) + 8, 14, {255, 255, 255, 220});
+                                text(r_, hx_s - text_w(e) / 2, ehy - 40 * z - 11, e, {20, 20, 20});
                             }
                         }
                         break;
+                    }
                     default: break;
                 }
             }
@@ -1187,7 +1191,7 @@ void GameView::draw_hits(NetClient& net, double now_s) {
 
 // [U-538] an effect at the size its look is drawn (the developer view: its real size)
 net::NetFx GameView::look_sized(net::NetFx f) const {
-    if (!set_.dev_mode && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {  // [U-538] how big it looks; the developer view shows the real size
+    if (!set_.dev_mode && f.vchamp >= 0 && f.vslot < 9 && std::size_t(f.vchamp) < champions().size()) {  // [U-538] how big it looks; the developer view shows the real size
         const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
         const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
         if (const int look = list[std::min<int>(f.vslot, 8)]->vis.size_pct; look != 100) {
@@ -1298,6 +1302,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     draw_ghosts(net);
     draw_companions(now_s);       // [U-407] their shadows
     draw_pickups(net);            // [U-657] their glows and shadows
+    if (set_.dev_mode) dev_cells(net);  // [U-685] trees, rocks and walls as flat squares
     unit_ground3d(net);           // the units' shadows and hitboxes
     draw_paths(net);
     draw_plan(net, now_s);   // [U-333]

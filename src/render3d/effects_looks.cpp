@@ -15,6 +15,7 @@
 #include "core/sky_effects.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/content.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
 #include "map/places.hpp"
@@ -137,6 +138,11 @@ void Effects::set_hands(std::span<const FxHand> hands) { hands_.assign(hands.beg
 void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const net::NetFxPoly* poly) {
     const FxKind k = FxKind(f.kind);
     if (k == FxKind::Steam) return;  // (a cloud of steam is drawn as a cloud, not as a skill)
+    struct Fading {  // [U-682] this skill's primitives fade over the units' bodies
+        bool& on;
+        explicit Fading(bool& o) : on(o) { on = true; }
+        ~Fading() { on = false; }
+    } fading{fading_};
     auto [it, fresh] = tracks_.try_emplace(f.id);
     Track& tr = it->second;
     if (fresh || tr.seen < now_ - 1.0) tr = Track{}, tr.born = now_, fresh = true;  // (seen again after a long time: a new one)
@@ -166,7 +172,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
             }
         return;
     }
-    fx_look(f, v, tr, s, col);  // [U-459] glow / trail / sparks / flashes: under the body
+    if (!v.dev) fx_look(f, v, tr, s, col);  // [U-459] glow / trail / sparks / flashes: under the body ([U-685] none in the developer view)
     if (f.vpad && k == FxKind::Field && !v.dev) twist(f);  // [U-561]
     const bool best = v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
     if (best) {
@@ -223,7 +229,7 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
     body.fill = pictured ? FxColor{0, 0, 0, 0} : fx_fade(col, float(a) / 255.f);
     body.edge = fx_mix(col, kWhite, 0.4f), body.edge_px = 1.5f;
     if (v.dev) body.fill = fx_fade(col, float(a) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
-    decal(body);
+    if (!(k == FxKind::Auto && v.level >= 1 && !v.dev)) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
     // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
     if (v.level >= 1 && !v.dev && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
         const HeatLevel* heat = fx_heat(f);
@@ -265,6 +271,15 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
         const SubElement sub = SubElement(f.sub);
         const FxColor stone = sub == SubElement::Lava ? FxColor{120, 60, 40, 255} : sub == SubElement::Metal ? FxColor{150, 155, 165, 255} : FxColor{118, 100, 82, 255};
         boulder({x, ground(x, z) + h + float(f.radius) * 0.6f, z}, float(f.radius), 0, f.seed, stone, 1.5f);
+    } else if (k == FxKind::Auto && v.level >= 1 && !v.dev) {  // [U-684] every champion's own projectile, out of its hand
+        const float h = 40.f;
+        Vec3 at{x, ground(x, z) + h, z};
+        if (tr.from_hand) {
+            const float d = std::hypot(x - tr.start.x, z - tr.start.z);
+            float q = std::clamp(1.f - d / 250.f, 0.f, 1.f);
+            at = at + (tr.hand - tr.start) * (q * q * (3 - 2 * q));
+        }
+        auto_projectile(f, tr, at, {dx, 0, dz}, own.auto_look ? own.auto_look : std::uint8_t(auto_look_for(SubElement(f.sub), true)));
     } else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot) {  // a ball at its flight height, out of the hand [U-632]
         const float h = k == FxKind::TowerShot ? 240.f : 40.f;
         Vec3 at{x, ground(x, z) + h, z};
@@ -289,12 +304,12 @@ void Effects::fx_look(const net::NetFx& f, const FxView& v, Track& tr, const Sha
         tr.start = {x, ground(x, z) + (k == FxKind::TowerShot ? 240.f : 40.f), z};
         float best = 400.f * 400.f;
         for (const FxHand& h : hands_)
-            if (h.team == f.team)
+            if (h.team == f.team && (f.vchamp < 0 || f.vslot < 9 || h.champ < 0 || h.champ == f.vchamp))  // [U-684] an autoattack leaves its own champion's hand
                 if (const float d = (h.at.x - x) * (h.at.x - x) + (h.at.z - z) * (h.at.z - z); d < best) best = d, tr.hand = h.at, tr.from_hand = true;
     }
     if (v.particles && k != FxKind::Auto && k != FxKind::TowerShot)  // [U-503] particles of its bending, on the real hitbox
         trail(base_element(sub), sub, {x, ground(x, z), z}, k == FxKind::Bolt || k == FxKind::Boulder ? rad * 0.5f : rad, col, 1.f + float(f.vpart) / 10.f);
-    if (v.glow) {  // [U-501] every skill lights its surroundings
+    if (v.glow && !(k == FxKind::Auto && v.level >= 1 && !v.dev)) {  // [U-501] every skill lights its surroundings ([U-684] an autoattack's look has its own glow)
         const bool small = k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot;
         FxDecal g = fx_disc_decal(x, z, rad * (small ? 3.f : k == FxKind::Field ? 1.2f : 1.7f));
         g.look = FxDecalLook::Glow, g.blend = FxBlend::Add;
@@ -1144,6 +1159,233 @@ void Effects::hit(Vec3 at, float size, FxColor col, float age, std::uint32_t see
     }
 }
 
+// ---------------------------------------------------------------- [U-684] autoattacks: every champion's own projectile and impact
+namespace {
+struct AutoPal {
+    FxColor core, mid, rim;  // the hot / light middle, the body, the dark outside
+};
+AutoPal auto_pal(AutoLook l) {
+    switch (l) {
+        case AutoLook::Fireball: return {kFire.core, kFire.orange, kFire.rim};
+        case AutoLook::BlueFlame: return {kBlueFire.core, kBlueFire.orange, kBlueFire.rim};
+        case AutoLook::Spark: return {kWhite, kBoltInner, kBoltOuter};
+        case AutoLook::Powder: return {kFire.yellow, fx_hex(0x3a3a42), fx_hex(0x1c1c22)};
+        case AutoLook::WaterOrb: return {kWaterLight, kWaterMid, kWaterDeep};
+        case AutoLook::IceShard: return {kFrost, kIceLit, kIceDark};
+        case AutoLook::Steam: return {kWhite, kSteam, kSteamShade};
+        case AutoLook::Thorn: return {fx_hex(0xcfe89a), fx_hex(0x5a9a3c), fx_hex(0x2f5a22)};
+        case AutoLook::Blood: return {fx_hex(0xff6a6a), fx_hex(0xb01828), fx_hex(0x5a0a14)};
+        case AutoLook::RockShard: return {kDust, fx_hex(0x8b7355), fx_hex(0x5a4630)};
+        case AutoLook::Lava: return {kLavaHot, kLavaRed, fx_hex(0x3a0a00)};
+        case AutoLook::MetalShard: return {kWhite, fx_hex(0xb8c0c8), fx_hex(0x6a7078)};
+        case AutoLook::MudBall: return {fx_hex(0x9a7a50), fx_hex(0x6e5232), fx_hex(0x40301c)};
+        case AutoLook::Gust: return {kWhite, kAirBody, kAirRim};
+        case AutoLook::WindBlade: return {kWhite, kAirStreak, kAirRim};
+        case AutoLook::Arrow: return {fx_hex(0xe8e0d0), fx_hex(0x9a7a4a), fx_hex(0x5a4a30)};
+        case AutoLook::Bullet: return {kWhite, fx_hex(0xffe08a), fx_hex(0xffa030)};
+        case AutoLook::ChiDart: return {kWhite, fx_hex(0x7ae8d0), fx_hex(0xe8c060)};
+        case AutoLook::Dagger: case AutoLook::Auto: case AutoLook::Count: break;
+    }
+    return {kWhite, fx_hex(0xd8dde4), fx_hex(0x7a828c)};
+}
+}  // namespace
+
+void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir, std::uint8_t look_id) {
+    const AutoLook look = AutoLook(look_id);
+    const AutoPal pal = auto_pal(look);
+    const float s = std::max(10.f, float(f.radius)) * 1.7f;
+    const Vec3 side = normalize(Vec3{-dir.z, 0, dir.x});
+    const std::uint32_t seed = f.id * 2654435761u + 7u;
+    const float flown = std::hypot(float(f.x) - tr.start.x, float(f.y) - tr.start.z);  // (how far it has come: its trail is no longer than that)
+    const auto trail = [&](float w, FxColor head, FxColor tail, FxBlend blend, FxPattern pat, float wobble = 0) {  // the way it came (a straight line behind it)
+        const float len = std::min(s * 7.f, flown + s);
+        std::array<FxPoint, 9> pts;
+        for (int i = 0; i < 9; ++i) {
+            const float q = float(i) / 8.f;
+            pts[std::size_t(i)] = {at - dir * (len * q) + side * (std::sin(t_ * 18.f + float(i) * 1.3f) * wobble * q), w * (1.f - q * 0.85f), fx_mix(head, tail, q)};
+        }
+        ribbon(pts, blend, pat);
+    };
+    const auto glow = [&](float size, FxColor c) { sprite({.at = at, .size = size, .col = c, .blend = FxBlend::Add}); };
+    const auto drip = [&](int count, float spread, float rise, FxColor c, FxShape shape, float size) {  // loose bits shed along the way
+        for (int i = 0; i < count; ++i) {
+            const float k = float(std::fmod(double(t_) * 2.0 + double(i) / double(count) + double(rnd01(seed, std::uint32_t(i))), 1.0));
+            const Vec3 p = at - dir * (k * s * 5.f) + side * ((rnd01(seed, std::uint32_t(i + 40)) - 0.5f) * spread * (0.4f + k)) + Vec3{0, rise * k - 4.f * k * k * s * 0.3f, 0};
+            sprite({.at = p, .size = s * 0.22f * (1 - k) + 0.8f, .col = fx_fade(c, 0.9f * (1 - k)), .shape = shape, .blend = shape == FxShape::Puff ? FxBlend::Alpha : FxBlend::Add});
+        }
+    };
+    glow(s * 2.4f, fx_fade(pal.mid, 0.35f));
+    switch (look) {
+        case AutoLook::Fireball: case AutoLook::BlueFlame: case AutoLook::Lava: case AutoLook::Blood: {
+            const bool lava = look == AutoLook::Lava, blood = look == AutoLook::Blood;
+            const float len = s * (lava ? 2.2f : 3.4f), wob = std::sin(t_ * 25.f) * s * 0.25f;
+            trail(s * 0.75f, fx_fade(pal.mid, 0.85f), fx_fade(pal.rim, 0.f), blood ? FxBlend::Alpha : FxBlend::Add, FxPattern::Glow);
+            sprite(fx_flame(at, at - dir * len + side * wob, s * 1.15f, fx_fade(pal.rim, 0.95f), blood ? FxBlend::Alpha : FxBlend::Add));
+            sprite(fx_flame(at, at - dir * len * 0.75f - side * wob * 0.6f, s * 0.85f, fx_fade(pal.mid, 0.95f), blood ? FxBlend::Alpha : FxBlend::Add));
+            sprite({.at = at + dir * (s * 0.1f), .size = s * 0.55f, .col = pal.core, .shape = FxShape::Disc});
+            if (lava) sprite({.at = at, .size = s * 0.95f, .col = fx_fade(pal.rim, 0.6f), .shape = FxShape::Ring, .param = 90});
+            drip(5, s * 1.4f, 0.f, blood ? pal.mid : pal.core, FxShape::Spark, s);
+            break;
+        }
+        case AutoLook::Spark: {
+            std::array<Vec3, 8> line;
+            for (int i = 0; i < 8; ++i) {
+                const float k = float(i) / 7.f;
+                line[std::size_t(i)] = at - dir * (k * s * 5.f) + side * ((wig(seed, std::uint32_t(i), t_, 30.f) - 0.5f) * s * 1.1f * k) + Vec3{0, (wig(seed, std::uint32_t(i + 9), t_, 30.f) - 0.5f) * s * 0.9f * k, 0};
+            }
+            bolt_line(line, 1.5f, kBoltOuter, kBoltInner, kWhite, true);
+            sprite({.at = at, .size = s * 0.7f, .col = kWhite, .shape = FxShape::Star, .rot = t_ * 9.f, .param = 6});
+            glow(s * 1.6f, fx_fade(pal.rim, 0.6f));
+            break;
+        }
+        case AutoLook::Powder: {  // a round black bomb with its fuse burning, smoke behind it
+            sprite({.at = at, .size = s * 0.95f, .col = pal.mid, .col2 = pal.rim, .shape = FxShape::Puff, .param = 1});
+            const Vec3 fuse = at + Vec3{0, s * 1.0f, 0} - dir * (s * 0.2f);
+            sprite({.at = fuse, .size = s * 0.45f, .col = pal.core, .shape = FxShape::Star, .blend = FxBlend::Add, .rot = t_ * 12.f, .param = 5});
+            drip(4, s * 0.8f, s * 1.4f, fx_hex(0x8a8a90), FxShape::Puff, s * 1.6f);
+            trail(s * 0.35f, fx_fade(pal.core, 0.6f), fx_fade(pal.rim, 0.f), FxBlend::Add, FxPattern::Glow);
+            break;
+        }
+        case AutoLook::WaterOrb: {
+            trail(s * 0.8f, fx_fade(pal.mid, 0.8f), fx_fade(pal.rim, 0.f), FxBlend::Alpha, FxPattern::Streaks);
+            sprite({.at = at, .size = s * 1.05f, .col = fx_fade(pal.rim, 0.95f), .shape = FxShape::Disc});
+            sprite({.at = at, .size = s * 0.85f, .col = fx_fade(pal.mid, 0.95f), .shape = FxShape::Disc});
+            sprite({.at = at + Vec3{0, s * 0.25f, 0} + side * (s * 0.2f), .size = s * 0.32f, .col = fx_fade(pal.core, 0.95f), .shape = FxShape::Disc});
+            sprite({.at = at, .size = s * 1.35f, .col = fx_fade(pal.core, 0.6f), .shape = FxShape::Ring, .param = 200});
+            drip(5, s * 1.2f, 0.f, pal.mid, FxShape::Disc, s);
+            break;
+        }
+        case AutoLook::IceShard: case AutoLook::RockShard: case AutoLook::MetalShard: case AutoLook::Thorn: {
+            const bool ice = look == AutoLook::IceShard, rock = look == AutoLook::RockShard, thorn = look == AutoLook::Thorn;
+            const float len = s * (thorn ? 5.6f : 4.6f), wide = s * (rock ? 1.15f : 0.62f);
+            shard(at, dir, len, wide, pal.mid, pal.rim, 1.2f, !ice);
+            sprite({.at = at + dir * (len * 0.25f), .size = s * 0.35f, .col = fx_fade(pal.core, 0.95f), .shape = FxShape::Star, .blend = FxBlend::Add, .rot = t_ * 6.f, .param = 4});
+            trail(s * 0.5f, fx_fade(pal.core, 0.55f), fx_fade(pal.mid, 0.f), ice || look == AutoLook::MetalShard ? FxBlend::Add : FxBlend::Alpha, FxPattern::Glow);
+            if (rock) drip(5, s * 1.6f, 0.f, kDust, FxShape::Puff, s * 1.2f);
+            else drip(4, s * 1.4f, 0.f, pal.core, FxShape::Fleck, s);
+            break;
+        }
+        case AutoLook::Steam: case AutoLook::MudBall: {
+            const bool mud = look == AutoLook::MudBall;
+            sprite({.at = at, .size = s * (mud ? 1.0f : 1.35f), .col = fx_fade(pal.mid, mud ? 1.f : 0.9f), .col2 = pal.rim, .shape = FxShape::Puff, .soft = 4, .param = 1});
+            drip(mud ? 5 : 7, s * 1.5f, mud ? 0.f : s * 1.2f, pal.mid, mud ? FxShape::Disc : FxShape::Puff, s * (mud ? 1.f : 1.6f));
+            break;
+        }
+        case AutoLook::Gust: {  // a bright ball in a spiral of air
+            std::array<FxPoint, 14> sp;
+            for (int i = 0; i < 14; ++i) {
+                const float k = float(i) / 13.f, a = t_ * 14.f + k * 9.f;
+                sp[std::size_t(i)] = {at - dir * (k * s * 5.f) + side * (std::cos(a) * s * 0.9f * (0.4f + k)) + Vec3{0, std::sin(a) * s * 0.9f * (0.4f + k), 0}, s * 0.28f * (1 - k) + 0.4f, fx_fade(pal.mid, 0.75f * (1 - k))};
+            }
+            ribbon(sp, FxBlend::Alpha, FxPattern::Glow);
+            sprite({.at = at, .size = s * 0.8f, .col = fx_fade(pal.core, 0.95f), .shape = FxShape::Glow});
+            sprite({.at = at, .size = s * 0.6f, .col = fx_fade(pal.mid, 0.95f), .shape = FxShape::Disc});
+            break;
+        }
+        case AutoLook::WindBlade: {  // a thin crescent across its path
+            std::array<FxPoint, 9> arc;
+            for (int i = 0; i < 9; ++i) {
+                const float k = float(i) / 8.f * 2.f - 1.f, bow = (1.f - k * k);
+                arc[std::size_t(i)] = {at + side * (k * s * 1.9f) - dir * (bow * s * 0.9f * -1.f - s * 0.1f) - dir * (k * k * s * 1.6f) , s * 0.3f * (1.f - std::abs(k) * 0.7f), fx_fade(i == 4 ? pal.core : pal.mid, 0.95f)};
+            }
+            ribbon(arc, FxBlend::Alpha, FxPattern::Glow);
+            trail(s * 0.45f, fx_fade(pal.mid, 0.5f), fx_fade(pal.rim, 0.f), FxBlend::Add, FxPattern::Glow);
+            drip(4, s * 1.8f, 0.f, pal.core, FxShape::Spark, s);
+            break;
+        }
+        case AutoLook::Arrow: {
+            const float len = s * 3.2f;
+            const std::array<FxPoint, 2> shaft{{{at - dir * len * 0.9f, s * 0.11f, pal.mid}, {at + dir * len * 0.25f, s * 0.11f, pal.mid}}};
+            ribbon(shaft, FxBlend::Alpha);
+            shard(at + dir * len * 0.25f, dir, s * 0.95f, s * 0.38f, pal.core, pal.rim, 1.f, true);
+            for (const float sd : {-1.f, 1.f}) {  // the fletching
+                const std::array<FxPoint, 2> fl{{{at - dir * len * 0.9f, s * 0.05f, kWhite}, {at - dir * len * 0.6f + side * (sd * s * 0.45f), s * 0.07f, kWhite}}};
+                ribbon(fl, FxBlend::Alpha);
+            }
+            trail(s * 0.16f, fx_fade(f.sub == std::uint8_t(SubElement::Physical) ? kWhite : fx_colour(f), 0.5f), fx_fade(kWhite, 0.f), FxBlend::Add, FxPattern::Glow);
+            break;
+        }
+        case AutoLook::Bullet: {
+            const std::array<FxPoint, 2> slug{{{at - dir * (s * 1.1f), s * 0.28f, pal.mid}, {at + dir * (s * 0.7f), s * 0.2f, pal.core}}};
+            ribbon(slug, FxBlend::Add);
+            sprite({.at = at, .size = s * 0.45f, .col = pal.core, .shape = FxShape::Disc});
+            trail(s * 0.2f, fx_fade(pal.mid, 0.9f), fx_fade(pal.rim, 0.f), FxBlend::Add, FxPattern::Glow);
+            glow(s * 1.4f, fx_fade(pal.rim, 0.5f));
+            break;
+        }
+        case AutoLook::ChiDart: {
+            sprite({.at = at, .size = s * 1.1f, .col = fx_fade(pal.mid, 0.95f), .shape = FxShape::Star, .blend = FxBlend::Add, .rot = t_ * 7.f, .param = 4});
+            sprite({.at = at, .size = s * 0.55f, .col = pal.core, .shape = FxShape::Disc});
+            sprite({.at = at, .size = s * 1.5f, .col = fx_fade(pal.rim, 0.7f), .shape = FxShape::Ring, .blend = FxBlend::Add, .param = 220});
+            trail(s * 0.45f, fx_fade(pal.mid, 0.7f), fx_fade(pal.rim, 0.f), FxBlend::Add, FxPattern::Glow);
+            break;
+        }
+        case AutoLook::Dagger: case AutoLook::Auto: case AutoLook::Count: {
+            shard(at, dir, s * 2.6f, s * 0.55f, pal.mid, pal.rim, 1.f, true);
+            sprite({.at = at + dir * (s * 0.8f), .size = s * 0.6f, .col = kWhite, .shape = FxShape::Star, .blend = FxBlend::Add, .rot = t_ * 10.f, .param = 4});
+            trail(s * 0.3f, fx_fade(kWhite, 0.6f), fx_fade(pal.rim, 0.f), FxBlend::Add, FxPattern::Glow);
+            break;
+        }
+    }
+}
+
+void Effects::auto_impact(std::uint8_t look_id, Vec3 at, Vec3 dir, float size, bool melee, float age, std::uint32_t seed) {
+    constexpr float kLife = 0.36f;
+    if (age < 0 || age > kLife) return;
+    const AutoLook look = AutoLook(look_id);
+    const AutoPal pal = auto_pal(look);
+    const float q = age / kLife, s = std::max(size, 10.f);
+    const Vec3 side = normalize(Vec3{-dir.z, 0, dir.x});
+    const Vec3 right{cam_.view.m[0], cam_.view.m[4], cam_.view.m[8]}, up{cam_.view.m[1], cam_.view.m[5], cam_.view.m[9]};
+    const Vec3 p = at + to_eye(at) * 2.f;
+    group(at);
+    // the swing of a melee attack: an arc across the target, drawn from the attacker's side to the other in its palette
+    if (melee && q < 0.7f) {
+        const float k = q / 0.7f;
+        std::array<FxPoint, 12> arc;
+        for (int i = 0; i < 12; ++i) {
+            const float u = float(i) / 11.f, a = (u - 0.5f) * 2.2f, head = std::clamp(k * 1.5f - u * 0.5f, 0.f, 1.f), tail = std::clamp((k - 0.35f) * 2.f, 0.f, 1.f);
+            const float vis = std::min(head, 1.f - tail * (1.f - u));
+            arc[std::size_t(i)] = {p - dir * (std::cos(a) * s * 1.5f - s * 0.9f) + side * (std::sin(a) * s * 1.6f) + Vec3{0, std::sin(a * 1.4f) * s * 0.5f, 0}, s * 0.34f * vis * (0.4f + 0.6f * std::sin(u * 3.1416f)),
+                                   fx_fade(fx_mix(pal.mid, pal.core, u), 0.9f * std::clamp(vis, 0.f, 1.f) * (1.f - k * 0.5f))};
+        }
+        ribbon(arc, look == AutoLook::Blood || look == AutoLook::MudBall || look == AutoLook::RockShard ? FxBlend::Alpha : FxBlend::Add, FxPattern::Glow);
+    }
+    const float flash = std::clamp(1.f - q * 2.4f, 0.f, 1.f);
+    if (flash > 0) {
+        sprite({.at = p, .size = s * (0.6f + 1.4f * (1 - flash)), .col = fx_fade(pal.mid, 0.8f * flash), .shape = FxShape::Glow, .blend = FxBlend::Add});
+        sprite({.at = p + to_eye(at), .size = s * 0.45f * flash + 1, .col = fx_fade(pal.core, flash), .shape = FxShape::Disc});
+    }
+    // what the look breaks into: bits flying out (gravity pulls the heavy ones down), and its own touches
+    const bool heavy = look == AutoLook::RockShard || look == AutoLook::MudBall || look == AutoLook::WaterOrb || look == AutoLook::Blood || look == AutoLook::Lava || look == AutoLook::MetalShard;
+    const bool smoky = look == AutoLook::Steam || look == AutoLook::Powder || look == AutoLook::RockShard || look == AutoLook::Gust;
+    const int bits = 9;
+    for (int i = 0; i < bits; ++i) {
+        const float ang = kTau * (float(i) + rnd01(seed, std::uint32_t(i) + 5u)) / float(bits), d = s * (0.3f + 1.1f * q) * (0.6f + 0.6f * rnd01(seed, std::uint32_t(i) + 70u));
+        const Vec3 pt = p + right * (std::cos(ang) * d) + up * (std::sin(ang) * d * 0.8f - (heavy ? s * 1.3f * q * q : 0.f));
+        const FxShape shape = look == AutoLook::IceShard || look == AutoLook::Thorn || look == AutoLook::MetalShard ? FxShape::Fleck : look == AutoLook::WaterOrb || look == AutoLook::Blood || look == AutoLook::MudBall ? FxShape::Disc : FxShape::Spark;
+        sprite({.at = pt, .size = s * 0.16f * (1 - q) + 0.8f, .col = fx_fade(i % 2 ? pal.mid : pal.core, 0.95f * (1 - q)), .shape = shape, .rot = ang});
+    }
+    if (smoky && q > 0.1f)
+        for (int i = 0; i < 3; ++i) {
+            const float ang = kTau * (float(i) / 3.f + rnd01(seed, 33u));
+            sprite({.at = p + right * (std::cos(ang) * s * 0.5f * q) + up * (s * 0.5f * q + std::sin(ang) * s * 0.2f), .size = s * (0.5f + 0.7f * q), .col = fx_fade(look == AutoLook::RockShard ? kDust : pal.mid, 0.55f * (1 - q)),
+                    .col2 = fx_fade(pal.rim, 0.5f * (1 - q)), .shape = FxShape::Puff});
+        }
+    if (look == AutoLook::Gust || look == AutoLook::ChiDart || look == AutoLook::Spark || look == AutoLook::Steam)  // a ring pushed out
+        sprite({.at = p, .size = s * (0.5f + 1.6f * q), .col = fx_fade(pal.mid, 0.8f * (1 - q)), .shape = FxShape::Ring, .blend = FxBlend::Add, .param = 200});
+    if (look == AutoLook::Spark && q < 0.5f)  // crackling arcs
+        for (int b = 0; b < 3; ++b) {
+            std::array<Vec3, 5> line;
+            const float ang = kTau * (float(b) / 3.f + rnd01(seed, 90u + std::uint32_t(b)));
+            for (int i = 0; i < 5; ++i) line[std::size_t(i)] = p + right * (std::cos(ang) * float(i) * s * 0.4f + (wig(seed, std::uint32_t(b * 8 + i), t_, 30.f) - 0.5f) * s * 0.5f) + up * (std::sin(ang) * float(i) * s * 0.4f);
+            bolt_line(line, 1.3f, kBoltOuter, kBoltInner, kWhite, true);
+        }
+    if ((look == AutoLook::Dagger || look == AutoLook::Arrow || look == AutoLook::Bullet || look == AutoLook::WindBlade) && q < 0.4f) {  // a crossed glint
+        sprite({.at = p, .size = s * (1.1f - q), .col = fx_fade(kWhite, 1.f - q * 2.5f), .shape = FxShape::Star, .blend = FxBlend::Add, .rot = 0.4f, .param = 4});
+    }
+}
+
 void Effects::comet(float q) {
     // [U-565] the comet under the classic camera (it sees no sky; the other cameras have it in the sky, sky.frag): a white-hot head, a long
     // tail of red, orange and yellow flame up and to the right, sparks falling off it, where the 2D view had it (high on the right)
@@ -1194,7 +1436,7 @@ void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, i
         d.fill = fx_fade(col, (25 + 55 * q) / 255.f);
     }
     d.edge = fx_fade(col, (120 + 120 * q) / 255.f), d.edge_px = 1.5f;
-    if (picture >= 0) d.fill = {};
+    if (picture >= 0) d.fill = {0, 0, 0, 0};  // [U-676] (`= {}` is FxColor's default: opaque WHITE — the full-white graphic over W1 / W2's windup)
     decal(d);
     if (sweet && sweet->n) {
         FxDecal e = fx_decal(*sweet);

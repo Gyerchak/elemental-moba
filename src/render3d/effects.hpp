@@ -108,6 +108,7 @@ void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int 
 struct FxHand {
     Vec3 at;                  // the hand (units, world)
     std::uint8_t team = 0;
+    int champ = -1;           // [U-684] whose hand (the champion's number): its own autoattack leaves exactly this one
 };
 // a model's hand: the arm joint and, in its bind space, the arm's farthest point (the fist) — found once per model
 struct FxHandBone {
@@ -131,6 +132,11 @@ struct FxView {
 struct FxOwn {                   // [U-639] the skill's own picture (Options: own pictures; the champion pack's skills/ sheet)
     int picture = -1;            // Effects::picture id, -1 = none
     int frames = 1, fps = 12, mode = 0;  // SkillDef::Visual: mode 0 loops, 1 once over its life, 2 loops and grows with its life
+    std::uint8_t auto_look = 0;  // [U-684] an autoattack's AutoLook (game/content.hpp; 0 = by its sub-element)
+};
+struct FxUnit {                  // [U-682] a unit's body (the capsule from its feet to its head): the skills' effects fade over it
+    Vec3 foot, top;
+    float radius = 0;
 };
 struct FxLabel {                 // a label over the world (the HUD writes it where screen_labels() says)
     float x = 0, y = 0;          // pixels (its middle, the bottom of the text)
@@ -176,11 +182,17 @@ public:
 
     // ---- the description table (effects_looks.cpp)
     void set_hands(std::span<const FxHand> hands);
+    // [U-682] the units' bodies on the screen (after begin): what a skill draws in front of a body gets see-through there (down to ~45 %,
+    // soft at the box's edge), so no effect hides the unit under it; rocks and spikes in front of a body stand lower
+    void set_units(std::span<const FxUnit> units);
     // one effect the server sent, as the Options want it ([U-538] the size of its look already applied to radius / width / length)
     void add(const net::NetFx& f, const FxView& v, const FxOwn& own = {}, const net::NetFxPoly* poly = nullptr);
     void marked(float x, float z, float r, SubElement sub);     // [U-603] marked ground
     void storm(float x, float z, float r);                       // [U-562] a stormy place: a dark shadow and slanting rain
     void hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed);  // [U-633] a unit is hit (its middle, its size)
+    // [U-684] an autoattack lands: the impact of its look (AutoLook), and for a melee one the swing's arc over the target (dir: from the
+    // attacker to the target on the ground)
+    void auto_impact(std::uint8_t look, Vec3 at, Vec3 dir, float size, bool melee, float age, std::uint32_t seed);
     void comet(float q);                                         // [U-565] the comet under the classic camera (q: 0 … 1, 1 = its power is on)
     void twist(const net::NetFx& f);                             // [U-561] twisting ground (add() calls it for its fields)
     void chain(Vec3 a, Vec3 b, FxColor col, bool links);         // [U-456][U-524] a tether / a grapple
@@ -272,6 +284,12 @@ private:
         FxColor col;
     };
 
+    struct UnitBox {
+        float x0, y0, x1, y1, depth;
+    };
+    std::vector<UnitBox> boxes_;
+    bool fading_ = false;   // inside add(): the skill's own primitives fade over the bodies
+    [[nodiscard]] float cover(Vec3 p) const;   // 1 = clear … ~0.45 = over a body
     void push_item(bool geom, FxBlend b, int picture, std::uint32_t first, std::uint32_t count);
     void strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, FxBlend blend, FxPattern pat, float shift, float u0, float soft, int picture);
     void tri(std::vector<GpuVertex>& vb, std::vector<std::uint32_t>& ib, Vec3 a, Vec3 b, Vec3 c, FxColor col, FxPattern pat, float ink_px, bool quad_uv,
@@ -281,6 +299,8 @@ private:
     [[nodiscard]] Vec3 to_eye(Vec3 p) const;
     void spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col);
     void step_particles();
+    // [U-684] an autoattack's projectile in flight: its core, trail and extras by AutoLook (at: its place with the hand's glide, dir: along the ground)
+    void auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir, std::uint8_t look);
     // the looks (effects_looks.cpp)
     void look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);

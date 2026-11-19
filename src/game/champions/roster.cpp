@@ -1,5 +1,6 @@
 // [X-13][X-59] The champion roster and the special-skill list. One file per champion in this folder.
 #include "game/loadout/loadout.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/mobs/unit_tweaks.hpp"
 #include <algorithm>
 #include <array>
@@ -27,6 +28,44 @@
 #include "game/match/game_rules.hpp"
 
 namespace em {
+
+// [U-684] a champion's autoattack look: what the theme asks for, by name, for the ones the sub-element alone does not say
+AutoLook auto_look_of(const ChampionDef& c) {
+    using L = AutoLook;
+    if (c.auto_look > 0 && c.auto_look < std::uint8_t(L::Count)) return L(c.auto_look);
+    static constexpr std::pair<std::string_view, L> kThemes[] = {
+        {"Cirrus Archer", L::Arrow}, {"Rime Archer", L::Arrow}, {"Dusk Hunter", L::Arrow}, {"Thornwood Ranger", L::Arrow}, {"Thornwick Trapper", L::Dagger},
+        {"Hush Alchemist", L::Powder}, {"Gadget Smith", L::Bullet}, {"Dusk Marshal", L::Bullet}, {"Siege Breaker", L::Bullet}, {"Glider Scout", L::WindBlade},
+        {"Silent Needle", L::Dagger}, {"Hush Fang", L::Dagger}, {"Blade Wanderer", L::Dagger}, {"Oathless Duelist", L::Dagger}, {"Ashgrove Spearman", L::Dagger},
+        {"Chi Blocker", L::ChiDart}, {"Spirit Wanderer", L::ChiDart}, {"Wandering Spirit", L::ChiDart}, {"Skylark Dancer", L::WindBlade}, {"Wind Nomad", L::WindBlade},
+        {"Gale Warden", L::Gust}, {"Cloud Courier", L::Gust}, {"Iron Warden", L::MetalShard}, {"Storm Daughter", L::Spark}, {"Moon Weaver", L::Blood}};
+    for (const auto& [name, look] : kThemes)
+        if (c.name == name) return look;
+    return auto_look_for(c.sub, c.range == Range::Ranged);
+}
+
+AutoLook auto_look_for(SubElement sub, bool ranged) {
+    using L = AutoLook;
+    switch (sub) {
+        case SubElement::Fire: return L::Fireball;
+        case SubElement::BlueFire: return L::BlueFlame;
+        case SubElement::Lightning: return L::Spark;
+        case SubElement::Combustion: return L::Powder;
+        case SubElement::Water: return L::WaterOrb;
+        case SubElement::Ice: return L::IceShard;
+        case SubElement::Steam: return L::Steam;
+        case SubElement::Wood: return L::Thorn;
+        case SubElement::Blood: return L::Blood;
+        case SubElement::Mud: return L::MudBall;
+        case SubElement::Air: return L::Gust;
+        case SubElement::Earth: case SubElement::EarthArmor: return L::RockShard;
+        case SubElement::Lava: return L::Lava;
+        case SubElement::Metal: case SubElement::MetalArmor: return L::MetalShard;
+        case SubElement::Physical: break;
+    }
+    return ranged ? L::Arrow : L::Dagger;
+}
+
 namespace {
 
 constexpr std::array kBase{data::kEmberMonk, data::kStormDaughter, data::kStoneWarden, data::kIronSentinel, data::kMagmaHerald, data::kTideHealer, data::kFrostHunter, data::kWindNomad, data::kMistDancer, data::kChiBlocker, data::kAvatarKyren};
@@ -89,6 +128,7 @@ std::vector<ChampionDef>& roster_vec() {
         std::vector<ChampionDef> r;
         r.reserve(kMaxChampions);
         r.assign(kRoster.begin(), kRoster.end());
+        for (ChampionDef& c : r) fill_builtin_aspects(c);  // [U-680] [fin-aspects]
         return r;
     }();
     return v;
@@ -123,6 +163,7 @@ void reset_custom_champions() {
     g_own_q.clear(), g_own_special.clear();
     for (auto& [i, def] : g_replaced) roster_vec()[i] = def;
     g_replaced.clear();
+    aspects_changed();  // [U-680] [fin-aspects]
 }  // [U-277] (pointers to built-ins stay valid)
 int register_champion(const ChampionDef& c) {
     auto& v = roster_vec();
@@ -142,12 +183,14 @@ int register_champion(const ChampionDef& c) {
                 g_replaced.push_back({i, v[i]});
                 v[i] = c;
                 add_own();
+                aspects_changed();  // [U-680] [fin-aspects]
                 return int(i);
             }
     for (const ChampionDef& o : v)
         if (o.name == c.name) return -1;
     add_own();
     v.push_back(c);
+    aspects_changed();  // [U-680] [fin-aspects]
     return int(v.size()) - 1;
 }
 // [U-95] the tables in use are copies, so an own game version can change numbers (game/versions.cpp)
@@ -158,7 +201,8 @@ std::span<SkillDef> q_options_mut() { return q_store(); }
 std::span<ChampionDef> champions_mut() { return roster_vec(); }
 void restore_official_numbers() {  // built-in champions, Q options and specials back to the code's numbers
     auto& v = roster_vec();
-    for (std::size_t i = 0; i < kRoster.size(); ++i) v[i] = kRoster[i];
+    for (std::size_t i = 0; i < kRoster.size(); ++i) v[i] = kRoster[i], fill_builtin_aspects(v[i]);  // ([U-680] [fin-aspects] + aspects)
+    aspects_changed();
     std::ranges::copy(kSpecials, specials_store().begin());
     std::ranges::copy(kQ, q_store().begin());
     restore_setup();  // [U-483] runes / masteries / keystones / trees back to the defaults

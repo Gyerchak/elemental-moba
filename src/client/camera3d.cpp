@@ -103,10 +103,20 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     c.yaw = cam_yaw_;
     const float fx = std::cos(c.yaw), fy = std::sin(c.yaw);
     const float body_k = mine ? std::max(0.3f, float(mine->u.model_pct) / 100.f) : 1.f;  // [U-629] my picture's size (champions ×3)
-    if (set_.camera_mode == 1) {  // from high up, the map turns; it follows me
+    float focus_x = mx, focus_y = my;  // [U-677] what the camera looks at
+    if (set_.camera_mode == 1) {  // from high up, the map turns; it follows me while the camera is locked
         const float dist = 1500.f / cam_zoom_;
         c.pitch = 0.92f;
-        const float tx = mx, ty = my;
+        // [U-677] it followed me always, so the camera lock seemed stuck on: free, it stays put and the screen edges move it — up the
+        // screen is (fx, fy), right is (-fy, fx) (Cam3D::project)
+        if (cam_follow_ || !cam_free_set_ || at_place) cam_free_x_ = mx, cam_free_y_ = my, cam_free_set_ = true;
+        else if (cam_edge_x_ || cam_edge_y_) {
+            cam_free_x_ += (-fy * float(cam_edge_x_) - fx * float(cam_edge_y_)) * cam_edge_pan_;
+            cam_free_y_ += (fx * float(cam_edge_x_) - fy * float(cam_edge_y_)) * cam_edge_pan_;
+        }
+        cam_free_x_ = std::clamp(cam_free_x_, 0.f, float(kMapUnits)), cam_free_y_ = std::clamp(cam_free_y_, 0.f, float(kMapUnits));
+        const float tx = cam_free_x_, ty = cam_free_y_;
+        focus_x = tx, focus_y = ty;
         c.ex = tx - fx * dist * std::cos(c.pitch), c.ey = ty - fy * dist * std::cos(c.pitch), c.eh = dist * std::sin(c.pitch);
     } else if (set_.camera_mode == 2) {  // behind the champion, over the shoulder
         c.pitch = std::clamp(cam_pitch_, -0.2f, 1.1f);
@@ -119,7 +129,7 @@ void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     c.cyw = std::cos(c.yaw), c.syw = std::sin(c.yaw), c.cp = std::cos(c.pitch), c.sp = std::sin(c.pitch);
     // [U-667] the same camera for the 3D world (render3d/camera.cpp makes the same eye from these: the 2D layers line up with it)
     cam_in_ = {};
-    cam_in_.focus = {mx, 0, my}, cam_in_.zoom = cam_zoom_, cam_in_.yaw = c.yaw, cam_in_.pitch = c.pitch, cam_in_.body = body_k;
+    cam_in_.focus = {focus_x, 0, focus_y}, cam_in_.zoom = cam_zoom_, cam_in_.yaw = c.yaw, cam_in_.pitch = c.pitch, cam_in_.body = body_k;
     cam_in_.fov_y = 2 * std::atan(c.cy / c.f);
 }
 

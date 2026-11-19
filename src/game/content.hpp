@@ -896,6 +896,27 @@ struct AutoAttackDef {
     };
 }
 
+// ---- [U-680] [fin-aspects] ASPECTS (game/loadout/aspects.hpp): a champion offers kAspectOptions of them in its loadout, the
+// player picks 2. Each changes ONE skill the champion already has (P W E R T Y; never Q / F / G) with .champ skill lines.
+struct AspectDef {
+    std::string_view id;      // the key game versions use (empty = made from the name)
+    std::string_view name;    // empty = no aspect in this place
+    std::string_view desc;    // what it does, in words
+    std::string_view change;  // the skill lines, ";" between them: "w.radius = +30%; w.cc_ms = +500"
+    std::uint8_t group = 0;   // > 0: the aspects with the same group exclude each other (variants of a skill); 0 = it stacks
+    bool ultimate = false;    // it may change an ultimate (rare: at most one per champion)
+};
+inline constexpr int kAspectOptions = 6;
+// [U-684] what an autoattack looks like in flight (ranged: the projectile) and on landing (melee: the swing's impact); 0 = by the champion's
+// theme (auto_look_of: the champion's key, else its name's entry, else its sub-element)
+enum class AutoLook : std::uint8_t {
+    Auto, Fireball, BlueFlame, Spark, Powder, WaterOrb, IceShard, Steam, Thorn, Blood, RockShard, Lava, MetalShard, MudBall, Gust, WindBlade, Arrow,
+    Bullet, ChiDart, Dagger, Count
+};
+inline constexpr std::string_view kAutoLookNames[] = {"Auto", "Fireball", "BlueFlame", "Spark", "Powder", "WaterOrb", "IceShard", "Steam", "Thorn", "Blood",
+                                                      "RockShard", "Lava", "MetalShard", "MudBall", "Gust", "WindBlade", "Arrow", "Bullet", "ChiDart", "Dagger"};
+static_assert(std::size(kAutoLookNames) == std::size_t(AutoLook::Count));
+
 struct ChampionDef {
     std::string_view name;
     Element element = Element::None;
@@ -924,6 +945,7 @@ struct ChampionDef {
     // [U-478] own talents (feature Talents) at levels 10 / 15 / 20 / 25, left / right; key Count = the default one
     std::array<std::array<SkillDef::Learned, 2>, 4> talents{};
     std::uint8_t auto_heat = 0;                         // [U-534] autoattack: 1 … 9 = HeatLevel (0 = the usual fire of its sub-element)
+    std::uint8_t auto_look = 0;                         // [U-684] AutoLook of its autoattack's projectile / impact (0 = by its theme)
     std::int32_t model_size = 0;                        // [U-510][U-517] +model and hitbox size together (100 = 1 %)
     std::int16_t hitbox_pct = 100;                      // [U-536] the hitbox alone, %: the normal way to change a size
     std::int16_t model_scale = 100;                     // [U-536] the picture alone, % (only seen; a special setting in the maker)
@@ -990,6 +1012,8 @@ struct ChampionDef {
     // [fin-kits] [U-614] evolved skills of Q W E R (kind None = none): the key becomes it for good when its evolve_stat / evolve_level is
     // reached (SkillDef evolve_…; kit.cpp)
     std::array<SkillDef, 4> evolved{};
+    // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
+    std::array<AspectDef, kAspectOptions> aspects{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas
@@ -1054,6 +1078,9 @@ std::span<SkillDef> q_options_mut();
 std::span<SkillDef> specials_mut();
 void restore_official_numbers();  // [U-277] drop all own champions (before taking a server's list)
 [[nodiscard]] int builtin_champion_count();
+// [U-684] the look of a champion's autoattack: its own key, else its theme's entry (by name), else by its sub-element (a non-bender: ranged = arrow)
+[[nodiscard]] AutoLook auto_look_of(const ChampionDef& c);
+[[nodiscard]] AutoLook auto_look_for(SubElement sub, bool ranged);  // the default of a sub-element (minions, monsters, a champion without a theme)
 
 // Element of a champion's skills for UI colour.
 [[nodiscard]] constexpr std::uint32_t element_colour(Element e) {

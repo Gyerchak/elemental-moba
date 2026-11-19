@@ -15,6 +15,7 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -229,6 +230,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     }
     const auto it = net.roster.find(net.my_unit);
     const ChampionDef* cd = it != net.roster.end() ? &champions()[std::size_t(it->second.champ)] : nullptr;
+    if (cd)  // [U-680] [fin-aspects] my aspects that changed this skill (the numbers below are already the changed ones)
+        for (int a = 0; a < kAspectOptions; ++a)
+            if ((aspects_on_slot(*cd, i, it->second.loadout.aspects) >> a) & 1)
+                L.push_back(trf("Aspect {}: {}", tr(cd->aspects[std::size_t(a)].name), tr(cd->aspects[std::size_t(a)].desc)));
     // [U-470] every number that grows with rank: its value now (rank-scaled)
     const int rk = rank - 1;
     const std::int32_t cc_ms = d->cc_ms + d->cc_ms_rank * rk, cc_val = d->cc_val + d->cc_val_rank * rk, dur_ms = d->dur_ms + d->dur_ms_rank * rk;
@@ -650,7 +655,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     const float x0 = std::max(4.f, (W - panel_w) / 2), y0 = H - 128;
     fill_rect(r_, x0, y0, panel_w, 128, {10, 10, 18, 225});
     rect(r_, x0, y0, panel_w, 128, {70, 60, 45});
-    mouse_on_hud_ = hover(ui, x0, y0 - 70, panel_w, 200) || (set_.minimap && hover(ui, W - 208, H - 358, 208, 208)) ||
+    mouse_on_hud_ = hover(ui, x0, y0 - 70, panel_w, 200) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().s + 8, mini_rect().s + 8)) ||
                     (show_shop_ && hover(ui, shop_x_, shop_y_ - 24, std::min(W - 80, 1100.f), std::min(H - 260, 620.f) + 24));  // [U-389] the real shop rect
 
     // left: icon + name + level/XP, stats beside it
@@ -838,7 +843,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 if (button(r_, ui, sx + 17, sy - 17, 16, 15, "+", false, can)) net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(i)});
                 else if (!can && ui.clicked && hover(ui, sx + 17, sy - 17, 16, 15)) {
                     ui.clicked = false;
-                    hint(std::format("{}: {}", sd->name, tr("cannot level up now — pick another skill")));
+                    hint(std::format("{}: {}", tr(sd->name), tr("cannot level up now — pick another skill")));
                 }
             }
         }
@@ -935,7 +940,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         on_action(Action::ToggleAutoAttack, false, net);
     if (icon_button(ui, bx + 42, y0 + 86, 38, set_.quick_cast_all ? "QC on" : "QC off", key_name(Action::QuickCastAll), set_.quick_cast_all))  // [U-447]
         on_action(Action::QuickCastAll, false, net);
-    if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_))  // [U-494] camera lock
+    if (icon_button(ui, bx + 84, y0 + 86, 38, cam_lock_ || set_.camera_mode >= 2 ? "CAM on" : "CAM off", key_name(Action::CamLock), cam_lock_ || set_.camera_mode >= 2))  // [U-494] camera lock
         on_action(Action::CamLock, false, net);
     // [U-580][U-581] casting switches: skill queueing, and what a point skill aimed out of range does
     if (icon_button(ui, bx + 126, y0 + 46, 38, set_.cast_queue ? "QUE on" : "QUE off", key_name(Action::CastQueue), set_.cast_queue))
@@ -1011,45 +1016,47 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
             ++n_right;
     // [U-592] the right column ends above the minimap: at 1280 x 720 the last two enemies were drawn over it (from 180 px down,
     // 60 apart). Short windows start it higher and pack it closer.
-    const float right_end = (set_.minimap ? view_.sh - 358 : view_.sh - 160) - 8;
-    const float right_top = std::clamp(right_end - float(std::max(0, n_right - 1)) * 56 - 52, 96.f, 180.f);
-    const float right_step = n_right > 1 ? std::clamp((right_end - right_top - 52) / float(n_right - 1), 52.f, 60.f) : 60.f;
+    const float right_end = (set_.minimap ? view_.sh - 150 - mini_rect().s - 8 : view_.sh - 160) - 8;
+    const bool small = view_.sh < 480;  // [U-646] a 640 x 360 window: small icons in a tight column (the minimap sits left of it, see mini_rect)
+    const float right_top = small ? 76.f : std::clamp(right_end - float(std::max(0, n_right - 1)) * 56 - 52, 96.f, 180.f);
+    const float right_step = small ? 28.f : n_right > 1 ? std::clamp((right_end - right_top - 52) / float(n_right - 1), 52.f, 60.f) : 60.f;
+    const float pw = small ? 40.f : 72.f, barw = small ? 34.f : 62.f;
     for (const auto& s : cur.scores) {
         const auto r = net.roster.find(s.id);
         if (r == net.roster.end() || s.id == net.my_unit) continue;
         const bool ally = r->second.team == net.my_team;
-        const float sz = 44;
+        const float sz = small ? 24.f : 44.f;
         // [U-430] my allies' portraits: under the info panel of a selected unit (they overlapped its stats)
         const float ally_top = selected_ ? std::max(76.f, info_bottom_ + 10) : 76.f;
         const bool left = net.spectator ? r->second.team == 0 : ally;  // [U-584] watching: Fire always on the left
-        const float x = left ? 8 : W - sz - 74, y = left ? ally_top + float(na++) * 60 : right_top + float(ne++) * right_step;
+        const float x = left ? 8 : W - sz - pw - 2, y = left ? ally_top + float(na++) * (small ? 28.f : 60.f) : right_top + float(ne++) * right_step;
         // [U-592] none over the shop window (at 1280 x 720 it covers the left column; the portraits were drawn on its filters)
         const float shop_w = std::min(W - 80, 1100.f), shop_h = std::min(view_.sh - 260, 620.f);
-        if (show_shop_ && x + sz + 72 > shop_x_ && x < shop_x_ + shop_w && y + sz + 8 > shop_y_ - 24 && y < shop_y_ + shop_h) continue;
+        if (show_shop_ && x + sz + pw > shop_x_ && x < shop_x_ + shop_w && y + sz + 8 > shop_y_ - 24 && y < shop_y_ + shop_h) continue;
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
             if (d.u.id == s.id) du = &d;
-        fill_rect(r_, x - 2, y - 2, sz + 72, sz + 8, {0, 0, 0, 150});
+        fill_rect(r_, x - 2, y - 2, sz + pw, sz + 8, {0, 0, 0, 150});
         draw_icon(r->second.champ, x, y, sz, !s.alive);
-        text(r_, x + 2, y + sz - 10, std::format("{}", s.level), {255, 230, 120});
+        text(r_, x + 2, y + sz - 10, std::format("{}", s.level), {255, 230, 120}, small ? 0.8f : 1.f);
         if (!s.alive) text(r_, x + 10, y + 16, std::format("{}", std::max(0, s.respawn_ms / 1000)), {255, 90, 90}, 1.5f);
         // health (+ resource) when I can see them; allies always
         if (du && du->u.alive) {
-            draw_health_bar(x + sz + 4, y + 4, 62, 7, du->u.hp / 100, du->u.hp_max / 100, du->u.shield, du->u.shield_sub,
+            draw_health_bar(x + sz + 4, y + 4, barw, small ? 5.f : 7.f, du->u.hp / 100, du->u.hp_max / 100, du->u.shield, du->u.shield_sub,
                             ally ? Rgba{70, 160, 255} : Rgba{230, 60, 50}, false);
-            if (du->u.res_max > 0) fill_rect(r_, x + sz + 4, y + 13, 62 * float(du->u.res) / float(du->u.res_max), 3, {120, 160, 255});
-        } else if (s.alive) {
+            if (du->u.res_max > 0) fill_rect(r_, x + sz + 4, y + (small ? 10 : 13), barw * float(du->u.res) / float(du->u.res_max), 3, {120, 160, 255});
+        } else if (s.alive && !small) {
             text(r_, x + sz + 4, y + 4, tr("unseen"), {130, 130, 140});
         }
         // ultimate ready? (allies only — enemy cooldowns are hidden) [U-171]
-        if (ally) {
+        if (ally && !small) {
             const bool learned = s.rank[5] > 0;
             const bool ready = learned && s.cd_left[5] == 0;
             fill_circle(r_, x + sz + 12, y + 30, 7, !learned ? Rgba{50, 50, 50} : ready ? Rgba{90, 230, 110} : Rgba{110, 110, 120}, 12);
             text(r_, x + sz + 8, y + 26, "T", {0, 0, 0});
             if (learned && !ready) text(r_, x + sz + 24, y + 26, std::format("{}s", s.cd_left[5] / 1000), {200, 200, 200});
         }
-        text(r_, x + sz + 4, y + 40, utf8_cut(r->second.name, 9), {200, 200, 210});
+        if (!small) text(r_, x + sz + 4, y + 40, utf8_cut(r->second.name, 9), {200, 200, 210});
         if (hover(ui, x, y, sz, sz) && ui.clicked) {  // click → camera on them
             ui.clicked = false;
             if (du) center_on(du->x, du->y);
@@ -1231,6 +1238,7 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
         if (const int mp = mastery_points(lo); mp > 0)
             L.push_back({std::format("{}: {} / {} / {}", tr("Masteries"), mastery_points_in_tree(lo, 0), mastery_points_in_tree(lo, 1), mastery_points_in_tree(lo, 2)), {220, 220, 235}});
     }
+    if (lo.aspects) L.push_back({std::format("{}: {}", tr("Aspects"), aspects_text(e.champ, lo.aspects)), {200, 190, 255}});  // [U-680] [fin-aspects]
     const std::vector<std::string> gives = loadout_stat_lines(lo);
     L.push_back({gives.empty() ? tr("No stat bonuses") : tr("Gives in total:"), {255, 220, 140}});
     for (std::size_t i = 0; i < gives.size() && (!compact || i < 6); ++i) L.push_back({"  " + gives[i], {170, 230, 170}});

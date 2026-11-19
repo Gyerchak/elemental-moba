@@ -16,6 +16,7 @@
 
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -871,6 +872,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.bot = bot;
     u.player = player;
     u.loadout = validated(loadout);  // [U-177] bad indices → nothing [X-24]
+    // [U-680] [fin-aspects] the aspects that fit this champion (none when the mechanic is off) change its skills from the start
+    u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
+    for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})
+        if (const SkillDef* a = aspect_skill(champ, int(s), u.loadout.aspects)) u.skill[std::size_t(s)] = a;
     u.sight = rules::kSightChampion;
     u.gold = 500;
     const auto [fx_, fy_] = fountain(team);

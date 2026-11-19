@@ -38,6 +38,7 @@ std::string loadout_line(const net::FinalRow& r) {
             runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + std::string(sh.name);
         }
     if (!runes.empty()) s += " · " + runes;
+    if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]
     int classic = 0, mastery = 0;
     for (const auto& sec : lo.classic)
         for (std::uint8_t n : sec) classic += n;

@@ -20,6 +20,7 @@
 #include "game/mobs/rules.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/match/layout.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -166,6 +167,7 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (slot >= int(Slot::Q) && slot <= int(Slot::R) && d.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)  // [U-614] in the second form
         for (const net::NetUnit& u : net.cur.units)
             if (u.id == net.my_unit && (u.anim_flags & 1)) return &d.form[std::size_t(slot - int(Slot::Q))];
+    if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects)) return a;  // [U-680] [fin-aspects] changed by my aspects
     switch (Slot(slot)) {
         case Slot::P: return &d.p;
         case Slot::Q: return e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr;
@@ -430,6 +432,13 @@ void GameView::update_controls(NetClient& net, double now_s) {
     }
 }
 
+// [U-646] the minimap's place: bottom right over the panel; in a small window (640 x 360) smaller, left of the portrait column
+GameView::MiniRect GameView::mini_rect() const {
+    if (view_.sh >= 480) return {view_.sw - 208, view_.sh - 350, 200};
+    const float s = std::clamp(view_.sh - 236, 96.f, 200.f);
+    return {view_.sw - s - 8 - 44, view_.sh - s - 150, s};
+}
+
 void GameView::hint(std::string h) {
     hint_ = tr_numbers(h);  // [U-508] (the server's messages too)
     hint_t_ = last_frame_;
@@ -494,17 +503,17 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
         return;
     }
     src_x_ = src_y_ = -1;
-    if (d->kind == SkillKind::Passive) return hint(std::format("{} is a passive (always on)", d->name));
+    if (d->kind == SkillKind::Passive) return hint(trf("{} is a passive (always on)", tr(d->name)));
     const auto& me = net.cur.me;
     if (net.have_snapshot && me.rank[slot] == 0)
-        return hint(std::format("{} not learned: Ctrl+{} or the + button ({} skill points)", d->name, kSlotKeys[slot], me.skill_points));
+        return hint(trf("{} not learned: Ctrl+{} or the + button ({} skill points)", tr(d->name), kSlotKeys[slot], me.skill_points));
     if (net.have_snapshot && me.respawn_ms > 0) return hint("you are dead");
     if (net.have_snapshot && me.stolen_ms > 0 && me.stolen_slot == slot) return hint("the Face Stealer took this skill");
     const bool recast = d->casts > 1 && me.recast[slot] > 0;
     if (net.have_snapshot && me.cd_left_ms[slot] > 0 && !recast && !me.no_cd)
-        return hint(std::format("{} on cooldown ({:.1f} s)", d->name, me.cd_left_ms[slot] / 1000.0));
+        return hint(trf("{} on cooldown ({:.1f} s)", tr(d->name), me.cd_left_ms[slot] / 1000.0));
     if (net.have_snapshot && me.s_cost[slot] > 0 && me.res < me.s_cost[slot] * 100 && !(me.res_max > 0 && me.res == me.res_max))
-        return hint(std::format("not enough resource for {}", d->name));
+        return hint(trf("not enough resource for {}", tr(d->name)));
     if (d->full_moon_only && !bloodbending_allowed(map_sky(net.start_ms + net.cur.now_ms)))
         return hint("bloodbending only works at full moon");
     const bool self = (d->kind == SkillKind::Shield && !d->ally) || d->kind == SkillKind::Haste || d->kind == SkillKind::Flight || d->kind == SkillKind::Transform ||
@@ -515,12 +524,12 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
         drawing_slot_ = slot;
         draw_path_ = {{view_.wx(ui_->mx), view_.wy(ui_->my)}};
         pending_ = -1;
-        return hint(std::format("{}: hold the key and draw with the mouse, release to raise", d->name));
+        return hint(trf("{}: hold the key and draw with the mouse, release to raise", tr(d->name)));
     }
     if (source_first(*d) && quick && ui_ && source_at(net, view_.wx(ui_->mx), view_.wy(ui_->my), d)) {
         src_x_ = std::int32_t(view_.wx(ui_->mx)), src_y_ = std::int32_t(view_.wy(ui_->my));  // [U-340] quick cast on water: source picked
         pending_ = slot;
-        hint(std::format("{}: source picked, now click where it goes", d->name));
+        hint(trf("{}: source picked, now click where it goes", tr(d->name)));
     } else if (self || quick) {  // [U-163] quick cast per ability / all
         cast_at_cursor(net, slot);
         pending_ = -1;
@@ -779,7 +788,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             if (can_level) net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(sl)});
             else if (sd && net.cur.me.rank[sl] > 0) force_quick_ = true, cast_key(net, sl), force_quick_ = false;
             else if (net.have_snapshot && net.cur.me.skill_points <= 0) hint(tr("no skill points (one per level)"));
-            else hint(std::format("{}: {}", sd ? sd->name : "?", tr("cannot level up now — pick another skill")));
+            else hint(std::format("{}: {}", sd ? tr(sd->name) : std::string("?"), tr("cannot level up now — pick another skill")));
         } else {
             cast_key(net, sl);
         }
@@ -826,8 +835,12 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::CourierBurst: net.send_cmd({.kind = CmdKind::Courier, .slot = 2}); break;
         case Action::Score: show_score_ = true; break;
         case Action::CamLock:
+            if (set_.camera_mode >= 2) {  // [U-677] behind me / first person: the camera is always on me
+                hint(tr("this camera always follows you (the classic and the turning map camera can be free)"));
+                break;
+            }
             cam_lock_ = !cam_lock_;
-            hint(cam_lock_ ? "camera locked on you" : "camera free: mouse at the edge / arrows");
+            hint(cam_lock_ ? tr("camera locked on you") : set_.camera_mode == 1 ? tr("camera free: mouse at the screen edge") : tr("camera free: mouse at the edge / arrows"));
             break;
         case Action::CenterSelf: cam_started_ = false; break;  // [U-231] Space
         case Action::ExpandStats: expand_stats_ = !expand_stats_; break;  // [U-238]
@@ -870,6 +883,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
 void GameView::center_on(float x, float y) {
     cam_lock_ = false;
     cam_started_ = true;
+    cam_free_x_ = x, cam_free_y_ = y, cam_free_set_ = true;  // [U-677]
     view_.cx = x;
     view_.cy = y;
 }
@@ -1117,7 +1131,17 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
         zoom_seen_ = view_.zoom;
     }
-    if ((cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play) {
+    cam_follow_ = (cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play;  // [U-677] (the turning camera reads it)
+    cam_edge_x_ = cam_edge_y_ = 0;
+    if (set_.camera_mode == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera
+        SDL_Window* focus = SDL_GetMouseFocus();
+        if (focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h)) {
+            cam_edge_x_ = ui.mx < 6 ? -1 : ui.mx > float(w) - 6 ? 1 : 0;
+            cam_edge_y_ = ui.my < 6 ? -1 : ui.my > float(h) - 6 ? 1 : 0;
+        }
+        cam_edge_pan_ = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, cam_zoom_);
+    }
+    if (cam_follow_) {
         view_.cx = mine->x;
         view_.cy = mine->y;
     } else if (!dir_.follow && !dir_.seq_play) {
@@ -1254,7 +1278,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         const SkillDef* pd = pending_ >= 0 ? skill_of(net, pending_) : nullptr;
         if (pd && source_first(*pd) && src_x_ < 0 && source_at(net, wx, wy, pd)) {  // [U-340] first click: the source
             src_x_ = std::int32_t(wx), src_y_ = std::int32_t(wy);
-            hint(std::format("{}: source picked, now click where it goes", pd->name));
+            hint(trf("{}: source picked, now click where it goes", tr(pd->name)));
         } else if (pending_ >= 0) {
             cast_at_cursor(net, pending_);
             pending_ = -1;
@@ -1654,7 +1678,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
 
     // minimap [U-99]
     if (set_.minimap) {
-        const float ms = 200, mx = W - ms - 8, my = H - ms - 150;
+        const auto [mx, my, ms] = mini_rect();  // [U-646]
         const SDL_FRect md{mx, my, ms, ms};
         const double rot = view_.flip ? 180.0 : 0.0;  // [U-174] my base bottom-left on the minimap too
         SDL_RenderTextureRotated(r_, map_tex_, nullptr, &md, rot, nullptr, SDL_FLIP_NONE);
@@ -1715,6 +1739,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                 cam_lock_ = false;
                 view_.cx = wx;
                 view_.cy = wy;
+                cam_free_x_ = wx, cam_free_y_ = wy, cam_free_set_ = true;  // [U-677] the turning camera goes there too
                 ui.clicked = false;
             }
             if (ui.rclicked) {
@@ -1971,7 +1996,7 @@ void GameView::play_sounds(NetClient& net) {
         // [U-510] a champion's own sound for this skill: sounds/champions/<id>/cast_<p|w|e|r|t|y>.wav
         const Sound* own = nullptr;
         std::string own_name;
-        if (set_.fx_own_pictures && f.vchamp >= 0) {
+        if (set_.fx_own_pictures && f.vchamp >= 0 && f.vslot < 9) {
             own_name = "champions/" + Resources::champion_id(f.vchamp) + "/cast_" + std::string(1, "pwertyqfg"[std::min<int>(f.vslot, 8)]);
             own = res_.sound(own_name);
         }

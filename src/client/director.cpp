@@ -348,7 +348,7 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
     if (btn(std::format("{} ({})", tr("Camera reset"), key_name(Action::WatchReset)), false)) director_reset();
     if (btn(std::format("{} ({})", tr("Follow next"), key_name(Action::WatchFollow)), dir_.follow != 0)) watch_follow_next();
     if (btn(std::format("{} ({})", tr("Hide panels"), key_name(Action::WatchPanels)), false)) watch_panels(false);
-    mouse_on_hud_ = (compact ? hover(ui, 4, by, cbw, cbh) || hover(ui, 0, H - 26, W, 26) : hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty)) || (set_.minimap && hover(ui, W - 208, H - 358, 208, 208));
+    mouse_on_hud_ = (compact ? hover(ui, 4, by, cbw, cbh) || hover(ui, 0, H - 26, W, 26) : hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty)) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().s + 8, mini_rect().s + 8));
 }
 
 // A video through ffmpeg, if this computer has it (the picture goes in raw, 30 frames a second).
