@@ -1,4 +1,5 @@
 // Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
+// (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [final-sim] EM_SWAP = the teams change sides)
 #include "game/versions.hpp"
 #include <chrono>
 #include <ctime>
@@ -66,7 +67,9 @@ int main(int argc, char** argv) {
     }
     for (int i = 0; i < 2 * ts; ++i) {
         const int champ = i < int(own.size()) ? own[std::size_t(i)] : i;  // [final-sim] every own champion plays (both teams: up to 2 × team size)
-        w.add_champion(i < ts ? Team::FireNation : Team::EarthNation, champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
+        // [final-sim] EM_SWAP=1: the two teams' champions change sides (does a side win, or a team of champions?)
+        const bool fire = (i < ts) != (std::getenv("EM_SWAP") != nullptr);
+        w.add_champion(fire ? Team::FireNation : Team::EarthNation, champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
     }
     // [final-sim] how often the bots use the newer mechanics (a cast = a key's cooldown started)
     struct Uses {
