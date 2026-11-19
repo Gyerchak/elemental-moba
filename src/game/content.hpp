@@ -651,6 +651,14 @@ struct SkillDef {
     // passive's drop_buff (drop_buff_ms, drop_buff_val), drop_heal_pct, gold_give, xp_on_hit and empower_skills (my next skills stronger)
     std::int32_t pickup_ms = 0;
     std::uint8_t pickup_at = 0, pickup_max = 0;
+    // ---- [fin-world] [U-686] drawn moving skills (control 1, a Bolt / Wave: effects.cpp). draw_speed 0 = steered (it turns toward the
+    // cursor at steer_turn); 1 = drawn at a fixed speed: while the key is held its head follows the path the mouse draws, always at the
+    // skill's own speed; 2 = drawn at a changeable speed: it follows the mouse as fast as the mouse moves, at most draw_cap units a second
+    // (0 = the skill's speed), and waits where the mouse rests. It can be drawn for draw_ms (0 = the time it flies its range at its speed),
+    // then it flies on by itself
+    std::uint8_t draw_speed = 0;
+    std::int16_t draw_cap = 0;
+    std::int16_t draw_ms = 0;
 };
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;

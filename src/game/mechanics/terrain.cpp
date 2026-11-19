@@ -40,6 +40,11 @@ void prepare_match_grid(Grid& g) {
         clear_disc(mirror(c), 8, Surface::Land, false);
     }
     if (cur_map().spirit_island.first >= 0) clear_disc(cur_map().spirit_island, 30, Surface::Land, true);  // [X-86]
+    if (allows(Mech::SecretShop))  // [U-678] a secret shop (solid now) stands in its own clearing: no trees through its walls
+        for (const CellPt c : cur_map().secret_shops) {
+            clear_disc(c, 9, Surface::Land, false);
+            clear_disc(mirror(c), 9, Surface::Land, false);
+        }
     for (CellPt c : cur_map().buff_camps) {  // [U-366]
         clear_disc(c, 7, Surface::Land, false);
         clear_disc(mirror(c), 7, Surface::Land, false);

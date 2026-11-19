@@ -511,7 +511,7 @@ std::pair<std::int32_t, std::int32_t> shop_point(Team t) {
 // way (its front along the (1, 1) diagonal, the classic view's 3/4), so its width lies along (1, −1)
 Shape shop_body(std::int32_t x, std::int32_t y, bool secret) {
     const std::int64_t size = rule_value(RuleKey::SizeStructure);  // (hundredths of %: 20'000 = × 2)
-    const auto units = [&](std::int64_t mm) { return std::int32_t(mm * 389 * size / 1'000'000'000); };  // (38.9 units a metre)
+    const auto units = [&](std::int64_t mm) { return std::int32_t(mm * 389 * size / 100'000'000); };  // (38.9 units a metre; size 10'000 = × 1)
     const std::int32_t r_mid = units(secret ? 2'100 : 1'800), off = units(secret ? 1'600 : 1'400), r_side = units(secret ? 1'700 : 1'600);
     const std::int32_t d = off * 1'000 / 1'414;  // (along the diagonal)
     Shape s;
