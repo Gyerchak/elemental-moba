@@ -12,6 +12,8 @@ namespace em {
 
 [[nodiscard]] std::vector<std::pair<std::string_view, std::string_view>> skill_template_list();  // [U-510] @name, what it is
 std::string parse_champion_text(const std::string& text, ChampionDef& out);
+// [U-680] [fin-aspects] skill lines ("w.radius = +60", one per line) on a champion as it is (an aspect); "" = fine, else the reason
+std::string apply_skill_lines(const std::string& lines, ChampionDef& c);
 // [U-602][U-607] a condition row / the scaling as the .champ writes them (w.if1 = …, w.scale = …); "" = none
 [[nodiscard]] std::string cond_row_text(const SkillDef::Cond& c);
 [[nodiscard]] std::string scale_text(const SkillDef& d);

@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "game/content.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -999,11 +1000,14 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
 }
 
 // Parses one file into `out`; returns "" when everything is fine, else the reason.
-std::string parse_text(const std::string& text, ChampionDef& out) {
+// [U-680] [fin-aspects] patch: only lines ON `out` as it is (no base, no name): an aspect's skill lines (apply_skill_lines)
+std::string parse_text(const std::string& text, ChampionDef& out, bool patch = false) {
     if (text.size() > 64'000) return "the file is too big (max 64 000 bytes)";
     std::istringstream in(text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text);  // a UTF-8 BOM from an editor
-    std::string line, name;
-    bool has_base = false, custom_body_active = false;
+    std::string line, name = patch ? std::string(out.name) : std::string();
+    bool has_base = patch, custom_body_active = false;
+    std::array<bool, kAspectOptions> aspect_own{};  // [U-680] [fin-aspects] aspect places this file sets (the others came with the base)
+    std::string replaced;                           // … and the keys whose skill it replaces (w = …)
     // [U-602] older keys that are condition rows now (mark_dash, cd_reset_mark): turned into rows after the last line
     struct OldRow { SkillDef* sk; bool dash; StatusKind status; };
     std::vector<OldRow> old_rows;
@@ -1130,6 +1134,17 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         else if (k == "intelligence_per_level") ok = decimal(out.int_lvl);
         else if (k.starts_with("rule.")) {  // [U-590] its own rule values: rule.skill_crit_damage = 200 (%)
             if (!set_rule_value(out.rules, k.substr(5), v)) return std::format("line {}: bad rule '{}' = '{}'", n, k, v);
+        }
+        else if (k.size() >= 7 && k.starts_with("aspect") && k[6] >= '1' && k[6] <= '0' + kAspectOptions && (k.size() == 7 || k[7] == '.')) {
+            // [U-680] [fin-aspects] aspect1.name / .desc / .change / .group / .ultimate / .id = …; aspect1 = none clears the place
+            const std::size_t i = std::size_t(k[6] - '1');
+            aspect_own[i] = true;
+            if (k.size() == 7) {
+                if (v != "none") return std::format("line {}: write aspect{}.<name|desc|change|group|ultimate|id> = …, or aspect{} = none", n, i + 1, i + 1);
+                out.aspects[i] = {};
+            } else if (const std::string e = set_aspect_key(out.aspects[i], k.substr(8), v); !e.empty()) {
+                return std::format("line {}: {}", n, e);
+            }
         }
         else if (k == "crits") {  // [U-463] its autoattacks can crit (crit stats shown)
             out.crits = v == "1" || v == "yes";
@@ -1968,6 +1983,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
             const SkillDef* s = find_skill(v);
             if (!s) return std::format("line {}: unknown skill '{}'", n, v);
             (k == "p" ? out.p : k == "w" ? out.w : k == "e" ? out.e : k == "r" ? out.r : k == "y" ? out.y : k == "q" ? out.q_own : k == "f" ? out.f_own : k == "g" ? out.g_own : out.t) = *s;
+            replaced += k[0];  // [U-680] [fin-aspects]
         } else {
             return std::format("line {}: unknown key '{}'", n, k);
         }
@@ -2012,8 +2028,8 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         if (out.evolved[i].kind != SkillKind::None && out.evolved[i].name.empty()) out.evolved[i].name = keep(std::format("{} evolved {}", name, "QWER"[i]));
     for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
         if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
-    if (name.empty()) return "no 'name = …'";
-    if (!good_name(name)) return "names: letters, digits, space ' _ - only, at most 24 characters";
+    if (name.empty() && !patch) return "no 'name = …'";
+    if (!patch && !good_name(name)) return "names: letters, digits, space ' _ - only, at most 24 characters";
     // sane numbers (a file can't break the game) [U-415]
     out.hp = std::clamp(out.hp, 10'000, 1'000'000), out.attack = std::clamp(out.attack, 0, 100'000);
     out.ms = std::clamp(out.ms, 10'000, 100'000), out.as = std::clamp(out.as, 1, 500), out.attack_range = std::clamp(out.attack_range, 0, 2'000);
@@ -2032,6 +2048,19 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
         }
         if (targeted > kMaxTargetedPerKit) return std::format("at most {} click-targeted skills per kit", kMaxTargetedPerKit);
     }
+    if (patch) return {};  // [U-680] [fin-aspects] (an aspect's lines: the rest is about the file)
+    // [U-680] [fin-aspects] aspects: one that came with the base is dropped when this file replaced its skill (w = …) or it no
+    // longer fits; one this file wrote must fit (the reason)
+    for (std::size_t i = 0; i < out.aspects.size(); ++i) {
+        if (out.aspects[i].name.empty()) continue;
+        const int sl = aspect_slot(out.aspects[i]);
+        if (!aspect_own[i] && sl >= 0 && replaced.find("pqwertyfg"[sl]) != std::string::npos) out.aspects[i] = {};
+        else if (const std::string e = aspect_problem(out, int(i)); !e.empty()) {
+            if (aspect_own[i]) return std::format("aspect{} ({}): {}", i + 1, out.aspects[i].name, e);
+            out.aspects[i] = {};
+        }
+    }
+    if (const std::string e = aspects_problem(out); !e.empty()) return e;
     // only BUILT-IN names count here: an own champion that is already loaded must still read as valid
     // (two own files with the same name: register_champion() refuses the second) [U-353]
     for (int i = 0; i < builtin_champion_count(); ++i)
@@ -2048,6 +2077,7 @@ std::string parse_text(const std::string& text, ChampionDef& out) {
 }  // namespace
 
 std::string parse_champion_text(const std::string& text, ChampionDef& out) { return parse_text(text, out); }
+std::string apply_skill_lines(const std::string& lines, ChampionDef& c) { return parse_text(lines, c, true); }  // [U-680] [fin-aspects]
 
 std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of parse_cond
     if (!c.what || c.what >= std::size(kCondNames) || c.then >= std::size(kCondDoNames)) return "";

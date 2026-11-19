@@ -20,6 +20,7 @@
 #include "game/mobs/rules.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/match/layout.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -166,6 +167,7 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (slot >= int(Slot::Q) && slot <= int(Slot::R) && d.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)  // [U-614] in the second form
         for (const net::NetUnit& u : net.cur.units)
             if (u.id == net.my_unit && (u.anim_flags & 1)) return &d.form[std::size_t(slot - int(Slot::Q))];
+    if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects)) return a;  // [U-680] [fin-aspects] changed by my aspects
     switch (Slot(slot)) {
         case Slot::P: return &d.p;
         case Slot::Q: return e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr;

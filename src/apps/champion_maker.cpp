@@ -28,6 +28,7 @@
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
 #include "game/champions/custom.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/content.hpp"
 #include "game/world.hpp"
 #include "render3d/renderer.hpp"
@@ -695,7 +696,7 @@ public:
     }
     tool::Window win;
     void start_at(int tab, int page, char slot) {
-        tab_ = std::clamp(tab, 0, 3), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
+        tab_ = std::clamp(tab, 0, 4), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
         if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos ||
              kEvolved.find(slot) != std::string_view::npos) && slot)  // ([fin-kits] evolved)
             slot_ = slot;
@@ -793,6 +794,7 @@ private:
     void tab_combined(float x, float& y, float w);  // [U-641]
     void skill_editor(float x, float& y, float w);
     void tab_model(float x, float& y, float w);
+    void tab_aspects(float x, float& y, float w);  // [U-680] [fin-aspects]
     void page_shape(float x, float& y, float w);
     void page_time(float x, float& y, float w);
     void page_look(float x, float& y, float w);
@@ -2030,6 +2032,77 @@ void Maker::tab_champion(float x, float& y, float w) {
     y = clip_bottom_;
 }
 
+// ---------------------------------------------------------------- [U-680] [fin-aspects] tab: aspects
+// Six places (aspect1 … aspect6 in the file): what the starting champion has, changed or emptied here. Each changes ONE skill
+// with skill lines; the game's own rules check them (Q / F / G never, at most 3 per skill, an ultimate only when marked).
+void Maker::tab_aspects(float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    clip_top_ = y;
+    clip_bottom_ = win.h - 56;
+    const SDL_Rect clip{int(x - 8), int(clip_top_), int(w + 16), int(clip_bottom_ - clip_top_)};
+    SDL_SetRenderClipRect(r, &clip);
+    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+    float py = clip_top_ + 8 - scroll_;
+    for (const std::string& l : wrap_lines(tr("Aspects: the player picks 2 of these 6 in the loadout. Each changes ONE skill this champion has (P W E R T Y, never Q, G or H) with skill lines, e.g. w.radius = +30%; w.cd_ms = -1000 (w.if+ / w.stat+ = the next free row). The same group number (1-9): only one of them; 0: it stacks. An ultimate only with 'ultimate'."), w))
+        text(r, x, py, l, {170, 175, 195}), py += 14;
+    py += 8;
+    for (int i = 0; i < kAspectOptions; ++i) {
+        const AspectDef& a = cur_.aspects[std::size_t(i)];
+        const std::string pre = std::format("aspect{}", i + 1);
+        const bool own = std::ranges::any_of(d_.champ, [&](const auto& kv) { return kv.first == pre || kv.first.starts_with(pre + "."); });
+        fill_rect(r, x - 4, py - 4, w + 8, 176, {24, 26, 36, 255});
+        rect(r, x - 4, py - 4, w + 8, 176, own ? Rgba{255, 190, 110, 255} : Rgba{80, 84, 100, 255});
+        const int sl = aspect_slot(a);
+        const std::string head = a.name.empty() ? trf("Aspect {}: empty", i + 1)
+                                                : std::format("{} {}: {} [{}]{}", tr("Aspect"), i + 1, a.name, sl >= 0 ? "PQWERTYGH"[sl] : '?', own ? "" : "  · " + tr("from the starting champion"));
+        text(r, x, py, fit_text(head, w - 260), {255, 220, 150});
+        if (button(r, ui, x + w - 250, py - 2, 120, 20, tr("Empty it"), false, !a.name.empty())) {
+            const Draft before = d_;
+            std::erase_if(d_.champ, [&](const auto& kv) { return kv.first == pre || kv.first.starts_with(pre + "."); });
+            d_.champ.push_back({pre, "none"});
+            changed(before);
+        }
+        if (button(r, ui, x + w - 126, py - 2, 126, 20, tr("As the base has it"), false, own)) {
+            const Draft before = d_;
+            std::erase_if(d_.champ, [&](const auto& kv) { return kv.first == pre || kv.first.starts_with(pre + "."); });
+            changed(before);
+        }
+        py += 30;
+        auto field = [&](const char* key, const char* label, std::string now, float fx, float fw) {
+            const std::string k = std::format("{}.{}", pre, key);
+            auto [it, fresh] = typed_.try_emplace(k, now);
+            if (ui.focus != id_for(k)) it->second = now;
+            const std::string before = it->second;
+            text_field(r, ui, id_for(k), fx, py, fw, it->second, tr(label));
+            if (it->second != before) {
+                const Draft was = d_;
+                std::erase_if(d_.champ, [&](const auto& kv) { return kv.first == pre; });  // (an emptied place is filled again)
+                set_kv(d_.champ, k, it->second);
+                changed(was);
+            }
+        };
+        field("name", "Name", std::string(a.name), x, w * 0.45f);
+        field("desc", "What it does, in words", std::string(a.desc), x + w * 0.45f + 8, w * 0.55f - 8);
+        py += 44;
+        field("change", "The skill lines it changes (; between them)", std::string(a.change), x, w);
+        py += 36;
+        text(r, x, py + 5, tr("Group:"), {200, 200, 210});
+        for (int g = 0; g <= 4; ++g)
+            if (button(r, ui, x + 60 + float(g) * 34, py, 30, 22, std::to_string(g), a.group == g)) set_champ(pre + ".group", std::to_string(g));
+        if (button(r, ui, x + 240, py, 150, 22, a.ultimate ? tr("ultimate: yes") : tr("ultimate: no"), a.ultimate)) set_champ(pre + ".ultimate", a.ultimate ? "0" : "1");
+        py += 28;
+        // the game's own check (the exact numbers before → after show in the game's loadout tooltip)
+        const std::string why = a.name.empty() ? std::string() : aspect_problem(cur_, i);
+        const SkillDef* base = a.name.empty() ? nullptr : champion_skill(cur_, sl);
+        const std::string line = !why.empty() ? trf("This aspect cannot be used: {}", why) : base ? trf("Fits: it changes {} [{}]", tr(base->name), "PQWERTYGH"[sl]) : std::string();
+        text(r, x, py, fit_text(line, w), why.empty() ? Rgba{170, 220, 170} : Rgba{255, 130, 110});
+        py += 30;
+    }
+    SDL_SetRenderClipRect(r, nullptr);
+    y = clip_bottom_;
+}
+
 // ---------------------------------------------------------------- tab: model, hitbox, animations, sounds
 void Maker::tab_model(float x, float& y, float w) {
     SDL_Renderer* r = win.ren();
@@ -2594,10 +2667,10 @@ void Maker::toolbar() {
         reparse();
     }
     if (button(r, ui, win.w - 120, 8, 110, 28, loc::current() == "en" ? "EN" : "PL")) loc::load(tool::next_language(loc::current()));
-    const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds", "Combined abilities"};  // [U-641]
+    const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds", "Combined abilities", "Aspects"};  // [U-641] ([U-680] [fin-aspects] Aspects)
     float tx = 14;
-    for (int i = 0; i < 4; ++i) {
-        const float tw = 186;
+    for (int i = 0; i < 5; ++i) {
+        const float tw = std::min(186.f, (win.w - 140 - 14) / 5 - 4);
         if (button(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) {
             tab_ = i, scroll_ = 0;
             if (i == 3 && kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];  // [U-641]
@@ -2626,6 +2699,7 @@ void Maker::frame() {
     if (tab_ == 0) tab_champion(x, y, w);
     else if (tab_ == 1) tab_skills(x, y, w);
     else if (tab_ == 3) tab_combined(x, y, w);
+    else if (tab_ == 4) tab_aspects(x, y, w);  // [U-680] [fin-aspects]
     else tab_model(x, y, w);
     preview(panel, 44, win.w - panel - 6, win.h - 44 - 50);
     // ---- the bottom line: what you are pointing at, what happened, what is wrong

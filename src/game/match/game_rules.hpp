@@ -101,6 +101,7 @@ enum class Mech : std::uint8_t {
     SummonerSpells, Shrines, Deployables, ObjectiveBuffs, ItemCountStats,
     // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
     MapPickups, Evolution,
+    Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
     Count
 };
 struct MechInfo {
@@ -141,6 +142,7 @@ inline constexpr MechInfo kMechs[] = {
     {"deployables", "Deployable objects", kSecSmite}, {"objective_buffs", "Buffs of the jungle objectives", kSecSmite},
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
     {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
+    {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

@@ -355,6 +355,9 @@ bool Settings::load(const std::string& path) {
                 c.favourite = p[5] == "1";
                 c.skin = p[6];
             }
+        } else if (k == "champ_aspects") {  // [U-680] [fin-aspects] champion | picked aspects (bits) — its own line: older files simply lack it
+            const auto p = split(v, '|');
+            if (p.size() == 2 && !p[0].empty()) prefs(p[0]).aspects = std::int16_t(std::clamp(to_int(p[1], -1), -1, 63));
         } else if (k == "build") {
             const auto p = split(v, '|');
             if (p.size() == 10) {
@@ -480,6 +483,8 @@ void Settings::save(const std::string& path) const {
     }
     for (const auto& c : champs)
         out << "champ=" << c.champ << '|' << c.setup << '|' << c.q << '|' << c.f << '|' << c.g << '|' << c.favourite << '|' << c.skin << '|' << int(c.skin_force) << '\n';
+    for (const auto& c : champs)  // [U-680] [fin-aspects]
+        if (c.aspects >= 0) out << "champ_aspects=" << c.champ << '|' << c.aspects << '\n';
     for (const auto& bd : builds) {
         out << "build=" << bd.name << '|' << bd.champ;
         for (auto i : bd.items) out << '|' << i;

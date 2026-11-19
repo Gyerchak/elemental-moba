@@ -15,6 +15,7 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
 
@@ -229,6 +230,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     }
     const auto it = net.roster.find(net.my_unit);
     const ChampionDef* cd = it != net.roster.end() ? &champions()[std::size_t(it->second.champ)] : nullptr;
+    if (cd)  // [U-680] [fin-aspects] my aspects that changed this skill (the numbers below are already the changed ones)
+        for (int a = 0; a < kAspectOptions; ++a)
+            if ((aspects_on_slot(*cd, i, it->second.loadout.aspects) >> a) & 1)
+                L.push_back(trf("Aspect {}: {}", tr(cd->aspects[std::size_t(a)].name), tr(cd->aspects[std::size_t(a)].desc)));
     // [U-470] every number that grows with rank: its value now (rank-scaled)
     const int rk = rank - 1;
     const std::int32_t cc_ms = d->cc_ms + d->cc_ms_rank * rk, cc_val = d->cc_val + d->cc_val_rank * rk, dur_ms = d->dur_ms + d->dur_ms_rank * rk;
@@ -1233,6 +1238,7 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
         if (const int mp = mastery_points(lo); mp > 0)
             L.push_back({std::format("{}: {} / {} / {}", tr("Masteries"), mastery_points_in_tree(lo, 0), mastery_points_in_tree(lo, 1), mastery_points_in_tree(lo, 2)), {220, 220, 235}});
     }
+    if (lo.aspects) L.push_back({std::format("{}: {}", tr("Aspects"), aspects_text(e.champ, lo.aspects)), {200, 190, 255}});  // [U-680] [fin-aspects]
     const std::vector<std::string> gives = loadout_stat_lines(lo);
     L.push_back({gives.empty() ? tr("No stat bonuses") : tr("Gives in total:"), {255, 220, 140}});
     for (std::size_t i = 0; i < gives.size() && (!compact || i < 6); ++i) L.push_back({"  " + gives[i], {170, 230, 170}});

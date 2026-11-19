@@ -193,6 +193,8 @@ template <class F> void each_skill(F&& f) {
 int skill_ref(const SkillDef* d) {
     int ref = -1;
     each_skill([&](const SkillDef* s, int i) { return s == d ? (ref = i, true) : false; });
+    if (ref < 0 && d && !d->name.empty())  // [U-680] [fin-aspects] a skill changed by aspects (a kept copy): the skill it came from
+        each_skill([&](const SkillDef* s, int i) { return s->name == d->name ? (ref = i, true) : false; });
     return ref;
 }
 const SkillDef* skill_by_ref(int ref) {

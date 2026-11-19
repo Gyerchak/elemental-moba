@@ -197,6 +197,9 @@ struct Loadout {
     std::array<std::int8_t, kQuintSlots> quints{-1, -1, -1};
     // [U-319] ranks per mastery (see mastery_index); points ≤ 30, tiers unlocked by points in the tree
     std::array<std::uint8_t, kMasteryTrees * kMasteryTreeSize> masteries{};
+    // [U-680] [fin-aspects] the champion's aspects picked: bit i = its aspect place i (game/loadout/aspects.hpp), 2 at most.
+    // Per champion (settings: ChampPrefs), so a saved setup never carries them; the server checks them with the champion
+    std::uint8_t aspects = 0;
     friend constexpr bool operator==(const Loadout&, const Loadout&) = default;
 };
 
@@ -241,6 +244,10 @@ struct Loadout {
             spent += in_tier;
         }
     }
+    // [U-680] [fin-aspects] aspects: 6 places, the first 2 picked count (which ones fit the champion: validated_aspects)
+    l.aspects &= 0x3f;
+    for (int kept = 0, b = 0; b < 6; ++b)
+        if ((l.aspects >> b) & 1 && ++kept > 2) l.aspects = std::uint8_t(l.aspects & ~(1u << b));
     return l;
 }
 [[nodiscard]] constexpr int mastery_points(const Loadout& l) {

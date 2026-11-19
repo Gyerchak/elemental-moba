@@ -41,6 +41,11 @@ std::vector<std::string> mix_lines(const SkillDef& d, const ChampionDef* c, int 
 std::string fmt_mod(const StatMod& m, int mult = 1);
 // [U-586] what a whole loadout gives, summed per stat (setup editor, loading screen, the match)
 std::vector<std::string> loadout_stat_lines(const Loadout& lo);
+// [U-680] [fin-aspects] aspects in words: the picked ones of a champion ("Wildfire Ring (W), Inner Spark (P)", "none"); what a
+// changed skill differs in, one line each ("radius 220 → 286"), from the skill's own lines; an aspect's tooltip
+std::string aspects_text(int champ, std::uint8_t picks);
+std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillDef& after);
+std::vector<std::string> aspect_tip_lines(const ChampionDef& c, int i, float width);
 
 // [U-626] every stat has an icon: icons/stats/<name>.png (StatKey names, then the numbers below that are no StatKey).
 // tools/art/stat_icons.py draws them all (it reads both lists), a resource pack can replace any of them.

@@ -20,6 +20,8 @@
 #include "client/own_emotes.hpp"
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
+#include "client/skill_text.hpp"     // [U-680] [fin-aspects]
+#include "game/loadout/aspects.hpp"
 
 namespace em {
 
@@ -80,6 +82,10 @@ void App::apply_champion_defaults(int champ) {
                 break;
             }
     use_setup(pick_setup_);
+    // [U-680] [fin-aspects] its aspects: the last picked on this champion, else a pair that fits it
+    std::uint8_t asp = p.aspects >= 0 ? std::uint8_t(p.aspects) : bot_aspects(champ);
+    if (aspects_on()) asp = validated_aspects(champ, asp);
+    pick_loadout_.aspects = match_setup_.loadout.aspects = asp;
     pick_q_ = q_allowed(champ, p.q) ? p.q : default_q(champ);
     auto first_special = [&](int other) {
         for (int i = 0; i < int(specials().size()); ++i)
@@ -93,9 +99,11 @@ void App::apply_champion_defaults(int champ) {
 // [U-636] a saved setup (−1 = none) for this match: the overlay's copy gets ALL of it (it got only the runes: its build, levelling and
 // auto-buy were the defaults or another champion's, and its edits never reached the match)
 void App::use_setup(int setup) {
+    const std::uint8_t asp = pick_loadout_.aspects;  // [U-680] [fin-aspects] (per champion: a setup never brings its own)
     pick_setup_ = setup >= 0 && setup < int(set_.setups.size()) ? setup : -1;
     match_setup_ = pick_setup_ >= 0 ? set_.setups[std::size_t(pick_setup_)] : SavedSetup{};
     pick_loadout_ = match_setup_.loadout;
+    pick_loadout_.aspects = match_setup_.loadout.aspects = asp;
 }
 
 // [U-200] Minecraft-like: my skin goes to the server. [U-636] Also none (the base look): the last one sent stayed on the server and
@@ -121,6 +129,7 @@ void App::send_pick() {
         p.q = pick_q_;
         p.f = pick_f_;
         p.g = pick_g_;
+        if (aspects_on()) p.aspects = pick_loadout_.aspects;  // [U-680] [fin-aspects] (a game without aspects keeps the saved ones)
     }
 }
 
@@ -538,11 +547,13 @@ void App::champ_select() {
         }
         py += 30;
         const Loadout& lo = pick_loadout_;
-        const std::string summary = std::format("{}: {}  ·  {}: {}", tr("Keystone"),
+        const std::string summary = std::format("{}: {}  ·  {}: {}  ·  {}: {}", tr("Keystone"),
                                                 lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none"), tr("Tree"),
-                                                lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none"));  // ([U-636] in the language)
+                                                lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none"),  // ([U-636] in the language)
+                                                tr("Aspects"), aspects_text(pick_champ_, lo.aspects));  // [U-680] [fin-aspects]
         if (button(ren_, ui_, px0, py, 150, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
-        text(ren_, px0 + 160, py + 6, fit_text(summary, pw - 160), {200, 200, 215});
+        if (button(ren_, ui_, px0 + 156, py, 120, 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
+        text(ren_, px0 + 286, py + 6, fit_text(summary, pw - 286), {200, 200, 215});
         py += 30;
         (void)pw;  // (the editor is an overlay now [U-432])
         // how far it can scroll
@@ -665,6 +676,7 @@ void App::champ_select() {
         rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
         text(ren_, ox, oy - 24, tr("Loadout for this match (your saved setups stay as they are)"), {255, 220, 140});
         if (button(ren_, ui_, ox + ow - 24, oy - 28, 24, 22, "X")) show_loadout_ = false;
+        aspect_champ_ = pick_champ_;  // [U-680] [fin-aspects] the Aspects tab shows my champion's
         setup_editor(ox, oy, ow, oh, match_setup_);
         if (!(match_setup_.loadout == pick_loadout_)) pick_loadout_ = match_setup_.loadout, send_pick();
     }
@@ -712,6 +724,9 @@ void App::champ_select() {
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
             show_loadout_ = !SDL_getenv("EM_SELECT_STAGE");  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
+            if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] on that tab)
+            if (const char* at = SDL_getenv("EM_PICK_HOVER"))  // ([U-680] [fin-aspects] the mouse rests there: its tooltip)
+                ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));
             if (autotest_select_t_ < 0) autotest_select_t_ = now_s_;
             if (now_s_ - autotest_select_t_ > 1.5 && !opt_.shot.empty())
                 if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
@@ -740,7 +755,7 @@ void App::champ_select() {
 
 // [U-636] (a test: EM_PICK_CYCLE=<frames>: every that many frames the next free champion is picked, as by a click, and the time of
 //  every frame is kept with what was being done. EM_PICK_CYCLE_N = how many picks (default: every champion once), EM_PICK_CYCLE_START
-//  = the first one, EM_PICK_LOADOUT=<tab 0…4>: with the loadout overlay open on that tab. 2 s after the last pick: the slowest frames and the lobby as this
+//  = the first one, EM_PICK_LOADOUT=<tab 0…5>: with the loadout overlay open on that tab. 2 s after the last pick: the slowest frames and the lobby as this
 //  client sees it are printed (EM_PICK_SHOT=<file.bmp>: and a picture of the screen; EM_PICK_CLICK=<x>,<y>: one click there before), then
 //  it quits (EM_PICK_LINGER=<s>: that much later).)
 void App::pick_cycle_test() {
@@ -756,7 +771,7 @@ void App::pick_cycle_test() {
     auto name = [&](int c) { return c >= 0 && c < count ? std::string(champions()[std::size_t(c)].name) : std::string("-"); };
     if (pick_cycle_next_ < 0) {  // the first frame: nothing counted yet
         pick_cycle_next_ = SDL_getenv("EM_PICK_CYCLE_START") ? std::atoi(SDL_getenv("EM_PICK_CYCLE_START")) % count : 0;
-        if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) show_loadout_ = true, setup_tab_ = std::clamp(std::atoi(tab), 0, 4);
+        if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) show_loadout_ = true, setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] 5 = Aspects)
         pick_sends_ = 0, net_.lobby_msgs = 0;
         pick_doing_ = "start";
         autotest_picked_ = true;              // (the autotest's own pick: not here, this test picks)

@@ -14,6 +14,7 @@
 #include "game/content.hpp"
 #include "game/skills/specials.hpp"
 #include "game/champions/custom.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/versions.hpp"
 #include "game/loadout/loadout.hpp"
 #include "game/world.hpp"
@@ -110,6 +111,39 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // [U-680] [fin-aspects] every champion's aspects: 6 per built-in champion, each one fits (its skill, the variant / ultimate
+    // rules) and really changes its skill; -v prints them; a version name after it checks them as that version has them
+    auto aspect_rows = [](const ChampionDef& c) {
+        for (int i = 0; i < kAspectOptions; ++i) {
+            const AspectDef& a = c.aspects[std::size_t(i)];
+            if (a.name.empty()) continue;
+            const int sl = aspect_slot(a);
+            std::println("  {} [{}] g{}{} {}: {}  <{}>", i + 1, sl >= 0 ? "PQWERTYFG"[sl] : '?', a.group, a.ultimate ? " ULT" : "", a.name, a.desc, a.change);
+        }
+    };
+    if (argc > 1 && std::string_view(argv[1]) == "--check-aspects") {
+        const bool verbose = argc > 2 && std::string_view(argv[2]) == "-v";
+        if (const int vi = verbose ? 3 : 2; argc > vi)
+            if (const std::string err = apply_version(argv[vi], nullptr); !err.empty()) return std::println("ERROR version: {}", err), 1;
+        int bad = 0, total = 0, ults = 0, champs = 0, exclusive = 0;
+        for (int ci = 0; ci < int(champions().size()); ++ci) {
+            const ChampionDef& c = champions()[std::size_t(ci)];
+            int n = 0;
+            for (int i = 0; i < kAspectOptions; ++i) {
+                const AspectDef& a = c.aspects[std::size_t(i)];
+                if (a.name.empty()) continue;
+                ++n, ults += a.ultimate;
+                for (int j = 0; j < i; ++j) exclusive += aspects_exclude(c, i, j);
+                if (const std::string e = aspect_problem(c, i); !e.empty()) std::println("BAD {} / {}: {}", c.name, a.name, e), ++bad;
+            }
+            if (const std::string e = aspects_problem(c); !e.empty()) std::println("BAD {}: {}", c.name, e), ++bad;
+            if (ci < builtin_champion_count() && n != kAspectOptions) std::println("BAD {}: {} aspects (a built-in champion has {})", c.name, n, kAspectOptions), ++bad;
+            total += n, champs += n > 0;
+            if (verbose) std::println("{} (bots pick {:06b}):", c.name, bot_aspects(ci)), aspect_rows(c);
+        }
+        std::println("{} champions with aspects, {} aspects, {} pairs that exclude each other, {} on ultimates; {} problems", champs, total, exclusive, ults, bad);
+        return bad ? 1 : 0;
+    }
     if (argc > 2 && std::string_view(argv[1]) == "--check-champ") {  // [U-460] parse an own champion file, print what it became
         std::ifstream in(argv[2]);
         std::stringstream ss;
@@ -126,6 +160,7 @@ int main(int argc, char** argv) {
                          int(d->stages[0].kind), int(d->stages[1].kind), int(d->stages[2].kind), d->tether_ms, d->pull, d->free_cast,
                          d->vis.colour);
         }
+        aspect_rows(c);  // [U-680] [fin-aspects]
         return 0;
     }
     for (const ChampionDef& c : champions()) {

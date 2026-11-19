@@ -6,6 +6,7 @@
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
 #include "game/match/maps.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 #include <enet/enet.h>
 #undef near  // (Windows headers define these words)
@@ -21,17 +22,19 @@
 namespace em::net {
 
 namespace {
-// Bots get a sensible loadout for their class [U-177].
+// Bots get a sensible loadout for their class [U-177] ([U-680] [fin-aspects] and 2 aspects that fit it).
 Loadout bot_loadout(int champ) {
+    Loadout lo{};
     switch (champions()[std::size_t(champ)].role) {
-        case Role::Tank: return {.keystone = 1, .tree = 1, .nodes = {0, 0, 0}, .runes = {1, 2, 0}};
-        case Role::Fighter: return {.keystone = 4, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}};
-        case Role::Support: return {.keystone = 2, .tree = 3, .nodes = {0, 1, 1}, .runes = {0, 0, 1}};
-        case Role::Assassin: return {.keystone = 0, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}};
-        case Role::Marksman: return {.keystone = 3, .tree = 0, .nodes = {1, 0, 0}, .runes = {2, 1, 0}};
-        case Role::Mage: return {.keystone = 0, .tree = 2, .nodes = {0, 1, 0}, .runes = {0, 0, 1}};
+        case Role::Tank: lo = {.keystone = 1, .tree = 1, .nodes = {0, 0, 0}, .runes = {1, 2, 0}}; break;
+        case Role::Fighter: lo = {.keystone = 4, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}; break;
+        case Role::Support: lo = {.keystone = 2, .tree = 3, .nodes = {0, 1, 1}, .runes = {0, 0, 1}}; break;
+        case Role::Assassin: lo = {.keystone = 0, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}; break;
+        case Role::Marksman: lo = {.keystone = 3, .tree = 0, .nodes = {1, 0, 0}, .runes = {2, 1, 0}}; break;
+        case Role::Mage: lo = {.keystone = 0, .tree = 2, .nodes = {0, 1, 0}, .runes = {0, 0, 1}}; break;
     }
-    return {};
+    lo.aspects = bot_aspects(champ);
+    return lo;
 }
 }  // namespace
 
@@ -102,9 +105,11 @@ void Server::start_match() {
                     break;
                 }
         taken[std::size_t(champ)] = true;
+        Loadout lo = p.slot.loadout;
+        if (champ != p.slot.champ) lo.aspects = bot_aspects(champ);  // [U-680] [fin-aspects] (picked for another champion: a pair that fits this one)
         p.unit = world_->add_champion(Team(team), champ, p.slot.q, p.slot.f, p.slot.g, cfg_.players_are_bots, p.slot.id,
-                                      p.slot.name, p.slot.loadout);
-        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, p.slot.loadout});  // [X-19]
+                                      p.slot.name, lo);
+        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo});  // [X-19]
         ++count[team];
     }
     const int per_team = std::max({cur_map().team_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
