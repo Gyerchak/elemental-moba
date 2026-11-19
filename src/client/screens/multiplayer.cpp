@@ -70,7 +70,7 @@ void App::multiplayer() {
         const bool sel = selected_server_ == int(i);
         fill_rect(ren_, x, y, 840, 54, sel ? Rgba{50, 50, 75, 255} : Rgba{28, 28, 40, 255});
         rect(ren_, x, y, 840, 54, sel ? Rgba{255, 210, 120} : Rgba{80, 80, 100});
-        text(ren_, x + 10, y + 6, s.name, {255, 255, 255}, 2);
+        text(ren_, x + 10, y + 6, tr(s.name), {255, 255, 255}, 2);  // [fin-lang] ("My computer", "Public test server")
         text(ren_, x + 10, y + 26, in.ok ? in.motd : s.address, {170, 170, 190});
         const std::string st = !in.done ? tr("pinging…")
                              : in.ok ? std::format("{}/{}  {:.0f} ms  {}  {}", in.players, in.max_players, in.ping_ms, in.version,
@@ -109,7 +109,7 @@ void App::multiplayer() {
             ry += 24;
             int place = 1;
             for (const auto& e : in.ranking) {
-                text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, net::tier_name(e.lp), e.wins, e.losses), 330),
+                text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, tr_rank(net::tier_name(e.lp)), e.wins, e.losses), 330),
                      {220, 220, 230});
                 ry += 16;
             }

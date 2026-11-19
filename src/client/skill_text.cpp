@@ -180,9 +180,9 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
     L.push_back(std::format("{} — {} ({}){}", tr(s.name), s.summoner ? tr("summoner spell") : tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),  // ([fin-sections] summoner spells)
                             s.ultimate ? "  · " + tr("ULTIMATE") : ""));
-    if (!s.desc.empty()) L.push_back(std::string(s.desc));
+    if (!s.desc.empty()) L.push_back(tr(s.desc));
     // [U-291] its own passive, cast stages, rank rule
-    if (!s.passive_desc.empty()) L.push_back(std::format("{}: {}", tr("Passive"), s.passive_desc));
+    if (!s.passive_desc.empty()) L.push_back(std::format("{}: {}", tr("Passive"), tr(s.passive_desc)));
     if (s.casts > 1) L.push_back(std::format("{} {} {:.1f} s", s.casts, tr("casts, the next within"), s.recast_ms / 1000.0));
     if (s.kind != SkillKind::Passive) {
         const int step = s.rank_step ? s.rank_step : 6;

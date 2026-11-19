@@ -441,7 +441,7 @@ GameView::MiniRect GameView::mini_rect() const {
 }
 
 void GameView::hint(std::string h) {
-    hint_ = tr_numbers(h);  // [U-508] (the server's messages too)
+    hint_ = tr_server(h);  // [U-508] (the server's messages too; [fin-lang] with a name before the reason too)
     hint_t_ = last_frame_;
 }
 
@@ -959,7 +959,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (!net.have_snapshot) {
         fill_rect(r_, 0, 0, float(w), float(h), {10, 10, 16, 255});
-        text(r_, float(w) / 2 - 160, float(h) / 2, "Waiting for the server...", {230, 230, 230}, 2);
+        text(r_, float(w) / 2 - 160, float(h) / 2, tr("Waiting for the server..."), {230, 230, 230}, 2);
         return;
     }
     update_controls(net, now_s);  // [U-402]
@@ -1536,7 +1536,7 @@ void GameView::draw_indicator(NetClient& net) {
             if (d->ally) ground_ring(r_, view_, float(px), float(py), radius > 0 ? radius : 40.f, {120, 220, 255, 230}, 48);
             break;
         case SkillKind::Blink: ground_ring(r_, view_, float(px), float(py), 30, edge); break;
-        case SkillKind::Bloodbend: text(r_, ui_->mx + 12, ui_->my, "click an enemy", edge); break;
+        case SkillKind::Bloodbend: text(r_, ui_->mx + 12, ui_->my, tr("click an enemy"), edge); break;
         default: break;
     }
     // [U-462] a chosen shape rule replaces the kind's usual shape (from the caster or at the aimed point)
