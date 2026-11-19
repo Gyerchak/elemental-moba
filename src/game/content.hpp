@@ -121,6 +121,7 @@ enum class PassiveId : std::uint8_t {
     Lantern,      // [U-244] a lantern for non-firebenders: smaller light at night, reveals you
     WindSense,    // [U-141][U-274] always on (like the other senses): skills outside vision show as waves
     ElementalCycle, // [U-279] Avatar: 4 different elements in a row → next skill +40 %
+    KeenHearing,    // [fin-bending] [U-77] hears footsteps and fights outside vision kKeenHearingPct % as far
 };
 
 struct SkillDef {
@@ -651,6 +652,17 @@ struct SkillDef {
     // passive's drop_buff (drop_buff_ms, drop_buff_val), drop_heal_pct, gold_give, xp_on_hit and empower_skills (my next skills stronger)
     std::int32_t pickup_ms = 0;
     std::uint8_t pickup_at = 0, pickup_max = 0;
+    // ---- [fin-bending] bending worker: [U-247] snow, [U-314] wall weight
+    bool snow_bend = false;          // [U-247] air: takes snow near me (a snow cloud, glacier, ice; needs_range) and throws it: a snow cloud
+                                     // of the skill's radius at the point for dur_ms (it blocks sight; the skill's hits: a weak blind)
+    std::int16_t bend_strength = 0;  // [U-314] the heaviest wall it can bend (push), 100 = weight 1.00 = a standard wall; 0 = 100.
+                                     // × the caster's elemental strength for the skills it covers (World::bend_power)
+    // [U-242] how its NON-crowd-control effects (its status when it is no crowd control: shields, hastes, burns, bleeding, healing
+    // cuts, damage reduction …; on the target, on me, on catching its thing; and its stat changes) meet the same effect already on
+    // the unit — core/stat_rules.hpp, 0 = the effect's usual rule:
+    std::uint8_t fx_stack = 0;    // the values: 1 + StackRule (1 add up, 2 multiply, 3 multiply %, 4 diminishing, 5 the strongest, 6 no stacking)
+    std::uint8_t fx_reapply = 0;  // the time and sources: 1 + ReapplyRule (1 refresh, 2 the first stays, 3 the newest replaces, 4 per source, 5 always a new stack)
+    std::uint8_t fx_source = 0;   // one source is: 0 the unit that put it, 1 the skill (the same skill cast by anyone counts as one source)
     // ---- [fin-world] [U-686] drawn moving skills (control 1, a Bolt / Wave: effects.cpp). draw_speed 0 = steered (it turns toward the
     // cursor at steer_turn); 1 = drawn at a fixed speed: while the key is held its head follows the path the mouse draws, always at the
     // skill's own speed; 2 = drawn at a changeable speed: it follows the mouse as fast as the mouse moves, at most draw_cap units a second
@@ -660,6 +672,17 @@ struct SkillDef {
     std::int16_t draw_cap = 0;
     std::int16_t draw_ms = 0;
 };
+// [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
+[[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) {
+    std::uint32_t h = 2166136261u;
+    for (const char c : d.name) h = (h ^ std::uint8_t(c)) * 16777619u;
+    return std::uint16_t(h ^ h >> 16);
+}
+// [fin-bending] [U-242] the `rule` for World::apply_cc of this skill's status k: the CC rule (cc_rule) or its own effect rule
+[[nodiscard]] constexpr int status_rule(const SkillDef& d, StatusKind k) {
+    if (is_cc(k)) return d.cc_rule;
+    return d.fx_stack || d.fx_reapply ? pack_fx_rule(d.fx_stack, d.fx_reapply, d.fx_source == 1, skill_tag(d)) : 0;
+}
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
 inline constexpr const char* kFxNames[] = {"Damage", "CC", "Movement", "Stats", "Mark", "Dispel"};
@@ -1003,6 +1026,9 @@ inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents
 // [fin-sections] [U-575] the summoner spells sit in specials() right after the elemental specials (allowed where Mech::SummonerSpells is)
 [[nodiscard]] bool is_summoner_special(int special);
 [[nodiscard]] int summoner_special(std::uint8_t summoner);  // its index in specials() (−1: none)
+// [fin-bending] [U-76] this special with `first` as the first pick (−1 = it is the first): Iron Armour only after a metalbending special
+// (or for a metalbender champion)
+[[nodiscard]] bool special_after_ok(int special, int first, const ChampionDef& c);
 
 // sub-element names as players read them (index = SubElement)
 inline constexpr std::string_view kSubElementNames[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "Earth armour",

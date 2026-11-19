@@ -31,6 +31,11 @@ struct WallSpec {
     int level = 2;    // levels above the ground
     int hp = kWallSegHp;
 };  // metal stands 1.5 × the skill's duration
+// [fin-bending] [U-314] a wall's WEIGHT comes from its area (every piece raised together): 100 = 1.00 = the standard wall, 3 pieces
+// of 100 × 66 units. A skill bends (pushes) a wall only when its bend power (SkillDef bend_strength × elemental strength) reaches it.
+inline constexpr std::int64_t kWallStdArea = 3LL * kWallSegLen * 66;
+[[nodiscard]] constexpr std::int32_t wall_weight(std::int64_t area) { return std::int32_t(area * 100 / kWallStdArea); }
+static_assert(wall_weight(3LL * kWallSegLen * 66) == 100 && wall_weight(kWallSegLen * 33) == 16);
 // the wall a skill raises: ice from ice, metal from metalbending, else stone
 [[nodiscard]] constexpr Wall wall_kind_of(SubElement s) {
     return s == SubElement::Ice ? Wall::Ice : (s == SubElement::Metal || s == SubElement::MetalArmor) ? Wall::Metal : Wall::Stone;

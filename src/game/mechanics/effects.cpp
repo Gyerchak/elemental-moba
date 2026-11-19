@@ -33,7 +33,7 @@ void World::pick_up(Effect& e, Unit& by) {
     if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again (empowered autoattacks)
     lol_picked(e, by);              // [U-614] League: healing, a picked-up skill
     if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
-        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub);
+        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub, status_rule(*e.def, e.def->drop_buff));  // ([U-242])
     if (e.def->empower_hits > 0) empower_autos(by, *e.def);
 }
 
@@ -276,7 +276,7 @@ void World::effect_hits(Effect& e) {
         const bool used_mark = e.def && e.def->mark_use && (on & kFxMark) && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
         if (e.sub == SubElement::Lightning) {  // [U-241] +25 % wet, +25 % iron armour — they add up
-            const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) ||
+            const bool iron = (o.st.has(StatusKind::Shield) && o.shield_sub == std::uint8_t(SubElement::MetalArmor)) || o.st.has(StatusKind::MetalRoot) ||  // ([U-59] shackles)
                               (o.kind == UnitKind::Champion && champions()[std::size_t(o.champ)].sub == SubElement::Metal);
             dmg = dmg * (100 + (o.st.has(StatusKind::Wet) ? elements::kLightningVsWetPct : 0) + (iron ? elements::kLightningVsIronPct : 0)) / 100;
         }
@@ -345,14 +345,24 @@ void World::effect_hits(Effect& e) {
             if (o.alive && o.pulled) wall_stop(o, e, false);
         }
         lol_skill_hit(e, owner, o, sweet, hp_before);  // [U-594][U-614] League: drain, execution, brittle (lol.cpp)
+        // [fin-bending] [U-312] a hit that killed it: a single-target bolt ends there unless pass_on_kill lets it fly on. (Before, the
+        // killed unit was skipped here before stops_at, so every bolt flew on after a kill and pass_on_kill was never asked.)
+        const auto killed = [&] {
+            if (stops_at(e, o)) e.dead = true;
+            return e.dead;
+        };
+        if (!o.alive && killed()) return;
         if (!o.alive) continue;
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
                 if (c.key != StatKey::Count && c.how != 1 && !(o.team != e.team && o.st.immune_to(kCcDebuff) && c.value < 0)) {
-                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner);
-                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id);
+                    // ([fin-bending] [U-242] the skill's own stacking rule; one source = the unit, or the skill)
+                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.def->fx_source == 1 ? 0x8000'0000u | skill_tag(*e.def) : e.owner,
+                                   e.def->fx_stack, e.def->fx_reapply);
+                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id, e.def->fx_stack, e.def->fx_reapply);
                 }
         if (owner && e.def && o.team != e.team && !e.auto_shot) dota_skill_hit(*owner, o, *e.def);  // [U-614] skill stealing, mana burn (dota.cpp)
+        if (!o.alive && killed()) return;  // ([fin-bending] [U-312])
         if (!o.alive) continue;
         if (owner && e.def && o.kind == UnitKind::Champion && &o != owner) {  // [U-614] gold and XP as skill effects
             if (e.def->gold_give) give_gold(*owner, o, *e.def);
@@ -379,7 +389,7 @@ void World::effect_hits(Effect& e) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
-            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? e.def->cc_rule : 0);
+            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? status_rule(*e.def, cc) : 0);  // ([fin-bending] [U-242] non-CC: its own rule)
         }
         unavoid_cc_ = false;
         // [U-241] water soaks, fire dries
@@ -869,12 +879,13 @@ void World::step_effects() {
             // [U-225] air that bends the environment blows steam / smoke / sand / snow clouds away
             if (e.def && e.def->env_bend && base_element(e.sub) == Element::Air)
                 std::erase_if(clouds, [&](const Cloud& cl) {  // ([U-516] clouds only: it also blew away puddles, ice, mud and portal arrivals)
-                    return (cl.kind == CloudKind::Steam || cl.kind == CloudKind::Smoke || cl.kind == CloudKind::Sand || cl.kind == CloudKind::Snow) &&
+                    return (cl.kind == CloudKind::Steam || cl.kind == CloudKind::Smoke || cl.kind == CloudKind::Sand ||
+                            (cl.kind == CloudKind::Snow && !e.def->snow_bend)) &&  // ([fin-bending] [U-247] snow bending brings snow, it does not blow it away)
                            touches(shape_of(e), Circle{cl.x, cl.y, cl.radius});
                 });
-            // [U-293] ice (freezing) passing through steam: the steam around it falls as water (or ice, by the bender's choice)
+            // [U-293] ice (freezing) passing through steam: the steam around it freezes into an ice patch ([U-674] the skill's own element)
             if (e.sub == SubElement::Ice && e.kind != FxKind::Steam)
-                condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, owner && owner->source_ice);
+                condense_steam(e.ux(), e.uy(), std::max(48, e.radius), owner, true);
             const std::uint8_t pw = e.def ? e.def->pass_walls : 0;  // [U-614] the wall kinds / trees this skill passes
             const bool passes_wall = (c.wall() == Wall::Stone && (pw & 1)) || (c.wall() == Wall::Ice && (pw & 2)) || (c.wall() == Wall::Metal && (pw & 4));
             if (c.wall() != Wall::None && !c.temp_walkable() && !(dash_over & kCollWall) && !passes_wall) {
