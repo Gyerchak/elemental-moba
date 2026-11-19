@@ -108,6 +108,7 @@ void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int 
 struct FxHand {
     Vec3 at;                  // the hand (units, world)
     std::uint8_t team = 0;
+    int champ = -1;           // [U-684] whose hand (the champion's number): its own autoattack leaves exactly this one
 };
 // a model's hand: the arm joint and, in its bind space, the arm's farthest point (the fist) — found once per model
 struct FxHandBone {
@@ -131,6 +132,7 @@ struct FxView {
 struct FxOwn {                   // [U-639] the skill's own picture (Options: own pictures; the champion pack's skills/ sheet)
     int picture = -1;            // Effects::picture id, -1 = none
     int frames = 1, fps = 12, mode = 0;  // SkillDef::Visual: mode 0 loops, 1 once over its life, 2 loops and grows with its life
+    std::uint8_t auto_look = 0;  // [U-684] an autoattack's AutoLook (game/content.hpp; 0 = by its sub-element)
 };
 struct FxLabel {                 // a label over the world (the HUD writes it where screen_labels() says)
     float x = 0, y = 0;          // pixels (its middle, the bottom of the text)
@@ -181,6 +183,9 @@ public:
     void marked(float x, float z, float r, SubElement sub);     // [U-603] marked ground
     void storm(float x, float z, float r);                       // [U-562] a stormy place: a dark shadow and slanting rain
     void hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed);  // [U-633] a unit is hit (its middle, its size)
+    // [U-684] an autoattack lands: the impact of its look (AutoLook), and for a melee one the swing's arc over the target (dir: from the
+    // attacker to the target on the ground)
+    void auto_impact(std::uint8_t look, Vec3 at, Vec3 dir, float size, bool melee, float age, std::uint32_t seed);
     void comet(float q);                                         // [U-565] the comet under the classic camera (q: 0 … 1, 1 = its power is on)
     void twist(const net::NetFx& f);                             // [U-561] twisting ground (add() calls it for its fields)
     void chain(Vec3 a, Vec3 b, FxColor col, bool links);         // [U-456][U-524] a tether / a grapple
@@ -255,7 +260,7 @@ private:
         double born = 0, seen = 0;
         Vec3 start, hand;      // [U-632] its first point, the hand it left
         bool from_hand = false, burst_done = false, shatter_done = false;
-        std::array<Vec3, 8> hist{};
+        std::array<Vec3, 16> hist{};  // ([U-684] y = its height: the long trail of an autoattack's projectile)
         int nh = 0;
         float x = 0, z = 0, r = 0;   // its last place (the impact flash / mark when it vanishes)
         FxDecal shape{};             // its hitbox ([U-639] a swing's own shape): where its flash and mark lie
@@ -281,6 +286,8 @@ private:
     [[nodiscard]] Vec3 to_eye(Vec3 p) const;
     void spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col);
     void step_particles();
+    // [U-684] an autoattack's projectile in flight: its core, trail and extras by AutoLook (at: its place with the hand's glide, dir: along the ground)
+    void auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir, std::uint8_t look);
     // the looks (effects_looks.cpp)
     void look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);

@@ -1822,6 +1822,24 @@ void Maker::tab_champion(float x, float& y, float w) {
         });
     }
     py += 28;
+    {  // [U-684] the look of its autoattack (the projectile of a ranged champion, the impact of a melee one): by its theme unless set
+        const auto words = [](std::string_view id) {  // WaterOrb → "Water orb" (the text the picker shows and translates)
+            std::string out;
+            for (const char ch : id) {
+                if (std::isupper(static_cast<unsigned char>(ch)) && !out.empty()) out += ' ';
+                out += out.empty() || out.back() == ' ' ? ch : char(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            return out;
+        };
+        const std::string now = words(kAutoLookNames[cur_.auto_look ? cur_.auto_look : std::size_t(auto_look_of(cur_))]);
+        if (hover(ui, x, py, w, 24)) tip_ = tr("The look of the autoattack's projectile (ranged) or impact (melee); Auto = fits its theme");
+        if (button(r, ui, x, py, w, 24, fit_text(std::format("{}: {}", tr("Autoattack look"), cur_.auto_look ? tr(now) : tr("Auto") + " - " + tr(now)), w - 8))) {
+            std::vector<Pick> items;
+            for (std::size_t i = 0; i < std::size(kAutoLookNames); ++i) items.push_back({tr(i ? words(kAutoLookNames[i]) : "Auto"), std::string(kAutoLookNames[i]), ""});
+            open_picker(tr("Autoattack look"), std::move(items), [this](const std::string& v) { set_champ("auto_look", v); });
+        }
+        py += 28;
+    }
     choose("role", "Role", roles[std::size_t(cur_.role)], roles);
     choose("range", "Range", ranges[cur_.range == Range::Ranged ? 1 : 0], ranges);
     choose("resource", "Resource", res[std::size_t(cur_.resource)], res);

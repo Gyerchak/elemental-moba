@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <string>
 
 namespace em::r3d {
 
@@ -87,15 +89,35 @@ void evaluate(const ModelData& m, const AnimState& st, double now, std::span<Joi
 float clip_stride(const ModelData& m, int clip) {
     if (!m.skinned() || clip < 0 || std::size_t(clip) >= m.clips.size() || m.clips[std::size_t(clip)].duration <= 0.05f) return 0;
     const float body = m.hi.y - m.lo.y, cut = m.lo.y + 0.07f * body;
+    // the feet: the vertices whose strongest joint is a foot (an animal: a lower leg), else the lowest ones; left / right, and front / back
+    // for an animal
+    const auto has = [&](std::string_view part) {
+        return std::ranges::any_of(m.joints, [&](const Joint& j) {
+            std::string n = j.name;
+            std::ranges::transform(n, n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            return n.find(part) != std::string::npos;
+        });
+    };
+    const bool quad = has("hind_");
+    std::vector<bool> foot_joint(m.joints.size());
+    for (std::size_t j = 0; j < m.joints.size(); ++j) {
+        std::string n = m.joints[j].name;
+        std::ranges::transform(n, n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        foot_joint[j] = !n.contains("loc") && !n.contains("buff") && (quad ? n.contains("_lower") : n.contains("foot") || n.contains("toe") || n.contains("ankle"));
+    }
     std::vector<std::uint32_t> low;
     float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
-    for (std::uint32_t i = 0; i < m.vertices.size(); ++i) {
-        const Vertex& v = m.vertices[i];
-        if (v.pos[1] > cut) continue;
-        low.push_back(i), x0 = std::min(x0, v.pos[0]), x1 = std::max(x1, v.pos[0]), z0 = std::min(z0, v.pos[2]), z1 = std::max(z1, v.pos[2]);
+    for (int pass = 0; pass < 2 && low.size() < 8; ++pass) {  // (pass 1: no foot joints: the lowest vertices)
+        low.clear(), x0 = z0 = 1e9f, x1 = z1 = -1e9f;
+        for (std::uint32_t i = 0; i < m.vertices.size(); ++i) {
+            const Vertex& v = m.vertices[i];
+            int top = 0;
+            for (int k = 1; k < 4; ++k) top = v.weights[k] > v.weights[top] ? k : top;
+            if (pass == 0 ? !(v.weights[top] > 0 && foot_joint[std::min<std::size_t>(v.joints[top], foot_joint.size() - 1)]) : v.pos[1] > cut) continue;
+            low.push_back(i), x0 = std::min(x0, v.pos[0]), x1 = std::max(x1, v.pos[0]), z0 = std::min(z0, v.pos[2]), z1 = std::max(z1, v.pos[2]);
+        }
     }
     if (low.size() < 8) return 0;
-    const bool quad = z1 - z0 > 1.5f * (x1 - x0);  // an animal: four feet
     std::array<std::vector<std::uint32_t>, 4> feet;
     for (const std::uint32_t i : low) {
         const Vertex& v = m.vertices[i];

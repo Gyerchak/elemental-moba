@@ -865,6 +865,16 @@ struct AutoAttackDef {
     };
 }
 
+// [U-684] what an autoattack looks like in flight (ranged: the projectile) and on landing (melee: the swing's impact); 0 = by the champion's
+// theme (auto_look_of: the champion's key, else its name's entry, else its sub-element)
+enum class AutoLook : std::uint8_t {
+    Auto, Fireball, BlueFlame, Spark, Powder, WaterOrb, IceShard, Steam, Thorn, Blood, RockShard, Lava, MetalShard, MudBall, Gust, WindBlade, Arrow,
+    Bullet, ChiDart, Dagger, Count
+};
+inline constexpr std::string_view kAutoLookNames[] = {"Auto", "Fireball", "BlueFlame", "Spark", "Powder", "WaterOrb", "IceShard", "Steam", "Thorn", "Blood",
+                                                      "RockShard", "Lava", "MetalShard", "MudBall", "Gust", "WindBlade", "Arrow", "Bullet", "ChiDart", "Dagger"};
+static_assert(std::size(kAutoLookNames) == std::size_t(AutoLook::Count));
+
 struct ChampionDef {
     std::string_view name;
     Element element = Element::None;
@@ -893,6 +903,7 @@ struct ChampionDef {
     // [U-478] own talents (feature Talents) at levels 10 / 15 / 20 / 25, left / right; key Count = the default one
     std::array<std::array<SkillDef::Learned, 2>, 4> talents{};
     std::uint8_t auto_heat = 0;                         // [U-534] autoattack: 1 … 9 = HeatLevel (0 = the usual fire of its sub-element)
+    std::uint8_t auto_look = 0;                         // [U-684] AutoLook of its autoattack's projectile / impact (0 = by its theme)
     std::int32_t model_size = 0;                        // [U-510][U-517] +model and hitbox size together (100 = 1 %)
     std::int16_t hitbox_pct = 100;                      // [U-536] the hitbox alone, %: the normal way to change a size
     std::int16_t model_scale = 100;                     // [U-536] the picture alone, % (only seen; a special setting in the maker)
@@ -1020,6 +1031,9 @@ std::span<SkillDef> q_options_mut();
 std::span<SkillDef> specials_mut();
 void restore_official_numbers();  // [U-277] drop all own champions (before taking a server's list)
 [[nodiscard]] int builtin_champion_count();
+// [U-684] the look of a champion's autoattack: its own key, else its theme's entry (by name), else by its sub-element (a non-bender: ranged = arrow)
+[[nodiscard]] AutoLook auto_look_of(const ChampionDef& c);
+[[nodiscard]] AutoLook auto_look_for(SubElement sub, bool ranged);  // the default of a sub-element (minions, monsters, a champion without a theme)
 
 // Element of a champion's skills for UI colour.
 [[nodiscard]] constexpr std::uint32_t element_colour(Element e) {

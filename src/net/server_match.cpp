@@ -213,6 +213,8 @@ NetFx net_fx(const World& W, const Effect& e) {
     }
     if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
         n.life = std::uint8_t(std::clamp<std::int64_t>((W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms), 0, 255));
+    if (e.kind == FxKind::Auto && !e.def)  // [U-684] a champion's autoattack: whose it is (vslot 9 = the autoattack), the client draws its look
+        if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) n.vchamp = std::int16_t(ow->champ), n.vslot = 9;
     if ((e.kind == FxKind::Auto || e.kind == FxKind::TowerShot) && !e.def)  // [U-541] what a monster, minion or tower throws has its own colour and trail
         if (const Unit* ow = W.find(e.owner); ow && ow->kind != UnitKind::Champion) {
             std::string id = ow->kind == UnitKind::Minion && ow->mtype == MinionType::Siege ? std::string("minion_siege") : ow->name;

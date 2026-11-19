@@ -27,6 +27,44 @@
 #include "game/match/game_rules.hpp"
 
 namespace em {
+
+// [U-684] a champion's autoattack look: what the theme asks for, by name, for the ones the sub-element alone does not say
+AutoLook auto_look_of(const ChampionDef& c) {
+    using L = AutoLook;
+    if (c.auto_look > 0 && c.auto_look < std::uint8_t(L::Count)) return L(c.auto_look);
+    static constexpr std::pair<std::string_view, L> kThemes[] = {
+        {"Cirrus Archer", L::Arrow}, {"Rime Archer", L::Arrow}, {"Dusk Hunter", L::Arrow}, {"Thornwood Ranger", L::Arrow}, {"Thornwick Trapper", L::Dagger},
+        {"Hush Alchemist", L::Powder}, {"Gadget Smith", L::Bullet}, {"Dusk Marshal", L::Bullet}, {"Siege Breaker", L::Bullet}, {"Glider Scout", L::WindBlade},
+        {"Silent Needle", L::Dagger}, {"Hush Fang", L::Dagger}, {"Blade Wanderer", L::Dagger}, {"Oathless Duelist", L::Dagger}, {"Ashgrove Spearman", L::Dagger},
+        {"Chi Blocker", L::ChiDart}, {"Spirit Wanderer", L::ChiDart}, {"Wandering Spirit", L::ChiDart}, {"Skylark Dancer", L::WindBlade}, {"Wind Nomad", L::WindBlade},
+        {"Gale Warden", L::Gust}, {"Cloud Courier", L::Gust}, {"Iron Warden", L::MetalShard}, {"Storm Daughter", L::Spark}, {"Moon Weaver", L::Blood}};
+    for (const auto& [name, look] : kThemes)
+        if (c.name == name) return look;
+    return auto_look_for(c.sub, c.range == Range::Ranged);
+}
+
+AutoLook auto_look_for(SubElement sub, bool ranged) {
+    using L = AutoLook;
+    switch (sub) {
+        case SubElement::Fire: return L::Fireball;
+        case SubElement::BlueFire: return L::BlueFlame;
+        case SubElement::Lightning: return L::Spark;
+        case SubElement::Combustion: return L::Powder;
+        case SubElement::Water: return L::WaterOrb;
+        case SubElement::Ice: return L::IceShard;
+        case SubElement::Steam: return L::Steam;
+        case SubElement::Wood: return L::Thorn;
+        case SubElement::Blood: return L::Blood;
+        case SubElement::Mud: return L::MudBall;
+        case SubElement::Air: return L::Gust;
+        case SubElement::Earth: case SubElement::EarthArmor: return L::RockShard;
+        case SubElement::Lava: return L::Lava;
+        case SubElement::Metal: case SubElement::MetalArmor: return L::MetalShard;
+        case SubElement::Physical: break;
+    }
+    return ranged ? L::Arrow : L::Dagger;
+}
+
 namespace {
 
 constexpr std::array kBase{data::kEmberMonk, data::kStormDaughter, data::kStoneWarden, data::kIronSentinel, data::kMagmaHerald, data::kTideHealer, data::kFrostHunter, data::kWindNomad, data::kMistDancer, data::kChiBlocker, data::kAvatarKyren};

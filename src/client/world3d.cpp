@@ -631,6 +631,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
                 if (fresh) st_it->second = r3d::clip_stride(*md, clip);
                 const float cover = st_it->second * kUnitsPerMetre * size;  // [U-675] units one cycle of the clip covers
                 const double rate = cover > 1.f ? std::clamp(90.0 / double(cover), 0.4, 2.5) : 1.0;
+                if (fresh && SDL_getenv("EM_STRIDE_LOG")) SDL_Log("stride %s: %.2f m/cycle, size %.2f, covers %.0f units, rate %.2f", id.c_str(), st_it->second, size, cover, rate);  // TMP
                 walk_phase = float(std::fmod(s.walk_cycles * rate, 1.0));
                 if (walk_phase < 0) walk_phase += 1.f;
                 start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
@@ -710,7 +711,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             if (fresh) hb->second = r3d::find_hand(*md, "armR");
             if (hb->second.joint >= 0) hand = r3d::hand_point(hb->second, rows3d_, in.world);
         }
-        hands3d_.push_back({hand, u.team});
+        hands3d_.push_back({hand, u.team, u.champ});  // [U-684] (whose: its own autoattack leaves this one)
     }
     r3d::Vec3 top = r3d::transform_point(in.world, {0, md ? md->hi.y : 1.f, 0});
     if (md && md->skinned()) {  // the real head: the "head" joint as posed now, and the rest body's top above it
@@ -1140,6 +1141,8 @@ void GameView::effects3d(NetClient& net, double now_s) {
         for (const net::NetFx& real : fx_draw_) {
             const net::NetFx f = look_sized(real);
             r3d::FxOwn own;
+            if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && std::size_t(f.vchamp) < champions().size())  // [U-684]
+                own.auto_look = std::uint8_t(auto_look_of(champions()[std::size_t(f.vchamp)]));
             if (const std::string file = skill_sheet(f); !file.empty())
                 if (const SkillDef* d = fx_def(f)) own = {picture(file), std::max<int>(1, d->vis.frames), std::max<int>(1, d->vis.fps), d->vis.mode};
             const net::NetFxPoly* poly = nullptr;
@@ -1156,7 +1159,18 @@ void GameView::effects3d(NetClient& net, double now_s) {
             if (const auto it = u3d_.find(lh.h.dst); lh.h.amount > 0 && it != u3d_.end() && it->second.drawn == frame3d_) {
                 const Rgba c = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
                 const Unit3D& b = it->second;
-                fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000));
+                const std::uint32_t seed = lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000);
+                if (lh.h.is_auto && !set_.dev_mode) {  // [U-684] an autoattack lands: the impact of its champion's look (a melee one: its swing too)
+                    const auto sd = std::find_if(draw_.begin(), draw_.end(), [&](const DrawUnit& d) { return d.u.id == lh.h.src; });
+                    const ChampionDef* cd = sd != draw_.end() && sd->u.kind == std::uint8_t(UnitKind::Champion) && sd->u.champ >= 0 ? &champions()[std::size_t(sd->u.champ)] : nullptr;
+                    const auto from = u3d_.find(lh.h.src);
+                    r3d::Vec3 dir{b.foot.x - (from != u3d_.end() ? from->second.foot.x : b.foot.x), 0, b.foot.z - (from != u3d_.end() ? from->second.foot.z : b.foot.z + 1)};
+                    dir = std::hypot(dir.x, dir.z) > 1e-3f ? r3d::normalize(dir) : r3d::Vec3{0, 0, 1};
+                    fx.auto_impact(std::uint8_t(cd ? auto_look_of(*cd) : auto_look_for(SubElement(lh.h.sub), true)), (b.foot + b.top) * 0.5f, dir, b.radius * 0.9f,
+                                   cd && cd->range != Range::Ranged, float(now_s - lh.born), seed);
+                } else {
+                    fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), seed);
+                }
             }
         for (const DrawUnit& du : draw_) {
             const auto it = u3d_.find(du.u.id);
