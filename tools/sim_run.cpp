@@ -1,6 +1,7 @@
 // Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
 #include "game/versions.hpp"
 #include <chrono>
+#include <ctime>
 #include <cstdlib>
 #include <algorithm>
 #include <array>
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
         double ms;
         std::uint64_t tick;
         std::array<double, World::kProfParts> parts;
+        double cpu = 0;  // [final-sim] the CPU time of the tick (wall time counts the moments other programs had the core)
     };
     std::vector<Slow> slow;
     std::array<double, World::kProfParts> total{};
@@ -126,16 +128,18 @@ int main(int argc, char** argv) {
     double minute_ms = 0;  // [U-572] the tick time of each minute: does the match get slower as it goes on?
     while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
         const auto s0 = std::chrono::steady_clock::now();
+        const std::clock_t c0 = std::clock();
         w.step();
+        const double cpu_ms = double(std::clock() - c0) * 1'000.0 / CLOCKS_PER_SEC;
         count_uses();
         if (hash_every && w.tick % std::uint64_t(hash_every) == 0) std::println("hash {} {:016x}", w.tick, w.state_hash());
         if (profile) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
             for (int k = 0; k < World::kProfParts; ++k) total[std::size_t(k)] += w.prof_ms[std::size_t(k)];
-            slow.push_back({ms, w.tick, w.prof_ms});
+            slow.push_back({ms, w.tick, w.prof_ms, cpu_ms});
             minute_ms += ms;
-            if (slow.size() > 4'000) {  // keep the 20 slowest
-                std::ranges::sort(slow, std::greater{}, &Slow::ms);
+            if (slow.size() > 4'000) {  // keep the 20 slowest ([final-sim] by CPU time)
+                std::ranges::sort(slow, std::greater{}, &Slow::cpu);
                 slow.resize(20);
             }
         }
@@ -173,15 +177,15 @@ int main(int argc, char** argv) {
     std::println("ticks {}  real {:.1f} s  → {:.0f} ticks/s ({}x real time at 128 Hz)", w.tick, secs, w.tick / secs,
                  int(w.tick / secs / 128));
     if (profile) {  // [U-287] where the time goes, and the worst ticks (budget at 128 Hz = 7.8 ms)
-        std::ranges::sort(slow, std::greater{}, &Slow::ms);
+        std::ranges::sort(slow, std::greater{}, &Slow::cpu);
         std::println("average ms per tick by part:");
         for (int k = 0; k < World::kProfParts; ++k) std::println("  {:<10} {:.4f}", World::kProfNames[k], total[std::size_t(k)] / double(w.tick));
-        std::println("slowest ticks:");
+        std::println("slowest ticks (by CPU time; the parts are wall time):");
         for (std::size_t i = 0; i < slow.size() && i < 12; ++i) {
             std::string parts;
             for (int k = 0; k < World::kProfParts; ++k)
                 if (slow[i].parts[std::size_t(k)] > 0.3) parts += std::format(" {} {:.1f}", World::kProfNames[k], slow[i].parts[std::size_t(k)]);
-            std::println("  tick {:>7} ({:>5.1f} s)  {:6.2f} ms:{}", slow[i].tick, double(slow[i].tick) / 128.0, slow[i].ms, parts);
+            std::println("  tick {:>7} ({:>5.1f} s)  cpu {:6.2f} ms  wall {:6.2f} ms:{}", slow[i].tick, double(slow[i].tick) / 128.0, slow[i].cpu, slow[i].ms, parts);
         }
     }
     {  // [U-573] summary for comparing bot versions
