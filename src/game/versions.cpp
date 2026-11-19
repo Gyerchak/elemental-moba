@@ -11,6 +11,7 @@
 #include "core/numbers.hpp"
 #include "game/content.hpp"
 #include "game/loadout/loadout.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/match/maps.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/unit_tweaks.hpp"
@@ -622,6 +623,19 @@ std::string apply_version(const std::string& name, int* changes) {
             ++n;
             continue;
         }
+        if (kind == "aspect") {  // [U-680] [fin-aspects] aspect.<champion>.<aspect id>.<key> (champion names have no dots)
+            const auto d3 = what.find('.');
+            if (d3 == std::string::npos) {
+                error = std::format("line {}: write aspect.<champion>.<aspect id>.<key>", line_no);
+                break;
+            }
+            if (const std::string e = apply_aspect_line(what.substr(0, d3), what.substr(d3 + 1), key, v); !e.empty()) {
+                error = std::format("line {}: {}", line_no, e);
+                break;
+            }
+            ++n;
+            continue;
+        }
         if (kind == "unit") {  // [U-546] unit.<name>.<key>
             if (const std::string e = apply_unit_line(what, key, v); !e.empty()) {
                 error = std::format("line {}: {}", line_no, e);
@@ -669,13 +683,15 @@ std::string apply_version(const std::string& name, int* changes) {
             for (SkillDef& s : specials_mut())
                 if (s.name == what) found = true, key_ok = key_ok && set_skill(s, key, *value);
         } else {
-            error = std::format("line {}: unknown '{}' (champion / skill / item / setup / unit / map)", line_no, kind);
+            error = std::format("line {}: unknown '{}' (champion / skill / item / setup / unit / map / aspect)", line_no, kind);
             break;
         }
         if (!found) error = std::format("line {}: no {} named '{}'", line_no, kind, what);
         else if (!key_ok) error = std::format("line {}: unknown key '{}'", line_no, key);
         else ++n;
     }
+    if (error.empty()) error = check_all_aspects();  // [U-680] [fin-aspects] (the lines of one aspect may come in any order: checked at the end)
+    aspects_changed();
     if (!error.empty()) {
         restore_official_numbers();
         g_mods.clear(), g_linked_pack.clear();

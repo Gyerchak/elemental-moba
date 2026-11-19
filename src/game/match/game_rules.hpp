@@ -97,6 +97,7 @@ enum class Mech : std::uint8_t {
     ItemEffects,  // [U-656] League section: the data effects of items (ItemDef use_*, blade_*, on_hit_slow, stacks …)
     // [U-657] Dota-like section (worker items-dota: mechanics/dota.cpp)
     SecretShop, Runes, ItemDropping, ItemRules,
+    Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
     Count
 };
 struct MechInfo {
@@ -133,6 +134,7 @@ inline constexpr MechInfo kMechs[] = {
     {"item_effects", "Item passives and actives", kSecLeague},  // [U-656]
     {"secret_shop", "Secret shops", kSecDota}, {"runes", "Runes on the map", kSecDota}, {"item_dropping", "Dropping and picking up items", kSecDota},
     {"item_rules", "Dota-like item passives and stacking rules", kSecDota},
+    {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

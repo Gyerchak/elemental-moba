@@ -805,6 +805,18 @@ struct AutoAttackDef {
     };
 }
 
+// ---- [U-680] [fin-aspects] ASPECTS (game/loadout/aspects.hpp): a champion offers kAspectOptions of them in its loadout, the
+// player picks 2. Each changes ONE skill the champion already has (P W E R T Y; never Q / F / G) with .champ skill lines.
+struct AspectDef {
+    std::string_view id;      // the key game versions use (empty = made from the name)
+    std::string_view name;    // empty = no aspect in this place
+    std::string_view desc;    // what it does, in words
+    std::string_view change;  // the skill lines, ";" between them: "w.radius = +30%; w.cc_ms = +500"
+    std::uint8_t group = 0;   // > 0: the aspects with the same group exclude each other (variants of a skill); 0 = it stacks
+    bool ultimate = false;    // it may change an ultimate (rare: at most one per champion)
+};
+inline constexpr int kAspectOptions = 6;
+
 struct ChampionDef {
     std::string_view name;
     Element element = Element::None;
@@ -896,6 +908,8 @@ struct ChampionDef {
     std::int16_t coin_last_hit = 0, coin_takedown = 0;
     std::string_view coin_name{};
     std::int16_t xp_pct = 0, xp_keep_pct = 0;
+    // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
+    std::array<AspectDef, kAspectOptions> aspects{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

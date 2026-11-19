@@ -13,6 +13,7 @@
 #include "net/server.hpp"
 #include "game/match/maps.hpp"
 #include "game/versions.hpp"
+#include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em::net {
 
@@ -447,6 +448,7 @@ void Server::on_pick(Player& p, Reader& r) {
         p.slot.g = g;
         p.slot.ready = ready;
         p.slot.loadout = validated(lo);  // [U-177][X-24]
+        p.slot.loadout.aspects = validated_aspects(champ, lo.aspects);  // [U-680] [fin-aspects] the ones this champion has
     }
     lobby_dirty_ = true;  // [U-636]
 }
