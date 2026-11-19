@@ -155,8 +155,8 @@ float tab_masteries(Ctx& c, float x, float y, float w, Loadout& lo, int& tree) {
             fill_rect(c.r, nx, y, nw, nh, bg);
             rect(c.r, nx, y, nw, nh, !open ? Rgba{55, 55, 62} : rank ? Rgba{255, 190, 90} : Rgba{110, 110, 140});
             const float ic = c.icon("masteries", d.name, d.mod.key, nx + 4, y + 4, 38, !open || rank == 0);  // [U-432]
-            text(c.r, nx + 6 + ic, y + 5, fit_text(tr(d.name), nw - 56 - ic), open ? Rgba{235, 235, 240} : Rgba{100, 100, 108});
-            text(c.r, nx + 6 + ic, y + 26, fit_text(fmt_mod(d.mod), nw - 60 - ic), open ? Rgba{170, 210, 170} : Rgba{90, 100, 90});
+            text_fit(c.r, nx + 6 + ic, y + 5, tr(d.name), nw - 56 - ic, open ? Rgba{235, 235, 240} : Rgba{100, 100, 108});  // [fin-lang] smaller, not cut
+            text_fit(c.r, nx + 6 + ic, y + 26, fmt_mod(d.mod), nw - 60 - ic, open ? Rgba{170, 210, 170} : Rgba{90, 100, 90});
             for (int p = 0; p < d.max_rank; ++p) {  // pips + the number
                 const float px = nx + nw - 8 - float(d.max_rank - p) * 9;
                 fill_rect(c.r, px, y + 27, 7, 7, p < rank ? Rgba{255, 210, 90} : Rgba{50, 50, 60});
@@ -272,9 +272,9 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
     y += 16;
     {  // (two lines always kept for it: the layout never moves)
         const std::vector<std::string> rules = wrap_lines(tr("Q, G and H never change (they come from the loadout); ultimates rarely do. A coloured stripe: only one of that colour; the others stack."), w);
-        for (std::size_t l = 0; l < std::min<std::size_t>(rules.size(), 2); ++l) text(c.r, x, y + float(l) * 14, fit_text(rules[l], w), kGrey);
+        for (std::size_t l = 0; l < std::min<std::size_t>(rules.size(), 3); ++l) text(c.r, x, y + float(l) * 14, fit_text(rules[l], w), kGrey);  // [fin-lang] three lines (Polish runs longer)
     }
-    y += 34;
+    y += 48;
     champ = std::clamp(champ, 0, int(roster.size()) - 1);
     float cx0 = x;
     if (!fixed) {
@@ -291,7 +291,7 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
     text(c.r, cx0, y + 7, fit_text(std::format("{}   ·   {} {} / {}", fixed ? tr(cd.name) : tr("saved for this champion"), tr("Picked"), n, kAspectPicks), x + w - cx0), kText);
     y += 32;
     const bool on = aspects_on();
-    const float cw = (w - 8) / 2, ch = 94;
+    const float cw = (w - 8) / 2, ch = 108;  // [fin-lang] room for a third description line (Polish runs longer)
     for (int i = 0; i < kAspectOptions; ++i) {
         const AspectDef& a = cd.aspects[std::size_t(i)];
         const float cx = x + float(i % 2) * (cw + 8), cy = y + float(i / 2) * (ch + 8);
@@ -317,16 +317,18 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
         // the key it changes (an ultimate in red)
         fill_rect(c.r, cx + 10, cy + 8, 26, 26, a.ultimate ? Rgba{120, 30, 30, 255} : Rgba{46, 46, 66, 255});
         text(c.r, cx + 18, cy + 15, std::string(1, sl >= 0 ? "PQWERTYGH"[sl] : '?'), {255, 230, 150});
-        text(c.r, cx + 44, cy + 8, fit_text(tr(a.name), cw - 190), picked ? kGold : Rgba{235, 235, 240});
         const std::string state = !on ? tr("off") : picked ? tr("picked") : clash >= 0 ? trf("swaps {}", tr(cd.aspects[std::size_t(clash)].name)) : tr("click: pick");
-        text(c.r, cx + cw - 8 - std::min(text_w(state), 140.f), cy + 8, fit_text(state, 140), picked ? Rgba{140, 230, 140} : kGrey);
+        // [fin-lang] the state keeps what it needs (up to half the card), the name gets the rest: neither is cut when a smaller size is enough
+        const float sw = std::min(text_w(state), (cw - 52) * 0.5f);
+        text_fit(c.r, cx + cw - 8 - sw, cy + 8, state, sw, picked ? Rgba{140, 230, 140} : kGrey);
+        text_fit(c.r, cx + 44, cy + 8, tr(a.name), cw - 52 - sw - 8, picked ? kGold : Rgba{235, 235, 240});
         const std::string how = same > 1 ? trf("variant {} of {}: only one", nth + 1, same) : tr("stacks with the others");
-        text(c.r, cx + 44, cy + 22, fit_text(std::format("{}{}  ·  {}", sk ? tr(sk->name) : std::string("?"), a.ultimate ? " (" + tr("ULTIMATE") + ")" : "", how), cw - 52), {170, 180, 205});
+        text_fit(c.r, cx + 44, cy + 22, std::format("{}{}  ·  {}", sk ? tr(sk->name) : std::string("?"), a.ultimate ? " (" + tr("ULTIMATE") + ")" : "", how), cw - 52, {170, 180, 205});
         const std::vector<std::string> d = wrap_lines(tr(a.desc), cw - 20);
-        for (std::size_t l = 0; l < std::min<std::size_t>(d.size(), 2); ++l) text(c.r, cx + 12, cy + 42 + float(l) * 14, fit_text(d[l], cw - 20), kText);
+        for (std::size_t l = 0; l < std::min<std::size_t>(d.size(), 3); ++l) text(c.r, cx + 12, cy + 42 + float(l) * 14, fit_text(d[l], cw - 20), kText);
         if (sk) {
             const std::vector<std::string> chg = skill_change_lines(*sk, aspect_applied(cd, sl, std::uint8_t(1u << i)));
-            if (!chg.empty()) text(c.r, cx + 12, cy + 74, fit_text(chg.size() > 1 ? std::format("{}  (+{})", chg[0], chg.size() - 1) : chg[0], cw - 20), {170, 220, 170});
+            if (!chg.empty()) text_fit(c.r, cx + 12, cy + 88, chg.size() > 1 ? std::format("{}  (+{})", chg[0], chg.size() - 1) : chg[0], cw - 20, {170, 220, 170});
         }
         if (hv) c.tip = aspect_tip_lines(cd, i, 400);
         if (c.left(cx, cy, cw, ch)) {
@@ -520,8 +522,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         ly += 22;
         const std::vector<std::string> gives = loadout_stat_lines(lo);  // [U-586] (the same sum the match shows for any player)
         for (const std::string& g : gives) {
-            text(ren_, px + 10, ly, fit_text(g, panel_w - 20), {170, 230, 170});
-            ly += 14;
+            for (const std::string& part : wrap_lines(g, panel_w - 20)) text(ren_, px + 10, ly, part, {170, 230, 170}), ly += 14;  // [fin-lang] wrapped, not cut
         }
         if (gives.empty()) text(ren_, px + 10, ly, tr("nothing yet"), kGrey), ly += 14;
         ly += 8;
@@ -533,8 +534,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         int quints = 0;
         for (auto q : lo.quints) quints += q >= 0;
         auto row = [&](const std::string& s2, Rgba col = kText) {
-            text(ren_, px + 10, ly, fit_text(s2, panel_w - 20), col);
-            ly += 15;
+            bool first = true;
+            for (const std::string& part : wrap_lines(s2, panel_w - 20)) text(ren_, px + 10 + (first ? 0 : 10), ly, part, col), ly += 15, first = false;  // [fin-lang]
         };
         row(std::format("{}: {}/{} + {}/{} {}", tr("Classic runes"), marks, kClassicSections * kClassicSlots, quints, kQuintSlots, tr("quints")));
         row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));

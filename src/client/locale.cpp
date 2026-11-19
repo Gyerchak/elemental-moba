@@ -2,6 +2,7 @@
 #include "client/locale.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -35,7 +36,10 @@ void load(const std::string& code) {
 const std::string& tr(std::string_view english) {
     const std::string key(english);
     if (auto it = g_table.find(key); it != g_table.end()) return it->second;
-    auto [it, _] = g_misses.try_emplace(key, key);
+    auto [it, fresh] = g_misses.try_emplace(key, key);
+    // [fin-lang] (a test: EM_TR_MISSES=<file> lists every text a non-English run asked for and had no line for)
+    if (fresh && g_code != "en")
+        if (const char* log = std::getenv("EM_TR_MISSES")) std::ofstream(log, std::ios::app) << key << '\n';
     return it->second;
 }
 
@@ -149,8 +153,86 @@ const std::string& tr_server(std::string_view line) {
     if (auto it = cache.find(whole); it != cache.end()) return it->second;
     std::string out;
     if (auto it = g_table.find(whole); it != g_table.end()) out = it->second;
-    else if (g_table.empty() || !by_pattern(line, kPatterns, out)) out = tr_numbers(line);
+    else if (g_table.empty() || !by_pattern(line, kPatterns, out)) {
+        out = tr_numbers(line);
+        // [fin-lang] "<skill or item name>: <reason>" (the server's refusals): the name and the reason each on their own
+        if (out == whole)
+            if (const std::size_t colon = whole.find(": "); colon != std::string::npos && colon > 0)
+                if (std::string rest = tr_numbers(std::string_view(whole).substr(colon + 2)); rest != whole.substr(colon + 2))
+                    out = tr(std::string_view(whole).substr(0, colon)) + ": " + rest;
+    }
     return cache.try_emplace(whole, std::move(out)).first->second;
+}
+
+// [fin-lang] see locale.hpp
+std::string fold(std::string_view s) {
+    // two-byte letters of Polish, upper and lower case, in the order of "aceelnoszz"
+    static constexpr std::string_view kPl[] = {"ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż"}, kUp[] = {"Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż"};
+    static constexpr char kBase[] = "acelnoszz";
+    std::string out;
+    for (std::size_t i = 0; i < s.size();) {
+        bool hit = false;
+        for (std::size_t k = 0; k < 9 && !hit; ++k)
+            for (std::string_view p : {kPl[k], kUp[k]})
+                if (s.compare(i, p.size(), p) == 0) out += kBase[k], i += p.size(), hit = true;
+        if (hit) continue;
+        const unsigned char c = static_cast<unsigned char>(s[i++]);
+        out += c < 0x80 ? char(std::tolower(c)) : char(c);
+    }
+    return out;
+}
+
+// [fin-lang] see locale.hpp
+std::string tr_rank(std::string_view line) {
+    const std::size_t sp = line.find(' ');
+    if (sp == std::string_view::npos) return std::string(line);
+    const auto it = g_table.find("tier " + std::string(line.substr(0, sp)));
+    return it == g_table.end() ? std::string(line) : it->second + std::string(line.substr(sp));
+}
+
+// [fin-lang] see locale.hpp
+std::vector<std::string> tr_rule_cells(std::string_view line) {
+    const std::string whole(line);
+    std::string squeezed;
+    for (char c : whole)
+        if (c != ' ' || squeezed.empty() || squeezed.back() != ' ') squeezed += c;
+    if (const std::string out = tr_numbers(squeezed); out != squeezed) return {out};
+    std::vector<std::string> cells;
+    for (std::size_t i = 0; i < whole.size();) {
+        if (whole[i] == ' ') { ++i; continue; }
+        std::size_t j = i;
+        while (j < whole.size() && !(whole[j] == ' ' && j + 1 < whole.size() && whole[j + 1] == ' ')) ++j;
+        cells.push_back(tr_numbers(whole.substr(i, j - i)));
+        i = j;
+    }
+    return cells.empty() ? std::vector<std::string>{whole} : cells;
+}
+
+// [fin-lang] see locale.hpp
+const std::string& tr_rule(std::string_view line) {
+    auto& cache = cache_of(1);
+    const std::string whole(line);
+    if (auto it = cache.find("\x01" + whole); it != cache.end()) return it->second;
+    std::string squeezed;  // one space between words: a key does not depend on the padding of a table
+    for (char c : whole)
+        if (c != ' ' || squeezed.empty() || squeezed.back() != ' ') squeezed += c;
+    std::string out = tr_numbers(squeezed);
+    if (out == squeezed) {  // by cells: runs of two spaces or more keep their place
+        out.clear();
+        for (std::size_t i = 0; i < whole.size();) {
+            std::size_t j = i;
+            if (whole[i] == ' ') {
+                while (j < whole.size() && whole[j] == ' ') ++j;
+                out.append(whole, i, j - i);
+            } else {
+                while (j < whole.size() && !(whole[j] == ' ' && j + 1 < whole.size() && whole[j + 1] == ' ')) ++j;
+                const std::string cell = whole.substr(i, j - i);
+                out += tr_numbers(cell);
+            }
+            i = j;
+        }
+    }
+    return cache.try_emplace("\x01" + whole, std::move(out)).first->second;
 }
 
 std::vector<std::string> languages() {

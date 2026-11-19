@@ -28,11 +28,7 @@ namespace em {
 using namespace gfx;
 
 namespace {
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
+std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish letters and diacritics too
 
 // [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
 // row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
@@ -280,7 +276,7 @@ void App::champ_select() {
             text(ren_, x + 58, y + 22, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"), {180, 180, 200});
             if (s.ready) text(ren_, x + 58, y + 36, tr("ready"), {120, 230, 120});
             if (s.ban >= 0) text(ren_, x + 150, y + 36, std::format("{}: {}", tr("ban"), tr(roster[std::size_t(s.ban)].name)), {255, 120, 120});
-            if (s.lp >= 0) text(ren_, x + 140, y + 8, fit_text(net::tier_name(s.lp), 108), {230, 200, 120});  // [U-276]
+            if (s.lp >= 0) text(ren_, x + 140, y + 8, fit_text(tr_rank(net::tier_name(s.lp)), 108), {230, 200, 120});  // [U-276]
             if (i_own && s.id != net_.my_id && !s.bot && button(ren_, ui_, x + 186, y + 32, 60, 18, tr("owner")))  // [U-422] hand over
                 net_.send_transfer_owner(s.id);
             if (net_.queue_mode && !s.plays) text(ren_, x + 186, y + 22, s.queued ? tr("queued") : tr("waiting"), {170, 170, 200});
@@ -493,7 +489,7 @@ void App::champ_select() {
             if (q_allowed(pick_champ_, q)) {
                 const float at = wrap(qx, px0 + 40, 150);
                 if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
-                if (hover(ui_, at, py, 150, 22)) tip = std::string(q_options()[std::size_t(q)].desc);
+                if (hover(ui_, at, py, 150, 22)) tip = tr(q_options()[std::size_t(q)].desc);
             }
         py += 26;
         text(ren_, px0, py + 4, "G/H:", {255, 220, 140});  // [U-289] the specials' keys
@@ -511,7 +507,7 @@ void App::champ_select() {
                 else pick_g_ = i;
                 send_pick();
             }
-            if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : std::string(specials()[std::size_t(i)].desc);
+            if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : tr(specials()[std::size_t(i)].desc);
         }
         py += 26;
         // the hovered option's description, in its own line (never on top of buttons). [U-668] The line is always there: it came only
@@ -527,7 +523,7 @@ void App::champ_select() {
         if (button(ren_, ui_, wrap(kx, px0 + 50, 90), py, 90, 22, tr("Base"), pr.skin.empty())) pr.skin.clear(), set_.save();
         for (const std::string& sk : res_.skins_of(pick_champ_)) {
             const float at = wrap(kx, px0 + 50, 120);
-            if (button(ren_, ui_, at, py, 120, 22, fit_text(sk, 116), pr.skin == sk)) pr.skin = sk, set_.save();
+            if (button(ren_, ui_, at, py, 120, 22, tr(sk), pr.skin == sk)) pr.skin = sk, set_.save();
         }
         {  // [fin-ui][U-98] my skin of this champion on other players' units: by the groups / always / never
             static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};
@@ -553,7 +549,7 @@ void App::champ_select() {
                                                 tr("Aspects"), aspects_text(pick_champ_, lo.aspects));  // [U-680] [fin-aspects]
         if (button(ren_, ui_, px0, py, 150, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
         if (button(ren_, ui_, px0 + 156, py, 120, 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
-        text(ren_, px0 + 286, py + 6, fit_text(summary, pw - 286), {200, 200, 215});
+        text_fit(ren_, px0 + 286, py + 6, summary, pw - 286, {200, 200, 215});  // [fin-lang] smaller before cut
         py += 30;
         (void)pw;  // (the editor is an overlay now [U-432])
         // how far it can scroll
@@ -723,7 +719,7 @@ void App::champ_select() {
             autotest_picked_ = true;
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
-            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE");  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
+            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE") && !SDL_getenv("EM_FRIENDS_OPEN");  // [fin-lang] (the friends panel hides behind the overlay: EM_FRIENDS_OPEN=1 shows it without)  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
             if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] on that tab)
             if (const char* at = SDL_getenv("EM_PICK_HOVER"))  // ([U-680] [fin-aspects] the mouse rests there: its tooltip)
                 ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));

@@ -20,7 +20,7 @@ std::string loadout_line(const net::FinalRow& r) {
     // [U-626] the keystone, tree, nodes and shards each with their icon
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
-                                ks ? loadout_icon("keystones", ks->name, ks->mod.key) + std::string(ks->name) : loc::tr("no keystone"));
+                                ks ? loadout_icon("keystones", ks->name, ks->mod.key) + loc::tr(ks->name) : loc::tr("no keystone"));
     if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]  [final-look] (before the long tree / rune lists: the line was cut before it)
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
         const auto& tree = spec_trees()[std::size_t(lo.tree)];
@@ -28,15 +28,15 @@ std::string loadout_line(const net::FinalRow& r) {
         for (int t = 0; t < 3; ++t)
             if (lo.nodes[std::size_t(t)] >= 0) {
                 const SpecNode& n = tree.tiers[std::size_t(t)][std::size_t(lo.nodes[std::size_t(t)])];
-                nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + std::string(n.name);
+                nodes += (nodes.empty() ? "" : ", ") + loadout_icon("loadout", n.name, n.mod.key) + tr(n.name);
             }
-        s += std::format(" · {}{} ({})", loadout_icon("loadout", tree.name, StatKey::Count), tree.name, nodes.empty() ? "-" : nodes);
+        s += std::format(" · {}{} ({})", loadout_icon("loadout", tree.name, StatKey::Count), tr(tree.name), nodes.empty() ? "-" : nodes);
     }
     std::string runes;
     for (int sl = 0; sl < 3; ++sl)
         if (lo.runes[std::size_t(sl)] >= 0 && lo.runes[std::size_t(sl)] < kMaxShards) {
             const RuneDef& sh = shards()[std::size_t(sl)][std::size_t(lo.runes[std::size_t(sl)])];
-            runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + std::string(sh.name);
+            runes += (runes.empty() ? "" : ", ") + stat_icon(sh.mod.key) + tr(sh.name);
         }
     if (!runes.empty()) s += " · " + runes;
     int classic = 0, mastery = 0;
@@ -140,10 +140,10 @@ void App::postgame() {
         return cut;
     };
     // [U-592] (record columns: "Before def." and "Best auto" are wider than 10 / 9: they ran into the column before)
-    const std::string head = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 10),
-                                                  tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 10),
-                                                  tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), tr("Best hit"), tr("Best auto"),
-                                                  col(stat_icon(StatIcon::Minions), tr("Minions"), 9), tr("Monsters"))
+    const std::string head = record ? std::format("{:<22}{:>12}{:>14}{:>12}{:>12}{:>14}{:>12}{:>12}{:>15}{:>11}{:>11}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 12),
+                                                  col("", tr("Before def."), 14), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 12), col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 12),
+                                                  col("", tr("Before def."), 14), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 12), col("", tr("Best hit"), 12), col("", tr("Best auto"), 15),
+                                                  col(stat_icon(StatIcon::Minions), tr("Minions"), 11), col("", tr("Monsters"), 11))
                                     : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), col(stat_icon(StatIcon::Experience), tr("Lvl"), 5), "K / D / A",
                                          col(stat_icon(StatIcon::Minions), "CS", 6), col(stat_icon(StatIcon::Gold), tr("Gold"), 8), col(stat_icon(StatKey::Attack), tr("Dmg"), 9),
                                          col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 9), col(stat_icon(StatIcon::Healing), tr("Heal"), 9),
@@ -165,9 +165,9 @@ void App::postgame() {
             std::string ks = "-";
             if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
                 const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
-                ks = std::format("{}{} ({} {})", loadout_icon("keystones", k.name, k.mod.key), k.name, r.keystone_impact, k.impact);  // [U-626]
+                ks = std::format("{}{} ({} {})", loadout_icon("keystones", k.name, k.mod.key), tr(k.name), r.keystone_impact, tr(k.impact));  // [U-626]
             }
-            const std::string line = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
+            const std::string line = record ? std::format("{:<22}{:>12}{:>14}{:>12}{:>12}{:>14}{:>12}{:>12}{:>15}{:>11}{:>11}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
                                                           r.dmg_taken, r.taken_pre, std::max(0, r.taken_pre - r.dmg_taken), r.highest_hit, r.highest_auto, r.dmg_minions, r.dmg_monsters)
                                             : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", who.substr(0, 21), r.level,
                                                  std::format("{}/{}/{}", r.kills, r.deaths, r.assists), r.cs, r.gold, r.dmg_champs,
@@ -176,7 +176,7 @@ void App::postgame() {
                 text(ren_, x, y, fit_text(std::format("{:<22}{}", who.substr(0, 21), loadout_line(r)), W - 420), r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
                 if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {
                     const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
-                    text(ren_, x + text_w(std::string(22, ' ')), y + 15, fit_text(trf("{}: {} {} · best {} · {} times · {} gold · {} XP", k.name, r.keystone_impact, k.impact, r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp), W - 600),
+                    text(ren_, x + text_w(std::string(22, ' ')), y + 15, fit_text(trf("{}: {} {} · best {} · {} times · {} gold · {} XP", tr(k.name), r.keystone_impact, tr(k.impact), r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp), W - 600),
                          {170, 210, 255});
                 }
                 y += 16;
@@ -190,7 +190,7 @@ void App::postgame() {
                 ix += 20;
             }
             if (r.lp_after >= 0)  // [U-276] LP won / lost
-                text(ren_, ix + 6, y, std::format("{:+} LP  {}", r.lp_delta, net::tier_name(r.lp_after)), r.lp_delta >= 0 ? Rgba{120, 230, 120} : Rgba{255, 120, 110});
+                text(ren_, ix + 6, y, std::format("{:+} LP  {}", r.lp_delta, tr_rank(net::tier_name(r.lp_after))), r.lp_delta >= 0 ? Rgba{120, 230, 120} : Rgba{255, 120, 110});
             y += 18;
         }
         y += 12;

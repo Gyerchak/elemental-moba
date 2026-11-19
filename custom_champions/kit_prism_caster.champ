@@ -2,6 +2,12 @@
 # bouncing projectiles, a bouncing bomb, a charged lance.
 base = Ember Monk
 name = Prism Caster
+colour = 8a5ad0
+model.body = slim
+model.height = 1.75
+model.weapon = sword
+model.extras = glow_eyes
+model.accent = c080ff
 mage = 1
 p = @third_stack_true
 p.name = Third Facet

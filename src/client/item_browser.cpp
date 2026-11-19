@@ -57,11 +57,7 @@ bool in_category(const ItemDef& d, ItemCategory c) {
     }
     return false;
 }
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
+std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish letters and diacritics too
 }  // namespace
 
 // [fin-sections] [U-320] what a set gives, as one short text ("+5% attack, +150 health")
@@ -157,7 +153,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
         L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
     if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) L.push_back(tr(d.info) + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
-    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", d.upgrade));  // [U-614]
+    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", tr(d.upgrade)));  // [U-614]
     if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     // [U-656][U-657] the Dota-like items: where sold, charges, drops, the active, the passive (dota.cpp)
     if (d.secret && allows(Mech::SecretShop)) L.push_back(tr("Sold only at a secret shop."));
@@ -425,52 +421,76 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     cy += 6;
     const char* tiers[] = {"All tiers", "Basic", "Epic", "Legendary", "Mythic"};  // ([fin-sections] [U-321] + mythic)
     for (int t = -1; t < 4; ++t) {
-        if (button(r, ui, x + 8 + float((t + 1) % 2) * 86, cy + float((t + 1) / 2) * 25, 84, 22, tr(tiers[t + 1]), tier == t)) tier = t;
+        // [fin-lang] "All tiers" has a row of its own (a long Polish name was cut in half a row)
+        if (t == -1) { if (button(r, ui, x + 8, cy, 170, 22, tr(tiers[0]), tier == -1)) tier = -1; }
+        else if (button(r, ui, x + 8 + float(t % 2) * 86, cy + float(t / 2 + 1) * 25, 84, 22, tr(tiers[t + 1]), tier == t)) tier = t;
     }
     // top: sorting ("Recommended" is its own button next to the classes [U-619])
     const char* sorts[] = {"Name A–Z", "Price low–high", "Price high–low", "Most stats", "Gold efficiency"};
     // [U-592] room for the gold on the right, measured: "złoto 500" (Polish) lay over the "Stats" button
     const std::string gold_s = gold >= 0 ? std::format("{} {}", tr("gold"), gold) : std::string();
     const float gold_w = gold >= 0 ? text_w(gold_s, 1.5f) + 16 : 0;
-    const float sort_w = std::min(134.f, (w - 190 - 5 * 4 - 166 - 8 - gold_w) / 5);
-    for (int s = 0; s < 5; ++s)
-        if (button(r, ui, x + 190 + float(s) * (sort_w + 4), y + 8, sort_w, 22, fit_text(tr(sorts[s]), sort_w - 8), sort == s)) sort = s;
-    if (button(r, ui, x + 190 + 5 * (sort_w + 4), y + 8, 166, 22, fit_text(sort_stats.empty() ? tr("Stats: all") : trf("Stats: {} chosen", sort_stats.size()), 158), choosing_stats)) choosing_stats = !choosing_stats;
+    // [fin-lang] the sort buttons share the room by their text widths too (a long Polish name no longer cut)
+    float sws[5], ssum = 0;
+    for (int s = 0; s < 5; ++s) ssum += sws[s] = text_w(tr(sorts[s])) + 18;
+    const float sroom = w - 190 - 5 * 4 - 166 - 8 - gold_w, sk = std::min(1.f, sroom / ssum);
+    float sx = x + 190;
+    for (int s = 0; s < 5; ++s) {
+        const float sw = std::min(134.f, sws[s] * sk + (sk < 1.f ? 0.f : (sroom - ssum) / 5));
+        if (button(r, ui, sx, y + 8, sw, 22, tr(sorts[s]), sort == s)) sort = s;
+        sx += sw + 4;
+    }
+    if (button(r, ui, sx, y + 8, 166, 22, fit_text(sort_stats.empty() ? tr("Stats: all") : trf("Stats: {} chosen", sort_stats.size()), 158), choosing_stats)) choosing_stats = !choosing_stats;
     if (gold >= 0) text(r, x + w - gold_w + 4, y + 14, gold_s, {255, 215, 80}, 1.5f);
     // [U-619] League-like row: Recommended + the classes
     sell_slot = -1;
     undo = false;
     const float gx = x + 190, tip_w = 340, gw = w - 200 - tip_w;
+    int class_rows = 1;
     {
         const char* names[] = {"Recommended", "All classes", "Mage", "Marksman", "Fighter", "Tank", "Assassin", "Support"};
-        const float bw = (gw - 7 * 4) / 8;
-        for (int b = 0; b < 8; ++b) {
-            const bool on = b == 0 ? recommended_on : (!recommended_on && role == b - 2);
-            if (button(r, ui, gx + float(b) * (bw + 4), y + 36, bw, 22, fit_text(tr(names[b]), bw - 8), on)) {
-                recommended_on = b == 0;
-                if (b >= 1) role = b - 2;
+        // [fin-lang] each button as wide as its text needs ("Reco." / "Assa." were cut): the room is shared by the text widths
+        float bws[8], sum = 0;
+        for (int b = 0; b < 8; ++b) sum += bws[b] = text_w(tr(names[b])) + 18;
+        // too narrow for one row at a readable size (1280 × 720): two rows of four
+        const bool two = sum + 7 * 4 > gw * 1.25f;
+        class_rows = two ? 2 : 1;
+        for (int row = 0; row < class_rows; ++row) {
+            const int b0 = two ? row * 4 : 0, b1 = two ? b0 + 4 : 8;
+            float rs = 0;
+            for (int b = b0; b < b1; ++b) rs += bws[b];
+            const float room = gw - float(b1 - b0 - 1) * 4, k = std::min(1.f, room / rs), spare = std::max(0.f, room - rs);
+            float bx = gx;
+            for (int b = b0; b < b1; ++b) {
+                const float bw = bws[b] * k + (k < 1.f ? 0.f : spare / float(b1 - b0));
+                const bool on = b == 0 ? recommended_on : (!recommended_on && role == b - 2);
+                if (button(r, ui, bx, y + 36 + float(row) * 25, bw, 22, tr(names[b]), on)) {
+                    recommended_on = b == 0;
+                    if (b >= 1) role = b - 2;
+                }
+                bx += bw + 4;
             }
         }
-        if (recommended_on && !recommended_why.empty()) text(r, gx, y + 62, fit_text(recommended_why, gw), {200, 200, 160});
+        if (recommended_on && !recommended_why.empty()) text(r, gx, y + 62 + float(class_rows - 1) * 25, fit_text(recommended_why, gw), {200, 200, 160});
     }
-    const float gy = y + (recommended_on ? 80 : 64), grid_bottom = bag ? y + h - 62 : y + h - 8, gh = grid_bottom - gy;
+    const float gy = y + (recommended_on ? 80 : 64) + float(class_rows - 1) * 25, grid_bottom = bag ? y + h - 62 : y + h - 8, gh = grid_bottom - gy;
     // grid
     std::vector<int> list;
     if (recommended_on) {
         for (int i : recommended)
             if ((classic || !kItems[std::size_t(i)].classic_only) && item_available(kItems[std::size_t(i)], features, 0) &&
-                (search.empty() || lower(kItems[std::size_t(i)].name).find(lower(search)) != std::string::npos))
+                (search.empty() || lower(kItems[std::size_t(i)].name).find(lower(search)) != std::string::npos || lower(tr(kItems[std::size_t(i)].name)).find(lower(search)) != std::string::npos))  // [fin-lang] the shown (translated) name too
                 list.push_back(i);
     } else {
         for (int i = 0; i < int(kItems.size()); ++i) {
             const ItemDef& d = kItems[std::size_t(i)];
             if ((role >= 0 && !in_class(d, role)) || (!classic && d.classic_only) || !item_available(d, features, 0) || !in_category(d, ItemCategory(category)) ||
-                (tier >= 0 && int(item_tier(d)) != tier) || (!search.empty() && lower(d.name).find(lower(search)) == std::string::npos))
+                (tier >= 0 && int(item_tier(d)) != tier) || (!search.empty() && lower(d.name).find(lower(search)) == std::string::npos && lower(tr(d.name)).find(lower(search)) == std::string::npos))
                 continue;
             list.push_back(i);
         }
     }
-    if (!recommended_on && sort == 0) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].name; });
+    if (!recommended_on && sort == 0) std::ranges::sort(list, {}, [](int i) { return tr(kItems[std::size_t(i)].name); });  // [fin-lang] by the shown name
     if (!recommended_on && sort == 1) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].cost; });
     if (!recommended_on && sort == 2) std::ranges::sort(list, std::greater<>{}, [](int i) { return kItems[std::size_t(i)].cost; });
     if (!recommended_on && sort == 3) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return stat_amount(kItems[std::size_t(i)], sort_stats); });

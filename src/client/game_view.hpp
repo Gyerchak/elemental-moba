@@ -44,6 +44,7 @@ public:
     }
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
     void record_frame(double now_s);      // [U-549]
+    int auto_shot();                      // [final-look] (a test: EM_SHOT_ON_AUTO=n: 0 … 3 = save a picture now: the n-th autoattack of my champion just left, then 1 … 3 frames later; else -1)
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
     [[nodiscard]] const r3d::Renderer* renderer3d() const { return r3d_.get(); }  // [fin-world] [U-683] (a test: EM_FRAME_STATS shows its triangles)
     FaceTrack& face() { return face_; }   // [U-551]
@@ -270,6 +271,7 @@ private:
         bool was_alive = true, was_casting = false, was_form = false;  // ([U-639] was_form: transformed last frame)
         double air_from = -10, air_dur = 0.5;  // [U-508] thrown up: since when, for how long
         bool in_air = false;
+        double released = -10;      // [final-look] when its last autoattack projectile left (a ranged swing is timed to this, not to the hit after the flight)
         bool crit = false;          // [U-486] the last autoattack was a crit
         std::uint32_t attack_n = 0; // [U-486] swings so far (alternating attack / attack2)
         double hit = -10;           // [U-633] when it was last hit (its picture flashes)
@@ -314,6 +316,10 @@ private:
     // spot + (dx, dy) (default 400 to the right); at 1 s it levels up, learns every skill and turns cooldowns off (practice)
     struct TestCast { int slot; double at; float dx, dy; bool sent; };
     std::vector<TestCast> test_casts_;
+    int auto_shot_n_ = -1, auto_seen_ = 0, auto_frame_ = -1;  // [final-look] EM_SHOT_ON_AUTO
+    std::unordered_set<std::uint32_t> auto_ids_;
+    double auto_last_cmd_ = -10;
+    std::unordered_set<std::uint32_t> auto_fx_seen_;  // [final-look] autoattack projectiles already seen (their release times the swing)
     double test_t0_ = -1;
     bool test_ready_ = false;
     void run_test_casts(NetClient& net, double now_s);
@@ -385,6 +391,7 @@ private:
     struct Unit3D {
         r3d::AnimState st;
         float yaw = 0;
+        int mdl = -1;                   // [final-look] the model drawn (for the strike-timing log)
         bool turned = false;
         double frozen = -1;
         r3d::Vec3 foot, top;            // [U-627] its body as drawn (picking: a capsule from the feet to the head)

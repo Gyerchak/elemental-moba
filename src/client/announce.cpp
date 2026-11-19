@@ -1,6 +1,8 @@
 // [U-263] Announcements: a banner in the middle-top + the announcer voice, and an "events" window with the whole
 // match history. [U-253] Sky events (eclipse, comet, full moon, alignment) are announced too.
 // [U-262] Death recap like LoL: a short line when I die, a button to open the full window with graphs.
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include <format>
 
@@ -229,7 +231,7 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
         case DmgFrom::Turret: return tr("Turret shot");
         case DmgFrom::Minion: return tr("Minion");
         case DmgFrom::Monster: return tr("Monster");
-        case DmgFrom::Item: return h.item >= 0 && h.item < int(kItems.size()) ? std::string(kItems[std::size_t(h.item)].name) : tr("Item");
+        case DmgFrom::Item: return h.item >= 0 && h.item < int(kItems.size()) ? tr(kItems[std::size_t(h.item)].name) : tr("Item");
         case DmgFrom::Passive: return tr("Passive");
         case DmgFrom::Skill: {
             static const char* kK[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};
@@ -439,18 +441,30 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         }
     };
     const std::int64_t top = std::max<std::int64_t>({1, rows.empty() ? 0 : rows.front().dmg, my_rows.empty() ? 0 : my_rows.front().dmg});
+    // [fin-lang] the "what" column (the skill and its aspects) is as wide as its longest line needs, up to 250: the bars give way
+    float what_w = 152;
+    for (const auto* list : {&rows, &my_rows})
+        for (const Row& r : *list) what_w = std::max(what_w, std::min(250.f, text_w(r.what)));
+    float who_w = 170;  // the "who" column too (a champion with its name in brackets)
+    for (const auto* list : {&rows, &my_rows})
+        for (const Row& r : *list) who_w = std::max(who_w, std::min(250.f, text_w(r.who)));
+    const float dx = who_w - 170;
+    float mx = ui.mx, my = ui.my;
+    if (const char* hv = std::getenv("EM_RECAP_HOVER")) std::sscanf(hv, "%f,%f", &mx, &my);  // (a test: the mouse rests there)
+    std::string tip_full;  // [final-look] the full skill text of a cut row (aspects make it long), shown at the mouse
     const auto draw_rows = [&](const std::vector<Row>& list, int n, bool mine_list) {
         for (int i = 0; i < n; ++i) {
             const Row& r = list[std::size_t(i)];
-            text(r_, x + 10, y + 5, fit_text(r.who, 170), mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
+            text_fit(r_, x + 10, y + 5, r.who, who_w, mine_list ? Rgba{200, 230, 255} : Rgba{230, 230, 240});
             if (SDL_Texture* ic = recap_icon(net, r.first, mine_list)) {  // [U-335]
-                const SDL_FRect d{x + 182, y + 1, 18, 18};
+                const SDL_FRect d{x + 182 + dx, y + 1, 18, 18};
                 SDL_RenderTexture(r_, ic, nullptr, &d);
             }
-            text(r_, x + 204, y + 5, fit_text(r.what, 152), {210, 210, 220});
-            const float bw = 200.f * float(r.dmg) / float(top);
-            fill_rect(r_, x + 362, y + 3, bw, 13, colour_of(r.physical, r.sub));
-            text(r_, x + 368 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
+            text_fit(r_, x + 204 + dx, y + 5, r.what, what_w, {210, 210, 220});
+            if (text_w(r.what) > what_w && mx >= x && mx < x + 204 + dx + what_w && my >= y && my < y + 20) tip_full = r.what;  // [final-look] still cut: all of it at the mouse
+            const float bar_x = x + 210 + dx + what_w, bw = std::max(40.f, 200.f - (what_w - 152) - dx) * float(r.dmg) / float(top);
+            fill_rect(r_, bar_x, y + 3, bw, 13, colour_of(r.physical, r.sub));
+            text(r_, bar_x + 6 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
                                                       : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
                                                       r.shield ? std::format(" +{}{} {}", stat_icon(StatIcon::Shield), r.shield, tr("shield")) : ""), {255, 255, 255});
             y += 20;
@@ -506,6 +520,13 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         }
     }
     mouse_on_hud_ |= hover(ui, x, H * 0.3f + 30, w, h_total);
+    if (!tip_full.empty()) {  // [final-look] a cut row shows all of it
+        const float tw = text_w(tip_full) + 16;
+        const float tx = std::min(mx + 14.f, view_.sw - tw - 4.f), ty = my + 16.f;
+        fill_rect(r_, tx, ty, tw, 22, {12, 12, 22, 245});
+        rect(r_, tx, ty, tw, 22, {200, 190, 255});
+        text(r_, tx + 8, ty + 5, tip_full, {235, 235, 245});
+    }
 }
 
 }  // namespace em

@@ -253,7 +253,7 @@ private:
         float y = top;
         const auto it = std::ranges::find_if(all, [&](const Entry& e) { return e.name == chosen_; });
         if (it == all.end()) {
-            text(r, x, y + 6, fit_text(tr("Choose one on the left, or add a new one."), w), {200, 200, 215});
+            text_fit(r, x, y + 6, tr("Choose one on the left, or add a new one."), w, {200, 200, 215});
         } else {
             const Entry& e = *it;
             text(r, x, y, fit_text(e.name, w, 2), {255, 220, 150}, 2);

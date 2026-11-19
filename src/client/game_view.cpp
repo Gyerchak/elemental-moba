@@ -118,6 +118,7 @@ void GameView::reset() {
             TestCast c{0, 0, 400, 0, false};
             if (std::sscanf(one.c_str(), "%d@%lf:%f;%f", &c.slot, &c.at, &c.dx, &c.dy) >= 2) test_casts_.push_back(c);
         }
+    if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
@@ -324,6 +325,11 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
 }
 
 // ------------------------------------------------------------------ input
+int GameView::auto_shot() {  // [final-look]
+    if (auto_frame_ < 0) return -1;
+    return auto_frame_ >= 4 ? (auto_frame_ = -1) : auto_frame_++;
+}
+
 void GameView::run_test_casts(NetClient& net, double now_s) {  // [U-639] see test_casts_
     const DrawUnit* me = me_unit();
     if (!me) return;
@@ -441,7 +447,7 @@ GameView::MiniRect GameView::mini_rect() const {
 }
 
 void GameView::hint(std::string h) {
-    hint_ = tr_numbers(h);  // [U-508] (the server's messages too)
+    hint_ = tr_server(h);  // [U-508] (the server's messages too; [fin-lang] with a name before the reason too)
     hint_t_ = last_frame_;
 }
 
@@ -959,12 +965,22 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (!net.have_snapshot) {
         fill_rect(r_, 0, 0, float(w), float(h), {10, 10, 16, 255});
-        text(r_, float(w) / 2 - 160, float(h) / 2, "Waiting for the server...", {230, 230, 230}, 2);
+        text(r_, float(w) / 2 - 160, float(h) / 2, tr("Waiting for the server..."), {230, 230, 230}, 2);
         return;
     }
     update_controls(net, now_s);  // [U-402]
     run_auto_play(net, set_, now_s, &match_setup, match_setup_champ);  // [U-323][U-324] auto-buy / auto-levelling from my setup (Options: off by default)
     if (!test_casts_.empty()) run_test_casts(net, now_s);  // [U-639]
+    if (auto_shot_n_ > 0 && now_s - auto_last_cmd_ > 0.5) {  // [final-look] EM_SHOT_ON_AUTO: my champion attacks the nearest enemy (a minion, a totem …) all the time
+        auto_last_cmd_ = now_s;
+        const net::NetUnit* me = nullptr;
+        for (const net::NetUnit& u : net.cur.units)
+            if (u.id == net.my_unit) me = &u;
+        const net::NetUnit* best = nullptr;
+        for (const net::NetUnit& u : net.cur.units)
+            if (me && u.alive && u.team != net.my_team && u.team != std::uint8_t(Team::Neutral) && (!best || std::hypot(double(u.x - me->x), double(u.y - me->y)) < std::hypot(double(best->x - me->x), double(best->y - me->y)))) best = &u;
+        if (best) net.send_cmd({.kind = CmdKind::Attack, .target = best->id});
+    }
     if (sent_companion_ != set_.companion) {  // [U-407] my travel companion (again whenever the option changes)
         net.send_cmd({.kind = CmdKind::SetCompanion, .slot = std::uint8_t(set_.companion)});
         sent_companion_ = set_.companion;
@@ -1536,7 +1552,7 @@ void GameView::draw_indicator(NetClient& net) {
             if (d->ally) ground_ring(r_, view_, float(px), float(py), radius > 0 ? radius : 40.f, {120, 220, 255, 230}, 48);
             break;
         case SkillKind::Blink: ground_ring(r_, view_, float(px), float(py), 30, edge); break;
-        case SkillKind::Bloodbend: text(r_, ui_->mx + 12, ui_->my, "click an enemy", edge); break;
+        case SkillKind::Bloodbend: text(r_, ui_->mx + 12, ui_->my, tr("click an enemy"), edge); break;
         default: break;
     }
     // [U-462] a chosen shape rule replaces the kind's usual shape (from the caster or at the aimed point)

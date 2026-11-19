@@ -97,7 +97,7 @@ void App::friends_panel(float x, float y, float w, float h) {
     // requests waiting for my answer
     for (const std::string& r : std::vector<std::string>(net_.friend_requests)) {
         if (ly + 24 > bottom) break;
-        text(ren_, x + 8, ly + 5, fit_text(trf("{} wants to be your friend", r), w - 160), {255, 230, 150});
+        text_fit(ren_, x + 8, ly + 5, trf("{} wants to be your friend", r), w - 160, {255, 230, 150});
         if (button(ren_, ui_, x + w - 148, ly, 70, 22, tr("Accept"), true)) net_.send_friend(net::FriendOp::Accept, r);
         if (button(ren_, ui_, x + w - 74, ly, 66, 22, tr("Decline"))) net_.send_friend(net::FriendOp::Decline, r);
         ly += 26;
@@ -105,7 +105,10 @@ void App::friends_panel(float x, float y, float w, float h) {
     // my friends: online ones first; a click picks the one to write to
     std::vector<std::string> mine = set_.friends_on(key);
     std::ranges::stable_sort(mine, [&](const std::string& a, const std::string& b) { return (where_of(a) != 0) > (where_of(b) != 0); });
-    if (mine.empty()) text(ren_, x + 8, ly + 4, fit_text(tr("No friends here yet: add a player below"), w - 16), {160, 160, 180}), ly += 22;
+    if (mine.empty()) {  // [fin-lang] wrapped, not cut
+        for (const std::string& part : wrap_lines(tr("No friends here yet: add a player below"), w - 16)) text(ren_, x + 8, ly + 4, part, {160, 160, 180}), ly += 14;
+        ly += 8;
+    }
     static constexpr const char* kWhere[] = {"offline", "in the lobby", "in a match", "watching"};
     for (const std::string& f : mine) {
         if (ly + 22 > bottom - 120) break;
@@ -133,7 +136,7 @@ void App::friends_panel(float x, float y, float w, float h) {
             friend_msg_.clear();
         }
     } else {
-        text(ren_, x + 8, fy + 18, fit_text(tr("Click an online friend to write to them"), w - 16), {150, 150, 170});
+        text_fit(ren_, x + 8, fy + 18, tr("Click an online friend to write to them"), w - 16, {150, 150, 170});
     }
     // add: a nickname, or a player in this lobby
     fy += 50;
@@ -148,7 +151,7 @@ void App::friends_panel(float x, float y, float w, float h) {
         const std::string label = "+ " + s.name;
         const float bw = std::min(text_w(label) + 12, w - 16);
         if (px + bw > x + w - 8) break;
-        if (button(ren_, ui_, px, fy - 22, bw, 20, fit_text(label, bw - 8))) net_.send_friend(net::FriendOp::Request, s.name);
+        if (button(ren_, ui_, px, fy - 22, bw, 20, label)) net_.send_friend(net::FriendOp::Request, s.name);
         px += bw + 4;
     }
 }

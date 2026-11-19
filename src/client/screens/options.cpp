@@ -36,9 +36,15 @@ void App::options(bool in_game) {
         y += 40;
     }
     const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects", "Camera", "Voice"};
-    const float pitch = std::clamp((float(w) - 16) / 10, 94.f, 112.f), tab_x = std::max(8.f, float(w) / 2 - 5 * pitch);  // [fin-ui] (wider when there is room: "Szybkie rzucanie" was cut)
-    for (int p = 0; p < 10; ++p)
-        if (button(ren_, ui_, tab_x + float(p) * pitch, y, pitch - 4, 28, fit_text(tr(pages[p]), pitch - 10), options_page_ == p)) options_page_ = p, bind_wait_ = -1, options_scroll_ = 0;
+    // [fin-lang] each tab as wide as its text needs; all of them together never wider than the menu (in game: the panel, 940)
+    float tw[10], tsum = 0;
+    for (int p = 0; p < 10; ++p) tsum += tw[p] = std::max(70.f, text_w(tr(pages[p])) + 20);
+    const float room = std::min(in_game ? 940.f : float(w) - 16, 10.f * 112 + 40), kk = std::min(1.f, (room - 4 * 10) / tsum);
+    float tab_x = std::max(8.f, (float(w) - (tsum * kk + 4 * 10)) / 2);
+    for (int p = 0; p < 10; ++p) {
+        if (button(ren_, ui_, tab_x, y, tw[p] * kk, 28, tr(pages[p]), options_page_ == p)) options_page_ = p, bind_wait_ = -1, options_scroll_ = 0;
+        tab_x += tw[p] * kk + 4;
+    }
     y += 40;
     // [U-592] a page taller than the window scrolls (wheel) inside its place above the bottom buttons; it ran under them and off the
     // screen at 1280 × 720 (Game, Controls, Camera with the face on). Rows scrolled out of view take no clicks.
@@ -99,7 +105,7 @@ void App::options(bool in_game) {
                 auto group_row = [&](std::string_view label, std::uint8_t& mask) {
                     text(ren_, x, y + 6, fit_text(tr(label), 200), {200, 200, 210});
                     for (int g = 0; g < 3; ++g)
-                        if (button(ren_, ui_, x + 210 + float(g) * 144, y, 138, 26, fit_text(tr(kGroup[g]), 132), (mask >> g) & 1)) mask ^= std::uint8_t(1 << g), changed = true;
+                        if (button(ren_, ui_, x + 210 + float(g) * 144, y, 138, 26, tr(kGroup[g]), (mask >> g) & 1)) mask ^= std::uint8_t(1 << g), changed = true;
                     y += 30;
                 };
                 group_row("Skins I see of:", set_.skin_see_groups);
@@ -122,7 +128,7 @@ void App::options(bool in_game) {
                 const char* kMode[] = {"my settings above", "players' skins as sent", "my skins on everybody", "server-native only"};
                 for (std::size_t i = 0; i < set_.servers.size(); ++i) {
                     ServerEntry& sv = set_.servers[i];
-                    if (button(ren_, ui_, x, y, 640, 26, fit_text(std::format("{} {} - {}", i + 1, sv.name, tr(kMode[sv.skin_mode])), 630))) sv.skin_mode = std::uint8_t((sv.skin_mode + 1) % 4), changed = true;
+                    if (button(ren_, ui_, x, y, 640, 26, fit_text(std::format("{} {} - {}", i + 1, tr(sv.name), tr(kMode[sv.skin_mode])), 630))) sv.skin_mode = std::uint8_t((sv.skin_mode + 1) % 4), changed = true;
                     y += 30;
                 }
                 if (set_.servers.empty()) text(ren_, x, y + 4, tr("(no saved servers)"), {160, 160, 180}), y += 24;
