@@ -226,12 +226,11 @@ bool GameView::far3d(float px, bool was) const {
 std::string GameView::skin3d(const NetClient& net, const net::NetUnit& u) {
     if (u.champ < 0 || std::size_t(u.champ) >= champions().size()) return {};
     const std::string& chosen = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
-    if (u.id == net.my_unit) { static int n = 0; if (n++ % 120 == 0) SDL_Log("DBG own skin [%s] champ %d", chosen.c_str(), u.champ); return chosen; }
+    if (u.id == net.my_unit) return chosen;
     // [fin-ui][U-98] by group (allies / enemies / listed nicknames), per champion and per server: Settings::skin_policy
     const auto who = net.roster.find(u.id);
     const int policy = set_.skin_policy(u.team == net.my_team ? Settings::SkinWho::Ally : Settings::SkinWho::Enemy, who == net.roster.end() ? std::string_view() : std::string_view(who->second.name),
                                         champions()[std::size_t(u.champ)].name);
-    { static int n2 = 0; if (who != net.roster.end() && !who->second.name.starts_with("Bot") && n2++ % 100 == 0) SDL_Log("DBG other id %u pos %d,%d champ %d ally %d nick [%s] policy %d sent %zu chosen [%s]", u.id, u.x, u.y, int(u.champ), u.team == net.my_team, who == net.roster.end() ? "" : who->second.name.c_str(), policy, net.skins.count(u.id) ? net.skins.at(u.id).size() : size_t(0), chosen.c_str()); }
     if (policy == 2) return chosen;
     const auto sent = net.skins.find(u.id);
     if (policy == 0 || sent == net.skins.end()) return {};
