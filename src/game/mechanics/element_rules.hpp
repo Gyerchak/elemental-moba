@@ -18,7 +18,8 @@ inline constexpr std::int32_t kLightningVsIronPct = 25;    // +25 % to iron-armo
 inline constexpr std::int64_t kBurningGroundMs = 3'000;    // fire hitting the ground keeps burning
 inline constexpr std::int64_t kFireEmberMs = 3'500;        // [U-514] what a fire skill leaves on the ground fades out in this time
 inline constexpr std::size_t kMaxGlows = 160;              // [U-514] embers on the map at once (the oldest gives way)
-inline constexpr std::int64_t kTreeFireMs = 6'000;         // [U-256] a burning tree lights its area this long
+inline constexpr std::int64_t kTreeFireMs = 6'000;         // [U-256] a burning tree lights its area this long ([U-679] and burns this long
+                                                           // before it falls: the rule value tree_burn_ms)
 inline constexpr std::int32_t kBurningGroundDps = 1'200;   // hundredths of HP per second
 inline constexpr std::int32_t kFireCastLight = 160;        // light while casting a fire skill
 inline constexpr std::int32_t kFireInHandLight = 300;      // passive "Fire in Hand"
@@ -26,7 +27,8 @@ inline constexpr std::int32_t kLanternLight = 190;         // lantern of non-fir
 inline constexpr std::int32_t kFirebenderGlow = 64;        // every firebender at night [X-65]
 
 // ---- trees, smoke, steam [U-227][U-241]
-inline constexpr std::int64_t kTreeRegrowMs = 120'000;     // 1 game day
+inline constexpr std::int64_t kTreeRegrowMs = 120'000;     // 1 game day ([U-679] the rule value tree_regrow_ms)
+inline constexpr std::int64_t kTreeLeavesMs = 15'000;      // [U-679] a tree put out grows its leaves back much faster (rule tree_leaves_ms)
 inline constexpr std::int64_t kBushRegrowMs = 20'000;      // bushes regrow fast [U-14]
 inline constexpr std::int64_t kSmokeMs = 6'000;            // smoke over a burning tree
 inline constexpr std::int64_t kSteamMs = 3'000;            // steam from water on fire / lava
@@ -61,6 +63,7 @@ inline constexpr std::int64_t kNaturalRockRegrowMs = 180'000;
 // [U-611] regrowing: trees (kTreeRegrowMs 120 s) fastest, then icebergs, then stones
 inline constexpr std::int64_t kNaturalIcebergRegrowMs = 150'000;
 static_assert(kTreeRegrowMs < kNaturalIcebergRegrowMs && kNaturalIcebergRegrowMs < kNaturalRockRegrowMs);
+static_assert(kTreeLeavesMs * 4 <= kTreeRegrowMs);  // [U-679] "much faster"
 // [U-638] the places of a map. The lava of the map (a volcano's) burns who walks in it: % of max HP a second.
 inline constexpr std::int32_t kLavaGroundBurnPct = 4;
 // a volcano erupts (the map's rules: on / off, how often): burning rocks fall on its slopes, each marked on the ground first

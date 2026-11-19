@@ -83,10 +83,12 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
 - **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture. The game
   draws a unit (or a companion) by its far model when it is small on the screen: under 260 / 170 / 100 px tall at Low / Medium /
   High, never at Ultra (12 % margin both ways: no flicker); the clips are mapped by name (`GameView::lod3d`). A skin's far model is its
-  champion's.
+  champion's. [U-683] Still models too: the trees' `tree_lod`, `tree_1_lod`, `tree_2_lod` (24–32 triangles) are drawn for a whole
+  32 × 32 chunk when even its biggest tree at the chunk's nearest point to the eye is under that size (`statics3d`).
 - **Ids** (the game's `model3d`): champions by their slug; `minion_melee|ranged|siege|super` plus each nation's
   `minion_<type>_fire|_earth`; monsters by their slug; `companion_<animal>`; buildings `<kind>_fire|_earth` (turret, inhibitor, nexus,
-  shop) and `secret_shop`, `air_temple`; `tree` (also `tree_1` slender, `tree_2` pine, `tree_burned`), `bush` (the long grass of one
+  shop) and `secret_shop`, `air_temple`; `tree` (also `tree_1` slender, `tree_2` pine; [U-679] each one's `_bare` leafless and
+  `_burned` burnt-down stump, `tree_burned` the round one's; [U-683] 96–206 triangles: few big leaf clusters), `bush` (the long grass of one
   bush cell), `shrub_0…2`, `swamp_tree_0…2`, `rock_0…3`, `iceberg_0…2`, `wall_stone|ice|metal` (one cell of a skill wall, 0.82 m
   wide and deep, 1.5 / 1.3 / 1.8 m high), `volcano`, `portal`, `rune_0…9`, `item_pouch|chest`, `courier`, `ward`, `sentry_ward`,
   `falcon`; [U-310] the rubble a destroyed structure leaves: `turret_rubble_fire|earth`, `inhibitor_rubble_fire|earth`,
@@ -134,7 +136,8 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   Ward / Sentry Ward → `ward`, `sentry_ward`); a champion in its **skin**: mine as chosen in champion select, another player's as the
   server sent it (Options: other players' skins; found among my own skins by its splash picture), with "force own skins" the one I
   chose for that champion (`skin3d`); a champion's local models (Aatrox's League skins) are also read from `champions/<champion>/<id>.glb`.
-- **Cells**: trees (`tree`, `tree_1`, `tree_2` by the cell; `tree_burned` where one burned), shrubs (`shrub_0…2` on one in five of the
+- **Cells**: trees (`tree`, `tree_1`, `tree_2` by the cell; [U-679] by its stage: whole, `<id>_bare` while it burns — flames up it,
+  `effects3d` — or after its fire was put out, `<id>_burned` once it burnt down), shrubs (`shrub_0…2` on one in five of the
   other tree cells), long grass (`bush`), swamp trees, rocks, icebergs; walls raised by skills = `wall_stone|ice|metal` pieces, one per
   cell (a segment: along its length and across its thickness), as high as their look. Behind the champion and in first person, trees
   fade out from 2600 units, grass and shrubs from 1500 (the see-through pattern; no popping).

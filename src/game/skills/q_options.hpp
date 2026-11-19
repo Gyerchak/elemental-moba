@@ -23,7 +23,8 @@ inline constexpr QOptionRow kQOptions[] = {
     // (first made for Tide Healer)
     {Element::Water, {.name = "Water Whip", .kind = K::Bolt, .sub = S::Water, .dmg = 60, .dmg_rank = 35, .ep = 50, .range = 900,
         .width = 80, .speed = 1'400, .cd_ms = 5'000, .cost = 40,
-        .desc = "Water lash; counters one fire skill"}},
+        .desc = "Water lash; counters one fire skill. Hold the key: the lash follows the line you draw with the mouse",
+        .control = 1, .draw_speed = 1}},  // [fin-world] [U-686]
     // (first made for Tide Healer)
     {Element::Water, {.name = "Water Wave", .kind = K::Wave, .sub = S::Water, .dmg = 50, .dmg_rank = 30, .ep = 40, .range = 750,
         .width = 260, .speed = 900, .cast_ms = 300, .cd_ms = 8'000, .cost = 50, .knock = 140, .pierce = true,
