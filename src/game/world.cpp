@@ -88,7 +88,10 @@ void World::set_cell(int cx, int cy, Cell c) {
     auto walk_key = [](Cell k) {
         return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree() == Tree::Alive, k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
     };
-    if (walk_key(was) != walk_key(c)) clearance_dirty = true;
+    if (walk_key(was) != walk_key(c)) {
+        clearance_dirty = true;
+        clr_x0_ = std::min(clr_x0_, cx), clr_y0_ = std::min(clr_y0_, cy), clr_x1_ = std::max(clr_x1_, cx), clr_y1_ = std::max(clr_y1_, cy);  // [final-sim]
+    }
     if (was.vision_fog() != c.vision_fog() || was.wall() != c.wall() || was.effective_elevation() != c.effective_elevation())
         for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
             if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
@@ -832,7 +835,9 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
             if (special_allowed(i, d) && i != other && special_after_ok(i, other, d)) return i;
         return -1;
     };
-    if (bot && f_pick < 0 && g_pick < 0 && allows(Mech::SummonerSpells)) std::tie(f_pick, g_pick) = bot_summoner_picks(d);  // [fin-sections] [U-575]
+    // [fin-sections] [U-575] summoner spells; [final-sim] else two specials that fit the class (the first allowed ones were
+    // passives or full-moon skills, and the specials at the end of the list were never picked)
+    if (bot && f_pick < 0 && g_pick < 0) std::tie(f_pick, g_pick) = allows(Mech::SummonerSpells) ? bot_summoner_picks(d) : bot_special_picks(d);
     u.f_pick = std::int8_t(pick(f_pick, -1));
     u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
@@ -1451,7 +1456,7 @@ void World::scepter_skills(Unit& u) {
         if (d->ultimate && name.empty())
             if (const auto [k, a] = data::scepter_of(*d); !k.empty() || from == u.skill.size()) name = k, add = a, from = std::size_t(s);
     if (from >= u.skill.size()) return;
-    const SkillDef* own = from == std::size_t(Slot::R) ? &c.r : from == std::size_t(Slot::T) ? &c.t : &c.y;
+    const SkillDef* own = own_skill(u, from);  // [final-sim] with its aspects / evolved (an ultimate aspect kept the scepter away for good)
     const SkillDef* k = name.empty() ? nullptr : skill_named(name);
     const bool want = u.scepter && allows(Mech::Scepter) && k;
     if (want && u.scepter_slot == 255) {

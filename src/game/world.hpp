@@ -1128,7 +1128,12 @@ public:
     void step_elevation();
     bool clearance_dirty = true;
     std::uint64_t clearance_tick_ = ~0ull;  // [U-592] the tick the collision maps were last built
+    // [final-sim] where the ground changed since then (World::set_cell, cells): only around it is the clearance built again;
+    // clearance_full_ = the whole map (a structure fell or came back, or the first build)
+    int clr_x0_ = kGridSize, clr_y0_ = kGridSize, clr_x1_ = -1, clr_y1_ = -1;
+    bool clearance_full_ = true;
     void rebuild_collision_maps();
+    [[nodiscard]] bool clearance_blocked(int x, int y) const;  // [final-sim] (rebuild_collision_maps)
     [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;
@@ -1219,6 +1224,7 @@ public:
     bool vital_near(Unit& u, const SkillDef& p);              // a passive's side mark on the nearest enemy champion (false: none near)
     [[nodiscard]] int side_of(const Unit& t, const Unit& from) const;  // the side of t (0 north, 1 east, 2 south, 3 west) from stands on
     void step_evolution(Unit& u);                              // a key evolves (ChampionDef evolved)
+    [[nodiscard]] const SkillDef* own_skill(const Unit& u, std::size_t slot) const;  // [final-sim] a key's own skill: evolved, aspects (kit.cpp)
     void effect_ended(const Effect& e);                        // a projectile ended: it splits, bounces on
     bool pop_my_skill(Unit& u, const SkillDef& d);             // pop_recast: my waiting blasts go off, my projectiles split (true: any)
     void throw_unit(Unit& u, Unit& o, const Effect& e, std::int32_t x, std::int32_t y, std::int32_t dist);  // CondDo::Throw
@@ -1512,6 +1518,7 @@ public:
     void level_up(Unit& u, Slot s);
     void respawn(Unit& u);
     void buy(Unit& u, int item);
+    [[nodiscard]] std::string carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used) const;  // [final-sim] (economy.cpp)
     void shop_step(Unit& u, const std::function<void()>& act);  // [U-619] run a buy / sell and log it for the undo
     void undo_shop(Unit& u);
     void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0, std::uint32_t target = 0);
@@ -1533,6 +1540,7 @@ public:
     bool cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);  // [U-575] false: the usual cast goes on
     bool bot_summoners(Unit& u);                                           // [U-575] a bot's summoner spells (true: it used one)
     [[nodiscard]] std::pair<int, int> bot_summoner_picks(const ChampionDef& c) const;  // [U-575] Flash-like + one that fits the role
+    [[nodiscard]] std::pair<int, int> bot_special_picks(const ChampionDef& c) const;   // [final-sim] two element specials by class (bots.cpp)
     void scepter_skills(Unit& u);                                          // [U-657] recompute_stats: a scepter replaces / adds a skill
     void section_stats(const Unit& u, Stats& s, StatPcts& pcts) const;     // recompute_stats, end of step 2: item sets, per-item passives
     void step_sections();                                                  // every tick: shrines, deployables (World::step)

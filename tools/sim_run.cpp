@@ -12,6 +12,8 @@
 #include "game/world.hpp"
 #include "game/match/maps.hpp"
 #include "game/champions/custom.hpp"
+#include "game/loadout/aspects.hpp"  // [final-sim] bot_loadout
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -40,16 +42,19 @@ int main(int argc, char** argv) {
     std::vector<Slow> slow;
     std::array<double, World::kProfParts> total{};
     const int ts = cur_map().team_size;  // [U-420] 5 v 5, 3 v 3 …
-    // [U-469] EM_CUSTOM=1: the own champions (custom_champions/*.champ) play too — the first players of each team
+    // [U-469] EM_CUSTOM=1: the own champions (custom_champions/*.champ) play too — the first players (Fire, then Earth)
     std::vector<int> own;
     if (const char* v = std::getenv("EM_VERSION")) {  // [U-546] a game version plays
         if (const std::string e = apply_version(v); !e.empty()) std::println("version: {}", e);
     }
     if (std::getenv("EM_CUSTOM")) {
         std::error_code ec;
-        for (const auto& f : std::filesystem::directory_iterator("custom_champions", ec)) {
-            if (f.path().extension() != ".champ") continue;
-            std::ifstream in(f.path(), std::ios::binary);
+        std::vector<std::filesystem::path> files;  // [final-sim] in name order (the directory's order differs between machines)
+        for (const auto& f : std::filesystem::directory_iterator("custom_champions", ec))
+            if (f.path().extension() == ".champ") files.push_back(f.path());
+        std::ranges::sort(files);
+        for (const auto& f : files) {
+            std::ifstream in(f, std::ios::binary);
             static std::vector<ChampionDef> keep;  // (register_champion keeps a pointer-stable copy? keep ours alive anyway)
             keep.reserve(64);
             keep.emplace_back();
@@ -58,10 +63,60 @@ int main(int argc, char** argv) {
         std::println("own champions in this match: {}", own.size());
     }
     for (int i = 0; i < 2 * ts; ++i) {
-        const int slot = i % ts;
-        const int champ = slot < int(own.size()) ? own[std::size_t(slot)] : i;
-        w.add_champion(i < ts ? Team::FireNation : Team::EarthNation, champ, int(i % 2), -1, -1, true, -1, "");
+        const int champ = i < int(own.size()) ? own[std::size_t(i)] : i;  // [final-sim] every own champion plays (both teams: up to 2 × team size)
+        w.add_champion(i < ts ? Team::FireNation : Team::EarthNation, champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
     }
+    // [final-sim] how often the bots use the newer mechanics (a cast = a key's cooldown started)
+    struct Uses {
+        int summon_casts = 0, summons = 0, scepter_casts = 0, new_special_casts = 0, special_casts = 0, summoner_casts = 0, evolved_casts = 0,
+            aspect_casts = 0, shrine_wakes = 0, deployables = 0, courier_deaths = 0;
+    } uses;
+    static constexpr std::string_view kNewSpecials[] = {"Iron Armour", "Earth Tide", "Dust Sweep", "Air Jab", "Keen Hearing", "Ice Stomp",
+                                                        "Nature Bending", "Energy Bending", "Flowing Flame", "Flame Spin", "Snow Gust"};
+    std::map<std::uint32_t, std::array<std::int64_t, std::size_t(Slot::Count)>> cds;
+    std::map<std::uint32_t, std::int64_t> shrine_until;
+    std::map<std::uint32_t, bool> courier_alive;
+    std::uint32_t seen_id = 0;
+    auto count_uses = [&] {
+        std::uint32_t top = seen_id;
+        for (const Unit& u : w.units) {
+            if (u.id > seen_id) {
+                top = std::max(top, u.id);
+                uses.summons += u.master && u.summon_def;
+                uses.deployables += u.still == 3;
+            }
+            if (u.still == 1) {
+                if (auto& was = shrine_until[u.id]; u.still_until > was) was = u.still_until, ++uses.shrine_wakes;
+            } else if (u.still == 2) {
+                if (auto [it, fresh] = courier_alive.try_emplace(u.id, u.alive); !fresh && it->second && !u.alive) ++uses.courier_deaths, it->second = false;
+                else it->second = u.alive;
+            }
+            if (u.kind != UnitKind::Champion || u.master) continue;
+            auto& cd = cds[u.id];
+            const ChampionDef& c = champions()[std::size_t(u.champ)];
+            for (std::size_t s = 0; s < cd.size(); ++s) {
+                const std::int64_t now = u.ab[s].cd_end_ms;
+                const SkillDef* d = u.skill[s];
+                if (now > cd[s] && now > w.now_ms && d) {
+                    uses.summon_casts += d->summon > 0 || d->summon_move;
+                    uses.scepter_casts += u.scepter_slot == s;
+                    if (s == std::size_t(Slot::F) || s == std::size_t(Slot::G)) {
+                        ++uses.special_casts;
+                        uses.summoner_casts += d->summoner != 0;
+                        uses.new_special_casts += std::ranges::find(kNewSpecials, d->name) != std::end(kNewSpecials);
+                    }
+                    bool evolved = false;
+                    for (const SkillDef& e : c.evolved) evolved |= d == &e;
+                    uses.evolved_casts += evolved;
+                    const SkillDef* own = s == std::size_t(Slot::W) ? &c.w : s == std::size_t(Slot::E) ? &c.e : s == std::size_t(Slot::R) ? &c.r
+                                        : s == std::size_t(Slot::T) ? &c.t : s == std::size_t(Slot::Y) ? &c.y : nullptr;
+                    uses.aspect_casts += own && d != own && !evolved && u.scepter_slot != s && aspect_skill(u.champ, int(s), u.loadout.aspects) == d;
+                }
+                cd[s] = now;
+            }
+        }
+        seen_id = top;
+    };
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t feed_seen = 0;
     // [U-573] bot quality: champion deaths near an enemy turret (dives), and the worst bots part of one tick
@@ -72,6 +127,7 @@ int main(int argc, char** argv) {
     while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
         const auto s0 = std::chrono::steady_clock::now();
         w.step();
+        count_uses();
         if (hash_every && w.tick % std::uint64_t(hash_every) == 0) std::println("hash {} {:016x}", w.tick, w.state_hash());
         if (profile) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
@@ -135,12 +191,22 @@ int main(int argc, char** argv) {
         std::println("summary: length {:.1f} min  deaths {}  under enemy towers {}  cs/min per champion {:.2f}  bots max {:.2f} ms",
                      mins, deaths, tower_deaths, cs / std::max(0.01, mins) / double(2 * ts), bots_max);
     }
+    {  // [final-sim]
+        int chimes = 0, scepters = 0;
+        for (const Unit& u : w.units) chimes += u.kind == UnitKind::Champion ? u.pickups : 0, scepters += u.kind == UnitKind::Champion && u.scepter;
+        std::println("uses: summon casts {} (summons {})  scepter carriers {} casts {}  specials casts {} (new ones {}, summoner spells {})  evolved casts {}  "
+                     "aspect skill casts {}  chimes {}  shrine wakes {}  deployables {}  couriers killed {}",
+                     uses.summon_casts, uses.summons, scepters, uses.scepter_casts, uses.special_casts, uses.new_special_casts, uses.summoner_casts,
+                     uses.evolved_casts, uses.aspect_casts, chimes, uses.shrine_wakes, uses.deployables, uses.courier_deaths);
+    }
     std::println("result: {}", !w.over ? "no winner yet" : w.winner == Team::FireNation ? "FIRE NATION WINS" : "EARTH NATION WINS");
     for (const Unit& u : w.units)
         if (u.kind == UnitKind::Champion)
-            std::println("  {:<15} {} lvl {:>2}  {}/{}/{}  cs {:>3}  gold {:>5}  items {}", u.name,
+            std::println("  {:<15} {} lvl {:>2}  {}/{}/{}  cs {:>3}  gold {:>5}  items {}  F {} / G {}  aspects {:06b}", u.name,
                          u.team == Team::FireNation ? "Fire " : "Earth", u.level, u.kills, u.deaths, u.assists, u.cs, u.gold,
-                         std::count_if(u.items.begin(), u.items.end(), [](auto i) { return i >= 0; }));
+                         std::count_if(u.items.begin(), u.items.end(), [](auto i) { return i >= 0; }),
+                         u.skill[std::size_t(Slot::F)] ? u.skill[std::size_t(Slot::F)]->name : "-", u.skill[std::size_t(Slot::G)] ? u.skill[std::size_t(Slot::G)]->name : "-",
+                         u.loadout.aspects);  // [final-sim]
     int n = 0;
     for (auto it = w.feed.rbegin(); it != w.feed.rend() && n < 12; ++it, ++n) std::println("  feed {:>5}s {}", it->ms / 1000, it->text);
 }

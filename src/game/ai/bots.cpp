@@ -215,7 +215,50 @@ bool in_turret_reach(const World& w, const Unit& turret, std::int64_t x, std::in
     const std::int64_t r = turret.attack_range + body_reach(*turret.body, w.size_pct(turret)) + 15 + margin;
     return dist2(x, y, turret.ux(), turret.uy()) < r * r;
 }
+
+// [final-sim] how well a special suits a bot of this class: only what the logic below casts counts (fight: offensive kinds; low
+// health: shields, heals, dashes, blinks, flight; night: lanterns). Senses, redirects, ground shaping and full-moon skills do nothing
+// in a bot's hands; skills that need a source near (mud, ice, a tree, snow) or a wall behind the target, or are steered by the mouse,
+// work only now and then.
+int special_score(const SkillDef& s, Role role) {
+    const bool off = offensive(s.kind) && !s.full_moon_only, esc = escape(s), keep = s.kind == SkillKind::Shield || s.kind == SkillKind::Heal;
+    if (!off && !esc && !keep) return s.kind == SkillKind::Lantern ? 8 : 0;
+    // weights per class (Mage, Marksman, Fighter, Tank, Assassin, Support): damage, crowd control, a way out, a shield / heal
+    static constexpr int kW[6][4] = {{3, 2, 1, 1}, {2, 1, 3, 1}, {2, 3, 2, 1}, {1, 3, 1, 3}, {3, 1, 3, 0}, {1, 3, 1, 3}};
+    const int* w = kW[std::min<std::size_t>(std::size_t(role), 5)];
+    const bool hard = holds(s) || s.cc == StatusKind::Mute || s.cc == StatusKind::Silence;
+    const bool soft = !hard && (s.cc != StatusKind::Count || s.knock > 0);
+    int sc = 20;
+    if (off) sc += w[0] * std::min(300, s.dmg + s.dmg_rank * 2 + s.ep + s.ad) / 10 + w[1] * (hard ? 15 : soft ? 6 : 0);
+    if (esc) sc += w[2] * 15;
+    if (keep) sc += w[3] * 15;
+    sc += std::clamp((30'000 - s.cd_ms) / 2'000, -10, 10);  // (cast more often)
+    if (s.needs || s.snow_bend) sc -= 25;
+    if (s.control) sc -= 10;
+    if (s.pin_range > 0) sc -= 10;
+    return sc;
+}
 }  // namespace
+
+// [final-sim] two element specials that fit the class: the best pair, a way out or a shield next to a fighting skill counts more.
+// Deterministic (champion data only): replays and the server's re-made bots get the same.
+std::pair<int, int> World::bot_special_picks(const ChampionDef& c) const {
+    const auto sp = specials();
+    std::vector<std::pair<int, int>> ok;  // (index, score)
+    for (int i = 0; i < int(sp.size()); ++i)
+        if (!is_summoner_special(i) && special_allowed(i, c)) ok.push_back({i, special_score(sp[std::size_t(i)], c.role)});
+    std::pair<int, int> best{-1, -1};
+    int top = -1'000'000;
+    for (const auto& [a, sa] : ok)
+        for (const auto& [b, sb] : ok) {
+            if (a == b || !special_after_ok(a, -1, c) || !special_after_ok(b, a, c)) continue;
+            const SkillDef &x = sp[std::size_t(a)], &y = sp[std::size_t(b)];
+            const bool fx = offensive(x.kind), fy = offensive(y.kind);
+            const int s = sa + sb + (fx != fy ? 10 : 0) - (x.kind == y.kind ? 5 : 0);  // (two kinds of help beat two of the same)
+            if (s > top || (s == top && std::pair{a, b} < best)) top = s, best = {a, b};
+        }
+    return best;
+}
 
 void World::step_bot(Unit& u) {
     if (now_ms < u.botm.next_think_ms) return;
@@ -276,10 +319,26 @@ void World::step_bot(Unit& u) {
             const int top = int(std::max_element(count, count + 4) - count);
             static constexpr std::int16_t kVs[] = {14, 16, 13, 15};  // vs water, earth, fire, air
             const auto build = def.mage ? std::span<const std::string_view>(kMageBuild) : std::span<const std::string_view>(kFighterBuild);
+            // [final-sim] what the build lists do not know: the scepter where it is sold (Dota-like: the ultimate changes), after two
+            // finished items; one deployable to place in fights (Smite-like) while a bag place is free
+            int scepter = -1, deploy = -1;
+            for (int i = 0; i < int(kItems.size()); ++i) {
+                const ItemDef& it = kItems[std::size_t(i)];
+                if (!item_available(it, cfg.features, cfg.ruleset)) continue;
+                if (it.scepter && allows(Mech::Scepter) && (scepter < 0 || (kItems[std::size_t(scepter)].from[0].empty() && !it.from[0].empty())))
+                    scepter = i;  // (one built from parts first: bots shop with ~1 400 gold, a 4 000 one in a piece never comes)
+                // (a slow for those who fight, a heal for those who hold the line)
+                if (it.active == ItemActive::Deploy && deploy < 0 && it.pv2 == (def.role == Role::Tank || def.role == Role::Support ? 1 : 2)) deploy = i;
+            }
+            const auto carries = [&](auto pred) { return std::ranges::any_of(u.items, [&](std::int16_t i) { return i >= 0 && pred(kItems[std::size_t(i)]); }); };
             for (int round = 0; round < 3; ++round) {  // (a few buys at once: a bot visits the shop only briefly)
                 std::int16_t want = -1;
                 int done = 0;
+                if (deploy >= 0 && !carries([](const ItemDef& d) { return d.active == ItemActive::Deploy; }) &&
+                    std::ranges::count(u.items, std::int16_t(-1)) >= 2 && u.gold >= kItems[std::size_t(deploy)].cost + 300)
+                    want = std::int16_t(deploy);
                 for (std::string_view t : build) {
+                    if (want >= 0) break;
                     const int ti = item_index(t);
                     if (ti < 0) continue;
                     if (std::ranges::find(u.items, std::int16_t(ti)) != u.items.end()) {
@@ -288,6 +347,11 @@ void World::step_bot(Unit& u) {
                             want = kVs[top];
                             break;
                         }
+                        if (done == 2 && scepter >= 0 && !carries([](const ItemDef& d) { return d.scepter; }))  // [final-sim]
+                            if (const int b = next_buy(u.items, u.gold, scepter); b >= 0) {
+                                want = std::int16_t(b);
+                                break;
+                            }
                         continue;
                     }
                     want = std::int16_t(next_buy(u.items, u.gold, ti));
@@ -520,6 +584,14 @@ void World::step_bot(Unit& u) {
     if (low || u.botm.mode == 1) {
         u.botm.mode = hp > 80 ? 0 : 1;
         if (u.botm.mode == 1) {
+            // [final-sim] a healing shrine of my team (Dota-like) awake or ready, closer than home: heal there first
+            const Unit* shrine = nullptr;
+            if (allows(Mech::Shrines)) {
+                std::int64_t best = std::min<std::int64_t>(3'000LL * 3'000, dist2(u.ux(), u.uy(), fx_, fy_));
+                for (const Unit& s : units)
+                    if (s.still == 1 && s.alive && s.team == u.team && (s.still_until > now_ms || now_ms >= s.still_ready) && dist2(s.ux(), s.uy(), u.ux(), u.uy()) < best)
+                        best = dist2(s.ux(), s.uy(), u.ux(), u.uy()), shrine = &s;
+            }
             if (enemy) {
                 // defensive kit: shields / freeze / heal / blink / dash / wall between us [U-24]
                 for (Slot s : {Slot::W, Slot::E, Slot::R, Slot::Y, Slot::Q, Slot::T, Slot::F, Slot::G}) {
@@ -546,7 +618,11 @@ void World::step_bot(Unit& u) {
                     }
                     if (holds(*d) && ed < 500LL * 500 && cast_at(s, *enemy)) break;  // stop the chaser
                 }
-                move_to(fx_, fy_, 800);
+                if (shrine) move_to(shrine->ux(), shrine->uy(), 800);  // [final-sim]
+                else move_to(fx_, fy_, 800);
+            } else if (shrine) {  // [final-sim] into its circle, then wait there while it heals
+                if (dist2(shrine->ux(), shrine->uy(), u.ux(), u.uy()) > 300LL * 300) move_to(shrine->ux(), shrine->uy(), 800);
+                else if (u.order.kind != OrderKind::None) send({.kind = CmdKind::Stop});
             } else if (u.order.kind != OrderKind::Recall &&
                        std::ranges::none_of(companions, [&](const Companion& c) { return c.owner == u.id; })) {  // [U-383]
                 // [U-508] the companion on its 3 min cooldown: walk home instead of standing in the lane
@@ -617,6 +693,31 @@ void World::step_bot(Unit& u) {
                     }
                     if (cast_at(s, *enemy)) return;
                 }
+            // [final-sim] summons join the fight (spirits, soldiers, turrets, clones; not wards: they were cast only when fleeing, as
+            // the Haste kind); a skill that sends my standing summons sends them at the enemy
+            for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y}) {
+                const SkillDef* d = u.skill[std::size_t(s)];
+                if (!d || d->ward || !(d->summon > 0 || d->summon_move) || !can_cast_now(u, s)) continue;
+                if (d->summon_move &&
+                    std::ranges::none_of(units, [&](const Unit& m) { return m.alive && m.master == u.id && m.summon_def && m.summon_def->summon_ai == 1; }))
+                    continue;
+                if (resolved(u, s).range == 0) {  // (beside me)
+                    if (ed > 700LL * 700) continue;
+                    send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = u.ux(), .y = u.uy()});
+                    return;
+                }
+                if (cast_at(s, *enemy)) return;
+            }
+            // [final-sim] a deployable (Smite-like): the slowing stone under the enemy, a healing totem at my feet when hurt, a watching one
+            for (int i = 0; i < kItemSlots; ++i) {
+                const std::int16_t it = u.items[std::size_t(i)];
+                if (it < 0 || kItems[std::size_t(it)].active != ItemActive::Deploy || u.item_cd_ms[std::size_t(i)] > now_ms) continue;
+                const std::int32_t kind = kItems[std::size_t(it)].pv2;
+                if (kind == 2 && ed < std::int64_t(kWardRange) * kWardRange)
+                    send({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = enemy->ux(), .y = enemy->uy()});
+                else if (kind != 2 && (kind == 3 || hp < 70))
+                    send({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = u.ux(), .y = u.uy()});
+            }
             if (hp < 55)
                 for (Slot s : {Slot::W, Slot::E, Slot::Y, Slot::F, Slot::G})
                     if (const SkillDef* d = u.skill[std::size_t(s)]; d && (d->kind == SkillKind::Shield || d->kind == SkillKind::Heal) && can_cast_now(u, s))
@@ -655,6 +756,14 @@ void World::step_bot(Unit& u) {
         move_to(ax, ay, 400);
         return;
     }
+    // [final-sim] my own pickups on the map (chimes, a package): one close by is taken when no enemy is near
+    if (!enemy && allows(Mech::MapPickups))
+        for (const Pickup& p : pickups)
+            if (p.kind == 4 && p.owner == u.id && dist2(p.x, p.y, u.ux(), u.uy()) < 1'800LL * 1'800 &&
+                !(turret_unsafe && in_turret_reach(*this, *turret, p.x, p.y, 0))) {
+                move_to(p.x, p.y, 600);
+                return;
+            }
 
     // ---- [U-573] the plan's goal: defend, join, an epic monster, a push
     bool at_goal = false;

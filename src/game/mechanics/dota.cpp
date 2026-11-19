@@ -576,7 +576,10 @@ void World::step_couriers() {
         if (c.dead_until > now_ms) continue;
         const auto [fx_, fy_] = fountain(o->team);
         const bool home = dist2(c.x, c.y, fx_, fy_) <= sq(250);
-        if (home && c.state == 0 && o->alive && std::ranges::any_of(o->stash, [](std::int16_t i) { return i >= 0; })) c.state = 3;  // waiting at home: it brings the stash
+        // waiting at home: it brings the stash ([final-sim] and what it still carries: items it took home when I died stayed in it for good)
+        if (home && c.state == 0 && o->alive &&
+            (std::ranges::any_of(o->stash, [](std::int16_t i) { return i >= 0; }) || std::ranges::any_of(c.carry, [](std::int16_t i) { return i >= 0; })))
+            c.state = 3;
         if (home && (c.state == 2 || c.state == 3)) {  // at the fountain: it takes the stash
             for (std::size_t s = 0; s < o->stash.size(); ++s)
                 for (std::size_t k = 0; k < c.carry.size() && o->stash[s] >= 0; ++k)
@@ -658,6 +661,7 @@ void World::dota_pick_up(Unit& u, std::uint32_t id) {
         u.neutral = std::int8_t(p.what);
         return recompute_stats(u);
     }
+    if (const std::string why = carry_limit(u, p.what, {}); !why.empty()) return refuse(u, why);  // [final-sim] (one mythic, one of a kind)
     if (!stack_charges(u, p.what)) {
         const int slot = bag_slot(u.items, kItems[std::size_t(p.what)]);
         if (slot < 0) return refuse(u, "no room in your bag");

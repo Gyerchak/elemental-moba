@@ -815,6 +815,7 @@ int World::big_water_near(const Unit& u, std::size_t* patch) const {
     for (std::size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& p = clouds[i];
         if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud || p.kind == CloudKind::Snow) &&  // ([U-674] snow is water too)
+            p.until_ms > now_ms &&  // [final-sim] (used up this tick: gone — a second bender drew from the same snow cloud / puddle)
             dist2(p.x, p.y, u.ux(), u.uy()) <= (reach + p.radius) * (reach + p.radius)) {
             if (patch) *patch = i;
             return 2;
@@ -844,7 +845,7 @@ World::WaterSource World::water_source_at(std::int32_t x, std::int32_t y, std::s
     for (std::size_t i = 0; i < clouds.size(); ++i) {
         const Cloud& p = clouds[i];
         if ((p.kind == CloudKind::Puddle || p.kind == CloudKind::IcePatch || p.kind == CloudKind::Mud || p.kind == CloudKind::Snow) &&  // ([U-674])
-            dist2(p.x, p.y, x, y) <= std::int64_t(p.radius) * p.radius) {
+            p.until_ms > now_ms && dist2(p.x, p.y, x, y) <= std::int64_t(p.radius) * p.radius) {  // ([final-sim] not one used up this tick)
             if (patch) *patch = i;
             return p.kind == CloudKind::Mud ? WaterSource::Mud : WaterSource::Patch;
         }
@@ -898,6 +899,7 @@ int World::draw_from_water_source(const Unit& u, SubElement sub) {
     const std::int64_t reach = std::int64_t(elements::kWaterSourceCells) * kCellUnits;
     for (Cloud& p : clouds) {
         if (p.kind != CloudKind::Puddle && p.kind != CloudKind::IcePatch && p.kind != CloudKind::Mud && p.kind != CloudKind::Snow) continue;  // ([U-674])
+        if (p.until_ms <= now_ms) continue;  // [final-sim] (used up this tick)
         if (dist2(p.x, p.y, u.ux(), u.uy()) > (reach + p.radius) * (reach + p.radius)) continue;
         p.until_ms = now_ms, p.used = true;  // used up (a puddle or an ice patch alike: [U-674] both are water)
         return p.kind == CloudKind::Mud ? elements::kWaterSourceBonusPct * elements::kMudWaterPct / 100 : elements::kWaterSourceBonusPct;  // [U-513]

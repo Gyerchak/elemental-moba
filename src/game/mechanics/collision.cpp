@@ -21,8 +21,57 @@ bool World::protected_cell(int cx, int cy) const {  // fountains + structures ca
     return Grid::in_bounds(cx, cy) && !struct_block.empty() && struct_block[std::size_t(cy) * kGridSize + std::size_t(cx)];
 }
 
+// a ground body cannot stand on this cell (clearance 0)
+bool World::clearance_blocked(int x, int y) const {
+    const Cell c = grid.at(x, y);
+    // [U-298] deep water is NOT blocked for paths (you swim through it; pathfind makes it cost more)
+    const bool swim = c.surface() == Surface::DeepWater && c.walk() == Walk::Blocked;
+    if ((c.walk() != Walk::Walk && !swim) || c.tree() == Tree::Alive || (c.wall() != Wall::None && !c.temp_walkable()) ||
+        c.effective_elevation() != c.elevation() || struct_block[std::size_t(y) * kGridSize + std::size_t(x)])
+        return true;
+    // [U-357] a step of more than one level (a cliff) blocks like a wall: both sides keep the body away from it
+    if (x + 1 >= kGridSize || y + 1 >= kGridSize) return false;
+    const int e = c.effective_elevation();
+    return std::abs(e - grid.at(x + 1, y).effective_elevation()) > 1 || std::abs(e - grid.at(x, y + 1).effective_elevation()) > 1;
+}
+
 void World::rebuild_collision_maps() {
     constexpr std::size_t N = std::size_t(kGridSize) * kGridSize;
+    // [final-sim] only around the changed cells (a 512 × 512 build took ~6.5 ms: ticks of 10-13 ms in fights with ground skills).
+    // A cell's clearance (capped at 7) depends only on the cells within 7 of it: the cells within 7 of a change (+1: a cliff is
+    // judged with the right and lower neighbour) get their value from a window 7 wider again — the same values as a full build.
+    if (!clearance_full_ && clearance.size() == N && struct_block.size() == N && clr_x1_ >= 0) {
+        constexpr int kCap = 7;
+        const int ox0 = std::max(0, clr_x0_ - 1 - kCap), oy0 = std::max(0, clr_y0_ - 1 - kCap);
+        const int ox1 = std::min(kGridSize - 1, clr_x1_ + 1 + kCap), oy1 = std::min(kGridSize - 1, clr_y1_ + 1 + kCap);
+        const int wx0 = std::max(0, ox0 - kCap), wy0 = std::max(0, oy0 - kCap);
+        const int wx1 = std::min(kGridSize - 1, ox1 + kCap), wy1 = std::min(kGridSize - 1, oy1 + kCap);
+        const int ww = wx1 - wx0 + 1, wh = wy1 - wy0 + 1;
+        std::vector<std::uint8_t> d(std::size_t(ww) * std::size_t(wh));
+        for (int y = wy0; y <= wy1; ++y)
+            for (int x = wx0; x <= wx1; ++x) d[std::size_t(y - wy0) * std::size_t(ww) + std::size_t(x - wx0)] = clearance_blocked(x, y) ? 0 : kCap;
+        auto relax = [&](int x, int y, int nx, int ny) {
+            if (nx < 0 || ny < 0 || nx >= ww || ny >= wh) return;
+            auto& a = d[std::size_t(y) * std::size_t(ww) + std::size_t(x)];
+            a = std::min<std::uint8_t>(a, std::uint8_t(d[std::size_t(ny) * std::size_t(ww) + std::size_t(nx)] + 1));
+        };
+        for (int y = 0; y < wh; ++y)
+            for (int x = 0; x < ww; ++x) {
+                relax(x, y, x - 1, y); relax(x, y, x, y - 1); relax(x, y, x - 1, y - 1); relax(x, y, x + 1, y - 1);
+            }
+        for (int y = wh - 1; y >= 0; --y)
+            for (int x = ww - 1; x >= 0; --x) {
+                relax(x, y, x + 1, y); relax(x, y, x, y + 1); relax(x, y, x + 1, y + 1); relax(x, y, x - 1, y + 1);
+            }
+        for (int y = oy0; y <= oy1; ++y)
+            for (int x = ox0; x <= ox1; ++x)
+                clearance[std::size_t(y) * kGridSize + std::size_t(x)] = d[std::size_t(y - wy0) * std::size_t(ww) + std::size_t(x - wx0)];
+        clr_x0_ = clr_y0_ = kGridSize, clr_x1_ = clr_y1_ = -1;
+        clearance_dirty = false;
+        clearance_tick_ = tick;
+        return;
+    }
+    clearance_full_ = false, clr_x0_ = clr_y0_ = kGridSize, clr_x1_ = clr_y1_ = -1;
     struct_block.assign(N, 0);
     for (const Unit& s : units) {
         if (!s.alive || !(s.is_structure() || s.kind == UnitKind::Inhibitor)) continue;
@@ -40,22 +89,8 @@ void World::rebuild_collision_maps() {
     // Chebyshev distance to the nearest cell a ground body cannot stand on, capped at 7.
     clearance.assign(N, 7);
     for (int y = 0; y < kGridSize; ++y)
-        for (int x = 0; x < kGridSize; ++x) {
-            const Cell c = grid.at(x, y);
-            // [U-298] deep water is NOT blocked for paths (you swim through it; pathfind makes it cost more)
-            const bool swim = c.surface() == Surface::DeepWater && c.walk() == Walk::Blocked;
-            const bool blocked = (c.walk() != Walk::Walk && !swim) || c.tree() == Tree::Alive ||
-                                 (c.wall() != Wall::None && !c.temp_walkable()) || c.effective_elevation() != c.elevation() ||
-                                 struct_block[std::size_t(y) * kGridSize + std::size_t(x)];
-            if (blocked) clearance[std::size_t(y) * kGridSize + std::size_t(x)] = 0;
-        }
-    // [U-357] a step of more than one level (a cliff) blocks like a wall: both sides keep the body away from it
-    for (int y = 0; y + 1 < kGridSize; ++y)
-        for (int x = 0; x + 1 < kGridSize; ++x) {
-            const int e = grid.at(x, y).effective_elevation();
-            if (std::abs(e - grid.at(x + 1, y).effective_elevation()) > 1 || std::abs(e - grid.at(x, y + 1).effective_elevation()) > 1)
-                clearance[std::size_t(y) * kGridSize + std::size_t(x)] = 0;
-        }
+        for (int x = 0; x < kGridSize; ++x)
+            if (clearance_blocked(x, y)) clearance[std::size_t(y) * kGridSize + std::size_t(x)] = 0;
     auto relax = [&](int x, int y, int nx, int ny) {
         if (!Grid::in_bounds(nx, ny)) return;
         auto& a = clearance[std::size_t(y) * kGridSize + std::size_t(x)];

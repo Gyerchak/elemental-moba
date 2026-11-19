@@ -981,7 +981,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
         case UnitKind::Turret:
         case UnitKind::Inhibitor:
         case UnitKind::Nexus: {
-            clearance_dirty = true;  // its wall is gone [X-95]
+            clearance_dirty = clearance_full_ = true;  // its wall is gone [X-95] ([final-sim] the structure cells: the whole map)
             const bool denied = k && k->team == dead.team;  // [U-657] Dota-like: a denied turret gives the enemies half its gold
             if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             for (Unit& o : units)
