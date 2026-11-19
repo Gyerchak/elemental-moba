@@ -150,23 +150,36 @@ void App::champion_info() {
             const float by = top + float(c) * row - info_scroll_;
             if (by < top - row || by > bottom) continue;
             const bool inside = ui_.my >= top && ui_.my <= bottom;  // a click outside the clipped list is not for it
-            if (button(ren_, ui_, 20, by, 200, 26, tr(champions()[std::size_t(c)].name), info_champ_ == c) && inside) info_champ_ = c;
+            if (button(ren_, ui_, 20, by, 200, 26, tr(champions()[std::size_t(c)].name), info_champ_ == c) && inside) info_champ_ = c, info_text_scroll_ = 0;
         }
         SDL_SetRenderClipRect(ren_, nullptr);
     }
     const ChampionDef& c = champions()[std::size_t(info_champ_)];
-    view_->draw_icon(info_champ_, 240, 56, 72, false);
-    text(ren_, 324, 60, std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(element_name(c.element))), hex(c.colour), 2);
-    float y = 92;
-    for (const std::string& l : champion_lines(c)) text(ren_, 324, y, l, {225, 225, 235}), y += 13;
-    y = std::max(y, 140.f) + 10;
     const float col2 = W / 2 + 40;
-    float y2 = 60;
+    // [fin-ui] the text of the champion scrolls (wheel) when it is longer than the window; a line longer than its column wraps (it ran into the
+    // other column and off the screen). The scroll is clamped before the layout, to the height of the last frame.
+    if (ui_.mx > 232 && ui_.my > 52) info_text_scroll_ -= ui_.wheel * 60;
+    info_text_scroll_ = std::clamp(info_text_scroll_, 0.f, info_text_max_);
+    const float sc = info_text_scroll_;
+    const SDL_Rect info_clip{232, 52, int(W - 232), int(H - 52)};
+    SDL_SetRenderClipRect(ren_, &info_clip);
+    view_->draw_icon(info_champ_, 240, 56 - sc, 72, false);
+    text(ren_, 324, 60 - sc, fit_text(std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(element_name(c.element))), W - 334, 2), hex(c.colour), 2);
+    float y = 92 - sc;
+    for (const std::string& l : champion_lines(c))
+        for (const std::string& part : wrap_lines(l, col2 - 324 - 14)) text(ren_, 324, y, part, {225, 225, 235}), y += 13;
+    y = std::max(y, 140.f - sc) + 10;
+    float y2 = 60 - sc;
     auto block = [&](float x, float& yy, const SkillDef& s, std::string_view key) {
         bool first = true;
+        const float wmax = x < col2 ? col2 - x - 14 : W - x - 10;
         for (const std::string& l : skill_lines(s)) {
-            text(ren_, x, yy, first ? std::format("[{}] {}", key, l) : "    " + l, first ? Rgba{255, 230, 150} : Rgba{215, 215, 225});
-            yy += 13;
+            bool head = true;
+            for (const std::string& part : wrap_lines(first ? std::format("[{}] {}", key, l) : "    " + l, wmax)) {
+                text(ren_, x, yy, head ? part : "      " + part, first ? Rgba{255, 230, 150} : Rgba{215, 215, 225});
+                yy += 13;
+                head = false;
+            }
             first = false;
         }
         yy += 6;
@@ -191,7 +204,7 @@ void App::champion_info() {
     const bool tabs = c.element == Element::None && !c.avatar;
     if (!tabs) info_tab_ = 0;
     if (tabs) {
-        y2 = 82;  // (under the champion's title line)
+        y2 = 96 - sc;  // (under the champion's title line: it is 2 times as tall as a line)
         const char* kTab[] = {"Kit", "Water", "Earth", "Fire", "Air"};
         for (int t = 0; t < 5; ++t)
             if (button(ren_, ui_, col2 + float(t) * 84, y2, 80, 22, tr(kTab[t]), info_tab_ == t)) info_tab_ = t;
@@ -218,13 +231,18 @@ void App::champion_info() {
     y2 += 15;
     for (int q = 0; q < int(q_options().size()); ++q)
         if (q_allowed(info_champ_, q)) block(col2, y2, q_options()[std::size_t(q)], "Q");
-    if (y2 < H - 200) {
+    {
         text(ren_, col2, y2, tr("Special skills (F / G) of this element:"), {255, 220, 140});
         y2 += 15;
         for (int s = 0; s < int(specials().size()); ++s)
-            if (special_allowed(s, c) && y2 < H - 70) text(ren_, col2, y2, std::format("{} — {}", specials()[std::size_t(s)].name, specials()[std::size_t(s)].desc), {200, 200, 215}), y2 += 13;
+            if (special_allowed(s, c))
+                for (const std::string& part : wrap_lines(std::format("{} — {}", specials()[std::size_t(s)].name, specials()[std::size_t(s)].desc), W - col2 - 10))
+                    text(ren_, col2, y2, part, {200, 200, 215}), y2 += 13;
     }
     }
+    info_text_max_ = std::max(0.f, std::max(y, y2) + sc - H + 24);
+    info_text_scroll_ = std::min(info_text_scroll_, info_text_max_);
+    SDL_SetRenderClipRect(ren_, nullptr);
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 

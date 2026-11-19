@@ -21,7 +21,7 @@ int step_cost_pct(const Grid& g, int x0, int y0, int x1, int y1) {
     }
     if (!Grid::in_bounds(x1, y1)) return 0;
     const Cell to = g.at(x1, y1);
-    if (to.surface() == Surface::DeepWater && to.wall() == Wall::None && to.tree() != Tree::Alive &&
+    if (to.surface() == Surface::DeepWater && to.wall() == Wall::None && !to.tree_stands() &&
         std::abs(to.effective_elevation() - g.at(x0, y0).effective_elevation()) <= 1)
         return kSwimCostPct;
     return 0;  // blocked

@@ -782,7 +782,7 @@ void GameView::dev_cells(NetClient& net) {
         for (int x = x0; x <= x1; ++x) {
             const Cell c = net.seen.at(x, y);
             Rgba col{};
-            if (c.tree() == Tree::Alive) col = {40, 130, 60, 190};
+            if (c.tree_stands()) col = c.tree() == Tree::Alive ? Rgba{40, 130, 60, 190} : Rgba{90, 60, 40, 190};  // ([fin-world] [U-679] a leafless trunk: brown)
             else if (c.wall() == Wall::Ice) col = {170, 225, 255, 200};
             else if (c.wall() == Wall::Metal) col = {150, 160, 175, 210};
             else if (c.wall() != Wall::None) col = {160, 120, 80, 210};
@@ -791,6 +791,12 @@ void GameView::dev_cells(NetClient& net) {
             const float ax = view_.sx(float(x * kCellUnits)), ay = view_.sy(float(y * kCellUnits)), bx = view_.sx(float((x + 1) * kCellUnits)), by = view_.sy(float((y + 1) * kCellUnits));
             fill_rect(r_, std::min(ax, bx), std::min(ay, by), std::abs(bx - ax), std::abs(by - ay), col);
         }
+    for (int i = 0; i < shop_count(); ++i) {  // [fin-world] [U-678] the shops are solid: their hitboxes
+        const auto [sx, sy] = shop_at(i);
+        const Shape body = shop_body(std::int32_t(sx), std::int32_t(sy), i >= 2);
+        fill_shape(r_, view_, body, {200, 170, 80, 150});
+        outline_shape(r_, view_, body, {255, 255, 255, 230}, 1.5f);
+    }
 }
 
 // [U-667] D3: one model standing on the map (a building, a shop, the portal, a rune, a courier, a companion …), given to the renderer
@@ -860,21 +866,26 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
     const float wx = float(x * kCellUnits + 16), wy = float(y * kCellUnits + 16), tk = terrain_scale();
     const auto [tx, ty] = cell_turn(x, y);
     const float turn = r3d::yaw_to(tx, ty);
-    if (trees && c.tree() == Tree::Alive && place_at(PlaceKind::Swamp, x, y)) {  // [U-638] over its 2 × 2 cells
+    if (trees && c.tree() == Tree::Alive && !c.tree_bare() && place_at(PlaceKind::Swamp, x, y)) {  // [U-638] over its 2 × 2 cells
         if (!swamp_tree_at(net, x, y)) return;
         const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
         const float k = (1.25f + 0.25f * float(h >> 8 & 0xFF) / 255.f) * kUnitsPerMetre;
         put(model3d(std::format("swamp_tree_{}", h % 3)), Ph::Lump, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), turn, {k, k, k}, {255, 255, 255, 255},
             kTreesFade);
     } else if (trees && c.tree() != Tree::None && c.tree() != Tree::Destroyed && (x * 7 + y * 13) % 3 == 0) {
-        // a tree on every 3rd tree cell: [U-667] one of the three kinds (round crown, slender, pine) by the cell, burned: its charred
-        // trunk; its size and shade per cell
+        // a tree on every 3rd tree cell: [U-667] one of the three kinds (round crown, slender, pine) by the cell; its size and shade per
+        // cell. [U-679] its stage: whole, leafless (<kind>_bare: burning — flames, effects3d — or its fire put out), burnt down (<kind>_burned:
+        // a charred stump, walked through)
         const float k = (0.5f + float((x * 31 + y * 17) % 5) * 0.04f) * tk * kUnitsPerMetre;
         const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
         static constexpr const char* kTrees[] = {"tree", "tree_1", "tree_2"};
-        const int m = model3d(c.tree() == Tree::Burned ? "tree_burned" : kTrees[h / 5 % 3]);
+        const std::string kind = kTrees[h / 5 % 3];
+        int m = model3d(kind + (c.tree() == Tree::Alive && !c.tree_bare() ? "" : c.tree_stands() ? "_bare" : "_burned"));
+        if (m < 0) m = model3d(c.tree() == Tree::Burned ? "tree_burned" : kind);  // (a pack without them)
+        const std::size_t was = out.size();
         put(m >= 0 ? m : model3d("tree"), Ph::Lump, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40), kTreesFade);
-    } else if (trees && c.tree() == Tree::Alive && (std::uint32_t(x) * 2'246'822'519u ^ std::uint32_t(y) * 3'266'489'917u) % 5 == 0) {
+        if (out.size() > was) out.back().fire = c.tree_burning();
+    } else if (trees && c.tree() == Tree::Alive && !c.tree_bare() && (std::uint32_t(x) * 2'246'822'519u ^ std::uint32_t(y) * 3'266'489'917u) % 5 == 0) {
         // [U-667] the undergrowth: a leafy shrub on one in five of the other tree cells
         const std::uint32_t h = std::uint32_t(x) * 2'654'435'761u ^ std::uint32_t(y) * 40'503u;
         const float k = (0.75f + 0.08f * float(h >> 4 & 3)) * tk * kUnitsPerMetre;
@@ -927,24 +938,37 @@ void GameView::cells3d_update(NetClient& net) {
 // on the ground, couriers, companions, falcons (their 2D parts — names, glows, icons — go to the top layer)
 void GameView::statics3d(NetClient& net, double now_s) {
     const bool near_only = cam3d_.on && set_.camera_mode >= 2;  // [U-667] (kTreesFade)
+    // [fin-world] [U-683] the far models (<id>_lod) of a chunk's trees: when even the biggest tree at the chunk's nearest point to the eye
+    // is small on the screen (far3d: the units' rule, by quality; Ultra never). One test per chunk: the classic camera sees all alike
+    const float tall = 6.5f * 0.66f * terrain_scale() * kUnitsPerMetre;
     for (std::size_t ci = 0; ci < cells3d_.size(); ++ci) {
         const float half = float(r3d::kChunkCells * kCellUnits) / 2;
         const float cx = float(int(ci) % r3d::kChunks) * 2 * half + half, cz = float(int(ci) / r3d::kChunks) * 2 * half + half;
         const bool chunk_far = near_only && std::hypot(cx - cam3_.eye.x, cz - cam3_.eye.z) - half * 1.42f > kTreesFade * kFadeOut;
+        bool lod = false;
+        if (!cells3d_[ci].empty() && set_.render_quality < 3) {
+            const float nx = std::clamp(cam3_.eye.x, cx - half, cx + half), nz = std::clamp(cam3_.eye.z, cz - half, cz + half);
+            const r3d::Vec3 foot{nx, r3d_->terrain().height(nx, nz), nz};
+            float fx = 0, fy = 0, tx = 0, ty = 0;
+            lod = cam3_.to_screen(foot, fx, fy) && cam3_.to_screen(foot + r3d::Vec3{0, tall, 0}, tx, ty) && far3d(std::hypot(fx - tx, fy - ty), false);
+        }
         for (const Static3D& st : cells3d_[ci]) {
+            int m = st.model;
+            if (lod)
+                if (const Lod3D& l = lod3d(m); l.lod >= 0) m = l.lod;
             if (!near_only || st.fade <= 0) {
-                r3d_->draw(st.model, st.in);
+                r3d_->draw(m, st.in);
                 continue;
             }
             if (chunk_far) continue;
             const float d = std::hypot(st.in.world.at(0, 3) - cam3_.eye.x, st.in.world.at(2, 3) - cam3_.eye.z);
             const float a = std::clamp((st.fade * kFadeOut - d) / (st.fade * (kFadeOut - 1)), 0.f, 1.f);
             if (a >= 1) {
-                r3d_->draw(st.model, st.in);
+                r3d_->draw(m, st.in);
             } else if (a > 0) {
                 r3d::Instance in = st.in;
                 in.tint.w *= a;
-                r3d_->draw(st.model, in);
+                r3d_->draw(m, in);
             }
         }
     }
@@ -1379,6 +1403,25 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 }
             }
         }
+        // [fin-world] [U-679] a burning tree (leafless, still standing): flames up its trunk and branches, a glow round it (in view only)
+        for (const auto& chunk : cells3d_)
+            for (const Static3D& st : chunk) {
+                if (!st.fire) continue;
+                const r3d::Vec3 foot{st.in.world.at(0, 3), st.in.world.at(1, 3), st.in.world.at(2, 3)};
+                const float k = st.in.world.at(1, 1), h = 4.f * k;  // (the leafless trees stand about 4 m)
+                float sx = 0, sy = 0;
+                if (!cam3_.to_screen(foot + r3d::Vec3{0, h / 2, 0}, sx, sy) || sx < -200 || sy < -200 || sx > float(cam3_.w) + 200 || sy > float(cam3_.h) + 200) continue;
+                const float seed = std::fmod(foot.x * 0.013f + foot.z * 0.007f, 1.f);
+                fx.group(foot);
+                fx.sprite({.at = foot + r3d::Vec3{0, h * 0.45f, 0}, .size = h * 0.45f, .col = {255, 130, 40, 40}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
+                for (int i = 0; i < 6; ++i) {  // (a forest burns together: the flames of many trees add up, so each one is modest)
+                    const float ph = float(std::fmod(now_s * 1.1 + i * 0.167 + seed, 1.0)), a = float(i) * 2.4f + seed * 6.f;
+                    const float up = h * (0.1f + 0.85f * float(i % 3) / 2.f) * (0.6f + 0.4f * ph), out = k * (0.25f + 0.5f * float(i % 3) / 2.f);
+                    const r3d::Vec3 at = foot + r3d::Vec3{std::cos(a) * out, up, std::sin(a) * out};
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, k * (0.7f * (1 - ph) + 0.25f), 0}, k * (0.2f - 0.13f * ph) + 1,
+                                            {255, std::uint8_t(190 - 130 * ph), 40, std::uint8_t(150 * (1 - ph))}, r3d::FxBlend::Add));
+                }
+            }
         for (const net::NetTether& t : net.cur.tethers) {  // [U-456][U-524] tethers (chain links) and grapples (a line of water, ice, a cable)
             const SubElement gs = SubElement(t.sub);
             const Rgba c = t.radius != 0 ? (t.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255})

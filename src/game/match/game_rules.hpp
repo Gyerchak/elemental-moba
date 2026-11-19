@@ -28,6 +28,7 @@
 
 #include "core/stats.hpp"
 #include "core/status.hpp"
+#include "game/mechanics/element_rules.hpp"
 
 namespace em {
 
@@ -36,6 +37,9 @@ enum class RuleKey : std::uint8_t {
     SizeChampion, SizeMinion, SizeStructure, SizeMonster,  // [U-629] the base size of a kind of unit: its hitbox and its picture together
     LavaFriendly,  // [U-658] lava hurts its caster and allies too: this % of its damage and burn (0 = not at all)
     CombustionBackfire,  // [U-672] a combustion cast broken by a stun / knock-up / silence / displacement blows up on the caster: this % of its damage (0 = it only breaks)
+    // [U-679] burning trees in stages (ms): a tree on fire loses its leaves and burns this long (water puts it out), then it is a
+    // burnt tree; the leaves of one put out grow back after TreeLeavesMs, a burnt (or broken) tree grows back after TreeRegrowMs
+    TreeBurnMs, TreeLeavesMs, TreeRegrowMs,
     Count
 };
 struct RuleInfo {
@@ -56,6 +60,9 @@ inline constexpr RuleInfo kRules[] = {
     {"size_monster", "Jungle monster size %", 30'000, 1'000, 60'000},  // jungle monsters and bosses ×3
     {"lava_friendly_pct", "Own / allied lava damage %", 10'000, 0, 10'000},  // [U-658] (the caster's champion may set its own)
     {"combustion_backfire_pct", "Combustion backfire damage %", 10'000, 0, 10'000},  // [U-672] (the caster's champion may set its own)
+    {"tree_burn_ms", "A tree burns before it falls (ms)", std::int32_t(elements::kTreeFireMs * 100), 50'000, 6'000'000},  // [U-679] (written in ms)
+    {"tree_leaves_ms", "Burnt leaves grow back after (ms)", std::int32_t(elements::kTreeLeavesMs * 100), 100'000, 60'000'000},
+    {"tree_regrow_ms", "A burnt or broken tree grows back after (ms)", std::int32_t(elements::kTreeRegrowMs * 100), 100'000, 60'000'000},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;

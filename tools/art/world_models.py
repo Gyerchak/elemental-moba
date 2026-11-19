@@ -9,7 +9,8 @@ Ids: shop_fire, shop_earth (the shop of each nation: [U-661] a modelled pavilion
 striped awning, two roofs with upturned eaves, the coin sign, lanterns, the team banner), secret_shop (a hidden trader's stall under a
 rock arch, violet lanterns), turret_* / inhibitor_* / nexus_* of each nation, air_temple, tree, rock_0 … rock_3 (rock_3 has moss),
 iceberg_0 … iceberg_2, volcano, swamp_tree_0 … 2, portal, rune_0 … 9, item_pouch, item_chest, courier, ward, sentry_ward, falcon;
-[U-667] tree_1 (slender), tree_2 (pine), tree_burned, bush (the long grass of one bush cell), shrub_0 … shrub_2 (tree / bush / shrubs:
+[U-667] tree_1 (slender), tree_2 (pine), tree_burned ([U-679] the round tree's burnt stump; each tree kind also <id>_bare: leafless,
+<id>_burned: burnt down, [U-683] <id>_lod: its far model), bush (the long grass of one bush cell), shrub_0 … shrub_2 (tree / bush / shrubs:
 foliage.py, leaf cards cut out by their alpha), wall_stone / wall_ice / wall_metal (one cell of a wall a skill raises: CELL_M wide and
 deep, 1.5 / 1.3 / 1.8 m high, side by side along the wall). Colour references: the ComfyUI pictures art/raw/structure_front/<id>.png
 (tools/art/hq_art.py structures, temple).
@@ -40,8 +41,12 @@ MODELS = [  # [U-667] one .glb each
     # placeable totem, a water tentacle, a sapling, a sand soldier, a floating spirit chime
     *(f"{kind}_rubble_{nation}" for kind in ("turret", "inhibitor", "nexus") for nation in ("fire", "earth")), "structure_rubble",
     "shrine", "smite_deployable", "water_tentacle", "plant_sapling", "sand_soldier", "spirit_chime",
+    # [U-679] each tree kind leafless (burning, or its fire put out) and burnt down (a stump: walked through; tree_burned is the round
+    # one's); [U-683] each tree kind's far model
+    *(f"{t}{s}" for t in ("tree", "tree_1", "tree_2") for s in ("_bare", "_burned", "_lod") if f"{t}{s}" != "tree_burned"),
 ]
-FOLIAGE = {"tree", "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3))}  # [U-667] foliage.py
+FOLIAGE = {"tree", "tree_1", "tree_2", "tree_burned", "bush", *(f"shrub_{i}" for i in range(3)),
+           *(f"{t}{s}" for t in ("tree", "tree_1", "tree_2") for s in ("_bare", "_burned", "_lod"))}  # [U-667] foliage.py
 ANIMATED = {"courier": ["idle", "walk"], "falcon": ["idle", "walk"], "water_tentacle": ["idle", "attack"], "sand_soldier": ["idle", "walk", "attack"]}  # (the others are still)
 # [U-667] the texture atlas (px) when not 1024 (foliage.py makes its own), the actions (keys, seconds), the materials whose parts take
 # the team colour (the _TEAM vertex attribute)

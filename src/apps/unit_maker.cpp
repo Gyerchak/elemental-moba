@@ -45,9 +45,16 @@ public:
     void run() {
         while (win.begin()) {
             frame();
+            tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
         }
+    }
+
+    // [fin-ui] (EM_MAKER_TOUR: the first four units of the list)
+    void tour() {
+        static tool::Tour t;
+        t.run(win, 4, [&](std::size_t i) { chosen_ = tweakable_units()[i]; }, [&](std::size_t i) { return std::format("unit{}", i); });
     }
 
 private:
@@ -55,7 +62,7 @@ private:
     makers::VersionDoc doc_;
     std::string chosen_, status_, tip_, naming_text_;
     bool dirty_ = false, naming_ = false;
-    float scroll_ = 0;
+    float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
 
     void rebuild() {
         const std::string e = !doc_.name.empty() && fs::exists(doc_.file()) ? apply_version(doc_.name) : apply_version(kOfficialVersion);
@@ -147,7 +154,8 @@ private:
         const float lw = std::min(380.f, win.w * 0.3f), top = 48, bottom = win.h - 56;
         const SDL_Rect clip{14, int(top), int(lw), int(bottom - top)};
         SDL_SetRenderClipRect(r, &clip);
-        if (hover(ui, 14, top, lw, bottom - top)) scroll_ = std::max(0.f, scroll_ - ui.wheel * 44);
+        if (hover(ui, 14, top, lw, bottom - top)) scroll_ -= ui.wheel * 44;
+        scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = top - scroll_;
         for (const std::string& n : tweakable_units()) {
             if (ly > top - 30 && ly < bottom) {
@@ -156,6 +164,7 @@ private:
             }
             ly += 30;
         }
+        scroll_max_ = std::max(0.f, ly + scroll_ - bottom + 6);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
         // ---- the chosen one
         const float x = 14 + lw + 16, w = win.w - x - 14;

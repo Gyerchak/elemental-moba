@@ -663,7 +663,15 @@ struct SkillDef {
     std::uint8_t fx_stack = 0;    // the values: 1 + StackRule (1 add up, 2 multiply, 3 multiply %, 4 diminishing, 5 the strongest, 6 no stacking)
     std::uint8_t fx_reapply = 0;  // the time and sources: 1 + ReapplyRule (1 refresh, 2 the first stays, 3 the newest replaces, 4 per source, 5 always a new stack)
     std::uint8_t fx_source = 0;   // one source is: 0 the unit that put it, 1 the skill (the same skill cast by anyone counts as one source)
+    // ---- [fin-world] [U-686] drawn moving skills (control 1, a Bolt / Wave: effects.cpp). draw_speed 0 = steered (it turns toward the
+    // cursor at steer_turn); 1 = drawn at a fixed speed: while the key is held its head follows the path the mouse draws, always at the
+    // skill's own speed; 2 = drawn at a changeable speed: it follows the mouse as fast as the mouse moves, at most draw_cap units a second
+    // (0 = the skill's speed), and waits where the mouse rests. It can be drawn for draw_ms (0 = 3 s), then it flies on by itself
+    std::uint8_t draw_speed = 0;
+    std::int16_t draw_cap = 0;
+    std::int16_t draw_ms = 0;
 };
+[[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
 [[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) {
     std::uint32_t h = 2166136261u;
