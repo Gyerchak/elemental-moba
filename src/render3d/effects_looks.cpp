@@ -224,7 +224,7 @@ void Effects::look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own
     body.fill = pictured ? FxColor{0, 0, 0, 0} : fx_fade(col, float(a) / 255.f);
     body.edge = fx_mix(col, kWhite, 0.4f), body.edge_px = 1.5f;
     if (v.dev) body.fill = fx_fade(col, float(a) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
-    decal(body);
+    if (!(k == FxKind::Auto && v.level >= 1 && !v.dev)) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
     // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
     if (v.level >= 1 && !v.dev && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
         const HeatLevel* heat = fx_heat(f);
@@ -304,7 +304,7 @@ void Effects::fx_look(const net::NetFx& f, const FxView& v, Track& tr, const Sha
     }
     if (v.particles && k != FxKind::Auto && k != FxKind::TowerShot)  // [U-503] particles of its bending, on the real hitbox
         trail(base_element(sub), sub, {x, ground(x, z), z}, k == FxKind::Bolt || k == FxKind::Boulder ? rad * 0.5f : rad, col, 1.f + float(f.vpart) / 10.f);
-    if (v.glow) {  // [U-501] every skill lights its surroundings
+    if (v.glow && !(k == FxKind::Auto && v.level >= 1 && !v.dev)) {  // [U-501] every skill lights its surroundings ([U-684] an autoattack's look has its own glow)
         const bool small = k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot;
         FxDecal g = fx_disc_decal(x, z, rad * (small ? 3.f : k == FxKind::Field ? 1.2f : 1.7f));
         g.look = FxDecalLook::Glow, g.blend = FxBlend::Add;
@@ -1188,7 +1188,7 @@ AutoPal auto_pal(AutoLook l) {
 void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir, std::uint8_t look_id) {
     const AutoLook look = AutoLook(look_id);
     const AutoPal pal = auto_pal(look);
-    const float s = std::max(10.f, float(f.radius)) * 1.1f;
+    const float s = std::max(10.f, float(f.radius)) * 1.7f;
     const Vec3 side = normalize(Vec3{-dir.z, 0, dir.x});
     const std::uint32_t seed = f.id * 2654435761u + 7u;
     tr.hist[0].y = at.y;
@@ -1255,7 +1255,7 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
         }
         case AutoLook::IceShard: case AutoLook::RockShard: case AutoLook::MetalShard: case AutoLook::Thorn: {
             const bool ice = look == AutoLook::IceShard, rock = look == AutoLook::RockShard, thorn = look == AutoLook::Thorn;
-            const float len = s * (thorn ? 3.6f : 3.f), wide = s * (rock ? 1.25f : 0.8f);
+            const float len = s * (thorn ? 5.6f : 4.6f), wide = s * (rock ? 1.15f : 0.62f);
             shard(at, dir, len, wide, pal.mid, pal.rim, 1.2f, !ice);
             sprite({.at = at + dir * (len * 0.25f), .size = s * 0.35f, .col = fx_fade(pal.core, 0.95f), .shape = FxShape::Star, .blend = FxBlend::Add, .rot = t_ * 6.f, .param = 4});
             trail(s * 0.5f, fx_fade(pal.core, 0.55f), fx_fade(pal.mid, 0.f), ice || look == AutoLook::MetalShard ? FxBlend::Add : FxBlend::Alpha, FxPattern::Glow);

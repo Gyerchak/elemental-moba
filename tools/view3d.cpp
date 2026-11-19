@@ -294,6 +294,7 @@ int main(int argc, char** argv) {
                fx_on = fx_show || auto_looks || fx_fight > 0 || !fx_replay.empty();
     FxView fxv;
     fxv.level = std::stoi(arg(argc, argv, "--fx-level", "4")), fxv.drawn = arg(argc, argv, "--fx-style", "drawn") != "soft", fxv.dev = flag(argc, argv, "--fx-dev");
+    const int auto_only = std::stoi(arg(argc, argv, "--auto-only", "0"));  // [U-684] with --auto-looks: only this AutoLook, in the middle (for a close look)
     const float comet_q = std::stof(arg(argc, argv, "--comet", "0"));
     fxv.comet = comet_q;
     const std::vector<FxFrame> replay = fx_replay.empty() ? std::vector<FxFrame>{} : load_fx(fx_replay);
@@ -675,21 +676,23 @@ int main(int argc, char** argv) {
             }
             FxOwn own;
             own.picture = own_pic;
-            if (auto_looks) {  // [U-684] AutoLook 1 … 19: each flies 600 units east (1.3 s), lands (0.4 s), again; in rows of five
+            own.frames = std::stoi(arg(argc, argv, "--pic-frames", "1")), own.mode = own.frames > 1 ? 1 : 0;  // [U-676] a sheet of N frames played once over the life
+            if (auto_looks) {  // [U-684] AutoLook 1 … 19: each flies 300 units east (1.2 s), lands (0.5 s), again; in rows of five
                 fx_list.clear();
                 for (int l = 1; l < int(AutoLook::Count); ++l) {
-                    const double cyc = (now + double(l) * 0.17) / 2.0, age = (cyc - std::floor(cyc)) * 2.0;
-                    const float x0 = sheet_x - 1500.f + float((l - 1) % 5) * 800.f, z0 = sheet_y - 700.f + float((l - 1) / 5) * 380.f;
+                    if (auto_only > 0 && l != auto_only) continue;
+                    const double cyc = (now + double(l) * 0.17) / 1.8, age = (cyc - std::floor(cyc)) * 1.8;
+                    const float x0 = auto_only > 0 ? sheet_x - 100.f : sheet_x - 900.f + float((l - 1) % 5) * 380.f, z0 = auto_only > 0 ? sheet_y + 120.f : sheet_y - 300.f + float((l - 1) / 5) * 210.f;
                     FxOwn o;
                     o.auto_look = std::uint8_t(l);
-                    if (age < 1.3) {
+                    if (age < 1.2) {
                         net::NetFx f{};
                         f.id = 870'000 + std::uint32_t(l) * 4096 + std::uint32_t(std::floor(cyc)), f.seed = f.id, f.team = std::uint8_t(Team::FireNation);
                         f.kind = std::uint8_t(FxKind::Auto), f.sub = std::uint8_t(SubElement::Fire), f.vchamp = -1, f.radius = 14, f.dx = 32'000, f.dy = 0, f.armed = true;
-                        f.x = std::int32_t(x0 + float(age) * 460.f), f.y = std::int32_t(z0), f.life = std::uint8_t(age / 1.3 * 255);
+                        f.x = std::int32_t(x0 + float(age) * 250.f), f.y = std::int32_t(z0), f.life = std::uint8_t(age / 1.2 * 255);
                         fx.add(f, fxv, o);
                     } else {
-                        fx.auto_impact(std::uint8_t(l), ground(x0 + 600.f, z0) + Vec3{0, 40, 0}, {1, 0, 0}, 40.f, l % 4 == 0, float(age - 1.3), std::uint32_t(l));
+                        fx.auto_impact(std::uint8_t(l), ground(x0 + 300.f, z0) + Vec3{0, 40, 0}, {1, 0, 0}, 30.f, l % 4 == 0, float(age - 1.2), std::uint32_t(l));
                     }
                 }
             } else

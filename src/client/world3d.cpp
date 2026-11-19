@@ -632,7 +632,6 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
                 if (fresh) st_it->second = r3d::clip_stride(*md, clip);
                 const float cover = st_it->second * kUnitsPerMetre * size;  // [U-675] units one cycle of the clip covers
                 const double rate = cover > 1.f ? std::clamp(90.0 / double(cover), 0.4, 2.5) : 1.0;
-                if (fresh && SDL_getenv("EM_STRIDE_LOG")) SDL_Log("stride %s: %.2f m/cycle, size %.2f, covers %.0f units, rate %.2f", id.c_str(), st_it->second, size, cover, rate);  // TMP
                 walk_phase = float(std::fmod(s.walk_cycles * rate, 1.0));
                 if (walk_phase < 0) walk_phase += 1.f;
                 start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
@@ -1153,7 +1152,8 @@ void GameView::effects3d(NetClient& net, double now_s) {
     const auto picture = [&](const std::string& file) {  // [U-639] an own picture, given to the effects once
         auto [it, fresh] = fx_pics3d_.try_emplace(file, -1);
         if (fresh)
-            if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_DestroySurface(sf);
+            if (SDL_Surface* sf = SDL_LoadPNG(res_.file(file).c_str())) it->second = r3d_->fx_picture(sf), SDL_Log("TMPPIC %s %dx%d id %d", file.c_str(), sf->w, sf->h, it->second), SDL_DestroySurface(sf);
+            else SDL_Log("TMPPIC %s load failed: %s", file.c_str(), SDL_GetError());
         return it->second;
     };
     for (const net::NetFx& f : fx_draw_)  // [U-562] a natural strike: its thunder, once
