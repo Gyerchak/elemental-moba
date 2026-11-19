@@ -144,8 +144,8 @@ int main(int argc, char** argv) {
             std::string who;
             if (cpu_ms > 3.0)
                 if (const Unit* su = w.find(w.prof_unit))
-                    who = std::format(" — slowest unit {} ({} ms; kind {} order {}{}{})", su->name, std::lround(w.prof_unit_ms * 10) / 10.0, int(su->kind), int(su->order.kind),
-                                      su->alive ? "" : ", dead", su->casting ? ", casting" : "");
+                    who = std::format(" — slowest unit {} ({} ms; kind {} order {}{}{}), path cells {}", su->name, std::lround(w.prof_unit_ms * 10) / 10.0, int(su->kind),
+                                      int(su->order.kind), su->alive ? "" : ", dead", su->casting ? ", casting" : "", w.prof_path_cells);
             slow.push_back({ms, w.tick, w.prof_ms, cpu_ms, std::move(who)});
             minute_ms += ms;
             if (slow.size() > 4'000) {  // keep the 20 slowest ([final-sim] by CPU time)

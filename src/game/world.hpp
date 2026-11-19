@@ -1064,6 +1064,7 @@ public:
     std::array<double, kProfParts> prof_ms{};
     double prof_unit_ms = 0;      // [final-sim] profile: the slowest single unit step of the last step_units …
     std::uint32_t prof_unit = 0;  // … and its unit
+    int prof_path_cells = 0;      // [final-sim] the path search cells the units' step used
     // [U-287] A* budget per tick, in explored cells (~0.1 µs each): a tick never gets stuck in pathfinding
     static constexpr int kPathCellsPerTick = 15'000;
     int path_budget_ = kPathCellsPerTick;

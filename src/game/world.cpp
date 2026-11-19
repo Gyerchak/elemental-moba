@@ -1278,7 +1278,12 @@ void World::step() {
     };
     ++tick;
     now_ms = std::int64_t(tick * 1'000 / cfg.tick_hz);
-    path_budget_ = kPathCellsPerTick;  // [U-287]
+    // [U-287] ([final-sim] half of it in the two ticks of eight that build a team's vision: a whole budget's search (~3 ms) and a vision
+    // step (~2.5 ms) in one tick made the worst ticks, 7.4-8.2 ms CPU)
+    {
+        const std::uint64_t e16 = std::max<std::uint32_t>(1, cfg.tick_hz / 16), ph = tick % e16;
+        path_budget_ = ph == e16 / 4 || ph == e16 * 3 / 4 ? kPathCellsPerTick / 2 : kPathCellsPerTick;
+    }
     refresh_size_rules();               // [U-592]
     const bool was_full = sky.full_moon;
     sky = map_sky(cfg.start_ms + now_ms);
@@ -1296,7 +1301,9 @@ void World::step() {
     lap(1);
     if (clearance_dirty && tick % 8 == 0) rebuild_collision_maps();  // [X-94]
     lap(2);
+    const int budget_before = path_budget_;
     step_units();
+    prof_path_cells = budget_before - path_budget_;  // [final-sim]
     lap(3);
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
