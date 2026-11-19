@@ -457,6 +457,7 @@ void App::champ_select() {
         rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {90, 90, 110, 200});
         const bool in_panel = hover(ui_, px0, ptop, pw, pbot - ptop);
         if (in_panel) pick_scroll_ = std::max(0.f, pick_scroll_ - ui_.wheel * 40);
+        if (static bool once = false; !once && SDL_getenv("EM_PICK_SCROLL")) once = true, pick_scroll_ = float(std::atof(SDL_getenv("EM_PICK_SCROLL")));  // [fin-ui] (a test: the panel starts scrolled that far; too far = the maximum)
         // clicks outside the panel must not reach buttons scrolled out of view
         const bool saved_click = ui_.clicked;
         if (!in_panel) ui_.clicked = false;
