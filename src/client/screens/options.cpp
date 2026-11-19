@@ -36,15 +36,16 @@ void App::options(bool in_game) {
         y += 40;
     }
     const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects", "Camera", "Voice"};
-    const float tab_x = std::max(8.f, float(w) / 2 - 470);
+    const float pitch = std::clamp((float(w) - 16) / 10, 94.f, 112.f), tab_x = std::max(8.f, float(w) / 2 - 5 * pitch);  // [fin-ui] (wider when there is room: "Szybkie rzucanie" was cut)
     for (int p = 0; p < 10; ++p)
-        if (button(ren_, ui_, tab_x + float(p) * 94, y, 90, 28, fit_text(tr(pages[p]), 84), options_page_ == p)) options_page_ = p, bind_wait_ = -1, options_scroll_ = 0;
+        if (button(ren_, ui_, tab_x + float(p) * pitch, y, pitch - 4, 28, fit_text(tr(pages[p]), pitch - 10), options_page_ == p)) options_page_ = p, bind_wait_ = -1, options_scroll_ = 0;
     y += 40;
     // [U-592] a page taller than the window scrolls (wheel) inside its place above the bottom buttons; it ran under them and off the
     // screen at 1280 × 720 (Game, Controls, Camera with the face on). Rows scrolled out of view take no clicks.
     const float top = y - 4, bot = float(h) - (in_game ? 80 : 56) - 8;
     const bool over = hover(ui_, 0, top, float(w), bot - top);
     if (over) options_scroll_ -= ui_.wheel * 40;
+    options_scroll_ = std::clamp(options_scroll_, 0.f, options_max_);  // [fin-ui][U-673] before the layout (to the height of last frame): clamped only after it, a wheel notch at the end drew one frame too far
     const bool saved_click = ui_.clicked;
     if (!over) ui_.clicked = false;
     const SDL_Rect clip{0, int(top), w, int(bot - top)};
@@ -326,9 +327,9 @@ void App::options(bool in_game) {
         case 8: {  // [U-550][U-551][U-552][U-555] the camera, the arrows, control by the face
             constexpr const char* kCam[] = {"Classic", "The map turns", "Behind (like Smite)", "First person"};
             text(ren_, x, y + 6, tr("Camera:"), {200, 200, 210});
-            for (int m = 0; m < 4; ++m)
-                if (button(ren_, ui_, x + 90 + float(m) * 140, y, 136, 26, fit_text(tr(kCam[m]), 128), set_.camera_mode == m)) set_.camera_mode = m, changed = true;
-            y += 32;
+            for (int m = 0; m < 4; ++m)  // [fin-ui] two by two: a Polish name was cut in a quarter of the row
+                if (button(ren_, ui_, x + 90 + float(m % 2) * 280, y + float(m / 2) * 30, 276, 26, fit_text(tr(kCam[m]), 268), set_.camera_mode == m)) set_.camera_mode = m, changed = true;
+            y += 62;
             toggle(tr("Arrows move my champion (up + down = stop, two arrows = diagonal)"), set_.arrow_move);
             toggle(tr("Turning turns the map, not only my base directions"), set_.turn_map);
             slide(80, tr("Mouse look speed %"), set_.mouse_look, 10, 400);
@@ -336,8 +337,9 @@ void App::options(bool in_game) {
             slide(88, tr("Zoom smoothness, playing"), set_.zoom_smooth, 0, 100);  // [U-584]
             slide(89, tr("Zoom smoothness, watching"), set_.watch_zoom_smooth, 0, 100);
             slide(91, tr("Farthest zoom-out, playing (×)"), set_.zoom_out_max, 2, 20);
-            text(ren_, x, y + 4, fit_text(tr("Turn the look: up + down + left / right, or S + left / right. Alt shows the cursor in the cameras that aim with a cross."), 640), {160, 160, 180});
-            y += 26;
+            for (const std::string& l : wrap_lines(tr("Turn the look: up + down + left / right, or S + left / right. Alt shows the cursor in the cameras that aim with a cross."), 640))
+                text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
+            y += 14;
             text(ren_, x, y, tr("Control by the face (a camera)"), {255, 220, 150}, 1.5f);
             y += 26;
             toggle(tr("Control by small movements of the face (off: the tracking program does not run)"), set_.face_on);
@@ -425,21 +427,23 @@ void App::options(bool in_game) {
             toggle(tr("Hear the others"), set_.voice_on);
             constexpr const char* kMic[] = {"Off", "Push to talk", "Always on", "When the camera sees me speak"};
             text(ren_, x, y + 6, tr("Microphone:"), {200, 200, 210});
-            for (int m = 0; m < 4; ++m)
-                if (button(ren_, ui_, x + 120 + float(m) * 130, y, 126, 26, fit_text(tr(kMic[m]), 118), set_.voice_mic == m)) set_.voice_mic = m, changed = true;
-            y += 32;
+            for (int m = 0; m < 4; ++m)  // [fin-ui] two by two: "Naciśnij, aby mówić" and "Gdy kamera widzi, że mówię" were cut
+                if (button(ren_, ui_, x + 120 + float(m % 2) * 260, y + float(m / 2) * 30, 256, 26, fit_text(tr(kMic[m]), 248), set_.voice_mic == m)) set_.voice_mic = m, changed = true;
+            y += 62;
             if (set_.voice_mic == 3 && !set_.face_on) text(ren_, x, y + 2, tr("This needs control by the face on (Camera page)."), {255, 200, 140}), y += 22;
             slide(90, tr("Volume of voices %"), set_.voice_volume, 0, 200);
             toggle(tr("Radio sound at the start and the end"), set_.voice_beeps);
-            text(ren_, x, y + 4, fit_text(tr("K: talk to who is near (or the whole channel, as the server allows). L: the team radio. Tab: mute or set the volume of each player."), 640), {160, 160, 180});
-            y += 26;
+            for (const std::string& l : wrap_lines(tr("K: talk to who is near (or the whole channel, as the server allows). L: the team radio. Tab: mute or set the volume of each player."), 640))
+                text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
+            y += 14;
             break;
         }
         default: break;
     }
     {  // [U-592] how far the page can scroll; a bar when it does
         const float content = y + options_scroll_ - top;
-        options_scroll_ = std::clamp(options_scroll_, 0.f, std::max(0.f, content - (bot - top)));
+        options_max_ = std::max(0.f, content - (bot - top));
+        options_scroll_ = std::min(options_scroll_, options_max_);
         SDL_SetRenderClipRect(ren_, nullptr);
         if (content > bot - top) {
             const float bx = x + 652, vis = (bot - top) / content;
