@@ -81,6 +81,7 @@ private:
     std::string version_offer_, last_address_;  // [U-374]
     float replays_scroll_ = 0;
     float options_scroll_ = 0, options_max_ = 0;
+    float setup_scroll_ = 0, setup_max_ = 0;  // [fin-ui] a tall setup tab scrolls
     float info_text_scroll_ = 0, info_text_max_ = 0;  // [fin-ui] the champion page's text scrolls  // [U-592] a tall Options page scrolls
     void go(Screen s);
     // ---- screens/menu.cpp

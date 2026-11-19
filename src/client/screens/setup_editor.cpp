@@ -364,7 +364,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     const float room = w - 270 - 12 - float(kTabCount - 1) * 6, k = std::min(1.f, room / sum);
     float tx = x;
     for (int t = 0; t < kTabCount; ++t) {
-        if (button(ren_, ui_, tx, y, tab_w[t] * k, 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false;
+        if (button(ren_, ui_, tx, y, tab_w[t] * k, 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false, setup_scroll_ = 0;
         tx += tab_w[t] * k + 6;
     }
     y += 38;
@@ -376,10 +376,20 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     const Loadout before = lo;
     SDL_Rect clip{int(x - 4), int(y - 2), int(cw + 8), int(h + 2)};
     if (!wide) SDL_SetRenderClipRect(ren_, &clip);
+    // [fin-ui] a tab taller than the window scrolls (wheel): the Runes tab ran off the bottom of the Setups screen (two columns of cards) with no way
+    // to reach the rest. Clamped before the layout, to the height of the last frame (U-673); a click outside the window takes nothing under it.
+    const bool scrollable = !wide && (setup_tab_ <= 2 || setup_tab_ == 5);
+    const bool in_tab = hover(ui_, x - 4, y - 2, cw + 8, h + 2);
+    if (scrollable && in_tab) setup_scroll_ -= ui_.wheel * 40;
+    setup_scroll_ = scrollable ? std::clamp(setup_scroll_, 0.f, setup_max_) : 0.f;
+    float used = 0;
+    const bool saved_click = ui_.clicked, saved_rclick = ui_.rclicked;
+    if (scrollable && !in_tab) ui_.clicked = ui_.rclicked = false;
+    if (scrollable) y -= setup_scroll_;
     switch (setup_tab_) {
-        case 0: tab_runes(c, x, y, cw, lo); break;
-        case 1: tab_masteries(c, x, y, cw, lo, mastery_tree_); break;
-        case 2: tab_spec(c, x, y, cw, lo); break;
+        case 0: used = tab_runes(c, x, y, cw, lo); break;
+        case 1: used = tab_masteries(c, x, y, cw, lo, mastery_tree_); break;
+        case 2: used = tab_spec(c, x, y, cw, lo); break;
         case 5: {  // [U-680] [fin-aspects] champion select: my champion, this match's copy; the Setups screen: any champion, saved at once
             const bool here = &s == &match_setup_;
             if (!here && aspect_champ_ < 0)
@@ -391,7 +401,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                 if (p.champ == champions()[std::size_t(champ)].name) saved = p.aspects;
             std::uint8_t picks = here ? lo.aspects : std::uint8_t(saved >= 0 ? saved : bot_aspects(champ));
             const std::uint8_t was = picks;
-            tab_aspects(c, x, y, cw, champ, here, picks, aspect_note_);
+            used = tab_aspects(c, x, y, cw, champ, here, picks, aspect_note_);
             if (here) lo.aspects = picks;
             else if (picks != was) set_.prefs(champions()[std::size_t(champ)].name).aspects = picks;
             aspect_champ_ = champ;
@@ -492,6 +502,10 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
             }
             break;
         }
+    }
+    if (scrollable) {
+        setup_max_ = std::max(0.f, used + setup_scroll_ - (h - 4));
+        if (!in_tab) ui_.clicked = saved_click, ui_.rclicked = saved_rclick;
     }
     if (!wide) SDL_SetRenderClipRect(ren_, nullptr);
     if (!(before == lo)) c.changed = true;
