@@ -131,7 +131,7 @@ class Mesh:
         self.col += col
         self.nrm += nrm
 
-    def tube(self, pts, radii, sides=8, dark=1.0, v0=0.0):
+    def tube(self, pts, radii, sides=8, dark=1.0, v0=0.0, blunt=False):
         """a branch along pts (its radius at each point), closed at its tip; bark UV round it and along it"""
         pts = [Vector(p) for p in pts]
         base = len(self.v)
@@ -158,8 +158,8 @@ class Mesh:
                 idx = [a[k][0], a[k2][0], b[k2][0], b[k][0]]
                 uvs = [(u(k), vv(a[k][2])), (u(k + 1), vv(a[k2][2])), (u(k + 1), vv(b[k2][2])), (u(k), vv(b[k][2]))]
                 self.face(idx, uvs, 0, [(dark, dark, dark, 1)] * 4, [tuple(a[k][1]), tuple(a[k2][1]), tuple(b[k2][1]), tuple(b[k][1])])
-        tip = len(self.v)  # (the tip closed by a cone point)
-        self.v.append(pts[-1] + (pts[-1] - pts[-2]).normalized() * radii[-1])
+        tip = len(self.v)  # (the tip closed by a cone point; [U-679] blunt: a low one, a broken end)
+        self.v.append(pts[-1] + (pts[-1] - pts[-2]).normalized() * radii[-1] * (0.2 if blunt else 1.0))
         last = rings[-1]
         for k in range(sides):
             k2 = (k + 1) % sides
@@ -254,7 +254,7 @@ def tree(kind, seed, stage="whole"):
     if stage == "burned":  # [U-679] the stump: a broken trunk, a few charred pieces lying round it
         h = {"broad": 1.1, "tall": 1.5, "pine": 1.3}[kind]
         r0 = {"broad": 0.26, "tall": 0.2, "pine": 0.22}[kind]
-        M.tube([(0, 0, 0), (0.02, 0.01, h * 0.55), (rnd.uniform(-0.06, 0.06), rnd.uniform(-0.06, 0.06), h)], [r0, r0 * 0.85, r0 * 0.45], 6, dark)
+        M.tube([(0, 0, 0), (0.02, 0.01, h * 0.55), (rnd.uniform(-0.06, 0.06), rnd.uniform(-0.06, 0.06), h)], [r0, r0 * 0.85, r0 * 0.7], 6, dark, blunt=True)
         for j in range(3):  # (fallen pieces: short logs on the ground, pointing away all round)
             a = j * 2.094 + rnd.uniform(-0.3, 0.3)
             d0, ln = rnd.uniform(0.35, 0.6), rnd.uniform(0.7, 1.3)
@@ -270,7 +270,7 @@ def tree(kind, seed, stage="whole"):
                     M.card((0, 0, z + r * 0.3), r * 1.9, Matrix.Rotation(k * math.pi / 2 + t * 0.5, 3, "Z") @ Matrix.Rotation(0.25, 3, "X"),
                            0.6 + 0.12 * t, (0, 0, z - 0.4))
             return M, "needles"
-        M.tube([(0, 0, 0), (0.03, 0, 2.0), (0, 0.02, 4.0), (0, 0, H * 0.85 if bare else H)], [0.2, 0.15, 0.09, 0.06 if bare else 0.03], 6, dark)
+        M.tube([(0, 0, 0), (0.03, 0, 2.0), (0, 0.02, 4.0), (0, 0, H * 0.85 if bare else H)], [0.2, 0.15, 0.09, 0.06 if bare else 0.03], 6, dark, blunt=bare)
         if bare:  # [U-679] the charred trunk with its short stubs of branches, tier by tier
             for t in range(5):
                 z = 1.4 + t * 0.85
@@ -306,7 +306,7 @@ def tree(kind, seed, stage="whole"):
         return M, "leaves"
     top = fork + 0.9 if bare else H * 0.8  # ([U-679] bare: the top burnt off, a blunt broken end, no spike)
     M.tube([(0, 0, 0), (lean[0] * 0.3, lean[1] * 0.3, fork * 0.5), (lean[0], lean[1], fork), (lean[0] * 1.2, lean[1] * 1.1, top)],
-           [0.24, 0.18, 0.15, 0.12 if bare else 0.07], 6, dark)
+           [0.24, 0.18, 0.15, 0.12 if bare else 0.07], 6, dark, blunt=bare)
     for a in (0.5, 1.6, 2.7, 3.8, 5.0) if not tall else (0.5, 2.6, 4.7):  # the main branches up and out ([U-683] 5 / 3 all round, was 6 / 4)
         a += rnd.uniform(-0.3, 0.3)
         z0 = fork + rnd.uniform(-0.2, 0.5)

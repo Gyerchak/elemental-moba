@@ -1269,13 +1269,13 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 if (!cam3_.to_screen(foot + r3d::Vec3{0, h / 2, 0}, sx, sy) || sx < -200 || sy < -200 || sx > float(cam3_.w) + 200 || sy > float(cam3_.h) + 200) continue;
                 const float seed = std::fmod(foot.x * 0.013f + foot.z * 0.007f, 1.f);
                 fx.group(foot);
-                fx.sprite({.at = foot + r3d::Vec3{0, h * 0.45f, 0}, .size = h * 0.55f, .col = {255, 140, 40, 70}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
-                for (int i = 0; i < 9; ++i) {
-                    const float ph = float(std::fmod(now_s * 1.1 + i * 0.111 + seed, 1.0)), a = float(i) * 2.4f + seed * 6.f;
+                fx.sprite({.at = foot + r3d::Vec3{0, h * 0.45f, 0}, .size = h * 0.45f, .col = {255, 130, 40, 40}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
+                for (int i = 0; i < 6; ++i) {  // (a forest burns together: the flames of many trees add up, so each one is modest)
+                    const float ph = float(std::fmod(now_s * 1.1 + i * 0.167 + seed, 1.0)), a = float(i) * 2.4f + seed * 6.f;
                     const float up = h * (0.1f + 0.85f * float(i % 3) / 2.f) * (0.6f + 0.4f * ph), out = k * (0.25f + 0.5f * float(i % 3) / 2.f);
                     const r3d::Vec3 at = foot + r3d::Vec3{std::cos(a) * out, up, std::sin(a) * out};
-                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, k * (0.9f * (1 - ph) + 0.3f), 0}, k * (0.28f - 0.18f * ph) + 1,
-                                            {255, std::uint8_t(200 - 140 * ph), 40, std::uint8_t(230 * (1 - ph))}, r3d::FxBlend::Add));
+                    fx.sprite(r3d::fx_flame(at, at + r3d::Vec3{0, k * (0.7f * (1 - ph) + 0.25f), 0}, k * (0.2f - 0.13f * ph) + 1,
+                                            {255, std::uint8_t(190 - 130 * ph), 40, std::uint8_t(150 * (1 - ph))}, r3d::FxBlend::Add));
                 }
             }
         for (const net::NetTether& t : net.cur.tethers) {  // [U-456][U-524] tethers (chain links) and grapples (a line of water, ice, a cable)
