@@ -1196,18 +1196,15 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
     const float s = std::max(10.f, float(f.radius)) * 1.7f;
     const Vec3 side = normalize(Vec3{-dir.z, 0, dir.x});
     const std::uint32_t seed = f.id * 2654435761u + 7u;
-    tr.hist[0].y = at.y;
-    const auto trail = [&](float w, FxColor head, FxColor tail, FxBlend blend, FxPattern pat = FxPattern::Flat, float wobble = 0) {  // the way it came
-        std::array<FxPoint, 17> pts;
-        int n = 0;
-        pts[std::size_t(n++)] = {at, w, head};
-        for (int i = 0; i < tr.nh && n < 17; ++i) {
-            const float q = float(i + 1) / float(tr.nh + 1);
-            Vec3 p{tr.hist[std::size_t(i)].x, tr.hist[std::size_t(i)].y > 0 ? tr.hist[std::size_t(i)].y : at.y, tr.hist[std::size_t(i)].z};
-            p = p + side * (std::sin(t_ * 18.f + float(i) * 1.3f) * wobble * q);
-            pts[std::size_t(n++)] = {p, w * (1.f - q), fx_mix(head, tail, q)};
+    const float flown = std::hypot(float(f.x) - tr.start.x, float(f.y) - tr.start.z);  // (how far it has come: its trail is no longer than that)
+    const auto trail = [&](float w, FxColor head, FxColor tail, FxBlend blend, FxPattern pat, float wobble = 0) {  // the way it came (a straight line behind it)
+        const float len = std::min(s * 7.f, flown + s);
+        std::array<FxPoint, 9> pts;
+        for (int i = 0; i < 9; ++i) {
+            const float q = float(i) / 8.f;
+            pts[std::size_t(i)] = {at - dir * (len * q) + side * (std::sin(t_ * 18.f + float(i) * 1.3f) * wobble * q), w * (1.f - q * 0.85f), fx_mix(head, tail, q)};
         }
-        if (n >= 2) ribbon(std::span<const FxPoint>(pts.data(), std::size_t(n)), blend, pat);
+        ribbon(pts, blend, pat);
     };
     const auto glow = [&](float size, FxColor c) { sprite({.at = at, .size = size, .col = c, .blend = FxBlend::Add}); };
     const auto drip = [&](int count, float spread, float rise, FxColor c, FxShape shape, float size) {  // loose bits shed along the way

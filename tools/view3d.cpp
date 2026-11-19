@@ -290,7 +290,8 @@ int main(int argc, char** argv) {
     // [U-667] the effects' scenes
     const std::string fx_replay = arg(argc, argv, "--fx-replay");
     const int fx_fight = std::stoi(arg(argc, argv, "--fx-fight", "0"));
-    const bool fx_show = flag(argc, argv, "--fx"), auto_looks = flag(argc, argv, "--auto-looks"),  // [U-684] every autoattack look flying east and landing
+    const bool fx_show = flag(argc, argv, "--fx"), auto_looks = flag(argc, argv, "--auto-looks"), auto_hands = flag(argc, argv, "--auto-hands"),  // [U-684] with --fx: the champions throw autoattacks (every look) out of their hands
+                // [U-684] every autoattack look flying east and landing
                fx_on = fx_show || auto_looks || fx_fight > 0 || !fx_replay.empty();
     FxView fxv;
     fxv.level = std::stoi(arg(argc, argv, "--fx-level", "4")), fxv.drawn = arg(argc, argv, "--fx-style", "drawn") != "soft", fxv.dev = flag(argc, argv, "--fx-dev");
@@ -425,7 +426,7 @@ int main(int argc, char** argv) {
         const int pick = int(rng() % 10);
         const double now0 = -double(rng() % 1000) / 1000.0;  // (not all in step)
         if (fx_show) {  // [U-667] a row in front of the effects' sheet, casting at it (their projectiles leave their hands)
-            u.hx = u.x = float(at_x * kCellUnits) + (float(i) - float(n_units - 1) / 2) * 320.f, u.hz = u.z = float(at_y * kCellUnits) + 760.f;
+            u.hx = u.x = float(at_x * kCellUnits) + (float(i) - float(n_units - 1) / 2) * (flag(argc, argv, "--fx-overlap") ? 200.f : 320.f), u.hz = u.z = float(at_y * kCellUnits) + (flag(argc, argv, "--fx-overlap") ? 20.f + float(i % 3) * 170.f : 760.f);  // (--fx-overlap: standing IN the sheet)
             u.yaw = yaw_to(0, -1), u.anim.play(c_cast, -0.4 * i);
             continue;
         }
@@ -597,6 +598,7 @@ int main(int argc, char** argv) {
                     const SubElement sub = kSub[i % 6];
                     b.id = 880'000 + std::uint32_t(i) * 1'000 + std::uint32_t(k) % 1'000, b.seed = b.id, b.team = std::uint8_t(Team::FireNation);
                     b.kind = std::uint8_t(sub == SubElement::Earth ? FxKind::Boulder : FxKind::Bolt), b.sub = std::uint8_t(sub);
+                    if (auto_hands) b.kind = std::uint8_t(FxKind::Auto), b.vpad = std::uint8_t(1 + (i * 5 + std::size_t(k)) % 19);  // [U-684] an autoattack of that AutoLook, out of the hand
                     b.x = std::int32_t(u.x), b.y = std::int32_t(u.z - 20 - float(age) * 900.f), b.radius = 26, b.dx = 0, b.dy = -32'000, b.armed = true, b.vchamp = -1;
                     b.life = std::uint8_t(std::min(255.0, age / 0.9 * 255));
                     fx_list.push_back(b);
@@ -714,7 +716,11 @@ int main(int argc, char** argv) {
                 }
                 for (const net::NetFx& f : fx_list) fx.add(f, fxv, own);
             } else
-            for (const net::NetFx& f : fx_list) fx.add(f, fxv, f.id == 896'001 || f.id == 896'002 ? own : FxOwn{});  // (two skills with an own picture)
+            for (const net::NetFx& f : fx_list) {
+                FxOwn o = f.id == 896'001 || f.id == 896'002 ? own : FxOwn{};
+                if (FxKind(f.kind) == FxKind::Auto) o.auto_look = f.vpad;  // [U-684]
+                fx.add(f, fxv, o);
+            }  // (two skills with an own picture)
             if (comet_q > 0) fx.comet(comet_q);
         }
         SDL_Texture* pic = r3.end();

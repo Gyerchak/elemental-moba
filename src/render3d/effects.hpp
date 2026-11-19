@@ -267,7 +267,7 @@ private:
         double born = 0, seen = 0;
         Vec3 start, hand;      // [U-632] its first point, the hand it left
         bool from_hand = false, burst_done = false, shatter_done = false;
-        std::array<Vec3, 16> hist{};  // ([U-684] y = its height: the long trail of an autoattack's projectile)
+        std::array<Vec3, 8> hist{};
         int nh = 0;
         float x = 0, z = 0, r = 0;   // its last place (the impact flash / mark when it vanishes)
         FxDecal shape{};             // its hitbox ([U-639] a swing's own shape): where its flash and mark lie
