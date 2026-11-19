@@ -481,8 +481,10 @@ int App::run() {
             sum += whole, worst = std::max(worst, whole), ++n;
             if (now_s_ - from >= 5) {
                 const std::clock_t cpu = std::clock();
-                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu\n", n, sum / n, worst,
-                             double(cpu - cpu0) * 1000.0 / CLOCKS_PER_SEC / n, net_.cur.units.size());
+                const r3d::Renderer* r3 = view_ ? view_->renderer3d() : nullptr;  // [fin-world] [U-683] the last frame's 3D work
+                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu  triangles %.2f M  instances %d  draws %d\n", n, sum / n, worst,
+                             double(cpu - cpu0) * 1000.0 / CLOCKS_PER_SEC / n, net_.cur.units.size(), r3 ? double(r3->stats().triangles) / 1e6 : 0.0,
+                             r3 ? r3->stats().instances : 0, r3 ? r3->stats().draws : 0);
                 sum = worst = 0, n = 0, from = now_s_, cpu0 = cpu;
             }
         }

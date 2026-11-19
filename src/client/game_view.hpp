@@ -45,6 +45,7 @@ public:
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
     void record_frame(double now_s);      // [U-549]
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
+    [[nodiscard]] const r3d::Renderer* renderer3d() const { return r3d_.get(); }  // [fin-world] [U-683] (a test: EM_FRAME_STATS shows its triangles)
     FaceTrack& face() { return face_; }   // [U-551]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
@@ -422,7 +423,7 @@ private:
     std::unordered_map<std::string, int> fx_pics3d_;    // [U-639] own pictures given to the effects (file → id, -1: none)
     // [U-667] D3: what stands on the map's cells (trees, swamp trees, bushes, rocks, icebergs) as instances, kept per 32 × 32 chunk and
     // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
-    struct Static3D { int model; r3d::Instance in; float fade = 0; };  // fade: [U-667] where it starts to fade out behind the champion / in first person (0: never)
+    struct Static3D { int model; r3d::Instance in; float fade = 0; bool fire = false; };  // fade: [U-667] where it starts to fade out behind the champion / in first person (0: never); fire: [fin-world] [U-679] a burning tree (flames: effects3d)
     std::vector<std::vector<Static3D>> cells3d_;
     std::vector<std::vector<std::pair<int, int>>> walls3d_;
     std::vector<std::uint32_t> cells3d_raw_;
