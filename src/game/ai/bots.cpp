@@ -141,7 +141,7 @@ Look look_around(World& w, const Unit& u) {
         if (o.team == u.team) {
             if (o.id == u.id) continue;
             if (o.kind == UnitKind::Champion) L.allies_near += d < 1'200LL * 1'200;
-            if (o.kind == UnitKind::Minion) L.ally_minions += d < 1'000LL * 1'000;
+            if (o.kind == UnitKind::Minion && !o.still && !o.master) L.ally_minions += d < 1'000LL * 1'000;  // ([final-sim] lane minions)
             if (o.order.kind == OrderKind::Attack && L.nhitters < int(L.hitters.size())) L.hitters[std::size_t(L.nhitters++)] = &o;
             continue;
         }
@@ -429,7 +429,8 @@ void World::step_bot(Unit& u) {
                         // near my team, and where my minions are coming (they tank the turret)
                         std::int64_t score = isqrt(dist2(s.ux(), s.uy(), gx, gy));
                         for (const Unit& m : units)
-                            if (m.alive && m.kind == UnitKind::Minion && m.team == u.team && dist2(m.ux(), m.uy(), s.ux(), s.uy()) < 1'500LL * 1'500) score -= 600;
+                            if (m.alive && m.kind == UnitKind::Minion && !m.still && !m.master && m.team == u.team && dist2(m.ux(), m.uy(), s.ux(), s.uy()) < 1'500LL * 1'500)
+                                score -= 600;  // ([final-sim] lane minions)
                         if (score < best)
                             best = score, u.botm.goal = kGoalPush, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
                     }
@@ -921,7 +922,9 @@ void World::step_bot(Unit& u) {
     const Unit* front = nullptr;
     int front_wp = -1;
     for (const Unit& o : units)
-        if (o.alive && o.kind == UnitKind::Minion && o.team == u.team && o.lane == u.botm.lane) {
+        // ([final-sim] lane minions only: shrines, courier bodies, deployables, summons and wards are minions with lane 0 and
+        // waypoint 0 — for the Earth team the farthest point of the top lane, so its top laners walked to their shrine or courier)
+        if (o.alive && o.kind == UnitKind::Minion && !o.still && !o.master && o.team == u.team && o.lane == u.botm.lane) {
             const int prog = fire ? o.lane_wp : int(lane.size()) - 1 - o.lane_wp;
             if (prog > front_wp) {
                 front_wp = prog;

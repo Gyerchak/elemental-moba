@@ -1346,7 +1346,7 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
         case Summoner::Teleport: {  // a 4 s channel to the own building, lane minion or ward nearest the cursor
             const Unit* best = nullptr;
             for (const Unit& o : units)
-                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && (!o.master || o.ward))) &&
+                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && !o.still && (!o.master || o.ward))) &&  // ([final-sim] not a shrine, courier or deployable)
                     (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
                     best = &o;
             if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
