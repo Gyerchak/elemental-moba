@@ -74,7 +74,8 @@ inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, 
                               kItemMechStasis = 39,  // [U-589] League section
                               kItemMechConsumables = 60, kItemMechSmiteItems = 61,  // [U-657] Smite section
                               kItemMechEffects = 62,  // [U-656] League section: Mech::ItemEffects
-                              kItemMechDeployables = 69;  // [fin-sections] Smite section: Mech::Deployables
+                              kItemMechDeployables = 69,  // [fin-sections] Smite section: Mech::Deployables
+                              kItemMechSoloObjective = 78;  // [U-690] (sec-smite) Smite section: Mech::SoloObjective (the flame seer's bomb)
 // [U-656] the sections (game_rules.hpp kSec…, checked in economy.cpp) an item may be sold in / hidden in (ItemDef section / replaced_in)
 inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 

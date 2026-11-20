@@ -40,6 +40,25 @@ enum class RuleKey : std::uint8_t {
     // [U-679] burning trees in stages (ms): a tree on fire loses its leaves and burns this long (water puts it out), then it is a
     // burnt tree; the leaves of one put out grow back after TreeLeavesMs, a burnt (or broken) tree grows back after TreeRegrowMs
     TreeBurnMs, TreeLeavesMs, TreeRegrowMs,
+    // ---- [U-690][U-693] (sec-smite) the Smite section's numbers (mechanics/smite*.cpp, game/mobs/smite_data.hpp). Seconds / gold / counts
+    // are written plain (kept × 100 like every rule value). A timer of 0 = the data table's own value for the era (legacy_era).
+    LegacyEra,                                   // [U-693] which era's rows are used: 0 now (Smite 2-like), 1 … 6 older eras
+    FuryFirstS, FuryRespawnS, FuryVariant,       // the gold boss; variant 0 by era, 1 gold, 2 the war one, 3 the dread one, 4 random
+    GiantFirstS, GiantRespawnS, GiantEnhancedS,  // the fire giant and when its awakened version takes over
+    SoloObjFirstS, SoloObjRespawnS,              // the flame seer (the solo-lane objective, its bomb)
+    TotemFirstS, TotemRespawnS, TotemUntilS,     // the wind totem (solo lane)
+    BuffCampRespawnS, BuffMs, BuffDropMs,        // buff camps: respawn after all died, how long a buff lasts, a dropped buff stays
+    PotFirstS, PotRespawnS, PotGold,             // breakable pots / vases
+    MoonEveryS,                                  // Smite 2-like moon phases: every this many seconds (0 = none)
+    WardMax, WardMs,                             // ward limits (Mech::SmiteWards)
+    PhoenixRespawnS, BackdoorPct, TitanHpPerTower, TitanHpPerPhoenix, TitanMitigationPct,  // structures (Mech::SmiteStructures)
+    TeleporterFirstS,                            // base teleporters open then (0 = by era)
+    Tickets, TicketPerMinion, TicketPerGod, SiegeMinionEvery,  // modes (Mech::SmiteModes): Arena-like tickets (0 = no tickets)
+    SiegePoints,                                 // Siege-like: points for a juggernaut (0 = none)
+    CaptureSites,                                // Domination-like: points to win by holding capture sites (0 = none)
+    StartGold, StartLevel,                       // 0 = the game's own start
+    FountainShop, RandomGod, GodRerolls,         // Assault-like: shop only at the start / after a death; random champions with rerolls
+    AimConeDeg, AimReachPct,                     // the aimed autoattack's assist (Mech::MouseAttack)
     Count
 };
 struct RuleInfo {
@@ -63,6 +82,47 @@ inline constexpr RuleInfo kRules[] = {
     {"tree_burn_ms", "A tree burns before it falls (ms)", std::int32_t(elements::kTreeFireMs * 100), 50'000, 6'000'000},  // [U-679] (written in ms)
     {"tree_leaves_ms", "Burnt leaves grow back after (ms)", std::int32_t(elements::kTreeLeavesMs * 100), 100'000, 60'000'000},
     {"tree_regrow_ms", "A burnt or broken tree grows back after (ms)", std::int32_t(elements::kTreeRegrowMs * 100), 100'000, 60'000'000},
+    // [U-690][U-693] (sec-smite) Smite section
+    {"legacy_era", "Smite-like era (0 now, 1 S1-2, 2 S3, 3 S4, 4 S5-6, 5 S7-8, 6 Y9-12)", 0, 0, 600},
+    {"fury_first_s", "Gold boss first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"fury_respawn_s", "Gold boss comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"fury_variant", "Gold boss kind (0 by era, 1 gold, 2 war, 3 dread, 4 random)", 0, 0, 400},
+    {"giant_first_s", "Fire giant first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"giant_respawn_s", "Fire giant comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"giant_enhanced_s", "Awakened fire giant from (s, 0 = by era)", 0, 0, 720'000},
+    {"solo_obj_first_s", "Flame seer first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"solo_obj_respawn_s", "Flame seer comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"totem_first_s", "Wind totem first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"totem_respawn_s", "Wind totem comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"totem_until_s", "Wind totem stays until (s, 0 = by era)", 0, 0, 720'000},
+    {"buff_camp_respawn_s", "Buff camps come back after (s, 0 = by era)", 0, 0, 360'000},
+    {"buff_ms", "A camp buff lasts (ms, 0 = by era)", 0, 0, 120'000'000},
+    {"buff_drop_ms", "A dropped buff stays on the ground (ms)", 3'000'000, 0, 30'000'000},
+    {"pot_first_s", "Pots and vases appear at (s)", 1'500, 0, 360'000},
+    {"pot_respawn_s", "A broken pot comes back after (s, 0 = never)", 12'000, 0, 360'000},
+    {"pot_gold", "Gold from a pot", 1'000, 0, 100'000},
+    {"moon_every_s", "Moon phases every (s, 0 = none)", 36'000, 0, 360'000},
+    {"ward_max", "Wards placed at once per champion (0 = no limit)", 200, 0, 2'000},
+    {"ward_ms", "A ward lasts (ms)", 18'000'000, 100'000, 120'000'000},
+    {"phoenix_respawn_s", "A phoenix comes back after (s, 0 = never)", 24'000, 0, 360'000},
+    {"backdoor_pct", "Backdoor protection: less damage with no attacking minions near %", 5'000, 0, 10'000},
+    {"titan_hp_per_tower", "Titan loses this much max HP per fallen tower", 14'000, 0, 1'000'000},
+    {"titan_hp_per_phoenix", "Titan loses this much max HP per fallen phoenix", 43'000, 0, 1'000'000},
+    {"titan_mitigation_pct", "Titan: less damage per own structure standing % (0 = by era)", 0, 0, 2'000},
+    {"teleporter_first_s", "Base teleporters open at (s, 0 = by era)", 0, 0, 360'000},
+    {"tickets", "Tickets per team (0 = no tickets)", 0, 0, 1'000'000},
+    {"ticket_per_minion", "Tickets a minion kill takes", 100, 0, 10'000},
+    {"ticket_per_god", "Tickets a champion kill takes", 500, 0, 10'000},
+    {"siege_minion_every", "A siege beast every this many champion kills (0 = none)", 1'000, 0, 10'000},
+    {"siege_points", "Points for a siege golem (0 = none)", 0, 0, 1'000'000},
+    {"capture_sites", "Points to win by holding capture sites (0 = none)", 0, 0, 1'000'000},
+    {"start_gold", "Starting gold (0 = the game's)", 0, 0, 10'000'000},
+    {"start_level", "Starting level (0 = the game's)", 0, 0, 2'000},
+    {"fountain_shop", "Shop only at the start and after a death (no going home)", 0, 0, 100},
+    {"random_god", "Random champions", 0, 0, 100},
+    {"god_rerolls", "Rerolls of a random champion", 100, 0, 1'000},
+    {"aim_cone_deg", "Aim assist cone (degrees)", 600, 0, 4'500},
+    {"aim_reach_pct", "Aim assist reach (% of the attack range)", 12'500, 10'000, 30'000},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -109,6 +169,11 @@ enum class Mech : std::uint8_t {
     // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
     MapPickups, Evolution,
     Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
+    // [U-690][U-693] (sec-smite) Smite section: bosses and objectives, camps and their buffs, breakable pots, the solo-lane objectives,
+    // phoenixes / titan / backdoor protection, the aimed left-click autoattack, ward limits, mode systems, older eras, moon phases,
+    // base teleporters
+    SmiteObjectives, SmiteCamps, BreakableProps, SoloObjective, SmiteStructures, MouseAttack, SmiteWards, SmiteModes, SmiteLegacy,
+    MoonPhases, SmiteTeleporters,
     Count
 };
 struct MechInfo {
@@ -150,6 +215,18 @@ inline constexpr MechInfo kMechs[] = {
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
     {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
     {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
+    // [U-690][U-693] (sec-smite)
+    {"smite_objectives", "Smite-like bosses (gold boss, fire giant) and their rewards", kSecSmite},
+    {"smite_camps", "Smite-like jungle camps and their buffs", kSecSmite},
+    {"breakable_props", "Pots and vases that break and give gold", kSecSmite},
+    {"solo_objective", "Solo-lane objectives (flame seer and its bomb, wind totem)", kSecSmite},
+    {"smite_structures", "Phoenixes, titan rules, backdoor protection", kSecSmite},
+    {"mouse_attack", "Left click autoattacks where you aim (aim assist)", kSecSmite},
+    {"smite_ward_limits", "Ward limits per champion", kSecSmite},
+    {"smite_modes", "Mode systems: tickets, siege golems, capture sites", kSecSmite},
+    {"smite_legacy", "Older eras of the Smite-like systems (legacy_era)", kSecSmite},
+    {"moon_phases", "Moon phases (ritual sites, moon queen)", kSecSmite},
+    {"smite_teleporters", "Base teleporters to the lanes", kSecSmite},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

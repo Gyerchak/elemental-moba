@@ -342,6 +342,7 @@ bool World::vulnerable(const Unit& u) const {
         return false;
     }
     if (u.kind == UnitKind::Inhibitor) return dead_struct(UnitKind::Turret, u.lane, 3);
+    if (u.kind == UnitKind::Nexus && allows(Mech::SmiteStructures)) return !smite_titan_guarded(u);  // [U-690] (sec-smite) the titan: a phoenix down
     if (u.kind == UnitKind::Nexus) return dead_struct(UnitKind::Turret, -1, 4);
     return true;
 }
@@ -524,7 +525,7 @@ Shape shop_body(std::int32_t x, std::int32_t y, bool secret) {
 }
 
 bool World::in_shop(const Unit& u) const {
-    if (u.team == Team::Neutral) return false;
+    if (u.team == Team::Neutral || smite_shop_closed(u)) return false;  // ([U-690] (sec-smite) fountain_shop: not after leaving the base)
     const auto [sx, sy] = shop_point(u.team);
     return dist2(u.ux(), u.uy(), sx, sy) <= std::int64_t(kShopRange) * kShopRange;
 }
@@ -1117,7 +1118,9 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         case CmdKind::DropItem: dota_drop_item(u, c.slot, c.x, c.y); break;  // [U-657]
         case CmdKind::PickUp: dota_pick_up(u, c.target); break;
+        case CmdKind::AimAttack: smite_aim_attack(u, c); break;  // [U-690] (sec-smite) the aimed autoattack
         case CmdKind::Portal: {  // [X-54][U-350] channel 8 s (= recall) at a pole portal → the other one
+            if (smite_teleport(u, c.x, c.y)) break;  // [U-690] (sec-smite) a base teleporter to a lane
             if (cur_map().portal.first < 0) {  // [U-420]
                 refuse(u, "this map has no spirit portals");
                 break;
@@ -1159,6 +1162,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.companion = CompanionKind(std::min<int>(c.slot, int(CompanionKind::Count) - 1));
             break;
         case CmdKind::Recall:  // [X-87] 6 s channel home — [U-407] by default the companion comes instead
+            if (rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes)) return refuse(u, "no going home in this mode");  // [U-690] (sec-smite)
             if (!classic_recall()) {
                 call_companion(u);
                 break;
@@ -1559,6 +1563,7 @@ void World::scepter_skills(Unit& u) {
 // [U-320] item set bonuses (core/item_sets.hpp); [U-614] Smite-like god passives: a stat for every item carried (SkillDef item_stat)
 void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
     item_set_bonuses(s, pcts, u.items);
+    smite_stats(u, s, pcts);  // [U-690] (sec-smite) imps, moon shards, the moon queen
     if (!allows(Mech::ItemCountStats) || u.st.has(StatusKind::Break)) return;
     const std::int32_t n = std::int32_t(std::ranges::count_if(u.items, [](std::int16_t i) { return i >= 0; }));
     for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
@@ -1570,6 +1575,7 @@ void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
 void World::step_sections() {
     step_shrines();
     step_deployables();
+    step_smite();  // [U-690] (sec-smite) the Smite section (smite_objectives.cpp)
 }
 
 // a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it)

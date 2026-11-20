@@ -279,7 +279,7 @@ std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t
             if (fits(kDrChampion | kDrMinion | kDrMonster | kDrStructure, who) && fits(kDrAuto | kDrSkill, hit) && fits(kDrPhysical | kDrMagic, type))
                 dmg = dmg * (100 - (dst.st[i].value & 0xff)) / 100;
         }
-    return dmg;
+    return smite_damage(src, dst, dmg);  // [U-690] (sec-smite) curses, boss buffs, backdoor protection, the titan
 }
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {
@@ -290,6 +290,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     if (own_lava) src = nullptr;
     if (!dst.alive || hund <= 0) return;
     if (dst.st.has(StatusKind::Invulnerable) || dst.st.has(StatusKind::Stasis)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue)
+    if (smite_meter_hit(src, dst, hund)) return;  // [U-690] (sec-smite) the totem: each team fills its own meter
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
     if (dst.st.has(StatusKind::Sleep) && dmg_tag_.from != DmgFrom::Burn) {
         hund = std::int32_t(std::int64_t(hund) * (100 + dst.st.value(StatusKind::Sleep)) / 100);
@@ -797,6 +798,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (k && k->team != Team::Neutral) kt = k->team;  // [U-383] the credited champion's team (also after a monster finished it)
             if (kt == Team::Neutral) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             ++dead.deaths;
+            smite_champion_died(dead, k, kt);  // [U-690] (sec-smite) the curse's bounty, fallen buffs, tickets, points
             dota_champion_died(dead);  // [U-657] urns fill, items that fall where it died (dota.cpp)
             // [U-495] −3 s: after the timer the companion still has to fetch the body
             dead.respawn_ms = now_ms + std::max<std::int64_t>(1'000, std::min<std::int64_t>(60'000, 8'000 + 2'000LL * dead.level) - 3'000);
@@ -923,6 +925,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
                 if (std::ranges::find(near, k) == near.end()) reward(*k, dead, kGold[t], 0);
             }
+            smite_minion_died(dead, kt);  // [U-690] (sec-smite) tickets, siege points
             dead.respawn_ms = now_ms + 600;  // corpse time
             break;
         }
@@ -976,6 +979,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 victim->stolen_until = now_ms + 120'000;
                 add_feed(std::format("The Face Stealer took a face from {}!", victim->name));
             }
+            smite_monster_died(dead, k, near, kt);  // [U-690] (sec-smite) Smite rewards, buffs, timers (smite_objectives.cpp)
             break;
         }
         case UnitKind::Turret:
@@ -992,6 +996,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                                                                                     : AnnounceKind::ShrineDestroyed,
                      k ? k->id : 0, dead.id, kt);  // [U-263]
             if (dead.kind == UnitKind::Inhibitor) dead.respawn_ms = now_ms + 240'000;
+            smite_structure_died(dead);  // [U-690] (sec-smite) the phoenix's time back, the titan's health
             if (dead.kind == UnitKind::Nexus) {  // [X-12] win
                 over = true;
                 winner = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;

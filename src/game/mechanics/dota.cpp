@@ -404,6 +404,7 @@ void World::place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sig
     m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // hidden: true sight shows it
     place_on_walkable(m);
     units_pending_.push_back(std::move(m));
+    smite_ward_placed(u);  // [U-690] (sec-smite) Smite ward limits
 }
 
 // ---------------------------------------------------------------- every tick

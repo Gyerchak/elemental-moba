@@ -83,7 +83,8 @@ static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kIt
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
               kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&  // [U-614][U-656][U-657]
-              kItemMechDeployables == std::uint8_t(Mech::Deployables));  // [fin-sections]
+              kItemMechDeployables == std::uint8_t(Mech::Deployables) &&  // [fin-sections]
+              kItemMechSoloObjective == std::uint8_t(Mech::SoloObjective));  // [U-690] (sec-smite)
 static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemSecDota == kSecDota && kItemSecSmite == kSecSmite);  // [U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)

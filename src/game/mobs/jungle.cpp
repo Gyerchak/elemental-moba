@@ -15,7 +15,8 @@ std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; 
 
 // [U-308] a monster from the table (game/mobs/monsters.hpp) at a camp
 Unit World::make_monster(std::string_view name, std::int32_t x_sub, std::int32_t y_sub) {
-    const int mi = monster_index(name);
+    int mi = smite_mob(name);  // [U-693] (sec-smite) the row of this era (a name may have several)
+    if (mi < 0) mi = monster_index(name);
     const MonsterDef& d = kMonsters[std::size_t(std::max(0, mi))];
     Unit m;
     m.kind = d.boss ? UnitKind::Boss : UnitKind::Monster;
@@ -52,6 +53,7 @@ void World::apply_monster_growth(Unit& m) {
         m.stats.health.base = std::int32_t(std::int64_t(m.stats.health.base) * t->hp / 100);
         m.stats.attack.base = std::int32_t(std::int64_t(m.stats.attack.base) * t->attack / 100);
     }
+    smite_monster_stats(m);  // [U-690] (sec-smite) Smite monsters grow with the match minute
 }
 
 // [U-546] set like a champion by the game version: the numbers, the body, the skills
@@ -105,7 +107,9 @@ void World::unit_cast_skills(Unit& u) {
 
 // [U-82][U-147] Jungle: passive spirits / animals, aggressive camps [X-97], the Face Stealer [X-55].
 void World::spawn_jungle() {
-    for (int side = 0; side < 2; ++side) {
+    smite_spawn_jungle();  // [U-690] (sec-smite) the Smite section's jungle, pots, sites, teleporters (smite_objectives.cpp) …
+    const bool own = !smite_jungle();  // … which replaces the map's own camps, buff camps and epic monsters
+    for (int side = 0; side < 2 && own; ++side) {
         auto P = [&](CellPt c) { return side == 0 ? c : mirror(c); };
         for (std::size_t i = 0; i < cur_map().camps.size(); ++i) {  // [U-82] jungle spirits and animals
             const CellPt c = P(cur_map().camps[i]);
@@ -122,7 +126,7 @@ void World::spawn_jungle() {
             }
         }
     }
-    for (int side = 0; side < 2; ++side)  // [U-366] buff camps
+    for (int side = 0; side < 2 && own; ++side)  // [U-366] buff camps
         for (std::size_t i = 0; i < cur_map().buff_camps.size(); ++i) {
             const CellPt c = side == 0 ? cur_map().buff_camps[i] : mirror(cur_map().buff_camps[i]);
             spawn_unit(make_monster(i == 0 ? "Platypus Bear" : "Knowledge Seeker", cell_mid(c.first), cell_mid(c.second)));
@@ -130,7 +134,7 @@ void World::spawn_jungle() {
     for (CellPt c : cur_map().dark_spirits)  // [U-401] dark spirits at both portals
         for (CellPt p : {c, mirror(c)}) spawn_unit(make_monster("Dark Spirit", cell_mid(p.first), cell_mid(p.second)));
     // [X-55][U-364][U-404][U-420] the map's epic monsters (some appear later: first_spawn_ms)
-    for (const EpicSpot& e : cur_map().epics) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
+    for (const EpicSpot& e : own ? cur_map().epics : std::vector<EpicSpot>{}) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
     for (const MonsterSpot& s : cur_map().spots) {  // [U-518] an own map's monsters
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
         if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));
@@ -144,6 +148,7 @@ void World::spawn_jungle() {
 
 void World::step_monster(Unit& u) {
     unit_cast_skills(u);  // [U-546]
+    if (smite_step_monster(u)) return;  // [U-690] (sec-smite) a Smite monster's own rules (true: it stands still: the totem, the effigy)
     // [X-97] aggressive monsters pick the closest non-neutral unit near their camp
     if (u.aggressive && !u.aggro && now_ms >= u.next_scan_ms) {
         u.next_scan_ms = now_ms + 250;

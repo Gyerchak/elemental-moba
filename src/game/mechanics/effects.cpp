@@ -345,6 +345,7 @@ void World::effect_hits(Effect& e) {
             if (o.alive && o.pulled) wall_stop(o, e, false);
         }
         lol_skill_hit(e, owner, o, sweet, hp_before);  // [U-594][U-614] League: drain, execution, brittle (lol.cpp)
+        if (owner) smite_skill_hit(*owner, o, (hp_before - o.hp) / 100);  // [U-690] (sec-smite) Star Strike
         // [fin-bending] [U-312] a hit that killed it: a single-target bolt ends there unless pass_on_kill lets it fly on. (Before, the
         // killed unit was skipped here before stops_at, so every bolt flew on after a kill and pass_on_kill was never asked.)
         const auto killed = [&] {

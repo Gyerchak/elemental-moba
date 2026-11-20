@@ -59,11 +59,14 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
         spawn_fx(e);
         return;
     }
-    if (a.pellets > 0) {  // [U-614] a shotgun: pellets in a fan, straight, each stops on the first enemy (walls stop them)
-        const Dir to = dir_of(std::int64_t(t.x) - u.x, std::int64_t(t.y) - u.y);
-        const std::int64_t reach = isqrt(dist2(u.ux(), u.uy(), t.ux(), t.uy())) + body_reach(*t.body, size_pct(t)) + 120;
+    // [U-690] (sec-smite) an aimed autoattack (Mech::MouseAttack, smite_rules.cpp): one straight shot along the aim, it can miss
+    const bool aimed = projectile && u.aim_until > now_ms && allows(Mech::MouseAttack);
+    if (a.pellets > 0 || aimed) {  // [U-614] a shotgun: pellets in a fan, straight, each stops on the first enemy (walls stop them)
+        const Dir to = aimed ? dir_of(std::int64_t(u.aim_x) - u.ux(), std::int64_t(u.aim_y) - u.uy()) : dir_of(std::int64_t(t.x) - u.x, std::int64_t(t.y) - u.y);
+        const std::int64_t reach = aimed ? std::int64_t(u.attack_range) + body_reach(*u.body, size_pct(u)) + 160
+                                         : isqrt(dist2(u.ux(), u.uy(), t.ux(), t.uy())) + body_reach(*t.body, size_pct(t)) + 120;
         const std::int32_t speed_sub = 2'400 * kSub / std::int32_t(cfg.tick_hz);
-        const int n = a.pellets;
+        const int n = std::max<int>(1, a.pellets);
         for (int k = 0; k < n; ++k) {
             // the fan: kDirs has 64 steps of 5.625°; pellet k turns from −spread / 2 to +spread / 2
             const int deg = n > 1 ? a.spread * k / (n - 1) - a.spread / 2 : 0;

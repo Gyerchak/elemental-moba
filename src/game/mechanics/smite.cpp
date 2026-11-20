@@ -84,6 +84,7 @@ void World::place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int
         x = u.ux() + std::int32_t((x - u.ux()) * kWardRange / dd), y = u.uy() + std::int32_t((y - u.uy()) * kWardRange / dd);
     Unit m;
     m.kind = UnitKind::Minion, m.team = u.team, m.still = 3, m.name = "Smite Deployable";
+    if (d.pv2 == 4) m.name = "Rune-Fire Charge", m.master = u.id;  // [U-690] (sec-smite) the flame seer's bomb (its thrower's: smite_bomb)
     m.x = std::clamp(x, 0, kMapUnits - 1) * kSub, m.y = std::clamp(y, 0, kMapUnits - 1) * kSub;
     m.body = &kMinionBody, m.stats.health.base = 30'000, m.stats.model_size = -4'000;
     m.hp = m.stats.health.total();
@@ -102,6 +103,7 @@ void World::step_deployables() {
     for (Unit& s : units) {
         if (s.still != 3 || !s.alive) continue;
         if (now_ms >= s.still_until) {
+            if (s.still_kind == 4) smite_bomb(s);  // [U-690] (sec-smite) the Rune-Fire Charge bursts
             s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone, no reward)
             continue;
         }

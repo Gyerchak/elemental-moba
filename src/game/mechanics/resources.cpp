@@ -43,6 +43,7 @@ void World::regen(Unit& u) {
     }
     std::int64_t r = u.res_regen;
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms) r = r * (100 + lol_buff(&u, kWisdomRegenPct - 100)) / 100;  // [U-366][U-484]
+    if (!u.sbuffs.empty()) r = r * smite_regen_pct(u) / 100;  // [U-690] (sec-smite) Smite buffs
     switch (u.stats.resource) {
         case ResourceKind::Fuel:
             if (unlimited_fuel(sky)) {  // [U-138]

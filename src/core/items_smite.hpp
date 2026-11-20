@@ -142,6 +142,12 @@ inline constexpr std::array kItemsSmite = {
     ItemDef{.name = "Elixir of Haste", .cost = 110, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::AttackSpeed, 1200}, {StatKey::MoveSpeed, 600}}}, .use_ms = 180000},
     ItemDef{.name = "Swift Tonic", .cost = 60, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::MoveSpeedPct, 1500}}}, .use_ms = 8000},
     ItemDef{.name = "Cure-all Brew", .cost = 90, .active = ItemActive::Use, .active_cd_ms = 1000, .consumed = true, .mech = kItemMechConsumables, .use_stats = {{{StatKey::HpRegen, 1200}, {StatKey::ManaRegen, 900}}}, .use_ms = 20000},
+    // [U-690] (sec-smite) the flame seer's bomb (Smite's Runic Bomb [V CA2][V FIRE12]): its kill leaves it on the ground; taken, it is thrown
+    // within 600 (a deployable that bursts after 2 s: 300 physical damage and a knockback to champions, 1,000 true damage to structures,
+    // minions and monsters, −35 % attack speed for 10 s: smite_rules.cpp). Never sold; it sells for 33.
+    ItemDef{.name = "Rune-Fire Charge", .cost = 66, .active = ItemActive::Deploy, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechSoloObjective,
+            .evolution = true, .info = "Use: thrown within 600, it bursts after 2 s: 300 damage and a knockback to champions, 1,000 true damage to structures, minions and monsters, -35 % attack speed for 10 s.",
+            .charges = 1, .pv = 300, .pv2 = 4, .pms = 2'000, .prange = 350},
 };
 
 }  // namespace em

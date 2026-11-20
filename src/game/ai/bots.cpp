@@ -656,6 +656,8 @@ void World::step_bot(Unit& u) {
         return;
     }
 
+    if (smite_bot(u)) return;  // [U-690] (sec-smite) the bomb, fallen buffs, pots, camps (smite_rules.cpp)
+
     // ---- [U-573] the plan's goal: defend, join, an epic monster, a push
     bool at_goal = false;
     if (u.botm.goal != kGoalLane) {
