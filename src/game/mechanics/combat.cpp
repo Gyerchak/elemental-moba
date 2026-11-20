@@ -487,6 +487,24 @@ void World::update_attack(Unit& u) {
         end_target_order(u);
         return;
     }
+    // [sec-vision] [U-688] an ambush (SkillDef stealth_leap): from my stealth — a passive's also from a bush — my autoattack reaches farther:
+    // I leap at the target (the leap ends the stealth, like Rengar's), then strike
+    if (const std::int64_t gap = edge_gap(u, *t); gap > u.attack_range && !u.pulled && u.kind == UnitKind::Champion) {
+        const int bx = u.ux() / kCellUnits, by = u.uy() / kCellUnits;
+        const bool bush = Grid::in_bounds(bx, by) && grid.at(bx, by).bush() == Bush::Alive;
+        std::int32_t leap = u.stealth_def && stealthed(u) ? u.stealth_def->stealth_leap : 0;
+        for (const SkillDef* d : u.skill)
+            if (d && d->stealth_leap > 0 && d->kind == SkillKind::Passive && bush) leap = std::max<std::int32_t>(leap, d->stealth_leap);
+        if (leap > 0 && gap <= u.attack_range + leap) {
+            const Dir dd = dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y);
+            const std::int64_t go = gap - u.attack_range / 2;
+            const Order keep = u.order;
+            reveal(u, kStealthKeepAutos);
+            start_pull(u, u.x + std::int32_t(dd.x * go / kOne) * kSub, u.y + std::int32_t(dd.y * go / kOne) * kSub, 1'600);
+            u.order = keep;
+            return;
+        }
+    }
     if (edge_gap(u, *t) > u.attack_range) {
         u.windup_end_ms = 0;
         if (u.kind == UnitKind::Champion && now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
