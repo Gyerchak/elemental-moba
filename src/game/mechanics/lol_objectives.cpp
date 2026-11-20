@@ -1483,6 +1483,7 @@ void World::obj_rift_step() {
         }
         if (p.kind == kPkGale || p.kind == kPkShrine) continue;  // (zones: obj_step)
         if (p.kind == kPkRose && now_ms < p.ms + E[K::AtakhanRoseGrow]) continue;  // still a bud
+        if (p.kind == kPkRose) p.charges = 2;  // (grown: the clients draw the flower)
         for (Unit& c : units) {
             if (!c.alive || c.kind != UnitKind::Champion || c.master || c.team == Team::Neutral || c.pulled) continue;
             if (dist2(c.ux(), c.uy(), p.x, p.y) > std::int64_t(kPickupReach) * kPickupReach) {
