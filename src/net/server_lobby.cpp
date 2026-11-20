@@ -122,7 +122,8 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Command: {
             if (!world_ || !p.unit) break;
             Cmd c = r.get<Cmd>();
-            if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(CmdKind::UpgradeSkill)) break;  // (an order this server does not know)
+            // (an order this server does not know; [final-net2] it was UpgradeSkill: the Dota-like DropItem / PickUp / Courier orders after it were dropped)
+            if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(kLastCmdKind)) break;
             c.lag_ms = 0;  // [X-03] what a client says here does not count: the server measures it
             if (c.kind == CmdKind::Cast && p.peer) c.lag_ms = std::uint8_t(std::min<std::uint32_t>(p.peer->roundTripTime / 2, 100));
             if (!cfg_.practice && !cfg_.practice_tools && (c.kind == CmdKind::CheatGold || c.kind == CmdKind::CheatLevel || c.kind == CmdKind::CheatNoCooldowns || c.kind == CmdKind::PracticeSize))
@@ -178,6 +179,11 @@ void Server::on_status_query(Player& p, Reader& q) {
 
 // ---------------------------------------------------------------- joining
 void Server::reject(Player& p, std::string_view why) {
+    if (char ip[64] = "?"; SDL_getenv("EM_NET_LOG")) {  // [final-net2] (a test: who was refused and why, beside the chat lines)
+        if (p.peer) enet_address_get_host_ip(&p.peer->address, ip, sizeof ip);
+        std::fprintf(stderr, "[%lld] refused %s:%u: %.*s\n", static_cast<long long>(wall_ms() % 1'000'000), ip, p.peer ? unsigned(p.peer->address.port) : 0u,
+                     int(why.size()), why.data());
+    }
     Writer w;
     w.put(Msg::Reject);
     w.str(why);

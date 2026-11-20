@@ -1198,19 +1198,17 @@ void World::step() {
     // 2 s), 4 magic stance
     static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
     static const int cue = std::getenv("EM_TEST_CUES") ? std::atoi(std::getenv("EM_TEST_CUES")) : -1;
-    static bool killed = false;
-    if (kill_at >= 0 && now_ms >= kill_at && !killed)
+    if (kill_at >= 0 && now_ms >= kill_at && !(test_hooks_done & 1))  // ([final-net2] per match: test_hooks_done)
         for (Unit& u : units)
             if (u.kind == UnitKind::Turret && u.team == Team::FireNation && u.alive) {
                 std::fprintf(stderr, "EM_KILL_TURRET: turret %u at cell %d,%d\n", u.id, u.ux() / kCellUnits, u.uy() / kCellUnits);
                 on_kill(nullptr, u);
-                killed = true;
+                test_hooks_done |= 1;
                 break;
             }
-    static bool totem_placed = false;
-    if ((cue == 15 || cue == 16) && now_ms >= 5'000 && !totem_placed)
+    if ((cue == 15 || cue == 16) && now_ms >= 5'000 && !(test_hooks_done & 2))
         for (Unit& u : units)
-            if (u.kind == UnitKind::Champion && !u.bot && u.alive)
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive && !(test_hooks_done & 2))  // (one totem: the break leaves only the item loop)
                 for (const ItemDef& d : kItems)
                     if (d.name == "Mending Totem") {
                         if (cue == 16) {
@@ -1220,7 +1218,7 @@ void World::step() {
                         } else {
                             place_deployable(u, d, u.ux() + 180, u.uy());
                         }
-                        totem_placed = true;
+                        test_hooks_done |= 2;
                         break;
                     }
     if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
@@ -1254,9 +1252,8 @@ void World::step() {
     // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
     // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
     static const char* burn = std::getenv("EM_BURN_TREES");
-    static bool burnt = false;
-    if (int bx = 0, by = 0, bms = 0; burn && !burnt && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
-        burnt = true;
+    if (int bx = 0, by = 0, bms = 0; burn && !(test_hooks_done & 4) && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
+        test_hooks_done |= 4;
         cell_public_ = true;
         int n = 0;
         for (int y = by - 10; y <= by + 10; ++y)

@@ -100,6 +100,7 @@ private:
     void pick_champion(int champ);
     void use_setup(int setup);  // [U-636]
     void new_lobby();           // [U-636]
+    void left_server();         // [final-net2] refused / cut off: why goes to stderr; an autotest ends (exit code 1)
     void send_skin();
     // [U-636] (a test, EM_PICK_CYCLE): quick pick changes in champion select, the time of every frame
     void pick_cycle_test();
@@ -243,6 +244,7 @@ private:
     // ---- state
     double match_start_s_ = -1, loading_since_ = -1, over_since_ = -1;
     bool quit_ = false, shot_done_ = false, ingame_menu_ = false;
+    int exit_code_ = 0;  // [final-net2] run()'s result: 1 = an autotest that could not play (refused, cut off)
     int menu_frames_ = 0;
     void screen_tour();  // [fin-ui] (EM_SCREEN_TOUR: every menu screen, page and tab in one run)
     int open_maker_ = 0;                // [U-529] 1 champion, 2 map, 3 item, 4 loadout, 5 unit: opens inside this window
