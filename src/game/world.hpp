@@ -605,6 +605,10 @@ struct Unit {
     std::uint32_t snow_target = 0;         // the Ice Seeker hit this enemy: Ice Dash open until snow_until
     std::int64_t snow_until = 0;
     std::int8_t round_team = -1;           // rounds: the fight (pair index) I am in (−1: none)
+    std::int64_t use_ready = 0;            // a Surge Cannon / Wind Gate usable again then
+    std::vector<std::uint8_t> forged;      // Elemental Forge stats taken (index in forge_stats())
+    bool ooc = false;                      // out of combat (aura.ooc_move_speed): counted with it
+    std::uint8_t scorch = 0, char_n = 0;   // seconds outside the Circle of Flame now; Scorch Circle stacks for good
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -849,6 +853,8 @@ struct MatchConfig {
     std::uint8_t mode = 0;                       // [U-454] GameMode (how champions are picked) — a different thing
     std::uint8_t map = 0;                        // [U-420] index in maps() (game/match/maps.hpp)
     std::uint16_t features = 0;                  // [U-478] Feature bits switched on (map default, the lobby owner changes them)
+    std::uint8_t preset = 0;                     // [U-691] [sec-modes] the mode preset (mode_presets(), match/modes.hpp) …
+    std::uint64_t blocks = 0;                    // … and the blocks the lobby switched (set_mode_preset)
 };
 // [U-478] Dota 2 features that a map / game mode can switch on — all OFF by default (dota.cpp)
 enum Feature : std::uint16_t {
@@ -859,6 +865,7 @@ inline constexpr int kFeatureCount = 7;
 // features = 0xFFFF in menus (show everything the version has).
 [[nodiscard]] bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset);
 [[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
+[[nodiscard]] bool mode_item_allowed(const ItemDef& d);  // [U-691] [sec-modes] shop.deny / shop.allow of the mode (lol_modes.cpp)
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -961,7 +968,7 @@ public:
     [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s) const;
     [[nodiscard]] bool in_base(const Unit& u) const;
     [[nodiscard]] bool in_shop(const Unit& u) const;  // [U-617] within kShopRange of my team's shop building
-    [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall; }  // [U-574] match or map setting
+    [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall || (mode_on(MB::Economy) && mode_rules()[MK::Recall] == 2); }  // [U-574] match or map setting ([sec-modes] shop.recall 2)
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> fountain(Team t) const;  // units
     [[nodiscard]] std::int32_t attack_period_ms(const Unit& u) const;
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
@@ -1611,7 +1618,6 @@ public:
     void mode_on_kill(Unit* killer, Unit& dead, Team kt);                  // on_kill: score, streaks, shells, treats, bouts
     [[nodiscard]] std::int64_t mode_respawn_ms(const Unit& dead, std::int64_t normal) const;  // on_kill: the death timer
     [[nodiscard]] std::string_view mode_buy_refused(const Unit& u) const;  // buy(): "" = may buy here and now (shop.buy)
-    [[nodiscard]] bool mode_item_ok(const ItemDef& d) const;               // shop.deny / shop.allow
     void mode_cmd(Unit& u, const Cmd& c);                                  // CmdKind::ModeAct
     void mode_respawned(Unit& u);                                          // respawn(): treats, the shop, a team's spawn
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> mode_spawn(Team t) const;  // a team's own spawn object (−1: the map's fountain)
@@ -1630,11 +1636,20 @@ public:
     void step_ascension();
     void step_star_well();
     void step_waves();
-    void step_book();
     void step_mode_economy();
     void mode_check_win();
     void mode_end(Team winner_team);                                       // the match ends: placements by score / team health
-    Unit& mode_unit(ModeObj& o, std::string_view name, Team team);         // a still unit for an object
+    std::uint32_t mode_unit(ModeObj& o, Team team);                        // a still unit for an object (its kind's name)
+    bool mode_object_hit(Unit* src, Unit& dst, std::int32_t points);       // deal_damage: a hit on a mode object (true: handled)
+    void mode_healed(Unit& u, const Unit* from, std::int64_t hundredths);  // heal(): charms that act on heals
+    [[nodiscard]] std::int64_t mode_xp(const Unit& u, std::int64_t xp) const;  // give_xp: XP %, the level cap
+    [[nodiscard]] std::int32_t mode_bounty(std::int32_t gold) const;       // a champion kill's gold
+    [[nodiscard]] std::int32_t mode_unit_gold(std::int32_t gold) const;    // a minion / monster's gold
+    [[nodiscard]] bool mode_buy_anywhere() const;                          // shop.buy 2 (in the shop phase) / 3
+    void mode_minion(Unit& u);                                             // a point minion walks to its point (step_minion)
+    void mode_minion_spawned(Unit& m);                                     // spawn_wave: the Crest of Wrath
+    void mode_brawler(Unit& m, int& nth);                                  // spawn_wave: a hired brawler instead of a melee minion
+    bool star_kill_ = false;                                               // the death being dealt is the Star Well's
     void snowball_cast(Unit& u, const SkillDef& d, std::int32_t tx, std::int32_t ty);  // the Ice Seeker / Ice Dash (cast_summoner)
     void snowball_hit(Unit& u, Unit& target);
     // Arena (lol_arena.cpp)

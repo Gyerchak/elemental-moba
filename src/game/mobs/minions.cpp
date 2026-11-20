@@ -29,6 +29,7 @@ void World::spawn_wave() {
             for (int k = 0; k < mw.ranged; ++k) types.push_back(MinionType::Ranged);
             const auto& path = lane_path(lane);
             const CellPt start = side == 0 ? path.front() : path.back();
+            int brawler_n = 0;  // [sec-modes]
             for (std::size_t k = 0; k < types.size(); ++k) {
                 Unit m;
                 m.kind = UnitKind::Minion;
@@ -56,6 +57,9 @@ void World::spawn_wave() {
                 m.sight = rules::kSightMinion;
                 m.lane_wp = side == 0 ? 1 : int(path.size()) - 2;
                 m.face = dir_of(side == 0 ? 1 : -1, side == 0 ? -1 : 1);
+                if (k == 0) brawler_n = 0;
+                if (m.mtype == MinionType::Melee) mode_brawler(m, brawler_n);  // [U-691] [sec-modes] hired brawlers take melee places
+                mode_minion_spawned(m);                                          // [sec-modes] the Crest of Wrath
                 place_on_walkable(spawn_unit(std::move(m)));  // [U-653] (not inside a wall, nor inside the last wave still there)
             }
         }
@@ -120,6 +124,7 @@ void World::step_minion(Unit& u) {
     }
 
     // 2. walk the lane on the shortest path around turrets / walls [U-196]
+    if (u.cap_point) return mode_minion(u);  // [U-691] [sec-modes] a capture point's minion walks to its point
     if (u.lane_wp < 0 || u.lane_wp >= int(lane.size())) return;
     // never walk back to a lane point behind me: if the next one is closer, take it
     const int step = fire ? 1 : -1;

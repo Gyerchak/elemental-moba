@@ -1138,6 +1138,7 @@ void World::respawn(Unit& u) {
     u.x += std::int32_t(kDirs[u.id % 64].x * 40 / kOne * kSub);  // spread around the fountain
     u.y += std::int32_t(kDirs[u.id % 64].y * 40 / kOne * kSub);
     place_on_walkable(u);
+    mode_respawned(u);  // [U-691] [sec-modes] the shop opens again (shop.buy 1), channels end
 }
 
 }  // namespace em

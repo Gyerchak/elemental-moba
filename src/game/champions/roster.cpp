@@ -233,7 +233,7 @@ int summoner_special(std::uint8_t summoner) {
     return -1;
 }
 bool special_allowed(int special, Element e) {
-    if (is_summoner_special(special)) return allows(Mech::SummonerSpells);  // [fin-sections] [U-575] any champion, in the League section
+    if (is_summoner_special(special)) return allows(Mech::SummonerSpells) && (specials()[std::size_t(special)].summoner != std::uint8_t(Summoner::IceSeeker) || allows(Mech::Snowball));  // [fin-sections] [U-575] any champion, in the League section ([sec-modes] the Ice Seeker: Mech::Snowball)
     if (special < 0 || special >= int(std::size(data::kSpecialRows))) return false;  // ([U-520] own ones: only their owner)
     // [U-448] no magic stance as a pick: non-benders get the stances (the whole set) only at the 60:00 alignment
     if (data::kSpecialRows[std::size_t(special)].def.kind == SkillKind::MagicStance) return false;
@@ -246,7 +246,7 @@ bool special_after_ok(int special, int first, const ChampionDef& c) {
     return first >= 0 && first != special && first < int(specials_store().size()) && metal(specials()[std::size_t(first)].sub);
 }
 bool special_allowed(int special, const ChampionDef& c) {
-    if (is_summoner_special(special)) return allows(Mech::SummonerSpells);  // [fin-sections] [U-575]
+    if (is_summoner_special(special)) return special_allowed(special, Element::None);  // [fin-sections] [U-575] ([sec-modes] the Ice Seeker too)
     if (special >= int(kSpecials.size()) && special < int(specials_store().size()))
         return g_own_special[std::size_t(special) - kSpecials.size()] == c.name;  // [U-520] ([fin-sections] after the summoner spells)
     if (special < 0 || special >= int(std::size(data::kSpecialRows))) return false;

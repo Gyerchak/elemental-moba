@@ -47,7 +47,7 @@ enum class MK : std::uint16_t {
     CoreShield, CoreShieldLevel, CoreMs, CoreProc, CoreProcMs, CoreRespawnMs, CoreChannelMs,
     // the mode aura (a bundle of changes on every champion: ARAM, URF, One for All, Spellbook, Blitz)
     AuraHaste, AuraSummonerHaste, AuraTenacity, AuraMoveSpeed, AuraOocMoveSpeed, AuraManaRegen, AuraCostPct, AuraHealthCostPct,
-    AuraHealOthersPct, AuraShieldPct, AuraFarDamagePct, AuraFarRange, AuraStructurePerMin, AuraAttackSpeed, AuraCdPct, AuraHealEmbargo,
+    AuraHealOthersPct, AuraShieldPct, AuraFarDamagePct, AuraFarRange, AuraStructurePct, AuraAttackSpeed, AuraCdPct, AuraHealEmbargo,
     AuraMinionAoePct, AuraMeleeMr, AuraBalance, AuraBonusHpPct,
     // the boss buff (Twisted Treeline's Vilemaw crest: the team's minions grow, the champions are ghosted)
     BossFirstMs, BossRespawnMs, BossBuffMs, BossGhostMs, BossMinionPct,
@@ -58,7 +58,7 @@ enum class MK : std::uint16_t {
     // rounds (Arena: shop phase, combat phase, team health)
     RoundShopMs, RoundShopShortMs, RoundCombatMs, RoundEndMs, RoundHealth, RoundReset, RoundDummy, RoundWinners,
     // the closing ring (Arena's ring of fire, Blitz's closing flame)
-    RingStartMs, RingCloseMs, RingPauseMs, RingRadius, RingMinRadius, RingSteps, RingDmgPct, RingDmgGrow, RingGrievous, RingChar, RingWholeMap,
+    RingStartMs, RingCloseMs, RingPauseMs, RingRadius, RingMinRadius, RingSteps, RingDmgPct, RingDmgGrow, RingGrievous, RingChar, RingWholeMapMs,
     // battle objects (power flowers, blast cones, pillars, gates, launchers)
     LotusHp, LotusFirstMs, LotusRespawnMs, LotusHealPct, LotusShield, LotusShieldMs, LotusManaPct, LotusRefundPct,
     ConeFirstMs, ConeRespawnMs, ConeKnock, PillarFormMs, PillarDmgPct, PillarKnockMs, GateTravelMs, GateCdMs,

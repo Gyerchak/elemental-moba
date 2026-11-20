@@ -83,7 +83,13 @@ struct ModeState {
     std::int64_t boss_back_ms = 0;
     // economy
     std::int64_t gold_next_ms = 0, xp_next_ms = 0, shell_next_ms = 0;
-    std::uint64_t pup_seed = 0;
+    // moving champions: 0 an Ice Dash to `target`, 1 a Surge Cannon's flight to x / y, 2 a Wind Gate's travel (arrives at at_ms)
+    struct Travel { std::uint32_t unit = 0, target = 0; std::int32_t x = 0, y = 0; std::int64_t at_ms = 0; std::uint8_t kind = 0; };
+    std::vector<Travel> travels;
+    std::array<std::int64_t, kMaxTeams> crest_until{};  // the Crest of Wrath of each team (its minions)
+    std::vector<std::array<std::int16_t, 6>> balance;   // per champion (roster index): dealt, taken, heal, shield %, tenacity, haste
+    std::vector<std::uint8_t> aug_offered;              // charms: how often each was offered this round
+    std::int64_t charm_tick_ms = 0;
 };
 
 }  // namespace em
