@@ -60,6 +60,7 @@ void Server::start_match() {
     mc.features = cfg_.features;  // [U-478]
     mc.map = std::uint8_t(cfg_.map);  // [U-420]
     mc.mode = cfg_.mode;              // [U-454]
+    mc.preset = cfg_.preset, mc.blocks = cfg_.blocks;  // [U-691] [sec-modes]
     mc.seed = std::uint32_t(std::chrono::steady_clock::now().time_since_epoch().count() | 1);
     world_ = std::make_unique<World>(mc);
     replay_ = {};  // [X-19]
@@ -93,12 +94,32 @@ void Server::start_match() {
             if (!taken[std::size_t(c)]) return c;
         return int(world_->random() % taken.size());
     };
+    // [U-691] [sec-modes] the mode's champion select: one soul (each team plays the champion most of it voted for) / mirror pond (both
+    // teams: the most voted of everyone); random (everyone a random one)
+    const int pmode = pick_mode();
+    std::array<int, 2> forced{-1, -1};
+    if (pmode == 3 || pmode == 4) {
+        std::array<std::vector<int>, 2> votes;
+        for (const Player& p : players_)
+            if (p.connected && p.joined && p.slot.plays && !p.spectator && p.slot.champ >= 0) {
+                votes[std::size_t(std::clamp<int>(p.slot.team, 0, 1))].push_back(p.slot.champ);
+                if (pmode == 4) votes[std::size_t(1 - std::clamp<int>(p.slot.team, 0, 1))].push_back(p.slot.champ);
+            }
+        for (int t = 0; t < 2; ++t) {
+            int best = -1, bn = 0;
+            for (const int c : votes[std::size_t(t)])
+                if (const int n = int(std::ranges::count(votes[std::size_t(t)], c)); n > bn) bn = n, best = c;
+            forced[std::size_t(t)] = best >= 0 ? best : next_random();
+        }
+        if (pmode == 4) forced[1] = forced[0];
+    }
     for (Player& p : players_) {
         if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;  // [U-423] waiting players stay in the lobby (a server-list
                                                                                   // ping / version download and a watcher never get a champion)
         const int team = std::clamp<int>(p.slot.team, 0, 1);
-        int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) ? next_random() : p.slot.champ;  // [U-454]
-        if (champ < 0 || taken[std::size_t(champ)])
+        int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) || pmode == 1 ? next_random() : p.slot.champ;  // [U-454] ([sec-modes] pick.mode 1)
+        if (forced[std::size_t(team)] >= 0) champ = forced[std::size_t(team)];  // [sec-modes] one soul / mirror pond
+        else if (champ < 0 || taken[std::size_t(champ)])
             for (int c = 0; c < int(taken.size()); ++c)
                 if (!taken[std::size_t(c)]) {
                     champ = c;
@@ -112,10 +133,11 @@ void Server::start_match() {
         replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo});  // [X-19]
         ++count[team];
     }
-    const int per_team = std::max({cur_map().team_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
+    const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
+    const int per_team = std::max({map_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
     for (int team = 0; team < 2; ++team)
         for (; count[team] < per_team; ++count[team]) {
-            const int champ = next_random();  // [U-449] random bots (were always the same, from the end of the list)
+            const int champ = forced[std::size_t(team)] >= 0 ? forced[std::size_t(team)] : next_random();  // [U-449] random bots (were always the same, from the end of the list)
             taken[std::size_t(champ)] = true;
             const std::string bot_name = std::format("Bot {}", champions()[std::size_t(champ)].name);
             const Loadout bot_lo = bot_loadout(champ);

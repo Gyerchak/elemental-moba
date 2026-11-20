@@ -198,7 +198,10 @@ public:
     bool queue_mode = false;                // [U-423] the server matches players by queue (map + mode)
     std::string address;                    // [U-422] the server address I joined (for invites)
     std::uint16_t port = 0;
-    void send_lobby_config(int map_index, int rules, int game_mode, int feats = -1);  // feats −1 = keep  // [U-422][U-454] owner only
+    void send_lobby_config(int map_index, int rules, int game_mode, int feats = -1, int preset_index = -1, std::int64_t block_bits = -1);  // feats −1 = keep  // [U-422][U-454] owner only ([sec-modes] preset / blocks −1 = keep)
+    std::uint8_t preset = 0;                // [U-691] [sec-modes] the lobby's mode preset (mode_presets()) …
+    std::uint64_t blocks = 0;               // … the blocks the owner switched (2 bits each: 0 as the preset, 1 off, 2 on)
+    std::vector<std::int8_t> bench;         // … my team's bench (random + bench champion select)
     std::uint8_t mode = 0;                  // [U-454] the lobby's game mode
     std::uint16_t features = 0;             // [U-478] the lobby's switched-on Feature bits
     void send_transfer_owner(std::uint8_t slot_id);

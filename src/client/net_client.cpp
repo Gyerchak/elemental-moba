@@ -244,11 +244,13 @@ void NetClient::send_spectate() {  // [X-20]
     send_raw(w, true);
 }
 
-void NetClient::send_lobby_config(int map_index, int rules, int game_mode, int feats) {
+void NetClient::send_lobby_config(int map_index, int rules, int game_mode, int feats, int preset_index, std::int64_t block_bits) {
     Writer w;
     w.put(Msg::LobbyConfig);
     w.put(std::uint8_t(map_index)), w.put(std::uint8_t(rules)), w.put(std::uint8_t(game_mode));
     w.put<std::uint16_t>(std::uint16_t(feats < 0 ? features : feats));  // [U-478]
+    w.put<std::uint8_t>(std::uint8_t(preset_index < 0 ? preset : preset_index));            // [U-691] [sec-modes]
+    w.put<std::uint64_t>(block_bits < 0 ? blocks : std::uint64_t(block_bits));
     send_raw(w, true);
 }
 void NetClient::send_transfer_owner(std::uint8_t slot_id) {
@@ -434,6 +436,23 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     for (std::size_t i = 0; i < acc.size(); ++i) lobby[i].accept = acc[i];
                 } else {
                     accept_left_s = 0, pick_timeout_ends = true;
+                }
+            }
+            {  // [U-691] [sec-modes] the mode preset, the switched blocks, my team's bench and everyone's redraws (an older server: none)
+                const std::uint8_t pr = r.get<std::uint8_t>();
+                const std::uint64_t bl = r.get<std::uint64_t>();
+                std::vector<std::int8_t> b(r.get<std::uint8_t>());
+                for (auto& c : b) c = r.get<std::int8_t>();
+                std::vector<std::uint8_t> rd(lobby.size());
+                for (auto& x : rd) x = r.get<std::uint8_t>();
+                if (!r.bad()) {
+                    preset = pr, blocks = bl, bench = std::move(b);
+                    for (std::size_t i = 0; i < rd.size(); ++i) lobby[i].redraws = rd[i];
+                    for (auto& c : bench)
+                        if (c >= std::int8_t(champions().size())) c = -1;  // (never trusted)
+                    if (state != State::Match) set_mode_preset(preset, blocks);
+                } else {
+                    preset = 0, blocks = 0, bench.clear();
                 }
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;

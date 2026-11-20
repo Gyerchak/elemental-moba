@@ -228,6 +228,7 @@ struct LobbySlot {
     std::uint8_t q_map = 0, q_rules = 0;
     bool plays = true;         // … and taking part in the match being prepared (false = waiting in the lobby)
     std::uint8_t accept = 0;   // [U-623] a found queue match: 0 not in one, 1 asked (no answer yet), 2 accepted
+    std::uint8_t redraws = 0;  // [U-691] [sec-modes] redraws left (random + bench champion select)
 };
 
 // [U-179] one row of the post-game statistics
