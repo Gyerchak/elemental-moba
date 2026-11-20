@@ -35,6 +35,7 @@ struct Snapshot {
     std::vector<net::NetCloud> clouds;  // [U-241]
     std::vector<net::NetWallHp> walls;  // [U-288] damaged wall pieces
     std::vector<net::NetCamp> camps;    // [U-365] jungle camps + respawn timers
+    net::NetObjectives objectives{};    // [U-689] [sec-epic] the League-like objectives (on = 0: none in this match)
     std::vector<net::NetCompanion> companions;  // [U-407]
     std::vector<net::NetPickup> pickups;        // [U-657] items / runes on the ground, couriers
     std::vector<net::NetWallSeg> segs;          // [U-443] wall segments (drawn rotated)

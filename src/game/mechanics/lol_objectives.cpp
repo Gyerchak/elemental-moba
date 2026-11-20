@@ -670,6 +670,10 @@ void World::obj_killed(Unit* killer, const std::vector<Unit*>& near, Unit& dead,
             }
             if (soul_now) dead.respawn_ms = E[K::ElderOn] ? now_ms + E[K::ElderAfter] : 0;  // after a soul only the Elder comes
             else dead.respawn_ms = now_ms + E[K::DrakeRespawn];
+            const bool elder_next = obj_.elder_phase || (E[K::ElderOn] && E[K::ElderAt] > 0 && dead.respawn_ms >= E[K::ElderAt]);
+            const std::string_view next = elder_next ? std::string_view("Elder Sun Dragon") : E[K::DrakePool] == 2 ? std::string_view("Sun Dragons")
+                                                                                                                  : std::string_view(kDrakeMonsters[obj_.next_kind % 6]);
+            dead.name = std::string(next), dead.mob = std::int8_t(monster_index(next)), dead.obj_form = elder_next ? 0 : obj_.next_kind;  // (the pit shows what comes next)
             obj_team_changed(t);
             break;
         }

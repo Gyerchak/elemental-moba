@@ -1727,8 +1727,22 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                  du.u.id == net.my_unit ? Rgba{255, 230, 60} : du.u.team == net.my_team ? Rgba{90, 200, 255} : Rgba{230, 70, 60});
         }
         for (const auto& c : cur.camps) {  // [U-365][U-411] camp timers on the minimap only, and only while Tab is held
-            if (!show_score_) break;
             const float cx = mmx(float(c.x * kCellUnits + 16)), cy = mmy(float(c.y * kCellUnits + 16));
+            if (c.flags & net::kCampObjective) {  // [U-689] [sec-epic] an objective: always shown, its icon (the next drake's kind), its timer
+                const std::string id = Resources::slug(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
+                const float is = c.epic == 2 + int(ObjKind::Scuttler) || c.epic == 2 + int(ObjKind::Grubs) ? 11.f : 15.f;
+                const bool mine_bounty = (c.flags & (net.my_team == 0 ? net::kCampBountyFire : net::kCampBountyEarth)) != 0;
+                if (mine_bounty) fill_circle(r_, cx, cy, is / 2 + 3, {255, 205, 60, 230}, 16);  // [Bounty] a golden outline
+                draw_obj_icon(id, cx - is / 2, cy - is / 2, is, c.respawn_s > 0);
+                std::string t;
+                if (c.respawn_s > 0) t = c.respawn_s >= 60 ? std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60) : std::format("{}", c.respawn_s);
+                if (!t.empty()) {
+                    fill_rect(r_, cx - text_w(t, 0.75f) / 2 - 1, cy + is / 2, text_w(t, 0.75f) + 2, 9, {0, 0, 0, 170});
+                    text(r_, cx - text_w(t, 0.75f) / 2, cy + is / 2 + 1, t, (c.flags & net::kCampComing) ? Rgba{255, 240, 120} : Rgba{255, 210, 80}, 0.75f);
+                }
+                continue;
+            }
+            if (!show_score_) continue;
             if (c.respawn_s == 0) {
                 if (c.epic) circle(r_, cx, cy, 5, {255, 210, 80, 230}, 12);
                 continue;
@@ -1736,6 +1750,12 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             circle(r_, cx, cy, c.epic ? 5.f : 3.f, {150, 150, 150, 200}, 10);
             const std::string t = c.respawn_s >= 60 ? std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60) : std::format("{}", c.respawn_s);
             text(r_, cx - text_w(t, 0.75f) / 2, cy + 4, t, c.epic ? Rgba{255, 210, 80} : Rgba{210, 210, 210}, 0.75f);
+        }
+        if (cur.objectives.on && cur.objectives.bounty[std::size_t(net.my_team) & 1]) {  // [U-689] [sec-epic] the Spoils are on: a money bag
+            const std::string sp = tr("Spoils");
+            fill_rect(r_, mx + ms - text_w(sp, 0.75f) - 18, my + ms - 12, text_w(sp, 0.75f) + 16, 11, {60, 40, 0, 210});
+            fill_circle(r_, mx + ms - text_w(sp, 0.75f) - 12, my + ms - 6, 4, {255, 205, 60, 255}, 10);
+            text(r_, mx + ms - text_w(sp, 0.75f) - 6, my + ms - 10, sp, {255, 220, 120}, 0.75f);
         }
         for (const auto& p : cur.pings)  // [U-246]
             if (cur.now_ms - p.ms < 4'500) circle(r_, mmx(float(p.x)), mmy(float(p.y)), 6 + float((cur.now_ms - p.ms) % 1'000) / 100.f, {255, 230, 90, 220}, 12);
@@ -1910,7 +1930,8 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
     const float W = view_.sw;
-    const float sx = W / 2 - 360, sy = 90;
+    const float sx = W / 2 - 360, sy = cur.objectives.on ? 168 : 90;  // ([U-689] [sec-epic] room for the objective bar)
+    if (cur.objectives.on) draw_objective_bar(net, sx, sy - 162, 720);
     // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
     std::string epics;
     for (const auto& c : cur.camps)
@@ -1919,8 +1940,10 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             epics += c.respawn_s == 0 ? std::format("{}: {}    ", tr(nm), tr("up")) : std::format("{}: {}:{:02}    ", tr(nm), c.respawn_s / 60, c.respawn_s % 60);
         }
     epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
-    fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
-    text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+    if (!cur.objectives.on) {  // ([U-689] [sec-epic] the objective bar shows them instead)
+        fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
+        text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+    }
     // [U-585] watching / replays: under each team its average level (two decimals: 6.45 = level 6, 45 % to 7), gold and kills
     const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? 2 : 0)) * 20);
     fill_rect(r_, sx, sy, 720, bh, {0, 0, 0, 220});
