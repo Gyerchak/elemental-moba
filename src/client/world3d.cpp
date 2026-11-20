@@ -549,7 +549,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     // ---- 5. the turning cameras: the cross, and a flat view for everything after this (the panels; the orders go to what I aim at)
     if (cam3d_.on) {
         if (cross) {
-            const Rgba wc{255, 255, 255, 220};
+            const Rgba wc = smite_cross_hot(net) ? Rgba{255, 90, 80, 235} : Rgba{255, 255, 255, 220};  // ([U-690] red: the aim assist has a target)
             fill_rect(r_, ax - 12, ay - 1, 8, 2, wc), fill_rect(r_, ax + 4, ay - 1, 8, 2, wc), fill_rect(r_, ax - 1, ay - 12, 2, 8, wc), fill_rect(r_, ax - 1, ay + 4, 2, 8, wc);
         }
         view_.flip = false, view_.gy = 1, view_.hz = 0, view_.zoom = 0.85f;

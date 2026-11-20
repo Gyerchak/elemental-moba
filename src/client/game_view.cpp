@@ -835,7 +835,9 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
         case Action::Stance: net.send_cmd({.kind = CmdKind::Stance}); break;            // [U-72]
         case Action::Recall: net.send_cmd({.kind = CmdKind::Recall}); break;  // [U-491] calls the companion; again = cancels
-        case Action::Portal: net.send_cmd({.kind = CmdKind::Portal}); break;            // [X-54]
+        case Action::Portal:  // [X-54] ([U-690] (sec-smite) the cursor: which lane a base teleporter goes to)
+            net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
+            break;
         case Action::Shop: show_shop_ = !show_shop_; break;
         case Action::CourierDeliver: net.send_cmd({.kind = CmdKind::Courier, .slot = 0}); break;  // [U-657]
         case Action::CourierHome: net.send_cmd({.kind = CmdKind::Courier, .slot = 1}); break;
@@ -1282,7 +1284,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     }
 
-    if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
+    if (smite_mouse(net, ui)) {}  // [U-690] (sec-smite) the option: left click autoattacks where I aim (client/smite_input.cpp)
+    else if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
     cam3d_was_ = cam3d_.on;
     // mouse orders (after the HUD had its chance to eat the click)
     if (mouse_on_hud_) ui.clicked = ui.rclicked = false;
@@ -1594,6 +1597,7 @@ void GameView::draw_indicator(NetClient& net) {
 }
 
 void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
+    draw_smite_hud(net);  // [U-690] (sec-smite) the Smite section's numbers
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
     const float W = view_.sw, H = view_.sh;
