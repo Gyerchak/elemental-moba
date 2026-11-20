@@ -551,6 +551,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (u.kind == std::uint8_t(UnitKind::Champion) && u.champ < 0) u.champ = 0;  // (a champion is always somebody: drawn by its definition)
                 if (u.name_id >= std::size(net::kMobNames)) u.name_id = 0;
             }
+            // [sec-vision] [U-688] shimmers and silhouettes (units my team does not see): only drawn, never clicked, no bars — kept apart
+            for (const NetUnit& u : s.units)
+                if (u.vis & (kVisShimmer | kVisObscured)) s.veiled.push_back(u);
+            std::erase_if(s.units, [](const NetUnit& u) { return (u.vis & (kVisShimmer | kVisObscured)) != 0; });
             s.fx.resize(r.get<std::uint16_t>());
             for (auto& f : s.fx) f = r.get<NetFx>();
             s.fx_polys.resize(r.get<std::uint16_t>());

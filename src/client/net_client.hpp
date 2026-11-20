@@ -40,6 +40,7 @@ struct Snapshot {
     std::vector<net::NetWallSeg> segs;          // [U-443] wall segments (drawn rotated)
     std::vector<net::NetFalcon> falcons;  // [U-235]
     std::vector<net::NetGhost> ghosts;
+    std::vector<net::NetUnit> veiled;  // [sec-vision] [U-688] shimmers / silhouettes of units my team does not see (NetUnit::vis)
     std::vector<net::NetScore> scores;
     net::NetMe me{};
     std::uint16_t server_tick_cs = 0;  // [U-330] the server's own time per tick (average of a second), 0.01 ms

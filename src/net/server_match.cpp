@@ -261,7 +261,8 @@ void Server::send_snapshot(Player& p) {
         const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vision[std::size_t(team) & 1].at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
         if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor && !flying_body) continue;
         if (!u.alive && u.team != team && u.kind == UnitKind::Champion && !flying_body) continue;
-        if (u.alive && !W.visible_to(team, u)) continue;
+        std::uint8_t ghost = 0;  // [sec-vision] [U-688] unseen, but its shimmer (1) / silhouette (2) goes to this team
+        if (u.alive && !W.visible_to(team, u) && !(ghost = W.ghost_to(team, u))) continue;
         NetUnit n{};
         n.id = u.id;
         n.kind = std::uint8_t(u.clone ? UnitKind::Champion : u.kind);  // [U-614] a clone looks like a champion to everyone
@@ -318,6 +319,29 @@ void Server::send_snapshot(Player& p) {
                                     // 32 = they are held things (thrown up by the hits)
                                     | (u.magic_until > W.now_ms ? 64 : 0));  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
         if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
+        {  // [sec-vision] [U-688] what this team may know of its hiding, its ward, its sweeper
+            const Team foe = team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+            if (u.camo_until > W.now_ms && !u.st.has(StatusKind::Invisible) && u.team == team) n.vis |= kVisCamo, n.camo_r = std::int16_t(std::min(u.camo_r, 32'000));
+            if (u.team == team && W.stealthed(u) && u.kind == UnitKind::Champion) {
+                const std::int64_t r = u.camo_until > W.now_ms && !u.st.has(StatusKind::Invisible) ? u.camo_r : 0;
+                for (const Unit& o : W.units)
+                    if (o.alive && o.team == foe && o.kind == UnitKind::Champion) {
+                        const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy());
+                        if (r > 0 && d2 <= r * r) n.vis |= kVisSpotted;
+                        else if (d2 <= (r + kCamoNearCue) * (r + kCamoNearCue)) n.vis |= kVisNear;
+                    }
+                if (W.visible_to(foe, u)) n.vis |= kVisExposed;
+            }
+            if (u.disabled_until > W.now_ms) n.vis |= kVisDisabled;
+            if (u.arm_until > W.now_ms) n.vis |= kVisArming;
+            if (u.ward_id) n.ward = u.ward_id, n.ward_left_s = std::uint16_t(std::clamp<std::int64_t>((u.expire_ms - W.now_ms + 999) / 1'000, 0, 0xffff));
+            if (u.sweep_until > W.now_ms) n.sweep_r = std::int16_t(std::min(u.tsight, 32'000));
+            if (ghost) {  // only where it is: no numbers, no name, nothing to click (the client keeps it apart)
+                n.vis = ghost == 1 ? kVisShimmer : kVisObscured;
+                n.hp = n.hp_max = n.res = n.res_max = 0, n.level = 0, n.status = 0, n.status_hi = n.status_top = 0, n.shield = 0;
+                n.atk = n.def = n.edef = n.range = 0, n.cc_kind = 255, n.cc_left_cs = 0, n.casting = 0, n.emote = 255, n.target = 0;
+            }
+        }
         us.push_back(n);
     }
     // [U-572] the units, the scoreboard and my panel go as changes against the last snapshot the client got
@@ -536,6 +560,7 @@ void Server::send_snapshot(Player& p) {
             s.range = std::int16_t(u.attack_range);
             s.size = std::int16_t(W.size_pct(u));
             s.bounty = std::int16_t(u.bounty);  // [U-413]
+            s.vscore = std::uint16_t(std::min<std::int64_t>(u.vision_ms / 6'000, 0xffff));  // [sec-vision] [U-688] (× 10)
             s.gold = p.spectator || u.team == team ? std::int32_t(u.stat_gold) : -1;  // [U-584]
             s.xp_pct = std::uint8_t(std::clamp<std::int64_t>((u.xp - total_xp_to(std::uint32_t(u.level))) * 100 / std::max<std::int64_t>(1, xp_to_next(std::uint32_t(u.level))), 0, 99));  // [U-585]
             sc.push_back(s);
@@ -768,6 +793,16 @@ void Server::send_snapshot(Player& p) {
         m.heal_cut = me->stats.grievous_on_hit, m.regen_cut = me->stats.regen_cut_on_hit;  // [U-612]
         m.shield_break = me->stats.shield_break, m.shield_break_hit = me->stats.shield_break_on_hit;
         for (std::size_t k = 0; k < 4; ++k) m.cut_total[k] = std::int32_t(std::min<std::int64_t>(me->stat_cut[k], 2'000'000'000));
+        // [sec-vision] [U-688] trinket recharges, my wards on the map (stealth wards, beacons) and how many may be
+        for (int i = 0; i < kItemSlots; ++i) m.item_recharge_ms[i] = me->item_recharge[std::size_t(i)] ? std::int32_t(std::max<std::int64_t>(0, me->item_recharge[std::size_t(i)] - W.now_ms)) : 0;
+        for (const Unit& o : W.units)
+            if (const WardDef* wd = ward_def_of(o.ward_id); wd && o.alive && o.master == me->id && wd->group >= 1 && wd->group <= 2) {
+                ++m.wards_out[wd->group - 1];
+                m.wards_cap[wd->group - 1] = std::max(m.wards_cap[wd->group - 1], wd->limit);
+            }
+        for (const std::int16_t it : me->items)  // (the limit of the wards my items place, also with none out)
+            if (const WardDef* wd = it >= 0 ? ward_def_of(kItems[std::size_t(it)].ward) : nullptr; wd && wd->group >= 1 && wd->group <= 2)
+                m.wards_cap[wd->group - 1] = std::max(m.wards_cap[wd->group - 1], wd->limit);
     }
     // [U-333] my planned way, while its first point is the move I walk
     static_assert(std::size(NetMe{}.way) == kMaxWaypoints);
@@ -929,6 +964,7 @@ void Server::finish_match() {
                 r.deaths = std::uint16_t(u.deaths);
                 r.assists = std::uint16_t(u.assists);
                 r.cs = std::uint16_t(u.cs);
+                r.vscore = std::uint16_t(std::min<std::int64_t>(u.vision_ms / 6'000, 0xffff));  // [sec-vision] [U-688] (× 10)
                 r.gold = std::int32_t(u.stat_gold);
                 r.dmg_champs = std::int32_t(u.stat_dmg_champs);
                 r.dmg_taken = std::int32_t(u.stat_dmg_taken);
