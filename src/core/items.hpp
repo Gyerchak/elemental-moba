@@ -227,7 +227,7 @@ inline constexpr std::array kBuiltinItems = {
     // [U-129][X-82] model size items: bigger = tankier but easier to hit; smaller = the reverse
     ItemDef{.name = "Giant's Belt", .cost = 900, .health = 38'000, .model_size = 1'500, .from = {"Ruby Heart"}},
     ItemDef{.name = "Feather Sash", .cost = 800, .move_speed = 1'500, .model_size = -1'500},
-    ItemDef{.name = "Mercury Treads", .cost = 1'100, .elemental_defence = 2'500, .move_speed = 4'500, .tenacity = 3'000, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots", "Lotus Cape"}},
+    ItemDef{.name = "Mercury Treads", .cost = 1'100, .elemental_defence = 2'500, .move_speed = 4'500, .tenacity = 3'000, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots", "Lotus Cape"}, .quest_up = "Quicksilver Treads"},  // ([sec-roles] a Heart Bender's tier 3 boots)
     ItemDef{.name = "Binding Chains", .cost = 1'000, .health = 20'000, .cc_amplify = 2'000, .from = {"Ruby Heart"}},
     ItemDef{.name = "Void Shard", .cost = 1'200, .elemental_power = 4'000, .elemental_penetration = 2'000, .from = {"Spirit Pearl"}},
     // [U-81] unique Spiritual Water Flask

@@ -264,7 +264,7 @@ const char* World::lol_buy_refuses(const Unit& u, const ItemDef& d) const {
         if (d.pet && std::ranges::any_of(u.items, [](std::int16_t i) { return i >= 0 && (kItems[std::size_t(i)].jungle || kItems[std::size_t(i)].pet); }))
             return "you can carry only one jungle item";
     }
-    if (d.enchant && !std::ranges::any_of(u.items, [](std::int16_t i) { return i >= 0 && kItems[std::size_t(i)].jungle && kItems[std::size_t(i)].smite_variant; }))
+    if (d.enchant && !std::ranges::any_of(u.items, [](std::int16_t i) { return i >= 0 && kItems[std::size_t(i)].jungle && !kItems[std::size_t(i)].enchant && has_parts(kItems[std::size_t(i)]); }))
         return "an enchantment needs a tier 2 jungle item";
     if (d.riches && bounty_slot(u) >= 0 && !has_parts(d)) return "you can carry only one support quest item";
     return nullptr;
@@ -286,7 +286,7 @@ void World::lol_bought(Unit& u, int slot) {
         }
     if (d.enchant)
         for (std::size_t s = 0; s < u.items.size(); ++s)
-            if (int(s) != slot && u.items[s] >= 0 && kItems[std::size_t(u.items[s])].jungle && kItems[std::size_t(u.items[s])].smite_variant) {
+            if (int(s) != slot && u.items[s] >= 0 && kItems[std::size_t(u.items[s])].jungle && !kItems[std::size_t(u.items[s])].enchant && has_parts(kItems[std::size_t(u.items[s])])) {
                 u.smite_keep = kItems[std::size_t(u.items[s])].smite_variant;
                 put_in_bag(u, int(s), -1, 0);
                 recompute_stats(u);

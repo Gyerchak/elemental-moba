@@ -142,10 +142,12 @@ void World::buy(Unit& u, int item) {
     plan.price = lol_price(u, d, plan.price);  // [sec-roles] a cheaper ward after the Lotus Keeper's trial
     if (u.gold < plan.price) return refuse(u, "not enough gold");
     // [U-245] buy limits (items used up as parts do not count)
+    // [sec-roles] [U-687] a finished Lotus Keeper carries a second ward item in the role quest slot
+    const bool second = u.items[kRoleSlot] < 0 && lol_role_slot_takes(u, d) && std::ranges::count(u.items, std::int16_t(item)) == 1;
     for (std::size_t s = 0; s < u.items.size(); ++s) {
         const std::int16_t it = u.items[s];
         if (it < 0 || plan.used[s]) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item) return refuse(u, "you can carry only one of this item");
+        if ((d.unique || d.limit == BuyLimit::One) && it == item && !second) return refuse(u, "you can carry only one of this item");
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
     }
