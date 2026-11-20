@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "game/content.hpp"
+#include "game/loadout/loadout.hpp"  // [final-sim] (bot_loadout)
 
 namespace em {
 
@@ -37,10 +38,13 @@ inline constexpr std::uint8_t kAspectMask = (1u << kAspectOptions) - 1;
 // the picks a champion may play with (places with an aspect, no two that exclude each other, 2 at most; 0 when off)
 [[nodiscard]] std::uint8_t validated_aspects(int champ, std::uint8_t picks);
 // the skill on `slot` with the picked aspects applied (err: the reason when a line failed)
-[[nodiscard]] SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err = nullptr);
-// the same, kept (the pointer stays valid for good); nullptr = no picked aspect changes that skill
-[[nodiscard]] const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks);
+// ([final-sim] base: another skill of that key to change, e.g. its evolved one)
+[[nodiscard]] SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err = nullptr, const SkillDef* base = nullptr);
+// the same, kept (the pointer stays valid for good); nullptr = no picked aspect changes that skill ([final-sim] evolved: of the
+// key's evolved skill, ChampionDef evolved)
+[[nodiscard]] const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved = false);
 [[nodiscard]] std::uint8_t bot_aspects(int champ);  // a pair that fits the champion's class
+[[nodiscard]] Loadout bot_loadout(int champ);       // [final-sim] runes, keystone and aspects by class (server bots, sim_run)
 // the picked aspects of `slot` (bits), for texts
 [[nodiscard]] std::uint8_t aspects_on_slot(const ChampionDef& c, int slot, std::uint8_t picks);
 

@@ -44,10 +44,23 @@ bool World::fixed_at(std::int32_t x, std::int32_t y) const {
     return false;
 }
 
-void World::rebuild_collision_maps() {
-    constexpr std::size_t N = std::size_t(kGridSize) * kGridSize;
-    struct_block.assign(N, 0);
-    std::vector<Shape> solid;  // [U-678] the alive structures and the shops
+// a ground body cannot stand on this cell (clearance 0)
+bool World::clearance_blocked(int x, int y) const {
+    const Cell c = grid.at(x, y);
+    // [U-298] deep water is NOT blocked for paths (you swim through it; pathfind makes it cost more)
+    const bool swim = c.surface() == Surface::DeepWater && c.walk() == Walk::Blocked;
+    if ((c.walk() != Walk::Walk && !swim) || c.tree_stands() || (c.wall() != Wall::None && !c.temp_walkable()) ||  // ([U-679] a burnt tree is walked through)
+        c.effective_elevation() != c.elevation() || struct_block[std::size_t(y) * kGridSize + std::size_t(x)])
+        return true;
+    // [U-357] a step of more than one level (a cliff) blocks like a wall: both sides keep the body away from it
+    if (x + 1 >= kGridSize || y + 1 >= kGridSize) return false;
+    const int e = c.effective_elevation();
+    return std::abs(e - grid.at(x + 1, y).effective_elevation()) > 1 || std::abs(e - grid.at(x, y + 1).effective_elevation()) > 1;
+}
+
+// [final-sim] the cells under alive structures and ([U-678]) the shops within x0 … x1, y0 … y1 (cells) are marked in struct_block
+void World::stamp_structures(int x0, int y0, int x1, int y1) {
+    std::vector<Shape> solid;
     for (const Unit& s : units)
         if (s.alive && (s.is_structure() || s.kind == UnitKind::Inhibitor)) solid.push_back(hitbox(s));
     for (const FixedBody& b : fixed_bodies_) solid.push_back(b.s);
@@ -55,32 +68,73 @@ void World::rebuild_collision_maps() {
         for (int i = 0; i < sh.n; ++i) {
             const Circle& c = sh.c[i];
             const int r = c.r / kCellUnits + 1;
-            for (int y = c.y / kCellUnits - r; y <= c.y / kCellUnits + r; ++y)
-                for (int x = c.x / kCellUnits - r; x <= c.x / kCellUnits + r; ++x)
+            for (int y = std::max(y0, c.y / kCellUnits - r); y <= std::min(y1, c.y / kCellUnits + r); ++y)
+                for (int x = std::max(x0, c.x / kCellUnits - r); x <= std::min(x1, c.x / kCellUnits + r); ++x)
                     if (Grid::in_bounds(x, y) &&
                         touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits / 4}))
                         struct_block[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
         }
     }
+}
+
+// [final-sim] a structure fell or came back: only the cells under it change (it rebuilt the whole map, ~6.5 ms, in late-game fights)
+void World::structure_cells_changed(const Unit& s) {
+    clearance_dirty = true;
+    const Shape sh = hitbox(s);
+    for (int i = 0; i < sh.n; ++i) {
+        const int r = sh.c[i].r / kCellUnits + 1, cx = sh.c[i].x / kCellUnits, cy = sh.c[i].y / kCellUnits;
+        clr_x0_ = std::max(0, std::min(clr_x0_, cx - r)), clr_y0_ = std::max(0, std::min(clr_y0_, cy - r));
+        clr_x1_ = std::min(kGridSize - 1, std::max(clr_x1_, cx + r)), clr_y1_ = std::min(kGridSize - 1, std::max(clr_y1_, cy + r));
+    }
+}
+
+void World::rebuild_collision_maps() {
+    constexpr std::size_t N = std::size_t(kGridSize) * kGridSize;
+    // [final-sim] only around the changed cells (a 512 × 512 build took ~6.5 ms: ticks of 10-13 ms in fights with ground skills).
+    // A cell's clearance (capped at 7) depends only on the cells within 7 of it: the cells within 7 of a change (+1: a cliff is
+    // judged with the right and lower neighbour) get their value from a window 7 wider again — the same values as a full build.
+    if (!clearance_full_ && clearance.size() == N && struct_block.size() == N && clr_x1_ >= 0) {
+        constexpr int kCap = 7;
+        const int ox0 = std::max(0, clr_x0_ - 1 - kCap), oy0 = std::max(0, clr_y0_ - 1 - kCap);
+        const int ox1 = std::min(kGridSize - 1, clr_x1_ + 1 + kCap), oy1 = std::min(kGridSize - 1, clr_y1_ + 1 + kCap);
+        const int wx0 = std::max(0, ox0 - kCap), wy0 = std::max(0, oy0 - kCap);
+        const int wx1 = std::min(kGridSize - 1, ox1 + kCap), wy1 = std::min(kGridSize - 1, oy1 + kCap);
+        const int ww = wx1 - wx0 + 1, wh = wy1 - wy0 + 1;
+        for (int y = clr_y0_; y <= clr_y1_; ++y)  // (the structures there: one may have fallen or come back)
+            std::fill_n(struct_block.begin() + std::ptrdiff_t(y) * kGridSize + clr_x0_, clr_x1_ - clr_x0_ + 1, std::uint8_t{0});
+        stamp_structures(clr_x0_, clr_y0_, clr_x1_, clr_y1_);
+        std::vector<std::uint8_t> d(std::size_t(ww) * std::size_t(wh));
+        for (int y = wy0; y <= wy1; ++y)
+            for (int x = wx0; x <= wx1; ++x) d[std::size_t(y - wy0) * std::size_t(ww) + std::size_t(x - wx0)] = clearance_blocked(x, y) ? 0 : kCap;
+        auto relax = [&](int x, int y, int nx, int ny) {
+            if (nx < 0 || ny < 0 || nx >= ww || ny >= wh) return;
+            auto& a = d[std::size_t(y) * std::size_t(ww) + std::size_t(x)];
+            a = std::min<std::uint8_t>(a, std::uint8_t(d[std::size_t(ny) * std::size_t(ww) + std::size_t(nx)] + 1));
+        };
+        for (int y = 0; y < wh; ++y)
+            for (int x = 0; x < ww; ++x) {
+                relax(x, y, x - 1, y); relax(x, y, x, y - 1); relax(x, y, x - 1, y - 1); relax(x, y, x + 1, y - 1);
+            }
+        for (int y = wh - 1; y >= 0; --y)
+            for (int x = ww - 1; x >= 0; --x) {
+                relax(x, y, x + 1, y); relax(x, y, x, y + 1); relax(x, y, x + 1, y + 1); relax(x, y, x - 1, y + 1);
+            }
+        for (int y = oy0; y <= oy1; ++y)
+            for (int x = ox0; x <= ox1; ++x)
+                clearance[std::size_t(y) * kGridSize + std::size_t(x)] = d[std::size_t(y - wy0) * std::size_t(ww) + std::size_t(x - wx0)];
+        clr_x0_ = clr_y0_ = kGridSize, clr_x1_ = clr_y1_ = -1;
+        clearance_dirty = false;
+        clearance_tick_ = tick;
+        return;
+    }
+    clearance_full_ = false, clr_x0_ = clr_y0_ = kGridSize, clr_x1_ = clr_y1_ = -1;
+    struct_block.assign(N, 0);
+    stamp_structures(0, 0, kGridSize - 1, kGridSize - 1);
     // Chebyshev distance to the nearest cell a ground body cannot stand on, capped at 7.
     clearance.assign(N, 7);
     for (int y = 0; y < kGridSize; ++y)
-        for (int x = 0; x < kGridSize; ++x) {
-            const Cell c = grid.at(x, y);
-            // [U-298] deep water is NOT blocked for paths (you swim through it; pathfind makes it cost more)
-            const bool swim = c.surface() == Surface::DeepWater && c.walk() == Walk::Blocked;
-            const bool blocked = (c.walk() != Walk::Walk && !swim) || c.tree_stands() ||  // ([U-679] a burnt tree is walked through)
-                                 (c.wall() != Wall::None && !c.temp_walkable()) || c.effective_elevation() != c.elevation() ||
-                                 struct_block[std::size_t(y) * kGridSize + std::size_t(x)];
-            if (blocked) clearance[std::size_t(y) * kGridSize + std::size_t(x)] = 0;
-        }
-    // [U-357] a step of more than one level (a cliff) blocks like a wall: both sides keep the body away from it
-    for (int y = 0; y + 1 < kGridSize; ++y)
-        for (int x = 0; x + 1 < kGridSize; ++x) {
-            const int e = grid.at(x, y).effective_elevation();
-            if (std::abs(e - grid.at(x + 1, y).effective_elevation()) > 1 || std::abs(e - grid.at(x, y + 1).effective_elevation()) > 1)
-                clearance[std::size_t(y) * kGridSize + std::size_t(x)] = 0;
-        }
+        for (int x = 0; x < kGridSize; ++x)
+            if (clearance_blocked(x, y)) clearance[std::size_t(y) * kGridSize + std::size_t(x)] = 0;
     auto relax = [&](int x, int y, int nx, int ny) {
         if (!Grid::in_bounds(nx, ny)) return;
         auto& a = clearance[std::size_t(y) * kGridSize + std::size_t(x)];
@@ -128,7 +182,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         }
     }
     // structures and other units: exact circle tests
-    const std::int64_t reach = body_reach(*u.body, size_pct(u));
+    const std::int64_t reach = reach_of(u);
     // [U-386] stone skills (Heavy Stone's boulder …) are solid like walls: only what passes walls (flying) goes through
     if (m & kCollWall)
         for (const Circle& rc : rock_bodies_) {
@@ -147,13 +201,14 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         }
     for (const Unit& o : units) {
         if (&o == &u || !o.alive) continue;
+        // [final-sim] the cheap distance test first (the status scans below ran for every unit on the map, billions of times a match)
+        const std::int64_t rr = reach + reach_of(o);
+        const std::int64_t d2 = dist2(xs / kSub, ys / kSub, o.ux(), o.uy());
+        if (d2 > rr * rr) continue;
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
-        const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
-        const std::int64_t d2 = dist2(xs / kSub, ys / kSub, o.ux(), o.uy());
-        if (d2 > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(body, hitbox(o));
         // overlap depth; touching is fine. [U-653] for units the depth is how far the centres are inside each other's reach:
         // the deepest pair of body circles is not steady (two bodies of 3 circles side by side can hook into each other: every
@@ -179,16 +234,16 @@ bool World::walkable_at(const Unit& u, std::int32_t xs, std::int32_t ys, std::ui
 
 void World::resolve_overlaps(Unit& u) {
     if (u.is_structure() || u.kind == UnitKind::Inhibitor || u.flying() || !u.alive || u.riding) return;
-    const std::int64_t reach = body_reach(*u.body, size_pct(u));
+    const std::int64_t reach = reach_of(u);
     const Shape me = hitbox(u);
     for (Unit& o : units) {
         if (&o == &u || !o.alive) continue;
+        const std::int64_t rr = reach + reach_of(o);  // [final-sim] the cheap distance test first
+        if (dist2(u.ux(), u.uy(), o.ux(), o.uy()) > rr * rr) continue;
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
-        const std::int64_t rr = reach + body_reach(*o.body, size_pct(o));
-        if (dist2(u.ux(), u.uy(), o.ux(), o.uy()) > rr * rr) continue;
         const std::int64_t gap = em::edge_gap(me, hitbox(o));
         if (gap >= 0) continue;
         Dir d = dir_of(std::int64_t(u.x) - o.x, std::int64_t(u.y) - o.y);
@@ -218,6 +273,21 @@ void World::place_on_walkable(Unit& u) {
                     return;
                 }
             }
+}
+
+// [final-sim] a thing made at an aimed point (a deployable, a summon, a ward): where it does not fit (a wall, a structure, a tree), it
+// comes back toward the one who made it, 32 units at a time, before the ring search (place_on_walkable from inside a wall checked up to
+// ~6 000 places: one 16-19 ms tick in every Smite-like bot match)
+void World::place_toward(Unit& u, std::int32_t from_x, std::int32_t from_y) {
+    for (int k = 0; k < 24 && body_violations(u, u.x, u.y) > 0; ++k) {
+        const std::int64_t dx = std::int64_t(from_x) - u.ux(), dy = std::int64_t(from_y) - u.uy(), d = isqrt(dx * dx + dy * dy);
+        if (d <= 32) {
+            u.x = from_x * kSub, u.y = from_y * kSub;
+            break;
+        }
+        u.x += std::int32_t(dx * 32 / d) * kSub, u.y += std::int32_t(dy * 32 / d) * kSub;
+    }
+    place_on_walkable(u);
 }
 
 // [U-299] minions of the same team that overlap push each other apart a little every tick (30 % of the overlap,

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include "game/world.hpp"
+#include "game/loadout/aspects.hpp"  // [final-sim] (own_skill)
 
 namespace em {
 
@@ -369,6 +370,16 @@ bool World::vital_near(Unit& u, const SkillDef& p) {
 }
 
 // ---------------------------------------------------------------- skills that evolve (Kai'Sa-like)
+// [final-sim] what a key of mine holds by itself: its own skill (evolved: the evolved one) with my picked aspects (nullptr: Q F G)
+const SkillDef* World::own_skill(const Unit& u, std::size_t sl) const {
+    if (u.kind != UnitKind::Champion || u.champ < 0) return nullptr;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    const bool evolved = sl >= std::size_t(Slot::Q) && sl <= std::size_t(Slot::R) && ((u.evolved >> sl) & 1) &&
+                         c.evolved[sl - std::size_t(Slot::Q)].kind != SkillKind::None;
+    if (const SkillDef* a = aspect_skill(u.champ, int(sl), u.loadout.aspects, evolved)) return a;
+    return evolved ? &c.evolved[sl - std::size_t(Slot::Q)] : champion_skill(c, int(sl));
+}
+
 void World::step_evolution(Unit& u) {
     if (u.kind != UnitKind::Champion || u.champ < 0 || !u.alive) return;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
@@ -381,8 +392,11 @@ void World::step_evolution(Unit& u) {
         const bool by_level = ev.evolve_level > 0 && u.level >= ev.evolve_level;
         if ((!by_stat && !by_level) || u.lent[sl].on || u.steal_slot == sl) continue;  // (a borrowed or stolen skill on the key: later)
         u.evolved = std::uint8_t(u.evolved | 1u << sl);
-        if (u.form_on && c.form[k].kind != SkillKind::None) u.form_keep[k] = &ev;  // (in the second form: after it)
-        else u.skill[sl] = &ev;
+        // [final-sim] with my aspects on it too (they were lost); a scepter holding the key gives it back after it (it was overwritten)
+        const SkillDef* to = own_skill(u, sl);
+        if (u.form_on && c.form[k].kind != SkillKind::None) u.form_keep[k] = to;  // (in the second form: after it)
+        else if (u.scepter_slot == sl) u.scepter_keep = to;
+        else u.skill[sl] = to;
         u.ab[sl].mc = {};
         add_feed(std::format("{}'s {} evolves", u.name, "QWER"[k]));
     }

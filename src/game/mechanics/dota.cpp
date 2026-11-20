@@ -402,7 +402,7 @@ void World::place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sig
     m.attack_range = 0, m.as100 = 0, m.sight = sight > 0 ? sight : 1'400, m.bounty = 50;
     m.auto_attack = false;
     m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // hidden: true sight shows it
-    place_on_walkable(m);
+    place_toward(m, u.ux(), u.uy());  // [final-sim]
     units_pending_.push_back(std::move(m));
 }
 
@@ -576,7 +576,10 @@ void World::step_couriers() {
         if (c.dead_until > now_ms) continue;
         const auto [fx_, fy_] = fountain(o->team);
         const bool home = dist2(c.x, c.y, fx_, fy_) <= sq(250);
-        if (home && c.state == 0 && o->alive && std::ranges::any_of(o->stash, [](std::int16_t i) { return i >= 0; })) c.state = 3;  // waiting at home: it brings the stash
+        // waiting at home: it brings the stash ([final-sim] and what it still carries: items it took home when I died stayed in it for good)
+        if (home && c.state == 0 && o->alive &&
+            (std::ranges::any_of(o->stash, [](std::int16_t i) { return i >= 0; }) || std::ranges::any_of(c.carry, [](std::int16_t i) { return i >= 0; })))
+            c.state = 3;
         if (home && (c.state == 2 || c.state == 3)) {  // at the fountain: it takes the stash
             for (std::size_t s = 0; s < o->stash.size(); ++s)
                 for (std::size_t k = 0; k < c.carry.size() && o->stash[s] >= 0; ++k)
@@ -658,6 +661,7 @@ void World::dota_pick_up(Unit& u, std::uint32_t id) {
         u.neutral = std::int8_t(p.what);
         return recompute_stats(u);
     }
+    if (const std::string why = carry_limit(u, p.what, {}); !why.empty()) return refuse(u, why);  // [final-sim] (one mythic, one of a kind)
     if (!stack_charges(u, p.what)) {
         const int slot = bag_slot(u.items, kItems[std::size_t(p.what)]);
         if (slot < 0) return refuse(u, "no room in your bag");
@@ -859,7 +863,10 @@ void World::step_dota_items(Unit& u) {
     if (const int s = item_with_passive(u, ItemPassive::SpellBlock); s >= 0) {  // a spell shield, again pms after it worked
         std::uint8_t& on = u.item_state[std::size_t(s)];
         if (on && !u.st.has(StatusKind::SpellShield)) on = 0, u.item_cd_ms[std::size_t(s)] = now_ms + kItems[std::size_t(u.items[std::size_t(s)])].pms;
-        if (!on && u.item_cd_ms[std::size_t(s)] <= now_ms) on = 1, u.st.add(StatusKind::SpellShield, now_ms + 3'600'000, 0, u.id);
+        if (!on && u.item_cd_ms[std::size_t(s)] <= now_ms) on = 1;
+        // [final-sim] kept up a moment at a time while the item is carried (it was put on for an hour: a sold item, or Break, left the
+        // shield on for that hour — the template fuzzer's "endless status 35")
+        if (on) u.st.add(StatusKind::SpellShield, now_ms + 250, 0, u.id);
     }
     if (const int s = item_with_passive(u, ItemPassive::BarrierCharges); s >= 0 && u.item_cd_ms[std::size_t(s)] <= now_ms) {
         const ItemDef& d = kItems[std::size_t(u.items[std::size_t(s)])];
