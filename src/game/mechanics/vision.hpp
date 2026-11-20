@@ -21,6 +21,7 @@ struct Viewer {
     std::int32_t fx = 16'384, fy = 0;
     std::int32_t fov_cos = -16'384;
     std::int32_t near = 0;
+    bool open = false;  // [sec-vision] [U-688][U-693] sees into every bush and over walls / heights (Far Glimpse, a sweeper)
 };
 inline constexpr std::int32_t kEyeFovCos = -4'240;  // [X-101] 210° field of view (half angle 105°)
 // [U-578] the field of view of a map's vision shape (0 = eyes, 1 = all around, 2 = a narrow cone, half angle 60°)

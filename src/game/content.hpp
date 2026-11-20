@@ -670,7 +670,40 @@ struct SkillDef {
     std::uint8_t draw_speed = 0;
     std::int16_t draw_cap = 0;
     std::int16_t draw_ms = 0;
+    // ---- [sec-vision] [U-688] vision and stealth (mechanics/stealth.cpp; League parts: mechanics/lol_vision.cpp)
+    // stealth: casting it hides me (a passive: by itself, while it is learned): 1 invisible (only true sight shows me), 2 camouflaged
+    // (seen only with an enemy champion within camo_r, or true sight). stealth_ms how long (0 on a passive: it stays); stealth_wait_ms:
+    // it hides me again this long after an attack, a cast or what stealth_rules says broke it (Teemo 1.5 s, Evelynn 4 s, Senna 1.75 s).
+    // stealth_rules (bits): 1 my casts keep it, 2 my autoattacks keep it, 4 walking ends it (not inside a bush), 8 damage from a champion
+    // or a turret ends it. stealth_leap: from it my autoattack reaches this much farther and I leap at the target (an ambush)
+    std::uint8_t stealth = 0, stealth_rules = 0;
+    std::int32_t stealth_ms = 0, stealth_wait_ms = 0;
+    std::int16_t camo_r = 0, stealth_leap = 0;
+    // a Field that camouflages my allied champions inside it (camo_r; 0 = 400) until it ends; outside it enemies who see the place see
+    // a silhouette of them (Cloak of Mist). veil_haste: + % move speed while they have it
+    bool veil = false;
+    std::int16_t veil_haste = 0;
+    std::uint8_t true_sight_sees = 0;  // what its true sight shows (kSee… bits: hidden, camouflaged, wards, traps; 0 = all)
+    // traps (a Burst with trap_ms, or summons with summon_ai 2): seen by everybody for trap_arm_ms, then hidden; trap_hits: killed by
+    // that many champion autoattacks (true sight that shows traps makes them targetable); trap_limit: at most this many, the oldest goes
+    std::int32_t trap_arm_ms = 0;
+    std::uint8_t trap_hits = 0, trap_limit = 0;
+    // point-and-click on allies: target_side −1 by its kind (ally skills: allies; dashes, blinks: either side; the rest enemies),
+    // 0 enemies, 1 allies, 2 either side, 3 only me. On an ally (Mech ally_targets for "either side"): no damage, no enemy crowd control;
+    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them
+    std::int8_t target_side = -1;
+    StatusKind ally_cc = StatusKind::Count;
+    std::int32_t ally_cc_ms = 0, ally_cc_val = 0;
 };
+// [sec-vision] [U-688] stealth_rules bits
+inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
+inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattacks keep it", "Walking ends it (not in a bush)", "Champion damage ends it"};
+// [sec-vision] [U-688] the side a point-and-click skill may be cast on (target_side −1: by its kind)
+[[nodiscard]] constexpr int target_side_of(const SkillDef& d) {
+    if (d.target_side >= 0) return d.target_side;
+    if (d.ally) return 1;
+    return d.kind == SkillKind::Dash || d.kind == SkillKind::Blink ? 2 : 0;  // (a dash / blink to a unit: to an ally too, like Jax / Lee Sin)
+}
 [[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
 [[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) {

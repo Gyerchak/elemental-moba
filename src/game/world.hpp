@@ -14,6 +14,7 @@
 #include "core/wall_rules.hpp"
 #include "core/core.hpp"
 #include "core/channel_rules.hpp"
+#include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
 #include "game/loadout/loadout.hpp"
 #include "game/mobs/rules.hpp"
@@ -564,6 +565,27 @@ struct Unit {
     // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
     std::int64_t bleed_acc = 0, frost_acc = 0, dot_flush_ms = 0;
     std::uint32_t bleed_src = 0, frost_src = 0;
+    // ---- [sec-vision] [U-688][U-693] vision and stealth (mechanics/stealth.cpp: core; mechanics/lol_vision.cpp: League section)
+    std::int64_t camo_until = 0;           // camouflaged until then: enemies see it only with an enemy champion within camo_r (or true sight)
+    std::int32_t camo_r = 0;               // … its detection radius (several sources: the smallest)
+    std::uint32_t camo_field = 0;          // … given by this ally camouflage field (Cloak of Mist): outside it enemies see a silhouette
+    std::int64_t shimmer_until = 0;        // hit while hidden: enemies see where it is (only that) until then
+    std::array<std::int64_t, 2> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then
+    const SkillDef* stealth_def = nullptr; // a skill's own stealth (SkillDef stealth): it hides again after stealth_wait …
+    std::int64_t stealth_ready_ms = 0;     // … when it may hide again (an attack, a cast or a hit put it off)
+    std::uint8_t tsight_sees = 0;          // what the skill's / item's true sight (tsight) shows (kSee…, 0 = all) …
+    bool tsight_disables = false;          // … and it disables the hidden wards it shows (a sweeper)
+    std::int64_t sweep_until = 0;          // a sweeper drone follows me until then (the client draws it; tsight is its eye)
+    std::uint8_t ward_id = 0;              // a ward: 1 + its WardId (core/ward_rules.hpp)
+    std::int64_t ward_born = 0;            // … placed then (the oldest is replaced; early gold)
+    std::int64_t arm_until = 0;            // a ward / trap: seen by everybody until then, then hidden
+    std::int64_t disabled_until = 0;       // a ward: disabled (no sight, shown) until then
+    std::uint32_t revealed_by = 0;         // … the champion whose true sight showed it last (it gets the bounty too)
+    std::int64_t ward_seen_ms = 0;         // … the last time it saw an enemy champion (vision score; Farsight's end)
+    std::int64_t vision_ms = 0;            // a champion: its vision score in ms of ward life (provided + denied); 60 000 = 1 point
+    std::int64_t ward_credit_ms = 0;       // a ward: the score it gave its owner so far
+    std::array<std::int64_t, kItemSlots> item_recharge{};  // a trinket's next charge then (ItemDef recharge_ms), per bag slot
+    std::int64_t stealth_end = 0;          // a cast skill's stealth window ends then (0: a passive's, no end)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -818,6 +840,7 @@ inline constexpr int kFeatureCount = 7;
 // features = 0xFFFF in menus (show everything the version has).
 [[nodiscard]] bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset);
 [[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
+[[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -1393,11 +1416,34 @@ public:
     [[nodiscard]] std::int32_t smite_progression(Unit& u);               // the % of this autoattack in its progression chain
     [[nodiscard]] std::int64_t smite_pierce(const Stats& attacker, std::int64_t def) const;  // [U-657] penetration on a physical defence
     void smite_evolve(Unit& u);                                          // [U-657] items that reached their level / stacks turn into the next one
-    void place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sight, std::int32_t true_sight, std::int32_t ms);  // a still, hidden unit that sees
     void dota_spell_immunity(Unit& u, std::int32_t ms, std::int32_t less_ms, std::int32_t min_ms);  // each use shorter
-    [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;
-    [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats or a detection skill (turrets: 700)
-    void reveal(Unit& u) { u.st.remove(StatusKind::Invisible); }
+    // [U-478] attacking / casting ends invisibility ([sec-vision] and camouflage, stealth.cpp; why: kStealthKeepCasts a cast, kStealthKeepAutos
+    // an autoattack — a skill's stealth that keeps through it stays)
+    void reveal(Unit& u, std::uint8_t why = 0);
+    // ---- [sec-vision] [U-688][U-693] vision and stealth, core (mechanics/stealth.cpp): true sight, camouflage, the shimmer, wards
+    // a ward of `w` (WardId) at x / y (units): sight / true sight / life < 0 = the ward's own (a skill's ward gives its own numbers)
+    void place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight = -1, std::int32_t true_sight = -1, std::int32_t life_ms = -1);
+    [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;   // a true-sight source of team t that shows u is near it
+    [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats, a detection skill, a ward, a turret (rule value)
+    [[nodiscard]] std::uint8_t sees_of(const Unit& u) const;        // what that true sight shows (kSee… bits)
+    [[nodiscard]] std::uint8_t hidden_as(const Unit& u) const;      // what kind of hidden thing u is: kSeeHidden / kSeeCamo / kSeeWards / kSeeTraps (0: none)
+    [[nodiscard]] bool stealthed(const Unit& u) const;              // invisible or camouflaged now (not vanished)
+    [[nodiscard]] bool in_sight(Team t, const Unit& u) const;       // [U-140] a point of its hitbox on a cell team t sees
+    [[nodiscard]] bool camo_spotted(Team t, const Unit& u) const;   // a camouflaged u: an enemy champion of t within its radius
+    // what team t gets of a unit it does not see: 0 nothing, 1 its shimmer (hit while hidden: where it is), 2 a silhouette (obscured)
+    [[nodiscard]] std::uint8_t ghost_to(Team t, const Unit& u) const;
+    void ripple(Unit& dst, const Unit* src);  // a hit on a hidden unit: it shimmers (the rule value shimmer_ms)
+    [[nodiscard]] std::int32_t average_level() const;  // of every champion in the match (ward lives, trinket recharges)
+    [[nodiscard]] WardEra ward_era() const;            // [U-693] the rule value ward_era
+    void step_stealth();                               // every tick: arming, disabling, regeneration, camouflage, a skill's stealth, the vision score
+    void ward_killed(Unit* k, Unit& ward);             // a ward died: its bounty, XP, the vision score of its killer
+    void stealth_from(Unit& u, const SkillDef& d, std::int32_t ms);  // a skill's stealth starts (SkillDef stealth)
+    void veil_step(const Effect& field);               // an ally camouflage field (SkillDef veil): its allies inside
+    bool ally_cast(Unit& u, const SkillDef& d, std::uint32_t target);  // a point-and-click skill on an ally: its ally effect (true: the cast ends)
+    void attack_reveal(Unit& u, const Unit& target);   // League: a champion attacked a champion from fog / a bush (lol_vision.cpp)
+    bool sweep(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // a sweeper / an elixir of sight (lol_vision.cpp)
+    void trinket_step(Unit& u);                        // trinket charges come back (lol_vision.cpp)
+    void trap_limit(const Unit& owner, const SkillDef& d);  // a trap skill at its limit: the oldest goes (stealth.cpp)
     void add_glow(std::int32_t x, std::int32_t y, std::int32_t radius, std::uint8_t strength, std::int64_t ms);  // [U-514]
     void attack_on_the_move(Unit& u);
     void start_cast(Unit& u, const Order& o);

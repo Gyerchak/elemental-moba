@@ -1395,10 +1395,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 const int e = enum_of(kSubs, v);
                 if (e < 0) return std::format("line {}: unknown sub-element '{}'", n, v);
                 sk.sub = SubElement(e);
-            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc)
+            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc" || f == "ally_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc, [sec-vision] ally_cc)
                 const int e = status_index(v);
                 if (e < 0) return std::format("line {}: unknown status '{}'", n, v);
-                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
+                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : f == "ally_cc" ? sk.ally_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
             } else if (f == "move") sk.move = v == "Free" ? CastMove::Free : v == "Slowed" ? CastMove::Slowed : CastMove::Rooted;
             else if (f == "aim") sk.aim = v == "Facing" ? Aim::Facing : Aim::Cursor;
             else if (f == "dmg") ok = num(sk.dmg, 0, 100'000);
@@ -1706,6 +1706,28 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "true_sight") ok = num(sk.true_sight, 0, 3'000);
             else if (f == "true_sight_ms") ok = num(sk.true_sight_ms, 0, 120'000);
             else if (f == "reveal_ms") ok = num(sk.reveal_ms, 0, 60'000);
+            // [sec-vision] [U-688] stealth, camouflage, ally camouflage, true sight shows, traps, the side of a point-and-click skill
+            else if (f == "stealth") {  // 0 / none, 1 / invisible, 2 / camouflage
+                sk.stealth = v == "invisible" ? 1 : v == "camouflage" ? 2 : v == "none" ? 0 : 255;
+                if (sk.stealth == 255) ok = num(sk.stealth, 0, 2);
+            }
+            else if (f == "stealth_ms") ok = num(sk.stealth_ms, 0, 600'000);
+            else if (f == "stealth_wait_ms") ok = num(sk.stealth_wait_ms, 0, 60'000);
+            else if (f == "stealth_rules") ok = num(sk.stealth_rules, 0, 15);
+            else if (f == "camo_r") ok = num(sk.camo_r, 0, 3'000);
+            else if (f == "stealth_leap") ok = num(sk.stealth_leap, 0, 1'500);
+            else if (f == "veil") ok = num(sk.veil, 0, 1);
+            else if (f == "veil_haste") ok = num(sk.veil_haste, 0, 200);
+            else if (f == "true_sight_sees") ok = num(sk.true_sight_sees, 0, 15);
+            else if (f == "trap_arm_ms") ok = num(sk.trap_arm_ms, 0, 30'000);
+            else if (f == "trap_hits") ok = num(sk.trap_hits, 0, 50);
+            else if (f == "trap_limit") ok = num(sk.trap_limit, 0, 50);
+            else if (f == "target_side") {  // -1 / auto, 0 / enemy, 1 / ally, 2 / both, 3 / self
+                sk.target_side = v == "auto" ? -1 : v == "enemy" ? 0 : v == "ally" ? 1 : v == "both" ? 2 : v == "self" ? 3 : -2;
+                if (sk.target_side == -2) ok = num(sk.target_side, -1, 3);
+            }
+            else if (f == "ally_cc_ms") ok = num(sk.ally_cc_ms, 0, 60'000);
+            else if (f == "ally_cc_val") ok = num(sk.ally_cc_val, 0, 100'000);
             else if (f == "coins_on_kill") ok = num(sk.coins_on_kill, 0, 1'000);
             else if (f == "upgrade_cost") ok = num(sk.upgrade_cost, 0, 10'000);
             else if (f == "upgrade_max") ok = num(sk.upgrade_max, 0, 10);

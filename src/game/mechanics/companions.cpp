@@ -76,9 +76,10 @@ namespace em {
 
 // [U-614] summons: own minions (spirits, animals) or clones of the caster, beside the point, made after the units step
 void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms) {
+    if (d.summon_ai == 2) trap_limit(u, d);  // [sec-vision] [U-688] a trap skill at its limit: the oldest goes
     for (int i = 0; i < d.summon; ++i) {
-        if (d.ward && allows(Mech::Wards)) {  // [U-614] wards: still, hidden, they see (dota.cpp)
-            place_ward(u, x + 50 * i, y, d.radius, d.true_sight, ms);
+        if (d.ward && allows(Mech::Wards)) {  // [U-614] wards: still, hidden, they see ([sec-vision] stealth.cpp: a watcher, or a sentry with true sight)
+            place_ward(u, x + 50 * i, y, d.true_sight > 0 ? WardId::Sentry : WardId::Watcher, d.radius, d.true_sight, ms);
             continue;
         }
         Unit m;
@@ -106,7 +107,9 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.sight = 800, m.bounty = 0;
         m.summon_def = &d;  // [fin-kits] how it acts (summon_ai)
         if (d.summon_ai == 1 && d.summon_reach > 150) m.attack_range = d.summon_reach, m.stats.range = Range::Ranged;  // a shooter
-        if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
+        if (d.summon_ai == 2 && d.trap_arm_ms > 0) m.arm_until = now_ms + d.trap_arm_ms;     // [sec-vision] seen while it arms
+        else if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
+        if (d.summon_ai == 2 && d.trap_hits) m.stats.health.base = d.trap_hits * 100;      // [sec-vision] killed by champions' autoattacks
         place_on_walkable(m);
         m.home_x = m.x, m.home_y = m.y;
         units_pending_.push_back(std::move(m));
@@ -116,7 +119,8 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
 // a summon: vanishes with its time or its master; attacks what the master attacks, else the nearest enemy near the master
 void World::step_summon(Unit& s) {
     const Unit* m = find(s.master);
-    if (!m || !m->alive || now_ms >= s.expire_ms) {
+    // ([sec-vision] [U-688] wards and League-like traps stay when their master dies)
+    if (!m || (!m->alive && !s.ward && !(s.summon_def && s.summon_def->trap_hits)) || now_ms >= s.expire_ms) {
         s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone at once, no reward)
         return;
     }
@@ -183,6 +187,7 @@ void World::step_summon_ai(Unit& s, const Unit& m, const SkillDef& d) {
     }
     s.order = {};
     if (d.summon_ai == 2) {  // a trap: an enemy within reach makes it rush there; it bursts on touching it (or after 1.5 s)
+        if (s.arm_until > now_ms || s.disabled_until > now_ms) return;  // [sec-vision] still arming, or disabled
         const Unit* t = s.summon_on ? find(s.summon_on) : nullptr;
         if (!t || !foe(*t)) {
             t = nearest(d.summon_reach > 0 ? d.summon_reach : 300);
