@@ -107,7 +107,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.summon_def = &d;  // [fin-kits] how it acts (summon_ai)
         if (d.summon_ai == 1 && d.summon_reach > 150) m.attack_range = d.summon_reach, m.stats.range = Range::Ranged;  // a shooter
         if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
-        place_on_walkable(m);
+        place_toward(m, u.ux(), u.uy());  // [final-sim]
         m.home_x = m.x, m.home_y = m.y;
         units_pending_.push_back(std::move(m));
     }
