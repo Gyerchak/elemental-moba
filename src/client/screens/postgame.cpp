@@ -144,10 +144,10 @@ void App::postgame() {
                                                   tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 10),
                                                   tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), tr("Best hit"), tr("Best auto"),
                                                   col(stat_icon(StatIcon::Minions), tr("Minions"), 9), tr("Monsters"))
-                                    : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), col(stat_icon(StatIcon::Experience), tr("Lvl"), 5), "K / D / A",
+                                    : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}{:>8}   {}", tr("Player"), col(stat_icon(StatIcon::Experience), tr("Lvl"), 5), "K / D / A",
                                          col(stat_icon(StatIcon::Minions), "CS", 6), col(stat_icon(StatIcon::Gold), tr("Gold"), 8), col(stat_icon(StatKey::Attack), tr("Dmg"), 9),
                                          col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 9), col(stat_icon(StatIcon::Healing), tr("Heal"), 9),
-                                         col(stat_icon(StatIcon::Shield), tr("Shield"), 9), tr("Keystone (impact)"));
+                                         col(stat_icon(StatIcon::Shield), tr("Shield"), 9), col(stat_icon(StatIcon::TrueSight), tr("Vision"), 8), tr("Keystone (impact)"));  // ([sec-vision] [U-688] the vision score)
     {
         constexpr const char* kViews[] = {"Statistics", "Damage record (Alt)", "Loadouts and keystones"};
         for (int v = 0; v < 3; ++v)
@@ -169,9 +169,9 @@ void App::postgame() {
             }
             const std::string line = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
                                                           r.dmg_taken, r.taken_pre, std::max(0, r.taken_pre - r.dmg_taken), r.highest_hit, r.highest_auto, r.dmg_minions, r.dmg_monsters)
-                                            : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", who.substr(0, 21), r.level,
+                                            : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}{:>8}   {}", who.substr(0, 21), r.level,
                                                  std::format("{}/{}/{}", r.kills, r.deaths, r.assists), r.cs, r.gold, r.dmg_champs,
-                                                 r.dmg_taken, r.healing, r.shielding, ks);
+                                                 r.dmg_taken, r.healing, r.shielding, std::format("{:.1f}", r.vscore / 10.0), ks);
             if (loadouts) {  // [U-587] two lines: the loadout, then what its keystone did
                 text(ren_, x, y, fit_text(std::format("{:<22}{}", who.substr(0, 21), loadout_line(r)), W - 420), r.unit == net_.my_unit ? Rgba{255, 230, 120} : Rgba{220, 220, 230});
                 if (r.keystone >= 0 && r.keystone < std::int8_t(keystones().size())) {

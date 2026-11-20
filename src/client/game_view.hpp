@@ -282,6 +282,14 @@ private:
     struct AnimKey { std::string name; double t; bool hold, walking; };
     [[nodiscard]] AnimKey anim_key(const net::NetUnit& u, AnimSlot anim, const AnimMem& am, double now_s) const;  // [U-486][U-667] world_draw.cpp
     [[nodiscard]] gfx::Rgba unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim, const AnimMem& am, gfx::Rgba tc, double now_s) const;
+    // ---- [sec-vision] [U-688] hiding, wards, sweepers (stealth_look.cpp)
+    void draw_veiled(NetClient& net, double now_s);  // shimmers and silhouettes of units my team does not see
+    void stealth_cues(NetClient& net, const DrawUnit& du, float lift, float H, double now_s);
+    void stealth_tint(const net::NetUnit& u, gfx::Rgba& tint, double now_s) const;
+    void stealth_sounds(const DrawUnit& du, double now_s);
+    std::unordered_map<std::uint32_t, std::pair<bool, bool>> stealth_seen_;  // per unit: its sweeper was on, it was hidden (last frame)
+    std::unordered_map<std::uint32_t, double> shimmer_heard_;                // per unit: its shimmer sound played then
+    std::unordered_map<std::uint32_t, std::array<float, 3>> my_wards_;       // my team's wards last frame: x, y, seconds left
     bool preload_started_ = false;  // [U-505] the models of this match are loaded before it is shown
     int preload_total_ = 0;
     double load_from_ = 0;  // [U-639] when the models started loading

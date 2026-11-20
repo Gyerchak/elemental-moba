@@ -1928,6 +1928,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
     if (hover(ui, sx + 724, sy, 236, bh)) mouse_on_hud_ = true;
     text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
+    if (allows(Mech::VisionScore)) text(r_, sx + 420, sy + 8, tr("vision"), {190, 220, 255});  // [sec-vision] [U-688]
     float ry = sy + 28;
     for (int team = 0; team < 2; ++team) {
         int n = 0;
@@ -1946,6 +1947,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
             if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
             text(r_, sx + 490, ry, bs, bc);
+            if (allows(Mech::VisionScore)) text(r_, sx + 420, ry, std::format("{:.1f}", s.vscore / 10.0), {190, 220, 255});  // [sec-vision] [U-688] the vision score
             if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
             ++n, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
             if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume

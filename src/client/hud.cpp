@@ -948,6 +948,19 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 text(r_, sx + isz - 2 - text_w(ch), sy + isz - 12, ch, {255, 255, 255});
             }
             if (me.item_state[i]) fill_rect(r_, sx + 3, sy + isz - 7, 5, 5, {120, 255, 120, 255});
+            // [sec-vision] [U-688] a trinket: the next charge (none left: dark, its seconds; else a thin bar); my wards of its kind on the map / at most
+            if (d.recharge_ms > 0 && me.item_recharge_ms[i] > 0) {
+                const float q = 1.f - std::clamp(float(me.item_recharge_ms[i]) / float(std::max(d.recharge_ms, d.recharge_lv18_ms)), 0.f, 1.f);
+                if (me.item_charges[i] == 0) {
+                    fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 150});
+                    text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", (me.item_recharge_ms[i] + 999) / 1000), {255, 220, 120});
+                }
+                fill_rect(r_, sx + 2, sy + isz - 4, (isz - 4) * q, 2, {255, 210, 110, 230});
+            }
+            if (const WardDef* wd = ward_def_of(d.ward); wd && wd->group >= 1 && wd->group <= 2 && me.wards_cap[wd->group - 1]) {
+                const std::string wc = std::format("{}/{}", me.wards_out[wd->group - 1], me.wards_cap[wd->group - 1]);
+                text(r_, sx + isz - 2 - text_w(wc), sy + 2, wc, me.wards_out[wd->group - 1] >= me.wards_cap[wd->group - 1] ? Rgba{255, 170, 90} : Rgba{200, 230, 255});
+            }
             if (hover(ui, sx, sy, isz, isz)) {
                 // [U-209] what this item's effect did this game
                 std::string impact;
