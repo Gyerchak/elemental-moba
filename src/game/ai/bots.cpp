@@ -271,7 +271,7 @@ void World::step_bot(Unit& u) {
             if (o.team != u.team) ++count[std::size_t(champions()[std::size_t(o.champ)].element)], enemies_alive += o.alive;
             else if (o.alive) ++allies_alive, gx += o.ux(), gy += o.uy();
         }
-        if (in_shop(u) || !u.alive) {  // ([U-617] the shop range)
+        if (in_shop(u) || !u.alive || mode_buy_anywhere()) {  // ([U-617] the shop range; [sec-modes] a mode's shop phase)
             // [U-136] one element-defensive item against the strongest enemy element
             const int top = int(std::max_element(count, count + 4) - count);
             static constexpr std::int16_t kVs[] = {14, 16, 13, 15};  // vs water, earth, fire, air
@@ -368,6 +368,7 @@ void World::step_bot(Unit& u) {
                 }
             }
         }
+        bot_mode_plan(u);  // [U-691] [sec-modes] offers, ready, brawlers, pups, a mode goal (lol modes: bot_modes.cpp)
         // spend the gold: home when there is much of it (or some and I am hurt)
         if (!in_shop(u) && (u.gold >= 1'400 || (u.gold >= 900 && hp < 55))) u.botm.recall_to_shop = true;
     }
@@ -377,12 +378,13 @@ void World::step_bot(Unit& u) {
         for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T}) send({.kind = CmdKind::LevelUp, .slot = std::uint8_t(s)});
 
     const bool at_fountain = dist2(u.ux(), u.uy(), fx_, fy_) < 600LL * 600;
-    if (at_fountain && hp < 95) {  // heal up
+    if (at_fountain && hp < 95 && mode_fountain_heals()) {  // heal up ([sec-modes] a fountain that heals)
         if (u.order.kind != OrderKind::None) send({.kind = CmdKind::Stop});
         u.botm.mode = 0;
         return;
     }
 
+    if (bot_mode_urgent(u)) return;  // [U-691] [sec-modes] out of the Circle of Flame, away from the Star Well, a lotus
     Look L = look_around(*this, u);
     Unit* enemy = L.enemy;
     const std::int64_t ed = L.ed;
@@ -657,6 +659,7 @@ void World::step_bot(Unit& u) {
     }
 
     // ---- [U-573] the plan's goal: defend, join, an epic monster, a push
+    if (bot_mode_goal(u)) return;  // [U-691] [sec-modes] a mode goal: a capture point, a bloom, the Mantle's circle, an omen, my pit
     bool at_goal = false;
     if (u.botm.goal != kGoalLane) {
         const Unit* g = u.botm.goal_unit ? find(u.botm.goal_unit) : nullptr;

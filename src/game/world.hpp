@@ -1588,6 +1588,9 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    bool bot_mode_plan(Unit& u);    // [U-691] [sec-modes] (ai/bot_modes.cpp) once a second: offers, ready, brawlers, pups, a mode goal
+    bool bot_mode_urgent(Unit& u);  // before the rest: the Circle of Flame, the Star Well, a lotus
+    bool bot_mode_goal(Unit& u);    // walking to the mode goal and holding it
     // ---- [fin-sections] sections worker: summoner spells (world.cpp), scepter skills, couriers and shrines (dota.cpp), Smite deployables
     // and objective buffs (smite.cpp)
     bool cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);  // [U-575] false: the usual cast goes on

@@ -466,19 +466,22 @@ void World::step_capture() {
             for (const ModeObj& q : modes.objs)
                 if (&q != &o && (q.kind == ObjKind::Point || q.kind == ObjKind::Altar)) near.push_back({dist2(q.x, q.y, o.x, o.y), &q});
             std::ranges::sort(near, {}, &std::pair<std::int64_t, const ModeObj*>::first);
-            for (std::size_t k = 0; k < near.size() && k < 2; ++k) {
-                const Unit* q = find(near[k].second->unit);
-                if (!q || q->team == p->team) continue;
+            const Team side = p->team;  // (p and q move when a minion is added to the units: keep what is needed)
+            std::vector<std::uint32_t> to;
+            for (std::size_t k = 0; k < near.size() && k < 2; ++k)
+                if (const Unit* q = find(near[k].second->unit); q && q->team != side) to.push_back(q->id);
+            p = nullptr;
+            for (const std::uint32_t qid : to) {
                 const int total = m[MK::CapMinionMelee] + m[MK::CapMinionSuper];
                 for (int i = 0; i < total; ++i) {
                     Unit mn;
-                    mn.kind = UnitKind::Minion, mn.team = p->team, mn.mtype = i < m[MK::CapMinionMelee] ? MinionType::Melee : MinionType::Super;
+                    mn.kind = UnitKind::Minion, mn.team = side, mn.mtype = i < m[MK::CapMinionMelee] ? MinionType::Melee : MinionType::Super;
                     mn.body = &kMinionBody, mn.name = "Minion";
                     static constexpr std::int32_t kHp[] = {47'700, 29'600, 90'000, 150'000}, kAtk[] = {1'200, 2'300, 4'000, 9'000};
                     mn.stats.health.base = kHp[std::size_t(mn.mtype)], mn.stats.attack.base = kAtk[std::size_t(mn.mtype)];
                     mn.stats.move_speed.base = 32'500, mn.stats.turn_rate.base = 600, mn.stats.range = Range::Melee;
                     mn.hp = mn.stats.health.total(), mn.attack_range = 40, mn.as100 = 125, mn.sight = rules::kSightMinion;
-                    mn.cap_point = q->id, mn.lane_wp = -1;
+                    mn.cap_point = qid, mn.lane_wp = -1;
                     mn.x = (o.x + (i % 3 - 1) * 40) * kSub, mn.y = (o.y + (i / 3) * 40 + 60) * kSub;
                     mode_minion_spawned(mn);
                     place_on_walkable(spawn_unit(std::move(mn)));
@@ -1012,15 +1015,16 @@ void World::mode_cmd(Unit& u, const Cmd& c) {
                     p->emote = std::uint8_t(EmoteId::Cheer), p->emote_until = now_ms + 2'000;
                     if (o.hits >= m[MK::PupSplitAt]) {  // fed enough: it splits into a family of small pups
                         o.hits = 0, p->tmp_size = 0;
+                        const ModeObj mother = o;  // (the objects and units grow below: no references kept)
                         for (int k = 0; k < 3; ++k) {
-                            ModeObj kid = o;
+                            ModeObj kid = mother;
                             kid.x += (k - 1) * 90, kid.y += 60, kid.hits = 0;
                             mode_unit(kid, Team::Neutral);
                             modes.objs.push_back(kid);
                         }
                         add_feed("The frost pup split into a family of pups!");
                     }
-                    break;
+                    return;
                 }
             break;
         }
