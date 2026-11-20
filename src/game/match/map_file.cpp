@@ -51,6 +51,7 @@ MapDef def_of(const MapDoc& d) {
     m.swamps = d.swamps, m.volcanoes = d.volcanoes;  // [U-638]
     m.secret_shops = d.secret_shops, m.rune_power = d.rune_power, m.rune_bounty = d.rune_bounty, m.rune_wisdom = d.rune_wisdom;  // [U-657]
     m.shrines = d.shrines;  // [fin-sections]
+    m.dota = d.dota;        // [sec-dota]
     m.minions = d.minions;
     m.rules = d.rules;  // [U-574][U-578]
     m.features = d.features;
@@ -85,6 +86,7 @@ MapDoc doc_of(const MapDef& m) {
     d.swamps = m.swamps, d.volcanoes = m.volcanoes;  // [U-638]
     d.secret_shops = m.secret_shops, d.rune_power = m.rune_power, d.rune_bounty = m.rune_bounty, d.rune_wisdom = m.rune_wisdom;  // [U-657]
     d.shrines = m.shrines;  // [fin-sections]
+    d.dota = m.dota;        // [sec-dota]
     d.minions = m.minions;
     d.rules = m.rules;  // [U-574][U-578]
     d.features = m.features;
@@ -123,6 +125,8 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const CellPt& p : d.volcanoes) line_pt(t, "volcano", p);
     for (const CellPt& p : d.secret_shops) line_pt(t, "secret_shop", p);  // [U-657]
     for (const CellPt& p : d.shrines) line_pt(t, "shrine", p);  // [fin-sections]
+    for (int i = 0; i < int(std::size(kDotaSpotKeys)); ++i)  // [sec-dota]
+        for (const CellPt& p : dota_spot_list(d.dota, i)) line_pt(t, kDotaSpotKeys[i], p);
     for (const CellPt& p : d.rune_power) line_pt(t, "rune_power", p);
     for (const CellPt& p : d.rune_bounty) line_pt(t, "rune_bounty", p);
     for (const CellPt& p : d.rune_wisdom) line_pt(t, "rune_wisdom", p);
@@ -201,6 +205,7 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "storm") pts(d.storms);  // [U-562]
         else if (key == "secret_shop") pts(d.secret_shops);  // [U-657]
         else if (key == "shrine") pts(d.shrines);  // [fin-sections]
+        else if (const auto dk = std::ranges::find(kDotaSpotKeys, key); dk != std::end(kDotaSpotKeys)) pts(dota_spot_list(d.dota, int(dk - std::begin(kDotaSpotKeys))));  // [sec-dota]
         else if (key == "rune_power") pts(d.rune_power);
         else if (key == "rune_bounty") pts(d.rune_bounty);
         else if (key == "rune_wisdom") pts(d.rune_wisdom);

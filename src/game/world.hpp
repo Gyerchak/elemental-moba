@@ -68,7 +68,12 @@ enum class CmdKind : std::uint8_t {
     // [U-657] Dota-like section (dota.cpp)
     DropItem,       // slot = bag slot: put it on the ground at x / y (near me)
     PickUp,         // target = a thing on the ground (an item, a rune): walk there and take it
-    Courier,        // slot: 0 bring the stash to me, 1 go home (keeping what it carries), 2 a burst of speed
+    Courier,        // slot: 0 bring the stash to me, 1 go home (keeping what it carries), 2 a burst of speed, [sec-dota] 3 its shield
+    // [sec-dota] [U-692] Dota-like section (dota_world.cpp, dota_economy.cpp)
+    Interact,       // target = a map object (Eye of Wan Shi Tong, Spirit Gate, Watchtower Camp, Spirit Lotus Pond): walk there and channel
+    Scan,           // x / y = where my team's Spirit Sight looks
+    MoveItem,       // slot = from, x = to (bag slots): swap them (the backpack)
+    NeutralPick,    // slot = which of the offered neutral items (a token / Spirit Stones)
 };
 
 // [U-407] travel companions (see struct Companion)
@@ -103,7 +108,8 @@ inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed thi
 inline constexpr std::int16_t kMoveAppend = 1;
 inline constexpr std::size_t kMaxWaypoints = 10;
 
-enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem };  // [U-654] UseItem: walking into an item's range
+enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range
+                                      Interact };  // [sec-dota] walking to / channelling at a map object (target)
 struct Order {
     OrderKind kind = OrderKind::None;
     std::uint32_t target = 0;
@@ -194,7 +200,9 @@ inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion)
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster",
                                                "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 14 … 18)
-                                               "Shrine", "Courier", "Smite Deployable"};  // ([fin-sections] still objects)
+                                               "Shrine", "Courier", "Smite Deployable",  // ([fin-sections] still objects)
+                                               // [sec-dota] [U-692] Dota-like objectives and map objects (Unit::still 4 … 7)
+                                               "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -564,6 +572,23 @@ struct Unit {
     // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
     std::int64_t bleed_acc = 0, frost_acc = 0, dot_flush_ms = 0;
     std::uint32_t bleed_src = 0, frost_src = 0;
+    // ---- [sec-dota] [U-692][U-693] Dota-like section (dota_world.cpp, dota_economy.cpp)
+    std::int32_t leash_x = 0, leash_y = 0;  // Leash: where it began (units)
+    bool shard = false;                     // the Avatar Shard's upgrade (a shard used up, a Spirit Idol's gift)
+    std::uint8_t attr_bonus = 0;            // the old Attribute Bonus: points put in (+2 to each attribute each)
+    std::int16_t camp = -1;                 // a monster of this camp (World::camps)
+    std::uint32_t stacker = 0;              // its camp was stacked by this champion (a share of its gold)
+    std::array<std::int64_t, kItemSlots> bag_ready{};  // an item taken out of the backpack works again then
+    std::uint32_t interact_on = 0;          // channelling at this map object (OrderKind::Interact)
+    std::int64_t gate_ready_ms = 0;         // Spirit Gates: usable again then
+    std::int64_t roar_until = 0;            // Roar of Retribution: takes more damage until then
+    std::int64_t rune_dr_until = 0;         // the invisibility rune: less damage taken until then …
+    std::int16_t rune_dr = 0;               // … this %
+    bool regen_keep = false;                // the regeneration rune: damage does not end it
+    std::int16_t stones = 0;                // Spirit Stones (the neutral items of rule dota.neutral_era 3)
+    std::array<std::int16_t, 4> offer{-1, -1, -1, -1};  // neutral items to pick one from (index in neutral_items(); a token / stones)
+    std::int32_t backdoor_lost = 0;         // a structure: HP lost under the Nation Shield (it comes back)
+    std::uint8_t courier_level = 0;         // a courier's body: its owner's level then (its bounty)
     // ---- [final-sim] World::size_pct and the body's reach, kept for one tick (the collision loops asked ~18 000 times a tick);
     // valid while the tick, the model size, the practice hitbox and the body are the ones it was made with
     mutable std::uint64_t size_tick = ~0ull;
@@ -831,7 +856,7 @@ inline constexpr const char* kFeatureDescs[] = {
 enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, SmiteLike, Count };  // ([U-614] SmiteLike added at the end)
 inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like", "Smite-like"};  // [U-591] what is allowed: game_rules
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
-[[nodiscard]] constexpr bool denies_allowed(std::uint8_t r) { return r != std::uint8_t(RuleSet::LeagueLike); }  // LoL has no denies
+// ([sec-dota] D7: denies are gated once, by the mechanic Denies of the allow lists — the old rule-set check is gone)
 [[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike) && r != std::uint8_t(RuleSet::SmiteLike); }  // [U-612] the League-only mechanics
 // [U-454] game modes: how the champions are chosen (maps and systems are separate choices)
 enum class GameMode : std::uint8_t { Classic, BlindPick, AllRandom, Count };
@@ -875,6 +900,8 @@ struct Courier {
     std::int64_t burst_until = 0, burst_ready = 0;
     std::uint32_t body = 0;          // [fin-sections] its body: a unit that can be attacked and killed (Unit::courier_of) …
     std::int64_t dead_until = 0;     // … killed: back at the fountain then
+    std::uint32_t to = 0;            // [sec-dota] [U-693] a team courier (rule dota.courier_mode 1): the teammate it serves now
+    std::int64_t shield_until = 0, shield_ready = 0;  // [sec-dota] its shield
 };
 inline constexpr std::int32_t kCourierSpeed = 700;  // units / s (a burst: twice as fast for 5 s, every 60 s)
 
@@ -1388,7 +1415,7 @@ public:
     bool dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, std::int32_t y, std::uint32_t target);  // the Dota-like actives
     void dota_item_stats(Unit& u, Stats& s, StatPcts& pcts);   // switched / used-up items, the stacking rules (recompute_stats)
     void dota_item_on_hit(Unit& u, Unit& target, std::int32_t dmg);  // autoattack passives
-    std::int32_t dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund);  // damage taken (hundredths): returns, barriers, the auto shield → what is left
+    std::int32_t dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical);  // ([sec-dota] physical: the hit's kind)  // damage taken (hundredths): returns, barriers, the auto shield → what is left
     void dota_champion_died(Unit& dead);                       // urns gain charges, items that fall where it died
     bool cast_item_skill(Unit& u, const SkillDef& k, std::int32_t x, std::int32_t y, std::uint32_t target);  // false = refused
     void step_dota_items(Unit& u);                             // auras, regeneration, charges over time
@@ -1577,6 +1604,60 @@ public:
     void place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // [U-614] Smite-like deployables (smite.cpp)
     void step_deployables();
     void smite_objective_buff(Team t, const Unit& boss);                   // [U-614] Smite-like objective buffs (smite.cpp)
+    // ---- [sec-dota] [U-692][U-693] the Dota-like section: map objects, the Colossus, Idols, camps, scan (dota_world.cpp); gold, XP,
+    // respawns, buyback, denies, the backpack, neutral items (dota_economy.cpp). Every number: a dota.* rule (match/dota_rules.hpp)
+    struct Camp { std::int32_t x = 0, y = 0; std::vector<std::uint8_t> mobs; };  // a neutral camp: its middle (units), its monsters (kMonsters)
+    std::vector<Camp> camps;
+    std::int64_t camp_next_ms = 0;
+    bool dota_made_ = false;                       // the map objects were made
+    std::int32_t colossus_kills = 0;               // the Ancient Colossus died this often
+    Team colossus_by = Team::Neutral;              // … the team that killed it last (its roar is for them)
+    std::array<std::int64_t, 2> scan_until{}, scan_ready{};  // Spirit Sight of each team: looking until, ready again then …
+    std::array<std::int32_t, 2> scan_x{}, scan_y{};         // … where (units)
+    std::uint16_t rune_bag_ = 0;                   // power runes already drawn in this cycle (bit per RuneKind)
+    std::int32_t rune_cycle = 0;                   // cycles of power runes so far
+    std::array<std::array<std::uint64_t, 2>, 2> neutral_got{};  // neutral items a team got (bit per index in neutral_items())
+    std::array<bool, 2> glyph_refreshed{};         // the glyph's one refresh (rule dota.glyph_refresh) happened
+    std::int64_t outpost_xp_next = 0;
+    void step_dota_world();                        // every tick (step_sections)
+    void dota_make_objects();
+    void step_colossus(Unit& c);
+    [[nodiscard]] RuneKind next_power_rune();      // the power rune bag (dota.cpp)
+    [[nodiscard]] int courier_level(const Courier& c) const;  // its owner's level (a team courier: the best of the team)
+    [[nodiscard]] bool team_courier() const;       // rule dota.courier_mode 1 (the old team courier)
+    void dota_monster_stats(Unit& m);              // a Colossus / Idol (re)appears: its numbers now (apply_monster_growth)
+    void give_lotus(Unit& u);                      // a Spirit Lotus into the bag (3 → Great, 2 Great → Greater)
+    void step_camps();
+    void dota_interact(Unit& u, std::uint32_t target);  // CmdKind::Interact
+    void dota_interact_done(Unit& u);                   // its channel ended (movement.cpp)
+    void dota_scan(Unit& u, std::int32_t x, std::int32_t y);
+    [[nodiscard]] bool scan_found(Team t) const;        // my team's Spirit Sight finds enemy champions now
+    std::int32_t dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical);  // apply_hit (dota_item_hurt): ethereal, idols, banners …
+    void dota_monster_died(Unit* killer, Unit& dead, Team kt);  // on_kill: camps, the Colossus's drops, an Idol's gifts, Spirit Stones
+    [[nodiscard]] bool backdoor_protected(const Unit& s) const;
+    [[nodiscard]] bool minion_pulls(const Unit& minion, const Unit& monster) const;  // a lane minion fights a neutral that fights its team
+    [[nodiscard]] bool neutral_asleep(const Unit& m) const;
+    [[nodiscard]] std::int32_t night_speed(const Unit& u) const;  // + move speed (units / s) at night
+    [[nodiscard]] bool in_side_shop(const Unit& u) const;
+    void plant_banner(Unit& u, std::int32_t x, std::int32_t y);
+    // D1: THE teleport (scrolls, recall, the teleport spell, Spirit Gates, Watchtower Camps): a channel of ms, then teleport_now
+    void start_teleport(Unit& u, std::int32_t x, std::int32_t y, std::int64_t ms, std::uint32_t interrupt_bits);
+    void teleport_now(Unit& u, std::int32_t x, std::int32_t y);  // units
+    // dota_economy.cpp
+    [[nodiscard]] std::int64_t net_worth(const Unit& u) const;
+    [[nodiscard]] std::int32_t kill_bounty(const Unit& dead) const;      // D6: the one kill bounty (each section its numbers)
+    [[nodiscard]] std::int64_t kill_xp(const Unit& dead) const;          // … and its XP
+    [[nodiscard]] std::int64_t respawn_time_ms(const Unit& dead) const;
+    void assist_gold(Unit* k, Unit& dead, const std::vector<Unit*>& helpers, std::int32_t bounty);
+    void dota_passive_gold();
+    [[nodiscard]] Unit* hero_deny_by(const Unit& u);              // an ally may deny u: the enemy whose debuff makes it deniable
+    [[nodiscard]] int backpack_from() const;                            // the first backpack slot (kItemSlots: none)
+    [[nodiscard]] bool in_backpack(int slot) const { return slot >= backpack_from() && slot < kBootsSlot; }
+    void move_item(Unit& u, int from, int to);
+    void neutral_pick(Unit& u, int choice);
+    void neutral_offer(Unit& u, int tier);
+    void dota_attribute_bonus(Unit& u);
+    void step_dota_economy(Unit& u);                                    // every tick per champion: backpack cooldowns, stones crafting
 };
 
 // Small shared helpers for effects.

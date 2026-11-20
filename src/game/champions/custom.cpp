@@ -1143,6 +1143,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const int e = enum_of(kAttrs, v);
             if (e < 0) return std::format("line {}: attr = None / Strength / Agility / Intelligence / Universal", n);
             out.attr = std::uint8_t(e);
+        } else if (k == "innate") {  // [sec-dota] [U-692] the Birthright skill's key: P (the passive) W E R T Y
+            constexpr std::string_view kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y"};
+            const int e = enum_of(kKeys, v);
+            if (e < 0 || e == 1) return std::format("line {}: innate = P / W / E / R / T / Y", n);
+            out.innate = std::uint8_t(e);
         } else if (k == "strength") ok = decimal(out.str);  // [U-476] points (2.8 per level → strength_per_level = 2.8)
         else if (k == "agility") ok = decimal(out.agi);
         else if (k == "intelligence") ok = decimal(out.intel);
@@ -1837,6 +1842,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "stack_size") ok = num(sk.stack_size, 0, 2'000);
             else if (f == "scepter_skill") sk.scepter_skill = v.empty() ? std::string_view{} : keep(v);  // [fin-sections] [U-657] a skill's name
             else if (f == "scepter_add") ok = num(sk.scepter_add, 0, 1);
+            else if (f == "shard") ok = num(sk.shard, 0, 1);  // [sec-dota] [U-692] the Avatar Shard upgrades this skill
+            else if (f == "shard_dmg_pct") ok = num(sk.shard_dmg_pct, 0, 500);
+            else if (f == "shard_cd_pct") ok = num(sk.shard_cd_pct, 0, 90);
             else if (f == "item_stat") {  // [fin-sections] [U-614] e.g. w.item_stat = defence 3 (Smite-like: + per item carried)
                 std::istringstream ws{std::string(v)};
                 std::string stat, val;

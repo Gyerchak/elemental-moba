@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include "game/match/dota_rules.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/pathfind.hpp"
@@ -21,6 +22,7 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
         Grid::in_bounds(cx, cy) && grid.at(cx, cy).surface() == Surface::Mud && !u.flying() && !u.st.has(StatusKind::WaterRide))
         ms100 = ms100 * (100 - elements::kMudGroundSlowPct) / 100;
     if (u.st.has(StatusKind::Hex)) ms100 = std::min<std::int64_t>(ms100, 14'000);  // [U-476] a critter crawls
+    ms100 += std::int64_t(night_speed(u)) * 100;  // [sec-dota] [U-692] faster at night (7.33; dota_world.cpp)
     if (u.casting && u.cast.slot < std::uint8_t(Slot::Count)) {
         const SkillDef* d = u.cast.combo ? combo_def(u, u.cast.combo) : u.skill[u.cast.slot];  // [U-579]
         if (d && d->move == CastMove::Slowed) ms100 /= 2;  // [U-53]
@@ -470,18 +472,18 @@ void World::step_units() {
                 u.channel_end_ms = 0;
                 if (u.order.kind == OrderKind::Recall) {
                     const auto [fx_, fy_] = fountain(u.team);
-                    u.x = (u.tp_x >= 0 ? u.tp_x : fx_) * kSub;  // [U-657] a teleport item: to its building / ally
-                    u.y = (u.tp_x >= 0 ? u.tp_y : fy_) * kSub;
-                    if (u.tp_x >= 0) place_on_walkable(u);
+                    if (u.tp_x >= 0) teleport_now(u, u.tp_x, u.tp_y);  // [U-657] a teleport item: to its building / ally ([sec-dota] D1)
+                    else u.x = fx_ * kSub, u.y = fy_ * kSub;
                     u.tp_x = u.tp_y = -1;
                 } else if (u.order.kind == OrderKind::Portal) {  // [X-54]
                     const CellPt n = cur_map().portal, s = mirror(cur_map().portal);
                     const bool at_north = dist2(u.ux(), u.uy(), n.first * kCellUnits, n.second * kCellUnits) <
                                           dist2(u.ux(), u.uy(), s.first * kCellUnits, s.second * kCellUnits);
                     const CellPt to = at_north ? s : n;
-                    u.x = (to.first * kCellUnits + 16) * kSub;
-                    u.y = (to.second * kCellUnits + 16) * kSub;
-                    place_on_walkable(u);
+                    teleport_now(u, to.first * kCellUnits + 16, to.second * kCellUnits + 16);  // ([sec-dota] D1)
+                } else if (u.order.kind == OrderKind::Interact) {  // [sec-dota] [U-692] a map object's channel (dota_world.cpp)
+                    dota_interact_done(u);
+                    if (u.channel_end_ms) continue;  // (the next lotus: the channel goes on)
                 }
                 u.order = {};
             }
@@ -539,6 +541,12 @@ void World::step_units() {
                     u.order = {}, u.path.clear();
                     use_item(u, o.slot, o.x, o.y, o.target);
                 }
+                break;
+            case OrderKind::Interact:  // [sec-dota] [U-692] walking to a map object: there, it starts its channel
+                if (const Unit* o = find(u.order.target); !o || !o->alive) u.order = {}, u.path.clear();
+                else if (dist2(u.ux(), u.uy(), o->ux(), o->uy()) <= 250LL * 250) dota_interact(u, o->id);
+                else if (u.path_i >= u.path.size()) path_to(u, o->ux(), o->uy());
+                else follow_path(u);
                 break;
             case OrderKind::Attack: update_attack(u); break;
             case OrderKind::AttackWall: update_attack_wall(u); break;  // [U-393]

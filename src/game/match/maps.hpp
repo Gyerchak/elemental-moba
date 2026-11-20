@@ -28,6 +28,18 @@ struct MinionWaves {
     std::int64_t first_ms = 65'000, period_ms = 30'000;
 };
 inline constexpr CellPt kNoCell{-1, -1};
+// [sec-dota] [U-692][U-693] the Dota-like map objects' places (cells): the Ancient Colossus's day and night pits (as written, not mirrored);
+// Spirit Idols, Eyes of Wan Shi Tong, Watchtower Camps, Spirit Lotus Ponds and the old side shops also at the mirror point. (Spirit Gates:
+// the map's spirit portals, MapDef::portal.) The map file: "<key> x y" lines (kDotaSpotKeys).
+struct DotaSpots {
+    std::vector<CellPt> roshan_pits, tormentors, watchers, outposts, lotus_pools, side_shops;
+    bool operator==(const DotaSpots&) const = default;
+};
+inline constexpr const char* kDotaSpotKeys[] = {"roshan_pit", "tormentor", "watcher", "outpost", "lotus_pool", "side_shop"};
+template <class D> [[nodiscard]] auto& dota_spot_list(D& d, int i) {  // (DotaSpots or const DotaSpots)
+    decltype(&d.roshan_pits) l[] = {&d.roshan_pits, &d.tormentors, &d.watchers, &d.outposts, &d.lotus_pools, &d.side_shops};
+    return *l[i];
+}
 
 // [U-518] any monster anywhere on a map (mirrored = also at the Earth side's mirror point)
 struct MonsterSpot {
@@ -102,6 +114,7 @@ struct MapDef {
     // power rune; bounty / wisdom: every spot)
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
     std::vector<CellPt> shrines;     // [fin-sections] Dota-like shrines (also at the mirror point: the other team's)
+    DotaSpots dota;                  // [sec-dota] [U-692] the Dota-like map objects
     MapRules rules;                  // [U-574][U-578]
     int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
 };

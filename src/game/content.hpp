@@ -670,6 +670,10 @@ struct SkillDef {
     std::uint8_t draw_speed = 0;
     std::int16_t draw_cap = 0;
     std::int16_t draw_ms = 0;
+    // ---- [sec-dota] [U-692] Dota-like section: the Avatar Shard (Mech::Shard) upgrades this skill (shard 1; none marked: the champion's
+    // E): + shard_dmg_pct % damage, − shard_cd_pct % cooldown (0 = 20 / 15), + 10 % size
+    std::uint8_t shard = 0;
+    std::int16_t shard_dmg_pct = 0, shard_cd_pct = 0;
 };
 [[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
@@ -1014,6 +1018,9 @@ struct ChampionDef {
     std::array<SkillDef, 4> evolved{};
     // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
     std::array<AspectDef, kAspectOptions> aspects{};
+    // ---- [sec-dota] [U-692] Dota-like section (Mech::Innates): its Birthright (innate) skill's key — Slot (0 = the passive, always on);
+    // another key starts learned with a free point at level 1
+    std::uint8_t innate = 0;
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

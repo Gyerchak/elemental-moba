@@ -1,6 +1,7 @@
 // Damage [X-15][U-40][U-136], CC [U-127], knock-back, autoattacks edge to edge [U-41][U-55][U-56][U-133], kills + rewards [X-11][X-12].
 #include <algorithm>
 #include <format>
+#include "game/match/dota_rules.hpp"
 #include "game/match/layout.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/mobs/monsters.hpp"
@@ -40,6 +41,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     }
     // [U-190] swimming: freezing / slowing CC lasts 50 % longer
     if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow || is_cold_slow(k) || k == StatusKind::IceRoot)) ms = ms * 3 / 2;
+    if (k == StatusKind::Leash && !dst.st.has(StatusKind::Leash)) dst.leash_x = dst.ux(), dst.leash_y = dst.uy();  // [sec-dota] where the leash holds it
     dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule);  // [U-127][U-524]
     bending_cc_landed(dst, k);  // [fin-bending] [U-59]
     smite_hard_cc(dst, k);  // [U-614]
@@ -352,7 +354,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         if (src->kind == UnitKind::Champion && has_passive(*src, PassiveId::ChiFlow)) src->res = std::min(src->res_max, src->res + 2'000);
     }
     // [U-337] damage: to HP / only into a shield (LoL: a shield keeps the channel going)
-    hund = dota_item_hurt(dst, src, hund);  // [U-657] Dota-like items: the auto shield, barriers, damage returned (dota.cpp)
+    hund = dota_item_hurt(dst, src, hund, physical);  // [U-657] Dota-like items: the auto shield, barriers, damage returned (dota.cpp)
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
@@ -786,6 +788,14 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 }
     switch (dead.kind) {
         case UnitKind::Champion: {
+            // [sec-dota] [U-692] a hero deny (an ally killed it while an enemy's damage over time made it deniable): no kill, no gold;
+            // the enemy who put the debuff gets the XP share (its team near) [F 7.36]
+            Unit* const deny_xp = k && k->kind == UnitKind::Champion && k->team == dead.team && k != &dead ? hero_deny_by(dead) : nullptr;
+            const bool hero_denied = k && k->kind == UnitKind::Champion && k->team == dead.team && k != &dead;
+            if (hero_denied) {
+                add_feed(std::format("{} denied {}", k->name, dead.name));
+                k = deny_xp;  // (its team takes the XP; nobody gets gold below)
+            }
             // [U-300] like LoL: a turret / minion / monster never takes the kill from a champion who hit the victim
             // in the last 10 s — the champion who hit last gets it
             if ((!k || k->kind != UnitKind::Champion) && !own_lava) {
@@ -799,7 +809,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             ++dead.deaths;
             dota_champion_died(dead);  // [U-657] urns fill, items that fall where it died (dota.cpp)
             // [U-495] −3 s: after the timer the companion still has to fetch the body
-            dead.respawn_ms = now_ms + std::max<std::int64_t>(1'000, std::min<std::int64_t>(60'000, 8'000 + 2'000LL * dead.level) - 3'000);
+            dead.respawn_ms = now_ms + respawn_time_ms(dead);  // [sec-dota] (the game's 8 s + 2 s per level, or the Dota-like table of its patch)
             try_revive(dead);  // [U-614] a revive shortens it
             if (kt != Team::Neutral && !own_lava) ++team_kills[std::size_t(kt)];
             std::vector<Unit*> helpers;
@@ -825,27 +835,29 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 dead.dealt.clear();
             }
             // [U-263] kill announcements: first blood, multikills (next kill within 10 s), sprees, shutdowns, ace
-            const bool shutdown = dead.bounty > rules::kBaseBounty;  // [U-413] a bounty above the base = a shutdown
-            const std::int32_t bounty = dead.bounty;
+            // ([sec-dota] D6: the one kill bounty, each section its numbers; Dota-like: a streak of 3+ is the shutdown)
+            const bool shutdown = allows(Mech::DotaEconomy) ? dead.spree >= 3 : dead.bounty > rules::kBaseBounty;  // [U-413] a bounty above the base = a shutdown
+            const std::int32_t bounty = hero_denied ? 0 : kill_bounty(dead);
+            const std::int64_t kxp = kill_xp(dead);
             dead.spree = 0;
             dead.multi = 0;
             ++dead.death_streak;
-            dead.bounty = rules::champion_bounty(0, dead.death_streak);
+            dead.bounty = kill_bounty(dead);
             // [U-410] XP: split between the killer, the assisters and allies nearby
             {
                 std::vector<Unit*> share = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);
                 for (Unit* x : helpers)
                     if (std::ranges::find(share, x) == share.end()) share.push_back(x);
                 if (k && k->kind == UnitKind::Champion && std::ranges::find(share, k) == share.end()) share.push_back(k);
-                const std::int64_t each = rules::champion_kill_xp(dead.level) / std::int64_t(std::max<std::size_t>(1, share.size()));
-                for (Unit* x : share) reward(*x, dead, 0, kept_xp(*x, each, rules::champion_kill_xp(dead.level)));  // ([U-614] less sharing loss)
+                const std::int64_t each = kxp / std::int64_t(std::max<std::size_t>(1, share.size()));
+                for (Unit* x : share) reward(*x, dead, 0, kept_xp(*x, each, kxp));  // ([U-614] less sharing loss)
             }
             for (Unit* x : helpers) gain_charge(*x, 8), own_gain(*x, champions()[std::size_t(x->champ)].own.per_takedown);  // [U-614] charges, the own bar,
             if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8), own_gain(*k, champions()[std::size_t(k->champ)].own.per_takedown);
             for (Unit* x : helpers) x->coins += champions()[std::size_t(x->champ)].coin_takedown;  // … the own currency by takedowns
             if (k && k->kind == UnitKind::Champion) k->coins += champions()[std::size_t(k->champ)].coin_takedown;
             lol_takedown(k, helpers, dead);  // [U-594] takedown passives, saved allies, avenging (lol.cpp)
-            if (k && k->kind == UnitKind::Champion) {
+            if (k && k->kind == UnitKind::Champion && !hero_denied) {
                 ++k->kills;
                 reward(*k, dead, bounty, 0);
                 std::string names;  // [U-410] assists in the kill feed
@@ -858,7 +870,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 k->last_kill_ms = now_ms;
                 ++k->spree;
                 k->death_streak = 0;
-                k->bounty = rules::champion_bounty(k->spree, 0);  // [U-413]
+                k->bounty = kill_bounty(*k);  // [U-413]
                 if (!first_blood) {
                     first_blood = true;
                     announce(AnnounceKind::FirstBlood, k->id, dead.id, k->team);
@@ -869,7 +881,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 }
                 if (k->multi >= 2) announce(AnnounceKind(int(AnnounceKind::DoubleKill) + std::min(k->multi, 5) - 2), k->id, dead.id, k->team);
                 else if (k->spree >= 3) announce(AnnounceKind(int(AnnounceKind::KillingSpree) + std::min(k->spree, 8) - 3), k->id, dead.id, k->team);
-            } else {
+            } else if (!hero_denied) {
                 if (backfire_ && lava_by && lava_by != &dead) add_feed(std::format("{} was blown up by the combustion of an ally ({})", dead.name, lava_by->name));  // [U-672]
                 else if (backfire_) add_feed(std::format("{} was blown up by their own combustion", dead.name));
                 else if (lava_by && lava_by != &dead) add_feed(std::format("{} burned in the lava of an ally ({})", dead.name, lava_by->name));  // [U-658]
@@ -883,34 +895,55 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                     if (o.kind == UnitKind::Champion && o.team == dead.team && o.alive) all_dead = false;
                 if (all_dead) announce(AnnounceKind::Ace, 0, 0, kt);
             }
-            for (Unit* h : helpers) {  // [U-410] assisters share half of the bounty (the XP was shared above)
-                ++h->assists;
-                reward(*h, dead, bounty * rules::kAssistGoldPct / 100 / std::int32_t(std::max<std::size_t>(1, helpers.size())), 0);
-            }
+            for (Unit* h : helpers) ++h->assists;  // [U-410] assisters share half of the bounty (the XP was shared above)
+            if (!hero_denied) assist_gold(k, dead, helpers, bounty);  // ([sec-dota] D6: Dota-like: the net-worth share of everyone near)
             dead.assist_by = {};
             break;
         }
         case UnitKind::Minion: {
             if (dead.still) {  // [fin-sections] a still object: a courier's body pays its enemy killer; shrines / deployables nothing
                 if (dead.courier_of && k && k->kind == UnitKind::Champion && k->team != dead.team) {
-                    reward(*k, dead, 50, 0);
+                    reward(*k, dead, allows(Mech::CourierLevels) ? dota_rule(RuleKey::DotaCourierBounty) + dota_rule(RuleKey::DotaCourierBountyLvl) * dead.courier_level : 50, 0);  // ([sec-dota] 25 + 5 per level)
                     const Unit* owner = find(dead.courier_of);
                     add_feed(std::format("{} killed the courier of {}", k->name, owner ? owner->name : std::string("?")));
                 }
+                if (dead.bounty > 0 && dead.still != 2 && k && k->team != dead.team && k->team != Team::Neutral) {  // [sec-dota] a banner, an old shrine
+                    for (Unit& c : units)
+                        if (c.kind == UnitKind::Champion && (dead.still == 1 ? c.team == k->team : &c == k)) reward(c, dead, dead.bounty, 0);
+                    add_feed(std::format("{} breaks the {}", k->name, dead.name));
+                }
                 dead.respawn_ms = now_ms + 600;
                 break;
+            }
+            if (dead.master && dead.clone && k && k->team != dead.team && allows(Mech::DotaEconomy)) {  // [sec-dota] an illusion: 5 + level gold and XP [F 7.00]
+                if (const std::int32_t b = dota_rule(RuleKey::DotaIllusionBounty); b > 0 && k->kind == UnitKind::Champion) reward(*k, dead, b + dead.level, b + dead.level);
             }
             if (dead.master) {  // [U-614] a summon or a clone gives nothing
                 dead.respawn_ms = now_ms + 600;
                 break;
             }
-            static constexpr std::int32_t kGold[] = {21, 14, 60, 60}, kXp[] = {60, 30, 93, 97};
+            // ([sec-dota] Dota-like lane minion gold / XP: melee, ranged, siege, mega [M] — rule dota.creep_gold)
+            const bool dcreep = allows(Mech::DotaEconomy) && dota_rule(RuleKey::DotaCreepGold);
+            static constexpr std::int32_t kGoldLol[] = {21, 14, 60, 60}, kXpLol[] = {60, 30, 93, 97}, kGoldDota[] = {37, 47, 69, 22}, kXpDota[] = {57, 69, 88, 25};
+            const std::int32_t* kGold = dcreep ? kGoldDota : kGoldLol;
+            const std::int32_t* kXp = dcreep ? kXpDota : kXpLol;
             const auto t = std::size_t(dead.mtype);
             if (k && k->team == dead.team) {  // [U-416] a deny (Dota-like): no gold; the enemies nearby get half the XP
                 const Team enemy = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
                 const auto en = champs_near(enemy, dead.ux(), dead.uy(), rules::kXpRange);
-                for (Unit* c : en) reward(*c, dead, 0, kXp[t] / 2 / std::int64_t(std::max<std::size_t>(1, en.size())));
+                // ([sec-dota] [U-693] the Dota-like numbers of its patch: enemy XP %, the denier's XP % and gold % of the bounty)
+                const std::int64_t epct = allows(Mech::DotaEconomy) ? dota_rule(RuleKey::DotaDenyEnemyXpPct) : 50;
+                for (Unit* c : en) reward(*c, dead, 0, kXp[t] * epct / 100 / std::int64_t(std::max<std::size_t>(1, en.size())));
+                if (allows(Mech::DotaEconomy) && k->kind == UnitKind::Champion)
+                    reward(*k, dead, kGold[t] * dota_rule(RuleKey::DotaDenyGoldPct) / 100, kXp[t] * dota_rule(RuleKey::DotaDenyOwnXpPct) / 100);
                 if (k->kind == UnitKind::Champion) add_feed(std::format("{} denied a minion", k->name));
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
+            if (k && k->team == Team::Neutral && allows(Mech::NeutralCamps)) {  // [sec-dota] pulled: killed by neutrals, the enemies near get its XP
+                const Team enemy = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+                const auto en = champs_near(enemy, dead.ux(), dead.uy(), rules::kXpRange);
+                for (Unit* c : en) reward(*c, dead, 0, kXp[t] * dota_rule(RuleKey::DotaPullXpPct) / 100 / std::int64_t(std::max<std::size_t>(1, en.size())));
                 dead.respawn_ms = now_ms + 600;
                 break;
             }
@@ -966,7 +999,8 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
             if (boss) smite_objective_buff(kt, dead);  // [fin-sections] [U-614] Smite-like: a buff for the whole team (smite.cpp)
-            if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
+            // ([sec-dota] where the Ancient Colossus has its pits, only it gives the extra life: dota_monster_died drops the cloak)
+            if (md && md->aegis && kc && allows(Mech::Aegis) && !(allows(Mech::RoshanPits) && !cur_map().dota.roshan_pits.empty())) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
                 kc->aegis_until = now_ms + 300'000;
                 add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));
             }
@@ -976,6 +1010,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 victim->stolen_until = now_ms + 120'000;
                 add_feed(std::format("The Face Stealer took a face from {}!", victim->name));
             }
+            dota_monster_died(k, dead, kt);  // [sec-dota] [U-692] camps, the Colossus's drops, a Spirit Idol's gifts (dota_world.cpp)
             break;
         }
         case UnitKind::Turret:

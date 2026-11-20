@@ -41,6 +41,9 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{175, 330}},  // [U-657] (Claude idea places; a rune moves to the nearest walkable ground)
         .rune_power = {{220, 250}}, .rune_bounty = {{130, 340}, {200, 410}}, .rune_wisdom = {{70, 300}},
         .shrines = {{120, 385}, {205, 395}},  // [fin-sections] in the team's own jungle (moved to the nearest free ground)
+        // [sec-dota] [U-692] the Colossus's day pit on the Fire bank, its night pit on the Earth bank; the rest also at the mirror point
+        .dota = {.roshan_pits = {{175, 285}, {336, 226}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {55, 330}},
+                 .outposts = {{100, 215}, {280, 445}}, .lotus_pools = {{225, 315}}, .side_shops = {{45, 230}, {290, 470}}},
     });
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
@@ -63,6 +66,8 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{160, 190}},  // [U-657]
         .rune_power = {{230, 220}}, .rune_bounty = {{175, 256}}, .rune_wisdom = {{100, 200}},
         .shrines = {{140, 236}},  // [fin-sections]
+        .dota = {.roshan_pits = {{256, 200}, {256, 311}}, .tormentors = {{200, 300}}, .watchers = {{120, 200}, {200, 360}},  // [sec-dota]
+                 .outposts = {{140, 290}}, .lotus_pools = {{230, 256}}, .side_shops = {{120, 150}}},
     });
     return m;
 }

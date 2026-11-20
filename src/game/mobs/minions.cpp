@@ -81,6 +81,7 @@ rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) 
             if (enemy.kind == UnitKind::Champion) return victim_champ ? P::ChampionHittingAllyChampion : P::ChampionHittingAllyMinion;
             if (enemy.kind == UnitKind::Minion) return victim_champ ? P::MinionHittingAllyChampion : P::MinionHittingAllyMinion;
         }
+    if (enemy.kind == UnitKind::Monster && minion_pulls(me, enemy)) return P::ClosestMinion;  // [sec-dota] [U-692] a pulled camp fights my lane
     return enemy.kind == UnitKind::Minion ? P::ClosestMinion : enemy.kind == UnitKind::Champion ? P::ClosestChampion : P::None;
 }
 
@@ -101,7 +102,7 @@ void World::step_minion(Unit& u) {
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;
         std::uint32_t best = cur ? cur->id : 0;
         for (const Unit& o : units) {
-            if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || !vulnerable(o)) continue;
+            if (!o.alive || o.team == u.team || (o.team == Team::Neutral && !minion_pulls(u, o)) || !targetable(o) || !vulnerable(o)) continue;  // ([sec-dota] pulling)
             const std::int64_t d = dist2(o.ux(), o.uy(), u.ux(), u.uy());
             if (d > std::int64_t(R.acquire_range) * R.acquire_range || !visible_to(u.team, o)) continue;
             const auto pr = minion_priority(u, o);

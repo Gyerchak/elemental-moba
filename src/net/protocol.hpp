@@ -338,7 +338,9 @@ struct NetUnit {
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
 inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward",
                                      "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 16 … 18, World kMobNameList)
-                                     "Shrine", "Courier", "Smite Deployable"};  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
+                                     "Shrine", "Courier", "Smite Deployable",  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
+                                     // [sec-dota] [U-692] models ancient_colossus, spirit_idol, eye_of_wan_shi_tong, watchtower_camp, spirit_lotus_pond, nation_banner
+                                     "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner"};
 
 struct NetFx {
     std::uint32_t id, seed;

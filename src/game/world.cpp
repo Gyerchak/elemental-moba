@@ -4,6 +4,7 @@
 #include <tuple>
 #include <chrono>
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
+#include "game/match/dota_rules.hpp"
 #include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
@@ -362,7 +363,7 @@ bool World::vulnerable(const Unit& u) const {
 std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::edge_gap(hitbox(a), hitbox(b)); }
 
 bool World::visible_to(Team t, const Unit& u) const {
-    if (u.team == t || u.is_structure()) return true;
+    if (u.team == t || u.is_structure() || (u.still >= 4 && u.still <= 6)) return true;  // ([sec-dota] the Dota-like map objects: always seen)
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
     if (u.vanish_until > now_ms) return false;  // [U-614] vanished: not even true sight
     if (u.st.has(StatusKind::Invisible) && !u.st.has(StatusKind::Revealed) && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
@@ -408,6 +409,16 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += d->scepter_dmg_pct ? d->scepter_dmg_pct : 30;
         b.cd_pct = b.cd_pct * (100 - (d->scepter_cd_pct ? d->scepter_cd_pct : 20)) / 100;
         b.size_pct += 15, b.radius_pct += 15;
+    }
+    const auto shard_marked = [&] {  // [sec-dota] (one of the champion's skills is marked for the shard)
+        if (u.kind != UnitKind::Champion || u.champ < 0) return false;
+        const ChampionDef& c = champions()[std::size_t(u.champ)];
+        return c.p.shard || c.w.shard || c.e.shard || c.r.shard || c.t.shard || c.y.shard;
+    };
+    if (u.shard && allows(Mech::Shard) && (d->shard || (s == Slot::E && !shard_marked()))) {  // [sec-dota] [U-692] the Avatar Shard
+        b.power_pct += d->shard_dmg_pct ? d->shard_dmg_pct : 20;  // (the skill marked `shard`, else E: +20 % damage, −15 % cooldown, +10 % size)
+        b.cd_pct = b.cd_pct * (100 - (d->shard_cd_pct ? d->shard_cd_pct : 15)) / 100;
+        b.size_pct += 10, b.radius_pct += 10;
     }
     if (const int up = u.upgrades[std::size_t(s)]) {  // [U-614] upgrades bought with the own currency
         b.power_pct += d->upgrade_pct * up;
@@ -579,6 +590,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
     if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
     if (d->targeted && u.st.has(StatusKind::Blind)) return no("blinded: no targeted skills");  // [U-160]
+    if ((d->kind == SkillKind::Dash || d->kind == SkillKind::Blink) && u.st.has(StatusKind::Leash)) return no("leashed: no dashes or blinks");  // [sec-dota]
     if (u.flying()) {  // [U-249] lifted into the air: only skills allowed for this kind of lift
         const bool melee_like = d->melee || d->kind == SkillKind::Dash;
         const std::uint8_t allowed = d->air_use != 0xff ? d->air_use : melee_like ? 0 : (kAirSelf | kAirAlly | kAirEnemy);
@@ -752,8 +764,8 @@ void World::recompute_stats(Unit& u) {
     const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
-    for (std::int16_t it : u.items)
-        if (it >= 0) {
+    for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+        if (const std::int16_t it = u.items[sl]; it >= 0 && !in_backpack(int(sl))) {  // ([sec-dota] [U-692] the backpack's items give nothing)
             if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
             add_item(s, kItems[std::size_t(it)]);
             item_pct_bonuses(pcts, kItems[std::size_t(it)]);
@@ -884,6 +896,8 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     // [U-71] special skills are ready from level 1
     u.ab[std::size_t(Slot::F)].rank = 1;
     u.ab[std::size_t(Slot::G)].rank = 1;
+    if (d.innate > std::uint8_t(Slot::Q) && d.innate < std::uint8_t(Slot::F) && allows(Mech::Innates) && dota_rule(RuleKey::DotaInnates))
+        u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
     u.loadout = validated(loadout);  // [U-177] bad indices → nothing [X-24]
@@ -930,6 +944,9 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Glyph: dota_glyph(u); return;
         case CmdKind::Talent: dota_talent(u, c.slot / 2, c.slot % 2); return;
         case CmdKind::Courier: dota_courier_cmd(u, c.slot); return;  // [U-657]
+        case CmdKind::Scan: dota_scan(u, c.x, c.y); return;                  // [sec-dota] [U-692] (dota_world.cpp)
+        case CmdKind::MoveItem: move_item(u, c.slot, c.x); return;           // (dota_economy.cpp)
+        case CmdKind::NeutralPick: neutral_pick(u, c.slot); return;
         case CmdKind::Sell:
             if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
                 shop_step(u, [&] {
@@ -941,7 +958,10 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     recompute_stats(u);
                 });
             return;
-        case CmdKind::LevelUp: level_up(u, Slot(std::min<int>(c.slot, int(Slot::Count) - 1))); return;
+        case CmdKind::LevelUp:
+            if (c.slot == 254) return dota_attribute_bonus(u);  // [sec-dota] [U-693] slot 254: the old Attribute Bonus
+            level_up(u, Slot(std::min<int>(c.slot, int(Slot::Count) - 1)));
+            return;
         case CmdKind::CheatGold:
             if (cfg.practice) u.gold += 1'000;
             return;
@@ -1005,9 +1025,11 @@ void World::command(std::uint32_t id, const Cmd& c) {
             const Unit* t = find(c.target);
             // [U-416] Dota-like: an own minion under 50 % HP may be attacked (a deny: no gold, less XP for the enemy); [U-657] an own
             // turret under 10 % HP (the enemies get half its gold), an own ward at any time
-            const bool deny = t && t->team == u.team && t != &u && denies_allowed(cfg.ruleset) && allows(Mech::Denies) &&  // [U-591]
-                              ((t->kind == UnitKind::Minion && (t->ward || t->hp * 2 < t->stats.health.total())) ||
-                               (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 10 < t->stats.health.total()));
+            // ([sec-dota] D7: gated once, by the mechanic; a turret under dota.tower_deny_hp_pct; an allied champion: hero_deny_by)
+            const bool deny = t && t->team == u.team && t != &u && allows(Mech::Denies) &&  // [U-591]
+                              ((t->kind == UnitKind::Minion && !t->still && (t->ward || t->hp * 2 < t->stats.health.total())) ||
+                               (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 100 < std::int64_t(t->stats.health.total()) * dota_rule(RuleKey::DotaTowerDenyHpPct)) ||
+                               hero_deny_by(*t));
             if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) u.order = {OrderKind::Attack, c.target};
             else refuse(u, "can't attack that (not visible / ally)");
             break;
@@ -1132,17 +1154,26 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         case CmdKind::DropItem: dota_drop_item(u, c.slot, c.x, c.y); break;  // [U-657]
         case CmdKind::PickUp: dota_pick_up(u, c.target); break;
+        case CmdKind::Interact: dota_interact(u, c.target); break;  // [sec-dota] [U-692] (dota_world.cpp)
         case CmdKind::Portal: {  // [X-54][U-350] channel 8 s (= recall) at a pole portal → the other one
             if (cur_map().portal.first < 0) {  // [U-420]
                 refuse(u, "this map has no spirit portals");
                 break;
             }
             refuse(u, "portal: stand in the beam of light at a pole (glacier corner)");
+            // [sec-dota] [U-692] Dota-like (Mech::TwinGates): the portals are the Spirit Gates — their channel, mana cost and wait (dota.gate_*)
+            const bool gates = allows(Mech::TwinGates) && dota_rule(RuleKey::DotaTwinGates);
+            if (gates && now_ms < u.gate_ready_ms) return refuse(u, std::format("the Spirit Gates open for you again in {} s", (u.gate_ready_ms - now_ms + 999) / 1000));
+            if (gates && u.stats.resource == ResourceKind::Mana && u.res < dota_rule(RuleKey::DotaGateMana) * 100) return refuse(u, "not enough mana for the Spirit Gates");
             for (const auto& p : {cur_map().portal, mirror(cur_map().portal)}) {
                 if (dist2(u.ux(), u.uy(), p.first * kCellUnits, p.second * kCellUnits) <= 260LL * 260) {
                     u.order = {OrderKind::Portal};
                     u.path.clear();
-                    u.channel_end_ms = now_ms + kRecallMs;
+                    u.channel_end_ms = now_ms + (gates ? std::max(100, dota_rule(RuleKey::DotaGateChannelMs)) : kRecallMs);
+                    if (gates) {
+                        if (u.stats.resource == ResourceKind::Mana) u.res -= dota_rule(RuleKey::DotaGateMana) * 100;
+                        u.gate_ready_ms = now_ms + std::int64_t(dota_rule(RuleKey::DotaGateCdS)) * 1'000;
+                    }
                     u.channel_interrupt = kIntPortal;
                     u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
                     u.fail_ms = -1;
@@ -1180,12 +1211,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             }
             if (!u.alive || u.kind != UnitKind::Champion || u.channel_end_ms) break;  // [U-574] a second press does nothing
             if (in_base(u)) return refuse(u, "you are already at home");
-            u.order = {OrderKind::Recall};
-            u.path.clear();
-            u.tp_x = u.tp_y = -1;  // [U-657] home (not where a teleport item would go)
-            u.channel_end_ms = now_ms + kClassicRecallMs;  // [U-574] League's 8 s
-            u.channel_interrupt = kIntRecall;  // [U-337]
-            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            start_teleport(u, -1, -1, kClassicRecallMs, kIntRecall);  // [U-574] League's 8 s, home ([sec-dota] D1: the one teleport)
             break;
         default: break;
     }
@@ -1452,12 +1478,8 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
                 refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
                 return true;
             }
-            u.tp_x = best->ux(), u.tp_y = best->uy();
-            u.order = {OrderKind::Recall};
-            u.path.clear();
-            u.channel_end_ms = now_ms + 4'000;
-            u.channel_interrupt = kIntHardCC | kIntMove;  // (like League's: damage does not break it, crowd control and my own orders do)
-            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            // (like League's: damage does not break it, crowd control and my own orders do; [sec-dota] D1: the one teleport)
+            start_teleport(u, best->ux(), best->uy(), 4'000, kIntHardCC | kIntMove);
             add_feed(std::format("{} opens a spirit gate", u.name));
             return true;
         }
@@ -1592,6 +1614,7 @@ void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
 
 // every tick: the still objects of the sections (Dota-like shrines, Smite-like deployables)
 void World::step_sections() {
+    step_dota_world();  // [sec-dota] [U-692] the Dota-like map objects, camps, the Colossus (dota_world.cpp)
     step_shrines();
     step_deployables();
 }

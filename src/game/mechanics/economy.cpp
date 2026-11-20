@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 #include "game/match/layout.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/world.hpp"
 #include "game/versions.hpp"
 
@@ -108,6 +109,9 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (d.evolution) return false;  // [U-657] only reached by evolving
+    if (d.dropped) return false;    // [sec-dota] only dropped (the Colossus, the Lotus Ponds)
+    if (d.shard && (!allows(Mech::Shard) || !dota_rule(RuleKey::DotaShard))) return false;  // [sec-dota] (before 7.28: none)
+    if (d.courier && (!allows(Mech::CourierLevels) || dota_rule(RuleKey::DotaCourierMode) != 1 || !dota_rule(RuleKey::DotaCourierCost))) return false;  // [sec-dota] the old team courier
     // [U-656][U-657] a core version and its section version are never sold together (two switches, see ItemDef):
     if (d.section && !allowed().any_section(d.section)) return false;     // a League / Dota version: only where its section is on
     if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League / Dota core version: not where its section takes over
@@ -158,12 +162,23 @@ void World::buy(Unit& u, int item) {
     // [U-657] Dota-like: secret shop items only at a secret shop (where nothing else is sold)
     const bool secret = d.secret && allows(Mech::SecretShop), at_secret = u.alive && in_secret_shop(u);
     if (secret && !at_secret) return refuse(u, "sold only at a secret shop (a gold circle in the jungle)");
-    const bool in_range = secret ? at_secret : in_shop(u);
+    const bool side = !secret && !has_parts(d) && u.alive && in_side_shop(u);  // [sec-dota] [U-693] the old side shops: the basic items
+    const bool in_range = secret ? at_secret : in_shop(u) || side;
     const bool by_courier = !in_range && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
     if (!in_range && u.alive && !by_courier && !lol_forge_here(u))
         return refuse(u, at_secret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop");  // [X-100][U-617]
     if (!item_available(d, cfg.features, cfg.ruleset)) return refuse(u, "this item is switched off in this match / version");  // [U-416][U-478]
     if (d.masterwork) return refuse(u, "a masterwork is only forged, never sold");  // [U-614]
+    if (d.courier) {  // [sec-dota] [U-693] the old team courier: bought once for the team, no item in the bag
+        if (std::ranges::any_of(couriers, [&](const Courier& c) { const Unit* o = find(c.owner); return o && o->team == u.team; }))
+            return refuse(u, "your team already has its courier");
+        if (u.gold < d.cost) return refuse(u, "not enough gold");
+        u.gold -= d.cost;
+        const auto [fx_, fy_] = fountain(u.team);
+        couriers.push_back({u.id, fx_, fy_});
+        add_feed(std::format("{} buys the team's courier", u.name));
+        return;
+    }
     // [U-261] parts I carry are used up; I pay only the rest
     const BuyPlan plan = plan_buy(u.items, item);
     if (u.gold < plan.price) return refuse(u, "not enough gold");
@@ -225,6 +240,7 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return 0;
     const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
     if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
+    if (a == ItemActive::Banner) return 1'200;       // [sec-dota] the Nation Banner
     return (a == ItemActive::Ward || a == ItemActive::SentryWard) && allows(Mech::Wards) ? kWardRange : 0;
 }
 
@@ -233,6 +249,8 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
+    if (in_backpack(slot)) return refuse(u, "items in the backpack cannot be used");  // [sec-dota] [U-692]
+    if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
         if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;

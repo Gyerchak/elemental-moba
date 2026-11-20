@@ -46,6 +46,7 @@ Unit World::make_monster(std::string_view name, std::int32_t x_sub, std::int32_t
 void World::apply_monster_growth(Unit& m) {
     if (m.mob < 0) return;
     const MonsterDef& d = kMonsters[std::size_t(m.mob)];
+    if (d.dota) return dota_monster_stats(m);  // [sec-dota] [U-692] the Colossus / an Idol: its numbers from the dota.* rules (dota_world.cpp)
     m.stats.health.base = d.hp + std::int32_t(std::int64_t(d.hp) * d.hp_growth_pct * m.deaths / 100);
     m.stats.attack.base = d.attack + std::int32_t(std::int64_t(d.attack) * d.attack_growth_pct * m.deaths / 100);
     if (const UnitTweak* t = tweak_of(m.name)) {  // [U-546]
@@ -143,9 +144,10 @@ void World::spawn_jungle() {
 }
 
 void World::step_monster(Unit& u) {
+    if (u.mob >= 0 && kMonsters[std::size_t(u.mob)].dota == 2) return;  // [sec-dota] a Spirit Idol never moves or attacks (dota_world.cpp)
     unit_cast_skills(u);  // [U-546]
     // [X-97] aggressive monsters pick the closest non-neutral unit near their camp
-    if (u.aggressive && !u.aggro && now_ms >= u.next_scan_ms) {
+    if (u.aggressive && !u.aggro && now_ms >= u.next_scan_ms && !neutral_asleep(u)) {  // ([sec-dota] [U-693] asleep at night: 7.07 … 7.19)
         u.next_scan_ms = now_ms + 250;
         std::int64_t bd = std::int64_t(rules::kAggressiveSightRange) * rules::kAggressiveSightRange;
         for (const Unit& o : units)
@@ -170,7 +172,7 @@ void World::step_monster(Unit& u) {
         u.order = {OrderKind::Attack, t->id};
         update_attack(u);
         // the Face Stealer slams the ground every 6 s (spirit shockwave)
-        if (u.kind == UnitKind::Boss && tick % (cfg.tick_hz * 6) == 0) {
+        if (u.kind == UnitKind::Boss && !(md && md->dota) && tick % (cfg.tick_hz * 6) == 0) {  // ([sec-dota] the Colossus: its own slam)
             const Shape me = place_body(*u.body, u.ux(), u.uy(), u.face, 0, size_pct(u) + 150);
             for (Unit& o : units)
                 if (o.alive && o.team != Team::Neutral && touches(me, hitbox(o))) {

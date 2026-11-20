@@ -32,8 +32,9 @@ void World::step_match() {
         spawn_wave();
         next_wave_ms += cur_map().minions.period_ms;  // [U-420] the map's minion config
     }
-    // passive gold ~2 / s from 1:50 [X-11]
-    if (now_ms >= 110'000 && tick % cfg.tick_hz == 0)
+    // passive gold ~2 / s from 1:50 [X-11] ([sec-dota] Dota-like: gold per minute from 0:00, dota_economy.cpp)
+    if (allows(Mech::DotaEconomy)) dota_passive_gold();
+    else if (now_ms >= 110'000 && tick % cfg.tick_hz == 0)
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion) u.gold += 2;
     // inhibitors respawn; monsters respawn at home
