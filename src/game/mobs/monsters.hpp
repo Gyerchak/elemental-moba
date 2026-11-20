@@ -205,7 +205,7 @@ inline constexpr std::array kMonsters = {
     MonsterDef{.name = "Ox-Spirit King", .boss = true, .body_blocks = true, .hp = 300'000, .attack = 10'000, .defence = 3'800, .elemental_defence = 2'600,
                .move_speed = 28'000, .attack_speed = 55, .attack_range = 100, .model_size = 5'000, .sight = 800, .gold = 0, .xp = 0, .patience = 900,
                .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 120'000, .first_spawn_ms = 120'000, .hp_growth_pct = 0, .attack_growth_pct = 0,
-               .gold_growth = 0, .xp_growth = 0, .role = smite::Role::OxKing, .era_from = smite::kY9, .era_to = smite::kY9, .hp_per_min = 10'000,
+               .gold_growth = 0, .xp_growth = 0, .role = smite::Role::OxKing, .era_from = smite::kY9, .era_to = smite::kNow, .hp_per_min = 10'000,
                .attack_per_min = 330, .def_per_min = 260, .team_gold = 55, .team_gold_per_min = 2, .team_gold_max = 150, .team_xp = 110,
                .team_xp_per_min = 3, .team_xp_max = 250, .smite_buff = smite::kOxSight, .despawn_ms = 900'000},
     // Totem of Ku → Totem of the Four Winds (S6 on: 1:00, back 1 min after taken, 300 HP + 200 each take, each team its own meter) [V DIG6][V FIRE12]

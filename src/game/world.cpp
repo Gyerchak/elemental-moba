@@ -354,7 +354,8 @@ bool World::vulnerable(const Unit& u) const {
             if (o.team == u.team && o.kind == UnitKind::Inhibitor && !o.alive) return true;
         return false;
     }
-    if (u.kind == UnitKind::Inhibitor) return dead_struct(UnitKind::Turret, u.lane, 3);
+    // ([U-690] (sec-smite) a lane with two towers (Smite-like presets, small maps): its second one too)
+    if (u.kind == UnitKind::Inhibitor) return dead_struct(UnitKind::Turret, u.lane, 3) && dead_struct(UnitKind::Turret, u.lane, 2);
     if (u.kind == UnitKind::Nexus && allows(Mech::SmiteStructures)) return !smite_titan_guarded(u);  // [U-690] (sec-smite) the titan: a phoenix down
     if (u.kind == UnitKind::Nexus) return dead_struct(UnitKind::Turret, -1, 4);
     return true;

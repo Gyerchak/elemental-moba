@@ -247,8 +247,8 @@ void World::smite_give_buff(Unit& c, std::uint8_t buff, const Unit* from) {
     const bool camp = !b.team;
     const std::int32_t ms = camp && rule_value(RuleKey::BuffMs) > 0 ? rule_value(RuleKey::BuffMs) / 100 : b.ms;
     const std::uint32_t src = kBuffSource + buff;
-    for (const smite::BuffStat& s : b.stats)
-        if (s.key != StatKey::Count) add_timed_stat(c, s.key, s.value, s.pct, ms, 1, src);
+    for (const smite::BuffStat& s : b.stats)  // (a buff that works near own towers only: step_smite gives its stats there, 10 s at a time)
+        if (s.key != StatKey::Count && !b.near_towers) add_timed_stat(c, s.key, s.value, s.pct, ms, 1, src);
     if (b.higher_of > 0) {  // Smite 2's strength / intelligence: the higher of the two
         const bool atk = c.stats.attack.total() >= c.stats.elemental_power.total();
         add_timed_stat(c, atk ? StatKey::Attack : StatKey::ElementalPower, b.higher_of, true, ms, 1, src);
@@ -476,6 +476,12 @@ void World::step_smite() {
                     heal(c, std::int32_t(std::int64_t(c.stats.health.total()) * b->heal_pm / 1'000), nullptr);
         }
         if (c.burden && c.burden_until <= now_ms) c.burden = 0;
+        if (second)  // [V FIRE12] the totem's gust: near an own tower (it stays 10 s after leaving)
+            for (const auto& [id, until] : c.sbuffs)
+                if (until > now_ms && smite::kBuffs[id].near_towers &&
+                    std::ranges::any_of(units, [&](const Unit& s) { return s.alive && s.kind == UnitKind::Turret && s.team == c.team && dist2(s.ux(), s.uy(), c.ux(), c.uy()) <= 1'200LL * 1'200; }))
+                    for (const smite::BuffStat& s : smite::kBuffs[id].stats)
+                        if (s.key != StatKey::Count) add_timed_stat(c, s.key, s.value, s.pct, 10'000, 1, kBuffSource + id);
         if (c.aim_until && c.aim_until <= now_ms) c.aim_until = 0;
         // fountain_shop: leaving the base closes the shop until the next death
         if (c.shop_open && rule_value(RuleKey::FountainShop) > 0 && now_ms > 5'000 && !in_base(c)) c.shop_open = false;
@@ -548,8 +554,8 @@ void World::step_smite() {
         if (rule_value(RuleKey::Tickets) > 0)
             for (Unit& m : units) {
                 if (!m.alive || m.kind != UnitKind::Minion || m.still || m.master || m.team == Team::Neutral) continue;
-                const auto [fx_, fy_] = fountain(other(m.team));
-                if (dist2(m.ux(), m.uy(), fx_, fy_) <= 900LL * 900) {
+                const CellPt nx = m.team == Team::FireNation ? mirror(cur_map().nexus) : cur_map().nexus;  // (the enemy's portal: its titan)
+                if (dist2(m.ux(), m.uy(), nx.first * kCellUnits, nx.second * kCellUnits) <= 1'200LL * 1'200) {
                     tickets[ti(other(m.team))] -= m.name == "Stone Ox" ? 10 : 1;  // [V DIGMODE] a minion through the portal: 1, the siege beast 10
                     m.alive = false, m.hp = 0, m.respawn_ms = now_ms;
                 }

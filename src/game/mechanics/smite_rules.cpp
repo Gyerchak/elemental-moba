@@ -282,6 +282,7 @@ void World::smite_aim_attack(Unit& u, const Cmd& c) {
     u.aim_x = std::clamp(c.x, 0, kMapUnits - 1), u.aim_y = std::clamp(c.y, 0, kMapUnits - 1);
     u.aim_until = now_ms + 600;
     if (Unit* t = smite_aim_target(u, c.x, c.y, std::clamp<int>(c.slot, 0, 2))) {  // the shot goes at it (straight: it can still miss)
+        u.aim_x = t->ux(), u.aim_y = t->uy();
         if (u.order.kind != OrderKind::Attack || u.order.target != t->id) u.order = {OrderKind::Attack, t->id};
         return;
     }
@@ -294,7 +295,8 @@ void World::smite_free_shot(Unit& u) {
     u.order = {}, u.path.clear();
     turn_towards(u, dir_of(std::int64_t(u.aim_x) - u.ux(), std::int64_t(u.aim_y) - u.uy()));
     u.attack_ready_ms = now_ms + attack_period_ms(u);
-    if (u.stats.range != Range::Ranged) return;
+    // (only a flying shot can go without a target: a melee swing, an instant hit or a landing shot needs one)
+    if (u.stats.range != Range::Ranged || !champions()[std::size_t(u.champ)].auto_projectile || auto_def(u).land_ms > 0) return;
     const bool elemental = champions()[std::size_t(u.champ)].element != Element::None;
     std::int32_t dmg = (elemental ? elemental_auto_damage(u.stats) : u.stats.attack.total()) / 100;
     dmg = dmg * smite_progression(u) / 100;
@@ -315,9 +317,11 @@ void World::smite_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
 bool World::smite_bot(Unit& u) {
     if (rule_value(RuleKey::FountainShop) > 0) u.botm.recall_to_shop = false;  // (no going home to shop in this mode)
     if (!u.alive || u.casting) return false;
-    const Unit* foe = nullptr;
+    const Unit* foe = nullptr;  // (an enemy champion or minion near: the lane logic plays)
     for (const Unit& o : units)
-        if (o.alive && o.kind == UnitKind::Champion && o.team != u.team && visible_to(u.team, o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) < 900LL * 900) foe = &o;
+        if (o.alive && (o.kind == UnitKind::Champion || (o.kind == UnitKind::Minion && !o.still && !o.ward)) && o.team != u.team && o.team != Team::Neutral &&
+            visible_to(u.team, o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) < 900LL * 900)
+            foe = &o;
     // the bomb: thrown at the nearest enemy structure or champion within 600
     for (std::size_t sl = 0; sl < u.items.size(); ++sl)
         if (u.items[sl] >= 0 && kItems[std::size_t(u.items[sl])].name == "Rune-Fire Charge") {
