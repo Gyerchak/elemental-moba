@@ -104,10 +104,11 @@ const SkillDef* champion_skill(const ChampionDef& c, int slot) {
     }
 }
 
-SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err) {
+SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err, const SkillDef* base) {
     if (!slot_ok(slot)) return {};
     ChampionDef tmp = c;
     SkillDef& sk = *skill_mut(tmp, slot);
+    if (base) sk = *base;  // [final-sim] another skill of the key (its evolved one) takes the same changes
     for (int i = 0; i < kAspectOptions; ++i) {
         const AspectDef& a = c.aspects[std::size_t(i)];
         if (!((picks >> i) & 1) || a.name.empty() || aspect_slot(a) != slot) continue;
@@ -116,7 +117,7 @@ SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std:
         if (why.empty()) why = apply_skill_lines(text, tmp);
         if (!why.empty()) {
             if (err) *err = why;
-            return *champion_skill(c, slot);
+            return base ? *base : *champion_skill(c, slot);
         }
     }
     return sk;
@@ -189,19 +190,25 @@ std::uint8_t aspects_on_slot(const ChampionDef& c, int slot, std::uint8_t picks)
     return out;
 }
 
-const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks) {
+const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved) {
     if (champ < 0 || champ >= int(champions().size()) || !slot_ok(slot)) return nullptr;
     const ChampionDef& c = champions()[std::size_t(champ)];
     const std::uint8_t mine = aspects_on_slot(c, slot, picks);
     if (!mine) return nullptr;
+    // [final-sim] the evolved skill of W E R (ChampionDef evolved) with the same aspects
+    const SkillDef* base = nullptr;
+    if (evolved) {
+        if (slot < int(Slot::Q) || slot > int(Slot::R) || c.evolved[std::size_t(slot - int(Slot::Q))].kind == SkillKind::None) return nullptr;
+        base = &c.evolved[std::size_t(slot - int(Slot::Q))];
+    }
     // (a deque never moves what it holds: the pointers stay valid for good; a version change makes new ones)
     static std::deque<SkillDef> store;
     static std::map<std::tuple<unsigned, int, int, std::uint8_t>, const SkillDef*> made;
     static std::mutex mu;
     const std::scoped_lock lock(mu);
-    const auto key = std::tuple{g_gen.load(), champ, slot, mine};
+    const auto key = std::tuple{g_gen.load(), champ, slot + (evolved ? 16 : 0), mine};
     if (const auto it = made.find(key); it != made.end()) return it->second;
-    return made[key] = &store.emplace_back(aspect_applied(c, slot, mine));
+    return made[key] = &store.emplace_back(aspect_applied(c, slot, mine, nullptr, base));
 }
 
 std::uint8_t bot_aspects(int champ) {
@@ -240,6 +247,23 @@ std::uint8_t bot_aspects(int champ) {
             if (score[std::size_t(i)] + score[std::size_t(j)] > top) top = score[std::size_t(i)] + score[std::size_t(j)], best = pair;
         }
     return validated_aspects(champ, best);
+}
+
+// Bots get a sensible loadout for their class [U-177] ([U-680] [fin-aspects] and 2 aspects that fit it). ([final-sim] moved here
+// from the server: sim_run's bots play with the same loadout as the server's)
+Loadout bot_loadout(int champ) {
+    Loadout lo{};
+    if (champ < 0 || champ >= int(champions().size())) return lo;
+    switch (champions()[std::size_t(champ)].role) {
+        case Role::Tank: lo = {.keystone = 1, .tree = 1, .nodes = {0, 0, 0}, .runes = {1, 2, 0}}; break;
+        case Role::Fighter: lo = {.keystone = 4, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}; break;
+        case Role::Support: lo = {.keystone = 2, .tree = 3, .nodes = {0, 1, 1}, .runes = {0, 0, 1}}; break;
+        case Role::Assassin: lo = {.keystone = 0, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}; break;
+        case Role::Marksman: lo = {.keystone = 3, .tree = 0, .nodes = {1, 0, 0}, .runes = {2, 1, 0}}; break;
+        case Role::Mage: lo = {.keystone = 0, .tree = 2, .nodes = {0, 1, 0}, .runes = {0, 0, 1}}; break;
+    }
+    lo.aspects = bot_aspects(champ);
+    return lo;
 }
 
 void fill_builtin_aspects(ChampionDef& c) {

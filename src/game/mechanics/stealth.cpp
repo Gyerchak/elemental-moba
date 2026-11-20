@@ -201,7 +201,7 @@ void World::place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, st
     if (wd.spot_only) m.untargetable_until = kForever, m.collide = 0;
     if (wd.stealth && wd.arm_ms > 0) m.arm_until = now_ms + wd.arm_ms;  // seen while it arms, then hidden (true sight shows it)
     else if (wd.stealth) m.st.add(StatusKind::Invisible, m.expire_ms, 0, owner.id);
-    if (!wd.spot_only) place_on_walkable(m);
+    if (!wd.spot_only) place_toward(m, owner.ux(), owner.uy());  // ([final-sim] on free ground toward the placer)
     units_pending_.push_back(std::move(m));
 }
 

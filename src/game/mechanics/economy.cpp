@@ -121,6 +121,39 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
     return d.mod.empty() || mod_enabled(d.mod);
 }
 
+// [U-245][U-508][U-321] the carry limits of a new item: one of it, one of its group, one mythic ("" = fine; `used`: bag places that go as
+// its parts and do not count). [final-sim] one place for buying and picking up from the ground (a pick-up skipped them: two mythics,
+// and both counted for the item sets)
+std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used) const {
+    const ItemDef& d = kItems[std::size_t(item)];
+    // [U-245] buy limits (items used up as parts do not count)
+    for (std::size_t s = 0; s < u.items.size(); ++s) {
+        const std::int16_t it = u.items[s];
+        if (it < 0 || used[s]) continue;
+        if ((d.unique || d.limit == BuyLimit::One) && it == item) return "you can carry only one of this item";
+        if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
+            return "you can carry only one item of this kind (e.g. one pair of boots)";
+    }
+    // [U-508] what the courier is bringing counts too: two "only one" items could be ordered on the way ([U-657] the stash and
+    // what the courier carries)
+    std::vector<std::int16_t> coming(u.stash.begin(), u.stash.end());
+    for (const Courier& c : couriers)
+        if (c.owner == u.id) coming.insert(coming.end(), c.carry.begin(), c.carry.end());
+    for (const std::int16_t it : coming) {
+        if (it < 0) continue;
+        if ((d.unique || d.limit == BuyLimit::One) && it == item) return "you can carry only one of this item";
+        if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
+            return "you can carry only one item of this kind (e.g. one pair of boots)";
+    }
+    if (d.mythic) {  // [fin-sections] [U-321] one mythic item per champion (carried, in the stash or on the courier; parts used up do not count)
+        for (std::size_t s = 0; s < u.items.size(); ++s)
+            if (u.items[s] >= 0 && !used[s] && kItems[std::size_t(u.items[s])].mythic) return "you can carry only one mythic item";
+        for (const std::int16_t it : coming)
+            if (it >= 0 && kItems[std::size_t(it)].mythic) return "you can carry only one mythic item";
+    }
+    return {};
+}
+
 void World::buy(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
     const ItemDef& d = kItems[std::size_t(item)];
@@ -140,31 +173,7 @@ void World::buy(Unit& u, int item) {
     // [U-261] parts I carry are used up; I pay only the rest
     const BuyPlan plan = plan_buy(u.items, item);
     if (u.gold < plan.price) return refuse(u, "not enough gold");
-    // [U-245] buy limits (items used up as parts do not count)
-    for (std::size_t s = 0; s < u.items.size(); ++s) {
-        const std::int16_t it = u.items[s];
-        if (it < 0 || plan.used[s]) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item) return refuse(u, "you can carry only one of this item");
-        if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
-            return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
-    }
-    // [U-508] what the courier is bringing counts too: two "only one" items could be ordered on the way ([U-657] the stash and
-    // what the courier carries)
-    std::vector<std::int16_t> coming(u.stash.begin(), u.stash.end());
-    for (const Courier& c : couriers)
-        if (c.owner == u.id) coming.insert(coming.end(), c.carry.begin(), c.carry.end());
-    for (const std::int16_t it : coming) {
-        if (it < 0) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item) return refuse(u, "you can carry only one of this item");
-        if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
-            return refuse(u, "you can carry only one item of this kind (e.g. one pair of boots)");
-    }
-    if (d.mythic) {  // [fin-sections] [U-321] one mythic item per champion (carried, in the stash or on the courier; parts used up do not count)
-        for (std::size_t s = 0; s < u.items.size(); ++s)
-            if (u.items[s] >= 0 && !plan.used[s] && kItems[std::size_t(u.items[s])].mythic) return refuse(u, "you can carry only one mythic item");
-        for (const std::int16_t it : coming)
-            if (it >= 0 && kItems[std::size_t(it)].mythic) return refuse(u, "you can carry only one mythic item");
-    }
+    if (const std::string why = carry_limit(u, item, plan.used); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
     if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
         if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)

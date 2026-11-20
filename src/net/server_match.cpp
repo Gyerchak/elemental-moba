@@ -21,22 +21,6 @@
 
 namespace em::net {
 
-namespace {
-// Bots get a sensible loadout for their class [U-177] ([U-680] [fin-aspects] and 2 aspects that fit it).
-Loadout bot_loadout(int champ) {
-    Loadout lo{};
-    switch (champions()[std::size_t(champ)].role) {
-        case Role::Tank: lo = {.keystone = 1, .tree = 1, .nodes = {0, 0, 0}, .runes = {1, 2, 0}}; break;
-        case Role::Fighter: lo = {.keystone = 4, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}; break;
-        case Role::Support: lo = {.keystone = 2, .tree = 3, .nodes = {0, 1, 1}, .runes = {0, 0, 1}}; break;
-        case Role::Assassin: lo = {.keystone = 0, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}; break;
-        case Role::Marksman: lo = {.keystone = 3, .tree = 0, .nodes = {1, 0, 0}, .runes = {2, 1, 0}}; break;
-        case Role::Mage: lo = {.keystone = 0, .tree = 2, .nodes = {0, 1, 0}, .runes = {0, 0, 1}}; break;
-    }
-    lo.aspects = bot_aspects(champ);
-    return lo;
-}
-}  // namespace
 
 namespace {
 std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 64 kinds (NetUnit status + status_hi + [fin-bending] status_top)

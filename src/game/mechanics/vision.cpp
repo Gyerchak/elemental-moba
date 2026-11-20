@@ -18,11 +18,21 @@ void cloud_mask(std::span<const Cloud> clouds, std::vector<std::uint8_t>& out) {
 }
 
 void VisionMap::compute(const Grid& g, std::span<const Viewer> viewers, const LightMap& light, int ambient_pct,
-                        const std::vector<std::uint8_t>* clouds, std::span<VisionCache* const> cached) {
+                        const std::vector<std::uint8_t>* clouds, std::span<VisionCache* const> cached, int rebuilds, std::uint64_t stamp) {
     std::ranges::fill(vis_, std::uint8_t{0});
     for (const Viewer& v : viewers) cast(g, v, light, ambient_pct, clouds);
+    // [final-sim] a cloud in a base made every structure near it cast all its rays again at each vision step (5-6 ms steps in base
+    // fights): only `rebuilds` of the stale ones now, the longest-stale first (one never built: always)
+    std::vector<const VisionCache*> stale;
+    if (rebuilds >= 0) {
+        for (const VisionCache* c : cached)
+            if (!c->valid && !c->cells.empty()) stale.push_back(c);
+        std::ranges::stable_sort(stale, {}, &VisionCache::built);
+        if (stale.size() > std::size_t(rebuilds)) stale.resize(std::size_t(rebuilds));
+    }
     for (VisionCache* c : cached) {  // [U-592]
-        if (!c->valid) {
+        if (!c->valid && (rebuilds < 0 || c->cells.empty() || std::ranges::find(stale, c) != stale.end())) {
+            c->built = stamp;
             c->cells.clear();
             cast(g, c->v, light, ambient_pct, clouds, &c->cells);
             std::ranges::sort(c->cells);

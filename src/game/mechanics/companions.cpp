@@ -110,7 +110,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         if (d.summon_ai == 2 && d.trap_arm_ms > 0) m.arm_until = now_ms + d.trap_arm_ms;     // [sec-vision] seen while it arms
         else if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
         if (d.summon_ai == 2 && d.trap_hits) m.stats.health.base = d.trap_hits * 100;      // [sec-vision] killed by champions' autoattacks
-        place_on_walkable(m);
+        place_toward(m, u.ux(), u.uy());  // [final-sim]
         m.home_x = m.x, m.home_y = m.y;
         units_pending_.push_back(std::move(m));
     }
