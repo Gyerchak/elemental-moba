@@ -189,6 +189,7 @@ void Server::reject(Player& p, std::string_view why) {
     w.str(why);
     w.str(cfg_.version);
     w.str(version_id(cfg_.version)), w.str(cfg_.name);  // [U-525]
+    w.put<std::uint16_t>(kProtocol);  // [final-net2] (at the end: older clients stop before it) a protocol mismatch can say who must update
     send(p.peer, w, true);
     enet_peer_disconnect_later(p.peer, 0);
 }
@@ -212,7 +213,7 @@ void Server::on_hello(int pid, Reader& r) {
     const std::string their_id = r.str();  // [U-375]
     h.account = AccountMode(std::min<int>(r.get<std::uint8_t>(), int(AccountMode::Register)));  // [U-103]
     h.cnonce = r.get<Bytes16>();
-    if (proto != kProtocol) return reject(p, "protocol mismatch — update the game");
+    if (proto != kProtocol) return reject(p, "protocol mismatch — update the game");  // (older clients know this text; a newer one tells who is older)
     if (!cfg_.password.empty() && password != cfg_.password && !(cfg_.host_secret != 0 && h.secret == cfg_.host_secret)) return reject(p, "wrong password");  // [U-374]
     // [U-95] the client falls back to the server's version itself; we only refuse unknown ones
     (void)version;

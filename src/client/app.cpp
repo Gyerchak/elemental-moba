@@ -696,7 +696,7 @@ void App::frame(double now_s) {
         std::string same;
         for (const std::string& v : list_versions())
             if (!net_.server_version_id.empty() && version_id(v) == net_.server_version_id) same = v;
-        if (!same.empty() && same != set_.version && apply_version(same).empty()) {
+        if (!same.empty() && same != set_.version && !net_.reject_reason.starts_with("protocol mismatch") && apply_version(same).empty()) {  // ([final-net2] another release: no version helps)
             set_.version = same;
             set_.save();
             status_ = std::format("{} {} — {}", tr("switched to the server's version"), same, tr("join again"));
