@@ -28,6 +28,7 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     setup_match();
     make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
+    step_vision();  // [final-sim] the structures' rays are kept from here (their first build in a tick made the match's first ticks 15-18 ms)
 }
 
 std::uint32_t World::random() {  // xorshift32, deterministic [X-04]
@@ -89,7 +90,10 @@ void World::set_cell(int cx, int cy, Cell c) {
     auto walk_key = [](Cell k) {
         return std::tuple{k.walk(), k.surface() == Surface::DeepWater, k.tree_stands(), k.wall(), k.temp_walkable(), k.elevation(), k.effective_elevation()};
     };
-    if (walk_key(was) != walk_key(c)) clearance_dirty = true;
+    if (walk_key(was) != walk_key(c)) {
+        clearance_dirty = true;
+        clr_x0_ = std::min(clr_x0_, cx), clr_y0_ = std::min(clr_y0_, cy), clr_x1_ = std::max(clr_x1_, cx), clr_y1_ = std::max(clr_y1_, cy);  // [final-sim]
+    }
     if (was.vision_fog() != c.vision_fog() || was.wall() != c.wall() || was.effective_elevation() != c.effective_elevation())
         for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
             if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
@@ -147,8 +151,17 @@ void World::refresh_size_rules() {  // [U-592]
 
 // [U-536] the hitbox and the picture are two numbers: items and growing change both, a champion's hitbox_size only the first, model_scale only the second
 std::int32_t World::size_pct(const Unit& u) const {
+    if (u.size_tick == tick && u.size_model == u.stats.model_size && u.size_practice == u.practice_hitbox && u.size_body == u.body)
+        return u.size_value;  // [final-sim] (kept for the tick)
     const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-    return std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+    const std::int32_t v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+    u.size_tick = tick, u.size_model = u.stats.model_size, u.size_practice = u.practice_hitbox, u.size_body = u.body;
+    u.size_value = v, u.size_reach = std::int32_t(body_reach(*u.body, v));
+    return v;
+}
+std::int32_t World::reach_of(const Unit& u) const {  // [final-sim]
+    (void)size_pct(u);
+    return u.size_reach;
 }
 std::int32_t World::model_pct(const Unit& u) const {
     const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].model_scale : 100;
@@ -855,7 +868,9 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
             if (special_allowed(i, d) && i != other && special_after_ok(i, other, d)) return i;
         return -1;
     };
-    if (bot && f_pick < 0 && g_pick < 0 && allows(Mech::SummonerSpells)) std::tie(f_pick, g_pick) = bot_summoner_picks(d);  // [fin-sections] [U-575]
+    // [fin-sections] [U-575] summoner spells; [final-sim] else two specials that fit the class (the first allowed ones were
+    // passives or full-moon skills, and the specials at the end of the list were never picked)
+    if (bot && f_pick < 0 && g_pick < 0) std::tie(f_pick, g_pick) = allows(Mech::SummonerSpells) ? bot_summoner_picks(d) : bot_special_picks(d);
     u.f_pick = std::int8_t(pick(f_pick, -1));
     u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
@@ -1273,7 +1288,12 @@ void World::step() {
     };
     ++tick;
     now_ms = std::int64_t(tick * 1'000 / cfg.tick_hz);
-    path_budget_ = kPathCellsPerTick;  // [U-287]
+    // [U-287] ([final-sim] half of it in the two ticks of eight that build a team's vision: a whole budget's search (~3 ms) and a vision
+    // step (~2.5 ms) in one tick made the worst ticks, 7.4-8.2 ms CPU)
+    {
+        const std::uint64_t e16 = std::max<std::uint32_t>(1, cfg.tick_hz / 16), ph = tick % e16;
+        path_budget_ = ph == e16 / 4 || ph == e16 * 3 / 4 ? kPathCellsPerTick / 2 : kPathCellsPerTick;
+    }
     refresh_size_rules();               // [U-592]
     const bool was_full = sky.full_moon;
     sky = map_sky(cfg.start_ms + now_ms);
@@ -1291,7 +1311,10 @@ void World::step() {
     lap(1);
     if (clearance_dirty && tick % 8 == 0) rebuild_collision_maps();  // [X-94]
     lap(2);
+    const int budget_before = path_budget_;
     step_units();
+    prof_path_cells = budget_before - path_budget_;  // [final-sim]
+    lap(3);
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
     step_backfires();   // [U-672]
@@ -1302,8 +1325,9 @@ void World::step() {
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_kicks();       // [U-614]
+    lap(11);  // [final-sim]
     separate_minions();  // [U-299]
-    lap(3);
+    lap(12);
     step_storms();
     step_eruptions();  // [U-638]
     step_effects();
@@ -1424,7 +1448,7 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
         case Summoner::Teleport: {  // a 4 s channel to the own building, lane minion or ward nearest the cursor
             const Unit* best = nullptr;
             for (const Unit& o : units)
-                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && (!o.master || o.ward))) &&
+                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && !o.still && (!o.master || o.ward))) &&  // ([final-sim] not a shrine, courier or deployable)
                     (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
                     best = &o;
             if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
@@ -1537,7 +1561,7 @@ void World::scepter_skills(Unit& u) {
         if (d->ultimate && name.empty())
             if (const auto [k, a] = data::scepter_of(*d); !k.empty() || from == u.skill.size()) name = k, add = a, from = std::size_t(s);
     if (from >= u.skill.size()) return;
-    const SkillDef* own = from == std::size_t(Slot::R) ? &c.r : from == std::size_t(Slot::T) ? &c.t : &c.y;
+    const SkillDef* own = own_skill(u, from);  // [final-sim] with its aspects / evolved (an ultimate aspect kept the scepter away for good)
     const SkillDef* k = name.empty() ? nullptr : skill_named(name);
     const bool want = u.scepter && allows(Mech::Scepter) && k;
     if (want && u.scepter_slot == 255) {

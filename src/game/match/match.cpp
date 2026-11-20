@@ -41,7 +41,7 @@ void World::step_match() {
     for (Unit& u : units) {
         if (u.alive || u.respawn_ms == 0 || now_ms < u.respawn_ms) continue;
         if (u.kind == UnitKind::Inhibitor || u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) {
-            if (u.kind == UnitKind::Inhibitor) clearance_dirty = true;
+            if (u.kind == UnitKind::Inhibitor) structure_cells_changed(u);  // ([final-sim] only its cells are built again)
             u.alive = true;
             if (u.mob >= 0) apply_monster_growth(u);  // [U-365]
             u.hp = u.stats.health.total();

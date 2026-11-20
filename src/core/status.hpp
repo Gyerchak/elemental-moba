@@ -206,9 +206,22 @@ public:
         const int stack = rule & 15, re = rule >> 4 & 15;
         const bool per_skill = (rule & 256) != 0;
         const auto tag = std::uint16_t(rule >> 12);
-        int at = -1;
-        for (int i = 0; i < n_ && at < 0; ++i)
-            if (s_[i].kind == k && (re != 4 || (per_skill ? s_[i].tag == tag : s_[i].source == source))) at = i;
+        // [final-sim] the usual of a damage over time stays: one per source (another source's bleed merged into it and took its credit),
+        // and a bleed never grows past kBleedStacks × one hit (with "add up" it grew without end; "always a new stack" filled the
+        // whole set with bleeds, pushing shields and slows out)
+        int at = -1, mine = 0, oldest = -1;
+        for (int i = 0; i < n_; ++i) {
+            if (s_[i].kind != k) continue;
+            if (at < 0 && (re == 4 ? (per_skill ? s_[i].tag == tag : s_[i].source == source) : !is_dot(k) || s_[i].source == source)) at = i;
+            if (k == StatusKind::Bleed && s_[i].source == source) {
+                ++mine;
+                if (oldest < 0 || s_[i].until_ms < s_[oldest].until_ms) oldest = i;
+            }
+        }
+        if (re == 5 && mine >= kBleedStacks) {  // (a bleed's stacks are full: the oldest starts again)
+            s_[oldest] = {k, until_ms, value, source, tag};
+            return;
+        }
         if (at < 0 || re == 5) {  // the first one, or every application its own stack
             if (n_ < kMax) s_[n_++] = {k, until_ms, value, source, tag};
             return;
@@ -220,7 +233,10 @@ public:
             return;
         }
         s.until_ms = re == 0 ? std::max(s.until_ms, until_ms) : until_ms;
+        const std::int32_t was = s.value;
         s.value = std::int32_t(stack == 0 && k == StatusKind::Shield ? std::int64_t(s.value) + value : combine_values(stack, s.value, value, 100));
+        if (k == StatusKind::Bleed)  // [final-sim] (the usual: hits add up; any rule: at most kBleedStacks × one hit, like add)
+            s.value = std::max(was, std::min(stack == 0 ? was + value : s.value, value * kBleedStacks));
         s.source = source, s.tag = tag;
     }
     constexpr void expire(std::int64_t now_ms) {
@@ -420,6 +436,17 @@ static_assert([] {  // [fin-bending] [U-242] own rules: values add up + refresh;
     s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 1, a, a, dim);
     s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 2, a, a, dim);
     return s.value(StatusKind::DamageReduction) == 75;
+}());
+static_assert([] {  // [final-sim] a bleed under its own rules: still one per source, still at most 5 × one hit
+    StatusSet s;
+    Stats a;
+    const int add = pack_fx_rule(1, 1, false, 7), usual = pack_fx_rule(0, 1, false, 7), always = pack_fx_rule(0, 5, false, 7);
+    for (int i = 0; i < 8; ++i) s.apply(StatusKind::Bleed, 0, 1'000, 100, 1, a, a, add);
+    s.apply(StatusKind::Bleed, 0, 1'000, 100, 2, a, a, usual);
+    s.apply(StatusKind::Bleed, 0, 1'000, 100, 2, a, a, usual);
+    if (s.size() != 2 || s.value(StatusKind::Bleed) != 500 || s[1].value != 200) return false;
+    for (int i = 0; i < 12; ++i) s.apply(StatusKind::Bleed, i, 1'000, 100, 3, a, a, always);
+    return s.size() == 2 + kBleedStacks;
 }());
 static_assert([] {
     StatusSet s;

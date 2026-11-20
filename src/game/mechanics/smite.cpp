@@ -93,7 +93,7 @@ void World::place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int
     m.still_until = now_ms + std::max(1'000, d.pms);
     m.sight = m.still_kind == 3 ? m.still_radius : 500;
     if (m.still_kind == 3) m.stats.true_sight = m.still_radius;
-    place_on_walkable(m);
+    place_toward(m, u.ux(), u.uy());  // [final-sim]
     m.home_x = m.x, m.home_y = m.y;
     units_pending_.push_back(std::move(m));
 }

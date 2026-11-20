@@ -140,10 +140,10 @@ void App::postgame() {
         return cut;
     };
     // [U-592] (record columns: "Before def." and "Best auto" are wider than 10 / 9: they ran into the column before)
-    const std::string head = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 10),
-                                                  tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 10),
-                                                  tr("Before def."), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 10), tr("Best hit"), tr("Best auto"),
-                                                  col(stat_icon(StatIcon::Minions), tr("Minions"), 9), tr("Monsters"))
+    const std::string head = record ? std::format("{:<22}{:>12}{:>14}{:>12}{:>12}{:>14}{:>12}{:>12}{:>15}{:>11}{:>11}", tr("Player"), col(stat_icon(StatKey::Attack), tr("Dealt"), 12),
+                                                  col("", tr("Before def."), 14), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 12), col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 12),
+                                                  col("", tr("Before def."), 14), col(stat_icon(StatIcon::Mitigated), tr("Stopped"), 12), col("", tr("Best hit"), 12), col("", tr("Best auto"), 15),
+                                                  col(stat_icon(StatIcon::Minions), tr("Minions"), 11), col("", tr("Monsters"), 11))
                                     : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", tr("Player"), col(stat_icon(StatIcon::Experience), tr("Lvl"), 5), "K / D / A",
                                          col(stat_icon(StatIcon::Minions), "CS", 6), col(stat_icon(StatIcon::Gold), tr("Gold"), 8), col(stat_icon(StatKey::Attack), tr("Dmg"), 9),
                                          col(stat_icon(StatIcon::DamageTaken), tr("Taken"), 9), col(stat_icon(StatIcon::Healing), tr("Heal"), 9),
@@ -167,7 +167,7 @@ void App::postgame() {
                 const KeystoneDef& k = keystones()[std::size_t(r.keystone)];
                 ks = std::format("{}{} ({} {})", loadout_icon("keystones", k.name, k.mod.key), tr(k.name), r.keystone_impact, tr(k.impact));  // [U-626]
             }
-            const std::string line = record ? std::format("{:<22}{:>10}{:>12}{:>10}{:>10}{:>12}{:>10}{:>10}{:>10}{:>9}{:>9}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
+            const std::string line = record ? std::format("{:<22}{:>12}{:>14}{:>12}{:>12}{:>14}{:>12}{:>12}{:>15}{:>11}{:>11}", who.substr(0, 21), r.dmg_champs, r.dealt_pre, std::max(0, r.dealt_pre - r.dmg_champs),
                                                           r.dmg_taken, r.taken_pre, std::max(0, r.taken_pre - r.dmg_taken), r.highest_hit, r.highest_auto, r.dmg_minions, r.dmg_monsters)
                                             : std::format("{:<22}{:>5}{:>12}{:>6}{:>8}{:>9}{:>9}{:>9}{:>9}   {}", who.substr(0, 21), r.level,
                                                  std::format("{}/{}/{}", r.kills, r.deaths, r.assists), r.cs, r.gold, r.dmg_champs,

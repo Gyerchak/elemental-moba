@@ -272,9 +272,9 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
     y += 16;
     {  // (two lines always kept for it: the layout never moves)
         const std::vector<std::string> rules = wrap_lines(tr("Q, G and H never change (they come from the loadout); ultimates rarely do. A coloured stripe: only one of that colour; the others stack."), w);
-        for (std::size_t l = 0; l < std::min<std::size_t>(rules.size(), 2); ++l) text(c.r, x, y + float(l) * 14, fit_text(rules[l], w), kGrey);
+        for (std::size_t l = 0; l < std::min<std::size_t>(rules.size(), 3); ++l) text(c.r, x, y + float(l) * 14, fit_text(rules[l], w), kGrey);  // [fin-lang] three lines (Polish runs longer)
     }
-    y += 34;
+    y += 48;
     champ = std::clamp(champ, 0, int(roster.size()) - 1);
     float cx0 = x;
     if (!fixed) {
@@ -522,8 +522,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         ly += 22;
         const std::vector<std::string> gives = loadout_stat_lines(lo);  // [U-586] (the same sum the match shows for any player)
         for (const std::string& g : gives) {
-            text(ren_, px + 10, ly, fit_text(g, panel_w - 20), {170, 230, 170});
-            ly += 14;
+            for (const std::string& part : wrap_lines(g, panel_w - 20)) text(ren_, px + 10, ly, part, {170, 230, 170}), ly += 14;  // [fin-lang] wrapped, not cut
         }
         if (gives.empty()) text(ren_, px + 10, ly, tr("nothing yet"), kGrey), ly += 14;
         ly += 8;
@@ -535,8 +534,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         int quints = 0;
         for (auto q : lo.quints) quints += q >= 0;
         auto row = [&](const std::string& s2, Rgba col = kText) {
-            text(ren_, px + 10, ly, fit_text(s2, panel_w - 20), col);
-            ly += 15;
+            bool first = true;
+            for (const std::string& part : wrap_lines(s2, panel_w - 20)) text(ren_, px + 10 + (first ? 0 : 10), ly, part, col), ly += 15, first = false;  // [fin-lang]
         };
         row(std::format("{}: {}/{} + {}/{} {}", tr("Classic runes"), marks, kClassicSections * kClassicSlots, quints, kQuintSlots, tr("quints")));
         row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));

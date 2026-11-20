@@ -1,5 +1,6 @@
 // Movement: orders, walking with turn rate [U-74][X-88], paths [X-09], channels [X-54][X-87], respawn.
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -275,7 +276,21 @@ void World::step_units() {
     rock_bodies_.clear();  // [U-386]
     for (const Effect& f : fx)
         if (!f.dead && (f.kind == FxKind::Boulder || (f.kind == FxKind::Dropped && f.def && f.def->drop_solid && now_ms >= f.arm_ms))) rock_bodies_.push_back({f.ux(), f.uy(), f.radius});  // [U-599] a solid thing too
+    prof_unit_ms = 0, prof_unit = 0;
+    // [final-sim] profile: which unit's step was the slowest (a 7 ms "units" tick is one unit's path search, death or placement)
+    struct UnitTimer {
+        World& w;
+        std::uint32_t id;
+        std::chrono::steady_clock::time_point t0;
+        UnitTimer(World& w_, std::uint32_t id_) : w(w_), id(id_), t0(w_.profile ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}) {}
+        ~UnitTimer() {
+            if (!w.profile) return;
+            if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ms > w.prof_unit_ms)
+                w.prof_unit_ms = ms, w.prof_unit = id;
+        }
+    };
     for (std::size_t i = 0; i < units.size(); ++i) {
+        const UnitTimer timer(*this, units[i].id);
         Unit& u = units[i];
         if (!u.alive) {
             if (u.kind == UnitKind::Champion && now_ms >= u.respawn_ms && u.revive_mode) {  // [U-614] revived
