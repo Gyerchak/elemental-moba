@@ -477,6 +477,29 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Marks for {} s: then {}% of your damage to it in that time hits again{}", sec1(d->echo_ms), d->echo_pct, d->echo_pop ? " " + tr("(or when cast again)") : std::string()));
         if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", stat_icon(StatIcon::TrueSight) + std::to_string(d->true_sight), sec1(d->true_sight_ms)));
         if (d->reveal_ms) L.push_back(stat_icon(StatIcon::TrueSight) + trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
+        // [sec-vision] [U-688] stealth, camouflage, an ambush leap, ally camouflage, what true sight shows, traps, who it may be cast on
+        if (d->true_sight && d->true_sight_sees && d->true_sight_sees != kSeeAll) {
+            std::string what;
+            for (int b = 0; b < 4; ++b)
+                if ((d->true_sight_sees >> b) & 1) what += (what.empty() ? "" : ", ") + tr(kSeeNames[b]);
+            L.push_back(stat_icon(StatIcon::TrueSight) + trf("Its true sight shows only: {}", what));
+        }
+        if (d->stealth == 1) L.push_back(d->kind == SkillKind::Passive ? trf("Invisible after {} s without acting (only true sight shows you)", sec1(d->stealth_wait_ms))
+                                                                         : trf("Invisible for {} s (only true sight shows you)", sec1(d->stealth_ms > 0 ? d->stealth_ms : d->dur_ms)));
+        if (d->stealth == 2) L.push_back(d->kind == SkillKind::Passive ? trf("Camouflaged after {} s without acting: enemy champions within {} see you", sec1(d->stealth_wait_ms), d->camo_r > 0 ? d->camo_r : 400)
+                                                                         : trf("Camouflaged for {} s: enemy champions within {} see you", sec1(d->stealth_ms > 0 ? d->stealth_ms : d->dur_ms), d->camo_r > 0 ? d->camo_r : 400));
+        if (d->stealth && d->stealth_wait_ms > 0 && d->kind != SkillKind::Passive) L.push_back(trf("Broken, it hides you again after {} s", sec1(d->stealth_wait_ms)));
+        if (d->stealth_rules & kStealthKeepCasts) L.push_back(tr("Your skills do not end this stealth"));
+        if (d->stealth_rules & kStealthKeepAutos) L.push_back(tr("Your autoattacks do not end this stealth"));
+        if (d->stealth_rules & kStealthStill) L.push_back(tr("Walking ends it, except inside a bush"));
+        if (d->stealth_rules & kStealthHurt) L.push_back(tr("Damage from champions or turrets ends it"));
+        if (d->stealth_leap) L.push_back(trf("From stealth your autoattack leaps at a target up to {} farther", d->stealth_leap));
+        if (d->veil) L.push_back(trf("Allies who enter it are camouflaged (enemy champions within {} see them) and {}% faster", d->camo_r > 0 ? d->camo_r : 400, d->veil_haste));
+        if (d->trap_arm_ms) L.push_back(trf("Its traps are seen for {} s, then hidden", sec1(d->trap_arm_ms)));
+        if (d->trap_hits) L.push_back(trf("{} champion autoattacks break a trap", d->trap_hits));
+        if (d->trap_limit) L.push_back(trf("At most {} traps (the oldest goes)", d->trap_limit));
+        if (d->targeted && d->target_side >= 1) L.push_back(tr(d->target_side == 1 ? "Cast on an ally" : d->target_side == 2 ? "Cast on an enemy or an ally" : "Cast on yourself"));
+        if (d->targeted && d->ally_cc != StatusKind::Count && d->ally_cc_ms > 0) L.push_back(trf("On an ally: {} for {} s instead", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms)));
         if (d->empower_skills)
             L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, stat_icon(StatKey::SkillAmp) + std::to_string(d->empower_skill_pct),
                             stat_icon(StatKey::ModelSize) + std::to_string(d->empower_skill_size)));
