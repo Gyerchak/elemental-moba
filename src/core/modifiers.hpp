@@ -43,6 +43,9 @@ enum class ModKind : std::uint8_t {
     Borrowed,       // a borrowed skill on a key (value = the key)
     Disguised,      // seen as another champion
     Saved,          // saved from death: the health drains away
+    // [U-690] (sec-smite) Smite section
+    SmiteBuff,      // a Smite buff (value = smite::BuffId)
+    Burden,         // the gold boss's curse (value = smite::Burden × 100 + stacks)
     Count
 };
 

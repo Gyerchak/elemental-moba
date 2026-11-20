@@ -679,6 +679,8 @@ void Server::send_snapshot(Player& p) {
         if (me->lent[sl].on) extra(ModKind::Borrowed, me->lent[sl].until, int(sl));
     if (me->look_champ >= 0 && !me->look_all) extra(ModKind::Disguised, me->look_until);
     extra(ModKind::Saved, me->drain_until);
+    for (const auto& [id, until] : me->sbuffs) extra(ModKind::SmiteBuff, until, id);  // [U-690] (sec-smite)
+    if (me->burden) extra(ModKind::Burden, me->burden_until, me->burden_kind * 100 + me->burden);
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {
@@ -745,6 +747,13 @@ void Server::send_snapshot(Player& p) {
         m.neutral = me->neutral;
         m.heal_amp = me->stats.heal_amp;  // [U-481]
         m.elem_strength = me->stats.elemental_strength;  // [fin-bending] [U-314]
+        for (std::size_t t = 0; t < 2; ++t) {  // [U-690] (sec-smite)
+            m.smite_tickets[t] = std::int16_t(std::clamp(W.tickets[t], -32'000, 32'000));
+            m.smite_points[t] = std::int16_t(std::clamp(W.capture_points[t], -32'000, 32'000));
+            m.smite_shards[t] = std::int16_t(W.shards[t]);
+            m.smite_siege[t] = std::int16_t(std::clamp(W.siege_points[t], 0, 32'000));
+        }
+        m.moon_phase = W.moon_phase, m.smite_era = W.smite_era();
         m.companion_left_ms = std::int32_t(std::max<std::int64_t>(0, me->companion_ready_ms - W.now_ms));  // [U-508]
         for (const Companion& c : W.companions)
             if (c.owner == me->id && !c.revive && !c.carrying) m.companion_coming = 1;
@@ -802,6 +811,16 @@ void Server::send_snapshot(Player& p) {
                 pk2.push_back({p.id, p.x, p.y, p.what, p.kind, p.charges});
             }
         // ([fin-sections] couriers are units now: their bodies go with the units, drawn by their model, courier)
+        // [U-690] (sec-smite) the Smite section's sites (8: what = progress −1000 Fire … +1000 Earth, extra = owner 0 / 1 / 2 + 4 when open) and
+        // base teleporters (9: extra = team): map places everybody sees
+        for (std::size_t i = 0; i < W.sites_.size() && pk2.size() < 300; ++i) {
+            const World::SmiteSite& s = W.sites_[i];
+            pk2.push_back({std::uint32_t(900'000 + i), s.x, s.y, std::int16_t(s.prog), 8,
+                           std::uint8_t((s.owner == Team::Neutral ? 0 : 1 + int(s.owner)) + (s.open ? 4 : 0))});
+        }
+        if (allows(Mech::SmiteTeleporters))
+            for (std::size_t i = 0; i < W.teles_.size() && pk2.size() < 300; ++i)
+                pk2.push_back({std::uint32_t(910'000 + i), W.teles_[i].x, W.teles_[i].y, 0, 9, std::uint8_t(W.teles_[i].team)});
         w.put<std::uint16_t>(std::uint16_t(pk2.size()));
         for (const NetPickup& p : pk2) w.put(p);
     }

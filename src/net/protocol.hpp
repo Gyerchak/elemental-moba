@@ -506,6 +506,10 @@ struct NetMe {
     std::uint8_t way_n, pad14[3];
     std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
     std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
+    // [U-690][U-693] (sec-smite) the Smite section's match numbers per team (Fire, Earth): tickets (Arena-like), capture points
+    // (Domination-like), moon shards, siege points; the moon phase, the era in use (smite::Era), the fire giant's state
+    std::int16_t smite_tickets[2], smite_points[2], smite_shards[2], smite_siege[2];
+    std::uint8_t moon_phase, smite_era, smite_pad[2];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)
@@ -520,7 +524,8 @@ struct NetPickup {
     std::uint32_t id;      // couriers: the owner
     std::int32_t x, y;
     std::int16_t what;     // the item / neutral item (index) / RuneKind
-    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier
+    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier; [U-690] (sec-smite) 5 a pot / vase (what = smite::PropKind),
+                           // 6 a fallen Smite buff (what = smite::BuffId), 8 a ritual / capture site, 9 a base teleporter
     std::uint8_t extra;    // couriers: CompanionKind + 16 × state; items: charges
 };
 

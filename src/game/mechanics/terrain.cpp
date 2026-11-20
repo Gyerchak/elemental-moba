@@ -46,6 +46,17 @@ void prepare_match_grid(Grid& g) {
             clear_disc(c, 9, Surface::Land, false);
             clear_disc(mirror(c), 9, Surface::Land, false);
         }
+    // [U-690] (sec-smite) the Smite section's places stand in their own clearings (only while their Mech is on: the server and the clients
+    // decide it from the same map, version and rule set)
+    if (allows(Mech::SmiteCamps) || allows(Mech::SmiteObjectives) || allows(Mech::SoloObjective))
+        for (const MonsterSpot& s : cur_map().smite_spots)
+            for (int k = 0; k < (s.mirrored ? 2 : 1); ++k) clear_disc(k ? mirror(s.cell) : s.cell, 6, Surface::Land, false);
+    if (allows(Mech::BreakableProps))
+        for (const auto& [c, kind] : cur_map().props) clear_disc(c, 2, Surface::Land, false), clear_disc(mirror(c), 2, Surface::Land, false);
+    if (allows(Mech::MoonPhases) || allows(Mech::SmiteModes))
+        for (const CellPt c : cur_map().smite_sites) clear_disc(c, 8, Surface::Land, false);
+    if (allows(Mech::SmiteTeleporters))
+        for (const CellPt c : cur_map().teleporters) clear_disc(c, 3, Surface::Land, false), clear_disc(mirror(c), 3, Surface::Land, false);
     for (CellPt c : cur_map().buff_camps) {  // [U-366]
         clear_disc(c, 7, Surface::Land, false);
         clear_disc(mirror(c), 7, Surface::Land, false);
