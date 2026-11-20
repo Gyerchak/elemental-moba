@@ -51,6 +51,7 @@ MapDef def_of(const MapDoc& d) {
     m.swamps = d.swamps, m.volcanoes = d.volcanoes;  // [U-638]
     m.secret_shops = d.secret_shops, m.rune_power = d.rune_power, m.rune_bounty = d.rune_bounty, m.rune_wisdom = d.rune_wisdom;  // [U-657]
     m.shrines = d.shrines;  // [fin-sections]
+    m.objective_slots = d.objective_slots;  // [U-689] [sec-epic]
     m.minions = d.minions;
     m.rules = d.rules;  // [U-574][U-578]
     m.features = d.features;
@@ -85,6 +86,7 @@ MapDoc doc_of(const MapDef& m) {
     d.swamps = m.swamps, d.volcanoes = m.volcanoes;  // [U-638]
     d.secret_shops = m.secret_shops, d.rune_power = m.rune_power, d.rune_bounty = m.rune_bounty, d.rune_wisdom = m.rune_wisdom;  // [U-657]
     d.shrines = m.shrines;  // [fin-sections]
+    d.objective_slots = m.objective_slots;  // [U-689] [sec-epic]
     d.minions = m.minions;
     d.rules = m.rules;  // [U-574][U-578]
     d.features = m.features;
@@ -127,6 +129,7 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const CellPt& p : d.rune_bounty) line_pt(t, "rune_bounty", p);
     for (const CellPt& p : d.rune_wisdom) line_pt(t, "rune_wisdom", p);
     for (const auto& [c, n] : d.epics) t += std::format("epic {} {} {}\n", c.first, c.second, n);
+    for (const ObjSlotAt& o : d.objective_slots) t += std::format("objective {} {} {}\n", kObjSlotIds[std::size_t(o.slot)], o.cell.first, o.cell.second);  // [U-689] [sec-epic]
     for (const MapDoc::Spot& s : d.spots) t += std::format("spot {} {} {} {}\n", s.cell.first, s.cell.second, s.mirrored ? 1 : 0, s.monster);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
     for (const auto& [k, v] : map_rule_lines(d.rules)) t += std::format("{} {}\n", k, v);  // [U-574][U-578]
@@ -208,6 +211,17 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "storm_every_ms") { in >> d.storm_every_ms; d.storm_every_ms = std::clamp(d.storm_every_ms, 1'000, 600'000); }
         else if (key == "swamp") { if (d.swamps.size() < std::size_t(kMaxPlaces)) pts(d.swamps); }  // [U-638]
         else if (key == "volcano") { if (d.volcanoes.size() < std::size_t(kMaxPlaces)) pts(d.volcanoes); }
+        else if (key == "objective") {  // [U-689] [sec-epic] objective <slot> <x> <y> (a slot again: it moves)
+            std::string id;
+            in >> id;
+            CellPt p;
+            pt(p);
+            for (std::size_t k = 0; k < std::size(kObjSlotIds); ++k)
+                if (id == kObjSlotIds[k] && p != kNoCell) {
+                    std::erase_if(d.objective_slots, [&](const ObjSlotAt& o) { return o.slot == ObjSlot(k); });
+                    d.objective_slots.push_back({ObjSlot(k), p});
+                }
+        }
         else if (key == "epic") {
             CellPt p;
             pt(p);

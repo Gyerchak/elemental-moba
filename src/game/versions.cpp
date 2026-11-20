@@ -537,6 +537,7 @@ std::string apply_version(const std::string& name, int* changes) {
     set_map_overrides({});                  // [U-578]
     set_version_rule_values({}, {});        // [U-590]
     set_version_allow({});                  // [U-591]
+    set_version_epic({});                   // [U-689] [sec-epic]
     if (changes) *changes = 0;
     if (name == kOfficialVersion) return {};
     std::ifstream in(fs::path("versions") / name / "version.txt");
@@ -544,6 +545,7 @@ std::string apply_version(const std::string& name, int* changes) {
     int n = 0, line_no = 0;
     std::string error;
     std::vector<MapOverride> map_changes;  // [U-578]
+    std::vector<std::pair<std::string, std::string>> epic_lines;  // [U-689] [sec-epic]
     RuleValues rules;                                          // [U-590] rule.<key> …
     std::vector<std::pair<std::string, RuleValues>> champ_rules;  // … rule.<champion>.<key>
     AllowList allow;                                           // [U-591] allow.<name>
@@ -580,6 +582,15 @@ std::string apply_version(const std::string& name, int* changes) {
                 error = std::format("line {}: bad allow line '{}' = '{}' (a section, stat or mechanic; 0 or 1)", line_no, k, v);
                 break;
             }
+            ++n;
+            continue;
+        }
+        if (k == "rule.epic_era" || k.starts_with("epic.")) {  // [U-689] [sec-epic] the League-like objectives, every map
+            if (!check_epic_line(k == "rule.epic_era" ? std::string_view("epic_era") : std::string_view(k), v)) {
+                error = std::format("line {}: bad objective line '{}' = '{}'", line_no, k, v);
+                break;
+            }
+            epic_lines.push_back({k == "rule.epic_era" ? std::string("epic_era") : k, v});
             ++n;
             continue;
         }
@@ -701,6 +712,7 @@ std::string apply_version(const std::string& name, int* changes) {
     set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings
     set_version_rule_values(rules, std::move(champ_rules));  // [U-590]
     set_version_allow(allow);                                // [U-591]
+    set_version_epic(std::move(epic_lines));                 // [U-689] [sec-epic]
     g_current = name;
     if (changes) *changes = n;
     return {};

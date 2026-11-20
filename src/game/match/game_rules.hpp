@@ -109,6 +109,7 @@ enum class Mech : std::uint8_t {
     // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
     MapPickups, Evolution,
     Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
+    Objectives,  // [U-689] [sec-epic] League section: the data-driven epic objectives (drakes, the Baron-like … mechanics/lol_objectives.cpp)
     Count
 };
 struct MechInfo {
@@ -150,6 +151,7 @@ inline constexpr MechInfo kMechs[] = {
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
     {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
     {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
+    {"objectives", "Epic objectives: drakes, souls, the Great Gloom, grubs, the Herald (rule.epic_era, epic.<objective>.<key>)", kSecLeague},  // [U-689] [sec-epic]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

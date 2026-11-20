@@ -106,6 +106,67 @@ inline constexpr std::array kMonsters = {
                .model_size = 6'000, .sight = 800, .gold = 150, .xp = 450, .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8,
                .respawn_ms = 420'000, .first_spawn_ms = 600'000, .hp_growth_pct = 12, .attack_growth_pct = 10, .gold_growth = 25,
                .team_reward = TeamReward::DragonGold, .team_value = 250},
+    // ---- [U-689] [sec-epic] the League-like objectives (Mech::Objectives: mechanics/lol_objectives.cpp sets their level, stats and
+    // rewards from the epic.<objective>.<key> numbers, mobs/objectives.hpp). These rows: the body, speed, reach and the numbers at
+    // their lowest level (what they have when a map simply places one). Original names only here: research/lol-epic-monsters.md D.
+    // the elemental drakes (Infernal, Ocean, Mountain, Cloud, Hextech, Chemtech): level 6, 26.1 numbers; attack range 500 (edge 380)
+    MonsterDef{.name = "Ember Drake", .boss = true, .hp = 510'600, .attack = 7'000, .defence = 6'560, .elemental_defence = 4'780, .move_speed = 33'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 4'000, .sight = 800, .gold = 75, .xp = 160,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 300'000},
+    MonsterDef{.name = "Tide Drake", .boss = true, .hp = 510'600, .attack = 7'000, .defence = 6'560, .elemental_defence = 4'780, .move_speed = 33'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 4'000, .sight = 800, .gold = 75, .xp = 160,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 300'000},
+    MonsterDef{.name = "Stone Drake", .boss = true, .hp = 587'000, .attack = 10'500, .defence = 6'560, .elemental_defence = 4'780, .move_speed = 33'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 4'500, .sight = 800, .gold = 75, .xp = 160,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 300'000},
+    MonsterDef{.name = "Gale Drake", .boss = true, .hp = 510'600, .attack = 3'500, .defence = 6'560, .elemental_defence = 4'780, .move_speed = 33'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 4'000, .sight = 800, .gold = 75, .xp = 160,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 300'000},
+    MonsterDef{.name = "Storm Drake", .boss = true, .hp = 510'600, .attack = 4'700, .defence = 6'560, .elemental_defence = 4'780, .move_speed = 33'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 4'000, .sight = 800, .gold = 75, .xp = 160,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 300'000},
+    MonsterDef{.name = "Mire Drake", .boss = true, .hp = 510'600, .attack = 7'000, .defence = 6'560, .elemental_defence = 4'780, .move_speed = 33'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 4'000, .sight = 800, .gold = 75, .xp = 160,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 300'000},
+    // the Elder Dragon (level 13)
+    MonsterDef{.name = "Elder Sun Dragon", .boss = true, .hp = 1'779'600, .attack = 10'500, .defence = 12'160, .elemental_defence = 7'580,
+               .move_speed = 33'000, .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 7'000, .sight = 900, .gold = 100,
+               .xp = 650, .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 360'000},
+    // Baron Nashor (level 11): ranged reach 955 (edge ~700), never walks far
+    MonsterDef{.name = "Great Gloom", .boss = true, .body_blocks = true, .hp = 1'779'200, .attack = 35'100, .defence = 10'400, .elemental_defence = 6'700,
+               .move_speed = 30'000, .attack_speed = 63, .attack_range = 700, .range = Range::Ranged, .model_size = 9'000, .sight = 1'000, .gold = 100,
+               .xp = 650, .patience = 900, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 360'000},
+    // Voidgrubs (level 7) and their Voidmites
+    MonsterDef{.name = "Gloom Grub", .hp = 226'900, .attack = 2'170, .defence = 7'200, .elemental_defence = 5'100, .move_speed = 35'000,
+               .attack_speed = 50, .attack_range = 380, .range = Range::Ranged, .model_size = 500, .sight = 800, .gold = 30, .xp = 65,
+               .patience = 900, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 240'000},
+    MonsterDef{.name = "Shade Mite", .aggressive = true, .hp = 32'500, .attack = 325, .defence = 0, .elemental_defence = 0, .move_speed = 42'000,
+               .attack_speed = 200, .attack_range = 40, .model_size = -3'000, .sight = 700, .gold = 1, .xp = 0, .patience = 1'200,
+               .respawn_ms = 3'600'000},
+    // the Rift Herald (level 9) and her Mercenary
+    MonsterDef{.name = "Spirit Herald", .boss = true, .body_blocks = true, .hp = 1'171'800, .attack = 9'950, .defence = 8'800, .elemental_defence = 5'900,
+               .move_speed = 32'500, .attack_speed = 40, .attack_range = 80, .model_size = 6'000, .sight = 900, .gold = 100, .xp = 240,
+               .patience = 1'200, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 360'000},
+    MonsterDef{.name = "Spirit Charger", .body_blocks = true, .hp = 405'900, .attack = 8'000, .defence = 6'600, .elemental_defence = 4'800,
+               .move_speed = 42'500, .attack_speed = 50, .attack_range = 80, .model_size = 3'500, .sight = 900, .gold = 25, .xp = 0},
+    // Atakhan (2025): its three forms — Voracious, Ruinous, Thornbound
+    MonsterDef{.name = "Hungering Spirit", .boss = true, .body_blocks = true, .hp = 800'000, .attack = 13'700, .defence = 9'000, .elemental_defence = 7'500,
+               .move_speed = 35'000, .attack_speed = 100, .attack_range = 80, .model_size = 7'000, .sight = 900, .gold = 50, .xp = 300,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 3'600'000},
+    MonsterDef{.name = "Ravaging Spirit", .boss = true, .body_blocks = true, .hp = 800'000, .attack = 13'700, .defence = 9'000, .elemental_defence = 7'500,
+               .move_speed = 35'000, .attack_speed = 100, .attack_range = 80, .model_size = 7'500, .sight = 900, .gold = 50, .xp = 300,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 3'600'000},
+    MonsterDef{.name = "Thorned Spirit", .boss = true, .body_blocks = true, .hp = 800'000, .attack = 13'700, .defence = 9'000, .elemental_defence = 7'500,
+               .move_speed = 35'000, .attack_speed = 100, .attack_range = 80, .model_size = 7'000, .sight = 900, .gold = 50, .xp = 300,
+               .patience = 1'000, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 3'600'000},
+    // the Rift Scuttler: passive, runs from its attackers
+    MonsterDef{.name = "River Crab", .hp = 155'000, .attack = 3'500, .defence = 4'200, .elemental_defence = 4'200, .move_speed = 25'500,
+               .attack_speed = 64, .attack_range = 40, .model_size = 1'000, .sight = 700, .gold = 55, .xp = 100, .patience = 3'000,
+               .respawn_ms = 150'000},
+    // Vilemaw (Twisted Treeline)
+    MonsterDef{.name = "Web Mother", .boss = true, .body_blocks = true, .hp = 593'100, .attack = 11'300, .defence = 7'500, .elemental_defence = 4'500,
+               .move_speed = 30'000, .attack_speed = 66, .attack_range = 120, .model_size = 8'000, .sight = 900, .gold = 190, .xp = 290,
+               .patience = 900, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 360'000},
 };
 
 [[nodiscard]] constexpr int monster_index(std::string_view name) {

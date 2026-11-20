@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "core/world_clock.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/match/layout.hpp"
+#include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "map/places.hpp"
 
 namespace em {
@@ -57,6 +59,10 @@ struct MapRules {
     int eruption_every_s = 45;
     bool rain_water = true;
     int rune_power_s = 120, rune_bounty_s = 180, rune_wisdom_s = 420;  // [U-657] Dota-like runes: every this many seconds (0 = none)
+    // [U-689][U-693] [sec-epic] the League-like objectives: "rule.epic_era" (an era of mobs/objectives.hpp; "" = the default) and the
+    // "epic.<objective>.<key>" lines in their order (checked when read: lol_objectives.cpp check_epic_line)
+    std::string epic_era;
+    std::vector<std::pair<std::string, std::string>> epic;
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
@@ -69,6 +75,10 @@ struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<
     std::string map_id, key, value;
 };
 void set_map_overrides(std::vector<MapOverride> o);  // the active version's changes (they win over the map's own rules)
+// [U-689] [sec-epic] the active version's "rule.epic_era" / "epic.<objective>.<key>" lines for every map (between the map's own and the
+// version's per-map ones: lol_objectives.cpp epic())
+void set_version_epic(std::vector<std::pair<std::string, std::string>> lines);
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& version_epic();
 [[nodiscard]] MapRules cur_rules();                  // the current map's rules with the version's changes applied
 [[nodiscard]] MapRules version_map_rules();          // [U-590] only the version's changes for the current map (on the defaults)
 // [U-578] the sky of the current map at a match time (day / night, the day's length and the events as the map sets them)
@@ -102,6 +112,7 @@ struct MapDef {
     // power rune; bounty / wisdom: every spot)
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
     std::vector<CellPt> shrines;     // [fin-sections] Dota-like shrines (also at the mirror point: the other team's)
+    std::vector<ObjSlotAt> objective_slots;  // [U-689] [sec-epic] the League-like objectives' places (not mirrored; objective <slot> <x> <y>)
     MapRules rules;                  // [U-574][U-578]
     int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
 };
