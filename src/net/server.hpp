@@ -163,6 +163,7 @@ private:
         std::vector<std::string> friends;  // [U-182] the friend list its client keeps for this server …
         std::vector<std::string> asked;    // … the friend requests it sent that wait for an answer
         std::vector<std::pair<std::string, std::uint8_t>> friends_sent;  // … and the online friends it was told last
+        std::uint8_t rerolls = 0;          // [U-690] (sec-smite) random champions (rule random_god): rerolls used this champion select
         // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {

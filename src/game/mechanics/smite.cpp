@@ -79,7 +79,7 @@ namespace em {
 // second: 1 heals the allied champions inside its radius (pv HP a second), 2 slows the enemies inside (pv %), 3 sees around, invisible
 // enemies too (its radius); it is gone after pms.
 void World::place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y) {
-    if (!allows(Mech::Deployables)) return;
+    if (!allows(Mech::Deployables) && d.pv2 != 4) return;  // ([U-690] (sec-smite) the bomb belongs to Mech::SoloObjective: its item says)
     if (const std::int64_t dd = isqrt(dist2(x, y, u.ux(), u.uy())); dd > kWardRange)
         x = u.ux() + std::int32_t((x - u.ux()) * kWardRange / dd), y = u.uy() + std::int32_t((y - u.uy()) * kWardRange / dd);
     Unit m;

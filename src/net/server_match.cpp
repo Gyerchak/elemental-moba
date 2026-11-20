@@ -81,7 +81,9 @@ void Server::start_match() {
         if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;  // [U-423] waiting players stay in the lobby (a server-list
                                                                                   // ping / version download and a watcher never get a champion)
         const int team = std::clamp<int>(p.slot.team, 0, 1);
-        int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) ? next_random() : p.slot.champ;  // [U-454]
+        // [U-454] ([U-690] (sec-smite) random champions with rerolls: the one drawn in the lobby; none yet: one now)
+        int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) || (rule_value(RuleKey::RandomGod) > 0 && p.slot.champ < 0) ? next_random() : p.slot.champ;
+        p.rerolls = 0;
         if (champ < 0 || taken[std::size_t(champ)])
             for (int c = 0; c < int(taken.size()); ++c)
                 if (!taken[std::size_t(c)]) {
