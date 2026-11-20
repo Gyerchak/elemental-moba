@@ -928,12 +928,17 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     const float ix = kx + skills_w + 4;
     for (int i = 0; i < kItemSlots; ++i) {
         // [U-322] a 3 × 3 box (slot 0 = special, key 1 … slot 8, key 9) and the boots slot left of its bottom row
-        const bool boots = i == kBootsSlot;
-        const float sx = boots ? ix : ix + ipx + float(i % 3) * ipx;
-        const float sy = boots ? y0 + 6 + 2 * ipy : y0 + 6 + float(i / 3) * ipy;
-        fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{34, 40, 34, 255} : i == kSpecialSlot ? Rgba{44, 38, 26, 255} : Rgba{40, 40, 50, 255});
-        rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? Rgba{200, 170, 90} : Rgba{90, 90, 110});
-        if (!boots) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
+        const bool boots = i == kBootsSlot, role = i == kRoleSlot;
+        // [sec-roles] [U-687] the League role quest slot: above the boots, only once a finished path trial opens it (a click uses its item)
+        if (role && !me.role_slot && me.items[i] < 0) continue;
+        const float sx = boots || role ? ix : ix + ipx + float(i % 3) * ipx;
+        const float sy = boots ? y0 + 6 + 2 * ipy : role ? y0 + 6 + ipy : y0 + 6 + float(i / 3) * ipy;
+        fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{34, 40, 34, 255} : i == kSpecialSlot ? Rgba{44, 38, 26, 255} : role ? Rgba{30, 36, 52, 255} : Rgba{40, 40, 50, 255});
+        rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? Rgba{200, 170, 90} : role ? Rgba{120, 170, 230} : Rgba{90, 90, 110});
+        if (role && me.items[i] < 0 && !compact) text(r_, sx + 4, sy + 14, tr("role"), {110, 130, 170});
+        if (role && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
+            if (mu) ui.clicked = false, net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = mu->x, .y = mu->y});
+        if (!boots && !role) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
         else if (me.items[i] < 0 && !compact) text(r_, sx + 4, sy + 14, tr("boots"), {110, 130, 110});
         if (me.items[i] >= 0) {
             const ItemDef& d = kItems[std::size_t(me.items[i])];

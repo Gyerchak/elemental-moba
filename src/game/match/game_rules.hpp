@@ -70,8 +70,8 @@ inline constexpr RuleInfo kRules[] = {
     {"level_cap", "Highest champion level (0 = none)", 0, 0, 10'000},
     {"lol_position_era", "League: positions era (0 trials, 1 lane-swap checks, 2 free lanes)", 0, 0, 200},
     {"lol_smite_era", "League: Spirit Strike era (0 now … 3 by level)", 0, 0, 300},
-    {"lol_support_era", "League: support item era (0 atlas, 1 relic shield, 2 sight stone)", 0, 0, 200},
-    {"lol_jungle_item_era", "League: jungle item era (0 hatchlings … 4 spirit stone)", 0, 0, 400},
+    {"lol_support_era", "League: support item era (0 atlas, 1 bulwark token, 2 seer's pebble)", 0, 0, 200},
+    {"lol_jungle_item_era", "League: jungle item era (0 hatchlings … 4 swamp spirit stone)", 0, 0, 400},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;

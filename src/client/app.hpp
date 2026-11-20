@@ -225,6 +225,7 @@ private:
     std::vector<ServerInfo> infos_;
     // ---- champion select
     int pick_team_ = 0, pick_champ_ = -1, pick_q_ = -1, pick_f_ = -1, pick_g_ = -1, pick_setup_ = -1;
+    int pick_pos_ = 255, pick_pos2_ = 255;  // [sec-roles] [U-687] my League position choices (first, second; 5 = Fill)
     Loadout pick_loadout_;
     std::string search_;
     int filter_role_ = -1, filter_element_ = -1;

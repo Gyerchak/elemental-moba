@@ -36,7 +36,7 @@ bool lol_item_era_ok(const ItemDef& d) {
     return e >= d.era_min && e <= d.era_max;
 }
 
-bool World::positions_on() const { return allows(Mech::Positions) && lol::era(RuleKey::LolPositionEra) < 2; }
+bool World::positions_on() const { return positions_allowed(); }
 bool World::trials_on() const { return positions_on() && allows(Mech::RoleQuests) && lol::era(RuleKey::LolPositionEra) == 0; }
 
 // ---------------------------------------------------------------- positions

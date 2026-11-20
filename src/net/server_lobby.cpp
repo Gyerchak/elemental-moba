@@ -44,6 +44,21 @@ void Server::receive(int pid, Reader& r) {
     if (!p.joined) return;  // everything else needs a Hello first
     switch (m) {
         case Msg::Pick: on_pick(p, r); break;
+        case Msg::PositionSwap: {  // [sec-roles] [U-687] League: a swap of positions with an ally asks first; the ally's own ask back swaps them
+            const std::uint8_t to = r.get<std::uint8_t>();
+            if (r.bad() || world_ || p.spectator) break;
+            for (Player& o : players_)
+                if (o.connected && o.joined && &o != &p && o.slot.id == to && o.slot.team == p.slot.team) {
+                    if (o.slot.swap_ask == p.slot.id && wall_ms() - o.swap_ms <= lol::kSwapAskMs) {
+                        std::swap(p.slot.position, o.slot.position);
+                        p.slot.swap_ask = o.slot.swap_ask = 255;
+                    } else {
+                        p.slot.swap_ask = to, p.swap_ms = wall_ms();
+                    }
+                    send_lobby();
+                }
+            break;
+        }
         case Msg::Ban: on_ban(p, r); break;
         case Msg::Chat: on_chat(p, r); break;
         case Msg::Friend: on_friend(p, r); break;  // [U-182]
@@ -423,6 +438,8 @@ void Server::on_pick(Player& p, Reader& r) {
     const bool ready = r.get<std::uint8_t>() != 0;
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;
+    if (const std::uint8_t want = r.get<std::uint8_t>(), want2 = r.get<std::uint8_t>(); !r.bad())  // [sec-roles] [U-687] (an older client sends none)
+        p.slot.position = want <= 5 ? want : 255, p.slot.position2 = want2 <= 5 ? want2 : 255;
     p.slot.team = std::int8_t(std::clamp<int>(team, 0, 1));
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
@@ -708,6 +725,7 @@ void Server::check_accept(bool declined) {
 // ---------------------------------------------------------------- lobby state for everyone
 void Server::send_lobby() {
     lobby_dirty_ = false, lobby_sent_ms_ = wall_ms();  // [U-636]
+    if (!world_) set_match_ruleset(cfg_.ruleset);  // [sec-roles] (the lobby's rule set decides whether positions are shown)
     std::vector<const LobbySlot*> slots;
     for (std::size_t i = 0; i < players_.size(); ++i) {
         Player& p = players_[i];
@@ -749,9 +767,16 @@ void Server::send_lobby() {
         w.put<std::uint16_t>(std::uint16_t(accept_deadline_ms_ < 0 ? 0 : std::max<std::int64_t>(1, (accept_deadline_ms_ - wall_ms() + 999) / 1000)));
         for (const LobbySlot* s : slots) w.put(s->accept);
         w.put<std::uint8_t>(cfg_.pick_timeout_ends);
+        // [sec-roles] [U-687] (at the end) League positions: the first / second choice and a swap ask of every ally (the other team's: none)
+        for (const LobbySlot* s : slots) {
+            const bool hide = viewer_team >= 0 && s->team != viewer_team;
+            w.put<std::uint8_t>(hide ? 255 : s->position), w.put<std::uint8_t>(hide ? 255 : s->position2), w.put<std::uint8_t>(hide ? 255 : s->swap_ask);
+        }
         return w;
     };
-    if (!blind) {
+    for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s
+        if (p.slot.swap_ask != 255 && wall_ms() - p.swap_ms > lol::kSwapAskMs) p.slot.swap_ask = 255;
+    if (!blind && !positions_allowed()) {  // ([sec-roles] positions: one message per player, the other team's are hidden)
         Writer w = build(-1);
         broadcast(w, true);
         return;

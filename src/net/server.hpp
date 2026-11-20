@@ -116,6 +116,7 @@ public:
         std::int32_t champ = 0, q = -1, f = -1, g = -1, slot_id = -1;
         std::string name;
         Loadout loadout;
+        std::uint8_t position = 255;  // [sec-roles] [U-687] its League position (255 none)
     };
     struct ReplayEvent {
         std::uint64_t tick = 0;
@@ -140,6 +141,7 @@ private:
     struct Player {
         _ENetPeer* peer = nullptr;
         LobbySlot slot;
+        std::int64_t swap_ms = 0;  // [sec-roles] [U-687] when slot.swap_ask was asked (it waits lol::kSwapAskMs)
         std::uint32_t unit = 0;
         std::int64_t waves_sent_ms = -1;
         std::int64_t hits_sent_ms = -1;

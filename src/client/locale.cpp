@@ -129,6 +129,8 @@ const std::string& tr_feed(std::string_view line) {
         "{}'s combustion backfired!", "{} was blown up by their own combustion", "{} was blown up by the combustion of an ally ({})",  // [U-672]
         "{} steals {} from {}", "{} takes the {}'s extra life", "{} uses the extra life", "{}: multicast x{}",  // [U-614] dota
         "{} takes the {} rune", "{} bottles the {} rune", "{} uses up the {}", "{} drops the {}", "A tier {} neutral item drops for {}",  // [U-657]
+        "{} finished the {}", "{}'s {} became {}", "{}'s {} grows: {}", "{} gains {}", "{} finished gleaning",  // [sec-roles] [U-687] League roles
+        "The river crab leaves a Riverstone Shrine to the {}",
     };
     auto& cache = cache_of(0);
     const std::string whole(line);
@@ -147,6 +149,7 @@ const std::string& tr_server(std::string_view line) {
         "too many logins from your address — try again in {} min", "{} sent you a friend request", "{} is already your friend",
         "{} is not online here", "{} owns the lobby now", "friend request sent to {}", "Pick your champion: {} s", "{} registered",
         "{} joined", "to {}",
+        "only a {} may buy this",  // [sec-roles] [U-687]
     };
     auto& cache = cache_of(1);
     const std::string whole(line);

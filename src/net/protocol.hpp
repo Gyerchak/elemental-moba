@@ -96,6 +96,7 @@ enum class Msg : std::uint8_t {
     Friend,        // [U-182] client → server: u8 FriendOp, str name; FriendOp::List: u8 n + n names (my friends on this server)
     FriendInfo,    // [U-182] server → client: u8 FriendOp; Online: u8 n + n × (str name, u8 where: 1 lobby, 2 match, 3 watching);
                    //         Request / Accept / Decline / Remove: str name (who asked / accepted / declined / removed me)
+    PositionSwap,  // [sec-roles] [U-687] client → server: u8 slot id — I ask this ally to swap positions (or accept its ask)
 };
 // [U-103] what a player's Hello asks for on a server with registration
 enum class AccountMode : std::uint8_t { None, Login, Register };
@@ -228,6 +229,9 @@ struct LobbySlot {
     std::uint8_t q_map = 0, q_rules = 0;
     bool plays = true;         // … and taking part in the match being prepared (false = waiting in the lobby)
     std::uint8_t accept = 0;   // [U-623] a found queue match: 0 not in one, 1 asked (no answer yet), 2 accepted
+    // [sec-roles] [U-687] League positions (lol::Position; 255 none): my first and second choice (5 = Fill); I asked this slot id to swap
+    // (255 none). Enemies' choices are not sent (255).
+    std::uint8_t position = 255, position2 = 255, swap_ask = 255;
 };
 
 // [U-179] one row of the post-game statistics
@@ -505,6 +509,12 @@ struct NetMe {
     std::uint8_t way_n, pad14[3];
     std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
     std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
+    // [sec-roles] [U-687] League: my position (255 none), my path trial (points ×100, its goal), the jungle (offerings eaten / stored,
+    // Spirit Strike's stage, my hatchling, Cinder Rake's embers), the support quest (Shared Bounty charges, its gold, the goal), the role
+    // quest slot is open (1)
+    std::uint8_t position, trial_done, treats, stored, smite_stage, pet, riches, role_slot;
+    std::int32_t trial, trial_need, quest_gold, quest_need;
+    std::int16_t embers, pad15;
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

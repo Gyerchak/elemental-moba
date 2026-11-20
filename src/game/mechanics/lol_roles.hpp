@@ -42,6 +42,12 @@ inline constexpr std::int64_t kSwapAskMs = 15'000;  // a position swap request w
 //   lol_jungle_item_era  0 hatchlings (pets); 1 Emberknife / Hailblade (V10.23 … V12.21); 2 Hunter's Machete / Talisman → Skirmisher's
 //                        Sabre / Stalker's Blade (V5.22 … V10.22); 3 the 2015 enchantments on a tier 2 jungle item; 4 Spirit Stone (S1 … S4)
 [[nodiscard]] inline int era(RuleKey k) { return rule_value(k) / 100; }
+}  // namespace em::lol
+namespace em {
+// positions in champion select (the server, the client, World::positions_on): the League mechanic, and not the free-lanes era
+[[nodiscard]] inline bool positions_allowed() { return allows(Mech::Positions) && lol::era(RuleKey::LolPositionEra) < 2; }
+}  // namespace em
+namespace em::lol {
 
 // ---------------------------------------------------------------- path trials (role quests, 26.1)
 // Ridge Guard / Heart Bender / Far Strider earn points by: minion kill, champion takedown, epic monster takedown, turret takedown; the
@@ -78,8 +84,6 @@ inline constexpr std::int64_t kSwapCheckUntilMs = 840'000;
 
 // ---------------------------------------------------------------- Spirit Strike (League's Smite) by era and stage
 enum class SmiteVariant : std::uint8_t { None, Challenging, Chilling, Blasting, Scavenging, Count };
-inline constexpr const char* kSmiteVariantNames[] = {"Spirit Strike", "Challenging Spirit Strike", "Chilling Spirit Strike", "Blasting Spirit Strike",
-                                                     "Scavenging Spirit Strike"};
 struct SmiteStage {
     const char* name;
     std::int32_t monster = 0;           // true damage to a monster or minion (points)
