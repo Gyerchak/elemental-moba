@@ -894,6 +894,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     for (const Unit& o : units) n += o.kind == UnitKind::Champion && o.team == team;
     static constexpr std::uint8_t kLaneOf[] = {1, 0, 2, 2, 0, 1, 0, 2};
     u.botm.lane = std::uint8_t(kLaneOf[std::size_t(n) % std::size(kLaneOf)] % lane_count());  // [U-420] the map's lanes
+    // [sec-roles] [U-687] League: Spirit Strike's first charges; positions in fill order (the server then sets the picked ones)
+    for (const Slot s : {Slot::F, Slot::G})
+        if (u.skill[std::size_t(s)] && u.skill[std::size_t(s)]->summoner == std::uint8_t(Summoner::Smite)) lol_smite_charges(u, s);
+    if (positions_on()) lol_set_position(u, std::uint8_t(lol::kFillOrder[std::size_t(n) % std::size(lol::kFillOrder)]));
     return spawn_unit(std::move(u)).id;
 }
 
@@ -919,6 +923,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
                 shop_step(u, [&] {
                     const ItemDef& d = kItems[std::size_t(u.items[c.slot])];
+                    if (d.unsellable && (allows(Mech::SupportQuest) || allows(Mech::JunglePets))) return refuse(u, "this item cannot be sold");  // [sec-roles] [U-687]
                     // [U-657] a charged item sells for what is left of it
                     const std::int32_t worth = d.charges ? d.cost * u.item_charges[c.slot] / d.charges : d.cost;
                     u.gold += worth * 70 / 100;
@@ -1161,6 +1166,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Recall:  // [X-87] 6 s channel home — [U-407] by default the companion comes instead
             if (!classic_recall()) {
                 call_companion(u);
+                lol_recalled(u);  // [sec-roles] [U-687]
                 break;
             }
             if (!u.alive || u.kind != UnitKind::Champion || u.channel_end_ms) break;  // [U-574] a second press does nothing
@@ -1171,6 +1177,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.channel_end_ms = now_ms + kClassicRecallMs;  // [U-574] League's 8 s
             u.channel_interrupt = kIntRecall;  // [U-337]
             u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            lol_recalled(u);  // [sec-roles] [U-687] the Heart Bender's empowered recall (lol_roles.cpp)
             break;
         default: break;
     }
@@ -1435,18 +1442,10 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
             u.channel_interrupt = kIntHardCC | kIntMove;  // (like League's: damage does not break it, crowd control and my own orders do)
             u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
             add_feed(std::format("{} opens a spirit gate", u.name));
+            if (lol_gate_key(u, std::size_t(slot))) u.ab[std::size_t(slot)].cd_end_ms = now_ms + lol::kRidgeGateCdMs;  // [sec-roles] the Unbound Spirit Gate: 7 min
             return true;
         }
-        case Summoner::Smite: {  // true damage to a monster or minion; on a monster: + 10 % of my max health
-            if (!t || !t->alive || t->team == u.team || !(d.hits & cat_bit(t->category()))) return true;
-            const bool monster = t->kind == UnitKind::Monster || t->kind == UnitKind::Boss;
-            tag();
-            dmg_type_ = 1;
-            deal_damage(&u, *t, value, SubElement::Physical, false, false);
-            dmg_type_ = 0, dmg_tag_ = {};
-            if (monster) heal(u, u.stats.health.total() / 10, &u);
-            return true;
-        }
+        case Summoner::Smite: return lol_smite(u, d, slot, target, tx, ty);  // [sec-roles] [U-687] League's Smite lives in the League section (lol_jungle.cpp)
         case Summoner::None: case Summoner::Count: break;
     }
     return true;
@@ -1472,11 +1471,12 @@ bool World::bot_summoners(Unit& u) {
             case Summoner::Cleanse:
                 if (u.st.hard_cc() || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Silence)) return cast(0, u.ux(), u.uy());
                 break;
-            case Summoner::Smite:
-                for (const Unit& o : units)
-                    if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && o.hp <= row->base * 100 &&
-                        edge_gap(u, o) <= d->range && visible_to(u.team, o) && (o.kind != UnitKind::Minion || o.mtype >= MinionType::Siege))
-                        return cast(o.id, o.ux(), o.uy());
+            case Summoner::Smite:  // [sec-roles] [U-687] its damage now (stage, era); a great or epic monster first, a siege minion only off the jungle
+                for (int pass = 0; pass < 2; ++pass)
+                    for (const Unit& o : units)
+                        if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && !o.still && o.hp <= smite_damage(u, o) * 100 &&
+                            edge_gap(u, o) <= d->range && visible_to(u.team, o) && (pass == 0 ? o.kind == UnitKind::Boss || o.kind == UnitKind::Monster : o.kind == UnitKind::Minion && o.mtype >= MinionType::Siege && !jungler(u)))
+                            return cast(o.id, o.ux(), o.uy());
                 break;
             case Summoner::Heal:
                 for (const Unit& o : units)

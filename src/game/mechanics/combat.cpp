@@ -214,6 +214,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     if (dst.is_structure() && !vulnerable(dst)) return;
     if (src && src->stats.damage_dealt && allows(StatKey::DamageDealt))  // [U-614] League: more / less damage dealt (an Exhaust-like weakness)
         points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + src->stats.damage_dealt) / 10'000);
+    points = lol_monster_damage(src, dst, points);  // [sec-roles] [U-687] League: a jungler and monsters, a challenging mark (lol_jungle.cpp)
     if (zone_protects(src, dst)) return;  // [U-614]
     if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
     if (!physical && !is_auto && dmg_type_ == 0 && spell_immune(dst) && src && src->team != dst.team) return;  // [U-614] spell immunity (dota.cpp)
@@ -916,12 +917,26 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             const auto near = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);  // [U-195] XP range 1 000
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
-            for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4));  // gold: last hit only ([U-614] XP kept)
+            std::int32_t k_gold = 0;
+            for (Unit* c : near) {  // gold: last hit only ([U-614] XP kept)
+                std::int32_t g = c == k ? kGold[t] : 0;
+                std::int64_t x = kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4);
+                lol_minion_reward(*c, dead, g, x);  // [sec-roles] [U-687] League: lane-swap, jungle and support penalties (lol_roles.cpp)
+                if (c == k) k_gold = g;
+                reward(*c, dead, g, x);
+            }
             if (k && k->kind == UnitKind::Champion) {
                 ++k->cs;
                 gain_charge(*k, 16);  // [U-614] charges, the own currency by last hits
                 k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
-                if (std::ranges::find(near, k) == near.end()) reward(*k, dead, kGold[t], 0);
+                if (std::ranges::find(near, k) == near.end()) {
+                    std::int32_t g = kGold[t];
+                    std::int64_t x = 0;
+                    lol_minion_reward(*k, dead, g, x);  // [sec-roles]
+                    k_gold = g;
+                    reward(*k, dead, g, 0);
+                }
+                lol_minion_killed(*k, dead, k_gold);  // [sec-roles] [U-687] trial points, Gleaning, the Far Strider's gold
             }
             dead.respawn_ms = now_ms + 600;  // corpse time
             break;
@@ -966,6 +981,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
             if (boss) smite_objective_buff(kt, dead);  // [fin-sections] [U-614] Smite-like: a buff for the whole team (smite.cpp)
+            lol_monster_killed(kc, dead, kt, near, gold);  // [sec-roles] [U-687] League: offerings, great monster rewards, the crab's shrine (lol_jungle.cpp)
             if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
                 kc->aegis_until = now_ms + 300'000;
                 add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));
@@ -986,6 +1002,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             for (Unit& o : units)
                 if (o.kind == UnitKind::Champion && o.team == kt) o.gold += (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1);
+            lol_structure_killed(k, dead, kt);  // [sec-roles] [U-687] League: trial points (lol_roles.cpp)
             add_feed(std::format("{} {} destroyed", dead.team == Team::FireNation ? "Fire" : "Earth",
                                  dead.kind == UnitKind::Turret ? "turret" : dead.kind == UnitKind::Inhibitor ? "inhibitor" : "NATION SHRINE"));
             announce(dead.kind == UnitKind::Turret ? AnnounceKind::TurretDestroyed : dead.kind == UnitKind::Inhibitor ? AnnounceKind::InhibitorDestroyed

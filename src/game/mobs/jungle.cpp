@@ -118,7 +118,9 @@ void World::spawn_jungle() {
                 spawn_unit(make_monster("Bandit", cell_mid(c.first), cell_mid(c.second)));
                 spawn_unit(make_monster("Bandit Archer", cell_mid(c.first) + 50 * kSub, cell_mid(c.second)));
             } else {
-                spawn_unit(make_monster(i == 0 ? "Cursed Spirit" : "Angry Beast", cell_mid(c.first), cell_mid(c.second)));
+                // ([sec-roles] [U-693] the Spirit Stone era of the League jungle: the old Wight stands at the cursed spirit's camp)
+                const bool wight = i == 0 && allows(Mech::JungleRules) && lol::era(RuleKey::LolJungleItemEra) == 4;
+                spawn_unit(make_monster(wight ? "Wight" : i == 0 ? "Cursed Spirit" : "Angry Beast", cell_mid(c.first), cell_mid(c.second)));
             }
         }
     }
@@ -135,6 +137,7 @@ void World::spawn_jungle() {
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
         if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));
     }
+    spawn_river_crabs();  // [sec-roles] [U-687] League: the river crabs (lol_jungle.cpp)
     for (Unit& u : units)
         if (u.mob >= 0 && kMonsters[std::size_t(u.mob)].first_spawn_ms > 0 && u.alive && u.respawn_ms == 0) {
             u.alive = false;
@@ -143,6 +146,7 @@ void World::spawn_jungle() {
 }
 
 void World::step_monster(Unit& u) {
+    if (u.mob >= 0 && kMonsters[std::size_t(u.mob)].crab) return lol_crab(u);  // [sec-roles] [U-687] the river crab runs (lol_jungle.cpp)
     unit_cast_skills(u);  // [U-546]
     // [X-97] aggressive monsters pick the closest non-neutral unit near their camp
     if (u.aggressive && !u.aggro && now_ms >= u.next_scan_ms) {

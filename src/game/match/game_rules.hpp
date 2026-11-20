@@ -40,6 +40,9 @@ enum class RuleKey : std::uint8_t {
     // [U-679] burning trees in stages (ms): a tree on fire loses its leaves and burns this long (water puts it out), then it is a
     // burnt tree; the leaves of one put out grow back after TreeLeavesMs, a burnt (or broken) tree grows back after TreeRegrowMs
     TreeBurnMs, TreeLeavesMs, TreeRegrowMs,
+    // [sec-roles] [U-687][U-693] League section: the highest champion level (0 = none, the core game has no cap; a Ridge Guard's
+    // trial raises its own by 2) and the eras of the removed League systems (0 = now; each value one older system, lol_roles.hpp)
+    LevelCap, LolPositionEra, LolSmiteEra, LolSupportEra, LolJungleItemEra,
     Count
 };
 struct RuleInfo {
@@ -63,6 +66,12 @@ inline constexpr RuleInfo kRules[] = {
     {"tree_burn_ms", "A tree burns before it falls (ms)", std::int32_t(elements::kTreeFireMs * 100), 50'000, 6'000'000},  // [U-679] (written in ms)
     {"tree_leaves_ms", "Burnt leaves grow back after (ms)", std::int32_t(elements::kTreeLeavesMs * 100), 100'000, 60'000'000},
     {"tree_regrow_ms", "A burnt or broken tree grows back after (ms)", std::int32_t(elements::kTreeRegrowMs * 100), 100'000, 60'000'000},
+    // [sec-roles] [U-687][U-693] (written as plain numbers: level_cap = 18, lol_smite_era = 2)
+    {"level_cap", "Highest champion level (0 = none)", 0, 0, 10'000},
+    {"lol_position_era", "League: positions era (0 trials, 1 lane-swap checks, 2 free lanes)", 0, 0, 200},
+    {"lol_smite_era", "League: Spirit Strike era (0 now … 3 by level)", 0, 0, 300},
+    {"lol_support_era", "League: support item era (0 atlas, 1 relic shield, 2 sight stone)", 0, 0, 200},
+    {"lol_jungle_item_era", "League: jungle item era (0 hatchlings … 4 spirit stone)", 0, 0, 400},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -109,6 +118,10 @@ enum class Mech : std::uint8_t {
     // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
     MapPickups, Evolution,
     Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
+    // [sec-roles] [U-687] League section (mechanics/lol_roles.cpp, lol_jungle.cpp): positions in champion select (+ the jungler-only Spirit
+    // Strike), the path trials (role quests), the jungle hatchlings, Spirit Strike's stages, the jungle rules (great monsters, the river crab,
+    // penalties), the support quest (Shared Bounty), item effects on minions / monsters
+    Positions, RoleQuests, JunglePets, SmiteStages, JungleRules, SupportQuest, MinionItemEffects,
     Count
 };
 struct MechInfo {
@@ -150,6 +163,11 @@ inline constexpr MechInfo kMechs[] = {
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
     {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
     {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
+    // [sec-roles] [U-687]
+    {"positions", "Positions in champion select (jungler-only Spirit Strike)", kSecLeague}, {"role_quests", "Path trials (role quests)", kSecLeague},
+    {"jungle_pets", "Jungle hatchlings and their offerings", kSecLeague}, {"smite_stages", "Spirit Strike stages", kSecLeague},
+    {"jungle_rules", "Great monsters, river crab, jungle penalties", kSecLeague}, {"support_quest", "Support quest (Shared Bounty)", kSecLeague},
+    {"minion_item_effects", "Item effects on minions and monsters", kSecLeague},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
