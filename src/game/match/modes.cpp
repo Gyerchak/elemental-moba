@@ -438,8 +438,7 @@ constexpr ModePreset kModePresets[] = {
      "balance.Iron Sentinel 95,105,100,100,0,0\nbalance.Tide Healer 100,95,120,100,0,0\nbalance.Storm Daughter 105,100,100,100,0,-10\n"
      "balance.Frost Hunter 95,100,100,100,0,0\nbalance.Stone Warden 100,95,100,100,20,0\n"
      "snowball.force 1\npups.treats 1\npups.treats_max 2\n"
-     "object heal 150 362 1\nobject heal 210 302 2\nobject heal 361 149 1\nobject heal 301 209 2\nobject mist_gate 78 434 m\n"
-     "object pup 205 245 m\nobject pup 245 205 m"},
+     "object heal 200 330 m 1\nobject heal 132 398 m 2\nobject mist_gate 80 432 m\nobject pup 238 262 m\nobject pup 266 234 m"},
     // ---- Arena (a5): teams of two, bouts, the Spirit Pool, Circle of Flame, lotuses, pillars, charms, forges
     {"ember_pit", "Ember Pit", "2 v 2 v 2 v 2: bouts in the pits, a shop phase between them, Charms of the Four, the Circle of Flame; last team standing",
      "ember_pit",

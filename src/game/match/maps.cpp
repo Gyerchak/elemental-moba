@@ -7,6 +7,7 @@
 #include <format>
 
 #include "map/default_map.hpp"
+#include "map/mode_maps.hpp"  // [sec-modes]
 
 namespace em {
 
@@ -63,6 +64,41 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{160, 190}},  // [U-657]
         .rune_power = {{230, 220}}, .rune_bounty = {{175, 256}}, .rune_wisdom = {{100, 200}},
         .shrines = {{140, 236}},  // [fin-sections]
+    });
+    // ---- [U-691][U-693] [sec-modes] the maps of the League mode presets (map/mode_maps.cpp); playable as plain maps too
+    // the Seal Ring (Spirit Crossing, Ascent, Dying Star): the ring's two halves are its lanes, the bases at its west / east ends
+    m.push_back(MapDef{
+        .id = "seal_ring", .name = "Seal Ring",
+        .desc = "5 v 5 round a ring track; a walled middle with four aisles to the centre (made for Spirit Crossing)",
+        .make = make_seal_ring, .team_size = 5, .pack = "map_seal_ring",
+        .base = {44, 256}, .fountain = {26, 256}, .nexus = {58, 256},
+        .lanes = {{{60, 256}, {82, 222}, {104, 168}, {168, 104}, {256, 80}, {344, 104}, {408, 168}, {430, 222}, {451, 255}},
+                  {{60, 256}, {82, 290}, {104, 344}, {168, 408}, {256, 432}, {344, 408}, {408, 344}, {430, 290}, {451, 255}}},
+        .lane_structs = {{{131, 131}, {90, 200}, kNoCell, {68, 244}}, {{131, 381}, {90, 312}, kNoCell, {68, 268}}},
+        .nexus_turrets = {{52, 246}, {52, 266}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 60'000, .period_ms = 30'000},
+    });
+    // the Howling Gorge (Frostbridge Brawl, Tidewreck Bridge, Mirror Pond, Duel Pit): one frozen lane along the diagonal
+    m.push_back(MapDef{
+        .id = "howling_gorge", .name = "Howling Gorge",
+        .desc = "5 v 5 on one wide frozen lane between icy cliffs (made for Frostbridge Brawl)",
+        .make = make_howling_gorge, .team_size = 5, .pack = "map_howling_gorge",
+        .base = {40, 471}, .fountain = {20, 491}, .nexus = {52, 459},
+        .lanes = {{{64, 447}, {100, 411}, {150, 361}, {256, 255}, {361, 150}, {411, 100}, {447, 64}}},
+        .lane_structs = {{{164, 348}, {112, 400}, kNoCell, {90, 422}}},
+        .nexus_turrets = {{62, 444}, {68, 452}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 2, .first_ms = 50'000, .period_ms = 25'000},
+    });
+    // the Ember Pit (bouts): four pits over lava, eight team platforms, stone bridges (a cross through the middle is its lane)
+    m.push_back(MapDef{
+        .id = "ember_pit", .name = "Ember Pit",
+        .desc = "Four round pits over lava, eight team platforms, stone bridges between them (made for the Ember Pit bouts)",
+        .make = make_ember_pit, .team_size = 2, .pack = "map_ember_pit",
+        .base = {40, 256}, .fountain = {34, 256}, .nexus = {48, 256},
+        .lanes = {{{52, 256}, {150, 256}, {256, 256}, {362, 256}, {459, 255}}},
+        .lane_structs = {{{120, 256}, {90, 256}, kNoCell, {70, 256}}},
+        .nexus_turrets = {{46, 248}, {46, 264}},
+        .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
     });
     return m;
 }
