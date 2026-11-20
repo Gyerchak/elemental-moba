@@ -137,7 +137,7 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "rune_wisdom_s") return read_int(value, x, 0, 3'600) && ((r.rune_wisdom_s = x), true);
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
-    return false;
+    return set_mode_rule(r.mode, key, value);                                             // [U-691] [sec-modes]
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
     std::vector<std::pair<std::string, std::string>> out = {
@@ -152,6 +152,7 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"rune_wisdom_s", std::to_string(r.rune_wisdom_s)}};
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
+    for (auto& kv : mode_rule_lines(r.mode)) out.push_back(std::move(kv));                  // [U-691] [sec-modes]
     return out;
 }
 void set_map_overrides(std::vector<MapOverride> o) {
@@ -166,6 +167,7 @@ MapRules version_map_rules() {
 }
 MapRules cur_rules() {
     MapRules r = cur_map().rules;
+    apply_preset_lines(r);  // [U-691] [sec-modes] the lobby's mode preset (the version still wins)
     for (const MapOverride& o : g_overrides)  // a game version's change wins over the map's own setting
         if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
     return r;

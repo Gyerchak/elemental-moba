@@ -13,6 +13,7 @@
 #include "core/world_clock.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/match/layout.hpp"
+#include "game/match/modes.hpp"
 #include "map/places.hpp"
 
 namespace em {
@@ -57,12 +58,13 @@ struct MapRules {
     int eruption_every_s = 45;
     bool rain_water = true;
     int rune_power_s = 120, rune_bounty_s = 180, rune_wisdom_s = 420;  // [U-657] Dota-like runes: every this many seconds (0 = none)
+    ModeRules mode;                  // [U-691][U-693] [sec-modes] the numbers and objects of the League mode blocks (match/modes.hpp)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
 // "swamps", "swamp_size", "volcanoes", "volcano_size", "eruptions", "eruption_every_s", "rain_water" [U-638],
 // "rune_power_s", "rune_bounty_s", "rune_wisdom_s" [U-657],
-// "rule.<key>" [U-590], "allow.<name>" [U-591] ← text (the map file and version.txt). false = bad key / value
+// "rule.<key>" [U-590], "allow.<name>" [U-591], [sec-modes] the mode keys and "object …" lines (modes.hpp) ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
 struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value

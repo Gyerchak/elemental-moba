@@ -29,11 +29,13 @@ const Levels& levels() {
     if (c.gen != g_gen || c.map != m) {
         c.gen = g_gen, c.map = m;
         const MapRules vm = version_map_rules();
+        const MapRules& pm = preset_rules();  // [U-691] [sec-modes] the lobby's mode preset: over the map, under the version
         for (std::size_t k = 0; k < std::size_t(RuleKey::Count); ++k) {
             c.upper.v[k] = vm.values.v[k] != kRuleUnset ? vm.values.v[k] : g_version.v[k];
-            c.lower.v[k] = m->rules.values.v[k] != kRuleUnset ? m->rules.values.v[k] : kRules[k].def;
+            c.lower.v[k] = pm.values.v[k] != kRuleUnset ? pm.values.v[k] : m->rules.values.v[k] != kRuleUnset ? m->rules.values.v[k] : kRules[k].def;
         }
-        const AllowList* lv[] = {&g_match_allow, &m->rules.allow, &g_version_allow, &vm.allow};  // [U-591] the lobby's rule set, the map, the version, the version for the map
+        // [U-591] the lobby's rule set, the map, [sec-modes] the mode preset and the blocks the lobby switched, the version, the version for the map
+        const AllowList* lv[] = {&g_match_allow, &m->rules.allow, &pm.allow, &lobby_block_allow(), &g_version_allow, &vm.allow};
         c.allowed = resolve_allowed(lv);
     }
     return c;
@@ -173,6 +175,8 @@ Allowed resolve_allowed(std::span<const AllowList* const> levels) {
 }
 
 const Allowed& allowed() { return levels().allowed; }
+Mech mode_mech(MB b) { return Mech(int(Mech::ModeEconomy) + int(b)); }  // [sec-modes]
+bool mode_on(MB b) { return allows(mode_mech(b)); }
 
 std::uint16_t allowed_features() {
     std::uint16_t f = 0;
