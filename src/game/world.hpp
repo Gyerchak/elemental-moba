@@ -576,8 +576,10 @@ struct Unit {
     std::uint16_t obj_count = 0;      // … its autoattacks (an ability every n-th); a Spirit Charger's charges so far
     std::int64_t obj_next_ms = 0;     // … its next own thing (a grub's mites, the eye opens again, the next charge)
     std::int64_t obj_fight_ms = -1;   // … in a fight since then (−1: not)
-    std::array<std::int64_t, 2> obj_hit_ms{-100'000, -100'000};  // … the last champion damage of each team (who took it from whom)
-    std::uint32_t obj_owner = 0;      // a summoned Shade Mite / Spirit Charger: its champion (a mite: its turret in obj_count)
+    std::array<std::int64_t, 2> obj_dmg{};  // … the damage each team's champions dealt it in this fight (a steal: the team with less took it)
+    std::uint32_t obj_owner = 0;      // a summoned Shade Mite / Spirit Charger: its champion …
+    std::uint32_t obj_target = 0;     // … the turret it goes for (a charge on its way) …
+    std::int32_t obj_gx = -1, obj_gy = -1;  // … where its rider steers it (units; −1: nobody steers)
     // champions: the timed objective buffs (lost on death), the Spirit Eye, the soul's timers, rift pickups, Atakhan's buffs
     std::int64_t baron_until = 0, elder_until = 0;
     std::int32_t baron_ad = 0, baron_ap = 0;  // the Great Gloom's buff: fixed when it was taken
@@ -756,6 +758,9 @@ enum class AnnounceKind : std::uint8_t {
     KillingSpree, Rampage, Unstoppable, Dominating, Godlike, Legendary,  // 3, 4, 5, 6, 7, 8+ kills without dying
     Ace, Executed, TurretDestroyed, InhibitorDestroyed, ShrineDestroyed, BossSlain, MinionsSpawned,
     Awakened,  // [U-296] a = the champion, b = its new Element
+    // [U-689] [sec-epic] objectives: b = the monster (unit id; Spawning: it comes in 20 s), Stolen: a = the thief; SoulGained / RiftFormed:
+    // b = DrakeKind; Bounty: the team whose bounties turned on (b = 1) / off (b = 0)
+    ObjectiveSpawning, ObjectiveStolen, SoulGained, RiftFormed, ObjectiveBounty,
     Count
 };
 struct Announce {
@@ -1593,6 +1598,7 @@ public:
         bool hunger = false;                    // Hunger of the Gloom
         std::int32_t petals = 0;                // Crimson Petals (Atakhan's roses)
         std::uint8_t crown = 0;                 // Atakhan taken: 1 Crown of Ravaging (Ruinous), 2 Borrowed Life (Voracious), 3 purified (Thornbound)
+        std::int64_t wrath_until = 0;           // the Web Mother's buff (its minions empowered) until then
         std::int64_t gap_since = -1;            // objective bounties: the team fell behind the line then (−1: it is not) …
         bool bounty = false;                    // … its bounties are on …
         std::int32_t bounty_pct = 0;            // … + this % on the base

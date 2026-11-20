@@ -305,6 +305,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         dst.dried_ms = now_ms;  // [U-344] this same hit cannot set it on fire
     }
     if (dmg_tag_.from != DmgFrom::Burn) lol_break_shields(src, dst);  // [U-612] before the shields soak it
+    hund = obj_hit_scale(src, dst, hund, is_auto);  // [U-689] [sec-epic] Drake's Grudge, the Herald's eye, the Mire soul … (lol_objectives.cpp)
     const std::int32_t before_shield = hund;
     hund = dst.st.soak(hund);
     // [U-254][U-262] what dealt it: set by the caller, else guessed from the source
@@ -360,6 +361,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
     lol_after_damage(src, dst, hund, is_auto, physical);  // [U-416][U-473] vamp + grievous wounds (lol.cpp)
+    obj_after_hit(src, dst, hund, is_auto);               // [U-689] [sec-epic] objectives: breath, Elder, souls, Touch / Hunger (lol_objectives.cpp)
     if (dst.kind == UnitKind::Champion && dst.hp > 0) passive_proc(dst, src, 4);  // [U-416] low-HP passives
     // [U-268] rage fills by fighting
     if (dst.stats.resource == ResourceKind::Rage) dst.res = std::min(dst.res_max, dst.res + hund * kRageTakenPct / 100);
@@ -806,6 +808,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             for (const auto& [id, ms] : dead.assist_by)
                 if (id && now_ms - ms <= 10'000 && (!k || id != k->id) && !own_lava)
                     if (Unit* h = find(id); h && h->team != dead.team) helpers.push_back(h);
+            obj_champion_died(dead, k, helpers);  // [U-689] [sec-epic] objective buffs end, Atakhan, Borrowed Life (lol_objectives.cpp)
             // [U-262] death recap: the fight that killed — walk back while hits come less than 10 s apart
             {
                 DeathRecap rc{dead.id, k ? k->id : 0, now_ms, {}, {}};
@@ -891,6 +894,10 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             break;
         }
         case UnitKind::Minion: {
+            if (dead.obj) {  // [U-689] [sec-epic] a Shade Mite, the Spirit Charger
+                obj_killed(k, {}, dead, kt);
+                break;
+            }
             if (dead.still) {  // [fin-sections] a still object: a courier's body pays its enemy killer; shrines / deployables nothing
                 if (dead.courier_of && k && k->kind == UnitKind::Champion && k->team != dead.team) {
                     reward(*k, dead, 50, 0);
@@ -943,6 +950,11 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                                         now_ms - ms <= rules::kJungleAssistWindowMs &&
                                         dist2(h->ux(), h->uy(), dead.ux(), dead.uy()) <= std::int64_t(rules::kXpRange) * rules::kXpRange)
                     near.push_back(h);
+            if (dead.obj) {  // [U-689] [sec-epic] an objective: its own rewards and what comes next (lol_objectives.cpp)
+                obj_killed(k, near, dead, kc || !near.empty() ? kt : Team::Neutral);
+                ++dead.deaths;
+                break;
+            }
             const int n = int(near.size());
             for (Unit* c : near)
                 reward(*c, dead, c == kc || !kc ? gold : gold / 2,
@@ -982,6 +994,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
         case UnitKind::Inhibitor:
         case UnitKind::Nexus: {
             clearance_dirty = true;  // its wall is gone [X-95]
+            obj_structure_died(dead, kt);  // [U-689] [sec-epic] objective bounties on turrets
             const bool denied = k && k->team == dead.team;  // [U-657] Dota-like: a denied turret gives the enemies half its gold
             if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             for (Unit& o : units)

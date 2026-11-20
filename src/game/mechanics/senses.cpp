@@ -109,6 +109,8 @@ void World::step_vision(int only_team) {
         }
         for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
             if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
+        for (const ObjVision& ov : obj_.vision)  // [U-689] [sec-epic] the objectives' sight (a Tide Shrine, a Scryer's Bloom, a gloom-touched crab)
+            if (ov.team == Team(t) && ov.until > now_ms) vs.push_back(Viewer{ov.x, ov.y, ov.sight});
         std::vector<VisionCache*> still;
         for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells, still);

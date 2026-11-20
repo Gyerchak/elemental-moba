@@ -225,6 +225,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
         if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
         place_deployable(u, d, target_x, target_y);

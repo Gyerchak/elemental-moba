@@ -24,14 +24,16 @@ void World::call_companion(Unit& u) {
     if (now_ms < u.companion_ready_ms) return refuse(u, std::format("companion ready in {} s", (u.companion_ready_ms - now_ms + 999) / 1000));
     const auto [fx_, fy_] = fountain(u.team);
     companions.push_back({u.id, u.companion, fx_, fy_, false});
+    obj_recall_used(u);  // [U-689] [sec-epic] (an empowered recall: the companion runs twice as fast)
     u.companion_ready_ms = now_ms + 180'000;  // [U-491] 3 min from the call
     add_feed(std::format("{} calls the {}", u.name, kCompanionNames[std::size_t(u.companion)]));
 }
 
 void World::step_companions() {
     for (Companion& c : companions) {
-        const std::int64_t step = std::max<std::int64_t>(1, kCompanionSpeed * (c.revive ? 3 : 2) / 2 / std::int64_t(cfg.tick_hz));  // [U-495] +50 %
         Unit* u = find(c.owner);
+        const std::int64_t fast = u && !c.revive ? 100 * 100 / std::max(10, obj_recall_pct(*u)) : 100;  // [U-689] [sec-epic] an empowered recall
+        const std::int64_t step = std::max<std::int64_t>(1, kCompanionSpeed * (c.revive ? 3 : 2) / 2 * fast / 100 / std::int64_t(cfg.tick_hz));  // [U-495] +50 %
         if (!u || (!u->alive && !c.revive)) {  // the rider died: the companion goes home (removed)
             if (u) u->riding = false;
             c.owner = 0;
