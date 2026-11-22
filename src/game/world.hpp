@@ -207,7 +207,11 @@ inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion)
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster",
                                                "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 14 … 18)
-                                               "Shrine", "Courier", "Smite Deployable"};  // ([fin-sections] still objects)
+                                               "Shrine", "Courier", "Smite Deployable",  // ([fin-sections] still objects)
+                                               // [U-691][U-693] [sec-modes] the League modes' objects
+                                               "Spirit Seal", "Spirit Altar", "Life Bloom", "Wind Ring", "Wisp Bloom", "Great Spirit Core", "Spirit Lotus",
+                                               "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
+                                               "Mist Gate", "Training Dummy", "Escort Boat"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;

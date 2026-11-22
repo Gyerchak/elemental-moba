@@ -37,6 +37,9 @@ struct Snapshot {
     std::vector<net::NetCamp> camps;    // [U-365] jungle camps + respawn timers
     std::vector<net::NetCompanion> companions;  // [U-407]
     std::vector<net::NetPickup> pickups;        // [U-657] items / runes on the ground, couriers
+    bool has_mode = false;                      // [U-691] [sec-modes] the League mode blocks (NetMode) …
+    net::NetMode mode{};
+    std::vector<net::NetModePoint> points;      // … and the capture points
     std::vector<net::NetWallSeg> segs;          // [U-443] wall segments (drawn rotated)
     std::vector<net::NetFalcon> falcons;  // [U-235]
     std::vector<net::NetGhost> ghosts;

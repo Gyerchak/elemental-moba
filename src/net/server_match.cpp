@@ -843,6 +843,52 @@ void Server::send_snapshot(Player& p) {
         w.put<std::uint16_t>(std::uint16_t(pk2.size()));
         for (const NetPickup& p : pk2) w.put(p);
     }
+    {  // [U-691][U-693] [sec-modes] the League mode blocks (a flag, then NetMode and the capture points)
+        bool on = false;
+        for (int b = 2; b < int(MB::Count); ++b) on |= mode_on(MB(b));  // (the economy and match rules alone send nothing)
+        on |= mode_on(MB::Match) && mode_rules()[MK::Win] != 0;
+        w.put<std::uint8_t>(on);
+        if (on) {
+            const ModeRules& mr = mode_rules();
+            const ModeState& ms = W.modes;
+            NetMode nm{};
+            nm.teams = std::uint8_t(ms.teams), nm.phase = ms.phase, nm.round = std::uint8_t(std::min(ms.round, 255)), nm.event = ms.event;
+            nm.event_next = ms.event_next, nm.win = std::uint8_t(mode_on(MB::Match) ? mr[MK::Win] : 0);
+            nm.phase_left_ms = std::int32_t(std::clamp<std::int64_t>(ms.phase_end - W.now_ms, 0, 1'000'000'000));
+            nm.event_left_ms = std::int32_t(std::clamp<std::int64_t>(ms.event_end_ms - W.now_ms, 0, 1'000'000'000));
+            nm.event_in_ms = std::int32_t(ms.event_next ? std::clamp<std::int64_t>(ms.event_next_ms - W.now_ms, 0, 1'000'000'000) : 0);
+            for (int t = 0; t < kMaxTeams; ++t)
+                nm.score[t] = ms.team[std::size_t(t)].score, nm.health[t] = std::int16_t(std::clamp(ms.team[std::size_t(t)].health, -32'000, 32'000)),
+                nm.place[t] = ms.team[std::size_t(t)].place;
+            const std::size_t ring = me->round_team >= 0 ? std::size_t(me->round_team) : 0;
+            if (ring < ms.rings.size() && W.now_ms >= ms.rings[ring].start - 10'000 && (!ms.phase || ms.phase == 2))
+                nm.ring_x = ms.rings[ring].x, nm.ring_y = ms.rings[ring].y, nm.ring_r = ms.rings[ring].r;
+            nm.offer_kind = me->offer_kind, nm.offer_n = me->offer_n, nm.rerolls = me->rerolls, nm.treats = me->treats, nm.mantle = me->mantle;
+            for (std::size_t i = 0; i < 6; ++i) nm.offer[i] = me->offer[i];
+            nm.offer_left_ms = std::int32_t(std::clamp<std::int64_t>(me->offer_until - W.now_ms, 0, 1'000'000'000));
+            nm.shells = me->shells, nm.ablaze = me->ablaze, nm.ready = me->ready;
+            if (const int ti = team_index(team); ti >= 0)
+                for (std::size_t k = 0; k < 3; ++k) nm.brawler[k] = ms.team[std::size_t(ti)].brawler[k];
+            for (std::size_t i = 0; i < 8; ++i) nm.charms[i] = i < me->charms.size() ? me->charms[i] : 255;
+            for (std::size_t i = 0; i < 4; ++i) nm.forged[i] = i < me->forged.size() ? me->forged[i] : -1;
+            if (const int ti = team_index(team); ti >= 0) {
+                const TeamMode& tm = ms.team[std::size_t(ti)];
+                const int q = tm.quest_take >= 0 ? tm.quest_take : tm.quest_hold;
+                if (q >= 0 && std::size_t(q) < ms.objs.size()) nm.quest = tm.quest_take >= 0 ? 1 : 2, nm.quest_unit = ms.objs[std::size_t(q)].unit;
+            }
+            nm.score_target = mode_on(MB::Score) && mr[MK::ScoreRace] ? mr[MK::ScoreTarget] : 0;
+            nm.claim_x = ms.claim_open_until > W.now_ms ? ms.claim_x : -1, nm.claim_y = ms.claim_y;
+            std::vector<NetModePoint> pts;
+            for (const ModeObj& o : ms.objs)
+                if (o.kind == ObjKind::Point || o.kind == ObjKind::Altar)
+                    if (const Unit* p = W.find(o.unit); p && pts.size() < 16)
+                        pts.push_back({p->id, o.x, o.y, std::uint8_t(p->team), std::uint8_t(o.toward), std::uint8_t(std::clamp(o.progress / 10'000, 0, 100)),
+                                       std::uint8_t(std::clamp<std::int64_t>((o.sealed_until - W.now_ms + 999) / 1'000, 0, 255))});
+            nm.npoints = std::uint8_t(pts.size());
+            w.put(nm);
+            for (const NetModePoint& p : pts) w.put(p);
+        }
+    }
     w.put<std::uint16_t>(std::uint16_t(std::clamp(tick_cs.load(), 0, 65'535)));  // [U-330] the server's own time per tick (0.01 ms)
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();

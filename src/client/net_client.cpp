@@ -643,6 +643,12 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (int i = 0; i < nm && !r.bad(); ++i) new_mixes.push_back(r.get<NetMix>());
             s.pickups.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 400));  // [U-657]
             for (auto& p : s.pickups) p = r.get<NetPickup>();
+            if ((s.has_mode = r.get<std::uint8_t>() != 0)) {  // [U-691] [sec-modes]
+                s.mode = r.get<NetMode>();
+                s.points.resize(std::min<std::size_t>(s.mode.npoints, 16));
+                for (auto& p : s.points) p = r.get<NetModePoint>();
+                s.mode.offer_n = std::min<std::uint8_t>(s.mode.offer_n, 6);  // (never trusted: checked where they are drawn too)
+            }
             s.server_tick_cs = r.get<std::uint16_t>();  // [U-330]
             if (r.bad() || r.get<std::uint32_t>() != kSnapshotEnd || r.bad()) {  // [U-487] out of step: drop it, keep the last good one
                 ++bad_snapshots;
