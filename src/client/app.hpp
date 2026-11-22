@@ -258,6 +258,7 @@ private:
     std::string last_key_ = "none";  // keyboard diagnostics
     int key_count_ = 0;
     bool autotest_picked_ = false, autotest_started_ = false;
+    double autotest_full_t_ = -1;  // [final-net2] when the lobby had --wait players (Start waits for their picks)
     double autotest_queue_t_ = -10;  // (EM_AUTO_QUEUE / EM_AUTO_ACCEPT: the last answer sent)
 };
 

@@ -732,9 +732,14 @@ void App::champ_select() {
                 }
             return;
         }
+        // [final-net2] Start waits until every pick is in (at most 10 s): it went in the frame the second client joined, before that
+        // client's own pick, and the server gave it the first free champion instead of its --champ
         if (!autotest_started_ && int(net_.lobby.size()) >= opt_.wait_players && opt_.starter && !net_.queue_mode) {
-            net_.send_start();
-            autotest_started_ = true;
+            if (autotest_full_t_ < 0) autotest_full_t_ = now_s_;
+            if (std::ranges::all_of(net_.lobby, [](const net::LobbySlot& s) { return s.bot || !s.plays || s.champ >= 0; }) || now_s_ - autotest_full_t_ > 10) {
+                net_.send_start();
+                autotest_started_ = true;
+            }
         }
         // (tests of a queue server: EM_AUTO_QUEUE=1 joins the queue; EM_AUTO_ACCEPT=1 accepts a found match, 0 declines it, unset: no answer)
         bool queued = false, plays = false, none = false;
