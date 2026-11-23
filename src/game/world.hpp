@@ -1464,6 +1464,7 @@ public:
     bool sweep(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // a sweeper / an elixir of sight (lol_vision.cpp)
     void trinket_step(Unit& u);                        // trinket charges come back (lol_vision.cpp)
     void trap_limit(const Unit& owner, const SkillDef& d);  // a trap skill at its limit: the oldest goes (stealth.cpp)
+    bool bot_vision(Unit& u);                          // a bot's wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp; true: it acted)
     void add_glow(std::int32_t x, std::int32_t y, std::int32_t radius, std::uint8_t strength, std::int64_t ms);  // [U-514]
     void attack_on_the_move(Unit& u);
     void start_cast(Unit& u, const Order& o);
