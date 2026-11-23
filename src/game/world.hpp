@@ -1614,6 +1614,8 @@ public:
     Team colossus_by = Team::Neutral;              // … the team that killed it last (its roar is for them)
     std::array<std::int64_t, 2> scan_until{}, scan_ready{};  // Spirit Sight of each team: looking until, ready again then …
     std::array<std::int32_t, 2> scan_x{}, scan_y{};         // … where (units)
+    std::array<std::int8_t, 2> scan_n{-1, -1}, glyph_n{-1, -1};  // charges of each team's Spirit Sight / glyph (−1: full, not counted yet)
+    bool use_charge(std::int8_t& n, std::int64_t& ready, std::int32_t most, std::int64_t every_ms);
     std::uint16_t rune_bag_ = 0;                   // power runes already drawn in this cycle (bit per RuneKind)
     std::int32_t rune_cycle = 0;                   // cycles of power runes so far
     std::array<std::array<std::uint64_t, 2>, 2> neutral_got{};  // neutral items a team got (bit per index in neutral_items())

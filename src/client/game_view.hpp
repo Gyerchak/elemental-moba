@@ -142,6 +142,7 @@ private:
     void cast_at_cursor(NetClient& net, int slot);
     [[nodiscard]] const SkillDef* skill_of(const NetClient& net, int slot) const;
     [[nodiscard]] const DrawUnit* unit_at(float wx, float wy, bool enemies_only, bool champions_only = false) const;
+    [[nodiscard]] static bool dota_object(const net::NetUnit& u);  // [sec-dota] a map object a right click uses
     [[nodiscard]] gfx::Rgba team_colour(int team) const;
 
     SDL_Renderer* r_;
@@ -227,6 +228,7 @@ private:
     std::int32_t src_x_ = -1, src_y_ = -1;  // [U-340] the source picked by the first click (−1 = none yet)
     [[nodiscard]] bool source_at(const NetClient& net, float wx, float wy, const SkillDef* d = nullptr) const;
     int attack_move_ = 0;       // 0 off, 1 anything (D), 2 closest champion only (A) [X-98]
+    bool scan_arm_ = false;     // [sec-dota] [U-692] the SCAN button was pressed: the next click (world or minimap) is where it looks
     std::string hint_;
     double hint_t_ = -10;
     // [U-517] practice tool: temporary sizes, saved on request

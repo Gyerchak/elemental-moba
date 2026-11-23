@@ -11,6 +11,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -948,6 +949,23 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 text(r_, sx + isz - 2 - text_w(ch), sy + isz - 12, ch, {255, 255, 255});
             }
             if (me.item_state[i]) fill_rect(r_, sx + 3, sy + isz - 7, 5, 5, {120, 255, 120, 255});
+            if (i >= me.backpack_from && i < kBootsSlot) {  // [sec-dota] [U-692] the backpack: it gives nothing until taken out
+                fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 140});
+                text(r_, sx + 2, sy + isz - 12, tr("bag"), {200, 190, 150});
+            } else if (me.bag_ready_ms[i] > 0) {  // … just taken out: it waits
+                fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {40, 20, 0, 140});
+                text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", (me.bag_ready_ms[i] + 999) / 1000), {255, 180, 90});
+            }
+            if (hover(ui, sx, sy, isz, isz) && ui.clicked && (SDL_GetModState() & SDL_KMOD_CTRL) && me.backpack_from < kBootsSlot) {
+                // [sec-dota] Ctrl + click: into the backpack / out of it (the first free place there, else its first slot)
+                const bool in_bag = i >= me.backpack_from && i < kBootsSlot;
+                int to = -1;
+                for (int k = in_bag ? 1 : me.backpack_from; k < (in_bag ? me.backpack_from : kBootsSlot) && to < 0; ++k)
+                    if (me.items[k] < 0) to = k;
+                if (to < 0) to = in_bag ? 1 : me.backpack_from;
+                net.send_cmd({.kind = CmdKind::MoveItem, .slot = std::uint8_t(i), .x = to});
+                ui.clicked = false;
+            }
             if (hover(ui, sx, sy, isz, isz)) {
                 // [U-209] what this item's effect did this game
                 std::string impact;
@@ -1026,6 +1044,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                              : me.glyph_left_ms > 0  ? std::format("{}s", (me.glyph_left_ms + 999) / 1000) : "";
         if (btn(2, 0, "GLYPH", "GLYPH", gl, me.glyph_active_ms > 0) && me.glyph_left_ms == 0) net.send_cmd({.kind = CmdKind::Glyph});
     }
+    if (allows(Mech::Scan)) {  // [sec-dota] [U-692] Spirit Sight: the button arms it, a click on the map or the minimap aims it
+        const std::string sc = me.scan_active_ms > 0 ? std::format("{:.0f}s", me.scan_active_ms / 1000.0) : me.scan_left_ms > 0 ? std::format("{}s", (me.scan_left_ms + 999) / 1000) : "";
+        if (btn(3, 0, "SCAN", "SCAN", sc, scan_arm_ || me.scan_active_ms > 0) && me.scan_left_ms == 0) {
+            scan_arm_ = !scan_arm_;
+            if (scan_arm_) hint(tr("Spirit Sight: click where it looks (the map or the minimap)"));
+        }
+    }
     {
         float ly = above - 16;
         if ((net.features & kFeatCourier) && me.courier_n > 0) {  // ([U-657] the stash and the flying courier)
@@ -1039,7 +1064,32 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (sx2 > ix) ly -= 22;
         }
         if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size()))
-            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), tr(neutral_items()[std::size_t(me.neutral)].item.name), neutral_items()[std::size_t(me.neutral)].tier), {190, 230, 160});
+            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), tr(neutral_items()[std::size_t(me.neutral)].item.name), neutral_items()[std::size_t(me.neutral)].tier), {190, 230, 160}), ly -= 14;
+        // [sec-dota] [U-692][U-693] the Dota-like things I carry: the extra life, the shard, Spirit Stones, my courier's level
+        std::string dl;
+        if (me.aegis_ms > 0) dl += std::format("{} {}:{:02}   ", tr("Spirit Cloak of Rebirth"), me.aegis_ms / 60'000, me.aegis_ms / 1000 % 60);
+        if (me.shard) dl += tr("Avatar Shard") + "   ";
+        if (me.stones > 0) dl += std::format("{}: {}   ", tr("Spirit Stones"), me.stones);
+        if (allows(Mech::CourierLevels) && me.courier_level > 0)
+            dl += std::format("{} {} {}{}", tr("Courier"), tr("level"), me.courier_level, me.courier_fly ? " — " + tr("flying") : std::string());
+        if (!dl.empty()) text(r_, ix, ly, dl, {230, 210, 150}), ly -= 26;
+        if (allows(Mech::CourierLevels) && me.courier_level >= dota_rule(RuleKey::DotaCourierShieldLevel)) {  // its shield (a button: no key of its own)
+            const std::string lab = me.courier_shield_ms > 0 ? std::format("{} {}s", tr("Courier shield"), (me.courier_shield_ms + 999) / 1000) : tr("Courier shield");
+            if (button(r_, ui, ix, ly, text_w(lab) + 12, 20, lab) && me.courier_shield_ms == 0) net.send_cmd({.kind = CmdKind::Courier, .slot = 3});
+        }
+    }
+    if (me.offer[0] >= 0) {  // [sec-dota] a neutral item to pick (a token, Spirit Stones): one button each
+        const float tx = kx, ty = above - 130;
+        fill_rect(r_, tx - 4, ty - 18, 4 * 206 + 4, 46, {10, 18, 10, 220});
+        text(r_, tx, ty - 14, tr("Pick a neutral item:"), {190, 230, 160});
+        for (int k = 0; k < 4; ++k)
+            if (const int it = me.offer[k]; it >= 0 && it < int(neutral_items().size()) &&
+                button(r_, ui, tx + float(k) * 206, ty, 200, 24, fit_text(std::format("T{} {}", neutral_items()[std::size_t(it)].tier, tr(neutral_items()[std::size_t(it)].item.name)), 192)))
+                net.send_cmd({.kind = CmdKind::NeutralPick, .slot = std::uint8_t(k)});
+    }
+    if (me.attr_bonus != 255 && me.attr_bonus < 10 && me.skill_points > 0) {  // [sec-dota] [U-693] the old Attribute Bonus: a skill point for +2 to all
+        if (button(r_, ui, kx, above - 160, 200, 22, std::format("{} ({}/10)", tr("Attribute Bonus +2 all"), me.attr_bonus)))
+            net.send_cmd({.kind = CmdKind::LevelUp, .slot = 254});
     }
     if ((net.features & kFeatTalents)) {  // a talent to choose: two buttons above the skills
         const auto rit = net.roster.find(net.my_unit);

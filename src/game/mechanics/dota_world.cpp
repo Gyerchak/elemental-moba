@@ -209,7 +209,7 @@ void World::step_dota_world() {
                     return !o.alive && o.team == (t ? Team::EarthNation : Team::FireNation) &&
                            (how == 1 ? o.kind == UnitKind::Turret && o.tier == 1 : o.kind == UnitKind::Inhibitor);
                 }))
-                glyph_refreshed[std::size_t(t)] = true, glyph_ready[std::size_t(t)] = std::min(glyph_ready[std::size_t(t)], now_ms);
+                glyph_refreshed[std::size_t(t)] = true, glyph_n[std::size_t(t)] = -1;  // (all its charges back)
 }
 
 // ---------------------------------------------------------------- the Ancient Colossus
@@ -246,7 +246,7 @@ void World::step_colossus(Unit& c) {
         for (Unit& o : units)
             if (o.alive && o.team != Team::Neutral && !o.still && !o.is_structure() && dist2(o.ux(), o.uy(), c.ux(), c.uy()) <= sq(350)) {
                 deal_damage(&c, o, R(K::DotaRoshanSlam) + R(K::DotaRoshanSlamMin) * minutes, SubElement::Physical, false, false);
-                if (o.alive) apply_cc(c.stats, c.id, o, StatusKind::Slow, 2'000, 50);
+                if (o.alive) apply_cc(c.stats, c.id, o, StatusKind::Slow, 4'000, 50);  // (50 % for 4 s [F data 7.42])
             }
     }
     // Roar of Retribution: hurt below its threshold by the team that killed it last
@@ -257,6 +257,7 @@ void World::step_colossus(Unit& c) {
             if (o.alive && o.team == colossus_by && !o.still && !o.is_structure() && dist2(o.ux(), o.uy(), c.ux(), c.uy()) <= sq(R(K::DotaRoarRadius))) {
                 deal_damage(&c, o, R(K::DotaRoarDmg) + R(K::DotaRoarDmgMin) * minutes, SubElement::Physical, false, false);
                 o.roar_until = now_ms + R(K::DotaRoarMs);
+                if (o.alive && R(K::DotaRoarRadius) <= 600) apply_cc(c.stats, c.id, o, StatusKind::Disarm, 2'000, 0);  // (7.39+: a 2 s disarm [F])
             }
         add_feed("The Ancient Colossus roars in retribution");
     }
@@ -398,14 +399,25 @@ void World::give_lotus(Unit& u) {
             }
 }
 
+// ---------------------------------------------------------------- team charges (Spirit Sight, the glyph): n ready (−1: not counted yet =
+// full); `ready` = when the next one comes back. true = one used now
+bool World::use_charge(std::int8_t& n, std::int64_t& ready, std::int32_t most, std::int64_t every_ms) {
+    most = std::max(1, most);
+    if (n < 0) n = std::int8_t(most), ready = 0;
+    while (n < most && ready > 0 && now_ms >= ready) ++n, ready = n < most ? ready + every_ms : 0;
+    if (n <= 0) return false;
+    if (n-- == most) ready = now_ms + every_ms;  // (a full stack starts its clock now)
+    return true;
+}
+
 // ---------------------------------------------------------------- Spirit Sight (scan)
 void World::dota_scan(Unit& u, std::int32_t x, std::int32_t y) {
     if (!allows(Mech::Scan)) return refuse(u, "Spirit Sight is off in this match");
     const std::size_t t = std::size_t(u.team) & 1;
-    if (now_ms < scan_ready[t]) return refuse(u, std::format("Spirit Sight ready in {} s", (scan_ready[t] - now_ms + 999) / 1000));
+    if (!use_charge(scan_n[t], scan_ready[t], R(K::DotaScanCharges), std::int64_t(R(K::DotaScanCdS)) * 1'000))  // (2 charges since 7.34)
+        return refuse(u, std::format("Spirit Sight ready in {} s", (scan_ready[t] - now_ms + 999) / 1000));
     scan_x[t] = std::clamp(x, 0, kMapUnits - 1), scan_y[t] = std::clamp(y, 0, kMapUnits - 1);
     scan_until[t] = now_ms + R(K::DotaScanMs);
-    scan_ready[t] = now_ms + std::int64_t(R(K::DotaScanCdS)) * 1'000;
 }
 
 bool World::scan_found(Team team) const {
@@ -480,7 +492,15 @@ void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
             const MonsterDef& d = kMonsters[std::size_t(dead.mob)];
             reward(*s, dead, (d.gold + d.gold_growth * std::max(0, dead.deaths - 1)) * R(K::DotaStackGoldPct) / 100, 0);
         }
-        if (kc && R(K::DotaNeutralEra) == 3 && allows(Mech::NeutralItems)) ++kc->stones;  // Spirit Stones (Madstone)
+        // Spirit Stones (Madstone, 7.38): a camp cleared gives its killer 2 and a random ally 1 [F PN 7.38]
+        if (kc && R(K::DotaNeutralEra) == 3 && allows(Mech::NeutralItems) &&
+            std::ranges::none_of(units, [&](const Unit& o) { return o.alive && o.camp == dead.camp && &o != &dead; })) {
+            kc->stones = std::int16_t(kc->stones + 2);
+            std::vector<Unit*> allies;
+            for (Unit& o : units)
+                if (o.kind == UnitKind::Champion && o.team == kc->team && &o != kc && !o.master) allies.push_back(&o);
+            if (!allies.empty()) ++allies[random() % allies.size()]->stones;
+        }
     }
     if (idol(dead)) {
         dead.respawn_ms = now_ms + std::int64_t(R(K::DotaTormentorRespawnS)) * 1'000;

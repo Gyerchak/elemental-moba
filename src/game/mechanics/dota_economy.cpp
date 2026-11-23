@@ -71,11 +71,12 @@ void World::assist_gold(Unit* k, Unit& dead, const std::vector<Unit*>& helpers, 
 
 // how long a champion is dead. The game's: 8 s + 2 s per level (60 s at most); the Dota-like tables [F 7.07 / 7.20; the rest M]
 std::int64_t World::respawn_time_ms(const Unit& dead) const {
-    static constexpr std::int16_t kNow[] = {6, 8, 10, 14, 16, 26, 28, 30, 32, 34, 36, 44, 46, 48, 50, 52, 54, 65, 70, 75, 80, 85, 90, 95, 100};
+    static constexpr std::int16_t kNow[] = {12, 15, 18, 21, 24, 26, 28, 30, 32, 34, 36, 44, 46, 48, 50, 52, 54, 65, 70, 75, 80, 85, 90, 95, 100};  // [F]
     std::int64_t s = std::min<std::int64_t>(60, 8 + 2LL * dead.level);
     if (const std::int32_t set = R(K::DotaRespawnSet); allows(Mech::DotaEconomy) && set > 0) {
         const int l = std::clamp(dead.level, 1, 30);
         s = kNow[std::size_t(std::min(l, 25)) - 1];
+        if (set == 3 && l <= 5) s = std::int64_t(l <= 3 ? 6 + 2 * (l - 1) : l == 4 ? 14 : 16);  // 6 / 8 / 10 / 14 / 16 (7.20)
         if (set == 2 && l <= 5) s = std::int64_t(l <= 3 ? 5 + 2 * (l - 1) : l == 4 ? 13 : 16);  // 5 / 7 / 9 / 13 / 16 (7.07)
         if (set == 1 && l <= 5) s = 8 + 2LL * (l - 1);                                         // 8 / 10 / 12 / 14 / 16 (before)
     }
@@ -155,9 +156,10 @@ void World::neutral_offer(Unit& u, int tier) {
 void World::neutral_pick(Unit& u, int choice) {
     if (choice < 0 || choice >= int(u.offer.size()) || u.offer[std::size_t(choice)] < 0) return;
     const std::int16_t it = u.offer[std::size_t(choice)];
-    if (R(K::DotaNeutralEra) == 3) {
-        if (u.stones < R(K::DotaMadstoneCost)) return refuse(u, std::format("{} Spirit Stones needed", R(K::DotaMadstoneCost)));
-        u.stones = std::int16_t(u.stones - R(K::DotaMadstoneCost));
+    if (R(K::DotaNeutralEra) == 3) {  // (tier 1: 5 stones, the others 10 [F PN 7.38])
+        const std::int32_t cost = R(K::DotaMadstoneCost) * (neutral_items()[std::size_t(it)].tier > 1 ? 2 : 1);
+        if (u.stones < cost) return refuse(u, std::format("{} Spirit Stones needed", cost));
+        u.stones = std::int16_t(u.stones - cost);
     }
     const std::size_t t = std::size_t(u.team) & 1;
     neutral_got[t][std::size_t(it) / 64] |= 1ull << (std::size_t(it) % 64);
@@ -184,7 +186,7 @@ void World::step_dota_economy(Unit& u) {
             if (u.items[std::size_t(s)] >= 0 && u.item_cd_ms[std::size_t(s)] > now_ms)
                 u.item_cd_ms[std::size_t(s)] += per_tick(10 * (100 - std::clamp(R(K::DotaBackpackCdPct), 0, 100)), tick, cfg.tick_hz);
     if (R(K::DotaNeutralEra) == 3 && feature(kFeatNeutralItems) && allows(Mech::ItemDropping) && u.offer[0] < 0 && u.stones >= R(K::DotaMadstoneCost) &&
-        tick % cfg.tick_hz == 0) {
+        tick % cfg.tick_hz == 0 && R(K::DotaNeutralItems)) {
         static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
         int tier = 0;
         while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;

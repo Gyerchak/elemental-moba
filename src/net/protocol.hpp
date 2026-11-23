@@ -506,6 +506,15 @@ struct NetMe {
     std::uint8_t way_n, pad14[3];
     std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
     std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
+    // ---- [sec-dota] [U-692][U-693] Dota-like section
+    std::int32_t scan_left_ms, scan_active_ms;  // my team's Spirit Sight: ready in / still looking for (0 = not)
+    std::int32_t scan_x, scan_y, scan_radius;   // … where (game units), how far
+    std::uint8_t scan_found, shard, attr_bonus, backpack_from;  // it finds enemy champions; my Avatar Shard; Attribute Bonus points (255: none in this match); the first backpack slot (10: none)
+    std::int16_t stones, offer[4];              // my Spirit Stones; neutral items offered to me (index in neutral_items(); −1 none)
+    std::uint8_t courier_level, courier_fly, pad15[2];
+    std::int32_t courier_shield_ms;             // my courier's shield: ready in
+    std::int32_t bag_ready_ms[kItemSlots];      // an item just out of the backpack: works again in
+    std::int32_t aegis_ms;                      // my extra life (the Spirit Cloak of Rebirth) lasts (0 none)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

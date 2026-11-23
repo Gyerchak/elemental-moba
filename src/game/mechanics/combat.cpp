@@ -231,7 +231,9 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         std::int64_t def = dst.stats.defence.total();
         if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
         const std::int64_t pierced = smite_pierce(as, def);  // [U-317] physical penetration; [U-657] Smite section: the elemental ones too
-        dmg = mitigate(dmg, pierced);  // [U-624] a shredded (negative) defence: more damage
+        // [U-624] a shredded (negative) defence: more damage ([sec-dota] [U-693] an older Dota armour formula: rule dota.armour_formula)
+        const std::int64_t old_dota = allowed().section[std::size_t(Section::Dota)] ? dota_armour_mitigate(dmg, pierced, dota_rule(RuleKey::DotaArmourFormula)) : -1;
+        dmg = old_dota >= 0 ? old_dota : mitigate(dmg, pierced);
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
         last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (without the attacker's physical penetration)
     } else {
@@ -873,6 +875,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 k->bounty = kill_bounty(*k);  // [U-413]
                 if (!first_blood) {
                     first_blood = true;
+                    if (allows(Mech::DotaEconomy)) reward(*k, dead, dota_rule(RuleKey::DotaFirstBloodGold), 0);  // [sec-dota] (+135 [F 7.42])
                     announce(AnnounceKind::FirstBlood, k->id, dead.id, k->team);
                 } else if (shutdown) {
                     announce(AnnounceKind::Shutdown, k->id, dead.id, k->team);

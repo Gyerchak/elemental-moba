@@ -22,7 +22,7 @@ namespace em {
 // Attributes → stats (Dota 7.3x numbers): Strength +22 HP, +0.1 HP regen; Agility +1/6 armour (defence), +1 attack
 // speed; Intelligence +12 mana, +0.05 mana regen, +0.1 % magic resistance; the primary attribute +1 attack per point
 // (Universal: +0.7 per point of all three).
-// [sec-dota] [U-693] the numbers per point are rules (dota.hp_per_str, agi_armour_div, int_mres100: their patches' values), the old
+// [sec-dota] [U-693] the numbers per point are rules (dota.hp_per_str, agi_armour_div, int_mres1000: their patches' values), the old
 // Attribute Bonus adds +2 to each per point (6.88), the 7.07 perks (dota.attr_perks), magic resistance of the points and of the items
 // multiply (1 − (1 − a)(1 − b)), like every source of it in Dota
 void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
@@ -39,7 +39,7 @@ void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
     s.defence.bonus += s.agility / std::max(1, dota_rule(K::DotaAgiArmourDiv));  // ≈ 1/6 armour per point
     s.attack_speed.bonus += s.agility;          // 1 attack speed (1 %) per point
     const bool perks = dota_rule(K::DotaAttrPerks) != 0;                        // 7.07: 0.15 % magic resistance per point
-    const std::int64_t mres = std::int64_t(s.intelligence) * (perks ? 15 : dota_rule(K::DotaIntMres100)) / 100;  // (hundredths of %)
+    const std::int64_t mres = std::int64_t(s.intelligence) * (perks ? 150 : dota_rule(K::DotaIntMres1000)) / 1'000;  // (hundredths of %)
     s.magic_resist = std::int32_t(10'000 - std::int64_t(10'000 - s.magic_resist) * (10'000 - std::min<std::int64_t>(mres, 10'000)) / 10'000);  // [sec-dota] multiply
     if (perks) {  // [sec-dota] [U-693] 7.07: strength 0.15 % status resistance and 0.7 % HP regeneration, agility 0.06 % move speed, intelligence 2 % mana regeneration
         s.tenacity += s.strength * 15 / 100;
@@ -120,9 +120,10 @@ void World::dota_buyback(Unit& u) {
 void World::dota_glyph(Unit& u) {
     if (!feature(kFeatGlyph)) return refuse(u, "the glyph is off in this match");
     const std::size_t t = std::size_t(u.team) & 1;
-    if (now_ms < glyph_ready[t]) return refuse(u, std::format("glyph ready in {} s", (glyph_ready[t] - now_ms + 999) / 1000));
+    if (now_ms < glyph_until[t]) return refuse(u, "the glyph is already up");  // ([sec-dota] two charges since 7.42: not both at once)
+    if (!use_charge(glyph_n[t], glyph_ready[t], dota_rule(RuleKey::DotaGlyphCharges), std::int64_t(dota_rule(RuleKey::DotaGlyphCdS)) * 1'000))
+        return refuse(u, std::format("glyph ready in {} s", (glyph_ready[t] - now_ms + 999) / 1000));
     glyph_until[t] = now_ms + dota_rule(RuleKey::DotaGlyphMs);
-    glyph_ready[t] = now_ms + std::int64_t(dota_rule(RuleKey::DotaGlyphCdS)) * 1'000;
 }
 
 // Talents: one of two bonuses at levels 10 / 15 / 20 / 25 (kDefaultTalents or the champion's own).
@@ -841,7 +842,7 @@ void World::take_rune(Unit& u, RuneKind k) {
         case RuneKind::Shield: u.st.add(StatusKind::Shield, now_ms + 75'000, max_hp * dota_rule(K::DotaRuneShieldPct) / 100, u.id); break;
         case RuneKind::Bounty:
             for (Unit& o : units)
-                if (o.kind == UnitKind::Champion && o.team == u.team && !o.master) reward(o, u, dota_rule(K::DotaRuneBountyGold) + dota_rule(K::DotaRuneBountyMin) * minutes, 0);
+                if (o.kind == UnitKind::Champion && o.team == u.team && !o.master) reward(o, u, dota_rule(K::DotaRuneBountyGold) + dota_rule(K::DotaRuneBountyMin) * minutes / 10, 0);
             break;
         case RuneKind::Water:
             heal(u, dota_rule(K::DotaRuneWaterHp) * 100, &u);
@@ -926,7 +927,8 @@ std::int32_t World::dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund, bool
     if (dst.kind != UnitKind::Champion || !src || src->team == dst.team || hund <= 0) return hund;
     Unit* from = src->master ? find(src->master) : src;  // (a summon's master)
     const bool champ = from && from->kind == UnitKind::Champion;
-    if ((champ || src->kind == UnitKind::Turret) && !dst.regen_keep) dst.regen_until = 0;  // regeneration items stop ([sec-dota] the rune's not since 7.35)
+    if ((champ || src->kind == UnitKind::Turret) && !dst.regen_keep) dst.regen_until = 0;  // regeneration items stop
+    if (champ && dst.regen_keep) dst.regen_hp = dst.stats.health.total() / 100, dst.regen_res = dst.res_max / 100;  // ([sec-dota] the rune: 1 % from 7.35 [F])
     if (dst.smoke_until > now_ms) dst.smoke_until = 0, reveal(dst);
     if (!champ || !allows(Mech::ItemRules) || dst.st.has(StatusKind::Break)) return hund;
     dst.hit_by_champ_ms = now_ms;
