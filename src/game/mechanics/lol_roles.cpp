@@ -45,6 +45,10 @@ bool World::trials_on() const { return positions_on() && allows(Mech::RoleQuests
 void World::lol_set_position(Unit& u, std::uint8_t pos) {
     if (!positions_on() || u.kind != UnitKind::Champion) return;
     if (pos >= std::uint8_t(Position::Fill)) pos = std::uint8_t(Position::Top);
+    if (is(u, Position::Support) && pos != u.position && now_ms == 0)  // (set again at the start, the server's pick after the fill order: the atlas goes back)
+        for (std::size_t s = 0; s < u.items.size(); ++s)
+            if (u.items[s] >= 0 && kItems[std::size_t(u.items[s])].riches && kItems[std::size_t(u.items[s])].role)
+                u.gold += kItems[std::size_t(u.items[s])].cost, put_in_bag(u, int(s), -1, 0), recompute_stats(u);
     u.position = pos;
     if (const int lane = lol::position_lane(pos); lane >= 0) u.botm.lane = std::uint8_t(std::min(lane, std::max(1, lane_count()) - 1));
     if (allows(Mech::SummonerSpells)) {

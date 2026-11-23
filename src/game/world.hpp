@@ -601,6 +601,12 @@ struct Unit {
     std::int16_t gale_pct = 0;            // Gale Stride: the speed now (it fades until gale_until)
     std::uint32_t riches_fx = 0;          // Shared Bounty: the skill (effect id) that spent a charge last
     std::int64_t crack_armed_until = 0;   // Citadel Cracker: a takedown armed my next hit on a turret / epic monster
+    // ---- [sec-roles] [U-614] Zaahen-like kit (kit.cpp): champion stacks (SkillDef champ_stacks) and the alive revive (revive 3)
+    std::uint8_t cstacks = 0;             // champion stacks now …
+    std::int64_t cstack_until = 0, cstack_fall_ms = 0;  // … full time until then, then falling (the next step then)
+    std::uint8_t cstack_step = 0;         // … the step it falls next
+    std::int64_t rise_until = 0;          // rising (invulnerable, cannot act) until then …
+    std::int32_t rise_heal = 0;           // … healing this much a second (hundredths)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1284,6 +1290,15 @@ public:
     void give_gold(Unit& from, Unit& to, const SkillDef& d);  // a skill's gold effect (SkillDef gold_give)
     [[nodiscard]] std::int64_t kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const;  // ChampionDef xp_keep_pct
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
+    // ---- [sec-roles] [U-614] Zaahen-like kit mechanics (kit.cpp)
+    void champ_stack_hit(Unit& u, const Unit& target);          // my hit on an enemy champion: a champion stack (SkillDef champ_stacks)
+    void champ_stack_pcts(StatPcts& pcts, const Unit& u) const;  // recompute_stats: their % of the stat
+    void kit_rise_step(Unit& u);                                // every tick: falling stacks, the rise
+    bool kit_rise(Unit& u);                                     // it would die now: an alive revive (revive 3)? (apply_hit)
+    [[nodiscard]] std::int32_t lvl_cd(const Unit& u, const SkillDef& d) const;  // the cooldown by my level bracket (lvl_cd_ms)
+    void kit_turn(Effect& e);                                   // a returning bolt turns: its cc and pull, the way back's damage
+    void kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y);  // a leap to the point (units)
+    void kit_skill_hit(const Effect& e, Unit& owner, Unit& o);  // a skill hit: champion stacks, the heal per champion
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);

@@ -659,6 +659,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.radius = std::int32_t(r.radius);
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
+            if (d.leap_ms > 0) kit_leap(u, d, px, py);  // [sec-roles] [U-614] I fly there; the burst is the slam (kit.cpp)
             if (d.trap_ms > 0 && allows(Mech::Traps)) {  // [U-614] it waits for an enemy (step_effects arms it) ([U-591])
                 e.trap = true;
                 e.arm_ms = std::numeric_limits<std::int64_t>::max() / 2;

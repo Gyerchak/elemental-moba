@@ -670,6 +670,39 @@ struct SkillDef {
     std::uint8_t draw_speed = 0;
     std::int16_t draw_cap = 0;
     std::int16_t draw_ms = 0;
+    // ---- [sec-roles] [U-614] the Zaahen-like kit mechanics (core, everywhere: mechanics/kit.cpp)
+    // champion stacks (a passive): every enemy champion my autoattack or skill damages gives a stack (a skill: one per champion it hits),
+    // up to champ_stacks; each new one refreshes champ_stack_ms, after that they fall 1, 2, 3 … every 0.5 s. Each stack + champ_stack_lo
+    // (my level 1) … champ_stack_hi (level 18) % of champ_stack_key (100 = 1 %); champ_stack_double: twice that at the most stacks
+    std::uint8_t champ_stacks = 0;
+    std::int32_t champ_stack_ms = 0;
+    StatKey champ_stack_key = StatKey::Count;
+    std::int16_t champ_stack_lo = 0, champ_stack_hi = 0;
+    bool champ_stack_double = false;
+    // values by my level: brackets start at level 1, lvl_at[0], lvl_at[1], lvl_at[2] (0 = no more brackets); lvl_cd_ms: its cooldown
+    // in each (0 = cd_ms), lvl_revive_hp: revive_hp_pct in each (0 = revive_hp_pct)
+    std::array<std::uint8_t, 3> lvl_at{};
+    std::array<std::int32_t, 4> lvl_cd_ms{};
+    std::array<std::int16_t, 4> lvl_revive_hp{};
+    // revive 3 (a passive, with its cooldown): damage that would kill me leaves me alive — invulnerable, untargetable and unable to act for
+    // revive_ms while I heal revive_hp_pct % of my max health over that time; revive_stacks: only at the most champion stacks (they are
+    // full again when I rise). Summoner spells that are ready wait 5 s
+    bool revive_stacks = false;
+    // a returning Bolt (returns): the way back deals return_pct % of the damage (0 = the same); where it turns, the enemies it touches get
+    // turn_cc for turn_cc_ms and are pulled turn_pull units toward me
+    std::int16_t return_pct = 0, turn_pull = 0;
+    StatusKind turn_cc = StatusKind::Count;
+    std::int32_t turn_cc_ms = 0;
+    // a leap (a Burst with leap_ms): I fly to the aimed point over walls in leap_ms (the Burst's delay should match): meanwhile no other
+    // skill, no displacement or crowd control on me, leap_dr % less damage taken (until the slam + 250 ms). heal_champ: I heal this much (+
+    // heal_champ_ad % of my bonus attack) for every enemy champion the skill hits
+    std::int32_t leap_ms = 0;
+    std::int16_t leap_dr = 0;
+    std::int32_t heal_champ = 0;
+    std::int16_t heal_champ_ad = 0;
+    // empowered autoattacks (empower_hits): each heals me empower_heal of my max health (100 = 1 %; half on non-champions), + empower_crit
+    // % critical chance; monster_pct: they deal this % to monsters (0 = 100)
+    std::int16_t empower_heal = 0, empower_crit = 0, monster_pct = 0;
 };
 [[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)

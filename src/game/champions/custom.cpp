@@ -977,6 +977,31 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Wall, s.sub = SubElement::Ice, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.range = 700, s.width = 400, s.cast_ms = 0, s.dur_ms = 3'000,
             s.cd_ms = 16'000, s.control = 2;
         });
+        // [sec-roles] [U-614] a Zaahen-like kit (the League champion's name only here): champion stacks with an alive revive, a split
+        // empowered double hit, a boomerang glaive, a leap with an area, a leap-slam that heals per champion
+        add("@war_cultivation", "Passive: every enemy champion your autoattacks or skills damage gives a stack (12 at most, 5 s): +1.5 % ... 2.95 % attack each by level, twice that at 12. At 12 stacks a killing blow lets you rise again: 4 s untouchable, unable to act, healing 30 ... 75 % of your health (cooldown 300 ... 120 s by level)", [](SkillDef& s) {
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 300'000, s.revive = 3, s.revive_ms = 4'000, s.revive_hp_pct = 30;
+            s.champ_stacks = 12, s.champ_stack_ms = 5'000, s.champ_stack_key = StatKey::Attack, s.champ_stack_lo = 150, s.champ_stack_hi = 295, s.champ_stack_double = true;
+            s.lvl_at = {6, 11, 16}, s.lvl_cd_ms = {300'000, 240'000, 180'000, 120'000}, s.lvl_revive_hp = {30, 45, 60, 75}, s.revive_stacks = true;
+        });
+        add("@twin_strike", "Your next autoattack (within 4 s) reaches 25 further and strikes twice, half each (with an autoattack mode 2 of two hits: autos2.hits = 2, autos2.hit_pct = 50, autos2.ammo = 1): +20 % damage, +50 % critical chance, double to monsters; it heals you 5 % of your health (half on others)", [](SkillDef& s) {
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 0, s.cc_val = 0, s.cd_ms = 8'000, s.cost = 25, s.aa_reset = true;
+            s.empower_hits = 1, s.empower_pct = 20, s.empower_dmg = 30, s.empower_ms = 4'000, s.empower_range = 25, s.auto_mode = 3, s.auto_mode_ms = 4'000;
+            s.empower_crit = 50, s.empower_heal = 500, s.monster_pct = 200;
+        });
+        add("@boomerang_glaive", "A glaive flies out through enemies and comes back to you, hitting again for 75 %; where it turns the enemies are stunned for 0.25 s and pulled 225 toward you", [](SkillDef& s) {
+            s.kind = SkillKind::Bolt, s.range = 850, s.width = 140, s.speed = 2'900, s.cast_ms = 500, s.pierce = true, s.returns = true, s.dmg = 40, s.dmg_rank = 20, s.ad = 0,
+            s.bonus_ad = 50, s.cd_ms = 14'000, s.cost = 50, s.return_pct = 75, s.turn_cc = StatusKind::Stun, s.turn_cc_ms = 250, s.turn_pull = 225;
+        });
+        add("@gilded_rush", "You leap up to 350 and land with a blow all around (375); the outer ring hits 50 % harder", [](SkillDef& s) {
+            s.kind = SkillKind::Burst, s.range = 350, s.radius = 375, s.delay_ms = 390, s.leap_ms = 390, s.dmg = 40, s.dmg_rank = 20, s.ad = 0, s.bonus_ad = 50, s.cd_ms = 10'000,
+            s.cost = 40, s.sweet_pct = 50, s.sweet_zone = SweetZone::Edge, s.sweet_size = 46;
+        });
+        add("@grim_leap", "Ultimate: you leap to a point within 600 (no crowd control on you, 50 % less damage) and slam after 0.6 s around you (550); you heal 82 + 66 % of your bonus attack for every enemy champion hit. Learned: +10 % physical penetration per rank", [](SkillDef& s) {
+            s.kind = SkillKind::Burst, s.range = 600, s.radius = 550, s.delay_ms = 600, s.leap_ms = 600, s.leap_dr = 50, s.dmg = 250, s.dmg_rank = 150, s.ad = 0, s.bonus_ad = 200,
+            s.cd_ms = 110'000, s.cd_rank = -15'000, s.cost = 100, s.ultimate = true, s.heal_champ = 82, s.heal_champ_ad = 66;
+            s.learned[0] = {StatKey::PhysicalPen, 1'000, 1'000, false};
+        });
         return v;
     }();
     return t;
@@ -1395,10 +1420,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 const int e = enum_of(kSubs, v);
                 if (e < 0) return std::format("line {}: unknown sub-element '{}'", n, v);
                 sk.sub = SubElement(e);
-            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc)
+            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc" || f == "turn_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc, [sec-roles] turn_cc)
                 const int e = status_index(v);
                 if (e < 0) return std::format("line {}: unknown status '{}'", n, v);
-                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
+                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : f == "turn_cc" ? sk.turn_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
             } else if (f == "move") sk.move = v == "Free" ? CastMove::Free : v == "Slowed" ? CastMove::Slowed : CastMove::Rooted;
             else if (f == "aim") sk.aim = v == "Facing" ? Aim::Facing : Aim::Cursor;
             else if (f == "dmg") ok = num(sk.dmg, 0, 100'000);
@@ -1777,7 +1802,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "vanish_ms") ok = num(sk.vanish_ms, 0, 10'000);
             else if (f == "vanish_range") ok = num(sk.vanish_range, 0, 3'000);
             else if (f == "enter") ok = num(sk.enter, 0, 3);
-            else if (f == "revive") ok = num(sk.revive, 0, 2);
+            else if (f == "revive") ok = num(sk.revive, 0, 3);  // ([sec-roles] 3: alive, rising)
             else if (f == "revive_ms") ok = num(sk.revive_ms, 0, 30'000);
             else if (f == "revive_hp_pct") ok = num(sk.revive_hp_pct, 1, 100);
             // [U-614] Dota-like / Smite-like sections (worker dota)
@@ -1973,6 +1998,38 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "draw_speed") ok = num(sk.draw_speed, 0, 2);   // [fin-world] [U-686] drawn moving skills
             else if (f == "draw_cap") ok = num(sk.draw_cap, 0, 8'000);
             else if (f == "draw_ms") ok = num(sk.draw_ms, 0, 30'000);
+            // [sec-roles] [U-614] Zaahen-like: champion stacks, values by level, the alive revive, a returning bolt's turn, a leap, empowered hits
+            else if (f == "champ_stacks") ok = num(sk.champ_stacks, 0, 100);
+            else if (f == "champ_stack_ms") ok = num(sk.champ_stack_ms, 0, 60'000);
+            else if (f == "champ_stack_lo") ok = num(sk.champ_stack_lo, 0, 10'000);
+            else if (f == "champ_stack_hi") ok = num(sk.champ_stack_hi, 0, 10'000);
+            else if (f == "champ_stack_double") ok = num(sk.champ_stack_double, 0, 1);
+            else if (f == "champ_stack_key") {
+                sk.champ_stack_key = StatKey::Count;
+                for (int i = 0; i < int(StatKey::Count); ++i)
+                    if (v == kStatKeyNames[i]) sk.champ_stack_key = StatKey(i);
+                if (sk.champ_stack_key == StatKey::Count && v != "none") return std::format("line {}: unknown stat '{}'", n, v);
+            } else if (f == "lvl_at" || f == "lvl_cd_ms" || f == "lvl_revive_hp") {  // up to 3 / 4 numbers: lvl_at = 6 11 16
+                std::istringstream ws{std::string(v)};
+                long long x2 = 0;
+                for (std::size_t i = 0; ws >> x2; ++i) {
+                    if (f == "lvl_at" && i < 3) sk.lvl_at[i] = std::uint8_t(std::clamp<long long>(x2, 0, 255));
+                    else if (f == "lvl_cd_ms" && i < 4) sk.lvl_cd_ms[i] = std::int32_t(std::clamp<long long>(x2, 0, 3'600'000));
+                    else if (f == "lvl_revive_hp" && i < 4) sk.lvl_revive_hp[i] = std::int16_t(std::clamp<long long>(x2, 0, 100));
+                    else return std::format("line {}: too many numbers for {}", n, f);
+                }
+            }
+            else if (f == "revive_stacks") ok = num(sk.revive_stacks, 0, 1);
+            else if (f == "return_pct") ok = num(sk.return_pct, 0, 1'000);
+            else if (f == "turn_pull") ok = num(sk.turn_pull, 0, 2'000);
+            else if (f == "turn_cc_ms") ok = num(sk.turn_cc_ms, 0, 20'000);
+            else if (f == "leap_ms") ok = num(sk.leap_ms, 0, 5'000);
+            else if (f == "leap_dr") ok = num(sk.leap_dr, 0, 100);
+            else if (f == "heal_champ") ok = num(sk.heal_champ, 0, 100'000);
+            else if (f == "heal_champ_ad") ok = num(sk.heal_champ_ad, 0, 1'000);
+            else if (f == "empower_heal") ok = num(sk.empower_heal, 0, 10'000);
+            else if (f == "empower_crit") ok = num(sk.empower_crit, 0, 100);
+            else if (f == "monster_pct") ok = num(sk.monster_pct, 0, 1'000);
             else if (f == "source_first") ok = num(sk.source_first, -1, 1);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||

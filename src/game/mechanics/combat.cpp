@@ -420,6 +420,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         hits.push_back({src ? src->id : 0, dst.id, std::max(1, hund / 100), now_ms, std::uint8_t(is_auto), std::uint8_t(sub),
                     std::uint8_t(hit_flags_ | (physical ? kHitPhysical : 0) | (tag.from == DmgFrom::Burn ? kHitDot : 0))});
     if (dst.hp <= 0 && dst.st.has(StatusKind::Undying)) dst.hp = 1;  // [U-614] it cannot fall below 1 HP while it lasts
+    if (dst.hp <= 0 && !(src && src->kind == UnitKind::Nexus) && kit_rise(dst)) return;  // [sec-roles] [U-614] an alive revive (kit.cpp)
     if (dst.hp <= 0 && lol_bailout(dst)) return;                      // [U-614] saved for a moment (League section)
     if (dst.hp > 0) return;
     // [U-81] Spiritual Water Flask: immortal while drinking → 3 s "dead", then 5 × 5 % heals
@@ -599,7 +600,13 @@ void World::fire_auto(Unit& u, Unit& target) {
     if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
     if (emp) dmg = dmg * (100 + emp->empower_pct) / 100;
+    // [sec-roles] [U-614] an empowered one's own crit chance, its % on monsters, its heal (kit mechanics, SkillDef empower_*)
+    const std::int32_t emp_crit = emp ? emp->empower_crit * 100 : 0;
+    if (emp && emp->monster_pct && (t->kind == UnitKind::Monster || t->kind == UnitKind::Boss)) dmg = dmg * emp->monster_pct / 100;
+    if (emp && emp->empower_heal) heal(u, std::int32_t(std::int64_t(u.stats.health.total()) * emp->empower_heal / 10'000 / (t->kind == UnitKind::Champion ? 1 : 2)), &u);
+    u.stats.crit_chance += emp_crit;
     const bool crit_roll = roll_crit(u, dmg, nullptr, false);  // [U-463][U-588] (chances.cpp): both rolls always
+    u.stats.crit_chance -= emp_crit;
     const bool crit = roll_very(u, dmg) > 10'000 || crit_roll;
     if (emp) {
         dmg += emp->empower_dmg;
@@ -667,6 +674,7 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
         return;
     }
     if (u.kind != UnitKind::Champion) return;
+    champ_stack_hit(u, primary);   // [sec-roles] [U-614] champion stacks (kit.cpp)
     passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, dmg, sub, physical);  // [U-473] on-hit damage (lol.cpp; [U-614] charged, double hits, cards)
     dota_on_hit(u, primary);           // [U-476] bash, mana break (dota.cpp)

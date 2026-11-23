@@ -784,6 +784,7 @@ void World::recompute_stats(Unit& u) {
         else add_stat(s, t.key, t.value * t.stacks);
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
+    champ_stack_pcts(pcts, u);                                     // [sec-roles] [U-614] champion stacks (% in step 3)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     section_stats(u, s, pcts);                                     // [fin-sections] [U-320] item sets, [U-614] per-item passives (flat; % in step 3)
     apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
