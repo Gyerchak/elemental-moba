@@ -340,6 +340,7 @@ void World::step_bot(Unit& u) {
             }
             // 3. [U-573] the team plays together: after a won fight / an enemy death (more of us alive), or from 20 min on
             // (not fewer of us): an epic monster near, else all push the same structure (the one nearest to my team)
+            if (u.botm.goal == kGoalLane) obj_bot(u);  // [U-689] [sec-epic] the League-like objectives' timers first (lol_objectives.cpp)
             const bool edge = allies_alive > enemies_alive,
                        late = now_ms >= 20 * 60'000 && (allies_alive >= enemies_alive || now_ms >= 30 * 60'000);
             if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late)) {
@@ -665,7 +666,7 @@ void World::step_bot(Unit& u) {
         } else {
             std::int64_t gx = g ? g->ux() : u.botm.goal_x, gy = g ? g->uy() : u.botm.goal_y, arrive = 700;
             if (u.botm.goal == kGoalEpic && g && dist2(gx, gy, u.ux(), u.uy()) < 1'000LL * 1'000) {
-                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4) attack(*g);  // together, or finish it
+                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss) attack(*g);  // together, or finish it ([sec-epic] a crab / grub alone)
                 else move_to(gx, gy, 600);
                 return;
             }

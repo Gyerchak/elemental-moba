@@ -855,7 +855,12 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
             if (special_allowed(i, d) && i != other && special_after_ok(i, other, d)) return i;
         return -1;
     };
-    if (bot && f_pick < 0 && g_pick < 0 && allows(Mech::SummonerSpells)) std::tie(f_pick, g_pick) = bot_summoner_picks(d);  // [fin-sections] [U-575]
+    if (bot && f_pick < 0 && g_pick < 0 && allows(Mech::SummonerSpells)) {
+        std::tie(f_pick, g_pick) = bot_summoner_picks(d);  // [fin-sections] [U-575]
+        // [U-689] [sec-epic] with the objectives on, a team's first bot takes the Smite-like strike to secure them (until roles decide it)
+        if (allows(Mech::Objectives) && std::ranges::none_of(units, [&](const Unit& o) { return o.kind == UnitKind::Champion && o.team == team && o.bot; }))
+            g_pick = summoner_special(std::uint8_t(Summoner::Smite));
+    }
     u.f_pick = std::int8_t(pick(f_pick, -1));
     u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;

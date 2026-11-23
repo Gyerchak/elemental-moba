@@ -1600,6 +1600,78 @@ std::int32_t World::obj_bounty(Team t, ObjKind k) const {
     return std::int32_t(base * (100 + obj_.team[ti(t)].bounty_pct) / 100);
 }
 
-bool World::obj_bot(Unit& u) { (void)u; return false; }
+// [U-689] [sec-epic] research C8: bots play around the objectives' timers (bots.cpp asks this before its own epic goal). A team with
+// numbers (3+ alive, or 2+ enemies dead) goes to an objective that is up or comes within 30 s; the priority: a drake that gives the
+// soul > the Great Gloom after a won fight > the Elder > the Herald > the Hungering Spirit > a drake > the Web Mother > grubs >
+// a crab. The nearest bots go (all of them for the Gloom, the Elder and a soul drake; two for grubs, one for a crab). The kill itself
+// is the usual bot attack; a bot with the Smite-like summoner finishes it (bot_summoners). A bot holding the Spirit Eye calls the
+// Charger in a lane with its minions near an enemy turret; Eyes, roses and cinders near it are picked up.
+bool World::obj_bot(Unit& u) {
+    if (!obj_.on || !u.alive || u.team == Team::Neutral) return false;
+    const EpicConf& E = epic();
+    int allies = 0, enemies_dead = 0;
+    for (const Unit& o : units)
+        if (o.kind == UnitKind::Champion && !o.master) (o.team == u.team ? allies += o.alive : enemies_dead += !o.alive);
+    // the Spirit Eye: call the Charger at a lane with own minions, near an enemy turret
+    if (u.eye_until > now_ms && !u.eye_call_ms && !in_base(u)) {
+        int minions = 0;
+        bool turret = false;
+        for (const Unit& o : units) {
+            if (!o.alive) continue;
+            const std::int64_t d = dist2(o.ux(), o.uy(), u.ux(), u.uy());
+            minions += o.kind == UnitKind::Minion && o.team == u.team && !o.obj && d < 1'000LL * 1'000;
+            turret |= o.kind == UnitKind::Turret && o.team != u.team && d < 2'500LL * 2'500;
+        }
+        if ((minions >= 2 && turret) || now_ms > u.eye_until - 20'000)
+            for (int sl = 0; sl < kItemSlots; ++sl)
+                if (u.items[std::size_t(sl)] >= 0 && kItems[std::size_t(u.items[std::size_t(sl)])].active == ItemActive::SpiritEye) {
+                    command(u.id, {.kind = CmdKind::UseItem, .slot = std::uint8_t(sl), .x = u.ux(), .y = u.uy()});
+                    break;
+                }
+    }
+    // things to pick up near me: my team's Eye, grown roses, cinders
+    for (const Pickup& p : pickups) {
+        const bool want = (p.kind == 20 && std::size_t(p.what) == (std::size_t(u.team) & 1) && !u.eye_until) || (p.kind == 21 && p.charges >= 2) || p.kind == 22;
+        if (want && dist2(p.x, p.y, u.ux(), u.uy()) < 1'200LL * 1'200) {
+            u.botm.goal = 3, u.botm.goal_unit = 0, u.botm.goal_x = p.x, u.botm.goal_y = p.y;  // (BotGoal kGoalEpic: walk there)
+            return true;
+        }
+    }
+    if (allies < 3 && enemies_dead < 2) return false;
+    const ObjTeam& T = obj_.team[std::size_t(u.team) & 1];
+    const Unit* best = nullptr;
+    int best_pri = -1;
+    for (const Unit& m : units) {
+        if (!m.obj || m.team != Team::Neutral || m.obj_index >= kCharger) continue;
+        const bool soon = !m.alive && m.respawn_ms > 0 && m.respawn_ms - now_ms <= 30'000;
+        if (!m.alive && !soon) continue;
+        const ObjKind k = ObjKind(m.obj - 1);
+        int pri = 0, go = 3;  // (how important; how many of the nearest bots go)
+        switch (k) {
+            case ObjKind::Drake: pri = E[K::DrakeSoulAt] > 0 && T.drake_total + 1 >= E[K::DrakeSoulAt] ? 90 : 50, go = pri == 90 ? 5 : 3; break;
+            case ObjKind::Baron: pri = allies > 5 - enemies_dead || now_ms >= 30 * 60'000 ? 80 : 0, go = 5; break;
+            case ObjKind::Elder: pri = 75, go = 5; break;
+            case ObjKind::Herald: pri = 60, go = 3; break;
+            case ObjKind::Atakhan: pri = 55, go = 4; break;
+            case ObjKind::Vilemaw: pri = 45, go = 3; break;
+            case ObjKind::Grubs: pri = 40, go = 2; break;
+            case ObjKind::Scuttler: pri = now_ms < 12 * 60'000 ? 30 : 10, go = 1; break;
+            case ObjKind::Count: break;
+        }
+        if (pri <= 0 || dist2(m.ux(), m.uy(), u.ux(), u.uy()) > 7'000LL * 7'000) continue;
+        int nearer = 0;  // allied bots nearer to it than me: only the nearest `go` go
+        for (const Unit& a : units)
+            if (a.alive && a.kind == UnitKind::Champion && a.team == u.team && a.id != u.id &&
+                dist2(a.ux(), a.uy(), m.home_x / kSub, m.home_y / kSub) < dist2(u.ux(), u.uy(), m.home_x / kSub, m.home_y / kSub))
+                ++nearer;
+        if (nearer >= go) continue;
+        if (pri > best_pri) best_pri = pri, best = &m;
+    }
+    if (!best) return false;
+    u.botm.goal = 3;  // BotGoal kGoalEpic
+    u.botm.goal_unit = best->alive ? best->id : 0;
+    u.botm.goal_x = best->home_x / kSub, u.botm.goal_y = best->home_y / kSub;
+    return true;
+}
 
 }  // namespace em
