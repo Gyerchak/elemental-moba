@@ -121,6 +121,7 @@ void GameView::reset() {
     if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
+    if (std::getenv("EM_SCORE_OPEN")) show_score_ = true;    // [cmp-lol] (a test: the Tab board open, as with Tab held)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;

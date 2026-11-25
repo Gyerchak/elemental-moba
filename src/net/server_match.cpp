@@ -157,6 +157,16 @@ void Server::start_match() {
             replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos});  // [X-19]
         }
     replay_.rng = world_->rng;  // [X-19] the replay continues from here
+    // [cmp-lol] a test hook (screenshots of the later game without a person): EM_SKIP_MIN=<minutes> plays the match that long at once, every
+    // champion by its bot, before the first snapshot (a replay of such a match is not valid)
+    if (const char* e = SDL_getenv("EM_SKIP_MIN"); e && std::atof(e) > 0) {
+        std::vector<std::uint32_t> was_human;
+        for (Unit& u : world_->units)
+            if (u.kind == UnitKind::Champion && !u.bot) u.bot = true, was_human.push_back(u.id);
+        while (world_->now_ms < std::int64_t(std::atof(e) * 60'000) && !world_->over) world_->step();
+        for (const std::uint32_t id : was_human)
+            if (Unit* u = world_->find(id)) u->bot = false;
+    }
     in_match = true;
     feed_sent_ = 0;
     over_ms_ = -1;

@@ -1057,6 +1057,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                                         dist2(h->ux(), h->uy(), dead.ux(), dead.uy()) <= std::int64_t(rules::kXpRange) * rules::kXpRange)
                     near.push_back(h);
             if (dead.obj) {  // [U-689] [sec-epic] an objective: its own rewards and what comes next (lol_objectives.cpp)
+                lol_monster_killed(kc, dead, near, gold);  // [cmp-lol] [U-687] its trial points (+30 each) and monster gold too (they were skipped)
                 obj_killed(k, near, dead, kc || !near.empty() ? kt : Team::Neutral);
                 ++dead.deaths;
                 break;

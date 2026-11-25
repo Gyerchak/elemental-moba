@@ -18,7 +18,8 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     if (xp <= 0) return 0;
     u.xp += xp;
     std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap …
-    if (const std::int32_t cap = rule_value(RuleKey::LevelCap) / 100; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one
+    const std::int32_t rule_cap = rule_value(RuleKey::LevelCap) / 100;
+    if (const std::int32_t cap = rule_cap > 0 ? rule_cap : trials_on() ? lol::kTrialLevelCap : 0; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one ([cmp-lol] or the trials: 18)
     if (lvl > u.level) {
         u.skill_points += lvl - u.level;
         u.level = lvl;
