@@ -284,7 +284,7 @@ Loadout bot_classic_loadout(int champ) {  // [U-699] (Claude idea pages: kinds o
     }
     lo.classic[0][p.mark] = lo.classic[1][p.seal] = lo.classic[2][p.glyph] = kClassicSlots;
     lo.quints = {p.quint, p.quint, p.quint};
-    for (const auto [tree, points] : {std::pair{p.main, 21}, std::pair{p.second, 9}}) {
+    for (const auto& [tree, points] : {std::pair{p.main, 21}, std::pair{p.second, 9}}) {
         int left = points;
         for (int tier = 0; tier < kMasteryTiers && left > 0; ++tier)
             for (int c = 0; c < kMasteryPerTier && left > 0; ++c) {
