@@ -28,7 +28,8 @@ std::vector<MonsterSpot> smite_conquest_spots() {
     };
 }
 std::vector<std::pair<CellPt, std::uint8_t>> smite_conquest_props() {  // pots, vases, crates; the bandit stashes by the bandit camp
-    return {{{70, 300}, 0}, {{200, 470}, 1}, {{160, 350}, 2}, {{230, 300}, 0}, {{120, 420}, 1}, {{300, 455}, 0}, {{66, 258}, 3}, {{54, 242}, 3}};
+    // ([U-695] 70,300 / 120,420 / 300,455 stood in thick forest — nobody could walk into them: moved to the nearest open ground)
+    return {{{86, 317}, 0}, {{200, 470}, 1}, {{160, 350}, 2}, {{230, 300}, 0}, {{116, 423}, 1}, {{297, 451}, 0}, {{66, 258}, 3}, {{54, 242}, 3}};
 }
 // the modes (Smite's Joust, Assault, Arena, Slash; [U-693] the removed Siege, Clash, Domination; Conquest of older eras) as presets: the
 // Elemental World's ground with other lanes, places and rule values (a version / map file may still change every one)
@@ -152,7 +153,9 @@ std::vector<MapDef> make_maps() {
         .objective_slots = {{ObjSlot::DragonPit, {341, 341}}, {ObjSlot::BaronPit, {170, 170}}, {ObjSlot::RiverTop, {170, 170}},
                             {ObjSlot::RiverBot, {341, 341}}, {ObjSlot::AtakhanTop, {78, 34}}, {ObjSlot::AtakhanBot, {433, 477}}},
         // [sec-dota] [U-692] the Colossus's day pit on the Fire bank, its night pit on the Earth bank; the rest also at the mirror point
-        .dota = {.roshan_pits = {{175, 285}, {336, 226}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {44, 330}},  // ([U-695] 55, 330 stood where no body reaches)
+        // ([U-695] the pits were in thick forest (moved to the nearest open ground: 163,297 and its mirror); the Eye at 55,330 stood on a raised
+        // spot no body reaches: 68,336)
+        .dota = {.roshan_pits = {{163, 297}, {348, 214}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {68, 336}},
                  .outposts = {{100, 215}, {280, 445}}, .lotus_pools = {{225, 315}}, .side_shops = {{45, 230}, {290, 470}}},
         // [U-690] (sec-smite) the Smite section's jungle on this map (rule set Smite-like): Conquest-like, on the old clearings
         .smite_spots = smite_conquest_spots(), .props = smite_conquest_props(), .smite_sites = {{120, 200}, {391, 311}}, .teleporters = {{30, 478}},
