@@ -812,6 +812,8 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     // [U-658] own / allied lava killed it: nobody's kill (no kill, assists, gold or team kill; nearby enemies still share the XP)
     const Unit* const lava_by = own_lava ? killer : nullptr;
     if (own_lava) killer = nullptr;
+    // [U-695] a hero deny's XP taker: asked while the body is alive and still has its debuffs (both are cleared below)
+    Unit* const deny_xp = killer && killer->kind == UnitKind::Champion && killer->team == dead.team && killer != &dead ? hero_deny_by(dead) : nullptr;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
     items_on_death(dead);        // [U-656] item effects: a potion's heal, stacks lost on death (economy.cpp)
     dead.alive = false;
@@ -854,8 +856,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     switch (dead.kind) {
         case UnitKind::Champion: {
             // [sec-dota] [U-692] a hero deny (an ally killed it while an enemy's damage over time made it deniable): no kill, no gold;
-            // the enemy who put the debuff gets the XP share (its team near) [F 7.36]
-            Unit* const deny_xp = k && k->kind == UnitKind::Champion && k->team == dead.team && k != &dead ? hero_deny_by(dead) : nullptr;
+            // the enemy who put the debuff gets the XP share (its team near) [F 7.36] (deny_xp: above)
             const bool hero_denied = k && k->kind == UnitKind::Champion && k->team == dead.team && k != &dead;
             if (hero_denied) {
                 add_feed(std::format("{} denied {}", k->name, dead.name));

@@ -261,6 +261,7 @@ void World::smite_free_shot(Unit& u) {
     u.order = {}, u.path.clear();
     turn_towards(u, dir_of(std::int64_t(u.aim_x) - u.ux(), std::int64_t(u.aim_y) - u.uy()));
     u.attack_ready_ms = now_ms + attack_period_ms(u);
+    if (u.stats.range == Range::Melee) smite_swing_pots(u);  // [U-695] a melee swing breaks the pots it reaches
     // (only a flying shot can go without a target: a melee swing, an instant hit or a landing shot needs one)
     if (u.stats.range != Range::Ranged || !champions()[std::size_t(u.champ)].auto_projectile || auto_def(u).land_ms > 0) return;
     const bool elemental = champions()[std::size_t(u.champ)].element != Element::None;

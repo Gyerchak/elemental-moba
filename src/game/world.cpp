@@ -850,8 +850,8 @@ void World::recompute_stats(Unit& u) {
     u.stats = s;
     u.res_max = d.res_max;
     u.res_regen = d.res_regen;
-    if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana and +0.05 mana regen per point
-        u.res_max += s.intelligence * 12 + s.mana;  // ([U-656] + max mana from items)
+    if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana (dota.int_mana: 11 before 7.07) and +0.05 mana regen per point
+        u.res_max += s.intelligence * dota_rule(RuleKey::DotaIntMana) + s.mana;  // ([U-656] + max mana from items)
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
     u.water_max = d.avatar && d.resource != ResourceKind::Water ? elements::kAvatarWaterMax : 0;  // [U-339]

@@ -287,6 +287,7 @@ int App::run() {
         c.players_are_bots = opt_.autoplay;
         if (!opt_.practice_map.empty() && map_index(opt_.practice_map) >= 0) c.map = map_index(opt_.practice_map);  // [U-518] (tests)
         if (const char* rs = std::getenv("EM_RULESET")) c.ruleset = std::uint8_t(std::atoi(rs));      // [U-657] (tests: 2 = Dota-like)
+        c.features = default_features(c.map, c.ruleset);                                              // [U-695]
         if (const char* fe = std::getenv("EM_FEATURES")) c.features = std::uint16_t(std::atoi(fe));    // [U-657] (tests: Feature bits)
         std::string err;
         if (!start_server(c, &err)) {
@@ -303,7 +304,7 @@ int App::run() {
         c.practice = true;
         c.ruleset = std::uint8_t(set_.ruleset);
         c.map = !opt_.practice_map.empty() && map_index(opt_.practice_map) >= 0 ? map_index(opt_.practice_map) : std::clamp(set_.map, 0, int(maps().size()) - 1);
-        c.features = maps()[std::size_t(c.map)].features;
+        c.features = default_features(c.map, c.ruleset);  // ([U-695])
         c.loopback_only = true;
         c.host_secret = secret_;
         std::string err;
@@ -622,7 +623,7 @@ void App::run_maker() {
         c.practice = true;
         c.ruleset = std::uint8_t(set_.ruleset);
         c.map = !ex.practice_map.empty() && map_index(ex.practice_map) >= 0 ? map_index(ex.practice_map) : std::clamp(set_.map, 0, int(maps().size()) - 1);
-        c.features = maps()[std::size_t(c.map)].features;
+        c.features = default_features(c.map, c.ruleset);  // ([U-695])
         c.loopback_only = true;
         c.host_secret = secret_;
         std::string err;

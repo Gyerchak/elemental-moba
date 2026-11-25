@@ -79,7 +79,7 @@ void World::dota_make_objects() {
         for (std::size_t i = 0; i < sp.outposts.size(); ++i)
             for (int side = 0; side < 2; ++side) {
                 Unit m = map_object(kCamp, "Watchtower Camp", side == 0 ? Team::FireNation : Team::EarthNation, side == 0 ? sp.outposts[i] : mirror(sp.outposts[i]));
-                m.sight = 500;
+                m.sight = R(K::DotaOutpostTrueSight);  // [U-695] its sight and true sight came and went together (500 until 7.33, none since [F])
                 add(std::move(m));
             }
     if (allows(Mech::LotusPools) && R(K::DotaLotusPools))
@@ -286,6 +286,7 @@ void World::step_camps() {
         const Camp& c = camps[i];
         // a unit inside the box (any: champion, ward, minion, the camp's own monsters) stops the spawn
         if (std::ranges::any_of(units, [&](const Unit& o) { return o.alive && !o.still && dist2(o.ux(), o.uy(), c.x, c.y) <= box; })) continue;
+        if (std::ranges::any_of(units, [&](const Unit& o) { return o.alive && o.camp == std::int16_t(i); })) ++uses.stacks;  // [U-695] (a stack: some still alive)
         std::uint32_t stacker = 0;  // the camp's monsters away from home, chasing a champion: that one stacked it
         for (const Unit& o : units)
             if (o.alive && o.camp == std::int16_t(i))
@@ -363,6 +364,7 @@ void World::dota_interact(Unit& u, std::uint32_t target) {
 void World::dota_interact_done(Unit& u) {
     Unit* o = find(std::exchange(u.interact_on, 0));
     if (!o || !o->alive || !u.alive) return;
+    ++uses.map_objects;  // [U-695]
     if (o->still == kEye) {
         if (o->team == Team::Neutral) {  // it watches for my team
             o->team = u.team, o->sight = R(K::DotaWatcherSight), o->still_until = now_ms + std::int64_t(R(K::DotaWatcherS)) * 1'000;
@@ -498,7 +500,7 @@ void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
             reward(*s, dead, (d.gold + d.gold_growth * std::max(0, dead.deaths - 1)) * R(K::DotaStackGoldPct) / 100, 0);
         }
         // Spirit Stones (Madstone, 7.38): a camp cleared gives its killer 2 and a random ally 1 [F PN 7.38]
-        if (kc && R(K::DotaNeutralEra) == 3 && allows(Mech::NeutralItems) &&
+        if (kc && R(K::DotaNeutralEra) == 3 && allows(Mech::NeutralItems) && feature(kFeatNeutralItems) &&  // ([U-695] like every neutral item)
             std::ranges::none_of(units, [&](const Unit& o) { return o.alive && o.camp == dead.camp && &o != &dead; })) {
             kc->stones = std::int16_t(kc->stones + 2);
             std::vector<Unit*> allies;
@@ -508,6 +510,7 @@ void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
         }
     }
     if (idol(dead)) {
+        ++uses.idols;  // [U-695]
         dead.respawn_ms = now_ms + std::int64_t(R(K::DotaTormentorRespawnS)) * 1'000;
         if (kt == Team::Neutral) return;
         Unit* low = nullptr;  // the Avatar Shard for the poorest ally without one; all have it: gold and XP each
@@ -525,7 +528,7 @@ void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
     if (colossus(dead)) {
         const std::int32_t lo = R(K::DotaRoshanRespawnMinS), hi = std::max(lo, R(K::DotaRoshanRespawnMaxS));
         dead.respawn_ms = now_ms + (std::int64_t(lo) + std::int64_t(random() % std::uint32_t(hi - lo + 1))) * 1'000;
-        ++colossus_kills;
+        ++colossus_kills, ++uses.colossus;  // ([U-695] uses)
         if (kt != Team::Neutral) colossus_by = kt;
         // the drops by kill number and by the pit it died in (the day pit = the Fire side's) [F 7.07 / 7.33 / 7.35]
         const bool day = cur_map().dota.roshan_pits.empty() ||
@@ -535,8 +538,14 @@ void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
         if (set <= 3 && n >= 2) drop.push_back("Moon Cake (Dota)");
         if (set == 2 && n >= 3) drop.push_back("Lotus Shard (Dota)");
         if (set == 3 && n >= 3) drop.push_back(day ? "Lion Turtle Blessing (Dota)" : "Lotus Shard (Dota)");
-        if (set >= 4 && n == 2) drop.push_back(day ? "Moon Cake (Dota)" : "Nation Banner (Dota)");
-        if (set >= 4 && n >= 3) drop.push_back(day ? "Lotus Shard (Dota)" : "Lion Turtle Blessing (Dota)");
+        if (set == 4 && n == 2) drop.push_back(day ? "Moon Cake (Dota)" : "Nation Banner (Dota)");
+        if (set == 4 && n >= 3) drop.push_back(day ? "Lotus Shard (Dota)" : "Lion Turtle Blessing (Dota)");
+        // [U-695] 7.37: the 2nd kill always a banner, then a Lotus Shard and a moon cake (day) / the blessing (night) [S patch notes];
+        // 7.38c on: no blessing any more [S 7.38c notes] — the 2nd kill a banner (day) / a moon cake (night), then a Lotus Shard [S]
+        if (set == 5 && n == 2) drop.push_back("Nation Banner (Dota)");
+        if (set == 5 && n >= 3) drop.push_back("Lotus Shard (Dota)"), drop.push_back(day ? "Moon Cake (Dota)" : "Lion Turtle Blessing (Dota)");
+        if (set == 6 && n == 2) drop.push_back(day ? "Nation Banner (Dota)" : "Moon Cake (Dota)");
+        if (set == 6 && n >= 3) drop.push_back("Lotus Shard (Dota)");
         int k = 0;
         for (const std::string_view name : drop)
             if (const int it = item_index(name); it >= 0) {
@@ -575,6 +584,94 @@ bool World::in_side_shop(const Unit& u) const {
     if (!R(K::DotaSideShops) || !allows(Mech::SecretShop)) return false;
     for (const CellPt& c : both(cur_map().dota.side_shops))
         if (const auto [x, y] = mid(c); dist2(u.ux(), u.uy(), x, y) <= sq(kSecretShopRange)) return true;
+    return false;
+}
+
+// ---------------------------------------------------------------- [U-695] the bots' Dota-like habits (bots.cpp step_bot asks every think)
+// dead: buy back into a fight (from 15 min, with gold left over); alive: talents, the courier with the stash, the glyph for a falling
+// turret; with no enemy champion near: runes, neutral items for its team and the Colossus' drops, an Eye to open, an enemy Watchtower
+// Camp, a lotus when hurt, and a camp to stack at :53 of its minute. true = it acted (step_bot stops there)
+bool World::dota_bot(Unit& u) {
+    const std::size_t t = std::size_t(u.team) & 1;
+    const auto enemy_near = [&](std::int32_t x, std::int32_t y, std::int64_t r) {
+        return std::ranges::any_of(units, [&](const Unit& e) {
+            return e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && dist2(e.ux(), e.uy(), x, y) <= sq(r);
+        });
+    };
+    if (!u.alive) {
+        if (!feature(kFeatBuyback) || now_ms < u.buyback_ready_ms || now_ms < 15 * 60'000 || u.respawn_ms - now_ms < 20'000 || u.gold < buyback_cost(u) + 200)
+            return false;
+        bool fight = false;  // an ally champion or an own structure with enemy champions at it
+        for (const Unit& a : units)
+            fight |= a.alive && a.team == u.team && (a.kind == UnitKind::Champion || a.is_structure()) && enemy_near(a.ux(), a.uy(), 1'200);
+        if (!fight) return false;
+        command(u.id, {.kind = CmdKind::Buyback});
+        return true;
+    }
+    if (feature(kFeatTalents))
+        for (int tier = 0; tier < 4; ++tier)
+            if (u.level >= 10 + 5 * tier && !u.talents[std::size_t(tier)]) command(u.id, {.kind = CmdKind::Talent, .slot = std::uint8_t(tier * 2 + int(u.id + tier) % 2)});
+    if (feature(kFeatCourier) && !in_shop(u) && std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; }))
+        for (const Courier& c : couriers)
+            if ((c.owner == u.id || (team_courier() && find(c.owner) && find(c.owner)->team == u.team)) && c.state == 0 && c.dead_until <= now_ms) {
+                command(u.id, {.kind = CmdKind::Courier, .slot = 0});
+                break;
+            }
+    if (feature(kFeatGlyph) && now_ms >= glyph_until[t] && (glyph_n[t] != 0 || (glyph_ready[t] > 0 && now_ms >= glyph_ready[t])))
+        for (const Unit& s : units)
+            if (s.alive && s.team == u.team && (s.kind == UnitKind::Turret || s.kind == UnitKind::Nexus) && s.hp * 100 < s.stats.health.total() * 30 &&
+                enemy_near(s.ux(), s.uy(), 900)) {
+                command(u.id, {.kind = CmdKind::Glyph});
+                break;
+            }
+    if (u.casting || u.riding || enemy_near(u.ux(), u.uy(), 1'100)) return false;
+    if (u.order.kind == OrderKind::Interact || (u.channel_end_ms && u.interact_on)) return true;  // (walking to / channelling at an object)
+    // ---- things on the ground: a rune near, a neutral item of my team, the Colossus' drops
+    const Pickup* best = nullptr;
+    for (const Pickup& p : pickups) {
+        const Unit* by = find(p.owner);
+        const bool want = p.kind == 2 ? allows(Mech::Runes)
+                        : p.kind == 1 ? feature(kFeatNeutralItems) && (!by || by->team == u.team) &&
+                                            (u.neutral < 0 || neutral_items()[std::size_t(u.neutral)].tier < neutral_items()[std::size_t(p.what)].tier)
+                        : p.kind == 0 && p.what >= 0 && kItems[std::size_t(p.what)].section & kItemSecDota && kItems[std::size_t(p.what)].dropped;
+        if (want && dist2(p.x, p.y, u.ux(), u.uy()) <= sq(p.kind == 2 ? 1'600 : 1'200) && (!best || dist2(p.x, p.y, u.ux(), u.uy()) < dist2(best->x, best->y, u.ux(), u.uy())))
+            best = &p;
+    }
+    if (best) {
+        if (u.pick_id != best->id) command(u.id, {.kind = CmdKind::PickUp, .target = best->id});
+        return true;
+    }
+    // ---- a map object on the way: an Eye to open, an enemy camp to take, a lotus when hurt
+    for (const Unit& o : units) {
+        if (!o.alive || o.still < kEye || o.still > kPond || dist2(o.ux(), o.uy(), u.ux(), u.uy()) > sq(900)) continue;
+        const bool want = o.still == kEye ? allows(Mech::Watchers) && o.team != u.team && now_ms >= o.still_ready
+                        : o.still == kCamp ? allows(Mech::Outposts) && o.team != u.team && now_ms >= std::int64_t(R(K::DotaOutpostInactiveS)) * 1'000
+                                           : allows(Mech::LotusPools) && o.still_value > 0 && u.hp * 100 < u.stats.health.total() * 70;
+        if (!want) continue;
+        command(u.id, {.kind = CmdKind::Interact, .target = o.id});
+        return true;
+    }
+    // ---- stacking: at :53 of its minute a free bot near a full camp hits it once, from :56 walks off so the box is empty at :00
+    if (!allows(Mech::NeutralCamps) || camps.empty() || u.hp * 100 < u.stats.health.total() * 50 || u.botm.goal != 0) return false;
+    const std::int64_t left = camp_next_ms - now_ms;
+    if (left > 7'000 || left <= 0) return false;
+    for (std::size_t i = 0; i < camps.size(); ++i) {
+        const Camp& c = camps[i];
+        if (dist2(c.x, c.y, u.ux(), u.uy()) > sq(1'300)) continue;
+        const Unit* m = nullptr;
+        for (const Unit& o : units)
+            if (o.alive && o.camp == std::int16_t(i)) m = &o;
+        if (!m) continue;
+        if (left > 4'000) {
+            if (!m->aggro && (u.order.kind != OrderKind::Attack || u.order.target != m->id)) command(u.id, {.kind = CmdKind::Attack, .target = m->id});
+            if (!m->aggro) return true;
+        }
+        const auto [fx, fy] = fountain(u.team);  // off toward home, out of the box
+        const std::int64_t d = std::max<std::int64_t>(1, isqrt(dist2(fx, fy, c.x, c.y)));
+        const std::int32_t tx = std::int32_t(c.x + (fx - c.x) * 1'100 / d), ty = std::int32_t(c.y + (fy - c.y) * 1'100 / d);
+        if (u.order.kind != OrderKind::Move || dist2(u.order.x, u.order.y, tx, ty) > sq(120)) command(u.id, {.kind = CmdKind::Move, .x = tx, .y = ty});
+        return true;
+    }
     return false;
 }
 

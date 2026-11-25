@@ -629,12 +629,12 @@ void Server::send_snapshot(Player& p) {
     {  // [U-365] camp timers
         std::vector<NetCamp> cp;
         for (const Unit& u : W.units)
-            if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250) {
+            if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250 && (u.alive || W.respawn_at(u) >= 0)) {  // ([U-695] waiting: no timer)
                 // [U-689] [sec-epic] an objective: always on the minimap, its kind, bounties, when it leaves; gone for good / not placed yet: none
                 if (u.obj && (u.team != Team::Neutral || (!u.alive && u.respawn_ms <= 0) || (u.obj == 1 + int(ObjKind::Atakhan) && W.obj_.atakhan_side == 255))) continue;
                 NetCamp c{std::int16_t(u.home_x / kSub / kCellUnits), std::int16_t(u.home_y / kSub / kCellUnits), World::mob_name_id(u),
                           std::uint8_t(u.obj ? 1 + u.obj : u.kind == UnitKind::Boss),
-                          std::uint16_t(u.alive ? 0 : std::clamp<std::int64_t>((u.respawn_ms - W.now_ms + 999) / 1000, 1, 65'000)), u.obj_form, 0, 0};
+                          std::uint16_t(u.alive ? 0 : std::clamp<std::int64_t>((W.respawn_at(u) - W.now_ms + 999) / 1000, 1, 65'000)), u.obj_form, 0, 0};
                 if (u.obj) {
                     const ObjKind ok = ObjKind(u.obj - 1);
                     c.flags = kCampObjective | (W.obj_bounty(Team::FireNation, ok) ? kCampBountyFire : 0) | (W.obj_bounty(Team::EarthNation, ok) ? kCampBountyEarth : 0);

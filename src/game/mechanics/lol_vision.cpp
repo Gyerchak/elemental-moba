@@ -4,6 +4,7 @@
 // The core of hiding (true sight, camouflage, the shimmer, wards, traps, the vision score): mechanics/stealth.cpp.
 #include <algorithm>
 
+#include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
 
 namespace em {
@@ -95,6 +96,13 @@ bool World::bot_vision(Unit& u) {
             if (!item_available(d, cfg.features, cfg.ruleset)) continue;
             const bool beacon = wd && !wd->stealth && wd->group == 2 && d.consumed;
             if (beacon && (support || now_ms > 480'000) && u.gold >= d.cost + 300 && std::ranges::find(u.items, std::int16_t(i)) == u.items.end()) {
+                command(u.id, {.kind = CmdKind::Buy, .item = std::int16_t(i)});
+                break;
+            }
+            // [U-695] where the Dota-like / Smite-like section is on: a plain ward item (the Owl Totem, the Watcher Stone: Smite's Sky Idol),
+            // supports from the start, the others from 8 min, one carried at a time (the Dota-like stock may say no)
+            const bool plain = d.active == ItemActive::Ward && !d.ward && d.consumed && allowed().any_section(kSecDota | kSecSmite);
+            if (plain && (support || now_ms > 480'000) && u.gold >= dota_item_price(d, d.cost) + 200 && std::ranges::find(u.items, std::int16_t(i)) == u.items.end()) {
                 command(u.id, {.kind = CmdKind::Buy, .item = std::int16_t(i)});
                 break;
             }

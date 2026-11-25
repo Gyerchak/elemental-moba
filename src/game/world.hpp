@@ -1030,6 +1030,12 @@ inline constexpr const char* kFeatureDescs[] = {
 enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, SmiteLike, Count };  // ([U-614] SmiteLike added at the end)
 inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like", "Smite-like"};  // [U-591] what is allowed: game_rules
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
+// [U-695] the Dota features a match starts with: the map's, and every one where the rule set is the Dota-like one (the lobby owner still
+// switches each of them)
+[[nodiscard]] inline std::uint16_t default_features(int map, std::uint8_t ruleset) {
+    const std::uint16_t own = maps()[std::size_t(std::clamp(map, 0, int(maps().size()) - 1))].features;
+    return std::uint16_t(own | (ruleset == std::uint8_t(RuleSet::DotaLike) ? (1u << kFeatureCount) - 1 : 0u));
+}
 // ([sec-dota] D7: denies are gated once, by the mechanic Denies of the allow lists — the old rule-set check is gone)
 [[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike) && r != std::uint8_t(RuleSet::SmiteLike); }  // [U-612] the League-only mechanics
 // [U-454] game modes: how the champions are chosen (maps and systems are separate choices)
@@ -1946,6 +1952,12 @@ public:
     struct Camp { std::int32_t x = 0, y = 0; std::vector<std::uint8_t> mobs; };  // a neutral camp: its middle (units), its monsters (kMonsters)
     std::vector<Camp> camps;
     std::int64_t camp_next_ms = 0;
+    // [U-695] when a dead monster comes back, for the timers: a Dota-like camp on its next minute; a Smite-like camp member waiting for
+    // the rest of its camp: −1 (no time yet); else its own respawn
+    [[nodiscard]] std::int64_t respawn_at(const Unit& u) const {
+        if (u.camp >= 0 && u.respawn_ms <= 0) return camp_next_ms;
+        return u.respawn_ms >= INT64_MAX / 4 ? -1 : u.respawn_ms;
+    }
     bool dota_made_ = false;                       // the map objects were made
     std::int32_t colossus_kills = 0;               // the Ancient Colossus died this often
     Team colossus_by = Team::Neutral;              // … the team that killed it last (its roar is for them)
@@ -2055,7 +2067,15 @@ public:
     void smite_bomb(Unit& b);                                         // the Rune-Fire Charge bursts (step_deployables)
     void smite_stats(const Unit& u, Stats& s, StatPcts& pcts) const;  // (section_stats) imps, moon shards, the moon queen
     bool smite_bot(Unit& u);                                          // (step_bot) pots, dropped buffs, the bomb, camps: true = busy
+    bool dota_bot(Unit& u);  // [U-695] (step_bot) the Dota-like habits: buyback, courier, talents, runes, map objects, stacking (dota_world.cpp)
+    // [U-695] how often the sections' systems were used in this match (the sim tool prints them; play never reads them)
+    struct SectionUses {
+        int runes = 0, buybacks = 0, courier_calls = 0, wards = 0, stacks = 0, map_objects = 0, colossus = 0, idols = 0, glyphs = 0, talents = 0,
+            neutral_items = 0, pots = 0, smite_bosses = 0, smite_buffs = 0;
+    } uses;
     void smite_props_step();
+    void smite_break_pot(std::size_t pickup, Unit& by);  // [U-695]
+    void smite_swing_pots(Unit& u);                      // [U-695] a melee swing at the air
     void smite_sites_step();
     void smite_moon_step();
     // ---- [U-691][U-693] [sec-modes] League modes as systems (mechanics/lol_modes.cpp, lol_arena.cpp; numbers: match/modes.hpp)
