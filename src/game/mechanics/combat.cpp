@@ -226,7 +226,9 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         return;
     }
     if (mode_object_hit(src, dst, points)) return;  // [U-691] [sec-modes] a mode object (lotus, cone, pillar, dummy) takes hits its own way
-    if (src && !hostile(*src, dst)) return;          // [sec-modes] bouts: only the two teams of one fight hurt each other
+    // [sec-modes] bouts: only the two teams of one fight hurt each other ([merge] other teams only: an own team's damage — a deny, own
+    // lava, a backfire — stays as it was; hostile() says no to the own team, so every deny had stopped)
+    if (src && src->team != dst.team && !hostile(*src, dst)) return;
     points = mode_damage(src, dst, points);          // [sec-modes] the mode aura, marks, charms
     if (src && src->stats.damage_dealt && allows(StatKey::DamageDealt))  // [U-614] League: more / less damage dealt (an Exhaust-like weakness)
         points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + src->stats.damage_dealt) / 10'000);

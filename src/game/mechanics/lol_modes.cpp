@@ -257,7 +257,7 @@ void World::step_mode_economy() {
     if (now_ms >= modes.gold_next_ms) {
         modes.gold_next_ms += gold_ms;
         // ([merge] not with sec-dota's gold per minute: match.cpp step_match calls dota_passive_gold then)
-        if (gold > 0 && !(mode_on(MB::Rounds) && modes.phase) && (eco || !allows(Mech::DotaEconomy)))
+        if (gold > 0 && !(mode_on(MB::Rounds) && modes.phase) && !allows(Mech::DotaEconomy))
             for (Unit& u : units)
                 if (u.kind == UnitKind::Champion) u.gold += std::int32_t(gold);
     }
@@ -860,8 +860,10 @@ void World::mode_cast(Unit& u, const SkillDef& d, Slot) {
 
 // ================================================================ deaths
 bool World::mode_spares(Unit& dead, Unit*) {
-    // [a7 Dark Star] champions die only in the Star Well
-    if (dead.kind == UnitKind::Champion && mode_on(MB::Star) && mode_rules()[MK::StarNoDeath] && !star_kill_) {
+    // [a7 Dark Star] champions die only in the Star Well ([merge] only where one stands: the League section alone switches the block
+    // on, and star.no_death is 1 by default — no champion died in a normal League match)
+    if (dead.kind == UnitKind::Champion && mode_on(MB::Star) && mode_rules()[MK::StarNoDeath] && !star_kill_ &&
+        std::ranges::any_of(modes.objs, [](const ModeObj& o) { return o.kind == ModeObjKind::Well; })) {
         dead.hp = 100;
         return true;
     }

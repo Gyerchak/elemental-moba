@@ -54,7 +54,7 @@ bool offensive(SkillKind k) {
 }
 
 // ---- [U-573]
-enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush, kGoalJungle };  // ([sec-roles] kGoalJungle: a camp)
+enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush, kGoalJungle };  // ([sec-roles] kGoalJungle: a camp; [merge] 6 is kGoalMode of bot_modes.cpp)
 constexpr std::int64_t kThinkMs = 125, kPlanMs = 1'000;
 constexpr int kBotPathCells = 6'000;  // explored cells of one bot path search in its think (World::kPathCellsPerTick = all)
 

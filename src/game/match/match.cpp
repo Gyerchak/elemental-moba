@@ -35,8 +35,8 @@ void World::step_match() {
         next_wave_ms += cur_map().minions.period_ms;  // [U-420] the map's minion config
     }
     // passive gold ~2 / s from 1:50 [X-11]: [U-691] [sec-modes] now the default numbers of the mode economy ([sec-dota] Dota-like: gold
-    // per minute from 0:00 instead, dota_economy.cpp)
-    if (allows(Mech::DotaEconomy) && !mode_on(MB::Economy)) dota_passive_gold();
+    // per minute from 0:00 instead, dota_economy.cpp; [merge] the Economy block is core, so it is on in every match: Dota-like wins)
+    if (allows(Mech::DotaEconomy)) dota_passive_gold();
     step_mode_economy();
     // inhibitors respawn; monsters respawn at home
     for (Unit& u : units) {

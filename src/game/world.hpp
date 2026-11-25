@@ -1058,6 +1058,7 @@ static_assert(std::size(kRuneNames) == std::size_t(RuneKind::Count));
 struct Pickup {
     std::uint32_t id = 0;
     std::uint8_t kind = 0;        // 0 an item, 1 a neutral item, 2 a rune, [fin-kits] 4 a champion's own map pickup (SkillDef pickup_ms; what = 0)
+                                  // ([merge] [sec-smite] 5 a pot / vase standing (spot = its prop), 6 a fallen buff; [sec-epic] 20 … 28 the objectives')
     std::int16_t what = -1;       // the item / neutral item (index) / RuneKind
     std::uint8_t charges = 0;
     std::uint8_t spot = 0;        // runes: the spot list (0 power, 1 bounty, 2 wisdom)

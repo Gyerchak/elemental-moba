@@ -12,7 +12,7 @@
 namespace em {
 
 namespace {
-constexpr std::uint8_t kGoalMode = 5;  // (BotGoal in bots.cpp: 0 … 4 are its own)
+constexpr std::uint8_t kGoalMode = 6;  // (BotGoal in bots.cpp: 0 … 5 are its own; [merge] 5 is the roles' kGoalJungle)
 bool champ_alive(const Unit& u) { return u.kind == UnitKind::Champion && u.alive && !u.master && !u.clone; }
 }  // namespace
 
