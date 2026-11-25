@@ -532,6 +532,11 @@ private:
     bool expand_stats_ = false;                                     // C [U-238]
     ItemBrowser shop_;                                              // [U-220]
     int panel_page_ = 0;                                            // 0 stats, 1 runes / loadout [U-238]
+    // ---- [U-690] (sec-smite) the Smite section's control and panel (client/smite_input.cpp)
+    bool smite_mouse(NetClient& net, gfx::Ui& ui);                  // the option: left click autoattacks where I aim (true: it took the click)
+    [[nodiscard]] bool smite_cross_hot(const NetClient& net) const;  // an enemy the aim assist would take is under the cross
+    void draw_smite_hud(NetClient& net);                            // tickets, capture points, moon shards, the moon phase, the era
+    double smite_next_s_ = 0;                                       // the next held autoattack then
 };
 
 }  // namespace em

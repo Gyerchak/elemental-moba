@@ -361,7 +361,9 @@ inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit
                                      // [sec-roles] [U-687][U-693] the jungle hatchlings' bodies, the old Wight (39 … 42; [merge] one River Crab: 37)
                                      "Gale Hatchling", "Mossback Seedling", "Cinderclaw Pup", "Wight",
                                      // [sec-dota] [U-692] models ancient_colossus, spirit_idol, eye_of_wan_shi_tong, watchtower_camp, spirit_lotus_pond, nation_banner
-                                     "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner"};
+                                     "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner",
+                                     // [U-690] (sec-smite) the Smite section's monsters and lane units (World kMobNameList; models by their slug)
+                                     "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge"};
 
 struct NetFx {
     std::uint32_t id, seed;
@@ -547,6 +549,10 @@ struct NetMe {
     std::int32_t courier_shield_ms;             // my courier's shield: ready in
     std::int32_t bag_ready_ms[kItemSlots];      // an item just out of the backpack: works again in
     std::int32_t aegis_ms;                      // my extra life (the Spirit Cloak of Rebirth) lasts (0 none)
+    // [U-690][U-693] (sec-smite) the Smite section's match numbers per team (Fire, Earth): tickets (Arena-like), capture points
+    // (Domination-like), moon shards, siege points; the moon phase, the era in use (smite::Era), the fire giant's state
+    std::int16_t smite_tickets[2], smite_points[2], smite_shards[2], smite_siege[2];
+    std::uint8_t moon_phase, smite_era, smite_pad[2];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)
@@ -561,7 +567,8 @@ struct NetPickup {
     std::uint32_t id;      // couriers: the owner
     std::int32_t x, y;
     std::int16_t what;     // the item / neutral item (index) / RuneKind
-    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier
+    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier; [U-690] (sec-smite) 5 a pot / vase (what = smite::PropKind),
+                           // 6 a fallen Smite buff (what = smite::BuffId), 8 a ritual / capture site, 9 a base teleporter
     std::uint8_t extra;    // couriers: CompanionKind + 16 × state; items: charges
 };
 

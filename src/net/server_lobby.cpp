@@ -440,13 +440,32 @@ bool Server::champion_banned(int champ) const {
 // ---------------------------------------------------------------- picks and bans [U-10][U-181]
 void Server::on_pick(Player& p, Reader& r) {
     if (world_ || p.spectator) return;  // ([U-584] a watcher never takes a champion from the others)
-    const std::int8_t team = r.get<std::int8_t>(), champ = r.get<std::int8_t>(), q = r.get<std::int8_t>(),
+    const std::int8_t team = r.get<std::int8_t>(), asked = r.get<std::int8_t>(), q = r.get<std::int8_t>(),
                       f = r.get<std::int8_t>(), g = r.get<std::int8_t>();
     const bool ready = r.get<std::uint8_t>() != 0;
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;
     if (const std::uint8_t want = r.get<std::uint8_t>(), want2 = r.get<std::uint8_t>(); !r.bad())  // [sec-roles] [U-687] (an older client sends none)
         p.slot.position = want <= 5 ? want : 255, p.slot.position2 = want2 <= 5 ? want2 : 255;
+    std::int8_t champ = asked;
+    // [U-690] (sec-smite) random champions (rule random_god, Assault-like): the server draws mine; −2 asks for a reroll (god_rerolls times);
+    // asking for any other champion keeps the drawn one (the rest of the message — specials, loadout, ready — still counts)
+    if (rule_value(RuleKey::RandomGod) > 0 && phase_ == DraftPhase::Picking) {
+        const bool reroll = asked == -2 && p.rerolls < rule_value(RuleKey::GodRerolls) / 100;
+        if (p.slot.champ < 0 || reroll) {
+            std::vector<int> free;
+            for (int c = 0; c < int(champions().size()); ++c)
+                if (c != p.slot.champ && !champion_banned(c) &&
+                    std::ranges::none_of(players_, [&](const Player& o) { return &o != &p && o.connected && o.joined && o.slot.champ == c; }))
+                    free.push_back(c);
+            if (!free.empty()) {
+                p.slot.champ = std::int8_t(free[std::mt19937{std::random_device{}()}() % free.size()]);
+                p.slot.loadout.aspects = bot_aspects(p.slot.champ);
+                if (reroll) ++p.rerolls;
+            }
+        }
+        champ = p.slot.champ;
+    }
     p.slot.team = std::int8_t(std::clamp<int>(team, 0, 1));
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out

@@ -459,6 +459,7 @@ void World::step_units() {
             case UnitKind::Minion: u.still ? step_still(u) : u.master ? step_summon(u) : step_minion(u); break;  // [U-614] ([fin-sections] still objects)
             case UnitKind::Turret:
             case UnitKind::Nexus: step_turret(u); break;
+            case UnitKind::Inhibitor: if (allows(Mech::SmiteStructures)) step_turret(u); break;  // [U-690] (sec-smite) the phoenix shoots
             case UnitKind::Monster:
             case UnitKind::Boss: step_monster(u); break;
             default: break;

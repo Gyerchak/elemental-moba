@@ -36,7 +36,7 @@ bool World::jungler(const Unit& u) const {
     return u.pet || std::ranges::any_of(u.items, [](std::int16_t i) { return i >= 0 && (kItems[std::size_t(i)].jungle || kItems[std::size_t(i)].pet); });
 }
 
-const lol::SmiteEra& World::smite_era() const { return lol::kSmiteEras[std::size_t(std::clamp(lol::era(RuleKey::LolSmiteEra), 0, int(std::size(lol::kSmiteEras)) - 1))]; }
+const lol::SmiteEra& World::strike_era() const { return lol::kSmiteEras[std::size_t(std::clamp(lol::era(RuleKey::LolSmiteEra), 0, int(std::size(lol::kSmiteEras)) - 1))]; }
 
 std::uint8_t World::smite_variant(const Unit& u) const {
     std::uint8_t v = 0;
@@ -49,7 +49,7 @@ std::uint8_t World::smite_variant(const Unit& u) const {
 
 // a new match: one charge at the start, the second at the era's second_ms
 void World::lol_smite_charges(Unit& u, Slot slot) {
-    const lol::SmiteEra& e = smite_era();
+    const lol::SmiteEra& e = strike_era();
     AbilityRt& a = u.ab[std::size_t(slot)];
     if (e.second_ms <= now_ms || !allows(Mech::SummonerSpells)) return;
     a.charges_used = 1, a.charge_next_ms = e.second_ms;
@@ -60,7 +60,7 @@ void World::lol_smite_charges(Unit& u, Slot slot) {
 // or with an old upgrade (Challenging: a mark; Chilling: steals speed). No unit under the cursor: an epic monster near the cursor. The
 // ancestral stage hits every monster around the target; the old eras heal on a monster. Nothing to hit: the charge comes back.
 bool World::lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t target, std::int32_t tx, std::int32_t ty) {
-    const lol::SmiteEra& era = smite_era();
+    const lol::SmiteEra& era = strike_era();
     const int era_i = int(&era - lol::kSmiteEras);
     const std::uint8_t var = smite_variant(u);
     const int stage = allows(Mech::SmiteStages) && era.grow1 ? std::min<int>(u.smite_stage, 2) : 0;
@@ -133,8 +133,8 @@ bool World::lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t targe
 }
 
 // what my Spirit Strike deals to `on` now (the bots wait for this)
-std::int32_t World::smite_damage(const Unit& u, const Unit& on) const {
-    const lol::SmiteEra& era = smite_era();
+std::int32_t World::strike_damage(const Unit& u, const Unit& on) const {
+    const lol::SmiteEra& era = strike_era();
     const int stage = allows(Mech::SmiteStages) && era.grow1 ? std::min<int>(u.smite_stage, 2) : 0;
     if (on.kind == UnitKind::Champion) return era.stage[std::size_t(stage)].champ;
     if (smite_variant(u) && &era == &lol::kSmiteEras[2]) return lol::kUpgradedMonster;
@@ -354,7 +354,7 @@ void World::lol_monster_killed(Unit* kc, Unit& dead, const std::vector<Unit*>& s
     const int cost = kc->smite_stage >= 2 ? 2 : 1;
     if (kc->stored >= cost) kc->stored = std::uint8_t(kc->stored - cost), ++eat, reward(*kc, dead, j.treat_gold, 0);
     kc->treats = std::uint8_t(std::min(kc->treats + eat, 200));
-    const lol::SmiteEra& era = smite_era();
+    const lol::SmiteEra& era = strike_era();
     const std::uint8_t g1 = era.grow1 ? era.grow1 : 15, g2 = era.grow2 ? era.grow2 : 35;
     const std::uint8_t stage = kc->treats >= g2 ? 2 : kc->treats >= g1 ? 1 : 0;
     if (stage > kc->smite_stage) {

@@ -436,12 +436,17 @@ bool World::scan_found(Team team) const {
 // ---------------------------------------------------------------- the Nation Shield (backdoor protection)
 bool World::backdoor_protected(const Unit& s) const {
     if (!allows(Mech::BackdoorProtection) || !s.is_structure() || (s.kind == UnitKind::Turret && s.tier == 1)) return false;  // (tier 1 turrets have none)
-    const std::int64_t r = sq(R(K::DotaBackdoorRange));
-    for (const Unit& m : units)  // enemy lane minions near switch it off (summoned or dominated units do not)
+    return !enemy_minion_near(s, R(K::DotaBackdoorRange));
+}
+
+// [merge] the backdoor test of both sections (sec-dota's Nation Shield, sec-smite's backdoor protection): an enemy lane minion within
+// r of the structure (summoned or dominated units do not count)
+bool World::enemy_minion_near(const Unit& s, std::int64_t r) const {
+    for (const Unit& m : units)
         if (m.alive && m.kind == UnitKind::Minion && !m.master && !m.still && !m.ward && m.team != s.team && m.team != Team::Neutral &&
-            dist2(m.ux(), m.uy(), s.ux(), s.uy()) <= r)
-            return false;
-    return true;
+            dist2(m.ux(), m.uy(), s.ux(), s.uy()) <= r * r)
+            return true;
+    return false;
 }
 
 // ---------------------------------------------------------------- damage taken (apply_hit → dota_item_hurt): the section's rules

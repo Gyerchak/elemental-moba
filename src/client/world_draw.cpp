@@ -11,6 +11,7 @@
 #include "client/modifiers.hpp"
 #include "client/game_view.hpp"
 #include "game/mobs/mob_looks.hpp"
+#include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
 #include "client/locale.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -331,11 +332,12 @@ std::string GameView::model_id(const net::NetUnit& u) const {
             return kM[std::min<int>(u.mtype, 3)];
         }
         case UnitKind::Turret: return "turret";
-        case UnitKind::Inhibitor: return "inhibitor";
-        case UnitKind::Nexus: return "nexus";
+        case UnitKind::Inhibitor: return allows(Mech::SmiteStructures) ? "smite_phoenix" : "inhibitor";  // [U-690] (sec-smite) the phoenix …
+        case UnitKind::Nexus: return allows(Mech::SmiteStructures) ? "smite_titan" : "nexus";              // … and the titan
         case UnitKind::Monster:
         case UnitKind::Boss: {
             const std::string id = Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);
+            if (id == "dune_scorpion") return "sand_scorpion";  // [U-690] (sec-smite) the two scorpion camps share a model
             return id == "bandit_archer" ? std::string("bandit") : id;  // (shares the bandit model until it has its own)
         }
     }
@@ -963,6 +965,18 @@ void GameView::draw_pickups(NetClient& net) {
             fill_ellipse(r_, g.x, g.y, 18 * g.s, 18 * g.s * g.flat, {0, 0, 0, 100}, 16);
         } else if (p.kind == 4) {  // [fin-kits] a champion's own pickup: its warm light on the ground
             soft_disc(r_, g.x, g.y, 34 * g.s, 34 * g.s * g.flat, {255, 220, 120, 100}, true);
+        } else if (p.kind == 5) {  // [U-690] (sec-smite) a pot / vase: its shadow
+            fill_ellipse(r_, g.x, g.y, 20 * g.s, 20 * g.s * g.flat, {0, 0, 0, 90}, 14);
+        } else if (p.kind == 6 && p.what > 0 && p.what < smite::kBuffCount) {  // a fallen buff: its colour on the ground
+            const std::uint32_t c = smite::kBuffs[std::size_t(p.what)].colour;
+            soft_disc(r_, g.x, g.y, 46 * g.s, 46 * g.s * g.flat, {std::uint8_t(c >> 16), std::uint8_t(c >> 8), std::uint8_t(c), 130}, true);
+        } else if (p.kind == 8) {  // a ritual / capture site: its ring, the owner's colour, the capture's progress
+            const int owner = p.extra & 3;
+            const Rgba oc = owner ? team_colour(owner - 1) : Rgba{200, 210, 255, 255};
+            ground_ring(r_, view_, float(p.x), float(p.y), 300, with_alpha(oc, (p.extra & 4) ? 200 : 70), 64);
+            if (p.what != 0) ground_ring(r_, view_, float(p.x), float(p.y), 300.f * float(std::abs(p.what)) / 1000.f, with_alpha(team_colour(p.what < 0 ? 0 : 1), 220), 48);
+        } else if (p.kind == 9) {  // a base teleporter: its team's ring
+            ground_ring(r_, view_, float(p.x), float(p.y), 90, with_alpha(team_colour(p.extra), 160), 32);
         } else if (p.kind == 3) {  // a courier: its shadow and its team's light under it
             const auto it = net.roster.find(p.id);
             const Rgba tc = team_colour(it != net.roster.end() ? it->second.team : 2);
@@ -1006,6 +1020,23 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
             const std::string n = tr(kRuneNames[std::size_t(p.what)]);
             text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, with_alpha(c, std::uint8_t(255 * near_k)));
         }
+    } else if (p.kind == 5) {  // [U-690] (sec-smite) a pot / vase / crate / bandit stash: walk into it or hit it with a skill
+        const auto [fx, fy] = cell_turn(int(p.id % 977), int(p.id / 977 % 977));
+        stand3d(model3d(std::string(smite::kProps[std::size_t(std::clamp<int>(p.what, 0, smite::kPropKinds - 1))].model)), Ph::Box, {0.5f, 0.6f, 0.5f}, x, y, 0, fx, fy, 1.5f, light);
+    } else if (p.kind == 6 && p.what > 0 && p.what < smite::kBuffCount) {  // a fallen buff: a floating orb of its colour
+        const smite::BuffDef& b = smite::kBuffs[std::size_t(p.what)];
+        const Rgba c{std::uint8_t(b.colour >> 16), std::uint8_t(b.colour >> 8), std::uint8_t(b.colour), 255};
+        if (const WorldPt t = world_pt(x, y, 50 + bob); t.ok) {
+            soft_disc(r_, t.x, t.y, 30 * t.s, 30 * t.s, {c.r, c.g, c.b, 200}, true);
+            if (near_k > 0) text(r_, t.x - text_w(tr(b.name)) / 2, t.y - 34 * t.s - 14, tr(b.name), with_alpha(c, std::uint8_t(255 * near_k)));
+        }
+    } else if (p.kind == 8) {  // a ritual / capture site: the moon shrine
+        stand3d(model3d("smite_ritual_site"), Ph::Crystal, {2.f, 1.f, 2.f}, x, y, 0, 0, 0, 1.6f, light, "idle", now_s);
+    } else if (p.kind == 9) {  // a base teleporter
+        stand3d(model3d("smite_teleporter"), Ph::Crystal, {1.5f, 2.f, 1.5f}, x, y, 0, 0, 0, 1.6f, light, "idle", now_s);
+    } else if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size()) && kItems[std::size_t(p.what)].name == "Rune-Fire Charge") {  // the flame seer's bomb
+        stand3d(model3d("rune_fire_charge"), Ph::Crystal, {0.6f, 0.6f, 0.6f}, x, y, 10 + bob * 0.5f, 0, 0, 1.4f, light);
+        if (const WorldPt t = world_pt(x, y, 60 + bob); t.ok && near_k > 0) text(r_, t.x - text_w(tr("Rune-Fire Charge")) / 2, t.y - 16, tr("Rune-Fire Charge"), {255, 170, 90, std::uint8_t(255 * near_k)});
     } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground: the pouch (a neutral item: the chest), its icon floating over it
         const auto [fx, fy] = cell_turn(int(p.id % 977), int(p.id / 977 % 977));
         stand3d(model3d(p.kind == 0 ? "item_pouch" : "item_chest"), Ph::Box, {0.5f, 0.4f, 0.5f}, x, y, 0, fx, fy, 1.5f, light);  // [U-667]

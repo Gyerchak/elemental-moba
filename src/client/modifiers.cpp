@@ -1,6 +1,7 @@
 // [U-237][U-253][U-255] See modifiers.hpp.
 #include "client/modifiers.hpp"
 #include "game/match/maps.hpp"
+#include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
 #include "game/mechanics/element_rules.hpp"
 
 #include <algorithm>
@@ -134,6 +135,8 @@ constexpr Look kExtra[] = {
     {"DOM", "Spirit Eye's blessing", "alone, less damage from champions; corruption builds a strong hit", {120, 230, 210}, false},
     {"CND", "Cinders", "ability haste for each cinder taken", {255, 120, 40}, false},
     {"WRT", "Mother's Wrath", "empowered minions near your team", {200, 200, 200}, false},
+    {"BUF", "Buff", "", {255, 200, 90}, false},                                     // [U-690] (sec-smite) a Smite buff (its own name)
+    {"CRS", "Curse", "the boss's curse stacks on you", {230, 170, 60}, true},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -227,6 +230,15 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
         std::string n(kStatKeyNames[value]);
         std::ranges::replace(n, '_', ' ');
         v.detail = std::format("{}{} — {}", stat_icon(StatKey(value)), tr(n), v.detail);  // [U-626] with its icon
+    }
+    if (k == int(ModKind::SmiteBuff) && value > 0 && value < smite::kBuffCount) {  // [U-690] (sec-smite) its own name and effect
+        const smite::BuffDef& b = smite::kBuffs[std::size_t(value)];
+        v.name = tr(b.name), v.detail = tr(b.desc), v.colour = {std::uint8_t(b.colour >> 16), std::uint8_t(b.colour >> 8), std::uint8_t(b.colour)};
+    }
+    if (k == int(ModKind::Burden)) {
+        static constexpr const char* kCurse[] = {"", "Curse of Riches: slower; your killer gets 20 gold a stack", "Curse of War: you take more damage",
+                                                 "Curse of Dread: you deal less damage"};
+        v.detail = std::format("{} × {} — {}", value % 100, smite::kBurdenPct, tr(kCurse[std::clamp(value / 100, 0, 3)]));
     }
     if (k == int(ModKind::DangerZone)) v.detail = std::format("+{} % — {}", value, v.detail);
     if (k == int(ModKind::Card))  // [U-614]

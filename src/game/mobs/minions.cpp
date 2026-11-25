@@ -13,6 +13,7 @@ std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; 
 }  // namespace
 
 void World::spawn_wave() {
+    const std::uint32_t first_id = next_id;  // [U-690] (sec-smite)
     ++wave_no;
     if (wave_no == 1) announce(AnnounceKind::MinionsSpawned, 0, 0, Team::Neutral);  // [U-263]
     for (int side = 0; side < 2; ++side) {
@@ -60,6 +61,7 @@ void World::spawn_wave() {
             }
         }
     }
+    smite_wave_spawned(first_id);  // [U-690] (sec-smite) boosted waves, siege beasts, golems
 }
 
 // LoL-2016-style target choice [U-194]: see MinionPriority in mobs/rules.hpp.

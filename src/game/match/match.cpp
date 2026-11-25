@@ -9,6 +9,7 @@ namespace em {
 
 void World::setup_match() {
     spawn_structures();
+    smite_structures_made();  // [U-690] (sec-smite) phoenixes shoot, the titan
     spawn_jungle();
 }
 
@@ -45,6 +46,7 @@ void World::step_match() {
             u.alive = true;
             if (u.mob >= 0) apply_monster_growth(u);  // [U-365]
             u.hp = u.stats.health.total();
+            smite_respawned(u);  // [U-690] (sec-smite) a phoenix comes back at 25 %
             u.x = u.home_x;
             u.y = u.home_y;
             u.st.clear();

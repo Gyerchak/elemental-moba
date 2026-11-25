@@ -57,6 +57,9 @@ enum class ModKind : std::uint8_t {
     HeraldBuff,     // the old Herald buffs (2015 / 2016: value = corruption stacks)
     Cinders,        // Ember rift cinders (value)
     MothersWrath,   // the Web Mother's buff
+    // [U-690] (sec-smite) Smite section
+    SmiteBuff,      // a Smite buff (value = smite::BuffId)
+    Burden,         // the gold boss's curse (value = smite::Burden × 100 + stacks)
     Count
 };
 

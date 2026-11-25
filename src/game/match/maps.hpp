@@ -127,6 +127,13 @@ struct MapDef {
     std::vector<ObjSlotAt> objective_slots;  // [U-689] [sec-epic] the League-like objectives' places (not mirrored; objective <slot> <x> <y>)
     DotaSpots dota;                  // [sec-dota] [U-692] the Dota-like map objects
     MapRules rules;                  // [U-574][U-578]
+    // [U-690][U-693] (sec-smite) the Smite section's places (used only while its Mech is allowed; mirrored = also at the mirror point):
+    // camps / bosses / objectives by a camp id (smite::kCamps) or a monster name — while Mech::SmiteCamps / SmiteObjectives is on they
+    // replace the map's own jungle (camps, buff camps, epics); pots and vases (Mech::BreakableProps; kind by smite::PropKind); ritual /
+    // capture sites (moon phases, Domination-like); the base teleporters (Fire side, the mirror is Earth's)
+    std::vector<MonsterSpot> smite_spots;
+    std::vector<std::pair<CellPt, std::uint8_t>> props;
+    std::vector<CellPt> smite_sites, teleporters;
     int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
 };
 // [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included

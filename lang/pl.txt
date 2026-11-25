@@ -8092,3 +8092,184 @@ Faster at night=Szybciej w nocy
 Leashed=Na uwięzi
 no physical damage taken, cannot autoattack, takes more magic damage=nie otrzymuje obrażeń fizycznych, nie może atakować, otrzymuje więcej obrażeń magicznych
 cannot move far from where it began, no dashes or blinks=nie może odejść daleko od miejsca startu, bez doskoków i mignięć
+# [U-690][U-693] (sec-smite) the Smite section
+Smite-like era (0 now, 1 S1-2, 2 S3, 3 S4, 4 S5-6, 5 S7-8, 6 Y9-12)=Epoka jak w Smite (0 obecna, 1 S1-2, 2 S3, 3 S4, 4 S5-6, 5 S7-8, 6 lata 9-12)
+Gold boss first appears (s, 0 \= by era)=Złoty boss pojawia się po raz pierwszy (s, 0 = według epoki)
+Gold boss comes back after (s, 0 \= by era)=Złoty boss wraca po (s, 0 = według epoki)
+Gold boss kind (0 by era, 1 gold, 2 war, 3 dread, 4 random)=Rodzaj złotego bossa (0 według epoki, 1 złoty, 2 wojenny, 3 trwogi, 4 losowy)
+Fire giant first appears (s, 0 \= by era)=Ognisty olbrzym pojawia się po raz pierwszy (s, 0 = według epoki)
+Fire giant comes back after (s, 0 \= by era)=Ognisty olbrzym wraca po (s, 0 = według epoki)
+Awakened fire giant from (s, 0 \= by era)=Przebudzony ognisty olbrzym od (s, 0 = według epoki)
+Flame seer first appears (s, 0 \= by era)=Wieszczka Płomienia pojawia się po raz pierwszy (s, 0 = według epoki)
+Flame seer comes back after (s, 0 \= by era)=Wieszczka Płomienia wraca po (s, 0 = według epoki)
+Wind totem first appears (s, 0 \= by era)=Totem wiatrów pojawia się po raz pierwszy (s, 0 = według epoki)
+Wind totem comes back after (s, 0 \= by era)=Totem wiatrów wraca po (s, 0 = według epoki)
+Wind totem stays until (s, 0 \= by era)=Totem wiatrów zostaje do (s, 0 = według epoki)
+Buff camps come back after (s, 0 \= by era)=Obozy wzmocnień wracają po (s, 0 = według epoki)
+A camp buff lasts (ms, 0 \= by era)=Wzmocnienie z obozu trwa (ms, 0 = według epoki)
+A dropped buff stays on the ground (ms)=Upuszczone wzmocnienie leży na ziemi (ms)
+Pots and vases appear at (s)=Dzbany i wazy pojawiają się w (s)
+A broken pot comes back after (s, 0 \= never)=Rozbity dzban wraca po (s, 0 = nigdy)
+Gold from a pot=Złoto z dzbana
+Moon phases every (s, 0 \= none)=Fazy księżyca co (s, 0 = brak)
+Wards placed at once per champion (0 \= no limit)=Totemy postawione naraz przez bohatera (0 = bez limitu)
+A ward lasts (ms)=Totem trwa (ms)
+A phoenix comes back after (s, 0 \= never)=Feniks wraca po (s, 0 = nigdy)
+Backdoor protection: less damage with no attacking minions near %=Ochrona przed atakiem od tyłu: mniej obrażeń bez atakujących stworów w pobliżu %
+Titan loses this much max HP per fallen tower=Tytan traci tyle maks. zdrowia za każdą zburzoną wieżę
+Titan loses this much max HP per fallen phoenix=Tytan traci tyle maks. zdrowia za każdego zburzonego feniksa
+Titan: less damage per own structure standing % (0 \= by era)=Tytan: mniej obrażeń za każdą stojącą własną budowlę % (0 = według epoki)
+Base teleporters open at (s, 0 \= by era)=Teleportery w bazie otwierają się w (s, 0 = według epoki)
+Tickets per team (0 \= no tickets)=Bilety na drużynę (0 = bez biletów)
+Tickets a minion kill takes=Bilety zabierane za zabitego stwora
+Tickets a champion kill takes=Bilety zabierane za zabitego bohatera
+A siege beast every this many champion kills (0 \= none)=Bestia oblężnicza co tyle zabójstw bohaterów (0 = brak)
+Points for a siege golem (0 \= none)=Punkty za golema oblężniczego (0 = brak)
+Points to win by holding capture sites (0 \= none)=Punkty do wygranej przez trzymanie punktów zajęcia (0 = brak)
+Starting gold (0 \= the game's)=Złoto na start (0 = jak w grze)
+Starting level (0 \= the game's)=Poziom na start (0 = jak w grze)
+Shop only at the start and after a death (no going home)=Sklep tylko na starcie i po śmierci (bez powrotu do bazy)
+Random champions=Losowi bohaterowie
+Rerolls of a random champion=Ponowne losowania bohatera
+Aim assist cone (degrees)=Stożek wspomagania celowania (stopnie)
+Aim assist reach (% of the attack range)=Zasięg wspomagania celowania (% zasięgu ataku)
+Smite-like bosses (gold boss, fire giant) and their rewards=Bossowie jak w Smite (złoty boss, ognisty olbrzym) i ich nagrody
+Smite-like jungle camps and their buffs=Obozy dżungli jak w Smite i ich wzmocnienia
+Pots and vases that break and give gold=Dzbany i wazy, które pękają i dają złoto
+Solo-lane objectives (flame seer and its bomb, wind totem)=Cele samotnej alei (Wieszczka Płomienia i jej bomba, totem wiatrów)
+Phoenixes, titan rules, backdoor protection=Feniksy, zasady tytana, ochrona przed atakiem od tyłu
+Left click autoattacks where you aim (aim assist)=Lewy przycisk atakuje tam, gdzie celujesz (wspomaganie celowania)
+Ward limits per champion=Limity totemów na bohatera
+Mode systems: tickets, siege golems, capture sites=Systemy trybów: bilety, golemy oblężnicze, punkty zajęcia
+Older eras of the Smite-like systems (legacy_era)=Dawne epoki systemów jak w Smite (legacy_era)
+Moon phases (ritual sites, moon queen)=Fazy księżyca (miejsca rytuału, królowa księżyca)
+Base teleporters to the lanes=Teleportery z bazy na aleje
+Dragon's Ember=Żar Smoka
++10 % attack and elemental power, +5 attack, +10 elemental power=+10 % ataku i mocy żywiołu, +5 ataku, +10 mocy żywiołu
+Spirit Water Tide=Przypływ Wody Duchów
++50 % resource regeneration, cooldowns 10 % shorter=+50 % odnawiania zasobu, odnowienia krótsze o 10 %
+Wan Shi Tong's Insight=Wnikliwość Wan Shi Tonga
++15 % attack speed, +12 attack, +15 elemental power=+15 % szybkości ataku, +12 ataku, +15 mocy żywiołu
++10 % attack speed, +8 % of the higher of attack / elemental power=+10 % szybkości ataku, +8 % wyższego z: ataku / mocy żywiołu
+Wind Glider's Gust=Podmuch Lotni
++10 % move speed, +2 % more per jungle kill (3 times)=+10 % szybkości ruchu, +2 % za każde zabójstwo w dżungli (do 3 razy)
+Earthen Bond=Więź Ziemi
++100 health, +2 health a second, +25 % resource regeneration=+100 zdrowia, +2 zdrowia na sekundę, +25 % odnawiania zasobu
+Sand Shell=Piaskowa Skorupa
+a shield of 50 (+20 a level), +5 defence and elemental defence=tarcza 50 (+20 na poziom), +5 obrony i obrony przed żywiołami
+Dune Haste=Pośpiech Wydm
+cooldowns 9 % shorter=odnowienia krótsze o 9 %
+Void Hush=Cisza Pustki
+10 % physical and elemental penetration=10 % przebicia fizycznego i żywiołów
+Magma Colossus's Might=Potęga Kolosa Magmy
++35 attack, +50 elemental power, health / resource regeneration, +30 % damage to structures=+35 ataku, +50 mocy żywiołu, odnawianie zdrowia / zasobu, +30 % obrażeń budowlom
++55 attack, +75 elemental power, regeneration, +25 % structure damage, ignores 75 % backdoor protection=+55 ataku, +75 mocy żywiołu, odnawianie, +25 % obrażeń budowlom, pomija 75 % ochrony przed atakiem od tyłu
++15 % of the higher of attack / elemental power, heals 0.8 % a second, +25 % structure damage=+15 % wyższego z: ataku / mocy żywiołu, leczy 0,8 % na sekundę, +25 % obrażeń budowlom
+Awakened Colossus's Might=Potęga Przebudzonego Kolosa
++65 attack, +100 elemental power, regeneration, +40 % structure damage=+65 ataku, +100 mocy żywiołu, odnawianie, +40 % obrażeń budowlom
+Awakened Colossus's Rage=Furia Przebudzonego Kolosa
++30 % of the higher of attack / elemental power, heals 1.6 % a second, ignores backdoor protection=+30 % wyższego z: ataku / mocy żywiołu, leczy 1,6 % na sekundę, pomija ochronę przed atakiem od tyłu
+Ox-Spirit's Sight=Wzrok Ducha Wołu
+sees hidden wards and invisible enemies around you=widzi ukryte totemy i niewidzialnych wrogów wokół ciebie
+Gust of the Four Winds=Podmuch Czterech Wiatrów
+near your towers: +5 % move speed, +25 % resource regeneration=przy twoich wieżach: +5 % szybkości ruchu, +25 % odnawiania zasobu
+Moon-Spirit's Blessing=Błogosławieństwo Ducha Księżyca
++5 % attack and elemental power; your skill hits strike again a moment later=+5 % ataku i mocy żywiołu; trafienia twoich umiejętności uderzają chwilę później jeszcze raz
+Bandit's Haste=Pośpiech Bandyty
++20 % move speed=+20 % szybkości ruchu
+Ember Sovereign's Ward=Osłona Władcy Żaru
+your structures deal 15 % more damage and take 15 % less=twoje budowle zadają o 15 % więcej obrażeń i otrzymują o 15 % mniej
+Ember Sovereign=Władca Żaru
+Ashen Oni=Popielny Oni
+Primal Cinder Beast=Pierwotna Bestia Żużlu
+Magma Colossus=Kolos Magmy
+Awakened Colossus=Przebudzony Kolos
+Ash Effigy=Popielna Kukła
+Flame Seer=Wieszczka Płomienia
+Ox-Spirit King=Król Duchów Wołu
+Totem of the Four Winds=Totem Czterech Wiatrów
+Fire-Ferret Manticore=Mantykora Ognistej Fretki
+Pond Satyr-Spirit=Satyr-Duch Stawu
+Chimera of Three Nations=Chimera Trzech Narodów
+Saber-Moose Centaur=Centaur Szablołosia
+Tree Dryad=Driada Drzewa
+Sand Scorpion=Skorpion Piasku
+Dune Scorpion=Skorpion Wydm
+Void Lurker=Czyhacz Pustki
+Wind Harpy=Harpia Wiatru
+Elder Wind Harpy=Starsza Harpia Wiatru
+Bandit Brute=Osiłek Bandytów
+Moon-Spirit Queen=Królowa Ducha Księżyca
+Elder Cinder=Pradawny Żużel
+Cinder Imp=Chochlik Żużlu
+Siege Golem=Golem Oblężniczy
+Stone Ox=Kamienny Wół
+Rune-Fire Charge=Ładunek Runicznego Ognia
+Use: thrown within 600, it bursts after 2 s: 300 damage and a knockback to champions, 1,000 true damage to structures, minions and monsters, -35 % attack speed for 10 s.=Użycie: rzucony do 600 jednostek, wybucha po 2 s: 300 obrażeń i odrzucenie bohaterów, 1000 obrażeń nieuchronnych budowlom, stworom i potworom, -35 % szybkości ataku na 10 s.
+Conquest (Smite-like)=Podbój (jak w Smite)
+Conquest, years 9-12=Podbój, lata 9-12
+Conquest, seasons 5-6=Podbój, sezony 5-6
+Conquest, season 4=Podbój, sezon 4
+Conquest, seasons 1-2=Podbój, sezony 1-2
+5 v 5, three lanes: two towers and a phoenix each, the titan; the gold boss, the fire giant, buff camps, pots=5 na 5, trzy aleje: po dwie wieże i feniksie, tytan; złoty boss, ognisty olbrzym, obozy wzmocnień, dzbany
+Joust (Smite-like)=Pojedynek drużyn (jak w Smite)
+3 v 3, one lane: a tower, a phoenix and the titan; damage / mana / purple buffs, the ox-spirit king=3 na 3, jedna aleja: wieże, feniks i tytan; wzmocnienia obrażeń / many / fioletowe, Król Duchów Wołu
+Duel (Smite-like)=Pojedynek (jak w Smite)
+1 v 1 on the joust lane=1 na 1 na alei pojedynku
+Assault (Smite-like)=Szturm (jak w Smite)
+5 v 5, one lane, no jungle; random champions (one reroll), shop only after a death, no going home=5 na 5, jedna aleja, bez dżungli; losowi bohaterowie (jedno ponowne losowanie), sklep tylko po śmierci, bez powrotu do bazy
+Arena (Smite-like)=Arena (jak w Smite)
+5 v 5, no towers: 500 tickets each; kills and minions at the portal take them=5 na 5, bez wież: po 500 biletów; zabija je zabójstwa i stwory przy portalu
+Slash (Smite-like)=Cięcie (jak w Smite)
+5 v 5, two lanes, three jungles; a boss in the middle=5 na 5, dwie aleje, trzy dżungle; boss pośrodku
+Siege (old Smite-like)=Oblężenie (dawny tryb jak w Smite)
+4 v 4, two lanes; kill the golem at the centre or gather points: it marches with your wave=4 na 4, dwie aleje; zabij golema pośrodku albo zbierz punkty: pójdzie z twoją falą
+Clash (old Smite-like)=Starcie (dawny tryb jak w Smite)
+5 v 5, two lanes, a small jungle=5 na 5, dwie aleje, mała dżungla
+Domination (old Smite-like)=Dominacja (dawny tryb jak w Smite)
+5 v 5, three capture sites: hold them to bring the enemy's points to zero=5 na 5, trzy punkty zajęcia: trzymaj je, aby sprowadzić punkty wroga do zera
+Smite-like mouse control=Sterowanie myszą jak w Smite
+Left click autoattacks where I aim (like Smite)=Lewy przycisk atakuje tam, gdzie celuję (jak w Smite)
+Autoattack aim assist=Wspomaganie celowania ataków
+Hold the button to keep attacking=Przytrzymaj przycisk, aby atakować dalej
+Also with the cursor in the classic and turning cameras=Także kursorem w kamerze klasycznej i obrotowej
+The cameras behind the champion and first person aim with the cross; without a target near it the shot flies straight and can miss.=Kamery zza bohatera i z pierwszej osoby celują krzyżykiem; bez celu w pobliżu strzał leci prosto i może chybić.
+Tickets=Bilety
+Siege points=Punkty oblężenia
+Moon phase=Faza księżyca
+Moon shards=Odłamki księżyca
+Era=Epoka
+Seasons 1-2=Sezony 1-2
+Season 3=Sezon 3
+Season 4=Sezon 4
+Seasons 5-6=Sezony 5-6
+Seasons 7-8=Sezony 7-8
+Years 9-12=Lata 9-12
+Curse=Klątwa
+the boss's curse stacks on you=klątwa bossa kumuluje się na tobie
+Curse of Riches: slower; your killer gets 20 gold a stack=Klątwa Bogactwa: wolniej; twój zabójca dostaje 20 złota za każdy ładunek
+Curse of War: you take more damage=Klątwa Wojny: otrzymujesz więcej obrażeń
+Curse of Dread: you deal less damage=Klątwa Trwogi: zadajesz mniej obrażeń
+RANDOM CHAMPIONS — the server draws yours; you may reroll=LOSOWI BOHATEROWIE — serwer losuje twojego; możesz losować ponownie
+Reroll my champion=Wylosuj bohatera ponownie
+no going home in this mode=w tym trybie nie ma powrotu do bazy
+the teleporter opens at {}:{}=teleporter otwiera się o {}:{}
+the teleporter is ready in {} s=teleporter będzie gotowy za {} s
+no tower of yours stands to go to=nie stoi żadna twoja wieża, do której można się przenieść
+The {} complete a Moon Shrine ritual (+20 moon shards, {} / 75)={} kończy rytuał Świątyni Księżyca (+20 odłamków księżyca, {} / 75)
+The {} claim the Siege Golem: it marches with their next wave={} przejmuje Golema Oblężniczego: pójdzie z ich następną falą
+The Ashen Oni's war cry: the next {} minions are empowered=Okrzyk wojenny Popielnego Oniego: następne stwory {} są wzmocnione
+The {} carry the Primal Cinder Beast's dread ({} / 3)={} niesie trwogę Pierwotnej Bestii Żużlu ({} / 3)
+The Elder Cinder's fury weakens the {}'s front structures=Furia Pradawnego Żużlu osłabia wysunięte budowle: {}
+Moon-Spirit Phase {}: the Moon Shrines open=Faza Ducha Księżyca {}: Świątynie Księżyca się otwierają
+A {} marches with the {} wave={} idzie z falą: {}
+The {} receive {} ({} s)={} otrzymuje: {} ({} s)
+The {} raises an Ash Effigy={} wznosi Popielną Kukłę
+The {} slew the {}={} zabija: {}
+{} takes the fallen {}={} podnosi upuszczone: {}
+The {} leaves the field={} opuszcza pole bitwy
+The {} capture a site={} zajmuje punkt
+The {} appears=Pojawia się: {}
+The Magma Colossus awakens=Kolos Magmy się przebudza
+Points=Punkty
+Buff=Wzmocnienie

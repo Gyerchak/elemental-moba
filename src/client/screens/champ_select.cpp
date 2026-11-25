@@ -114,6 +114,7 @@ void App::send_skin() {
 
 // a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
 void App::pick_champion(int champ) {
+    if (rule_value(RuleKey::RandomGod) > 0) return;  // [U-690] (sec-smite) random champions: the server draws them
     status_.clear();  // [U-636] (a line about the last pick, e.g. "your pick was reset", stayed after a new one)
     pick_champ_ = champ;
     apply_champion_defaults(champ);
@@ -237,9 +238,19 @@ void App::champ_select() {
     for (const auto& s : net_.lobby)
         if (s.id == net_.my_id && net_.queue_mode) my_rules = s.q_rules;
     const bool all_random = my_rules == std::uint8_t(GameMode::AllRandom);
+    // [U-690] (sec-smite) random champions with rerolls (the map's / version's rule random_god, Assault-like): mine is the one the server drew
+    const bool random_god = !net_.spectator && rule_value(RuleKey::RandomGod) > 0;
+    if (random_god)
+        for (const auto& s : net_.lobby)
+            if (s.id == net_.my_id) {
+                if (s.champ >= 0 && s.champ != pick_champ_) pick_champ_ = s.champ, apply_champion_defaults(s.champ);
+                if (s.champ < 0) rerolls_used_ = 0;
+                if (s.champ < 0 && now_s_ - pick_sent_at_ > 1.0) send_pick();  // (asks the server to draw one)
+            }
     const std::string title = net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
                               : banning      ? tr("BAN PHASE — choose a champion to ban")
                               : all_random   ? tr("ALL RANDOM — champions are drawn at the start")
+                              : random_god   ? tr("RANDOM CHAMPIONS — the server draws yours; you may reroll")
                                              : tr("CHOOSE YOUR CHAMPION");
     float tsc = 2.5f;  // [U-636] smaller when it would not fit between the team lists (it ran off a 1280 x 720 screen)
     while (tsc > 1 && text_w(title, tsc) > W - 560) tsc -= 0.25f;
@@ -320,6 +331,9 @@ void App::champ_select() {
         if (!tip.empty()) text(ren_, 16, py0 + 70, fit_text(tip, 250), {190, 190, 210});
     }
     if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = 1 - pick_team_, send_pick();
+    if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
+                                                                                 button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
+        ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
     // [U-429] the travel companion (recall) — also in Options → Game; sent when the match starts
     if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, int(CompanionKind::Count) - 1))])), false))
         set_.companion = (std::clamp(set_.companion, 0, 5) + 1) % int(CompanionKind::Count), set_.save();

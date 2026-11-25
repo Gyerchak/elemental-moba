@@ -115,6 +115,7 @@ private:
     double pick_frame_at_ = 0;
     double pick_cycle_end_ = -1;
     double pick_sent_at_ = -100;  // [U-636] when my last pick went to the server
+    int rerolls_used_ = 0;        // [U-690] (sec-smite) random champions: my rerolls this champion select
     bool pick_clicked_ = false;
     // [U-668] (a test, EM_PICK_SWEEP): the mouse in small steps over champion select, a few frames at each place; the picture of
     // every frame there must be the same as the first one (else something moves with the mouse: a shaking layout)

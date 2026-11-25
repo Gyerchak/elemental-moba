@@ -203,6 +203,7 @@ void World::place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, st
     else if (wd.stealth) m.st.add(StatusKind::Invisible, m.expire_ms, 0, owner.id);
     if (!wd.spot_only) place_toward(m, owner.ux(), owner.uy());  // ([final-sim] on free ground toward the placer)
     units_pending_.push_back(std::move(m));
+    smite_ward_placed(owner);  // [U-690] (sec-smite) Smite's ward life and limit per champion ([merge] was in the old dota.cpp place_ward)
 }
 
 void World::ward_killed(Unit* k, Unit& w) {

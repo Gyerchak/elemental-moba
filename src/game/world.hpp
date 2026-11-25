@@ -19,6 +19,7 @@
 #include "game/loadout/loadout.hpp"
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
+#include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
 #include "game/reference/lol_dota.hpp"  // [U-230] reference only, not used
 #include "game/mechanics/lol_roles.hpp"  // [sec-roles] [U-687]
 #include "game/mechanics/vision.hpp"
@@ -77,6 +78,7 @@ enum class CmdKind : std::uint8_t {
     Scan,           // x / y = where my team's Spirit Sight looks
     MoveItem,       // slot = from, x = to (bag slots): swap them (the backpack)
     NeutralPick,    // slot = which of the offered neutral items (a token / Spirit Stones)
+    AimAttack,      // [U-690] (sec-smite) Mech::MouseAttack: an autoattack at x / y (the aim); slot = aim assist 0 off, 1 soft, 2 strong
 };
 inline constexpr CmdKind kLastCmdKind = CmdKind::Courier;  // [final-net2] the server refuses kinds above it (a newer client's): keep it the last one
 
@@ -213,7 +215,9 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // is sec-epic's, 37: one crab)
                                                "Gale Hatchling", "Mossback Seedling", "Cinderclaw Pup", "Wight",
                                                // [sec-dota] [U-692] Dota-like objectives and map objects (Unit::still 4 … 7)
-                                               "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner"};
+                                               "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner",
+                                               // [U-690] (sec-smite) the Smite section's monsters and lane units (models by their slug)
+                                               "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -623,6 +627,22 @@ struct Unit {
     std::array<std::int16_t, 4> offer{-1, -1, -1, -1};  // neutral items to pick one from (index in neutral_items(); a token / stones)
     std::int32_t backdoor_lost = 0;         // a structure: HP lost under the Nation Shield (it comes back)
     std::uint8_t courier_level = 0;         // a courier's body: its owner's level then (its bounty)
+    // ---- [U-690][U-693] (sec-smite) Smite section (mechanics/smite*.cpp)
+    std::uint16_t smite_camp = 0;             // a Smite monster: 1 + its spot (World::smite_spots_); a camp comes back when all of it died
+    std::uint8_t burden = 0, burden_kind = 0; // the gold boss's curse on me: stacks, smite::Burden …
+    std::int64_t burden_until = 0;            // … until then
+    std::int64_t smite_next_ms = 0;           // a boss: its next curse stack / charge; a champion: its next aimed free shot
+    bool effigy_up = false;                   // the fire giant raised its effigy in this life
+    std::int64_t vuln_until = 0;              // its effigy fell: 15 % more damage taken until then
+    std::array<std::int32_t, 2> meter{};      // the totem: damage of each team (hundredths) toward taking it
+    std::vector<std::pair<std::uint8_t, std::int64_t>> sbuffs;  // my Smite buffs: smite::BuffId, until
+    std::uint8_t speed_stacks = 0;            // the speed buff's jungle-kill stacks
+    std::int64_t tele_ready_ms = 0;           // a base teleporter again then
+    bool shop_open = true;                    // rule fountain_shop: may shop (the start, after a death) until it leaves the base
+    std::int64_t aim_until = 0;               // [U-690] an aimed autoattack (Mech::MouseAttack): its shot flies straight at aim_x / aim_y …
+    std::int32_t aim_x = 0, aim_y = 0;        // … (units) and can miss
+    bool phoenix_back = false;                // a phoenix that came back: it regenerates up to 70 %
+    std::uint8_t imp_stacks = 0;              // fire imps taken: + the higher of attack / elemental power (for good)
     // ---- [final-sim] World::size_pct and the body's reach, kept for one tick (the collision loops asked ~18 000 times a tick);
     // valid while the tick, the model size, the practice hitbox and the body are the ones it was made with
     mutable std::uint64_t size_tick = ~0ull;
@@ -1845,9 +1865,9 @@ public:
     [[nodiscard]] bool lol_gate_key(const Unit& u, std::size_t slot) const { return u.gate_slot == slot; }
     // ---- [sec-roles] the jungle: Spirit Strike, hatchlings, great monsters (lol_jungle.cpp)
     [[nodiscard]] bool jungler(const Unit& u) const;            // carries a jungle item or a hatchling's growth (the jungle rules apply)
-    [[nodiscard]] const lol::SmiteEra& smite_era() const;
+    [[nodiscard]] const lol::SmiteEra& strike_era() const;  // ([merge] not smite_era(): that is the Smite section's era)
     [[nodiscard]] std::uint8_t smite_variant(const Unit& u) const;  // the old upgrades from items (0 none)
-    [[nodiscard]] std::int32_t smite_damage(const Unit& u, const Unit& on) const;  // what my Spirit Strike deals to it now (the bots)
+    [[nodiscard]] std::int32_t strike_damage(const Unit& u, const Unit& on) const;  // what my Spirit Strike deals to it now (the bots)
     bool lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t target, std::int32_t tx, std::int32_t ty);  // League's Smite
     void lol_smite_charges(Unit& u, Slot slot);                 // the first charges of a match (the second comes at second_ms)
     void lol_jungle_step(Unit& u);                              // hatchling bites and heals, offerings, the buffs
@@ -1889,6 +1909,7 @@ public:
     std::int32_t dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical);  // apply_hit (dota_item_hurt): ethereal, idols, banners …
     void dota_monster_died(Unit* killer, Unit& dead, Team kt);  // on_kill: camps, the Colossus's drops, an Idol's gifts, Spirit Stones
     [[nodiscard]] bool backdoor_protected(const Unit& s) const;
+    [[nodiscard]] bool enemy_minion_near(const Unit& s, std::int64_t r) const;  // [merge] an enemy lane minion within r (both backdoor rules)
     [[nodiscard]] bool minion_pulls(const Unit& minion, const Unit& monster) const;  // a lane minion fights a neutral that fights its team
     [[nodiscard]] bool neutral_asleep(const Unit& m) const;
     [[nodiscard]] std::int32_t night_speed(const Unit& u) const;  // + move speed (units / s) at night
@@ -1912,6 +1933,63 @@ public:
     void neutral_offer(Unit& u, int tier);
     void dota_attribute_bonus(Unit& u);
     void step_dota_economy(Unit& u);                                    // every tick per champion: backpack cooldowns, stones crafting
+    // ---- [U-690][U-693] (sec-smite) the Smite section: bosses, camps, buffs, pots, solo-lane objectives, moon phases (smite_objectives.cpp),
+    // structures, modes, the aimed autoattack, ward / shop rules (smite_rules.cpp). Each part behind its Mech; numbers: smite_data.hpp,
+    // the Smite block of MonsterDef, the rule values.
+    struct SmiteSpot { std::int32_t x = 0, y = 0; std::string_view what; std::int64_t back_ms = 0; };  // units; a camp / monster / prop spot
+    std::vector<SmiteSpot> smite_spots_;          // the match's Smite monster spots (mirrors included)
+    struct SmiteProp { std::int32_t x = 0, y = 0; std::uint8_t kind = 0; std::int64_t back_ms = 0; };
+    std::vector<SmiteProp> props_;                // breakable pots / vases (back_ms: broken, back then; 0 = standing or not yet out)
+    struct SmiteSite { std::int32_t x = 0, y = 0; std::int32_t prog = 0; Team owner = Team::Neutral; bool open = false; };
+    std::vector<SmiteSite> sites_;                // ritual sites (moon phases) / capture sites (Domination-like): prog −1000 Fire … +1000 Earth
+    struct SmiteTele { std::int32_t x = 0, y = 0; Team team = Team::Neutral; };
+    std::vector<SmiteTele> teles_;                // base teleporters
+    struct Strike { std::uint32_t src = 0, dst = 0; std::int64_t at = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool physical = false; };
+    std::vector<Strike> strikes_;                 // Star Strike: the second hits to come
+    std::array<std::int64_t, 2> fury_ward_until{}, towers_off_until{}, struct_weak_until{};  // per team: structures stronger / silent / weaker
+    std::array<bool, 2> oni_wave{}, star_strike{};
+    std::array<std::uint8_t, 2> primal_stacks{}, vengeant{};
+    std::array<std::int64_t, 2> totem_until{};
+    std::array<std::int32_t, 2> tickets{}, shards{}, siege_points{}, capture_points{}, siege_kills{};
+    std::array<std::uint8_t, 2> siege_beasts{}, golems{};  // queued for the next wave
+    std::uint8_t moon_phase = 0;
+    bool smite_started_ = false;
+    [[nodiscard]] std::uint8_t smite_era() const;                    // [U-693] the era in use (smite::Era; kNow unless legacy_era says)
+    [[nodiscard]] int smite_mob(std::string_view name) const;        // the kMonsters row of this name for the era (−1: none)
+    [[nodiscard]] std::int64_t smite_timer(RuleKey k, std::int64_t table_ms) const;  // a rule value in s (0 = the table's ms)
+    [[nodiscard]] bool smite_jungle() const;                          // the map's Smite jungle replaces its own (spawn_jungle)
+    void smite_spawn_jungle();                                        // (jungle.cpp spawn_jungle)
+    void smite_spawn_at(const SmiteSpot& s, std::uint16_t spot);
+    void smite_monster_stats(Unit& m);                                // scaling by the match minute (apply_monster_growth)
+    void step_smite();                                                // every tick (step_sections)
+    bool smite_step_monster(Unit& m);                                 // a Smite monster's own rules (step_monster; true: it stands still)
+    void smite_monster_died(Unit& dead, Unit* killer, const std::vector<Unit*>& near, Team kt);  // (on_kill)
+    void smite_champion_died(Unit& dead, Unit* killer, Team kt);      // (on_kill) bounty of the curse, buffs fall, tickets, points
+    void smite_minion_died(Unit& dead, Team kt);                      // (on_kill) tickets, points
+    void smite_structure_died(Unit& dead);                            // (on_kill) the titan loses health
+    void smite_give_buff(Unit& c, std::uint8_t buff, const Unit* from);
+    [[nodiscard]] bool smite_has_buff(const Unit& u, std::uint8_t buff) const;
+    [[nodiscard]] const smite::BuffDef* smite_buff_with(const Unit& u, std::int32_t smite::BuffDef::* field) const;  // the strongest of mine
+    [[nodiscard]] std::int32_t smite_regen_pct(const Unit& u) const;  // (resources.cpp) + % resource regeneration
+    [[nodiscard]] std::int64_t smite_damage(const Unit* src, const Unit& dst, std::int64_t dmg) const;  // (reduce_damage) curses, buffs, backdoor, titan
+    bool smite_meter_hit(Unit* src, Unit& dst, std::int32_t hund);    // (apply_hit) the totem's meters: true = it took the hit
+    void smite_skill_hit(Unit& owner, Unit& o, std::int32_t dealt);   // (effects.cpp) Star Strike
+    [[nodiscard]] bool smite_titan_guarded(const Unit& u) const;      // (vulnerable) the titan while every phoenix stands
+    void smite_structures_made();                                     // (setup_match) phoenixes shoot, the titan
+    void smite_respawned(Unit& u);                                    // (step_match) a phoenix comes back at 25 %
+    void smite_wave_spawned(std::uint32_t first_id);                  // (spawn_wave) boosted waves, siege beasts, golems
+    [[nodiscard]] bool smite_shop_closed(const Unit& u) const;        // (in_shop) fountain_shop
+    void smite_ward_placed(Unit& owner);                              // (place_ward) ward limits
+    bool smite_teleport(Unit& u, std::int32_t x, std::int32_t y);     // (Portal command) a base teleporter: true = used
+    void smite_aim_attack(Unit& u, const Cmd& c);                     // (AimAttack command) the aimed autoattack
+    [[nodiscard]] Unit* smite_aim_target(const Unit& u, std::int32_t x, std::int32_t y, int assist);
+    void smite_free_shot(Unit& u);                                    // the aimed shot with no target: straight along the aim
+    void smite_bomb(Unit& b);                                         // the Rune-Fire Charge bursts (step_deployables)
+    void smite_stats(const Unit& u, Stats& s, StatPcts& pcts) const;  // (section_stats) imps, moon shards, the moon queen
+    bool smite_bot(Unit& u);                                          // (step_bot) pots, dropped buffs, the bomb, camps: true = busy
+    void smite_props_step();
+    void smite_sites_step();
+    void smite_moon_step();
 };
 
 // Small shared helpers for effects.
