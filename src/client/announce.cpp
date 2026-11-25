@@ -99,6 +99,7 @@ void GameView::play_voice(const std::string& id) {
     const std::string lang = set_.voice_follows_text ? set_.language : set_.voice_language;
     const Sound* s = res_.sound(lang + "/announce/" + id);
     if (!s) s = res_.sound("en/announce/" + id);  // fallback: English voice
+    if (SDL_getenv("EM_VOICE_LOG")) std::fprintf(stderr, "voice %s/announce/%s -> %s\n", lang.c_str(), id.c_str(), s ? "played" : "missing");  // [U-512] (a test: which voice file played)
     audio_.play(s, SoundCat::Voice);
 }
 
