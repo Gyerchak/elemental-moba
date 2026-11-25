@@ -7618,3 +7618,61 @@ Volcanoes used (0 \= none)=Użyte wulkany (0 = brak)
 Element / modifier=Żywioł / modyfikator
 Radius / size=Promień / rozmiar
 Range / length=Zasięg / długość
+Attack-move where I point=Atak w ruchu tam, gdzie wskazuję
+Bending moves (experimental)=Ruchy magii (eksperymentalne)
+Both fists=Obie pięści
+Calibrate: say each sound once=Kalibracja: powiedz każdy dźwięk raz
+Control by the voice (sounds = keys)=Sterowanie głosem (dźwięki = klawisze)
+Each gesture does what is set below (click = next, right click = back). A gesture counts once, after a short hold.=Każdy gest robi to, co ustawiono niżej (klik = następne, prawy klik = poprzednie). Gest liczy się raz, po krótkim przytrzymaniu.
+Face in the match=Twarz w meczu
+Fist, left hand=Pięść, lewa dłoń
+Fist, right hand=Pięść, prawa dłoń
+Fold a finger = a key=Zgięty palec = klawisz
+Forget my calibration=Zapomnij moją kalibrację
+Gestures=Gesty
+Hands in the match=Dłonie w meczu
+Hands together=Dłonie razem
+Move where I point=Idź tam, gdzie wskazuję
+My own sounds:=Moje własne dźwięki:
+Open palm (held)=Otwarta dłoń (przytrzymana)
+Pinch, left hand=Szczypnięcie, lewa dłoń
+Pinch, right hand=Szczypnięcie, prawa dłoń
+Ping: assist me=Sygnał: pomóż mi
+Ping: danger=Sygnał: niebezpieczeństwo
+Ping: on my way=Sygnał: w drodze
+Point (that way)=Wskazanie (w tę stronę)
+Push Q, sweep W, up E, down R, both hands push Y; levels go up by themselves=Pchnięcie Q, zamach W, w górę E, w dół R, pchnięcie obiema dłońmi Y; poziomy rosną same
+Say a short sound: a e o u i y = Q W E R T Y, z = A, s = D, zh (Polish ż, English j) = F, m = G. A pause between two sounds.=Powiedz krótki dźwięk: a e o u i y = Q W E R T Y, z = A, s = D, ż (angielskie j) = F, m = G. Między dwoma dźwiękami krótka przerwa.
+Say once, clearly:=Powiedz raz, wyraźnie:
+Sensitivity % (higher = quieter sounds count)=Czułość % (więcej = liczą się cichsze dźwięki)
+Swipe down=Machnięcie w dół
+Swipe left=Machnięcie w lewo
+Swipe right=Machnięcie w prawo
+Swipe up=Machnięcie w górę
+The recording is over=Nagranie się skończyło
+The sound file cannot be read=Nie można odczytać pliku dźwiękowego
+The system's default=Domyślny w systemie
+Thumb down=Kciuk w dół
+Thumb up=Kciuk w górę
+Voice control=Sterowanie głosem
+Voice control (off: the microphone stays closed)=Sterowanie głosem (wyłączone: mikrofon jest zamknięty)
+a=a
+calibrating: say the sound=kalibracja: powiedz dźwięk
+e=e
+fist=pięść
+hearing:=słyszę:
+i=i
+m=m
+none yet (built-in averages)=jeszcze żadnych (wbudowane średnie)
+nothing=nic
+o=o
+open palm=otwarta dłoń
+pinch=szczypnięcie
+pointing=wskazuje
+s=s
+thumb down=kciuk w dół
+thumb up=kciuk w górę
+u=u
+y (Polish)=y
+z=z
+zh (Polish ż, English j)=ż (angielskie j)

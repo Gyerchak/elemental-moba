@@ -286,7 +286,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "hands_indicator") hands_indicator = v == "1";
         else if (k == "voice_keys_on") voice_keys_on = v == "1";  // [U-705]
         else if (k == "voice_keys_device") voice_keys_device = v;
-        else if (k == "voice_keys_gate") voice_keys_gate = std::clamp(to_int(v, 50), 0, 100);
+        else if (k == "voice_keys_gate") voice_keys_gate = std::clamp(to_int(v, 70), 0, 100);
         else if (k == "voice_keys_cal") voice_keys_cal = v;
         else if (k == "hands_swap") hands_swap = v == "1";
         else if (k == "hands_python") hands_python = v;

@@ -91,20 +91,22 @@ std::pair<float, float> formants(const std::array<float, kBins>& c) {
     return {f[0], n > 1 ? f[1] : f[0] * 2};
 }
 
-// the built-in averages and how far each feature may be from them: log2 F1/500, log2 F2/1500, high share, low share, log10 mid / low,
-// the noise's centre (kHz), voicing. Vowels: Polish averages of adult voices (formants); a feature that does not matter for a sound: wide.
+// the built-in averages and how far each feature may be from them: log2 F1/500, log2 F2/1500, log10 of the share above 3 kHz, the share below
+// 400 Hz, log10 mid (0.5-1.5 kHz) / low, the hiss's peak (kHz), voicing. Measured on two generated voices (a man's and a woman's, espeak-ng
+// Polish; the test voices are others): the middle of the two, as far apart as they are (at least a floor). A feature that does not matter
+// for a sound is wide (formants of a hiss, the hiss's peak of a vowel). The s and z peaks are wider: people's s sits at 5-8 kHz.
 struct Model { SoundRecognizer::Feat mean, spread; };
 constexpr Model kModel[kSounds] = {
-    {{0.585f, -0.152f, 0.02f, 0.15f, 0.6f, 2.0f, 0.8f}, {0.25f, 0.22f, 0.06f, 0.25f, 1.0f, 2.5f, 0.35f}},   // a  750 / 1350
-    {{0.138f, 0.303f, 0.03f, 0.25f, 0.2f, 2.3f, 0.8f}, {0.25f, 0.22f, 0.06f, 0.25f, 1.0f, 2.5f, 0.35f}},    // e  550 / 1850
-    {{0.057f, -0.659f, 0.02f, 0.3f, 0.4f, 1.8f, 0.8f}, {0.25f, 0.22f, 0.06f, 0.25f, 1.0f, 2.5f, 0.35f}},    // o  520 / 950
-    {{-0.556f, -0.943f, 0.01f, 0.7f, -0.6f, 1.8f, 0.8f}, {0.25f, 0.22f, 0.06f, 0.25f, 1.0f, 2.5f, 0.35f}},  // u  340 / 780
-    {{-0.737f, 0.617f, 0.04f, 0.6f, -0.8f, 2.8f, 0.8f}, {0.25f, 0.22f, 0.06f, 0.25f, 1.0f, 2.5f, 0.35f}},   // i  300 / 2300
-    {{-0.396f, 0.180f, 0.03f, 0.5f, -0.4f, 2.4f, 0.8f}, {0.25f, 0.22f, 0.06f, 0.25f, 1.0f, 2.5f, 0.35f}},   // y  380 / 1700
-    {{0.f, 0.f, 0.6f, 0.15f, 0.f, 5.2f, 0.5f}, {5.f, 5.f, 0.25f, 0.15f, 3.f, 1.0f, 0.3f}},                  // z  high, voiced
-    {{0.f, 0.f, 0.85f, 0.02f, 0.f, 6.0f, 0.15f}, {5.f, 5.f, 0.15f, 0.06f, 3.f, 1.0f, 0.25f}},               // s  high, unvoiced
-    {{0.f, 0.f, 0.45f, 0.15f, 0.f, 3.3f, 0.5f}, {5.f, 5.f, 0.25f, 0.15f, 3.f, 0.8f, 0.3f}},                 // ż  middle, voiced
-    {{-1.0f, 0.f, 0.01f, 0.85f, -1.5f, 2.0f, 0.8f}, {0.4f, 1.5f, 0.05f, 0.15f, 0.6f, 3.f, 0.35f}},          // m  the nasal hum below 400 Hz
+    {{0.73f, -0.27f, -2.12f, 0.04f, 1.34f, 3.29f, 0.75f}, {0.25f, 0.20f, 0.49f, 0.15f, 0.50f, 3.00f, 0.25f}},   // a  F1 829 F2 1241
+    {{0.57f, -0.03f, -1.48f, 0.05f, 1.10f, 2.85f, 0.75f}, {0.25f, 0.29f, 0.40f, 0.15f, 0.50f, 3.00f, 0.25f}},   // e  F1 742 F2 1471
+    {{0.35f, -0.57f, -2.11f, 0.08f, 1.01f, 2.98f, 0.80f}, {0.25f, 0.20f, 0.59f, 0.15f, 0.50f, 3.00f, 0.25f}},   // o  F1 637 F2 1007
+    {{-0.34f, -0.86f, -2.30f, 0.57f, -0.50f, 4.20f, 0.88f}, {0.32f, 0.24f, 0.40f, 0.31f, 0.50f, 3.00f, 0.25f}}, // u  F1 395 F2 826
+    {{-0.63f, 0.67f, -1.02f, 0.71f, -2.55f, 3.07f, 0.79f}, {0.36f, 0.20f, 0.42f, 0.15f, 0.67f, 3.00f, 0.25f}},  // i  F1 322 F2 2385
+    {{-0.13f, 0.28f, -1.46f, 0.39f, -0.66f, 2.71f, 0.82f}, {0.29f, 0.20f, 0.40f, 0.15f, 0.82f, 3.00f, 0.25f}},  // y  F1 456 F2 1822
+    {{-0.77f, 0.06f, -0.93f, 0.81f, -1.96f, 4.89f, 0.85f}, {5.00f, 5.00f, 0.40f, 0.15f, 0.50f, 1.00f, 0.25f}},  // z  a high hiss, voiced
+    {{0.90f, 0.27f, -0.03f, 0.01f, 0.62f, 5.20f, 0.19f}, {5.00f, 5.00f, 0.40f, 0.15f, 0.50f, 1.20f, 0.25f}},   // s  a high hiss, unvoiced
+    {{-0.21f, 0.48f, -0.48f, 0.33f, -1.02f, 3.05f, 0.51f}, {5.00f, 5.00f, 0.40f, 0.15f, 0.50f, 0.70f, 0.25f}},  // ż / zh  a middle hiss, voiced
+    {{-0.71f, -0.38f, -2.31f, 0.90f, -1.23f, 3.50f, 0.73f}, {0.36f, 0.20f, 0.40f, 0.15f, 0.50f, 3.00f, 0.36f}}, // m  the hum below 400 Hz
 };
 constexpr float kReject = 30;  // farther than this from every sound: not one of them
 }  // namespace
@@ -115,7 +117,7 @@ SoundRecognizer::SoundRecognizer() {
 
 SoundRecognizer::Feat SoundRecognizer::features_of(VoiceSound s) { return kModel[int(s)].mean; }
 
-float SoundRecognizer::gate_db() const { return std::max(noise_db_ + 6 + float(100 - std::clamp(gate_pct_, 0, 100)) * 0.24f, -62.f); }
+float SoundRecognizer::gate_snr() const { return 4 + float(100 - std::clamp(gate_pct_, 0, 100)) * 0.16f; }
 
 void SoundRecognizer::push(const float* x, int n) {
     buf_.insert(buf_.end(), x, x + n);
@@ -143,13 +145,22 @@ void SoundRecognizer::frame(const float* x) {
     fft(X);
     std::array<float, kBins> P{};
     for (int k = 0; k < kBins; ++k) P[std::size_t(k)] = std::norm(X[std::size_t(k)]);
-    // the gate: the room's noise is followed all the time (down at once, up slowly); the first 0.3 s only learn it
+    // the gate: how far the loudest of 8 bands (100 Hz … 8 kHz) is above the room's own noise in that band — a vowel stands out of a hiss, a
+    // hiss out of a fan's hum, even when the whole sound is not much louder than the room. The room: learnt in the first 0.3 s, then whenever
+    // nothing is said (and quickly again after 3 s of "a sound": that was the room getting louder, nobody says a sound that long)
     ++frames_seen_;
     const bool learning = frames_seen_ <= 30;
-    if (learning) noise_db_ = frames_seen_ == 1 ? fr.db : std::max(noise_db_, fr.db);
-    else noise_db_ += (fr.db - noise_db_) * (fr.db < noise_db_ ? 0.3f : 0.003f);
-    fr.loud = !learning && fr.db > gate_db();
-    const float k_noise = learning ? 0.2f : fr.loud || run_ > 0 ? 0.001f : 0.05f;
+    if (!learning) {
+        constexpr float kEdges[] = {100, 300, 600, 1000, 1600, 2500, 4000, 6000, 8000};
+        for (int b = 0; b + 1 < int(std::size(kEdges)); ++b) {
+            double sp = 0, sn = 0;
+            for (int k = int(kEdges[b] / kHz); k < std::min(kBins, int(kEdges[b + 1] / kHz)); ++k) sp += P[std::size_t(k)], sn += noise_[std::size_t(k)];
+            fr.snr = std::max(fr.snr, float(10 * std::log10((sp + 1e-12) / (sn + 1e-12))));
+        }
+    }
+    fr.loud = !learning && fr.snr > gate_snr() && fr.db > -75;
+    const bool stuck = run_ > 300;
+    const float k_noise = learning ? (frames_seen_ == 1 ? 1.f : 0.2f) : (fr.loud || run_ > 0) && !stuck ? 0.001f : 0.05f;
     for (int k = 0; k < kBins; ++k) noise_[std::size_t(k)] += (P[std::size_t(k)] - noise_[std::size_t(k)]) * k_noise;
     if (fr.loud) {
         std::array<float, kBins> C{};  // the spectrum without the room's noise
@@ -160,8 +171,14 @@ void SoundRecognizer::frame(const float* x) {
             return float(v) + 1e-12f;
         };
         const float all = band(62, 8000), low = band(62, 400), mid = band(500, 1500), high = band(3000, 8000);
-        double cw = 0, cs = 0;
-        for (int k = int(1500 / kHz); k < kBins; ++k) cw += double(k) * kHz * C[std::size_t(k)], cs += C[std::size_t(k)];
+        // where the hiss is loudest between 2 and 8 kHz (in steps of ~0.5 kHz): s and z high, ż / zh in the middle
+        float peak = 2, best_e = -1, run_e = 0;
+        constexpr int kSpan = 17, kFrom = int(2000 / kHz);
+        for (int k = kFrom; k < kBins; ++k) {
+            run_e += C[std::size_t(k)];
+            if (k - kFrom >= kSpan) run_e -= C[std::size_t(k - kSpan)];
+            if (k - kFrom >= kSpan - 1 && run_e > best_e) best_e = run_e, peak = (float(k) - kSpan / 2.f) * kHz / 1000;
+        }
         float voiced = 0;  // the voice's own beat: the best match of the sound with itself 2.5 … 12.5 ms later (80 … 400 Hz)
         for (int lag = 40; lag <= 200; ++lag) {
             double xy = 0, xx = 0, yy = 0;
@@ -169,8 +186,8 @@ void SoundRecognizer::frame(const float* x) {
             voiced = std::max(voiced, float(xy / std::sqrt(xx * yy + 1e-20)));
         }
         const auto [f1, f2] = formants(C);
-        fr.f = {std::log2(std::max(f1, 100.f) / 500.f), std::log2(std::max(f2, 200.f) / 1500.f), high / all, low / all,
-                std::clamp(std::log10(mid / low), -3.f, 3.f), float(cs > 0 ? cw / cs / 1000 : 0), std::max(0.f, voiced)};
+        fr.f = {std::log2(std::max(f1, 100.f) / 500.f), std::log2(std::max(f2, 200.f) / 1500.f), std::clamp(std::log10(high / all), -4.f, 0.f), low / all,
+                std::clamp(std::log10(mid / low), -3.f, 3.f), peak, std::max(0.f, voiced)};
         float best = kReject;
         for (int c = 0; c < kSounds; ++c) {
             float d = 0;
@@ -184,7 +201,7 @@ void SoundRecognizer::frame(const float* x) {
     last_ = fr;
     if (fr.loud) {
         quiet_ = 0;
-        if (++run_ > 2) {  // (the first 20 ms of a sound are its start: not counted)
+        if (++run_ > 2 && run_ <= 300) {  // (the first 20 ms of a sound are its start: not counted; nor the room getting louder)
             votes_.push_back(fr.guess);
             if (cal_want_ >= 0) cal_frames_.push_back(fr.f);
             // one press per sound, as soon as 6 frames in a row (60 ms) agree
@@ -318,10 +335,10 @@ void SoundKeys::draw(SDL_Renderer* r, float x, float y, float w, double now_s, c
     rect(r, x, y, w, h, {90, 90, 110});
     text(r, x + 4, y + 3, fit_text(tr("Voice control"), w - 8), {200, 200, 210});
     const auto& f = rec.last();
-    const auto at = [&](float db) { return x + 6 + (w - 12) * std::clamp((db + 80) / 80, 0.f, 1.f); };
+    const auto at = [&](float snr) { return x + 6 + (w - 12) * std::clamp(snr / 40, 0.f, 1.f); };  // how far above the room (0 … 40 dB)
     fill_rect(r, x + 6, y + 20, w - 12, 8, {40, 40, 50});
-    fill_rect(r, x + 6, y + 20, at(f.db) - x - 6, 8, f.loud ? Rgba{120, 230, 140} : Rgba{110, 110, 130});
-    const float g = at(rec.gate_db());
+    fill_rect(r, x + 6, y + 20, at(f.snr) - x - 6, 8, f.loud ? Rgba{120, 230, 140} : Rgba{110, 110, 130});
+    const float g = at(rec.gate_snr());
     line(r, g, y + 17, g, y + 31, {255, 200, 90});
     if (!problem_.empty()) {
         text(r, x + 4, y + 36, fit_text(tr(problem_), w - 8), {255, 170, 130});

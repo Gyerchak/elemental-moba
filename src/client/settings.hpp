@@ -191,7 +191,7 @@ struct Settings {
     // [U-705] control by the voice (off by default: the microphone opens only while it is on)
     bool voice_keys_on = false;
     std::string voice_keys_device;  // the microphone by its name; empty = the system's default
-    int voice_keys_gate = 50;       // sensitivity %: higher = quieter sounds count
+    int voice_keys_gate = 70;       // sensitivity %: higher = quieter sounds count (70: tested best in noise, no false presses)
     std::array<std::uint8_t, kSounds> voice_keys_do = {
         std::uint8_t(Action::Q), std::uint8_t(Action::W), std::uint8_t(Action::E), std::uint8_t(Action::R), std::uint8_t(Action::T), std::uint8_t(Action::Y),
         std::uint8_t(Action::AttackMoveChamp), std::uint8_t(Action::AttackMoveAny), std::uint8_t(Action::F), std::uint8_t(Action::G)};  // a e o u i y, z s ż m

@@ -1,9 +1,9 @@
 #pragma once
 // [U-705] Control by the voice: short sounds into the microphone press keys. a e o u i y (the Polish y) = Q W E R T Y, z = A, s = D,
 // ż (the English j) = F, m = G — each one can be set in Options. Our own signal processing, 16 000 samples a second, a frame of 32 ms every 10 ms:
-//   vowels by their formants F1 / F2 (LPC of the spectrum below 4 kHz), fricatives by where their noise sits (the centre of 1.5 … 8 kHz) and how
+//   vowels by their formants F1 / F2 (LPC of the spectrum below 4 kHz), fricatives by where their hiss peaks (2 … 8 kHz) and how
 //   much of it there is (s high and unvoiced, z high and voiced, ż / zh in the middle and voiced), m by its low nasal hum (nearly all below 400 Hz).
-// A noise gate follows the room's own noise (and takes that noise out of the spectrum). One sound = one press, as soon as 60 ms of it agree.
+// A noise gate follows the room's own noise per band (and takes that noise out of the spectrum). One sound = one press, as soon as 60 ms of it agree.
 // The player's own sounds (calibration: each said once) replace the built-in averages. SoundRecognizer is pure numbers (a check program
 // feeds it WAV files); SoundKeys opens the microphone with SDL (only while the setting is on). Test hook: EM_VOICE_KEYS_WAV=<file.wav>
 // plays a file instead of the microphone.
@@ -25,9 +25,9 @@ inline constexpr const char* kSoundNames[kSounds] = {"a", "e", "o", "u", "i", "y
 class SoundRecognizer {
 public:
     static constexpr int kRate = 16'000, kWin = 512, kHop = 160;
-    static constexpr int kDims = 7;  // log2 F1/500, log2 F2/1500, high share (3-8 kHz), low share (<400 Hz), log10 mid / low, noise centre (kHz), voicing
+    static constexpr int kDims = 7;  // log2 F1/500, log2 F2/1500, log10 high share (3-8 kHz), low share (<400 Hz), log10 mid / low, the hiss's peak (kHz), voicing
     using Feat = std::array<float, kDims>;
-    struct Frame { float db = -100; bool loud = false; int guess = -1; Feat f{}; };
+    struct Frame { float db = -100, snr = 0; bool loud = false; int guess = -1; Feat f{}; };  // snr: the loudest band above the room (dB)
     SoundRecognizer();
     void push(const float* x, int n);              // samples (−1 … 1), any count
     [[nodiscard]] std::vector<VoiceSound> take() { return std::exchange(heard_, {}); }  // recognised since the last call (one per sound said)
@@ -41,8 +41,7 @@ public:
     [[nodiscard]] bool calibrated(VoiceSound s) const { return own_[std::size_t(s)]; }
     // what the screen shows
     [[nodiscard]] const Frame& last() const { return last_; }
-    [[nodiscard]] float noise_db() const { return noise_db_; }
-    [[nodiscard]] float gate_db() const;
+    [[nodiscard]] float gate_snr() const;          // how far above the room a sound must be (dB), from the sensitivity
     [[nodiscard]] bool in_sound() const { return run_ > 0; }
     [[nodiscard]] double time() const { return double(done_) / kRate; }  // seconds of sound analysed
     [[nodiscard]] static Feat features_of(VoiceSound s);  // the built-in average of a sound (diagnostics)
@@ -51,8 +50,7 @@ private:
     std::vector<float> buf_;
     std::size_t done_ = 0;                         // samples analysed
     std::array<float, kWin / 2 + 1> noise_{};      // the room's own noise, per frequency
-    float noise_db_ = -70, prev_ = 0;
-    int gate_pct_ = 50, run_ = 0, quiet_ = 0, frames_seen_ = 0;
+    int gate_pct_ = 70, run_ = 0, quiet_ = 0, frames_seen_ = 0;
     bool fired_ = false;
     std::vector<int> votes_;
     std::array<Feat, kSounds> mean_{}, spread_{};

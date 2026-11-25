@@ -191,7 +191,7 @@ void FaceTrack::take_line(const Settings& s, std::string_view sv, double now_s) 
         last_line_ = now_s, got_line_ = true;
         if (face) face_line(s, v, now_s);
         if (face && v[10] >= 0) nose_x_ = v[10];
-        if (hands_mode_ || !frame_hands_.empty()) hands_frame(s, now_s);
+        if (hands_mode_ || !frame_hands_.empty() || hand[0].seen || hand[1].seen) hands_frame(s, now_s);  // (em_face sends no hands)
     }
 }
 

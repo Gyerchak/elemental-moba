@@ -144,7 +144,7 @@ void HandMoves::feed(double t, const HandPts* left, const HandPts* right, int mo
             }
         }
         // a shape held a moment fires once; a flicker of one frame does not end it (only another shape held ≥ 0.1 s does)
-        constexpr double kHold[] = {0.1, 0.45, 0.2, 0.12, 0.25, 0.3, 0.3, 0.1};  // by HandShape
+        constexpr double kHold[] = {0.1, 0.45, 0.15, 0.12, 0.25, 0.3, 0.3, 0.1};  // by HandShape (an open palm longer: hands come up open)
         if (k.shape == k.fired || t - k.since < kHold[std::size_t(k.shape)]) continue;
         k.fired = k.shape;
         const bool L = h == 0;
@@ -158,14 +158,14 @@ void HandMoves::feed(double t, const HandPts* left, const HandPts* right, int mo
             default: break;
         }
     }
-    // a fist waits 0.25 s: both fists then = one gesture of both hands, not two
+    // a fist waits 0.2 s: both fists then = one gesture of both hands, not two
     if (fists && !both_fists_ && (tr_[0].pending.g != Gesture::Count || tr_[1].pending.g != Gesture::Count)) {
         both_fists_ = true;
         out.gestures.push_back({Gesture::BothFists});
         for (Track& k : tr_) k.pending = {Gesture::Count}, k.fired = HandShape::Fist;
     }
     for (Track& k : tr_)
-        if (k.pending.g != Gesture::Count && t - k.pending_at >= 0.25) out.gestures.push_back(k.pending), k.pending = {Gesture::Count};
+        if (k.pending.g != Gesture::Count && t - k.pending_at >= 0.2) out.gestures.push_back(k.pending), k.pending = {Gesture::Count};
 }
 
 }  // namespace em

@@ -12,16 +12,17 @@ The game names cameras as SDL does; OpenCV counts them its own way. On Linux the
 /dev/videoN (/sys/class/video4linux/videoN/name); elsewhere --camera (the number) is used.
 
 Lines on stdout (numbers only, never a picture), one frame = the K lines of its hands, then its F line:
-    K score x0 y0 … x20 y20 X0 Y0 Z0 … X20 Y20 Z20     [U-704] one hand: its 21 points in the picture (0 … 1, as the camera gives
-                                                       it, not mirrored) and in metres around the hand. The game decides which
-                                                       hand it is (by where it is next to the face) and what it shows.
+    K score x0 y0 … x20 y20 X0 Y0 Z0 … X20 Y20 Z20     [U-704] one hand: its 21 points in the picture (x 0 … 1 as the camera gives
+                                                       it, not mirrored; y in the same units: 0 … height / width) and in metres
+                                                       around the hand. The game decides which hand it is (by where it is next to
+                                                       the face) and what it shows.
     F face yaw pitch roll tx ty eyeL eyeR mouth gx gy nx   the face, as em_face (yaw > 0: the nose to the picture's right;
                                                        pitch > 0: looking up), nx = the nose in the picture (0 … 1)
     S fps camera                                        once a second: frames a second, the camera's name
     E message                                           a problem (then it stops: 2 no Python package, 3 models, 4 / 6 the camera)
 
-A --replay line: {"t": s, "face": {"m": 4×4, "lm": {"index": [x, y, z]}, "bs": {"jawOpen": v}} | null,
-                  "hands": [{"score": v, "lm": [[x, y, z] × 21], "world": [[x, y, z] × 21]}]}
+A --replay line: {"t": s, "aspect": height / width, "face": {"m": 4×4, "lm": {"index": [x, y, z]}, "bs": {"jawOpen": v}} | null,
+                  "hands": [{"score": v, "lm": [[x, y, z] × 21] (as MediaPipe: 0 … 1 both ways), "world": [[x, y, z] × 21]}]}
 """
 import argparse
 import json
@@ -96,9 +97,9 @@ def face_line(lm, bs, m):
     return f"F 1 {yaw:.2f} {pitch:.2f} {roll:.2f} {tx:.3f} {ty:.3f} {eye_l:.3f} {eye_r:.3f} {mouth:.3f} {gx:.3f} {gy:.3f} {lm[1][0]:.3f}"
 
 
-def hand_line(score, lm, world):
-    """[U-704] one hand as numbers: its 21 points in the picture, then in metres"""
-    a = " ".join(f"{p[0]:.3f} {p[1]:.3f}" for p in lm)
+def hand_line(score, lm, world, aspect):
+    """[U-704] one hand as numbers: its 21 points in the picture (y × height / width: the same units both ways), then in metres"""
+    a = " ".join(f"{p[0]:.3f} {p[1] * aspect:.3f}" for p in lm)
     b = " ".join(f"{p[0]:.4f} {p[1]:.4f} {p[2]:.4f}" for p in world)
     return f"K {score:.2f} {a} {b}"
 
@@ -118,7 +119,7 @@ def replay(path):
         if wait > 0:
             time.sleep(wait)
         for h in fr.get("hands", []):
-            say(hand_line(h.get("score", 1.0), h["lm"], h["world"]))
+            say(hand_line(h.get("score", 1.0), h["lm"], h["world"], fr.get("aspect", 0.75)))
         fc = fr.get("face")
         if fc:
             say(face_line({int(k): v for k, v in fc["lm"].items()}, fc.get("bs", {}), fc.get("m")))
@@ -233,7 +234,7 @@ def main():
         for i, lm in enumerate(hr.hand_landmarks):
             world = hr.hand_world_landmarks[i] if hr.hand_world_landmarks else lm
             score = hr.handedness[i][0].score if hr.handedness else 1.0
-            say(hand_line(score, [(p.x, p.y, p.z) for p in lm], [(p.x, p.y, p.z) for p in world]))
+            say(hand_line(score, [(p.x, p.y, p.z) for p in lm], [(p.x, p.y, p.z) for p in world], frame.shape[0] / frame.shape[1]))
         if face:
             fr = face.detect(img) if a.image else face.detect_for_video(img, ms)
             if fr.face_landmarks:
