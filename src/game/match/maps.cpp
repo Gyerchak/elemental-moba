@@ -157,7 +157,6 @@ std::vector<MapDef> make_maps() {
         // [U-690] (sec-smite) the Smite section's jungle on this map (rule set Smite-like): Conquest-like, on the old clearings
         .smite_spots = smite_conquest_spots(), .props = smite_conquest_props(), .smite_sites = {{120, 200}, {391, 311}}, .teleporters = {{30, 478}},
     });
-    add_smite_modes(m);  // [U-690][U-693] (sec-smite) the Smite-like modes as presets of this map
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
     // its own in the Avatar world (only the two-lane layout is kept from LoL's old map). West Fire, east Earth.
@@ -218,6 +217,9 @@ std::vector<MapDef> make_maps() {
         .nexus_turrets = {{46, 248}, {46, 264}},
         .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
     });
+    // [U-690][U-693] (sec-smite) the Smite-like modes as presets of the Elemental World ([U-695] last: the maps before keep their old
+    // index, e.g. a saved map=1 is the Foggy Swamp again)
+    add_smite_modes(m);
     return m;
 }
 int g_map = 0;

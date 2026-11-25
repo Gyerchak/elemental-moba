@@ -302,6 +302,17 @@ bool World::smite_bot(Unit& u) {
                 return true;
             }
         }
+    // [U-695] an open site (a moon ritual, a Domination-like capture site) my team does not hold: the bots share them out by id and stand
+    // in it (it is the fight: enemies there do not send them away)
+    std::vector<const SmiteSite*> open;
+    for (const SmiteSite& s : sites_)
+        if (s.open && (s.owner != u.team || std::abs(s.prog) < 1'000)) open.push_back(&s);
+    if (!open.empty() && (capture_points[0] > 0 || !foe)) {
+        const SmiteSite& s = *open[u.id % open.size()];
+        if (dist2(s.x, s.y, u.ux(), u.uy()) > std::int64_t(smite::kSiteRadius / 2) * (smite::kSiteRadius / 2) && (u.order.kind != OrderKind::AttackMove || dist2(u.order.x, u.order.y, s.x, s.y) > 100LL * 100))
+            command(u.id, {.kind = CmdKind::AttackMove, .slot = 1, .x = s.x, .y = s.y});
+        if (dist2(s.x, s.y, u.ux(), u.uy()) > std::int64_t(smite::kSiteRadius / 2) * (smite::kSiteRadius / 2) || !foe) return true;
+    }
     if (foe) return false;
     // things on the ground near me: a fallen buff (walk over it), the bomb (pick it up), a pot (walk into it)
     const Pickup* best = nullptr;

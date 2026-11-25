@@ -23,7 +23,6 @@ namespace em {
 
 namespace {
 constexpr std::uint32_t kBuffSource = 0x5B00'0000u;  // timed stats of a Smite buff: this + its BuffId (a new one refreshes it)
-constexpr std::int32_t kSiteRadius = 300;
 constexpr std::int64_t kSiteCaptureMs = 25'000, kSiteOpenMs = 90'000;
 std::size_t ti(Team t) { return std::size_t(t) & 1; }
 Team other(Team t) { return t == Team::FireNation ? Team::EarthNation : Team::FireNation; }
@@ -80,19 +79,21 @@ void World::smite_spawn_jungle() {
                 smite_spots_.push_back({x, y, s.monster, 0});
             }
     for (std::size_t i = 0; i < smite_spots_.size(); ++i) smite_spawn_at(smite_spots_[i], std::uint16_t(i + 1));
-    props_.clear();  // [U-690] pots and vases (they appear at pot_first_s: smite_props_step)
-    for (const auto& [c, kind] : m.props)
+    props_.clear();  // [U-690] pots and vases (they appear at pot_first_s: smite_props_step) ([U-695] only those of the era, where allowed)
+    for (const auto& [c, kind] : allows(Mech::BreakableProps) ? m.props : decltype(m.props){})
         for (const CellPt p : {c, mirror(c)}) {
+            if (const smite::PropDef& pd = smite::kProps[std::size_t(std::min<int>(kind, smite::kPropKinds - 1))]; !smite::era_in(smite_era(), pd.era_from, pd.era_to)) continue;
             const auto [x, y] = mid(p);
             props_.push_back({x, y, std::uint8_t(std::min<int>(kind, smite::kPropKinds - 1)), smite_timer(RuleKey::PotFirstS, 15'000)});
         }
-    sites_.clear();  // ritual / capture sites (opened by the moon phases, or always with capture_sites)
-    for (const CellPt c : m.smite_sites) {
+    sites_.clear();  // ritual / capture sites (opened by the moon phases, or always with capture_sites) ([U-695] only where one of them is on)
+    const bool sites = allows(Mech::MoonPhases) || (allows(Mech::SmiteModes) && rule_value(RuleKey::CaptureSites) > 0);
+    for (const CellPt c : sites ? m.smite_sites : std::vector<CellPt>{}) {
         const auto [x, y] = mid(c);
         sites_.push_back({x, y, 0, Team::Neutral, false});
     }
     teles_.clear();
-    for (const CellPt c : m.teleporters)
+    for (const CellPt c : allows(Mech::SmiteTeleporters) ? m.teleporters : std::vector<CellPt>{})  // ([U-695] only where they are on)
         for (int k = 0; k < 2; ++k) {
             const auto [x, y] = mid(k ? mirror(c) : c);
             teles_.push_back({x, y, k ? Team::EarthNation : Team::FireNation});
@@ -652,7 +653,7 @@ void World::smite_sites_step() {
         if (!s.open) continue;
         int n[2] = {};
         for (const Unit& c : units)
-            if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != Team::Neutral && dist2(c.ux(), c.uy(), s.x, s.y) <= std::int64_t(kSiteRadius) * kSiteRadius)
+            if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != Team::Neutral && dist2(c.ux(), c.uy(), s.x, s.y) <= std::int64_t(smite::kSiteRadius) * smite::kSiteRadius)
                 ++n[ti(c.team)];
         if ((n[0] > 0) == (n[1] > 0)) continue;  // nobody, or both: it holds
         const int side = n[0] > 0 ? 0 : 1, count = n[side];

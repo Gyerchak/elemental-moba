@@ -100,6 +100,7 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     StartGold, StartLevel,                       // 0 = the game's own start
     FountainShop, RandomGod, GodRerolls,         // Assault-like: shop only at the start / after a death; random champions with rerolls
     AimConeDeg, AimReachPct,                     // the aimed autoattack's assist (Mech::MouseAttack)
+    AspectPicks,                                 // [U-695] Smite 2-like: the aspects a champion picks (where the Smite section is on)
     Count
 };
 struct RuleInfo {
@@ -376,6 +377,7 @@ inline constexpr RuleInfo kRules[] = {
     {"god_rerolls", "Rerolls of a random champion", 100, 0, 1'000},
     {"aim_cone_deg", "Aim assist cone (degrees)", 600, 0, 4'500},
     {"aim_reach_pct", "Aim assist reach (% of the attack range)", 12'500, 10'000, 30'000},
+    {"aspect_picks", "Smite-like: aspects a champion picks", 100, 0, 600},  // [U-695] [S dotesports: one aspect per god]
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
