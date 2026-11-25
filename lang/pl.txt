@@ -7618,3 +7618,5 @@ Volcanoes used (0 \= none)=Użyte wulkany (0 = brak)
 Element / modifier=Żywioł / modyfikator
 Radius / size=Promień / rozmiar
 Range / length=Zasięg / długość
+protocol mismatch — the server runs a newer release of the game: update yours=niezgodny protokół — serwer ma nowsze wydanie gry: zaktualizuj swoją
+protocol mismatch — the server runs an older release of the game: its owner must update it=niezgodny protokół — serwer ma starsze wydanie gry: musi go zaktualizować jego właściciel

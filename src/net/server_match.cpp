@@ -687,10 +687,16 @@ void Server::send_snapshot(Player& p) {
         m.item_cd_ms[i] = std::int32_t(std::max<std::int64_t>(0, me->item_cd_ms[std::size_t(i)] - W.now_ms));
     }
     m.coins = me->coins;  // [U-614]
-    for (int i = 0; i < kSkillSlots; ++i)  // [U-614] a skill that is not mine on this key: borrowed (League) or stolen (skill stealing)
+    for (int i = 0; i < kSkillSlots; ++i) {  // [U-614] a skill that is not mine on this key: borrowed (League) or stolen (skill stealing)
+        const SkillDef* on = me->skill[std::size_t(i)];
+        // [final-net2] my evolved skill with my aspects on it is a kept copy that skill_ref finds by its name only (an evolved skill named
+        // like the key's own one went as that one): the evolved skill itself goes, the client puts my aspects on it again (GameView::skill_of)
+        if (((me->evolved >> i) & 1) && me->champ >= 0 && i >= int(Slot::Q) && i <= int(Slot::R) && on && on == W.own_skill(*me, std::size_t(i)))
+            on = &champions()[std::size_t(me->champ)].evolved[std::size_t(i - int(Slot::Q))];
         m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) || me->scepter_slot == i ||  // ([fin-sections] a scepter's skill too)
                                          ((me->evolved >> i) & 1)  // ([fin-kits] evolved)
-                                     ? 1 + skill_ref(me->skill[std::size_t(i)]) : 0);
+                                     ? 1 + skill_ref(on) : 0);
+    }
     for (int i = 0; i < kSkillSlots; ++i) m.upgrades[i] = me->upgrades[std::size_t(i)];
     m.cast_left_ms = me->casting ? std::int32_t(std::max<std::int64_t>(0, me->cast_end_ms - W.now_ms)) : 0;
     m.cast_total_ms = me->casting ? std::int32_t(W.resolved(*me, Slot(me->cast.slot)).cast_time_ms) : 0;

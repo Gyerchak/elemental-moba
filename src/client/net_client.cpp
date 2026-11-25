@@ -379,12 +379,19 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             use_map(r.get<std::uint8_t>());                   // [U-420]
             if (state != State::Match) state = State::Lobby;
             break;
-        case Msg::Reject:
+        case Msg::Reject: {
             reject_reason = r.str();
             server_version = r.str();
             server_version_id = r.str(), server_name_seen = r.str();  // [U-525]
+            // [final-net2] a protocol mismatch said "update the game" either way: the server's protocol (none from a server older than
+            // this field: an older one) says who must update
+            const std::uint16_t theirs = r.get<std::uint16_t>();
+            if (reject_reason == "protocol mismatch — update the game")
+                reject_reason = !r.bad() && theirs > kProtocol ? "protocol mismatch — the server runs a newer release of the game: update yours"
+                                                               : "protocol mismatch — the server runs an older release of the game: its owner must update it";
             state = State::Rejected;
             break;
+        }
         case Msg::Lobby: {
             ++lobby_msgs;
             lobby.clear();
@@ -614,6 +621,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 unpack(reinterpret_cast<std::uint8_t*>(&s.me), sizeof(NetMe), r.get<std::uint16_t>());
             }
             const NetMe raw_me = s.me;
+            const std::vector<NetScore> raw_scores = s.scores;  // [final-net2] (the base must be what the server sent: the item check below changed it)
             s.me.nstatus = std::min<std::uint8_t>(s.me.nstatus, std::uint8_t(std::size(s.me.status)));  // [U-383]
             s.me.way_n = std::min<std::uint8_t>(s.me.way_n, std::uint8_t(std::size(s.me.way)));     // [U-333]
             const std::uint16_t nr = r.get<std::uint16_t>();
@@ -645,7 +653,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     if (it >= std::int16_t(kItems.size())) it = -1;
             {  // [U-572] keep this table (as sent, sorted by id) and confirm it: the next snapshots come as changes against it
                 auto& slot = unit_bases_[next_base_++ % unit_bases_.size()];
-                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = s.scores, slot.me = raw_me;
+                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = raw_scores, slot.me = raw_me;
                 Writer ack;
                 ack.put(Msg::SnapAck);
                 ack.put<std::uint64_t>(s.tick);

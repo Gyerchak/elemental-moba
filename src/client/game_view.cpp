@@ -159,8 +159,13 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (it == net.roster.end()) return nullptr;
     const RosterEntry& e = it->second;
     const ChampionDef& d = champions()[std::size_t(std::clamp<int>(e.champ, 0, int(champions().size()) - 1))];
-    if (slot >= 0 && slot < kSkillSlots && net.cur.me.lent[slot] > 0)  // [U-614] a borrowed or stolen skill on this key
-        if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) return s;
+    if (slot >= 0 && slot < kSkillSlots && net.cur.me.lent[slot] > 0)  // [U-614] a borrowed or stolen skill on this key ([fin-sections] a scepter's,
+        if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) {  // [fin-kits] my evolved one)
+            // [final-net2] my evolved skill: with my aspects on it, as the server has it (the HUD showed it without them)
+            if (slot >= int(Slot::Q) && slot <= int(Slot::R) && s == &d.evolved[std::size_t(slot - int(Slot::Q))])
+                if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects, true)) return a;
+            return s;
+        }
     // [U-296] awakened at the planetary alignment: Q W E R are the new bender's set
     if (slot >= 1 && slot <= 4)
         for (const LocalAnnounce& la : net.announces)

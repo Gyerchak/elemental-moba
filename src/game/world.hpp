@@ -70,6 +70,7 @@ enum class CmdKind : std::uint8_t {
     PickUp,         // target = a thing on the ground (an item, a rune): walk there and take it
     Courier,        // slot: 0 bring the stash to me, 1 go home (keeping what it carries), 2 a burst of speed
 };
+inline constexpr CmdKind kLastCmdKind = CmdKind::Courier;  // [final-net2] the server refuses kinds above it (a newer client's): keep it the last one
 
 // [U-407] travel companions (see struct Companion)
 enum class CompanionKind : std::uint8_t { SkyBison, PolarBearDog, MonkeyCat, Shirshu, Badgermole, Dragon, RhinoLizard, RunningLizard, DeerCat, Count };  // [U-560] +3
@@ -1055,6 +1056,9 @@ public:
     std::vector<Announce> announces;       // [U-263] (the server sends and clears them)
     std::vector<DeathRecap> recaps;        // [U-262] (the server sends and clears them)
     bool first_blood = false;
+    // [final-net2] the step's test hooks that already ran in THIS match (bit 1 EM_KILL_TURRET, 2 the EM_TEST_CUES totem, 4 EM_BURN_TREES):
+    // they were function statics, shared by every match in one process (a server's next match, a hosted practice): only the first got them
+    std::uint8_t test_hooks_done = 0;
     // [U-287] profiler (tools/sim_run --profile; the server logs slow ticks): ms per part of the last step
     // ([final-sim] "units" was everything from the units' step to the minions' spacing: split into units / sections / spacing)
     static constexpr int kProfParts = 13;
