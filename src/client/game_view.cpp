@@ -141,6 +141,7 @@ void GameView::reset() {
     sent_companion_ = -1;
     my_emotes_ = load_own_emotes(), my_emotes_loaded_ = true;  // [U-414]
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again
+    fog_from_px_.clear(), fog_shown_px_.clear(), fog_changed_.clear(), fog_fade_from_ = -1;  // [U-703] the fog starts over too (the last match's showed)
     // [U-389] nothing of the last match may leak into the next one
     companion_last_x_.clear(), companion_last_y_.clear(), companion_face_.clear();
     cc_max_.clear(), cc_last_.clear(), pings_seen_.clear(), fx_marks_.clear();
@@ -322,6 +323,10 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
             x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
         }
     fog_rect_ = x1 >= x0 ? SDL_Rect{x0, y0, x1 - x0 + 1, y1 - y0 + 1} : SDL_Rect{0, 0, 0, 0};
+    // [U-703] the whole picture goes up at once the first time (and when forced): the fade uploads only the changed rectangle, and the first
+    // rebuild (behind the loading bar) came before any fade ran — the minimap's texture kept nothing (or the last match) outside the
+    // rectangles that changed later: fog only in a square around the units
+    if (first || force) SDL_UpdateTexture(fog_tex_, nullptr, fog_shown_px_.data(), kGridSize * 4);
 }
 
 // ------------------------------------------------------------------ input
@@ -1743,8 +1748,29 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         {  // [U-389] the camera frame stays inside the minimap (far zoom made it huge)
             const SDL_Rect clip{int(mx), int(my), int(ms), int(ms)};
             SDL_SetRenderClipRect(r_, &clip);
-            rect(r_, std::min(mmx(view_.wx(0)), mmx(view_.wx(view_.sw))), std::min(mmy(view_.wy(0)), mmy(view_.wy(view_.sh))),
-                 view_.sw / view_.zoom * sc, view_.sh / (view_.zoom * view_.gy) * sc, {255, 255, 255, 180});
+            if (cam3d_.on && r3d_) {  // [U-703] the turning cameras: what the 3D camera sees of the ground (the flat aiming view's box was another place)
+                const float ground = r3d_->terrain().height(cam3d_.ex, cam3d_.ey), reach = 6000.f;
+                std::vector<std::pair<float, float>> pts;
+                const auto at = [&](float px, float py) {
+                    const r3d::Ray ray = cam3_.ray(px, py);
+                    float t = ray.d.y < -1e-4f ? (ground - ray.o.y) / ray.d.y : reach;
+                    if (t < 0 || t > reach) t = reach;  // (above the horizon: as far as the frame reaches)
+                    pts.push_back({mmx(ray.o.x + ray.d.x * t), mmy(ray.o.z + ray.d.z * t)});
+                };
+                constexpr int kSteps = 8;
+                for (int i = 0; i < kSteps; ++i) at(view_.sw * float(i) / kSteps, 0);
+                for (int i = 0; i < kSteps; ++i) at(view_.sw, view_.sh * float(i) / kSteps);
+                for (int i = 0; i < kSteps; ++i) at(view_.sw * float(kSteps - i) / kSteps, view_.sh);
+                for (int i = 0; i < kSteps; ++i) at(0, view_.sh * float(kSteps - i) / kSteps);
+                for (std::size_t i = 0; i < pts.size(); ++i) {
+                    const auto& [ax, ay] = pts[i];
+                    const auto& [bx, by] = pts[(i + 1) % pts.size()];
+                    line(r_, ax, ay, bx, by, {255, 255, 255, 180});
+                }
+            } else {
+                rect(r_, std::min(mmx(view_.wx(0)), mmx(view_.wx(view_.sw))), std::min(mmy(view_.wy(0)), mmy(view_.wy(view_.sh))),
+                     view_.sw / view_.zoom * sc, view_.sh / (view_.zoom * view_.gy) * sc, {255, 255, 255, 180});
+            }
             SDL_SetRenderClipRect(r_, nullptr);
         }
         rect(r_, mx, my, ms, ms, {140, 140, 160});

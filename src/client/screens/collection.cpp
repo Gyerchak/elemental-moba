@@ -451,7 +451,13 @@ void App::interactions() {
         line(tr("Every other pair passes each other; a skill without an element never clashes."), {190, 190, 200});
         interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, y + interactions_scroll_ - top - (bottom - top) + 20));
     } else {
-        interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, float(lines.size()) * row - (bottom - top)));
+        // [U-702] the limit is the measured height: a heading is row + 8 tall (counted as row before, so the last ~50 lines stayed below the screen)
+        static const float content_h = [&] {
+            float hgt = 20;
+            for (const std::string& ln : lines) hgt += ln.starts_with("## ") ? row + 8 : row;
+            return hgt;
+        }();
+        interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, content_h - (bottom - top)));
         // [fin-lang] table rows: the columns of a block of rows with the same number of cells are as wide as their widest cell (Polish is longer)
         std::vector<std::vector<std::string>> cells(lines.size());
         std::vector<std::vector<float>> col_x(lines.size());
