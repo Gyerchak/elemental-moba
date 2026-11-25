@@ -1674,11 +1674,11 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         const float fy0 = H - 330, sz = 92;
         float fx = 8;
         if (set_.face_on && set_.face_indicator) face_.draw(r_, fx, fy0, sz, now_s), fx += sz + 6;
-        if (set_.face_on && set_.hands_on && set_.hands_indicator && face_.hands_running()) face_.draw_hands(r_, fx, fy0, 70, sz, now_s), fx += 2 * 70 + 12;
+        if (set_.face_on && set_.hands_on && set_.hands_indicator && face_.hands_running()) face_.draw_hands(r_, fx, fy0, 86, sz, now_s), fx += 2 * 86 + 12;
         if (set_.voice_keys_on) {
             const int said = voice_keys_.said;
-            voice_keys_.draw(r_, fx, fy0, 150, now_s, said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(said)])) : std::string());
-            fx += 156;
+            voice_keys_.draw(r_, fx, fy0, 184, now_s, said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(said)])) : std::string());
+            fx += 190;
         }
         if (set_.face_on && set_.face_indicator) {
             if (const std::string hint = face_.hint(now_s); !hint.empty()) text(r_, fx, fy0 + 30, hint, {255, 230, 120});

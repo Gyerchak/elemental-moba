@@ -349,7 +349,7 @@ void FaceTrack::draw(SDL_Renderer* r, float x, float y, float size, double now_s
     for (int ax = -1; ax <= 1; ++ax)
         for (int ay = -1; ay <= 1; ++ay) {
             if (ax == 0 && ay == 0) continue;
-            const float l = std::hypot(float(ax), float(ay)), dx = float(ax) / l, dy = float(ay) / l, a = size * (l > 1 ? 0.05f : 0.07f);
+            const float l = std::hypot(float(ax), float(ay)), dx = float(ax) / l, dy = float(ay) / l, a = size * (l > 1 ? 0.065f : 0.07f);
             const SDL_FPoint tip{cx + dx * (d + a * 0.6f), cy + dy * (d + a * 0.6f)}, b1{cx + dx * d - dy * a, cy + dy * d + dx * a}, b2{cx + dx * d + dy * a, cy + dy * d - dx * a};
             if (ax == hx && ay == hy) fill_tri(r, tip, b1, b2, {255, 220, 90});
             else line(r, tip.x, tip.y, b1.x, b1.y, {90, 90, 100}), line(r, b1.x, b1.y, b2.x, b2.y, {90, 90, 100}), line(r, b2.x, b2.y, tip.x, tip.y, {90, 90, 100});

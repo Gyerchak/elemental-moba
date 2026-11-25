@@ -494,7 +494,7 @@ void App::options(bool in_game) {
                 break;
             }
             vk.draw(ren_, x + 650, y - 30, 150, now_s_, vk.said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(vk.said)])) : std::string());
-            for (const std::string& l : wrap_lines(tr("Say a short sound: a e o u i y = Q W E R T Y, z = A, s = D, zh (Polish ż, English j) = F, m = G. A pause between two sounds."), 640))
+            for (const std::string& l : wrap_lines(tr("Say a short sound: a e o u i y = Q W E R T Y, z = A, s = D, zh (Polish ż, English j) = F, m = G. A pause between two sounds. Higher sensitivity: quieter sounds count too."), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 14;
             y += 10;
             if (!mics_listed_) mics_ = SoundKeys::devices(), mics_listed_ = true;
@@ -506,7 +506,7 @@ void App::options(bool in_game) {
                 if (button(ren_, ui_, x + 120, y, 410, 26, fit_text(m, 400), set_.voice_keys_device == m)) set_.voice_keys_device = m, changed = true;
                 y += 30;
             }
-            slide(92, tr("Sensitivity % (higher = quieter sounds count)"), set_.voice_keys_gate, 0, 100);
+            slide(92, tr("Sensitivity %"), set_.voice_keys_gate, 0, 100);
             // calibration: the player says each sound once; the recogniser keeps his own
             if (voice_cal_step_ >= 0 && !vk.rec.calibrating()) {  // the sound asked for is taken: the next one
                 if (++voice_cal_step_ < kSounds) vk.rec.calibrate(VoiceSound(voice_cal_step_));

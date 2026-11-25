@@ -7618,21 +7618,21 @@ Volcanoes used (0 \= none)=Użyte wulkany (0 = brak)
 Element / modifier=Żywioł / modyfikator
 Radius / size=Promień / rozmiar
 Range / length=Zasięg / długość
-Attack-move where I point=Atak w ruchu tam, gdzie wskazuję
+Attack-move that way=Atak w ruchu w tę stronę
 Bending moves (experimental)=Ruchy magii (eksperymentalne)
 Both fists=Obie pięści
 Calibrate: say each sound once=Kalibracja: powiedz każdy dźwięk raz
-Control by the voice (sounds = keys)=Sterowanie głosem (dźwięki = klawisze)
-Each gesture does what is set below (click = next, right click = back). A gesture counts once, after a short hold.=Każdy gest robi to, co ustawiono niżej (klik = następne, prawy klik = poprzednie). Gest liczy się raz, po krótkim przytrzymaniu.
+Control by the voice (sounds \= keys)=Sterowanie głosem (dźwięki = klawisze)
+Each gesture does what is set below (click \= next, right click \= back). A gesture counts once, after a short hold.=Każdy gest robi to, co ustawiono niżej (klik = następne, prawy klik = poprzednie). Gest liczy się raz, po krótkim przytrzymaniu.
 Face in the match=Twarz w meczu
 Fist, left hand=Pięść, lewa dłoń
 Fist, right hand=Pięść, prawa dłoń
-Fold a finger = a key=Zgięty palec = klawisz
+Fold a finger \= a key=Zgięty palec = klawisz
 Forget my calibration=Zapomnij moją kalibrację
 Gestures=Gesty
 Hands in the match=Dłonie w meczu
 Hands together=Dłonie razem
-Move where I point=Idź tam, gdzie wskazuję
+Move that way=Idź w tę stronę
 My own sounds:=Moje własne dźwięki:
 Open palm (held)=Otwarta dłoń (przytrzymana)
 Pinch, left hand=Szczypnięcie, lewa dłoń
@@ -7642,9 +7642,8 @@ Ping: danger=Sygnał: niebezpieczeństwo
 Ping: on my way=Sygnał: w drodze
 Point (that way)=Wskazanie (w tę stronę)
 Push Q, sweep W, up E, down R, both hands push Y; levels go up by themselves=Pchnięcie Q, zamach W, w górę E, w dół R, pchnięcie obiema dłońmi Y; poziomy rosną same
-Say a short sound: a e o u i y = Q W E R T Y, z = A, s = D, zh (Polish ż, English j) = F, m = G. A pause between two sounds.=Powiedz krótki dźwięk: a e o u i y = Q W E R T Y, z = A, s = D, ż (angielskie j) = F, m = G. Między dwoma dźwiękami krótka przerwa.
+Say a short sound: a e o u i y \= Q W E R T Y, z \= A, s \= D, zh (Polish ż, English j) \= F, m \= G. A pause between two sounds. Higher sensitivity: quieter sounds count too.=Powiedz krótki dźwięk: a e o u i y = Q W E R T Y, z = A, s = D, ż (angielskie j) = F, m = G. Między dwoma dźwiękami krótka przerwa. Większa czułość: liczą się też cichsze dźwięki.
 Say once, clearly:=Powiedz raz, wyraźnie:
-Sensitivity % (higher = quieter sounds count)=Czułość % (więcej = liczą się cichsze dźwięki)
 Swipe down=Machnięcie w dół
 Swipe left=Machnięcie w lewo
 Swipe right=Machnięcie w prawo
@@ -8331,3 +8330,4 @@ The {} appears=Pojawia się: {}
 The Magma Colossus awakens=Kolos Magmy się przebudza
 Points=Punkty
 Buff=Wzmocnienie
+Sensitivity %=Czułość %

@@ -98,7 +98,7 @@ const char* action_id(Action a) { return kInfo[int(a)].id; }
 // [U-704][U-705] what a gesture or a sound does
 namespace {
 struct DoInfo { std::uint8_t d; const char* id; const char* name; };
-constexpr DoInfo kDoSpecial[] = {{kDoAttackThere, "attack_there", "Attack-move where I point"}, {kDoMoveThere, "move_there", "Move where I point"},
+constexpr DoInfo kDoSpecial[] = {{kDoAttackThere, "attack_there", "Attack-move that way"}, {kDoMoveThere, "move_there", "Move that way"},
                                  {kDoPingWay, "ping_way", "Ping: on my way"}, {kDoPingDanger, "ping_danger", "Ping: danger"},
                                  {kDoPingAssist, "ping_assist", "Ping: assist me"}, {kDoNothing, "none", "nothing"}};
 // the choices in Options, in order (the actions a hand or the voice can sensibly do)
