@@ -248,6 +248,7 @@ private:
     int open_maker_ = 0;                // [U-529] 1 champion, 2 map, 3 item, 4 loadout, 5 unit: opens inside this window
     void run_maker();
     int options_page_ = 0;
+    int cam_tune_page_ = -1;  // [U-706] Options → Camera: whose angles are shown (−1 = the camera in use)
     int reset_all_armed_ = 0;  // [U-571]
     FaceTrack face_preview_;  // [U-551] the face, seen in Options before a match
     std::vector<std::string> cameras_;  // [U-635] the cameras' names for Options (listed when the page opens, and by "Refresh")

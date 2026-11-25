@@ -554,17 +554,20 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
     if (e.type == SDL_EVENT_MOUSE_MOTION && cam_captured_) {  // [U-552] the mouse looks around
         const float k = 0.0022f * float(set_.mouse_look) / 100.f;
         cam_yaw_ += e.motion.xrel * k;
-        cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, -0.5f, 1.2f);
+        const CamTune& t = cam_tune();  // [U-706] as far up / down as this camera's Options allow
+        cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, float(t.pitch_lo) * 0.0174533f, float(t.pitch_hi) * 0.0174533f);
         return;
     }
     if (e.type == SDL_EVENT_MOUSE_WHEEL && show_shop_ && mouse_on_hud_) return;  // [U-619] the shop list scrolls
-    if (e.type == SDL_EVENT_MOUSE_WHEEL && set_.camera_mode >= 1 && !set_.dev_mode) {  // [U-552] closer or farther
-        cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), 0.35f, 2.8f);
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && cam_mode() >= 1 && !set_.dev_mode) {  // [U-552] closer or farther ([U-706] within the Options' range)
+        const CamTune& t = dir_.cam >= 1 ? set_.cam_tune[1] : cam_tune();  // (the director's cameras: the turning camera's range)
+        cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), float(t.zoom_far) / 100.f, float(std::max(t.zoom_near, t.zoom_far)) / 100.f);
         return;
     }
     if (e.type == SDL_EVENT_MOUSE_WHEEL) {  // [U-584] the wheel sets where the zoom goes; frame() glides there (finer wheels: finer steps)
         const bool far = dir_.open || dir_.on || net.spectator;  // [U-549] the director and watching may look from far away
-        const float lo = far ? 0.05f : 1.f / float(std::clamp(set_.zoom_out_max, 2, 20)), hi = far ? 3.f : 1.6f;
+        const float closest = float(set_.cam_tune[0].zoom_near) / 100.f;  // [U-706] the closest zoom (Options)
+        const float lo = far ? 0.05f : 1.f / float(std::clamp(set_.zoom_out_max, 2, 20)), hi = far ? std::max(3.f, closest) : closest;
         zoom_goal_ = std::clamp((zoom_goal_ > 0 ? zoom_goal_ : view_.zoom) * std::pow(1.12f, std::clamp(e.wheel.y, -3.f, 3.f)), lo, hi);
         zoom_seen_ = view_.zoom;
         return;
@@ -896,8 +899,8 @@ void GameView::center_on(float x, float y) {
     cam_lock_ = false;
     cam_started_ = true;
     cam_free_x_ = x, cam_free_y_ = y, cam_free_set_ = true;  // [U-677]
-    view_.cx = x;
-    view_.cy = y;
+    view_.cx = classic_view_.cx = x;  // ([U-706] the turning cameras' panels see an aiming view: the camera's own place is classic_view_)
+    view_.cy = classic_view_.cy = y;
 }
 
 
@@ -1101,10 +1104,15 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     const std::int64_t now_ms = cur.now_ms + std::int64_t((now_s - cur.arrived) * 1000);
     tick_f_ = std::max(double(cur.tick), (render_t + 0.1) * double(net.tick_hz));  // [U-597] on the steady clock (no arrival jitter)
+    // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view for the orders and the panels).
+    // [U-706] Here, before any camera work: restored later, it threw away what this frame did (the director's follow, the camera lock)
+    if (cam3d_was_) view_ = classic_view_;
     // camera [U-174] my base is always bottom-left; [U-175] tilted (game) or top-down (debug) view
     view_.flip = net.my_team == 1 && (set_.map_side == 1 || (set_.map_side == 0 && cur_map().turn_for_team));  // [U-532]
-    view_.gy = set_.tilted() ? 0.78f : 1.f;
-    view_.hz = set_.tilted() ? 0.62f : 0.f;
+    // [U-706] the classic camera's angle (Options): the ground squashed by its sine, heights by its cosine (51° ≈ the old 0.78 / 0.62)
+    const float tilt = float(set_.cam_tune[0].pitch) * 0.0174533f;
+    view_.gy = set_.tilted() ? std::sin(tilt) : 1.f;
+    view_.hz = set_.tilted() ? std::cos(tilt) : 0.f;
     const DrawUnit* mine = nullptr;
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) mine = &d;
@@ -1126,7 +1134,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (const char* cam = SDL_getenv("EM_CAM"))  // (x,y in cells: to look at a place without a person)
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
     if (const char* zm = SDL_getenv("EM_ZOOM"))  // [U-639] (a test: this zoom — the classic view's, or the turning cameras' closeness)
-        if (const float zv = float(std::atof(zm)); zv > 0.04f) (set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom) = zv;
+        if (const float zv = float(std::atof(zm)); zv > 0.04f) (cam_mode() >= 1 ? cam_zoom_ : view_.zoom) = zv;
     // [U-666] (a test: EM_CAM_PATH=<vx>,<vy>,<swing>[,<period s>] with EM_CAM: the place moves vx, vy units a second and the zoom
     // swings smoothly by ± that part once a period (1.5 s), on the frame clock (EM_FRAME_DT): consecutive --shots of a camera that pans
     // and zooms; no panels, bars or names over the world)
@@ -1137,7 +1145,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             static const double from = now_s;
             const double t = now_s - from;
             view_.cx += vx * float(t), view_.cy += vy * float(t);
-            float& zoom = set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom;
+            float& zoom = cam_mode() >= 1 ? cam_zoom_ : view_.zoom;
             static const float base = zoom;
             zoom = base * (1 + swing * float(std::sin(t * 2 * 3.14159265 / std::max(0.05f, period))));
         }
@@ -1156,7 +1164,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     cam_follow_ = (cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play;  // [U-677] (the turning camera reads it)
     cam_edge_x_ = cam_edge_y_ = 0;
-    if (set_.camera_mode == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera
+    if (cam_mode() == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera ([U-706] and the director's orbit)
         SDL_Window* focus = SDL_GetMouseFocus();
         if (focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h)) {
             cam_edge_x_ = ui.mx < 6 ? -1 : ui.mx > float(w) - 6 ? 1 : 0;
@@ -1164,10 +1172,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
         cam_edge_pan_ = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, cam_zoom_);
     }
-    if (cam_follow_) {
-        view_.cx = mine->x;
-        view_.cy = mine->y;
-    } else if (!dir_.follow && !dir_.seq_play) {
+    if (cam_follow_) {  // ([U-706] gliding after me as smoothly as the Options say; a jump across the map comes at once)
+        const float k = std::hypot(mine->x - view_.cx, mine->y - view_.cy) > 2500.f ? 1.f : glide_k(set_.cam_tune[0].smooth);
+        view_.cx += (mine->x - view_.cx) * k;
+        view_.cy += (mine->y - view_.cy) * k;
+    } else if (!dir_.follow && !dir_.seq_play && cam_mode() != 1) {  // ([U-706] the turning cameras pan in their own turned directions: camera_begin)
         const float pan = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, view_.zoom * 1.6f);
         const bool* ks = SDL_GetKeyboardState(nullptr);
         const float sg = view_.flip ? -1.f : 1.f;  // pan in SCREEN directions
@@ -1176,7 +1185,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         // corner — the whole screen showed the void
         SDL_Window* focus = SDL_GetMouseFocus();
         const bool edge_ok = focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h);
-        const bool apan = !set_.arrow_move && !cam3d_.on && set_.camera_mode == 0;  // [U-550] the arrows move the champion instead
+        const bool apan = !set_.arrow_move && !cam3d_.on && cam_mode() == 0;  // [U-550] the arrows move the champion instead
         if ((edge_ok && ui.mx < 6) || (apan && ks[SDL_SCANCODE_LEFT])) view_.cx -= pan * sg;
         if ((edge_ok && ui.mx > float(w) - 6) || (apan && ks[SDL_SCANCODE_RIGHT])) view_.cx += pan * sg;
         if ((edge_ok && ui.my < 6) || (apan && ks[SDL_SCANCODE_UP])) view_.cy -= pan * sg / view_.gy;
@@ -1200,11 +1209,13 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
     camera_input(net, now_s, ui);  // [U-550][U-552]
-    if (cam3d_was_) view_ = classic_view_;  // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view)
     classic_view_ = view_;
     cam3d_.on = false;
-    if (set_.camera_mode >= 1 && !set_.dev_mode) {
-        camera_begin(net, mine);
+    if (cam_mode() >= 1 && !set_.dev_mode) {
+        const DrawUnit* followed = nullptr;  // [U-706] the director's cameras look at the followed champion (else at the camera's place)
+        for (const DrawUnit& d : draw_)
+            if (dir_.follow && d.u.id == dir_.follow) followed = &d;
+        camera_begin(net, dir_.cam >= 1 ? followed : mine);
     } else if (cam_captured_) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
@@ -1781,8 +1792,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             const float wx = view_.fx((ui.mx - mx) / sc), wy = view_.fx((ui.my - my) / sc);
             if (ui.clicked) {
                 cam_lock_ = false;
-                view_.cx = wx;
-                view_.cy = wy;
+                view_.cx = classic_view_.cx = wx;  // ([U-706] classic_view_: the camera's own place while a turning camera left an aiming view)
+                view_.cy = classic_view_.cy = wy;
                 cam_free_x_ = wx, cam_free_y_ = wy, cam_free_set_ = true;  // [U-677] the turning camera goes there too
                 ui.clicked = false;
             }

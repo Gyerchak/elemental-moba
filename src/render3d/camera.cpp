@@ -26,20 +26,21 @@ Camera make_camera(CamMode mode, const CamInput& in, float w, float h) {
             const Vec3 eye = in.focus + Vec3{0, std::sin(p) * back, s * std::cos(p) * back};
             return finish(look_at(eye, in.focus, up), ortho_rz(w / in.zoom, h / in.zoom, 10.f, back * 2.f), eye, true, w, h);
         }
-        case CamMode::Turning: {  // camera3d.cpp mode 1: 1500 units away / zoom, 0.92 rad above the ground
-            const float dist = 1500.f / in.zoom, p = 0.92f;
-            const Vec3 eye = in.focus - Vec3{std::cos(in.yaw), 0, std::sin(in.yaw)} * (dist * std::cos(p)) + Vec3{0, dist * std::sin(p), 0};
-            return finish(look_at(eye, in.focus, up), perspective_rz(in.fov_y, aspect, kNear), eye, false, w, h);
+        case CamMode::Turning: {  // camera3d.cpp mode 1: 1500 units away / zoom, 0.92 rad above the ground ([U-706] or as set)
+            const float dist = 1500.f * in.dist_k / in.zoom, p = in.turn_pitch;
+            const Vec3 at = in.focus + Vec3{0, in.look_h, 0};
+            const Vec3 eye = at - Vec3{std::cos(in.yaw), 0, std::sin(in.yaw)} * (dist * std::cos(p)) + Vec3{0, dist * std::sin(p), 0};
+            return finish(look_at(eye, at, up), perspective_rz(in.fov_y, aspect, kNear), eye, false, w, h);
         }
-        case CamMode::Behind: {  // mode 2: behind and a little to the right of the shoulder, as far back as the body is big
-            const float k = in.body, p = std::clamp(in.pitch, -0.2f, 1.1f), dist = 340.f * k / in.zoom;
+        case CamMode::Behind: {  // mode 2: behind and a little to the left (the champion right of the cross), as far back as the body is big
+            const float k = in.body, p = std::clamp(in.pitch, in.pitch_lo, in.pitch_hi), dist = 340.f * k * in.dist_k / in.zoom, side = in.side * k;
             const float fx = std::cos(in.yaw), fz = std::sin(in.yaw);
-            const Vec3 eye = in.focus + Vec3{-fx * dist * std::cos(p) + fz * 46.f * k, 92.f * k + dist * std::sin(p), -fz * dist * std::cos(p) - fx * 46.f * k};
+            const Vec3 eye = in.focus + Vec3{-fx * dist * std::cos(p) - fz * side, 92.f * k * in.height_k + dist * std::sin(p), -fz * dist * std::cos(p) + fx * side};
             return finish(look_at(eye, eye + look_dir(in.yaw, p), up), perspective_rz(in.fov_y, aspect, kNear), eye, false, w, h);
         }
         case CamMode::FirstPerson: {  // mode 3: the model's eyes
-            const float k = in.body, p = std::clamp(in.pitch, -0.5f, 1.2f);
-            const Vec3 eye = in.focus + Vec3{std::cos(in.yaw) * 6 * k, 66.f * k, std::sin(in.yaw) * 6 * k};
+            const float k = in.body, p = std::clamp(in.pitch, in.pitch_lo, in.pitch_hi);
+            const Vec3 eye = in.focus + Vec3{std::cos(in.yaw) * 6 * k, 66.f * k * in.height_k, std::sin(in.yaw) * 6 * k};
             return finish(look_at(eye, eye + look_dir(in.yaw, p), up), perspective_rz(in.fov_y, aspect, kNear), eye, false, w, h);
         }
         case CamMode::Free: break;

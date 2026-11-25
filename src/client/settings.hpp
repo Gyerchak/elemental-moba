@@ -14,6 +14,50 @@
 
 namespace em {
 
+// ---------------------------------------------------------------- [U-706] every angle of a camera
+// One per camera mode (0 classic, 1 the map turns, 2 behind the champion, 3 first person) in Options; the director has its own.
+struct CamTune {
+    int pitch = 51;                    // degrees down from level: classic / turning = the camera's angle; behind / first person = where the look starts
+    int pitch_lo = -11, pitch_hi = 63;  // behind / first person: how far the mouse may look up (below 0) and down
+    int yaw = 0;                       // degrees: turning = where it looks first (0 = to the other base); director = around what it watches
+    int dist = 100;                    // % of the usual distance (turning, behind, the director's orbit)
+    int zoom_near = 280, zoom_far = 35;  // % : the wheel's closest / farthest (classic: pixels per unit × 100, its farthest is zoom_out_max)
+    int height = 100;                  // % of the usual height: behind = the shoulder, first person = the eyes
+    int look_h = 0;                    // turning / orbit: the point looked at, units above the ground
+    int fov = 51;                      // degrees: the view's height (classic has no perspective)
+    int smooth = 0;                    // following: 0 = at once … 100 = slowest
+    int shoulder = -46;                // behind: the camera this far right of the champion (units; below 0 = left of it)
+    [[nodiscard]] bool operator==(const CamTune&) const = default;
+};
+[[nodiscard]] CamTune cam_tune_default(int mode);
+// The limits (Options, the director, a hand-edited settings.cfg) and where each one shows: a bit per camera — bits 0 … 3 the
+// player's modes, bits 4 … 6 the director's orbit, behind and eyes cameras (cam_bit)
+struct CamField {
+    const char* label;
+    int CamTune::*m;
+    int lo, hi;
+    std::uint8_t cams;
+};
+inline constexpr CamField kCamFields[] = {
+    {"Angle (degrees down)", &CamTune::pitch, 20, 89, 0b0010011},
+    {"Look starts at (degrees down)", &CamTune::pitch, -40, 80, 0b0001100},
+    {"Angle (degrees down)", &CamTune::pitch, -40, 80, 0b1100000},
+    {"Mouse look: highest (degrees)", &CamTune::pitch_lo, -60, 30, 0b0001100},
+    {"Mouse look: lowest (degrees)", &CamTune::pitch_hi, 10, 89, 0b0001100},
+    {"Direction (degrees)", &CamTune::yaw, -180, 180, 0b1110010},
+    {"Distance %", &CamTune::dist, 30, 300, 0b0110110},
+    {"Closest zoom %", &CamTune::zoom_near, 100, 400, 0b0000111},
+    {"Farthest zoom %", &CamTune::zoom_far, 10, 100, 0b0000110},
+    {"Height %", &CamTune::height, 40, 250, 0b1101100},
+    {"Looks at a point this high (units)", &CamTune::look_h, 0, 400, 0b0010010},
+    {"Field of view (degrees)", &CamTune::fov, 25, 110, 0b1111110},
+    {"Follow smoothness", &CamTune::smooth, 0, 100, 0b1111111},
+    {"Camera to the side (units; below 0 = left)", &CamTune::shoulder, -200, 200, 0b0100100},
+};
+// the bit of the player's camera mode 0 … 3, or of the director's camera 1 … 3 (orbit, behind, eyes)
+[[nodiscard]] constexpr std::uint8_t cam_bit(int mode, bool director) { return std::uint8_t(1 << (director ? mode + 3 : mode)); }
+void clamp_cam_tune(CamTune& t, std::uint8_t bit);  // every field that shows there, inside its limits
+
 // ---------------------------------------------------------------- key bindings [U-165]
 enum class Action : std::uint8_t {
     Q, W, E, R, T, Y, F, G,        // skills (Ctrl + key = learn / rank up); F / G = the specials (keys G / H) [U-289]
@@ -161,6 +205,7 @@ struct Settings {
     // [U-584] the wheel zoom glides (0 = at once … 100 = slowest), playing and watching apart; how far a player may zoom out
     int zoom_smooth = 40, watch_zoom_smooth = 70;
     int zoom_out_max = 8;                  // the farthest view in a normal game, × the closest normal one (8 = as before)
+    std::array<CamTune, 4> cam_tune{cam_tune_default(0), cam_tune_default(1), cam_tune_default(2), cam_tune_default(3)};  // [U-706] per camera mode
     // [U-551] control by small movements of the face: off by default; while off the tracking program does not even start
     bool face_on = false, face_move = true, face_mouth_stop = true, face_eyes_reset = true, face_slide_turn = true, face_mirror = true;
     int face_up = 8, face_down = 8, face_left = 10, face_right = 10;  // how many degrees from the base position count

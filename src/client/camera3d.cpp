@@ -2,6 +2,7 @@
 // mouse look) and where its eye is ([U-667] the 3D renderer makes the same camera from it: world3d.cpp; Cam3D places the 2D cues over it).
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "client/game_view.hpp"
 
@@ -24,7 +25,9 @@ GameView::WorldPt GameView::Cam3D::project(float x, float y, float h) const {
     return {cx + right * s, this->cy - up * s, s, std::clamp(sp + (eh - h) / depth * cp, 0.1f, 1.f), true};
 }
 
-bool GameView::camera_hides(const NetClient& net, const DrawUnit& d) const { return set_.camera_mode == 3 && d.u.id == net.my_unit; }
+bool GameView::camera_hides(const NetClient& net, const DrawUnit& d) const {  // ([U-706] the director's eyes: the followed champion's own model)
+    return cam_mode() == 3 && !set_.dev_mode && d.u.id == (dir_.cam == 3 && dir_.follow ? dir_.follow : net.my_unit);
+}
 
 // ---- arrows (and the face, which holds the same arrows): up = forward as I look now
 void GameView::arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held) {
@@ -63,6 +66,15 @@ void GameView::arrow_control(NetClient& net, double now_s, bool up, bool down, b
 // ---- mouse, arrows, the look, the crosshair
 void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     if (const char* m = SDL_getenv("EM_CAMERA_MODE")) set_.camera_mode = std::atoi(m);  // (to look at it without a person)
+    if (static bool once = false; !once) {  // [U-706] (a test: EM_CAM_TUNE=<mode>:<pitch>,<lowest>,<highest>,<yaw>,<dist %>,<closest %>,<farthest %>,
+        once = true;                          //  <height %>,<look height>,<fov>,<smoothness>,<shoulder> — one camera's angles for this run, as settings.cfg holds them)
+        if (const char* ct = SDL_getenv("EM_CAM_TUNE"); ct && ct[0] >= '0' && ct[0] <= '3' && ct[1] == ':') {
+            CamTune& t = set_.cam_tune[std::size_t(ct[0] - '0')];
+            std::sscanf(ct + 2, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &t.pitch, &t.pitch_lo, &t.pitch_hi, &t.yaw, &t.dist, &t.zoom_near, &t.zoom_far, &t.height, &t.look_h,
+                        &t.fov, &t.smooth, &t.shoulder);
+            clamp_cam_tune(t, cam_bit(ct[0] - '0', false));
+        }
+    }
     const bool* ks = SDL_GetKeyboardState(nullptr);
     const FaceTrack::Pads face = face_.step(set_, now_s);  // [U-551] the face holds the same arrows (nothing here when it is off)
     for (const FaceTrack::Press& p : face_.take_presses())  // [U-567] fingers fold = keys; [U-568] bending gestures
@@ -80,7 +92,7 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
         }
     }
     // behind the champion and first person: the mouse looks, the cross in the middle aims. Alt shows the cursor for the panels.
-    const bool capture = set_.camera_mode >= 2 && !chat_open_ && !wants_menu && !show_shop_ && !(SDL_GetModState() & SDL_KMOD_ALT) && !dir_.open;
+    const bool capture = set_.camera_mode >= 2 && dir_.cam < 0 && !chat_open_ && !wants_menu && !show_shop_ && !(SDL_GetModState() & SDL_KMOD_ALT) && !dir_.open;
     if (capture != cam_captured_) {
         cam_captured_ = capture;
         if (SDL_Window* w = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(w, capture);
@@ -90,47 +102,66 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
 
 void GameView::test_turn(float deg) { cam_yaw_ += deg * kPi / 180.f; }
 
+float GameView::glide_k(int smooth) const {  // [U-706] (like the smooth zoom: a time constant of 4 ms per step)
+    return smooth <= 0 ? 1.f : 1.f - std::exp(-float(std::min(frame_ms_, 100.0)) / (4.f * float(smooth)));
+}
+
+// [U-706] the eye comes from render3d/camera.cpp (one formula: the 2D layers line up with the 3D world); every angle from cam_tune()
 void GameView::camera_begin(NetClient& net, const DrawUnit* mine) {
     const bool at_place = SDL_getenv("EM_CAM") != nullptr;  // [U-637] (to look at a place without a person: EM_CAM, and EM_CAM_YAW in degrees)
-    const float mx = mine && !at_place ? mine->x : view_.cx, my = mine && !at_place ? mine->y : view_.cy;
+    const int mode = cam_mode();
+    const bool directed = dir_.cam >= 1;  // the director's own camera (an orbit, behind or the eyes of the followed champion)
+    const CamTune& t = cam_tune();
+    const float deg = kPi / 180.f;
     if (const char* yaw = SDL_getenv("EM_CAM_YAW"); yaw && !cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = float(std::atof(yaw)) * kPi / 180.f;
+    if (!cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = (net.my_team == 1 ? kPi / 2 : -kPi / 2) + float(set_.cam_tune[1].yaw) * deg, cam_yaw_seen_ = set_.cam_tune[1].yaw;  // towards the other base
+    if (set_.cam_tune[1].yaw != cam_yaw_seen_) cam_yaw_ += float(set_.cam_tune[1].yaw - cam_yaw_seen_) * deg, cam_yaw_seen_ = set_.cam_tune[1].yaw;  // (moved in Options)
+    // where the look starts (behind / first person): again when the mode or its number changes
+    if (const int seen = mode * 1000 + t.pitch; !directed && seen != cam_pitch_seen_) cam_pitch_seen_ = seen, cam_pitch_ = float(t.pitch) * deg;
     if (const char* pitch = SDL_getenv("EM_CAM_PITCH")) cam_pitch_ = float(std::atof(pitch)) * kPi / 180.f;  // [U-645] (modes 2 / 3: below 0 looks up)
-    if (!cam_yaw_set_) cam_yaw_set_ = true, cam_yaw_ = net.my_team == 1 ? kPi / 2 : -kPi / 2;  // towards the other base
+    float yaw = cam_yaw_, pitch = mode == 1 ? float(t.pitch) * deg : cam_pitch_;  // (the turning camera's angle is set, not looked)
+    if (directed) {  // the director: an orbit turns by itself (spin); behind / the eyes look where the followed champion looks
+        dir_.spun = std::remainder(dir_.spun + float(dir_.spin) * deg * float(std::min(frame_ms_, 100.0)) / 1000.f, 2 * kPi);
+        float look = -kPi / 2;  // (an orbit's 0: looking up the map, like the classic view)
+        if (mode >= 2 && mine && (mine->u.fx || mine->u.fy)) {
+            const float want = std::atan2(float(mine->u.fy), float(mine->u.fx));
+            dir_.yaw_seen += std::remainder(want - dir_.yaw_seen, 2 * kPi) * glide_k(t.smooth);
+            look = dir_.yaw_seen;
+        }
+        yaw = look + dir_.shown.yaw * deg + dir_.spun, pitch = dir_.shown.pitch * deg;
+    }
+    // [U-677] the turning map, free: it stays put and the screen edges move it — up the screen is (fx, fy), right is (-fy, fx) (Cam3D::project)
+    const float fx = std::cos(yaw), fy = std::sin(yaw), ex = float(cam_edge_x_), ey = float(cam_edge_y_);
+    if (mode == 1 && directed && !mine && (ex != 0 || ey != 0)) {  // (the director's orbit over a place: the place itself moves)
+        view_.cx = classic_view_.cx = std::clamp(view_.cx + (-fy * ex - fx * ey) * cam_edge_pan_, 0.f, float(kMapUnits));
+        view_.cy = classic_view_.cy = std::clamp(view_.cy + (fx * ex - fy * ey) * cam_edge_pan_, 0.f, float(kMapUnits));
+    }
+    // the followed point glides (Follow smoothness; a jump across the map, as a recall or a new follow, comes at once)
+    const float tx = mine && !at_place ? mine->x : view_.cx, ty = mine && !at_place ? mine->y : view_.cy;
+    if (!cam_glide_set_ || std::hypot(tx - cam_glide_x_, ty - cam_glide_y_) > 2500.f) cam_glide_x_ = tx, cam_glide_y_ = ty, cam_glide_set_ = true;
+    else cam_glide_x_ += (tx - cam_glide_x_) * glide_k(t.smooth), cam_glide_y_ += (ty - cam_glide_y_) * glide_k(t.smooth);
+    float focus_x = cam_glide_x_, focus_y = cam_glide_y_;  // [U-677] what the camera looks at
+    if (mode == 1 && !directed) {  // from high up, the map turns; it follows me while the camera is locked
+        if (cam_follow_ || dir_.follow || dir_.seq_play || !cam_free_set_ || at_place) cam_free_x_ = focus_x, cam_free_y_ = focus_y, cam_free_set_ = true;
+        else cam_free_x_ += (-fy * ex - fx * ey) * cam_edge_pan_, cam_free_y_ += (fx * ex - fy * ey) * cam_edge_pan_;
+        cam_free_x_ = std::clamp(cam_free_x_, 0.f, float(kMapUnits)), cam_free_y_ = std::clamp(cam_free_y_, 0.f, float(kMapUnits));
+        focus_x = cam_free_x_, focus_y = cam_free_y_;
+    }
+    const float body_k = mine ? std::max(0.3f, float(mine->u.model_pct) / 100.f) : 1.f;  // [U-629] my picture's size (champions ×3)
+    cam_in_ = {};
+    cam_in_.focus = {focus_x, 0, focus_y}, cam_in_.zoom = cam_zoom_, cam_in_.yaw = yaw, cam_in_.pitch = pitch, cam_in_.body = body_k;
+    cam_in_.fov_y = (directed ? dir_.shown.fov : float(t.fov)) * deg, cam_in_.turn_pitch = mode == 1 ? pitch : 0.92f;
+    cam_in_.pitch_lo = directed ? -1.5f : float(t.pitch_lo) * deg, cam_in_.pitch_hi = directed ? 1.5f : float(t.pitch_hi) * deg;
+    cam_in_.dist_k = (directed ? dir_.shown.dist : float(t.dist)) / 100.f, cam_in_.height_k = float(t.height) / 100.f, cam_in_.side = float(t.shoulder), cam_in_.look_h = float(t.look_h);
+    const r3d::Camera made = r3d::make_camera(mode == 1 ? r3d::CamMode::Turning : mode == 2 ? r3d::CamMode::Behind : r3d::CamMode::FirstPerson, cam_in_, view_.sw, view_.sh);
     Cam3D& c = cam3d_;
     c.on = true;
     c.cx = view_.sw / 2, c.cy = view_.sh / 2;
-    c.f = view_.sh * 1.05f;
-    c.yaw = cam_yaw_;
-    const float fx = std::cos(c.yaw), fy = std::sin(c.yaw);
-    const float body_k = mine ? std::max(0.3f, float(mine->u.model_pct) / 100.f) : 1.f;  // [U-629] my picture's size (champions ×3)
-    float focus_x = mx, focus_y = my;  // [U-677] what the camera looks at
-    if (set_.camera_mode == 1) {  // from high up, the map turns; it follows me while the camera is locked
-        const float dist = 1500.f / cam_zoom_;
-        c.pitch = 0.92f;
-        // [U-677] it followed me always, so the camera lock seemed stuck on: free, it stays put and the screen edges move it — up the
-        // screen is (fx, fy), right is (-fy, fx) (Cam3D::project)
-        if (cam_follow_ || !cam_free_set_ || at_place) cam_free_x_ = mx, cam_free_y_ = my, cam_free_set_ = true;
-        else if (cam_edge_x_ || cam_edge_y_) {
-            cam_free_x_ += (-fy * float(cam_edge_x_) - fx * float(cam_edge_y_)) * cam_edge_pan_;
-            cam_free_y_ += (fx * float(cam_edge_x_) - fy * float(cam_edge_y_)) * cam_edge_pan_;
-        }
-        cam_free_x_ = std::clamp(cam_free_x_, 0.f, float(kMapUnits)), cam_free_y_ = std::clamp(cam_free_y_, 0.f, float(kMapUnits));
-        const float tx = cam_free_x_, ty = cam_free_y_;
-        focus_x = tx, focus_y = ty;
-        c.ex = tx - fx * dist * std::cos(c.pitch), c.ey = ty - fy * dist * std::cos(c.pitch), c.eh = dist * std::sin(c.pitch);
-    } else if (set_.camera_mode == 2) {  // behind the champion, over the shoulder
-        c.pitch = std::clamp(cam_pitch_, -0.2f, 1.1f);
-        const float k = body_k, dist = 340.f * k / cam_zoom_;  // [U-629] as far back as the champion is big (×3): it must not fill the screen
-        c.ex = mx - fx * dist * std::cos(c.pitch) - fy * -46.f * k, c.ey = my - fy * dist * std::cos(c.pitch) + fx * -46.f * k, c.eh = 92.f * k + dist * std::sin(c.pitch);
-    } else {  // first person: from the eyes ([U-629] at the height of the model's eyes)
-        c.pitch = std::clamp(cam_pitch_, -0.5f, 1.2f);
-        c.ex = mx + fx * 6 * body_k, c.ey = my + fy * 6 * body_k, c.eh = 66.f * body_k;
-    }
+    c.f = c.cy / std::tan(cam_in_.fov_y / 2);
+    c.yaw = yaw;
+    c.pitch = mode == 1 ? cam_in_.turn_pitch : std::clamp(pitch, cam_in_.pitch_lo, cam_in_.pitch_hi);
+    c.ex = made.eye.x, c.ey = made.eye.z, c.eh = made.eye.y;
     c.cyw = std::cos(c.yaw), c.syw = std::sin(c.yaw), c.cp = std::cos(c.pitch), c.sp = std::sin(c.pitch);
-    // [U-667] the same camera for the 3D world (render3d/camera.cpp makes the same eye from these: the 2D layers line up with it)
-    cam_in_ = {};
-    cam_in_.focus = {focus_x, 0, focus_y}, cam_in_.zoom = cam_zoom_, cam_in_.yaw = c.yaw, cam_in_.pitch = c.pitch, cam_in_.body = body_k;
-    cam_in_.fov_y = 2 * std::atan(c.cy / c.f);
 }
 
 }  // namespace em
