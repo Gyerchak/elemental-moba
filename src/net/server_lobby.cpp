@@ -74,20 +74,33 @@ void Server::receive(int pid, Reader& r) {
             break;
         }
         case Msg::LobbyConfig: {  // [U-422] the owner chooses the map + rule set (before the match; not in queue mode)
-            const std::uint8_t m = r.get<std::uint8_t>(), rs = r.get<std::uint8_t>(), md = r.get<std::uint8_t>();
+            std::uint8_t m = r.get<std::uint8_t>();
+            const std::uint8_t rs = r.get<std::uint8_t>(), md = r.get<std::uint8_t>();
             const std::uint16_t ft = r.get<std::uint16_t>();  // [U-478]
             if (r.bad() || world_ || cfg_.queue_mode || pid != owner_) break;
+            {  // [U-691] [sec-modes] the mode preset and the switched blocks (at the end: an older client sends none); a new preset made
+               // for one map brings that map
+                const std::uint8_t pr = r.get<std::uint8_t>();
+                const std::uint64_t bl = r.get<std::uint64_t>();
+                if (!r.bad() && pr < mode_presets().size()) {
+                    const bool new_preset = pr != cfg_.preset;
+                    cfg_.preset = pr, cfg_.blocks = new_preset ? 0 : bl;
+                    if (const int pm = mode_presets()[pr].map.empty() ? -1 : map_index(mode_presets()[pr].map); new_preset && pm >= 0) m = std::uint8_t(pm);
+                }
+            }
             const bool new_map = std::clamp<int>(m, 0, int(maps().size()) - 1) != cfg_.map;
             cfg_.map = std::clamp<int>(m, 0, int(maps().size()) - 1);
             cfg_.ruleset = std::uint8_t(std::min<int>(rs, int(RuleSet::Count) - 1));  // ([U-614] Smite-like)
             cfg_.mode = std::uint8_t(std::min<int>(md, int(GameMode::Count) - 1));  // [U-454]
             set_map(cfg_.map);
+            set_mode_preset(cfg_.preset, cfg_.blocks);  // [sec-modes]
             cfg_.features = new_map ? cur_map().features : std::uint16_t(ft & ((1u << kFeatureCount) - 1));  // a new map: its defaults
             std::string fs;
             for (int f = 0; f < kFeatureCount; ++f)
                 if (cfg_.features & (1u << f)) fs += (fs.empty() ? "" : ", ") + std::string(kFeatureNames[f]);
-            send_chat(Chat::System, "server", std::format("Map: {} — mode: {} — systems: {} — features: {}", cur_map().name, kGameModeNames[cfg_.mode],
-                                                          kRuleSetNames[cfg_.ruleset], fs.empty() ? "none" : fs), nullptr, nullptr);
+            send_chat(Chat::System, "server", std::format("Map: {} — mode: {} — systems: {} — features: {}{}", cur_map().name, kGameModeNames[cfg_.mode],
+                                                          kRuleSetNames[cfg_.ruleset], fs.empty() ? "none" : fs,
+                                                          cfg_.preset ? std::format(" — mode preset: {}", mode_presets()[cfg_.preset].name) : ""), nullptr, nullptr);
             send_lobby();
             break;
         }
@@ -470,8 +483,33 @@ void Server::on_pick(Player& p, Reader& r) {
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);
-    for (const Player& o : players_)
-        if (o.connected && o.joined && &o != &p && o.slot.champ == champ) free = false;
+    const int pm = pick_mode();  // [U-691] [sec-modes] 2: random + bench (only my champion, one of my team's bench, −2 = a redraw); 3, 4: votes
+    if (pm == 2 && champ != p.slot.champ) {
+        auto& bench = bench_[std::size_t(std::clamp<int>(p.slot.team, 0, 1))];
+        if (champ == -2 && p.redraws > 0 && p.slot.champ >= 0) {  // a redraw: a champion nobody has; mine goes to the bench
+            std::vector<int> pool;
+            for (int c = 0; c < int(champions().size()); ++c)
+                if (!champion_banned(c) && std::ranges::find(bench_[0], c) == bench_[0].end() && std::ranges::find(bench_[1], c) == bench_[1].end() &&
+                    std::ranges::none_of(players_, [&](const Player& o) { return o.connected && o.joined && o.slot.champ == c; }))
+                    pool.push_back(c);
+            if (!pool.empty()) {
+                bench.push_back(p.slot.champ);
+                p.slot.champ = std::int8_t(pool[std::size_t(std::random_device{}() % pool.size())]);
+                --p.redraws;
+            }
+        } else if (const auto it = std::ranges::find(bench, champ); it != bench.end() && p.slot.champ >= 0) {  // a swap with the bench
+            *it = p.slot.champ;
+            p.slot.champ = champ;
+        }
+        p.slot.q = q, p.slot.f = f, p.slot.g = g, p.slot.ready = ready;  // (the rest of the message: for the champion I hold now)
+        p.slot.loadout = validated(lo);
+        p.slot.loadout.aspects = validated_aspects(p.slot.champ, lo.aspects);
+        lobby_dirty_ = true;
+        return;
+    }
+    if (pm < 3)  // (one soul / mirror pond: the same champion may be voted by many)
+        for (const Player& o : players_)
+            if (o.connected && o.joined && &o != &p && o.slot.champ == champ) free = false;
     // [U-07] max one Avatar per team; [U-08] a normal + dark version (same unique group) only once per game
     if (free && champ >= 0) {
         const ChampionDef& c = champions()[std::size_t(champ)];
@@ -759,7 +797,8 @@ void Server::send_lobby() {
         if (p.connected && p.joined) slots.push_back(&p.slot);
     }
     // [U-454] Blind Pick: before the match nobody sees the other team's picks → one message per player
-    const bool blind = cfg_.mode == std::uint8_t(GameMode::BlindPick) && !world_;
+    const bool blind = (cfg_.mode == std::uint8_t(GameMode::BlindPick) || pick_mode() == 2) && !world_;  // ([sec-modes] the bench: blind too)
+    if (!world_) deal_bench();  // [U-691] [sec-modes]
     auto build = [&](int viewer_team) {
         Writer w;
         w.put(Msg::Lobby);
@@ -798,6 +837,18 @@ void Server::send_lobby() {
             const bool hide = viewer_team >= 0 && s->team != viewer_team;
             w.put<std::uint8_t>(hide ? 255 : s->position), w.put<std::uint8_t>(hide ? 255 : s->position2), w.put<std::uint8_t>(hide ? 255 : s->swap_ask);
         }
+        // [U-691] [sec-modes] (at the end) the mode preset, the switched blocks, my team's bench, each slot's redraws
+        w.put<std::uint8_t>(cfg_.preset), w.put<std::uint64_t>(cfg_.blocks);
+        const auto& bench = bench_[std::size_t(std::clamp(viewer_team, 0, 1))];
+        w.put<std::uint8_t>(std::uint8_t(viewer_team >= 0 ? std::min<std::size_t>(bench.size(), 30) : 0));
+        if (viewer_team >= 0)
+            for (std::size_t i = 0; i < bench.size() && i < 30; ++i) w.put(bench[i]);
+        for (const LobbySlot* s : slots) {
+            std::uint8_t rd = 0;
+            for (const Player& p : players_)
+                if (&p.slot == s) rd = p.redraws;
+            w.put(rd);
+        }
         return w;
     };
     for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s
@@ -812,6 +863,47 @@ void Server::send_lobby() {
             Writer w = build(p.slot.team);
             send(p.peer, w, true);
         }
+}
+
+// [U-691] [sec-modes] the mode's champion select (pick.mode of the preset): 1 random, 2 random + bench (ARAM), 3 one soul, 4 mirror pond
+int Server::pick_mode() const { return mode_on(MB::Pick) ? mode_rules()[MK::PickMode] : 0; }
+
+// random + bench: everyone who plays holds a random champion; each team's bench gets (offers − 1) more per player (sometimes one more)
+void Server::deal_bench() {
+    if (pick_mode() != 2) {
+        bench_[0].clear(), bench_[1].clear();
+        return;
+    }
+    static std::mt19937 rng{std::random_device{}()};
+    const ModeRules& m = mode_rules();
+    std::vector<int> pool;
+    for (int c = 0; c < int(champions().size()); ++c)
+        if (!champion_banned(c) && std::ranges::find(bench_[0], c) == bench_[0].end() && std::ranges::find(bench_[1], c) == bench_[1].end() &&
+            std::ranges::none_of(players_, [&](const Player& o) { return o.connected && o.joined && o.slot.champ == c; }))
+            pool.push_back(c);
+    std::shuffle(pool.begin(), pool.end(), rng);
+    const auto take = [&] {
+        if (pool.empty()) return std::int8_t(-1);
+        const int c = pool.back();
+        pool.pop_back();
+        return std::int8_t(c);
+    };
+    int players[2] = {};
+    for (Player& p : players_) {
+        if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;
+        const int t = std::clamp<int>(p.slot.team, 0, 1);
+        ++players[t];
+        if (p.slot.champ < 0) {
+            p.slot.champ = take();
+            p.redraws = std::uint8_t(m[MK::PickRerolls]);
+            if (std::uniform_int_distribution<int>(0, 99)(rng) < m[MK::PickThirdPct])
+                if (const std::int8_t c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);  // (a "blessing": one more)
+        }
+    }
+    for (int t = 0; t < 2; ++t)
+        while (int(bench_[std::size_t(t)].size()) < players[t] * (m[MK::PickOffers] - 1))
+            if (const std::int8_t c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);
+            else break;
 }
 
 }  // namespace em::net

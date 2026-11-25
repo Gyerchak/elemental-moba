@@ -12,6 +12,7 @@ namespace em {
 
 enum class Summoner : std::uint8_t { None, Flash, Ignite, Heal, Exhaust, Barrier, Cleanse, Ghost, Teleport, Smite,
                                      Clairvoyance,  // [sec-vision] [U-693] the old one (removed V5.22): only in the ward eras before it
+                                     IceSeeker,  // [U-691] [sec-modes] ARAM's Mark / Dash (only where Mech::Snowball is)
                                      Count };
 
 namespace data {
@@ -62,6 +63,12 @@ inline constexpr SummonerRow kSummonerRows[] = {
     {{.name = "Far Glimpse", .kind = K::Redirect, .radius = 1'200, .cast_ms = 0, .cd_ms = 60'000,
       .desc = "Glimpse any place of the map: you see 1200 around it, its bushes too, for 5 s (hidden units stay hidden). Cooldown 60 s",
       .turns_caster = false, .summoner = std::uint8_t(Summoner::Clairvoyance)}},
+    // [U-691] [sec-modes] Mark / Dash (ARAM's snowball): a long thin bolt; the first enemy hit takes true damage and is marked (seen
+    // 3 s); cast again within 3 s: an Ice Dash to it (World::snowball_cast; a hit gives back 25 % of the cooldown). Its range, width,
+    // cooldown and damage are the mode's numbers (snowball.*, lol_modes.cpp mode_ability)
+    {{.name = "Ice Seeker", .kind = K::Bolt, .range = 1'600, .width = 80, .speed = 1'300, .cast_ms = 0, .cd_ms = 80'000, .casts = 2, .recast_ms = 3'000,
+      .desc = "Throw a snowball: the first enemy hit takes 15 + 5 per level damage that no defence lowers and is seen for 3 s. Cast again within 3 s to dash to it (the same damage again; a dash gives back 25 % of the cooldown). Cooldown 80 s",
+      .turns_caster = false, .summoner = std::uint8_t(Summoner::IceSeeker)}, 15, 5},
 };
 static_assert(std::size(kSummonerRows) + 1 == std::size_t(Summoner::Count));
 [[nodiscard]] constexpr const SummonerRow* summoner_row(std::uint8_t s) {

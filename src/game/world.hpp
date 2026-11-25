@@ -24,6 +24,7 @@
 #include "game/mechanics/lol_roles.hpp"  // [sec-roles] [U-687]
 #include "game/mechanics/vision.hpp"
 #include "game/match/maps.hpp"  // [U-574] cur_map() in classic_recall()
+#include "game/mechanics/lol_modes.hpp"  // [U-691] [sec-modes]
 #include "map/default_map.hpp"
 
 namespace em {
@@ -79,8 +80,20 @@ enum class CmdKind : std::uint8_t {
     MoveItem,       // slot = from, x = to (bag slots): swap them (the backpack)
     NeutralPick,    // slot = which of the offered neutral items (a token / Spirit Stones)
     AimAttack,      // [U-690] (sec-smite) Mech::MouseAttack: an autoattack at x / y (the aim); slot = aim assist 0 off, 1 soft, 2 strong
+    // [U-691][U-693] [sec-modes] League mode blocks (lol_modes.cpp): slot = ModeAct, item / target / x / y as each says
+    ModeAct,
 };
-inline constexpr CmdKind kLastCmdKind = CmdKind::Courier;  // [final-net2] the server refuses kinds above it (a newer client's): keep it the last one
+// [sec-modes] what a CmdKind::ModeAct does
+enum class ModeAct : std::uint8_t {
+    Pick,     // take offer number `item` (charms, a forge, an ultimate of the Avatar Scroll)
+    Redraw,   // redraw offer number `item` (one redraw)
+    Feed,     // give a Pup Treat to the frost pup `target`
+    Hire,     // Tide Shells: hire the team's brawler (item 0) / upgrade its attack (1) / its health (2)
+    Capture,  // walk to the capture point `target` and capture it
+    Use,      // use the battle object `target` (a Wind Gate, a Surge Cannon: x / y = where to land)
+    Ready,    // the shop phase: I am ready (it ends sooner when everyone is)
+};
+inline constexpr CmdKind kLastCmdKind = CmdKind::ModeAct;  // [final-net2] the server refuses kinds above it (a newer client's): keep it the last one ([merge] was Courier: the Dota, Smite and mode orders after it were refused)
 
 // [U-407] travel companions (see struct Companion)
 enum class CompanionKind : std::uint8_t { SkyBison, PolarBearDog, MonkeyCat, Shirshu, Badgermole, Dragon, RhinoLizard, RunningLizard, DeerCat, Count };  // [U-560] +3
@@ -221,7 +234,11 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // [sec-dota] [U-692] Dota-like objectives and map objects (Unit::still 4 … 7)
                                                "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner",
                                                // [U-690] (sec-smite) the Smite section's monsters and lane units (models by their slug)
-                                               "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge"};
+                                               "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge",
+                                               // [U-691][U-693] [sec-modes] the League modes' objects
+                                               "Spirit Seal", "Spirit Altar", "Life Bloom", "Wind Ring", "Wisp Bloom", "Great Spirit Core", "Spirit Lotus",
+                                               "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
+                                               "Mist Gate", "Training Dummy", "Escort Boat"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -576,7 +593,7 @@ struct Unit {
     // a still object of the map (a minion-kind unit that never walks; its model by its name, net::kMobNames): 1 a Dota-like shrine,
     // 2 a courier's body (Courier moves it; courier_of = its owner), 3 a Smite-like deployable, [sec-dota] 4 an Eye of Wan Shi Tong,
     // 5 a Watchtower Camp, 6 a Spirit Lotus Pond, 7 a Nation Banner (dota_world.cpp), [sec-roles] 8 a jungle hatchling's body (courier_of
-    // = its owner; lol_jungle.cpp)
+    // = its owner; lol_jungle.cpp), [sec-modes] 10 a mode object (kStillMode, lol_modes.hpp)
     std::uint8_t still = 0;
     std::uint32_t courier_of = 0;
     std::int64_t still_until = 0, still_ready = 0;  // shrine: heals until / ready again then; deployable: gone then
@@ -718,6 +735,36 @@ struct Unit {
     std::uint8_t cstack_step = 0;         // … the step it falls next
     std::int64_t rise_until = 0;          // rising (invulnerable, cannot act) until then …
     std::int32_t rise_heal = 0;           // … healing this much a second (hundredths)
+    // ---- [U-691][U-693] [sec-modes] League mode blocks (mechanics/lol_modes.cpp, lol_arena.cpp)
+    std::uint32_t cap_point = 0;           // capturing this point (its unit; capture.style 1: a channel) …
+    std::int64_t cap_block_until = 0;      // … a broken channel: not again until then
+    std::int64_t mark_until = 0;           // Mark of Resolve (+ damage) until then (−1 until death)
+    std::int64_t core_until = 0, core_next_ms = 0;  // the Great Spirit Core's strike until then / the next one possible
+    std::int64_t crest_until = 0;          // a minion under the Crest of Wrath until then
+    std::uint8_t pup_treats = 0;           // Pup Treats held ([merge] not treats: the roles' hatchling offerings)
+    std::int16_t shells = 0;               // Tide Shells
+    bool ablaze = false;                   // Ablaze now (kills in a row: Unit::spree)
+    bool mantle = false;                   // the Mantle of the Avatar (Ascension)
+    std::int64_t claim_since = 0;          // standing in the claim circle since (0: not)
+    bool ready = false;                    // the shop phase: ready
+    std::vector<std::uint8_t> charms;      // charms held (index in augments())
+    std::int32_t charm_power = 0;          // takedown stacks (hundredths of attack and ability power)
+    std::int64_t charm_heal_ready = 0, charm_ult_ready = 0, charm_crit_until = 0, charm_armor_until = 0;
+    std::uint8_t charm_crit_n = 0, charm_armor_n = 0;
+    std::uint8_t offer_kind = 0;           // what is offered now: 0 nothing, 1 charms, 2 forge stats, 3 forge items, 4 ultimates
+    std::array<std::int16_t, 6> mode_offer{};  // … the offers ([merge] not offer: sec-dota's neutral items) (augment / forge stat / item / champion index) …
+    std::uint8_t offer_n = 0;              // … how many
+    std::int64_t offer_until = 0;          // … picked at random then
+    std::uint8_t rerolls = 0;              // redraws left
+    std::int16_t book_champ = -1;          // the Avatar Scroll: whose ultimate is on H …
+    std::uint8_t book_swaps = 0;           // … swaps so far
+    std::uint32_t snow_target = 0;         // the Ice Seeker hit this enemy: Ice Dash open until snow_until
+    std::int64_t snow_until = 0;
+    std::int8_t round_team = -1;           // rounds: the fight (pair index) I am in (−1: none)
+    std::int64_t use_ready = 0;            // a Surge Cannon / Wind Gate usable again then
+    std::vector<std::uint8_t> forged;      // Elemental Forge stats taken (index in forge_stats())
+    bool ooc = false;                      // out of combat (aura.ooc_move_speed): counted with it
+    std::uint8_t scorch = 0, char_n = 0;   // seconds outside the Circle of Flame now; Scorch Circle stacks for good
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -965,6 +1012,8 @@ struct MatchConfig {
     std::uint8_t mode = 0;                       // [U-454] GameMode (how champions are picked) — a different thing
     std::uint8_t map = 0;                        // [U-420] index in maps() (game/match/maps.hpp)
     std::uint16_t features = 0;                  // [U-478] Feature bits switched on (map default, the lobby owner changes them)
+    std::uint8_t preset = 0;                     // [U-691] [sec-modes] the mode preset (mode_presets(), match/modes.hpp) …
+    std::uint64_t blocks = 0;                    // … and the blocks the lobby switched (set_mode_preset)
 };
 // [U-478] Dota 2 features that a map / game mode can switch on — all OFF by default (dota.cpp)
 enum Feature : std::uint16_t {
@@ -977,6 +1026,7 @@ inline constexpr int kFeatureCount = 7;
 [[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
 [[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
 [[nodiscard]] bool lol_item_era_ok(const ItemDef& d);  // [sec-roles] [U-693] an old era's item: sold in this era (lol_roles.cpp)
+[[nodiscard]] bool mode_item_allowed(const ItemDef& d);  // [U-691] [sec-modes] shop.deny / shop.allow of the mode (lol_modes.cpp)
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -1012,6 +1062,7 @@ static_assert(std::size(kRuneNames) == std::size_t(RuneKind::Count));
 struct Pickup {
     std::uint32_t id = 0;
     std::uint8_t kind = 0;        // 0 an item, 1 a neutral item, 2 a rune, [fin-kits] 4 a champion's own map pickup (SkillDef pickup_ms; what = 0)
+                                  // ([merge] [sec-smite] 5 a pot / vase standing (spot = its prop), 6 a fallen buff; [sec-epic] 20 … 28 the objectives')
     std::int16_t what = -1;       // the item / neutral item (index) / RuneKind
     std::uint8_t charges = 0;
     std::uint8_t spot = 0;        // runes: the spot list (0 power, 1 bounty, 2 wisdom)
@@ -1082,7 +1133,7 @@ public:
     [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s) const;
     [[nodiscard]] bool in_base(const Unit& u) const;
     [[nodiscard]] bool in_shop(const Unit& u) const;  // [U-617] within kShopRange of my team's shop building
-    [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall; }  // [U-574] match or map setting
+    [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall || (mode_on(MB::Economy) && mode_rules()[MK::Recall] == 2); }  // [U-574] match or map setting ([sec-modes] shop.recall 2)
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> fountain(Team t) const;  // units
     [[nodiscard]] std::int32_t attack_period_ms(const Unit& u) const;
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
@@ -1754,6 +1805,9 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    bool bot_mode_plan(Unit& u);    // [U-691] [sec-modes] (ai/bot_modes.cpp) once a second: offers, ready, brawlers, pups, a mode goal
+    bool bot_mode_urgent(Unit& u);  // before the rest: the Circle of Flame, the Star Well, a lotus
+    bool bot_mode_goal(Unit& u);    // walking to the mode goal and holding it
     // ---- [fin-sections] sections worker: summoner spells (world.cpp), scepter skills, couriers and shrines (dota.cpp), Smite deployables
     // and objective buffs (smite.cpp)
     bool cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);  // [U-575] false: the usual cast goes on
@@ -1994,6 +2048,71 @@ public:
     void smite_props_step();
     void smite_sites_step();
     void smite_moon_step();
+    // ---- [U-691][U-693] [sec-modes] League modes as systems (mechanics/lol_modes.cpp, lol_arena.cpp; numbers: match/modes.hpp)
+    ModeState modes;
+    void step_modes();                                                     // every tick (World::step)
+    void mode_setup();                                                     // the objects and the teams' state (the first tick)
+    void mode_new_champion(Unit& u);                                       // add_champion: start gold and level, treats, redraws
+    void mode_stats(const Unit& u, Stats& s, StatPcts& pcts) const;        // recompute_stats: aura, charms, mantle, buffs (flat; % in step 3)
+    void mode_ability(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;  // resolved(): costs and cooldowns of the aura
+    [[nodiscard]] std::int32_t mode_damage(const Unit* src, const Unit& dst, std::int32_t points) const;  // deal_damage: before defences
+    void mode_damage_dealt(Unit* src, Unit& dst, std::int32_t hund);      // apply_hit: after the damage landed (chains, strikes)
+    [[nodiscard]] std::int64_t mode_heal(const Unit* from, const Unit& to, std::int64_t hundredths) const;  // heal(): the aura's cuts
+    [[nodiscard]] std::int32_t mode_shield(std::int32_t hundredths) const;  // shields given (aura.shield_pct)
+    bool mode_spares(Unit& dead, Unit* killer);                            // on_kill: true = it does not die (the star well)
+    void mode_on_kill(Unit* killer, Unit& dead, Team kt);                  // on_kill: score, streaks, shells, treats, bouts
+    [[nodiscard]] std::int64_t mode_respawn_ms(const Unit& dead, std::int64_t normal) const;  // on_kill: the death timer
+    [[nodiscard]] std::string_view mode_buy_refused(const Unit& u) const;  // buy(): "" = may buy here and now (shop.buy)
+    void mode_cmd(Unit& u, const Cmd& c);                                  // CmdKind::ModeAct
+    void mode_respawned(Unit& u);                                          // respawn(): treats, the shop, a team's spawn
+    [[nodiscard]] std::pair<std::int32_t, std::int32_t> mode_spawn(Team t) const;  // a team's own spawn object (−1: the map's fountain)
+    [[nodiscard]] bool mode_fountain_heals() const;
+    [[nodiscard]] bool mode_recall_off() const;
+    [[nodiscard]] std::int64_t mode_recall_ms() const;                     // 0: the game's channel
+    void mode_cast(Unit& u, const SkillDef& d, Slot s);                    // finish_cast: Untouchable Avatar …
+    // the blocks (lol_modes.cpp)
+    void step_capture();
+    void step_score();
+    void step_quests();
+    void step_pads();
+    void step_pups();
+    void step_events();
+    void step_sudden();
+    void step_ascension();
+    void step_star_well();
+    void step_waves();
+    void step_mode_economy();
+    void mode_check_win();
+    void mode_end(Team winner_team);                                       // the match ends: placements by score / team health
+    std::uint32_t mode_unit(ModeObj& o, Team team);                        // a still unit for an object (its kind's name)
+    bool mode_object_hit(Unit* src, Unit& dst, std::int32_t points);       // deal_damage: a hit on a mode object (true: handled)
+    void mode_healed(Unit& u, const Unit* from, std::int64_t hundredths);  // heal(): charms that act on heals
+    [[nodiscard]] std::int64_t mode_xp(const Unit& u, std::int64_t xp) const;  // give_xp: XP %, the level cap
+    [[nodiscard]] std::int32_t mode_bounty(std::int32_t gold) const;       // a champion kill's gold
+    [[nodiscard]] std::int32_t mode_unit_gold(std::int32_t gold) const;    // a minion / monster's gold
+    [[nodiscard]] bool mode_buy_anywhere() const;                          // shop.buy 2 (in the shop phase) / 3
+    void mode_minion(Unit& u);                                             // a point minion walks to its point (step_minion)
+    void mode_minion_spawned(Unit& m);                                     // spawn_wave: the Crest of Wrath
+    void mode_brawler(Unit& m, int& nth);                                  // spawn_wave: a hired brawler instead of a melee minion
+    bool star_kill_ = false;                                               // the death being dealt is the Star Well's
+    void snowball_cast(Unit& u, const SkillDef& d, std::int32_t tx, std::int32_t ty);  // the Ice Seeker / Ice Dash (cast_summoner)
+    void snowball_hit(Unit& u, Unit& target);
+    // Arena (lol_arena.cpp)
+    void step_rounds();
+    void step_rings();
+    void step_battle_objects();
+    void round_start_shop();
+    void round_start_fight();
+    void round_end_fight();
+    void round_reset_unit(Unit& u, bool to_spawn);
+    void offer_charms(Unit& u, int rarity);
+    void offer_forge(Unit& u, int kind);
+    void offer_book(Unit& u);
+    void pick_offer(Unit& u, int i);
+    void redraw_offer(Unit& u, int i);
+    void step_charms(Unit& u);
+    [[nodiscard]] bool fighting(const Unit& u) const;                      // rounds: in a fight now (else invulnerable to other teams)
+    [[nodiscard]] bool hostile(const Unit& a, const Unit& b) const;        // other teams, and in rounds only the ones of my fight
 };
 
 // Small shared helpers for effects.

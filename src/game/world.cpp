@@ -22,7 +22,7 @@
 namespace em {
 
 
-World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
+World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), set_mode_preset(c.preset, c.blocks), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
@@ -436,11 +436,13 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.width_pct += grow, b.radius_pct += grow;
         if (d->kind == SkillKind::Cone || d->geo == Geo::Line || d->geo == Geo::Arc || d->geo == Geo::Cone) b.size_pct += grow;
     }
-    return resolve(to_ability(*d, s), ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
+    ResolvedAbility res = resolve(to_ability(*d, s), ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
                                                .power_pct = b.power_pct, .size_pct = b.size_pct + extra,
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
                                                .power_pm = b.moon_pm, .cd_pct = b.cd_pct});
+    mode_ability(u, *d, res);  // [U-691] [sec-modes] the mode aura's costs and cooldowns, the Ice Seeker's numbers
+    return res;
 }
 
 // ---------------------------------------------------------------- water + elevation [U-188..U-191]
@@ -509,6 +511,7 @@ bool World::has_passive(const Unit& u, PassiveId p) const {
 }
 
 std::pair<std::int32_t, std::int32_t> World::fountain(Team t) const {
+    if (const auto sp = mode_spawn(t); sp.first >= 0) return sp;  // [U-691] [sec-modes] a team's own spawn (Arena, more than 2 teams)
     const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);
     return {cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2};
 }
@@ -574,6 +577,9 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (!u.alive) return no("dead");
     if (u.riding) return no("riding home");  // [U-407]
     if (!d || d->kind == SkillKind::Passive || d->kind == SkillKind::None) return no("no active");
+    if (d->summoner == std::uint8_t(Summoner::IceSeeker) && u.ab[std::size_t(s)].mc.casts_used == 1 && now_ms <= u.ab[std::size_t(s)].mc.window_end_ms &&
+        (u.snow_until < now_ms || !find(u.snow_target)))
+        return no("no enemy marked by the Ice Seeker");  // [U-691] [sec-modes] the Ice Dash needs a hit
     const AbilityRt& a = u.ab[std::size_t(s)];
     if (a.rank == 0) return no("not learned");
     if (!u.st.can_cast() && !(d->summoner == std::uint8_t(Summoner::Cleanse) && !u.st.has(StatusKind::Hex) && !u.st.has(StatusKind::Polymorph)))
@@ -810,6 +816,7 @@ void World::recompute_stats(Unit& u) {
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     section_stats(u, s, pcts);                                     // [fin-sections] [U-320] item sets, [U-614] per-item passives (flat; % in step 3)
     obj_stats(u, s, pcts);                                         // [U-689] [sec-epic] objectives: Drake Slayer, souls, the Gloom's Hand, petals
+    mode_stats(u, s, pcts);                                        // [U-691] [sec-modes] the mode aura, charms, forges, the Mantle
     apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
@@ -924,6 +931,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     recompute_stats(u);
     u.hp = u.stats.health.total();
     u.res = u.stats.resource == ResourceKind::Rage || d.own.on() ? 0 : u.res_max;  // [U-268] rage starts empty ([U-614] an own bar too)
+    mode_new_champion(u);  // [U-691] [sec-modes] start gold and level, treats, redraws, the Ice Seeker
     // count champions per team → bot lane: 0 top, 1 mid, 2 bot, 2 bot (duo), 0 top …
     int n = 0;
     for (const Unit& o : units) n += o.kind == UnitKind::Champion && o.team == team;
@@ -958,6 +966,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Scan: dota_scan(u, c.x, c.y); return;                  // [sec-dota] [U-692] (dota_world.cpp)
         case CmdKind::MoveItem: move_item(u, c.slot, c.x); return;           // (dota_economy.cpp)
         case CmdKind::NeutralPick: neutral_pick(u, c.slot); return;
+        case CmdKind::ModeAct: mode_cmd(u, c); return;  // [U-691] [sec-modes] charms, forges, pups, brawlers, gates, cannons
         case CmdKind::Sell:
             if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
                 shop_step(u, [&] {
@@ -1231,6 +1240,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         case CmdKind::Recall:  // [X-87] 6 s channel home — [U-407] by default the companion comes instead
             if (rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes)) return refuse(u, "no going home in this mode");  // [U-690] (sec-smite)
+            if (mode_recall_off()) return refuse(u, "no recall in this mode");  // [U-691] [sec-modes] shop.recall 0
             if (!classic_recall()) {
                 call_companion(u);
                 lol_recalled(u);  // [sec-roles] [U-687]
@@ -1238,8 +1248,8 @@ void World::command(std::uint32_t id, const Cmd& c) {
             }
             if (!u.alive || u.kind != UnitKind::Champion || u.channel_end_ms) break;  // [U-574] a second press does nothing
             if (in_base(u)) return refuse(u, "you are already at home");
-            // [U-574] League's 8 s, home ([sec-dota] D1: the one teleport; [U-689] [sec-epic] empowered: 4 s)
-            start_teleport(u, -1, -1, kClassicRecallMs * obj_recall_pct(u) / 100, kIntRecall);
+            // [U-574] League's 8 s, home ([sec-dota] D1: the one teleport; [U-689] [sec-epic] empowered: 4 s; [sec-modes] a mode's own)
+            start_teleport(u, -1, -1, (mode_recall_ms() > 0 ? mode_recall_ms() : kClassicRecallMs) * obj_recall_pct(u) / 100, kIntRecall);
             obj_recall_used(u);
             lol_recalled(u);  // [sec-roles] [U-687] the Heart Bender's empowered recall (lol_roles.cpp)
             break;
@@ -1375,6 +1385,7 @@ void World::step() {
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_stealth();     // [sec-vision] [U-688] wards, camouflage, a skill's stealth, the vision score (stealth.cpp)
     obj_step();         // [U-689] [sec-epic] League-like objectives (lol_objectives.cpp)
+    step_modes();       // [U-691][U-693] [sec-modes] League modes as systems (lol_modes.cpp, lol_arena.cpp; the economy: step_match)
     step_kicks();       // [U-614]
     lap(11);  // [final-sim]
     separate_minions();  // [U-299]
@@ -1451,6 +1462,11 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
     Unit* t = target ? find(target) : nullptr;
     switch (Summoner(d.summoner)) {
         case Summoner::Flash: return false;  // the Blink (teleport) of cast_skill
+        case Summoner::IceSeeker:  // [U-691] [sec-modes] the first cast is the bolt of cast_skill (its hit: snowball_hit), the second the Ice Dash
+            if (!allows(Mech::Snowball)) return true;
+            if (u.ab[std::size_t(slot)].mc.casts_used == 1) return false;
+            snowball_cast(u, d, tx, ty);
+            return true;
         case Summoner::Ignite:  // a burn of `value` over 5 s (a burn is dealt after defences) + 40 % less healing
             if (!t || !t->alive || t->team == u.team) return true;
             apply_cc(u.stats, u.id, *t, StatusKind::Burn, 5'000, value * 100 / 5, SubElement::Fire);

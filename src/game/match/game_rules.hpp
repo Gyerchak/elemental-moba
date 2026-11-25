@@ -29,6 +29,7 @@
 #include "core/stats.hpp"
 #include "core/status.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/match/modes.hpp"  // [sec-modes]
 
 namespace em {
 
@@ -435,6 +436,11 @@ enum class Mech : std::uint8_t {
     // base teleporters
     SmiteObjectives, SmiteCamps, BreakableProps, SoloObjective, SmiteStructures, MouseAttack, SmiteWards, SmiteModes, SmiteLegacy,
     MoonPhases, SmiteTeleporters,
+    // [U-691][U-693] [sec-modes] League modes as systems, one per block of match/modes.hpp (MB order; their code: mechanics/lol_modes.cpp,
+    // lol_arena.cpp). A block's numbers default to "off", so the League section alone never starts a mode: a preset sets them
+    ModeEconomy, ModeMatch, ModePicks, CapturePoints, ObjectiveScore, ModeQuests, MapPads, ModeAura, BossBuff, Snowball, FrostPups,
+    RoundPhases, ClosingRing, BattleObjects, Augments, RandomEvents, OnFire, SuddenDeath, Brawlers, Ascension, StarWell, MonsterWaves,
+    Spellbook,
     Count
 };
 struct MechInfo {
@@ -504,8 +510,33 @@ inline constexpr MechInfo kMechs[] = {
     {"smite_legacy", "Older eras of the Smite-like systems (legacy_era)", kSecSmite},
     {"moon_phases", "Moon phases (ritual sites, moon queen)", kSecSmite},
     {"smite_teleporters", "Base teleporters to the lanes", kSecSmite},
+    // [U-691][U-693] [sec-modes] (the economy and match rules are core: their defaults are the normal game)
+    {"mode_economy", "Mode economy and shop rules (start gold, passive gold, recall, buying)", kSecCore},
+    {"mode_match", "Mode match rules (buildings, teams, how a match is won)", kSecCore},
+    {"mode_picks", "Mode champion select (random with a bench, one soul, mirror pond)", kSecLeague},
+    {"capture_points", "Spirit Seals and Spirit Altars (capture points)", kSecLeague},
+    {"objective_score", "A score instead of the Nation Shrine (drain, race)", kSecLeague},
+    {"mode_quests", "Spirit pledges (capture quests)", kSecLeague},
+    {"map_pads", "Blooms, Wind Rings and the Great Spirit Core", kSecLeague},
+    {"mode_aura", "A mode's aura on every champion", kSecLeague},
+    {"boss_buff", "Crest of Wrath: a boss that strengthens the minions", kSecLeague},
+    {"snowball", "Ice Seeker (snowball summoner spell)", kSecLeague},
+    {"frost_pups", "Frost pups and Pup Treats", kSecLeague},
+    {"round_phases", "Bouts: shop and fight phases, Spirit Pool", kSecLeague},
+    {"closing_ring", "Circle of Flame (a closing ring)", kSecLeague},
+    {"battle_objects", "Spirit Lotuses, Geyser Cones, Earth Pillars, Wind Gates, Surge Cannons", kSecLeague},
+    {"augments", "Charms of the Four (augments) and Elemental Forges", kSecLeague},
+    {"random_events", "Omens (random events)", kSecLeague},
+    {"on_fire", "Ablaze (kill streaks)", kSecLeague},
+    {"sudden_death", "Sudden death: marching shrine golems", kSecLeague},
+    {"brawlers", "Tide Shells and brawlers", kSecLeague},
+    {"ascension", "Ascent: the Mantle of the Avatar", kSecLeague},
+    {"star_well", "Star Well (only the well kills)", kSecLeague},
+    {"monster_waves", "Waves of monsters, boosted bots", kSecLeague},
+    {"spellbook", "Avatar Scroll (an ultimate on H)", kSecLeague},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
+static_assert(int(Mech::Spellbook) - int(Mech::ModeEconomy) + 1 == int(MB::Count));  // [sec-modes] one Mech per block, in MB order
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
 [[nodiscard]] std::uint8_t stat_sections(StatKey k);
 [[nodiscard]] std::uint8_t thing_sections(int thing);

@@ -5,6 +5,7 @@
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/skills/summoners.hpp"  // [sec-modes] the Ice Seeker
 
 namespace em {
 
@@ -364,6 +365,7 @@ void World::effect_hits(Effect& e) {
                     if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id, e.def->fx_stack, e.def->fx_reapply);
                 }
         if (owner && e.def && o.team != e.team && !e.auto_shot) dota_skill_hit(*owner, o, *e.def);  // [U-614] skill stealing, mana burn (dota.cpp)
+        if (owner && e.def && e.def->summoner == std::uint8_t(Summoner::IceSeeker) && o.team != e.team && !o.still) snowball_hit(*owner, o);  // [sec-modes]
         if (!o.alive && killed()) return;  // ([fin-bending] [U-312])
         if (!o.alive) continue;
         if (owner && e.def && o.kind == UnitKind::Champion && &o != owner) {  // [U-614] gold and XP as skill effects
