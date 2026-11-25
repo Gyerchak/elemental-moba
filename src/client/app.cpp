@@ -288,6 +288,10 @@ int App::run() {
         if (!opt_.practice_map.empty() && map_index(opt_.practice_map) >= 0) c.map = map_index(opt_.practice_map);  // [U-518] (tests)
         if (const char* rs = std::getenv("EM_RULESET")) c.ruleset = std::uint8_t(std::atoi(rs));      // [U-657] (tests: 2 = Dota-like)
         if (const char* fe = std::getenv("EM_FEATURES")) c.features = std::uint16_t(std::atoi(fe));    // [U-657] (tests: Feature bits)
+        if (const char* pr = std::getenv("EM_PRESET"); pr && mode_preset_index(pr) > 0) {  // [U-699] (tests: a mode preset by id, on its map)
+            c.preset = std::uint8_t(mode_preset_index(pr));
+            if (const int pm = map_index(mode_presets()[c.preset].map); pm >= 0 && opt_.practice_map.empty()) c.map = pm;
+        }
         std::string err;
         if (!start_server(c, &err)) {
             SDL_Log("server: %s", err.c_str());

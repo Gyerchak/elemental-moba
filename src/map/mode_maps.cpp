@@ -170,7 +170,7 @@ Grid make_crescent_hollow() {
         const bool inside = x > 84 && ym > hollow_top_y(x) && lane_d > kHollowLane;  // between the two lanes
         if (!(base || lane || inside)) {  // the cliffs round the hollow
             Cell c = chasm();
-            if (hash(cx / 5, cy / 5, 41) % 100 < 30) c.set_surface(Surface::Land);  // (grass on the ledges below)
+            if (mapnoise::smooth_noise(x, ym, 22, 41) > 0.62) c.set_surface(Surface::Land);  // (grass on the ledges below)
             return c;
         }
         Cell c;
@@ -184,8 +184,8 @@ Grid make_crescent_hollow() {
         if (inside) {
             double path = 1e9;
             for (const auto& p : kHollowPaths) path = std::min(path, seg_dist(x, ym, p[0].x, p[0].y, p[1].x, p[1].y));
-            bool gap = false;
-            for (const double g : kHollowGaps) gap |= std::abs(x - g) < 6.5;
+            bool gap = false;  // (a gap: only through the ridge)
+            for (const double g : kHollowGaps) gap |= std::abs(x - g) < 6.5 && lane_d <= kHollowLane + kHollowRidge + 3;
             const double altar_d = std::hypot(x - 206, y - 256);
             const double camp_d = std::min({std::hypot(x - 136, y - 256), std::hypot(x - 168, ym - 210)});
             const double wisp_d = std::hypot(x - 242, ym - 204);
@@ -204,8 +204,8 @@ Grid make_crescent_hollow() {
                 c.set_surface(pit_d < 9 || hash(cx / 2, cy / 2, 47) % 100 < 70 ? Surface::Stone : Surface::Mud);  // the Web Mother's floor
             } else if (altar_d < 9) {
                 c.set_surface(altar_d < 5 ? Surface::Platinum : Surface::Stone);  // the altar's moonstone plaza
-            } else if (pit_d >= 33 && pit_d <= 43 && std::abs(y - 256) < 34 && path > 4) {  // the crescent pond (fords on the paths)
-                c.set_surface(pit_d > 41 || pit_d < 35 ? Surface::Mud : Surface::Water);
+            } else if (pit_d >= 31 && pit_d <= 50 && std::abs(y - 256) < 42 && path > 4) {  // the crescent pond (fords on the paths)
+                c.set_surface(pit_d > 48 || pit_d < 33 || std::abs(y - 256) > 39 ? Surface::Mud : Surface::Water);
             } else if (path <= 4 || camp_d < 10 || wisp_d < 8 || gap) {
                 c.set_surface(camp_d < 6 || wisp_d < 4 ? Surface::Stone : Surface::ForestPath);
             } else if (hash(cx / 2, cy / 2, 53) % 1000 < 6 && path > 8) {  // a fallen column of the old temple

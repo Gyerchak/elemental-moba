@@ -84,7 +84,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.score", "Score race: points per capture", 0, 0, 1'000, MB::Capture},
     // the score (S-DOM-2; a race: Ascension, Dark Star)
     {"score.start", "Score: each Nation Flame starts at", 500, 1, 100'000, MB::Score},
-    {"score.drain", "Drain per second per point held fewer", 1, 0, 100, MB::Score},
+    {"score.drain", "Drain per second per point held fewer", 0, 0, 100, MB::Score},  // ([U-695] 0 by default: only a preset drains)
     {"score.kill", "A kill takes", 2, 0, 1'000, MB::Score},
     {"score.kill_floor", "Kills stop taking below", 100, 0, 100'000, MB::Score},
     {"score.race", "A race up to a target instead", 0, 0, 1, MB::Score},
@@ -93,7 +93,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"score.race_kill_buffed", "Race: killing the Mantle's bearer", 5, 0, 1'000, MB::Score},
     {"score.race_boss", "Race: killing the boss", 5, 0, 1'000, MB::Score},
     // quests (S-DOM-2)
-    {"quest.first_ms", "Spirit pledges start at (ms)", 300'000, 0, 3'600'000, MB::Quest},
+    {"quest.first_ms", "Spirit pledges start at (ms, 0 = none)", 0, 0, 3'600'000, MB::Quest},  // ([U-695] none by default: only a preset sets them)
     {"quest.repeat_ms", "A new pledge after (ms)", 300'000, 10'000, 3'600'000, MB::Quest},
     {"quest.damage", "A kept pledge takes from the enemy score", 20, 0, 10'000, MB::Quest},
     {"quest.mark_pct", "Mark of Resolve: + damage %", 10, 0, 100, MB::Quest},
@@ -536,9 +536,9 @@ constexpr ModePreset kModePresets[] = {
     {"hollow_altars", "Hollow Altars", "3 v 3 on two lanes in the Crescent Hollow: take the Spirit Altars, slay the Web Mother; the old runes and masteries",
      "crescent_hollow",
      "allow.league 1\nallow.dota 0\nallow.smite 0\nallow.margonem 0\nallow.mode_economy 1\nallow.mode_picks 1\nallow.capture_points 1\nallow.map_pads 1\n"
-     "allow.boss_buff 1\nallow.objectives 1\nallow.summoner_spells 1\nallow.aspects 0\nallow.snowball 0\n"
+     "allow.boss_buff 1\nallow.objectives 1\nallow.summoner_spells 1\nallow.aspects 0\nallow.snowball 0\nallow.objective_score 0\nallow.mode_quests 0\n"
      "pick.loadout 24\npick.summoners 1,2,3,4,5,6,7,8,9,10\n"
-     "shop.no_wards 1\nshop.start Hollow Lantern\nshop.extra Hollow Lantern,Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
+     "shop.no_wards 1\nshop.start Hollow Lantern\nshop.extra Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
      "shop.deny Hourglass of Ages,Masterforged Hourglass of Ages,Crown of Ages,Masterforged Crown of Ages\n"
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
      "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"

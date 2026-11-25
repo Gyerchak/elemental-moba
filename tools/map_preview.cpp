@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "map/default_map.hpp"
+#include "map/mode_maps.hpp"  // [U-695] the mode maps
 
 namespace {
 
@@ -46,7 +47,10 @@ Rgb mix(Rgb a, Rgb b, int b_pct) {
 int main(int argc, char** argv) {
     const char* out = argc > 1 ? argv[1] : "map.ppm";
     // [U-420] a second argument = the map id (default: the original map)
-    const em::Grid g = argc > 2 && std::string_view(argv[2]) == "foggy_swamp" ? em::make_twisted_grove() : em::make_default_map();
+    // ([U-695] also the mode maps: seal_ring, howling_gorge, ember_pit, crescent_hollow)
+    const std::string_view id = argc > 2 ? argv[2] : "";
+    const em::Grid g = id == "foggy_swamp" ? em::make_twisted_grove() : id == "seal_ring" ? em::make_seal_ring() : id == "howling_gorge" ? em::make_howling_gorge()
+                     : id == "ember_pit" ? em::make_ember_pit() : id == "crescent_hollow" ? em::make_crescent_hollow() : em::make_default_map();
 
     std::vector<std::uint8_t> px;
     px.reserve(std::size_t(em::kGridSize) * em::kGridSize * 3);
@@ -54,6 +58,7 @@ int main(int argc, char** argv) {
         for (int x = 0; x < em::kGridSize; ++x) {
             const em::Cell c = g.at(x, y);
             Rgb col = surface_colour(c.surface());
+            if (c.walk() == em::Walk::Blocked && c.elevation() > 0) col = {90, 84, 78};  // ([U-695] rock ridges)
             if (c.tree() == em::Tree::Alive) col = {34, 92, 40};
             else if (c.bush() == em::Bush::Alive) col = {70, 130, 50};
             // [U-06] team tint: Fire Nation red, Earth Nation brown-green.

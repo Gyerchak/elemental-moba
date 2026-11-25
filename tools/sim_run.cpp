@@ -250,5 +250,15 @@ int main(int argc, char** argv) {
                          u.skill[std::size_t(Slot::F)] ? u.skill[std::size_t(Slot::F)]->name : "-", u.skill[std::size_t(Slot::G)] ? u.skill[std::size_t(Slot::G)]->name : "-",
                          u.loadout.aspects);  // [final-sim]
     int n = 0;
-    for (auto it = w.feed.rbegin(); it != w.feed.rend() && n < 12; ++it, ++n) std::println("  feed {:>5}s {}", it->ms / 1000, it->text);
+    const int feed_n = std::getenv("EM_FEED") ? 100'000 : 12;  // [U-695] EM_FEED=1: the whole kill feed
+    for (auto it = w.feed.rbegin(); it != w.feed.rend() && n < feed_n; ++it, ++n) std::println("  feed {:>5}s {}", it->ms / 1000, it->text);
+    if (std::getenv("EM_FEED"))  // ([U-699] and what everyone carries)
+        for (const Unit& u : w.units)
+            if (u.kind == UnitKind::Champion) {
+                std::string items;
+                for (const auto i : u.items)
+                    if (i >= 0) items += std::format("{}, ", kItems[std::size_t(i)].name);
+                std::println("  {:<15} items: {} at cell {} {} (order {}, lane {}, goal {})", u.name, items, u.ux() / kCellUnits, u.uy() / kCellUnits, int(u.order.kind),
+                             int(u.botm.lane), int(u.botm.goal));
+            }
 }

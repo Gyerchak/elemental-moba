@@ -536,6 +536,7 @@ private:
     bool smite_mouse(NetClient& net, gfx::Ui& ui);                  // the option: left click autoattacks where I aim (true: it took the click)
     [[nodiscard]] bool smite_cross_hot(const NetClient& net) const;  // an enemy the aim assist would take is under the cross
     void draw_smite_hud(NetClient& net);                            // tickets, capture points, moon shards, the moon phase, the era
+    void draw_mode_hud(NetClient& net, gfx::Ui& ui);                   // [U-695] the League mode blocks: scores, bouts, omens, points, my offer (modes_view.cpp)
     double smite_next_s_ = 0;                                       // the next held autoattack then
 };
 
