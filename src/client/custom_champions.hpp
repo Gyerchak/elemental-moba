@@ -16,6 +16,7 @@
 //     w.geo = Square | Triangle | Ellipse | Diamond | Hexagon | Star | Custom    w.poly = 100,0 40,60 -80,60 (Custom: forward,side in % of radius)
 //     w.sweet_zone = Band  w.sweet_from = 40  w.sweet_size = 20                  # custom sweet spot: from 40 % of the shape, 20 % wide
 //     w.key1 = 0 40        w.key2 = 100 200 200 90 0   (at % of its life, size %, length %, turned, moved)   w.key_loop_ms = 800
+//     w.key_count = 1      [U-707] only the first keys stay (fewer than the copied skill had)
 //     w.needs = Mud Earth  w.needs_range = 240   (Earth Water Mud Rock Ice Lava Tree Night Day Metal Fire: all must be near)
 //     w.vis.sheet = my_skill.png  w.vis.frames = 8  w.vis.fps = 12  w.vis.mode = 0 | 1 | 2   (resourcepacks/.../skills/: stretched to the hitbox)
 //     w.stage2.sheet = my_cut.png   [U-639] a multicast stage's own picture; every picture fills the EXACT hitbox (its box along the skill's

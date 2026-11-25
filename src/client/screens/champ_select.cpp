@@ -88,6 +88,10 @@ void App::apply_champion_defaults(int champ) {
     pick_loadout_.aspects = match_setup_.loadout.aspects = asp;
     pick_q_ = q_allowed(champ, p.q) ? p.q : default_q(champ);
     auto first_special = [&](int other) {
+        // [U-707] its own F / G first (an own champion got the first shared special: its own G never came into the practice test)
+        for (const SkillDef* own : {&c.f_own, &c.g_own})
+            for (int i = int(specials().size()) - 1; i >= 0 && own->kind != SkillKind::None; --i)
+                if (specials()[std::size_t(i)].name == own->name && special_allowed(i, c) && i != other && special_after_ok(i, other, c)) return i;
         for (int i = 0; i < int(specials().size()); ++i)
             if (special_allowed(i, c) && i != other && special_after_ok(i, other, c)) return i;  // ([fin-bending] [U-76])
         return -1;
@@ -756,7 +760,7 @@ void App::champ_select() {
     // autotest: pick and start at once
     if (opt_.autotest_s > 0 && net_.state == NetClient::State::Lobby) {
         if (!autotest_picked_) {
-            pick_champ_ = opt_.champ;
+            pick_champ_ = practice_champ() >= 0 ? practice_champ() : opt_.champ;  // ([U-707] --practice-with: that champion)
             pick_team_ = opt_.champ % 2;
             apply_champion_defaults(pick_champ_);
             if (const char* sk = SDL_getenv("EM_SKIN"); sk && pick_champ_ >= 0)  // [U-667] (a test: this skin, e.g. shadow; autotests never save the settings)

@@ -473,11 +473,11 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     // ---- the camera: the classic view's own numbers (its ground = the 2D layers' ground: the tilt from its squash), or camera_begin's
     r3d::CamMode mode = r3d::CamMode::Classic;
     r3d::CamInput ci = cam_in_;
-    if (cam3d_.on) mode = set_.camera_mode == 1 ? r3d::CamMode::Turning : set_.camera_mode == 2 ? r3d::CamMode::Behind : r3d::CamMode::FirstPerson;
+    if (cam3d_.on) mode = cam_mode() == 1 ? r3d::CamMode::Turning : cam_mode() == 2 ? r3d::CamMode::Behind : r3d::CamMode::FirstPerson;  // ([U-706] or the director's)
     else ci = {}, ci.focus = {view_.cx, 0, view_.cy}, ci.zoom = view_.zoom, ci.flip = view_.flip, ci.tilt = std::asin(std::clamp(view_.gy, 0.05f, 1.f));
     cam3_ = r3d::make_camera(mode, ci, W, H);
     // ---- the turning cameras: what the player aims at (the cross in the middle, or the cursor) on the ground
-    const bool cross = cam3d_.on && set_.camera_mode >= 2;
+    const bool cross = cam3d_.on && set_.camera_mode >= 2 && dir_.cam < 0;  // ([U-706] the director's cameras: the cursor)
     float ax = cross ? W / 2 : ui.mx, ay = cross ? H / 2 : ui.my;
     if (cross && set_.aim_eyes(set_.camera_mode) && face_.ok()) ax += face_.gaze_x * W / 2 * 0.8f, ay += face_.gaze_y * H / 2 * 0.8f;  // [U-555]
     ++frame3d_, pick_sx_ = ax, pick_sy_ = ay;
@@ -495,7 +495,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
         su = s * view_.zoom / W, sv = s * view_.zoom * view_.gy / H, ou = 0.5f - su * view_.cx, ov = 0.5f - sv * view_.cy;
     } else {  // from above, around where the camera looks (like the turning cameras' ground picture)
         constexpr int kRt = 2048;
-        const float span = set_.camera_mode == 1 ? 5200.f : 3600.f;
+        const float span = (cam_mode() == 1 ? 5200.f : 3600.f) * std::clamp(cam_in_.dist_k, 1.f, 2.5f);  // ([U-706] a farther camera sees more ground)
         const float gcx = cam3d_.ex + cam3d_.cyw * span * 0.42f, gcy = cam3d_.ey + cam3d_.syw * span * 0.42f;
         layer_target(layer_rt_, layer_w_, layer_h_, kRt, kRt);
         view_.flip = false, view_.gy = 1.f, view_.hz = 0.f, view_.zoom = float(kRt) / span, view_.sw = view_.sh = float(kRt), view_.cx = gcx, view_.cy = gcy;
@@ -610,6 +610,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         id += "__" + skin;
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (model < 0 && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()))  // [U-707] an own champion without a model of
+        if (const std::string_view b = champions()[std::size_t(u.champ)].based_on; !b.empty())          // its own: its base's (as the maker shows it)
+            for (std::size_t c = 0; c < champions().size() && model < 0; ++c)
+                if (champions()[c].name == b) model = model3d(Resources::champion_id(int(c)));
     if (model >= 0 && !r3d_->model(model))  // [U-669] still on the way: its far model meanwhile, if that is here
         if (const auto mid = m3d_id_.find(model); mid != m3d_id_.end())
             if (const int lod = model3d(mid->second.substr(0, mid->second.find("__")) + "_lod"); r3d_->model(lod)) model = lod;
@@ -967,7 +971,7 @@ void GameView::cells3d_update(NetClient& net) {
 // skills (blocks: one per cell, a turned one per segment; darker as they break), the map's buildings, volcanoes, portals, the shops, things
 // on the ground, couriers, companions, falcons (their 2D parts — names, glows, icons — go to the top layer)
 void GameView::statics3d(NetClient& net, double now_s) {
-    const bool near_only = cam3d_.on && set_.camera_mode >= 2;  // [U-667] (kTreesFade)
+    const bool near_only = cam3d_.on && cam_mode() >= 2;  // [U-667] (kTreesFade)
     // [fin-world] [U-683] the far models (<id>_lod) of a chunk's trees: when even the biggest tree at the chunk's nearest point to the eye
     // is small on the screen (far3d: the units' rule, by quality; Ultra never). One test per chunk: the classic camera sees all alike
     const float tall = 6.5f * 0.66f * terrain_scale() * kUnitsPerMetre;

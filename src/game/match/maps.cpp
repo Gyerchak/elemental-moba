@@ -281,6 +281,8 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "day_seconds") return read_int(value, x, 30, 600) && ((r.day_seconds = x), true);
     if (key == "vision_pct") return read_int(value, x, 30, 300) && ((r.vision_pct = x), true);
     if (key == "vision_shape") return read_int(value, x, 0, int(VisionShape::Count) - 1) && ((r.vision_shape = VisionShape(x)), true);
+    if (key == "elevation") return parse_elevation(value, r.elevation.system);            // [U-696]
+    if (key == "elevation_era") return parse_uphill_era(value, r.elevation.uphill);
     if (key == "swamps") return read_int(value, r.swamps, 0, kMaxPlaces);  // [U-638]
     if (key == "swamp_size") return read_int(value, r.swamp_size, 6, 40);
     if (key == "volcanoes") return read_int(value, r.volcanoes, 0, kMaxPlaces);
@@ -313,6 +315,9 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"rain_water", std::to_string(r.rain_water)},
         {"rune_power_s", std::to_string(r.rune_power_s)}, {"rune_bounty_s", std::to_string(r.rune_bounty_s)},  // [U-657]
         {"rune_wisdom_s", std::to_string(r.rune_wisdom_s)}};
+    // [U-696] only when not the default (the maps written before it stay the same)
+    if (r.elevation.system != ElevSystem::Elemental) out.push_back({"elevation", kElevKeys[std::size_t(r.elevation.system)]});
+    if (r.elevation.uphill != UphillEra::DotaEra) out.push_back({"elevation_era", kUphillEras[std::size_t(r.elevation.uphill)].key});
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
     if (!r.epic_era.empty()) out.push_back({"rule.epic_era", r.epic_era});                  // [U-689] [sec-epic]
@@ -344,6 +349,17 @@ MapRules cur_rules() {
     for (const MapOverride& o : g_overrides)  // a game version's change wins over the map's own setting
         if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
     return r;
+}
+ElevRules cur_elevation() {  // [U-696]
+    static ElevRules c;
+    static unsigned gen = 0;
+    static const MapDef* map = nullptr;
+    if (gen != rules_gen() || map != &cur_map()) {
+        gen = rules_gen(), map = &cur_map();
+        c = cur_rules().elevation;
+        if (c.uphill == UphillEra::DotaEra) c.uphill = uphill_era_of(rule_value(RuleKey::DotaEra) / 100);
+    }
+    return c;
 }
 SkyState map_sky(std::int64_t ms) {
     const MapRules r = cur_rules();

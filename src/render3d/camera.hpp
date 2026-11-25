@@ -38,6 +38,12 @@ struct CamInput {
     Vec3 eye;              // free: where the eye is
     float fov_y = 0.89f;   // perspective cameras (radians; 0.89 = the turning view's 51°)
     float tilt = 0;        // [U-667] classic: how far it looks down (radians; 0 = the classic 51.7°; the director tilts it)
+    // [U-706] the player's (Options) or the director's numbers; these defaults are the cameras as they were before
+    float turn_pitch = 0.92f;            // turning: how far it looks down (radians)
+    float pitch_lo = -0.2f, pitch_hi = 1.1f;  // behind / first person: the look's limits (radians)
+    float dist_k = 1, height_k = 1;      // × the usual distance (turning, behind) and height (behind: the shoulder, first person: the eyes)
+    float side = -46;                    // behind: the eye this far right of the champion (units × body; below 0 = left of it)
+    float look_h = 0;                    // turning: the point looked at, units above the focus
 };
 
 [[nodiscard]] Camera make_camera(CamMode mode, const CamInput& in, float w, float h);

@@ -15,7 +15,7 @@ constexpr AspectDef A(std::string_view name, std::string_view desc, std::string_
 }
 constexpr BuiltinAspects kTable[] = {
     {"Ember Monk", {{
-        A("Smouldering Soul", "Every 6 s your next skill hit deals +40 fire damage", "p.proc = 2; p.proc_dmg = 4000; p.proc_cd_ms = 6000; p.sub = Fire"),
+        A("Smouldering Soul", "Every 6 s your next skill hit deals +40 fire damage", "p.proc = 2; p.proc_dmg = 40; p.proc_cd_ms = 6000; p.sub = Fire"),
         A("Wildfire Ring", "Blaze Ring is 30 % wider and lasts 1 s longer", "w.radius = +30%; w.dur_ms = +1000", 1),
         A("Searing Ring", "Blaze Ring hits 40 % harder but is 15 % smaller", "w.dmg = +40%; w.dmg_rank = +40%; w.radius = -15%", 1),
         A("Lingering Ring", "Blaze Ring's burn lasts 1 s longer", "w.cc_ms = +1000", 1),
@@ -23,7 +23,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Heart of the Blast", "Combustion's centre hits +60 % (not +30 %), but the blast is 15 % smaller", "r.sweet_pct = 60; r.radius = -15%"),
     }}},
     {"Storm Daughter", {{
-        A("Overcharge", "Every 5 s your next autoattack deals +30 lightning damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000; p.sub = Lightning"),
+        A("Overcharge", "Every 5 s your next autoattack deals +30 lightning damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000; p.sub = Lightning"),
         A("Static Haze", "Ion Field slows 15 % more and lasts 1 s longer", "w.cc_val = +15; w.dur_ms = +1000"),
         A("Double Step", "Static Step holds 2 charges (one back every 12 s)", "e.charges = 2; e.charge_ms = 12000"),
         A("Piercing Lance", "Thunder Lance flies through enemies, but stuns 30 % shorter", "r.pierce = 1; r.cc_ms = -30%", 1),
@@ -63,7 +63,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Cleansing Tide", "Purifying Wave heals 20 % more and its cooldown is 2 s shorter", "t.dmg = +20%; t.dmg_rank = +20%; t.cd_ms = -2000"),
     }}},
     {"Frost Hunter", {{
-        A("Hoarfrost Claws", "Every 4 s your next autoattack deals +25 ice damage", "p.proc = 1; p.proc_dmg = 2500; p.proc_cd_ms = 4000; p.sub = Ice"),
+        A("Hoarfrost Claws", "Every 4 s your next autoattack deals +25 ice damage", "p.proc = 1; p.proc_dmg = 25; p.proc_cd_ms = 4000; p.sub = Ice"),
         A("Long Slide", "Ice Slide goes 150 farther", "w.range = +150"),
         A("Deep Freeze", "Frost Ring freezes 0.4 s longer", "e.cc_ms = +400", 1),
         A("Wide Ring", "Frost Ring is 25 % wider, but freezes 0.2 s shorter", "e.radius = +25%; e.cc_ms = -200", 1),
@@ -87,7 +87,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Rolling Fog", "Fog Bank lasts 1.5 s longer and is 15 % wider", "t.dur_ms = +1500; t.radius = +15%"),
     }}},
     {"Chi Blocker", {{
-        A("Nerve Reader", "Every 6 s your next autoattack deals +15 damage and blocks chi for 0.5 s", "p.proc = 1; p.proc_cd_ms = 6000; p.proc_dmg = 1500; p.proc_cc = ChiBlock; p.proc_cc_ms = 500"),
+        A("Nerve Reader", "Every 6 s your next autoattack deals +15 damage and blocks chi for 0.5 s", "p.proc = 1; p.proc_cd_ms = 6000; p.proc_dmg = 15; p.proc_cc = ChiBlock; p.proc_cc_ms = 500"),
         A("Long Silence", "Pressure Point silences 0.4 s longer", "e.cc_ms = +400", 1),
         A("Wide Strike", "Pressure Point's fan is 30 % wider", "e.width = +30%", 1),
         A("Choking Smoke", "Smoke Bomb also hurts: 10 + 15 % attack every half second", "r.dmg = 10; r.ad = 15"),
@@ -119,7 +119,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Third Rain", "Cleansing Rain can be cast a third time", "t.casts = 3"),
     }}},
     {"Moon Weaver", {{
-        A("Lunar Pulse", "Every 6 s your next skill hit deals +30 blood damage", "p.proc = 2; p.proc_dmg = 3000; p.proc_cd_ms = 6000; p.sub = Blood"),
+        A("Lunar Pulse", "Every 6 s your next skill hit deals +30 blood damage", "p.proc = 2; p.proc_dmg = 30; p.proc_cd_ms = 6000; p.sub = Blood"),
         A("Taut Thread", "Blood Thread slows 15 % more", "w.cc_val = +15", 1),
         A("Moonlit Thread", "Blood Thread: +3 % damage per 10 % of the moon's light (up to +30 %)", "w.scale = moon 3 30", 1),
         A("Red Crescent", "Crimson Tide's tip hits 15 % harder", "e.sweet_pct = +15"),
@@ -135,7 +135,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Mud Coat", "Sink Down absorbs 30 % more", "t.dmg = +30%; t.dmg_rank = +30%"),
     }}},
     {"Boil Caller", {{
-        A("Boiling Point", "Every 6 s your next skill hit deals +35 steam damage", "p.proc = 2; p.proc_dmg = 3500; p.proc_cd_ms = 6000; p.sub = Steam"),
+        A("Boiling Point", "Every 6 s your next skill hit deals +35 steam damage", "p.proc = 2; p.proc_dmg = 35; p.proc_cd_ms = 6000; p.sub = Steam"),
         A("Triple Scald", "Scald can be cast a third time", "w.casts = 3", 1),
         A("Wide Scald", "Scald is 25 % wider", "w.radius = +25%", 1),
         A("Thick Steam", "Vapour Screen lasts 1.5 s longer", "e.dur_ms = +1500"),
@@ -151,7 +151,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Ironbark", "Bark Skin absorbs 30 % more", "t.dmg = +30%; t.dmg_rank = +30%"),
     }}},
     {"Rime Archer", {{
-        A("Frozen Quiver", "Every 5 s your next autoattack deals +30 ice damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000; p.sub = Ice"),
+        A("Frozen Quiver", "Every 5 s your next autoattack deals +30 ice damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000; p.sub = Ice"),
         A("Long Shot", "Hoar Arrow flies 200 farther", "w.range = +200", 1),
         A("Chilling Arrow", "Hoar Arrow slows 20 % more", "w.cc_val = +20", 1),
         A("Swift Arrow", "Hoar Arrow flies 30 % faster and its cooldown is 1 s shorter", "w.speed = +30%; w.cd_ms = -1000", 1),
@@ -175,7 +175,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Long Hook", "Undertow Hook reaches 150 farther", "t.range = +150"),
     }}},
     {"Snowdrift Trickster", {{
-        A("Snow Blind", "Every 8 s your next autoattack deals +10 damage and blinds 30 % for 1 s", "p.proc = 1; p.proc_cd_ms = 8000; p.proc_dmg = 1000; p.proc_cc = Blind; p.proc_cc_ms = 1000; p.cc_val = 30"),
+        A("Snow Blind", "Every 8 s your next autoattack deals +10 damage and blinds 30 % for 1 s", "p.proc = 1; p.proc_cd_ms = 8000; p.proc_dmg = 10; p.proc_cc = Blind; p.proc_cc_ms = 1000; p.cc_val = 30"),
         A("Long Flurry", "Flurry Step goes 100 farther", "w.range = +100"),
         A("Killing Frost", "Hoarfrost Stab deals +30 % to enemies under 40 % health", "e.if+ = hp_below 40 : damage 30", 1),
         A("Frozen Stab", "Hoarfrost Stab's frostbite lasts 1 s longer", "e.cc_ms = +1000", 1),
@@ -215,7 +215,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Ram Charge", "Shield Charge stuns 0.6 s instead of slowing", "t.cc = Stun; t.cc_ms = 600; t.cc_val = 0"),
     }}},
     {"Dusk Hunter", {{
-        A("Hunter's Patience", "Every 6 s your next autoattack deals +35 damage", "p.proc = 1; p.proc_dmg = 3500; p.proc_cd_ms = 6000"),
+        A("Hunter's Patience", "Every 6 s your next autoattack deals +35 damage", "p.proc = 1; p.proc_dmg = 35; p.proc_cd_ms = 6000"),
         A("Weighted Net", "The net roots 0.3 s longer", "w.cc_ms = +300", 1),
         A("Wide Net", "Net Shot is 40 % wider", "w.width = +40%", 1),
         A("Far Roll", "Smoke Roll goes 100 farther", "e.range = +100"),
@@ -255,7 +255,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Wide Swing", "Cinder Hammer is 30 % wider", "t.width = +30%", 1),
     }}},
     {"Cinder Oracle", {{
-        A("Oracle's Ember", "Every 7 s your next skill hit deals +40 lava damage", "p.proc = 2; p.proc_dmg = 4000; p.proc_cd_ms = 7000; p.sub = Lava"),
+        A("Oracle's Ember", "Every 7 s your next skill hit deals +40 lava damage", "p.proc = 2; p.proc_dmg = 40; p.proc_cd_ms = 7000; p.sub = Lava"),
         A("Quick Seed", "Ember Seed bursts 0.3 s sooner", "w.delay_ms = -300", 1),
         A("Big Seed", "Ember Seed is 30 % wider", "w.radius = +30%", 1),
         A("Wide Stream", "Lava Stream is 40 % wider", "e.width = +40%"),
@@ -279,7 +279,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Thick Plates", "Tempered Plates absorb 25 % more", "t.dmg = +25%; t.dmg_rank = +25%"),
     }}},
     {"Shard Dancer", {{
-        A("Glass Edge", "Every 5 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000"),
+        A("Glass Edge", "Every 5 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000"),
         A("Wide Fan", "The fan is 30 % wider", "w.width = +30%", 1),
         A("Long Fan", "Razor Fan reaches 100 farther", "w.range = +100", 1),
         A("Twin Glint", "Glint Step holds 2 charges (one back every 10 s)", "e.charges = 2; e.charge_ms = 10000"),
@@ -327,7 +327,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Swift Verdict", "Final Verdict's cooldown is 15 s shorter", "y.cd_ms = -15000", 0, true),
     }}},
     {"Thornwick Trapper", {{
-        A("Trapper's Instinct", "Every 6 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 6000"),
+        A("Trapper's Instinct", "Every 6 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 6000"),
         A("Steel Jaws", "Snare Trap roots 0.3 s longer", "w.cc_ms = +300", 1),
         A("Wide Snare", "The snare is 40 % wider", "w.radius = +40%", 1),
         A("Barbed Stake", "Stake Line slows 25 % for 1 s", "e.cc = Slow; e.cc_ms = 1000; e.cc_val = 25"),
@@ -351,7 +351,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Launching Kick", "Flare Kick pushes 100 farther", "t.knock = +100"),
     }}},
     {"Voltaic Seer", {{
-        A("Living Current", "Every 6 s your next skill hit deals +35 lightning damage", "p.proc = 2; p.proc_dmg = 3500; p.proc_cd_ms = 6000; p.sub = Lightning"),
+        A("Living Current", "Every 6 s your next skill hit deals +35 lightning damage", "p.proc = 2; p.proc_dmg = 35; p.proc_cd_ms = 6000; p.sub = Lightning"),
         A("Wide Window", "Return Current's window lasts 0.4 s longer", "w.dur_ms = +400"),
         A("Long Fork", "Skyfork flies 200 farther", "e.range = +200", 1),
         A("Heavy Fork", "Skyfork deals 20 % more damage, but flies 20 % slower", "e.dmg = +20%; e.dmg_rank = +20%; e.speed = -20%", 1),
@@ -375,7 +375,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Pale Fire", "Pale Sweep burns 1 s longer", "r.cc_ms = +1000"),
     }}},
     {"Cobalt Wraith", {{
-        A("Wraith Hunger", "Every 5 s your next autoattack deals +30 blue fire damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000; p.sub = BlueFire"),
+        A("Wraith Hunger", "Every 5 s your next autoattack deals +30 blue fire damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000; p.sub = BlueFire"),
         A("Third Flicker", "Phantom Flicker can be cast a third time", "w.casts = 3"),
         A("Reaping Cut", "Soul Cut deals +25 % to enemies under 50 % health", "e.if+ = hp_below 50 : damage 25", 1),
         A("Wide Soul Cut", "Soul Cut is 25 % wider", "e.width = +25%", 1),
@@ -391,7 +391,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Wide Shrapnel", "Shrapnel Cone is 25 % wider", "t.width = +25%"),
     }}},
     {"Ember Glider", {{
-        A("Sky Kindling", "Every 5 s your next autoattack deals +30 fire damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000; p.sub = Fire"),
+        A("Sky Kindling", "Every 5 s your next autoattack deals +30 fire damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000; p.sub = Fire"),
         A("Long Glide", "Thermal Lift lasts 1.5 s longer", "w.dur_ms = +1500"),
         A("Cluster Drop", "Spark Drop is 30 % wider", "e.radius = +30%", 1),
         A("Quick Drop", "Spark Drop lands 0.2 s sooner", "e.delay_ms = -200", 1),
@@ -439,7 +439,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Searing Brand", "Brand of Dawn slows 15 % more", "t.cc_val = +15"),
     }}},
     {"Thornwood Ranger", {{
-        A("Ranger's Calm", "Every 6 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 6000"),
+        A("Ranger's Calm", "Every 6 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 6000"),
         A("Long Roll", "Roll Away goes 100 farther", "w.range = +100"),
         A("Tight Snare", "The snare roots 0.3 s longer", "e.cc_ms = +300", 1),
         A("Far Snare", "Snare Arrow flies 150 farther", "e.range = +150", 1),
@@ -455,7 +455,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Deep Hamstring", "Hamstring slows 0.5 s longer", "t.cc_ms = +500"),
     }}},
     {"Silent Needle", {{
-        A("Silent Hands", "Every 5 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000"),
+        A("Silent Hands", "Every 5 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000"),
         A("Long Shadow", "Shadow Step goes 100 farther", "w.range = +100"),
         A("Deep Needle", "Nerve Needle blocks chi 0.4 s longer", "e.cc_ms = +400", 1),
         A("Twin Needle", "Nerve Needle can be thrown twice", "e.casts = 2; e.recast_ms = 2000", 1),
@@ -503,7 +503,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Long Wake", "Wake Strike goes 100 farther", "t.range = +100"),
     }}},
     {"Vapor Sage", {{
-        A("Kettle Heart", "Every 6 s your next skill hit deals +35 steam damage", "p.proc = 2; p.proc_dmg = 3500; p.proc_cd_ms = 6000; p.sub = Steam"),
+        A("Kettle Heart", "Every 6 s your next skill hit deals +35 steam damage", "p.proc = 2; p.proc_dmg = 35; p.proc_cd_ms = 6000; p.sub = Steam"),
         A("Scalding Veil", "Boiling Veil deals twice the damage", "w.dmg = +100%; w.dmg_rank = +100%"),
         A("High Vent", "Vent Jump goes 100 farther", "e.range = +100"),
         A("Wide Steam Blast", "Scald is 25 % wider", "r.radius = +25%", 1),
@@ -575,7 +575,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Bright Guide", "Guiding Light heals 20 % more", "t.dmg = +20%; t.dmg_rank = +20%"),
     }}},
     {"Hush Fang", {{
-        A("Fang Instinct", "Every 5 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 3000; p.proc_cd_ms = 5000"),
+        A("Fang Instinct", "Every 5 s your next autoattack deals +30 damage", "p.proc = 1; p.proc_dmg = 30; p.proc_cd_ms = 5000"),
         A("Third Roll", "Shadow Roll can be cast a third time", "w.casts = 3"),
         A("Silencing Needle", "Nerve Needle silences 0.4 s longer", "e.cc_ms = +400"),
         A("Deep Seal", "Seal Chi blocks chi 0.4 s longer", "r.cc_ms = +400"),
@@ -583,7 +583,7 @@ constexpr BuiltinAspects kTable[] = {
         A("Long Pounce", "Wounded Prey goes 100 farther", "t.range = +100", 1),
     }}},
     {"Dark Avatar Vael", {{
-        A("Hungry Void", "Every 6 s your next skill hit deals +40 damage", "p.proc = 2; p.proc_dmg = 4000; p.proc_cd_ms = 6000"),
+        A("Hungry Void", "Every 6 s your next skill hit deals +40 damage", "p.proc = 2; p.proc_dmg = 40; p.proc_cd_ms = 6000"),
         A("Drowning Coil", "Tidal Coil slows 15 % more", "w.cc_val = +15"),
         A("Black Bastion", "Stone Bastion keeps enemies up 0.3 s longer", "e.cc_ms = +300"),
         A("Dark Fire", "Dragon Spiral deals 25 % more damage (fire focus: not with Dark Gale)", "r.dmg = +25%; r.dmg_rank = +25%", 1),
