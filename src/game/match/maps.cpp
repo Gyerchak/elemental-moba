@@ -152,7 +152,7 @@ std::vector<MapDef> make_maps() {
         .objective_slots = {{ObjSlot::DragonPit, {341, 341}}, {ObjSlot::BaronPit, {170, 170}}, {ObjSlot::RiverTop, {170, 170}},
                             {ObjSlot::RiverBot, {341, 341}}, {ObjSlot::AtakhanTop, {78, 34}}, {ObjSlot::AtakhanBot, {433, 477}}},
         // [sec-dota] [U-692] the Colossus's day pit on the Fire bank, its night pit on the Earth bank; the rest also at the mirror point
-        .dota = {.roshan_pits = {{175, 285}, {336, 226}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {55, 330}},
+        .dota = {.roshan_pits = {{175, 285}, {336, 226}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {44, 330}},  // ([U-695] 55, 330 stood where no body reaches)
                  .outposts = {{100, 215}, {280, 445}}, .lotus_pools = {{225, 315}}, .side_shops = {{45, 230}, {290, 470}}},
         // [U-690] (sec-smite) the Smite section's jungle on this map (rule set Smite-like): Conquest-like, on the old clearings
         .smite_spots = smite_conquest_spots(), .props = smite_conquest_props(), .smite_sites = {{120, 200}, {391, 311}}, .teleporters = {{30, 478}},

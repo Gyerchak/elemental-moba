@@ -634,20 +634,24 @@ bool World::dota_bot(Unit& u) {
                         : p.kind == 1 ? feature(kFeatNeutralItems) && (!by || by->team == u.team) &&
                                             (u.neutral < 0 || neutral_items()[std::size_t(u.neutral)].tier < neutral_items()[std::size_t(p.what)].tier)
                         : p.kind == 0 && p.what >= 0 && kItems[std::size_t(p.what)].section & kItemSecDota && kItems[std::size_t(p.what)].dropped;
-        if (want && dist2(p.x, p.y, u.ux(), u.uy()) <= sq(p.kind == 2 ? 1'600 : 1'200) && (!best || dist2(p.x, p.y, u.ux(), u.uy()) < dist2(best->x, best->y, u.ux(), u.uy())))
+        if (want && p.id != u.botm.skip_pick && dist2(p.x, p.y, u.ux(), u.uy()) <= sq(p.kind == 2 ? 1'600 : 1'200) && (!best || dist2(p.x, p.y, u.ux(), u.uy()) < dist2(best->x, best->y, u.ux(), u.uy())))
             best = &p;
     }
-    if (best) {
+    if (best && u.pick_id == best->id && u.order.kind != OrderKind::Move) {
+        u.pick_id = 0, u.botm.skip_pick = best->id;  // (the walk ended and it is still there: out of reach, leave it)
+    } else if (best) {
         if (u.pick_id != best->id) command(u.id, {.kind = CmdKind::PickUp, .target = best->id});
         return true;
     }
     // ---- a map object on the way: an Eye to open, an enemy camp to take, a lotus when hurt
     for (const Unit& o : units) {
         if (!o.alive || o.still < kEye || o.still > kPond || dist2(o.ux(), o.uy(), u.ux(), u.uy()) > sq(900)) continue;
+        if (o.id == u.botm.skip_obj && now_ms < u.botm.skip_until) continue;  // (tried lately: reached or not, not again for a minute)
         const bool want = o.still == kEye ? allows(Mech::Watchers) && o.team != u.team && now_ms >= o.still_ready
                         : o.still == kCamp ? allows(Mech::Outposts) && o.team != u.team && now_ms >= std::int64_t(R(K::DotaOutpostInactiveS)) * 1'000
                                            : allows(Mech::LotusPools) && o.still_value > 0 && u.hp * 100 < u.stats.health.total() * 70;
         if (!want) continue;
+        u.botm.skip_obj = o.id, u.botm.skip_until = now_ms + 60'000;
         command(u.id, {.kind = CmdKind::Interact, .target = o.id});
         return true;
     }

@@ -8274,3 +8274,5 @@ The Magma Colossus awakens=Kolos Magmy się przebudza
 Points=Punkty
 Buff=Wzmocnienie
 none left in the shop: the next one in {} s=nie ma już w sklepie: następny za {} s
+you can't get near enough to use that=nie da się podejść wystarczająco blisko, by tego użyć
+SIDE SHOP=SKLEP POBOCZNY

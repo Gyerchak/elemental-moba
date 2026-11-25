@@ -539,7 +539,13 @@ void World::step_units() {
                 break;
             case OrderKind::Interact:  // [sec-dota] [U-692] walking to a map object: there, it starts its channel
                 if (const Unit* o = find(u.order.target); !o || !o->alive) u.order = {}, u.path.clear();
-                else if (dist2(u.ux(), u.uy(), o->ux(), o->uy()) <= 250LL * 250) dota_interact(u, o->id);
+                else if (dist2(u.ux(), u.uy(), o->ux(), o->uy()) <= 250LL * 250) {
+                    dota_interact(u, o->id);
+                    if (!u.channel_end_ms) u.order = {}, u.path.clear();  // [U-695] refused there: the order ends (it stood there for good)
+                } else if (u.path_i >= u.path.size() && !u.path.empty()) {  // [U-695] the way ended out of reach: no getting nearer
+                    refuse(u, "you can't get near enough to use that");
+                    u.order = {}, u.path.clear();
+                }
                 else if (u.path_i >= u.path.size()) path_to(u, o->ux(), o->uy());
                 else follow_path(u);
                 break;

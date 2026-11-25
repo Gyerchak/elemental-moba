@@ -176,6 +176,9 @@ struct BotMem {
     std::int64_t next_plan_ms = 0;
     std::uint8_t goal = 0;        // BotGoal (bots.cpp): 0 my lane, 1 defend, 2 join a fight, 3 epic monster, 4 push
     std::uint32_t goal_unit = 0;  // the structure / ally / monster of the goal (0 = only the point)
+    std::uint32_t skip_obj = 0;   // [U-695] a map object it could not reach (dota_bot leaves it alone a while) …
+    std::int64_t skip_until = 0;  // … until then
+    std::uint32_t skip_pick = 0;  // [U-695] a thing on the ground it walked to and could not take (Pickup::id)
     std::int32_t goal_x = 0, goal_y = 0;
     bool recall_to_shop = false;  // going home to spend gold
     bool autos_off = false;       // the bot picks every autoattack itself (auto-acquire off: no pushing by accident)

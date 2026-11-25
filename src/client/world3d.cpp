@@ -170,10 +170,38 @@ bool GameView::ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const
     return false;
 }
 
+// [U-695] the Dota-like / Smite-like things without a model of their own yet: the nearest look the game has (an animated monster
+// borrows a monster's, a still object a map object's); their own .glb (models3d/<id>.glb) always comes first
+namespace {
+std::string_view look_alike(std::string_view id) {
+    static constexpr std::pair<std::string_view, std::string_view> kLike[] = {
+        // Dota-like (the Face Stealer stays out of a match with the Colossus: jungle.cpp)
+        {"ancient_colossus", "face_stealer"}, {"spirit_idol", "great_spirit_core"}, {"eye_of_wan_shi_tong", "spirit_chime"},
+        {"watchtower_camp", "spirit_seal"}, {"spirit_lotus_pond", "spirit_lotus"}, {"nation_banner", "spirit_altar"},
+        // Smite-like: bosses, camps, lane units, objects; the phoenix and the titan are the inhibitor and the nexus
+        {"ember_sovereign", "sun_dragons"}, {"ashen_oni", "angry_beast"}, {"primal_cinder_beast", "angry_beast"}, {"magma_colossus", "swamp_monster"},
+        {"awakened_colossus", "swamp_monster"}, {"ash_effigy", "training_dummy"}, {"flame_seer", "cursed_spirit"}, {"ox_spirit_king", "platypus_bear"},
+        {"totem_of_the_four_winds", "spirit_seal"}, {"fire_ferret_manticore", "angry_beast"}, {"pond_satyr_spirit", "wandering_spirit"},
+        {"chimera_of_three_nations", "platypus_bear"}, {"saber_moose_centaur", "angry_beast"}, {"tree_dryad", "wandering_spirit"},
+        {"sand_scorpion", "spirit_wolf"}, {"void_lurker", "dark_spirit"}, {"wind_harpy", "wandering_spirit"}, {"elder_wind_harpy", "wandering_spirit"},
+        {"bandit_brute", "bandit"}, {"moon_spirit_queen", "knowledge_seeker"}, {"elder_cinder", "sun_dragons"}, {"cinder_imp", "cursed_spirit"},
+        {"siege_golem", "minion_siege"}, {"stone_ox", "minion_siege"}, {"rune_fire_charge", "rune_2"}, {"smite_pot", "item_pouch"}, {"smite_vase", "item_pouch"},
+        {"smite_crate", "item_chest"}, {"bandit_stash", "item_chest"}, {"smite_ritual_site", "spirit_altar"}, {"smite_teleporter", "wind_gate"},
+        {"smite_phoenix_fire", "inhibitor_fire"}, {"smite_phoenix_earth", "inhibitor_earth"}, {"smite_phoenix", "inhibitor_fire"},
+        {"smite_titan_fire", "nexus_fire"}, {"smite_titan_earth", "nexus_earth"}, {"smite_titan", "nexus_fire"},
+    };
+    for (const auto& [a, b] : kLike)
+        if (a == id) return b;
+    return {};
+}
+}  // namespace
+
 // [U-667] the packs' models3d/<id>.glb; else a champion's own local model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
 // <champion>_lod or <champion>__<skin>: Aatrox's League skins are made there, never committed)
 int GameView::model3d(const std::string& id) {
     if (const auto it = m3d_.find(id); it != m3d_.end()) return it->second;
+    if (const std::string_view like = look_alike(id); !like.empty() && res_.file("models3d/" + id + ".glb").empty())  // [U-695]
+        return m3d_[id] = model3d(std::string(like));
     int m = -1;
     std::string champ = id.substr(0, id.find("__"));
     if (champ.ends_with("_lod")) champ.resize(champ.size() - 4);
