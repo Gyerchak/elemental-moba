@@ -685,6 +685,7 @@ void World::step_effects() {
                 Unit* owner = find(e.owner);
                 if (t->st.has(StatusKind::Reflect) && owner && owner->alive && owner->team != t->team) {  // [U-614] it flies back at the attacker
                     e.target = owner->id, e.owner = t->id, e.team = t->team, e.src = t->stats;
+                    e.missed = false;  // ([U-696] a new shot: an uphill miss rolled when it left was the attacker's)
                     continue;
                 }
                 if (e.missed || !land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite; [U-696] uphill)
