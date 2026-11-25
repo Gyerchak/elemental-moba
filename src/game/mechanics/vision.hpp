@@ -3,11 +3,14 @@
 // and client (what to draw dark). Rays from every viewer to the edge of its sight square.
 //  - Night: a cell is seen if dist ≤ sight × max(ambient %, light % of that cell) [U-108][U-115][U-117].
 //  - Trees, stone walls, steam fog (vision fog Full) and higher ground block the ray (the blocker itself is seen).
+//    [U-696] what the heights do is the map's elevation system (core/elevation_rules.hpp; set_elevation): the line above is the
+//    default (Elemental).
 //  - Brush cells are seen only from inside the same brush [X-31]; units hide only if fully inside [U-140].
 #include <cstdint>
 #include <span>
 #include <vector>
 
+#include "core/elevation_rules.hpp"
 #include "core/grid.hpp"
 #include "core/light.hpp"
 
@@ -22,6 +25,7 @@ struct Viewer {
     std::int32_t fov_cos = -16'384;
     std::int32_t near = 0;
     bool open = false;  // [sec-vision] [U-688][U-693] sees into every bush and over walls / heights (Far Glimpse, a sweeper)
+    bool flying = false;  // [U-696] a flying unit's eyes: Dota-like flying vision; Smite-like eyes higher up (other systems: unused)
 };
 inline constexpr std::int32_t kEyeFovCos = -4'240;  // [X-101] 210° field of view (half angle 105°)
 // [U-578] the field of view of a map's vision shape (0 = eyes, 1 = all around, 2 = a narrow cone, half angle 60°)
@@ -76,12 +80,14 @@ public:
         return x >= 0 && y >= 0 && cell(x / kCellUnits, y / kCellUnits);
     }
     [[nodiscard]] const std::vector<std::uint8_t>& raw() const { return vis_; }
+    void set_elevation(ElevSystem e) { elev_ = e; }  // [U-696] the map's elevation system (before compute)
 
 private:
     // record = nullptr: mark what is seen now; else collect the cells the rays reach (the light is not looked at)
     void cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
               std::vector<std::uint32_t>* record = nullptr);
     std::vector<std::uint8_t> vis_;
+    ElevSystem elev_ = ElevSystem::Elemental;
 };
 
 }  // namespace em

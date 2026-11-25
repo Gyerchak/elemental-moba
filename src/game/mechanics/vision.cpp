@@ -65,6 +65,11 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
     if (record) record->push_back(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));
     else vis_[std::size_t(cy) * kGridSize + std::size_t(cx)] = 1;
     const std::int64_t sight2 = std::int64_t(v.sight) * v.sight;
+    // [U-696] what the heights do: the map's elevation system (core/elevation_rules.hpp). Dota-like ground vision: higher cells are
+    // not seen; Smite-like: line of sight over the heights from the eyes (the steepest ground so far hides what is under it)
+    const bool dota_ground = elev_ == ElevSystem::Dota && !v.open && !v.flying;
+    const bool smite = elev_ == ElevSystem::Smite && !v.open;
+    const std::int64_t eye = std::int64_t(my_elev) * kLevelHeight + kEyeHeight + (v.flying ? kFlyingHeight : 0);
 
     auto ray = [&](int tx, int ty) {
         // [U-150] rays outside the eyes' cone only reach the body-sense radius
@@ -80,6 +85,7 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
         const int dy = -std::abs(ty - cy), sy = cy < ty ? 1 : -1;
         int err = dx + dy;
         bool inside = in_brush || v.open;  // ([sec-vision] an open viewer sees into bushes)
+        std::int64_t k = 0, top_h = 0, top_k = 1;  // [U-696] Smite-like: the step along the ray, the steepest ground so far (height / step)
         while (x != tx || y != ty) {
             const int e2 = 2 * err;
             if (e2 >= dy) { err += dy; x += sx; }
@@ -90,6 +96,14 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
             const std::int64_t d2 = ddx * ddx + ddy * ddy;
             if (d2 > ray2) return;
             const Cell c = g.at(x, y);
+            const int ce = c.effective_elevation();
+            if (dota_ground && ce > my_elev) return;  // [U-696] ground vision never sees higher ground (not even its edge)
+            bool hidden = false;
+            if (smite) {  // [U-696] (the steps along one ray stand for the distance: its scale cancels out)
+                const std::int64_t h = std::int64_t(ce) * kLevelHeight - eye;
+                hidden = ++k > 1 && (h + kSeenHeight) * top_k < top_h * k;
+                if (k == 1 || h * top_k > top_h * k) top_h = h, top_k = k;
+            }
             // [U-117] dist ≤ sight × max(ambient, light) — squared to stay in integers
             const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
             const bool lit = d2 * 10'000 <= sight2 * pct * pct || d2 <= std::int64_t(v.near) * v.near;
@@ -97,11 +111,15 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
             const bool brush = f == SenseBlock::Brush;
             if (!brush && !v.open) inside = false;
             if (record) {
-                if (!brush || inside) record->push_back(std::uint32_t(y) * kGridSize + std::uint32_t(x));  // [U-592] (lit: when used)
-            } else if (lit && (!brush || inside)) {
+                if ((!brush || inside) && !hidden) record->push_back(std::uint32_t(y) * kGridSize + std::uint32_t(x));  // [U-592] (lit: when used)
+            } else if (lit && (!brush || inside) && !hidden) {
                 vis_[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
             }
-            if (!v.open && (f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal || c.effective_elevation() > my_elev)) return;
+            bool blocks = f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal;
+            if (elev_ == ElevSystem::Elemental) blocks = blocks || ce > my_elev;  // higher ground: seen, and it stops the ray
+            // [U-696] Dota-like: flying vision passes trees and painted vision blockers; a tree 2+ levels below does not block
+            else if (elev_ == ElevSystem::Dota && blocks && c.wall() == Wall::None && (v.flying || (c.tree() != Tree::None && my_elev - ce >= 2))) blocks = false;
+            if (!v.open && blocks) return;
             if (clouds && (*clouds)[std::size_t(y) * kGridSize + std::size_t(x)]) return;  // [U-241] clouds block like walls
         }
     };

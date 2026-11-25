@@ -479,11 +479,11 @@ bool World::can_hit_elevated(const Effect& e) const {
     }
 }
 
-// ---------------------------------------------------------------- heights [U-216]
-inline constexpr std::int32_t kLevelHeight = 40, kAirborneHeight = 60, kWaterRideHeight = 80, kFlyingHeight = 120;
+// ---------------------------------------------------------------- heights [U-216] (kLevelHeight …: core/elevation_rules.hpp)
+// [U-696] only the Elemental elevation system lets the ground's height limit what melee / ground skills reach (the others: flat)
 std::int32_t World::ground_height(std::int32_t ux, std::int32_t uy) const {
     const int cx = ux / kCellUnits, cy = uy / kCellUnits;
-    return Grid::in_bounds(cx, cy) ? grid.at(cx, cy).effective_elevation() * kLevelHeight : 0;
+    return Grid::in_bounds(cx, cy) && cur_elevation().system == ElevSystem::Elemental ? grid.at(cx, cy).effective_elevation() * kLevelHeight : 0;
 }
 std::int32_t World::unit_height(const Unit& u) const {
     std::int32_t h = ground_height(u.ux(), u.uy());

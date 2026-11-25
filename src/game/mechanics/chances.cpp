@@ -34,9 +34,30 @@ std::uint8_t World::evade(const Unit& target, std::uint8_t kind, bool unavoidabl
 }
 
 // An autoattack misses by evasion, unless the attacker has true strike (Dota: its autoattacks are unavoidable).
-bool World::auto_evaded(const Unit& attacker, const Unit& target, SubElement sub, bool ranged) {
+// [U-696] Then a ranged one may miss uphill (rolled apart from the evasion: the two stack diminishingly).
+bool World::auto_evaded(Unit& attacker, const Unit& target, SubElement sub, bool ranged) {
     const std::uint8_t kind = std::uint8_t(kEvAuto | (sub != SubElement::Physical ? kEvElemental : 0) | (ranged ? kEvRanged : 0));
-    return evade(target, kind, attacker.stats.true_strike > 0) != 0;
+    if (evade(target, kind, attacker.stats.true_strike > 0) != 0) return true;
+    return ranged && uphill_miss(attacker, target, false);
+}
+
+// [U-696] Dota-like elevation: a ranged autoattack at a target on a higher level than the attacker (any difference, seen or not)
+// misses 25 %; the era (core/elevation_rules.hpp kUphillEras) says when it is rolled, whether pseudo-random, whether flying
+// attackers miss too. True strike cancels it. The other elevation systems never roll (no random number is used).
+bool World::uphill_miss(Unit& attacker, const Unit& target, bool launch) {
+    const ElevRules er = cur_elevation();
+    if (er.system != ElevSystem::Dota) return false;
+    const UphillEraInfo& era = kUphillEras[std::size_t(er.uphill)];
+    if (!era.on || era.at_launch != launch || attacker.stats.true_strike > 0 || (attacker.flying() && !era.flying_miss)) return false;
+    const int ax = attacker.ux() / kCellUnits, ay = attacker.uy() / kCellUnits, tx = target.ux() / kCellUnits, ty = target.uy() / kCellUnits;
+    if (!Grid::in_bounds(ax, ay) || !Grid::in_bounds(tx, ty) || grid.at(ax, ay).effective_elevation() >= grid.at(tx, ty).effective_elevation())
+        return false;
+    if (!era.prd) return chance(std::int64_t(kUphillMissPct) * 100);
+    // pseudo-random: the N-th attack uphill since the last miss misses with N × C (C = 8.47 % for 25 %)
+    attacker.uphill_n = std::uint8_t(std::min(attacker.uphill_n + 1, 12));
+    if (!chance(std::int64_t(kUphillPrdC) * attacker.uphill_n)) return false;
+    attacker.uphill_n = 0;
+    return true;
 }
 
 // What a skill hit on o does (on = kFx… bits): its chances first, then the unit's evasion. An evasion leaves only the

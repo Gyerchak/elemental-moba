@@ -258,12 +258,14 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
                 v.fy = u.fy;
                 v.fov_cos = fov_cos_of_shape(int(rules.vision_shape));  // [U-578]
                 v.near = kBodySense;
+                v.flying = (status_mask(u) >> int(StatusKind::Flying)) & 1;  // [U-696]
             }
             vs.push_back(v);
         }
     std::vector<Cloud> cl;
     for (const auto& c : net.cur.clouds) cl.push_back({c.x, c.y, c.radius, 0, CloudKind(c.kind)});
     cloud_mask(cl, cloud_cells_);
+    vis_.set_elevation(rules.elevation.system);                   // [U-696] the map's elevation system (as the server's)
     vis_.compute(net.grid, vs, light_, ambient, &cloud_cells_);  // [U-241] clouds block like walls
     // terrain: what I see now, what I saw before elsewhere [X-92]
     bool changed = force || net.grid_dirty;

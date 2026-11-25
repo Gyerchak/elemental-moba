@@ -305,7 +305,7 @@ void World::effect_hits(Effect& e) {
             dmg_type_ = 0;
         } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
             dmg_tag_ = {DmgFrom::Auto};
-            land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);
+            if (!e.missed) land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);  // ([U-696] an uphill miss rolled when it left)
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
@@ -687,7 +687,7 @@ void World::step_effects() {
                     e.target = owner->id, e.owner = t->id, e.team = t->team, e.src = t->stats;
                     continue;
                 }
-                if (!land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
+                if (e.missed || !land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite; [U-696] uphill)
                     e.dead = true;
                     continue;
                 }
@@ -962,6 +962,15 @@ void World::step_effects() {
             if (c.tree_stands() && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
                 e.dead = true;
                 continue;
+            }
+            // [U-696] Smite-like elevation: a cliff (the ground 2+ levels above the cell the skill comes from) stops it like a wall
+            // (skills that pass stone walls pass it; a dash meets it as the dasher's body does)
+            if ((e.vx || e.vy) && !e.dash && !(pw & 1) && cur_elevation().system == ElevSystem::Smite) {
+                const int px = (e.x - e.vx) / kSub / kCellUnits, py = (e.y - e.vy) / kSub / kCellUnits;
+                if (Grid::in_bounds(px, py) && c.effective_elevation() - grid.at(px, py).effective_elevation() >= 2) {
+                    e.dead = true;
+                    continue;
+                }
             }
             if (!(dash_over & kCollWall) && fixed_at(e.ux(), e.uy())) {  // [U-678] a shop stops a skill like a wall (through_walls passes)
                 e.dead = true;
