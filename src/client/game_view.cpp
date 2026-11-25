@@ -121,7 +121,6 @@ void GameView::reset() {
     if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
-    if (std::getenv("EM_SCORE_OPEN")) show_score_ = true;    // [cmp-lol] (a test: the Tab board open, as with Tab held)
     last_fog_ = -1;
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
@@ -1982,7 +1981,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
 // [U-583] the scoreboard (Tab held, or the SCORE button): in every mode — playing, practice, watching, replays —
 // and also with the panels switched off in the director. At the end the victory screen + post-game stats take over [U-389].
 void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
-    if (!show_score_ || net.winner >= 0) return;
+    static const bool score_test = std::getenv("EM_SCORE_OPEN") != nullptr;  // [cmp-lol] (a test: the Tab board stays open, as with Tab held)
+    if ((!show_score_ && !score_test) || net.winner >= 0) return;
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
     const float W = view_.sw;

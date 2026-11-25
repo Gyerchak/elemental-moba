@@ -1254,7 +1254,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
 
 void World::step() {
     if (over) return;
-    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
+    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n> ([cmp-lol] 17: wards and a shimmer)
     // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
     // 2 s), 4 magic stance
     static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
@@ -1282,7 +1282,7 @@ void World::step() {
                         test_hooks_done |= 2;
                         break;
                     }
-    if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
+    if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || cue == 17 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && !u.bot && u.alive) {
                 if (now_ms < 5'000) {  // (the middle of the map: EM_CAM=256,256)
@@ -1306,6 +1306,28 @@ void World::step() {
                     case 12: u.st.add(StatusKind::Bleed, until, 100, u.id); break;
                     case 13: u.st.add(StatusKind::FreezingDamage, until, 100, u.id); break;
                     case 14: case 16: break;
+                    case 17: {  // [cmp-lol] (League, screenshots of the vision looks) my three wards around me, an enemy beacon, and the nearest
+                                // enemy champion hidden beside me and hit every tick: it shimmers
+                        const bool first = !(test_hooks_done & 4);
+                        test_hooks_done |= 4;
+                        if (first) {
+                            place_ward(u, u.ux() - 260, u.uy() - 120, WardId::EmberTotem), place_ward(u, u.ux() - 260, u.uy() + 140, WardId::SpiritBeacon);
+                            place_ward(u, u.ux() + 120, u.uy() + 260, WardId::SkyglassEye);
+                        }
+                        for (Unit& o : units)
+                            if (o.kind == UnitKind::Champion && o.team != u.team && o.alive) {
+                                if (first) {
+                                    o.x = u.x + 300 * kSub, o.y = u.y, o.order = {}, o.bot = false;
+                                    Unit foe = o;
+                                    place_ward(foe, u.ux() + 60, u.uy() - 300, WardId::SpiritBeacon);
+                                }
+                                o.order = {};
+                                o.st.add(StatusKind::Invisible, until + 1'000, 0, o.id);
+                                if (now_ms % 500 < 1'000 / std::int64_t(cfg.tick_hz)) deal_damage(&u, o, 1, SubElement::Physical, true, false);  // (2 a second)
+                                break;
+                            }
+                        break;
+                    }
                     default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
                 }
                 break;
