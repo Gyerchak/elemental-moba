@@ -38,6 +38,8 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     const bool projectile = auto_ranged(u) && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
     const AutoCc cc = next_auto_cc_;  // an empowered hit's crowd control (fire_auto) goes with it
     next_auto_cc_ = {};
+    const std::uint8_t arm = next_auto_arm_;  // [U-694] what its on-attack counting armed (fire_auto) goes with it too
+    next_auto_arm_ = 0;
     Effect e;
     e.team = u.team;
     e.owner = u.id;
@@ -49,6 +51,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     e.crit = crit;
     e.physical = sub == SubElement::Physical;
     e.src = u.stats;
+    e.armed = arm;
     if (fire_family(sub)) e.light = 96;
     if (a.land_ms > 0) {  // [U-614] a heavy shot: it lands where the target stands now, as an area
         e.kind = FxKind::Burst;
@@ -75,6 +78,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
             const Dir d{std::int32_t((std::int64_t(to.x) * r.x - std::int64_t(to.y) * r.y) / kOne),
                         std::int32_t((std::int64_t(to.x) * r.y + std::int64_t(to.y) * r.x) / kOne)};
             Effect p = e;
+            p.armed = k == 0 ? arm : 0;  // ([U-694] the first pellet carries the marks)
             p.kind = FxKind::Bolt;
             p.auto_shot = true;
             p.dir = d;
@@ -88,8 +92,10 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
         return;
     }
     if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        if (land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats) && cc.kind != StatusKind::Count)
-            apply_cc(u.stats, u.id, t, cc.kind, cc.ms, cc.val, sub);
+        auto_armed_ = arm;
+        const bool hit = land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats);
+        auto_armed_ = 0;
+        if (hit && cc.kind != StatusKind::Count) apply_cc(u.stats, u.id, t, cc.kind, cc.ms, cc.val, sub);
         return;
     }
     e.kind = u.kind == UnitKind::Turret || u.kind == UnitKind::Nexus ? FxKind::TowerShot : FxKind::Auto;
@@ -105,6 +111,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
 // An autoattack hit arrives (melee at once, a projectile when it lands): evasion, the damage (a divided auto: part of it
 // as its second element), the on-hit extras.
 bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src) {
+    if (u && u->st.has(StatusKind::Blind) && allows(Mech::BlindMiss)) return false;  // [U-694] League: a blinded attacker's autoattacks miss
     if (u && auto_evaded(*u, t, sub, auto_ranged(*u))) return false;  // [U-476][U-588] evasion (chances.cpp)
     hit_flags_ = crit ? kHitCrit : 0;     // [U-463]
     std::int32_t part = 0;
@@ -119,6 +126,7 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     hit_flags_ = 0;
     if (!u) return true;
     if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
+    item_stack_event(*u, 1);  // [U-657] item stacks per hit ([U-694] only one that lands: on-hit)
     auto_extras(*u, t, dmg, sub, physical);  // [U-217]
     if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Cooling, 1'000, 15, SubElement::Ice);  // ([fin-bending] [U-59] a cold slow)
     return true;

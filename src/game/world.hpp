@@ -558,6 +558,7 @@ struct Unit {
     std::uint32_t killed_by = 0;               // the champion that killed me last … (avenge)
     std::int64_t killed_ms = -100'000;
     std::uint8_t chain_n = 0, double_n = 0;    // autoattacks toward the next charged one / the next double hit
+    std::uint8_t phantom_n = 0;                // [U-694] autoattacks at the most on-attack stacks toward the next phantom hit (ItemDef phantom_every)
     std::array<std::int64_t, 2> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal)
     std::int64_t seek_next_ms = 0;
     // [U-656] item effects: the autoattack armed by a skill until then (lol.cpp); a potion's heal still to come (economy.cpp);
@@ -826,6 +827,8 @@ struct Effect {
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
+    std::uint8_t armed = 0;         // [U-694] the on-attack marks its autoattack got when it left (kArm… bits: what its hit sets off)
+    bool only_damage = false;       // [U-694] a homing shot that only deals its damage (no autoattack hit, no on-hit): on-attack companion bolts
     const SkillDef::Cond* roll_pick = nullptr;  // [U-614] the "random" condition row this cast rolled (dota.cpp)
     Stats src;                      // caster stats (pen, CC amplify)
     std::int32_t power_pct = 100;
@@ -1518,6 +1521,12 @@ public:
     void lol_play_card(Unit& u, Unit& target);
     void lol_add_stack(Unit& u, const SkillDef& d);
     bool double_hit_ = false;  // a double hit is being dealt (no third one)
+    // ---- [U-694] League section: on-attack effects (lol.cpp). kArm…: what an autoattack's on-attack counting armed for its hit
+    static constexpr std::uint8_t kArmDouble = 1, kArmChain = 2, kArmPhantom = 4, kArmBolt = 8;  // (kArmBolt: a bolt's own hit: it sets off nothing)
+    std::uint8_t lol_on_attack(Unit& u, Unit& target, std::int32_t dmg, bool crit, const SkillDef* skill);  // an autoattack leaves (skill: one that applies them) → kArm… bits
+    void lol_armed_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical, std::uint8_t arm);  // its hit does what it armed
+    std::uint8_t next_auto_arm_ = 0;  // fire_auto → release_auto: the first hit's marks
+    std::uint8_t auto_armed_ = 0;     // the marks of the autoattack hit that is landing now (land_auto → lol_on_hit)
     void lol_charm_step(Unit& u, std::int32_t speed);  // [U-605]
     bool driven_step(Unit& u);                          // [U-604][U-606] taunt, fear, panic (charm: League) — movement.cpp
     void lol_step_sleep(Unit& u);  // [U-524]

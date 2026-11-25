@@ -91,16 +91,25 @@ void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, 
     if (!target.alive) return;
     if (extra > 0) deal_damage(&u, target, std::int32_t(extra), physical ? SubElement::Physical : champions()[std::size_t(u.champ)].sub, physical, true);  // (lifesteal counts, like LoL)
     if (u.card && u.cycle_def && allows(Mech::Cards)) lol_play_card(u, target);
-    if (u.stats.chain_dmg > 0 && target.alive && ++u.chain_n >= 4) {  // a charged autoattack: lightning jumps on
-        u.chain_n = 0;
+    // [U-694] the on-attack effects: with Mech::OnAttack they fired when this autoattack left (lol_on_attack: a miss too) and this hit only
+    // does what its counting armed (charged / double / phantom hits); elsewhere they come with the hits that land, as before
+    std::uint8_t arm = auto_armed_;
+    auto_armed_ = 0;  // (once: the hits below do not arm again)
+    if (!allows(Mech::OnAttack) && !double_hit_ && !(arm & kArmBolt)) arm |= lol_on_attack(u, target, dmg, false, nullptr);  // (elsewhere: with the hit)
+    lol_armed_hit(u, target, dmg, sub, physical, arm);
+}
+
+// [U-694] what an autoattack's counting armed, on its hit: lightning jumps on (a charged autoattack), it hits once more (with its
+// on-hits: a double hit), its on-hit effects once more (a phantom hit)
+void World::lol_armed_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical, std::uint8_t arm) {
+    if ((arm & kArmChain) && u.stats.chain_dmg > 0 && target.alive) {
         const DmgTag keep = dmg_tag_;
         dmg_tag_ = {DmgFrom::Chain};
         deal_damage(&u, target, u.stats.chain_dmg / 100, SubElement::Lightning, false, false);
         chain_hits(u, target, u.stats.chain_dmg / 100, 4, 500, 100, SubElement::Lightning, false);
         dmg_tag_ = keep;
     }
-    if (u.stats.double_hit > 0 && !double_hit_ && target.alive && ++u.double_n >= 3) {  // every 3rd autoattack hits once more (with its on-hits)
-        u.double_n = 0;
+    if ((arm & kArmDouble) && u.stats.double_hit > 0 && !double_hit_ && target.alive) {  // every 3rd autoattack hits once more (with its on-hits)
         double_hit_ = true;
         if (const std::int32_t again = std::int32_t(std::int64_t(dmg) * u.stats.double_hit / 10'000); again > 0) {
             deal_damage(&u, target, again, sub, physical, true);
@@ -108,6 +117,83 @@ void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, 
         }
         double_hit_ = false;
     }
+    if ((arm & kArmPhantom) && !double_hit_ && target.alive) {  // a phantom hit: the on-hit effects once more (not the autoattack's damage)
+        double_hit_ = true;
+        lol_on_hit(u, target, dmg, sub, physical);
+        double_hit_ = false;
+    }
+}
+
+// [U-694] League section (Mech::OnAttack): an autoattack leaves now (melee: its windup ended; ranged: the shot is launched) — or a skill
+// that applies on-attack effects hit (skill: pct % of their strength). Its on-attack effects fire whether it lands or not: stacks that
+// come per attack, the counting of every-n-th effects (what they arm goes with this attack's hit: kArm…), the bolts of a Runaan's-like
+// item, a Pix-like companion's bolts (a passive with proc 7). Returns the kArm… bits for this attack's hit.
+std::uint8_t World::lol_on_attack(Unit& u, Unit& target, std::int32_t dmg, bool crit, const SkillDef* skill) {
+    if (u.kind != UnitKind::Champion || !u.alive || u.st.has(StatusKind::Break)) return 0;
+    const int pct = skill ? std::clamp<int>(skill->on_attack_pct, 0, 100) : 100;
+    std::uint8_t arm = 0;
+    item_stack_event(u, 5);  // stacks per autoattack (Guinsoo's-like)
+    if (u.stats.chain_dmg > 0 && ++u.chain_n >= 4) u.chain_n = 0, arm |= kArmChain;
+    if (u.stats.double_hit > 0 && ++u.double_n >= 3) u.double_n = 0, arm |= kArmDouble;  // (Kraken's-like counting)
+    const bool ranged = u.stats.range == Range::Ranged;
+    if (item_fx(u))
+        each_item(u, [&](std::size_t sl, const ItemDef& d) {
+            if (d.phantom_every > 0 && d.stack_on == 5 && u.item_stack[sl].item == u.items[sl] && u.item_stack[sl].n >= d.stack_max &&
+                ++u.phantom_n >= d.phantom_every)
+                u.phantom_n = 0, arm |= kArmPhantom;
+            if (d.bolts == 0 || !ranged || skill) return;  // the bolts: ranged autoattacks only
+            std::array<Unit*, 4> pick{};
+            std::array<std::int64_t, 4> best{};
+            const std::int64_t r = d.bolt_range > 0 ? d.bolt_range : 600;
+            const int n = std::min<int>(d.bolts, 4);
+            for (Unit& o : units) {  // the closest enemies to me (not the target, no buildings / wards), within reach and seen
+                if (&o == &target || !o.alive || o.team == u.team || o.is_structure() || o.ward || !targetable(o) || !visible_to(u.team, o)) continue;
+                const std::int64_t g = edge_gap(u, o);
+                if (g > r) continue;
+                for (int k = 0; k < n; ++k)
+                    if (!pick[std::size_t(k)] || g < best[std::size_t(k)]) {
+                        for (int j = n - 1; j > k; --j) pick[std::size_t(j)] = pick[std::size_t(j - 1)], best[std::size_t(j)] = best[std::size_t(j - 1)];
+                        pick[std::size_t(k)] = &o, best[std::size_t(k)] = g;
+                        break;
+                    }
+            }
+            for (int k = 0; k < n; ++k)
+                if (Unit* o = pick[std::size_t(k)]) {  // an autoattack hit of its own (on-hit effects), but not an attack (no on-attack)
+                    const std::uint8_t keep_arm = next_auto_arm_;  // (the main hit's marks and crowd control stay its own)
+                    const AutoCc keep_cc = next_auto_cc_;
+                    next_auto_arm_ = kArmBolt, next_auto_cc_ = {};
+                    release_auto(u, *o, std::int32_t(std::int64_t(dmg) * d.bolt_pct / 100), auto_sub(u), crit);
+                    next_auto_arm_ = keep_arm, next_auto_cc_ = keep_cc;
+                }
+        });
+    // a passive that fires on-attack (proc 7): a companion's bolts (Pix-like), or its usual proc effect
+    if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->proc == 7 && target.alive && now_ms >= u.proc_ready_ms) {
+        if (p->attack_bolts > 0) {
+            u.proc_ready_ms = now_ms + p->proc_cd_ms;
+            const std::int64_t power = std::int64_t(u.stats.ability_power) + u.stats.elemental_power.bonus;
+            const std::int32_t each = std::int32_t((p->proc_dmg + power * p->ap / 10'000) * pct / 100);
+            for (int k = 0; k < p->attack_bolts && each > 0; ++k) {
+                Effect e;
+                e.kind = FxKind::Auto, e.only_damage = true;
+                e.team = u.team, e.owner = u.id, e.target = target.id;
+                e.sub = p->sub != SubElement::Physical ? p->sub : SubElement::Air;
+                e.flow = flow_of(e.sub);
+                // three bolts side by side, a little apart (they leave from the companion beside me)
+                const Dir side = dir_of(-(std::int64_t(target.y) - u.y), std::int64_t(target.x) - u.x);
+                e.x = u.x + std::int32_t(side.x * (k - 1) * 24 / kOne) * kSub, e.y = u.y + std::int32_t(side.y * (k - 1) * 24 / kOne) * kSub;
+                e.damage = each;
+                e.physical = false;
+                e.src = u.stats;
+                e.radius = 10;
+                e.end_ms = now_ms + 3'000;
+                e.length = 1'500 + 150 * k;  // (speed units / s: they arrive one after another)
+                spawn_fx(e);
+            }
+        } else {
+            passive_proc(u, &target, 7);
+        }
+    }
+    return arm;
 }
 
 // [U-605] Charm (League section only; apply_cc refuses it under other rules): walks to the one who charmed it, cannot
@@ -235,6 +321,11 @@ void World::lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int3
     lol_role_skill_hit(*owner, o, e.id);  // [sec-roles] [U-687] Shared Bounty, Citadel Cracker, Cinder Rake (lol_jungle.cpp)
     if (!o.alive) return;
     lol_item_skill_hit(*owner, o);  // [U-656]
+    if (d.applies_on_attack && allows(Mech::OnAttack) && owner->kind == UnitKind::Champion) {  // [U-694] it sets off my on-attack effects
+        const std::int32_t atk = std::int32_t(std::int64_t(owner->stats.attack.total()) / 100 * d.on_attack_pct / 100);
+        lol_armed_hit(*owner, o, atk, SubElement::Physical, true, lol_on_attack(*owner, o, atk, false, &d));
+        if (!o.alive) return;
+    }
     if (owner->stats.on_hit_skills > 0 && owner->kind == UnitKind::Champion) {  // an item lets my on-hit effects work on skills
         const std::int64_t extra = (owner->stats.on_hit_dmg / 100 + std::int64_t(o.stats.health.total()) / 100 * owner->stats.on_hit_max_hp / 10'000) *
                                    owner->stats.on_hit_skills / 10'000;

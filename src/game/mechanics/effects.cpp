@@ -305,7 +305,9 @@ void World::effect_hits(Effect& e) {
             dmg_type_ = 0;
         } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
             dmg_tag_ = {DmgFrom::Auto};
+            auto_armed_ = e.armed, e.armed = 0;  // [U-694] (its marks: once)
             land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);
+            auto_armed_ = 0;
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
@@ -687,7 +689,18 @@ void World::step_effects() {
                     e.target = owner->id, e.owner = t->id, e.team = t->team, e.src = t->stats;
                     continue;
                 }
-                if (!land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
+                if (e.only_damage) {  // [U-694] a companion's on-attack bolt: its damage only (no autoattack hit, no on-hit effects)
+                    const DmgTag keep = dmg_tag_;
+                    dmg_tag_ = {DmgFrom::Passive};
+                    deal_damage(owner, *t, e.damage, e.sub, e.physical, false, &e.src);
+                    dmg_tag_ = keep;
+                    e.dead = true;
+                    continue;
+                }
+                auto_armed_ = e.armed;  // [U-694] what its on-attack counting armed
+                const bool landed = land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src);
+                auto_armed_ = 0;
+                if (!landed) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
                     e.dead = true;
                     continue;
                 }

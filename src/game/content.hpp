@@ -731,6 +731,13 @@ struct SkillDef {
     // E): + shard_dmg_pct % damage, − shard_cd_pct % cooldown (0 = 20 / 15), + 10 % size
     std::uint8_t shard = 0;
     std::int16_t shard_dmg_pct = 0, shard_cd_pct = 0;
+    // ---- [U-694] League section: on-attack effects (Mech::OnAttack, mechanics/lol.cpp lol_on_attack). applies_on_attack: a hit of this
+    // skill also sets off my on-attack effects (Ezreal Q-like), at on_attack_pct % of their strength (Katarina R-like: 25-35); a passive
+    // with proc 7 fires the moment my autoattack leaves (a miss too) — attack_bolts: a companion then fires this many bolts at what I
+    // attack (Lulu Pix-like), each proc_dmg + ap % of my elemental power, magic (proc 7 without bolts: the passive's usual proc effect)
+    bool applies_on_attack = false;
+    std::uint8_t on_attack_pct = 100;
+    std::uint8_t attack_bolts = 0;
 };
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
