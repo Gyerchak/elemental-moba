@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -13,6 +14,8 @@
 #include "core/world_clock.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/match/layout.hpp"
+#include "game/mobs/objectives.hpp"  // [sec-epic]
+#include "game/match/modes.hpp"
 #include "map/places.hpp"
 
 namespace em {
@@ -28,6 +31,18 @@ struct MinionWaves {
     std::int64_t first_ms = 65'000, period_ms = 30'000;
 };
 inline constexpr CellPt kNoCell{-1, -1};
+// [sec-dota] [U-692][U-693] the Dota-like map objects' places (cells): the Ancient Colossus's day and night pits (as written, not mirrored);
+// Spirit Idols, Eyes of Wan Shi Tong, Watchtower Camps, Spirit Lotus Ponds and the old side shops also at the mirror point. (Spirit Gates:
+// the map's spirit portals, MapDef::portal.) The map file: "<key> x y" lines (kDotaSpotKeys).
+struct DotaSpots {
+    std::vector<CellPt> roshan_pits, tormentors, watchers, outposts, lotus_pools, side_shops;
+    bool operator==(const DotaSpots&) const = default;
+};
+inline constexpr const char* kDotaSpotKeys[] = {"roshan_pit", "tormentor", "watcher", "outpost", "lotus_pool", "side_shop"};
+template <class D> [[nodiscard]] auto& dota_spot_list(D& d, int i) {  // (DotaSpots or const DotaSpots)
+    decltype(&d.roshan_pits) l[] = {&d.roshan_pits, &d.tormentors, &d.watchers, &d.outposts, &d.lotus_pools, &d.side_shops};
+    return *l[i];
+}
 
 // [U-518] any monster anywhere on a map (mirrored = also at the Earth side's mirror point)
 struct MonsterSpot {
@@ -57,18 +72,27 @@ struct MapRules {
     int eruption_every_s = 45;
     bool rain_water = true;
     int rune_power_s = 120, rune_bounty_s = 180, rune_wisdom_s = 420;  // [U-657] Dota-like runes: every this many seconds (0 = none)
+    // [U-689][U-693] [sec-epic] the League-like objectives: "rule.epic_era" (an era of mobs/objectives.hpp; "" = the default) and the
+    // "epic.<objective>.<key>" lines in their order (checked when read: lol_objectives.cpp check_epic_line)
+    std::string epic_era;
+    std::vector<std::pair<std::string, std::string>> epic;
+    ModeRules mode;                  // [U-691][U-693] [sec-modes] the numbers and objects of the League mode blocks (match/modes.hpp)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
 // "swamps", "swamp_size", "volcanoes", "volcano_size", "eruptions", "eruption_every_s", "rain_water" [U-638],
 // "rune_power_s", "rune_bounty_s", "rune_wisdom_s" [U-657],
-// "rule.<key>" [U-590], "allow.<name>" [U-591] ← text (the map file and version.txt). false = bad key / value
+// "rule.<key>" [U-590], "allow.<name>" [U-591], [sec-modes] the mode keys and "object …" lines (modes.hpp) ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
 struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value
     std::string map_id, key, value;
 };
 void set_map_overrides(std::vector<MapOverride> o);  // the active version's changes (they win over the map's own rules)
+// [U-689] [sec-epic] the active version's "rule.epic_era" / "epic.<objective>.<key>" lines for every map (between the map's own and the
+// version's per-map ones: lol_objectives.cpp epic())
+void set_version_epic(std::vector<std::pair<std::string, std::string>> lines);
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& version_epic();
 [[nodiscard]] MapRules cur_rules();                  // the current map's rules with the version's changes applied
 [[nodiscard]] MapRules version_map_rules();          // [U-590] only the version's changes for the current map (on the defaults)
 // [U-578] the sky of the current map at a match time (day / night, the day's length and the events as the map sets them)
@@ -102,7 +126,16 @@ struct MapDef {
     // power rune; bounty / wisdom: every spot)
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;
     std::vector<CellPt> shrines;     // [fin-sections] Dota-like shrines (also at the mirror point: the other team's)
+    std::vector<ObjSlotAt> objective_slots;  // [U-689] [sec-epic] the League-like objectives' places (not mirrored; objective <slot> <x> <y>)
+    DotaSpots dota;                  // [sec-dota] [U-692] the Dota-like map objects
     MapRules rules;                  // [U-574][U-578]
+    // [U-690][U-693] (sec-smite) the Smite section's places (used only while its Mech is allowed; mirrored = also at the mirror point):
+    // camps / bosses / objectives by a camp id (smite::kCamps) or a monster name — while Mech::SmiteCamps / SmiteObjectives is on they
+    // replace the map's own jungle (camps, buff camps, epics); pots and vases (Mech::BreakableProps; kind by smite::PropKind); ritual /
+    // capture sites (moon phases, Domination-like); the base teleporters (Fire side, the mirror is Earth's)
+    std::vector<MonsterSpot> smite_spots;
+    std::vector<std::pair<CellPt, std::uint8_t>> props;
+    std::vector<CellPt> smite_sites, teleporters;
     int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
 };
 // [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included

@@ -202,6 +202,12 @@ struct Settings {
     bool arrow_move = false;               // arrows move the champion (with the turning cameras always)
     bool turn_map = true;                  // turning turns the map (the camera), not only my base directions
     int mouse_look = 100, turn_speed = 120;  // % ; degrees per second with the arrows
+    // [U-690] (sec-smite) the Smite-like mouse control (the server's Mech::MouseAttack; client/smite_input.cpp): left click autoattacks
+    // where I aim (with the cross of the cameras behind / first person, or the cursor with smite_flat_aim). Off: as before.
+    bool smite_click_attack = false;
+    int smite_aim_assist = 1;      // 0 off, 1 soft, 2 strong
+    bool smite_hold_attack = true; // holding the button keeps attacking
+    bool smite_flat_aim = false;   // also in the classic / turning cameras (the cursor aims)
     // [U-584] the wheel zoom glides (0 = at once … 100 = slowest), playing and watching apart; how far a player may zoom out
     int zoom_smooth = 40, watch_zoom_smooth = 70;
     int zoom_out_max = 8;                  // the farthest view in a normal game, × the closest normal one (8 = as before)

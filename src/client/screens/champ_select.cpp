@@ -22,6 +22,7 @@
 #include "client/tool_shell.hpp"
 #include "client/skill_text.hpp"     // [U-680] [fin-aspects]
 #include "game/loadout/aspects.hpp"
+#include "game/skills/summoners.hpp"  // [sec-roles] [U-687]
 
 namespace em {
 
@@ -33,15 +34,18 @@ std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish 
 // [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
 // row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
 // that holds an elemental special, then H. true = the picks changed (the caller sends them).
-bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right, const ChampionDef& c, int& f, int& g) {
+bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right, const ChampionDef& c, int& f, int& g, int position) {
     if (!allows(Mech::SummonerSpells)) return false;
+    // [sec-roles] [U-687] with positions only the Spirit Hunter (jungle) takes Spirit Strike, and it always has it (the server sets it)
+    const int smite = summoner_special(std::uint8_t(Summoner::Smite));
+    const bool smite_ok = !positions_allowed() || position == int(lol::Position::Jungle);
     text(ren, x0, py + 4, tr("Summoner spells (G/H):"), {255, 220, 140});
     py += 24;
     bool changed = false;
     std::string tip;
     float sx = x0;
     for (int i = 0; i < int(specials().size()); ++i) {
-        if (!is_summoner_special(i) || !special_allowed(i, c)) continue;
+        if (!is_summoner_special(i) || !special_allowed(i, c) || (i == smite && !smite_ok)) continue;
         if (sx + 140 > right && sx > x0) sx = x0, py += 26;
         const bool on_f = f == i, on_g = g == i;
         const std::string name = tr(specials()[std::size_t(i)].name);
@@ -110,6 +114,7 @@ void App::send_skin() {
 
 // a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
 void App::pick_champion(int champ) {
+    if (rule_value(RuleKey::RandomGod) > 0) return;  // [U-690] (sec-smite) random champions: the server draws them
     status_.clear();  // [U-636] (a line about the last pick, e.g. "your pick was reset", stayed after a new one)
     pick_champ_ = champ;
     apply_champion_defaults(champ);
@@ -118,7 +123,7 @@ void App::pick_champion(int champ) {
 
 void App::send_pick() {
     ++pick_sends_, pick_sent_at_ = now_s_;  // [U-636]
-    net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
+    net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_, pick_pos_, pick_pos2_);
     if (pick_champ_ >= 0) {  // remember for next time [U-178]
         ChampPrefs& p = set_.prefs(champions()[std::size_t(pick_champ_)].name);
         p.setup = pick_setup_;
@@ -233,9 +238,19 @@ void App::champ_select() {
     for (const auto& s : net_.lobby)
         if (s.id == net_.my_id && net_.queue_mode) my_rules = s.q_rules;
     const bool all_random = my_rules == std::uint8_t(GameMode::AllRandom);
+    // [U-690] (sec-smite) random champions with rerolls (the map's / version's rule random_god, Assault-like): mine is the one the server drew
+    const bool random_god = !net_.spectator && rule_value(RuleKey::RandomGod) > 0;
+    if (random_god)
+        for (const auto& s : net_.lobby)
+            if (s.id == net_.my_id) {
+                if (s.champ >= 0 && s.champ != pick_champ_) pick_champ_ = s.champ, apply_champion_defaults(s.champ);
+                if (s.champ < 0) rerolls_used_ = 0;
+                if (s.champ < 0 && now_s_ - pick_sent_at_ > 1.0) send_pick();  // (asks the server to draw one)
+            }
     const std::string title = net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
                               : banning      ? tr("BAN PHASE — choose a champion to ban")
                               : all_random   ? tr("ALL RANDOM — champions are drawn at the start")
+                              : random_god   ? tr("RANDOM CHAMPIONS — the server draws yours; you may reroll")
                                              : tr("CHOOSE YOUR CHAMPION");
     float tsc = 2.5f;  // [U-636] smaller when it would not fit between the team lists (it ran off a 1280 x 720 screen)
     while (tsc > 1 && text_w(title, tsc) > W - 560) tsc -= 0.25f;
@@ -280,12 +295,45 @@ void App::champ_select() {
             if (i_own && s.id != net_.my_id && !s.bot && button(ren_, ui_, x + 186, y + 32, 60, 18, tr("owner")))  // [U-422] hand over
                 net_.send_transfer_owner(s.id);
             if (net_.queue_mode && !s.plays) text(ren_, x + 186, y + 22, s.queued ? tr("queued") : tr("waiting"), {170, 170, 200});
+            if (positions_allowed() && s.position <= 5) {  // [sec-roles] [U-687] an ally's position (the other team's are hidden), a swap ask
+                const std::string ps = tr(lol::kPositionNames[s.position]) + (s.position2 <= 5 ? " / " + tr(lol::kPositionNames[s.position2]) : std::string());
+                text(ren_, x + 100, y + 36, fit_text(ps, s.ban >= 0 ? 46 : 146), {150, 210, 255});
+                if (s.id != net_.my_id && s.team == pick_team_ && !net_.spectator) {
+                    const bool asked_me = s.swap_ask == net_.my_id;
+                    bool mine_ask = false;
+                    for (const auto& m : net_.lobby) mine_ask = mine_ask || (m.id == net_.my_id && m.swap_ask == s.id);
+                    if (button(ren_, ui_, x + 186, y + 4, 60, 16, asked_me ? tr("accept swap") : mine_ask ? tr("asked") : tr("swap"), asked_me))
+                        net_.send_swap(s.id);
+                }
+            }
             y += 58;
         }
     };
     draw_team(pick_team_, 16);
     draw_team(1 - pick_team_, W - 266);
+    if (positions_allowed() && !net_.spectator) {  // [sec-roles] [U-687] League: my position, first (left click) and second (right click) choice
+        const float py0 = H - 82 - 86;
+        text(ren_, 16, py0, fit_text(tr("Position (left: first, right: second):"), 250), {255, 220, 140});
+        std::string tip;
+        for (int p = 0; p < int(lol::Position::Count); ++p) {
+            const float bx = 16 + float(p % 3) * 84, by = py0 + 16 + float(p / 3) * 26;
+            const std::string label = std::format("{}{}", pick_pos2_ == p ? "2: " : "", tr(lol::kPositionNames[p]));
+            if (button(ren_, ui_, bx, by, 80, 22, fit_text(label, 76), pick_pos_ == p)) {
+                pick_pos_ = p;
+                if (pick_pos2_ == p) pick_pos2_ = 255;
+                send_pick();
+            }
+            if (hover(ui_, bx, by, 80, 22)) {
+                tip = std::format("{}: {}", tr(lol::kPositionNames[p]), tr(lol::kPositionHints[p]));
+                if (ui_.rclicked && p != pick_pos_) pick_pos2_ = pick_pos2_ == p ? 255 : p, ui_.rclicked = false, send_pick();
+            }
+        }
+        if (!tip.empty()) text(ren_, 16, py0 + 70, fit_text(tip, 250), {190, 190, 210});
+    }
     if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = 1 - pick_team_, send_pick();
+    if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
+                                                                                 button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
+        ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
     // [U-429] the travel companion (recall) — also in Options → Game; sent when the match starts
     if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, int(CompanionKind::Count) - 1))])), false))
         set_.companion = (std::clamp(set_.companion, 0, 5) + 1) % int(CompanionKind::Count), set_.save();
@@ -532,7 +580,7 @@ void App::champ_select() {
         if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
-        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
+        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_, pick_pos_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
         float ux = px0 + 60;
         if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();
@@ -732,9 +780,14 @@ void App::champ_select() {
                 }
             return;
         }
+        // [final-net2] Start waits until every pick is in (at most 10 s): it went in the frame the second client joined, before that
+        // client's own pick, and the server gave it the first free champion instead of its --champ
         if (!autotest_started_ && int(net_.lobby.size()) >= opt_.wait_players && opt_.starter && !net_.queue_mode) {
-            net_.send_start();
-            autotest_started_ = true;
+            if (autotest_full_t_ < 0) autotest_full_t_ = now_s_;
+            if (std::ranges::all_of(net_.lobby, [](const net::LobbySlot& s) { return s.bot || !s.plays || s.champ >= 0; }) || now_s_ - autotest_full_t_ > 10) {
+                net_.send_start();
+                autotest_started_ = true;
+            }
         }
         // (tests of a queue server: EM_AUTO_QUEUE=1 joins the queue; EM_AUTO_ACCEPT=1 accepts a found match, 0 declines it, unset: no answer)
         bool queued = false, plays = false, none = false;

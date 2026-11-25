@@ -25,6 +25,7 @@ template <class F> void each_item(const Unit& u, F&& f) {  // (slot, definition)
 // After damage landed on dst (hund = hundredths of HP lost): the source heals by its vamp, the target gets grievous wounds.
 void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical) {
     if (hund > 0 && src != &dst) lol_hit_taken(src, dst, hund, is_auto);  // [U-614] grit, a disguise, style, brittle
+    if (hund > 0 && src && src != &dst && src->kind == UnitKind::Champion && src->team != dst.team) lol_role_damage(*src, dst, hund);  // [sec-roles] trials, monster vamp
     if (!src || src == &dst || src->kind != UnitKind::Champion || !classic_rules(cfg.ruleset) || hund <= 0) return;
     const Stats& s = src->stats;
     // ([U-614] + the vamp of this damage type: physical, magic (non-physical), true)
@@ -68,6 +69,8 @@ void World::lol_credit_cut(Unit& src, int what, std::int64_t hundredths) {
 // [U-614] then the League extras of an autoattack: a picked card, charged lightning (every 4th), a double hit (every 3rd)
 void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical) {
     if (!target.alive || u.st.has(StatusKind::Break)) return;  // ([U-614] Break: no on-hit effects)
+    lol_item_hit(u, target);  // [sec-roles] [U-687] items on minions / monsters, Shared Bounty, Cinder Rake (lol_jungle.cpp)
+    if (!target.alive) return;
     std::int64_t extra = u.stats.on_hit_dmg / 100 + std::int64_t(target.stats.health.total()) / 100 * u.stats.on_hit_max_hp / 10'000;
     if (item_fx(u))  // [U-656] items: slow, % of the target's current health, the armed spellblade
         each_item(u, [&](std::size_t s, const ItemDef& d) {
@@ -157,6 +160,7 @@ std::int64_t World::lol_given_heal(const Unit* from, const Unit& to, std::int64_
     return hundredths * std::max<std::int64_t>(0, 10'000 + pct) / 10'000;
 }
 std::int32_t World::lol_given_shield(const Unit* from, std::int32_t hundredths) const {
+    hundredths = mode_shield(hundredths);  // [U-691] [sec-modes] the mode aura's shields %
     if (!from || hundredths <= 0) return hundredths;
     return std::int32_t(std::int64_t(hundredths) * std::max(0, 10'000 + from->stats.heal_shield_power + from->stats.buff_power) / 10'000);
 }
@@ -228,6 +232,8 @@ void World::lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int3
     if (d.drain_pct > 0 && foe && hp_before > o.hp && allows(Mech::Drain))  // I heal a part of what it lost
         heal(*owner, std::int32_t(std::int64_t(hp_before - std::max(0, o.hp)) * d.drain_pct / 100), owner);
     if (!o.alive || !foe) return;
+    lol_role_skill_hit(*owner, o, e.id);  // [sec-roles] [U-687] Shared Bounty, Citadel Cracker, Cinder Rake (lol_jungle.cpp)
+    if (!o.alive) return;
     lol_item_skill_hit(*owner, o);  // [U-656]
     if (owner->stats.on_hit_skills > 0 && owner->kind == UnitKind::Champion) {  // an item lets my on-hit effects work on skills
         const std::int64_t extra = (owner->stats.on_hit_dmg / 100 + std::int64_t(o.stats.health.total()) / 100 * owner->stats.on_hit_max_hp / 10'000) *
@@ -364,9 +370,7 @@ void World::lol_after_cast(Unit& u, const SkillDef& d, std::int32_t from_x, std:
         if (o.alive && o.id != u.id && o.team == u.team && o.kind == UnitKind::Champion && !o.riding &&
             dist2(o.ux(), o.uy(), from_x, from_y) <= std::int64_t(d.team_radius) * d.team_radius) {
             const Dir at = kDirs[std::size_t(++n * 13) & 63];
-            o.x = u.x + at.x * 90 / kOne * kSub, o.y = u.y + at.y * 90 / kOne * kSub;
-            place_on_walkable(o);
-            o.order = {}, o.path.clear(), o.casting = false, o.channel_end_ms = 0;
+            teleport_now(o, u.ux() + at.x * 90 / kOne, u.uy() + at.y * 90 / kOne);  // ([sec-dota] D1: the one teleport)
         }
 }
 
@@ -497,6 +501,7 @@ void World::lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead)
         if (x->drain_until > now_ms) x->drain_until = 0, add_feed(std::format("{} is saved", x->name));  // a takedown saves it
         passive_proc(*x, &dead, 5);
         item_stack_event(*x, 4);  // [U-656] item stacks per champion takedown (economy.cpp)
+        lol_role_takedown(*x, dead);  // [sec-roles] [U-687] trial points and rewards, Citadel Cracker's Sabotage (lol_roles.cpp)
     }
     if (!k || k->kind != UnitKind::Champion) return;
     passive_proc(*k, &dead, 6);
@@ -550,7 +555,10 @@ void World::lol_items_step(Unit& u) {
             const std::int64_t sh = d.low_hp_shield + std::int64_t(u.stats.health.total()) * d.low_hp_shield_pct / 10'000;
             u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::int32_t(sh)), u.id);
         }
-        if (d.income > 0 && now_ms >= u.income_next_ms) u.gold += d.income, u.stat_gold += d.income;
+        if (d.income > 0 && now_ms >= u.income_next_ms) {
+            if (d.quest_gold > 0 && allows(Mech::SupportQuest)) bounty_gold(u, d.income);  // [sec-roles] [U-687] the support quest counts it
+            else u.gold += d.income, u.stat_gold += d.income;
+        }
     });
     if (now_ms >= u.income_next_ms) u.income_next_ms = now_ms + 10'000;
     if (now_ms >= u.aura_next_ms) {  // a burning aura: every half second
@@ -599,6 +607,7 @@ void World::lol_item_cast(Unit& u) {
 
 // ---------------------------------------------------------------- every tick
 void World::lol_step() {
+    lol_roles_step();  // [sec-roles] [U-687] trials, Shared Bounty, the jungle (lol_roles.cpp, lol_jungle.cpp)
     for (Unit& u : units) {
         if (!u.alive) continue;
         lol_items_step(u);  // [U-656]

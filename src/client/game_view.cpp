@@ -160,8 +160,13 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (it == net.roster.end()) return nullptr;
     const RosterEntry& e = it->second;
     const ChampionDef& d = champions()[std::size_t(std::clamp<int>(e.champ, 0, int(champions().size()) - 1))];
-    if (slot >= 0 && slot < kSkillSlots && net.cur.me.lent[slot] > 0)  // [U-614] a borrowed or stolen skill on this key
-        if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) return s;
+    if (slot >= 0 && slot < kSkillSlots && net.cur.me.lent[slot] > 0)  // [U-614] a borrowed or stolen skill on this key ([fin-sections] a scepter's,
+        if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) {  // [fin-kits] my evolved one)
+            // [final-net2] my evolved skill: with my aspects on it, as the server has it (the HUD showed it without them)
+            if (slot >= int(Slot::Q) && slot <= int(Slot::R) && s == &d.evolved[std::size_t(slot - int(Slot::Q))])
+                if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects, true)) return a;
+            return s;
+        }
     // [U-296] awakened at the planetary alignment: Q W E R are the new bender's set
     if (slot >= 1 && slot <= 4)
         for (const LocalAnnounce& la : net.announces)
@@ -784,6 +789,13 @@ void GameView::plan_click(NetClient& net, float wx, float wy, bool append, doubl
     click_x_ = wx, click_y_ = wy, click_t_ = now_s;
 }
 
+// [sec-dota] [U-692] a Dota-like map object a right click uses (an Eye of Wan Shi Tong, a Watchtower Camp, a Spirit Lotus Pond)
+bool GameView::dota_object(const net::NetUnit& u) {
+    if (u.kind != std::uint8_t(UnitKind::Minion) || u.name_id >= std::size(net::kMobNames)) return false;
+    const std::string_view n = net::kMobNames[u.name_id];
+    return n == "Eye of Wan Shi Tong" || n == "Watchtower Camp" || n == "Spirit Lotus Pond";
+}
+
 bool GameView::champs_only() const {  // [U-162] X held (or switched on)
     if (set_.champs_only_toggle) return champs_toggle_on_;
     const bool* ks = SDL_GetKeyboardState(nullptr);
@@ -843,7 +855,9 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
         case Action::Stance: net.send_cmd({.kind = CmdKind::Stance}); break;            // [U-72]
         case Action::Recall: net.send_cmd({.kind = CmdKind::Recall}); break;  // [U-491] calls the companion; again = cancels
-        case Action::Portal: net.send_cmd({.kind = CmdKind::Portal}); break;            // [X-54]
+        case Action::Portal:  // [X-54] ([U-690] (sec-smite) the cursor: which lane a base teleporter goes to)
+            net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
+            break;
         case Action::Shop: show_shop_ = !show_shop_; break;
         case Action::CourierDeliver: net.send_cmd({.kind = CmdKind::Courier, .slot = 0}); break;  // [U-657]
         case Action::CourierHome: net.send_cmd({.kind = CmdKind::Courier, .slot = 1}); break;
@@ -1298,7 +1312,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     }
 
-    if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
+    if (smite_mouse(net, ui)) {}  // [U-690] (sec-smite) the option: left click autoattacks where I aim (client/smite_input.cpp)
+    else if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
     cam3d_was_ = cam3d_.on;
     // mouse orders (after the HUD had its chance to eat the click)
     if (mouse_on_hud_) ui.clicked = ui.rclicked = false;
@@ -1308,6 +1323,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         cam_started_ = false;
         ui.clicked = ui.rclicked = false;
     }
+    if (ui.clicked && scan_arm_) {  // [sec-dota] [U-692] Spirit Sight: where it looks
+        net.send_cmd({.kind = CmdKind::Scan, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+        scan_arm_ = false, ui.clicked = false;
+    }
+    if (ui.rclicked && scan_arm_) scan_arm_ = false, ui.rclicked = false;
     if (ui.clicked) {
         const SkillDef* pd = pending_ >= 0 ? skill_of(net, pending_) : nullptr;
         if (pd && source_first(*pd) && src_x_ < 0 && source_at(net, wx, wy, pd)) {  // [U-340] first click: the source
@@ -1344,6 +1364,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         // [U-609] only enemies count for the attack click: my own minions standing in front of theirs used to win the pick → a Move into the bodies
         } else if (const net::NetPickup* pk = pickup_at(net, wx, wy)) {  // [U-657] an item / a rune on the ground: walk there and take it
             net.send_cmd({.kind = CmdKind::PickUp, .target = pk->id});
+        } else if (const DrawUnit* mo = unit_at(wx, wy, false); mo && mo->u.alive && dota_object(mo->u)) {  // [sec-dota] [U-692] a map object: use it
+            net.send_cmd({.kind = CmdKind::Interact, .target = mo->u.id});
         } else if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
             net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
         } else if (const auto mine = net.roster.find(net.my_unit);  // [U-393] a wall under the cursor + autos that hit walls
@@ -1610,6 +1632,7 @@ void GameView::draw_indicator(NetClient& net) {
 }
 
 void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
+    draw_smite_hud(net);  // [U-690] (sec-smite) the Smite section's numbers
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
     const float W = view_.sw, H = view_.sh;
@@ -1707,6 +1730,21 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         static const char* kBuff[] = {"", "Ember (autos burn + slow)", "Wan Shi Tong's Wisdom (regen +50 %, cooldowns -10 %)"};
         if (me.jbuff > 0 && me.jbuff < 3 && me.jbuff_ms > 0) extra += std::format("{} {}:{:02}   ", tr(kBuff[me.jbuff]), me.jbuff_ms / 60'000, me.jbuff_ms / 1000 % 60);
         if (me.water_max > 0) extra += std::format("{} {}/{}", tr("water"), me.water / 100, me.water_max / 100);
+        if (me.position < 5) {  // [sec-roles] [U-687] League: my position and its trial, the jungle's offerings, the support quest
+            const int p = me.position;
+            extra += tr(lol::kPositionNames[p]) + ": ";
+            if (p == int(lol::Position::Jungle)) {
+                extra += me.smite_stage >= 2 && me.pet > 0 && me.pet < 4 ? tr(lol::kPetBuffNames[me.pet]) : std::format("{} {}/35", tr("offerings"), int(me.treats));
+                if (me.stored) extra += std::format(" (+{})", int(me.stored));
+                if (me.pet == 3 && me.smite_stage >= 2) extra += std::format(" {} {}", tr("embers"), me.embers);
+            } else if (p == int(lol::Position::Support)) {
+                extra += me.trial_done ? tr("quest done") : std::format("{} {}/{}", tr("quest gold"), me.quest_gold, me.quest_need);
+                extra += std::format(" · {} {}/3", tr("Shared Bounty"), int(me.riches));
+            } else {
+                extra += me.trial_done ? tr(lol::kTrials[p].name) + " — " + tr("done") : std::format("{} {}/{}", tr(lol::kTrials[p].name), me.trial / 100, me.trial_need / 100);
+            }
+            extra += "   ";
+        }
         if (!extra.empty()) text(r_, W - text_w(extra) - 12, H - 200 - 150 - 24, extra, {170, 220, 255});
     }
 
@@ -1743,8 +1781,22 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                  du.u.id == net.my_unit ? Rgba{255, 230, 60} : du.u.team == net.my_team ? Rgba{90, 200, 255} : Rgba{230, 70, 60});
         }
         for (const auto& c : cur.camps) {  // [U-365][U-411] camp timers on the minimap only, and only while Tab is held
-            if (!show_score_) break;
             const float cx = mmx(float(c.x * kCellUnits + 16)), cy = mmy(float(c.y * kCellUnits + 16));
+            if (c.flags & net::kCampObjective) {  // [U-689] [sec-epic] an objective: always shown, its icon (the next drake's kind), its timer
+                const std::string id = Resources::slug(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
+                const float is = c.epic == 2 + int(ObjKind::Scuttler) || c.epic == 2 + int(ObjKind::Grubs) ? 11.f : 15.f;
+                const bool mine_bounty = (c.flags & (net.my_team == 0 ? net::kCampBountyFire : net::kCampBountyEarth)) != 0;
+                if (mine_bounty) fill_circle(r_, cx, cy, is / 2 + 3, {255, 205, 60, 230}, 16);  // [Bounty] a golden outline
+                draw_obj_icon(id, cx - is / 2, cy - is / 2, is, c.respawn_s > 0);
+                std::string t;
+                if (c.respawn_s > 0) t = c.respawn_s >= 60 ? std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60) : std::format("{}", c.respawn_s);
+                if (!t.empty()) {
+                    fill_rect(r_, cx - text_w(t, 0.75f) / 2 - 1, cy + is / 2, text_w(t, 0.75f) + 2, 9, {0, 0, 0, 170});
+                    text(r_, cx - text_w(t, 0.75f) / 2, cy + is / 2 + 1, t, (c.flags & net::kCampComing) ? Rgba{255, 240, 120} : Rgba{255, 210, 80}, 0.75f);
+                }
+                continue;
+            }
+            if (!show_score_) continue;
             if (c.respawn_s == 0) {
                 if (c.epic) circle(r_, cx, cy, 5, {255, 210, 80, 230}, 12);
                 continue;
@@ -1752,6 +1804,16 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             circle(r_, cx, cy, c.epic ? 5.f : 3.f, {150, 150, 150, 200}, 10);
             const std::string t = c.respawn_s >= 60 ? std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60) : std::format("{}", c.respawn_s);
             text(r_, cx - text_w(t, 0.75f) / 2, cy + 4, t, c.epic ? Rgba{255, 210, 80} : Rgba{210, 210, 210}, 0.75f);
+        }
+        if (cur.objectives.on && cur.objectives.bounty[std::size_t(net.my_team) & 1]) {  // [U-689] [sec-epic] the Spoils are on: a money bag
+            const std::string sp = tr("Spoils");
+            fill_rect(r_, mx + ms - text_w(sp, 0.75f) - 18, my + ms - 12, text_w(sp, 0.75f) + 16, 11, {60, 40, 0, 210});
+            fill_circle(r_, mx + ms - text_w(sp, 0.75f) - 12, my + ms - 6, 4, {255, 205, 60, 255}, 10);
+            text(r_, mx + ms - text_w(sp, 0.75f) - 6, my + ms - 10, sp, {255, 220, 120}, 0.75f);
+        }
+        if (net.have_snapshot && cur.me.scan_active_ms > 0) {  // [sec-dota] [U-692] my team's Spirit Sight: red = enemy champions inside
+            const Rgba c = cur.me.scan_found ? Rgba{255, 70, 60, 230} : Rgba{120, 220, 255, 200};
+            circle(r_, mmx(float(cur.me.scan_x)), mmy(float(cur.me.scan_y)), float(cur.me.scan_radius) * sc, c, 24);
         }
         for (const auto& p : cur.pings)  // [U-246]
             if (cur.now_ms - p.ms < 4'500) circle(r_, mmx(float(p.x)), mmy(float(p.y)), 6 + float((cur.now_ms - p.ms) % 1'000) / 100.f, {255, 230, 90, 220}, 12);
@@ -1790,6 +1852,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         const bool over_shop = show_shop_ && hover(ui, shop_x_, shop_y_ - 24, shop_w, shop_h + 24);
         if (!over_shop && hover(ui, mx, my, ms, ms)) {
             const float wx = view_.fx((ui.mx - mx) / sc), wy = view_.fx((ui.my - my) / sc);
+            if (ui.clicked && scan_arm_) {  // [sec-dota] Spirit Sight aimed on the minimap
+                net.send_cmd({.kind = CmdKind::Scan, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+                scan_arm_ = false, ui.clicked = false;
+            }
             if (ui.clicked) {
                 cam_lock_ = false;
                 view_.cx = classic_view_.cx = wx;  // ([U-706] classic_view_: the camera's own place while a turning camera left an aiming view)
@@ -1947,7 +2013,8 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
     const float W = view_.sw;
-    const float sx = W / 2 - 360, sy = 90;
+    const float sx = W / 2 - 360, sy = cur.objectives.on ? 168 : 90;  // ([U-689] [sec-epic] room for the objective bar)
+    if (cur.objectives.on) draw_objective_bar(net, sx, sy - 162, 720);
     // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
     std::string epics;
     for (const auto& c : cur.camps)
@@ -1956,8 +2023,10 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             epics += c.respawn_s == 0 ? std::format("{}: {}    ", tr(nm), tr("up")) : std::format("{}: {}:{:02}    ", tr(nm), c.respawn_s / 60, c.respawn_s % 60);
         }
     epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
-    fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
-    text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+    if (!cur.objectives.on) {  // ([U-689] [sec-epic] the objective bar shows them instead)
+        fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
+        text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+    }
     // [U-585] watching / replays: under each team its average level (two decimals: 6.45 = level 6, 45 % to 7), gold and kills
     const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? 2 : 0)) * 20);
     fill_rect(r_, sx, sy, 720, bh, {0, 0, 0, 220});
@@ -1965,6 +2034,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
     if (hover(ui, sx + 724, sy, 236, bh)) mouse_on_hud_ = true;
     text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
+    if (allows(Mech::VisionScore)) text(r_, sx + 420, sy + 8, tr("vision"), {190, 220, 255});  // [sec-vision] [U-688]
     float ry = sy + 28;
     for (int team = 0; team < 2; ++team) {
         int n = 0;
@@ -1983,6 +2053,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
             if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
             text(r_, sx + 490, ry, bs, bc);
+            if (allows(Mech::VisionScore)) text(r_, sx + 420, ry, std::format("{:.1f}", s.vscore / 10.0), {190, 220, 255});  // [sec-vision] [U-688] the vision score
             if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
             ++n, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
             if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume

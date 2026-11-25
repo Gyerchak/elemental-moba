@@ -108,6 +108,10 @@ private:
     void play_sounds(NetClient& net);  // [U-201]
     void draw_hud(NetClient& net, double now_s, gfx::Ui& ui);
     void draw_scoreboard(NetClient& net, gfx::Ui& ui);  // [U-583]
+    // [U-689] [sec-epic] the League-like objectives: an icon (icons/objectives/<id>.png, else a coloured disc with its letter) and the
+    // Tab screen's objective bar (each team's drakes, soul, buffs, bounties; every objective's timer)
+    void draw_obj_icon(std::string_view id, float x, float y, float size, bool dim = false);
+    void draw_objective_bar(NetClient& net, float x, float y, float w);
     void draw_indicator(NetClient& net);
     void cast_key(NetClient& net, int slot, bool from_click = false);  // [U-408] a click on the icon never quick-casts
     void on_action(Action a, bool ctrl, NetClient& net);
@@ -142,6 +146,7 @@ private:
     void cast_at_cursor(NetClient& net, int slot);
     [[nodiscard]] const SkillDef* skill_of(const NetClient& net, int slot) const;
     [[nodiscard]] const DrawUnit* unit_at(float wx, float wy, bool enemies_only, bool champions_only = false) const;
+    [[nodiscard]] static bool dota_object(const net::NetUnit& u);  // [sec-dota] a map object a right click uses
     [[nodiscard]] gfx::Rgba team_colour(int team) const;
 
     SDL_Renderer* r_;
@@ -237,6 +242,7 @@ private:
     std::int32_t src_x_ = -1, src_y_ = -1;  // [U-340] the source picked by the first click (−1 = none yet)
     [[nodiscard]] bool source_at(const NetClient& net, float wx, float wy, const SkillDef* d = nullptr) const;
     int attack_move_ = 0;       // 0 off, 1 anything (D), 2 closest champion only (A) [X-98]
+    bool scan_arm_ = false;     // [sec-dota] [U-692] the SCAN button was pressed: the next click (world or minimap) is where it looks
     std::string hint_;
     double hint_t_ = -10;
     // [U-517] practice tool: temporary sizes, saved on request
@@ -292,6 +298,14 @@ private:
     struct AnimKey { std::string name; double t; bool hold, walking; };
     [[nodiscard]] AnimKey anim_key(const net::NetUnit& u, AnimSlot anim, const AnimMem& am, double now_s) const;  // [U-486][U-667] world_draw.cpp
     [[nodiscard]] gfx::Rgba unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim, const AnimMem& am, gfx::Rgba tc, double now_s) const;
+    // ---- [sec-vision] [U-688] hiding, wards, sweepers (stealth_look.cpp)
+    void draw_veiled(NetClient& net, double now_s);  // shimmers and silhouettes of units my team does not see
+    void stealth_cues(NetClient& net, const DrawUnit& du, float lift, float H, double now_s);
+    void stealth_tint(const net::NetUnit& u, gfx::Rgba& tint, double now_s) const;
+    void stealth_sounds(const DrawUnit& du, double now_s);
+    std::unordered_map<std::uint32_t, std::pair<bool, bool>> stealth_seen_;  // per unit: its sweeper was on, it was hidden (last frame)
+    std::unordered_map<std::uint32_t, double> shimmer_heard_;                // per unit: its shimmer sound played then
+    std::unordered_map<std::uint32_t, std::array<float, 3>> my_wards_;       // my team's wards last frame: x, y, seconds left
     bool preload_started_ = false;  // [U-505] the models of this match are loaded before it is shown
     int preload_total_ = 0;
     double load_from_ = 0;  // [U-639] when the models started loading
@@ -536,6 +550,11 @@ private:
     bool expand_stats_ = false;                                     // C [U-238]
     ItemBrowser shop_;                                              // [U-220]
     int panel_page_ = 0;                                            // 0 stats, 1 runes / loadout [U-238]
+    // ---- [U-690] (sec-smite) the Smite section's control and panel (client/smite_input.cpp)
+    bool smite_mouse(NetClient& net, gfx::Ui& ui);                  // the option: left click autoattacks where I aim (true: it took the click)
+    [[nodiscard]] bool smite_cross_hot(const NetClient& net) const;  // an enemy the aim assist would take is under the cross
+    void draw_smite_hud(NetClient& net);                            // tickets, capture points, moon shards, the moon phase, the era
+    double smite_next_s_ = 0;                                       // the next held autoattack then
 };
 
 }  // namespace em

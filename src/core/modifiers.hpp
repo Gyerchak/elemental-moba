@@ -43,6 +43,23 @@ enum class ModKind : std::uint8_t {
     Borrowed,       // a borrowed skill on a key (value = the key)
     Disguised,      // seen as another champion
     Saved,          // saved from death: the health drains away
+    // [U-689] [sec-epic] the League-like objectives (lol_objectives.cpp): my team's / my own buffs from them
+    DrakeSlayer,    // Drake Slayer stacks (value = drakes taken)
+    DrakeSoul,      // the team's soul (value = DrakeKind)
+    GloomHand,      // the Great Gloom's Hand (value = attack damage)
+    DragonAspect,   // the Elder's Dragonfire Aspect
+    TouchOfGloom,   // Touch of the Gloom (value = stacks)
+    HungerOfGloom,  // Hunger of the Gloom
+    CrimsonPetals,  // Crimson Petals (value = stacks)
+    SpiritEye,      // holding the Spirit Eye
+    EmpoweredRecall,// the next recall is faster
+    BorrowedLife,   // Borrowed Life: back once
+    HeraldBuff,     // the old Herald buffs (2015 / 2016: value = corruption stacks)
+    Cinders,        // Ember rift cinders (value)
+    MothersWrath,   // the Web Mother's buff
+    // [U-690] (sec-smite) Smite section
+    SmiteBuff,      // a Smite buff (value = smite::BuffId)
+    Burden,         // the gold boss's curse (value = smite::Burden × 100 + stacks)
     Count
 };
 

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 #include "game/match/layout.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/world.hpp"
 #include "game/versions.hpp"
 
@@ -12,8 +13,12 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     const Element el = champions()[std::size_t(u.champ)].element;
     xp = xp * sky_boost(el, sky).xp_pct / 100;  // [U-122] full moon / comet benders level faster
     xp = xp * (100 + champions()[std::size_t(u.champ)].xp_pct) / 100;  // [U-614] its own XP rule
+    xp = xp * (10'000 + u.xp_more) / 10'000;  // [sec-roles] [U-687] a Ridge Guard's finished trial
+    xp = mode_xp(u, xp);  // [U-691] [sec-modes] the mode's XP %, its level cap, bouts
+    if (xp <= 0) return 0;
     u.xp += xp;
-    const std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap
+    std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap …
+    if (const std::int32_t cap = rule_value(RuleKey::LevelCap) / 100; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one
     if (lvl > u.level) {
         u.skill_points += lvl - u.level;
         u.level = lvl;
@@ -83,7 +88,10 @@ static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kIt
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
               kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&  // [U-614][U-656][U-657]
-              kItemMechDeployables == std::uint8_t(Mech::Deployables));  // [fin-sections]
+              kItemMechDeployables == std::uint8_t(Mech::Deployables) &&  // [fin-sections]
+              kItemMechJunglePets == std::uint8_t(Mech::JunglePets) && kItemMechJungleRules == std::uint8_t(Mech::JungleRules) &&  // [sec-roles]
+              kItemMechSupportQuest == std::uint8_t(Mech::SupportQuest) && kItemMechMinionFx == std::uint8_t(Mech::MinionItemEffects) &&
+              kItemMechSoloObjective == std::uint8_t(Mech::SoloObjective));  // [U-690] (sec-smite)
 static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemSecDota == kSecDota && kItemSecSmite == kSecSmite);  // [U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
@@ -108,12 +116,19 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (d.evolution) return false;  // [U-657] only reached by evolving
+    if (d.dropped) return false;    // [sec-dota] only dropped (the Colossus, the Lotus Ponds)
+    if (d.shard && (!allows(Mech::Shard) || !dota_rule(RuleKey::DotaShard))) return false;  // [sec-dota] (before 7.28: none)
+    if (d.courier && (!allows(Mech::CourierLevels) || dota_rule(RuleKey::DotaCourierMode) != 1 || !dota_rule(RuleKey::DotaCourierCost))) return false;  // [sec-dota] the old team courier
     // [U-656][U-657] a core version and its section version are never sold together (two switches, see ItemDef):
     if (d.section && !allowed().any_section(d.section)) return false;     // a League / Dota version: only where its section is on
     if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League / Dota core version: not where its section takes over
     if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // a Smite core version: not where its Smite version is sold
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
+    if (!lol_item_era_ok(d)) return false;  // [sec-roles] [U-693] an item of another era
+    if (!mode_item_allowed(d)) return false;  // [U-691] [sec-modes] the mode's item set
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
+    if (d.eras && !(d.eras & era_bit(current_ward_era()))) return false;  // [sec-vision] [U-693] a ward item of another League era
+    if (d.start_with && d.consumed) return false;                          // [sec-vision] a gift at the start only (Explorer's ward)
     features &= allowed_features();     // [U-591]
     if ((d.feature & features) != d.feature) return false;
     return d.mod.empty() || mod_enabled(d.mod);
@@ -122,13 +137,13 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
 // [U-245][U-508][U-321] the carry limits of a new item: one of it, one of its group, one mythic ("" = fine; `used`: bag places that go as
 // its parts and do not count). [final-sim] one place for buying and picking up from the ground (a pick-up skipped them: two mythics,
 // and both counted for the item sets)
-std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used) const {
+std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used, bool second) const {
     const ItemDef& d = kItems[std::size_t(item)];
     // [U-245] buy limits (items used up as parts do not count)
     for (std::size_t s = 0; s < u.items.size(); ++s) {
         const std::int16_t it = u.items[s];
         if (it < 0 || used[s]) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item) return "you can carry only one of this item";
+        if ((d.unique || d.limit == BuyLimit::One) && it == item && !second) return "you can carry only one of this item";
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return "you can carry only one item of this kind (e.g. one pair of boots)";
     }
@@ -158,16 +173,36 @@ void World::buy(Unit& u, int item) {
     // [U-657] Dota-like: secret shop items only at a secret shop (where nothing else is sold)
     const bool secret = d.secret && allows(Mech::SecretShop), at_secret = u.alive && in_secret_shop(u);
     if (secret && !at_secret) return refuse(u, "sold only at a secret shop (a gold circle in the jungle)");
-    const bool in_range = secret ? at_secret : in_shop(u);
+    if (const std::string_view why = mode_buy_refused(u); !why.empty()) return refuse(u, std::string(why));  // [U-691] [sec-modes] shop.buy
+    const bool side = !secret && !has_parts(d) && u.alive && in_side_shop(u);  // [sec-dota] [U-693] the old side shops: the basic items
+    const bool in_range = secret ? at_secret : in_shop(u) || side || mode_buy_anywhere();  // ([sec-modes] a mode's shop phase)
     const bool by_courier = !in_range && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
     if (!in_range && u.alive && !by_courier && !lol_forge_here(u))
         return refuse(u, at_secret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop");  // [X-100][U-617]
     if (!item_available(d, cfg.features, cfg.ruleset)) return refuse(u, "this item is switched off in this match / version");  // [U-416][U-478]
     if (d.masterwork) return refuse(u, "a masterwork is only forged, never sold");  // [U-614]
+    if (d.level_req && u.level < d.level_req) return refuse(u, std::format("sold from champion level {}", d.level_req));  // [sec-vision] [U-688] level-9 trinkets
+    if (d.carry_max)  // [sec-vision] [U-688] at most this many carried (control wards: 2)
+        for (std::size_t s = 0; s < u.items.size(); ++s)
+            if (u.items[s] == item && u.item_charges[s] + std::max<int>(1, d.charges) > d.carry_max) return refuse(u, std::format("you may carry only {} of these", d.carry_max));
+    if (const char* why = lol_buy_refuses(u, d)) return refuse(u, why);  // [sec-roles] [U-687] positions, jungle items, support items
+    if (d.courier) {  // [sec-dota] [U-693] the old team courier: bought once for the team, no item in the bag
+        if (std::ranges::any_of(couriers, [&](const Courier& c) { const Unit* o = find(c.owner); return o && o->team == u.team; }))
+            return refuse(u, "your team already has its courier");
+        if (u.gold < d.cost) return refuse(u, "not enough gold");
+        u.gold -= d.cost;
+        const auto [fx_, fy_] = fountain(u.team);
+        couriers.push_back({u.id, fx_, fy_});
+        add_feed(std::format("{} buys the team's courier", u.name));
+        return;
+    }
     // [U-261] parts I carry are used up; I pay only the rest
-    const BuyPlan plan = plan_buy(u.items, item);
+    BuyPlan plan = plan_buy(u.items, item);
+    plan.price = lol_price(u, d, plan.price);  // [sec-roles] a cheaper ward after the Lotus Keeper's trial
     if (u.gold < plan.price) return refuse(u, "not enough gold");
-    if (const std::string why = carry_limit(u, item, plan.used); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
+    // [sec-roles] [U-687] a finished Lotus Keeper carries a second ward item in the role quest slot
+    const bool second = u.items[kRoleSlot] < 0 && lol_role_slot_takes(u, d) && std::ranges::count(u.items, std::int16_t(item)) == 1;
+    if (const std::string why = carry_limit(u, item, plan.used, second); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
     if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
         if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)
@@ -180,6 +215,10 @@ void World::buy(Unit& u, int item) {
         u.gold -= plan.price;
         return;
     }
+    // [sec-vision] [U-688] a trinket replaces the trinket in the special slot (one trinket: the level-9 swap)
+    if (d.group == ItemGroup::Special && d.recharge_ms > 0 && u.items[kSpecialSlot] >= 0 && u.items[kSpecialSlot] != item &&
+        kItems[std::size_t(u.items[kSpecialSlot])].recharge_ms > 0 && !plan.used[kSpecialSlot])
+        put_in_bag(u, kSpecialSlot, -1, 0);
     // [U-322] where it goes: boots → the boots slot, special items → the special slot, the rest → slots 1…8
     auto open_slot = [&](std::size_t s) { return u.items[s] < 0 || plan.used[s]; };
     int free_slot = -1;
@@ -189,6 +228,7 @@ void World::buy(Unit& u, int item) {
     else
         for (std::size_t s = 1; s <= 8 && free_slot < 0; ++s)
             if (open_slot(s)) free_slot = int(s);
+    if (free_slot < 0 && open_slot(kRoleSlot) && lol_role_slot_takes(u, d)) free_slot = kRoleSlot;  // [sec-roles] [U-687] the role quest slot
     if (free_slot < 0)
         return refuse(u, d.group == ItemGroup::Boots ? "the boots slot is taken" : d.group == ItemGroup::Special ? "the special slot is taken"
                                                                                   : "inventory full (8 items)");
@@ -196,6 +236,7 @@ void World::buy(Unit& u, int item) {
         if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
     put_in_bag(u, free_slot, std::int16_t(item), d.charges);  // [U-657] with its charges
     u.gold -= plan.price;
+    lol_bought(u, free_slot);  // [sec-roles] [U-687] tier 3 boots for a Heart Bender, an enchantment
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
 }
 
@@ -225,7 +266,10 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return 0;
     const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
     if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
-    return (a == ItemActive::Ward || a == ItemActive::SentryWard) && allows(Mech::Wards) ? kWardRange : 0;
+    const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];  // [sec-vision] a ward's own reach (a Farsight-like one: 4 000), a sweep at a point
+    if (a == ItemActive::Banner) return 1'200;       // [sec-dota] the Nation Banner
+    if ((a == ItemActive::Ward || a == ItemActive::SentryWard || (a == ItemActive::Sweep && d.sweep_point)) && allows(Mech::Wards)) return d.prange > 0 ? d.prange : kWardRange;
+    return 0;
 }
 
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y, std::uint32_t target) {
@@ -233,13 +277,26 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
+    if (in_backpack(slot)) return refuse(u, "items in the backpack cannot be used");  // [sec-dota] [U-692]
+    if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
         if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
         place_deployable(u, d, target_x, target_y);
         ++u.item_impact[std::size_t(slot)];
         u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
         if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
+        return;
+    }
+    if ((d.recharge_ms > 0 || d.refill) && d.charges && !u.item_charges[std::size_t(slot)])  // [sec-vision] a trinket / a refilling item
+        return refuse(u, d.refill ? "no charges: they come back in the shop" : "no charges: one comes back soon");
+    if (d.active == ItemActive::Sweep) {  // [sec-vision] [U-688] a sweeper / an elixir of sight (lol_vision.cpp)
+        if (!sweep(u, d, target_x, target_y)) return;
+        ++u.item_impact[std::size_t(slot)];
+        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        if ((d.recharge_ms > 0 || d.refill) && d.charges) --u.item_charges[std::size_t(slot)];
+        else if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
         return;
     }
     if (d.active >= ItemActive::Skill) {  // [U-657] the Dota-like actives (dota.cpp): false = refused, nothing used
@@ -284,13 +341,18 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             dota_spell_immunity(u, 10'000, 1'000, 5'000);
             break;
         case ItemActive::Ward:
-        case ItemActive::SentryWard: {  // placed within kWardRange of me
+        case ItemActive::SentryWard: {  // placed within kWardRange of me ([sec-vision] or its own reach)
             if (!allows(Mech::Wards)) return;
-            const std::int64_t dd = isqrt(dist2(target_x, target_y, u.ux(), u.uy()));
-            const std::int32_t wx = dd > kWardRange ? u.ux() + std::int32_t((target_x - u.ux()) * kWardRange / dd) : target_x;
-            const std::int32_t wy = dd > kWardRange ? u.uy() + std::int32_t((target_y - u.uy()) * kWardRange / dd) : target_y;
-            if (d.active == ItemActive::Ward) place_ward(u, wx, wy, 1'400, 0, 360'000);
-            else place_ward(u, wx, wy, 600, 900, 420'000);
+            const std::int64_t reach = item_range(u, slot), dd = isqrt(dist2(target_x, target_y, u.ux(), u.uy()));
+            const std::int32_t wx = dd > reach ? u.ux() + std::int32_t((target_x - u.ux()) * reach / dd) : target_x;
+            const std::int32_t wy = dd > reach ? u.uy() + std::int32_t((target_y - u.uy()) * reach / dd) : target_y;
+            // [sec-vision] [U-688] one ward definition (core/ward_rules.hpp): the item's own, else a watcher / a sentry; [merge] where the
+            // Dota-like section is on, the watcher's sight and the sentry's true sight and both lives are sec-dota's numbers of the patch
+            // (dota.observer_sight, dota.sentry_truesight, dota.observer_s, dota.sentry_s)
+            const bool watcher = d.active == ItemActive::Ward, dota_ward = !d.ward && allowed().any_section(kSecDota);
+            place_ward(u, wx, wy, d.ward ? WardId(d.ward - 1) : watcher ? WardId::Watcher : WardId::Sentry,
+                       dota_ward && watcher ? dota_rule(RuleKey::DotaObserverSight) : -1, dota_ward && !watcher ? dota_rule(RuleKey::DotaSentryTrueSight) : -1,
+                       dota_ward ? dota_rule(watcher ? RuleKey::DotaObserverS : RuleKey::DotaSentryS) * 1'000 : -1);
             break;
         }
         case ItemActive::Reveal:  // dust: invisible enemies around me are shown 12 s, and I see them there
@@ -298,7 +360,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             for (Unit& o : units)
                 if (o.alive && o.team != u.team && o.st.has(StatusKind::Invisible) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 1'050LL * 1'050)
                     o.st.add(StatusKind::Revealed, now_ms + 12'000, 0, u.id);
-            u.tsight = 1'050, u.tsight_until = now_ms + 12'000;
+            u.tsight = 1'050, u.tsight_until = now_ms + 12'000, u.tsight_sees = 0, u.tsight_disables = false;  // ([sec-vision] it shows everything)
             break;
         case ItemActive::Cleanse:  // beads: every crowd control off, then 2 s without any
             if (!allows(Mech::Relics)) return;
@@ -335,7 +397,8 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
         default: return;  // ([U-657] the Dota-like ones above)
     }
     u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
-    if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);  // [U-614] used up (wards, dust; [U-657] the last charge)
+    if ((d.recharge_ms > 0 || d.refill) && d.charges) --u.item_charges[std::size_t(slot)];  // [sec-vision] a trinket / refilling: a charge used, it comes back (trinket_step)
+    else if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);  // [U-614] used up (wards, dust; [U-657] the last charge)
 }
 
 // ---------------------------------------------------------------- [U-656][U-657] item effects of every item set

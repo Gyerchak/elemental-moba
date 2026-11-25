@@ -33,6 +33,9 @@ constexpr AnnLook kAnn[] = {
     {"shrine_destroyed", "NATION SHRINE DESTROYED"}, {"objective_taken", "OBJECTIVE TAKEN"},
     {"minions_spawned", "MINIONS HAVE SPAWNED"},
     {"awakened", "A NON-BENDER AWAKENS"},  // [U-296]
+    // [U-689] [sec-epic] the League-like objectives
+    {"objective_spawning", "AN EPIC MONSTER IS COMING"}, {"objective_stolen", "OBJECTIVE STOLEN"}, {"soul_gained", "DRAKE SOUL"},
+    {"rift_formed", "ELEMENTAL CONVERGENCE"}, {"objective_bounty", "OBJECTIVE BOUNTIES"},
 };
 static_assert(std::size(kAnn) == std::size_t(AnnounceKind::Count));
 
@@ -99,6 +102,7 @@ void GameView::play_voice(const std::string& id) {
     const std::string lang = set_.voice_follows_text ? set_.language : set_.voice_language;
     const Sound* s = res_.sound(lang + "/announce/" + id);
     if (!s) s = res_.sound("en/announce/" + id);  // fallback: English voice
+    if (SDL_getenv("EM_VOICE_LOG")) std::fprintf(stderr, "voice %s/announce/%s -> %s\n", lang.c_str(), id.c_str(), s ? "played" : "missing");  // [U-512] (a test: which voice file played)
     audio_.play(s, SoundCat::Voice);
 }
 

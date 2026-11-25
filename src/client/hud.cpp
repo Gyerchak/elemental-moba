@@ -11,6 +11,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -477,6 +478,29 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Marks for {} s: then {}% of your damage to it in that time hits again{}", sec1(d->echo_ms), d->echo_pct, d->echo_pop ? " " + tr("(or when cast again)") : std::string()));
         if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", stat_icon(StatIcon::TrueSight) + std::to_string(d->true_sight), sec1(d->true_sight_ms)));
         if (d->reveal_ms) L.push_back(stat_icon(StatIcon::TrueSight) + trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
+        // [sec-vision] [U-688] stealth, camouflage, an ambush leap, ally camouflage, what true sight shows, traps, who it may be cast on
+        if (d->true_sight && d->true_sight_sees && d->true_sight_sees != kSeeAll) {
+            std::string what;
+            for (int b = 0; b < 4; ++b)
+                if ((d->true_sight_sees >> b) & 1) what += (what.empty() ? "" : ", ") + tr(kSeeNames[b]);
+            L.push_back(stat_icon(StatIcon::TrueSight) + trf("Its true sight shows only: {}", what));
+        }
+        if (d->stealth == 1) L.push_back(d->kind == SkillKind::Passive ? trf("Invisible after {} s without acting (only true sight shows you)", sec1(d->stealth_wait_ms))
+                                                                         : trf("Invisible for {} s (only true sight shows you)", sec1(d->stealth_ms > 0 ? d->stealth_ms : d->dur_ms)));
+        if (d->stealth == 2) L.push_back(d->kind == SkillKind::Passive ? trf("Camouflaged after {} s without acting: enemy champions within {} see you", sec1(d->stealth_wait_ms), d->camo_r > 0 ? d->camo_r : 400)
+                                                                         : trf("Camouflaged for {} s: enemy champions within {} see you", sec1(d->stealth_ms > 0 ? d->stealth_ms : d->dur_ms), d->camo_r > 0 ? d->camo_r : 400));
+        if (d->stealth && d->stealth_wait_ms > 0 && d->kind != SkillKind::Passive) L.push_back(trf("Broken, it hides you again after {} s", sec1(d->stealth_wait_ms)));
+        if (d->stealth_rules & kStealthKeepCasts) L.push_back(tr("Your skills do not end this stealth"));
+        if (d->stealth_rules & kStealthKeepAutos) L.push_back(tr("Your autoattacks do not end this stealth"));
+        if (d->stealth_rules & kStealthStill) L.push_back(tr("Walking ends it, except inside a bush"));
+        if (d->stealth_rules & kStealthHurt) L.push_back(tr("Damage from champions or turrets ends it"));
+        if (d->stealth_leap) L.push_back(trf("From stealth your autoattack leaps at a target up to {} farther", d->stealth_leap));
+        if (d->veil) L.push_back(trf("Allies who enter it are camouflaged (enemy champions within {} see them) and {}% faster", d->camo_r > 0 ? d->camo_r : 400, d->veil_haste));
+        if (d->trap_arm_ms) L.push_back(trf("Its traps are seen for {} s, then hidden", sec1(d->trap_arm_ms)));
+        if (d->trap_hits) L.push_back(trf("{} champion autoattacks break a trap", d->trap_hits));
+        if (d->trap_limit) L.push_back(trf("At most {} traps (the oldest goes)", d->trap_limit));
+        if (d->targeted && d->target_side >= 1) L.push_back(tr(d->target_side == 1 ? "Cast on an ally" : d->target_side == 2 ? "Cast on an enemy or an ally" : "Cast on yourself"));
+        if (d->targeted && d->ally_cc != StatusKind::Count && d->ally_cc_ms > 0) L.push_back(trf("On an ally: {} for {} s instead", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms)));
         if (d->empower_skills)
             L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, stat_icon(StatKey::SkillAmp) + std::to_string(d->empower_skill_pct),
                             stat_icon(StatKey::ModelSize) + std::to_string(d->empower_skill_size)));
@@ -928,12 +952,17 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     const float ix = kx + skills_w + 4;
     for (int i = 0; i < kItemSlots; ++i) {
         // [U-322] a 3 × 3 box (slot 0 = special, key 1 … slot 8, key 9) and the boots slot left of its bottom row
-        const bool boots = i == kBootsSlot;
-        const float sx = boots ? ix : ix + ipx + float(i % 3) * ipx;
-        const float sy = boots ? y0 + 6 + 2 * ipy : y0 + 6 + float(i / 3) * ipy;
-        fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{34, 40, 34, 255} : i == kSpecialSlot ? Rgba{44, 38, 26, 255} : Rgba{40, 40, 50, 255});
-        rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? Rgba{200, 170, 90} : Rgba{90, 90, 110});
-        if (!boots) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
+        const bool boots = i == kBootsSlot, role = i == kRoleSlot;
+        // [sec-roles] [U-687] the League role quest slot: above the boots, only once a finished path trial opens it (a click uses its item)
+        if (role && !me.role_slot && me.items[i] < 0) continue;
+        const float sx = boots || role ? ix : ix + ipx + float(i % 3) * ipx;
+        const float sy = boots ? y0 + 6 + 2 * ipy : role ? y0 + 6 + ipy : y0 + 6 + float(i / 3) * ipy;
+        fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{34, 40, 34, 255} : i == kSpecialSlot ? Rgba{44, 38, 26, 255} : role ? Rgba{30, 36, 52, 255} : Rgba{40, 40, 50, 255});
+        rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? Rgba{200, 170, 90} : role ? Rgba{120, 170, 230} : Rgba{90, 90, 110});
+        if (role && me.items[i] < 0 && !compact) text(r_, sx + 4, sy + 14, tr("role"), {110, 130, 170});
+        if (role && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
+            if (mu) ui.clicked = false, net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = mu->x, .y = mu->y});
+        if (!boots && !role) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
         else if (me.items[i] < 0 && !compact) text(r_, sx + 4, sy + 14, tr("boots"), {110, 130, 110});
         if (me.items[i] >= 0) {
             const ItemDef& d = kItems[std::size_t(me.items[i])];
@@ -948,6 +977,36 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 text(r_, sx + isz - 2 - text_w(ch), sy + isz - 12, ch, {255, 255, 255});
             }
             if (me.item_state[i]) fill_rect(r_, sx + 3, sy + isz - 7, 5, 5, {120, 255, 120, 255});
+            // [sec-vision] [U-688] a trinket: the next charge (none left: dark, its seconds; else a thin bar); my wards of its kind on the map / at most
+            if (d.recharge_ms > 0 && me.item_recharge_ms[i] > 0) {
+                const float q = 1.f - std::clamp(float(me.item_recharge_ms[i]) / float(std::max(d.recharge_ms, d.recharge_lv18_ms)), 0.f, 1.f);
+                if (me.item_charges[i] == 0) {
+                    fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 150});
+                    text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", (me.item_recharge_ms[i] + 999) / 1000), {255, 220, 120});
+                }
+                fill_rect(r_, sx + 2, sy + isz - 4, (isz - 4) * q, 2, {255, 210, 110, 230});
+            }
+            if (const WardDef* wd = ward_def_of(d.ward); wd && wd->group >= 1 && wd->group <= 2 && me.wards_cap[wd->group - 1]) {
+                const std::string wc = std::format("{}/{}", me.wards_out[wd->group - 1], me.wards_cap[wd->group - 1]);
+                text(r_, sx + isz - 2 - text_w(wc), sy + 2, wc, me.wards_out[wd->group - 1] >= me.wards_cap[wd->group - 1] ? Rgba{255, 170, 90} : Rgba{200, 230, 255});
+            }
+            if (i >= me.backpack_from && i < kBootsSlot) {  // [sec-dota] [U-692] the backpack: it gives nothing until taken out
+                fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 140});
+                text(r_, sx + 2, sy + isz - 12, tr("bag"), {200, 190, 150});
+            } else if (me.bag_ready_ms[i] > 0) {  // … just taken out: it waits
+                fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {40, 20, 0, 140});
+                text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", (me.bag_ready_ms[i] + 999) / 1000), {255, 180, 90});
+            }
+            if (hover(ui, sx, sy, isz, isz) && ui.clicked && (SDL_GetModState() & SDL_KMOD_CTRL) && me.backpack_from < kBootsSlot) {
+                // [sec-dota] Ctrl + click: into the backpack / out of it (the first free place there, else its first slot)
+                const bool in_bag = i >= me.backpack_from && i < kBootsSlot;
+                int to = -1;
+                for (int k = in_bag ? 1 : me.backpack_from; k < (in_bag ? me.backpack_from : kBootsSlot) && to < 0; ++k)
+                    if (me.items[k] < 0) to = k;
+                if (to < 0) to = in_bag ? 1 : me.backpack_from;
+                net.send_cmd({.kind = CmdKind::MoveItem, .slot = std::uint8_t(i), .x = to});
+                ui.clicked = false;
+            }
             if (hover(ui, sx, sy, isz, isz)) {
                 // [U-209] what this item's effect did this game
                 std::string impact;
@@ -1026,6 +1085,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                              : me.glyph_left_ms > 0  ? std::format("{}s", (me.glyph_left_ms + 999) / 1000) : "";
         if (btn(2, 0, "GLYPH", "GLYPH", gl, me.glyph_active_ms > 0) && me.glyph_left_ms == 0) net.send_cmd({.kind = CmdKind::Glyph});
     }
+    if (allows(Mech::Scan)) {  // [sec-dota] [U-692] Spirit Sight: the button arms it, a click on the map or the minimap aims it
+        const std::string sc = me.scan_active_ms > 0 ? std::format("{:.0f}s", me.scan_active_ms / 1000.0) : me.scan_left_ms > 0 ? std::format("{}s", (me.scan_left_ms + 999) / 1000) : "";
+        if (btn(3, 0, "SCAN", "SCAN", sc, scan_arm_ || me.scan_active_ms > 0) && me.scan_left_ms == 0) {
+            scan_arm_ = !scan_arm_;
+            if (scan_arm_) hint(tr("Spirit Sight: click where it looks (the map or the minimap)"));
+        }
+    }
     {
         float ly = above - 16;
         if ((net.features & kFeatCourier) && me.courier_n > 0) {  // ([U-657] the stash and the flying courier)
@@ -1039,7 +1105,32 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (sx2 > ix) ly -= 22;
         }
         if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size()))
-            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), tr(neutral_items()[std::size_t(me.neutral)].item.name), neutral_items()[std::size_t(me.neutral)].tier), {190, 230, 160});
+            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), tr(neutral_items()[std::size_t(me.neutral)].item.name), neutral_items()[std::size_t(me.neutral)].tier), {190, 230, 160}), ly -= 14;
+        // [sec-dota] [U-692][U-693] the Dota-like things I carry: the extra life, the shard, Spirit Stones, my courier's level
+        std::string dl;
+        if (me.aegis_ms > 0) dl += std::format("{} {}:{:02}   ", tr("Spirit Cloak of Rebirth"), me.aegis_ms / 60'000, me.aegis_ms / 1000 % 60);
+        if (me.shard) dl += tr("Avatar Shard") + "   ";
+        if (me.stones > 0) dl += std::format("{}: {}   ", tr("Spirit Stones"), me.stones);
+        if (allows(Mech::CourierLevels) && me.courier_level > 0)
+            dl += std::format("{} {} {}{}", tr("Courier"), tr("level"), me.courier_level, me.courier_fly ? " — " + tr("flying") : std::string());
+        if (!dl.empty()) text(r_, ix, ly, dl, {230, 210, 150}), ly -= 26;
+        if (allows(Mech::CourierLevels) && me.courier_level >= dota_rule(RuleKey::DotaCourierShieldLevel)) {  // its shield (a button: no key of its own)
+            const std::string lab = me.courier_shield_ms > 0 ? std::format("{} {}s", tr("Courier shield"), (me.courier_shield_ms + 999) / 1000) : tr("Courier shield");
+            if (button(r_, ui, ix, ly, text_w(lab) + 12, 20, lab) && me.courier_shield_ms == 0) net.send_cmd({.kind = CmdKind::Courier, .slot = 3});
+        }
+    }
+    if (me.offer[0] >= 0) {  // [sec-dota] a neutral item to pick (a token, Spirit Stones): one button each
+        const float tx = kx, ty = above - 130;
+        fill_rect(r_, tx - 4, ty - 18, 4 * 206 + 4, 46, {10, 18, 10, 220});
+        text(r_, tx, ty - 14, tr("Pick a neutral item:"), {190, 230, 160});
+        for (int k = 0; k < 4; ++k)
+            if (const int it = me.offer[k]; it >= 0 && it < int(neutral_items().size()) &&
+                button(r_, ui, tx + float(k) * 206, ty, 200, 24, fit_text(std::format("T{} {}", neutral_items()[std::size_t(it)].tier, tr(neutral_items()[std::size_t(it)].item.name)), 192)))
+                net.send_cmd({.kind = CmdKind::NeutralPick, .slot = std::uint8_t(k)});
+    }
+    if (me.attr_bonus != 255 && me.attr_bonus < 10 && me.skill_points > 0) {  // [sec-dota] [U-693] the old Attribute Bonus: a skill point for +2 to all
+        if (button(r_, ui, kx, above - 160, 200, 22, std::format("{} ({}/10)", tr("Attribute Bonus +2 all"), me.attr_bonus)))
+            net.send_cmd({.kind = CmdKind::LevelUp, .slot = 254});
     }
     if ((net.features & kFeatTalents)) {  // a talent to choose: two buttons above the skills
         const auto rit = net.roster.find(net.my_unit);

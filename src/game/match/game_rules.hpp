@@ -29,10 +29,11 @@
 #include "core/stats.hpp"
 #include "core/status.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/match/modes.hpp"  // [sec-modes]
 
 namespace em {
 
-enum class RuleKey : std::uint8_t {
+enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys)
     CritDamage, SkillCritDamage, VeryDamage, CcCritDamage, EvasionCap, HardCcImmunityMs,
     SizeChampion, SizeMinion, SizeStructure, SizeMonster,  // [U-629] the base size of a kind of unit: its hitbox and its picture together
     LavaFriendly,  // [U-658] lava hurts its caster and allies too: this % of its damage and burn (0 = not at all)
@@ -40,6 +41,65 @@ enum class RuleKey : std::uint8_t {
     // [U-679] burning trees in stages (ms): a tree on fire loses its leaves and burns this long (water puts it out), then it is a
     // burnt tree; the leaves of one put out grow back after TreeLeavesMs, a burnt (or broken) tree grows back after TreeRegrowMs
     TreeBurnMs, TreeLeavesMs, TreeRegrowMs,
+    // [sec-vision] [U-688] a hidden unit hit shimmers this long (ms; 0 = never), turrets' true sight (units); [U-693] the League ward era (WardEra)
+    ShimmerMs, TurretTrueSight, WardEra,
+    // [sec-roles] [U-687][U-693] League section: the highest champion level (0 = none, the core game has no cap; a Ridge Guard's
+    // trial raises its own by 2) and the eras of the removed League systems (0 = now; each value one older system, lol_roles.hpp)
+    LevelCap, LolPositionEra, LolSmiteEra, LolSupportEra, LolJungleItemEra,
+    // ---- [sec-dota] [U-692][U-693] the Dota-like section's numbers ("dota.<key>"; their per-patch presets: match/dota_rules.cpp)
+    DotaEra,
+    DotaRoshanPits, DotaRoshanHp, DotaRoshanHpMin, DotaRoshanArmour, DotaRoshanArmourMin10, DotaRoshanSlam, DotaRoshanSlamMin, DotaRoshanSlamCdMs,
+    DotaRoshanRespawnMinS, DotaRoshanRespawnMaxS, DotaAegisS, DotaAegisReviveMs, DotaRoshanDrops,
+    DotaRoar, DotaRoarDmg, DotaRoarDmgMin, DotaRoarRadius, DotaRoarAmpPct, DotaRoarMs, DotaRoarCdMs, DotaRoarHpPct,
+    DotaBannerS, DotaBannerRadius, DotaBannerHpPct, DotaBannerDmgPct, DotaBannerInvuln, DotaBannerHits, DotaBannerBounty,
+    DotaTormentorFirstS, DotaTormentorRespawnS, DotaTormentorBarrier, DotaTormentorRegen, DotaTormentorRegenGrow, DotaTormentorReflectPct,
+    DotaTormentorReflectGrow, DotaTormentorRange, DotaTormentorArmour, DotaTormentorMres, DotaTormentorShining, DotaTormentorGold, DotaTormentorXp,
+    DotaLotusEveryS, DotaLotusMax, DotaLotusChannelMs,
+    DotaWatcherChannelMs, DotaWatcherSight, DotaWatcherS, DotaWatcherRespawnS,
+    DotaGateChannelMs, DotaGateMana, DotaGateCdS,
+    DotaOutposts, DotaOutpostChannelMs, DotaOutpostInactiveS, DotaOutpostXpMin, DotaOutpostXpEveryS, DotaOutpostTrueSight, DotaOutpostTpMs,
+    DotaShrineHeal, DotaShrineHealPct10, DotaShrineMana, DotaShrineGrow, DotaShrineCdS, DotaShrineMs, DotaShrineFirstS, DotaShrineBounty, DotaShrineVulnerable,
+    DotaScanRadius, DotaScanMs, DotaScanCdS, DotaScanPit,
+    DotaGlyphMs, DotaGlyphCdS, DotaGlyphRefresh, DotaGlyphShots,
+    DotaBackdoorPct, DotaBackdoorRegen, DotaBackdoorRange,
+    DotaCampEveryS, DotaCampFirstS, DotaCampBox, DotaStackGoldPct, DotaNeutralGrowS, DotaNeutralGrowMax, DotaNeutralGrowPct, DotaNeutralSleep, DotaPullXpPct,
+    DotaDenyEnemyXpPct, DotaDenyOwnXpPct, DotaDenyGoldPct, DotaHeroDenyHpPct, DotaTowerDenyHpPct,
+    DotaKillGoldBase, DotaKillGoldLvl10, DotaStreakGoldA, DotaStreakGoldB, DotaStreakXp, DotaKillXpBase, DotaKillXpPct, DotaAssistGoldBase,
+    DotaAssistNwBase, DotaAssistNwPermille, DotaAssistRange, DotaGpm, DotaBuybackBase, DotaBuybackNwDiv, DotaBuybackLvlSq10, DotaBuybackPerMin,
+    DotaBuybackCdS, DotaDeathGoldBase, DotaDeathGoldLvl, DotaDeathGoldNwDiv, DotaRespawnSet, DotaCreepGold, DotaIllusionBounty,
+    DotaCourierMode, DotaCourierSpeed, DotaCourierFlySpeed, DotaCourierFlyLevel, DotaCourierFlyS, DotaCourierBurstLevel, DotaCourierBurstMs,
+    DotaCourierBurstCdS, DotaCourierShieldLevel, DotaCourierShieldMs, DotaCourierShieldCdS, DotaCourierHits, DotaCourierRespawnS,
+    DotaCourierRespawnLvl, DotaCourierBounty, DotaCourierBountyLvl, DotaCourierCost,
+    DotaBackpackSlots, DotaBackpackSwapMs, DotaBackpackCdPct, DotaTpSlot,
+    DotaObserverStock, DotaObserverStart, DotaObserverRestockS, DotaSentryStock, DotaSentryStart, DotaSentryRestockS, DotaObserverCost,
+    DotaSentryCost, DotaObserverS, DotaSentryS, DotaObserverSight, DotaSentryTrueSight, DotaWardLimit,
+    DotaEtherealMagicPct, DotaArmourFormula, DotaUam, DotaLifestealAdd, DotaPurge, DotaTowerHeroArmour,
+    DotaHpPerStr, DotaIntMana, DotaAgiArmourDiv, DotaIntMres1000, DotaAttrPerks, DotaAttributeBonus,
+    DotaNightMs, DotaNightHeroMs, DotaNightBreakMs,
+    DotaRuneBag, DotaRuneDdPct, DotaRuneDdAmp, DotaRuneHasteS, DotaRuneHasteCycleS, DotaRuneInvisDr, DotaRuneRegenPct, DotaRuneRegenBreak,
+    DotaRuneArcanePct, DotaRuneShieldPct, DotaRuneBountyGold, DotaRuneBountyMin, DotaRuneWisdomXp, DotaRunePowerSpots, DotaBountyRiver,
+    DotaWaterRunes, DotaWisdomRunes,
+    DotaNeutralItems, DotaNeutralMode, DotaNeutralEra, DotaMadstoneCost,
+    DotaSideShops, DotaFacetPicks, DotaShard, DotaRuneWaterHp, DotaRuneWaterMana, DotaTormentors, DotaLotusPools, DotaWatchers, DotaTwinGates, DotaInnates, DotaScanCharges, DotaGlyphCharges, DotaFirstBloodGold,
+    // ---- [U-690][U-693] (sec-smite) the Smite section's numbers (mechanics/smite*.cpp, game/mobs/smite_data.hpp). Seconds / gold / counts
+    // are written plain (kept × 100 like every rule value). A timer of 0 = the data table's own value for the era (legacy_era).
+    LegacyEra,                                   // [U-693] which era's rows are used: 0 now (Smite 2-like), 1 … 6 older eras
+    FuryFirstS, FuryRespawnS, FuryVariant,       // the gold boss; variant 0 by era, 1 gold, 2 the war one, 3 the dread one, 4 random
+    GiantFirstS, GiantRespawnS, GiantEnhancedS,  // the fire giant and when its awakened version takes over
+    SoloObjFirstS, SoloObjRespawnS,              // the flame seer (the solo-lane objective, its bomb)
+    TotemFirstS, TotemRespawnS, TotemUntilS,     // the wind totem (solo lane)
+    BuffCampRespawnS, BuffMs, BuffDropMs,        // buff camps: respawn after all died, how long a buff lasts, a dropped buff stays
+    PotFirstS, PotRespawnS, PotGold,             // breakable pots / vases
+    MoonEveryS,                                  // Smite 2-like moon phases: every this many seconds (0 = none)
+    WardMax, WardMs,                             // ward limits (Mech::SmiteWards)
+    PhoenixRespawnS, BackdoorPct, TitanHpPerTower, TitanHpPerPhoenix, TitanMitigationPct,  // structures (Mech::SmiteStructures)
+    TeleporterFirstS,                            // base teleporters open then (0 = by era)
+    Tickets, TicketPerMinion, TicketPerGod, SiegeMinionEvery,  // modes (Mech::SmiteModes): Arena-like tickets (0 = no tickets)
+    SiegePoints,                                 // Siege-like: points for a juggernaut (0 = none)
+    CaptureSites,                                // Domination-like: points to win by holding capture sites (0 = none)
+    StartGold, StartLevel,                       // 0 = the game's own start
+    FountainShop, RandomGod, GodRerolls,         // Assault-like: shop only at the start / after a death; random champions with rerolls
+    AimConeDeg, AimReachPct,                     // the aimed autoattack's assist (Mech::MouseAttack)
     Count
 };
 struct RuleInfo {
@@ -63,6 +123,259 @@ inline constexpr RuleInfo kRules[] = {
     {"tree_burn_ms", "A tree burns before it falls (ms)", std::int32_t(elements::kTreeFireMs * 100), 50'000, 6'000'000},  // [U-679] (written in ms)
     {"tree_leaves_ms", "Burnt leaves grow back after (ms)", std::int32_t(elements::kTreeLeavesMs * 100), 100'000, 60'000'000},
     {"tree_regrow_ms", "A burnt or broken tree grows back after (ms)", std::int32_t(elements::kTreeRegrowMs * 100), 100'000, 60'000'000},
+    {"shimmer_ms", "A hidden unit hit shimmers (ms)", 60'000, 0, 500'000},                     // [sec-vision] [U-688] 0.6 s [S]
+    {"turret_true_sight", "Turrets see hidden units within", 70'000, 0, 300'000},             // (written in units)
+    {"ward_era", "League wards of the era (0 now, 1 S6-8, 2 S5-6, 3 S3-5, 4 S1-3)", 0, 0, 400},  // [U-693] (written as the number)
+    // [sec-roles] [U-687][U-693] (written as plain numbers: level_cap = 18, lol_smite_era = 2)
+    {"level_cap", "Highest champion level (0 = none)", 0, 0, 10'000},
+    {"lol_position_era", "League: positions era (0 trials, 1 lane-swap checks, 2 free lanes)", 0, 0, 200},
+    {"lol_smite_era", "League: Spirit Strike era (0 now … 3 by level)", 0, 0, 300},
+    {"lol_support_era", "League: support item era (0 atlas, 1 bulwark token, 2 seer's pebble)", 0, 0, 200},
+    {"lol_jungle_item_era", "League: jungle item era (0 hatchlings … 4 swamp spirit stone)", 0, 0, 400},
+    // ---- [sec-dota] [U-692][U-693] the Dota-like section (written plain: counts, gold, ms, s; "x10" = tenths). The default = the
+    // current patch; dota.era picks a patch's preset for every one of them (dota_rules.cpp) unless a level sets it itself.
+#define EM_D(key, title, def, lo, hi) {"dota." key, title, std::int32_t(def) * 100, std::int32_t(lo) * 100, std::int32_t(hi) * 100}
+    EM_D("era", "Dota-like era (0 now, 688 = 6.88, 700, 707, 720, 723, 728, 731, 733, 735, 736, 738, 740, 742)", 0, 0, 999),
+    EM_D("roshan_pits", "Ancient Colossus: pits (1 one, 2 day + night)", 2, 1, 2),
+    EM_D("roshan_hp", "Ancient Colossus: base health", 6'000, 100, 50'000),
+    EM_D("roshan_hp_min", "Ancient Colossus: health per minute", 130, 0, 2'000),
+    EM_D("roshan_armour", "Ancient Colossus: armour (Dota points)", 30, 0, 200),
+    EM_D("roshan_armour_min10", "Ancient Colossus: armour per minute (tenths)", 4, 0, 100),
+    EM_D("roshan_slam", "Ancient Colossus: slam damage", 70, 0, 2'000),
+    EM_D("roshan_slam_min", "Ancient Colossus: slam damage per minute", 10, 0, 200),
+    EM_D("roshan_slam_cd_ms", "Ancient Colossus: slam every (ms)", 10'000, 500, 60'000),
+    EM_D("roshan_respawn_min_s", "Ancient Colossus: back after at least (s)", 480, 10, 3'600),
+    EM_D("roshan_respawn_max_s", "Ancient Colossus: back after at most (s)", 660, 10, 3'600),
+    EM_D("aegis_s", "Spirit Cloak of Rebirth lasts (s; 0 = until used)", 300, 0, 3'600),
+    EM_D("aegis_revive_ms", "Spirit Cloak: revive after (ms)", 5'000, 0, 60'000),
+    EM_D("roshan_drops", "Ancient Colossus drops (1 = 6.88, 2 = 7.07, 3 = 7.33, 4 = 7.35, 5 = 7.37, 6 = 7.38+)", 6, 1, 6),
+    EM_D("roar", "Ancient Colossus: Roar of Retribution (0 / 1)", 1, 0, 1),
+    EM_D("roar_dmg", "Roar of Retribution: damage", 50, 0, 2'000),
+    EM_D("roar_dmg_min", "Roar of Retribution: damage per minute", 10, 0, 200),
+    EM_D("roar_radius", "Roar of Retribution: radius", 600, 0, 3'000),
+    EM_D("roar_amp_pct", "Roar of Retribution: more damage taken %", 25, 0, 200),
+    EM_D("roar_ms", "Roar of Retribution: lasts (ms)", 12'000, 0, 60'000),
+    EM_D("roar_cd_ms", "Roar of Retribution: every (ms)", 60'000, 1'000, 120'000),
+    EM_D("roar_hp_pct", "Roar of Retribution: below health %", 85, 0, 100),
+    EM_D("banner_s", "Nation Banner lasts (s)", 120, 1, 1'800),
+    EM_D("banner_radius", "Nation Banner: radius", 600, 50, 3'000),
+    EM_D("banner_hp_pct", "Nation Banner: minion health %", 0, 0, 500),
+    EM_D("banner_dmg_pct", "Nation Banner: minion damage %", 0, 0, 500),
+    EM_D("banner_invuln", "Nation Banner: minions cannot be hurt (0 / 1)", 1, 0, 1),
+    EM_D("banner_hits", "Nation Banner: champion hits that break it", 6, 1, 100),
+    EM_D("banner_bounty", "Nation Banner: gold for breaking it", 200, 0, 5'000),
+    EM_D("tormentor_first_s", "Spirit Idol: first at (s)", 1'200, 0, 7'200),
+    EM_D("tormentor_respawn_s", "Spirit Idol: back after (s)", 600, 10, 3'600),
+    EM_D("tormentor_barrier", "Spirit Idol: barrier", 2'500, 1, 100'000),
+    EM_D("tormentor_regen", "Spirit Idol: barrier regeneration / s", 100, 0, 10'000),
+    EM_D("tormentor_regen_grow", "Spirit Idol: + regeneration per return", 100, 0, 10'000),
+    EM_D("tormentor_reflect_pct", "Spirit Idol: damage reflected %", 90, 0, 500),
+    EM_D("tormentor_reflect_grow", "Spirit Idol: + reflected % per return", 20, 0, 500),
+    EM_D("tormentor_range", "Spirit Idol: reflection range", 1'200, 0, 5'000),
+    EM_D("tormentor_armour", "Spirit Idol: armour (Dota points)", 20, 0, 200),
+    EM_D("tormentor_mres", "Spirit Idol: magic resistance %", 55, 0, 100),
+    EM_D("tormentor_shining", "Spirit Idol: The Shining damage / s", 30, 0, 5'000),
+    EM_D("tormentor_gold", "Spirit Idol: gold each (all have the shard)", 280, 0, 5'000),
+    EM_D("tormentor_xp", "Spirit Idol: XP each (all have the shard)", 280, 0, 5'000),
+    EM_D("lotus_every_s", "Spirit Lotus Pond: a lotus every (s)", 180, 1, 3'600),
+    EM_D("lotus_max", "Spirit Lotus Pond: lotuses kept", 6, 1, 50),
+    EM_D("lotus_channel_ms", "Spirit Lotus Pond: picking one takes (ms)", 1'000, 100, 30'000),
+    EM_D("watcher_channel_ms", "Eye of Wan Shi Tong: channel (ms)", 1'000, 100, 30'000),
+    EM_D("watcher_sight", "Eye of Wan Shi Tong: sight", 800, 0, 5'000),
+    EM_D("watcher_s", "Eye of Wan Shi Tong: watches for (s)", 420, 1, 3'600),
+    EM_D("watcher_respawn_s", "Eye of Wan Shi Tong: back after (s)", 120, 1, 3'600),
+    EM_D("gate_channel_ms", "Spirit Gates: channel (ms)", 4'000, 100, 30'000),
+    EM_D("gate_mana", "Spirit Gates: mana cost", 30, 0, 2'000),
+    EM_D("gate_cd_s", "Spirit Gates: wait between uses (s)", 0, 0, 600),
+    EM_D("outposts", "Watchtower Camps (0 / 1)", 1, 0, 1),
+    EM_D("outpost_channel_ms", "Watchtower Camp: capture channel (ms)", 6'000, 100, 60'000),
+    EM_D("outpost_inactive_s", "Watchtower Camp: cannot be taken before (s)", 600, 0, 7'200),
+    EM_D("outpost_xp_min", "Watchtower Camp: XP per minute of the match", 0, 0, 1'000),
+    EM_D("outpost_xp_every_s", "Watchtower Camp: XP every (s)", 300, 10, 3'600),
+    EM_D("outpost_truesight", "Watchtower Camp: true sight radius", 0, 0, 3'000),
+    EM_D("outpost_tp_ms", "Watchtower Camp: teleport to it (ms)", 4'000, 0, 60'000),
+    EM_D("shrine_heal", "Shrine: health / s", 60, 0, 5'000),
+    EM_D("shrine_heal_pct10", "Shrine: max health tenths of % / s", 25, 0, 1'000),
+    EM_D("shrine_mana", "Shrine: resource / s", 30, 0, 5'000),
+    EM_D("shrine_grow", "Shrine: + health / s per minute", 0, 0, 100),
+    EM_D("shrine_cd_s", "Shrine: rests (s)", 300, 1, 3'600),
+    EM_D("shrine_ms", "Shrine: heals for (ms)", 5'000, 100, 60'000),
+    EM_D("shrine_first_s", "Shrine: ready at (s)", 300, 0, 3'600),
+    EM_D("shrine_bounty", "Shrine: gold to each enemy when broken", 0, 0, 5'000),
+    EM_D("shrine_vulnerable", "Shrine: attackable when the tier 2 turrets fell (0 / 1)", 0, 0, 1),
+    EM_D("scan_radius", "Spirit Sight: radius", 900, 100, 5'000),
+    EM_D("scan_ms", "Spirit Sight: lasts (ms)", 8'000, 100, 60'000),
+    EM_D("scan_cd_s", "Spirit Sight: a charge comes back after (s)", 210, 1, 3'600),
+    EM_D("scan_pit", "Spirit Sight sees into the Colossus pit (0 / 1)", 1, 0, 1),
+    EM_D("glyph_ms", "Glyph: structures safe for (ms)", 7'000, 100, 60'000),
+    EM_D("glyph_cd_s", "Glyph: a charge comes back after (s)", 360, 1, 3'600),
+    EM_D("glyph_refresh", "Glyph refreshed by (0 nothing, 1 first tier 1 turret, 2 first inhibitor)", 0, 0, 2),
+    EM_D("glyph_shots", "Glyph: targets a turret hits at once", 4, 1, 10),
+    EM_D("backdoor_pct", "Nation Shield: less damage %", 50, 0, 100),
+    EM_D("backdoor_regen", "Nation Shield: health back / s", 90, 0, 5'000),
+    EM_D("backdoor_range", "Nation Shield: off with enemy minions within", 900, 0, 5'000),
+    EM_D("camp_every_s", "Camps: spawn every (s)", 60, 5, 3'600),
+    EM_D("camp_first_s", "Camps: first at (s)", 60, 0, 3'600),
+    EM_D("camp_box", "Camps: spawn box radius", 350, 50, 2'000),
+    EM_D("stack_gold_pct", "Camps: the stacker's share %", 30, 0, 100),
+    EM_D("neutral_grow_s", "Neutral creeps grow every (s; 0 = never)", 450, 0, 3'600),
+    EM_D("neutral_grow_max", "Neutral creeps grow at most (times)", 30, 0, 200),
+    EM_D("neutral_grow_pct", "Neutral creeps: + health / damage % per growth", 3, 0, 100),
+    EM_D("neutral_sleep", "Neutral creeps sleep at night (0 / 1)", 0, 0, 1),
+    EM_D("pull_xp_pct", "Lane minions killed by monsters: XP %", 100, 0, 100),
+    EM_D("deny_enemy_xp_pct", "Denied minion: enemy XP %", 50, 0, 100),
+    EM_D("deny_own_xp_pct", "Denied minion: denier XP %", 0, 0, 100),
+    EM_D("deny_gold_pct", "Denied minion: denier gold %", 0, 0, 100),
+    EM_D("hero_deny_hp_pct", "Champions deniable below health % (0 = never)", 25, 0, 100),
+    EM_D("tower_deny_hp_pct", "Turrets deniable below health %", 10, 0, 100),
+    EM_D("kill_gold_base", "Champion kill: base gold", 100, 0, 5'000),
+    EM_D("kill_gold_lvl10", "Champion kill: gold per level (tenths)", 100, 0, 1'000),
+    EM_D("streak_gold_a", "Kill streak gold: a × streak²", 5, 0, 100),
+    EM_D("streak_gold_b", "Kill streak gold: b × streak", 5, 0, 500),
+    EM_D("streak_xp", "Kill streak XP (0 / 1)", 1, 0, 1),
+    EM_D("kill_xp_base", "Champion kill: base XP", 40, 0, 5'000),
+    EM_D("kill_xp_pct", "Champion kill: % of the victim's XP", 14, 0, 100),
+    EM_D("assist_gold_base", "Assist gold: base", 15, 0, 5'000),
+    EM_D("assist_nw_base", "Assist gold: shared base", 50, 0, 5'000),
+    EM_D("assist_nw_permille", "Assist gold: per mille of the victim's net worth", 37, 0, 1'000),
+    EM_D("assist_range", "Assist gold: range", 1'500, 0, 10'000),
+    EM_D("gpm", "Gold per minute for everybody", 90, 0, 1'000),
+    EM_D("buyback_base", "Buyback: base gold", 200, 0, 10'000),
+    EM_D("buyback_nw_div", "Buyback: + net worth / this (0 none)", 13, 0, 1'000),
+    EM_D("buyback_lvl_sq10", "Buyback: + level² × this (tenths)", 0, 0, 1'000),
+    EM_D("buyback_per_min", "Buyback: + gold per minute of the match", 0, 0, 1'000),
+    EM_D("buyback_cd_s", "Buyback: cooldown (s)", 480, 0, 3'600),
+    EM_D("death_gold_base", "Gold lost on death: base", 0, 0, 5'000),
+    EM_D("death_gold_lvl", "Gold lost on death: per level", 0, 0, 500),
+    EM_D("death_gold_nw_div", "Gold lost on death: + net worth / this (0 none)", 40, 0, 1'000),
+    EM_D("respawn_set", "Respawn times (0 the game's, 1 = 6.88, 2 = 7.07, 3 = 7.20, 4 = now)", 4, 0, 4),
+    EM_D("creep_gold", "Dota-like lane minion gold and XP (0 / 1)", 1, 0, 1),
+    EM_D("illusion_bounty", "Illusions: gold and XP (+ level)", 5, 0, 500),
+    EM_D("courier_mode", "Courier: 0 one each, 1 one per team", 0, 0, 1),
+    EM_D("courier_speed", "Courier: speed", 290, 50, 2'000),
+    EM_D("courier_fly_speed", "Courier: flying speed", 290, 50, 2'000),
+    EM_D("courier_fly_level", "Courier flies from the owner's level", 5, 0, 30),
+    EM_D("courier_fly_s", "Courier flies from (s; 0 = by level)", 0, 0, 3'600),
+    EM_D("courier_burst_level", "Courier speed burst from level", 10, 0, 30),
+    EM_D("courier_burst_ms", "Courier speed burst lasts (ms)", 6'000, 0, 60'000),
+    EM_D("courier_burst_cd_s", "Courier speed burst cooldown (s)", 120, 1, 3'600),
+    EM_D("courier_shield_level", "Courier shield from level", 20, 0, 30),
+    EM_D("courier_shield_ms", "Courier shield lasts (ms)", 2'000, 0, 60'000),
+    EM_D("courier_shield_cd_s", "Courier shield cooldown (s)", 200, 1, 3'600),
+    EM_D("courier_hits", "Courier dies to (0 its health, 1 = 1 melee / 2 ranged champion / 6 other hits)", 1, 0, 1),
+    EM_D("courier_respawn_s", "Courier back after (s)", 45, 1, 3'600),
+    EM_D("courier_respawn_lvl", "Courier back after: + s per owner level", 5, 0, 100),
+    EM_D("courier_bounty", "Courier: gold for killing it", 25, 0, 5'000),
+    EM_D("courier_bounty_lvl", "Courier: + gold per owner level", 5, 0, 500),
+    EM_D("courier_cost", "Courier: price (0 free)", 0, 0, 5'000),
+    EM_D("backpack_slots", "Backpack slots (0 none, up to 3)", 3, 0, 3),
+    EM_D("backpack_swap_ms", "Backpack: item waits after coming out (ms)", 6'000, 0, 60'000),
+    EM_D("backpack_cd_pct", "Backpack: cooldowns run at %", 50, 0, 100),
+    EM_D("tp_slot", "Teleport scroll slot (0 / 1)", 1, 0, 1),
+    EM_D("observer_stock", "Owl Totem: shop stock", 4, 0, 50),
+    EM_D("observer_start", "Owl Totem: stock at the start", 2, 0, 50),
+    EM_D("observer_restock_s", "Owl Totem: one more every (s)", 135, 1, 3'600),
+    EM_D("sentry_stock", "Truth Totem: shop stock", 8, 0, 50),
+    EM_D("sentry_start", "Truth Totem: stock at the start", 3, 0, 50),
+    EM_D("sentry_restock_s", "Truth Totem: one more every (s)", 70, 1, 3'600),
+    EM_D("observer_cost", "Owl Totem: price", 0, 0, 1'000),
+    EM_D("sentry_cost", "Truth Totem: price", 50, 0, 1'000),
+    EM_D("observer_s", "Owl Totem lasts (s)", 360, 1, 3'600),
+    EM_D("sentry_s", "Truth Totem lasts (s)", 420, 1, 3'600),
+    EM_D("observer_sight", "Owl Totem: sight", 1'600, 0, 5'000),
+    EM_D("sentry_truesight", "Truth Totem: true sight", 1'050, 0, 5'000),
+    EM_D("ward_limit", "Wards a team may have placed (0 any)", 0, 0, 100),
+    EM_D("ethereal_magic_pct", "Ethereal: more magic damage taken %", 30, 0, 300),
+    EM_D("armour_formula", "Armour formula (0 the game's = Dota's 0.06 one, 2 Dota 7.20 … 7.26, 3 Dota 7.07)", 0, 0, 3),
+    EM_D("uam", "Only one orb effect per autoattack (0 / 1)", 0, 0, 1),
+    EM_D("lifesteal_add", "Lifesteal of several items adds up (0 / 1)", 1, 0, 1),
+    EM_D("purge", "Draining Blade's active: 0 now, 1 the old purge", 0, 0, 1),
+    EM_D("tower_hero_armour", "Turrets: + armour per enemy champion near", 0, 0, 100),
+    EM_D("hp_per_str", "Strength: health per point", 22, 0, 100),
+    EM_D("int_mana", "Intelligence: mana per point", 12, 0, 100),
+    EM_D("agi_armour_div", "Agility: points per armour", 6, 1, 100),
+    EM_D("int_mres1000", "Intelligence: magic resistance per point (thousandths of %)", 125, 0, 1000),
+    EM_D("attr_perks", "Attribute perks of 7.07 (0 / 1)", 0, 0, 1),
+    EM_D("attribute_bonus", "Attribute Bonus skill point (0 / 1)", 0, 0, 1),
+    EM_D("night_ms", "Night: + move speed of every unit", 0, 0, 500),
+    EM_D("night_hero_ms", "Night: + move speed of champions", 0, 0, 500),
+    EM_D("night_break_ms", "Night speed stops after a fight for (ms)", 5'000, 0, 60'000),
+    EM_D("rune_bag", "Power runes: none again until all came (0 / 1)", 1, 0, 1),
+    EM_D("rune_dd_pct", "Amplify rune: + attack %", 80, 0, 500),
+    EM_D("rune_dd_amp", "Amplify rune: + skill power %", 15, 0, 500),
+    EM_D("rune_haste_s", "Haste rune lasts (s)", 22, 1, 600),
+    EM_D("rune_haste_cycle_s", "Haste rune: + s per rune cycle", 3, 0, 60),
+    EM_D("rune_invis_dr", "Invisibility rune: less damage taken %", 0, 0, 100),
+    EM_D("rune_regen_pct", "Regeneration rune: % health and mana / s", 6, 0, 100),
+    EM_D("rune_regen_break", "Regeneration rune ends on damage (0 = it drops to 1 % / s, 1 = it ends)", 0, 0, 1),
+    EM_D("rune_arcane_pct", "Arcane rune: shorter cooldowns %", 25, 0, 90),
+    EM_D("rune_shield_pct", "Shield rune: % of max health", 50, 0, 500),
+    EM_D("rune_bounty_gold", "Bounty rune: gold", 40, 0, 5'000),
+    EM_D("rune_bounty_min", "Bounty rune: + gold per minute (tenths)", 15, 0, 100),
+    EM_D("rune_wisdom_xp", "Wisdom rune: XP per period", 280, 0, 10'000),
+    EM_D("rune_power_spots", "Power runes at once (1 one spot, 2 every spot)", 1, 1, 2),
+    EM_D("bounty_river", "Bounty runes at the power spots too (0 / 1)", 0, 0, 1),
+    EM_D("water_runes", "Water runes (0 / 1)", 1, 0, 1),
+    EM_D("wisdom_runes", "Wisdom runes (0 / 1)", 1, 0, 1),
+    EM_D("neutral_items", "Neutral items (0 / 1)", 1, 0, 1),
+    EM_D("neutral_mode", "Neutral items go (0 by the section, 1 into the slot, 2 onto the ground)", 0, 0, 2),
+    EM_D("neutral_era", "Neutral items: 0 flat chance, 1 = 7.23 drops, 2 tokens, 3 Spirit Stones", 3, 0, 3),
+    EM_D("madstone_cost", "Spirit Stones for a tier 1 neutral item (twice that for higher tiers)", 5, 1, 100),
+    EM_D("side_shops", "Side shops (0 / 1)", 0, 0, 1),
+    EM_D("facet_picks", "Aspects picked in a Dota-like match (0 none)", 1, 0, 6),
+    EM_D("shard", "Avatar Shard (0 / 1)", 1, 0, 1),
+    EM_D("rune_water_hp", "Water rune: health", 40, 0, 5'000),
+    EM_D("rune_water_mana", "Water rune: mana", 80, 0, 5'000),
+    EM_D("tormentors", "Spirit Idols (0 / 1)", 1, 0, 1),
+    EM_D("lotus_pools", "Spirit Lotus Ponds (0 / 1)", 1, 0, 1),
+    EM_D("watchers", "Eyes of Wan Shi Tong (0 / 1)", 1, 0, 1),
+    EM_D("twin_gates", "Spirit Gates (0 / 1)", 1, 0, 1),
+    EM_D("innates", "Birthright skills (0 / 1)", 1, 0, 1),
+    EM_D("scan_charges", "Spirit Sight: charges", 2, 1, 5),
+    EM_D("glyph_charges", "Glyph: charges", 2, 1, 5),
+    EM_D("first_blood_gold", "First blood: more gold", 135, 0, 5'000),
+#undef EM_D
+    // [U-690][U-693] (sec-smite) Smite section
+    {"legacy_era", "Smite-like era (0 now, 1 S1-2, 2 S3, 3 S4, 4 S5-6, 5 S7-8, 6 Y9-12)", 0, 0, 600},
+    {"fury_first_s", "Gold boss first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"fury_respawn_s", "Gold boss comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"fury_variant", "Gold boss kind (0 by era, 1 gold, 2 war, 3 dread, 4 random)", 0, 0, 400},
+    {"giant_first_s", "Fire giant first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"giant_respawn_s", "Fire giant comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"giant_enhanced_s", "Awakened fire giant from (s, 0 = by era)", 0, 0, 720'000},
+    {"solo_obj_first_s", "Flame seer first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"solo_obj_respawn_s", "Flame seer comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"totem_first_s", "Wind totem first appears (s, 0 = by era)", 0, 0, 360'000},
+    {"totem_respawn_s", "Wind totem comes back after (s, 0 = by era)", 0, 0, 360'000},
+    {"totem_until_s", "Wind totem stays until (s, 0 = by era)", 0, 0, 720'000},
+    {"buff_camp_respawn_s", "Buff camps come back after (s, 0 = by era)", 0, 0, 360'000},
+    {"buff_ms", "A camp buff lasts (ms, 0 = by era)", 0, 0, 120'000'000},
+    {"buff_drop_ms", "A dropped buff stays on the ground (ms)", 3'000'000, 0, 30'000'000},
+    {"pot_first_s", "Pots and vases appear at (s)", 1'500, 0, 360'000},
+    {"pot_respawn_s", "A broken pot comes back after (s, 0 = never)", 12'000, 0, 360'000},
+    {"pot_gold", "Gold from a pot", 1'000, 0, 100'000},
+    {"moon_every_s", "Moon phases every (s, 0 = none)", 36'000, 0, 360'000},
+    {"ward_max", "Wards placed at once per champion (0 = no limit)", 200, 0, 2'000},
+    {"ward_ms", "A ward lasts (ms)", 18'000'000, 100'000, 120'000'000},
+    {"phoenix_respawn_s", "A phoenix comes back after (s, 0 = never)", 24'000, 0, 360'000},
+    {"backdoor_pct", "Backdoor protection: less damage with no attacking minions near %", 5'000, 0, 10'000},
+    {"titan_hp_per_tower", "Titan loses this much max HP per fallen tower", 14'000, 0, 1'000'000},
+    {"titan_hp_per_phoenix", "Titan loses this much max HP per fallen phoenix", 43'000, 0, 1'000'000},
+    {"titan_mitigation_pct", "Titan: less damage per own structure standing % (0 = by era)", 0, 0, 2'000},
+    {"teleporter_first_s", "Base teleporters open at (s, 0 = by era)", 0, 0, 360'000},
+    {"tickets", "Tickets per team (0 = no tickets)", 0, 0, 1'000'000},
+    {"ticket_per_minion", "Tickets a minion kill takes", 100, 0, 10'000},
+    {"ticket_per_god", "Tickets a champion kill takes", 500, 0, 10'000},
+    {"siege_minion_every", "A siege beast every this many champion kills (0 = none)", 1'000, 0, 10'000},
+    {"siege_points", "Points for a siege golem (0 = none)", 0, 0, 1'000'000},
+    {"capture_sites", "Points to win by holding capture sites (0 = none)", 0, 0, 1'000'000},
+    {"start_gold", "Starting gold (0 = the game's)", 0, 0, 10'000'000},
+    {"start_level", "Starting level (0 = the game's)", 0, 0, 2'000},
+    {"fountain_shop", "Shop only at the start and after a death (no going home)", 0, 0, 100},
+    {"random_god", "Random champions", 0, 0, 100},
+    {"god_rerolls", "Rerolls of a random champion", 100, 0, 1'000},
+    {"aim_cone_deg", "Aim assist cone (degrees)", 600, 0, 4'500},
+    {"aim_reach_pct", "Aim assist reach (% of the attack range)", 12'500, 10'000, 30'000},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -109,6 +422,25 @@ enum class Mech : std::uint8_t {
     // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
     MapPickups, Evolution,
     Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
+    AttackReveal, VisionScore,  // [sec-vision] [U-688] League section: the reveal of an attacker in fog / a bush; the vision score
+    Objectives,  // [U-689] [sec-epic] League section: the data-driven epic objectives (drakes, the Baron-like … mechanics/lol_objectives.cpp)
+    // [sec-roles] [U-687] League section (mechanics/lol_roles.cpp, lol_jungle.cpp): positions in champion select (+ the jungler-only Spirit
+    // Strike), the path trials (role quests), the jungle hatchlings, Spirit Strike's stages, the jungle rules (great monsters ([merge] the crab: Objectives),
+    // penalties), the support quest (Shared Bounty), item effects on minions / monsters
+    Positions, RoleQuests, JunglePets, SmiteStages, JungleRules, SupportQuest, MinionItemEffects,
+    // [sec-dota] [U-692] Dota-like section: the map's objects (dota_world.cpp), its economy (dota_economy.cpp), backpack, statuses
+    RoshanPits, Tormentors, LotusPools, Watchers, TwinGates, Outposts, BackdoorProtection, NeutralCamps, Scan, ItemBackpack, Innates, Shard,
+    DotaEconomy, HeroDeny, CourierLevels, Ethereal, Leash, NightHaste,
+    // [U-690][U-693] (sec-smite) Smite section: bosses and objectives, camps and their buffs, breakable pots, the solo-lane objectives,
+    // phoenixes / titan / backdoor protection, the aimed left-click autoattack, ward limits, mode systems, older eras, moon phases,
+    // base teleporters
+    SmiteObjectives, SmiteCamps, BreakableProps, SoloObjective, SmiteStructures, MouseAttack, SmiteWards, SmiteModes, SmiteLegacy,
+    MoonPhases, SmiteTeleporters,
+    // [U-691][U-693] [sec-modes] League modes as systems, one per block of match/modes.hpp (MB order; their code: mechanics/lol_modes.cpp,
+    // lol_arena.cpp). A block's numbers default to "off", so the League section alone never starts a mode: a preset sets them
+    ModeEconomy, ModeMatch, ModePicks, CapturePoints, ObjectiveScore, ModeQuests, MapPads, ModeAura, BossBuff, Snowball, FrostPups,
+    RoundPhases, ClosingRing, BattleObjects, Augments, RandomEvents, OnFire, SuddenDeath, Brawlers, Ascension, StarWell, MonsterWaves,
+    Spellbook,
     Count
 };
 struct MechInfo {
@@ -150,8 +482,61 @@ inline constexpr MechInfo kMechs[] = {
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
     {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
     {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
+    {"attack_reveal", "Attacking from fog or a bush shows the attacker", kSecLeague}, {"vision_score", "Vision score", kSecLeague},  // [sec-vision]
+    {"objectives", "Epic objectives: drakes, souls, the Great Gloom, grubs, the Herald (rule.epic_era, epic.<objective>.<key>)", kSecLeague},  // [U-689] [sec-epic]
+    // [sec-roles] [U-687]
+    {"positions", "Positions in champion select (jungler-only Spirit Strike)", kSecLeague}, {"role_quests", "Path trials (role quests)", kSecLeague},
+    {"jungle_pets", "Jungle hatchlings and their offerings", kSecLeague}, {"smite_stages", "Spirit Strike stages", kSecLeague},
+    {"jungle_rules", "Great monsters and jungle penalties", kSecLeague}, {"support_quest", "Support quest (Shared Bounty)", kSecLeague},
+    {"minion_item_effects", "Item effects on minions and monsters", kSecLeague},
+    // [sec-dota] [U-692]
+    {"roshan", "Ancient Colossus: day / night pits, growth, drops, roar", kSecDota}, {"tormentors", "Spirit Idols", kSecDota},
+    {"lotus_pools", "Spirit Lotus Ponds", kSecDota}, {"watchers", "Eyes of Wan Shi Tong", kSecDota}, {"twin_gates", "Spirit Gates", kSecDota},
+    {"outposts", "Watchtower Camps", kSecDota}, {"backdoor_protection", "Nation Shield (backdoor protection)", kSecDota},
+    {"neutral_camps", "Camps on the minute: stacking, pulling, growth", kSecDota}, {"scan", "Spirit Sight (scan)", kSecDota},
+    {"backpack", "Backpack and teleport scroll slot", kSecDota}, {"innates", "Birthright skills (innates)", kSecDota},
+    {"shard", "Avatar Shard", kSecDota}, {"dota_economy", "Dota-like gold and XP: kills, streaks, comeback, buyback, respawn", kSecDota},
+    {"hero_deny", "Denying allied champions", kSecDota}, {"courier_levels", "Courier levels: flying, burst, shield", kSecDota},
+    {"ethereal", "Ethereal", kSecDota}, {"leash", "Leash", kSecDota}, {"night_haste", "Faster at night", kSecDota},
+    // [U-690][U-693] (sec-smite)
+    {"smite_objectives", "Smite-like bosses (gold boss, fire giant) and their rewards", kSecSmite},
+    {"smite_camps", "Smite-like jungle camps and their buffs", kSecSmite},
+    {"breakable_props", "Pots and vases that break and give gold", kSecSmite},
+    {"solo_objective", "Solo-lane objectives (flame seer and its bomb, wind totem)", kSecSmite},
+    {"smite_structures", "Phoenixes, titan rules, backdoor protection", kSecSmite},
+    {"mouse_attack", "Left click autoattacks where you aim (aim assist)", kSecSmite},
+    {"smite_ward_limits", "Ward limits per champion", kSecSmite},
+    {"smite_modes", "Mode systems: tickets, siege golems, capture sites", kSecSmite},
+    {"smite_legacy", "Older eras of the Smite-like systems (legacy_era)", kSecSmite},
+    {"moon_phases", "Moon phases (ritual sites, moon queen)", kSecSmite},
+    {"smite_teleporters", "Base teleporters to the lanes", kSecSmite},
+    // [U-691][U-693] [sec-modes] (the economy and match rules are core: their defaults are the normal game)
+    {"mode_economy", "Mode economy and shop rules (start gold, passive gold, recall, buying)", kSecCore},
+    {"mode_match", "Mode match rules (buildings, teams, how a match is won)", kSecCore},
+    {"mode_picks", "Mode champion select (random with a bench, one soul, mirror pond)", kSecLeague},
+    {"capture_points", "Spirit Seals and Spirit Altars (capture points)", kSecLeague},
+    {"objective_score", "A score instead of the Nation Shrine (drain, race)", kSecLeague},
+    {"mode_quests", "Spirit pledges (capture quests)", kSecLeague},
+    {"map_pads", "Blooms, Wind Rings and the Great Spirit Core", kSecLeague},
+    {"mode_aura", "A mode's aura on every champion", kSecLeague},
+    {"boss_buff", "Crest of Wrath: a boss that strengthens the minions", kSecLeague},
+    {"snowball", "Ice Seeker (snowball summoner spell)", kSecLeague},
+    {"frost_pups", "Frost pups and Pup Treats", kSecLeague},
+    {"round_phases", "Bouts: shop and fight phases, Spirit Pool", kSecLeague},
+    {"closing_ring", "Circle of Flame (a closing ring)", kSecLeague},
+    {"battle_objects", "Spirit Lotuses, Geyser Cones, Earth Pillars, Wind Gates, Surge Cannons", kSecLeague},
+    {"augments", "Charms of the Four (augments) and Elemental Forges", kSecLeague},
+    {"random_events", "Omens (random events)", kSecLeague},
+    {"on_fire", "Ablaze (kill streaks)", kSecLeague},
+    {"sudden_death", "Sudden death: marching shrine golems", kSecLeague},
+    {"brawlers", "Tide Shells and brawlers", kSecLeague},
+    {"ascension", "Ascent: the Mantle of the Avatar", kSecLeague},
+    {"star_well", "Star Well (only the well kills)", kSecLeague},
+    {"monster_waves", "Waves of monsters, boosted bots", kSecLeague},
+    {"spellbook", "Avatar Scroll (an ultimate on H)", kSecLeague},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
+static_assert(int(Mech::Spellbook) - int(Mech::ModeEconomy) + 1 == int(MB::Count));  // [sec-modes] one Mech per block, in MB order
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics
 [[nodiscard]] std::uint8_t stat_sections(StatKey k);
 [[nodiscard]] std::uint8_t thing_sections(int thing);
@@ -193,6 +578,8 @@ struct Allowed {
         case StatusKind::Break: return Mech::Break;
         case StatusKind::DebuffImmune: return Mech::DebuffImmunity;
         case StatusKind::Stasis: return Mech::Stasis;  // [U-589]
+        case StatusKind::Ethereal: return Mech::Ethereal;  // [sec-dota] [U-692]
+        case StatusKind::Leash: return Mech::Leash;
         // ([U-614] the status Invisible from skills is core, like Unsensed / Revealed: Mech::Invisibility is the Dota-like
         //  feature around it — its items and their actives)
         default: return Mech::Count;

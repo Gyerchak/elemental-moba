@@ -10,12 +10,15 @@
 
 namespace em {
 
-enum class Summoner : std::uint8_t { None, Flash, Ignite, Heal, Exhaust, Barrier, Cleanse, Ghost, Teleport, Smite, Count };
+enum class Summoner : std::uint8_t { None, Flash, Ignite, Heal, Exhaust, Barrier, Cleanse, Ghost, Teleport, Smite,
+                                     Clairvoyance,  // [sec-vision] [U-693] the old one (removed V5.22): only in the ward eras before it
+                                     IceSeeker,  // [U-691] [sec-modes] ARAM's Mark / Dash (only where Mech::Snowball is)
+                                     Count };
 
 namespace data {
 
 // base + per_level × (champion level − 1): Kindle's burn (all 5 s), Spring Water's heal, Stone Skin's shield, Phantom Stride's
-// speed %, Spirit Strike's true damage
+// speed % ([sec-roles] Spirit Strike's numbers: its eras and stages in mechanics/lol_roles.hpp)
 struct SummonerRow {
     SkillDef def;
     std::int32_t base = 0, per_level = 0;
@@ -51,10 +54,21 @@ inline constexpr SummonerRow kSummonerRows[] = {
     {{.name = "Spirit Gate", .kind = K::Redirect, .cast_ms = 0, .cd_ms = 360'000,
       .desc = "Open a spirit gate: after 4 s you step out at the own building, minion or ward nearest the cursor. Cooldown 360 s",
       .turns_caster = false, .summoner = std::uint8_t(Summoner::Teleport)}},
-    // Smite: true damage to a monster or minion (2 charges)
+    // Smite: true damage to a monster or minion (2 charges) — [sec-roles] [U-687] League's current one, World::lol_smite (lol_jungle.cpp)
     {{.name = "Spirit Strike", .kind = K::Redirect, .range = 500, .cast_ms = 0, .cd_ms = 15'000, .targeted = true,
-      .desc = "Strike a monster or minion for 600 damage that no defence lowers; on a monster you heal 10 % of your max health. 2 charges, 90 s each",
-      .turns_caster = false, .hits = 0x3e, .charges = 2, .charge_ms = 90'000, .summoner = std::uint8_t(Summoner::Smite)}, 600, 0},
+      .desc = "Strike a monster or minion for 600 damage that no defence lowers (an epic monster near the cursor if none is under it). A hatchling makes it grow: 15 offerings 1 000 and champions too (40, 20 % slow), 35 offerings 1 400 to every monster around. Only the jungler takes it. 2 charges (the second at 0:48), 90 s each",
+      .turns_caster = false, .hits = 0x3e, .charges = 2, .charge_ms = 90'000, .summoner = std::uint8_t(Summoner::Smite)}},
+    // [sec-vision] [U-693] Clairvoyance (V1.0 … V5.21, rule value ward_era 3 or 4): 5 s of sight 1 200 around a point anywhere, its bushes too;
+    // no true sight (hidden units stay hidden) [CV]
+    {{.name = "Far Glimpse", .kind = K::Redirect, .radius = 1'200, .cast_ms = 0, .cd_ms = 60'000,
+      .desc = "Glimpse any place of the map: you see 1200 around it, its bushes too, for 5 s (hidden units stay hidden). Cooldown 60 s",
+      .turns_caster = false, .summoner = std::uint8_t(Summoner::Clairvoyance)}},
+    // [U-691] [sec-modes] Mark / Dash (ARAM's snowball): a long thin bolt; the first enemy hit takes true damage and is marked (seen
+    // 3 s); cast again within 3 s: an Ice Dash to it (World::snowball_cast; a hit gives back 25 % of the cooldown). Its range, width,
+    // cooldown and damage are the mode's numbers (snowball.*, lol_modes.cpp mode_ability)
+    {{.name = "Ice Seeker", .kind = K::Bolt, .range = 1'600, .width = 80, .speed = 1'300, .cast_ms = 0, .cd_ms = 80'000, .casts = 2, .recast_ms = 3'000,
+      .desc = "Throw a snowball: the first enemy hit takes 15 + 5 per level damage that no defence lowers and is seen for 3 s. Cast again within 3 s to dash to it (the same damage again; a dash gives back 25 % of the cooldown). Cooldown 80 s",
+      .turns_caster = false, .summoner = std::uint8_t(Summoner::IceSeeker)}, 15, 5},
 };
 static_assert(std::size(kSummonerRows) + 1 == std::size_t(Summoner::Count));
 [[nodiscard]] constexpr const SummonerRow* summoner_row(std::uint8_t s) {

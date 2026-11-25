@@ -3,7 +3,8 @@
 
     python3 tools/art/make_sounds.py
 
-Voices: English with Piper TTS (piper-tts + the "ryan" voice), Polish with espeak-ng (robotic, a placeholder).
+Voices: English with Piper TTS (piper-tts + the "ryan" voice), Polish with Chatterbox Multilingual
+([U-512] tools/art/pl_voices.py: gen + a faster-whisper check; espeak-ng here is only the fallback).
 Every voice gets a little echo so it sounds like an arena announcer.
 Effects: synthesised with numpy (noise + tones + envelopes) — one sound per skill shape and element:
     sounds/fx/<shape>_<element>.wav    shape: bolt wave burst field cone tornado lantern auto towershot boulder heal steam dash
@@ -27,7 +28,7 @@ RATE = 44100  # [U-525] (was 22050: the top of every sound was missing)
 PIPER_MODEL = Path.home() / ".local/share/piper-voices/en/en_US/ryan/high/en_US-ryan-high.onnx"
 
 ANNOUNCE = {  # id: (English, Polish)
-    "awakened": ("A non-bender awakens!", "Nie-mag budzi się!"),
+    "awakened": ("A non-bender awakens!", "Wojownik bez żywiołu przebudza się!"),
     "first_blood": ("First blood!", "Pierwsza krew!"),
     "enemy_slain": ("An enemy has been slain.", "Wróg został zabity."),
     "ally_slain": ("An ally has been slain.", "Sojusznik został zabity."),
@@ -112,7 +113,7 @@ def voices(only=None):
     """only: None = both languages, "pl" / "en" = just that one (make_sounds.py --voices pl)"""
     tmp = Path(tempfile.mkdtemp())
     pl_model = polish_model()
-    print("Polish voice:", pl_model or "espeak-ng (robotic): install a Piper Polish voice for a better one", flush=True)
+    print("Polish voice:", pl_model or "espeak-ng (robotic): use tools/art/pl_voices.py (Chatterbox) for the real Polish voice", flush=True)
     for vid, (en, pl) in ANNOUNCE.items():
         if only != "pl":
             f = tmp / "en.wav"

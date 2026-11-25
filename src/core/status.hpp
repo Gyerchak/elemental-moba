@@ -68,6 +68,9 @@ enum class StatusKind : std::uint8_t {
     EarthRoot,      // [U-59] the feet in stone (no move); earthbenders bend it away (immune); not on fliers, riders or swimmers
     MetalRoot,      // [U-59] metal shackles (no move); metalbenders are immune; lightning on it +25 % (metal conducts)
     Bleed,          // [U-614] bleeding: `value` = physical damage a second (hundredths, through defence); hits of one source stack (max kBleedStacks)
+    // ---- [sec-dota] [U-692] Dota-like section (mechanics/dota.cpp)
+    Ethereal,       // no physical damage (autoattacks, physical skills), cannot autoattack, takes rule dota.ethereal_magic_pct % more magic damage
+    Leash,          // held within `value` units of where it began (Unit::leash_x / leash_y); no dashes or blinks
     Count
 };
 inline constexpr int kBleedStacks = 5;  // [fin-bending] [U-614] a source's bleed grows up to 5 × one hit's value
@@ -89,6 +92,7 @@ inline constexpr int kBleedStacks = 5;  // [fin-bending] [U-614] a source's blee
         case StatusKind::Sleep: case StatusKind::Drowsy: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Terrify:
         case StatusKind::Cooling: case StatusKind::Freezing: case StatusKind::PlantRoot: case StatusKind::IceRoot:  // [fin-bending] [U-59]
         case StatusKind::EarthRoot: case StatusKind::MetalRoot:
+        case StatusKind::Ethereal: case StatusKind::Leash:  // [sec-dota]
             return true;
         default:
             return false;
@@ -100,12 +104,12 @@ inline constexpr const char* kCcGroupNames[] = {"Hard", "Movement", "Actions", "
 [[nodiscard]] constexpr std::uint16_t cc_group(StatusKind k) {
     switch (k) {
         case StatusKind::Stun: case StatusKind::Airborne: case StatusKind::Frozen: case StatusKind::Sleep: case StatusKind::Bloodbound: return kCcHard;
-        case StatusKind::Root: case StatusKind::Slow: case StatusKind::Drowsy: return kCcMove;
+        case StatusKind::Root: case StatusKind::Slow: case StatusKind::Drowsy: case StatusKind::Leash: return kCcMove;  // ([sec-dota] leash)
         case StatusKind::Cooling: case StatusKind::Freezing: case StatusKind::PlantRoot: case StatusKind::IceRoot:  // [fin-bending] [U-59]
         case StatusKind::EarthRoot: case StatusKind::MetalRoot: return kCcMove;
         case StatusKind::FreezingDamage: case StatusKind::Bleed: return kCcDebuff;
         case StatusKind::Silence: case StatusKind::Mute: case StatusKind::Disarm: case StatusKind::Subdue: case StatusKind::Hex:
-        case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: return kCcAction;
+        case StatusKind::Polymorph: case StatusKind::Blind: case StatusKind::Break: case StatusKind::Ethereal: return kCcAction;  // ([sec-dota] ethereal)
         case StatusKind::Fear: case StatusKind::Terrify: case StatusKind::Charm: case StatusKind::Taunt: case StatusKind::Frenzy: return kCcDriven;
         case StatusKind::Burn: case StatusKind::Grievous: case StatusKind::Wet: case StatusKind::RegenCut: case StatusKind::ShieldBreak:
         case StatusKind::Mark: case StatusKind::Revealed: case StatusKind::Nearsight: return kCcDebuff;
@@ -323,7 +327,7 @@ public:
     // chi block / disarm / subdue (own: bending_cc.cpp) depends on the skill → World::skill_block_reason / auto_allowed.
     // [U-476] hex (Dota) / [U-484] polymorph (LoL): no skills AND no autoattacks
     [[nodiscard]] constexpr bool can_cast() const { return !hard_cc() && !has(StatusKind::Hex) && !has(StatusKind::Polymorph); }
-    [[nodiscard]] constexpr bool can_attack() const { return !locked() && !has(StatusKind::Hex) && !has(StatusKind::Polymorph); }
+    [[nodiscard]] constexpr bool can_attack() const { return !locked() && !has(StatusKind::Hex) && !has(StatusKind::Polymorph) && !has(StatusKind::Ethereal); }  // ([sec-dota] ethereal)
     // Move speed % after slows / hastes. Slows don't stack: strongest wins.
     [[nodiscard]] constexpr std::int32_t move_speed_pct() const {
         const std::int32_t pct = std::max(10, 100 - std::max({value(StatusKind::Slow), value(StatusKind::Fear), value(StatusKind::Drowsy),

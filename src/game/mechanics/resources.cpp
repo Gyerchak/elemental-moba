@@ -13,7 +13,7 @@ void World::regen(Unit& u) {
     const std::int32_t max_hp = u.stats.health.total();
     std::int64_t hp_rate = u.stats.hp_regen;  // hundredths / s: base [X-11] + Strength, items … [U-476][U-613] (recompute_stats)
     const auto [fx_, fy_] = fountain(u.team);
-    if (dist2(u.ux(), u.uy(), fx_, fy_) < 700LL * 700) hp_rate += max_hp / 8;  // fountain [X-12]
+    if (dist2(u.ux(), u.uy(), fx_, fy_) < 700LL * 700 && mode_fountain_heals()) hp_rate += max_hp / 8;  // fountain [X-12] ([sec-modes] shop.fountain_regen)
     if (u.flask_until > now_ms) {  // [U-81] intense flat heal; [U-209] counted on the flask
         hp_rate += 3'000;
         for (std::size_t sl = 0; sl < u.items.size(); ++sl)
@@ -43,6 +43,7 @@ void World::regen(Unit& u) {
     }
     std::int64_t r = u.res_regen;
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms) r = r * (100 + lol_buff(&u, kWisdomRegenPct - 100)) / 100;  // [U-366][U-484]
+    if (!u.sbuffs.empty()) r = r * smite_regen_pct(u) / 100;  // [U-690] (sec-smite) Smite buffs
     switch (u.stats.resource) {
         case ResourceKind::Fuel:
             if (unlimited_fuel(sky)) {  // [U-138]

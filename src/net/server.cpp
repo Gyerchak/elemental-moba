@@ -111,14 +111,7 @@ void Server::lobby_timer() {
             p.slot.plays = false, p.slot.champ = -1, p.slot.ready = false;
             continue;
         }
-        if (p.slot.champ < 0) {  // did not pick → sent away
-            Writer w;
-            w.put(Msg::Reject);
-            w.str("you did not pick a champion in time — the lobby was disbanded");
-            w.str(cfg_.version);
-            send(p.peer, w, true);
-            enet_peer_disconnect_later(p.peer, 0);
-        }
+        if (p.slot.champ < 0) reject(p, "you did not pick a champion in time — the lobby was disbanded");  // did not pick → sent away
         p.slot.champ = -1;
         p.slot.ready = false;
     }

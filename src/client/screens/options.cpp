@@ -16,7 +16,7 @@ void reset_options_page(Settings& s, int page) {
         case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
-        case 4: s.default_keys(); break;
+        case 4: s.default_keys(), s.smite_click_attack = d.smite_click_attack, s.smite_aim_assist = d.smite_aim_assist, s.smite_hold_attack = d.smite_hold_attack, s.smite_flat_aim = d.smite_flat_aim; break;  // ([U-690] the Smite-like control)
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; s.cast_range = d.cast_range; s.cast_range_items = d.cast_range_items; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_animations = d.fx_animations; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
@@ -268,6 +268,22 @@ void App::options(bool in_game) {
             y += float((kActions + 1) / 2) * 22 + 6;
             if (button(ren_, ui_, x, y, 260, 26, tr("Reset all keys to default"))) set_.default_keys(), changed = true;
             y += 32;
+            {  // [U-690] (sec-smite) the Smite-like mouse control (works where the match allows it: Mech::MouseAttack)
+                text(ren_, x, y, tr("Smite-like mouse control"), {255, 220, 150}, 1.5f);
+                y += 24;
+                toggle(tr("Left click autoattacks where I aim (like Smite)"), set_.smite_click_attack);
+                if (set_.smite_click_attack) {
+                    constexpr const char* kAssist[] = {"off", "soft", "strong"};
+                    if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Autoattack aim assist"), tr(kAssist[std::clamp(set_.smite_aim_assist, 0, 2)])), false))
+                        set_.smite_aim_assist = (set_.smite_aim_assist + 1) % 3, changed = true;
+                    y += 30;
+                    toggle(tr("Hold the button to keep attacking"), set_.smite_hold_attack);
+                    toggle(tr("Also with the cursor in the classic and turning cameras"), set_.smite_flat_aim);
+                }
+                for (const std::string& l : wrap_lines(tr("The cameras behind the champion and first person aim with the cross; without a target near it the shot flies straight and can miss."), 640))
+                    text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;
+                y += 12;
+            }
             for (const char* line : {"Ctrl + skill key = learn / rank up.  Alt + skill / item key = cast on yourself.",
                                      "Ctrl + Space = switch stance.  F1…F12 = camera on teammates.  Ctrl+1…6 = emotes.",
                                      "Ctrl + left click and drag = ping wheel (danger, missing, on my way, assist, bait).",

@@ -8,8 +8,10 @@
 namespace em {
 
 void World::setup_match() {
-    spawn_structures();
-    spawn_jungle();
+    const bool rules = mode_on(MB::Match);  // [U-691] [sec-modes] a mode without buildings / jungle (Dominion, Arena)
+    if (!rules || mode_rules()[MK::Structures]) spawn_structures();
+    smite_structures_made();  // [U-690] (sec-smite) phoenixes shoot, the titan
+    if (!rules || mode_rules()[MK::Jungle]) spawn_jungle();
 }
 
 void World::step_match() {
@@ -29,21 +31,22 @@ void World::step_match() {
             announce(AnnounceKind::Awakened, u.id, std::uint32_t(el), u.team);
         }
     if (now_ms >= next_wave_ms) {
-        spawn_wave();
+        if (!(mode_on(MB::Match) && !mode_rules()[MK::Minions]) && !modes.sudden) spawn_wave();  // ([sec-modes] match.minions, sudden death)
         next_wave_ms += cur_map().minions.period_ms;  // [U-420] the map's minion config
     }
-    // passive gold ~2 / s from 1:50 [X-11]
-    if (now_ms >= 110'000 && tick % cfg.tick_hz == 0)
-        for (Unit& u : units)
-            if (u.kind == UnitKind::Champion) u.gold += 2;
+    // passive gold ~2 / s from 1:50 [X-11]: [U-691] [sec-modes] now the default numbers of the mode economy ([sec-dota] Dota-like: gold
+    // per minute from 0:00 instead, dota_economy.cpp; [merge] the Economy block is core, so it is on in every match: Dota-like wins)
+    if (allows(Mech::DotaEconomy)) dota_passive_gold();
+    step_mode_economy();
     // inhibitors respawn; monsters respawn at home
     for (Unit& u : units) {
-        if (u.alive || u.respawn_ms == 0 || now_ms < u.respawn_ms) continue;
+        if (u.alive || u.respawn_ms == 0 || now_ms < u.respawn_ms || u.obj) continue;  // ([U-689] [sec-epic] objectives: lol_objectives.cpp)
         if (u.kind == UnitKind::Inhibitor || u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) {
             if (u.kind == UnitKind::Inhibitor) structure_cells_changed(u);  // ([final-sim] only its cells are built again)
             u.alive = true;
             if (u.mob >= 0) apply_monster_growth(u);  // [U-365]
             u.hp = u.stats.health.total();
+            smite_respawned(u);  // [U-690] (sec-smite) a phoenix comes back at 25 %
             u.x = u.home_x;
             u.y = u.home_y;
             u.st.clear();

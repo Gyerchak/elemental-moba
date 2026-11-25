@@ -7,10 +7,115 @@
 #include <format>
 
 #include "map/default_map.hpp"
+#include "map/mode_maps.hpp"  // [sec-modes]
 
 namespace em {
 
 namespace {
+// ---- [U-690][U-693] (sec-smite) the Smite section's places on the Elemental World (Fire side; mirrored = Earth's copy). The solo lane is
+// the top one (the fire giant's side, the island at 170, 170), the duo lane the bottom one (the gold boss's island at 341, 341).
+std::vector<MonsterSpot> smite_conquest_spots() {
+    return {
+        {{150, 300}, "Fire-Ferret Manticore"}, {{110, 300}, "Saber-Moose Centaur"}, {{190, 360}, "Chimera of Three Nations"},  // the middle
+        {{174, 442}, "Pond Satyr-Spirit"}, {{230, 430}, "Sand Scorpion"}, {{150, 410}, "Back Harpies"},  // the duo side
+        {{130, 250}, "Dune Scorpion"}, {{80, 360}, "Tree Dryad"}, {{60, 250}, "Bandit Camp"},             // the solo side
+        {{270, 400}, "Void Lurker"},                                                                       // (Y9-Y11 only)
+        {{238, 238}, "Mid Harpies (giant side)", false}, {{273, 273}, "Mid Harpies (fury side)", false},
+        {{238, 238}, "Flame Seer", false},                                     // the solo objective (from 10:00, in the giant-side mid camp)
+        {{170, 170}, "Magma Colossus", false}, {{170, 170}, "Ox-Spirit King", false}, {{176, 162}, "Imps", false},  // the giant pit
+        {{341, 341}, "Ember Sovereign", false},                                // the gold boss's pit
+        {{64, 64}, "Totem of the Four Winds", false},                          // the solo lane's outer edge
+    };
+}
+std::vector<std::pair<CellPt, std::uint8_t>> smite_conquest_props() {  // pots, vases, crates; the bandit stashes by the bandit camp
+    return {{{70, 300}, 0}, {{200, 470}, 1}, {{160, 350}, 2}, {{230, 300}, 0}, {{120, 420}, 1}, {{300, 455}, 0}, {{66, 258}, 3}, {{54, 242}, 3}};
+}
+// the modes (Smite's Joust, Assault, Arena, Slash; [U-693] the removed Siege, Clash, Domination; Conquest of older eras) as presets: the
+// Elemental World's ground with other lanes, places and rule values (a version / map file may still change every one)
+void add_smite_modes(std::vector<MapDef>& m) {
+    const MapDef w = m.front();  // (a copy: m grows below)
+    const auto preset = [&](std::string_view id, std::string_view name, std::string_view desc, int team, std::vector<int> lanes) {
+        MapDef d = w;
+        d.id = id, d.name = name, d.desc = desc, d.team_size = team;
+        d.lanes.clear(), d.lane_structs.clear();
+        for (const int l : lanes) {
+            d.lanes.push_back(w.lanes[std::size_t(l)]);
+            LaneStructs s = w.lane_structs[std::size_t(l)];
+            s.t3 = kNoCell;  // two towers and the phoenix (the inhibitor) a lane
+            d.lane_structs.push_back(s);
+        }
+        d.nexus_turrets.clear();  // (the titan has no towers of its own)
+        d.camps.clear(), d.aggro_camps.clear(), d.buff_camps.clear(), d.epics.clear();  // (the Smite jungle instead)
+        d.rules.allow.section[std::size_t(Section::Smite)] = 1;
+        return d;
+    };
+    const auto rule = [](MapDef& d, std::string_view key, std::string_view v) { set_map_rule(d.rules, key, v); };
+    {  // Conquest (Smite 2-like) and older eras of it
+        static constexpr const char* kEra[][3] = {{"smite_conquest", "Conquest (Smite-like)", "0"}, {"smite_conquest_y12", "Conquest, years 9-12", "6"},
+                                                  {"smite_conquest_s6", "Conquest, seasons 5-6", "4"}, {"smite_conquest_s4", "Conquest, season 4", "3"},
+                                                  {"smite_conquest_s1", "Conquest, seasons 1-2", "1"}};
+        for (const auto& e : kEra) {
+            MapDef d = preset(e[0], e[1], "5 v 5, three lanes: two towers and a phoenix each, the titan; the gold boss, the fire giant, buff camps, pots", 5, {0, 1, 2});
+            rule(d, "rule.legacy_era", e[2]);
+            m.push_back(std::move(d));
+        }
+    }
+    {  // Joust: 3 v 3, one lane, its jungle on each side; towers and phoenixes take only autoattacks (S4); the ox-spirit king silences them
+        MapDef d = preset("smite_joust", "Joust (Smite-like)", "3 v 3, one lane: a tower, a phoenix and the titan; damage / mana / purple buffs, the ox-spirit king", 3, {1});
+        d.smite_spots = {{{150, 300}, "Fire-Ferret Manticore"}, {{190, 360}, "Pond Satyr-Spirit"}, {{270, 400}, "Chimera of Three Nations"},
+                         {{238, 238}, "Ox-Spirit King", false}, {{273, 273}, "Mid Harpies (fury side)", false}};
+        d.props = {{{230, 300}, 0}, {{160, 350}, 1}};
+        rule(d, "skills_hit_structures", "0"), rule(d, "rule.start_level", "3"), rule(d, "rule.phoenix_respawn_s", "180");
+        m.push_back(std::move(d));
+        MapDef duel = m.back();  // Smite 2's 1 v 1 Duel on the joust lane
+        duel.id = "smite_duel", duel.name = "Duel (Smite-like)", duel.desc = "1 v 1 on the joust lane", duel.team_size = 1;
+        m.push_back(std::move(duel));
+    }
+    {  // Assault: 5 v 5, one winding lane, no camps, random champions with a reroll, 3,000 gold, shop only at the start / after a death
+        MapDef d = preset("smite_assault", "Assault (Smite-like)", "5 v 5, one lane, no jungle; random champions (one reroll), shop only after a death, no going home", 5, {1});
+        d.smite_spots.clear(), d.smite_sites.clear();
+        d.props = {{{120, 400}, 1}, {{170, 340}, 0}, {{215, 290}, 2}};
+        rule(d, "rule.random_god", "1"), rule(d, "rule.fountain_shop", "1"), rule(d, "rule.start_gold", "3000"), rule(d, "rule.start_level", "3");
+        m.push_back(std::move(d));
+    }
+    {  // Arena: 5 v 5, no towers; 500 tickets, a minion 1, a champion 5, a minion through the portal 1, a siege beast every 10 kills (10)
+        MapDef d = preset("smite_arena", "Arena (Smite-like)", "5 v 5, no towers: 500 tickets each; kills and minions at the portal take them", 5, {1});
+        d.lane_structs.clear();
+        d.smite_spots.clear(), d.smite_sites.clear(), d.teleporters.clear();
+        rule(d, "rule.tickets", "500"), rule(d, "rule.start_level", "3"), rule(d, "rule.start_gold", "2500");
+        m.push_back(std::move(d));
+    }
+    {  // Slash: 5 v 5, two lanes, three jungles between them, the giant in the middle (Smite's Apophis)
+        MapDef d = preset("smite_slash", "Slash (Smite-like)", "5 v 5, two lanes, three jungles; a boss in the middle", 5, {0, 2});
+        d.smite_spots = {{{150, 300}, "Fire-Ferret Manticore"}, {{174, 442}, "Pond Satyr-Spirit"}, {{110, 300}, "Saber-Moose Centaur"},
+                         {{150, 410}, "Back Harpies"}, {{238, 238}, "Magma Colossus", false}, {{273, 273}, "Mid Harpies (fury side)", false}};
+        rule(d, "rule.start_level", "3"), rule(d, "rule.giant_first_s", "600");
+        m.push_back(std::move(d));
+    }
+    {  // [U-693] Siege (removed 2022): 4 v 4, two lanes, a jungle between; the siege golem at the centre, points from kills give one
+        MapDef d = preset("smite_siege", "Siege (old Smite-like)", "4 v 4, two lanes; kill the golem at the centre or gather points: it marches with your wave", 4, {0, 2});
+        d.smite_spots = {{{150, 300}, "Fire-Ferret Manticore"}, {{174, 442}, "Pond Satyr-Spirit"}, {{150, 410}, "Back Harpies"},
+                         {{256, 256}, "Siege Golem", false}};
+        rule(d, "rule.siege_points", "100"), rule(d, "rule.ward_max", "1"), rule(d, "allow.smite_legacy", "1"), rule(d, "rule.legacy_era", "5");
+        m.push_back(std::move(d));
+    }
+    {  // [U-693] Clash (removed 2022): 5 v 5, two lanes, a smaller jungle, the titan
+        MapDef d = preset("smite_clash", "Clash (old Smite-like)", "5 v 5, two lanes, a small jungle", 5, {0, 2});
+        d.smite_spots = {{{150, 300}, "Fire-Ferret Manticore"}, {{150, 410}, "Back Harpies"}, {{238, 238}, "Magma Colossus", false}};
+        rule(d, "allow.smite_legacy", "1"), rule(d, "rule.legacy_era", "5");
+        m.push_back(std::move(d));
+    }
+    {  // [U-693] Domination (removed 2014): hold capture sites; each one held costs the other side a point a second, a kill 10
+        MapDef d = preset("smite_domination", "Domination (old Smite-like)", "5 v 5, three capture sites: hold them to bring the enemy's points to zero", 5, {1});
+        d.lane_structs.clear();
+        d.minions.melee = d.minions.ranged = 0, d.minions.siege_every = 0;
+        d.smite_spots.clear(), d.teleporters.clear();
+        d.smite_sites = {{256, 256}, {150, 300}, {361, 211}};
+        rule(d, "rule.capture_sites", "500"), rule(d, "allow.smite_legacy", "1"), rule(d, "rule.legacy_era", "1");
+        m.push_back(std::move(d));
+    }
+}
+
 std::vector<MapDef> make_maps() {
     std::vector<MapDef> m;
     // ---- the original map: 3 lanes, sea along the diagonal, poles with portals, epic sea islands [X-07]
@@ -41,7 +146,18 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{175, 330}},  // [U-657] (Claude idea places; a rune moves to the nearest walkable ground)
         .rune_power = {{220, 250}}, .rune_bounty = {{130, 340}, {200, 410}}, .rune_wisdom = {{70, 300}},
         .shrines = {{120, 385}, {205, 395}},  // [fin-sections] in the team's own jungle (moved to the nearest free ground)
+        // [U-689] [sec-epic] the League-like objectives (where the objective system runs): the drakes on the Sun Dragons' island, the
+        // Great Gloom (with the grubs and the Herald before it) on the Lion Turtle's, a crab circling each island, the Hungering
+        // Spirit by the top / bottom lane where it meets the sea
+        .objective_slots = {{ObjSlot::DragonPit, {341, 341}}, {ObjSlot::BaronPit, {170, 170}}, {ObjSlot::RiverTop, {170, 170}},
+                            {ObjSlot::RiverBot, {341, 341}}, {ObjSlot::AtakhanTop, {78, 34}}, {ObjSlot::AtakhanBot, {433, 477}}},
+        // [sec-dota] [U-692] the Colossus's day pit on the Fire bank, its night pit on the Earth bank; the rest also at the mirror point
+        .dota = {.roshan_pits = {{175, 285}, {336, 226}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {55, 330}},
+                 .outposts = {{100, 215}, {280, 445}}, .lotus_pools = {{225, 315}}, .side_shops = {{45, 230}, {290, 470}}},
+        // [U-690] (sec-smite) the Smite section's jungle on this map (rule set Smite-like): Conquest-like, on the old clearings
+        .smite_spots = smite_conquest_spots(), .props = smite_conquest_props(), .smite_sites = {{120, 200}, {391, 311}}, .teleporters = {{30, 478}},
     });
+    add_smite_modes(m);  // [U-690][U-693] (sec-smite) the Smite-like modes as presets of this map
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
     // its own in the Avatar world (only the two-lane layout is kept from LoL's old map). West Fire, east Earth.
@@ -63,6 +179,44 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{160, 190}},  // [U-657]
         .rune_power = {{230, 220}}, .rune_bounty = {{175, 256}}, .rune_wisdom = {{100, 200}},
         .shrines = {{140, 236}},  // [fin-sections]
+        .objective_slots = {{ObjSlot::VilemawPit, {256, 256}}},  // [U-689] [sec-epic] the Web Mother in the banyan's pit
+        .dota = {.roshan_pits = {{256, 200}, {256, 311}}, .tormentors = {{200, 300}}, .watchers = {{120, 200}, {200, 360}},  // [sec-dota]
+                 .outposts = {{140, 290}}, .lotus_pools = {{230, 256}}, .side_shops = {{120, 150}}},
+    });
+    // ---- [U-691][U-693] [sec-modes] the maps of the League mode presets (map/mode_maps.cpp); playable as plain maps too
+    // the Seal Ring (Spirit Crossing, Ascent, Dying Star): the ring's two halves are its lanes, the bases at its west / east ends
+    m.push_back(MapDef{
+        .id = "seal_ring", .name = "Seal Ring",
+        .desc = "5 v 5 round a ring track; a walled middle with four aisles to the centre (made for Spirit Crossing)",
+        .make = make_seal_ring, .team_size = 5, .pack = "map_seal_ring",
+        .base = {44, 256}, .fountain = {26, 256}, .nexus = {58, 256},
+        .lanes = {{{60, 256}, {82, 222}, {104, 168}, {168, 104}, {256, 80}, {344, 104}, {408, 168}, {430, 222}, {451, 255}},
+                  {{60, 256}, {82, 290}, {104, 344}, {168, 408}, {256, 432}, {344, 408}, {408, 344}, {430, 290}, {451, 255}}},
+        .lane_structs = {{{131, 131}, {90, 200}, kNoCell, {68, 244}}, {{131, 381}, {90, 312}, kNoCell, {68, 268}}},
+        .nexus_turrets = {{52, 246}, {52, 266}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 60'000, .period_ms = 30'000},
+    });
+    // the Howling Gorge (Frostbridge Brawl, Tidewreck Bridge, Mirror Pond, Duel Pit): one frozen lane along the diagonal
+    m.push_back(MapDef{
+        .id = "howling_gorge", .name = "Howling Gorge",
+        .desc = "5 v 5 on one wide frozen lane between icy cliffs (made for Frostbridge Brawl)",
+        .make = make_howling_gorge, .team_size = 5, .pack = "map_howling_gorge",
+        .base = {40, 471}, .fountain = {20, 491}, .nexus = {52, 459},
+        .lanes = {{{64, 447}, {100, 411}, {150, 361}, {256, 255}, {361, 150}, {411, 100}, {447, 64}}},
+        .lane_structs = {{{164, 348}, {112, 400}, kNoCell, {90, 422}}},
+        .nexus_turrets = {{62, 444}, {68, 452}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 2, .first_ms = 50'000, .period_ms = 25'000},
+    });
+    // the Ember Pit (bouts): four pits over lava, eight team platforms, stone bridges (a cross through the middle is its lane)
+    m.push_back(MapDef{
+        .id = "ember_pit", .name = "Ember Pit",
+        .desc = "Four round pits over lava, eight team platforms, stone bridges between them (made for the Ember Pit bouts)",
+        .make = make_ember_pit, .team_size = 2, .pack = "map_ember_pit",
+        .base = {40, 256}, .fountain = {34, 256}, .nexus = {48, 256},
+        .lanes = {{{52, 256}, {150, 256}, {256, 256}, {362, 256}, {459, 255}}},
+        .lane_structs = {{{120, 256}, {90, 256}, kNoCell, {70, 256}}},
+        .nexus_turrets = {{46, 248}, {46, 264}},
+        .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
     });
     return m;
 }
@@ -135,9 +289,16 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "rune_power_s") return read_int(value, x, 0, 3'600) && ((r.rune_power_s = x), true);  // [U-657]
     if (key == "rune_bounty_s") return read_int(value, x, 0, 3'600) && ((r.rune_bounty_s = x), true);
     if (key == "rune_wisdom_s") return read_int(value, x, 0, 3'600) && ((r.rune_wisdom_s = x), true);
+    if (key == "rule.epic_era" || key == "epic_era") return check_epic_line("epic_era", value) && ((r.epic_era = std::string(value)), true);  // [U-689] [sec-epic]
+    if (key.starts_with("epic.")) {  // [U-689] [sec-epic] epic.<objective>.<key> (a later line of the same key replaces it)
+        if (!check_epic_line(key, value)) return false;
+        std::erase_if(r.epic, [&](const auto& kv) { return kv.first == key; });
+        r.epic.push_back({std::string(key), std::string(value)});
+        return true;
+    }
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
-    return false;
+    return set_mode_rule(r.mode, key, value);                                             // [U-691] [sec-modes]
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
     std::vector<std::pair<std::string, std::string>> out = {
@@ -152,8 +313,19 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"rune_wisdom_s", std::to_string(r.rune_wisdom_s)}};
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
+    if (!r.epic_era.empty()) out.push_back({"rule.epic_era", r.epic_era});                  // [U-689] [sec-epic]
+    for (const auto& kv : r.epic) out.push_back(kv);
+    for (auto& kv : mode_rule_lines(r.mode)) out.push_back(std::move(kv));                  // [U-691] [sec-modes]
     return out;
 }
+namespace {
+std::vector<std::pair<std::string, std::string>> g_version_epic;  // [U-689] [sec-epic] the version's epic lines for every map
+}  // namespace
+void set_version_epic(std::vector<std::pair<std::string, std::string>> lines) {
+    g_version_epic = std::move(lines);
+    rules_changed();
+}
+const std::vector<std::pair<std::string, std::string>>& version_epic() { return g_version_epic; }
 void set_map_overrides(std::vector<MapOverride> o) {
     g_overrides = std::move(o);
     rules_changed();  // [U-590]
@@ -166,6 +338,7 @@ MapRules version_map_rules() {
 }
 MapRules cur_rules() {
     MapRules r = cur_map().rules;
+    apply_preset_lines(r);  // [U-691] [sec-modes] the lobby's mode preset (the version still wins)
     for (const MapOverride& o : g_overrides)  // a game version's change wins over the map's own setting
         if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
     return r;
