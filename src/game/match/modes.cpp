@@ -407,6 +407,7 @@ constexpr ModePreset kModePresets[] = {
     {"spirit_crossing", "Spirit Crossing", "5 v 5 on the Seal Ring: hold more Spirit Seals than the enemy and their Nation Flame burns down",
      "seal_ring",
      "allow.mode_economy 1\nallow.mode_match 1\nallow.capture_points 1\nallow.objective_score 1\nallow.mode_quests 1\nallow.map_pads 1\n"
+     "allow.mode_picks 1\npick.summoners 1,2,3,4,5,6,7,12,13,14\n"  // [U-695] Dominion's spells: Garrison and Promote instead of Teleport and Smite
      "match.structures 0\nmatch.minions 0\nmatch.jungle 0\nmatch.win 1\n"
      "capture.ms 10000\ncapture.style 1\ncapture.speed 100,160,220,270,300\ncapture.revert_ms 30000\ncapture.interrupt_ms 2500\n"
      "capture.minions 1\ncapture.minion_ms 30000\nscore.start 500\nscore.drain 1\nscore.kill 2\nscore.kill_floor 100\n"
@@ -433,7 +434,7 @@ constexpr ModePreset kModePresets[] = {
     {"frostbridge", "Frostbridge Brawl", "5 v 5 on one lane: random champions with a bench, Life Blooms, the Ice Seeker, frost pups; no recall, buy only when dead",
      "howling_gorge",
      "allow.mode_economy 1\nallow.mode_picks 1\nallow.map_pads 1\nallow.mode_aura 1\nallow.snowball 1\nallow.frost_pups 1\nallow.summoner_spells 1\n"
-     "pick.mode 2\npick.offers 2\npick.third_pct 15\n"
+     "pick.mode 2\npick.offers 2\npick.third_pct 15\npick.summoners 1,2,3,4,5,6,7,11,12\n"  // ([U-695] no Teleport or Smite there; Clarity only there)
      "economy.start_level 3\neconomy.start_gold 1400\neconomy.passive_gold 60\neconomy.passive_gold_ms 10000\neconomy.passive_gold_from_ms 60000\n"
      "economy.passive_xp 5\neconomy.passive_xp_ms 1000\neconomy.near_minion_gold 6\neconomy.near_minion_radius 1250\neconomy.kill_bounty 180\n"
      "economy.respawn_s 11,13,15,17,19,21,22,24,26,28,30,32,34,36,38,40\n"
@@ -494,7 +495,7 @@ constexpr ModePreset kModePresets[] = {
      "match.structures 0\nmatch.minions 0\nmatch.jungle 0\nmatch.win 1\nscore.race 1\nscore.target 200\nscore.race_kill 1\nscore.race_kill_buffed 5\n"
      "score.race_boss 5\nscore.kill 0\ncapture.score 3\ncapture.style 0\ncapture.shoot 0\ncapture.minions 0\ncapture.two_step 0\ncapture.seal_ms 30000\n"
      "capture.ms 4000\nscore.drain 0\neconomy.start_level 3\neconomy.start_gold 1300\neconomy.passive_gold 56\neconomy.passive_gold_ms 10000\n"
-     "shop.recall 0\nshop.buy 1\n"
+     "shop.recall 0\nshop.buy 1\nvision_pct 60\n"  // ([U-695] the sandstorm: much less sight)
      "object claim 256 256 Lion Turtle\nobject altar 150 150\nobject altar 362 150\nobject altar 256 400\nobject spawn 24 256 1\nobject spawn 487 255 2", true},
     {"six_winds", "Six Winds", "Six players a team on any map", "", "allow.mode_match 1\nmatch.team_size 6", true},
     {"voyage_rescue", "Voyage: Rescue", "Five players against waves of monsters and a final boss; Charms over time", "",
@@ -529,7 +530,7 @@ constexpr ModePreset kModePresets[] = {
     // ---- [U-699] the old 3v3 mode (Twisted Treeline, V5.11 … V7.x: the last years of the old runes and masteries) as OUR OWN preset on our
     // own map (the Crescent Hollow): the League game system; only the classic runes and masteries in the loadout (no keystones, trees,
     // shards, aspects); its summoner spells (all of that time but the Ice Seeker; Moon Calm left the map at V5.22: the 2015 variant); its
-    // item rules (no wards, the Hollow Lantern sweeper, the map's own items, the Witchcap-like hood instead of the Hourglass and the Crown);
+    // item rules (no wards, the Crescent Lamp sweeper, the map's own items, the Witchcap-like hood instead of the Hourglass and the Crown);
     // the altars (S-TT-1: open at 2:30, 9 s, sealed 90 s, 80 gold, vision, 1 altar +10 % speed, 2 altars 1 % health a kill); the Web Mother
     // (sec-epic's objective: 10:00, every 6:00, the Mother's Wrath on the minions; the Crest's 3 min of walking through units from the
     // boss block); the Wisp Bloom (2:30, 90 s); 850 gold at level 1 (S-TT-3)
@@ -538,7 +539,7 @@ constexpr ModePreset kModePresets[] = {
      "allow.league 1\nallow.dota 0\nallow.smite 0\nallow.margonem 0\nallow.mode_economy 1\nallow.mode_picks 1\nallow.capture_points 1\nallow.map_pads 1\n"
      "allow.boss_buff 1\nallow.objectives 1\nallow.summoner_spells 1\nallow.aspects 0\nallow.snowball 0\nallow.objective_score 0\nallow.mode_quests 0\n"
      "pick.loadout 24\npick.summoners 1,2,3,4,5,6,7,8,9,10\n"
-     "shop.no_wards 1\nshop.start Hollow Lantern\nshop.extra Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
+     "shop.no_wards 1\nshop.start Crescent Lamp\nshop.extra Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
      "shop.deny Hourglass of Ages,Masterforged Hourglass of Ages,Crown of Ages,Masterforged Crown of Ages\n"
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
      "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"
@@ -549,6 +550,17 @@ constexpr ModePreset kModePresets[] = {
      "object altar 206 256 m\nobject wisp 256 196 m"},
     {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
      "crescent_hollow", "@hollow_altars\npick.summoners 1,2,3,4,5,6,7,8,9,10,12\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
+    // ---- [U-695] the legacy modes the first presets missed (research/lol-modes.md a5, a7)
+    {"ember_pit_6", "Ember Pit: six trios", "6 teams of three in the pits (an event of the bouts)", "ember_pit",
+     "@ember_pit\nmatch.teams 6\nmatch.team_size 3\nround.winners 3", true},
+    {"duel_pit_2v2", "Duel Pit: two on two", "2 v 2 on one lane; the team's kills and minion kills count together", "howling_gorge",
+     "@duel_pit\nmatch.team_size 2", true},
+    {"six_winds_hollow", "Six Winds of the Hollow", "Six players a team in the Crescent Hollow (the 3 v 3 map's six-a-side event)", "crescent_hollow",
+     "@hollow_altars\nallow.mode_match 1\nmatch.team_size 6", true},
+    {"pup_king", "Legend of the Pup King", "The single lane before the Ice Seeker: everyone throws the frost pup's first snowball (long, quick, weak), random champions",
+     "howling_gorge",
+     "@frostbridge\npick.mode 1\nsnowball.range 2500\nsnowball.cd_ms 20000\nsnowball.width 100\nsnowball.damage 5\nsnowball.damage_level 3\n"
+     "pups.treats 2\npups.treats_max 4", true},
 };
 static_assert(std::size(kModePresets) > 1);
 

@@ -369,9 +369,9 @@ inline constexpr std::array kItemsLol = {
             .info = "Jungle item: 30% more damage to monsters; 6% of your damage to monsters heals you.", .jungle = true, .vs_monster_pct = 3'000, .monster_vamp = 600, .era_kind = 2, .era_min = 4, .era_max = 4},
     // ---- [U-699] the old 3v3 mode's own items (Twisted Treeline: "Arcane Sweeper, Lord Van Damm's Pillager, Moonflair Spellblade,
     // Wooglet's Witchcap"; "no wards or ward items available", the sweeper the only vision item): our names; sold only where a mode lists
-    // them (shop.extra), the lantern given at the start (shop.start). The sweeper's numbers follow research/lol-modes.md S-TT-3 (5 s, 60 s);
+    // them (shop.extra), the Crescent Lamp given at the start (shop.start). The sweeper's numbers follow research/lol-modes.md S-TT-3 (5 s, 60 s);
     // the three items' numbers are Claude ideas after their roles (the Witchcap: 100 power, 45 armour, +25 % power, a 2.5 s stasis)
-    ItemDef{.name = "Hollow Lantern", .cost = 0, .active = ItemActive::Sweep, .active_cd_ms = 1'000, .limit = BuyLimit::One, .group = ItemGroup::Special,
+    ItemDef{.name = "Crescent Lamp", .cost = 0, .active = ItemActive::Sweep, .active_cd_ms = 1'000, .limit = BuyLimit::One, .group = ItemGroup::Special,
             .section = kItemSecLeague, .info = "Trinket: lights a circle up to 800 away for 5 s: everything hidden there (wards, traps, hidden units) is shown. Back every 60 s.",
             .icon = "Seer's Lens", .charges = 1, .prange = 800, .recharge_ms = 60'000, .recharge_lv18_ms = 60'000,
             .sweep_ms = 5'000, .sweep_r = 450, .sweep_r18 = 450, .sweep_point = true, .mode_only = true},

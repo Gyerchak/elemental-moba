@@ -1128,6 +1128,44 @@ void World::snowball_hit(Unit& u, Unit& target) {
     }
 }
 
+// ================================================================ [U-695] Dominion's summoner spells (D12: Garrison = Bastion Vow, Promote = Raise the Guard)
+bool World::mode_summoner(Unit& u, const SkillDef& d, const data::SummonerRow& row, std::int32_t tx, std::int32_t ty) {
+    const auto give_back = [&](std::string_view why) {  // (nothing to use it on: not used)
+        for (Slot s : {Slot::F, Slot::G})
+            if (u.skill[std::size_t(s)] == &d) u.ab[std::size_t(s)].cd_end_ms = now_ms;
+        refuse(u, std::format("{}: {}", d.name, why));
+        return true;
+    };
+    if (d.summoner == std::uint8_t(Summoner::Garrison)) {  // base = ms own points stay, per_level = % of a capture given on an enemy one
+        ModeObj* best = nullptr;
+        for (ModeObj& o : modes.objs)
+            if ((o.kind == ModeObjKind::Point || o.kind == ModeObjKind::Altar) && dist2(o.x, o.y, u.ux(), u.uy()) <= std::int64_t(d.range) * d.range &&
+                (!best || dist2(o.x, o.y, tx, ty) < dist2(best->x, best->y, tx, ty)))
+                best = &o;
+        Unit* p = best ? find(best->unit) : nullptr;
+        if (!p || !mode_on(MB::Capture)) return give_back("no Spirit Seal near");
+        if (p->team == u.team) {
+            best->sealed_until = std::max(best->sealed_until, now_ms + row.base), best->progress = 0;
+        } else {
+            if (best->toward != u.team) best->progress = 0, best->toward = u.team;
+            best->progress = std::min(kCapFull - 1, best->progress + kCapFull / 100 * row.per_level);
+        }
+        add_glow(best->x, best->y, 400, 140, 1'000);
+        return true;
+    }
+    Unit* best = nullptr;  // Promote: the own lane minion nearest the cursor
+    for (Unit& o : units)
+        if (o.alive && o.kind == UnitKind::Minion && o.team == u.team && !o.still && !o.master && o.mtype != MinionType::Super &&
+            dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d.range) * d.range && (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
+            best = &o;
+    if (!best) return give_back("no own minion near");
+    best->mtype = MinionType::Super;
+    best->stats.health.base = best->stats.health.base * (100 + row.base) / 100, best->stats.attack.base = best->stats.attack.base * (100 + row.per_level) / 100;
+    best->hp = best->stats.health.total(), best->tmp_size = 30, best->tmp_size_until = kForever;
+    add_feed(std::format("{} raised a great guard", u.name));
+    return true;
+}
+
 // ================================================================ the end of a match
 void World::mode_end(Team w) {
     if (over) return;

@@ -29,6 +29,8 @@
 
 namespace em {
 
+namespace data { struct SummonerRow; }  // [U-695] (game/skills/summoners.hpp)
+
 inline constexpr std::int32_t kSub = 256;  // [X-04] positions: 1 game unit = 256 sub-units (Q24.8)
 inline constexpr int kTeams = 2;  // the usual match ([U-695] a mode may have up to kMaxTeams: World::modes.teams)
 // Amount for this tick of a per-second rate, exact over time (no rounding drift).
@@ -2053,6 +2055,7 @@ public:
     void mode_setup();                                                     // the objects and the teams' state (the first tick)
     void mode_new_champion(Unit& u);                                       // add_champion: start gold and level, treats, redraws
     bool mode_start_items(Unit& u);                                        // [U-699] the first tick: the mode's start items (true: instead of the era's)
+    bool mode_summoner(Unit& u, const SkillDef& d, const data::SummonerRow& row, std::int32_t tx, std::int32_t ty);  // [U-695] Bastion Vow, Raise the Guard
     void mode_stats(const Unit& u, Stats& s, StatPcts& pcts) const;        // recompute_stats: aura, charms, mantle, buffs (flat; % in step 3)
     void mode_ability(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;  // resolved(): costs and cooldowns of the aura
     [[nodiscard]] std::int32_t mode_damage(const Unit* src, const Unit& dst, std::int32_t points) const;  // deal_damage: before defences

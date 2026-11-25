@@ -1530,6 +1530,7 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
         case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
             place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);
             return true;
+        case Summoner::Garrison: case Summoner::Promote: return mode_summoner(u, d, *row, tx, ty);  // [U-695] (lol_modes.cpp)
         case Summoner::Clarity:  // [U-699] base % of my max mana, per_level % of the allies' near (the row's two numbers)
             for (Unit& o : units)
                 if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master && o.stats.resource == ResourceKind::Mana &&
@@ -1586,6 +1587,19 @@ bool World::bot_summoners(Unit& u) {
             }
             case Summoner::Clarity:  // [U-699] low on mana
                 if (u.stats.resource == ResourceKind::Mana && u.res * 10 < u.res_max * 3) return cast(0, u.ux(), u.uy());
+                break;
+            case Summoner::Garrison:  // [U-695] an own point being taken near, or an enemy one I am taking
+                for (const ModeObj& o : modes.objs)
+                    if (const Unit* p = find(o.unit); p && (o.kind == ModeObjKind::Point || o.kind == ModeObjKind::Altar) && o.progress > 0 &&
+                                                      dist2(o.x, o.y, u.ux(), u.uy()) < std::int64_t(d->range) * d->range &&
+                                                      ((p->team == u.team && o.toward != u.team) || (p->team != u.team && o.toward == u.team)))
+                        return cast(0, o.x, o.y);
+                break;
+            case Summoner::Promote:  // [U-695] an own minion near
+                for (const Unit& o : units)
+                    if (o.alive && o.kind == UnitKind::Minion && o.team == u.team && !o.still && !o.master && o.mtype != MinionType::Super &&
+                        dist2(o.ux(), o.uy(), u.ux(), u.uy()) < 600LL * 600)
+                        return cast(o.id, o.ux(), o.uy());
                 break;
             default: break;
         }

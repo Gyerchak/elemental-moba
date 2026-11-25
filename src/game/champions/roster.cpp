@@ -239,7 +239,8 @@ bool summoner_offered(int special) {
     const std::uint8_t s = specials_store()[std::size_t(special)].summoner;
     return allows(Mech::SummonerSpells) && (s != std::uint8_t(Summoner::Clairvoyance) || rule_value(RuleKey::WardEra) >= 300) &&
            (s != std::uint8_t(Summoner::IceSeeker) || allows(Mech::Snowball)) &&  // [U-691] [sec-modes] the Ice Seeker: Mech::Snowball
-           mode_summoner_allowed(s) && (s != std::uint8_t(Summoner::Clarity) || mode_summoner_listed(s));  // [U-699] the mode's summoner spells (pick.summoners)
+           mode_summoner_allowed(s) && ((s != std::uint8_t(Summoner::Clarity) && s != std::uint8_t(Summoner::Garrison) && s != std::uint8_t(Summoner::Promote)) ||
+                                        mode_summoner_listed(s));  // [U-699] the mode's summoner spells (pick.summoners; its own ones only where listed)
 }
 }  // namespace
 bool special_allowed(int special, Element e) {
