@@ -1087,6 +1087,8 @@ struct ChampionDef {
     // ---- [sec-dota] [U-692] Dota-like section (Mech::Innates): its Birthright (innate) skill's key — Slot (0 = the passive, always on);
     // another key starts learned with a free point at level 1
     std::uint8_t innate = 0;
+    // ---- [U-707] an own champion: the built-in one it started from (its model is drawn until it has its own, as the maker shows it)
+    std::string_view based_on{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

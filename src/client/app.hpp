@@ -227,6 +227,8 @@ private:
     std::vector<ServerInfo> infos_;
     // ---- champion select
     int pick_team_ = 0, pick_champ_ = -1, pick_q_ = -1, pick_f_ = -1, pick_g_ = -1, pick_setup_ = -1;
+    std::string practice_with_;  // [U-707] the champion maker's "Test in practice": its file (that champion is picked in the lobby)
+    [[nodiscard]] int practice_champ() const;
     int pick_pos_ = 255, pick_pos2_ = 255;  // [sec-roles] [U-687] my League position choices (first, second; 5 = Fill)
     Loadout pick_loadout_;
     std::string search_;
@@ -252,6 +254,7 @@ private:
     int open_maker_ = 0;                // [U-529] 1 champion, 2 map, 3 item, 4 loadout, 5 unit: opens inside this window
     void run_maker();
     int options_page_ = 0;
+    int cam_tune_page_ = -1;  // [U-706] Options → Camera: whose angles are shown (−1 = the camera in use)
     int reset_all_armed_ = 0;  // [U-571]
     FaceTrack face_preview_;  // [U-551] the face, seen in Options before a match
     std::vector<std::string> cameras_;  // [U-635] the cameras' names for Options (listed when the page opens, and by "Refresh")

@@ -92,6 +92,22 @@ int to_int(const std::string& s, int fallback = -1) {
 }
 }  // namespace
 
+// [U-706] each camera's own numbers: the ones the game used before they could be set
+CamTune cam_tune_default(int mode) {
+    CamTune t;
+    if (mode == 0) t.zoom_near = 160;                            // classic: 1.6 pixels per unit
+    if (mode == 1) t.pitch = 53;                                 // turning: 0.92 rad
+    if (mode >= 2) t.pitch = 18;                                 // behind / first person: the look starts 0.32 rad down
+    if (mode == 3) t.pitch_lo = -29, t.pitch_hi = 69;            // first person: −0.5 … 1.2 rad
+    return t;
+}
+
+void clamp_cam_tune(CamTune& t, std::uint8_t bit) {
+    for (const CamField& f : kCamFields)
+        if (f.cams & bit) t.*f.m = std::clamp(t.*f.m, f.lo, f.hi);
+    t.pitch_hi = std::max(t.pitch_hi, t.pitch_lo + 5);
+}
+
 const char* action_name(Action a) { return kInfo[int(a)].name; }
 const char* action_id(Action a) { return kInfo[int(a)].id; }
 
@@ -269,6 +285,14 @@ bool Settings::load(const std::string& path) {
         else if (k == "zoom_smooth") zoom_smooth = std::clamp(to_int(v, 40), 0, 100);  // [U-584]
         else if (k == "watch_zoom_smooth") watch_zoom_smooth = std::clamp(to_int(v, 70), 0, 100);
         else if (k == "zoom_out_max") zoom_out_max = std::clamp(to_int(v, 8), 2, 20);
+        else if (k.size() == 10 && k.starts_with("cam_tune_") && k[9] >= '0' && k[9] <= '3') {  // [U-706] the numbers in CamTune's order
+            CamTune& t = cam_tune[std::size_t(k[9] - '0')];
+            int* const order[] = {&t.pitch, &t.pitch_lo, &t.pitch_hi, &t.yaw, &t.dist, &t.zoom_near, &t.zoom_far, &t.height, &t.look_h, &t.fov, &t.smooth, &t.shoulder};
+            std::size_t i = 0;
+            for (const std::string& n : split(v, ','))
+                if (i < std::size(order)) *order[i] = to_int(n, *order[i]), ++i;
+            clamp_cam_tune(t, cam_bit(k[9] - '0', false));
+        }
         else if (k == "face_on") face_on = v == "1";
         else if (k == "face_move") face_move = v == "1";
         else if (k == "face_mouth_stop") face_mouth_stop = v == "1";
@@ -486,6 +510,11 @@ void Settings::save(const std::string& path) const {
         << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nface_camera_name=" << face_camera_name << "\nface_indicator=" << face_indicator << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_mode=" << hands_mode << "\nhands_indicator=" << hands_indicator << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
         << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_level=" << auto_level << '\n';
+    for (std::size_t m = 0; m < cam_tune.size(); ++m) {  // [U-706]
+        const CamTune& t = cam_tune[m];
+        out << "cam_tune_" << m << '=' << t.pitch << ',' << t.pitch_lo << ',' << t.pitch_hi << ',' << t.yaw << ',' << t.dist << ',' << t.zoom_near << ','
+            << t.zoom_far << ',' << t.height << ',' << t.look_h << ',' << t.fov << ',' << t.smooth << ',' << t.shoulder << '\n';
+    }
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
     for (const auto& n : voice_muted) out << "mute_voice=" << n << '\n';  // [U-553]
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';

@@ -20,7 +20,7 @@ void reset_options_page(Settings& s, int page) {
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; s.cast_range = d.cast_range; s.cast_range_items = d.cast_range_items; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_animations = d.fx_animations; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
-        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_mode = d.hands_mode; s.hands_indicator = d.hands_indicator; s.gesture_do = d.gesture_do; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; break;
+        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_mode = d.hands_mode; s.hands_indicator = d.hands_indicator; s.gesture_do = d.gesture_do; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; s.cam_tune = d.cam_tune; break;
         case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; s.voice_keys_on = d.voice_keys_on; s.voice_keys_device = d.voice_keys_device; s.voice_keys_gate = d.voice_keys_gate; s.voice_keys_do = d.voice_keys_do; s.voice_keys_cal = d.voice_keys_cal; break;
         default: break;
     }
@@ -359,6 +359,25 @@ void App::options(bool in_game) {
             slide(88, tr("Zoom smoothness, playing"), set_.zoom_smooth, 0, 100);  // [U-584]
             slide(89, tr("Zoom smoothness, watching"), set_.watch_zoom_smooth, 0, 100);
             slide(91, tr("Farthest zoom-out, playing (×)"), set_.zoom_out_max, 2, 20);
+            {  // [U-706] every angle of each camera: a tab per camera (first the one in use), its rows, its own defaults
+                y += 8;
+                text(ren_, x, y, tr("Angles of each camera"), {255, 220, 150}, 1.5f);
+                y += 26;
+                if (const char* tp = SDL_getenv("EM_CAM_TUNE_PAGE")) cam_tune_page_ = std::clamp(std::atoi(tp), 0, 3);  // (a picture of one camera's rows)
+                const int page = cam_tune_page_ < 0 ? std::clamp(set_.camera_mode, 0, 3) : cam_tune_page_;
+                for (int m = 0; m < 4; ++m)
+                    if (button(ren_, ui_, x + float(m) * 161, y, 157, 24, fit_text(tr(kCam[m]), 150), page == m)) cam_tune_page_ = m;
+                y += 30;
+                CamTune& t = set_.cam_tune[std::size_t(page)];
+                int id = 9100;
+                for (const CamField& f : kCamFields) {
+                    ++id;
+                    if (f.cams & cam_bit(page, false)) slide(id, tr(f.label), t.*f.m, f.lo, f.hi);
+                }
+                if (changed) clamp_cam_tune(t, cam_bit(page, false));
+                if (button(ren_, ui_, x, y, 320, 26, tr("This camera: defaults"), false, t != cam_tune_default(page))) t = cam_tune_default(page), changed = true;
+                y += 34;
+            }
             for (const std::string& l : wrap_lines(tr("Turn the look: up + down + left / right, or S + left / right. Alt shows the cursor in the cameras that aim with a cross."), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
             y += 14;
