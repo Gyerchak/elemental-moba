@@ -161,31 +161,9 @@ void World::smite_wave_spawned(std::uint32_t first_id) {
     }
 }
 
-// ---------------------------------------------------------------- shop, wards, teleporters, the bomb
+// ---------------------------------------------------------------- shop, teleporters, the bomb ([U-695] wards: the shared WardDef rows, economy.cpp)
 bool World::smite_shop_closed(const Unit& u) const {
     return u.alive && !u.shop_open && rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes);
-}
-
-// [U-690] Smite ward rules: at most ward_max of mine at once (the oldest goes), each lasts ward_ms. (data only: sec-vision's shared ward
-// definition replaces the numbers when it lands)
-void World::smite_ward_placed(Unit& owner) {
-    if (!allows(Mech::SmiteWards) || units_pending_.empty() || !units_pending_.back().ward) return;
-    Unit& w = units_pending_.back();
-    w.expire_ms = now_ms + rule_value(RuleKey::WardMs) / 100;
-    if (w.st.has(StatusKind::Invisible)) w.st.add(StatusKind::Invisible, w.expire_ms, 0, owner.id);  // ([merge] a hidden one: to its new end)
-    const int max = rule_value(RuleKey::WardMax) / 100;
-    if (max <= 0) return;
-    for (;;) {
-        int n = 1;
-        Unit* oldest = nullptr;
-        for (Unit& o : units)
-            if (o.alive && o.ward && o.master == owner.id) {
-                ++n;
-                if (!oldest || o.expire_ms < oldest->expire_ms) oldest = &o;
-            }
-        if (n <= max || !oldest) return;
-        oldest->alive = false, oldest->hp = 0, oldest->respawn_ms = now_ms;
-    }
 }
 
 // [V FIRE12][V S2MAP] base teleporters: in the base, a 4.5 s channel to the farthest own tower of the lane nearest the aim, then 2 min

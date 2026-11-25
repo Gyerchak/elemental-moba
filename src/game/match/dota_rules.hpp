@@ -18,6 +18,10 @@ namespace em {
 [[nodiscard]] inline std::int32_t dota_rule(RuleKey k) { return rule_value(k) / 100; }
 // the game's default of a key in hundredths for a patch (era 0 = now: the kRules default); dota_rules.cpp
 [[nodiscard]] std::int32_t era_default(RuleKey k, std::int32_t era);
+// [U-695] what an item costs in this match: the Dota-like ward items by the patch (dota.observer_cost / dota.sentry_cost) where the
+// Dota-like section is on, else `price` (the server's buy and the client's shop both ask here)
+struct ItemDef;
+[[nodiscard]] std::int32_t dota_item_price(const ItemDef& d, std::int32_t price);
 struct DotaEraInfo {
     std::int16_t era;
     const char* name;

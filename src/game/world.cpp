@@ -681,7 +681,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
-    if (t.team != caster.team && spell_immune(t)) return false;  // [U-614] spell immunity: no enemy targeted skills (dota.cpp)
+    if (blocks_effect(t, Block::EnemyTarget, t.team != caster.team)) return false;  // [U-614] spell immunity: no enemy targeted skills ([U-695] D10)
     if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
@@ -1196,18 +1196,16 @@ void World::command(std::uint32_t id, const Cmd& c) {
             if (gates && u.stats.resource == ResourceKind::Mana && u.res < dota_rule(RuleKey::DotaGateMana) * 100) return refuse(u, "not enough mana for the Spirit Gates");
             for (const auto& p : {cur_map().portal, mirror(cur_map().portal)}) {
                 if (dist2(u.ux(), u.uy(), p.first * kCellUnits, p.second * kCellUnits) <= 260LL * 260) {
-                    u.order = {OrderKind::Portal};
-                    u.path.clear();
-                    u.channel_end_ms = now_ms + (gates ? std::max(100, dota_rule(RuleKey::DotaGateChannelMs)) : kRecallMs);
+                    const auto& far = p == cur_map().portal ? mirror(cur_map().portal) : cur_map().portal;
+                    // [U-695] D1: the one teleport (its channel ends at the far portal)
+                    start_teleport(u, far.first * kCellUnits + 16, far.second * kCellUnits + 16,
+                                   gates ? std::max(100, dota_rule(RuleKey::DotaGateChannelMs)) : kRecallMs, kIntPortal);
                     if (gates) {
                         if (u.stats.resource == ResourceKind::Mana) u.res -= dota_rule(RuleKey::DotaGateMana) * 100;
                         u.gate_ready_ms = now_ms + std::int64_t(dota_rule(RuleKey::DotaGateCdS)) * 1'000;
                     }
-                    u.channel_interrupt = kIntPortal;
-                    u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
                     u.fail_ms = -1;
                     // the far portal shows that someone is coming (everybody sees it)
-                    const auto& far = p == cur_map().portal ? mirror(cur_map().portal) : cur_map().portal;
                     std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Arrival && c.owner == u.id; });
                     clouds.push_back({far.first * kCellUnits, far.second * kCellUnits, 90, u.channel_end_ms, CloudKind::Arrival, u.id});
                 }

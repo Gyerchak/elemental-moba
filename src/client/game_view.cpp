@@ -19,6 +19,7 @@
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/match/layout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
@@ -1876,7 +1877,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         shop_.in_range = me.can_shop;
         const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, me.can_shop ? tr("Buy") : tr("Stand in the shop ring to buy"),
-                                      [&](int it2) { return me.can_shop && me.gold >= plan_buy(bag, it2).price; }, me.gold);
+                                      [&](int it2) { return me.can_shop && me.gold >= dota_item_price(kItems[std::size_t(it2)], plan_buy(bag, it2).price); }, me.gold);  // ([U-695])
         shop_.bag = nullptr;
         if (bought >= 0) net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(bought)});
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]

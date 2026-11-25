@@ -20,7 +20,6 @@
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
-#include "game/reference/lol_dota.hpp"  // [U-230] reference only, not used
 #include "game/mechanics/lol_roles.hpp"  // [sec-roles] [U-687]
 #include "game/mechanics/vision.hpp"
 #include "game/match/maps.hpp"  // [U-574] cur_map() in classic_recall()
@@ -127,7 +126,7 @@ inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed thi
 inline constexpr std::int16_t kMoveAppend = 1;
 inline constexpr std::size_t kMaxWaypoints = 10;
 
-enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range
+enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range ([U-695] Recall: every teleport channel, D1)
                                       Interact };  // [sec-dota] walking to / channelling at a map object (target)
 struct Order {
     OrderKind kind = OrderKind::None;
@@ -1620,7 +1619,17 @@ public:
     void dota_steal(Unit& u, Unit& from, const SkillDef* skill, const SkillDef& by);
     void dota_steal_end(Unit& u);
     void dota_attach_end(Unit& u);
-    [[nodiscard]] bool spell_immune(const Unit& u) const { return u.immune_until > now_ms; }
+    // [U-695] D10: the immunity family in ONE place — what Invulnerable, Stasis, spell immunity (immune_until + DebuffImmune), Ethereal and
+    // Undying stop (SpellShield eats a whole skill: effects.cpp). The status kinds stay for the HUD; every check asks here (combat.cpp).
+    enum class Block : std::uint8_t {
+        AnyDamage,       // no damage of any type, burns too (Invulnerable, Stasis)
+        MagicDamage,     // an enemy's elemental / arcane skill damage (spell immunity)
+        PhysicalDamage,  // physical damage (Ethereal, Mech::Ethereal)
+        EnemyTarget,     // an enemy's targeted skill (spell immunity)
+        Cc,              // this crowd control / debuff (Stasis lets nothing else land; DebuffImmune by its groups)
+        Death,           // an execute (Invulnerable, Undying, Stasis)
+    };
+    [[nodiscard]] bool blocks_effect(const Unit& dst, Block what, bool by_enemy = true, StatusKind cc = StatusKind::Count) const;
     void dota_share_heal(Unit& u, std::int64_t hundredths);             // attached: a part of my healing goes to the ally too
     bool dota_aegis(Unit& dead);                                         // dying with the extra life: back where it fell
     void smite_hard_cc(Unit& dst, StatusKind k);                         // a hard CC landed: the immunity window starts
@@ -1634,7 +1643,9 @@ public:
     void reveal(Unit& u, std::uint8_t why = 0);
     // ---- [sec-vision] [U-688][U-693] vision and stealth, core (mechanics/stealth.cpp): true sight, camouflage, the shimmer, wards
     // a ward of `w` (WardId) at x / y (units): sight / true sight / life < 0 = the ward's own (a skill's ward gives its own numbers)
-    void place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight = -1, std::int32_t true_sight = -1, std::int32_t life_ms = -1);
+    // ([U-695] limit ≥ 0: a rule's limit instead of the WardDef's; team_limit: it counts the team's wards of this kind, not the player's group)
+    void place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight = -1, std::int32_t true_sight = -1, std::int32_t life_ms = -1,
+                    std::int32_t limit = -1, bool team_limit = false);
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;   // a true-sight source of team t that shows u is near it
     [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats, a detection skill, a ward, a turret (rule value)
     [[nodiscard]] std::uint8_t sees_of(const Unit& u) const;        // what that true sight shows (kSee… bits)
@@ -1942,6 +1953,10 @@ public:
     std::array<std::int32_t, 2> scan_x{}, scan_y{};         // … where (units)
     std::array<std::int8_t, 2> scan_n{-1, -1}, glyph_n{-1, -1};  // charges of each team's Spirit Sight / glyph (−1: full, not counted yet)
     bool use_charge(std::int8_t& n, std::int64_t& ready, std::int32_t most, std::int64_t every_ms);
+    // [U-695] the shop's ward stock of each team (Owl Totem, Truth Totem; −1: not counted yet = the start stock): dota.observer_* / sentry_*
+    std::array<std::array<std::int8_t, 2>, 2> ward_stock{{{-1, -1}, {-1, -1}}};
+    std::array<std::array<std::int64_t, 2>, 2> ward_stock_ready{};
+    bool take_ward_stock(Unit& u, const ItemDef& d, bool take);  // a Dota-like ward: one left? (false: none, refused) take: bought, one less
     std::uint16_t rune_bag_ = 0;                   // power runes already drawn in this cycle (bit per RuneKind)
     std::int32_t rune_cycle = 0;                   // cycles of power runes so far
     std::array<std::array<std::uint64_t, 2>, 2> neutral_got{};  // neutral items a team got (bit per index in neutral_items())
@@ -2033,7 +2048,6 @@ public:
     void smite_respawned(Unit& u);                                    // (step_match) a phoenix comes back at 25 %
     void smite_wave_spawned(std::uint32_t first_id);                  // (spawn_wave) boosted waves, siege beasts, golems
     [[nodiscard]] bool smite_shop_closed(const Unit& u) const;        // (in_shop) fountain_shop
-    void smite_ward_placed(Unit& owner);                              // (place_ward) ward limits
     bool smite_teleport(Unit& u, std::int32_t x, std::int32_t y);     // (Portal command) a base teleporter: true = used
     void smite_aim_attack(Unit& u, const Cmd& c);                     // (AimAttack command) the aimed autoattack
     [[nodiscard]] Unit* smite_aim_target(const Unit& u, std::int32_t x, std::int32_t y, int assist);

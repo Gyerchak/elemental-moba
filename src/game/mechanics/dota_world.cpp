@@ -452,7 +452,7 @@ bool World::enemy_minion_near(const Unit& s, std::int64_t r) const {
 // ---------------------------------------------------------------- damage taken (apply_hit → dota_item_hurt): the section's rules
 std::int32_t World::dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical) {
     if (hund <= 0) return hund;
-    if (dst.st.has(StatusKind::Ethereal) && dmg_type_ == 0 && allows(Mech::Ethereal)) {  // no physical damage, more magic damage
+    if (dmg_type_ == 0 && blocks_effect(dst, Block::PhysicalDamage)) {  // no physical damage, more magic damage ([U-695] D10)
         if (physical) return 0;
         hund = std::int32_t(std::int64_t(hund) * (100 + R(K::DotaEtherealMagicPct)) / 100);
     }

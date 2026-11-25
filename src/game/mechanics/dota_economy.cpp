@@ -112,6 +112,27 @@ Unit* World::hero_deny_by(const Unit& u) {
     return nullptr;
 }
 
+// [U-695] the shop's ward stock (7.23 [F]; dota.observer_stock / _start / _restock_s, the same for the sentry): a team starts with `start`,
+// one more comes back every restock_s up to `stock`; a Dota-like ward bought takes one (the team charges of use_charge; take = false only
+// asks, on copies)
+bool World::take_ward_stock(Unit& u, const ItemDef& d, bool take) {
+    if (!(d.section & kItemSecDota) || d.ward || (d.active != ItemActive::Ward && d.active != ItemActive::SentryWard) || !allowed().any_section(kSecDota)) return true;
+    const bool obs = d.active == ItemActive::Ward;
+    const std::size_t t = std::size_t(u.team) & 1, k = obs ? 0 : 1;
+    const std::int32_t most = R(obs ? K::DotaObserverStock : K::DotaSentryStock);
+    const std::int64_t every = std::int64_t(R(obs ? K::DotaObserverRestockS : K::DotaSentryRestockS)) * 1'000;
+    if (most <= 0) return true;  // (0: no stock rule)
+    std::int8_t n = ward_stock[t][k];
+    std::int64_t ready = ward_stock_ready[t][k];
+    if (n < 0) n = std::int8_t(std::clamp(R(obs ? K::DotaObserverStart : K::DotaSentryStart), 0, most)), ready = n < most ? every : 0;  // (from 0:00)
+    if (!use_charge(n, ready, most, every)) {
+        refuse(u, std::format("none left in the shop: the next one in {} s", std::max<std::int64_t>(0, ready - now_ms + 999) / 1'000));
+        return false;
+    }
+    if (take) ward_stock[t][k] = n, ward_stock_ready[t][k] = ready;
+    return true;
+}
+
 // ---------------------------------------------------------------- the backpack and the teleport scroll slot [F 7.00 / 7.23]
 int World::backpack_from() const {
     if (!allows(Mech::ItemBackpack)) return kItemSlots;

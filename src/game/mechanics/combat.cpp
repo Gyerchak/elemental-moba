@@ -19,18 +19,31 @@ void World::heal(Unit& u, std::int32_t hundredths, const Unit* from) {
     if (u.attached_to) dota_share_heal(u, hundredths);  // [U-614] attached: a part goes to the ally (dota.cpp)
 }
 
+// [U-695] D10 (world.hpp Block): the one immunity check
+bool World::blocks_effect(const Unit& dst, Block what, bool by_enemy, StatusKind cc) const {
+    const bool spell_immune = by_enemy && dst.immune_until > now_ms;  // [U-614] (dota_spell_immunity, dota.cpp)
+    switch (what) {
+        case Block::AnyDamage: return dst.st.has(StatusKind::Invulnerable) || dst.st.has(StatusKind::Stasis);  // ([U-589] a statue)
+        case Block::MagicDamage:
+        case Block::EnemyTarget: return spell_immune;
+        case Block::PhysicalDamage: return dst.st.has(StatusKind::Ethereal) && allows(Mech::Ethereal);  // [sec-dota]
+        case Block::Cc: return (dst.st.has(StatusKind::Stasis) && cc != StatusKind::Stasis) || dst.st.immune_to(cc_group(cc));  // [U-589][U-476][U-614]
+        case Block::Death: return dst.st.has(StatusKind::Invulnerable) || dst.st.has(StatusKind::Undying) || dst.st.has(StatusKind::Stasis);
+    }
+    return false;
+}
+
 void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
                      std::int32_t value, SubElement sub, int rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
-    if (dst.st.has(StatusKind::Stasis) && k != StatusKind::Stasis) return;  // [U-589] nothing lands on a statue
-    if (dst.st.immune_to(cc_group(k))) return;  // [U-476] debuff immunity ([U-614] or only to some groups)
+    if (blocks_effect(dst, Block::Cc, true, k)) return;  // [U-589] nothing lands on a statue; [U-476] debuff immunity ([U-614] or only to some groups)
     if (smite_cc_immune(dst, k)) return;         // [U-614] Smite-like: just after a hard CC (smite.cpp)
     if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
     if (const Mech m = status_mech(k); m != Mech::Count && !allows(m)) return;  // [U-591] not allowed in this match
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
     if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
-    if (const StatusKind was = k; !bending_cc(dst, src_id, k, ms, value) || (k != was && dst.st.immune_to(cc_group(k)))) return;  // [fin-bending] [U-59] (bending_cc.cpp)
+    if (const StatusKind was = k; !bending_cc(dst, src_id, k, ms, value) || (k != was && blocks_effect(dst, Block::Cc, true, k))) return;  // [fin-bending] [U-59] (bending_cc.cpp)
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow && !is_cold_slow(k)) return;
     if (is_cc(k) && src_id != dst.id) {  // [U-588] an enemy's crowd control: CC evasion, then critical CC and "very" (chances.cpp)
         const Unit* src = find(src_id);
@@ -235,7 +248,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     points = lol_monster_damage(src, dst, points);  // [sec-roles] [U-687] League: a jungler and monsters, a challenging mark (lol_jungle.cpp)
     if (zone_protects(src, dst)) return;  // [U-614]
     if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
-    if (!physical && !is_auto && dmg_type_ == 0 && spell_immune(dst) && src && src->team != dst.team) return;  // [U-614] spell immunity (dota.cpp)
+    if (!physical && !is_auto && dmg_type_ == 0 && src && blocks_effect(dst, Block::MagicDamage, src->team != dst.team)) return;  // [U-614] spell immunity ([U-695] D10)
     const Stats& as = src_stats ? *src_stats : (src ? src->stats : dst.stats);
     std::int64_t dmg = points;
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
@@ -311,7 +324,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     if (own_lava) src = nullptr;
     if (dst.alive && dmg_tag_.from == DmgFrom::Burn) ripple(dst, src);  // [sec-vision] every tick of damage over time shimmers again [S]
     if (!dst.alive || hund <= 0) return;
-    if (dst.st.has(StatusKind::Invulnerable) || dst.st.has(StatusKind::Stasis)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue)
+    if (blocks_effect(dst, Block::AnyDamage)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue; [U-695] D10)
     if (smite_meter_hit(src, dst, hund)) return;  // [U-690] (sec-smite) the totem: each team fills its own meter
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
     if (dst.st.has(StatusKind::Sleep) && dmg_tag_.from != DmgFrom::Burn) {

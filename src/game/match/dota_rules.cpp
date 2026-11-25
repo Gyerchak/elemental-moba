@@ -5,6 +5,8 @@
 
 #include <array>
 
+#include "core/items.hpp"
+
 namespace em {
 
 namespace {
@@ -112,6 +114,13 @@ std::int32_t era_default(RuleKey k, std::int32_t era) {
     for (const EraStep& s : kSteps)
         if (s.key == k && era < s.until) return s.value * 100;
     return def;
+}
+
+std::int32_t dota_item_price(const ItemDef& d, std::int32_t price) {
+    if (!(d.section & kItemSecDota) || d.ward || !allowed().any_section(kSecDota)) return price;
+    if (d.active == ItemActive::Ward) return dota_rule(K::DotaObserverCost);
+    if (d.active == ItemActive::SentryWard) return dota_rule(K::DotaSentryCost);
+    return price;
 }
 
 }  // namespace em

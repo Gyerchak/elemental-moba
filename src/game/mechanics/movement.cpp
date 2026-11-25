@@ -476,12 +476,6 @@ void World::step_units() {
                     if (u.tp_x >= 0) teleport_now(u, u.tp_x, u.tp_y), lol_gate_arrival(u);  // [U-657] a teleport item: to its building / ally ([sec-dota] D1; [sec-roles] the Ridge Guard's arrival shield)
                     else u.x = fx_ * kSub, u.y = fy_ * kSub;
                     u.tp_x = u.tp_y = -1;
-                } else if (u.order.kind == OrderKind::Portal) {  // [X-54]
-                    const CellPt n = cur_map().portal, s = mirror(cur_map().portal);
-                    const bool at_north = dist2(u.ux(), u.uy(), n.first * kCellUnits, n.second * kCellUnits) <
-                                          dist2(u.ux(), u.uy(), s.first * kCellUnits, s.second * kCellUnits);
-                    const CellPt to = at_north ? s : n;
-                    teleport_now(u, to.first * kCellUnits + 16, to.second * kCellUnits + 16);  // ([sec-dota] D1)
                 } else if (u.order.kind == OrderKind::Interact) {  // [sec-dota] [U-692] a map object's channel (dota_world.cpp)
                     dota_interact_done(u);
                     if (u.channel_end_ms) continue;  // (the next lotus: the channel goes on)

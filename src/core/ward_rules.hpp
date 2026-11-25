@@ -66,6 +66,7 @@ enum class WardId : std::uint8_t {
     GhostStone, StoneWarding, FarOrb, Pathfinder,      // Sightstone Ghost Ward, Sightstone Warding (V5.22), Farsight Orb, Explorer's Ward
     HollowLantern, FarGlimpse, SweepSpot,              // Wriggle's Lantern ward, Clairvoyance, a sweep at a point (Sweeping Lens, Hextech Sweeper)
     ScryingSpot,                                       // Scrying Orb: a short look far away
+    SkyIdol, TruthIdol,                                // [U-695] Smite-like: the ward and the sentry-like ward (Mech::SmiteWards)
     Count
 };
 inline constexpr std::array<WardDef, std::size_t(WardId::Count)> kWards = {{
@@ -119,6 +120,11 @@ inline constexpr std::array<WardDef, std::size_t(WardId::Count)> kWards = {{
      .stealth = false, .disables = true, .spot_only = true, .brush = true},
     // Scrying Orb (V3.14 … V5.21): a 2 s look at a spot up to 2 500 away
     {.name = "Scrying Glimpse", .colour = 0xa8dcff, .sight = 400, .life_ms = 2'000, .stealth = false, .spot_only = true},
+    // ---- [U-695] Smite-like (smite-systems.md A9 [S][CA2]): a ward lasts 3 min, 2 placed per champion (both kinds share them), its killer
+    // gets 50 g; the sentry-like one shows hidden enemies and wards near it. The rules ward_max / ward_ms (a map, a version) change them
+    {.name = "Sky Idol", .colour = 0xffe08a, .sight = 1'100, .life_ms = 180'000, .hp = 200, .group = 3, .limit = 2, .bounty = 50},
+    {.name = "Truth Idol", .look = 1, .colour = 0x9fe0ff, .sight = 600, .true_sight = 900, .sees = kSeeHidden | kSeeWards, .life_ms = 180'000, .hp = 200,
+     .group = 3, .limit = 2, .bounty = 50},
 }};
 [[nodiscard]] constexpr const WardDef& ward_def(WardId w) { return kWards[std::size_t(w)]; }
 [[nodiscard]] constexpr const WardDef* ward_def_of(std::uint8_t ward1) { return ward1 > 0 && ward1 <= kWards.size() ? &kWards[ward1 - 1u] : nullptr; }  // 1 + WardId, 0 none

@@ -169,16 +169,22 @@ void World::trap_limit(const Unit& owner, const SkillDef& d) {
 }
 
 // ---------------------------------------------------------------- wards (skills with `ward`, ward items, trinkets, sight spots)
-void World::place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight, std::int32_t true_sight, std::int32_t life_ms) {
+void World::place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight, std::int32_t true_sight, std::int32_t life_ms,
+                       std::int32_t limit, bool team_limit) {
     const WardDef& wd = ward_def(w);
-    if (wd.group && wd.limit) {  // a player's wards of one group: one more replaces the oldest [W]
+    // a player's wards of one group: one more replaces the oldest [W] ([U-695] or the team's of this kind: the Dota-like dota.ward_limit)
+    const std::int32_t most = limit >= 0 ? limit : wd.limit;
+    const auto counts = [&](const Unit& o) {
+        return o.alive && o.ward_id && (team_limit ? o.team == owner.team && o.ward_id == std::uint8_t(int(w) + 1) : o.master == owner.id && ward_def_of(o.ward_id)->group == wd.group);
+    };
+    if ((wd.group || team_limit) && most > 0) {
         for (;;) {
             int n = 0;
             Unit* oldest = nullptr;
             for (std::vector<Unit>* list : {&units, &units_pending_})
                 for (Unit& o : *list)
-                    if (o.alive && o.master == owner.id && o.ward_id && ward_def_of(o.ward_id)->group == wd.group && ++n && (!oldest || o.ward_born < oldest->ward_born)) oldest = &o;
-            if (n < wd.limit || !oldest) break;
+                    if (counts(o) && ++n && (!oldest || o.ward_born < oldest->ward_born)) oldest = &o;
+            if (n < most || !oldest) break;
             oldest->alive = false, oldest->hp = 0, oldest->respawn_ms = now_ms;  // (no reward)
         }
     }
@@ -203,7 +209,6 @@ void World::place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, st
     else if (wd.stealth) m.st.add(StatusKind::Invisible, m.expire_ms, 0, owner.id);
     if (!wd.spot_only) place_toward(m, owner.ux(), owner.uy());  // ([final-sim] on free ground toward the placer)
     units_pending_.push_back(std::move(m));
-    smite_ward_placed(owner);  // [U-690] (sec-smite) Smite's ward life and limit per champion ([merge] was in the old dota.cpp place_ward)
 }
 
 void World::ward_killed(Unit* k, Unit& w) {

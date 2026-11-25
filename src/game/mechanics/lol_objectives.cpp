@@ -549,7 +549,7 @@ void World::obj_step() {
         Unit* src = find(l.src);
         if (l.kind == 1) {  // the Elder's execute: the whole health as true damage, unless it is out of reach now
             Unit* d = find(l.dst);
-            if (!d || !d->alive || !targetable(*d) || d->untargetable_until > now_ms || d->st.has(StatusKind::Invulnerable)) continue;
+            if (!d || !d->alive || !targetable(*d) || d->untargetable_until > now_ms || blocks_effect(*d, Block::AnyDamage)) continue;  // ([U-695] D10)
             add_feed(std::format("{} burns in the Elder's judgement", d->name));
             const DmgTag keep = dmg_tag_;
             dmg_tag_ = {DmgFrom::Passive};
