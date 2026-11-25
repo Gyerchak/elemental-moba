@@ -8445,3 +8445,6 @@ Uphill misses: 7.06 - 7.22d (random, not flying attackers)=Chybienia pod górę:
 Uphill misses: 6.87 - 7.05 (random, when the shot arrives)=Chybienia pod górę: 6.87 - 7.05 (losowe, gdy pocisk doleci)
 Uphill misses: before 6.87 (random, when the shot leaves)=Chybienia pod górę: przed 6.87 (losowe, gdy pocisk wylatuje)
 Uphill misses: off=Chybienia pod górę: wyłączone
+Caster vision: the attacked side sees around the attacker (radius; 0 none)=Widzenie atakującego: zaatakowana strona widzi wokół atakującego (promień; 0 = brak)
+Caster vision: lasts (ms)=Widzenie atakującego: trwa (ms)
+Caster vision: only within this of the target=Widzenie atakującego: tylko w tej odległości od celu

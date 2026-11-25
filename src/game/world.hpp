@@ -619,7 +619,8 @@ struct Unit {
     std::int32_t camo_r = 0;               // … its detection radius (several sources: the smallest)
     std::uint32_t camo_field = 0;          // … given by this ally camouflage field (Cloak of Mist): outside it enemies see a silhouette
     std::int64_t shimmer_until = 0;        // hit while hidden: enemies see where it is (only that) until then
-    std::array<std::int64_t, 2> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then
+    std::array<std::int64_t, 2> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then …
+    std::array<std::int16_t, 2> bared_r{};      // … [U-695] or this radius (the Dota-like caster vision; 0 = the League 300)
     const SkillDef* stealth_def = nullptr; // a skill's own stealth (SkillDef stealth): it hides again after stealth_wait …
     std::int64_t stealth_ready_ms = 0;     // … when it may hide again (an attack, a cast or a hit put it off)
     std::uint8_t tsight_sees = 0;          // what the skill's / item's true sight (tsight) shows (kSee…, 0 = all) …
@@ -1682,7 +1683,8 @@ public:
     void stealth_from(Unit& u, const SkillDef& d, std::int32_t ms);  // a skill's stealth starts (SkillDef stealth)
     void veil_step(const Effect& field);               // an ally camouflage field (SkillDef veil): its allies inside
     bool ally_cast(Unit& u, const SkillDef& d, std::uint32_t target);  // a point-and-click skill on an ally: its ally effect (true: the cast ends)
-    void attack_reveal(Unit& u, const Unit& target);   // League: a champion attacked a champion from fog / a bush (lol_vision.cpp)
+    void attack_reveal(Unit& u, const Unit& target);   // League: a champion attacked a champion from fog / a bush (lol_vision.cpp) …
+    bool dota_caster_vision(Unit& u, const Unit& target);  // … [U-695] Dota-like: any attack on an enemy shows the attacker (dota_world.cpp)
     bool sweep(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // a sweeper / an elixir of sight (lol_vision.cpp)
     void trinket_step(Unit& u);                        // trinket charges come back (lol_vision.cpp)
     void trap_limit(const Unit& owner, const SkillDef& d);  // a trap skill at its limit: the oldest goes (stealth.cpp)

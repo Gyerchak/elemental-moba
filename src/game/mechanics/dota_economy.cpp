@@ -206,6 +206,7 @@ void World::neutral_pick(Unit& u, int choice) {
     if (u.neutral >= 0) drop_pickup(1, u.neutral, 0, u.ux(), u.uy());  // (the old one on the ground: an ally may take it)
     u.neutral = std::int8_t(it);
     u.offer.fill(-1);
+    ++uses.neutral_items;  // [U-695]
     add_feed(std::format("{} takes a tier {} neutral item", u.name, neutral_items()[std::size_t(it)].tier));
     recompute_stats(u);
 }

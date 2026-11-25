@@ -12,10 +12,11 @@ namespace em {
 // A champion that attacks an enemy champion (an autoattack or a targeted skill) while that team does not see it (fog, a bush) is seen
 // 300 around for 2 s by that team [SI][BR]
 void World::attack_reveal(Unit& u, const Unit& target) {
+    if (dota_caster_vision(u, target)) return;  // [U-695] the Dota-like section's own rule (dota_world.cpp)
     if (!allows(Mech::AttackReveal) || u.kind != UnitKind::Champion || target.kind != UnitKind::Champion || target.team == u.team ||
         target.team == Team::Neutral || visible_to(target.team, u))
         return;
-    u.bared_until[std::size_t(target.team) & 1] = now_ms + kAttackRevealMs;
+    u.bared_until[std::size_t(target.team) & 1] = now_ms + kAttackRevealMs, u.bared_r[std::size_t(target.team) & 1] = 0;
 }
 
 // A sweeper: true sight (what the item shows) around me for sweep_ms — the Seeker Wisp follows me (Oracle Lens; an elixir of sight) —

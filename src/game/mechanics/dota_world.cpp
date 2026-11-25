@@ -580,6 +580,20 @@ std::int32_t World::night_speed(const Unit& u) const {
     return R(K::DotaNightMs) + (u.kind == UnitKind::Champion ? R(K::DotaNightHeroMs) : 0);
 }
 
+// [U-695] caster vision [S5 Liquipedia Vision]: an attack on an enemy unit (or a unit-target spell at it) within 1 800 shows that unit's team
+// 150 around the attacker for 2 s, seen or not — it is what shows a high-ground attacker (the core-elev Dota-like elevation hides it).
+// The same "bared" sight as the League attack reveal (senses.cpp), with its own radius. true = the Dota-like rule decided
+bool World::dota_caster_vision(Unit& u, const Unit& target) {
+    if (!allowed().any_section(kSecDota) || R(K::DotaCasterVisionR) <= 0) return false;
+    // (structures and lane minions are seen anyway: no extra sight for them, the vision rays stay few)
+    if (u.is_structure() || (u.kind == UnitKind::Minion && !u.master) || target.team == u.team || target.team == Team::Neutral) return true;
+    if (dist2(u.ux(), u.uy(), target.ux(), target.uy()) > sq(R(K::DotaCasterVisionRange))) return true;
+    const std::size_t t = std::size_t(target.team) & 1;
+    u.bared_until[t] = std::max(u.bared_until[t], now_ms + R(K::DotaCasterVisionMs));
+    u.bared_r[t] = std::int16_t(std::min(R(K::DotaCasterVisionR), 2'000));
+    return true;
+}
+
 bool World::in_side_shop(const Unit& u) const {
     if (!R(K::DotaSideShops) || !allows(Mech::SecretShop)) return false;
     for (const CellPt& c : both(cur_map().dota.side_shops))
@@ -611,6 +625,7 @@ bool World::dota_bot(Unit& u) {
     if (feature(kFeatTalents))
         for (int tier = 0; tier < 4; ++tier)
             if (u.level >= 10 + 5 * tier && !u.talents[std::size_t(tier)]) command(u.id, {.kind = CmdKind::Talent, .slot = std::uint8_t(tier * 2 + int(u.id + tier) % 2)});
+    if (u.offer[0] >= 0) command(u.id, {.kind = CmdKind::NeutralPick, .slot = std::uint8_t(u.id % 2 && u.offer[1] >= 0 ? 1 : 0)});  // a neutral item offered
     if (feature(kFeatCourier) && !in_shop(u) && std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; }))
         for (const Courier& c : couriers)
             if ((c.owner == u.id || (team_courier() && find(c.owner) && find(c.owner)->team == u.team)) && c.state == 0 && c.dead_until <= now_ms) {

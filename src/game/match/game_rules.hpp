@@ -81,7 +81,7 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     DotaWaterRunes, DotaWisdomRunes,
     DotaNeutralItems, DotaNeutralMode, DotaNeutralEra, DotaMadstoneCost,
     DotaSideShops, DotaFacetPicks, DotaShard, DotaRuneWaterHp, DotaRuneWaterMana, DotaTormentors, DotaLotusPools, DotaWatchers, DotaTwinGates, DotaInnates, DotaScanCharges, DotaGlyphCharges, DotaFirstBloodGold,
-    DotaRespawnGuard,  // [U-695]
+    DotaRespawnGuard, DotaCasterVisionR, DotaCasterVisionMs, DotaCasterVisionRange,  // [U-695]
     // ---- [U-690][U-693] (sec-smite) the Smite section's numbers (mechanics/smite*.cpp, game/mobs/smite_data.hpp). Seconds / gold / counts
     // are written plain (kept × 100 like every rule value). A timer of 0 = the data table's own value for the era (legacy_era).
     LegacyEra,                                   // [U-693] which era's rows are used: 0 now (Smite 2-like), 1 … 6 older eras
@@ -337,6 +337,10 @@ inline constexpr RuleInfo kRules[] = {
     EM_D("glyph_charges", "Glyph: charges", 2, 1, 5),
     EM_D("first_blood_gold", "First blood: more gold", 135, 0, 5'000),
     EM_D("respawn_guard", "Born in the fountain with an enemy in the base: unhurt until it acts (0 / 1)", 1, 0, 1),  // [U-695] 7.31 [F]
+    // [U-695] caster vision [S5 Liquipedia Vision, read by core-elev: docs/elevation-systems.md]
+    EM_D("caster_vision_r", "Caster vision: the attacked side sees around the attacker (radius; 0 none)", 150, 0, 2'000),
+    EM_D("caster_vision_ms", "Caster vision: lasts (ms)", 2'000, 0, 30'000),
+    EM_D("caster_vision_range", "Caster vision: only within this of the target", 1'800, 0, 20'000),
 #undef EM_D
     // [U-690][U-693] (sec-smite) Smite section
     {"legacy_era", "Smite-like era (0 now, 1 S1-2, 2 S3, 3 S4, 4 S5-6, 5 S7-8, 6 Y9-12)", 0, 0, 600},

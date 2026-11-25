@@ -171,7 +171,7 @@ void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
         if (neutral_items()[i].tier == tier && (era == 0 || !((neutral_got[t][i / 64] >> (i % 64)) & 1))) pick.push_back(int(i));
     if (pick.empty()) return;
     if (dota) ++neutral_drops[t][ti];
-    ++uses.neutral_items;  // [U-695]
+    if (era != 2) ++uses.neutral_items;  // [U-695] (an offer counts when it is taken: neutral_pick)
     if (era == 2) {  // a token: the killer picks one of up to 4 (CmdKind::NeutralPick)
         neutral_offer(killer, tier);
         add_feed(std::format("A tier {} neutral item drops for {}", tier, killer.name));
