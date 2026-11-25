@@ -630,6 +630,8 @@ void Server::send_snapshot(Player& p) {
         std::vector<NetCamp> cp;
         for (const Unit& u : W.units)
             if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250 && (u.alive || W.respawn_at(u) >= 0)) {  // ([U-695] waiting: no timer)
+                // [U-695] Smite-like (OB8 [S2MAP]): a camp's respawn timer only for a team that saw it cleared (the other sees nothing there)
+                if (!u.alive && u.smite_camp && allows(Mech::SmiteCamps) && team != Team::Neutral && !((u.death_seen >> (std::size_t(team) & 1)) & 1)) continue;
                 // [U-689] [sec-epic] an objective: always on the minimap, its kind, bounties, when it leaves; gone for good / not placed yet: none
                 if (u.obj && (u.team != Team::Neutral || (!u.alive && u.respawn_ms <= 0) || (u.obj == 1 + int(ObjKind::Atakhan) && W.obj_.atakhan_side == 255))) continue;
                 NetCamp c{std::int16_t(u.home_x / kSub / kCellUnits), std::int16_t(u.home_y / kSub / kCellUnits), World::mob_name_id(u),

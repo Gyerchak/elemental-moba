@@ -591,6 +591,7 @@ struct Unit {
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
     bool respawn_guard = false;             // [U-695] Dota-like: born with an enemy champion in its base: invulnerable until it acts
+    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers
     // ---- [fin-sections] sections worker
     std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
     const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)

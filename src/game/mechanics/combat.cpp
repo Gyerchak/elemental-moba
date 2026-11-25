@@ -812,6 +812,9 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     // [U-658] own / allied lava killed it: nobody's kill (no kill, assists, gold or team kill; nearby enemies still share the XP)
     const Unit* const lava_by = own_lava ? killer : nullptr;
     if (own_lava) killer = nullptr;
+    // [U-695] who saw a monster die (asked while it is alive): a Smite-like camp's timer is shown only to them (server_match.cpp)
+    if (dead.kind == UnitKind::Monster || dead.kind == UnitKind::Boss)
+        dead.death_seen = std::uint8_t((visible_to(Team::FireNation, dead) ? 1 : 0) | (visible_to(Team::EarthNation, dead) ? 2 : 0));
     // [U-695] a hero deny's XP taker: asked while the body is alive and still has its debuffs (both are cleared below)
     Unit* const deny_xp = killer && killer->kind == UnitKind::Champion && killer->team == dead.team && killer != &dead ? hero_deny_by(dead) : nullptr;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
