@@ -781,6 +781,13 @@ void GameView::plan_click(NetClient& net, float wx, float wy, bool append, doubl
     click_x_ = wx, click_y_ = wy, click_t_ = now_s;
 }
 
+// [sec-dota] [U-692] a Dota-like map object a right click uses (an Eye of Wan Shi Tong, a Watchtower Camp, a Spirit Lotus Pond)
+bool GameView::dota_object(const net::NetUnit& u) {
+    if (u.kind != std::uint8_t(UnitKind::Minion) || u.name_id >= std::size(net::kMobNames)) return false;
+    const std::string_view n = net::kMobNames[u.name_id];
+    return n == "Eye of Wan Shi Tong" || n == "Watchtower Camp" || n == "Spirit Lotus Pond";
+}
+
 bool GameView::champs_only() const {  // [U-162] X held (or switched on)
     if (set_.champs_only_toggle) return champs_toggle_on_;
     const bool* ks = SDL_GetKeyboardState(nullptr);
@@ -1297,6 +1304,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         cam_started_ = false;
         ui.clicked = ui.rclicked = false;
     }
+    if (ui.clicked && scan_arm_) {  // [sec-dota] [U-692] Spirit Sight: where it looks
+        net.send_cmd({.kind = CmdKind::Scan, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+        scan_arm_ = false, ui.clicked = false;
+    }
+    if (ui.rclicked && scan_arm_) scan_arm_ = false, ui.rclicked = false;
     if (ui.clicked) {
         const SkillDef* pd = pending_ >= 0 ? skill_of(net, pending_) : nullptr;
         if (pd && source_first(*pd) && src_x_ < 0 && source_at(net, wx, wy, pd)) {  // [U-340] first click: the source
@@ -1333,6 +1345,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         // [U-609] only enemies count for the attack click: my own minions standing in front of theirs used to win the pick → a Move into the bodies
         } else if (const net::NetPickup* pk = pickup_at(net, wx, wy)) {  // [U-657] an item / a rune on the ground: walk there and take it
             net.send_cmd({.kind = CmdKind::PickUp, .target = pk->id});
+        } else if (const DrawUnit* mo = unit_at(wx, wy, false); mo && mo->u.alive && dota_object(mo->u)) {  // [sec-dota] [U-692] a map object: use it
+            net.send_cmd({.kind = CmdKind::Interact, .target = mo->u.id});
         } else if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.team != net.my_team && t->u.alive) {
             net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
         } else if (const auto mine = net.roster.find(net.my_unit);  // [U-393] a wall under the cursor + autos that hit walls
@@ -1777,6 +1791,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             fill_circle(r_, mx + ms - text_w(sp, 0.75f) - 12, my + ms - 6, 4, {255, 205, 60, 255}, 10);
             text(r_, mx + ms - text_w(sp, 0.75f) - 6, my + ms - 10, sp, {255, 220, 120}, 0.75f);
         }
+        if (net.have_snapshot && cur.me.scan_active_ms > 0) {  // [sec-dota] [U-692] my team's Spirit Sight: red = enemy champions inside
+            const Rgba c = cur.me.scan_found ? Rgba{255, 70, 60, 230} : Rgba{120, 220, 255, 200};
+            circle(r_, mmx(float(cur.me.scan_x)), mmy(float(cur.me.scan_y)), float(cur.me.scan_radius) * sc, c, 24);
+        }
         for (const auto& p : cur.pings)  // [U-246]
             if (cur.now_ms - p.ms < 4'500) circle(r_, mmx(float(p.x)), mmy(float(p.y)), 6 + float((cur.now_ms - p.ms) % 1'000) / 100.f, {255, 230, 90, 220}, 12);
         SDL_SetRenderClipRect(r_, nullptr);
@@ -1793,6 +1811,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         const bool over_shop = show_shop_ && hover(ui, shop_x_, shop_y_ - 24, shop_w, shop_h + 24);
         if (!over_shop && hover(ui, mx, my, ms, ms)) {
             const float wx = view_.fx((ui.mx - mx) / sc), wy = view_.fx((ui.my - my) / sc);
+            if (ui.clicked && scan_arm_) {  // [sec-dota] Spirit Sight aimed on the minimap
+                net.send_cmd({.kind = CmdKind::Scan, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+                scan_arm_ = false, ui.clicked = false;
+            }
             if (ui.clicked) {
                 cam_lock_ = false;
                 view_.cx = wx;

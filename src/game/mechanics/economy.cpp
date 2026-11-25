@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 #include "game/match/layout.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/world.hpp"
 #include "game/versions.hpp"
 
@@ -112,6 +113,9 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
 bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (d.evolution) return false;  // [U-657] only reached by evolving
+    if (d.dropped) return false;    // [sec-dota] only dropped (the Colossus, the Lotus Ponds)
+    if (d.shard && (!allows(Mech::Shard) || !dota_rule(RuleKey::DotaShard))) return false;  // [sec-dota] (before 7.28: none)
+    if (d.courier && (!allows(Mech::CourierLevels) || dota_rule(RuleKey::DotaCourierMode) != 1 || !dota_rule(RuleKey::DotaCourierCost))) return false;  // [sec-dota] the old team courier
     // [U-656][U-657] a core version and its section version are never sold together (two switches, see ItemDef):
     if (d.section && !allowed().any_section(d.section)) return false;     // a League / Dota version: only where its section is on
     if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League / Dota core version: not where its section takes over
@@ -165,7 +169,8 @@ void World::buy(Unit& u, int item) {
     // [U-657] Dota-like: secret shop items only at a secret shop (where nothing else is sold)
     const bool secret = d.secret && allows(Mech::SecretShop), at_secret = u.alive && in_secret_shop(u);
     if (secret && !at_secret) return refuse(u, "sold only at a secret shop (a gold circle in the jungle)");
-    const bool in_range = secret ? at_secret : in_shop(u);
+    const bool side = !secret && !has_parts(d) && u.alive && in_side_shop(u);  // [sec-dota] [U-693] the old side shops: the basic items
+    const bool in_range = secret ? at_secret : in_shop(u) || side;
     const bool by_courier = !in_range && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
     if (!in_range && u.alive && !by_courier && !lol_forge_here(u))
         return refuse(u, at_secret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop");  // [X-100][U-617]
@@ -176,6 +181,16 @@ void World::buy(Unit& u, int item) {
         for (std::size_t s = 0; s < u.items.size(); ++s)
             if (u.items[s] == item && u.item_charges[s] + std::max<int>(1, d.charges) > d.carry_max) return refuse(u, std::format("you may carry only {} of these", d.carry_max));
     if (const char* why = lol_buy_refuses(u, d)) return refuse(u, why);  // [sec-roles] [U-687] positions, jungle items, support items
+    if (d.courier) {  // [sec-dota] [U-693] the old team courier: bought once for the team, no item in the bag
+        if (std::ranges::any_of(couriers, [&](const Courier& c) { const Unit* o = find(c.owner); return o && o->team == u.team; }))
+            return refuse(u, "your team already has its courier");
+        if (u.gold < d.cost) return refuse(u, "not enough gold");
+        u.gold -= d.cost;
+        const auto [fx_, fy_] = fountain(u.team);
+        couriers.push_back({u.id, fx_, fy_});
+        add_feed(std::format("{} buys the team's courier", u.name));
+        return;
+    }
     // [U-261] parts I carry are used up; I pay only the rest
     BuyPlan plan = plan_buy(u.items, item);
     plan.price = lol_price(u, d, plan.price);  // [sec-roles] a cheaper ward after the Lotus Keeper's trial
@@ -247,6 +262,7 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
     if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];  // [sec-vision] a ward's own reach (a Farsight-like one: 4 000), a sweep at a point
+    if (a == ItemActive::Banner) return 1'200;       // [sec-dota] the Nation Banner
     if ((a == ItemActive::Ward || a == ItemActive::SentryWard || (a == ItemActive::Sweep && d.sweep_point)) && allows(Mech::Wards)) return d.prange > 0 ? d.prange : kWardRange;
     return 0;
 }
@@ -256,6 +272,8 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
+    if (in_backpack(slot)) return refuse(u, "items in the backpack cannot be used");  // [sec-dota] [U-692]
+    if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
@@ -323,8 +341,13 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             const std::int64_t reach = item_range(u, slot), dd = isqrt(dist2(target_x, target_y, u.ux(), u.uy()));
             const std::int32_t wx = dd > reach ? u.ux() + std::int32_t((target_x - u.ux()) * reach / dd) : target_x;
             const std::int32_t wy = dd > reach ? u.uy() + std::int32_t((target_y - u.uy()) * reach / dd) : target_y;
-            // [sec-vision] [U-688] one ward definition (core/ward_rules.hpp): the item's own, else a watcher / a sentry
-            place_ward(u, wx, wy, d.ward ? WardId(d.ward - 1) : d.active == ItemActive::Ward ? WardId::Watcher : WardId::Sentry);
+            // [sec-vision] [U-688] one ward definition (core/ward_rules.hpp): the item's own, else a watcher / a sentry; [merge] where the
+            // Dota-like section is on, the watcher's sight and the sentry's true sight and both lives are sec-dota's numbers of the patch
+            // (dota.observer_sight, dota.sentry_truesight, dota.observer_s, dota.sentry_s)
+            const bool watcher = d.active == ItemActive::Ward, dota_ward = !d.ward && allowed().any_section(kSecDota);
+            place_ward(u, wx, wy, d.ward ? WardId(d.ward - 1) : watcher ? WardId::Watcher : WardId::Sentry,
+                       dota_ward && watcher ? dota_rule(RuleKey::DotaObserverSight) : -1, dota_ward && !watcher ? dota_rule(RuleKey::DotaSentryTrueSight) : -1,
+                       dota_ward ? dota_rule(watcher ? RuleKey::DotaObserverS : RuleKey::DotaSentryS) * 1'000 : -1);
             break;
         }
         case ItemActive::Reveal:  // dust: invisible enemies around me are shown 12 s, and I see them there

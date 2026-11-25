@@ -2,6 +2,7 @@
 // the client draws everything), terrain diffs, final statistics and the way back to the lobby.
 #include <cstdio>
 #include <SDL3/SDL.h>
+#include "game/match/dota_rules.hpp"
 #include "game/mobs/mob_looks.hpp"
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
@@ -811,7 +812,7 @@ void Server::send_snapshot(Player& p) {
     m.stolen_slot = me->stolen_slot;
     m.stance_b = me->stance_b;
     m.no_cd = me->no_cooldowns;
-    m.can_shop = W.in_shop(*me) || !me->alive;
+    m.can_shop = W.in_shop(*me) || !me->alive || W.in_side_shop(*me);  // ([sec-dota] [U-693] the old side shops)
     m.attack_range = me->attack_range;
     m.move_speed = me->stats.move_speed.total() / 100;
     m.attack = me->stats.attack.total() / 100;
@@ -833,7 +834,7 @@ void Server::send_snapshot(Player& p) {
         const std::size_t tm = std::size_t(me->team) & 1;
         m.buyback_cost = W.buyback_cost(*me);
         m.buyback_left_ms = std::int32_t(std::max<std::int64_t>(0, me->buyback_ready_ms - W.now_ms));
-        m.glyph_left_ms = std::int32_t(std::max<std::int64_t>(0, W.glyph_ready[tm] - W.now_ms));
+        m.glyph_left_ms = W.glyph_n[tm] != 0 ? 0 : std::int32_t(std::max<std::int64_t>(0, W.glyph_ready[tm] - W.now_ms));  // ([sec-dota] a charge left: ready)
         m.glyph_active_ms = std::int32_t(std::max<std::int64_t>(0, W.glyph_until[tm] - W.now_ms));
         // [U-657] the stash and my courier
         static_assert(std::size(NetMe{}.stash) == std::size_t(kStashSlots));
@@ -880,6 +881,25 @@ void Server::send_snapshot(Player& p) {
         for (const std::int16_t it : me->items)  // (the limit of the wards my items place, also with none out)
             if (const WardDef* wd = it >= 0 ? ward_def_of(kItems[std::size_t(it)].ward) : nullptr; wd && wd->group >= 1 && wd->group <= 2)
                 m.wards_cap[wd->group - 1] = std::max(m.wards_cap[wd->group - 1], wd->limit);
+        // [sec-dota] [U-692][U-693] Spirit Sight, the shard, the Attribute Bonus, the backpack, neutral offers, the courier's level
+        m.scan_left_ms = W.scan_n[tm] != 0 ? 0 : std::int32_t(std::max<std::int64_t>(0, W.scan_ready[tm] - W.now_ms));
+        m.scan_active_ms = std::int32_t(std::max<std::int64_t>(0, W.scan_until[tm] - W.now_ms));
+        m.scan_x = W.scan_x[tm], m.scan_y = W.scan_y[tm], m.scan_radius = dota_rule(RuleKey::DotaScanRadius);
+        m.scan_found = W.scan_found(me->team) ? 1 : 0;
+        m.shard = me->shard ? 1 : 0;
+        m.attr_bonus = dota_rule(RuleKey::DotaAttributeBonus) && allows(StatKey::Strength) ? me->attr_bonus : 255;
+        m.backpack_from = std::uint8_t(W.backpack_from());
+        m.stones = me->stones;
+        for (std::size_t k = 0; k < 4; ++k) m.offer[k] = me->offer[k];
+        for (int i = 0; i < kItemSlots; ++i) m.bag_ready_ms[i] = std::int32_t(std::max<std::int64_t>(0, me->bag_ready[std::size_t(i)] - W.now_ms));
+        m.aegis_ms = me->aegis_until > W.now_ms ? std::int32_t(std::min<std::int64_t>(me->aegis_until - W.now_ms, 3'600'000)) : 0;
+        for (const Courier& c : W.couriers)
+            if (c.owner == me->id || (W.team_courier() && W.find(c.owner) && W.find(c.owner)->team == me->team)) {
+                m.courier_level = std::uint8_t(std::min(255, W.courier_level(c)));
+                m.courier_shield_ms = std::int32_t(std::max<std::int64_t>(0, c.shield_ready - W.now_ms));
+                const std::int32_t fs = dota_rule(RuleKey::DotaCourierFlyS), fl = dota_rule(RuleKey::DotaCourierFlyLevel);
+                m.courier_fly = allows(Mech::CourierLevels) && (fs > 0 ? W.now_ms >= fs * 1'000LL : fl > 0 && W.courier_level(c) >= fl) ? 1 : 0;
+            }
     }
     // [U-333] my planned way, while its first point is the move I walk
     static_assert(std::size(NetMe{}.way) == kMaxWaypoints);
@@ -925,7 +945,8 @@ void Server::send_snapshot(Player& p) {
         std::vector<NetPickup> pk2;
         const VisionMap& vm = W.vision[std::size_t(team) & 1];
         for (const Pickup& p : W.pickups)
-            if (vm.cell(p.x / kCellUnits, p.y / kCellUnits) && pk2.size() < 300) {
+            // ([sec-dota] [U-692] a neutral item dropped for my team: seen through the fog until taken (7.31))
+            if ((vm.cell(p.x / kCellUnits, p.y / kCellUnits) || (p.kind == 1 && p.owner && W.find(p.owner) && W.find(p.owner)->team == team)) && pk2.size() < 300) {
                 if (const Unit* o = p.kind == 4 ? W.find(p.owner) : nullptr; p.kind == 4 && (!o || o->team != team)) continue;  // [fin-kits] its team's only
                 pk2.push_back({p.id, p.x, p.y, p.what, p.kind, p.charges});
             }

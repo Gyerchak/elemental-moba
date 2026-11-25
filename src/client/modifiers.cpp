@@ -80,6 +80,8 @@ constexpr Look kStatus[] = {
     {"STR", "Earth root", "the feet are stuck in stone: cannot move; earthbenders are immune", {160, 125, 80}, true},
     {"MTR", "Metal root", "metal shackles: cannot move; lightning hurts more; metalbenders are immune", {175, 180, 195}, true},
     {"BLE", "Bleeding", "takes physical damage every second; more hits, more bleeding", {190, 20, 30}, true},
+    {"ETH", "Ethereal", "no physical damage taken, cannot autoattack, takes more magic damage", {170, 255, 200}, true},  // [sec-dota] [U-692]
+    {"LSH", "Leashed", "cannot move far from where it began, no dashes or blinks", {200, 170, 120}, true},
 };
 static_assert(std::size(kStatus) == std::size_t(StatusKind::Count));
 

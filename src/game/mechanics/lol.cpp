@@ -369,9 +369,7 @@ void World::lol_after_cast(Unit& u, const SkillDef& d, std::int32_t from_x, std:
         if (o.alive && o.id != u.id && o.team == u.team && o.kind == UnitKind::Champion && !o.riding &&
             dist2(o.ux(), o.uy(), from_x, from_y) <= std::int64_t(d.team_radius) * d.team_radius) {
             const Dir at = kDirs[std::size_t(++n * 13) & 63];
-            o.x = u.x + at.x * 90 / kOne * kSub, o.y = u.y + at.y * 90 / kOne * kSub;
-            place_on_walkable(o);
-            o.order = {}, o.path.clear(), o.casting = false, o.channel_end_ms = 0;
+            teleport_now(o, u.ux() + at.x * 90 / kOne, u.uy() + at.y * 90 / kOne);  // ([sec-dota] D1: the one teleport)
         }
 }
 

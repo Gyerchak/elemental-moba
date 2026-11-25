@@ -596,7 +596,9 @@ std::string apply_version(const std::string& name, int* changes) {
         }
         if (k.starts_with("rule.")) {  // [U-590] rule.<key> = value (every map) / rule.<champion>.<key> = value (one champion)
             const std::string rest = k.substr(5);
-            const auto dot = rest.rfind('.');
+            auto dot = rest.rfind('.');
+            if (rest.starts_with("dota.")) dot = std::string::npos;  // ([sec-dota] a dota.<key> has a dot of its own: rule.dota.<key> …
+            else if (const auto dk = rest.find(".dota."); dk != std::string::npos) dot = dk;  // … rule.<champion>.dota.<key>)
             RuleValues* into = &rules;
             if (dot != std::string::npos) {
                 const std::string who = rest.substr(0, dot);

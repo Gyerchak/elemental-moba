@@ -727,6 +727,10 @@ struct SkillDef {
     // empowered autoattacks (empower_hits): each heals me empower_heal of my max health (100 = 1 %; half on non-champions), + empower_crit
     // % critical chance; monster_pct: they deal this % to monsters (0 = 100)
     std::int16_t empower_heal = 0, empower_crit = 0, monster_pct = 0;
+    // ---- [sec-dota] [U-692] Dota-like section: the Avatar Shard (Mech::Shard) upgrades this skill (shard 1; none marked: the champion's
+    // E): + shard_dmg_pct % damage, − shard_cd_pct % cooldown (0 = 20 / 15), + 10 % size
+    std::uint8_t shard = 0;
+    std::int16_t shard_dmg_pct = 0, shard_cd_pct = 0;
 };
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
@@ -1080,6 +1084,9 @@ struct ChampionDef {
     std::array<SkillDef, 4> evolved{};
     // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
     std::array<AspectDef, kAspectOptions> aspects{};
+    // ---- [sec-dota] [U-692] Dota-like section (Mech::Innates): its Birthright (innate) skill's key — Slot (0 = the passive, always on);
+    // another key starts learned with a free point at level 1
+    std::uint8_t innate = 0;
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

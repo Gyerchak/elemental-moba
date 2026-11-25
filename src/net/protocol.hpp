@@ -359,7 +359,9 @@ inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit
                                      "Gloom Grub", "Shade Mite", "Spirit Herald", "Spirit Charger", "Hungering Spirit", "Ravaging Spirit", "Thorned Spirit",
                                      "River Crab", "Web Mother",
                                      // [sec-roles] [U-687][U-693] the jungle hatchlings' bodies, the old Wight (39 … 42; [merge] one River Crab: 37)
-                                     "Gale Hatchling", "Mossback Seedling", "Cinderclaw Pup", "Wight"};
+                                     "Gale Hatchling", "Mossback Seedling", "Cinderclaw Pup", "Wight",
+                                     // [sec-dota] [U-692] models ancient_colossus, spirit_idol, eye_of_wan_shi_tong, watchtower_camp, spirit_lotus_pond, nation_banner
+                                     "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner"};
 
 struct NetFx {
     std::uint32_t id, seed;
@@ -536,6 +538,15 @@ struct NetMe {
     std::uint8_t position, trial_done, treats, stored, smite_stage, pet, riches, role_slot;
     std::int32_t trial, trial_need, quest_gold, quest_need;
     std::int16_t embers, pad15;
+    // ---- [sec-dota] [U-692][U-693] Dota-like section
+    std::int32_t scan_left_ms, scan_active_ms;  // my team's Spirit Sight: ready in / still looking for (0 = not)
+    std::int32_t scan_x, scan_y, scan_radius;   // … where (game units), how far
+    std::uint8_t scan_found, shard, attr_bonus, backpack_from;  // it finds enemy champions; my Avatar Shard; Attribute Bonus points (255: none in this match); the first backpack slot (10: none)
+    std::int16_t stones, offer[4];              // my Spirit Stones; neutral items offered to me (index in neutral_items(); −1 none)
+    std::uint8_t courier_level, courier_fly, pad16[2];
+    std::int32_t courier_shield_ms;             // my courier's shield: ready in
+    std::int32_t bag_ready_ms[kItemSlots];      // an item just out of the backpack: works again in
+    std::int32_t aegis_ms;                      // my extra life (the Spirit Cloak of Rebirth) lasts (0 none)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

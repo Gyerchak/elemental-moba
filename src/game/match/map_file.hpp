@@ -31,6 +31,7 @@ struct MapDoc {
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;  // [U-657]
     std::vector<CellPt> shrines;  // [fin-sections] Dota-like shrines
     std::vector<ObjSlotAt> objective_slots;  // [U-689] [sec-epic] the League-like objectives' places
+    DotaSpots dota;               // [sec-dota] [U-692]
     int storm_radius = 12, storm_every_ms = 7'000;
     std::vector<CellPt> swamps, volcanoes;  // [U-638]
     MapRules rules;  // [U-574][U-578]

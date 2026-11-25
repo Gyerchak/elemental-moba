@@ -63,6 +63,10 @@ struct MonsterDef {
     bool aegis = false;  // [U-614] Dota-like (Mech::Aegis): its killer gets an extra life for 5 min (a Roshan-like aegis)
     // ---- [sec-roles] [U-687][U-693] League section
     MonsterSize size = MonsterSize::Small;  // (bosses are epic whatever this says)
+    // [sec-dota] [U-692] a Dota-like objective (mechanics/dota_world.cpp; its numbers: the dota.* rules): 1 the Ancient Colossus
+    // (Roshan-like: day / night pits, growth per minute, drops by kill, its roar), 2 a Spirit Idol (Tormentor-like: a still barrier
+    // that reflects damage and gives the Avatar Shard)
+    std::uint8_t dota = 0;
 };
 
 inline constexpr std::array kMonsters = {
@@ -180,6 +184,16 @@ inline constexpr std::array kMonsters = {
     MonsterDef{.name = "Wight", .body = &kSlimBody, .aggressive = true, .hp = 140'000, .attack = 7'500, .defence = 1'500, .elemental_defence = 0,
                .move_speed = 33'000, .attack_speed = 64, .attack_range = 350, .range = Range::Ranged, .model_size = 1'000, .sight = 700, .gold = 65,
                .xp = 150, .respawn_ms = 50'000, .first_spawn_ms = 125'000, .hp_growth_pct = 20, .attack_growth_pct = 15, .size = MonsterSize::Great},
+    // [sec-dota] [U-692] Dota-like objectives (Claude designs, original look): a colossus of old spirit stone with a mossy back and
+    // glowing seams (Roshan-like); a carved stone idol in a ring of floating spirit shards (Tormentor-like). Health / armour come from
+    // the dota.* rules when they appear; gold: 225 to the killer, 125 to each of its team, 400 XP [F data / PN 7.42]
+    MonsterDef{.name = "Ancient Colossus", .boss = true, .body_blocks = true, .hp = 550'000, .attack = 7'500, .defence = 20'000,
+               .elemental_defence = 0, .move_speed = 27'000, .attack_speed = 100, .attack_range = 100, .model_size = 8'000, .sight = 900,
+               .gold = 225, .xp = 400, .patience = 900, .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 480'000, .hp_growth_pct = 0,
+               .attack_growth_pct = 0, .gold_growth = 0, .xp_growth = 0, .team_reward = TeamReward::DragonGold, .team_value = 125, .dota = 1},
+    MonsterDef{.name = "Spirit Idol", .boss = true, .body_blocks = true, .hp = 250'100, .attack = 0, .defence = 13'700, .elemental_defence = 0,
+               .move_speed = 0, .attack_speed = 0, .attack_range = 0, .model_size = 5'000, .sight = 600, .gold = 0, .xp = 0, .patience = 0,
+               .reset_heal_pct = 0, .respawn_ms = 600'000, .hp_growth_pct = 0, .attack_growth_pct = 0, .gold_growth = 0, .xp_growth = 0, .dota = 2},
 };
 
 [[nodiscard]] constexpr int monster_index(std::string_view name) {

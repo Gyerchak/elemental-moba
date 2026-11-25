@@ -305,7 +305,7 @@ void World::lol_pet_body(Unit& u) {
     Unit* b = u.pet_unit ? find(u.pet_unit) : nullptr;
     if (!b && u.pet)
         for (Unit& o : units)
-            if (o.still == 4 && o.courier_of == u.id && o.alive) b = &o, u.pet_unit = o.id;
+            if (o.still == 8 && o.courier_of == u.id && o.alive) b = &o, u.pet_unit = o.id;
     const bool want = u.pet && allows(Mech::JunglePets) && lol::era(RuleKey::LolJungleItemEra) == 0;
     if (!want) {
         if (b) b->alive = false, b->hp = 0, b->respawn_ms = now_ms;
@@ -314,9 +314,9 @@ void World::lol_pet_body(Unit& u) {
     }
     const std::int32_t bx = u.x - u.face.x * 70 / kOne * kSub + u.face.y * 40 / kOne * kSub, by = u.y - u.face.y * 70 / kOne * kSub - u.face.x * 40 / kOne * kSub;
     if (!b) {
-        if (std::ranges::any_of(units_pending_, [&](const Unit& p) { return p.still == 4 && p.courier_of == u.id; })) return;
+        if (std::ranges::any_of(units_pending_, [&](const Unit& p) { return p.still == 8 && p.courier_of == u.id; })) return;
         Unit m;
-        m.kind = UnitKind::Minion, m.team = u.team, m.still = 4, m.courier_of = u.id;  // (still 4: a hatchling; courier_of: its owner)
+        m.kind = UnitKind::Minion, m.team = u.team, m.still = 8, m.courier_of = u.id;  // (still 8: a hatchling ([merge] 4 … 7 are sec-dota's map objects); courier_of: its owner)
         m.name = lol::kPetNames[std::min<int>(u.pet, 3)];
         m.x = m.home_x = bx, m.y = m.home_y = by;
         m.body = &kMinionBody, m.stats.health.base = 10'000;

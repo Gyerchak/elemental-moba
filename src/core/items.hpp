@@ -35,7 +35,8 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        Deploy,
                                        // [sec-vision] [U-688][U-693] a sweeper (ItemDef sweep_*): true sight around me (a drone) or at the aimed point
                                        Sweep,
-                                       SpiritEye };  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
+                                       SpiritEye,  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
+                                       Banner };  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -216,6 +217,10 @@ struct ItemDef {
     std::int32_t crack = 0, crack_leth = 0, crack_cd_ms = 0;
     // where the era rule of era_kind (1 support, 2 jungle items, 3 positions) has its mechanic on, sold only in eras era_min … era_max
     std::uint8_t era_kind = 0, era_min = 0, era_max = 255;
+    // ---- [sec-dota] [U-692][U-693] the Dota-like map's items (core/items_dota_map.hpp): never sold, only dropped (the Colossus, the
+    // Lotus Ponds); picked up = the Spirit Cloak of Rebirth (an extra life, Mech::Aegis); used up = the Avatar Shard (Unit::shard);
+    // bought = the team's courier (rule dota.courier_mode 1: no item in the bag)
+    bool dropped = false, aegis = false, shard = false, courier = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -392,6 +397,7 @@ struct NeutralItem { ItemDef item; std::uint8_t tier; };
 #include "core/items_fin.hpp"  // [fin-sections] [U-317][U-321] items of the new stats, starters, potions
 #include "core/items_vision.hpp"  // [sec-vision] [U-693] the old League vision items (ward eras)
 #include "core/items_epic.hpp"  // [U-689] [sec-epic] the Spirit Eye
+#include "core/items_dota_map.hpp"  // [sec-dota] [U-692] the Dota-like map's drops, the Avatar Shard, the team courier
 namespace em {
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
@@ -404,6 +410,7 @@ namespace em {
     v.insert(v.end(), kItemsFin.begin(), kItemsFin.end());  // [fin-sections]
     v.insert(v.end(), kItemsVision.begin(), kItemsVision.end());  // [sec-vision]
     v.insert(v.end(), kItemsEpic.begin(), kItemsEpic.end());  // [U-689] [sec-epic]
+    v.insert(v.end(), kItemsDotaMap.begin(), kItemsDotaMap.end());  // [sec-dota]
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {

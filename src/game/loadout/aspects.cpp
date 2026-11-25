@@ -1,4 +1,5 @@
 // [U-680] [fin-aspects] See aspects.hpp.
+#include "game/match/dota_rules.hpp"
 #include "game/loadout/aspects.hpp"
 
 #include <algorithm>
@@ -174,7 +175,10 @@ std::uint8_t validated_aspects(int champ, std::uint8_t picks) {
     const ChampionDef& c = champions()[std::size_t(champ)];
     std::uint8_t out = 0;
     int n = 0;
-    for (int b = 0; b < kAspectOptions && n < kAspectPicks; ++b) {
+    // [sec-dota] [U-692] D3: Dota's facets ARE aspects — where the Dota-like section is on, a champion picks dota.facet_picks of them
+    // (1 since 7.36, none before; the picks in the loadout order) instead of the game's 2
+    const int most = allowed().section[std::size_t(Section::Dota)] ? std::min(kAspectOptions, dota_rule(RuleKey::DotaFacetPicks)) : kAspectPicks;
+    for (int b = 0; b < kAspectOptions && n < most; ++b) {
         if (!((picks >> b) & 1) || c.aspects[std::size_t(b)].name.empty()) continue;
         bool clash = false;
         for (int k = 0; k < b; ++k) clash |= ((out >> k) & 1) && aspects_exclude(c, b, k);
