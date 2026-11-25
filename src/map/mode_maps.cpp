@@ -132,7 +132,7 @@ Grid make_ember_pit() {
 // ---- [U-699] the Crescent Hollow (Claude idea, our own 3 v 3 map): a moonlit hollow among the ruins of an old air temple. Two lanes run
 // along its rims (a stone road, three turrets and an inhibitor a lane, one turret at the Nation Shrine); rock ridges with four gaps a
 // side part them from the jungle. In the jungle three camps a side, a Spirit Altar on each side of the middle, the Web Mother's pit in
-// the centre (a ring of rock with two ways in, north and south), held between two crescent ponds (the hollow's name), and a Wisp Bloom
+// the centre (a ring of rock with four ways in), held between two crescent ponds (the hollow's name), and a Wisp Bloom
 // above and below it. West Fire, east Earth (the point mirror); the Fire half is also mirrored top / bottom, so the lanes meet.
 namespace {
 struct Pt {
@@ -194,7 +194,8 @@ Grid make_crescent_hollow() {
                 c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
                 return c;
             }
-            if (pit_d >= 20 && pit_d <= 26 && std::abs(x - 256) > 7) {  // the pit's ring of rock (ways in: north and south)
+            if (pit_d >= 20 && pit_d <= 26 && std::abs(x - 256) > 7 && std::abs(y - 256) > 7) {  // the pit's ring of rock (four ways in: from the
+                                                                                                  // altars' paths and from north and south)
                 c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(2);
                 c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
                 return c;
