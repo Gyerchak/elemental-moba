@@ -68,6 +68,8 @@ void World::apply_unit_tweak(Unit& u) {
     u.stats.model_size += (t->size - 100) * 100;
     if (t->body) u.body = t->body;
     u.hp = u.stats.health.total();
+    pct(u.sight, t->sight);                                // [U-698] behaviour (map data, the version over it)
+    if (t->aggressive >= 0) u.aggressive = t->aggressive != 0;
     u.stats.resource = ResourceKind::None;  // (its skills cost nothing)
     static constexpr Slot kSlots[] = {Slot::W, Slot::E, Slot::R};
     for (std::size_t i = 0; i < t->skills.size(); ++i)
@@ -173,8 +175,9 @@ void World::step_monster(Unit& u) {
     // [U-154][X-107] leash like LoL: give up only when the target is gone / far from the camp AND
     // nobody has hit me for 2.5 s; then walk home healing 5 % per second.
     const MonsterDef* md = u.mob >= 0 ? &kMonsters[std::size_t(u.mob)] : nullptr;  // [U-308] its own numbers
-    const std::int64_t leash = md ? md->patience : u.kind == UnitKind::Boss ? rules::kBossLeash : rules::kMonsterLeash;
-    const std::int64_t give_up = md ? md->give_up_ms : rules::kMonsterGiveUpMs;
+    const UnitTweak* tw = tweak_of(u.name);  // [U-698] how far / how long it chases: map data, the version over it
+    const std::int64_t leash = (md ? md->patience : u.kind == UnitKind::Boss ? rules::kBossLeash : rules::kMonsterLeash) * (tw ? tw->leash : 100) / 100;
+    const std::int64_t give_up = (md ? md->give_up_ms : rules::kMonsterGiveUpMs) * (tw ? tw->give_up : 100) / 100;
     const bool target_ok = t && t->alive && targetable(*t) &&
                            dist2(t->ux(), t->uy(), u.home_x / kSub, u.home_y / kSub) < (leash + 300) * (leash + 300);
     const bool fighting = target_ok && (from_home < leash * leash || now_ms - u.last_hurt_ms < give_up);

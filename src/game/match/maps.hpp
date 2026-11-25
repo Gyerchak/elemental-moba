@@ -52,6 +52,12 @@ struct MonsterSpot {
     bool mirrored = true;
 };
 
+// [U-698] a unit line of a map / mode / the rules: unit.<name>.<key> <value> (mobs/unit_tweaks.hpp; in files with "key value" lines the
+// name's spaces may be written as '_': unit.Melee_Minion.hp 120)
+struct UnitLine {
+    std::string name, key, value;
+    bool operator==(const UnitLine&) const = default;
+};
 // [U-574][U-578] the rules a map sets for the match (the map maker edits them, a game version can change them per map)
 enum class VisionShape : std::uint8_t { Eyes, Circle, Cone, Count };  // 210-degree eyes (the default), all around, a narrow 120-degree cone
 inline constexpr std::uint8_t kSkyEclipse = 1, kSkyFullMoon = 2, kSkyComet = 4, kSkyAlignment = 8, kSkyAll = 15;  // sky events (bits)
@@ -79,6 +85,7 @@ struct MapRules {
     std::vector<std::pair<std::string, std::string>> epic;
     ModeRules mode;                  // [U-691][U-693] [sec-modes] the numbers and objects of the League mode blocks (match/modes.hpp)
     GameKeys keys;                   // [U-698] loadout.parts, champions, hud.stats, tooltip.stats, stats.system (match/pipeline.hpp)
+    std::vector<UnitLine> units;     // [U-698] its minions' and monsters' numbers and behaviour (the version's unit lines go over them)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],

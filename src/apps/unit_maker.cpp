@@ -67,7 +67,7 @@ private:
     void rebuild() {
         const std::string e = !doc_.name.empty() && fs::exists(doc_.file()) ? apply_version(doc_.name) : apply_version(kOfficialVersion);
         if (!e.empty()) status_ = e;
-        unit_tweaks().clear();
+        clear_unit_tweaks();
         for (const makers::VersionDoc::Line& l : doc_.lines) {
             const auto d2 = l.key.rfind('.');
             if (d2 == std::string::npos || d2 <= 5) continue;

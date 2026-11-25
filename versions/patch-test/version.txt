@@ -10,6 +10,8 @@ map.foggy_swamp.day_night = 0                # … and one for the Foggy Swamp o
 hud.stats = attack, elemental_power, defence, elemental_defence, attack_speed, move_speed, haste, tenacity, crit_chance, crit_damage
 loadout.parts = keystone, tree, shards, aspects
 champion.Ember Monk.hp = 560                 # official 540
+unit.Platypus Bear.gold = 150                # monsters are map data; the version goes over the map's lines
+map.foggy_swamp.unit.Swamp Monster.respawn = 80   # … and for one map
 
 # ---- a patch inside version.txt: only on the Foggy Swamp in the Twin Altars mode
 [patch Swamp altars]
@@ -19,3 +21,4 @@ when.mode = twin_altars
 loadout.parts = runes, quints, masteries
 champion.Ember Monk.hp = -5%
 rule.crit_damage = 160
+unit.Swamp Monster.leash = 130              # a patch's unit line: over the mode and the rules

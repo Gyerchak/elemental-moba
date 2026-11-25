@@ -10,6 +10,7 @@
 #include "game/match/game_rules.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
+#include "game/versions.hpp"  // version_unit_lines
 
 namespace em {
 
@@ -324,13 +325,18 @@ Loadout match_loadout(Loadout l) {
 // ================================================================ the trace
 std::vector<TraceRow> pipeline_trace(int champ) {
     std::vector<std::pair<Level, std::pair<std::string, std::string>>> all;  // every line of every level, lowest first
+    auto norm = [](std::string k) {  // one name for one key: "unit.Swamp_Monster.hp" = "unit.Swamp Monster.hp"
+        if (k.starts_with("unit.")) std::ranges::replace(k.begin() + 5, k.begin() + std::ptrdiff_t(k.rfind('.')), '_', ' ');
+        return k;
+    };
     auto add = [&](Level l, const std::vector<std::pair<std::string, std::string>>& lines) {
-        for (const auto& [k, v] : lines) all.push_back({l, {k == "object" ? "object " + v : k, k == "object" ? std::string("placed") : v}});
+        for (const auto& [k, v] : lines) all.push_back({l, {k == "object" ? "object " + v : norm(k), k == "object" ? std::string("placed") : v}});
     };
     for (std::size_t k = 0; k < std::size_t(GK::Count); ++k) all.push_back({Level::Game, {kGameKeys[k].key, default_key(GK(k))}});
     add(Level::Map, map_rule_lines(cur_map().rules));
     if (champ >= 0 && champ < int(champions().size()))
         for (const auto& [k, v] : rule_value_lines(champions()[std::size_t(champ)].rules)) all.push_back({Level::Map, {"rule." + k, v + " (champion's own)"}});
+    add(Level::Version, version_unit_lines());  // (its unit lines are a table: every map)
     add(Level::Version, version_level_lines(champ));
     add(Level::Mode, mode_preset_lines());
     {

@@ -58,6 +58,7 @@ std::string apply_version(const std::string& name, int* changes = nullptr);
 // [U-698] the map / mode preset / lobby systems changed (maps.cpp, modes.cpp, game_rules.cpp): the patches whose case holds now
 void version_context_changed();
 [[nodiscard]] std::vector<std::string> active_patch_names();  // the patches that hold now ("name (champion)" for one champion's)
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> version_unit_lines();  // its unit.<name>.<key> lines (every map; the trace)
 [[nodiscard]] const std::string& current_version();
 [[nodiscard]] std::string version_description(const std::string& name);
 [[nodiscard]] std::string next_server_version_name(const std::string& server_name, const std::string& date);  // [U-525]

@@ -468,26 +468,28 @@ std::string version_description(const std::string& name) {
 }
 
 // ---------------------------------------------------------------- [U-546] units set like champions
+namespace {
+unsigned g_unit_gen = 1;  // [U-698] the version's unit lines changed (tweak_of builds its list again)
+}
 std::vector<UnitTweak>& unit_tweaks() {
     static std::vector<UnitTweak> v;
     return v;
 }
-const UnitTweak* tweak_of(const std::string& name) {
-    for (const UnitTweak& t : unit_tweaks())
-        if (t.name == name) return &t;
-    return nullptr;
-}
+void clear_unit_tweaks() { unit_tweaks().clear(), ++g_unit_gen; }
 std::vector<std::string> tweakable_units() {
     std::vector<std::string> out{"Melee Minion", "Ranged Minion", "Siege Minion", "Super Minion", "Turret", "Inhibitor", "Nation Shrine"};
     for (const MonsterDef& m : kMonsters) out.emplace_back(m.name);
     return out;
 }
-std::string apply_unit_line(const std::string& name, const std::string& key, const std::string& v) {
+std::string apply_unit_line_to(std::vector<UnitTweak>& list, const std::string& name, const std::string& key, const std::string& v) {
     const auto names = tweakable_units();
     if (std::ranges::find(names, name) == names.end()) return std::format("no unit named '{}'", name);
-    auto it = std::ranges::find_if(unit_tweaks(), [&](const UnitTweak& t) { return t.name == name; });
-    if (it == unit_tweaks().end()) unit_tweaks().push_back({.name = name}), it = unit_tweaks().end() - 1;
+    const auto bit = std::ranges::find_if(kUnitKeys, [&](const char* k) { return key == k; });
+    if (bit == std::end(kUnitKeys)) return std::format("unknown key '{}' for a unit", key);
+    auto it = std::ranges::find_if(list, [&](const UnitTweak& t) { return t.name == name; });
+    if (it == list.end()) list.push_back({.name = name}), it = list.end() - 1;
     UnitTweak& t = *it;
+    t.set |= 1u << (bit - std::begin(kUnitKeys));  // [U-698]
     if (key == "body") {
         const BodyDef* b = v == "Humanoid" ? &kHumanoidBody : v == "Slim" ? &kSlimBody : v == "Broad" ? &kBroadBody : v == "Beast" ? &kBeastBody : nullptr;
         if (!b && v != "Usual") return "body: Usual / Humanoid / Slim / Broad / Beast";
@@ -507,6 +509,11 @@ std::string apply_unit_line(const std::string& name, const std::string& key, con
         t.skills[std::size_t(key[5] - '1')] = found;
         return {};
     }
+    if (key == "aggressive") {  // [U-698]
+        if (v != "0" && v != "1") return "aggressive: 0 or 1";
+        t.aggressive = v == "1";
+        return {};
+    }
     const int x = std::clamp(std::atoi(v.c_str()), 1, 2000);
     if (key == "hp") t.hp = x;
     else if (key == "attack") t.attack = x;
@@ -516,8 +523,56 @@ std::string apply_unit_line(const std::string& name, const std::string& key, con
     else if (key == "attack_speed") t.attack_speed = x;
     else if (key == "attack_range") t.attack_range = x;
     else if (key == "size") t.size = x;
-    else return std::format("unknown key '{}' for a unit", key);
+    else if (key == "respawn") t.respawn = x;  // [U-698] behaviour
+    else if (key == "gold") t.gold = std::clamp(std::atoi(v.c_str()), 0, 2000);
+    else if (key == "xp") t.xp = std::clamp(std::atoi(v.c_str()), 0, 2000);
+    else if (key == "sight") t.sight = x;
+    else if (key == "leash") t.leash = x;
+    else if (key == "give_up") t.give_up = x;
     return {};
+}
+std::string apply_unit_line(const std::string& name, const std::string& key, const std::string& v) {
+    ++g_unit_gen;
+    return apply_unit_line_to(unit_tweaks(), name, key, v);
+}
+// [U-698] the current map's units: the map's own lines, the version's over them (key by key), then the higher levels' lines
+const UnitTweak* tweak_of(const std::string& name) {
+    struct Cache {
+        unsigned gen = 0, unit_gen = 0;
+        const MapDef* map = nullptr;
+        std::vector<UnitTweak> list;
+    };
+    static Cache c;
+    if (c.gen != rules_gen() || c.unit_gen != g_unit_gen || c.map != &cur_map()) {
+        c.gen = rules_gen(), c.unit_gen = g_unit_gen, c.map = &cur_map();
+        c.list.clear();
+        const auto& own = cur_map().rules.units;
+        for (const UnitLine& l : own) (void)apply_unit_line_to(c.list, l.name, l.key, l.value);
+        for (const UnitTweak& t : unit_tweaks()) {  // the version: only the keys it set
+            auto it = std::ranges::find_if(c.list, [&](const UnitTweak& o) { return o.name == t.name; });
+            if (it == c.list.end()) {
+                c.list.push_back(t);
+                continue;
+            }
+            UnitTweak& o = *it;
+            auto take = [&](int bit, auto UnitTweak::*f) {
+                if (t.set & (1u << bit)) o.*f = t.*f;
+            };
+            take(0, &UnitTweak::hp), take(1, &UnitTweak::attack), take(2, &UnitTweak::defence), take(3, &UnitTweak::elemental_defence);
+            take(4, &UnitTweak::move_speed), take(5, &UnitTweak::attack_speed), take(6, &UnitTweak::attack_range), take(7, &UnitTweak::size);
+            take(8, &UnitTweak::body);
+            for (int s = 0; s < 3; ++s)
+                if (t.set & (1u << (9 + s))) o.skills[std::size_t(s)] = t.skills[std::size_t(s)];
+            take(12, &UnitTweak::respawn), take(13, &UnitTweak::gold), take(14, &UnitTweak::xp), take(15, &UnitTweak::sight);
+            take(16, &UnitTweak::leash), take(17, &UnitTweak::give_up), take(18, &UnitTweak::aggressive);
+            o.set |= t.set;
+        }
+        const MapRules r = cur_rules();  // the levels over the version (its lines for this map, the mode, the rules, the patches)
+        for (std::size_t i = own.size(); i < r.units.size(); ++i) (void)apply_unit_line_to(c.list, r.units[i].name, r.units[i].key, r.units[i].value);
+    }
+    for (const UnitTweak& t : c.list)
+        if (t.name == name) return &t;
+    return nullptr;
 }
 
 std::string apply_item_line(const std::string& name, const std::string& key, const std::string& v) { return item_line(name, key, v); }
@@ -702,7 +757,7 @@ std::string apply_version(const std::string& name, int* changes) {
                     }
                     continue;
                 }
-                if (is_table_kind(k)) {
+                if (is_table_kind(k) && !k.starts_with("unit.")) {  // (unit lines are settings of the level Patch: over the mode and the rules)
                     patch->tables.push_back({k, v});
                     patch->line_nos.push_back(line_no);
                     ++n;
@@ -876,6 +931,12 @@ void version_context_changed() {
     if (now == g_applied) return;
     g_applied = std::move(now);
     (void)apply_tables(g_applied);  // (every line was checked when the version was read)
+}
+std::vector<std::pair<std::string, std::string>> version_unit_lines() {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const TableLine& t : g_tables)
+        if (t.k.starts_with("unit.")) out.push_back({t.k, t.v});
+    return out;
 }
 std::vector<std::string> active_patch_names() {
     std::vector<std::string> out;

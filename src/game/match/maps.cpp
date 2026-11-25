@@ -9,6 +9,7 @@
 #include "map/default_map.hpp"
 #include "map/mode_maps.hpp"  // [sec-modes]
 #include "game/versions.hpp"   // [U-698] version_context_changed
+#include "game/mobs/unit_tweaks.hpp"  // [U-698] unit lines of a map
 
 namespace em {
 
@@ -300,6 +301,18 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
     if (game_key_index(key) >= 0) return set_game_key(r.keys, key, value);               // [U-698]
+    if (key.starts_with("unit.")) {  // [U-698] unit.<name>.<key> (the name's spaces may be '_')
+        const std::size_t d = key.rfind('.');
+        if (d <= 5) return false;
+        std::string name(key.substr(5, d - 5));
+        if (!std::ranges::contains(tweakable_units(), name)) std::ranges::replace(name, '_', ' ');
+        std::vector<UnitTweak> probe;
+        UnitLine l{name, std::string(key.substr(d + 1)), std::string(value)};
+        if (!apply_unit_line_to(probe, l.name, l.key, l.value).empty()) return false;
+        std::erase_if(r.units, [&](const UnitLine& o) { return o.name == l.name && o.key == l.key; });  // (the later line of a key wins)
+        r.units.push_back(std::move(l));
+        return true;
+    }
     return set_mode_rule(r.mode, key, value);                                             // [U-691] [sec-modes]
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
@@ -319,6 +332,11 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
     for (const auto& kv : r.epic) out.push_back(kv);
     for (auto& kv : mode_rule_lines(r.mode)) out.push_back(std::move(kv));                  // [U-691] [sec-modes]
     for (auto& kv : game_key_lines(r.keys)) out.push_back(std::move(kv));                   // [U-698]
+    for (const UnitLine& u : r.units) {                                                       // [U-698] (spaces as '_': "key value" files)
+        std::string n = u.name;
+        std::ranges::replace(n, ' ', '_');
+        out.push_back({"unit." + n + "." + u.key, u.value});
+    }
     return out;
 }
 namespace {
