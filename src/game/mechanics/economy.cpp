@@ -12,8 +12,10 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     const Element el = champions()[std::size_t(u.champ)].element;
     xp = xp * sky_boost(el, sky).xp_pct / 100;  // [U-122] full moon / comet benders level faster
     xp = xp * (100 + champions()[std::size_t(u.champ)].xp_pct) / 100;  // [U-614] its own XP rule
+    xp = xp * (10'000 + u.xp_more) / 10'000;  // [sec-roles] [U-687] a Ridge Guard's finished trial
     u.xp += xp;
-    const std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap
+    std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap …
+    if (const std::int32_t cap = rule_value(RuleKey::LevelCap) / 100; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one
     if (lvl > u.level) {
         u.skill_points += lvl - u.level;
         u.level = lvl;
@@ -83,7 +85,9 @@ static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kIt
               kItemMechWards == std::uint8_t(Mech::Wards) && kItemMechRelics == std::uint8_t(Mech::Relics) &&
               kItemMechStasis == std::uint8_t(Mech::Stasis) && kItemMechSmiteItems == std::uint8_t(Mech::SmiteItems) &&
               kItemMechConsumables == std::uint8_t(Mech::Consumables) && kItemMechEffects == std::uint8_t(Mech::ItemEffects) &&  // [U-614][U-656][U-657]
-              kItemMechDeployables == std::uint8_t(Mech::Deployables));  // [fin-sections]
+              kItemMechDeployables == std::uint8_t(Mech::Deployables) &&  // [fin-sections]
+              kItemMechJunglePets == std::uint8_t(Mech::JunglePets) && kItemMechJungleRules == std::uint8_t(Mech::JungleRules) &&  // [sec-roles]
+              kItemMechSupportQuest == std::uint8_t(Mech::SupportQuest) && kItemMechMinionFx == std::uint8_t(Mech::MinionItemEffects));
 static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemSecDota == kSecDota && kItemSecSmite == kSecSmite);  // [U-656]
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
@@ -113,6 +117,7 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
     if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League / Dota core version: not where its section takes over
     if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // a Smite core version: not where its Smite version is sold
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
+    if (!lol_item_era_ok(d)) return false;  // [sec-roles] [U-693] an item of another era
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     if (d.eras && !(d.eras & era_bit(current_ward_era()))) return false;  // [sec-vision] [U-693] a ward item of another League era
     if (d.start_with && d.consumed) return false;                          // [sec-vision] a gift at the start only (Explorer's ward)
@@ -124,13 +129,13 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
 // [U-245][U-508][U-321] the carry limits of a new item: one of it, one of its group, one mythic ("" = fine; `used`: bag places that go as
 // its parts and do not count). [final-sim] one place for buying and picking up from the ground (a pick-up skipped them: two mythics,
 // and both counted for the item sets)
-std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used) const {
+std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used, bool second) const {
     const ItemDef& d = kItems[std::size_t(item)];
     // [U-245] buy limits (items used up as parts do not count)
     for (std::size_t s = 0; s < u.items.size(); ++s) {
         const std::int16_t it = u.items[s];
         if (it < 0 || used[s]) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item) return "you can carry only one of this item";
+        if ((d.unique || d.limit == BuyLimit::One) && it == item && !second) return "you can carry only one of this item";
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return "you can carry only one item of this kind (e.g. one pair of boots)";
     }
@@ -170,10 +175,14 @@ void World::buy(Unit& u, int item) {
     if (d.carry_max)  // [sec-vision] [U-688] at most this many carried (control wards: 2)
         for (std::size_t s = 0; s < u.items.size(); ++s)
             if (u.items[s] == item && u.item_charges[s] + std::max<int>(1, d.charges) > d.carry_max) return refuse(u, std::format("you may carry only {} of these", d.carry_max));
+    if (const char* why = lol_buy_refuses(u, d)) return refuse(u, why);  // [sec-roles] [U-687] positions, jungle items, support items
     // [U-261] parts I carry are used up; I pay only the rest
-    const BuyPlan plan = plan_buy(u.items, item);
+    BuyPlan plan = plan_buy(u.items, item);
+    plan.price = lol_price(u, d, plan.price);  // [sec-roles] a cheaper ward after the Lotus Keeper's trial
     if (u.gold < plan.price) return refuse(u, "not enough gold");
-    if (const std::string why = carry_limit(u, item, plan.used); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
+    // [sec-roles] [U-687] a finished Lotus Keeper carries a second ward item in the role quest slot
+    const bool second = u.items[kRoleSlot] < 0 && lol_role_slot_takes(u, d) && std::ranges::count(u.items, std::int16_t(item)) == 1;
+    if (const std::string why = carry_limit(u, item, plan.used, second); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
     if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
         if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)
@@ -199,6 +208,7 @@ void World::buy(Unit& u, int item) {
     else
         for (std::size_t s = 1; s <= 8 && free_slot < 0; ++s)
             if (open_slot(s)) free_slot = int(s);
+    if (free_slot < 0 && open_slot(kRoleSlot) && lol_role_slot_takes(u, d)) free_slot = kRoleSlot;  // [sec-roles] [U-687] the role quest slot
     if (free_slot < 0)
         return refuse(u, d.group == ItemGroup::Boots ? "the boots slot is taken" : d.group == ItemGroup::Special ? "the special slot is taken"
                                                                                   : "inventory full (8 items)");
@@ -206,6 +216,7 @@ void World::buy(Unit& u, int item) {
         if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
     put_in_bag(u, free_slot, std::int16_t(item), d.charges);  // [U-657] with its charges
     u.gold -= plan.price;
+    lol_bought(u, free_slot);  // [sec-roles] [U-687] tier 3 boots for a Heart Bender, an enchantment
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
 }
 

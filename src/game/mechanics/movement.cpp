@@ -472,7 +472,7 @@ void World::step_units() {
                     const auto [fx_, fy_] = fountain(u.team);
                     u.x = (u.tp_x >= 0 ? u.tp_x : fx_) * kSub;  // [U-657] a teleport item: to its building / ally
                     u.y = (u.tp_x >= 0 ? u.tp_y : fy_) * kSub;
-                    if (u.tp_x >= 0) place_on_walkable(u);
+                    if (u.tp_x >= 0) place_on_walkable(u), lol_gate_arrival(u);  // ([sec-roles] the Ridge Guard's arrival shield)
                     u.tp_x = u.tp_y = -1;
                 } else if (u.order.kind == OrderKind::Portal) {  // [X-54]
                     const CellPt n = cur_map().portal, s = mirror(cur_map().portal);

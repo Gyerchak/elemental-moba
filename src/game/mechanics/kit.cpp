@@ -150,6 +150,7 @@ void World::step_kit() {
     });
     for (Unit& u : units) {
         step_evolution(u);  // [fin-kits]
+        kit_rise_step(u);   // [sec-roles] [U-614] falling champion stacks, the alive revive
         if (u.auto_mode_until && u.auto_mode_until <= now_ms) {
             u.auto_mode_until = 0;
             set_auto_mode(u, u.auto_mode_back);
@@ -494,6 +495,113 @@ void World::recall_drops(Unit& u, const Effect& proto, std::int64_t speed) {
         b.travel_left = std::int32_t(d * kSub), b.end_ms = now_ms + 6'000;
         fx_pending_.push_back(b);
     }
+}
+
+// ================================================================ [sec-roles] [U-614] the Zaahen-like kit mechanics (core, everywhere)
+namespace {
+// the level bracket of a skill's lvl_at (0 … 3)
+[[nodiscard]] int lvl_bracket(const Unit& u, const SkillDef& d) {
+    int b = 0;
+    for (const std::uint8_t at : d.lvl_at)
+        if (at > 0 && u.level >= at) ++b;
+    return b;
+}
+}  // namespace
+
+std::int32_t World::lvl_cd(const Unit& u, const SkillDef& d) const {
+    const std::int32_t v = d.lvl_cd_ms[std::size_t(lvl_bracket(u, d))];
+    return v > 0 ? v : d.cd_ms;
+}
+
+// my autoattack or skill damaged an enemy champion: + a champion stack (my passive's champ_stacks), its full time starts again
+void World::champ_stack_hit(Unit& u, const Unit& target) {
+    if (u.kind != UnitKind::Champion || target.kind != UnitKind::Champion || target.team == u.team || u.st.has(StatusKind::Break)) return;
+    const SkillDef* p = u.skill[std::size_t(Slot::P)];
+    if (!p || p->champ_stacks == 0) return;
+    u.cstack_until = now_ms + std::max(500, p->champ_stack_ms), u.cstack_step = 0;
+    if (u.cstacks < p->champ_stacks) ++u.cstacks, recompute_stats(u);
+}
+
+void World::champ_stack_pcts(StatPcts& pcts, const Unit& u) const {
+    const SkillDef* p = u.kind == UnitKind::Champion ? u.skill[std::size_t(Slot::P)] : nullptr;
+    if (!p || !u.cstacks || p->champ_stack_key == StatKey::Count || u.st.has(StatusKind::Break)) return;
+    const std::int32_t each = lol::by_level(p->champ_stack_lo, p->champ_stack_hi, u.level);
+    pcts[std::size_t(p->champ_stack_key)] += each * u.cstacks * (p->champ_stack_double && u.cstacks >= p->champ_stacks ? 2 : 1);
+}
+
+// every tick: the stacks fall 1, 2, 3 … (at most 5) every 0.5 s once their time is over; the rising heals and ends
+void World::kit_rise_step(Unit& u) {
+    if (u.rise_until) {
+        if (now_ms < u.rise_until && u.alive) {
+            u.hp = std::min(u.stats.health.total(), u.hp + u.rise_heal / std::int32_t(cfg.tick_hz));
+        } else {
+            u.rise_until = 0;
+            if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->champ_stacks) u.cstack_until = now_ms + std::max(500, p->champ_stack_ms);  // refreshed
+        }
+    }
+    if (!u.cstacks || now_ms < u.cstack_until || now_ms < u.cstack_fall_ms) return;
+    u.cstack_step = std::uint8_t(std::min(5, 1 + int((now_ms - u.cstack_until) / 1'000)));
+    u.cstacks = std::uint8_t(std::max(0, u.cstacks - u.cstack_step));
+    u.cstack_fall_ms = now_ms + 500;
+    recompute_stats(u);
+}
+
+// damage that would kill me: an alive revive (revive 3) — invulnerable, untargetable, unable to act for revive_ms while it heals
+bool World::kit_rise(Unit& u) {
+    const SkillDef* p = u.kind == UnitKind::Champion ? u.skill[std::size_t(Slot::P)] : nullptr;
+    if (!p || p->revive != 3 || u.broken || u.rise_until > now_ms || u.ab[std::size_t(Slot::P)].cd_end_ms > now_ms) return false;
+    if (p->revive_stacks && (p->champ_stacks == 0 || u.cstacks < p->champ_stacks)) return false;
+    const int b = lvl_bracket(u, *p);
+    const std::int32_t ms = std::max(500, p->revive_ms), pct = p->lvl_revive_hp[std::size_t(b)] > 0 ? p->lvl_revive_hp[std::size_t(b)] : p->revive_hp_pct;
+    u.ab[std::size_t(Slot::P)].cd_end_ms = now_ms + lvl_cd(u, *p);
+    u.hp = 100;  // (1 HP)
+    u.rise_until = now_ms + ms;
+    u.rise_heal = std::int32_t(std::int64_t(u.stats.health.total()) * pct / 100 * 1'000 / ms);
+    u.untargetable_until = std::max(u.untargetable_until, u.rise_until);
+    u.st.add(StatusKind::Invulnerable, u.rise_until, 0, u.id);
+    u.st.add(StatusKind::Stun, u.rise_until, 0, u.id);
+    u.casting = false, u.channel_end_ms = 0, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
+    for (const Slot s : {Slot::F, Slot::G})  // summoner spells that are ready wait 5 s
+        if (const SkillDef* k = u.skill[std::size_t(s)]; k && k->summoner && u.ab[std::size_t(s)].cd_end_ms <= now_ms) u.ab[std::size_t(s)].cd_end_ms = now_ms + 5'000;
+    add_feed(std::format("{} rises again", u.name));
+    return true;
+}
+
+// a returning bolt turns at the end of its way: its crowd control and pull on the enemies there, the way back's damage
+void World::kit_turn(Effect& e) {
+    if (!e.def) return;
+    if (e.def->return_pct > 0) e.damage = e.damage * e.def->return_pct / 100;
+    if (e.def->turn_cc == StatusKind::Count && e.def->turn_pull <= 0) return;
+    Unit* owner = find(e.owner);
+    if (!owner) return;
+    const std::int64_t reach = std::max<std::int64_t>(60, e.width / 2 + 40);
+    for (Unit& o : units)
+        if (o.alive && o.team != e.team && targetable(o) && !o.still && dist2(o.ux(), o.uy(), e.ux(), e.uy()) <= (reach + body_reach(*o.body, size_pct(o))) * (reach + body_reach(*o.body, size_pct(o)))) {
+            if (e.def->turn_cc != StatusKind::Count) apply_cc(e.src, e.owner, o, e.def->turn_cc, e.def->turn_cc_ms, e.cc_val, e.sub);
+            if (e.def->turn_pull > 0 && o.alive) pull_toward(o, owner->ux(), owner->uy(), e.def->turn_pull, 80, 1'500, e.owner);
+        }
+}
+
+// a leap: over walls to the point in leap_ms; no displacement (pulled), no crowd control, less damage, no other skill meanwhile
+void World::kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y) {
+    const std::int64_t dist = isqrt(dist2(u.ux(), u.uy(), x, y));
+    u.order = {}, u.path.clear();
+    if (dist > 8) {
+        u.pulled = true, u.pull_over = kCollTerrain | kCollTree | kCollWall | kCollUnit, u.pend_cc = StatusKind::Count, u.pend_wall = false;
+        u.pull_x = std::clamp(x, 0, kMapUnits - 1) * kSub, u.pull_y = std::clamp(y, 0, kMapUnits - 1) * kSub;
+        u.pull_step = std::max<std::int32_t>(1, std::int32_t(dist * 1'000 / std::max(1, d.leap_ms) * kSub / std::int32_t(cfg.tick_hz)));
+    }
+    u.st.add(StatusKind::DebuffImmune, now_ms + d.leap_ms, 0, u.id);
+    if (d.leap_dr > 0) u.st.add(StatusKind::DamageReduction, now_ms + d.leap_ms + 250, d.leap_dr, u.id);
+    for (std::size_t sl = 0; sl < u.ab.size(); ++sl) u.ab[sl].cd_end_ms = std::max(u.ab[sl].cd_end_ms, now_ms + d.leap_ms);
+}
+
+// a skill hit o: a champion stack for an enemy champion; the heal per champion hit
+void World::kit_skill_hit(const Effect& e, Unit& owner, Unit& o) {
+    if (o.team == owner.team || o.kind != UnitKind::Champion || e.auto_shot) return;
+    champ_stack_hit(owner, o);
+    if (e.def && (e.def->heal_champ > 0 || e.def->heal_champ_ad > 0) && owner.alive)
+        heal(owner, e.def->heal_champ * 100 + std::int32_t(std::int64_t(owner.stats.attack.bonus) * e.def->heal_champ_ad / 100), &owner);
 }
 
 }  // namespace em

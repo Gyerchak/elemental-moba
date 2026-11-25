@@ -77,6 +77,27 @@ void Server::start_match() {
             if (!taken[std::size_t(c)]) return c;
         return int(world_->random() % taken.size());
     };
+    // [sec-roles] [U-687] League positions: in each team the first choice when nobody holds it, else the second, else what is left (Fill);
+    // bots take the rest in the fill order (top, jungle, mid, bot, support)
+    std::vector<std::uint8_t> pos(players_.size(), 255);
+    std::array<std::array<bool, 5>, 2> held{};
+    const bool positions = world_->positions_on();
+    const auto plays = [&](const Player& p) { return p.connected && p.joined && p.slot.plays && !p.spectator; };
+    const auto free_pos = [&](int team) -> std::uint8_t {
+        for (const lol::Position f : lol::kFillOrder)
+            if (!held[std::size_t(team)][std::size_t(f)]) return held[std::size_t(team)][std::size_t(f)] = true, std::uint8_t(f);
+        return std::uint8_t(lol::Position::Top);
+    };
+    if (positions)
+        for (int pass = 0; pass < 3; ++pass)
+            for (std::size_t i = 0; i < players_.size(); ++i) {
+                const Player& p = players_[i];
+                if (!plays(p) || pos[i] != 255) continue;
+                const int team = std::clamp<int>(p.slot.team, 0, 1);
+                const std::uint8_t want = pass == 0 ? p.slot.position : p.slot.position2;
+                if (pass == 2) pos[i] = free_pos(team);
+                else if (want < 5 && !held[std::size_t(team)][want]) held[std::size_t(team)][want] = true, pos[i] = want;
+            }
     for (Player& p : players_) {
         if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;  // [U-423] waiting players stay in the lobby (a server-list
                                                                                   // ping / version download and a watcher never get a champion)
@@ -93,7 +114,9 @@ void Server::start_match() {
         if (champ != p.slot.champ) lo.aspects = bot_aspects(champ);  // [U-680] [fin-aspects] (picked for another champion: a pair that fits this one)
         p.unit = world_->add_champion(Team(team), champ, p.slot.q, p.slot.f, p.slot.g, cfg_.players_are_bots, p.slot.id,
                                       p.slot.name, lo);
-        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo});  // [X-19]
+        const std::uint8_t my_pos = pos[std::size_t(&p - players_.data())];
+        if (Unit* u = world_->find(p.unit); u && my_pos != 255) world_->lol_set_position(*u, my_pos);  // [sec-roles] [U-687]
+        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo, my_pos});  // [X-19]
         ++count[team];
     }
     const int per_team = std::max({cur_map().team_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
@@ -103,8 +126,10 @@ void Server::start_match() {
             taken[std::size_t(champ)] = true;
             const std::string bot_name = std::format("Bot {}", champions()[std::size_t(champ)].name);
             const Loadout bot_lo = bot_loadout(champ);
-            world_->add_champion(Team(team), champ, -1, -1, -1, true, -1, bot_name, bot_lo);
-            replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo});  // [X-19]
+            const std::uint32_t id = world_->add_champion(Team(team), champ, -1, -1, -1, true, -1, bot_name, bot_lo);
+            const std::uint8_t bot_pos = positions ? free_pos(team) : 255;  // [sec-roles] [U-687]
+            if (Unit* u = world_->find(id); u && bot_pos != 255) world_->lol_set_position(*u, bot_pos);
+            replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos});  // [X-19]
         }
     replay_.rng = world_->rng;  // [X-19] the replay continues from here
     in_match = true;
@@ -828,6 +853,16 @@ void Server::send_snapshot(Player& p) {
         m.neutral = me->neutral;
         m.heal_amp = me->stats.heal_amp;  // [U-481]
         m.elem_strength = me->stats.elemental_strength;  // [fin-bending] [U-314]
+        {  // [sec-roles] [U-687] League: position, trial, jungle, support quest, the role quest slot
+            m.position = me->position, m.trial_done = me->trial_done, m.treats = me->treats, m.stored = me->stored, m.smite_stage = me->smite_stage;
+            m.pet = me->pet, m.riches = me->riches, m.role_slot = W.lol_role_slot_takes(*me, ItemDef{}) || W.lol_role_slot_takes(*me, ItemDef{.group = ItemGroup::Special});
+            m.trial = me->trial;
+            m.trial_need = me->position < 5 ? lol::kTrials[me->position].need : 0;
+            m.quest_gold = me->trials_gold, m.quest_need = 0;
+            for (const std::int16_t it : me->items)
+                if (it >= 0 && kItems[std::size_t(it)].riches) m.quest_need = kItems[std::size_t(it)].quest_gold;
+            m.embers = me->embers, m.pad15 = 0;
+        }
         m.companion_left_ms = std::int32_t(std::max<std::int64_t>(0, me->companion_ready_ms - W.now_ms));  // [U-508]
         for (const Companion& c : W.companions)
             if (c.owner == me->id && !c.revive && !c.carrying) m.companion_coming = 1;

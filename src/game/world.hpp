@@ -20,6 +20,7 @@
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
 #include "game/reference/lol_dota.hpp"  // [U-230] reference only, not used
+#include "game/mechanics/lol_roles.hpp"  // [sec-roles] [U-687]
 #include "game/mechanics/vision.hpp"
 #include "game/match/maps.hpp"  // [U-574] cur_map() in classic_recall()
 #include "map/default_map.hpp"
@@ -201,7 +202,10 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // [U-689] [sec-epic] the League-like objectives (22 … 38)
                                                "Ember Drake", "Tide Drake", "Stone Drake", "Gale Drake", "Storm Drake", "Mire Drake", "Elder Sun Dragon", "Great Gloom",
                                                "Gloom Grub", "Shade Mite", "Spirit Herald", "Spirit Charger", "Hungering Spirit", "Ravaging Spirit", "Thorned Spirit",
-                                               "River Crab", "Web Mother"};
+                                               "River Crab", "Web Mother",
+                                               // [sec-roles] [U-687][U-693] the jungle hatchlings' bodies, the old Wight (39 … 42; [merge] the River Crab
+                                               // is sec-epic's, 37: one crab)
+                                               "Gale Hatchling", "Mossback Seedling", "Cinderclaw Pup", "Wight"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -622,6 +626,47 @@ struct Unit {
     std::int64_t life_until = 0;      // Borrowed Life (Atakhan, Voracious): back once while it lasts
     std::int64_t doom_until = 0;      // the old Herald buffs (2015 Doom's Eve / 2016 corruption): until then, kept through death …
     std::int32_t doom_stacks = 0;     // … the corruption stacks (100: the next autoattack spends them)
+    // ---- [sec-roles] [U-687][U-693] League section: positions, path trials, the jungle (mechanics/lol_roles.cpp, lol_jungle.cpp)
+    std::uint8_t position = 255;          // lol::Position (255 = none: positions are off)
+    std::int32_t trial = 0;               // path trial points ×100 …
+    bool trial_done = false;              // … finished (its rewards are on)
+    std::int64_t trial_next_ms = 0, trial_lane_next_ms = 0;  // the next passive points
+    std::int32_t cap_add = 0, xp_more = 0;          // Ridge Guard: + level cap, + % XP (100 = 1 %)
+    std::uint8_t gate_slot = 255;         // Ridge Guard: the key of the given Unbound Spirit Gate (255 none)
+    std::int64_t recall_ready_ms = 0;     // Heart Bender: the empowered recall is ready then
+    std::int32_t trials_gold = 0;         // what Shared Bounty and the quest item's gold earned (the support quest) …
+    std::uint8_t riches = 0;              // … Shared Bounty charges …
+    std::int64_t riches_next_ms = 0;      // … the next one comes then
+    std::int32_t minion_gold = 0, monster_gold = 0;  // gold from minions / monsters (Beast Hunter's Toll)
+    std::int32_t early_kills = 0;         // minion kills before 5:00 (the support's minion gold cut) …
+    std::int64_t kill_min_ms = 0;         // … and in the minute since then
+    std::int32_t min_kills = 0;
+    std::int32_t gleaned = 0;             // minions killed with a Gleaning item
+    std::uint8_t treats = 0, stored = 0;  // offerings eaten / stored bonus offerings …
+    std::int64_t treat_next_ms = 0;       // … the next stored one comes then
+    std::uint8_t pet = 0;                 // lol::Pet of my hatchling (it stays after the item is used up) …
+    std::uint8_t smite_stage = 0;         // … Spirit Strike's stage (0, 1 roused, 2 ancestral: the hatchling's buff is mine for good)
+    std::uint32_t pet_unit = 0;           // … its body (a still unit that follows me)
+    std::int64_t pet_next_ms = 0;         // … its next bite
+    std::uint8_t pet_tail = 0;            // … bites left after I stop fighting
+    bool great_first = false;             // my first great monster was killed (its bonus XP)
+    std::int16_t embers = 0;              // Cinder Rake (0 … 100)
+    std::int64_t gale_until = 0, moss_calm_ms = 0, ember_next_ms = 0;
+    std::uint8_t smites = 0;              // Spirit Strikes used (the old jungle items upgrade after 5)
+    std::uint8_t smite_keep = 0;          // the variant of the tier 2 jungle item an enchantment was put on
+    std::int64_t crack_ready_ms = 0;      // Citadel Cracker's own cooldown
+    std::uint32_t challenged = 0;         // Challenging Spirit Strike: this champion is marked …
+    std::int64_t challenged_until = 0;    // … until then
+    std::int64_t challenge_next_ms = 0;   // … my next burn on the champion I marked
+    std::int16_t gale_pct = 0;            // Gale Stride: the speed now (it fades until gale_until)
+    std::uint32_t riches_fx = 0;          // Shared Bounty: the skill (effect id) that spent a charge last
+    std::int64_t crack_armed_until = 0;   // Citadel Cracker: a takedown armed my next hit on a turret / epic monster
+    // ---- [sec-roles] [U-614] Zaahen-like kit (kit.cpp): champion stacks (SkillDef champ_stacks) and the alive revive (revive 3)
+    std::uint8_t cstacks = 0;             // champion stacks now …
+    std::int64_t cstack_until = 0, cstack_fall_ms = 0;  // … full time until then, then falling (the next step then)
+    std::uint8_t cstack_step = 0;         // … the step it falls next
+    std::int64_t rise_until = 0;          // rising (invulnerable, cannot act) until then …
+    std::int32_t rise_heal = 0;           // … healing this much a second (hundredths)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -880,6 +925,7 @@ inline constexpr int kFeatureCount = 7;
 [[nodiscard]] bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset);
 [[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
 [[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
+[[nodiscard]] bool lol_item_era_ok(const ItemDef& d);  // [sec-roles] [U-693] an old era's item: sold in this era (lol_roles.cpp)
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -1326,6 +1372,15 @@ public:
     void give_gold(Unit& from, Unit& to, const SkillDef& d);  // a skill's gold effect (SkillDef gold_give)
     [[nodiscard]] std::int64_t kept_xp(const Unit& u, std::int64_t shared, std::int64_t solo) const;  // ChampionDef xp_keep_pct
     struct AutoCc { StatusKind kind = StatusKind::Count; std::int32_t ms = 0, val = 0; } next_auto_cc_{};  // an empowered hit's cc (for release_auto)
+    // ---- [sec-roles] [U-614] Zaahen-like kit mechanics (kit.cpp)
+    void champ_stack_hit(Unit& u, const Unit& target);          // my hit on an enemy champion: a champion stack (SkillDef champ_stacks)
+    void champ_stack_pcts(StatPcts& pcts, const Unit& u) const;  // recompute_stats: their % of the stat
+    void kit_rise_step(Unit& u);                                // every tick: falling stacks, the rise
+    bool kit_rise(Unit& u);                                     // it would die now: an alive revive (revive 3)? (apply_hit)
+    [[nodiscard]] std::int32_t lvl_cd(const Unit& u, const SkillDef& d) const;  // the cooldown by my level bracket (lvl_cd_ms)
+    void kit_turn(Effect& e);                                   // a returning bolt turns: its cc and pull, the way back's damage
+    void kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y);  // a leap to the point (units)
+    void kit_skill_hit(const Effect& e, Unit& owner, Unit& o);  // a skill hit: champion stacks, the heal per champion
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);
@@ -1628,7 +1683,8 @@ public:
     void level_up(Unit& u, Slot s);
     void respawn(Unit& u);
     void buy(Unit& u, int item);
-    [[nodiscard]] std::string carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used) const;  // [final-sim] (economy.cpp)
+    // [final-sim] (economy.cpp); [sec-roles] second: a second "only one" item may go into the role quest slot (a finished Lotus Keeper)
+    [[nodiscard]] std::string carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used, bool second = false) const;
     void shop_step(Unit& u, const std::function<void()>& act);  // [U-619] run a buy / sell and log it for the undo
     void undo_shop(Unit& u);
     void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0, std::uint32_t target = 0);
@@ -1735,6 +1791,42 @@ public:
     void obj_mite(Unit& owner, Unit& turret);                       // Hunger: an allied Shade Mite at this turret
     void obj_summon_charger(Unit& u);                               // the Spirit Eye calls the Spirit Charger
     [[nodiscard]] std::uint8_t obj_rodeo_of(const Unit& u) const;   // 1: rides a Spirit Charger
+    // ---- [sec-roles] [U-687][U-693] League section: positions, path trials, Shared Bounty (lol_roles.cpp)
+    [[nodiscard]] bool positions_on() const;                    // Mech::Positions, and not the free-lanes era
+    [[nodiscard]] bool trials_on() const;                       // Mech::RoleQuests in the era of trials
+    void lol_set_position(Unit& u, std::uint8_t pos);           // its lane, its Spirit Strike (only the jungler's), the support item
+    [[nodiscard]] int own_lane(const Unit& u) const;            // the lane of my position (−1: none / the jungle)
+    [[nodiscard]] bool in_own_lane(const Unit& u) const;        // in and around it
+    void lol_roles_step();                                      // every tick: passive trial points, Shared Bounty charges, the jungle step
+    void trial_points(Unit& u, std::int32_t pts);               // ×100; finishing the trial gives its rewards
+    void trial_done(Unit& u);
+    void lol_minion_reward(const Unit& c, const Unit& dead, std::int32_t& gold, std::int64_t& xp) const;  // penalties on one minion's reward
+    void lol_minion_killed(Unit& k, const Unit& dead, std::int32_t gold);  // a last hit on a minion: trial points, Gleaning, the Far Strider's gold
+    void lol_structure_killed(Unit* k, const Unit& dead, Team kt);         // a turret takedown: trial points
+    void lol_role_takedown(Unit& x, const Unit& dead);                     // a champion takedown: trial points and rewards
+    void lol_role_damage(Unit& src, Unit& dst, std::int32_t hund);         // my damage landed (hundredths): Heart Bender points, monster vamp
+    [[nodiscard]] const char* lol_buy_refuses(const Unit& u, const ItemDef& d) const;  // a position / jungle / era item I may not buy (nullptr: may)
+    [[nodiscard]] std::int32_t lol_price(const Unit& u, const ItemDef& d, std::int32_t price) const;  // a cheaper ward after the Lotus trial
+    void lol_bought(Unit& u, int slot);                         // after a buy: a tier 3 boot for a finished Heart Bender, an enchantment
+    [[nodiscard]] bool lol_role_slot_takes(const Unit& u, const ItemDef& d) const;  // the role quest slot is open for this item
+    bool lol_bounty_hit(Unit& u, Unit& target, bool is_auto);   // Shared Bounty on my hit (true: the minion was executed)
+    void bounty_gold(Unit& u, std::int32_t gold);               // the support quest's gold (it finishes the quest)
+    void lol_recalled(Unit& u);                                 // the Heart Bender's empowered recall (the companion comes from half way)
+    void lol_gate_arrival(Unit& u);                             // the Ridge Guard's Spirit Gate arrival shield
+    [[nodiscard]] bool lol_gate_key(const Unit& u, std::size_t slot) const { return u.gate_slot == slot; }
+    // ---- [sec-roles] the jungle: Spirit Strike, hatchlings, great monsters (lol_jungle.cpp)
+    [[nodiscard]] bool jungler(const Unit& u) const;            // carries a jungle item or a hatchling's growth (the jungle rules apply)
+    [[nodiscard]] const lol::SmiteEra& smite_era() const;
+    [[nodiscard]] std::uint8_t smite_variant(const Unit& u) const;  // the old upgrades from items (0 none)
+    [[nodiscard]] std::int32_t smite_damage(const Unit& u, const Unit& on) const;  // what my Spirit Strike deals to it now (the bots)
+    bool lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t target, std::int32_t tx, std::int32_t ty);  // League's Smite
+    void lol_smite_charges(Unit& u, Slot slot);                 // the first charges of a match (the second comes at second_ms)
+    void lol_jungle_step(Unit& u);                              // hatchling bites and heals, offerings, the buffs
+    void lol_monster_killed(Unit* kc, Unit& dead, const std::vector<Unit*>& sharers, std::int32_t gold);  // offerings, great monster rewards
+    [[nodiscard]] std::int32_t lol_monster_damage(const Unit* src, const Unit& dst, std::int32_t points) const;  // jungler ± %
+    void lol_item_hit(Unit& u, Unit& target);                   // my autoattack hit: items on minions / monsters, Shared Bounty, Cinder Rake, marks
+    void lol_role_skill_hit(Unit& u, Unit& target, std::uint32_t fx);  // my skill hit: Citadel Cracker, Shared Bounty, Cinder Rake
+    void lol_pet_body(Unit& u);                                 // the hatchling's body follows me
 };
 
 // Small shared helpers for effects.

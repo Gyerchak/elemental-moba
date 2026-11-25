@@ -163,7 +163,7 @@ void NetClient::send_raw(const Writer& w, bool reliable) {
     outbox_.push_back({w.buf, reliable});
 }
 
-void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo) {
+void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo, int pos, int pos2) {
     Writer w;
     w.put(Msg::Pick);
     w.put(std::int8_t(team));
@@ -173,6 +173,13 @@ void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, 
     w.put(std::int8_t(g));
     w.put<std::uint8_t>(ready);
     w.put(lo);
+    w.put(std::uint8_t(pos)), w.put(std::uint8_t(pos2));  // [sec-roles] [U-687]
+    send_raw(w, true);
+}
+void NetClient::send_swap(int slot_id) {  // [sec-roles] [U-687]
+    Writer w;
+    w.put(Msg::PositionSwap);
+    w.put(std::uint8_t(slot_id));
     send_raw(w, true);
 }
 void NetClient::send_ban(int champ) {
@@ -442,6 +449,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 } else {
                     accept_left_s = 0, pick_timeout_ends = true;
                 }
+            }
+            for (LobbySlot& s : lobby) {  // [sec-roles] [U-687] the allies' positions (an older server sends none)
+                const std::uint8_t a = r.get<std::uint8_t>(), b = r.get<std::uint8_t>(), c = r.get<std::uint8_t>();
+                if (!r.bad()) s.position = a, s.position2 = b, s.swap_ask = c;
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;
             break;

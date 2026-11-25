@@ -103,7 +103,8 @@ public:
     void disconnect();
     void poll(double now_s);  // call every frame: decodes what the network thread received
 
-    void send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo);
+    void send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo, int pos = 255, int pos2 = 255);  // ([sec-roles] League positions)
+    void send_swap(int slot_id);  // [sec-roles] [U-687] ask an ally to swap positions (or accept its ask)
     void send_ban(int champ);
     void send_start();
     void send_cmd(const Cmd& c);

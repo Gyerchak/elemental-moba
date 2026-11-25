@@ -344,6 +344,7 @@ void World::effect_hits(Effect& e) {
             kick_unit(o, e);
             if (o.alive && o.pulled) wall_stop(o, e, false);
         }
+        if (owner) kit_skill_hit(e, *owner, o);  // [sec-roles] [U-614] champion stacks, a heal per champion hit (kit.cpp)
         lol_skill_hit(e, owner, o, sweet, hp_before);  // [U-594][U-614] League: drain, execution, brittle (lol.cpp)
         // [fin-bending] [U-312] a hit that killed it: a single-target bolt ends there unless pass_on_kill lets it fly on. (Before, the
         // killed unit was skipped here before stops_at, so every bolt flew on after a kill and pass_on_kill was never asked.)
@@ -849,6 +850,7 @@ void World::step_effects() {
             e.travel_left -= step;
         } else if (e.kind == FxKind::Bolt && !e.dash && !e.back && e.def && e.def->returns) {  // [fin-kits] it turns back (and may hit again)
             e.back = true, e.nhit = 0, e.travel_left = 1;
+            kit_turn(e);  // [sec-roles] [U-614] the turn's crowd control and pull, the way back's damage (kit.cpp)
         } else if (e.kind != FxKind::Tornado) {
             e.dead = true;
             // [U-359] a thrown rock (earth / lava bolt) stays where it lands

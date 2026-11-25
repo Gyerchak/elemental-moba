@@ -42,6 +42,9 @@ enum class RuleKey : std::uint8_t {
     TreeBurnMs, TreeLeavesMs, TreeRegrowMs,
     // [sec-vision] [U-688] a hidden unit hit shimmers this long (ms; 0 = never), turrets' true sight (units); [U-693] the League ward era (WardEra)
     ShimmerMs, TurretTrueSight, WardEra,
+    // [sec-roles] [U-687][U-693] League section: the highest champion level (0 = none, the core game has no cap; a Ridge Guard's
+    // trial raises its own by 2) and the eras of the removed League systems (0 = now; each value one older system, lol_roles.hpp)
+    LevelCap, LolPositionEra, LolSmiteEra, LolSupportEra, LolJungleItemEra,
     Count
 };
 struct RuleInfo {
@@ -68,6 +71,12 @@ inline constexpr RuleInfo kRules[] = {
     {"shimmer_ms", "A hidden unit hit shimmers (ms)", 60'000, 0, 500'000},                     // [sec-vision] [U-688] 0.6 s [S]
     {"turret_true_sight", "Turrets see hidden units within", 70'000, 0, 300'000},             // (written in units)
     {"ward_era", "League wards of the era (0 now, 1 S6-8, 2 S5-6, 3 S3-5, 4 S1-3)", 0, 0, 400},  // [U-693] (written as the number)
+    // [sec-roles] [U-687][U-693] (written as plain numbers: level_cap = 18, lol_smite_era = 2)
+    {"level_cap", "Highest champion level (0 = none)", 0, 0, 10'000},
+    {"lol_position_era", "League: positions era (0 trials, 1 lane-swap checks, 2 free lanes)", 0, 0, 200},
+    {"lol_smite_era", "League: Spirit Strike era (0 now … 3 by level)", 0, 0, 300},
+    {"lol_support_era", "League: support item era (0 atlas, 1 bulwark token, 2 seer's pebble)", 0, 0, 200},
+    {"lol_jungle_item_era", "League: jungle item era (0 hatchlings … 4 swamp spirit stone)", 0, 0, 400},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -116,6 +125,10 @@ enum class Mech : std::uint8_t {
     Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
     AttackReveal, VisionScore,  // [sec-vision] [U-688] League section: the reveal of an attacker in fog / a bush; the vision score
     Objectives,  // [U-689] [sec-epic] League section: the data-driven epic objectives (drakes, the Baron-like … mechanics/lol_objectives.cpp)
+    // [sec-roles] [U-687] League section (mechanics/lol_roles.cpp, lol_jungle.cpp): positions in champion select (+ the jungler-only Spirit
+    // Strike), the path trials (role quests), the jungle hatchlings, Spirit Strike's stages, the jungle rules (great monsters ([merge] the crab: Objectives),
+    // penalties), the support quest (Shared Bounty), item effects on minions / monsters
+    Positions, RoleQuests, JunglePets, SmiteStages, JungleRules, SupportQuest, MinionItemEffects,
     Count
 };
 struct MechInfo {
@@ -159,6 +172,11 @@ inline constexpr MechInfo kMechs[] = {
     {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
     {"attack_reveal", "Attacking from fog or a bush shows the attacker", kSecLeague}, {"vision_score", "Vision score", kSecLeague},  // [sec-vision]
     {"objectives", "Epic objectives: drakes, souls, the Great Gloom, grubs, the Herald (rule.epic_era, epic.<objective>.<key>)", kSecLeague},  // [U-689] [sec-epic]
+    // [sec-roles] [U-687]
+    {"positions", "Positions in champion select (jungler-only Spirit Strike)", kSecLeague}, {"role_quests", "Path trials (role quests)", kSecLeague},
+    {"jungle_pets", "Jungle hatchlings and their offerings", kSecLeague}, {"smite_stages", "Spirit Strike stages", kSecLeague},
+    {"jungle_rules", "Great monsters and jungle penalties", kSecLeague}, {"support_quest", "Support quest (Shared Bounty)", kSecLeague},
+    {"minion_item_effects", "Item effects on minions and monsters", kSecLeague},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

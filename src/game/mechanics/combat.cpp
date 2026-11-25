@@ -223,6 +223,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     }
     if (src && src->stats.damage_dealt && allows(StatKey::DamageDealt))  // [U-614] League: more / less damage dealt (an Exhaust-like weakness)
         points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + src->stats.damage_dealt) / 10'000);
+    points = lol_monster_damage(src, dst, points);  // [sec-roles] [U-687] League: a jungler and monsters, a challenging mark (lol_jungle.cpp)
     if (zone_protects(src, dst)) return;  // [U-614]
     if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
     if (!physical && !is_auto && dmg_type_ == 0 && spell_immune(dst) && src && src->team != dst.team) return;  // [U-614] spell immunity (dota.cpp)
@@ -431,6 +432,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         hits.push_back({src ? src->id : 0, dst.id, std::max(1, hund / 100), now_ms, std::uint8_t(is_auto), std::uint8_t(sub),
                     std::uint8_t(hit_flags_ | (physical ? kHitPhysical : 0) | (tag.from == DmgFrom::Burn ? kHitDot : 0))});
     if (dst.hp <= 0 && dst.st.has(StatusKind::Undying)) dst.hp = 1;  // [U-614] it cannot fall below 1 HP while it lasts
+    if (dst.hp <= 0 && !(src && src->kind == UnitKind::Nexus) && kit_rise(dst)) return;  // [sec-roles] [U-614] an alive revive (kit.cpp)
     if (dst.hp <= 0 && lol_bailout(dst)) return;                      // [U-614] saved for a moment (League section)
     if (dst.hp > 0) return;
     // [U-81] Spiritual Water Flask: immortal while drinking → 3 s "dead", then 5 × 5 % heals
@@ -629,7 +631,13 @@ void World::fire_auto(Unit& u, Unit& target) {
     if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
     if (emp) dmg = dmg * (100 + emp->empower_pct) / 100;
+    // [sec-roles] [U-614] an empowered one's own crit chance, its % on monsters, its heal (kit mechanics, SkillDef empower_*)
+    const std::int32_t emp_crit = emp ? emp->empower_crit * 100 : 0;
+    if (emp && emp->monster_pct && (t->kind == UnitKind::Monster || t->kind == UnitKind::Boss)) dmg = dmg * emp->monster_pct / 100;
+    if (emp && emp->empower_heal) heal(u, std::int32_t(std::int64_t(u.stats.health.total()) * emp->empower_heal / 10'000 / (t->kind == UnitKind::Champion ? 1 : 2)), &u);
+    u.stats.crit_chance += emp_crit;
     const bool crit_roll = roll_crit(u, dmg, nullptr, false);  // [U-463][U-588] (chances.cpp): both rolls always
+    u.stats.crit_chance -= emp_crit;
     const bool crit = roll_very(u, dmg) > 10'000 || crit_roll;
     if (emp) {
         dmg += emp->empower_dmg;
@@ -697,6 +705,7 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
         return;
     }
     if (u.kind != UnitKind::Champion) return;
+    champ_stack_hit(u, primary);   // [sec-roles] [U-614] champion stacks (kit.cpp)
     passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, dmg, sub, physical);  // [U-473] on-hit damage (lol.cpp; [U-614] charged, double hits, cards)
     dota_on_hit(u, primary);           // [U-476] bash, mana break (dota.cpp)
@@ -957,12 +966,26 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             const auto near = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);  // [U-195] XP range 1 000
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
-            for (Unit* c : near) reward(*c, dead, c == k ? kGold[t] : 0, kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4));  // gold: last hit only ([U-614] XP kept)
+            std::int32_t k_gold = 0;
+            for (Unit* c : near) {  // gold: last hit only ([U-614] XP kept)
+                std::int32_t g = c == k ? kGold[t] : 0;
+                std::int64_t x = kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4);
+                lol_minion_reward(*c, dead, g, x);  // [sec-roles] [U-687] League: lane-swap, jungle and support penalties (lol_roles.cpp)
+                if (c == k) k_gold = g;
+                reward(*c, dead, g, x);
+            }
             if (k && k->kind == UnitKind::Champion) {
                 ++k->cs;
                 gain_charge(*k, 16);  // [U-614] charges, the own currency by last hits
                 k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
-                if (std::ranges::find(near, k) == near.end()) reward(*k, dead, kGold[t], 0);
+                if (std::ranges::find(near, k) == near.end()) {
+                    std::int32_t g = kGold[t];
+                    std::int64_t x = 0;
+                    lol_minion_reward(*k, dead, g, x);  // [sec-roles]
+                    k_gold = g;
+                    reward(*k, dead, g, 0);
+                }
+                lol_minion_killed(*k, dead, k_gold);  // [sec-roles] [U-687] trial points, Gleaning, the Far Strider's gold
             }
             dead.respawn_ms = now_ms + 600;  // corpse time
             break;
@@ -1012,6 +1035,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 for (Unit& c : units)
                     if (c.kind == UnitKind::Champion && c.team == kt) reward(c, dead, md->team_value + md->gold_growth * (dead.deaths - 1), 0);
             if (boss) smite_objective_buff(kt, dead);  // [fin-sections] [U-614] Smite-like: a buff for the whole team (smite.cpp)
+            lol_monster_killed(kc, dead, near, gold);  // [sec-roles] [U-687] League: offerings, great monster rewards (lol_jungle.cpp)
             if (md && md->aegis && kc && allows(Mech::Aegis)) {  // [U-614] Dota-like: the killer gets an extra life for 5 min
                 kc->aegis_until = now_ms + 300'000;
                 add_feed(std::format("{} takes the {}'s extra life", kc->name, md->name));
@@ -1033,6 +1057,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             for (Unit& o : units)
                 if (o.kind == UnitKind::Champion && o.team == kt) o.gold += (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1);
+            lol_structure_killed(k, dead, kt);  // [sec-roles] [U-687] League: trial points (lol_roles.cpp)
             add_feed(std::format("{} {} destroyed", dead.team == Team::FireNation ? "Fire" : "Earth",
                                  dead.kind == UnitKind::Turret ? "turret" : dead.kind == UnitKind::Inhibitor ? "inhibitor" : "NATION SHRINE"));
             announce(dead.kind == UnitKind::Turret ? AnnounceKind::TurretDestroyed : dead.kind == UnitKind::Inhibitor ? AnnounceKind::InhibitorDestroyed

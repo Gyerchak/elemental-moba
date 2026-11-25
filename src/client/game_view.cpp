@@ -1696,6 +1696,21 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         static const char* kBuff[] = {"", "Ember (autos burn + slow)", "Wan Shi Tong's Wisdom (regen +50 %, cooldowns -10 %)"};
         if (me.jbuff > 0 && me.jbuff < 3 && me.jbuff_ms > 0) extra += std::format("{} {}:{:02}   ", tr(kBuff[me.jbuff]), me.jbuff_ms / 60'000, me.jbuff_ms / 1000 % 60);
         if (me.water_max > 0) extra += std::format("{} {}/{}", tr("water"), me.water / 100, me.water_max / 100);
+        if (me.position < 5) {  // [sec-roles] [U-687] League: my position and its trial, the jungle's offerings, the support quest
+            const int p = me.position;
+            extra += tr(lol::kPositionNames[p]) + ": ";
+            if (p == int(lol::Position::Jungle)) {
+                extra += me.smite_stage >= 2 && me.pet > 0 && me.pet < 4 ? tr(lol::kPetBuffNames[me.pet]) : std::format("{} {}/35", tr("offerings"), int(me.treats));
+                if (me.stored) extra += std::format(" (+{})", int(me.stored));
+                if (me.pet == 3 && me.smite_stage >= 2) extra += std::format(" {} {}", tr("embers"), me.embers);
+            } else if (p == int(lol::Position::Support)) {
+                extra += me.trial_done ? tr("quest done") : std::format("{} {}/{}", tr("quest gold"), me.quest_gold, me.quest_need);
+                extra += std::format(" · {} {}/3", tr("Shared Bounty"), int(me.riches));
+            } else {
+                extra += me.trial_done ? tr(lol::kTrials[p].name) + " — " + tr("done") : std::format("{} {}/{}", tr(lol::kTrials[p].name), me.trial / 100, me.trial_need / 100);
+            }
+            extra += "   ";
+        }
         if (!extra.empty()) text(r_, W - text_w(extra) - 12, H - 200 - 150 - 24, extra, {170, 220, 255});
     }
 

@@ -118,7 +118,9 @@ void World::spawn_jungle() {
                 spawn_unit(make_monster("Bandit", cell_mid(c.first), cell_mid(c.second)));
                 spawn_unit(make_monster("Bandit Archer", cell_mid(c.first) + 50 * kSub, cell_mid(c.second)));
             } else {
-                spawn_unit(make_monster(i == 0 ? "Cursed Spirit" : "Angry Beast", cell_mid(c.first), cell_mid(c.second)));
+                // ([sec-roles] [U-693] the Spirit Stone era of the League jungle: the old Wight stands at the cursed spirit's camp)
+                const bool wight = i == 0 && allows(Mech::JungleRules) && lol::era(RuleKey::LolJungleItemEra) == 4;
+                spawn_unit(make_monster(wight ? "Wight" : i == 0 ? "Cursed Spirit" : "Angry Beast", cell_mid(c.first), cell_mid(c.second)));
             }
         }
     }

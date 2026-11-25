@@ -1,0 +1,41 @@
+# [sec-roles] [U-614] Example champion: a Zaahen-like kit (League's Darkin top laner; the shown names are our own).
+# Champion stacks per enemy champion hit with an alive revive at full stacks, values by level, a split empowered double hit, a
+# boomerang with two hit passes, a leap with an area, a delayed leap-slam that heals per champion hit.
+# Enable it in Menu → Own champions. Check: ./build/dump_content --check-champ custom_champions/kit_gilded_revenant.champ
+base = Chi Blocker
+name = Gilded Revenant
+colour = d4a840
+model.body = broad
+model.height = 2.0
+model.weapon = greatsword
+model.extras = horns glow_eyes pauldrons
+model.accent = f0d070
+mage = 0
+range = Melee
+attack_range = 175
+hp = 640
+attack = 63
+defence = 36
+move_speed = 345
+resource = Mana
+resource_max = 350
+# the empowered double hit: the second autoattack mode lands as two hits of half (one shot, then back to the first mode)
+autos2.hits = 2
+autos2.hit_pct = 50
+autos2.hit_gap_ms = 150
+autos2.ammo = 1
+p = @war_cultivation        # champion stacks (12, 5 s) → +% attack; at 12: an alive revive (4 s, cooldown 300 … 120 s by level)
+p.name = Undying Resolve
+p.desc = Passive: every enemy champion you damage gives a stack (12 at most, 5 s): +1.5 % ... 2.95 % attack each by level, twice that at 12. With 12 stacks a killing blow makes you rise again: 4 s untouchable, healing 30 ... 75 % of your health (cooldown 300 ... 120 s by level).
+q = @twin_strike            # next autoattack: two hits of half, +25 range, +50 % crit chance, heals, double to monsters
+q.name = Twin Gilded Cut
+q.desc = Your next autoattack reaches further and cuts twice (half each) with +20 % damage and +50 % critical chance; it heals you 5 % of your health (half on non-champions) and deals double to monsters.
+w = @boomerang_glaive       # out and back, the way back 75 %; at the turn: a short stun and a pull
+w.name = Returning Sunglaive
+w.desc = A glaive flies out through enemies and back to you (75 % on the way back); where it turns the enemies are stunned for 0.25 s and pulled toward you.
+e = @gilded_rush            # a leap with a blow all around; the outer ring harder
+e.name = Golden Bound
+e.desc = Leap up to 350 and land with a blow all around you; enemies at its outer edge take 50 % more.
+r = @grim_leap              # a leap-slam after 0.6 s; heals per champion hit; less damage taken meanwhile
+r.name = Verdict from Above
+r.desc = Ultimate: leap to a point (no crowd control on you, 50 % less damage taken) and slam the ground after 0.6 s; you heal for every enemy champion hit. Learned: more physical penetration.
