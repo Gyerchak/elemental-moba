@@ -708,7 +708,7 @@ void App::champ_select() {
     // autotest: pick and start at once
     if (opt_.autotest_s > 0 && net_.state == NetClient::State::Lobby) {
         if (!autotest_picked_) {
-            pick_champ_ = opt_.champ;
+            pick_champ_ = practice_champ() >= 0 ? practice_champ() : opt_.champ;  // ([U-707] --practice-with: that champion)
             pick_team_ = opt_.champ % 2;
             apply_champion_defaults(pick_champ_);
             if (const char* sk = SDL_getenv("EM_SKIN"); sk && pick_champ_ >= 0)  // [U-667] (a test: this skin, e.g. shadow; autotests never save the settings)

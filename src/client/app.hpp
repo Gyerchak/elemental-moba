@@ -225,6 +225,8 @@ private:
     std::vector<ServerInfo> infos_;
     // ---- champion select
     int pick_team_ = 0, pick_champ_ = -1, pick_q_ = -1, pick_f_ = -1, pick_g_ = -1, pick_setup_ = -1;
+    std::string practice_with_;  // [U-707] the champion maker's "Test in practice": its file (that champion is picked in the lobby)
+    [[nodiscard]] int practice_champ() const;
     Loadout pick_loadout_;
     std::string search_;
     int filter_role_ = -1, filter_element_ = -1;

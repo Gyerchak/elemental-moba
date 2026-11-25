@@ -1565,6 +1565,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "vis.mode") ok = num(sk.vis.mode, 0, 2);
             else if (f == "sweet_from") ok = num(sk.sweet_from, 0, 100);       // [U-510]
             else if (f == "key_loop_ms") ok = num(sk.key_loop_ms, 0, 60'000);
+            else if (f == "key_count") ok = num(sk.nkeys, 0, 6);  // [U-707] fewer keys than the copied skill had (the maker's "Remove the last key")
             else if (f.size() == 4 && f.starts_with("key") && f[3] >= '1' && f[3] <= '6') {  // w.key1 = at size length turn forward
                 std::istringstream ws{std::string(v)};
                 int at = 0, size = 100, len = 100, rot = 0, fwd = 0;

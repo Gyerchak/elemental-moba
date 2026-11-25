@@ -7646,3 +7646,7 @@ Looks at a point this high (units)=Patrzy na punkt na tej wysokości (jednostki)
 Field of view (degrees)=Pole widzenia (stopnie)
 Follow smoothness=Płynność podążania
 Camera to the side (units; below 0 = left)=Kamera w bok (jednostki; poniżej 0 = w lewo)
+Passive effect strength=Siła efektu biernego
+Slow %, blind % … of the passive effect (the same number as Strength on the Crowd control page; 0: a slow does nothing)=Spowolnienie %, oślepienie % … efektu biernego (ta sama liczba co Siła na stronie Kontrola tłumu; 0: spowolnienie nic nie robi)
+Value %=Wartość %
+Per rank=Na poziom umiejętności

@@ -53,6 +53,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     load_custom_maps();  // [U-518]
     if (!opt_.practice_file.empty() && std::ranges::find(set_.custom_champions, opt_.practice_file) == set_.custom_champions.end())
         set_.custom_champions.push_back(opt_.practice_file);  // [U-510] the champion maker's test run (saved too, so it stays on)
+    practice_with_ = opt_.practice_file;  // [U-707]
     load_custom_champions(set_.custom_champions);  // [U-210] before any match — AFTER the version (they copy its numbers)
     // [U-214][U-496][U-501] VULKAN ONLY: SDL's GPU renderer locked to the Vulkan driver (it also runs our SPIR-V shaders)
     const SDL_WindowFlags base = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -142,6 +143,16 @@ void App::stop_server() {
     server_.reset();
 }
 
+// [U-707] the champion of the maker's test file (−1: none, or it did not load)
+int App::practice_champ() const {
+    if (practice_with_.empty()) return -1;
+    for (const CustomChampionFile& f : scan_custom_champions())
+        if (f.file == practice_with_ && f.ok)
+            for (std::size_t i = 0; i < champions().size(); ++i)
+                if (champions()[i].name == f.name) return int(i);
+    return -1;
+}
+
 void App::connect_local(std::uint16_t port) {
     net_.spectator = replay_starting_ || watch_next_;  // [X-19] a replay / [U-584] only watching (the bots of a practice, my hosted match)
     if (view_ && !replay_starting_) view_->replay_total_ms = 0;  // (a live match: no replay time line)
@@ -150,6 +161,7 @@ void App::connect_local(std::uint16_t port) {
     net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.skins_wanted());
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
+    if (const int pc = practice_champ(); pc >= 0) pick_champ_ = pc;  // [U-707] the made champion, ready to test (it had to be found in the list)
     new_lobby();
     go(Screen::ChampSelect);
 }
@@ -590,6 +602,7 @@ void App::run_maker() {
     if (server_) return;  // (a running server keeps what it started with)
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;
     load_custom_maps();
+    practice_with_ = ex.practice_file;  // [U-707]
     if (!ex.practice_file.empty() && std::ranges::find(set_.custom_champions, ex.practice_file) == set_.custom_champions.end()) {
         set_.custom_champions.push_back(ex.practice_file);
         set_.save();

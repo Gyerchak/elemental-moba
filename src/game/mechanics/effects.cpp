@@ -873,7 +873,13 @@ void World::step_effects() {
                 // [U-471][U-618] over what it may pass (walls, trees, cliffs by skill) the dash goes on, the dasher lands on the
                 // first free spot behind it; anything else (a unit it does not pass, a structure) stops it
                 const std::uint8_t over = dash_passes_terrain(*e.def);
-                if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) e.dead = true;
+                if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) {
+                    // [U-707] what stopped it is hit first, as wide as the dasher's body: a dash at an enemy stopped at its body (the
+                    // bodies touch long before the dash's own circle does) and never hit it ("rush, hitting on the way" did nothing)
+                    e.radius = std::max(e.radius, reach_of(*owner) + 8);
+                    effect_hits(e);
+                    e.dead = true;
+                }
                 if (e.dead) continue;
             } else {
                 owner->x = e.x;
