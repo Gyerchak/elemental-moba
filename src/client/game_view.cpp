@@ -1745,6 +1745,17 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         auto mmy = [&](float wy) { return my + view_.fx(wy) * sc; };
         for (const DrawUnit& du : draw_) {
             if (!du.u.alive || du.u.kind == std::uint8_t(UnitKind::Champion)) continue;
+            // [U-695] the Dota-like map objects: their own colour in a ring of their team's (grey: nobody's), bigger than a minion
+            if (du.u.kind == std::uint8_t(UnitKind::Minion) && du.u.name_id > 0) {
+                static constexpr std::pair<std::string_view, Rgba> kObj[] = {{"eye_of_wan_shi_tong", {255, 210, 90}}, {"watchtower_camp", {235, 235, 235}},
+                                                                            {"spirit_lotus_pond", {255, 150, 210}}, {"nation_banner", {255, 120, 60}}, {"shrine", {120, 230, 140}}};
+                const std::string id = model_id(du.u);
+                if (const auto o = std::ranges::find(kObj, std::string_view(id), &std::pair<std::string_view, Rgba>::first); o != std::end(kObj)) {
+                    fill_circle(r_, mmx(du.x), mmy(du.y), 3.6f, du.u.team == 2 ? Rgba{120, 120, 120} : team_colour(du.u.team), 10);
+                    fill_circle(r_, mmx(du.x), mmy(du.y), 2.3f, o->second, 10);
+                    continue;
+                }
+            }
             const float rr = du.u.kind == std::uint8_t(UnitKind::Minion) ? 1.5f : 3.f;
             fill_circle(r_, mmx(du.x), mmy(du.y), rr, team_colour(du.u.team), 8);
         }
