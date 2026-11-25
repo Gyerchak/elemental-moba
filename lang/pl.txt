@@ -8339,3 +8339,5 @@ The Spirit Idol gives {} the Avatar Shard=Duchowy Bożek daje Odłamek Awatara: 
 {} plants the Nation Banner={} wbija Sztandar Narodu
 {} takes a Watchtower Camp={} zajmuje Obóz Strażnicy
 {} buys the team's courier={} kupuje kuriera drużyny
+Born in the fountain with an enemy in the base: unhurt until it acts (0 / 1)=Odrodzony w fontannie, gdy wróg jest w bazie: nietykalny, dopóki nie wyda rozkazu (0 / 1)
+Smite-like: aspects a champion picks=Jak w Smite: ile aspektów wybiera bohater

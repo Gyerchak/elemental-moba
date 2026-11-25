@@ -585,6 +585,7 @@ struct Unit {
     std::int64_t return_until = 0;          // a returning item's active: damage from champions goes back until then
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
+    bool respawn_guard = false;             // [U-695] Dota-like: born with an enemy champion in its base: invulnerable until it acts
     // ---- [fin-sections] sections worker
     std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
     const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
@@ -1971,7 +1972,9 @@ public:
     // [U-695] the shop's ward stock of each team (Owl Totem, Truth Totem; −1: not counted yet = the start stock): dota.observer_* / sentry_*
     std::array<std::array<std::int8_t, 2>, 2> ward_stock{{{-1, -1}, {-1, -1}}};
     std::array<std::array<std::int64_t, 2>, 2> ward_stock_ready{};
-    bool take_ward_stock(Unit& u, const ItemDef& d, bool take);  // a Dota-like ward: one left? (false: none, refused) take: bought, one less
+    bool take_ward_stock(Unit& u, const ItemDef& d, bool take);
+    void dota_respawn_guard(Unit& u, bool born);  // [U-695] (respawn: born; command / the economy step: it acted, or the enemies left)
+    [[nodiscard]] int neutral_tier(bool dota) const;  // [U-695] D5: the neutral item tier now (one table for drops and offers)  // a Dota-like ward: one left? (false: none, refused) take: bought, one less
     std::uint16_t rune_bag_ = 0;                   // power runes already drawn in this cycle (bit per RuneKind)
     std::int32_t rune_cycle = 0;                   // cycles of power runes so far
     std::array<std::array<std::uint64_t, 2>, 2> neutral_got{};  // neutral items a team got (bit per index in neutral_items())

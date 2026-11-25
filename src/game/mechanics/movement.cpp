@@ -1159,6 +1159,8 @@ void World::respawn(Unit& u) {
     recompute_stats(u);
     u.hp = u.stats.health.total();
     u.res = u.stats.resource == ResourceKind::Rage ? 0 : u.res_max;  // [U-268] rage starts empty
+    u.respawn_guard = false;
+    dota_respawn_guard(u, true);  // [U-695] Dota-like: an enemy in my base: unhurt until I act (dota_economy.cpp)
     u.x += std::int32_t(kDirs[u.id % 64].x * 40 / kOne * kSub);  // spread around the fountain
     u.y += std::int32_t(kDirs[u.id % 64].y * 40 / kOne * kSub);
     place_on_walkable(u);

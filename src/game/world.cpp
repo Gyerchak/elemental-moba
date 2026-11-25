@@ -949,6 +949,10 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (!up) return;
     Unit& u = *up;
     if (u.kind != UnitKind::Champion) return;
+    // [U-695] guarded at its respawn (dota_economy.cpp): an order that acts ends the guard
+    if (u.respawn_guard && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::Buy && c.kind != CmdKind::Sell &&
+        c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SetCompanion)
+        u.respawn_guard = false, u.st.remove(StatusKind::Invulnerable);
     if (u.carried_by && obj_steer(u, c)) return;  // [U-689] [sec-epic] riding the Spirit Charger: moves steer her
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&

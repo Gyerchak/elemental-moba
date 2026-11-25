@@ -112,6 +112,25 @@ Unit* World::hero_deny_by(const Unit& u) {
     return nullptr;
 }
 
+// [U-695] 7.31 [F]: a champion born in its fountain while an enemy champion stands in its base cannot be hurt until it gives an order
+// or the enemies leave (rule dota.respawn_guard)
+void World::dota_respawn_guard(Unit& u, bool born) {
+    const auto enemy_in = [&] {
+        return std::ranges::any_of(units, [&](const Unit& e) {
+            const auto [fx, fy] = fountain(u.team);
+            return e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && dist2(e.ux(), e.uy(), fx, fy) <= sq(kShopRange);
+        });
+    };
+    if (born) {
+        if (!allows(Mech::DotaEconomy) || !R(K::DotaRespawnGuard) || u.kind != UnitKind::Champion || !enemy_in()) return;
+        u.respawn_guard = true;
+        u.st.add(StatusKind::Invulnerable, now_ms + 3'600'000, 0, u.id);
+    } else if (u.respawn_guard && !enemy_in()) {
+        u.respawn_guard = false;
+        u.st.remove(StatusKind::Invulnerable);
+    }
+}
+
 // [U-695] the shop's ward stock (7.23 [F]; dota.observer_stock / _start / _restock_s, the same for the sentry): a team starts with `start`,
 // one more comes back every restock_s up to `stock`; a Dota-like ward bought takes one (the team charges of use_charge; take = false only
 // asks, on copies)
@@ -202,16 +221,14 @@ void World::dota_attribute_bonus(Unit& u) {
 
 // every tick, per champion: cooldowns run slower in the backpack; enough Spirit Stones: a neutral item of the newest tier to pick
 void World::step_dota_economy(Unit& u) {
+    if (u.respawn_guard && tick % 16 == 0) dota_respawn_guard(u, false);  // [U-695] the enemies left the base
     if (const int from = backpack_from(); from < kBootsSlot)
         for (int s = from; s < kBootsSlot; ++s)
             if (u.items[std::size_t(s)] >= 0 && u.item_cd_ms[std::size_t(s)] > now_ms)
                 u.item_cd_ms[std::size_t(s)] += per_tick(10 * (100 - std::clamp(R(K::DotaBackpackCdPct), 0, 100)), tick, cfg.tick_hz);
     if (R(K::DotaNeutralEra) == 3 && feature(kFeatNeutralItems) && allows(Mech::ItemDropping) && u.offer[0] < 0 && u.stones >= R(K::DotaMadstoneCost) &&
         tick % cfg.tick_hz == 0 && R(K::DotaNeutralItems)) {
-        static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
-        int tier = 0;
-        while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;
-        if (tier > 0 && (u.neutral < 0 || neutral_items()[std::size_t(u.neutral)].tier < tier)) neutral_offer(u, tier);
+        if (const int tier = neutral_tier(true); tier > 0 && (u.neutral < 0 || neutral_items()[std::size_t(u.neutral)].tier < tier)) neutral_offer(u, tier);
     }
 }
 

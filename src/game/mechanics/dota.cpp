@@ -145,18 +145,22 @@ void World::dota_talent(Unit& u, int tier, int side) {
 // dropping is allowed), dota.neutral_era how it is earned: 0 a flat 25 % chance, 1 the 7.23 drops (10 % halved after every drop of the
 // tier, each item once per team) [F 7.23], 2 tokens (a 7.23 drop is an offer of up to 4 items of the tier to pick from), 3 Spirit
 // Stones (no drops: monsters give stones, enough of them buy an offer, dota_economy.cpp) [M]; dota.neutral_items 0: none (before 7.23)
+// [U-695] D5: the neutral item tier now — Dota-like: from 5 / 15 / 25 / 35 / 60 min (7.23 [F]); the core set: one more every 10 min, 1 … 4
+int World::neutral_tier(bool dota) const {
+    if (!dota) return int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
+    static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
+    int tier = 0;
+    while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;
+    return tier;
+}
+
 void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     if (!feature(kFeatNeutralItems) || killer.kind != UnitKind::Champion || !dota_rule(RuleKey::DotaNeutralItems)) return;
     const bool dota = allows(Mech::ItemDropping);  // (the item list: the Dota-like set where its section is on)
     const std::int32_t era = dota ? dota_rule(RuleKey::DotaNeutralEra) : 0, mode = dota_rule(RuleKey::DotaNeutralMode);
     const bool ground = mode == 2 || (mode == 0 && dota);
     if (era == 3) return;
-    static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
-    int tier = 0;
-    if (dota)
-        while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;
-    else
-        tier = int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
+    const int tier = neutral_tier(dota);
     if (tier == 0) return;
     const std::size_t t = std::size_t(killer.team) & 1, ti = std::size_t(tier - 1);
     if (dota && neutral_drops[t][ti] >= 4) return;
