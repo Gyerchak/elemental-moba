@@ -1023,6 +1023,8 @@ inline constexpr int kFeatureCount = 7;
 [[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
 [[nodiscard]] bool lol_item_era_ok(const ItemDef& d);  // [sec-roles] [U-693] an old era's item: sold in this era (lol_roles.cpp)
 [[nodiscard]] bool mode_item_allowed(const ItemDef& d);  // [U-691] [sec-modes] shop.deny / shop.allow of the mode (lol_modes.cpp)
+// [U-699] only the loadout parts the mode allows (pick.loadout); a bot with none of them left gets the old pages of its class
+[[nodiscard]] Loadout mode_loadout(Loadout l, int champ, bool bot);
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
     "dead: pay gold to come back at once", "buy anywhere: a courier brings the item", "jungle monsters drop neutral items",
@@ -2050,6 +2052,7 @@ public:
     void step_modes();                                                     // every tick (World::step)
     void mode_setup();                                                     // the objects and the teams' state (the first tick)
     void mode_new_champion(Unit& u);                                       // add_champion: start gold and level, treats, redraws
+    bool mode_start_items(Unit& u);                                        // [U-699] the first tick: the mode's start items (true: instead of the era's)
     void mode_stats(const Unit& u, Stats& s, StatPcts& pcts) const;        // recompute_stats: aura, charms, mantle, buffs (flat; % in step 3)
     void mode_ability(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;  // resolved(): costs and cooldowns of the aura
     [[nodiscard]] std::int32_t mode_damage(const Unit* src, const Unit& dst, std::int32_t points) const;  // deal_damage: before defences

@@ -36,6 +36,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"shop.buy", "Buying: 0 in the shop, 1 only dead or at spawn, 2 only in the shop phase, 3 anywhere", 0, 0, 3, MB::Economy},
     {"shop.fountain_regen", "The fountain heals", 1, 0, 1, MB::Economy},
     {"shop.base_gates_ms", "Base gates closed for (ms)", 0, 0, 600'000, MB::Economy},
+    {"shop.no_wards", "No wards or ward items sold (the mode's own trinket only)", 0, 0, 1, MB::Economy},  // [U-699]
     // the match
     {"match.structures", "Turrets, inhibitors and the Nation Shrine", 1, 0, 1, MB::Match},
     {"match.minions", "Lane minions", 1, 0, 1, MB::Match},
@@ -53,6 +54,8 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"pick.offers", "Random champions offered", 2, 1, 5, MB::Pick},
     {"pick.third_pct", "Chance of one more offer %", 0, 0, 100, MB::Pick},
     {"pick.rerolls", "Redraws", 0, 0, 10, MB::Pick},
+    // [U-699] (the old 3v3 mode: the old runes and masteries only; its summoner spells)
+    {"pick.loadout", "Loadout parts (bits: 1 keystone, 2 tree, 4 shards, 8 classic runes, 16 masteries)", kLoadoutAll, 0, kLoadoutAll, MB::Pick},
     // capture points (S-DOM-1, S-TT-1)
     {"capture.ms", "Capture time, one champion (ms)", 10'000, 500, 120'000, MB::Capture},
     {"capture.style", "Capture: 0 stand in the circle, 1 channel standing still", 1, 0, 1, MB::Capture},
@@ -361,6 +364,8 @@ bool set_mode_rule(ModeRules& m, std::string_view key, std::string_view value) {
         }
     if (key == "shop.deny") return m.shop_deny = std::string(value), true;
     if (key == "shop.allow") return m.shop_allow = std::string(value), true;
+    if (key == "shop.extra") return m.shop_extra = std::string(value), true;  // [U-699]
+    if (key == "shop.start") return m.shop_start = std::string(value), true;
     if (key == "boss.monster") return m.boss = std::string(value), true;
     if (key == "object") {
         ModeObject o;
@@ -385,6 +390,8 @@ std::vector<std::pair<std::string, std::string>> mode_rule_lines(const ModeRules
         }
     if (!m.shop_deny.empty()) out.push_back({"shop.deny", m.shop_deny});
     if (!m.shop_allow.empty()) out.push_back({"shop.allow", m.shop_allow});
+    if (!m.shop_extra.empty()) out.push_back({"shop.extra", m.shop_extra});  // [U-699]
+    if (!m.shop_start.empty()) out.push_back({"shop.start", m.shop_start});
     if (!m.boss.empty()) out.push_back({"boss.monster", m.boss});
     for (const ModeObject& o : m.objects) out.push_back({"object", object_line(o)});
     return out;
@@ -519,6 +526,29 @@ constexpr ModePreset kModePresets[] = {
      "@spirit_crossing\nscore.drain 2\nobject point 256 80 Gale Mill\nobject point 118 362 Stone Quarry\nobject point 394 362 Ash Grave", true},
     {"old_altars", "Twin Altars (old)", "Twisted Treeline before 5.11: altars give gold per kill and damage", "foggy_swamp",
      "@twin_altars\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
+    // ---- [U-699] the old 3v3 mode (Twisted Treeline, V5.11 … V7.x: the last years of the old runes and masteries) as OUR OWN preset on our
+    // own map (the Crescent Hollow): the League game system; only the classic runes and masteries in the loadout (no keystones, trees,
+    // shards, aspects); its summoner spells (all of that time but the Ice Seeker; Moon Calm left the map at V5.22: the 2015 variant); its
+    // item rules (no wards, the Hollow Lantern sweeper, the map's own items, the Witchcap-like hood instead of the Hourglass and the Crown);
+    // the altars (S-TT-1: open at 2:30, 9 s, sealed 90 s, 80 gold, vision, 1 altar +10 % speed, 2 altars 1 % health a kill); the Web Mother
+    // (sec-epic's objective: 10:00, every 6:00, the Mother's Wrath on the minions; the Crest's 3 min of walking through units from the
+    // boss block); the Wisp Bloom (2:30, 90 s); 850 gold at level 1 (S-TT-3)
+    {"hollow_altars", "Hollow Altars", "3 v 3 on two lanes in the Crescent Hollow: take the Spirit Altars, slay the Web Mother; the old runes and masteries",
+     "crescent_hollow",
+     "allow.league 1\nallow.dota 0\nallow.smite 0\nallow.margonem 0\nallow.mode_economy 1\nallow.mode_picks 1\nallow.capture_points 1\nallow.map_pads 1\n"
+     "allow.boss_buff 1\nallow.objectives 1\nallow.summoner_spells 1\nallow.aspects 0\nallow.snowball 0\n"
+     "pick.loadout 24\npick.summoners 1,2,3,4,5,6,7,8,9,10\n"
+     "shop.no_wards 1\nshop.start Hollow Lantern\nshop.extra Hollow Lantern,Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
+     "shop.deny Hourglass of Ages,Masterforged Hourglass of Ages,Crown of Ages,Masterforged Crown of Ages\n"
+     "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
+     "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"
+     "capture.buff_style 1\ncapture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
+     "boss.monster Web Mother\nboss.minion_pct 0\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
+     "pad.wisp_missing_pct 20\npad.wisp_speed_pct 40\npad.wisp_speed_ms 3000\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
+     "economy.start_gold 850\neconomy.start_level 1\n"
+     "object altar 206 256 m\nobject wisp 256 196 m"},
+    {"hollow_altars_2015", "Hollow Altars (2015)", "The old 3v3 mode before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
+     "crescent_hollow", "@hollow_altars\npick.summoners 1,2,3,4,5,6,7,8,9,10,12\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
 };
 static_assert(std::size(kModePresets) > 1);
 
@@ -581,6 +611,23 @@ PresetCache& preset_cache() {
 }  // namespace
 
 std::span<const ModePreset> mode_presets() { return kModePresets; }
+int mode_preset_index(std::string_view id) {
+    for (std::size_t i = 0; i < std::size(kModePresets); ++i)
+        if (kModePresets[i].id == id) return int(i);
+    return -1;
+}
+std::span<const GameLoadout> game_loadouts() {
+    static const std::vector<GameLoadout> list = [] {
+        std::vector<GameLoadout> v;
+        v.push_back({"elemental_moba", "Elemental-Moba", "The game as it is: 5 v 5 on the Elemental World, every system", "elemental_world", 0, 0});
+        const int trio = mode_preset_index("hollow_altars");
+        v.push_back({kModePresets[trio].id, kModePresets[trio].name, kModePresets[trio].desc, kModePresets[trio].map, trio, 1});
+        for (int i = 1; i < int(std::size(kModePresets)); ++i)
+            if (i != trio) v.push_back({kModePresets[i].id, kModePresets[i].name, kModePresets[i].desc, kModePresets[i].map, i, 1, kModePresets[i].legacy});
+        return v;
+    }();
+    return list;
+}
 void set_mode_preset(int preset, std::uint64_t switches) {
     preset = std::clamp(preset, 0, int(std::size(kModePresets)) - 1);
     if (preset == g_preset && switches == g_switches) return;
@@ -616,6 +663,23 @@ const ModeRules& mode_rules() {
 
 const std::vector<ModeObject>& mode_objects() { return mode_rules().objects; }
 int mode_team_count() { return mode_on(MB::Match) ? std::clamp(mode_rules()[MK::Teams], 2, kMaxTeams) : 2; }
+std::int32_t mode_loadout_parts() { return mode_on(MB::Pick) ? mode_rules()[MK::PickLoadout] : kLoadoutAll; }
+bool mode_summoner_listed(std::uint8_t s) {
+    const auto& l = mode_rules().list(ML::PickSummoners);
+    return mode_on(MB::Pick) && std::ranges::find(l, std::int32_t(s)) != l.end();
+}
+bool mode_summoner_allowed(std::uint8_t s) { return !mode_on(MB::Pick) || mode_rules().list(ML::PickSummoners).empty() || mode_summoner_listed(s); }
+bool name_listed(std::string_view list, std::string_view name) {
+    while (!list.empty()) {
+        const std::size_t c = list.find(',');
+        std::string_view n = list.substr(0, c);
+        while (!n.empty() && n.front() == ' ') n.remove_prefix(1);
+        while (!n.empty() && n.back() == ' ') n.remove_suffix(1);
+        if (n == name) return true;
+        list = c == std::string_view::npos ? std::string_view{} : list.substr(c + 1);
+    }
+    return false;
+}
 
 // ================================================================ augments (Charms of the Four): our names, Arena's families
 namespace {

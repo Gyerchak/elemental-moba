@@ -367,6 +367,21 @@ inline constexpr std::array kItemsLol = {
             .info = "Jungle item: 30% more damage to monsters; 6% of your damage to monsters heals you.", .jungle = true, .vs_monster_pct = 3'000, .monster_vamp = 600, .era_kind = 2, .era_min = 4, .era_max = 4},
     ItemDef{.name = "Ancient Badgermole Spirit", .cost = 2'250, .health = 35'000, .defence = 2'500, .elemental_haste = 1'000, .non_elemental_haste = 1'000, .from = {"Swamp Spirit Stone", "Ruby Heart"}, .mech = kItemMechJungleRules, .section = kItemSecLeague,
             .info = "Jungle item: 30% more damage to monsters; 6% of your damage to monsters heals you.", .jungle = true, .vs_monster_pct = 3'000, .monster_vamp = 600, .era_kind = 2, .era_min = 4, .era_max = 4},
+    // ---- [U-699] the old 3v3 mode's own items (Twisted Treeline: "Arcane Sweeper, Lord Van Damm's Pillager, Moonflair Spellblade,
+    // Wooglet's Witchcap"; "no wards or ward items available", the sweeper the only vision item): our names; sold only where a mode lists
+    // them (shop.extra), the lantern given at the start (shop.start). The sweeper's numbers follow research/lol-modes.md S-TT-3 (5 s, 60 s);
+    // the three items' numbers are Claude ideas after their roles (the Witchcap: 100 power, 45 armour, +25 % power, a 2.5 s stasis)
+    ItemDef{.name = "Hollow Lantern", .cost = 0, .active = ItemActive::Sweep, .active_cd_ms = 1'000, .limit = BuyLimit::One, .group = ItemGroup::Special,
+            .section = kItemSecLeague, .info = "Trinket: lights a circle up to 800 away for 5 s: everything hidden there (wards, traps, hidden units) is shown. Back every 60 s.",
+            .icon = "Seer's Lens", .charges = 1, .prange = 800, .recharge_ms = 60'000, .recharge_lv18_ms = 60'000,
+            .sweep_ms = 5'000, .sweep_r = 450, .sweep_r18 = 450, .sweep_point = true, .mode_only = true},
+    ItemDef{.name = "Wisp-Witch Hood", .cost = 3'500, .elemental_power = 10'000, .defence = 4'500, .active = ItemActive::Stasis, .active_cd_ms = 90'000,
+            .limit = BuyLimit::One, .more = {{{StatKey::ElementalPower, 2'500, true}}}, .mech = kItemMechStasis, .section = kItemSecLeague,
+            .info = "+25 % elemental power. Active: a spirit statue for 2.5 s (nothing can target or hurt you, you cannot act).", .icon = "Hourglass of Ages", .mode_only = true},
+    ItemDef{.name = "Moonpetal Spellblade", .cost = 2'500, .elemental_power = 5'000, .elemental_defence = 5'000, .tenacity = 3'500, .limit = BuyLimit::One,
+            .section = kItemSecLeague, .info = "Moonlit petals: 35 % shorter crowd control on you.", .icon = "Spiritcaller's Blade", .mode_only = true},
+    ItemDef{.name = "Hollow Reaver", .cost = 3'000, .attack = 4'000, .defence = 3'000, .limit = BuyLimit::One, .crit_chance = 1'500,
+            .section = kItemSecLeague, .info = "A reaver of the hollow's ruins: attack, defence and critical strikes.", .icon = "Soulreaver", .mode_only = true},
 };
 
 // [U-656] (the checks that every part exists, no recipe is negative and names are unique run in the generator and in the items check

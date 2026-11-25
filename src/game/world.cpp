@@ -915,7 +915,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
         u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
-    u.loadout = validated(loadout);  // [U-177] bad indices → nothing [X-24]
+    u.loadout = mode_loadout(validated(loadout), champ, bot);  // [U-177] bad indices → nothing [X-24] ([U-699] the mode's parts only)
     // [U-680] [fin-aspects] the aspects that fit this champion (none when the mechanic is off) change its skills from the start
     u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
     for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})
@@ -1530,6 +1530,12 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
         case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
             place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);
             return true;
+        case Summoner::Clarity:  // [U-699] base % of my max mana, per_level % of the allies' near (the row's two numbers)
+            for (Unit& o : units)
+                if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master && o.stats.resource == ResourceKind::Mana &&
+                    (&o == &u || dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d.radius) * d.radius))
+                    o.res = std::min(o.res_max, o.res + std::int32_t(std::int64_t(o.res_max) * (&o == &u ? row->base : row->per_level) / 100));
+            return true;
         case Summoner::None: case Summoner::Count: break;
     }
     return true;
@@ -1578,6 +1584,9 @@ bool World::bot_summoners(Unit& u) {
                 if (best && dist2(best->ux(), best->uy(), u.ux(), u.uy()) > 4'000LL * 4'000) return cast(0, best->ux(), best->uy());
                 break;
             }
+            case Summoner::Clarity:  // [U-699] low on mana
+                if (u.stats.resource == ResourceKind::Mana && u.res * 10 < u.res_max * 3) return cast(0, u.ux(), u.uy());
+                break;
             default: break;
         }
     }

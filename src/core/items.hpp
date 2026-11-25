@@ -222,6 +222,8 @@ struct ItemDef {
     // Lotus Ponds); picked up = the Spirit Cloak of Rebirth (an extra life, Mech::Aegis); used up = the Avatar Shard (Unit::shard);
     // bought = the team's courier (rule dota.courier_mode 1: no item in the bag)
     bool dropped = false, aegis = false, shard = false, courier = false;
+    // ---- [U-699] a League mode's own item (the old 3v3 mode's): sold only where the mode lists it (shop.extra, match/modes.hpp)
+    bool mode_only = false;
 };
 
 inline constexpr std::array kBuiltinItems = {

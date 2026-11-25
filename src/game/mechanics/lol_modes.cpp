@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "game/content.hpp"
+#include "game/loadout/aspects.hpp"  // [U-699] bot_classic_loadout
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/skills/summoners.hpp"
@@ -40,21 +41,30 @@ MB obj_block(ModeObjKind k) {
 }  // namespace
 
 bool mode_item_allowed(const ItemDef& d) {  // [sec-modes] shop.deny / shop.allow: item names, comma separated
-    if (!mode_on(MB::Economy)) return true;
+    if (!mode_on(MB::Economy)) return !d.mode_only;  // ([U-699] a mode's own item: only where its mode lists it)
     const ModeRules& m = mode_rules();
-    const auto listed = [&](std::string_view list) {
-        while (!list.empty()) {
-            const std::size_t c = list.find(',');
-            std::string_view n = list.substr(0, c);
-            while (!n.empty() && n.front() == ' ') n.remove_prefix(1);
-            while (!n.empty() && n.back() == ' ') n.remove_suffix(1);
-            if (n == d.name) return true;
-            list = c == std::string_view::npos ? std::string_view{} : list.substr(c + 1);
-        }
-        return false;
-    };
-    if (!m.shop_deny.empty() && listed(m.shop_deny)) return false;
-    return m.shop_allow.empty() || listed(m.shop_allow);
+    if (d.mode_only && !name_listed(m.shop_extra, d.name)) return false;
+    if (m[MK::NoWards] && !d.mode_only && (d.ward || d.active == ItemActive::Ward || d.active == ItemActive::SentryWard || d.active == ItemActive::Sweep ||
+                                           d.active == ItemActive::Reveal))
+        return false;  // [U-699] Twisted Treeline: "no wards or ward items available"
+    if (!m.shop_deny.empty() && name_listed(m.shop_deny, d.name)) return false;
+    return m.shop_allow.empty() || name_listed(m.shop_allow, d.name) || d.mode_only;
+}
+
+Loadout mode_loadout(Loadout l, int champ, bool bot) {
+    const std::int32_t parts = mode_loadout_parts();
+    if (parts == kLoadoutAll) return l;
+    if (!(parts & kLoadoutKeystone)) l.keystone = -1;
+    if (!(parts & kLoadoutTree)) l.tree = -1, l.nodes = {-1, -1, -1};
+    if (!(parts & kLoadoutShards)) l.runes = {-1, -1, -1};
+    if (!(parts & kLoadoutClassicRunes)) l.classic = {}, l.quints = {-1, -1, -1};
+    if (!(parts & kLoadoutMasteries)) l.masteries = {};
+    if (bot && l.keystone < 0 && l.tree < 0 && l.runes == std::array<std::int8_t, 3>{-1, -1, -1} && l.classic == Loadout{}.classic && l.masteries == Loadout{}.masteries) {
+        const Loadout old = bot_classic_loadout(champ);
+        if (parts & kLoadoutClassicRunes) l.classic = old.classic, l.quints = old.quints;
+        if (parts & kLoadoutMasteries) l.masteries = old.masteries;
+    }
+    return validated(l);
 }
 
 // ================================================================ setup
@@ -163,6 +173,14 @@ void World::mode_setup() {
     if (mode_on(MB::Book) && m[MK::BookOffers] > 0)
         for (Unit& u : units)
             if (champ_alive(u)) offer_book(u);
+}
+
+bool World::mode_start_items(Unit& u) {  // [U-699] shop.start: these instead of the era's trinket (the old 3v3 mode's sweeper)
+    if (!mode_on(MB::Economy) || mode_rules().shop_start.empty()) return false;
+    for (std::size_t i = 0; i < kItems.size(); ++i)
+        if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name))
+            if (const int slot = bag_slot(u.items, d); slot >= 0) put_in_bag(u, slot, std::int16_t(i), d.charges);
+    return true;
 }
 
 void World::mode_new_champion(Unit& u) {

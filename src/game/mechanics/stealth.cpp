@@ -225,7 +225,7 @@ void World::step_stealth() {
     if (tick == 1) {  // [U-693] what every champion starts with in this era (a trinket, Explorer's ward)
         const std::uint8_t era = era_bit(ward_era());
         for (Unit& u : units)
-            if (u.kind == UnitKind::Champion && !u.master && allows(Mech::Wards))
+            if (u.kind == UnitKind::Champion && !u.master && !mode_start_items(u) && allows(Mech::Wards))  // ([U-699] or the mode's own)
                 for (std::size_t i = 0; i < kItems.size(); ++i)
                     if (const ItemDef& d = kItems[i]; (d.start_with & era) && (!d.section || allowed().any_section(d.section)) &&
                                                        (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) {

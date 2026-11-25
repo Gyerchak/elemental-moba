@@ -218,6 +218,22 @@ std::vector<MapDef> make_maps() {
         .nexus_turrets = {{46, 248}, {46, 264}},
         .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
     });
+    // ---- [U-699] the Crescent Hollow (map/mode_maps.cpp: our own 3 v 3 two-lane map, made for the Hollow Altars preset): three turrets and
+    // an inhibitor a lane, one turret at the Nation Shrine (the old 3v3 mode's 7 a team), three camps a side, the Web Mother's pit in the middle
+    m.push_back(MapDef{
+        .id = "crescent_hollow", .name = "Crescent Hollow",
+        .desc = "3 v 3, two lanes round a moonlit hollow: Spirit Altars on both sides of the Web Mother's pit, held between two crescent ponds",
+        .make = make_crescent_hollow, .team_size = 3, .pack = "map_crescent_hollow",
+        .base = {50, 256}, .fountain = {26, 256}, .nexus = {62, 256},
+        .lanes = {{{74, 238}, {96, 196}, {130, 160}, {180, 138}, {256, 130}, {331, 138}, {381, 160}, {415, 196}, {437, 238}},
+                  {{74, 273}, {96, 315}, {130, 351}, {180, 373}, {256, 381}, {331, 373}, {381, 351}, {415, 315}, {437, 273}}},
+        .lane_structs = {{{205, 135}, {148, 151}, {104, 187}, {84, 219}}, {{205, 376}, {148, 360}, {104, 324}, {84, 292}}},
+        .nexus_turrets = {{76, 256}},
+        .camps = {{168, 210}, {168, 301}},
+        .buff_camps = {{136, 256}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 45'000, .period_ms = 30'000},
+        .objective_slots = {{ObjSlot::VilemawPit, {256, 256}}},  // [sec-epic] the Web Mother in the hollow's pit
+    });
     return m;
 }
 int g_map = 0;

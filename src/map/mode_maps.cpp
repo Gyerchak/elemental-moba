@@ -129,4 +129,102 @@ Grid make_ember_pit() {
     return g;
 }
 
+// ---- [U-699] the Crescent Hollow (Claude idea, our own 3 v 3 map): a moonlit hollow among the ruins of an old air temple. Two lanes run
+// along its rims (a stone road, three turrets and an inhibitor a lane, one turret at the Nation Shrine); rock ridges with four gaps a
+// side part them from the jungle. In the jungle three camps a side, a Spirit Altar on each side of the middle, the Web Mother's pit in
+// the centre (a ring of rock with two ways in, north and south), held between two crescent ponds (the hollow's name), and a Wisp Bloom
+// above and below it. West Fire, east Earth (the point mirror); the Fire half is also mirrored top / bottom, so the lanes meet.
+namespace {
+struct Pt {
+    double x, y;
+};
+constexpr Pt kHollowTop[] = {{74, 238}, {96, 196}, {130, 160}, {180, 138}, {262, 130}};  // the top lane, Fire half (the MapDef's waypoints)
+constexpr double kHollowLane = 13, kHollowRoad = 3, kHollowRidge = 5;
+double hollow_lane(double x, double y) {  // from the nearer lane (the bottom one = the top one mirrored in y)
+    double d = 1e9;
+    for (std::size_t i = 1; i < std::size(kHollowTop); ++i)
+        for (const double yy : {y, 511 - y}) d = std::min(d, seg_dist(x, yy, kHollowTop[i - 1].x, kHollowTop[i - 1].y, kHollowTop[i].x, kHollowTop[i].y));
+    return d;
+}
+double hollow_top_y(double x) {  // the top lane's middle line at x
+    if (x <= kHollowTop[0].x) return kHollowTop[0].y;
+    for (std::size_t i = 1; i < std::size(kHollowTop); ++i)
+        if (x <= kHollowTop[i].x) {
+            const Pt a = kHollowTop[i - 1], b = kHollowTop[i];
+            return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+        }
+    return kHollowTop[std::size(kHollowTop) - 1].y;
+}
+// the jungle's paths (Fire half, top side; mirrored in y): base to the pit, camps, the altar, the wisp, the ridge gaps
+constexpr Pt kHollowPaths[][2] = {{{80, 256}, {232, 256}}, {{136, 256}, {168, 210}}, {{168, 210}, {122, 168}}, {{168, 210}, {206, 256}},
+                                  {{206, 256}, {242, 204}}, {{242, 204}, {226, 142}}, {{136, 256}, {104, 200}}};
+constexpr double kHollowGaps[] = {104, 122, 176, 226};  // where the ridges open (x of the gap's middle)
+}  // namespace
+
+Grid make_crescent_hollow() {
+    return mirrored(true, [](int cx, int cy) {
+        const double x = cx + 0.5, y = cy + 0.5, ym = std::min(y, 511 - y);  // ym: the top side's mirror
+        const double lane_d = hollow_lane(x, y), base_d = std::hypot(x - 50, y - 256), pit_d = std::hypot(x - 256, y - 256);
+        const bool base = base_d <= 34;
+        const bool lane = lane_d <= kHollowLane;
+        const bool inside = x > 84 && ym > hollow_top_y(x) && lane_d > kHollowLane;  // between the two lanes
+        if (!(base || lane || inside)) {  // the cliffs round the hollow
+            Cell c = chasm();
+            if (hash(cx / 5, cy / 5, 41) % 100 < 30) c.set_surface(Surface::Land);  // (grass on the ledges below)
+            return c;
+        }
+        Cell c;
+        c.set_surface(Surface::Land);
+        if (lane) {
+            c.set_surface(lane_d < kHollowRoad ? Surface::StoneRoad : lane_d < kHollowLane - 3 ? Surface::Dryland : Surface::Land);
+            bool gap_near = false;
+            for (const double g : kHollowGaps) gap_near |= std::abs(x - g) < 12;
+            if (lane_d > kHollowLane - 2.5 && gap_near && hash(cx / 3, cy / 3, 43) % 100 < 45) bush(c);  // brush by the gaps
+        }
+        if (inside) {
+            double path = 1e9;
+            for (const auto& p : kHollowPaths) path = std::min(path, seg_dist(x, ym, p[0].x, p[0].y, p[1].x, p[1].y));
+            bool gap = false;
+            for (const double g : kHollowGaps) gap |= std::abs(x - g) < 6.5;
+            const double altar_d = std::hypot(x - 206, y - 256);
+            const double camp_d = std::min({std::hypot(x - 136, y - 256), std::hypot(x - 168, ym - 210)});
+            const double wisp_d = std::hypot(x - 242, ym - 204);
+            if (lane_d <= kHollowLane + kHollowRidge && !gap) {  // the rock ridge along the lane
+                c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(2);
+                c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
+                return c;
+            }
+            if (pit_d >= 20 && pit_d <= 26 && std::abs(x - 256) > 7) {  // the pit's ring of rock (ways in: north and south)
+                c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(2);
+                c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
+                return c;
+            }
+            const double n = mapnoise::smooth_noise(x, ym, 13, 61);  // (the groves mirrored top / bottom too)
+            if (pit_d < 20) {
+                c.set_surface(pit_d < 9 || hash(cx / 2, cy / 2, 47) % 100 < 70 ? Surface::Stone : Surface::Mud);  // the Web Mother's floor
+            } else if (altar_d < 9) {
+                c.set_surface(altar_d < 5 ? Surface::Platinum : Surface::Stone);  // the altar's moonstone plaza
+            } else if (pit_d >= 33 && pit_d <= 43 && std::abs(y - 256) < 34 && path > 4) {  // the crescent pond (fords on the paths)
+                c.set_surface(pit_d > 41 || pit_d < 35 ? Surface::Mud : Surface::Water);
+            } else if (path <= 4 || camp_d < 10 || wisp_d < 8 || gap) {
+                c.set_surface(camp_d < 6 || wisp_d < 4 ? Surface::Stone : Surface::ForestPath);
+            } else if (hash(cx / 2, cy / 2, 53) % 1000 < 6 && path > 8) {  // a fallen column of the old temple
+                c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(1);
+                c.set_vision_fog(SenseBlock::Partial);
+            } else if (n > 0.56) {
+                tree(c);  // groves
+            } else if (n > 0.49 && hash(cx / 2, cy / 2, 59) % 100 < 50) {
+                bush(c);  // brush round them
+            } else if (n < 0.22) {
+                c.set_surface(Surface::Dryland);  // (old flagstones and dry grass in the clearings)
+            }
+        }
+        if (base) {
+            c = Cell{};
+            c.set_surface(base_d < 20 ? Surface::Stone : base_d < 24 ? Surface::Wood : Surface::Dryland);  // a wooden deck round the shrine's stone
+        }
+        return c;
+    });
+}
+
 }  // namespace em
