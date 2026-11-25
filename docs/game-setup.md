@@ -1,0 +1,116 @@
+# Entering a game: version → map → resource packs → game mode → rules
+
+[U-698] [U-700] [U-701] — code: `src/game/match/pipeline.hpp` (the levels, game keys, patches, the trace, game loadouts),
+`src/game/versions.cpp` (version files and patches), `src/game/match/game_rules.cpp` (rule values, allow lists),
+`src/game/match/maps.cpp` (`cur_rules`), `src/game/champions/stat_systems.hpp` (champion stats per system, see
+[stat-systems.md](stat-systems.md)).
+
+Every lobby — the practice tool, games with bots, custom games, servers — picks **in this order**. The lobby opens on its
+**Game loadout** tab, which shows the five steps; the owner changes them, everybody else sees them. The server is the
+authority: it keeps the choice and sends it in every lobby message.
+
+| Step | What it is | What it holds |
+|---|---|---|
+| 1 Version | `versions/<name>/` (`official-0.1` = the game as built) | the game's numbers (champions, skills, items, loadout tables, units), what exists (allow lists, mods), the version keys below, its **patches** |
+| 2 Map | a built-in map or `custom_maps/<id>.emap` | terrain, lanes, minion waves, camps, monsters and their behaviour (unit lines), the map's base settings |
+| 3 Resource packs | `resourcepacks/<pack>/`, in order — the first that has a file wins | pictures, models, sounds, music only: never a rule |
+| 4 Game mode | a mode preset (`src/game/match/modes.cpp`) | rule lines and the objects it places; what loadouts may use |
+| 5 Rules | the server's rules | the lobby's systems (rule set), the switched mode blocks, the features, the server's own rule lines |
+
+## The priority (lowest first — a higher level wins over every lower one)
+
+1. **Game** — the built-in defaults, and the defaults for the sections that are on (game keys).
+2. **Map** — the map's base settings (map file / map maker Settings). A champion's own rule values (`.champ` `rule.<key>`) sit just above the map.
+3. **Version** — its changes for every map, then for this map (`map.<id>.<key>`), then for one champion (`rule.<champion>.<key>`).
+4. **Game mode** — the mode preset's lines.
+5. **Rules** — the lobby's systems, the mode blocks the owner switched, the server's own lines (`server.cfg`: `rules = …`).
+6. **Patches** — the version's patches whose case holds (on this map, in this mode, with these systems, for this champion).
+
+The same order holds for the rule values (crit damage …), the allow lists (sections, stats, mechanics), every map setting,
+the mode numbers, the unit lines and the game keys. The lobby's **Active values** list (and the check program below) shows
+every value with the level it came from and what it overrode.
+
+Number lines of a version (`champion.`, `skill.`, `item.`, `setup.`, `aspect.`) change the game's tables; a patch's number
+lines change them only while its case holds (the tables are built again when the map, the mode or the systems change).
+
+## File formats
+
+### versions/&lt;name&gt;/version.txt
+
+```
+description = Pipeline test
+base = official-0.1
+rule.crit_damage = 190                  # a rule value, every map
+allow.league = 1                        # an allow line, every map
+map.*.vision_pct = 110                  # a map setting for every map ([U-698] the id "*")
+map.foggy_swamp.day_night = 0           # … for one map
+hud.stats = attack, defence, haste      # a game key (below), every map; map.<id>.hud.stats = … for one map
+champion.Ember Monk.hp = 560            # numbers (as before)
+unit.Platypus Bear.gold = 150           # a monster / minion line: over the map's own unit lines
+
+[patch Swamp altars]                    # a PATCH: until the next [patch …] or the end of the file
+desc = Twin Altars on the Foggy Swamp: old runes and masteries only, Ember Monk weaker there
+when.map = foggy_swamp                  # map ids          (empty = any)
+when.mode = twin_altars                 # mode preset ids
+when.systems = league                   # core / league / dota / smite: the lobby's systems
+when.champion = Ember Monk              # names: then only rule.<key> lines, game keys and that champion's own number lines
+loadout.parts = runes, quints, masteries
+champion.Ember Monk.hp = -5%
+rule.crit_damage = 160
+unit.Swamp Monster.leash = 130          # inside a patch: a setting of the level Patch
+```
+
+A patch can also be a file `versions/<name>/patches/<patch>.txt` with the same lines (its name is the file's name unless
+it says `name = …`). Inside a patch a map setting is written alone (`day_night = 0`), the map goes in `when.map`. Any
+mistake refuses the whole version with the line and the reason (the official numbers stay). Example: `versions/patch-test/`.
+
+### Game keys (any level: version, map file, mode preset, the server's rules, a patch)
+
+| Key | Value | Default (by the sections on) |
+|---|---|---|
+| `loadout.parts` | `keystone, tree, shards, runes, quints, masteries, aspects` (or `all`, `none`) | all |
+| `champions` | left to right: `all`, `builtin`, `own`, a name, `-`a name | `all` |
+| `hud.stats` | stats in order (the first six always, the rest with C) | ours: attack, elemental power, defences …; League-like: ability power instead of elemental power; Dota-like: strength / agility / intelligence; + every section's own |
+| `tooltip.stats` | `elemental_power, attack, bonus_attack, ability_power, health` | the first three and health; ability power where League / Smite are on |
+| `stats.system` | `auto`, `core`, `league`, `dota`, `smite` | `auto` = the lobby's systems |
+
+### Map file (custom_maps/&lt;id&gt;.emap) — new lines
+
+```
+unit.Melee_Minion.hp 120        # a unit line ('_' for the spaces of the name: the map file splits at the first space)
+unit.Platypus_Bear.aggressive 0
+unit.Swamp_Monster.respawn 80   # behaviour keys: respawn gold xp sight leash give_up (% of its own), aggressive (0 / 1)
+hud.stats attack,defence        # any game key
+```
+
+### The server's rules (server.cfg)
+
+```
+rules = rule.crit_damage 200; allow.denies 0; champions all, -Avatar Kyren
+packs = autumn_realm            # the lobby's resource packs (players who have them use them after their own)
+lobby_versions = 1              # the lobby owner may switch the game version (players without it download it)
+```
+
+### Game loadouts (settings.cfg, the player's own)
+
+```
+game_loadout = My swamp | patch-test | foggy_swamp | autumn_realm | twin_altars | 1 | 0 | my evening games
+#              name     | version    | map         | packs        | mode        | systems | features | description
+```
+
+Version, map and mode may list several ids with `/`: the first that exists is used. An empty map takes the mode's map.
+The built-in ones, in this order: **Elemental-Moba**, **3v3: two lanes** (the 3v3 two-lane preset), **League-like**,
+**Dota-like**, **Smite-like**, then every mode preset; then the player's own (saved / deleted in the tab).
+
+## Checking it
+
+`work/…/core-config-scratch/chk-core-config/trace <version> <map> <mode> <systems> [champion] [--all]` (env `RULES=` the
+server's lines) prints every value with its level and what it overrode, the game keys, units and champion numbers.
+
+## Migration
+
+- Old versions, maps and settings load as before; new keys are optional.
+- **Changed order:** a mode preset now wins over the version's map changes (before: the version won), and the lobby's systems
+  (rule set) now sit in the level Rules over the map, the version and the mode (before: the lowest). A version that must win
+  over a mode writes a patch.
+- `rule.<champion>.<key>` of a version is still the version's most specific line, now under the mode, the rules and patches.

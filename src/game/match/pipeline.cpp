@@ -2,6 +2,7 @@
 #include "game/match/pipeline.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <format>
 #include <map>
 
@@ -320,6 +321,64 @@ Loadout match_loadout(Loadout l) {
     if (!on(LoadoutPart::Masteries)) l.masteries = {};
     if (!on(LoadoutPart::Aspects)) l.aspects = 0;
     return l;
+}
+
+// ================================================================ [U-700] game loadouts
+std::string first_existing(std::string_view ids, bool maps_not_modes) {
+    while (!ids.empty()) {
+        const std::size_t c = ids.find('/');
+        const std::string id = trim(ids.substr(0, c));
+        if (!id.empty() && (maps_not_modes ? map_index(id) >= 0 : mode_preset_index(id) >= 0)) return id;
+        ids = c == std::string_view::npos ? std::string_view{} : ids.substr(c + 1);
+    }
+    return {};
+}
+
+std::vector<GameLoadout> builtin_game_loadouts() {
+    std::vector<GameLoadout> out = {
+        {.name = "Elemental-Moba", .desc = "the game as it is meant: the official version on the Elemental World, every system of our own",
+         .version = "official-0.1", .map = "elemental_world", .mode = "normal"},
+        {.name = "3v3: two lanes", .desc = "the old 3 v 3 mode: two lanes, the Spirit Altars, the boss's crest, the old runes and masteries",
+         .version = "official-0.1", .map = "", .mode = std::string(kThreeVThreeMode), .systems = 1},
+        {.name = "League-like", .desc = "the League-like section: its systems, items and the League-like stats of every champion",
+         .version = "lol-mod/official-0.1", .map = "elemental_world", .mode = "normal", .systems = 1},
+        {.name = "Dota-like", .desc = "the Dota-like section: attributes, denies, buyback, courier, neutral items, scepter, talents, glyph",
+         .version = "official-0.1", .map = "elemental_world", .mode = "normal", .systems = 2, .features = 127},
+        {.name = "Smite-like", .desc = "the Smite-like section: its objectives, camps, items and the Smite-like stats of every champion",
+         .version = "official-0.1", .map = "elemental_world", .mode = "normal", .systems = 3},
+    };
+    for (const ModePreset& p : mode_presets()) {  // then every mode preset (on its own map)
+        if (p.id == "normal" || std::string(kThreeVThreeMode).starts_with(p.id)) continue;
+        out.push_back({.name = std::string(p.name), .desc = std::string(p.desc), .map = std::string(p.map), .mode = std::string(p.id)});
+    }
+    return out;
+}
+
+std::string game_loadout_line(const GameLoadout& g) {
+    auto clean = [](std::string s) {
+        std::ranges::replace(s, '|', '/'), std::ranges::replace(s, '\n', ' ');
+        return s;
+    };
+    return std::format("{} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
+                       g.features, clean(g.desc));
+}
+
+bool parse_game_loadout(std::string_view line, GameLoadout& out) {
+    std::vector<std::string> f;
+    while (true) {
+        const std::size_t c = line.find('|');
+        f.push_back(trim(line.substr(0, c)));
+        if (c == std::string_view::npos) break;
+        line = line.substr(c + 1);
+    }
+    if (f.size() < 7 || f[0].empty()) return false;
+    GameLoadout g{.name = f[0], .version = f[1], .map = f[2], .packs = f[3], .mode = f[4]};
+    g.systems = std::uint8_t(std::clamp(std::atoi(f[5].c_str()), 0, 3));
+    g.features = std::uint16_t(std::clamp(std::atoi(f[6].c_str()), 0, 127));
+    if (f.size() > 7) g.desc = f[7];
+    g.own = true;
+    out = std::move(g);
+    return true;
 }
 
 // ================================================================ the trace

@@ -2,7 +2,7 @@
 // [U-97][U-197][U-199][U-200] Resource packs. Folder layout (a custom pack may override any file; anything
 // missing falls back to the "default" pack, and if that is missing too the game draws placeholders):
 //
-//   resourcepacks/<pack>/pack.txt                         name + description
+//   resourcepacks/<pack>/pack.txt                         [U-698] name, description, kind, author, … (resourcepacks/README.txt)
 //   resourcepacks/<pack>/champions/<id>/base/             icon.bmp  splash.bmp   (no skin)
 //   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  sounds/*.wav ([U-667] its 3D model: models3d/<id>__<skin>.glb)
 //   resourcepacks/<pack>/textures/                        ground / trees / bushes / walls (*.png or *.bmp)
@@ -36,6 +36,8 @@ public:
     // [U-478] packs in ORDER, comma-separated ("my_pack,hubert-test"): like Minecraft, a file in an earlier pack wins;
     // then the game version's own pack, then the map's pack, then "default".
     void init(SDL_Renderer* r, std::string packs);
+    void set_lobby_packs(const std::string& packs);  // [U-698] the lobby's packs (step 3): after mine, before the version's
+    [[nodiscard]] const std::vector<std::string>& lobby_packs() const { return lobby_; }
     [[nodiscard]] static std::vector<std::string> split_packs(const std::string& packs);
     [[nodiscard]] std::vector<std::string> packs() const;          // folders in resourcepacks/
     [[nodiscard]] std::vector<std::string> skins_of(int champ) const;  // skin folders of a champion ([U-667] and its skins that are only a 3D model)
@@ -65,6 +67,8 @@ private:
     const Sound* load_sound(const std::string& path);
     SDL_Renderer* r_ = nullptr;
     std::vector<std::string> order_;  // [U-478] the chosen packs, first = strongest
+    std::vector<std::string> lobby_;  // [U-698]
+    std::string lobby_text_;
     [[nodiscard]] std::vector<std::string> search_dirs() const;  // full paths, in order
     // [U-636] where each asked file was found ("" = nowhere) for this search order: the champion select asked the disk ~400
     // times a frame. Forgotten when the order changes (pack, version, map) and every few seconds (a file added meanwhile).

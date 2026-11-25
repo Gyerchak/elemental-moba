@@ -4,6 +4,7 @@
 #include <tuple>
 #include <chrono>
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
+#include "game/match/pipeline.hpp"  // [U-698] match_loadout
 #include "game/match/dota_rules.hpp"
 #include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
@@ -914,7 +915,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
         u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
-    u.loadout = validated(loadout);  // [U-177] bad indices → nothing [X-24]
+    u.loadout = match_loadout(validated(loadout));  // [U-177] bad indices → nothing [X-24]; [U-698] the parts this match does not use: none
     // [U-680] [fin-aspects] the aspects that fit this champion (none when the mechanic is off) change its skills from the start
     u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
     for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})

@@ -712,6 +712,21 @@ void App::frame(double now_s) {
             left_server();
         }
     }
+    if (screen_ == Screen::ChampSelect && !net_.lobby_version_id.empty() && net_.lobby_version_id != net_.asked_version_id) {
+        // [U-698] the lobby's version (step 1; the owner may switch it): my copy with the same content, else download it (then rejoin)
+        net_.asked_version_id = net_.lobby_version_id;
+        std::string same = version_id(current_version()) == net_.lobby_version_id ? current_version() : std::string();
+        for (const std::string& v : same.empty() ? list_versions() : std::vector<std::string>{})
+            if (version_id(v) == net_.lobby_version_id) same = v;
+        if (same.empty()) {
+            status_ = trf("Downloading the lobby's version {}…", net_.lobby_version);
+            net_.request_version();
+        } else if (same != current_version() && apply_version(same).empty()) {
+            status_ = trf("Version: {}", same);
+        }
+        if (!same.empty() && same != set_.version) set_.version = same, set_.save();
+    }
+    res_.set_lobby_packs(net_.lobby_packs);  // [U-698] step 3: the lobby's packs, after mine
     if (!net_.downloaded_version.empty()) {  // [U-374] downloaded: use it and join
         const std::string got = net_.downloaded_version;
         net_.downloaded_version.clear();

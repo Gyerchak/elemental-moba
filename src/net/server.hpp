@@ -69,6 +69,12 @@ struct ServerConfig {
     bool allow_custom_champions = true;   // [U-210][U-277] own champions; their files are sent to every player who joins
     bool players_are_bots = false;        // test / autoplay: bots drive the human slots too
     std::uint16_t features = 0;           // [U-478] switched-on Feature bits (the map's default; the lobby owner changes them)
+    // [U-698][U-700] the entering-game pipeline (match/pipeline.hpp): the lobby's resource packs (in order, the first wins: players who
+    // have them use them after their own), the server's own rule lines (level Rules: "rule.crit_damage 200; allow.denies 0; hud.stats …"),
+    // whether the lobby owner may switch the game version (the server must have it; players without it download it), the game loadout
+    // the lobby picked last (only shown)
+    std::string packs, rules, game_loadout;
+    bool lobby_versions = true;
     std::uint8_t preset = 0;              // [U-691] [sec-modes] the mode preset (mode_presets()) and the blocks the owner switched
     std::uint64_t blocks = 0;
     std::uint8_t ruleset = 0;             // [U-416][U-454] RuleSet: 0 all systems, 1 only LoL-like, 2 only Dota-like, 3 Smite-like [U-614]

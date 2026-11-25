@@ -25,6 +25,12 @@ void Resources::init(SDL_Renderer* r, std::string packs) {
     order_ = split_packs(packs);
 }
 
+void Resources::set_lobby_packs(const std::string& packs) {  // [U-698]
+    if (packs == lobby_text_) return;
+    lobby_text_ = packs;
+    lobby_ = split_packs(packs);
+}
+
 std::vector<std::string> Resources::split_packs(const std::string& packs) {
     std::vector<std::string> out;
     std::string w;
@@ -40,11 +46,13 @@ std::vector<std::string> Resources::split_packs(const std::string& packs) {
     return out;
 }
 
-// [U-478] where files are searched, strongest first: my packs in my order → the game version's own pack
+// [U-478] where files are searched, strongest first: my packs in my order → [U-698] the lobby's packs → the game version's own pack
 // (versions/<name>/pack) → the pack the version links → the map's pack [U-420] → default
 std::vector<std::string> Resources::search_dirs() const {
     std::vector<std::string> d;
     for (const std::string& p : order_) d.push_back((fs::path("resourcepacks") / p).string());
+    for (const std::string& p : lobby_)  // [U-698] the lobby's packs (the ones I have), after mine
+        if (std::ranges::find(order_, p) == order_.end()) d.push_back((fs::path("resourcepacks") / p).string());
     if (const std::string v = version_pack_dir(); !v.empty()) d.push_back(v);
     if (!version_linked_pack().empty()) d.push_back((fs::path("resourcepacks") / version_linked_pack()).string());
     d.push_back((fs::path("resourcepacks") / std::string(cur_map().pack)).string());

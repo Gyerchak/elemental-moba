@@ -1,4 +1,5 @@
 // Client networking. See net_client.hpp.
+#include "game/match/pipeline.hpp"  // [U-698]
 #include "game/match/game_rules.hpp"
 #include "game/champions/custom.hpp"
 #include <cctype>
@@ -94,6 +95,8 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
 }
 
 void NetClient::disconnect() {
+    if (!lobby_rules.empty()) lobby_rules.clear(), set_server_rules({});  // [U-698] the server's rules leave with it
+    asked_version_id.clear(), lobby_packs.clear(), lobby_version.clear(), lobby_version_id.clear();
     if (thread_.joinable()) {
         thread_.request_stop();
         thread_.join();
@@ -252,12 +255,22 @@ void NetClient::send_spectate() {  // [X-20]
 }
 
 void NetClient::send_lobby_config(int map_index, int rules, int game_mode, int feats, int preset_index, std::int64_t block_bits) {
+    send_lobby_setup(map_index, rules, game_mode, feats, preset_index, block_bits, "", lobby_packs, "");
+}
+void NetClient::send_lobby_setup(int map_index, int rules, int game_mode, int feats, int preset_index, std::int64_t block_bits, const std::string& version,
+                                 const std::string& packs, const std::string& loadout) {
     Writer w;
     w.put(Msg::LobbyConfig);
     w.put(std::uint8_t(map_index)), w.put(std::uint8_t(rules)), w.put(std::uint8_t(game_mode));
     w.put<std::uint16_t>(std::uint16_t(feats < 0 ? features : feats));  // [U-478]
     w.put<std::uint8_t>(std::uint8_t(preset_index < 0 ? preset : preset_index));            // [U-691] [sec-modes]
     w.put<std::uint64_t>(block_bits < 0 ? blocks : std::uint64_t(block_bits));
+    w.str(version), w.str(packs), w.str(loadout);  // [U-698][U-700] (at the end)
+    send_raw(w, true);
+}
+void NetClient::request_version() {  // [U-698]
+    Writer w;
+    w.put(Msg::GetVersion);
     send_raw(w, true);
 }
 void NetClient::send_transfer_owner(std::uint8_t slot_id) {
@@ -471,6 +484,17 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     if (state != State::Match) set_mode_preset(preset, blocks);
                 } else {
                     preset = 0, blocks = 0, bench.clear();
+                }
+            }
+            {  // [U-698][U-700] the server's pipeline: version, packs, its rule lines (level Rules), the game loadout (an older server: none)
+                std::string v = r.str(), vid = r.str(), pk = r.str(), ru = r.str(), gl = r.str();
+                const bool lv = r.get<std::uint8_t>() != 0;
+                if (!r.bad()) {
+                    lobby_version = std::move(v), lobby_version_id = std::move(vid), lobby_packs = std::move(pk), lobby_loadout = std::move(gl), lobby_versions = lv;
+                    if (ru != lobby_rules && check_rule_lines(ru).empty()) lobby_rules = ru;
+                    if (state != State::Match) set_server_rules(lobby_rules);
+                } else {
+                    lobby_version.clear(), lobby_version_id.clear(), lobby_packs.clear(), lobby_loadout.clear(), lobby_versions = false;
                 }
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;

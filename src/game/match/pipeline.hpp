@@ -117,6 +117,26 @@ struct MapRules;
 [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& server_rule_pairs();
 [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& patch_lines();  // the active patches for every champion
 
+// ---- [U-700] GAME LOADOUTS: a ready combination of the five steps, one click in the lobby's "Game loadout" tab. The built-in ones come
+// first (Elemental-Moba, the 3v3 two-lane preset, the League-like, Dota-like and Smite-like combinations, every mode preset), then the
+// player's own (settings.cfg: game_loadout = <line>). A line:
+//   name | version | map | packs | mode | systems | features | description
+// version / map / mode: "a|b" is not possible inside a line, write "a/b" = the first that exists ("" = keep the lobby's; an empty map with
+// a mode made for one map = that map); packs: resource packs in order, comma separated ("" = keep); systems: the rule set 0 … 3;
+// features: the Feature bits (Buyback 1 … Glyph 64).
+struct GameLoadout {
+    std::string name, desc, version, map, packs, mode;
+    std::uint8_t systems = 0;
+    std::uint16_t features = 0;
+    bool own = false;  // the player's (it can be deleted)
+    bool operator==(const GameLoadout&) const = default;
+};
+[[nodiscard]] std::vector<GameLoadout> builtin_game_loadouts();
+[[nodiscard]] std::string game_loadout_line(const GameLoadout& g);
+[[nodiscard]] bool parse_game_loadout(std::string_view line, GameLoadout& out);
+[[nodiscard]] std::string first_existing(std::string_view ids, bool maps_not_modes);  // "a/b" → the first map / mode preset id there is ("" none)
+inline constexpr std::string_view kThreeVThreeMode = "crescent_hollow/twin_altars";  // [U-700][U-699] the 3v3 two-lane preset (cmp-modes)
+
 // ---- the trace: every value set now, where it came from (the highest level that sets it) and what it overrode
 struct TraceRow {
     std::string key, value;
