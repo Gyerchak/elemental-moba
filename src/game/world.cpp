@@ -592,7 +592,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     const Element el = base_element(d->sub);
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
     if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
-    if (d->targeted && u.st.has(StatusKind::Blind)) return no("blinded: no targeted skills");  // [U-160]
+    if (d->targeted && u.st.has(StatusKind::Blind) && !allows(Mech::BlindMiss)) return no("blinded: no targeted skills");  // [U-160] ([U-694] League: blind stops autoattack hits only)
     if ((d->kind == SkillKind::Dash || d->kind == SkillKind::Blink) && u.st.has(StatusKind::Leash)) return no("leashed: no dashes or blinks");  // [sec-dota]
     if (u.flying()) {  // [U-249] lifted into the air: only skills allowed for this kind of lift
         const bool melee_like = d->melee || d->kind == SkillKind::Dash;
