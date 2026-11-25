@@ -304,6 +304,10 @@ inline constexpr std::array kItemsLol = {
     ItemDef{.name = "Cinderclaw Pup", .cost = 450, .limit = BuyLimit::One, .mech = kItemMechJunglePets, .section = kItemSecLeague,
             .info = "Hatchling of the wild (fire): bites the monsters fighting you and heals you. Great monsters feed it: 15 offerings rouse your Spirit Strike, 35 make it ancestral and give Cinder Rake: full embers burn a champion you hit and enemies near it for 5% of its max health over 4 s and slow them.",
             .unsellable = true, .jungle = true, .pet = 3, .era_kind = 2, .era_min = 0, .era_max = 0},
+    // [cmp-lol] [U-687] the Ridge Guard's Unbound Spirit Gate (League's Unleashed Teleport): given in the role quest slot by the finished trial
+    // when Spirit Gate is not one of the summoner spells (every built-in champion's keys are taken); never sold
+    ItemDef{.name = "Unbound Spirit Gate", .active = ItemActive::Gate, .active_cd_ms = 420'000, .limit = BuyLimit::One, .section = kItemSecLeague, .evolution = true,
+            .info = "Trial reward: a 4 s channel to the own building, lane minion or ward nearest the cursor (cooldown 7 min).", .icon = "Wayfarer Scroll (Dota)", .unsellable = true},
     // tier 3 boots: only a Heart Bender's finished trial makes them (a pair of tier 2 boots turns at once, one bought later on purchase)
     ItemDef{.name = "Tempest Treads", .cost = 1'600, .attack_speed = 4'000, .move_speed = 5'500, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .section = kItemSecLeague, .evolution = true},
     ItemDef{.name = "Spellstorm Shoes", .cost = 1'600, .move_speed = 5'500, .elemental_lethality = 1'800, .elemental_penetration = 500, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .section = kItemSecLeague, .evolution = true},

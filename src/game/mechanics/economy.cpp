@@ -281,6 +281,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
+    if (d.active == ItemActive::Gate) return lol_use_gate(u, slot, target_x, target_y);  // [cmp-lol] [U-687] (lol_roles.cpp)
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
         if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
         place_deployable(u, d, target_x, target_y);

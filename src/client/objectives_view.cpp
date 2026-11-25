@@ -111,7 +111,7 @@ void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
         }
         if (o.soul_team == team && o.soul < 6) {
             draw_obj_icon(std::string("soul_") + kObjLooks[o.soul].id, dx + 6, ry - 3, 22);
-            text(r_, dx + 32, ry + 2, trf("Soul of the {}", tr(kDrakeElements[o.soul])), {255, 230, 170}, 0.9f);
+            text(r_, dx + 32, ry + 2, tr(std::format("Soul of the {}", kDrakeElements[o.soul])), {255, 230, 170}, 0.9f);
         } else if (o.slayer == 0 && o.soul_at > 0 && o.soul_team == 255) {
             text(r_, dx + 6, ry + 2, trf("soul {} / {}", o.drake_total[team], o.soul_at), {200, 200, 200}, 0.9f);
         }

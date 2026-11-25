@@ -697,7 +697,7 @@ struct Unit {
     bool trial_done = false;              // … finished (its rewards are on)
     std::int64_t trial_next_ms = 0, trial_lane_next_ms = 0;  // the next passive points
     std::int32_t cap_add = 0, xp_more = 0;          // Ridge Guard: + level cap, + % XP (100 = 1 %)
-    std::uint8_t gate_slot = 255;         // Ridge Guard: the key of the given Unbound Spirit Gate (255 none)
+    std::uint8_t gate_slot = 255;         // Ridge Guard: the key of the given Unbound Spirit Gate (255 none; [cmp-lol] kGateInSlot: an item in the role quest slot)
     std::int64_t recall_ready_ms = 0;     // Heart Bender: the empowered recall is ready then
     std::int32_t trials_gold = 0;         // what Shared Bounty and the quest item's gold earned (the support quest) …
     std::uint8_t riches = 0;              // … Shared Bounty charges …
@@ -1926,6 +1926,9 @@ public:
     void lol_recalled(Unit& u);                                 // the Heart Bender's empowered recall (the companion comes from half way)
     void lol_gate_arrival(Unit& u);                             // the Ridge Guard's Spirit Gate arrival shield
     [[nodiscard]] bool lol_gate_key(const Unit& u, std::size_t slot) const { return u.gate_slot == slot; }
+    static constexpr std::uint8_t kGateInSlot = 254;                       // [cmp-lol] the gate is an item in the role quest slot
+    void lol_use_gate(Unit& u, int slot, std::int32_t tx, std::int32_t ty);  // [cmp-lol] using it there (lol_roles.cpp)
+    bool spirit_gate(Unit& u, const SkillDef& d, std::int32_t tx, std::int32_t ty);  // the Spirit Gate's teleport (false: nothing near the point)
     // ---- [sec-roles] the jungle: Spirit Strike, hatchlings, great monsters (lol_jungle.cpp)
     [[nodiscard]] bool jungler(const Unit& u) const;            // carries a jungle item or a hatchling's growth (the jungle rules apply)
     [[nodiscard]] const lol::SmiteEra& strike_era() const;  // ([merge] not smite_era(): that is the Smite section's era)

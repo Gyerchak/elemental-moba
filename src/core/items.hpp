@@ -36,7 +36,8 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // [sec-vision] [U-688][U-693] a sweeper (ItemDef sweep_*): true sight around me (a drone) or at the aimed point
                                        Sweep,
                                        SpiritEye,  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
-                                       Banner };  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
+                                       Banner,  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
+                                       Gate };  // [cmp-lol] [U-687] the Ridge Guard's Unbound Spirit Gate (role quest slot): the Spirit Gate teleport (lol_roles.cpp)
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {

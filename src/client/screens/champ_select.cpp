@@ -204,6 +204,10 @@ void App::champ_select() {
         for (const net::LobbySlot& s : net_.lobby) {
             if (s.id != net_.my_id) continue;
             pick_team_ = s.team;
+            if (s.position != pick_pos_ && s.position <= 5) {  // [cmp-lol] [U-687] a swap the server made: kept (the next pick message undid it)
+                pick_pos_ = s.position;
+                if (pick_pos2_ == pick_pos_) pick_pos2_ = 255;
+            }
             if (s.champ == pick_champ_) {
                 ready_ = s.ready;
             } else if (s.champ >= 0) {

@@ -1450,6 +1450,24 @@ namespace em {
 
 // [U-575] League-like summoner spells (game/skills/summoners.hpp; only where Mech::SummonerSpells is: special_allowed). Numbers grow
 // with the champion's level (row base + per_level); the cost, the cooldown and the charges are paid by finish_cast as for any skill.
+// a 4 s channel to the own building, lane minion or ward nearest the cursor (the Spirit Gate summoner spell; [cmp-lol] also the Ridge
+// Guard's Unbound Spirit Gate item). false: nothing near the point (refused, nothing used)
+bool World::spirit_gate(Unit& u, const SkillDef& d, std::int32_t tx, std::int32_t ty) {
+    const Unit* best = nullptr;
+    for (const Unit& o : units)
+        if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && !o.still && (!o.master || o.ward))) &&  // ([final-sim] not a shrine, courier or deployable)
+            (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
+            best = &o;
+    if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
+        refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
+        return false;
+    }
+    // (like League's: damage does not break it, crowd control and my own orders do; [sec-dota] D1: the one teleport)
+    start_teleport(u, best->ux(), best->uy(), 4'000, kIntHardCC | kIntMove);
+    add_feed(std::format("{} opens a spirit gate", u.name));
+    return true;
+}
+
 bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
     const data::SummonerRow* row = data::summoner_row(d.summoner);
     if (!row || !allows(Mech::SummonerSpells)) return true;  // (not in this match: nothing happens)
@@ -1506,23 +1524,10 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
             u.ghost_until = std::max(u.ghost_until, now_ms + d.dur_ms);
             return true;
         }
-        case Summoner::Teleport: {  // a 4 s channel to the own building, lane minion or ward nearest the cursor
-            const Unit* best = nullptr;
-            for (const Unit& o : units)
-                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && !o.still && (!o.master || o.ward))) &&  // ([final-sim] not a shrine, courier or deployable)
-                    (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
-                    best = &o;
-            if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
-                u.ab[std::size_t(slot)].cd_end_ms = now_ms;  // (nothing there: the spell is not used)
-                refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
-                return true;
-            }
-            // (like League's: damage does not break it, crowd control and my own orders do; [sec-dota] D1: the one teleport)
-            start_teleport(u, best->ux(), best->uy(), 4'000, kIntHardCC | kIntMove);
-            add_feed(std::format("{} opens a spirit gate", u.name));
-            if (lol_gate_key(u, std::size_t(slot))) u.ab[std::size_t(slot)].cd_end_ms = now_ms + lol::kRidgeGateCdMs;  // [sec-roles] the Unbound Spirit Gate: 7 min
+        case Summoner::Teleport:
+            if (!spirit_gate(u, d, tx, ty)) u.ab[std::size_t(slot)].cd_end_ms = now_ms;  // (nothing there: the spell is not used)
+            else if (lol_gate_key(u, std::size_t(slot))) u.ab[std::size_t(slot)].cd_end_ms = now_ms + lol::kRidgeGateCdMs;  // [sec-roles] the Unbound Spirit Gate: 7 min
             return true;
-        }
         case Summoner::Smite: return lol_smite(u, d, slot, target, tx, ty);  // [sec-roles] [U-687] League's Smite lives in the League section (lol_jungle.cpp)
         case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
             place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);
