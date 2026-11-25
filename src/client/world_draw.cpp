@@ -968,8 +968,29 @@ void GameView::draw_pickups(NetClient& net) {
             const Rgba tc = team_colour(it != net.roster.end() ? it->second.team : 2);
             fill_ellipse(r_, g.x, g.y, 16 * g.s, 16 * g.s * g.flat, {0, 0, 0, 80}, 12);
             ground_ring(r_, view_, float(p.x), float(p.y), 26, with_alpha(tc, 150), 20);
+        } else if (p.kind == 27) {  // [U-689] [sec-epic] a Gale zone (what = radius / 10): a pale wind ring
+            soft_disc(r_, g.x, g.y, float(p.what) * 10 * g.s, float(p.what) * 10 * g.s * g.flat, {200, 235, 255, 45}, true);
+            ground_ring(r_, view_, float(p.x), float(p.y), float(p.what) * 10, {220, 245, 255, 150}, 40);
+        } else if (p.kind == 28) {  // a Tide Shrine (what = radius / 10): its team's water ring
+            soft_disc(r_, g.x, g.y, float(p.what) * 10 * g.s, float(p.what) * 10 * g.s * g.flat, {80, 170, 255, 40}, true);
+            ground_ring(r_, view_, float(p.x), float(p.y), float(p.what) * 10, with_alpha(team_colour(p.extra), 170), 40);
+        } else if (p.kind >= 20 && p.kind <= 26) {  // the other objective things: their light on the ground
+            static constexpr Rgba kGlow[] = {{110, 230, 210, 110}, {230, 40, 70, 90}, {255, 120, 30, 110}, {255, 210, 90, 80}, {150, 220, 255, 80},
+                                             {255, 150, 60, 80}, {130, 150, 255, 120}};
+            soft_disc(r_, g.x, g.y, 34 * g.s, 34 * g.s * g.flat, kGlow[p.kind - 20], true);
         }
     }
+    // [U-689] [sec-epic] the dragon pit's insignia: the next drake's colour on the ground of the pit while it waits
+    if (net.cur.objectives.on && net.cur.objectives.next_drake < 6)
+        for (const net::NetCamp& c : net.cur.camps)
+            if (c.epic == 2 + int(ObjKind::Drake) && c.respawn_s > 0) {
+                static constexpr Rgba kKind[] = {{255, 110, 40, 120}, {60, 150, 255, 120}, {165, 130, 90, 120}, {200, 240, 255, 120}, {130, 140, 255, 120}, {100, 200, 90, 120}};
+                const Rgba k = kKind[net.cur.objectives.next_drake];
+                const float wx = float(c.x * kCellUnits + 16), wy = float(c.y * kCellUnits + 16);
+                if (const WorldPt g = world_pt(wx, wy, 0); g.ok) soft_disc(r_, g.x, g.y, 140 * g.s, 140 * g.s * g.flat, with_alpha(k, 70), true);
+                ground_ring(r_, view_, wx, wy, 150, k, 48);
+                ground_ring(r_, view_, wx, wy, 120, with_alpha(k, 80), 48);
+            }
 }
 
 void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba light) {
@@ -1008,6 +1029,18 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
         if (near_k > 0 && box.w > 0) {
             const std::string n = tr("Spirit Chime");
             text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, {255, 225, 140, std::uint8_t(230 * near_k)});
+        }
+    } else if (p.kind >= 20 && p.kind <= 28 && p.kind != 27) {  // [U-689] [sec-epic] the objectives' things (models: tools/art/epic_models.py)
+        static constexpr const char* kModel[] = {"spirit_eye", "bloodlotus", "ember_cinder", "honeyfruit", "scryer_bloom", "blast_cone", "spirit_gate", "", "tide_shrine"};
+        static constexpr const char* kName[] = {"Spirit Eye", "Bloodlotus", "Ember Cinder", "Honeyfruit", "Scryer's Bloom", "Blast Cone", "Spirit Gate", "", "Tide Shrine"};
+        const int k = p.kind - 20;
+        const bool bud = p.kind == 21 && p.extra < 2;  // a rose still growing
+        const float size = p.kind == 21 ? (bud ? 0.5f : p.what >= 3 ? 1.5f : 1.0f) : p.kind == 26 || p.kind == 28 ? 1.6f : 1.0f;
+        const float lift = p.kind == 20 || p.kind == 22 ? 24 + bob : 0;
+        const SDL_FRect box = stand3d(model3d(kModel[k]), Ph::Crystal, {0.5f, 0.6f, 0.5f}, x, y, lift, 0, 0, size, light, "idle", now_s);
+        if (near_k > 0 && box.w > 0 && !bud) {
+            const std::string n = p.kind == 21 && p.what >= 3 ? tr("Great Bloodlotus") : tr(kName[k]);
+            text(r_, box.x + box.w / 2 - text_w(n) / 2, box.y - 14, n, {255, 235, 190, std::uint8_t(230 * near_k)});
         }
     } else if (p.kind == 3) {  // a courier: flying, its wings beating (it flies on while it brings / goes home)
         const auto it = net.roster.find(p.id);

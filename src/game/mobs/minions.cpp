@@ -85,6 +85,7 @@ rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) 
 }
 
 void World::step_minion(Unit& u) {
+    if (u.obj && obj_unit_step(u)) return;  // [U-689] [sec-epic] Shade Mites, the Spirit Charger
     unit_cast_skills(u);  // [U-546]
     const auto& R = rules::kMinion;
     const auto& lane = lane_path(u.lane);

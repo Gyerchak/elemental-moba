@@ -349,7 +349,11 @@ inline constexpr std::uint8_t kVisShimmer = 1, kVisObscured = 2, kVisCamo = 4, k
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
 inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward",
                                      "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 16 … 18, World kMobNameList)
-                                     "Shrine", "Courier", "Smite Deployable"};  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
+                                     "Shrine", "Courier", "Smite Deployable",  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
+                                     // [U-689] [sec-epic] the League-like objectives (22 … 38: models by their slug, ember_drake …)
+                                     "Ember Drake", "Tide Drake", "Stone Drake", "Gale Drake", "Storm Drake", "Mire Drake", "Elder Sun Dragon", "Great Gloom",
+                                     "Gloom Grub", "Shade Mite", "Spirit Herald", "Spirit Charger", "Hungering Spirit", "Ravaging Spirit", "Thorned Spirit",
+                                     "River Crab", "Web Mother"};
 
 struct NetFx {
     std::uint32_t id, seed;
@@ -541,8 +545,24 @@ struct NetPickup {
 // [U-365] every jungle camp: where, what, alive or the respawn time (public, like LoL timers)
 struct NetCamp {
     std::int16_t x, y;            // home cell
-    std::uint8_t name_id, epic;   // kMobNames index; 1 = epic monster
+    std::uint8_t name_id, epic;   // kMobNames index; 1 = epic monster ([U-689] [sec-epic] 2 + ObjKind: a League-like objective)
     std::uint16_t respawn_s;      // 0 = alive
+    // [U-689] [sec-epic] an objective's kind / form (a drake: DrakeKind; the Great Gloom / the Hungering Spirit: 1 + its form), what
+    // the minimap and Tab show: flags kCamp…, the seconds until it leaves (grubs, the Herald: kCampLeaves)
+    std::uint8_t form, flags;
+    std::uint16_t extra_s;
+};
+inline constexpr std::uint8_t kCampObjective = 1, kCampBountyFire = 4, kCampBountyEarth = 8, kCampLeaves = 16, kCampComing = 32;
+// [U-689] [sec-epic] the League-like objectives' public state (World::obj_, mechanics/lol_objectives.cpp), one per snapshot
+struct NetObjectives {
+    std::uint8_t on, next_drake, rift, soul_team;  // next_drake: DrakeKind of the next drake (255: the Elder or none); soul_team 255: none
+    std::uint8_t soul, baron_form, atakhan_form, atakhan_side;
+    std::uint8_t drakes[2][6];                     // drakes taken per team and kind
+    std::uint8_t drake_total[2], grubs[2], heralds[2], barons[2], elders[2], crown[2], hunger[2], bounty[2];
+    std::int16_t petals[2];
+    std::uint16_t bounty_gold[2][5];               // a team's bounty now: drake, Elder, the Great Gloom, the Herald, grubs (0: none)
+    std::uint16_t baron_left_s[2], elder_left_s[2], aspect_left_s[2];  // the team's longest buff time left
+    std::uint8_t slayer, pool, soul_at, era;       // epic.drake.slayer, .pool, .soul_at; the era (index in epic_eras())
 };
 
 }  // namespace em::net

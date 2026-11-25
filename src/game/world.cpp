@@ -794,6 +794,7 @@ void World::recompute_stats(Unit& u) {
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     section_stats(u, s, pcts);                                     // [fin-sections] [U-320] item sets, [U-614] per-item passives (flat; % in step 3)
+    obj_stats(u, s, pcts);                                         // [U-689] [sec-epic] objectives: Drake Slayer, souls, the Gloom's Hand, petals
     apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
@@ -864,7 +865,13 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     };
     // [fin-sections] [U-575] summoner spells; [final-sim] else two specials that fit the class (the first allowed ones were
     // passives or full-moon skills, and the specials at the end of the list were never picked)
-    if (bot && f_pick < 0 && g_pick < 0) std::tie(f_pick, g_pick) = allows(Mech::SummonerSpells) ? bot_summoner_picks(d) : bot_special_picks(d);
+    if (bot && f_pick < 0 && g_pick < 0) {
+        std::tie(f_pick, g_pick) = allows(Mech::SummonerSpells) ? bot_summoner_picks(d) : bot_special_picks(d);
+        // [U-689] [sec-epic] with the objectives on, a team's first bot takes the Smite-like strike to secure them (until roles decide it)
+        if (allows(Mech::SummonerSpells) && allows(Mech::Objectives) &&
+            std::ranges::none_of(units, [&](const Unit& o) { return o.kind == UnitKind::Champion && o.team == team && o.bot; }))
+            g_pick = summoner_special(std::uint8_t(Summoner::Smite));
+    }
     u.f_pick = std::int8_t(pick(f_pick, -1));
     u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
@@ -912,6 +919,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (!up) return;
     Unit& u = *up;
     if (u.kind != UnitKind::Champion) return;
+    if (u.carried_by && obj_steer(u, c)) return;  // [U-689] [sec-epic] riding the Spirit Charger: moves steer her
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&
         c.kind != CmdKind::SetAutoAttack)
@@ -1184,7 +1192,8 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.order = {OrderKind::Recall};
             u.path.clear();
             u.tp_x = u.tp_y = -1;  // [U-657] home (not where a teleport item would go)
-            u.channel_end_ms = now_ms + kClassicRecallMs;  // [U-574] League's 8 s
+            u.channel_end_ms = now_ms + kClassicRecallMs * obj_recall_pct(u) / 100;  // [U-574] League's 8 s ([U-689] [sec-epic] empowered: 4 s)
+            obj_recall_used(u);
             u.channel_interrupt = kIntRecall;  // [U-337]
             u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
             break;
@@ -1319,6 +1328,7 @@ void World::step() {
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_stealth();     // [sec-vision] [U-688] wards, camouflage, a skill's stealth, the vision score (stealth.cpp)
+    obj_step();         // [U-689] [sec-epic] League-like objectives (lol_objectives.cpp)
     step_kicks();       // [U-614]
     lap(11);  // [final-sim]
     separate_minions();  // [U-299]

@@ -618,6 +618,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (auto& c : s.companions) c = r.get<NetCompanion>();
             s.camps.resize(r.get<std::uint8_t>());  // [U-365]
             for (auto& c : s.camps) c = r.get<NetCamp>();
+            s.objectives = r.get<NetObjectives>();  // [U-689] [sec-epic]
+            s.objectives.next_drake = s.objectives.next_drake < 6 ? s.objectives.next_drake : 255;  // (never trust indices)
+            s.objectives.rift = s.objectives.rift < 6 ? s.objectives.rift : 255;
+            s.objectives.soul = s.objectives.soul < 6 ? s.objectives.soul : 255;
             if (r.get<std::uint8_t>() == 0) s.me = r.get<NetMe>();
             else {
                 if (!sb) return;

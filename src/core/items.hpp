@@ -34,7 +34,8 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // slows enemies, 3 sees invisible enemies), pv its strength (HP / s, slow %), prange its radius, pms its life
                                        Deploy,
                                        // [sec-vision] [U-688][U-693] a sweeper (ItemDef sweep_*): true sight around me (a drone) or at the aimed point
-                                       Sweep };
+                                       Sweep,
+                                       SpiritEye };  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -366,6 +367,7 @@ struct NeutralItem { ItemDef item; std::uint8_t tier; };
 #include "core/items_smite.hpp"
 #include "core/items_fin.hpp"  // [fin-sections] [U-317][U-321] items of the new stats, starters, potions
 #include "core/items_vision.hpp"  // [sec-vision] [U-693] the old League vision items (ward eras)
+#include "core/items_epic.hpp"  // [U-689] [sec-epic] the Spirit Eye
 namespace em {
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
@@ -377,6 +379,7 @@ namespace em {
     v.insert(v.end(), kItemsSmite.begin(), kItemsSmite.end());
     v.insert(v.end(), kItemsFin.begin(), kItemsFin.end());  // [fin-sections]
     v.insert(v.end(), kItemsVision.begin(), kItemsVision.end());  // [sec-vision]
+    v.insert(v.end(), kItemsEpic.begin(), kItemsEpic.end());  // [U-689] [sec-epic]
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {

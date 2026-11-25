@@ -117,6 +117,8 @@ void World::step_vision(int only_team) {
             if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
         for (const Unit& u : units)  // [sec-vision] [U-688] League: a champion that attacked from fog / a bush is seen around it
             if (u.alive && u.team != Team(t) && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), kAttackRevealRadius});
+        for (const ObjVision& ov : obj_.vision)  // [U-689] [sec-epic] the objectives' sight (a Tide Shrine, a Scryer's Bloom, a gloom-touched crab)
+            if (ov.team == Team(t) && ov.until > now_ms) vs.push_back(Viewer{ov.x, ov.y, ov.sight});
         std::vector<VisionCache*> still;
         for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         // ([final-sim] at most 2 structures' rays built again per step; all of them when the World is made: tick 0)

@@ -41,6 +41,11 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{175, 330}},  // [U-657] (Claude idea places; a rune moves to the nearest walkable ground)
         .rune_power = {{220, 250}}, .rune_bounty = {{130, 340}, {200, 410}}, .rune_wisdom = {{70, 300}},
         .shrines = {{120, 385}, {205, 395}},  // [fin-sections] in the team's own jungle (moved to the nearest free ground)
+        // [U-689] [sec-epic] the League-like objectives (where the objective system runs): the drakes on the Sun Dragons' island, the
+        // Great Gloom (with the grubs and the Herald before it) on the Lion Turtle's, a crab circling each island, the Hungering
+        // Spirit by the top / bottom lane where it meets the sea
+        .objective_slots = {{ObjSlot::DragonPit, {341, 341}}, {ObjSlot::BaronPit, {170, 170}}, {ObjSlot::RiverTop, {170, 170}},
+                            {ObjSlot::RiverBot, {341, 341}}, {ObjSlot::AtakhanTop, {78, 34}}, {ObjSlot::AtakhanBot, {433, 477}}},
     });
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
@@ -63,6 +68,7 @@ std::vector<MapDef> make_maps() {
         .secret_shops = {{160, 190}},  // [U-657]
         .rune_power = {{230, 220}}, .rune_bounty = {{175, 256}}, .rune_wisdom = {{100, 200}},
         .shrines = {{140, 236}},  // [fin-sections]
+        .objective_slots = {{ObjSlot::VilemawPit, {256, 256}}},  // [U-689] [sec-epic] the Web Mother in the banyan's pit
     });
     return m;
 }
@@ -135,6 +141,13 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "rune_power_s") return read_int(value, x, 0, 3'600) && ((r.rune_power_s = x), true);  // [U-657]
     if (key == "rune_bounty_s") return read_int(value, x, 0, 3'600) && ((r.rune_bounty_s = x), true);
     if (key == "rune_wisdom_s") return read_int(value, x, 0, 3'600) && ((r.rune_wisdom_s = x), true);
+    if (key == "rule.epic_era" || key == "epic_era") return check_epic_line("epic_era", value) && ((r.epic_era = std::string(value)), true);  // [U-689] [sec-epic]
+    if (key.starts_with("epic.")) {  // [U-689] [sec-epic] epic.<objective>.<key> (a later line of the same key replaces it)
+        if (!check_epic_line(key, value)) return false;
+        std::erase_if(r.epic, [&](const auto& kv) { return kv.first == key; });
+        r.epic.push_back({std::string(key), std::string(value)});
+        return true;
+    }
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
     return false;
@@ -152,8 +165,18 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"rune_wisdom_s", std::to_string(r.rune_wisdom_s)}};
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
+    if (!r.epic_era.empty()) out.push_back({"rule.epic_era", r.epic_era});                  // [U-689] [sec-epic]
+    for (const auto& kv : r.epic) out.push_back(kv);
     return out;
 }
+namespace {
+std::vector<std::pair<std::string, std::string>> g_version_epic;  // [U-689] [sec-epic] the version's epic lines for every map
+}  // namespace
+void set_version_epic(std::vector<std::pair<std::string, std::string>> lines) {
+    g_version_epic = std::move(lines);
+    rules_changed();
+}
+const std::vector<std::pair<std::string, std::string>>& version_epic() { return g_version_epic; }
 void set_map_overrides(std::vector<MapOverride> o) {
     g_overrides = std::move(o);
     rules_changed();  // [U-590]

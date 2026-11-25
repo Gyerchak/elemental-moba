@@ -579,12 +579,47 @@ void Server::send_snapshot(Player& p) {
     {  // [U-365] camp timers
         std::vector<NetCamp> cp;
         for (const Unit& u : W.units)
-            if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250)
-                cp.push_back({std::int16_t(u.home_x / kSub / kCellUnits), std::int16_t(u.home_y / kSub / kCellUnits), World::mob_name_id(u),
-                              std::uint8_t(u.kind == UnitKind::Boss),
-                              std::uint16_t(u.alive ? 0 : std::clamp<std::int64_t>((u.respawn_ms - W.now_ms + 999) / 1000, 1, 65'000))});
+            if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250) {
+                // [U-689] [sec-epic] an objective: always on the minimap, its kind, bounties, when it leaves; gone for good / not placed yet: none
+                if (u.obj && (u.team != Team::Neutral || (!u.alive && u.respawn_ms <= 0) || (u.obj == 1 + int(ObjKind::Atakhan) && W.obj_.atakhan_side == 255))) continue;
+                NetCamp c{std::int16_t(u.home_x / kSub / kCellUnits), std::int16_t(u.home_y / kSub / kCellUnits), World::mob_name_id(u),
+                          std::uint8_t(u.obj ? 1 + u.obj : u.kind == UnitKind::Boss),
+                          std::uint16_t(u.alive ? 0 : std::clamp<std::int64_t>((u.respawn_ms - W.now_ms + 999) / 1000, 1, 65'000)), u.obj_form, 0, 0};
+                if (u.obj) {
+                    const ObjKind ok = ObjKind(u.obj - 1);
+                    c.flags = kCampObjective | (W.obj_bounty(Team::FireNation, ok) ? kCampBountyFire : 0) | (W.obj_bounty(Team::EarthNation, ok) ? kCampBountyEarth : 0);
+                    const std::int64_t leaves = ok == ObjKind::Grubs ? W.ek(EpicKey::GrubsDespawn) : ok == ObjKind::Herald ? W.ek(EpicKey::HeraldDespawn) : 0;
+                    if (u.alive && leaves > W.now_ms) c.flags |= kCampLeaves, c.extra_s = std::uint16_t(std::min<std::int64_t>(65'000, (leaves - W.now_ms) / 1000));
+                    if (!u.alive && u.respawn_ms - W.now_ms <= 30'000) c.flags |= kCampComing;
+                }
+                cp.push_back(c);
+            }
         w.put<std::uint8_t>(std::uint8_t(cp.size()));
         for (const NetCamp& c : cp) w.put(c);
+        // [U-689] [sec-epic] the objectives' public state (like League's timers and Tab: everybody sees it)
+        NetObjectives o{};
+        const World::ObjState& S = W.obj_;
+        o.on = S.on, o.next_drake = S.elder_phase ? 255 : S.next_kind, o.rift = S.rift, o.soul_team = 255, o.soul = 255;
+        o.baron_form = S.baron_form, o.atakhan_form = S.atakhan_form, o.atakhan_side = S.atakhan_side;
+        for (int t = 0; t < 2; ++t) {
+            const World::ObjTeam& T = S.team[std::size_t(t)];
+            for (int k = 0; k < 6; ++k) o.drakes[t][k] = T.drakes[std::size_t(k)];
+            if (T.soul != kNoKind) o.soul_team = std::uint8_t(t), o.soul = T.soul;
+            o.drake_total[t] = T.drake_total, o.grubs[t] = T.grubs, o.heralds[t] = T.heralds, o.barons[t] = T.barons, o.elders[t] = T.elders;
+            o.crown[t] = T.crown, o.hunger[t] = T.hunger, o.bounty[t] = T.bounty, o.petals[t] = std::int16_t(std::min(T.petals, 30'000));
+            for (int k = 0; k < 5; ++k)
+                o.bounty_gold[t][k] = std::uint16_t(W.obj_bounty(Team(t), std::array{ObjKind::Drake, ObjKind::Elder, ObjKind::Baron, ObjKind::Herald, ObjKind::Grubs}[std::size_t(k)]));
+            for (const Unit& c : W.units)
+                if (c.kind == UnitKind::Champion && int(c.team) == t && c.alive) {
+                    o.baron_left_s[t] = std::max<std::uint16_t>(o.baron_left_s[t], std::uint16_t(std::clamp<std::int64_t>((c.baron_until - W.now_ms) / 1000, 0, 65'000)));
+                    o.elder_left_s[t] = std::max<std::uint16_t>(o.elder_left_s[t], std::uint16_t(std::clamp<std::int64_t>((c.elder_until - W.now_ms) / 1000, 0, 65'000)));
+                }
+            o.aspect_left_s[t] = std::uint16_t(std::clamp<std::int64_t>((T.aspect_until - W.now_ms) / 1000, 0, 65'000));
+        }
+        o.slayer = std::uint8_t(W.ek(EpicKey::DrakeSlayer)), o.pool = std::uint8_t(W.ek(EpicKey::DrakePool)), o.soul_at = std::uint8_t(W.ek(EpicKey::DrakeSoulAt));
+        for (std::size_t e = 0; e < epic_eras().size(); ++e)
+            if (W.epic().era == epic_eras()[e].id) o.era = std::uint8_t(e);
+        w.put(o);
     }
     sec();
     // me
@@ -704,6 +739,23 @@ void Server::send_snapshot(Player& p) {
         if (me->lent[sl].on) extra(ModKind::Borrowed, me->lent[sl].until, int(sl));
     if (me->look_champ >= 0 && !me->look_all) extra(ModKind::Disguised, me->look_until);
     extra(ModKind::Saved, me->drain_until);
+    if (W.obj_.on && me->team != Team::Neutral) {  // [U-689] [sec-epic] the objectives' buffs (no timer: shown while they hold)
+        const World::ObjTeam& T = W.obj_.team[std::size_t(me->team) & 1];
+        const std::int64_t always = W.now_ms + 1'000'000;
+        if (T.drake_total) extra(ModKind::DrakeSlayer, always, T.drake_total);
+        if (T.soul != kNoKind) extra(ModKind::DrakeSoul, always, T.soul);
+        extra(ModKind::GloomHand, me->baron_until, me->baron_ad);
+        extra(ModKind::DragonAspect, std::max(me->elder_until, T.aspect_until));
+        if (T.grubs) extra(ModKind::TouchOfGloom, always, T.grubs);
+        if (T.hunger) extra(ModKind::HungerOfGloom, always);
+        if (T.petals) extra(ModKind::CrimsonPetals, always, T.petals);
+        extra(ModKind::SpiritEye, me->eye_until);
+        if (W.obj_recall_pct(*me) < 100) extra(ModKind::EmpoweredRecall, me->baron_until > W.now_ms ? me->baron_until : always);
+        extra(ModKind::BorrowedLife, me->life_until);
+        extra(ModKind::HeraldBuff, me->doom_until, me->doom_stacks);
+        if (me->cinders) extra(ModKind::Cinders, always, me->cinders);
+        extra(ModKind::MothersWrath, T.wrath_until);
+    }
     if (me->cycle_ready || me->cycle_mask)  // no timer: shown while it counts
         extra(ModKind::Cycle, W.now_ms + 1'000'000, me->cycle_ready ? 4 : std::popcount(unsigned(me->cycle_mask)));
     for (int i = 0; i < kItemSlots; ++i) {

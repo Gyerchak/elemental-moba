@@ -17,6 +17,7 @@
 #include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
 #include "game/loadout/loadout.hpp"
+#include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
 #include "game/reference/lol_dota.hpp"  // [U-230] reference only, not used
 #include "game/mechanics/vision.hpp"
@@ -196,7 +197,11 @@ inline constexpr std::uint16_t kMinionCategories = cat_bit(UnitCategory::Minion)
 // [U-302] named monsters (the order = the network name id; net::kMobNames is the same list)
 inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster",
                                                "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 14 … 18)
-                                               "Shrine", "Courier", "Smite Deployable"};  // ([fin-sections] still objects)
+                                               "Shrine", "Courier", "Smite Deployable",  // ([fin-sections] still objects)
+                                               // [U-689] [sec-epic] the League-like objectives (22 … 38)
+                                               "Ember Drake", "Tide Drake", "Stone Drake", "Gale Drake", "Storm Drake", "Mire Drake", "Elder Sun Dragon", "Great Gloom",
+                                               "Gloom Grub", "Shade Mite", "Spirit Herald", "Spirit Charger", "Hungering Spirit", "Ravaging Spirit", "Thorned Spirit",
+                                               "River Crab", "Web Mother"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -592,6 +597,31 @@ struct Unit {
     mutable std::uint64_t size_tick = ~0ull;
     mutable std::int32_t size_model = 0, size_practice = 0, size_value = 0, size_reach = 0;
     mutable const BodyDef* size_body = nullptr;
+    // ---- [U-689][U-693] [sec-epic] League-like objectives (mechanics/lol_objectives.cpp)
+    std::uint8_t obj = 0;             // 1 + ObjKind: an objective's monster (its scheduler spawns, levels and rewards it; 0 = none) …
+    std::uint8_t obj_form = 0;        // … its kind / form (a drake: DrakeKind; the Great Gloom, the Hungering Spirit: 1 + the form)
+    std::uint8_t obj_index = 0;       // … which one of its kind (grubs, crabs)
+    std::uint16_t obj_count = 0;      // … its autoattacks (an ability every n-th); a Spirit Charger's charges so far
+    std::int64_t obj_next_ms = 0;     // … its next own thing (a grub's mites, the eye opens again, the next charge)
+    std::int64_t obj_fight_ms = -1;   // … in a fight since then (−1: not)
+    std::array<std::int64_t, 2> obj_dmg{};  // … the damage each team's champions dealt it in this fight (a steal: the team with less took it)
+    std::uint32_t obj_owner = 0;      // a summoned Shade Mite / Spirit Charger: its champion …
+    std::uint32_t obj_target = 0;     // … the turret it goes for (a charge on its way) …
+    std::int32_t obj_gx = -1, obj_gy = -1;  // … where its rider steers it (units; −1: nobody steers)
+    // champions: the timed objective buffs (lost on death), the Spirit Eye, the soul's timers, rift pickups, Atakhan's buffs
+    std::int64_t baron_until = 0, elder_until = 0;
+    std::int32_t baron_ad = 0, baron_ap = 0;  // the Great Gloom's buff: fixed when it was taken
+    std::int64_t eye_until = 0;       // holding the Spirit Eye until then (then it calls the Charger by itself) …
+    std::int16_t eye_keep = -1;       // … what the special slot held before …
+    std::int64_t eye_call_ms = 0;     // … calling the Charger: the channel ends then
+    std::uint8_t recalls = 0;         // empowered recalls left (the Spirit Eye's)
+    std::int64_t soul_ready_ms = 0, soul_calm_ms = 0, soul_haste_until = 0;  // the soul: its cooldown, the stone shield's calm, the gale's burst
+    std::int64_t hunger_next_ms = 0;  // Hunger of the Gloom: the next allied mite then
+    std::int16_t cinders = 0;         // Ember rift: cinders taken (+1 haste each)
+    std::int64_t gate_ms = 0;         // standing in a Spirit Gate since then (0: not)
+    std::int64_t life_until = 0;      // Borrowed Life (Atakhan, Voracious): back once while it lasts
+    std::int64_t doom_until = 0;      // the old Herald buffs (2015 Doom's Eve / 2016 corruption): until then, kept through death …
+    std::int32_t doom_stacks = 0;     // … the corruption stacks (100: the next autoattack spends them)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -756,6 +786,9 @@ enum class AnnounceKind : std::uint8_t {
     KillingSpree, Rampage, Unstoppable, Dominating, Godlike, Legendary,  // 3, 4, 5, 6, 7, 8+ kills without dying
     Ace, Executed, TurretDestroyed, InhibitorDestroyed, ShrineDestroyed, BossSlain, MinionsSpawned,
     Awakened,  // [U-296] a = the champion, b = its new Element
+    // [U-689] [sec-epic] objectives: b = the monster (unit id; Spawning: it comes in 20 s), Stolen: a = the thief; SoulGained / RiftFormed:
+    // b = DrakeKind; Bounty: the team whose bounties turned on (b = 1) / off (b = 0)
+    ObjectiveSpawning, ObjectiveStolen, SoulGained, RiftFormed, ObjectiveBounty,
     Count
 };
 struct Announce {
@@ -1628,6 +1661,80 @@ public:
     void place_deployable(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // [U-614] Smite-like deployables (smite.cpp)
     void step_deployables();
     void smite_objective_buff(Team t, const Unit& boss);                   // [U-614] Smite-like objective buffs (smite.cpp)
+    // ---- [U-689][U-693] [sec-epic] League-like objectives (mechanics/lol_objectives.cpp; the numbers: mobs/objectives.hpp)
+    struct ObjTeam {
+        std::array<std::uint8_t, 6> drakes{};   // drakes taken per kind (DrakeKind); the single Dragon of the old eras counts as Ember
+        std::uint8_t drake_total = 0;           // all drakes taken (the five stacks of 2015: min(5, this))
+        std::int64_t aspect_until = 0;          // 2015: the fifth stack's Aspect of the Dragon lasts until then
+        std::uint8_t soul = kNoKind;            // the soul's kind
+        std::uint8_t elders = 0, barons = 0, heralds = 0, grubs = 0;  // taken (grubs = Touch of the Gloom stacks)
+        bool hunger = false;                    // Hunger of the Gloom
+        std::int32_t petals = 0;                // Crimson Petals (Atakhan's roses)
+        std::uint8_t crown = 0;                 // Atakhan taken: 1 Crown of Ravaging (Ruinous), 2 Borrowed Life (Voracious), 3 purified (Thornbound)
+        std::int64_t wrath_until = 0;           // the Web Mother's buff (its minions empowered) until then
+        std::int64_t gap_since = -1;            // objective bounties: the team fell behind the line then (−1: it is not) …
+        bool bounty = false;                    // … its bounties are on …
+        std::int32_t bounty_pct = 0;            // … + this % on the base
+        bool operator==(const ObjTeam&) const = default;
+    };
+    // a zone of the rift / a shrine (kind 1 a Gale zone, 2 a Tide Shrine: its team's champions crossing it get faster)
+    struct ObjZone { std::uint8_t kind = 0; Team team = Team::Neutral; std::int32_t x = 0, y = 0, r = 0; std::int64_t until = 0; };
+    struct ObjVision { Team team = Team::Neutral; std::int32_t x = 0, y = 0, sight = 0; std::int64_t until = 0; };  // a team sees there
+    // later: 1 an Elder execute (dst), 2 a blessed ground's blast (x, y), 3 a gate's dash ends (dst at x, y)
+    struct ObjLater { std::uint8_t kind = 0; std::uint32_t src = 0, dst = 0; std::int32_t x = 0, y = 0; std::int64_t at = 0; Team team = Team::Neutral; };
+    struct ObjBurn { std::uint32_t dst = 0, src = 0; std::int64_t until = 0, next = 0; std::int32_t per = 0; };  // Touch: a structure burns
+    struct ObjState {
+        bool on = false;                        // the system runs in this match (Mech::Objectives, an era, the map's slots)
+        std::array<ObjTeam, 2> team{};
+        std::array<CellPt, std::size_t(ObjSlot::Count)> slot{};  // the map's slots ({−1, −1}: none)
+        std::uint8_t picked = 0, rift = kNoKind, next_kind = kNoKind, last_kind = kNoKind;  // the drake line
+        std::array<std::uint8_t, 6> spawned{};  // drakes spawned per kind (cap_per_kind)
+        std::int64_t rift_ms = -1;              // the rift formed then
+        bool elder_phase = false;               // the pit holds the Elder now
+        std::uint8_t baron_form = 0;            // 1 + the Great Gloom's form (0: not chosen yet)
+        std::uint8_t herald_spawns = 0;
+        std::array<std::int64_t, std::size_t(ObjKind::Count)> next{};  // the next spawn of each objective (−1: none planned)
+        std::array<std::int64_t, 2> score{};    // Atakhan: the top / bottom half's score until it decides
+        std::uint8_t atakhan_side = 255, atakhan_form = 0;  // 0 top, 1 bottom; 1 Voracious, 2 Ruinous, 3 Thornbound
+        std::int64_t next_cinder = 0, next_tick = 0;
+        std::vector<ObjZone> zones;
+        std::vector<ObjVision> vision;
+        std::vector<ObjLater> later;
+        std::vector<ObjBurn> burns;
+    };
+    ObjState obj_;
+    [[nodiscard]] const EpicConf& epic() const;                    // the numbers of this map and game version (cached)
+    [[nodiscard]] std::int64_t ek(EpicKey k) const { return epic()[k]; }
+    void obj_setup();                                              // spawn_jungle: the objectives' units (waiting) on the map's slots
+    [[nodiscard]] bool obj_takes(CellPt c) const;                  // spawn_jungle: a map epic standing on a used slot stays away
+    void obj_step();                                               // every tick (World::step)
+    void obj_killed(Unit* killer, const std::vector<Unit*>& near, Unit& dead, Team kt);  // on_kill: an objective's monster died
+    void obj_champion_died(Unit& dead, Unit* killer, const std::vector<Unit*>& helpers);  // on_kill: buffs end, Atakhan, bounties
+    void obj_structure_died(Unit& dead, Team kt);                  // on_kill: a turret's bounty
+    std::int32_t obj_hit_scale(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);  // apply_hit before the shields: grudge, the eye, souls
+    void obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);          // apply_hit after: burns, executes, procs, the score
+    void obj_stats(const Unit& u, Stats& s, StatPcts& pcts) const;  // recompute_stats: slayer stacks, souls, the Gloom's buff, petals
+    void obj_monster_step(Unit& u, Unit& target);                   // step_monster: a fighting objective's own abilities
+    bool obj_unit_step(Unit& u);                                    // step_minion: a summoned mite / the Spirit Charger (true: done)
+    [[nodiscard]] std::int32_t obj_recall_pct(const Unit& u) const; // the recall's time % (an empowered recall: less)
+    void obj_recall_used(Unit& u);                                  // an Eye's empowered recall is used up
+    void obj_use_eye(Unit& u, int slot);                            // the Spirit Eye's active (economy.cpp use_item)
+    [[nodiscard]] bool obj_steer(Unit& u, const Cmd& c);            // a ride on the Spirit Charger: a move steers her (true: taken)
+    [[nodiscard]] bool obj_bot(Unit& u);                            // bots.cpp: play the objectives (true: the bot has its goal)
+    void obj_spawn(Unit& u, std::string_view monster);              // the objective's unit comes alive as this monster
+    void obj_level(Unit& u);                                        // its level and stats by now
+    void obj_team_changed(Team t);                                  // a team's objective stats changed: its champions count again
+    void obj_drake_next();                                          // the drake line: the next kind
+    void obj_rift(std::uint8_t kind);                               // the rift forms (the map changes)
+    void obj_rift_step();                                           // its pickups and zones
+    void obj_baron_form(Unit& b);                                   // the Great Gloom's pit form
+    void obj_atakhan_decide();                                      // Atakhan: the side, the roses
+    void obj_bounties();                                            // every second: the objective bounties
+    [[nodiscard]] std::int32_t obj_bounty(Team t, ObjKind k) const; // the bounty gold a team gets for this objective now (0: none)
+    void obj_picked(Pickup& p, Unit& by);                           // an objective's pickup walked over
+    void obj_mite(Unit& owner, Unit& turret);                       // Hunger: an allied Shade Mite at this turret
+    void obj_summon_charger(Unit& u);                               // the Spirit Eye calls the Spirit Charger
+    [[nodiscard]] std::uint8_t obj_rodeo_of(const Unit& u) const;   // 1: rides a Spirit Charger
 };
 
 // Small shared helpers for effects.

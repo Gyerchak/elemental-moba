@@ -118,6 +118,20 @@ constexpr Look kExtra[] = {
     {"BRW", "Borrowed skill", "a skill that is not yours, for a while", {180, 120, 255}, false},
     {"DSG", "Disguised", "enemies see another champion", {150, 220, 150}, false},
     {"SVD", "Saved", "your health drains away; a takedown saves you", {255, 120, 120}, true},
+    // [U-689] [sec-epic] the League-like objectives
+    {"DRK", "Drake Slayer", "your team's drake stacks", {255, 160, 90}, false},
+    {"SOL", "Drake Soul", "your team's soul", {255, 200, 120}, false},
+    {"GLM", "Hand of the Great Gloom", "attack and power up, faster recall, empowered minions near you", {180, 110, 240}, false},
+    {"ELD", "Dragonfire Aspect", "your hits burn; enemies under 20 % health are executed", {255, 230, 150}, false},
+    {"TCH", "Touch of the Gloom", "your autoattacks burn enemy structures", {170, 110, 230}, false},
+    {"HNG", "Hunger of the Gloom", "fighting a turret calls a Shade Mite", {190, 120, 250}, false},
+    {"PTL", "Crimson Petals", "adaptive force for each petal", {230, 60, 90}, false},
+    {"EYE", "Spirit Eye", "use it to call the Spirit Charger", {120, 230, 210}, false},
+    {"RCL", "Empowered recall", "your next recall takes half the time", {150, 220, 255}, false},
+    {"BRL", "Borrowed Life", "if you die, you come back where you fell", {240, 120, 160}, false},
+    {"DOM", "Spirit Eye's blessing", "alone, less damage from champions; corruption builds a strong hit", {120, 230, 210}, false},
+    {"CND", "Cinders", "ability haste for each cinder taken", {255, 120, 40}, false},
+    {"WRT", "Mother's Wrath", "empowered minions near your team", {200, 200, 200}, false},
 };
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
@@ -219,6 +233,10 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     if (k == int(ModKind::Borrowed) && value >= 0 && value < kSkillSlots) v.detail = std::format("{} — {}", "PQWERTYFG"[value], v.detail);
     if (k == int(ModKind::AutoMode)) v.detail = std::format("{} {} — {}", tr("Mode"), value, v.detail);  // [U-614]
     if (k == int(ModKind::Ammo) || k == int(ModKind::HitCount) || k == int(ModKind::Empowered) || k == int(ModKind::SkillEmpowered)) v.detail = std::format("{} — {}", value, v.detail);
+    if (k == int(ModKind::DrakeSlayer) || k == int(ModKind::TouchOfGloom) || k == int(ModKind::CrimsonPetals) || k == int(ModKind::Cinders) ||
+        k == int(ModKind::HeraldBuff) || k == int(ModKind::GloomHand))  // [U-689] [sec-epic]
+        v.detail = std::format("{} — {}", value, v.detail);
+    if (k == int(ModKind::DrakeSoul) && value >= 0 && value < int(DrakeKind::Count)) v.name = tr(std::format("Soul of the {}", kDrakeElements[value]));
     if (v.left_ms > 900'000) v.left_ms = -1;  // (no timer: shown while it holds)
     if (k == int(ModKind::Cycle)) {
         v.detail = value >= 4 ? tr("READY: the next skill deals +40 %") : std::format("{} / 4 {}", value, tr("elements used"));

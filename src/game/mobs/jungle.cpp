@@ -130,7 +130,9 @@ void World::spawn_jungle() {
     for (CellPt c : cur_map().dark_spirits)  // [U-401] dark spirits at both portals
         for (CellPt p : {c, mirror(c)}) spawn_unit(make_monster("Dark Spirit", cell_mid(p.first), cell_mid(p.second)));
     // [X-55][U-364][U-404][U-420] the map's epic monsters (some appear later: first_spawn_ms)
-    for (const EpicSpot& e : cur_map().epics) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
+    obj_setup();  // [U-689] [sec-epic] the League-like objectives on the map's slots (their pits: no map epic there)
+    for (const EpicSpot& e : cur_map().epics)
+        if (!obj_takes(e.cell)) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
     for (const MonsterSpot& s : cur_map().spots) {  // [U-518] an own map's monsters
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
         if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));
@@ -143,6 +145,7 @@ void World::spawn_jungle() {
 }
 
 void World::step_monster(Unit& u) {
+    if (u.obj && obj_unit_step(u)) return;  // [U-689] [sec-epic] the River Crab runs its own way
     unit_cast_skills(u);  // [U-546]
     // [X-97] aggressive monsters pick the closest non-neutral unit near their camp
     if (u.aggressive && !u.aggro && now_ms >= u.next_scan_ms) {
@@ -169,8 +172,9 @@ void World::step_monster(Unit& u) {
     if (fighting) {
         u.order = {OrderKind::Attack, t->id};
         update_attack(u);
+        if (u.obj) obj_monster_step(u, *t);  // [U-689] [sec-epic] an objective's own abilities (it has no slam)
         // the Face Stealer slams the ground every 6 s (spirit shockwave)
-        if (u.kind == UnitKind::Boss && tick % (cfg.tick_hz * 6) == 0) {
+        if (u.kind == UnitKind::Boss && !u.obj && tick % (cfg.tick_hz * 6) == 0) {
             const Shape me = place_body(*u.body, u.ux(), u.uy(), u.face, 0, size_pct(u) + 150);
             for (Unit& o : units)
                 if (o.alive && o.team != Team::Neutral && touches(me, hitbox(o))) {

@@ -108,6 +108,10 @@ private:
     void play_sounds(NetClient& net);  // [U-201]
     void draw_hud(NetClient& net, double now_s, gfx::Ui& ui);
     void draw_scoreboard(NetClient& net, gfx::Ui& ui);  // [U-583]
+    // [U-689] [sec-epic] the League-like objectives: an icon (icons/objectives/<id>.png, else a coloured disc with its letter) and the
+    // Tab screen's objective bar (each team's drakes, soul, buffs, bounties; every objective's timer)
+    void draw_obj_icon(std::string_view id, float x, float y, float size, bool dim = false);
+    void draw_objective_bar(NetClient& net, float x, float y, float w);
     void draw_indicator(NetClient& net);
     void cast_key(NetClient& net, int slot, bool from_click = false);  // [U-408] a click on the icon never quick-casts
     void on_action(Action a, bool ctrl, NetClient& net);
