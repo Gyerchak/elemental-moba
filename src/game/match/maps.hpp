@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/elevation_rules.hpp"
 #include "core/grid.hpp"
 #include "core/world_clock.hpp"
 #include "game/match/game_rules.hpp"
@@ -62,6 +63,7 @@ struct MapRules {
     int day_seconds = 120;           // [U-578] real seconds of one day + night (all the sky runs at this speed; 120 = the normal game)
     int vision_pct = 100;            // [U-578] every sight range in %
     VisionShape vision_shape = VisionShape::Eyes;  // [U-578]
+    ElevRules elevation;             // [U-696] the elevation system (core/elevation_rules.hpp): "elevation", "elevation_era"
     RuleValues values;               // [U-590] level 3 of the rule values (game_rules.hpp): "rule.<key>"
     AllowList allow;                 // [U-591] what the map allows / disallows (game_rules.hpp): "allow.<name>"
     bool skills_hit_structures = true;  // [U-614] off: skills do not hurt turrets, inhibitors, shrines (autoattacks still do)
@@ -82,6 +84,7 @@ struct MapRules {
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
 // "swamps", "swamp_size", "volcanoes", "volcano_size", "eruptions", "eruption_every_s", "rain_water" [U-638],
 // "rune_power_s", "rune_bounty_s", "rune_wisdom_s" [U-657],
+// "elevation" (elemental / league / dota / smite), "elevation_era" (kUphillEras keys) [U-696],
 // "rule.<key>" [U-590], "allow.<name>" [U-591], [sec-modes] the mode keys and "object …" lines (modes.hpp) ← text (the map file and version.txt). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
@@ -95,6 +98,8 @@ void set_version_epic(std::vector<std::pair<std::string, std::string>> lines);
 [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& version_epic();
 [[nodiscard]] MapRules cur_rules();                  // the current map's rules with the version's changes applied
 [[nodiscard]] MapRules version_map_rules();          // [U-590] only the version's changes for the current map (on the defaults)
+// [U-696] the current map's elevation system (cached; the uphill era resolved: never UphillEra::DotaEra)
+[[nodiscard]] ElevRules cur_elevation();
 // [U-578] the sky of the current map at a match time (day / night, the day's length and the events as the map sets them)
 [[nodiscard]] SkyState map_sky(std::int64_t ms);
 
