@@ -1366,7 +1366,7 @@ public:
     [[nodiscard]] bool clearance_blocked(int x, int y) const;  // [final-sim] (rebuild_collision_maps)
     void stamp_structures(int x0, int y0, int x1, int y1);       // [final-sim] struct_block within those cells
     void structure_cells_changed(const Unit& s);                 // [final-sim] a structure fell / came back: its cells are built again
-    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;  // drop: layers not counted [U-618]
+    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0, bool ground_there = false) const;  // drop: layers not counted [U-618]; ground_there: the ground height of that spot, not of mine (placing)
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;
     std::int64_t next_wave_ms = 0;
