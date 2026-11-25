@@ -1080,7 +1080,7 @@ void Maker::load_model(const std::string& glb) {
     status_ = tr("model loaded with its animations");
 }
 
-// What the champion has already: its own model, else its base's (only a preview: the game draws its own model only)
+// What the champion has already: its own model, else its base's ([U-707] the game draws the base's too until it has its own)
 void Maker::load_pack_model() {
     model_ = {};
     for (const std::string& id : {id_of(d_.name), id_of(d_.base)})
@@ -1662,8 +1662,10 @@ void Maker::skill_editor(float x, float& y, float w) {
                 const float sw = (w - 210) / 2 - 4;
                 int b = l.base / 100, pr = l.per_rank / 100;
                 const auto put = [&](const std::string& key, int v) { set_skill(key + k, l.pct ? std::format("{}%", v) : std::to_string(v * 100)); };
-                if (slider(r, ui, id_for(std::string(1, slot_) + "ln" + k), x + 210, py, sw, b, -500, 1000, tr(l.pct ? "Value %" : "Value"))) put("learned.", b);
-                if (slider(r, ui, id_for(std::string(1, slot_) + "lr" + k), x + 214 + sw, py, sw, pr, -200, 500, tr("Per rank"))) put("learned_rank.", pr);
+                text(r, x + 210, py + 7, fit_text(tr(l.pct ? "Value %" : "Value"), 70), {200, 200, 210});
+                if (slider_bar(r, ui, id_for(std::string(1, slot_) + "ln" + k), x + 284, py, sw - 74 - 62, 58, b, -500, 1000)) put("learned.", b);
+                text(r, x + 214 + sw, py + 7, fit_text(tr("Per rank"), 70), {200, 200, 210});
+                if (slider_bar(r, ui, id_for(std::string(1, slot_) + "lr" + k), x + 288 + sw, py, sw - 74 - 62, 58, pr, -200, 500)) put("learned_rank.", pr);
             }
             py += 28;
         }
@@ -2135,8 +2137,11 @@ void Maker::tab_champion(float x, float& y, float w) {
                 });
             }
             int v = l.base / 100;
-            if (in_view(py + 26) && slider(r, ui, id_for(pre + "v"), bx, py + 26, hw, v, l.pct ? -100 : -500, l.pct ? 200 : 1000, tr(l.pct ? "Value %" : "Value")))
-                set_champ(pre + stat, l.pct ? std::format("{}%", v) : std::to_string(v * 100));
+            if (in_view(py + 26)) {  // (a short label and the bar: a full slider left no room for its bar in half a row)
+                text(r, bx, py + 33, fit_text(tr(l.pct ? "Value %" : "Value"), 70), {200, 200, 210});
+                if (slider_bar(r, ui, id_for(pre + "v"), bx + 76, py + 26, hw - 76 - 62, 58, v, l.pct ? -100 : -500, l.pct ? 200 : 1000))
+                    set_champ(pre + stat, l.pct ? std::format("{}%", v) : std::to_string(v * 100));
+            }
             if (s == 1) py += 56;
         }
     scroll_end(py);

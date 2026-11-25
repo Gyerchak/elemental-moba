@@ -1105,6 +1105,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             if (it == champions().end()) return std::format("line {}: unknown base champion '{}'", n, v);
             out = *it;
             out.unique_group = 0, out.avatar = false, out.dark = false;  // an own champion is never "the same one" as its base
+            out.based_on = it->name;  // [U-707]
             has_base = true;
         } else if (!has_base) {
             return std::format("line {}: 'base = …' must come first", n);
