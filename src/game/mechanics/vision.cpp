@@ -57,6 +57,17 @@ void VisionMap::compute(const Grid& g, std::span<const Viewer> viewers, const Li
 
 void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
                      std::vector<std::uint32_t>* record) {
+    switch (elev_) {
+        case ElevSystem::League: return cast_as<ElevSystem::League>(g, v, light, ambient_pct, clouds, record);
+        case ElevSystem::Dota: return cast_as<ElevSystem::Dota>(g, v, light, ambient_pct, clouds, record);
+        case ElevSystem::Smite: return cast_as<ElevSystem::Smite>(g, v, light, ambient_pct, clouds, record);
+        default: return cast_as<ElevSystem::Elemental>(g, v, light, ambient_pct, clouds, record);
+    }
+}
+
+template <ElevSystem E>
+void VisionMap::cast_as(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
+                        std::vector<std::uint32_t>* record) {
     const int cx = v.x / kCellUnits, cy = v.y / kCellUnits;
     if (!Grid::in_bounds(cx, cy)) return;
     const int R = v.sight / kCellUnits + 1;
@@ -67,8 +78,8 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
     const std::int64_t sight2 = std::int64_t(v.sight) * v.sight;
     // [U-696] what the heights do: the map's elevation system (core/elevation_rules.hpp). Dota-like ground vision: higher cells are
     // not seen; Smite-like: line of sight over the heights from the eyes (the steepest ground so far hides what is under it)
-    const bool dota_ground = elev_ == ElevSystem::Dota && !v.open && !v.flying;
-    const bool smite = elev_ == ElevSystem::Smite && !v.open;
+    const bool dota_ground = E == ElevSystem::Dota && !v.open && !v.flying;
+    const bool smite = E == ElevSystem::Smite && !v.open;
     const std::int64_t eye = std::int64_t(my_elev) * kLevelHeight + kEyeHeight + (v.flying ? kFlyingHeight : 0);
 
     auto ray = [&](int tx, int ty) {
@@ -97,13 +108,15 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
             if (d2 > ray2) return;
             const Cell c = g.at(x, y);
             const int ce = c.effective_elevation();
-            if (dota_ground && ce > my_elev) return;  // [U-696] ground vision never sees higher ground (not even its edge)
+            if constexpr (E == ElevSystem::Dota)
+                if (dota_ground && ce > my_elev) return;  // [U-696] ground vision never sees higher ground (not even its edge)
             bool hidden = false;
-            if (smite) {  // [U-696] (the steps along one ray stand for the distance: its scale cancels out)
-                const std::int64_t h = std::int64_t(ce) * kLevelHeight - eye;
-                hidden = ++k > 1 && (h + kSeenHeight) * top_k < top_h * k;
-                if (k == 1 || h * top_k > top_h * k) top_h = h, top_k = k;
-            }
+            if constexpr (E == ElevSystem::Smite)
+                if (smite) {  // [U-696] (the steps along one ray stand for the distance: its scale cancels out)
+                    const std::int64_t h = std::int64_t(ce) * kLevelHeight - eye;
+                    hidden = ++k > 1 && (h + kSeenHeight) * top_k < top_h * k;
+                    if (k == 1 || h * top_k > top_h * k) top_h = h, top_k = k;
+                }
             // [U-117] dist ≤ sight × max(ambient, light) — squared to stay in integers
             const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
             const bool lit = d2 * 10'000 <= sight2 * pct * pct || d2 <= std::int64_t(v.near) * v.near;
@@ -116,9 +129,10 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
                 vis_[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
             }
             bool blocks = f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal;
-            if (elev_ == ElevSystem::Elemental) blocks = blocks || ce > my_elev;  // higher ground: seen, and it stops the ray
+            if constexpr (E == ElevSystem::Elemental) blocks = blocks || ce > my_elev;  // higher ground: seen, and it stops the ray
             // [U-696] Dota-like: flying vision passes trees and painted vision blockers; a tree 2+ levels below does not block
-            else if (elev_ == ElevSystem::Dota && blocks && c.wall() == Wall::None && (v.flying || (c.tree() != Tree::None && my_elev - ce >= 2))) blocks = false;
+            if constexpr (E == ElevSystem::Dota)
+                if (blocks && c.wall() == Wall::None && (v.flying || (c.tree() != Tree::None && my_elev - ce >= 2))) blocks = false;
             if (!v.open && blocks) return;
             if (clouds && (*clouds)[std::size_t(y) * kGridSize + std::size_t(x)]) return;  // [U-241] clouds block like walls
         }

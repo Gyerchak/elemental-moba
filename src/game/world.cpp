@@ -23,6 +23,7 @@ namespace em {
 
 
 World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), set_mode_preset(c.preset, c.blocks), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
+    elev_ = cur_elevation();  // [U-696]
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
@@ -483,7 +484,7 @@ bool World::can_hit_elevated(const Effect& e) const {
 // [U-696] only the Elemental elevation system lets the ground's height limit what melee / ground skills reach (the others: flat)
 std::int32_t World::ground_height(std::int32_t ux, std::int32_t uy) const {
     const int cx = ux / kCellUnits, cy = uy / kCellUnits;
-    return Grid::in_bounds(cx, cy) && cur_elevation().system == ElevSystem::Elemental ? grid.at(cx, cy).effective_elevation() * kLevelHeight : 0;
+    return Grid::in_bounds(cx, cy) && elev_.system == ElevSystem::Elemental ? grid.at(cx, cy).effective_elevation() * kLevelHeight : 0;
 }
 std::int32_t World::unit_height(const Unit& u) const {
     std::int32_t h = ground_height(u.ux(), u.uy());
@@ -1254,6 +1255,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
 
 void World::step() {
     if (over) return;
+    elev_ = cur_elevation();  // [U-696] (asked once a tick: the hits ask for it per unit)
     // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
     // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
     // 2 s), 4 magic stance

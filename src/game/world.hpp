@@ -1334,6 +1334,7 @@ public:
     [[nodiscard]] bool fixed_at(std::int32_t x, std::int32_t y) const;  // inside one (units)
     std::vector<Effect> fx_pending_;         // [U-383] effects made while the effect loop runs (added after it)
     std::vector<ElevLayer> elev_layers_;     // [U-440]
+    ElevRules elev_;                         // [U-696] the map's elevation system (cur_elevation(): when the World is made, every tick)
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
     // [U-672] a combustion cast broken by a stun / knock-up / silence / displacement (interrupt, combat.cpp): it blows up on the caster and

@@ -45,9 +45,8 @@ bool World::auto_evaded(Unit& attacker, const Unit& target, SubElement sub, bool
 // misses 25 %; the era (core/elevation_rules.hpp kUphillEras) says when it is rolled, whether pseudo-random, whether flying
 // attackers miss too. True strike cancels it. The other elevation systems never roll (no random number is used).
 bool World::uphill_miss(Unit& attacker, const Unit& target, bool launch) {
-    const ElevRules er = cur_elevation();
-    if (er.system != ElevSystem::Dota) return false;
-    const UphillEraInfo& era = kUphillEras[std::size_t(er.uphill)];
+    if (elev_.system != ElevSystem::Dota) return false;
+    const UphillEraInfo& era = kUphillEras[std::size_t(elev_.uphill)];
     if (!era.on || era.at_launch != launch || attacker.stats.true_strike > 0 || (attacker.flying() && !era.flying_miss)) return false;
     const int ax = attacker.ux() / kCellUnits, ay = attacker.uy() / kCellUnits, tx = target.ux() / kCellUnits, ty = target.uy() / kCellUnits;
     if (!Grid::in_bounds(ax, ay) || !Grid::in_bounds(tx, ty) || grid.at(ax, ay).effective_elevation() >= grid.at(tx, ty).effective_elevation())

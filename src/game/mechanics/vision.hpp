@@ -86,6 +86,10 @@ private:
     // record = nullptr: mark what is seen now; else collect the cells the rays reach (the light is not looked at)
     void cast(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
               std::vector<std::uint32_t>* record = nullptr);
+    // [U-696] the rays of one elevation system (cast picks it: no extra work per cell in the others)
+    template <ElevSystem E>
+    void cast_as(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
+                 std::vector<std::uint32_t>* record);
     std::vector<std::uint8_t> vis_;
     ElevSystem elev_ = ElevSystem::Elemental;
 };
