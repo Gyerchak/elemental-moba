@@ -7,6 +7,7 @@
 #include <format>
 
 #include "map/default_map.hpp"
+#include "map/mode_maps.hpp"  // [sec-modes]
 
 namespace em {
 
@@ -182,6 +183,41 @@ std::vector<MapDef> make_maps() {
         .dota = {.roshan_pits = {{256, 200}, {256, 311}}, .tormentors = {{200, 300}}, .watchers = {{120, 200}, {200, 360}},  // [sec-dota]
                  .outposts = {{140, 290}}, .lotus_pools = {{230, 256}}, .side_shops = {{120, 150}}},
     });
+    // ---- [U-691][U-693] [sec-modes] the maps of the League mode presets (map/mode_maps.cpp); playable as plain maps too
+    // the Seal Ring (Spirit Crossing, Ascent, Dying Star): the ring's two halves are its lanes, the bases at its west / east ends
+    m.push_back(MapDef{
+        .id = "seal_ring", .name = "Seal Ring",
+        .desc = "5 v 5 round a ring track; a walled middle with four aisles to the centre (made for Spirit Crossing)",
+        .make = make_seal_ring, .team_size = 5, .pack = "map_seal_ring",
+        .base = {44, 256}, .fountain = {26, 256}, .nexus = {58, 256},
+        .lanes = {{{60, 256}, {82, 222}, {104, 168}, {168, 104}, {256, 80}, {344, 104}, {408, 168}, {430, 222}, {451, 255}},
+                  {{60, 256}, {82, 290}, {104, 344}, {168, 408}, {256, 432}, {344, 408}, {408, 344}, {430, 290}, {451, 255}}},
+        .lane_structs = {{{131, 131}, {90, 200}, kNoCell, {68, 244}}, {{131, 381}, {90, 312}, kNoCell, {68, 268}}},
+        .nexus_turrets = {{52, 246}, {52, 266}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 60'000, .period_ms = 30'000},
+    });
+    // the Howling Gorge (Frostbridge Brawl, Tidewreck Bridge, Mirror Pond, Duel Pit): one frozen lane along the diagonal
+    m.push_back(MapDef{
+        .id = "howling_gorge", .name = "Howling Gorge",
+        .desc = "5 v 5 on one wide frozen lane between icy cliffs (made for Frostbridge Brawl)",
+        .make = make_howling_gorge, .team_size = 5, .pack = "map_howling_gorge",
+        .base = {40, 471}, .fountain = {20, 491}, .nexus = {52, 459},
+        .lanes = {{{64, 447}, {100, 411}, {150, 361}, {256, 255}, {361, 150}, {411, 100}, {447, 64}}},
+        .lane_structs = {{{164, 348}, {112, 400}, kNoCell, {90, 422}}},
+        .nexus_turrets = {{62, 444}, {68, 452}},
+        .minions = {.melee = 3, .ranged = 3, .siege_every = 2, .first_ms = 50'000, .period_ms = 25'000},
+    });
+    // the Ember Pit (bouts): four pits over lava, eight team platforms, stone bridges (a cross through the middle is its lane)
+    m.push_back(MapDef{
+        .id = "ember_pit", .name = "Ember Pit",
+        .desc = "Four round pits over lava, eight team platforms, stone bridges between them (made for the Ember Pit bouts)",
+        .make = make_ember_pit, .team_size = 2, .pack = "map_ember_pit",
+        .base = {40, 256}, .fountain = {34, 256}, .nexus = {48, 256},
+        .lanes = {{{52, 256}, {150, 256}, {256, 256}, {362, 256}, {459, 255}}},
+        .lane_structs = {{{120, 256}, {90, 256}, kNoCell, {70, 256}}},
+        .nexus_turrets = {{46, 248}, {46, 264}},
+        .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
+    });
     return m;
 }
 int g_map = 0;
@@ -262,7 +298,7 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     }
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
-    return false;
+    return set_mode_rule(r.mode, key, value);                                             // [U-691] [sec-modes]
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
     std::vector<std::pair<std::string, std::string>> out = {
@@ -279,6 +315,7 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
     if (!r.epic_era.empty()) out.push_back({"rule.epic_era", r.epic_era});                  // [U-689] [sec-epic]
     for (const auto& kv : r.epic) out.push_back(kv);
+    for (auto& kv : mode_rule_lines(r.mode)) out.push_back(std::move(kv));                  // [U-691] [sec-modes]
     return out;
 }
 namespace {
@@ -301,6 +338,7 @@ MapRules version_map_rules() {
 }
 MapRules cur_rules() {
     MapRules r = cur_map().rules;
+    apply_preset_lines(r);  // [U-691] [sec-modes] the lobby's mode preset (the version still wins)
     for (const MapOverride& o : g_overrides)  // a game version's change wins over the map's own setting
         if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
     return r;

@@ -295,6 +295,7 @@ void World::finish_cast(Unit& u) {
     }
     if (keystone_on(u, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
     lol_finished(u, std::size_t(s), d);  // [U-614] a borrowed one-cast skill goes back
+    mode_cast(u, d, s);                  // [U-691] [sec-modes] charms that act on a cast
     if (u.steal_slot == std::size_t(s) && u.steal_once && u.skill[std::size_t(s)] == &d) u.steal_until = std::max<std::int64_t>(1, now_ms);  // [U-614] one cast: back at the next tick (dota.cpp)
 }
 

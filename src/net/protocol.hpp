@@ -232,6 +232,7 @@ struct LobbySlot {
     // [sec-roles] [U-687] League positions (lol::Position; 255 none): my first and second choice (5 = Fill); I asked this slot id to swap
     // (255 none). Enemies' choices are not sent (255).
     std::uint8_t position = 255, position2 = 255, swap_ask = 255;
+    std::uint8_t redraws = 0;  // [U-691] [sec-modes] redraws left (random + bench champion select)
 };
 
 // [U-179] one row of the post-game statistics
@@ -363,7 +364,11 @@ inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit
                                      // [sec-dota] [U-692] models ancient_colossus, spirit_idol, eye_of_wan_shi_tong, watchtower_camp, spirit_lotus_pond, nation_banner
                                      "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner",
                                      // [U-690] (sec-smite) the Smite section's monsters and lane units (World kMobNameList; models by their slug)
-                                     "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge"};
+                                     "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge",
+                                     // [U-691][U-693] [sec-modes] the League modes' objects (Unit::still kStillMode; models: their slugs)
+                                     "Spirit Seal", "Spirit Altar", "Life Bloom", "Wind Ring", "Wisp Bloom", "Great Spirit Core", "Spirit Lotus",
+                                     "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
+                                     "Mist Gate", "Training Dummy", "Escort Boat"};
 
 struct NetFx {
     std::uint32_t id, seed;
@@ -570,6 +575,33 @@ struct NetPickup {
     std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier; [U-690] (sec-smite) 5 a pot / vase (what = smite::PropKind),
                            // 6 a fallen Smite buff (what = smite::BuffId), 8 a ritual / capture site, 9 a base teleporter
     std::uint8_t extra;    // couriers: CompanionKind + 16 × state; items: charges
+};
+
+// [U-691][U-693] [sec-modes] the League mode blocks as my team sees them (sent only while a mode block is on): the scores, the bout,
+// the omen, my ring, my offer (charms, forges, ultimates), my charms and treats, and every capture point (public, like Dominion's)
+struct NetModePoint {
+    std::uint32_t unit;
+    std::int32_t x, y;
+    std::uint8_t owner, toward, pct, sealed_s;  // teams (2 = none), progress %, seconds still sealed / locked
+};
+struct NetMode {
+    std::uint8_t teams, phase, round, event;    // phase: 0 no bouts, 1 shop, 2 fight, 3 after a fight; event: the omen now (0 none)
+    std::uint8_t event_next, win, npoints, offer_kind;  // the next omen (announced), match.win, capture points below, what is offered
+    std::int32_t phase_left_ms, event_left_ms, event_in_ms;
+    std::int32_t score[8];                      // per team: the score block (Nation Flame HP / race points)
+    std::int16_t health[8];                     // per team: the Spirit Pool
+    std::int8_t place[8];                       // per team: its place when out (0 = still in)
+    std::int32_t ring_x, ring_y, ring_r;        // my Circle of Flame (r 0 = none)
+    std::int16_t offer[6];
+    std::uint8_t offer_n, rerolls, treats, mantle;
+    std::int32_t offer_left_ms;
+    std::int16_t shells, pad;
+    std::uint8_t brawler[3], ablaze;            // my team's brawlers: attack level, health level, hired; I am ablaze
+    std::uint8_t charms[8];                     // my charms (augments(); 255 = none)
+    std::uint8_t quest, ready, pad2[2];         // my Spirit Pledge: 0 none, 1 take quest_unit, 2 hold it; the shop phase: ready
+    std::uint32_t quest_unit;
+    std::int32_t score_target, claim_x, claim_y;  // the race target (0: a Nation Flame score), the open Mantle circle (x −1 = none)
+    std::int16_t forged[4];                     // my forge stats (forge_stats(); −1 = none)
 };
 
 // [U-365] every jungle camp: where, what, alive or the respawn time (public, like LoL timers)

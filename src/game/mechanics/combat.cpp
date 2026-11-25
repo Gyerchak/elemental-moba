@@ -12,8 +12,10 @@ namespace em {
 
 void World::heal(Unit& u, std::int32_t hundredths, const Unit* from) {
     if (!u.alive) return;
-    // [U-484] the giver's heal power first, then [U-481] what the receiver gets (lol.cpp)
-    u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + lol_healing(u, lol_given_heal(from, u, hundredths))));
+    // [U-484] the giver's heal power first, then [U-481] what the receiver gets (lol.cpp); [sec-modes] the mode's healing rules
+    const std::int32_t before = u.hp;
+    u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + lol_healing(u, mode_heal(from, u, lol_given_heal(from, u, hundredths)))));
+    mode_healed(u, from, u.hp - before);
     if (u.attached_to) dota_share_heal(u, hundredths);  // [U-614] attached: a part goes to the ally (dota.cpp)
 }
 
@@ -223,6 +225,9 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         apply_hit(src, dst, 100, SubElement::Physical, true, true);
         return;
     }
+    if (mode_object_hit(src, dst, points)) return;  // [U-691] [sec-modes] a mode object (lotus, cone, pillar, dummy) takes hits its own way
+    if (src && !hostile(*src, dst)) return;          // [sec-modes] bouts: only the two teams of one fight hurt each other
+    points = mode_damage(src, dst, points);          // [sec-modes] the mode aura, marks, charms
     if (src && src->stats.damage_dealt && allows(StatKey::DamageDealt))  // [U-614] League: more / less damage dealt (an Exhaust-like weakness)
         points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + src->stats.damage_dealt) / 10'000);
     points = lol_monster_damage(src, dst, points);  // [sec-roles] [U-687] League: a jungler and monsters, a challenging mark (lol_jungle.cpp)
@@ -378,6 +383,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
     lol_after_damage(src, dst, hund, is_auto, physical);  // [U-416][U-473] vamp + grievous wounds (lol.cpp)
     obj_after_hit(src, dst, hund, is_auto);               // [U-689] [sec-epic] objectives: breath, Elder, souls, Touch / Hunger (lol_objectives.cpp)
+    mode_damage_dealt(src, dst, hund);                    // [U-691] [sec-modes] the Great Spirit Core's strike, charms
     if (dst.kind == UnitKind::Champion && dst.hp > 0) passive_proc(dst, src, 4);  // [U-416] low-HP passives
     // [U-268] rage fills by fighting
     if (dst.stats.resource == ResourceKind::Rage) dst.res = std::min(dst.res_max, dst.res + hund * kRageTakenPct / 100);
@@ -787,6 +793,7 @@ void World::announce(AnnounceKind kind, std::uint32_t a, std::uint32_t b, Team t
 
 void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     if (!dead.alive) return;
+    if (mode_spares(dead, killer)) return;  // [U-691] [sec-modes] (the Star Well: champions die only in it)
     // [U-658] own / allied lava killed it: nobody's kill (no kill, assists, gold or team kill; nearby enemies still share the XP)
     const Unit* const lava_by = own_lava ? killer : nullptr;
     if (own_lava) killer = nullptr;
@@ -853,7 +860,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             smite_champion_died(dead, k, kt);  // [U-690] (sec-smite) the curse's bounty, fallen buffs, tickets, points
             dota_champion_died(dead);  // [U-657] urns fill, items that fall where it died (dota.cpp)
             // [U-495] −3 s: after the timer the companion still has to fetch the body
-            dead.respawn_ms = now_ms + respawn_time_ms(dead);  // [sec-dota] (the game's 8 s + 2 s per level, or the Dota-like table of its patch)
+            dead.respawn_ms = now_ms + mode_respawn_ms(dead, respawn_time_ms(dead));  // [sec-dota] (the game's 8 s + 2 s per level, or the Dota-like table of its patch; [sec-modes] the mode's timers)
             try_revive(dead);  // [U-614] a revive shortens it
             if (kt != Team::Neutral && !own_lava) ++team_kills[std::size_t(kt)];
             std::vector<Unit*> helpers;
@@ -882,7 +889,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             // [U-263] kill announcements: first blood, multikills (next kill within 10 s), sprees, shutdowns, ace
             // ([sec-dota] D6: the one kill bounty, each section its numbers; Dota-like: a streak of 3+ is the shutdown)
             const bool shutdown = allows(Mech::DotaEconomy) ? dead.spree >= 3 : dead.bounty > rules::kBaseBounty;  // [U-413] a bounty above the base = a shutdown
-            const std::int32_t bounty = hero_denied ? 0 : kill_bounty(dead);
+            const std::int32_t bounty = hero_denied ? 0 : mode_bounty(kill_bounty(dead));  // ([sec-modes] the mode's kill gold)
             const std::int64_t kxp = kill_xp(dead);
             dead.spree = 0;
             dead.multi = 0;
@@ -1006,7 +1013,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
             std::int32_t k_gold = 0;
             for (Unit* c : near) {  // gold: last hit only ([U-614] XP kept)
-                std::int32_t g = c == k ? kGold[t] : 0;
+                std::int32_t g = c == k ? mode_unit_gold(kGold[t]) : 0;  // ([sec-modes] the mode's %)
                 std::int64_t x = kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4);
                 lol_minion_reward(*c, dead, g, x);  // [sec-roles] [U-687] League: lane-swap, jungle and support penalties (lol_roles.cpp)
                 if (c == k) k_gold = g;
@@ -1017,7 +1024,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 gain_charge(*k, 16);  // [U-614] charges, the own currency by last hits
                 k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
                 if (std::ranges::find(near, k) == near.end()) {
-                    std::int32_t g = kGold[t];
+                    std::int32_t g = mode_unit_gold(kGold[t]);  // ([sec-modes] the mode's %)
                     std::int64_t x = 0;
                     lol_minion_reward(*k, dead, g, x);  // [sec-roles]
                     k_gold = g;
@@ -1053,7 +1060,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             const int n = int(near.size());
             for (Unit* c : near)
-                reward(*c, dead, c == kc || !kc ? gold : gold / 2,
+                reward(*c, dead, mode_unit_gold(c == kc || !kc ? gold : gold / 2),  // ([sec-modes] %)
                        c == kc ? rules::jungle_killer_xp(xp, n) : kc ? rules::jungle_helper_xp(xp, n) : xp / std::max(1, n));
             if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16), k->coins += champions()[std::size_t(k->champ)].coin_last_hit;  // ([U-614] charges, coins)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
@@ -1115,6 +1122,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             break;
         }
     }
+    mode_on_kill(k, dead, kt);  // [U-691] [sec-modes] score, streaks, shells, treats, crests, bosses
 }
 
 }  // namespace em

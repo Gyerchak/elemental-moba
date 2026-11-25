@@ -160,6 +160,7 @@ std::int64_t World::lol_given_heal(const Unit* from, const Unit& to, std::int64_
     return hundredths * std::max<std::int64_t>(0, 10'000 + pct) / 10'000;
 }
 std::int32_t World::lol_given_shield(const Unit* from, std::int32_t hundredths) const {
+    hundredths = mode_shield(hundredths);  // [U-691] [sec-modes] the mode aura's shields %
     if (!from || hundredths <= 0) return hundredths;
     return std::int32_t(std::int64_t(hundredths) * std::max(0, 10'000 + from->stats.heal_shield_power + from->stats.buff_power) / 10'000);
 }

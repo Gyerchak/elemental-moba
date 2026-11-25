@@ -235,8 +235,9 @@ int summoner_special(std::uint8_t summoner) {
 namespace {
 // [sec-vision] [U-693] a summoner spell of an older League ward era is offered only in that era (Far Glimpse: ward_era 3 or 4, before V5.22)
 bool summoner_offered(int special) {
-    return allows(Mech::SummonerSpells) &&
-           (specials_store()[std::size_t(special)].summoner != std::uint8_t(Summoner::Clairvoyance) || rule_value(RuleKey::WardEra) >= 300);
+    const std::uint8_t s = specials_store()[std::size_t(special)].summoner;
+    return allows(Mech::SummonerSpells) && (s != std::uint8_t(Summoner::Clairvoyance) || rule_value(RuleKey::WardEra) >= 300) &&
+           (s != std::uint8_t(Summoner::IceSeeker) || allows(Mech::Snowball));  // [U-691] [sec-modes] the Ice Seeker: Mech::Snowball
 }
 }  // namespace
 bool special_allowed(int special, Element e) {

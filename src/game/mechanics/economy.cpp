@@ -14,6 +14,8 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     xp = xp * sky_boost(el, sky).xp_pct / 100;  // [U-122] full moon / comet benders level faster
     xp = xp * (100 + champions()[std::size_t(u.champ)].xp_pct) / 100;  // [U-614] its own XP rule
     xp = xp * (10'000 + u.xp_more) / 10'000;  // [sec-roles] [U-687] a Ridge Guard's finished trial
+    xp = mode_xp(u, xp);  // [U-691] [sec-modes] the mode's XP %, its level cap, bouts
+    if (xp <= 0) return 0;
     u.xp += xp;
     std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap …
     if (const std::int32_t cap = rule_value(RuleKey::LevelCap) / 100; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one
@@ -123,6 +125,7 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
     if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // a Smite core version: not where its Smite version is sold
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
     if (!lol_item_era_ok(d)) return false;  // [sec-roles] [U-693] an item of another era
+    if (!mode_item_allowed(d)) return false;  // [U-691] [sec-modes] the mode's item set
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     if (d.eras && !(d.eras & era_bit(current_ward_era()))) return false;  // [sec-vision] [U-693] a ward item of another League era
     if (d.start_with && d.consumed) return false;                          // [sec-vision] a gift at the start only (Explorer's ward)
@@ -170,8 +173,9 @@ void World::buy(Unit& u, int item) {
     // [U-657] Dota-like: secret shop items only at a secret shop (where nothing else is sold)
     const bool secret = d.secret && allows(Mech::SecretShop), at_secret = u.alive && in_secret_shop(u);
     if (secret && !at_secret) return refuse(u, "sold only at a secret shop (a gold circle in the jungle)");
+    if (const std::string_view why = mode_buy_refused(u); !why.empty()) return refuse(u, std::string(why));  // [U-691] [sec-modes] shop.buy
     const bool side = !secret && !has_parts(d) && u.alive && in_side_shop(u);  // [sec-dota] [U-693] the old side shops: the basic items
-    const bool in_range = secret ? at_secret : in_shop(u) || side;
+    const bool in_range = secret ? at_secret : in_shop(u) || side || mode_buy_anywhere();  // ([sec-modes] a mode's shop phase)
     const bool by_courier = !in_range && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
     if (!in_range && u.alive && !by_courier && !lol_forge_here(u))
         return refuse(u, at_secret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop");  // [X-100][U-617]

@@ -45,6 +45,7 @@ void Server::start_match() {
     mc.features = cfg_.features;  // [U-478]
     mc.map = std::uint8_t(cfg_.map);  // [U-420]
     mc.mode = cfg_.mode;              // [U-454]
+    mc.preset = cfg_.preset, mc.blocks = cfg_.blocks;  // [U-691] [sec-modes]
     mc.seed = std::uint32_t(std::chrono::steady_clock::now().time_since_epoch().count() | 1);
     world_ = std::make_unique<World>(mc);
     replay_ = {};  // [X-19]
@@ -99,14 +100,34 @@ void Server::start_match() {
                 if (pass == 2) pos[i] = free_pos(team);
                 else if (want < 5 && !held[std::size_t(team)][want]) held[std::size_t(team)][want] = true, pos[i] = want;
             }
+    // [U-691] [sec-modes] the mode's champion select: one soul (each team plays the champion most of it voted for) / mirror pond (both
+    // teams: the most voted of everyone); random (everyone a random one)
+    const int pmode = pick_mode();
+    std::array<int, 2> forced{-1, -1};
+    if (pmode == 3 || pmode == 4) {
+        std::array<std::vector<int>, 2> votes;
+        for (const Player& p : players_)
+            if (p.connected && p.joined && p.slot.plays && !p.spectator && p.slot.champ >= 0) {
+                votes[std::size_t(std::clamp<int>(p.slot.team, 0, 1))].push_back(p.slot.champ);
+                if (pmode == 4) votes[std::size_t(1 - std::clamp<int>(p.slot.team, 0, 1))].push_back(p.slot.champ);
+            }
+        for (int t = 0; t < 2; ++t) {
+            int best = -1, bn = 0;
+            for (const int c : votes[std::size_t(t)])
+                if (const int n = int(std::ranges::count(votes[std::size_t(t)], c)); n > bn) bn = n, best = c;
+            forced[std::size_t(t)] = best >= 0 ? best : next_random();
+        }
+        if (pmode == 4) forced[1] = forced[0];
+    }
     for (Player& p : players_) {
         if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;  // [U-423] waiting players stay in the lobby (a server-list
                                                                                   // ping / version download and a watcher never get a champion)
         const int team = std::clamp<int>(p.slot.team, 0, 1);
-        // [U-454] ([U-690] (sec-smite) random champions with rerolls: the one drawn in the lobby; none yet: one now)
-        int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) || (rule_value(RuleKey::RandomGod) > 0 && p.slot.champ < 0) ? next_random() : p.slot.champ;
+        // [U-454] ([U-690] (sec-smite) random champions with rerolls: the one drawn in the lobby; none yet: one now; [sec-modes] pick.mode 1)
+        int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) || pmode == 1 || (rule_value(RuleKey::RandomGod) > 0 && p.slot.champ < 0) ? next_random() : p.slot.champ;
         p.rerolls = 0;
-        if (champ < 0 || taken[std::size_t(champ)])
+        if (forced[std::size_t(team)] >= 0) champ = forced[std::size_t(team)];  // [sec-modes] one soul / mirror pond
+        else if (champ < 0 || taken[std::size_t(champ)])
             for (int c = 0; c < int(taken.size()); ++c)
                 if (!taken[std::size_t(c)]) {
                     champ = c;
@@ -122,10 +143,11 @@ void Server::start_match() {
         replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo, my_pos});  // [X-19]
         ++count[team];
     }
-    const int per_team = std::max({cur_map().team_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
+    const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
+    const int per_team = std::max({map_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
     for (int team = 0; team < 2; ++team)
         for (; count[team] < per_team; ++count[team]) {
-            const int champ = next_random();  // [U-449] random bots (were always the same, from the end of the list)
+            const int champ = forced[std::size_t(team)] >= 0 ? forced[std::size_t(team)] : next_random();  // [U-449] random bots (were always the same, from the end of the list)
             taken[std::size_t(champ)] = true;
             const std::string bot_name = std::format("Bot {}", champions()[std::size_t(champ)].name);
             const Loadout bot_lo = bot_loadout(champ);
@@ -816,7 +838,7 @@ void Server::send_snapshot(Player& p) {
     m.stolen_slot = me->stolen_slot;
     m.stance_b = me->stance_b;
     m.no_cd = me->no_cooldowns;
-    m.can_shop = W.in_shop(*me) || !me->alive || W.in_side_shop(*me);  // ([sec-dota] [U-693] the old side shops)
+    m.can_shop = (W.in_shop(*me) || !me->alive || W.in_side_shop(*me) || W.mode_buy_anywhere()) && W.mode_buy_refused(*me).empty();  // ([sec-dota] [U-693] the old side shops; [sec-modes] shop.buy)
     m.attack_range = me->attack_range;
     m.move_speed = me->stats.move_speed.total() / 100;
     m.attack = me->stats.attack.total() / 100;
@@ -974,6 +996,52 @@ void Server::send_snapshot(Player& p) {
                 pk2.push_back({std::uint32_t(910'000 + i), W.teles_[i].x, W.teles_[i].y, 0, 9, std::uint8_t(W.teles_[i].team)});
         w.put<std::uint16_t>(std::uint16_t(pk2.size()));
         for (const NetPickup& p : pk2) w.put(p);
+    }
+    {  // [U-691][U-693] [sec-modes] the League mode blocks (a flag, then NetMode and the capture points)
+        bool on = false;
+        for (int b = 2; b < int(MB::Count); ++b) on |= mode_on(MB(b));  // (the economy and match rules alone send nothing)
+        on |= mode_on(MB::Match) && mode_rules()[MK::Win] != 0;
+        w.put<std::uint8_t>(on);
+        if (on) {
+            const ModeRules& mr = mode_rules();
+            const ModeState& ms = W.modes;
+            NetMode nm{};
+            nm.teams = std::uint8_t(ms.teams), nm.phase = ms.phase, nm.round = std::uint8_t(std::min(ms.round, 255)), nm.event = ms.event;
+            nm.event_next = ms.event_next, nm.win = std::uint8_t(mode_on(MB::Match) ? mr[MK::Win] : 0);
+            nm.phase_left_ms = std::int32_t(std::clamp<std::int64_t>(ms.phase_end - W.now_ms, 0, 1'000'000'000));
+            nm.event_left_ms = std::int32_t(std::clamp<std::int64_t>(ms.event_end_ms - W.now_ms, 0, 1'000'000'000));
+            nm.event_in_ms = std::int32_t(ms.event_next ? std::clamp<std::int64_t>(ms.event_next_ms - W.now_ms, 0, 1'000'000'000) : 0);
+            for (int t = 0; t < kMaxTeams; ++t)
+                nm.score[t] = ms.team[std::size_t(t)].score, nm.health[t] = std::int16_t(std::clamp(ms.team[std::size_t(t)].health, -32'000, 32'000)),
+                nm.place[t] = ms.team[std::size_t(t)].place;
+            const std::size_t ring = me->round_team >= 0 ? std::size_t(me->round_team) : 0;
+            if (ring < ms.rings.size() && W.now_ms >= ms.rings[ring].start - 10'000 && (!ms.phase || ms.phase == 2))
+                nm.ring_x = ms.rings[ring].x, nm.ring_y = ms.rings[ring].y, nm.ring_r = ms.rings[ring].r;
+            nm.offer_kind = me->offer_kind, nm.offer_n = me->offer_n, nm.rerolls = me->rerolls, nm.treats = me->pup_treats, nm.mantle = me->mantle;
+            for (std::size_t i = 0; i < 6; ++i) nm.offer[i] = me->mode_offer[i];
+            nm.offer_left_ms = std::int32_t(std::clamp<std::int64_t>(me->offer_until - W.now_ms, 0, 1'000'000'000));
+            nm.shells = me->shells, nm.ablaze = me->ablaze, nm.ready = me->ready;
+            if (const int ti = team_index(team); ti >= 0)
+                for (std::size_t k = 0; k < 3; ++k) nm.brawler[k] = ms.team[std::size_t(ti)].brawler[k];
+            for (std::size_t i = 0; i < 8; ++i) nm.charms[i] = i < me->charms.size() ? me->charms[i] : 255;
+            for (std::size_t i = 0; i < 4; ++i) nm.forged[i] = i < me->forged.size() ? me->forged[i] : -1;
+            if (const int ti = team_index(team); ti >= 0) {
+                const TeamMode& tm = ms.team[std::size_t(ti)];
+                const int q = tm.quest_take >= 0 ? tm.quest_take : tm.quest_hold;
+                if (q >= 0 && std::size_t(q) < ms.objs.size()) nm.quest = tm.quest_take >= 0 ? 1 : 2, nm.quest_unit = ms.objs[std::size_t(q)].unit;
+            }
+            nm.score_target = mode_on(MB::Score) && mr[MK::ScoreRace] ? mr[MK::ScoreTarget] : 0;
+            nm.claim_x = ms.claim_open_until > W.now_ms ? ms.claim_x : -1, nm.claim_y = ms.claim_y;
+            std::vector<NetModePoint> pts;
+            for (const ModeObj& o : ms.objs)
+                if (o.kind == ModeObjKind::Point || o.kind == ModeObjKind::Altar)
+                    if (const Unit* p = W.find(o.unit); p && pts.size() < 16)
+                        pts.push_back({p->id, o.x, o.y, std::uint8_t(p->team), std::uint8_t(o.toward), std::uint8_t(std::clamp(o.progress / 10'000, 0, 100)),
+                                       std::uint8_t(std::clamp<std::int64_t>((o.sealed_until - W.now_ms + 999) / 1'000, 0, 255))});
+            nm.npoints = std::uint8_t(pts.size());
+            w.put(nm);
+            for (const NetModePoint& p : pts) w.put(p);
+        }
     }
     w.put<std::uint16_t>(std::uint16_t(std::clamp(tick_cs.load(), 0, 65'535)));  // [U-330] the server's own time per tick (0.01 ms)
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
