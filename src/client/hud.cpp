@@ -477,6 +477,29 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Marks for {} s: then {}% of your damage to it in that time hits again{}", sec1(d->echo_ms), d->echo_pct, d->echo_pop ? " " + tr("(or when cast again)") : std::string()));
         if (d->true_sight) L.push_back(trf("You see invisible enemies within {} for {} s", stat_icon(StatIcon::TrueSight) + std::to_string(d->true_sight), sec1(d->true_sight_ms)));
         if (d->reveal_ms) L.push_back(stat_icon(StatIcon::TrueSight) + trf("Reveals what it hits for {} s", sec1(d->reveal_ms)));
+        // [sec-vision] [U-688] stealth, camouflage, an ambush leap, ally camouflage, what true sight shows, traps, who it may be cast on
+        if (d->true_sight && d->true_sight_sees && d->true_sight_sees != kSeeAll) {
+            std::string what;
+            for (int b = 0; b < 4; ++b)
+                if ((d->true_sight_sees >> b) & 1) what += (what.empty() ? "" : ", ") + tr(kSeeNames[b]);
+            L.push_back(stat_icon(StatIcon::TrueSight) + trf("Its true sight shows only: {}", what));
+        }
+        if (d->stealth == 1) L.push_back(d->kind == SkillKind::Passive ? trf("Invisible after {} s without acting (only true sight shows you)", sec1(d->stealth_wait_ms))
+                                                                         : trf("Invisible for {} s (only true sight shows you)", sec1(d->stealth_ms > 0 ? d->stealth_ms : d->dur_ms)));
+        if (d->stealth == 2) L.push_back(d->kind == SkillKind::Passive ? trf("Camouflaged after {} s without acting: enemy champions within {} see you", sec1(d->stealth_wait_ms), d->camo_r > 0 ? d->camo_r : 400)
+                                                                         : trf("Camouflaged for {} s: enemy champions within {} see you", sec1(d->stealth_ms > 0 ? d->stealth_ms : d->dur_ms), d->camo_r > 0 ? d->camo_r : 400));
+        if (d->stealth && d->stealth_wait_ms > 0 && d->kind != SkillKind::Passive) L.push_back(trf("Broken, it hides you again after {} s", sec1(d->stealth_wait_ms)));
+        if (d->stealth_rules & kStealthKeepCasts) L.push_back(tr("Your skills do not end this stealth"));
+        if (d->stealth_rules & kStealthKeepAutos) L.push_back(tr("Your autoattacks do not end this stealth"));
+        if (d->stealth_rules & kStealthStill) L.push_back(tr("Walking ends it, except inside a bush"));
+        if (d->stealth_rules & kStealthHurt) L.push_back(tr("Damage from champions or turrets ends it"));
+        if (d->stealth_leap) L.push_back(trf("From stealth your autoattack leaps at a target up to {} farther", d->stealth_leap));
+        if (d->veil) L.push_back(trf("Allies who enter it are camouflaged (enemy champions within {} see them) and {}% faster", d->camo_r > 0 ? d->camo_r : 400, d->veil_haste));
+        if (d->trap_arm_ms) L.push_back(trf("Its traps are seen for {} s, then hidden", sec1(d->trap_arm_ms)));
+        if (d->trap_hits) L.push_back(trf("{} champion autoattacks break a trap", d->trap_hits));
+        if (d->trap_limit) L.push_back(trf("At most {} traps (the oldest goes)", d->trap_limit));
+        if (d->targeted && d->target_side >= 1) L.push_back(tr(d->target_side == 1 ? "Cast on an ally" : d->target_side == 2 ? "Cast on an enemy or an ally" : "Cast on yourself"));
+        if (d->targeted && d->ally_cc != StatusKind::Count && d->ally_cc_ms > 0) L.push_back(trf("On an ally: {} for {} s instead", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms)));
         if (d->empower_skills)
             L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, stat_icon(StatKey::SkillAmp) + std::to_string(d->empower_skill_pct),
                             stat_icon(StatKey::ModelSize) + std::to_string(d->empower_skill_size)));
@@ -948,6 +971,19 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 text(r_, sx + isz - 2 - text_w(ch), sy + isz - 12, ch, {255, 255, 255});
             }
             if (me.item_state[i]) fill_rect(r_, sx + 3, sy + isz - 7, 5, 5, {120, 255, 120, 255});
+            // [sec-vision] [U-688] a trinket: the next charge (none left: dark, its seconds; else a thin bar); my wards of its kind on the map / at most
+            if (d.recharge_ms > 0 && me.item_recharge_ms[i] > 0) {
+                const float q = 1.f - std::clamp(float(me.item_recharge_ms[i]) / float(std::max(d.recharge_ms, d.recharge_lv18_ms)), 0.f, 1.f);
+                if (me.item_charges[i] == 0) {
+                    fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 150});
+                    text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", (me.item_recharge_ms[i] + 999) / 1000), {255, 220, 120});
+                }
+                fill_rect(r_, sx + 2, sy + isz - 4, (isz - 4) * q, 2, {255, 210, 110, 230});
+            }
+            if (const WardDef* wd = ward_def_of(d.ward); wd && wd->group >= 1 && wd->group <= 2 && me.wards_cap[wd->group - 1]) {
+                const std::string wc = std::format("{}/{}", me.wards_out[wd->group - 1], me.wards_cap[wd->group - 1]);
+                text(r_, sx + isz - 2 - text_w(wc), sy + 2, wc, me.wards_out[wd->group - 1] >= me.wards_cap[wd->group - 1] ? Rgba{255, 170, 90} : Rgba{200, 230, 255});
+            }
             if (hover(ui, sx, sy, isz, isz)) {
                 // [U-209] what this item's effect did this game
                 std::string impact;

@@ -301,6 +301,7 @@ void World::finish_cast(Unit& u) {
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
     const SkillDef& d = *u.skill[std::size_t(slot)];
     if (d.summoner && cast_summoner(u, d, slot, tx, ty, target)) return;  // [fin-sections] [U-575] League-like summoner spells (world.cpp)
+    if (d.targeted && target && ally_cast(u, d, target)) return;           // [sec-vision] [U-688] on an ally: its ally effect (lol_vision.cpp)
     ResolvedAbility r = resolved(u, slot);
     // [fin-kits] ScaleBy::Waited: a later cast of a multicast waited since the cast before, a held charge-up since it started
     const std::int64_t prev_cast = std::exchange(u.ab[std::size_t(slot)].last_cast_ms, now_ms);
@@ -372,7 +373,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     const std::int32_t rk = std::max<std::int32_t>(1, u.ab[std::size_t(slot)].rank) - 1;  // [U-470] ranks above 1
     const std::int32_t cc_ms = d.cc_ms + d.cc_ms_rank * rk, cc_val = d.cc_val + d.cc_val_rank * rk;
     const std::int32_t dur_ms = std::int32_t(std::int64_t(d.dur_ms + d.dur_ms_rank * rk) * (dot_skill ? r.dot_pct : r.dur_pct) / 100);
-    reveal(u);  // [U-478] casting ends invisibility
+    reveal(u, kStealthKeepCasts);  // [U-478] casting ends invisibility ([sec-vision] unless the stealth keeps through casts)
+    if (d.targeted && target)       // [sec-vision] [U-688] League: a targeted skill from fog / a bush shows the caster 2 s
+        if (const Unit* tu = find(target)) attack_reveal(u, *tu);
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
     if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
     if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
@@ -435,7 +438,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.echo_pop)  // [U-614] cast again: my marks of this skill go off now
         for (Echo& ec : echoes_)
             if (ec.src == u.id && ec.def == &d) ec.until = std::min(ec.until, now_ms);
-    if (d.true_sight > 0) u.tsight = d.true_sight, u.tsight_until = now_ms + std::max(500, d.true_sight_ms);  // [U-614] detection
+    if (d.true_sight > 0)  // [U-614] detection ([sec-vision] what it shows)
+        u.tsight = d.true_sight, u.tsight_until = now_ms + std::max(500, d.true_sight_ms), u.tsight_sees = d.true_sight_sees, u.tsight_disables = false;
+    if (d.stealth && d.kind != SkillKind::Passive)  // [sec-vision] [U-688] its own stealth (invisible / camouflaged)
+        stealth_from(u, d, d.stealth_ms > 0 ? d.stealth_ms : dur_ms > 0 ? dur_ms : 3'000);
     if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
     if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
     // [U-184] aim: at the cursor (normal) or where the champion faces
@@ -660,6 +666,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
             if (d.trap_ms > 0 && allows(Mech::Traps)) {  // [U-614] it waits for an enemy (step_effects arms it) ([U-591])
+                trap_limit(u, d);  // [sec-vision] at its limit the oldest goes
                 e.trap = true;
                 e.arm_ms = std::numeric_limits<std::int64_t>::max() / 2;
                 e.end_ms = now_ms + d.trap_ms;

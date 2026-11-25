@@ -40,6 +40,8 @@ enum class RuleKey : std::uint8_t {
     // [U-679] burning trees in stages (ms): a tree on fire loses its leaves and burns this long (water puts it out), then it is a
     // burnt tree; the leaves of one put out grow back after TreeLeavesMs, a burnt (or broken) tree grows back after TreeRegrowMs
     TreeBurnMs, TreeLeavesMs, TreeRegrowMs,
+    // [sec-vision] [U-688] a hidden unit hit shimmers this long (ms; 0 = never), turrets' true sight (units); [U-693] the League ward era (WardEra)
+    ShimmerMs, TurretTrueSight, WardEra,
     Count
 };
 struct RuleInfo {
@@ -63,6 +65,9 @@ inline constexpr RuleInfo kRules[] = {
     {"tree_burn_ms", "A tree burns before it falls (ms)", std::int32_t(elements::kTreeFireMs * 100), 50'000, 6'000'000},  // [U-679] (written in ms)
     {"tree_leaves_ms", "Burnt leaves grow back after (ms)", std::int32_t(elements::kTreeLeavesMs * 100), 100'000, 60'000'000},
     {"tree_regrow_ms", "A burnt or broken tree grows back after (ms)", std::int32_t(elements::kTreeRegrowMs * 100), 100'000, 60'000'000},
+    {"shimmer_ms", "A hidden unit hit shimmers (ms)", 60'000, 0, 500'000},                     // [sec-vision] [U-688] 0.6 s [S]
+    {"turret_true_sight", "Turrets see hidden units within", 70'000, 0, 300'000},             // (written in units)
+    {"ward_era", "League wards of the era (0 now, 1 S6-8, 2 S5-6, 3 S3-5, 4 S1-3)", 0, 0, 400},  // [U-693] (written as the number)
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -109,6 +114,7 @@ enum class Mech : std::uint8_t {
     // [fin-kits] [U-614] League section: a champion's own map pickups (Bard-like chimes, a package), skills that evolve (Kai'Sa-like)
     MapPickups, Evolution,
     Aspects,  // [U-680] [fin-aspects] champion aspects in the loadout (core; allow.aspects = 0 switches them off)
+    AttackReveal, VisionScore,  // [sec-vision] [U-688] League section: the reveal of an attacker in fog / a bush; the vision score
     Count
 };
 struct MechInfo {
@@ -150,6 +156,7 @@ inline constexpr MechInfo kMechs[] = {
     {"item_count_stats", "Passives that grow with the items carried", kSecSmite},
     {"map_pickups", "Champions' own pickups on the map", kSecLeague}, {"skill_evolution", "Skills that evolve", kSecLeague},  // [fin-kits]
     {"aspects", "Champion aspects (loadout: 2 of 6 skill changes)", kSecCore},  // [U-680] [fin-aspects]
+    {"attack_reveal", "Attacking from fog or a bush shows the attacker", kSecLeague}, {"vision_score", "Vision score", kSecLeague},  // [sec-vision]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 inline constexpr int kAllowThings = int(StatKey::Count) + int(Mech::Count);  // stats first, then mechanics

@@ -210,8 +210,17 @@ void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
 
 void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement sub, bool physical, bool is_auto,
                         const Stats* src_stats) {
+    if (dst.alive) ripple(dst, src);  // [sec-vision] [U-688] a hidden unit hit (even for 0) shimmers
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
     if (dst.is_structure() && !vulnerable(dst)) return;
+    // [sec-vision] [U-688] a ward / trap with hits: each autoattack takes one, skills nothing; an early hit gives its early gold [W]
+    if (const WardDef* wd = ward_def_of(dst.ward_id); (wd && wd->hits) || (dst.summon_def && dst.summon_def->summon_ai == 2 && dst.summon_def->trap_hits)) {
+        if (!is_auto || !src || (src->team == dst.team && wd && wd->ally_safe) || (!wd && src->kind != UnitKind::Champion)) return;
+        if (wd && wd->early_gold && src->kind == UnitKind::Champion && src->team != dst.team && now_ms - dst.ward_born <= kWardEarlyMs && dst.bounty == wd->bounty)
+            reward(*src, dst, wd->early_gold, 0), dst.bounty = std::int32_t(std::max(0, dst.bounty - wd->early_gold));
+        apply_hit(src, dst, 100, SubElement::Physical, true, true);
+        return;
+    }
     if (src && src->stats.damage_dealt && allows(StatKey::DamageDealt))  // [U-614] League: more / less damage dealt (an Exhaust-like weakness)
         points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + src->stats.damage_dealt) / 10'000);
     if (zone_protects(src, dst)) return;  // [U-614]
@@ -288,6 +297,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     const bool own_lava = std::exchange(own_lava_, false);
     Unit* const by = src;
     if (own_lava) src = nullptr;
+    if (dst.alive && dmg_tag_.from == DmgFrom::Burn) ripple(dst, src);  // [sec-vision] every tick of damage over time shimmers again [S]
     if (!dst.alive || hund <= 0) return;
     if (dst.st.has(StatusKind::Invulnerable) || dst.st.has(StatusKind::Stasis)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue)
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
@@ -477,6 +487,24 @@ void World::update_attack(Unit& u) {
         end_target_order(u);
         return;
     }
+    // [sec-vision] [U-688] an ambush (SkillDef stealth_leap): from my stealth — a passive's also from a bush — my autoattack reaches farther:
+    // I leap at the target (the leap ends the stealth, like Rengar's), then strike
+    if (const std::int64_t gap = edge_gap(u, *t); gap > u.attack_range && !u.pulled && u.kind == UnitKind::Champion) {
+        const int bx = u.ux() / kCellUnits, by = u.uy() / kCellUnits;
+        const bool bush = Grid::in_bounds(bx, by) && grid.at(bx, by).bush() == Bush::Alive;
+        std::int32_t leap = u.stealth_def && stealthed(u) ? u.stealth_def->stealth_leap : 0;
+        for (const SkillDef* d : u.skill)
+            if (d && d->stealth_leap > 0 && d->kind == SkillKind::Passive && bush) leap = std::max<std::int32_t>(leap, d->stealth_leap);
+        if (leap > 0 && gap <= u.attack_range + leap) {
+            const Dir dd = dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y);
+            const std::int64_t go = gap - u.attack_range / 2;
+            const Order keep = u.order;
+            reveal(u, kStealthKeepAutos);
+            start_pull(u, u.x + std::int32_t(dd.x * go / kOne) * kSub, u.y + std::int32_t(dd.y * go / kOne) * kSub, 1'600);
+            u.order = keep;
+            return;
+        }
+    }
     if (edge_gap(u, *t) > u.attack_range) {
         u.windup_end_ms = 0;
         if (u.kind == UnitKind::Champion && now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
@@ -565,7 +593,8 @@ void World::update_attack_wall(Unit& u) {
 // One autoattack leaves now: damage, then melee hit at once or a projectile [U-41][U-55][U-56][U-186].
 void World::fire_auto(Unit& u, Unit& target) {
     Unit* t = &target;
-    reveal(u);  // [U-478] attacking ends invisibility
+    reveal(u, kStealthKeepAutos);  // [U-478] attacking ends invisibility ([sec-vision] unless the stealth keeps through autoattacks)
+    attack_reveal(u, target);      // [sec-vision] [U-688] League: from fog / a bush the attacker is seen 2 s
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
     // damage: physical attack, or elemental auto [U-56]
     std::int32_t dmg = (elemental ? elemental_auto_damage(u.stats) : u.stats.attack.total()) / 100;
@@ -897,6 +926,11 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                     const Unit* owner = find(dead.courier_of);
                     add_feed(std::format("{} killed the courier of {}", k->name, owner ? owner->name : std::string("?")));
                 }
+                dead.respawn_ms = now_ms + 600;
+                break;
+            }
+            if (dead.ward) {  // [sec-vision] [U-688] a ward: its bounty, XP, the vision score (stealth.cpp)
+                ward_killed(k, dead);
                 dead.respawn_ms = now_ms + 600;
                 break;
             }

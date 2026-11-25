@@ -723,6 +723,7 @@ void World::step_effects() {
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
         if (e.kind == FxKind::Heal) continue;
         if (e.kind == FxKind::Burst && e.trap) {  // [U-614] a trap: the first enemy that touches it sets it off
+            if (e.def && now_ms < e.born_ms + e.def->trap_arm_ms) continue;  // [sec-vision] still arming
             const Shape sh = shape_of(e);
             for (const Unit& o : units)
                 if (o.alive && o.team != e.team && o.team != Team::Neutral && !o.is_structure() && !o.flying() && targetable(o) && touches(sh, hitbox(o))) {

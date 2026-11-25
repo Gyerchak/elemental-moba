@@ -32,7 +32,9 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect,
                                        // [fin-sections] [U-614] a Smite-like deployable (smite.cpp place_deployable): pv2 kind (1 heals allies, 2
                                        // slows enemies, 3 sees invisible enemies), pv its strength (HP / s, slow %), prange its radius, pms its life
-                                       Deploy };
+                                       Deploy,
+                                       // [sec-vision] [U-688][U-693] a sweeper (ItemDef sweep_*): true sight around me (a drone) or at the aimed point
+                                       Sweep };
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -176,6 +178,19 @@ struct ItemDef {
     std::int32_t pv = 0, pv2 = 0, pms = 0, prange = 0;  // … its numbers
     // ---- [fin-sections] [U-321] a mythic item (ItemTier::Mythic): a champion carries at most one (League's old rule; World::buy)
     bool mythic = false;
+    // ---- [sec-vision] [U-688][U-693] wards, trinkets, sweepers (mechanics/stealth.cpp, mechanics/lol_vision.cpp; Mech::Wards)
+    std::uint8_t ward = 0;              // the ward its active places (1 + WardId, core/ward_rules.hpp; 0: Ward = a watcher, SentryWard = a sentry); prange: how far (0 = 600)
+    std::uint8_t eras = 0;              // [U-693] sold only in these League ward eras (bit per WardEra; 0 = in every one)
+    std::uint8_t start_with = 0;        // [U-693] every champion starts with it in these eras (the trinket of the era, Explorer's ward)
+    std::int32_t recharge_ms = 0, recharge_lv18_ms = 0;  // a trinket: one of its `charges` comes back every recharge_ms (at the average level 1 … 18)
+    std::uint8_t level_req = 0;         // sold only from this champion level (the level-9 trinkets)
+    std::uint8_t carry_max = 0;         // at most this many carried (its charges in one slot; 0: no limit)
+    bool refill = false;                // its charges come back in the shop (Sightstone)
+    std::int32_t sweep_ms = 0;          // Sweep: true sight for this long …
+    std::int16_t sweep_r = 0, sweep_r18 = 0;  // … this wide at champion level 1 … 18
+    std::uint8_t sweep_sees = 0;        // … showing these (kSee…; 0 = all)
+    bool sweep_point = false;           // … at the aimed point (prange away at most) instead of a drone around me
+    bool sweep_disables = false;        // … the hidden wards it shows are disabled
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -350,6 +365,7 @@ struct NeutralItem { ItemDef item; std::uint8_t tier; };
 #include "core/items_dota.hpp"  // (also kNeutralItemsDota)
 #include "core/items_smite.hpp"
 #include "core/items_fin.hpp"  // [fin-sections] [U-317][U-321] items of the new stats, starters, potions
+#include "core/items_vision.hpp"  // [sec-vision] [U-693] the old League vision items (ward eras)
 namespace em {
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
@@ -360,6 +376,7 @@ namespace em {
     v.insert(v.end(), kItemsDota.begin(), kItemsDota.end());
     v.insert(v.end(), kItemsSmite.begin(), kItemsSmite.end());
     v.insert(v.end(), kItemsFin.begin(), kItemsFin.end());  // [fin-sections]
+    v.insert(v.end(), kItemsVision.begin(), kItemsVision.end());  // [sec-vision]
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {

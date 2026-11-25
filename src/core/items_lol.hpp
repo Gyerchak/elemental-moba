@@ -10,6 +10,8 @@
 // Parts (`from`) are inside the same set (or the builtin basics).
 #include <array>
 
+#include "core/ward_rules.hpp"  // [sec-vision]
+
 namespace em {
 
 inline constexpr std::array kItemsLol = {
@@ -79,10 +81,24 @@ inline constexpr std::array kItemsLol = {
     ItemDef{.name = "Iron Elixir", .cost = 500, .active = ItemActive::Use, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechEffects, .section = kItemSecLeague, .info = "Use: +300 health for 3 minutes. Used up.", .use_stats = {{{StatKey::Health, 30'000}}}, .use_ms = 180'000},
     ItemDef{.name = "Spellweaver Elixir", .cost = 500, .active = ItemActive::Use, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechEffects, .section = kItemSecLeague, .info = "Use: +50 elemental power for 3 minutes. Used up.", .use_stats = {{{StatKey::ElementalPower, 5'000}}}, .use_ms = 180'000},
     ItemDef{.name = "Wrath Elixir", .cost = 500, .active = ItemActive::Use, .active_cd_ms = 1'000, .consumed = true, .mech = kItemMechEffects, .section = kItemSecLeague, .info = "Use: +30 attack for 3 minutes. Used up.", .use_stats = {{{StatKey::Attack, 3'000}}}, .use_ms = 180'000},
-    ItemDef{.name = "Truth Lantern", .cost = 75, .active = ItemActive::SentryWard, .active_cd_ms = 1'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .consumed = true, .section = kItemSecLeague},
-    ItemDef{.name = "Warding Totem", .cost = 0, .active = ItemActive::Ward, .active_cd_ms = 120'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .section = kItemSecLeague},
-    ItemDef{.name = "Farseer Lens", .cost = 0, .active = ItemActive::Ward, .active_cd_ms = 180'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .section = kItemSecLeague},
-    ItemDef{.name = "Seer's Lens", .cost = 0, .active = ItemActive::Reveal, .active_cd_ms = 90'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .section = kItemSecLeague},
+    // [sec-vision] [U-688] the League vision items now (were Truth Lantern, Warding Totem, Farseer Lens, Seer's Lens; their numbers: core/ward_rules.hpp,
+    // research/lol-vision-stealth.md A4): Control Ward (75 g, 1 on the map, 2 carried), Stealth Ward trinket (2 charges, 210-90 s), Farsight Alteration
+    // (level 9, 4 000 reach, 148-99 s), Oracle Lens (2 charges, 8 s drone 600-750, 160-100 s, 5 s between); the old eras: core/items_vision.hpp
+    ItemDef{.name = "Spirit Beacon", .cost = 75, .active = ItemActive::Ward, .active_cd_ms = 500, .consumed = true, .mech = kItemMechWards, .section = kItemSecLeague,
+            .info = "Use: a seen beacon (stays) that sees 900 and shows camouflaged units, hidden wards and traps there; it disables the wards. 1 on the map, 2 carried.",
+            .icon = "Truth Lantern", .charges = 1, .ward = std::uint8_t(WardId::SpiritBeacon) + 1, .eras = era_bit(WardEra::Current), .carry_max = 2},
+    ItemDef{.name = "Ember Watch Totem", .cost = 0, .active = ItemActive::Ward, .active_cd_ms = 2'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechWards,
+            .section = kItemSecLeague, .info = "Trinket: a hidden watch totem (90-120 s, sees 900, 3 on the map). 2 charges, one back every 210-90 s.",
+            .icon = "Warding Totem", .charges = 2, .prange = 625, .ward = std::uint8_t(WardId::EmberTotem) + 1, .eras = era_bit(WardEra::Current), .start_with = era_bit(WardEra::Current),
+            .recharge_ms = 210'000, .recharge_lv18_ms = 90'000},
+    ItemDef{.name = "Skyglass Eye", .cost = 0, .active = ItemActive::Ward, .active_cd_ms = 1'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechWards,
+            .section = kItemSecLeague, .info = "Trinket from level 9: a seen eye up to 4000 away (sees 500, stays, 1 hit). Back every 148-99 s.",
+            .icon = "Farseer Lens", .charges = 1, .prange = 4'000, .ward = std::uint8_t(WardId::SkyglassEye) + 1,
+            .eras = std::uint8_t(era_bit(WardEra::Current) | era_bit(WardEra::S6) | era_bit(WardEra::S5)), .recharge_ms = 148'000, .recharge_lv18_ms = 99'000, .level_req = 9},
+    ItemDef{.name = "Spirit Sweeper", .cost = 0, .active = ItemActive::Sweep, .active_cd_ms = 5'000, .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechWards,
+            .section = kItemSecLeague, .info = "Trinket: a seeker wisp follows you 8 s: hidden wards (disabled) and traps within 600-750 are shown, hidden units as silhouettes. 2 charges, 160-100 s.",
+            .icon = "Seer's Lens", .charges = 2, .ward = 0, .eras = era_bit(WardEra::Current), .recharge_ms = 160'000, .recharge_lv18_ms = 100'000,
+            .sweep_ms = 8'000, .sweep_r = 600, .sweep_r18 = 750, .sweep_sees = kSeeWards | kSeeTraps, .sweep_disables = true},
     ItemDef{.name = "Whirlwind Treads", .cost = 1'100, .attack_speed = 3'500, .move_speed = 4'500, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots", "Swift Dagger"}},
     ItemDef{.name = "Spellseeker Shoes", .cost = 1'100, .move_speed = 4'500, .elemental_lethality = 1'800, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots"}},
     ItemDef{.name = "Ironclad Treads", .cost = 1'100, .defence = 2'500, .move_speed = 4'500, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots", "Cloth Armour"}},

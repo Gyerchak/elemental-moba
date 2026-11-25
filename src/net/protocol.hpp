@@ -235,7 +235,7 @@ struct FinalRow {
     std::uint32_t unit;
     std::uint8_t team;
     std::int8_t champ, keystone, pad;
-    std::uint16_t level, kills, deaths, assists, cs, pad2;
+    std::uint16_t level, kills, deaths, assists, cs, vscore;  // [sec-vision] [U-688] vscore: the vision score × 10 (was padding)
     std::int32_t gold, dmg_champs, dmg_taken, healing, shielding, keystone_impact;
     std::int16_t items[kItemSlots];
     std::int16_t lp_delta, pad3;  // [U-276] LP won / lost (0 = not rated)
@@ -331,7 +331,18 @@ struct NetUnit {
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
     std::uint16_t status_top;             // [fin-bending] bits for StatusKind 48 … 63 ([U-59] cold and roots, [U-614] bleeding)
     std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
+    // ---- [sec-vision] [U-688] vision and stealth
+    std::uint8_t vis;           // kVis… bits
+    std::uint8_t ward;          // a ward: 1 + its WardId (core/ward_rules.hpp; 0 = none)
+    std::uint16_t ward_left_s;  // … its time left in s (0xffff = it stays)
+    std::int16_t camo_r;        // camouflaged (to its own team): its detection radius
+    std::int16_t sweep_r;       // a sweeper drone around it: its radius (0 = none)
 };
+// [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
+// (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the
+// enemies though hidden); a ward disabled / still arming (seen by everybody)
+inline constexpr std::uint8_t kVisShimmer = 1, kVisObscured = 2, kVisCamo = 4, kVisNear = 8, kVisSpotted = 16, kVisExposed = 32, kVisDisabled = 64,
+                              kVisArming = 128;
 [[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) {
     return u.status | std::uint64_t(u.status_hi) << 32 | std::uint64_t(u.status_top) << 48;
 }
@@ -419,7 +430,8 @@ struct NetScore {
     std::uint8_t rank[kSkillSlots];
     std::int32_t cd_total[kSkillSlots], cd_left[kSkillSlots], dmg[kSkillSlots];
     std::int16_t attack, ep, def, edef, ms, as100x, range, size;
-    std::int16_t bounty, pad_b;  // [U-413] gold for killing this champion (above 300 = shutdown)
+    std::int16_t bounty;         // [U-413] gold for killing this champion (above 300 = shutdown)
+    std::uint16_t vscore;        // [sec-vision] [U-688] the vision score × 10 (was padding)
     std::int32_t gold;           // [U-584] gold earned in the match: to spectators and the own team (−1 = hidden)
 };
 
@@ -504,6 +516,10 @@ struct NetMe {
     std::uint8_t way_n, pad14[3];
     std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
     std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
+    // ---- [sec-vision] [U-688] trinkets: the next charge of each bag slot (ms; 0 = none coming), my wards on the map (stealth wards,
+    // beacons) and how many may be
+    std::int32_t item_recharge_ms[kItemSlots];
+    std::uint8_t wards_out[2], wards_cap[2];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

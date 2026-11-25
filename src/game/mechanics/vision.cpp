@@ -79,7 +79,7 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
         const int dx = std::abs(tx - cx), sx = cx < tx ? 1 : -1;
         const int dy = -std::abs(ty - cy), sy = cy < ty ? 1 : -1;
         int err = dx + dy;
-        bool inside = in_brush;
+        bool inside = in_brush || v.open;  // ([sec-vision] an open viewer sees into bushes)
         while (x != tx || y != ty) {
             const int e2 = 2 * err;
             if (e2 >= dy) { err += dy; x += sx; }
@@ -95,13 +95,13 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
             const bool lit = d2 * 10'000 <= sight2 * pct * pct || d2 <= std::int64_t(v.near) * v.near;
             const SenseBlock f = c.vision_fog();
             const bool brush = f == SenseBlock::Brush;
-            if (!brush) inside = false;
+            if (!brush && !v.open) inside = false;
             if (record) {
                 if (!brush || inside) record->push_back(std::uint32_t(y) * kGridSize + std::uint32_t(x));  // [U-592] (lit: when used)
             } else if (lit && (!brush || inside)) {
                 vis_[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
             }
-            if (f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal || c.effective_elevation() > my_elev) return;
+            if (!v.open && (f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal || c.effective_elevation() > my_elev)) return;
             if (clouds && (*clouds)[std::size_t(y) * kGridSize + std::size_t(x)]) return;  // [U-241] clouds block like walls
         }
     };

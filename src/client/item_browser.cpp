@@ -142,7 +142,9 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     const std::string cd = d.active_cd_ms > 1'000 ? " " + trf("Cooldown {} s.", d.active_cd_ms / 1'000) : std::string();
     if (d.active == ItemActive::SpellImmunity)
         L.push_back(tr("Active: immune to magic damage, enemy debuffs and enemy targeted skills for 10 s; 1 s shorter each use (at least 5 s).") + cd);
-    if (d.active == ItemActive::Ward) L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: places a hidden watcher (within 600) that sees 1400 around for 6 min."));
+    if (d.active == ItemActive::Ward && !d.ward) L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: places a hidden watcher (within 600) that sees 1400 around for 6 min."));  // ([sec-vision] its own ward: info)
+    if (d.level_req) L.push_back(trf("Sold from champion level {}.", d.level_req));  // [sec-vision] [U-688]
+    if (d.eras && !(d.eras & era_bit(WardEra::Current))) L.push_back(stat_icon(StatIcon::TrueSight) + tr("A ward item of an older League era (rule value ward_era)."));  // [sec-vision] [U-693]
     if (d.active == ItemActive::SentryWard)
         L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: places a hidden watcher (within 600) that sees invisible enemies within 900 for 7 min."));
     if (d.active == ItemActive::Reveal) L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: invisible enemies within 1050 are shown for 12 s."));

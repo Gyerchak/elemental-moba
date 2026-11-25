@@ -307,6 +307,7 @@ void World::step_bot(Unit& u) {
     const int hp = hp_pct(u);
     const auto [fx_, fy_] = fountain(u.team);
     if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
+    if (bot_vision(u)) return;     // [sec-vision] [U-688] wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp)
 
     // ---- the plan, once a second: shopping, the team, the map
     if (now_ms >= u.botm.next_plan_ms) {
@@ -553,6 +554,7 @@ void World::step_bot(Unit& u) {
     auto cast_at = [&](Slot s, const Unit& t) -> bool {
         if (!can_cast_now(u, s)) return false;
         const SkillDef* d = u.skill[std::size_t(s)];
+        if (d->targeted && (target_side_of(*d) == 1 || target_side_of(*d) == 3)) return false;  // [sec-vision] an ally / self skill (bot_vision)
         const ResolvedAbility r = resolved(u, s);
         const std::int64_t gap = edge_gap(u, t);
         std::int64_t reach = r.range + r.radius;

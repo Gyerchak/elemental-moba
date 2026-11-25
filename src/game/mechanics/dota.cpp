@@ -151,20 +151,7 @@ void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     recompute_stats(killer);
 }
 
-std::int32_t World::true_sight_of(const Unit& u) const {
-    if (u.kind == UnitKind::Turret) return 700;
-    return std::max(u.stats.true_sight, u.tsight_until > now_ms ? u.tsight : 0);  // [U-614] a detection skill
-}
-
-// True sight: turrets (700) and units with true sight (wards / lanterns) of team t see invisible enemies near them.
-bool World::true_sighted(Team t, const Unit& u) const {
-    for (const Unit& o : units) {
-        if (!o.alive || o.team != t) continue;
-        const std::int64_t r = true_sight_of(o);
-        if (r > 0 && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r * r) return true;
-    }
-    return false;
-}
+// ([sec-vision] true sight (true_sight_of, true_sighted) is every section's: mechanics/stealth.cpp)
 
 }  // namespace em
 
@@ -389,22 +376,7 @@ bool World::dota_aegis(Unit& dead) {
     return true;
 }
 
-// ---------------------------------------------------------------- wards: still, hidden units that see (skills with `ward`, ward items)
-void World::place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sight, std::int32_t true_sight, std::int32_t ms) {
-    Unit m;
-    m.kind = UnitKind::Minion, m.team = u.team, m.mtype = MinionType::Melee;
-    m.master = u.id, m.expire_ms = now_ms + ms, m.ward = true;
-    m.x = std::clamp(x, 0, kMapUnits - 1) * kSub, m.y = std::clamp(y, 0, kMapUnits - 1) * kSub;
-    m.body = &kMinionBody, m.name = true_sight > 0 ? "Sentry Ward" : "Ward";
-    m.stats.health.base = 20'000, m.stats.model_size = -5'000;
-    m.stats.true_sight = true_sight;
-    m.hp = m.stats.health.total();
-    m.attack_range = 0, m.as100 = 0, m.sight = sight > 0 ? sight : 1'400, m.bounty = 50;
-    m.auto_attack = false;
-    m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // hidden: true sight shows it
-    place_toward(m, u.ux(), u.uy());  // [final-sim]
-    units_pending_.push_back(std::move(m));
-}
+// ([sec-vision] wards (place_ward) are every section's, with one definition: mechanics/stealth.cpp, core/ward_rules.hpp)
 
 // ---------------------------------------------------------------- every tick
 void World::step_dota() {

@@ -511,6 +511,8 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     statics3d(net, now_s);
     draw_units(net, now_s);
     view_ = keep;
+    draw_veiled(net, now_s);  // [sec-vision] [U-688] shimmers and silhouettes
+    view_ = keep;
     if (!set_.dev_mode) draw_skill_objects_over(now_s);  // [U-614] held things
     if (dir_.effects) draw_hits(net, now_s);  // (the numbers; the hits themselves: effects3d)
     view_ = keep;

@@ -702,9 +702,35 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cc_val = 0, s.range = 700, s.cd_ms = 10'000, s.summon = 1, s.summon_ms = 10'000,
             s.summon_pct = 50, s.summon_ai = 1, s.summon_reach = 320, s.summon_look = 16, s.charges = 2, s.charge_ms = 10'000;
         });
-        add("@ambush", "Invisible for 4 s and faster; your next autoattack after it hits 50 % harder", [](SkillDef& s) {  // (Twitch Q-like)
+        // ([sec-vision] [U-688] Twitch's Ambush is camouflage, not invisibility: enemy champions within 500 see him [S])
+        add("@ambush", "Camouflaged for 4 s and faster (enemy champions within 500 see you); your next autoattack after it hits 50 % harder", [](SkillDef& s) {  // (Twitch Q-like)
             s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 4'000, s.cc_val = 20, s.cd_ms = 16'000,
-            s.self_cc = StatusKind::Invisible, s.self_cc_ms = 4'000, s.empower_hits = 1, s.empower_pct = 50, s.empower_ms = 6'000;
+            s.stealth = 2, s.camo_r = 500, s.stealth_ms = 4'000, s.empower_hits = 1, s.empower_pct = 50, s.empower_ms = 6'000;
+        });
+        // ---- [sec-vision] [U-688] stealth, ambush, ally camouflage, traps, true sight of wards and traps (research/lol-vision-stealth.md A6, A7, A5)
+        add("@camouflage", "Passive: camouflaged after 4 s without attacking, casting or damage from champions (enemy champions within 700 see you)", [](SkillDef& s) {  // (Evelynn passive-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.stealth = 2, s.camo_r = 700, s.stealth_wait_ms = 4'000, s.stealth_rules = kStealthHurt;
+        });
+        add("@spirit_walk", "Passive: invisible after 1.5 s standing still (walking ends it outside a bush, not inside one)", [](SkillDef& s) {  // (Teemo passive-like)
+            s.kind = SkillKind::Passive, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.stealth = 1, s.stealth_wait_ms = 1'500, s.stealth_rules = kStealthStill;
+        });
+        add("@lurk", "Camouflaged for 12 s (enemy champions within 710 see you): your autoattack leaps at a target up to 400 farther and hits 100 % harder", [](SkillDef& s) {  // (Rengar R-like)
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.dur_ms = 12'000, s.cc_val = 15, s.cd_ms = 100'000, s.ultimate = true,
+            s.stealth = 2, s.camo_r = 710, s.stealth_ms = 12'000, s.stealth_leap = 400, s.empower_hits = 1, s.empower_pct = 100, s.empower_ms = 12'000;
+        });
+        add("@mist_cloak", "A mist around you for 6 s: you and the allies who enter it are camouflaged (within 400 enemy champions see you) and 20 % faster; outside it enemies see their silhouettes", [](SkillDef& s) {  // (Senna E-like)
+            s.kind = SkillKind::Field, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cc_val = 0, s.range = 0, s.radius = 400, s.dur_ms = 6'000, s.follow = true, s.cast_ms = 1'000,
+            s.move = CastMove::Free, s.cd_ms = 26'000, s.veil = true, s.camo_r = 400, s.veil_haste = 20, s.stealth = 2, s.stealth_ms = 6'000, s.stealth_wait_ms = 1'750;
+        });
+        add("@spirit_snare", "A hidden snare for 5 min (3 at most): seen 1 s, then hidden; 3 champion autoattacks break it; an enemy within 150 sets it off: it bursts, slows and shows them 4 s", [&](SkillDef& s) {  // (Teemo R-like)
+            none(s);
+            s.kind = SkillKind::Haste, s.range = 400, s.radius = 200, s.dmg = 100, s.dmg_rank = 60, s.ap = 50, s.cd_ms = 1'000, s.summon = 1, s.summon_ms = 300'000,
+            s.summon_hp = 100, s.summon_ai = 2, s.summon_reach = 150, s.summon_look = 18, s.cc = StatusKind::Slow, s.cc_ms = 2'000, s.cc_val = 40, s.reveal_ms = 4'000,
+            s.trap_arm_ms = 1'000, s.trap_hits = 3, s.trap_limit = 3, s.charges = 3, s.charge_ms = 30'000, s.sub = SubElement::Wood;
+        });
+        add("@ward_sight", "You see hidden wards and traps within 750 for 8 s", [](SkillDef& s) {  // (Oracle-like detection as a skill)
+            s.kind = SkillKind::Haste, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cast_ms = 0, s.cd_ms = 60'000, s.dur_ms = 1, s.true_sight = 750, s.true_sight_ms = 8'000,
+            s.true_sight_sees = kSeeWards | kSeeTraps;
         });
         add("@mud_shot", "Throws mud that slows: needs mud or shallow water close by", [](SkillDef& s) {
             s.kind = SkillKind::Bolt, s.sub = SubElement::Mud, s.range = 800, s.width = 90, s.speed = 1'200, s.cc = StatusKind::Slow, s.cc_ms = 1'500,
@@ -1395,10 +1421,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 const int e = enum_of(kSubs, v);
                 if (e < 0) return std::format("line {}: unknown sub-element '{}'", n, v);
                 sk.sub = SubElement(e);
-            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc)
+            } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc" || f == "ally_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc, [sec-vision] ally_cc)
                 const int e = status_index(v);
                 if (e < 0) return std::format("line {}: unknown status '{}'", n, v);
-                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
+                (f == "cc" ? sk.cc : f == "cc2" ? sk.cc2 : f == "self_cc" ? sk.self_cc : f == "ally_cc" ? sk.ally_cc : sk.proc_cc) = v == "None" ? StatusKind::Count : StatusKind(e);
             } else if (f == "move") sk.move = v == "Free" ? CastMove::Free : v == "Slowed" ? CastMove::Slowed : CastMove::Rooted;
             else if (f == "aim") sk.aim = v == "Facing" ? Aim::Facing : Aim::Cursor;
             else if (f == "dmg") ok = num(sk.dmg, 0, 100'000);
@@ -1706,6 +1732,28 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "true_sight") ok = num(sk.true_sight, 0, 3'000);
             else if (f == "true_sight_ms") ok = num(sk.true_sight_ms, 0, 120'000);
             else if (f == "reveal_ms") ok = num(sk.reveal_ms, 0, 60'000);
+            // [sec-vision] [U-688] stealth, camouflage, ally camouflage, true sight shows, traps, the side of a point-and-click skill
+            else if (f == "stealth") {  // 0 / none, 1 / invisible, 2 / camouflage
+                sk.stealth = v == "invisible" ? 1 : v == "camouflage" ? 2 : v == "none" ? 0 : 255;
+                if (sk.stealth == 255) ok = num(sk.stealth, 0, 2);
+            }
+            else if (f == "stealth_ms") ok = num(sk.stealth_ms, 0, 600'000);
+            else if (f == "stealth_wait_ms") ok = num(sk.stealth_wait_ms, 0, 60'000);
+            else if (f == "stealth_rules") ok = num(sk.stealth_rules, 0, 15);
+            else if (f == "camo_r") ok = num(sk.camo_r, 0, 3'000);
+            else if (f == "stealth_leap") ok = num(sk.stealth_leap, 0, 1'500);
+            else if (f == "veil") ok = num(sk.veil, 0, 1);
+            else if (f == "veil_haste") ok = num(sk.veil_haste, 0, 200);
+            else if (f == "true_sight_sees") ok = num(sk.true_sight_sees, 0, 15);
+            else if (f == "trap_arm_ms") ok = num(sk.trap_arm_ms, 0, 30'000);
+            else if (f == "trap_hits") ok = num(sk.trap_hits, 0, 50);
+            else if (f == "trap_limit") ok = num(sk.trap_limit, 0, 50);
+            else if (f == "target_side") {  // -1 / auto, 0 / enemy, 1 / ally, 2 / both, 3 / self
+                sk.target_side = v == "auto" ? -1 : v == "enemy" ? 0 : v == "ally" ? 1 : v == "both" ? 2 : v == "self" ? 3 : -2;
+                if (sk.target_side == -2) ok = num(sk.target_side, -1, 3);
+            }
+            else if (f == "ally_cc_ms") ok = num(sk.ally_cc_ms, 0, 60'000);
+            else if (f == "ally_cc_val") ok = num(sk.ally_cc_val, 0, 100'000);
             else if (f == "coins_on_kill") ok = num(sk.coins_on_kill, 0, 1'000);
             else if (f == "upgrade_cost") ok = num(sk.upgrade_cost, 0, 10'000);
             else if (f == "upgrade_max") ok = num(sk.upgrade_max, 0, 10);

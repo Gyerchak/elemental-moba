@@ -365,25 +365,20 @@ bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure()) return true;
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
     if (u.vanish_until > now_ms) return false;  // [U-614] vanished: not even true sight
-    if (u.st.has(StatusKind::Invisible) && !u.st.has(StatusKind::Revealed) && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
-    const VisionMap& v = vision[std::size_t(t)];
-    // [U-140] one sample point of the hitbox on a seen cell = seen
-    const Shape s = hitbox(u);
-    for (int i = 0; i < s.n; ++i) {
-        const Circle& c = s.c[i];
-        if (v.at_units(c.x, c.y)) return true;
-        for (int k = 0; k < 64; k += 8)
-            if (v.at_units(c.x + kDirs[k].x * c.r / kOne, c.y + kDirs[k].y * c.r / kOne)) return true;
-    }
-    return false;
+    if (const WardDef* w = ward_def_of(u.ward_id); w && w->spot_only) return false;  // [sec-vision] a sight spot: its enemies never see it
+    const bool revealed = u.st.has(StatusKind::Revealed);
+    if (u.st.has(StatusKind::Invisible) && !revealed && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
+    // [sec-vision] [U-688] camouflage (invisibility wins): an enemy champion within its radius, or true sight that shows it
+    if (!u.st.has(StatusKind::Invisible) && u.camo_until > now_ms && !revealed && !camo_spotted(t, u) && !true_sighted(t, u)) return false;
+    return in_sight(t, u);  // [U-140] (stealth.cpp)
 }
 
 bool World::visible_to(Team t, const Effect& e) const {
     if (e.team == t) return true;
     if (t == Team::Neutral) return false;
-    if (e.trap && e.def && e.def->trap_hidden) {  // [U-614] a hidden trap: only true sight in reach shows it
-        for (const Unit& u : units)
-            if (const std::int64_t ts = true_sight_of(u); u.alive && u.team == t && ts > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= ts * ts)  // ([U-614] a detection skill too)
+    if (e.trap && e.def && e.def->trap_hidden && now_ms >= e.born_ms + e.def->trap_arm_ms) {  // [U-614] a hidden trap: only true sight in reach shows it
+        for (const Unit& u : units)                                                              // ([sec-vision] after it armed; true sight that shows traps)
+            if (const std::int64_t ts = true_sight_of(u); u.alive && u.team == t && ts > 0 && (sees_of(u) & kSeeTraps) && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= ts * ts)
                 return true;
         return false;
     }
@@ -1065,8 +1060,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
                         if (o.alive && o.team != u.team && o.team != Team::Neutral && sensed_by(u.team, o) &&
                             dist2(o.ux(), o.uy(), c.x, c.y) <= 110LL * 110 && (!t || dist2(o.ux(), o.uy(), c.x, c.y) < dist2(t->ux(), t->uy(), c.x, c.y)))
                             t = &o;
-                if (!t || t->team == u.team || !can_target(u, *d, *t)) {
-                    refuse(u, std::format("{}: click on a visible (or sensed) enemy", d->name));
+                // [sec-vision] [U-688] the side it may be cast on (SkillDef target_side): allies where it makes sense, "either side" in the
+                // League section (Mech ally_targets), only me
+                const int side = target_side_of(*d);
+                const bool mine = t && t->team == u.team, either = side == 2 && allows(Mech::AllyTargets);
+                if (!t || (mine ? !(side == 1 || (side == 3 && t == &u) || (either && t != &u)) : (side == 1 || side == 3)) || !can_target(u, *d, *t)) {
+                    const char* why = side == 1 ? "{}: click on an ally" : side == 3 ? "{}: click on yourself" : either ? "{}: click on a visible enemy or an ally"
+                                                                                                          : "{}: click on a visible (or sensed) enemy";
+                    refuse(u, std::vformat(why, std::make_format_args(d->name)));
                     break;
                 }
                 if (d->hits && !(d->hits & cat_bit(t->category()))) {  // [fin-sections] a skill for some kinds of units only (Spirit Strike: monsters, minions)
@@ -1317,6 +1318,7 @@ void World::step() {
     step_sections();    // [fin-sections] shrines, deployables
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
+    step_stealth();     // [sec-vision] [U-688] wards, camouflage, a skill's stealth, the vision score (stealth.cpp)
     step_kicks();       // [U-614]
     lap(11);  // [final-sim]
     separate_minions();  // [U-299]
@@ -1468,6 +1470,9 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
             if (monster) heal(u, u.stats.health.total() / 10, &u);
             return true;
         }
+        case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
+            place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);
+            return true;
         case Summoner::None: case Summoner::Count: break;
     }
     return true;

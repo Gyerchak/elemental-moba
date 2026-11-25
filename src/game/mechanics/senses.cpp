@@ -81,6 +81,12 @@ void World::step_vision(int only_team) {
         for (const Unit& u : units) {
             if (!u.alive || u.team != Team(t)) continue;
             if (u.st.has(StatusKind::Blind)) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses
+            if (u.disabled_until > now_ms) continue;     // [sec-vision] a disabled ward sees nothing
+            if (const WardDef* w = ward_def_of(u.ward_id); w && w->brush) {  // [sec-vision] a sight spot that sees into bushes
+                vs.push_back(Viewer{.x = u.ux(), .y = u.uy(), .sight = u.sight, .open = true});
+                continue;
+            }
+            if (u.sweep_until > now_ms) vs.push_back(Viewer{.x = u.ux(), .y = u.uy(), .sight = u.tsight, .open = true});  // [sec-vision] a sweeper drone sees its circle
             std::int32_t s = u.sight * rules.vision_pct / 100;  // [U-578]
             if (const std::int32_t ns = u.st.value(StatusKind::Nearsight); ns > 0) s = s * std::max(0, 100 - ns) / 100;  // [U-614] sight shrunk
             Viewer v{u.ux(), u.uy(), std::max(64, s)};
@@ -109,6 +115,8 @@ void World::step_vision(int only_team) {
         }
         for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
             if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
+        for (const Unit& u : units)  // [sec-vision] [U-688] League: a champion that attacked from fog / a bush is seen around it
+            if (u.alive && u.team != Team(t) && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), kAttackRevealRadius});
         std::vector<VisionCache*> still;
         for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         // ([final-sim] at most 2 structures' rays built again per step; all of them when the World is made: tick 0)

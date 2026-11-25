@@ -423,6 +423,7 @@ Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim
     if (has_status(u, StatusKind::Hex)) tint = mixc(tint, {110, 230, 110, 255}, 60);
     if (has_status(u, StatusKind::Polymorph)) tint = mixc(tint, {255, 160, 220, 255}, 60);
     if (has_status(u, StatusKind::Invisible)) tint.a = 110;
+    stealth_tint(u, tint, now_s);  // [sec-vision] [U-688] camouflage, wards
     // [fin-bending] [U-59] cold: pale blue, freezing: icier; [U-614] bleeding: a dark red pulse
     if (has_status(u, StatusKind::Cooling) || has_status(u, StatusKind::FreezingDamage)) tint = mixc(tint, {185, 225, 255, 255}, 40);
     if (has_status(u, StatusKind::Freezing)) tint = mixc(tint, {150, 205, 255, 255}, 58);
@@ -467,7 +468,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         return ya != yb ? ya < yb : a->u.id < b->u.id;
     });
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
-    if (anim_mem_.size() > 3'000) anim_mem_.clear(), u3d_.clear();  // old minions / monsters (ids are never reused)
+    if (anim_mem_.size() > 3'000) anim_mem_.clear(), u3d_.clear(), stealth_seen_.clear(), shimmer_heard_.clear();  // old minions / monsters (ids are never reused) ([sec-vision])
     for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
         if (h.h.is_auto) {
             AnimMem& am = anim_mem_[h.h.src];
@@ -691,6 +692,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             break;
                     }
                 }
+                stealth_cues(net, du, lift, H, now_s);  // [sec-vision] [U-688] camouflage cues, wards, sweepers (stealth_look.cpp)
                 if (u.anim_flags & 8) {  // [U-614] empowered autoattacks wait: a pulsing glow in the striking hand
                     const float hx = du.x + float(u.fx) / kOne * (rb + 6), hy = du.y + float(u.fy) / kOne * (rb + 6);
                     const float pr = (5 + 2 * std::sin(float(now_s) * 9)) * z;
