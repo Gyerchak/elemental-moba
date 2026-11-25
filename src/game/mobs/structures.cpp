@@ -1,5 +1,6 @@
 // Structures [X-07][U-144]: spawning + turret targeting.
 #include <algorithm>
+#include "game/match/dota_rules.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mobs/rules.hpp"
@@ -61,7 +62,7 @@ void World::spawn_structures() {
 
 void World::step_turret(Unit& u) {
     unit_cast_skills(u);  // [U-546]
-    if (u.kind == UnitKind::Inhibitor) return;
+    if (u.kind == UnitKind::Inhibitor && !allows(Mech::SmiteStructures)) return;  // ([U-690] (sec-smite) a phoenix shoots)
     Unit* cur = find(u.order.target);
     const bool ok = u.order.kind == OrderKind::Attack && cur && cur->alive && targetable(*cur) && edge_gap(u, *cur) <= u.attack_range &&
                     visible_to(u.team, *cur);
@@ -84,7 +85,18 @@ void World::step_turret(Unit& u) {
         }
         u.order = best ? Order{OrderKind::Attack, best} : Order{};
     }
-    if (u.order.kind == OrderKind::Attack) update_attack(u);
+    if (u.order.kind == OrderKind::Attack) {
+        const std::int64_t was = u.attack_ready_ms;
+        update_attack(u);
+        // [sec-dota] [U-692] while the glyph is up, a turret hits several targets with each shot (rule dota.glyph_shots) [M]
+        if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[std::size_t(u.team) & 1] > now_ms) {
+            int more = dota_rule(RuleKey::DotaGlyphShots) - 1;
+            for (Unit& o : units)
+                if (more > 0 && o.alive && o.id != u.order.target && o.team != u.team && o.team != Team::Neutral && targetable(o) && !o.is_structure() &&
+                    o.kind != UnitKind::Inhibitor && edge_gap(u, o) <= u.attack_range && visible_to(u.team, o))
+                    fire_auto(u, o), --more;
+        }
+    }
 }
 
 }  // namespace em

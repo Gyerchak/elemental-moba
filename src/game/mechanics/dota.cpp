@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "game/content.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/world.hpp"
 
 namespace em {
@@ -21,18 +22,31 @@ namespace em {
 // Attributes → stats (Dota 7.3x numbers): Strength +22 HP, +0.1 HP regen; Agility +1/6 armour (defence), +1 attack
 // speed; Intelligence +12 mana, +0.05 mana regen, +0.1 % magic resistance; the primary attribute +1 attack per point
 // (Universal: +0.7 per point of all three).
+// [sec-dota] [U-693] the numbers per point are rules (dota.hp_per_str, agi_armour_div, int_mres1000: their patches' values), the old
+// Attribute Bonus adds +2 to each per point (6.88), the 7.07 perks (dota.attr_perks), magic resistance of the points and of the items
+// multiply (1 − (1 − a)(1 − b)), like every source of it in Dota
 void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
+    using K = RuleKey;
     const std::int32_t lv = std::max(0, u.level - 1);
     s.strength += d.str + d.str_lvl * lv, s.agility += d.agi + d.agi_lvl * lv, s.intelligence += d.intel + d.int_lvl * lv;
+    if (u.attr_bonus) s.strength += 200 * u.attr_bonus, s.agility += 200 * u.attr_bonus, s.intelligence += 200 * u.attr_bonus;  // [sec-dota]
     if (!allows(StatKey::Strength)) s.strength = 0;  // [U-591] a disallowed attribute gives nothing either
     if (!allows(StatKey::Agility)) s.agility = 0;
     if (!allows(StatKey::Intelligence)) s.intelligence = 0;
     if (s.strength + s.agility + s.intelligence == 0) return;
-    s.health.bonus += s.strength * 22;          // 22 HP (2 200 hundredths) per point
+    s.health.bonus += s.strength * dota_rule(K::DotaHpPerStr);                  // 22 HP (2 200 hundredths) per point
     s.hp_regen += s.strength / 10;              // 0.1 / s per point
-    s.defence.bonus += s.agility * 17 / 100;    // ≈ 1/6 armour per point
+    s.defence.bonus += s.agility / std::max(1, dota_rule(K::DotaAgiArmourDiv));  // ≈ 1/6 armour per point
     s.attack_speed.bonus += s.agility;          // 1 attack speed (1 %) per point
-    s.magic_resist += s.intelligence / 10;      // 0.1 % per point
+    const bool perks = dota_rule(K::DotaAttrPerks) != 0;                        // 7.07: 0.15 % magic resistance per point
+    const std::int64_t mres = std::int64_t(s.intelligence) * (perks ? 150 : dota_rule(K::DotaIntMres1000)) / 1'000;  // (hundredths of %)
+    s.magic_resist = std::int32_t(10'000 - std::int64_t(10'000 - s.magic_resist) * (10'000 - std::min<std::int64_t>(mres, 10'000)) / 10'000);  // [sec-dota] multiply
+    if (perks) {  // [sec-dota] [U-693] 7.07: strength 0.15 % status resistance and 0.7 % HP regeneration, agility 0.06 % move speed, intelligence 2 % mana regeneration
+        s.tenacity += s.strength * 15 / 100;
+        s.hp_regen += std::int32_t(std::int64_t(s.hp_regen) * s.strength * 7 / 1'000'000);
+        s.move_speed.bonus += std::int32_t(std::int64_t(s.move_speed.base) * s.agility * 6 / 1'000'000);
+        s.mana_regen += std::int32_t(std::int64_t(s.mana_regen) * s.intelligence * 2 / 10'000);
+    }
     const std::int32_t primary = d.attr == 1 ? s.strength : d.attr == 2 ? s.agility : d.attr == 3 ? s.intelligence
                                : d.attr == 4 ? (s.strength + s.agility + s.intelligence) * 70 / 100 : 0;
     s.attack.bonus += primary;                  // 1 attack per point
@@ -87,9 +101,8 @@ void World::dota_dispel(Unit& u, bool strong, bool debuffs) {
 // a map / the lobby owner switches them on: MatchConfig::features)
 namespace em {
 
-std::int32_t World::buyback_cost(const Unit& u) const { return 200 + 40 * u.level; }
-
-// Buyback: dead → pay and come back at once at the fountain; 5 min cooldown.
+// Buyback: dead → pay and come back at once at the fountain; 5 min cooldown ([sec-dota] Dota-like: rule dota.buyback_cd_s; the cost:
+// buyback_cost in dota_economy.cpp).
 void World::dota_buyback(Unit& u) {
     if (!feature(kFeatBuyback)) return refuse(u, "buyback is off in this match");
     if (u.alive) return refuse(u, "you are alive");
@@ -97,18 +110,20 @@ void World::dota_buyback(Unit& u) {
     const std::int32_t cost = buyback_cost(u);
     if (u.gold < cost) return refuse(u, std::format("buyback costs {} gold", cost));
     u.gold -= cost;
-    u.buyback_ready_ms = now_ms + 300'000;
+    u.buyback_ready_ms = now_ms + (allows(Mech::DotaEconomy) ? std::int64_t(dota_rule(RuleKey::DotaBuybackCdS)) * 1'000 : 300'000);
     std::erase_if(companions, [&](const Companion& c) { return c.owner == u.id; });  // (no body fetching)
     respawn(u);  // [U-495] at once
 }
 
-// Glyph: the team's structures cannot be damaged for 5 s; 5 min cooldown (shared by the team).
+// Glyph: the team's structures cannot be damaged for 5 s; 5 min cooldown (shared by the team). [sec-dota] the numbers: rules dota.glyph_*
+// (7 s since 7.23); it is refreshed once (dota_world.cpp); turrets hit several targets meanwhile (structures.cpp)
 void World::dota_glyph(Unit& u) {
     if (!feature(kFeatGlyph)) return refuse(u, "the glyph is off in this match");
     const std::size_t t = std::size_t(u.team) & 1;
-    if (now_ms < glyph_ready[t]) return refuse(u, std::format("glyph ready in {} s", (glyph_ready[t] - now_ms + 999) / 1000));
-    glyph_until[t] = now_ms + 5'000;
-    glyph_ready[t] = now_ms + 300'000;
+    if (now_ms < glyph_until[t]) return refuse(u, "the glyph is already up");  // ([sec-dota] two charges since 7.42: not both at once)
+    if (!use_charge(glyph_n[t], glyph_ready[t], dota_rule(RuleKey::DotaGlyphCharges), std::int64_t(dota_rule(RuleKey::DotaGlyphCdS)) * 1'000))
+        return refuse(u, std::format("glyph ready in {} s", (glyph_ready[t] - now_ms + 999) / 1000));
+    glyph_until[t] = now_ms + dota_rule(RuleKey::DotaGlyphMs);
 }
 
 // Talents: one of two bonuses at levels 10 / 15 / 20 / 25 (kDefaultTalents or the champion's own).
@@ -123,9 +138,16 @@ void World::dota_talent(Unit& u, int tier, int side) {
 // Neutral items: a jungle monster may drop one for its killer (tier by match time; a better tier replaces).
 // [U-657] Dota-like (item dropping allowed): the Dota-like neutral items, 5 tiers (from 5, 15, 25, 35, 60 min), each tier at most
 // 4 drops per team; it falls on the ground where the monster died — anyone may take it (the neutral slot: the old one drops)
+// [sec-dota] D5: ONE drop for both: rule dota.neutral_mode says where it goes (the slot or the ground; 0 = the ground where item
+// dropping is allowed), dota.neutral_era how it is earned: 0 a flat 25 % chance, 1 the 7.23 drops (10 % halved after every drop of the
+// tier, each item once per team) [F 7.23], 2 tokens (a 7.23 drop is an offer of up to 4 items of the tier to pick from), 3 Spirit
+// Stones (no drops: monsters give stones, enough of them buy an offer, dota_economy.cpp) [M]; dota.neutral_items 0: none (before 7.23)
 void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
-    if (!feature(kFeatNeutralItems) || killer.kind != UnitKind::Champion || random() % 100 >= 25) return;
-    const bool dota = allows(Mech::ItemDropping);
+    if (!feature(kFeatNeutralItems) || killer.kind != UnitKind::Champion || !dota_rule(RuleKey::DotaNeutralItems)) return;
+    const bool dota = allows(Mech::ItemDropping);  // (the item list: the Dota-like set where its section is on)
+    const std::int32_t era = dota ? dota_rule(RuleKey::DotaNeutralEra) : 0, mode = dota_rule(RuleKey::DotaNeutralMode);
+    const bool ground = mode == 2 || (mode == 0 && dota);
+    if (era == 3) return;
     static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
     int tier = 0;
     if (dota)
@@ -133,38 +155,34 @@ void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     else
         tier = int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
     if (tier == 0) return;
+    const std::size_t t = std::size_t(killer.team) & 1, ti = std::size_t(tier - 1);
+    if (dota && neutral_drops[t][ti] >= 4) return;
+    if (!chance(era == 0 ? 2'500 : std::int64_t(1'000) >> neutral_drops[t][ti])) return;
     const std::size_t first = dota ? kNeutralItems.size() : 0, last = dota ? neutral_items().size() : kNeutralItems.size();
     std::vector<int> pick;
     for (std::size_t i = first; i < last; ++i)
-        if (neutral_items()[i].tier == tier) pick.push_back(int(i));
+        if (neutral_items()[i].tier == tier && (era == 0 || !((neutral_got[t][i / 64] >> (i % 64)) & 1))) pick.push_back(int(i));
     if (pick.empty()) return;
-    if (dota) {
-        const std::size_t t = std::size_t(killer.team) & 1;
-        if (neutral_drops[t][std::size_t(tier - 1)] >= 4) return;
-        ++neutral_drops[t][std::size_t(tier - 1)];
-        drop_pickup(1, std::int16_t(pick[random() % pick.size()]), 0, monster.ux(), monster.uy());
+    if (dota) ++neutral_drops[t][ti];
+    if (era == 2) {  // a token: the killer picks one of up to 4 (CmdKind::NeutralPick)
+        neutral_offer(killer, tier);
+        add_feed(std::format("A tier {} neutral item drops for {}", tier, killer.name));
+        return;
+    }
+    const int it = pick[random() % pick.size()];
+    if (era >= 1) neutral_got[t][std::size_t(it) / 64] |= 1ull << (std::size_t(it) % 64);
+    if (ground) {
+        drop_pickup(1, std::int16_t(it), 0, monster.ux(), monster.uy());
+        pickups.back().owner = killer.id;  // [sec-dota] (its team sees it through the fog until taken)
         add_feed(std::format("A tier {} neutral item drops for {}", tier, killer.name));
         return;
     }
     if (killer.neutral >= 0 && neutral_items()[std::size_t(killer.neutral)].tier >= tier) return;
-    killer.neutral = std::int8_t(pick[random() % pick.size()]);
+    killer.neutral = std::int8_t(it);
     recompute_stats(killer);
 }
 
-std::int32_t World::true_sight_of(const Unit& u) const {
-    if (u.kind == UnitKind::Turret) return 700;
-    return std::max(u.stats.true_sight, u.tsight_until > now_ms ? u.tsight : 0);  // [U-614] a detection skill
-}
-
-// True sight: turrets (700) and units with true sight (wards / lanterns) of team t see invisible enemies near them.
-bool World::true_sighted(Team t, const Unit& u) const {
-    for (const Unit& o : units) {
-        if (!o.alive || o.team != t) continue;
-        const std::int64_t r = true_sight_of(o);
-        if (r > 0 && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r * r) return true;
-    }
-    return false;
-}
+// ([sec-vision] true sight (true_sight_of, true_sighted) is every section's: mechanics/stealth.cpp)
 
 }  // namespace em
 
@@ -383,34 +401,24 @@ void World::dota_share_heal(Unit& u, std::int64_t hundredths) {
 bool World::dota_aegis(Unit& dead) {
     if (dead.aegis_until <= now_ms || !allows(Mech::Aegis)) return false;
     dead.aegis_until = 0;
-    dead.revive_mode = 2, dead.revive_hp = 100, dead.respawn_ms = now_ms + 5'000;
+    dead.revive_mode = 2, dead.revive_hp = 100, dead.respawn_ms = now_ms + dota_rule(RuleKey::DotaAegisReviveMs);  // ([sec-dota] 5 s)
     dead.revive_x = dead.ux(), dead.revive_y = dead.uy();
     add_feed(std::format("{} uses the extra life", dead.name));
     return true;
 }
 
-// ---------------------------------------------------------------- wards: still, hidden units that see (skills with `ward`, ward items)
-void World::place_ward(Unit& u, std::int32_t x, std::int32_t y, std::int32_t sight, std::int32_t true_sight, std::int32_t ms) {
-    Unit m;
-    m.kind = UnitKind::Minion, m.team = u.team, m.mtype = MinionType::Melee;
-    m.master = u.id, m.expire_ms = now_ms + ms, m.ward = true;
-    m.x = std::clamp(x, 0, kMapUnits - 1) * kSub, m.y = std::clamp(y, 0, kMapUnits - 1) * kSub;
-    m.body = &kMinionBody, m.name = true_sight > 0 ? "Sentry Ward" : "Ward";
-    m.stats.health.base = 20'000, m.stats.model_size = -5'000;
-    m.stats.true_sight = true_sight;
-    m.hp = m.stats.health.total();
-    m.attack_range = 0, m.as100 = 0, m.sight = sight > 0 ? sight : 1'400, m.bounty = 50;
-    m.auto_attack = false;
-    m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // hidden: true sight shows it
-    place_toward(m, u.ux(), u.uy());  // [final-sim]
-    units_pending_.push_back(std::move(m));
-}
+// ([sec-vision] wards (place_ward) are every section's, with one definition: mechanics/stealth.cpp, core/ward_rules.hpp)
 
 // ---------------------------------------------------------------- every tick
 void World::step_dota() {
     const bool aura_tick = now_ms % 500 < std::int64_t(1'000 / cfg.tick_hz);
     for (Unit& u : units) {
         if (u.kind != UnitKind::Champion) continue;
+        step_dota_economy(u);  // [sec-dota] the backpack's cooldowns, Spirit Stones (dota_economy.cpp)
+        if (u.st.has(StatusKind::Leash) && dist2(u.ux(), u.uy(), u.leash_x, u.leash_y) > std::int64_t(u.st.value(StatusKind::Leash)) * u.st.value(StatusKind::Leash)) {
+            const std::int64_t r = std::max(1, u.st.value(StatusKind::Leash)), d = std::max<std::int64_t>(1, isqrt(dist2(u.ux(), u.uy(), u.leash_x, u.leash_y)));
+            u.x = (u.leash_x + std::int32_t((u.ux() - u.leash_x) * r / d)) * kSub, u.y = (u.leash_y + std::int32_t((u.uy() - u.leash_y) * r / d)) * kSub;  // [sec-dota] held on the leash
+        }
         if (const bool b = u.alive && u.st.has(StatusKind::Break); b != u.broken) {  // Break began / ended: count the passives again
             u.broken = b;
             recompute_stats(u);
@@ -546,9 +554,10 @@ bool World::to_stash(Unit& u, int item) {
 void World::dota_courier_cmd(Unit& u, std::uint8_t what) {
     if (!feature(kFeatCourier)) return refuse(u, "the courier is off in this match");
     Courier* c = nullptr;
-    for (Courier& k : couriers)
-        if (k.owner == u.id) c = &k;
-    if (!c) return;
+    for (Courier& k : couriers)  // ([sec-dota] [U-693] the old team courier serves any teammate: the last one who asked)
+        if (k.owner == u.id || (team_courier() && find(k.owner) && find(k.owner)->team == u.team)) c = &k;
+    if (!c) return refuse(u, team_courier() ? "your team has no courier yet (buy the Messenger Hawk)" : "you have no courier");
+    if (team_courier() && what == 0) c->to = u.id;
     if (c->dead_until > now_ms) return refuse(u, std::format("your courier was killed: back in {} s", (c->dead_until - now_ms + 999) / 1000));  // [fin-sections]
     if (what == 0) {  // bring the stash (and what it carries) to me
         const bool stash = std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; });
@@ -557,20 +566,44 @@ void World::dota_courier_cmd(Unit& u, std::uint8_t what) {
     } else if (what == 1) {
         c->state = 2;
     } else if (what == 2) {
+        const bool lv = allows(Mech::CourierLevels);  // [sec-dota] [U-692] from its level, its own numbers (rules dota.courier_burst_*)
+        if (lv && courier_level(*c) < dota_rule(RuleKey::DotaCourierBurstLevel))
+            return refuse(u, std::format("the courier's speed burst comes at level {}", dota_rule(RuleKey::DotaCourierBurstLevel)));
         if (now_ms < c->burst_ready) return refuse(u, std::format("courier burst ready in {} s", (c->burst_ready - now_ms + 999) / 1000));
-        c->burst_until = now_ms + 5'000, c->burst_ready = now_ms + 60'000;
+        c->burst_until = now_ms + (lv ? dota_rule(RuleKey::DotaCourierBurstMs) : 5'000);
+        c->burst_ready = now_ms + (lv ? std::int64_t(dota_rule(RuleKey::DotaCourierBurstCdS)) * 1'000 : 60'000);
+    } else if (what == 3 && allows(Mech::CourierLevels)) {  // [sec-dota] its shield: nothing hurts it for a moment
+        if (courier_level(*c) < dota_rule(RuleKey::DotaCourierShieldLevel))
+            return refuse(u, std::format("the courier's shield comes at level {}", dota_rule(RuleKey::DotaCourierShieldLevel)));
+        if (now_ms < c->shield_ready) return refuse(u, std::format("courier shield ready in {} s", (c->shield_ready - now_ms + 999) / 1000));
+        c->shield_until = now_ms + dota_rule(RuleKey::DotaCourierShieldMs);
+        c->shield_ready = now_ms + std::int64_t(dota_rule(RuleKey::DotaCourierShieldCdS)) * 1'000;
     }
 }
 
+// [sec-dota] [U-692][U-693] the courier's level: its owner's (the old team courier: the best of its team's levels)
+int World::courier_level(const Courier& c) const {
+    const Unit* o = find(c.owner);
+    if (!o) return 1;
+    int lv = o->level;
+    if (team_courier())
+        for (const Unit& u : units)
+            if (u.kind == UnitKind::Champion && u.team == o->team) lv = std::max(lv, int(u.level));
+    return lv;
+}
+bool World::team_courier() const { return allows(Mech::CourierLevels) && dota_rule(RuleKey::DotaCourierMode) == 1; }
+
 void World::step_couriers() {
     if (!feature(kFeatCourier)) return couriers.clear();
+    const bool team = team_courier();  // ([sec-dota] [U-693] the old team courier: one per team, bought (or there from the start when free))
     for (const Unit& u : units)
-        if (u.kind == UnitKind::Champion && !u.master && std::ranges::none_of(couriers, [&](const Courier& c) { return c.owner == u.id; })) {
+        if (u.kind == UnitKind::Champion && !u.master && std::ranges::none_of(couriers, [&](const Courier& c) { return c.owner == u.id; }) &&
+            (!team || (dota_rule(RuleKey::DotaCourierCost) == 0 && std::ranges::none_of(couriers, [&](const Courier& c) { const Unit* o = find(c.owner); return o && o->team == u.team; })))) {
             const auto [fx_, fy_] = fountain(u.team);
             couriers.push_back({u.id, fx_, fy_});
         }
     for (Courier& c : couriers) {
-        Unit* o = find(c.owner);
+        Unit* o = find(team && c.to ? c.to : c.owner);  // ([sec-dota] the team courier: whom it serves now)
         if (!o) continue;
         courier_body(c, *o);  // [fin-sections] its body (a unit that can be killed): made, followed, killed
         if (c.dead_until > now_ms) continue;
@@ -590,7 +623,14 @@ void World::step_couriers() {
         if (c.state == 0) continue;
         std::int32_t tx = fx_, ty = fy_;
         if (c.state == 1) tx = o->ux(), ty = o->uy();
-        const std::int64_t step = std::max<std::int64_t>(1, kCourierSpeed * (c.burst_until > now_ms ? 2 : 1) / std::int64_t(cfg.tick_hz));
+        std::int64_t speed = kCourierSpeed * (c.burst_until > now_ms ? 2 : 1);
+        if (allows(Mech::CourierLevels)) {  // [sec-dota] [U-692][U-693] walking, then flying (by level / from a time), a burst of +50 % [F 7.23]
+            using K = RuleKey;
+            const bool fly = dota_rule(K::DotaCourierFlyS) > 0 ? now_ms >= std::int64_t(dota_rule(K::DotaCourierFlyS)) * 1'000
+                                                              : dota_rule(K::DotaCourierFlyLevel) > 0 && courier_level(c) >= dota_rule(K::DotaCourierFlyLevel);
+            speed = dota_rule(fly ? K::DotaCourierFlySpeed : K::DotaCourierSpeed) * (c.burst_until > now_ms ? 3 : 2) / 2;
+        }
+        const std::int64_t step = std::max<std::int64_t>(1, speed / std::int64_t(cfg.tick_hz));
         const std::int64_t d = isqrt(dist2(c.x, c.y, tx, ty));
         if (d <= step) c.x = tx, c.y = ty;
         else c.x += std::int32_t((tx - c.x) * step / d), c.y += std::int32_t((ty - c.y) * step / d);
@@ -661,6 +701,13 @@ void World::dota_pick_up(Unit& u, std::uint32_t id) {
         u.neutral = std::int8_t(p.what);
         return recompute_stats(u);
     }
+    if (kItems[std::size_t(p.what)].aegis) {  // [sec-dota] [U-692] the Spirit Cloak of Rebirth: an extra life (anyone may snatch it)
+        pickups.erase(it);
+        const std::int32_t s = dota_rule(RuleKey::DotaAegisS);
+        u.aegis_until = s > 0 ? now_ms + std::int64_t(s) * 1'000 : std::numeric_limits<std::int64_t>::max() / 4;
+        add_feed(std::format("{} takes the {}", u.name, kItems[std::size_t(p.what)].name));
+        return;
+    }
     if (const std::string why = carry_limit(u, p.what, {}); !why.empty()) return refuse(u, why);  // [final-sim] (one mythic, one of a kind)
     if (!stack_charges(u, p.what)) {
         const int slot = bag_slot(u.items, kItems[std::size_t(p.what)]);
@@ -669,6 +716,31 @@ void World::dota_pick_up(Unit& u, std::uint32_t id) {
     }
     pickups.erase(std::ranges::find(pickups, id, &Pickup::id));
     recompute_stats(u);
+}
+
+// [sec-dota] [U-692] the next power rune: from 7.33 none comes again before every kind came once (and a new cycle never starts with the
+// last one) [F 7.33]; a finished cycle counts (the haste / invisibility runes grow with it, 7.35); a kind whose rule is 0 never comes
+RuneKind World::next_power_rune() {
+    const auto kinds = [&](unsigned skip) {  // the kinds not in `skip` (bits); the shield rune only where its rule allows it
+        std::vector<RuneKind> v;
+        for (int k = 0; k <= int(RuneKind::Shield); ++k)
+            if (!((skip >> k) & 1) && (RuneKind(k) != RuneKind::Shield || dota_rule(RuleKey::DotaRuneShieldPct))) v.push_back(RuneKind(k));
+        return v;
+    };
+    if (!dota_rule(RuleKey::DotaRuneBag)) {
+        const auto all = kinds(0);
+        return all[random() % all.size()];
+    }
+    unsigned drawn = rune_bag_ & 0xFF;
+    const unsigned last = rune_bag_ >> 8;  // (1 + the last kind drawn; 0 = none yet)
+    auto left = kinds(drawn);
+    if (left.empty()) {  // a new cycle, not starting with the last one
+        ++rune_cycle, drawn = 0;
+        left = kinds(last ? 1u << (last - 1) : 0u);
+    }
+    const RuneKind r = left[random() % left.size()];
+    rune_bag_ = std::uint16_t((drawn | 1u << int(r)) | (unsigned(r) + 1) << 8);
+    return r;
 }
 
 void World::step_runes() {
@@ -682,7 +754,10 @@ void World::step_runes() {
         if (every[k] <= 0 || spots[k].empty()) continue;
         if (rune_next_ms[k] == 0) rune_next_ms[k] = k == 1 ? 1 : every[k];  // bounty runes at the start, the others after one period
         if (now_ms < rune_next_ms[k]) continue;
-        const bool water = k == 0 && now_ms < every[0] * 3;  // the first two: water runes at every power spot (then power runes)
+        // the first two: water runes at every power spot (then power runes); [sec-dota] [U-693] the rules: water / wisdom runes (from 7.31 /
+        // 7.33), power runes at one spot or at every spot, bounty runes at the power spots too (before 7.00)
+        const bool water = k == 0 && now_ms < every[0] * 3 && dota_rule(RuleKey::DotaWaterRunes);
+        if (k == 2 && !dota_rule(RuleKey::DotaWisdomRunes)) continue;
         std::erase_if(pickups, [&](const Pickup& p) { return p.kind == 2 && p.spot == k; });  // a new one replaces the old
         auto put = [&](CellPt c, RuneKind kind) {
             for (int r = 0, found = 0; r <= 12 && !found; ++r)  // on the nearest walkable ground (not water, not a tree)
@@ -695,36 +770,57 @@ void World::step_runes() {
             drop_pickup(2, std::int16_t(kind), 0, x, y);
             pickups.back().spot = std::uint8_t(k);
         };
-        if (k == 0 && !water) put(spots[0][random() % spots[0].size()], RuneKind(random() % (std::size_t(RuneKind::Shield) + 1)));
-        else
+        if (k == 0 && !water) {
+            const std::size_t n = dota_rule(RuleKey::DotaRunePowerSpots) >= 2 ? spots[0].size() : 1, first = random() % spots[0].size();
+            for (std::size_t i = 0; i < n; ++i) put(spots[0][(first + i) % spots[0].size()], next_power_rune());
+        } else if (k != 0 || now_ms >= every[0] || dota_rule(RuleKey::DotaWaterRunes)) {
             for (const CellPt& c : spots[k]) put(c, k == 0 ? RuneKind::Water : k == 1 ? RuneKind::Bounty : RuneKind::Wisdom);
+            if (k == 1 && dota_rule(RuleKey::DotaBountyRiver))
+                for (const CellPt& c : spots[0]) put(c, RuneKind::Bounty);
+        }
         rune_next_ms[k] = (k == 1 && rune_next_ms[k] == 1 ? 0 : rune_next_ms[k]) + every[k];
     }
 }
 
+// [sec-dota] [U-692][U-693] every number a rule of its patch (dota.rune_*): Amplify Damage +80 % attack +15 % skill power (7.35; Double
+// Damage +100 % before), haste 22 s (+3 s a rune cycle from 7.35; 25 s before 7.00), invisibility with less damage taken (7.35),
+// regeneration % a second (damage ends it before 7.35), arcane 25 % shorter cooldowns as ability haste (30 % before 7.35), the shield
+// (7.33), bounty gold to the team, wisdom XP per 7 minutes [F]; water 40 health + 80 mana [M]
 void World::take_rune(Unit& u, RuneKind k) {
+    using K = RuleKey;
     const std::int32_t max_hp = u.stats.health.total(), minutes = std::int32_t(now_ms / 60'000);
     switch (k) {
-        case RuneKind::DoubleDamage: add_timed_stat(u, StatKey::Attack, 10'000, true, 45'000, 1, 0); break;  // +100 % attack
-        case RuneKind::Haste: u.st.add(StatusKind::Haste, now_ms + 22'000, 60, u.id); break;
+        case RuneKind::DoubleDamage:
+            add_timed_stat(u, StatKey::Attack, dota_rule(K::DotaRuneDdPct) * 100, true, 45'000, 1, 0);
+            if (dota_rule(K::DotaRuneDdAmp)) add_timed_stat(u, StatKey::SkillAmp, dota_rule(K::DotaRuneDdAmp) * 100, false, 45'000, 1, 0);
+            break;
+        case RuneKind::Haste: u.st.add(StatusKind::Haste, now_ms + (dota_rule(K::DotaRuneHasteS) + dota_rule(K::DotaRuneHasteCycleS) * rune_cycle) * 1'000LL, 60, u.id); break;
         case RuneKind::Illusion:
             if (const SkillDef* s = item_skill("Mirror Rune")) summon(u, *s, u.ux(), u.uy(), s->summon_ms);
             break;
-        case RuneKind::Invisibility: u.st.add(StatusKind::Invisible, now_ms + 45'000, 0, u.id); break;
-        case RuneKind::Regeneration:
-            u.regen_until = now_ms + 30'000, u.regen_hp = max_hp * 6 / 100, u.regen_res = u.res_max * 6 / 100;
+        case RuneKind::Invisibility:
+            u.st.add(StatusKind::Invisible, now_ms + 45'000, 0, u.id);
+            u.rune_dr_until = now_ms + 45'000, u.rune_dr = std::int16_t(dota_rule(K::DotaRuneInvisDr) + (dota_rule(K::DotaRuneInvisDr) ? 5 * rune_cycle : 0));
             break;
-        case RuneKind::Arcane: add_timed_stat(u, StatKey::Haste, 4'300, false, 50'000, 1, 0); break;  // ≈ 30 % shorter cooldowns
-        case RuneKind::Shield: u.st.add(StatusKind::Shield, now_ms + 75'000, max_hp * 30 / 100, u.id); break;
+        case RuneKind::Regeneration:
+            u.regen_until = now_ms + 30'000, u.regen_hp = max_hp * dota_rule(K::DotaRuneRegenPct) / 100, u.regen_res = u.res_max * dota_rule(K::DotaRuneRegenPct) / 100;
+            u.regen_keep = !dota_rule(K::DotaRuneRegenBreak);
+            break;
+        case RuneKind::Arcane: {  // D14: shorter cooldowns are ability haste: p % shorter = 100 · p / (100 − p) haste
+            const std::int32_t p = std::clamp(dota_rule(K::DotaRuneArcanePct), 0, 90);
+            add_timed_stat(u, StatKey::Haste, 10'000 * p / (100 - p), false, 50'000, 1, 0);
+            break;
+        }
+        case RuneKind::Shield: u.st.add(StatusKind::Shield, now_ms + 75'000, max_hp * dota_rule(K::DotaRuneShieldPct) / 100, u.id); break;
         case RuneKind::Bounty:
             for (Unit& o : units)
-                if (o.kind == UnitKind::Champion && o.team == u.team && !o.master) reward(o, u, 30 + 3 * minutes, 0);
+                if (o.kind == UnitKind::Champion && o.team == u.team && !o.master) reward(o, u, dota_rule(K::DotaRuneBountyGold) + dota_rule(K::DotaRuneBountyMin) * minutes / 10, 0);
             break;
         case RuneKind::Water:
-            heal(u, max_hp / 10, &u);
-            u.res = std::min(u.res_max, u.res + u.res_max / 10);
+            heal(u, dota_rule(K::DotaRuneWaterHp) * 100, &u);
+            u.res = std::min(u.res_max, u.res + dota_rule(K::DotaRuneWaterMana) * 100);
             break;
-        case RuneKind::Wisdom: reward(u, u, 0, 200 + 25 * minutes); break;
+        case RuneKind::Wisdom: reward(u, u, 0, std::int64_t(dota_rule(K::DotaRuneWisdomXp)) * std::max<std::int64_t>(1, now_ms / std::max<std::int64_t>(1'000, cur_rules().rune_wisdom_s * 1'000LL))); break;
         case RuneKind::Count: return;
     }
     add_feed(std::format("{} takes the {} rune", u.name, kRuneNames[std::size_t(k)]));
@@ -732,6 +828,11 @@ void World::take_rune(Unit& u, RuneKind k) {
 
 // ---------------------------------------------------------------- deaths: urns count, some items fall to the ground
 void World::dota_champion_died(Unit& dead) {
+    if (allows(Mech::DotaEconomy)) {  // [sec-dota] [U-693] gold lost on death (30 × level before 7.00; 100 + net worth / 50 in 7.00) [F; now M]
+        const std::int64_t div = dota_rule(RuleKey::DotaDeathGoldNwDiv);
+        const std::int64_t lost = dota_rule(RuleKey::DotaDeathGoldBase) + std::int64_t(dota_rule(RuleKey::DotaDeathGoldLvl)) * dead.level + (div > 0 ? net_worth(dead) / div : 0);
+        dead.gold -= std::int32_t(std::clamp<std::int64_t>(lost, 0, std::max(0, dead.gold)));
+    }
     if (allows(Mech::ItemRules))
         for (Unit& o : units)
             if (o.alive && o.kind == UnitKind::Champion && o.team != dead.team && dist2(o.ux(), o.uy(), dead.ux(), dead.uy()) <= sq(1'400))
@@ -793,11 +894,13 @@ void World::dota_item_on_hit(Unit& u, Unit& target, std::int32_t dmg) {
     dmg_tag_ = keep;
 }
 
-std::int32_t World::dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund) {
+std::int32_t World::dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical) {
+    hund = dota_hurt(dst, src, hund, physical);  // [sec-dota] [U-692] ethereal, the roar, the Nation Shield, banners, couriers, Spirit Idols (dota_world.cpp)
     if (dst.kind != UnitKind::Champion || !src || src->team == dst.team || hund <= 0) return hund;
     Unit* from = src->master ? find(src->master) : src;  // (a summon's master)
     const bool champ = from && from->kind == UnitKind::Champion;
-    if (champ || src->kind == UnitKind::Turret) dst.regen_until = 0;  // regeneration items stop
+    if ((champ || src->kind == UnitKind::Turret) && !dst.regen_keep) dst.regen_until = 0;  // regeneration items stop
+    if (champ && dst.regen_keep) dst.regen_hp = dst.stats.health.total() / 100, dst.regen_res = dst.res_max / 100;  // ([sec-dota] the rune: 1 % from 7.35 [F])
     if (dst.smoke_until > now_ms) dst.smoke_until = 0, reveal(dst);
     if (!champ || !allows(Mech::ItemRules) || dst.st.has(StatusKind::Break)) return hund;
     dst.hit_by_champ_ms = now_ms;
@@ -833,6 +936,7 @@ std::int32_t World::dota_item_hurt(Unit& dst, Unit* src, std::int32_t hund) {
 void World::step_dota_items(Unit& u) {
     if (!u.alive) return;
     const std::int32_t max_hp = u.stats.health.total();
+    if (u.regen_until <= now_ms) u.regen_keep = false;  // [sec-dota]
     if (u.regen_until > now_ms) {  // a regeneration item / rune
         u.hp = std::min(max_hp, u.hp + std::int32_t(per_tick(u.regen_hp, tick, cfg.tick_hz)));
         u.res = std::min(u.res_max, u.res + std::int32_t(per_tick(u.regen_res, tick, cfg.tick_hz)));
@@ -1015,6 +1119,15 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
     };
     switch (d.active) {
         case ItemActive::Skill: {
+            if (d.skill == "Inhibit Bolt" && dota_rule(RuleKey::DotaPurge)) {  // [sec-dota] [U-693] the old purge (6.8x … 7.06) [F 7.07; numbers M]
+                Unit* t = find(target);
+                if (!t || !t->alive || dist2(t->ux(), t->uy(), u.ux(), u.uy()) > sq(600 + 150)) return refuse(u, "use it on a unit near you"), false;
+                if (t->team == u.team) return dota_dispel(*t, false, true), true;   // an ally: its debuffs off
+                if (t->master || t->clone) return deal_damage(&u, *t, 1'000'000, SubElement::Physical, false, false), true;  // a summon / illusion dies
+                dota_dispel(*t, false, false);                                     // an enemy: its buffs off, slowed hard, less and less (4 s)
+                for (int i = 0; i < 4; ++i) apply_cc(u.stats, u.id, *t, StatusKind::Slow, 1'000 * (i + 1), 100 - 25 * i);
+                return true;
+            }
             const SkillDef* k = item_skill(d.skill);
             const bool charged = d.passive == ItemPassive::KillCharges;  // (an urn: each use takes a charge)
             if (charged && !u.item_charges[sl]) return refuse(u, "no charges (an enemy champion dying near you gives one)"), false;
@@ -1024,19 +1137,18 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
             return true;
         }
         case ItemActive::Teleport: {  // to the own building (pv 1: or ally) nearest the point, after a channel of pms
-            const Unit* best = nullptr;
+            const Unit* best = nullptr;  // ([sec-dota] or an own Watchtower Camp: then its own channel, rule dota.outpost_tp_ms)
             for (const Unit& o : units)
-                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (d.pv && o.kind != UnitKind::Champion) ||
-                                                    (d.pv && o.kind == UnitKind::Champion && &o != &u)))
+                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.still == 5 && allows(Mech::Outposts)) ||
+                                                    (d.pv && o.kind != UnitKind::Champion && !o.still) || (d.pv && o.kind == UnitKind::Champion && &o != &u)))
                     if (!best || dist2(o.ux(), o.uy(), x, y) < dist2(best->ux(), best->uy(), x, y)) best = &o;
             auto [tx, ty] = fountain(u.team);
-            if (best && dist2(best->ux(), best->uy(), x, y) < dist2(tx, ty, x, y)) tx = best->ux(), ty = best->uy();
-            u.tp_x = tx, u.tp_y = ty;
-            u.order = {OrderKind::Recall};
-            u.path.clear();
-            u.channel_end_ms = now_ms + std::max(500, d.pms);
-            u.channel_interrupt = kIntRecall;
-            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            std::int64_t ms = std::max(500, d.pms);
+            if (best && dist2(best->ux(), best->uy(), x, y) < dist2(tx, ty, x, y)) {
+                tx = best->ux(), ty = best->uy();
+                if (best->still == 5) ms = std::max(500, dota_rule(RuleKey::DotaOutpostTpMs));
+            }
+            start_teleport(u, tx, ty, ms, kIntRecall);  // [sec-dota] D1
             return true;
         }
         case ItemActive::EatTree: {  // a tree: regeneration for pms; an ally clicked: one charge for them
@@ -1108,6 +1220,15 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
             return true;
         case ItemActive::Consume: {  // used up for good — by me or by the ally clicked
             Unit* a = ally_near(400);
+            if (d.shard) {  // [sec-dota] [U-692] the Avatar Shard: its upgrade, for good
+                if (a->shard) return refuse(u, std::format("{} already has the Avatar Shard", a->name)), false;
+                a->shard = true;
+                add_feed(std::format("{} uses up the {}", a->name, d.name));
+                put_in_bag(u, slot, -1, 0);
+                recompute_stats(u);
+                if (a != &u) recompute_stats(*a);
+                return true;
+            }
             a->used_up.push_back(u.items[sl]);
             add_feed(std::format("{} uses up the {}", a->name, d.name));
             put_in_bag(u, slot, -1, 0);
@@ -1139,6 +1260,9 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
         case ItemActive::Reflect:
             u.return_until = now_ms + d.pms;
             return true;
+        case ItemActive::Banner:  // [sec-dota] [U-692] the Nation Banner (dota_world.cpp)
+            plant_banner(u, x, y);
+            return true;
         default: return false;
     }
 }
@@ -1150,8 +1274,7 @@ namespace em {
 
 namespace {
 constexpr std::int64_t kCourierRespawnMs = 60'000;  // a killed courier is back at the fountain this much later (Claude idea)
-constexpr std::int32_t kShrineRadius = 500;          // shrines: allies this near are healed …
-constexpr std::int64_t kShrineMs = 5'000, kShrineCooldownMs = 300'000, kShrineFirstMs = 300'000;  // … this long, then it rests; ready at 5:00
+constexpr std::int32_t kShrineRadius = 500;          // shrines: allies this near are healed ([sec-dota] how long, how often: the dota.shrine_* rules)
 }  // namespace
 
 // [U-657] a courier has a body: a minion-kind still unit of its owner's team (net::kMobNames "Courier": drawn by its model, courier) that
@@ -1167,7 +1290,10 @@ void World::courier_body(Courier& c, Unit& o) {
                 c.carry[k] = -1;
             }
         std::tie(c.x, c.y) = fountain(o.team);
-        c.body = 0, c.state = 0, c.dead_until = now_ms + kCourierRespawnMs;
+        c.body = 0, c.state = 0;
+        c.dead_until = now_ms + (allows(Mech::CourierLevels)  // [sec-dota] [U-692] 50 s + 7 s per level [F 7.23]
+                                     ? std::int64_t(dota_rule(RuleKey::DotaCourierRespawnS) + dota_rule(RuleKey::DotaCourierRespawnLvl) * courier_level(c)) * 1'000
+                                     : kCourierRespawnMs);
         return;
     }
     if (c.dead_until > now_ms) return;
@@ -1188,6 +1314,8 @@ void World::courier_body(Courier& c, Unit& o) {
             return;
         }
     }
+    b->courier_level = std::uint8_t(courier_level(c));  // [sec-dota] (its bounty)
+    if (c.shield_until > now_ms) b->untargetable_until = std::max(b->untargetable_until, c.shield_until);  // [sec-dota] its shield
     if (const std::int64_t dx = std::int64_t(c.x) * kSub - b->x, dy = std::int64_t(c.y) * kSub - b->y; dx || dy) b->face = dir_of(dx, dy);
     b->moving = b->x != c.x * kSub || b->y != c.y * kSub;
     b->x = c.x * kSub, b->y = c.y * kSub;
@@ -1197,8 +1325,11 @@ void World::courier_body(Courier& c, Unit& o) {
 // team): a still unit that cannot be hurt (net::kMobNames "Shrine": its model, shrine). Ready (from 5:00), an ally champion inside its
 // radius missing a fifth of its health or two fifths of its resource wakes it: for 5 s every ally champion inside heals 60 + 2.5 % of its
 // max health and gets 30 + 2 % of its resource back a second; then it rests 5 min (its resource bar shows how far).
+// [sec-dota] [U-693] every number a rule of its patch (dota.shrine_*): before 7.00 none; 7.00 … 7.32 120 HP + 40 mana a second (+2 HP per
+// minute), attackable once the team's tier 2 turrets fell, 150 gold to each enemy when broken [F 7.00]; the radius stays 500
 void World::step_shrines() {
-    if (!allows(Mech::Shrines)) return;
+    using K = RuleKey;
+    if (!allows(Mech::Shrines) || (dota_rule(K::DotaShrineHeal) <= 0 && dota_rule(K::DotaShrineHealPct10) <= 0)) return;
     if (!shrines_made_) {
         shrines_made_ = true;
         for (int side = 0; side < 2; ++side)
@@ -1211,17 +1342,23 @@ void World::step_shrines() {
                 m.hp = m.stats.health.total();
                 m.untargetable_until = std::numeric_limits<std::int64_t>::max() / 4;  // (nothing hits it)
                 m.attack_range = 0, m.as100 = 0, m.sight = 400, m.bounty = 0, m.auto_attack = false;
-                m.res_max = 10'000, m.still_ready = kShrineFirstMs;
+                m.res_max = 10'000, m.still_ready = std::int64_t(dota_rule(K::DotaShrineFirstS)) * 1'000;
+                m.stats.health.base = 150'000, m.stats.defence.base = dota_armour_to_defence(20), m.bounty = dota_rule(K::DotaShrineBounty);  // (when attackable: 7.00)
                 place_on_walkable(m);
                 m.home_x = m.x, m.home_y = m.y;
                 units_pending_.push_back(std::move(m));
             }
     }
+    const std::int64_t cd = std::int64_t(std::max(1, dota_rule(K::DotaShrineCdS))) * 1'000;
+    const std::int64_t hp_s = (dota_rule(K::DotaShrineHeal) + dota_rule(K::DotaShrineGrow) * (now_ms / 60'000)) * 100;
     for (Unit& s : units) {
         if (s.still != 1 || !s.alive) continue;
+        if (s.untargetable_until > now_ms && dota_rule(K::DotaShrineVulnerable) &&  // [sec-dota] attackable once the tier 2 turrets fell
+            std::ranges::none_of(units, [&](const Unit& t) { return t.alive && t.team == s.team && t.kind == UnitKind::Turret && t.tier == 2; }))
+            s.untargetable_until = 0, s.hp = s.stats.health.total();
         const bool active = s.still_until > now_ms;
         s.res = active || now_ms >= s.still_ready ? s.res_max
-                                                  : std::int32_t(s.res_max - (s.still_ready - now_ms) * s.res_max / kShrineCooldownMs);
+                                                  : std::int32_t(s.res_max - (s.still_ready - now_ms) * s.res_max / cd);
         const auto inside = [&](const Unit& o) {
             return o.alive && o.team == s.team && o.kind == UnitKind::Champion && !o.master &&
                    dist2(o.ux(), o.uy(), s.ux(), s.uy()) <= std::int64_t(kShrineRadius) * kShrineRadius;
@@ -1229,15 +1366,17 @@ void World::step_shrines() {
         if (!active && now_ms >= s.still_ready)
             for (const Unit& o : units)
                 if (inside(o) && (o.hp * 5 < o.stats.health.total() * 4 || (o.res_max > 0 && o.res * 5 < o.res_max * 3))) {
-                    s.still_until = now_ms + kShrineMs, s.still_ready = now_ms + kShrineCooldownMs;
+                    s.still_until = now_ms + dota_rule(K::DotaShrineMs), s.still_ready = now_ms + cd;
                     add_feed(std::format("{} wakes the shrine", o.name));
                     break;
                 }
         if (s.still_until <= now_ms) continue;
         for (Unit& o : units)
             if (inside(o)) {
-                heal(o, std::int32_t(per_tick(6'000 + std::int64_t(o.stats.health.total()) * 250 / 10'000, tick, cfg.tick_hz)), &s);
-                if (o.res_max > 0) o.res = std::min(o.res_max, o.res + std::int32_t(per_tick(3'000 + std::int64_t(o.res_max) * 2 / 100, tick, cfg.tick_hz)));
+                const std::int64_t pct = dota_rule(K::DotaShrineHealPct10);  // (tenths of % a second; the resource: 2 % with it)
+                heal(o, std::int32_t(per_tick(hp_s + std::int64_t(o.stats.health.total()) * pct / 1'000, tick, cfg.tick_hz)), &s);
+                if (o.res_max > 0)
+                    o.res = std::min(o.res_max, o.res + std::int32_t(per_tick(dota_rule(K::DotaShrineMana) * 100LL + (pct ? std::int64_t(o.res_max) * 2 / 100 : 0), tick, cfg.tick_hz)));
             }
     }
 }

@@ -479,7 +479,18 @@ int App::run() {
                     SDL_DestroySurface(s);
                 }
             if (const char* step = SDL_getenv("EM_CAM_YAW_STEP"); step && view_) view_->test_turn(float(std::atof(step)));  // [U-663] (a turn-around in one run)
-            if (++shots_taken_ >= std::max(1, opt_.shots)) shot_done_ = true, quit_ = true;
+            if (++shots_taken_ >= std::max(1, opt_.shots)) shot_done_ = true, quit_ = !SDL_getenv("EM_PLAY_TO_END");
+        }
+        // [final-net2] an autotest whose match ended first (a short match: EM_MATCH_END_S on the server) waited on the post-game screen until a
+        // timeout killed it: now a picture of that screen (<shot>_post.bmp), then it quits. (EM_PLAY_TO_END=1, a test: the picture at
+        // --autotest s does not quit, the bot plays on to the end of the match)
+        if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::PostGame && ++menu_frames_ == 30) {
+            if (!opt_.shot.empty())
+                if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+                    SDL_SaveBMP(s, std::format("{}_post.bmp", opt_.shot.substr(0, opt_.shot.rfind('.'))).c_str());
+                    SDL_DestroySurface(s);
+                }
+            quit_ = true;
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
@@ -564,7 +575,15 @@ int App::run() {
                                   ms(w1 - w0), ms(w2 - w1), ms(w3 - w2), net_.cur.fx.size(), net_.cur.units.size());
         }
     }
-    return 0;
+    return exit_code_;
+}
+
+// [final-net2] Refused by the server or cut off: the reason only showed on the menu screen, so a test's log stayed empty. An autotest has
+// nobody to read it or to click: it waited on the menu until a timeout killed it (the second of two clients that came after the match had
+// started: "match already running"). Now the reason goes to stderr too, and an autotest ends with exit code 1.
+void App::left_server() {
+    SDL_Log("%s", status_.c_str());
+    if (opt_.autotest_s > 0) quit_ = true, exit_code_ = 1;
 }
 
 // [U-529] a maker inside this window; when it is left, what it saved counts at once
@@ -671,6 +690,7 @@ void App::frame(double now_s) {
         acct_used_key_ = false;
         stop_server();
         go(Screen::Multiplayer);
+        left_server();
     }
     if (net_.state == NetClient::State::Rejected && screen_ != Screen::Menu && screen_ != Screen::Multiplayer) {
         // [U-95] auto-fallback: the server runs another version we also have → switch and retry
@@ -678,18 +698,20 @@ void App::frame(double now_s) {
         std::string same;
         for (const std::string& v : list_versions())
             if (!net_.server_version_id.empty() && version_id(v) == net_.server_version_id) same = v;
-        if (!same.empty() && same != set_.version && apply_version(same).empty()) {
+        if (!same.empty() && same != set_.version && !net_.reject_reason.starts_with("protocol mismatch") && apply_version(same).empty()) {  // ([final-net2] another release: no version helps)
             set_.version = same;
             set_.save();
             status_ = std::format("{} {} — {}", tr("switched to the server's version"), same, tr("join again"));
             stop_server();
             go(Screen::Menu);
+            left_server();
         } else {
             status_ = std::format("{}: {}", tr("rejected"), tr_server(net_.reject_reason));
             // [U-374] a server with a version I do not have (or the same name with other files): offer to download it
             if (net_.reject_reason.starts_with("server runs version") && net_.server_version != kOfficialVersion) version_offer_ = net_.server_version;
             stop_server();
             go(Screen::Menu);
+            left_server();
         }
     }
     if (!net_.downloaded_version.empty()) {  // [U-374] downloaded: use it and join
@@ -709,6 +731,7 @@ void App::frame(double now_s) {
         status_ = tr("disconnected");
         stop_server();
         go(Screen::Menu);
+        left_server();
     }
     if (screen_ != Screen::Options || options_page_ != 8) face_preview_.stop();  // [U-635] it held the camera after Options closed (the match's own could not open it)
     if (screen_ != Screen::Options || options_page_ != 9) voice_preview_.stop(), voice_cal_step_ = -1;  // [U-705] (the microphone too)

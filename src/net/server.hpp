@@ -116,6 +116,7 @@ public:
         std::int32_t champ = 0, q = -1, f = -1, g = -1, slot_id = -1;
         std::string name;
         Loadout loadout;
+        std::uint8_t position = 255;  // [sec-roles] [U-687] its League position (255 none)
     };
     struct ReplayEvent {
         std::uint64_t tick = 0;
@@ -140,6 +141,7 @@ private:
     struct Player {
         _ENetPeer* peer = nullptr;
         LobbySlot slot;
+        std::int64_t swap_ms = 0;  // [sec-roles] [U-687] when slot.swap_ask was asked (it waits lol::kSwapAskMs)
         std::uint32_t unit = 0;
         std::int64_t waves_sent_ms = -1;
         std::int64_t hits_sent_ms = -1;
@@ -163,6 +165,7 @@ private:
         std::vector<std::string> friends;  // [U-182] the friend list its client keeps for this server …
         std::vector<std::string> asked;    // … the friend requests it sent that wait for an answer
         std::vector<std::pair<std::string, std::uint8_t>> friends_sent;  // … and the online friends it was told last
+        std::uint8_t rerolls = 0;          // [U-690] (sec-smite) random champions (rule random_god): rerolls used this champion select
         // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {

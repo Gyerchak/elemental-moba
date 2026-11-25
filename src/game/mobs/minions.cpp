@@ -13,6 +13,7 @@ std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; 
 }  // namespace
 
 void World::spawn_wave() {
+    const std::uint32_t first_id = next_id;  // [U-690] (sec-smite)
     ++wave_no;
     if (wave_no == 1) announce(AnnounceKind::MinionsSpawned, 0, 0, Team::Neutral);  // [U-263]
     for (int side = 0; side < 2; ++side) {
@@ -60,6 +61,7 @@ void World::spawn_wave() {
             }
         }
     }
+    smite_wave_spawned(first_id);  // [U-690] (sec-smite) boosted waves, siege beasts, golems
 }
 
 // LoL-2016-style target choice [U-194]: see MinionPriority in mobs/rules.hpp.
@@ -81,10 +83,12 @@ rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) 
             if (enemy.kind == UnitKind::Champion) return victim_champ ? P::ChampionHittingAllyChampion : P::ChampionHittingAllyMinion;
             if (enemy.kind == UnitKind::Minion) return victim_champ ? P::MinionHittingAllyChampion : P::MinionHittingAllyMinion;
         }
+    if (enemy.kind == UnitKind::Monster && minion_pulls(me, enemy)) return P::ClosestMinion;  // [sec-dota] [U-692] a pulled camp fights my lane
     return enemy.kind == UnitKind::Minion ? P::ClosestMinion : enemy.kind == UnitKind::Champion ? P::ClosestChampion : P::None;
 }
 
 void World::step_minion(Unit& u) {
+    if (u.obj && obj_unit_step(u)) return;  // [U-689] [sec-epic] Shade Mites, the Spirit Charger
     unit_cast_skills(u);  // [U-546]
     const auto& R = rules::kMinion;
     const auto& lane = lane_path(u.lane);
@@ -101,7 +105,7 @@ void World::step_minion(Unit& u) {
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;
         std::uint32_t best = cur ? cur->id : 0;
         for (const Unit& o : units) {
-            if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || !vulnerable(o)) continue;
+            if (!o.alive || o.team == u.team || (o.team == Team::Neutral && !minion_pulls(u, o)) || !targetable(o) || !vulnerable(o)) continue;  // ([sec-dota] pulling)
             const std::int64_t d = dist2(o.ux(), o.uy(), u.ux(), u.uy());
             if (d > std::int64_t(R.acquire_range) * R.acquire_range || !visible_to(u.team, o)) continue;
             const auto pr = minion_priority(u, o);

@@ -33,6 +33,9 @@ constexpr AnnLook kAnn[] = {
     {"shrine_destroyed", "NATION SHRINE DESTROYED"}, {"objective_taken", "OBJECTIVE TAKEN"},
     {"minions_spawned", "MINIONS HAVE SPAWNED"},
     {"awakened", "A NON-BENDER AWAKENS"},  // [U-296]
+    // [U-689] [sec-epic] the League-like objectives
+    {"objective_spawning", "AN EPIC MONSTER IS COMING"}, {"objective_stolen", "OBJECTIVE STOLEN"}, {"soul_gained", "DRAKE SOUL"},
+    {"rift_formed", "ELEMENTAL CONVERGENCE"}, {"objective_bounty", "OBJECTIVE BOUNTIES"},
 };
 static_assert(std::size(kAnn) == std::size_t(AnnounceKind::Count));
 

@@ -171,7 +171,7 @@ const std::vector<std::string_view> kGeoNames = {"Auto", "Circle", "Ring", "Line
 const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip", "Band"};
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
                                                 "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
-                                                "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "None"};  // ([fin-bending] [U-59][U-614])
+                                                "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "Ethereal", "Leash", "None"};  // ([fin-bending] [U-59][U-614]; [sec-dota])
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle", "KeenHearing"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -607,6 +607,28 @@ const std::vector<Page>& skill_pages() {
                   [](const SkillDef& s) { return int(s.fx_reapply); }, {std::begin(kReapplyNames), std::end(kReapplyNames)}, {}, false},
             Field{"fx_source", "One source is", FT::Enum, 0, 0, 0, "For 'per source': the unit that put it, or the skill (the same skill of anyone = one source)",
                   [](const SkillDef& s) { return int(s.fx_source); }, {std::begin(kFxSourceNames), std::end(kFxSourceNames)}, {}, false},
+        }},
+        {"Vision & stealth", {  // [sec-vision] [U-688]
+            Field{"stealth", "Stealth", FT::Enum, 0, 0, 0, "Casting it hides you (a passive: by itself): invisible = only true sight shows you; camouflaged = enemy champions within the radius see you",
+                  [](const SkillDef& s) { return int(s.stealth); }, {"none", "invisible", "camouflage"}},
+            SI("stealth_ms", "Stealth lasts (ms)", stealth_ms, 0, 600000, 250, "0 = its duration (a passive: it stays)"),
+            SI("stealth_wait_ms", "Stealth again after (ms)", stealth_wait_ms, 0, 60000, 250, "It hides you again this long after an attack, a cast or what broke it (a passive: idle time)"),
+            Field{"stealth_rules", "Stealth rules", FT::Mask, 0, 0, 0, "What keeps it and what ends it", [](const SkillDef& s) { return int(s.stealth_rules); },
+                  {std::begin(kStealthRuleNames), std::end(kStealthRuleNames)}, {}, false},
+            SI("camo_r", "Camouflage: detection radius", camo_r, 0, 3000, 10, "Enemy champions this close see you (0 = 400)"),
+            SI("stealth_leap", "Ambush: leap reach", stealth_leap, 0, 1500, 10, "From your stealth (a passive: from a bush) your autoattack reaches this much farther: you leap at the target"),
+            SB("veil", "Ally camouflage field", veil, "A Field: allies who enter it are camouflaged until it ends; outside it enemies see their silhouettes"),
+            SI("veil_haste", "Ally camouflage: + speed %", veil_haste, 0, 200, 1, ""),
+            Field{"true_sight_sees", "True sight shows", FT::Mask, 0, 0, 0, "What its true sight shows (none marked = all)", [](const SkillDef& s) { return int(s.true_sight_sees); },
+                  {std::begin(kSeeNames), std::end(kSeeNames)}, {}, false},
+            SI("trap_arm_ms", "Trap: arms in (ms)", trap_arm_ms, 0, 30000, 100, "Everybody sees it this long, then it hides"),
+            SI("trap_hits", "Trap: hits to break", trap_hits, 0, 50, 1, "Champion autoattacks that break it (0 = its HP)"),
+            SI("trap_limit", "Trap: at most", trap_limit, 0, 50, 1, "More: the oldest goes (0 = no limit)"),
+            Field{"target_side", "Point-and-click on", FT::Enum, 0, 0, 0, "Who it may be cast on (auto: ally skills allies, dashes either side, the rest enemies)",
+                  [](const SkillDef& s) { return int(s.target_side) + 1; }, {"auto", "enemy", "ally", "both", "self"}},
+            Field{"ally_cc", "On an ally: gives", FT::Enum, 0, 0, 0, "Cast on an ally it gives this instead of hurting", [](const SkillDef& s) { return int(s.ally_cc); }, kCcNames},
+            SI("ally_cc_ms", "On an ally: lasts (ms)", ally_cc_ms, 0, 60000, 100, ""),
+            SI("ally_cc_val", "On an ally: strength", ally_cc_val, 0, 100000, 5, "% speed, shield HP …"),
         }},
     };
     return pages;

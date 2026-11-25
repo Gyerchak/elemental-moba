@@ -9,6 +9,7 @@ namespace em {
 
 void World::setup_match() {
     spawn_structures();
+    smite_structures_made();  // [U-690] (sec-smite) phoenixes shoot, the titan
     spawn_jungle();
 }
 
@@ -32,18 +33,20 @@ void World::step_match() {
         spawn_wave();
         next_wave_ms += cur_map().minions.period_ms;  // [U-420] the map's minion config
     }
-    // passive gold ~2 / s from 1:50 [X-11]
-    if (now_ms >= 110'000 && tick % cfg.tick_hz == 0)
+    // passive gold ~2 / s from 1:50 [X-11] ([sec-dota] Dota-like: gold per minute from 0:00, dota_economy.cpp)
+    if (allows(Mech::DotaEconomy)) dota_passive_gold();
+    else if (now_ms >= 110'000 && tick % cfg.tick_hz == 0)
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion) u.gold += 2;
     // inhibitors respawn; monsters respawn at home
     for (Unit& u : units) {
-        if (u.alive || u.respawn_ms == 0 || now_ms < u.respawn_ms) continue;
+        if (u.alive || u.respawn_ms == 0 || now_ms < u.respawn_ms || u.obj) continue;  // ([U-689] [sec-epic] objectives: lol_objectives.cpp)
         if (u.kind == UnitKind::Inhibitor || u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) {
             if (u.kind == UnitKind::Inhibitor) structure_cells_changed(u);  // ([final-sim] only its cells are built again)
             u.alive = true;
             if (u.mob >= 0) apply_monster_growth(u);  // [U-365]
             u.hp = u.stats.health.total();
+            smite_respawned(u);  // [U-690] (sec-smite) a phoenix comes back at 25 %
             u.x = u.home_x;
             u.y = u.home_y;
             u.st.clear();

@@ -32,7 +32,11 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        Skill, Teleport, EatTree, CutTree, Refresh, Midas, Bottle, Wand, Toggle, Consume, Drink, Smoke, Reflect,
                                        // [fin-sections] [U-614] a Smite-like deployable (smite.cpp place_deployable): pv2 kind (1 heals allies, 2
                                        // slows enemies, 3 sees invisible enemies), pv its strength (HP / s, slow %), prange its radius, pms its life
-                                       Deploy };
+                                       Deploy,
+                                       // [sec-vision] [U-688][U-693] a sweeper (ItemDef sweep_*): true sight around me (a drone) or at the aimed point
+                                       Sweep,
+                                       SpiritEye,  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
+                                       Banner };  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -61,8 +65,10 @@ enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]
 
 // [U-322][U-336] the bag: slot 0 = the special slot (key 1), slots 1…8 = items (keys 2…9), slot 9 = boots (no key, no active)
-inline constexpr int kItemSlots = 10;
-inline constexpr int kSpecialSlot = 0, kBootsSlot = 9;
+// [sec-roles] [U-687] slot 10 = the League role quest slot: shut until a finished path trial opens it (a Far Strider: any item; a
+// Lotus Keeper: one more ward item); its item is used by a click on it
+inline constexpr int kItemSlots = 11;
+inline constexpr int kSpecialSlot = 0, kBootsSlot = 9, kRoleSlot = 10;
 using Bag = std::array<std::int16_t, kItemSlots>;
 
 // (kNeutralItems: see the end of this file)
@@ -74,7 +80,9 @@ inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, 
                               kItemMechStasis = 39,  // [U-589] League section
                               kItemMechConsumables = 60, kItemMechSmiteItems = 61,  // [U-657] Smite section
                               kItemMechEffects = 62,  // [U-656] League section: Mech::ItemEffects
-                              kItemMechDeployables = 69;  // [fin-sections] Smite section: Mech::Deployables
+                              kItemMechDeployables = 69,  // [fin-sections] Smite section: Mech::Deployables
+                              kItemMechJunglePets = 80, kItemMechJungleRules = 82, kItemMechSupportQuest = 83, kItemMechMinionFx = 84,  // [sec-roles] League section
+                              kItemMechSoloObjective = 106;  // [U-690] (sec-smite) Smite section: Mech::SoloObjective (the flame seer's bomb)
 // [U-656] the sections (game_rules.hpp kSec…, checked in economy.cpp) an item may be sold in / hidden in (ItemDef section / replaced_in)
 inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 
@@ -176,6 +184,44 @@ struct ItemDef {
     std::int32_t pv = 0, pv2 = 0, pms = 0, prange = 0;  // … its numbers
     // ---- [fin-sections] [U-321] a mythic item (ItemTier::Mythic): a champion carries at most one (League's old rule; World::buy)
     bool mythic = false;
+    // ---- [sec-vision] [U-688][U-693] wards, trinkets, sweepers (mechanics/stealth.cpp, mechanics/lol_vision.cpp; Mech::Wards)
+    std::uint8_t ward = 0;              // the ward its active places (1 + WardId, core/ward_rules.hpp; 0: Ward = a watcher, SentryWard = a sentry); prange: how far (0 = 600)
+    std::uint8_t eras = 0;              // [U-693] sold only in these League ward eras (bit per WardEra; 0 = in every one)
+    std::uint8_t start_with = 0;        // [U-693] every champion starts with it in these eras (the trinket of the era, Explorer's ward)
+    std::int32_t recharge_ms = 0, recharge_lv18_ms = 0;  // a trinket: one of its `charges` comes back every recharge_ms (at the average level 1 … 18)
+    std::uint8_t level_req = 0;         // sold only from this champion level (the level-9 trinkets)
+    std::uint8_t carry_max = 0;         // at most this many carried (its charges in one slot; 0: no limit)
+    bool refill = false;                // its charges come back in the shop (Sightstone)
+    std::int32_t sweep_ms = 0;          // Sweep: true sight for this long …
+    std::int16_t sweep_r = 0, sweep_r18 = 0;  // … this wide at champion level 1 … 18
+    std::uint8_t sweep_sees = 0;        // … showing these (kSee…; 0 = all)
+    bool sweep_point = false;           // … at the aimed point (prange away at most) instead of a drone around me
+    bool sweep_disables = false;        // … the hidden wards it shows are disabled
+    // ---- [sec-roles] [U-687][U-693] League section: roles and the jungle (mechanics/lol_roles.cpp, lol_jungle.cpp)
+    std::uint8_t role = 0;          // sold only to this position (1 + Position: 1 Ridge Guard … 5 Lotus Keeper; 0 anyone) where positions are on
+    bool unsellable = false;        // never sold back (the support quest items, the hatchlings)
+    bool jungle = false;            // a jungle item: needs Spirit Strike, one at a time; its carrier gets the jungle rules and penalties
+    std::uint8_t pet = 0;           // a jungle hatchling (1 gale, 2 mossback, 3 cinderclaw; Mech::JunglePets)
+    // the support quest: earning quest_gold with it (Shared Bounty + its gold per 10 s) turns it into quest_to (a jungle item of the old
+    // eras: smite_uses Spirit Strikes with it turn it into quest_to); riches: its Shared Bounty (1 now: 20 s charges, 2 the old 35 s ones)
+    std::int32_t quest_gold = 0;
+    std::string_view quest_to{};
+    std::uint8_t riches = 0, smite_uses = 0;
+    std::string_view quest_up{};    // a Heart Bender's finished trial turns it into this one (tier 3 boots; one bought later turns at once)
+    std::uint8_t smite_variant = 0; // carrying it changes Spirit Strike (lol_roles.hpp SmiteVariant)
+    std::uint8_t enchant = 0;       // an enchantment of the 2015 era (lol_roles.hpp Enchant): bought onto a carried tier 2 jungle item
+    // on minions / monsters (Mech::MinionItemEffects): + flat on-hit damage to minions / to monsters (hundredths), + % damage to monsters,
+    // life steal on monsters (100 = 1 %), a burn of monster_burn points over 5 s on monsters hit
+    std::int32_t vs_minion = 0, vs_monster = 0, vs_monster_pct = 0, monster_vamp = 0, monster_burn = 0;
+    std::int32_t glean_gold = 0, glean_kills = 0, glean_bonus = 0;  // + glean_gold per minion kill up to glean_kills kills, then glean_bonus once
+    // skills deal + true damage to champions and epic monsters: crack (melee; ranged half) + crack_leth % of lethality, every crack_cd_ms
+    std::int32_t crack = 0, crack_leth = 0, crack_cd_ms = 0;
+    // where the era rule of era_kind (1 support, 2 jungle items, 3 positions) has its mechanic on, sold only in eras era_min … era_max
+    std::uint8_t era_kind = 0, era_min = 0, era_max = 255;
+    // ---- [sec-dota] [U-692][U-693] the Dota-like map's items (core/items_dota_map.hpp): never sold, only dropped (the Colossus, the
+    // Lotus Ponds); picked up = the Spirit Cloak of Rebirth (an extra life, Mech::Aegis); used up = the Avatar Shard (Unit::shard);
+    // bought = the team's courier (rule dota.courier_mode 1: no item in the bag)
+    bool dropped = false, aegis = false, shard = false, courier = false;
 };
 
 inline constexpr std::array kBuiltinItems = {
@@ -202,7 +248,7 @@ inline constexpr std::array kBuiltinItems = {
     // [U-129][X-82] model size items: bigger = tankier but easier to hit; smaller = the reverse
     ItemDef{.name = "Giant's Belt", .cost = 900, .health = 38'000, .model_size = 1'500, .from = {"Ruby Heart"}},
     ItemDef{.name = "Feather Sash", .cost = 800, .move_speed = 1'500, .model_size = -1'500},
-    ItemDef{.name = "Mercury Treads", .cost = 1'100, .elemental_defence = 2'500, .move_speed = 4'500, .tenacity = 3'000, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots", "Lotus Cape"}},
+    ItemDef{.name = "Mercury Treads", .cost = 1'100, .elemental_defence = 2'500, .move_speed = 4'500, .tenacity = 3'000, .limit = BuyLimit::OnePerGroup, .group = ItemGroup::Boots, .from = {"Sky Boots", "Lotus Cape"}, .quest_up = "Quicksilver Treads"},  // ([sec-roles] a Heart Bender's tier 3 boots)
     ItemDef{.name = "Binding Chains", .cost = 1'000, .health = 20'000, .cc_amplify = 2'000, .from = {"Ruby Heart"}},
     ItemDef{.name = "Void Shard", .cost = 1'200, .elemental_power = 4'000, .elemental_penetration = 2'000, .from = {"Spirit Pearl"}},
     // [U-81] unique Spiritual Water Flask
@@ -350,6 +396,9 @@ struct NeutralItem { ItemDef item; std::uint8_t tier; };
 #include "core/items_dota.hpp"  // (also kNeutralItemsDota)
 #include "core/items_smite.hpp"
 #include "core/items_fin.hpp"  // [fin-sections] [U-317][U-321] items of the new stats, starters, potions
+#include "core/items_vision.hpp"  // [sec-vision] [U-693] the old League vision items (ward eras)
+#include "core/items_epic.hpp"  // [U-689] [sec-epic] the Spirit Eye
+#include "core/items_dota_map.hpp"  // [sec-dota] [U-692] the Dota-like map's drops, the Avatar Shard, the team courier
 namespace em {
 
 // [U-535] The items IN USE: the built-in ones, then what the game version adds or changes (versions.cpp: item.<name>.<key> = …).
@@ -360,6 +409,9 @@ namespace em {
     v.insert(v.end(), kItemsDota.begin(), kItemsDota.end());
     v.insert(v.end(), kItemsSmite.begin(), kItemsSmite.end());
     v.insert(v.end(), kItemsFin.begin(), kItemsFin.end());  // [fin-sections]
+    v.insert(v.end(), kItemsVision.begin(), kItemsVision.end());  // [sec-vision]
+    v.insert(v.end(), kItemsEpic.begin(), kItemsEpic.end());  // [U-689] [sec-epic]
+    v.insert(v.end(), kItemsDotaMap.begin(), kItemsDotaMap.end());  // [sec-dota]
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {

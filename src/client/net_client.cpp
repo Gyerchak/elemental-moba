@@ -163,7 +163,7 @@ void NetClient::send_raw(const Writer& w, bool reliable) {
     outbox_.push_back({w.buf, reliable});
 }
 
-void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo) {
+void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo, int pos, int pos2) {
     Writer w;
     w.put(Msg::Pick);
     w.put(std::int8_t(team));
@@ -173,6 +173,13 @@ void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, 
     w.put(std::int8_t(g));
     w.put<std::uint8_t>(ready);
     w.put(lo);
+    w.put(std::uint8_t(pos)), w.put(std::uint8_t(pos2));  // [sec-roles] [U-687]
+    send_raw(w, true);
+}
+void NetClient::send_swap(int slot_id) {  // [sec-roles] [U-687]
+    Writer w;
+    w.put(Msg::PositionSwap);
+    w.put(std::uint8_t(slot_id));
     send_raw(w, true);
 }
 void NetClient::send_ban(int champ) {
@@ -379,12 +386,19 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             use_map(r.get<std::uint8_t>());                   // [U-420]
             if (state != State::Match) state = State::Lobby;
             break;
-        case Msg::Reject:
+        case Msg::Reject: {
             reject_reason = r.str();
             server_version = r.str();
             server_version_id = r.str(), server_name_seen = r.str();  // [U-525]
+            // [final-net2] a protocol mismatch said "update the game" either way: the server's protocol (none from a server older than
+            // this field: an older one) says who must update
+            const std::uint16_t theirs = r.get<std::uint16_t>();
+            if (reject_reason == "protocol mismatch — update the game")
+                reject_reason = !r.bad() && theirs > kProtocol ? "protocol mismatch — the server runs a newer release of the game: update yours"
+                                                               : "protocol mismatch — the server runs an older release of the game: its owner must update it";
             state = State::Rejected;
             break;
+        }
         case Msg::Lobby: {
             ++lobby_msgs;
             lobby.clear();
@@ -435,6 +449,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 } else {
                     accept_left_s = 0, pick_timeout_ends = true;
                 }
+            }
+            for (LobbySlot& s : lobby) {  // [sec-roles] [U-687] the allies' positions (an older server sends none)
+                const std::uint8_t a = r.get<std::uint8_t>(), b = r.get<std::uint8_t>(), c = r.get<std::uint8_t>();
+                if (!r.bad()) s.position = a, s.position2 = b, s.swap_ask = c;
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;
             break;
@@ -551,6 +569,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (u.kind == std::uint8_t(UnitKind::Champion) && u.champ < 0) u.champ = 0;  // (a champion is always somebody: drawn by its definition)
                 if (u.name_id >= std::size(net::kMobNames)) u.name_id = 0;
             }
+            // [sec-vision] [U-688] shimmers and silhouettes (units my team does not see): only drawn, never clicked, no bars — kept apart
+            for (const NetUnit& u : s.units)
+                if (u.vis & (kVisShimmer | kVisObscured)) s.veiled.push_back(u);
+            std::erase_if(s.units, [](const NetUnit& u) { return (u.vis & (kVisShimmer | kVisObscured)) != 0; });
             s.fx.resize(r.get<std::uint16_t>());
             for (auto& f : s.fx) f = r.get<NetFx>();
             s.fx_polys.resize(r.get<std::uint16_t>());
@@ -607,6 +629,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (auto& c : s.companions) c = r.get<NetCompanion>();
             s.camps.resize(r.get<std::uint8_t>());  // [U-365]
             for (auto& c : s.camps) c = r.get<NetCamp>();
+            s.objectives = r.get<NetObjectives>();  // [U-689] [sec-epic]
+            s.objectives.next_drake = s.objectives.next_drake < 6 ? s.objectives.next_drake : 255;  // (never trust indices)
+            s.objectives.rift = s.objectives.rift < 6 ? s.objectives.rift : 255;
+            s.objectives.soul = s.objectives.soul < 6 ? s.objectives.soul : 255;
             if (r.get<std::uint8_t>() == 0) s.me = r.get<NetMe>();
             else {
                 if (!sb) return;
@@ -614,6 +640,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 unpack(reinterpret_cast<std::uint8_t*>(&s.me), sizeof(NetMe), r.get<std::uint16_t>());
             }
             const NetMe raw_me = s.me;
+            const std::vector<NetScore> raw_scores = s.scores;  // [final-net2] (the base must be what the server sent: the item check below changed it)
             s.me.nstatus = std::min<std::uint8_t>(s.me.nstatus, std::uint8_t(std::size(s.me.status)));  // [U-383]
             s.me.way_n = std::min<std::uint8_t>(s.me.way_n, std::uint8_t(std::size(s.me.way)));     // [U-333]
             const std::uint16_t nr = r.get<std::uint16_t>();
@@ -645,7 +672,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     if (it >= std::int16_t(kItems.size())) it = -1;
             {  // [U-572] keep this table (as sent, sorted by id) and confirm it: the next snapshots come as changes against it
                 auto& slot = unit_bases_[next_base_++ % unit_bases_.size()];
-                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = s.scores, slot.me = raw_me;
+                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = raw_scores, slot.me = raw_me;
                 Writer ack;
                 ack.put(Msg::SnapAck);
                 ack.put<std::uint64_t>(s.tick);

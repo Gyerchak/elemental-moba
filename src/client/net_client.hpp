@@ -35,11 +35,13 @@ struct Snapshot {
     std::vector<net::NetCloud> clouds;  // [U-241]
     std::vector<net::NetWallHp> walls;  // [U-288] damaged wall pieces
     std::vector<net::NetCamp> camps;    // [U-365] jungle camps + respawn timers
+    net::NetObjectives objectives{};    // [U-689] [sec-epic] the League-like objectives (on = 0: none in this match)
     std::vector<net::NetCompanion> companions;  // [U-407]
     std::vector<net::NetPickup> pickups;        // [U-657] items / runes on the ground, couriers
     std::vector<net::NetWallSeg> segs;          // [U-443] wall segments (drawn rotated)
     std::vector<net::NetFalcon> falcons;  // [U-235]
     std::vector<net::NetGhost> ghosts;
+    std::vector<net::NetUnit> veiled;  // [sec-vision] [U-688] shimmers / silhouettes of units my team does not see (NetUnit::vis)
     std::vector<net::NetScore> scores;
     net::NetMe me{};
     std::uint16_t server_tick_cs = 0;  // [U-330] the server's own time per tick (average of a second), 0.01 ms
@@ -101,7 +103,8 @@ public:
     void disconnect();
     void poll(double now_s);  // call every frame: decodes what the network thread received
 
-    void send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo);
+    void send_pick(int team, int champ, int q, int f, int g, bool ready, const Loadout& lo, int pos = 255, int pos2 = 255);  // ([sec-roles] League positions)
+    void send_swap(int slot_id);  // [sec-roles] [U-687] ask an ally to swap positions (or accept its ask)
     void send_ban(int champ);
     void send_start();
     void send_cmd(const Cmd& c);

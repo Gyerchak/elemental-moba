@@ -66,6 +66,7 @@ void Server::save_replay() {
         w.put(c.team), w.put(c.champ), w.put(c.q), w.put(c.f), w.put(c.g), w.put(c.bot), w.put(c.slot_id);
         w.str(c.name);
         w.put(c.loadout);
+        w.put(c.position);  // [sec-roles]
     }
     w.put<std::uint32_t>(std::uint32_t(replay_.events.size()));
     for (const ReplayEvent& e : replay_.events) {
@@ -173,6 +174,7 @@ bool Server::load_replay(std::string* error) {
         c.bot = r.get<std::uint8_t>(), c.slot_id = r.get<std::int32_t>();
         c.name = r.str();
         c.loadout = r.get<Loadout>();
+        c.position = r.get<std::uint8_t>();  // [sec-roles]
     }
     replay_.events.resize(std::min<std::size_t>(r.get<std::uint32_t>(), data.size() / 21));  // (each event is 21 bytes or more: a damaged count
                                                                                               //  used to reserve gigabytes first)
@@ -204,7 +206,8 @@ void Server::start_replay_match() {
             world_.reset();
             return;
         }
-        world_->add_champion(Team(c.team), c.champ, std::int8_t(c.q), std::int8_t(c.f), std::int8_t(c.g), c.bot != 0, c.slot_id, c.name, c.loadout);
+        const std::uint32_t id = world_->add_champion(Team(c.team), c.champ, std::int8_t(c.q), std::int8_t(c.f), std::int8_t(c.g), c.bot != 0, c.slot_id, c.name, c.loadout);
+        if (Unit* u = world_->find(id); u && c.position != 255) world_->lol_set_position(*u, c.position);  // [sec-roles] [U-687]
     }
     world_->rng = replay_.rng;
     for (Player& p : players_) p.new_match();

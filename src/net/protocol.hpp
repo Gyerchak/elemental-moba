@@ -96,6 +96,7 @@ enum class Msg : std::uint8_t {
     Friend,        // [U-182] client → server: u8 FriendOp, str name; FriendOp::List: u8 n + n names (my friends on this server)
     FriendInfo,    // [U-182] server → client: u8 FriendOp; Online: u8 n + n × (str name, u8 where: 1 lobby, 2 match, 3 watching);
                    //         Request / Accept / Decline / Remove: str name (who asked / accepted / declined / removed me)
+    PositionSwap,  // [sec-roles] [U-687] client → server: u8 slot id — I ask this ally to swap positions (or accept its ask)
 };
 // [U-103] what a player's Hello asks for on a server with registration
 enum class AccountMode : std::uint8_t { None, Login, Register };
@@ -228,6 +229,9 @@ struct LobbySlot {
     std::uint8_t q_map = 0, q_rules = 0;
     bool plays = true;         // … and taking part in the match being prepared (false = waiting in the lobby)
     std::uint8_t accept = 0;   // [U-623] a found queue match: 0 not in one, 1 asked (no answer yet), 2 accepted
+    // [sec-roles] [U-687] League positions (lol::Position; 255 none): my first and second choice (5 = Fill); I asked this slot id to swap
+    // (255 none). Enemies' choices are not sent (255).
+    std::uint8_t position = 255, position2 = 255, swap_ask = 255;
 };
 
 // [U-179] one row of the post-game statistics
@@ -235,7 +239,7 @@ struct FinalRow {
     std::uint32_t unit;
     std::uint8_t team;
     std::int8_t champ, keystone, pad;
-    std::uint16_t level, kills, deaths, assists, cs, pad2;
+    std::uint16_t level, kills, deaths, assists, cs, vscore;  // [sec-vision] [U-688] vscore: the vision score × 10 (was padding)
     std::int32_t gold, dmg_champs, dmg_taken, healing, shielding, keystone_impact;
     std::int16_t items[kItemSlots];
     std::int16_t lp_delta, pad3;  // [U-276] LP won / lost (0 = not rated)
@@ -331,14 +335,35 @@ struct NetUnit {
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
     std::uint16_t status_top;             // [fin-bending] bits for StatusKind 48 … 63 ([U-59] cold and roots, [U-614] bleeding)
     std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
+    // ---- [sec-vision] [U-688] vision and stealth
+    std::uint8_t vis;           // kVis… bits
+    std::uint8_t ward;          // a ward: 1 + its WardId (core/ward_rules.hpp; 0 = none)
+    std::uint16_t ward_left_s;  // … its time left in s (0xffff = it stays)
+    std::int16_t camo_r;        // camouflaged (to its own team): its detection radius
+    std::int16_t sweep_r;       // a sweeper drone around it: its radius (0 = none)
 };
+// [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
+// (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the
+// enemies though hidden); a ward disabled / still arming (seen by everybody)
+inline constexpr std::uint8_t kVisShimmer = 1, kVisObscured = 2, kVisCamo = 4, kVisNear = 8, kVisSpotted = 16, kVisExposed = 32, kVisDisabled = 64,
+                              kVisArming = 128;
 [[nodiscard]] constexpr std::uint64_t status_mask(const NetUnit& u) {
     return u.status | std::uint64_t(u.status_hi) << 32 | std::uint64_t(u.status_top) << 48;
 }
 // ([U-667] the wards at the end: a ward unit (World::place_ward) gets its name id, so the client draws it by its model, ward / sentry_ward)
 inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster", "Ward", "Sentry Ward",
                                      "Sand Soldier", "Water Tentacle", "Plant Sapling",  // ([fin-kits] summon looks 16 … 18, World kMobNameList)
-                                     "Shrine", "Courier", "Smite Deployable"};  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
+                                     "Shrine", "Courier", "Smite Deployable",  // [fin-sections] still objects (Unit::still): models shrine, courier, smite_deployable
+                                     // [U-689] [sec-epic] the League-like objectives (22 … 38: models by their slug, ember_drake …)
+                                     "Ember Drake", "Tide Drake", "Stone Drake", "Gale Drake", "Storm Drake", "Mire Drake", "Elder Sun Dragon", "Great Gloom",
+                                     "Gloom Grub", "Shade Mite", "Spirit Herald", "Spirit Charger", "Hungering Spirit", "Ravaging Spirit", "Thorned Spirit",
+                                     "River Crab", "Web Mother",
+                                     // [sec-roles] [U-687][U-693] the jungle hatchlings' bodies, the old Wight (39 … 42; [merge] one River Crab: 37)
+                                     "Gale Hatchling", "Mossback Seedling", "Cinderclaw Pup", "Wight",
+                                     // [sec-dota] [U-692] models ancient_colossus, spirit_idol, eye_of_wan_shi_tong, watchtower_camp, spirit_lotus_pond, nation_banner
+                                     "Ancient Colossus", "Spirit Idol", "Eye of Wan Shi Tong", "Watchtower Camp", "Spirit Lotus Pond", "Nation Banner",
+                                     // [U-690] (sec-smite) the Smite section's monsters and lane units (World kMobNameList; models by their slug)
+                                     "Ember Sovereign", "Ashen Oni", "Primal Cinder Beast", "Magma Colossus", "Awakened Colossus", "Ash Effigy", "Flame Seer", "Ox-Spirit King", "Totem of the Four Winds", "Fire-Ferret Manticore", "Pond Satyr-Spirit", "Chimera of Three Nations", "Saber-Moose Centaur", "Tree Dryad", "Sand Scorpion", "Dune Scorpion", "Void Lurker", "Wind Harpy", "Elder Wind Harpy", "Bandit Brute", "Moon-Spirit Queen", "Elder Cinder", "Cinder Imp", "Siege Golem", "Stone Ox", "Rune-Fire Charge"};
 
 struct NetFx {
     std::uint32_t id, seed;
@@ -419,7 +444,8 @@ struct NetScore {
     std::uint8_t rank[kSkillSlots];
     std::int32_t cd_total[kSkillSlots], cd_left[kSkillSlots], dmg[kSkillSlots];
     std::int16_t attack, ep, def, edef, ms, as100x, range, size;
-    std::int16_t bounty, pad_b;  // [U-413] gold for killing this champion (above 300 = shutdown)
+    std::int16_t bounty;         // [U-413] gold for killing this champion (above 300 = shutdown)
+    std::uint16_t vscore;        // [sec-vision] [U-688] the vision score × 10 (was padding)
     std::int32_t gold;           // [U-584] gold earned in the match: to spectators and the own team (−1 = hidden)
 };
 
@@ -504,6 +530,29 @@ struct NetMe {
     std::uint8_t way_n, pad14[3];
     std::int16_t way[10][2];               // game units (kMaxWaypoints, world.hpp)
     std::int32_t elem_strength;            // [fin-bending] [U-314] elemental strength (100 = 1.00; 0 = it has none)
+    // ---- [sec-vision] [U-688] trinkets: the next charge of each bag slot (ms; 0 = none coming), my wards on the map (stealth wards,
+    // beacons) and how many may be
+    std::int32_t item_recharge_ms[kItemSlots];
+    std::uint8_t wards_out[2], wards_cap[2];
+    // [sec-roles] [U-687] League: my position (255 none), my path trial (points ×100, its goal), the jungle (offerings eaten / stored,
+    // Spirit Strike's stage, my hatchling, Cinder Rake's embers), the support quest (Shared Bounty charges, its gold, the goal), the role
+    // quest slot is open (1)
+    std::uint8_t position, trial_done, treats, stored, smite_stage, pet, riches, role_slot;
+    std::int32_t trial, trial_need, quest_gold, quest_need;
+    std::int16_t embers, pad15;
+    // ---- [sec-dota] [U-692][U-693] Dota-like section
+    std::int32_t scan_left_ms, scan_active_ms;  // my team's Spirit Sight: ready in / still looking for (0 = not)
+    std::int32_t scan_x, scan_y, scan_radius;   // … where (game units), how far
+    std::uint8_t scan_found, shard, attr_bonus, backpack_from;  // it finds enemy champions; my Avatar Shard; Attribute Bonus points (255: none in this match); the first backpack slot (10: none)
+    std::int16_t stones, offer[4];              // my Spirit Stones; neutral items offered to me (index in neutral_items(); −1 none)
+    std::uint8_t courier_level, courier_fly, pad16[2];
+    std::int32_t courier_shield_ms;             // my courier's shield: ready in
+    std::int32_t bag_ready_ms[kItemSlots];      // an item just out of the backpack: works again in
+    std::int32_t aegis_ms;                      // my extra life (the Spirit Cloak of Rebirth) lasts (0 none)
+    // [U-690][U-693] (sec-smite) the Smite section's match numbers per team (Fire, Earth): tickets (Arena-like), capture points
+    // (Domination-like), moon shards, siege points; the moon phase, the era in use (smite::Era), the fire giant's state
+    std::int16_t smite_tickets[2], smite_points[2], smite_shards[2], smite_siege[2];
+    std::uint8_t moon_phase, smite_era, smite_pad[2];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)
@@ -518,15 +567,32 @@ struct NetPickup {
     std::uint32_t id;      // couriers: the owner
     std::int32_t x, y;
     std::int16_t what;     // the item / neutral item (index) / RuneKind
-    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier
+    std::uint8_t kind;     // 0 an item, 1 a neutral item, 2 a rune, 3 a courier; [U-690] (sec-smite) 5 a pot / vase (what = smite::PropKind),
+                           // 6 a fallen Smite buff (what = smite::BuffId), 8 a ritual / capture site, 9 a base teleporter
     std::uint8_t extra;    // couriers: CompanionKind + 16 × state; items: charges
 };
 
 // [U-365] every jungle camp: where, what, alive or the respawn time (public, like LoL timers)
 struct NetCamp {
     std::int16_t x, y;            // home cell
-    std::uint8_t name_id, epic;   // kMobNames index; 1 = epic monster
+    std::uint8_t name_id, epic;   // kMobNames index; 1 = epic monster ([U-689] [sec-epic] 2 + ObjKind: a League-like objective)
     std::uint16_t respawn_s;      // 0 = alive
+    // [U-689] [sec-epic] an objective's kind / form (a drake: DrakeKind; the Great Gloom / the Hungering Spirit: 1 + its form), what
+    // the minimap and Tab show: flags kCamp…, the seconds until it leaves (grubs, the Herald: kCampLeaves)
+    std::uint8_t form, flags;
+    std::uint16_t extra_s;
+};
+inline constexpr std::uint8_t kCampObjective = 1, kCampBountyFire = 4, kCampBountyEarth = 8, kCampLeaves = 16, kCampComing = 32;
+// [U-689] [sec-epic] the League-like objectives' public state (World::obj_, mechanics/lol_objectives.cpp), one per snapshot
+struct NetObjectives {
+    std::uint8_t on, next_drake, rift, soul_team;  // next_drake: DrakeKind of the next drake (255: the Elder or none); soul_team 255: none
+    std::uint8_t soul, baron_form, atakhan_form, atakhan_side;
+    std::uint8_t drakes[2][6];                     // drakes taken per team and kind
+    std::uint8_t drake_total[2], grubs[2], heralds[2], barons[2], elders[2], crown[2], hunger[2], bounty[2];
+    std::int16_t petals[2];
+    std::uint16_t bounty_gold[2][5];               // a team's bounty now: drake, Elder, the Great Gloom, the Herald, grubs (0: none)
+    std::uint16_t baron_left_s[2], elder_left_s[2], aspect_left_s[2];  // the team's longest buff time left
+    std::uint8_t slayer, pool, soul_at, era;       // epic.drake.slayer, .pool, .soul_at; the era (index in epic_eras())
 };
 
 }  // namespace em::net

@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "game/match/layout.hpp"
+#include "game/mobs/monsters.hpp"  // [sec-roles]
 #include "game/mobs/rules.hpp"
 #include "game/mobs/turrets.hpp"
 #include "game/world.hpp"
@@ -53,7 +54,7 @@ bool offensive(SkillKind k) {
 }
 
 // ---- [U-573]
-enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush };
+enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush, kGoalJungle };  // ([sec-roles] kGoalJungle: a camp)
 constexpr std::int64_t kThinkMs = 125, kPlanMs = 1'000;
 constexpr int kBotPathCells = 6'000;  // explored cells of one bot path search in its think (World::kPathCellsPerTick = all)
 
@@ -307,6 +308,7 @@ void World::step_bot(Unit& u) {
     const int hp = hp_pct(u);
     const auto [fx_, fy_] = fountain(u.team);
     if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
+    if (bot_vision(u)) return;     // [sec-vision] [U-688] wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp)
 
     // ---- the plan, once a second: shopping, the team, the map
     if (now_ms >= u.botm.next_plan_ms) {
@@ -318,6 +320,12 @@ void World::step_bot(Unit& u) {
             if (o.team != u.team) ++count[std::size_t(champions()[std::size_t(o.champ)].element)], enemies_alive += o.alive;
             else if (o.alive) ++allies_alive, gx += o.ux(), gy += o.uy();
         }
+        if ((in_shop(u) || !u.alive) && u.position == std::uint8_t(lol::Position::Jungle) && positions_on() && !jungler(u))  // [sec-roles] [U-687]
+            for (std::size_t i = 0; i < kItems.size(); ++i)  // the Spirit Hunter's jungle item first (a hatchling by its id, or its era's starter)
+                if (const ItemDef& d = kItems[i]; (d.pet == 1 + u.id % 3 || (d.jungle && !d.pet && !d.enchant && !has_parts(d))) && item_available(d, cfg.features, cfg.ruleset)) {
+                    send({.kind = CmdKind::Buy, .item = std::int16_t(i)});
+                    break;
+                }
         if (in_shop(u) || !u.alive) {  // ([U-617] the shop range)
             // [U-136] one element-defensive item against the strongest enemy element
             const int top = int(std::max_element(count, count + 4) - count);
@@ -408,6 +416,7 @@ void World::step_bot(Unit& u) {
             }
             // 3. [U-573] the team plays together: after a won fight / an enemy death (more of us alive), or from 20 min on
             // (not fewer of us): an epic monster near, else all push the same structure (the one nearest to my team)
+            if (u.botm.goal == kGoalLane) (void)obj_bot(u);  // [U-689] [sec-epic] the League-like objectives' timers first (lol_objectives.cpp)
             const bool edge = allies_alive > enemies_alive,
                        late = now_ms >= 20 * 60'000 && (allies_alive >= enemies_alive || now_ms >= 30 * 60'000);
             if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late)) {
@@ -435,6 +444,18 @@ void World::step_bot(Unit& u) {
                             best = score, u.botm.goal = kGoalPush, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
                     }
                 }
+            }
+        }
+        // [sec-roles] [U-687] League: the Spirit Hunter clears camps when the plan has nothing else (great monsters and its own side first)
+        if (u.alive && hp >= 35 && u.botm.goal == kGoalLane && u.position == std::uint8_t(lol::Position::Jungle) && positions_on()) {
+            const auto [ex, ey] = fountain(u.team == Team::FireNation ? Team::EarthNation : Team::FireNation);
+            std::int64_t best = INT64_MAX;
+            for (const Unit& m : units) {
+                if (!m.alive || m.kind != UnitKind::Monster || m.mob < 0 || !targetable(m)) continue;
+                const MonsterDef& md = kMonsters[std::size_t(m.mob)];
+                std::int64_t score = isqrt(dist2(m.ux(), m.uy(), u.ux(), u.uy())) + (md.size == MonsterSize::Great ? 0 : 1'500);
+                if (dist2(m.ux(), m.uy(), fx_, fy_) > dist2(m.ux(), m.uy(), ex, ey)) score += 3'000;  // (the enemy jungle later)
+                if (score < best) best = score, u.botm.goal = kGoalJungle, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();
             }
         }
         // spend the gold: home when there is much of it (or some and I am hurt)
@@ -553,6 +574,7 @@ void World::step_bot(Unit& u) {
     auto cast_at = [&](Slot s, const Unit& t) -> bool {
         if (!can_cast_now(u, s)) return false;
         const SkillDef* d = u.skill[std::size_t(s)];
+        if (d->targeted && (target_side_of(*d) == 1 || target_side_of(*d) == 3)) return false;  // [sec-vision] an ally / self skill (bot_vision)
         const ResolvedAbility r = resolved(u, s);
         const std::int64_t gap = edge_gap(u, t);
         std::int64_t reach = r.range + r.radius;
@@ -770,6 +792,8 @@ void World::step_bot(Unit& u) {
                 return;
             }
 
+    if (smite_bot(u)) return;  // [U-690] (sec-smite) the bomb, fallen buffs, pots, camps (smite_rules.cpp)
+
     // ---- [U-573] the plan's goal: defend, join, an epic monster, a push
     bool at_goal = false;
     if (u.botm.goal != kGoalLane) {
@@ -778,8 +802,13 @@ void World::step_bot(Unit& u) {
             u.botm.goal = kGoalLane;
         } else {
             std::int64_t gx = g ? g->ux() : u.botm.goal_x, gy = g ? g->uy() : u.botm.goal_y, arrive = 700;
+            if (u.botm.goal == kGoalJungle && g) {  // [sec-roles] a camp: walk there, then hit it (Spirit Strike finishes it: bot_summoners)
+                if (dist2(gx, gy, u.ux(), u.uy()) < 900LL * 900) attack(*g);
+                else move_to(gx, gy, 800);
+                return;
+            }
             if (u.botm.goal == kGoalEpic && g && dist2(gx, gy, u.ux(), u.uy()) < 1'000LL * 1'000) {
-                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4) attack(*g);  // together, or finish it
+                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss) attack(*g);  // together, or finish it ([sec-epic] a crab / grub alone)
                 else move_to(gx, gy, 600);
                 return;
             }

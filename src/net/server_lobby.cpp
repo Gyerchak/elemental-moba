@@ -44,6 +44,21 @@ void Server::receive(int pid, Reader& r) {
     if (!p.joined) return;  // everything else needs a Hello first
     switch (m) {
         case Msg::Pick: on_pick(p, r); break;
+        case Msg::PositionSwap: {  // [sec-roles] [U-687] League: a swap of positions with an ally asks first; the ally's own ask back swaps them
+            const std::uint8_t to = r.get<std::uint8_t>();
+            if (r.bad() || world_ || p.spectator) break;
+            for (Player& o : players_)
+                if (o.connected && o.joined && &o != &p && o.slot.id == to && o.slot.team == p.slot.team) {
+                    if (o.slot.swap_ask == p.slot.id && wall_ms() - o.swap_ms <= lol::kSwapAskMs) {
+                        std::swap(p.slot.position, o.slot.position);
+                        p.slot.swap_ask = o.slot.swap_ask = 255;
+                    } else {
+                        p.slot.swap_ask = to, p.swap_ms = wall_ms();
+                    }
+                    send_lobby();
+                }
+            break;
+        }
         case Msg::Ban: on_ban(p, r); break;
         case Msg::Chat: on_chat(p, r); break;
         case Msg::Friend: on_friend(p, r); break;  // [U-182]
@@ -122,7 +137,8 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Command: {
             if (!world_ || !p.unit) break;
             Cmd c = r.get<Cmd>();
-            if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(CmdKind::UpgradeSkill)) break;  // (an order this server does not know)
+            // (an order this server does not know; [final-net2] it was UpgradeSkill: the Dota-like DropItem / PickUp / Courier orders after it were dropped)
+            if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(kLastCmdKind)) break;
             c.lag_ms = 0;  // [X-03] what a client says here does not count: the server measures it
             if (c.kind == CmdKind::Cast && p.peer) c.lag_ms = std::uint8_t(std::min<std::uint32_t>(p.peer->roundTripTime / 2, 100));
             if (!cfg_.practice && !cfg_.practice_tools && (c.kind == CmdKind::CheatGold || c.kind == CmdKind::CheatLevel || c.kind == CmdKind::CheatNoCooldowns || c.kind == CmdKind::PracticeSize))
@@ -178,11 +194,17 @@ void Server::on_status_query(Player& p, Reader& q) {
 
 // ---------------------------------------------------------------- joining
 void Server::reject(Player& p, std::string_view why) {
+    if (char ip[64] = "?"; SDL_getenv("EM_NET_LOG")) {  // [final-net2] (a test: who was refused and why, beside the chat lines)
+        if (p.peer) enet_address_get_host_ip(&p.peer->address, ip, sizeof ip);
+        std::fprintf(stderr, "[%lld] refused %s:%u: %.*s\n", static_cast<long long>(wall_ms() % 1'000'000), ip, p.peer ? unsigned(p.peer->address.port) : 0u,
+                     int(why.size()), why.data());
+    }
     Writer w;
     w.put(Msg::Reject);
     w.str(why);
     w.str(cfg_.version);
     w.str(version_id(cfg_.version)), w.str(cfg_.name);  // [U-525]
+    w.put<std::uint16_t>(kProtocol);  // [final-net2] (at the end: older clients stop before it) a protocol mismatch can say who must update
     send(p.peer, w, true);
     enet_peer_disconnect_later(p.peer, 0);
 }
@@ -206,7 +228,7 @@ void Server::on_hello(int pid, Reader& r) {
     const std::string their_id = r.str();  // [U-375]
     h.account = AccountMode(std::min<int>(r.get<std::uint8_t>(), int(AccountMode::Register)));  // [U-103]
     h.cnonce = r.get<Bytes16>();
-    if (proto != kProtocol) return reject(p, "protocol mismatch — update the game");
+    if (proto != kProtocol) return reject(p, "protocol mismatch — update the game");  // (older clients know this text; a newer one tells who is older)
     if (!cfg_.password.empty() && password != cfg_.password && !(cfg_.host_secret != 0 && h.secret == cfg_.host_secret)) return reject(p, "wrong password");  // [U-374]
     // [U-95] the client falls back to the server's version itself; we only refuse unknown ones
     (void)version;
@@ -418,11 +440,32 @@ bool Server::champion_banned(int champ) const {
 // ---------------------------------------------------------------- picks and bans [U-10][U-181]
 void Server::on_pick(Player& p, Reader& r) {
     if (world_ || p.spectator) return;  // ([U-584] a watcher never takes a champion from the others)
-    const std::int8_t team = r.get<std::int8_t>(), champ = r.get<std::int8_t>(), q = r.get<std::int8_t>(),
+    const std::int8_t team = r.get<std::int8_t>(), asked = r.get<std::int8_t>(), q = r.get<std::int8_t>(),
                       f = r.get<std::int8_t>(), g = r.get<std::int8_t>();
     const bool ready = r.get<std::uint8_t>() != 0;
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;
+    if (const std::uint8_t want = r.get<std::uint8_t>(), want2 = r.get<std::uint8_t>(); !r.bad())  // [sec-roles] [U-687] (an older client sends none)
+        p.slot.position = want <= 5 ? want : 255, p.slot.position2 = want2 <= 5 ? want2 : 255;
+    std::int8_t champ = asked;
+    // [U-690] (sec-smite) random champions (rule random_god, Assault-like): the server draws mine; −2 asks for a reroll (god_rerolls times);
+    // asking for any other champion keeps the drawn one (the rest of the message — specials, loadout, ready — still counts)
+    if (rule_value(RuleKey::RandomGod) > 0 && phase_ == DraftPhase::Picking) {
+        const bool reroll = asked == -2 && p.rerolls < rule_value(RuleKey::GodRerolls) / 100;
+        if (p.slot.champ < 0 || reroll) {
+            std::vector<int> free;
+            for (int c = 0; c < int(champions().size()); ++c)
+                if (c != p.slot.champ && !champion_banned(c) &&
+                    std::ranges::none_of(players_, [&](const Player& o) { return &o != &p && o.connected && o.joined && o.slot.champ == c; }))
+                    free.push_back(c);
+            if (!free.empty()) {
+                p.slot.champ = std::int8_t(free[std::mt19937{std::random_device{}()}() % free.size()]);
+                p.slot.loadout.aspects = bot_aspects(p.slot.champ);
+                if (reroll) ++p.rerolls;
+            }
+        }
+        champ = p.slot.champ;
+    }
     p.slot.team = std::int8_t(std::clamp<int>(team, 0, 1));
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
@@ -708,6 +751,7 @@ void Server::check_accept(bool declined) {
 // ---------------------------------------------------------------- lobby state for everyone
 void Server::send_lobby() {
     lobby_dirty_ = false, lobby_sent_ms_ = wall_ms();  // [U-636]
+    if (!world_) set_match_ruleset(cfg_.ruleset);  // [sec-roles] (the lobby's rule set decides whether positions are shown)
     std::vector<const LobbySlot*> slots;
     for (std::size_t i = 0; i < players_.size(); ++i) {
         Player& p = players_[i];
@@ -749,9 +793,16 @@ void Server::send_lobby() {
         w.put<std::uint16_t>(std::uint16_t(accept_deadline_ms_ < 0 ? 0 : std::max<std::int64_t>(1, (accept_deadline_ms_ - wall_ms() + 999) / 1000)));
         for (const LobbySlot* s : slots) w.put(s->accept);
         w.put<std::uint8_t>(cfg_.pick_timeout_ends);
+        // [sec-roles] [U-687] (at the end) League positions: the first / second choice and a swap ask of every ally (the other team's: none)
+        for (const LobbySlot* s : slots) {
+            const bool hide = viewer_team >= 0 && s->team != viewer_team;
+            w.put<std::uint8_t>(hide ? 255 : s->position), w.put<std::uint8_t>(hide ? 255 : s->position2), w.put<std::uint8_t>(hide ? 255 : s->swap_ask);
+        }
         return w;
     };
-    if (!blind) {
+    for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s
+        if (p.slot.swap_ask != 255 && wall_ms() - p.swap_ms > lol::kSwapAskMs) p.slot.swap_ask = 255;
+    if (!blind && !positions_allowed()) {  // ([sec-roles] positions: one message per player, the other team's are hidden)
         Writer w = build(-1);
         broadcast(w, true);
         return;

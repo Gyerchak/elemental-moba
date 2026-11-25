@@ -120,6 +120,12 @@ std::unordered_map<std::string, std::string>& cache_of(int which) {
 // [U-508] the server sends match events as finished English text with names inside. The longest patterns come first.
 const std::string& tr_feed(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
+        // [U-690] (sec-smite) the Smite section (before "{} slew {}": they are longer)
+        "The {} complete a Moon Shrine ritual (+20 moon shards, {} / 75)", "The {} claim the Siege Golem: it marches with their next wave",
+        "The Ashen Oni's war cry: the next {} minions are empowered", "The {} carry the Primal Cinder Beast's dread ({} / 3)",
+        "The Elder Cinder's fury weakens the {}'s front structures", "Moon-Spirit Phase {}: the Moon Shrines open", "A {} marches with the {} wave",
+        "The {} receive {} ({} s)", "The {} raises an Ash Effigy", "The {} slew the {}", "{} takes the fallen {}", "The {} leaves the field",
+        "The {} capture a site", "The {} appears",
         "{} slew {} — assists: {} (shutdown {} g)", "{} slew {} — assists: {}", "{} slew {} (shutdown {} g)", "{} slew {}",
         "{} awakens as a {}bender! (Stance key: switch the whole set between the elements)",
         "The Lion Turtle blesses the {} (stack {})", "The Face Stealer took a face from {}!", "Group bending: {} grows (x{})",
@@ -129,6 +135,7 @@ const std::string& tr_feed(std::string_view line) {
         "{}'s combustion backfired!", "{} was blown up by their own combustion", "{} was blown up by the combustion of an ally ({})",  // [U-672]
         "{} steals {} from {}", "{} takes the {}'s extra life", "{} uses the extra life", "{}: multicast x{}",  // [U-614] dota
         "{} takes the {} rune", "{} bottles the {} rune", "{} uses up the {}", "{} drops the {}", "A tier {} neutral item drops for {}",  // [U-657]
+        "{} finished the {}", "{}'s {} became {}", "{}'s {} grows: {}", "{} gains {}", "{} finished gleaning",  // [sec-roles] [U-687] League roles
     };
     auto& cache = cache_of(0);
     const std::string whole(line);
@@ -147,6 +154,7 @@ const std::string& tr_server(std::string_view line) {
         "too many logins from your address — try again in {} min", "{} sent you a friend request", "{} is already your friend",
         "{} is not online here", "{} owns the lobby now", "friend request sent to {}", "Pick your champion: {} s", "{} registered",
         "{} joined", "to {}",
+        "only a {} may buy this",  // [sec-roles] [U-687]
     };
     auto& cache = cache_of(1);
     const std::string whole(line);

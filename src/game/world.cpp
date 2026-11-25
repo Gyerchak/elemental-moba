@@ -4,6 +4,7 @@
 #include <tuple>
 #include <chrono>
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
+#include "game/match/dota_rules.hpp"
 #include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
@@ -354,7 +355,9 @@ bool World::vulnerable(const Unit& u) const {
             if (o.team == u.team && o.kind == UnitKind::Inhibitor && !o.alive) return true;
         return false;
     }
-    if (u.kind == UnitKind::Inhibitor) return dead_struct(UnitKind::Turret, u.lane, 3);
+    // ([U-690] (sec-smite) a lane with two towers (Smite-like presets, small maps): its second one too)
+    if (u.kind == UnitKind::Inhibitor) return dead_struct(UnitKind::Turret, u.lane, 3) && dead_struct(UnitKind::Turret, u.lane, 2);
+    if (u.kind == UnitKind::Nexus && allows(Mech::SmiteStructures)) return !smite_titan_guarded(u);  // [U-690] (sec-smite) the titan: a phoenix down
     if (u.kind == UnitKind::Nexus) return dead_struct(UnitKind::Turret, -1, 4);
     return true;
 }
@@ -362,28 +365,23 @@ bool World::vulnerable(const Unit& u) const {
 std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::edge_gap(hitbox(a), hitbox(b)); }
 
 bool World::visible_to(Team t, const Unit& u) const {
-    if (u.team == t || u.is_structure()) return true;
+    if (u.team == t || u.is_structure() || (u.still >= 4 && u.still <= 6)) return true;  // ([sec-dota] the Dota-like map objects: always seen)
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
     if (u.vanish_until > now_ms) return false;  // [U-614] vanished: not even true sight
-    if (u.st.has(StatusKind::Invisible) && !u.st.has(StatusKind::Revealed) && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
-    const VisionMap& v = vision[std::size_t(t)];
-    // [U-140] one sample point of the hitbox on a seen cell = seen
-    const Shape s = hitbox(u);
-    for (int i = 0; i < s.n; ++i) {
-        const Circle& c = s.c[i];
-        if (v.at_units(c.x, c.y)) return true;
-        for (int k = 0; k < 64; k += 8)
-            if (v.at_units(c.x + kDirs[k].x * c.r / kOne, c.y + kDirs[k].y * c.r / kOne)) return true;
-    }
-    return false;
+    if (const WardDef* w = ward_def_of(u.ward_id); w && w->spot_only) return false;  // [sec-vision] a sight spot: its enemies never see it
+    const bool revealed = u.st.has(StatusKind::Revealed);
+    if (u.st.has(StatusKind::Invisible) && !revealed && !true_sighted(t, u)) return false;  // [U-478] ([U-614] revealed)
+    // [sec-vision] [U-688] camouflage (invisibility wins): an enemy champion within its radius, or true sight that shows it
+    if (!u.st.has(StatusKind::Invisible) && u.camo_until > now_ms && !revealed && !camo_spotted(t, u) && !true_sighted(t, u)) return false;
+    return in_sight(t, u);  // [U-140] (stealth.cpp)
 }
 
 bool World::visible_to(Team t, const Effect& e) const {
     if (e.team == t) return true;
     if (t == Team::Neutral) return false;
-    if (e.trap && e.def && e.def->trap_hidden) {  // [U-614] a hidden trap: only true sight in reach shows it
-        for (const Unit& u : units)
-            if (const std::int64_t ts = true_sight_of(u); u.alive && u.team == t && ts > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= ts * ts)  // ([U-614] a detection skill too)
+    if (e.trap && e.def && e.def->trap_hidden && now_ms >= e.born_ms + e.def->trap_arm_ms) {  // [U-614] a hidden trap: only true sight in reach shows it
+        for (const Unit& u : units)                                                              // ([sec-vision] after it armed; true sight that shows traps)
+            if (const std::int64_t ts = true_sight_of(u); u.alive && u.team == t && ts > 0 && (sees_of(u) & kSeeTraps) && dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= ts * ts)
                 return true;
         return false;
     }
@@ -408,6 +406,16 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += d->scepter_dmg_pct ? d->scepter_dmg_pct : 30;
         b.cd_pct = b.cd_pct * (100 - (d->scepter_cd_pct ? d->scepter_cd_pct : 20)) / 100;
         b.size_pct += 15, b.radius_pct += 15;
+    }
+    const auto shard_marked = [&] {  // [sec-dota] (one of the champion's skills is marked for the shard)
+        if (u.kind != UnitKind::Champion || u.champ < 0) return false;
+        const ChampionDef& c = champions()[std::size_t(u.champ)];
+        return c.p.shard || c.w.shard || c.e.shard || c.r.shard || c.t.shard || c.y.shard;
+    };
+    if (u.shard && allows(Mech::Shard) && (d->shard || (s == Slot::E && !shard_marked()))) {  // [sec-dota] [U-692] the Avatar Shard
+        b.power_pct += d->shard_dmg_pct ? d->shard_dmg_pct : 20;  // (the skill marked `shard`, else E: +20 % damage, −15 % cooldown, +10 % size)
+        b.cd_pct = b.cd_pct * (100 - (d->shard_cd_pct ? d->shard_cd_pct : 15)) / 100;
+        b.size_pct += 10, b.radius_pct += 10;
     }
     if (const int up = u.upgrades[std::size_t(s)]) {  // [U-614] upgrades bought with the own currency
         b.power_pct += d->upgrade_pct * up;
@@ -537,7 +545,7 @@ Shape shop_body(std::int32_t x, std::int32_t y, bool secret) {
 }
 
 bool World::in_shop(const Unit& u) const {
-    if (u.team == Team::Neutral) return false;
+    if (u.team == Team::Neutral || smite_shop_closed(u)) return false;  // ([U-690] (sec-smite) fountain_shop: not after leaving the base)
     const auto [sx, sy] = shop_point(u.team);
     return dist2(u.ux(), u.uy(), sx, sy) <= std::int64_t(kShopRange) * kShopRange;
 }
@@ -579,6 +587,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
     if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
     if (d->targeted && u.st.has(StatusKind::Blind)) return no("blinded: no targeted skills");  // [U-160]
+    if ((d->kind == SkillKind::Dash || d->kind == SkillKind::Blink) && u.st.has(StatusKind::Leash)) return no("leashed: no dashes or blinks");  // [sec-dota]
     if (u.flying()) {  // [U-249] lifted into the air: only skills allowed for this kind of lift
         const bool melee_like = d->melee || d->kind == SkillKind::Dash;
         const std::uint8_t allowed = d->air_use != 0xff ? d->air_use : melee_like ? 0 : (kAirSelf | kAirAlly | kAirEnemy);
@@ -752,8 +761,8 @@ void World::recompute_stats(Unit& u) {
     const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
-    for (std::int16_t it : u.items)
-        if (it >= 0) {
+    for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+        if (const std::int16_t it = u.items[sl]; it >= 0 && !in_backpack(int(sl))) {  // ([sec-dota] [U-692] the backpack's items give nothing)
             if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
             add_item(s, kItems[std::size_t(it)]);
             item_pct_bonuses(pcts, kItems[std::size_t(it)]);
@@ -797,8 +806,10 @@ void World::recompute_stats(Unit& u) {
         else add_stat(s, t.key, t.value * t.stacks);
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
+    champ_stack_pcts(pcts, u);                                     // [sec-roles] [U-614] champion stacks (% in step 3)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
     section_stats(u, s, pcts);                                     // [fin-sections] [U-320] item sets, [U-614] per-item passives (flat; % in step 3)
+    obj_stats(u, s, pcts);                                         // [U-689] [sec-epic] objectives: Drake Slayer, souls, the Gloom's Hand, petals
     apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
@@ -869,7 +880,14 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     };
     // [fin-sections] [U-575] summoner spells; [final-sim] else two specials that fit the class (the first allowed ones were
     // passives or full-moon skills, and the specials at the end of the list were never picked)
-    if (bot && f_pick < 0 && g_pick < 0) std::tie(f_pick, g_pick) = allows(Mech::SummonerSpells) ? bot_summoner_picks(d) : bot_special_picks(d);
+    if (bot && f_pick < 0 && g_pick < 0) {
+        std::tie(f_pick, g_pick) = allows(Mech::SummonerSpells) ? bot_summoner_picks(d) : bot_special_picks(d);
+        // [U-689] [sec-epic] with the objectives on, a team's first bot takes the Smite-like strike to secure them ([merge] where positions
+        // are on, sec-roles' lol_set_position gives it to the jungler instead)
+        if (allows(Mech::SummonerSpells) && allows(Mech::Objectives) && !positions_on() &&
+            std::ranges::none_of(units, [&](const Unit& o) { return o.kind == UnitKind::Champion && o.team == team && o.bot; }))
+            g_pick = summoner_special(std::uint8_t(Summoner::Smite));
+    }
     u.f_pick = std::int8_t(pick(f_pick, -1));
     u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
@@ -884,6 +902,8 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     // [U-71] special skills are ready from level 1
     u.ab[std::size_t(Slot::F)].rank = 1;
     u.ab[std::size_t(Slot::G)].rank = 1;
+    if (d.innate > std::uint8_t(Slot::Q) && d.innate < std::uint8_t(Slot::F) && allows(Mech::Innates) && dota_rule(RuleKey::DotaInnates))
+        u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
     u.loadout = validated(loadout);  // [U-177] bad indices → nothing [X-24]
@@ -909,6 +929,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     for (const Unit& o : units) n += o.kind == UnitKind::Champion && o.team == team;
     static constexpr std::uint8_t kLaneOf[] = {1, 0, 2, 2, 0, 1, 0, 2};
     u.botm.lane = std::uint8_t(kLaneOf[std::size_t(n) % std::size(kLaneOf)] % lane_count());  // [U-420] the map's lanes
+    // [sec-roles] [U-687] League: Spirit Strike's first charges; positions in fill order (the server then sets the picked ones)
+    for (const Slot s : {Slot::F, Slot::G})
+        if (u.skill[std::size_t(s)] && u.skill[std::size_t(s)]->summoner == std::uint8_t(Summoner::Smite)) lol_smite_charges(u, s);
+    if (positions_on()) lol_set_position(u, std::uint8_t(lol::kFillOrder[std::size_t(n) % std::size(lol::kFillOrder)]));
     return spawn_unit(std::move(u)).id;
 }
 
@@ -917,6 +941,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (!up) return;
     Unit& u = *up;
     if (u.kind != UnitKind::Champion) return;
+    if (u.carried_by && obj_steer(u, c)) return;  // [U-689] [sec-epic] riding the Spirit Charger: moves steer her
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&
         c.kind != CmdKind::SetAutoAttack)
@@ -930,10 +955,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Glyph: dota_glyph(u); return;
         case CmdKind::Talent: dota_talent(u, c.slot / 2, c.slot % 2); return;
         case CmdKind::Courier: dota_courier_cmd(u, c.slot); return;  // [U-657]
+        case CmdKind::Scan: dota_scan(u, c.x, c.y); return;                  // [sec-dota] [U-692] (dota_world.cpp)
+        case CmdKind::MoveItem: move_item(u, c.slot, c.x); return;           // (dota_economy.cpp)
+        case CmdKind::NeutralPick: neutral_pick(u, c.slot); return;
         case CmdKind::Sell:
             if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
                 shop_step(u, [&] {
                     const ItemDef& d = kItems[std::size_t(u.items[c.slot])];
+                    if (d.unsellable && (allows(Mech::SupportQuest) || allows(Mech::JunglePets))) return refuse(u, "this item cannot be sold");  // [sec-roles] [U-687]
                     // [U-657] a charged item sells for what is left of it
                     const std::int32_t worth = d.charges ? d.cost * u.item_charges[c.slot] / d.charges : d.cost;
                     u.gold += worth * 70 / 100;
@@ -941,7 +970,10 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     recompute_stats(u);
                 });
             return;
-        case CmdKind::LevelUp: level_up(u, Slot(std::min<int>(c.slot, int(Slot::Count) - 1))); return;
+        case CmdKind::LevelUp:
+            if (c.slot == 254) return dota_attribute_bonus(u);  // [sec-dota] [U-693] slot 254: the old Attribute Bonus
+            level_up(u, Slot(std::min<int>(c.slot, int(Slot::Count) - 1)));
+            return;
         case CmdKind::CheatGold:
             if (cfg.practice) u.gold += 1'000;
             return;
@@ -1005,9 +1037,11 @@ void World::command(std::uint32_t id, const Cmd& c) {
             const Unit* t = find(c.target);
             // [U-416] Dota-like: an own minion under 50 % HP may be attacked (a deny: no gold, less XP for the enemy); [U-657] an own
             // turret under 10 % HP (the enemies get half its gold), an own ward at any time
-            const bool deny = t && t->team == u.team && t != &u && denies_allowed(cfg.ruleset) && allows(Mech::Denies) &&  // [U-591]
-                              ((t->kind == UnitKind::Minion && (t->ward || t->hp * 2 < t->stats.health.total())) ||
-                               (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 10 < t->stats.health.total()));
+            // ([sec-dota] D7: gated once, by the mechanic; a turret under dota.tower_deny_hp_pct; an allied champion: hero_deny_by)
+            const bool deny = t && t->team == u.team && t != &u && allows(Mech::Denies) &&  // [U-591]
+                              ((t->kind == UnitKind::Minion && !t->still && (t->ward || t->hp * 2 < t->stats.health.total())) ||
+                               (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 100 < std::int64_t(t->stats.health.total()) * dota_rule(RuleKey::DotaTowerDenyHpPct)) ||
+                               hero_deny_by(*t));
             if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) u.order = {OrderKind::Attack, c.target};
             else refuse(u, "can't attack that (not visible / ally)");
             break;
@@ -1065,8 +1099,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
                         if (o.alive && o.team != u.team && o.team != Team::Neutral && sensed_by(u.team, o) &&
                             dist2(o.ux(), o.uy(), c.x, c.y) <= 110LL * 110 && (!t || dist2(o.ux(), o.uy(), c.x, c.y) < dist2(t->ux(), t->uy(), c.x, c.y)))
                             t = &o;
-                if (!t || t->team == u.team || !can_target(u, *d, *t)) {
-                    refuse(u, std::format("{}: click on a visible (or sensed) enemy", d->name));
+                // [sec-vision] [U-688] the side it may be cast on (SkillDef target_side): allies where it makes sense, "either side" in the
+                // League section (Mech ally_targets), only me
+                const int side = target_side_of(*d);
+                const bool mine = t && t->team == u.team, either = side == 2 && allows(Mech::AllyTargets);
+                if (!t || (mine ? !(side == 1 || (side == 3 && t == &u) || (either && t != &u)) : (side == 1 || side == 3)) || !can_target(u, *d, *t)) {
+                    const char* why = side == 1 ? "{}: click on an ally" : side == 3 ? "{}: click on yourself" : either ? "{}: click on a visible enemy or an ally"
+                                                                                                          : "{}: click on a visible (or sensed) enemy";
+                    refuse(u, std::vformat(why, std::make_format_args(d->name)));
                     break;
                 }
                 if (d->hits && !(d->hits & cat_bit(t->category()))) {  // [fin-sections] a skill for some kinds of units only (Spirit Strike: monsters, minions)
@@ -1132,17 +1172,28 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         case CmdKind::DropItem: dota_drop_item(u, c.slot, c.x, c.y); break;  // [U-657]
         case CmdKind::PickUp: dota_pick_up(u, c.target); break;
+        case CmdKind::Interact: dota_interact(u, c.target); break;  // [sec-dota] [U-692] (dota_world.cpp)
+        case CmdKind::AimAttack: smite_aim_attack(u, c); break;  // [U-690] (sec-smite) the aimed autoattack
         case CmdKind::Portal: {  // [X-54][U-350] channel 8 s (= recall) at a pole portal → the other one
+            if (smite_teleport(u, c.x, c.y)) break;  // [U-690] (sec-smite) a base teleporter to a lane
             if (cur_map().portal.first < 0) {  // [U-420]
                 refuse(u, "this map has no spirit portals");
                 break;
             }
             refuse(u, "portal: stand in the beam of light at a pole (glacier corner)");
+            // [sec-dota] [U-692] Dota-like (Mech::TwinGates): the portals are the Spirit Gates — their channel, mana cost and wait (dota.gate_*)
+            const bool gates = allows(Mech::TwinGates) && dota_rule(RuleKey::DotaTwinGates);
+            if (gates && now_ms < u.gate_ready_ms) return refuse(u, std::format("the Spirit Gates open for you again in {} s", (u.gate_ready_ms - now_ms + 999) / 1000));
+            if (gates && u.stats.resource == ResourceKind::Mana && u.res < dota_rule(RuleKey::DotaGateMana) * 100) return refuse(u, "not enough mana for the Spirit Gates");
             for (const auto& p : {cur_map().portal, mirror(cur_map().portal)}) {
                 if (dist2(u.ux(), u.uy(), p.first * kCellUnits, p.second * kCellUnits) <= 260LL * 260) {
                     u.order = {OrderKind::Portal};
                     u.path.clear();
-                    u.channel_end_ms = now_ms + kRecallMs;
+                    u.channel_end_ms = now_ms + (gates ? std::max(100, dota_rule(RuleKey::DotaGateChannelMs)) : kRecallMs);
+                    if (gates) {
+                        if (u.stats.resource == ResourceKind::Mana) u.res -= dota_rule(RuleKey::DotaGateMana) * 100;
+                        u.gate_ready_ms = now_ms + std::int64_t(dota_rule(RuleKey::DotaGateCdS)) * 1'000;
+                    }
                     u.channel_interrupt = kIntPortal;
                     u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
                     u.fail_ms = -1;
@@ -1174,18 +1225,18 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.companion = CompanionKind(std::min<int>(c.slot, int(CompanionKind::Count) - 1));
             break;
         case CmdKind::Recall:  // [X-87] 6 s channel home — [U-407] by default the companion comes instead
+            if (rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes)) return refuse(u, "no going home in this mode");  // [U-690] (sec-smite)
             if (!classic_recall()) {
                 call_companion(u);
+                lol_recalled(u);  // [sec-roles] [U-687]
                 break;
             }
             if (!u.alive || u.kind != UnitKind::Champion || u.channel_end_ms) break;  // [U-574] a second press does nothing
             if (in_base(u)) return refuse(u, "you are already at home");
-            u.order = {OrderKind::Recall};
-            u.path.clear();
-            u.tp_x = u.tp_y = -1;  // [U-657] home (not where a teleport item would go)
-            u.channel_end_ms = now_ms + kClassicRecallMs;  // [U-574] League's 8 s
-            u.channel_interrupt = kIntRecall;  // [U-337]
-            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            // [U-574] League's 8 s, home ([sec-dota] D1: the one teleport; [U-689] [sec-epic] empowered: 4 s)
+            start_teleport(u, -1, -1, kClassicRecallMs * obj_recall_pct(u) / 100, kIntRecall);
+            obj_recall_used(u);
+            lol_recalled(u);  // [sec-roles] [U-687] the Heart Bender's empowered recall (lol_roles.cpp)
             break;
         default: break;
     }
@@ -1198,19 +1249,17 @@ void World::step() {
     // 2 s), 4 magic stance
     static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
     static const int cue = std::getenv("EM_TEST_CUES") ? std::atoi(std::getenv("EM_TEST_CUES")) : -1;
-    static bool killed = false;
-    if (kill_at >= 0 && now_ms >= kill_at && !killed)
+    if (kill_at >= 0 && now_ms >= kill_at && !(test_hooks_done & 1))  // ([final-net2] per match: test_hooks_done)
         for (Unit& u : units)
             if (u.kind == UnitKind::Turret && u.team == Team::FireNation && u.alive) {
                 std::fprintf(stderr, "EM_KILL_TURRET: turret %u at cell %d,%d\n", u.id, u.ux() / kCellUnits, u.uy() / kCellUnits);
                 on_kill(nullptr, u);
-                killed = true;
+                test_hooks_done |= 1;
                 break;
             }
-    static bool totem_placed = false;
-    if ((cue == 15 || cue == 16) && now_ms >= 5'000 && !totem_placed)
+    if ((cue == 15 || cue == 16) && now_ms >= 5'000 && !(test_hooks_done & 2))
         for (Unit& u : units)
-            if (u.kind == UnitKind::Champion && !u.bot && u.alive)
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive && !(test_hooks_done & 2))  // (one totem: the break leaves only the item loop)
                 for (const ItemDef& d : kItems)
                     if (d.name == "Mending Totem") {
                         if (cue == 16) {
@@ -1220,7 +1269,7 @@ void World::step() {
                         } else {
                             place_deployable(u, d, u.ux() + 180, u.uy());
                         }
-                        totem_placed = true;
+                        test_hooks_done |= 2;
                         break;
                     }
     if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
@@ -1254,9 +1303,8 @@ void World::step() {
     // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
     // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
     static const char* burn = std::getenv("EM_BURN_TREES");
-    static bool burnt = false;
-    if (int bx = 0, by = 0, bms = 0; burn && !burnt && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
-        burnt = true;
+    if (int bx = 0, by = 0, bms = 0; burn && !(test_hooks_done & 4) && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
+        test_hooks_done |= 4;
         cell_public_ = true;
         int n = 0;
         for (int y = by - 10; y <= by + 10; ++y)
@@ -1320,6 +1368,8 @@ void World::step() {
     step_sections();    // [fin-sections] shrines, deployables
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
+    step_stealth();     // [sec-vision] [U-688] wards, camouflage, a skill's stealth, the vision score (stealth.cpp)
+    obj_step();         // [U-689] [sec-epic] League-like objectives (lol_objectives.cpp)
     step_kicks();       // [U-614]
     lap(11);  // [final-sim]
     separate_minions();  // [U-299]
@@ -1394,7 +1444,6 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
     if (!row || !allows(Mech::SummonerSpells)) return true;  // (not in this match: nothing happens)
     const std::int32_t lvl = std::max(1, u.level) - 1, value = row->base + row->per_level * lvl;
     Unit* t = target ? find(target) : nullptr;
-    const auto tag = [&] { dmg_tag_ = {DmgFrom::Skill}, dmg_tag_.slot = std::uint8_t(slot); };
     switch (Summoner(d.summoner)) {
         case Summoner::Flash: return false;  // the Blink (teleport) of cast_skill
         case Summoner::Ignite:  // a burn of `value` over 5 s (a burn is dealt after defences) + 40 % less healing
@@ -1452,25 +1501,16 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
                 refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
                 return true;
             }
-            u.tp_x = best->ux(), u.tp_y = best->uy();
-            u.order = {OrderKind::Recall};
-            u.path.clear();
-            u.channel_end_ms = now_ms + 4'000;
-            u.channel_interrupt = kIntHardCC | kIntMove;  // (like League's: damage does not break it, crowd control and my own orders do)
-            u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+            // (like League's: damage does not break it, crowd control and my own orders do; [sec-dota] D1: the one teleport)
+            start_teleport(u, best->ux(), best->uy(), 4'000, kIntHardCC | kIntMove);
             add_feed(std::format("{} opens a spirit gate", u.name));
+            if (lol_gate_key(u, std::size_t(slot))) u.ab[std::size_t(slot)].cd_end_ms = now_ms + lol::kRidgeGateCdMs;  // [sec-roles] the Unbound Spirit Gate: 7 min
             return true;
         }
-        case Summoner::Smite: {  // true damage to a monster or minion; on a monster: + 10 % of my max health
-            if (!t || !t->alive || t->team == u.team || !(d.hits & cat_bit(t->category()))) return true;
-            const bool monster = t->kind == UnitKind::Monster || t->kind == UnitKind::Boss;
-            tag();
-            dmg_type_ = 1;
-            deal_damage(&u, *t, value, SubElement::Physical, false, false);
-            dmg_type_ = 0, dmg_tag_ = {};
-            if (monster) heal(u, u.stats.health.total() / 10, &u);
+        case Summoner::Smite: return lol_smite(u, d, slot, target, tx, ty);  // [sec-roles] [U-687] League's Smite lives in the League section (lol_jungle.cpp)
+        case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
+            place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);
             return true;
-        }
         case Summoner::None: case Summoner::Count: break;
     }
     return true;
@@ -1490,17 +1530,17 @@ bool World::bot_summoners(Unit& u) {
     for (Slot s : {Slot::F, Slot::G}) {
         const SkillDef* d = u.skill[std::size_t(s)];
         if (!d || !d->summoner || !can_cast_now(u, s)) continue;
-        const data::SummonerRow* row = data::summoner_row(d->summoner);
         const auto cast = [&](std::uint32_t target, std::int32_t x, std::int32_t y) { command(u.id, {.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = target, .x = x, .y = y}); return true; };
         switch (Summoner(d->summoner)) {
             case Summoner::Cleanse:
                 if (u.st.hard_cc() || u.st.has(StatusKind::Root) || u.st.has(StatusKind::Silence)) return cast(0, u.ux(), u.uy());
                 break;
-            case Summoner::Smite:
-                for (const Unit& o : units)
-                    if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && o.hp <= row->base * 100 &&
-                        edge_gap(u, o) <= d->range && visible_to(u.team, o) && (o.kind != UnitKind::Minion || o.mtype >= MinionType::Siege))
-                        return cast(o.id, o.ux(), o.uy());
+            case Summoner::Smite:  // [sec-roles] [U-687] its damage now (stage, era); a great or epic monster first, a siege minion only off the jungle
+                for (int pass = 0; pass < 2; ++pass)
+                    for (const Unit& o : units)
+                        if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && !o.still && o.hp <= strike_damage(u, o) * 100 &&
+                            edge_gap(u, o) <= d->range && visible_to(u.team, o) && (pass == 0 ? o.kind == UnitKind::Boss || o.kind == UnitKind::Monster : o.kind == UnitKind::Minion && o.mtype >= MinionType::Siege && !jungler(u)))
+                            return cast(o.id, o.ux(), o.uy());
                 break;
             case Summoner::Heal:
                 for (const Unit& o : units)
@@ -1583,6 +1623,7 @@ void World::scepter_skills(Unit& u) {
 // [U-320] item set bonuses (core/item_sets.hpp); [U-614] Smite-like god passives: a stat for every item carried (SkillDef item_stat)
 void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
     item_set_bonuses(s, pcts, u.items);
+    smite_stats(u, s, pcts);  // [U-690] (sec-smite) imps, moon shards, the moon queen
     if (!allows(Mech::ItemCountStats) || u.st.has(StatusKind::Break)) return;
     const std::int32_t n = std::int32_t(std::ranges::count_if(u.items, [](std::int16_t i) { return i >= 0; }));
     for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
@@ -1592,8 +1633,10 @@ void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
 
 // every tick: the still objects of the sections (Dota-like shrines, Smite-like deployables)
 void World::step_sections() {
+    step_dota_world();  // [sec-dota] [U-692] the Dota-like map objects, camps, the Colossus (dota_world.cpp)
     step_shrines();
     step_deployables();
+    step_smite();  // [U-690] (sec-smite) the Smite section (smite_objectives.cpp)
 }
 
 // a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it)

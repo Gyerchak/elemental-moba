@@ -670,7 +670,77 @@ struct SkillDef {
     std::uint8_t draw_speed = 0;
     std::int16_t draw_cap = 0;
     std::int16_t draw_ms = 0;
+    // ---- [sec-vision] [U-688] vision and stealth (mechanics/stealth.cpp; League parts: mechanics/lol_vision.cpp)
+    // stealth: casting it hides me (a passive: by itself, while it is learned): 1 invisible (only true sight shows me), 2 camouflaged
+    // (seen only with an enemy champion within camo_r, or true sight). stealth_ms how long (0 on a passive: it stays); stealth_wait_ms:
+    // it hides me again this long after an attack, a cast or what stealth_rules says broke it (Teemo 1.5 s, Evelynn 4 s, Senna 1.75 s).
+    // stealth_rules (bits): 1 my casts keep it, 2 my autoattacks keep it, 4 walking ends it (not inside a bush), 8 damage from a champion
+    // or a turret ends it. stealth_leap: from it my autoattack reaches this much farther and I leap at the target (an ambush)
+    std::uint8_t stealth = 0, stealth_rules = 0;
+    std::int32_t stealth_ms = 0, stealth_wait_ms = 0;
+    std::int16_t camo_r = 0, stealth_leap = 0;
+    // a Field that camouflages my allied champions inside it (camo_r; 0 = 400) until it ends; outside it enemies who see the place see
+    // a silhouette of them (Cloak of Mist). veil_haste: + % move speed while they have it
+    bool veil = false;
+    std::int16_t veil_haste = 0;
+    std::uint8_t true_sight_sees = 0;  // what its true sight shows (kSee… bits: hidden, camouflaged, wards, traps; 0 = all)
+    // traps (a Burst with trap_ms, or summons with summon_ai 2): seen by everybody for trap_arm_ms, then hidden; trap_hits: killed by
+    // that many champion autoattacks (true sight that shows traps makes them targetable); trap_limit: at most this many, the oldest goes
+    std::int32_t trap_arm_ms = 0;
+    std::uint8_t trap_hits = 0, trap_limit = 0;
+    // point-and-click on allies: target_side −1 by its kind (ally skills: allies; dashes, blinks: either side; the rest enemies),
+    // 0 enemies, 1 allies, 2 either side, 3 only me. On an ally (Mech ally_targets for "either side"): no damage, no enemy crowd control;
+    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them
+    std::int8_t target_side = -1;
+    StatusKind ally_cc = StatusKind::Count;
+    std::int32_t ally_cc_ms = 0, ally_cc_val = 0;
+    // ---- [sec-roles] [U-614] the Zaahen-like kit mechanics (core, everywhere: mechanics/kit.cpp)
+    // champion stacks (a passive): every enemy champion my autoattack or skill damages gives a stack (a skill: one per champion it hits),
+    // up to champ_stacks; each new one refreshes champ_stack_ms, after that they fall 1, 2, 3 … every 0.5 s. Each stack + champ_stack_lo
+    // (my level 1) … champ_stack_hi (level 18) % of champ_stack_key (100 = 1 %); champ_stack_double: twice that at the most stacks
+    std::uint8_t champ_stacks = 0;
+    std::int32_t champ_stack_ms = 0;
+    StatKey champ_stack_key = StatKey::Count;
+    std::int16_t champ_stack_lo = 0, champ_stack_hi = 0;
+    bool champ_stack_double = false;
+    // values by my level: brackets start at level 1, lvl_at[0], lvl_at[1], lvl_at[2] (0 = no more brackets); lvl_cd_ms: its cooldown
+    // in each (0 = cd_ms), lvl_revive_hp: revive_hp_pct in each (0 = revive_hp_pct)
+    std::array<std::uint8_t, 3> lvl_at{};
+    std::array<std::int32_t, 4> lvl_cd_ms{};
+    std::array<std::int16_t, 4> lvl_revive_hp{};
+    // revive 3 (a passive, with its cooldown): damage that would kill me leaves me alive — invulnerable, untargetable and unable to act for
+    // revive_ms while I heal revive_hp_pct % of my max health over that time; revive_stacks: only at the most champion stacks (they are
+    // full again when I rise). Summoner spells that are ready wait 5 s
+    bool revive_stacks = false;
+    // a returning Bolt (returns): the way back deals return_pct % of the damage (0 = the same); where it turns, the enemies it touches get
+    // turn_cc for turn_cc_ms and are pulled turn_pull units toward me
+    std::int16_t return_pct = 0, turn_pull = 0;
+    StatusKind turn_cc = StatusKind::Count;
+    std::int32_t turn_cc_ms = 0;
+    // a leap (a Burst with leap_ms): I fly to the aimed point over walls in leap_ms (the Burst's delay should match): meanwhile no other
+    // skill, no displacement or crowd control on me, leap_dr % less damage taken (until the slam + 250 ms). heal_champ: I heal this much (+
+    // heal_champ_ad % of my bonus attack) for every enemy champion the skill hits
+    std::int32_t leap_ms = 0;
+    std::int16_t leap_dr = 0;
+    std::int32_t heal_champ = 0;
+    std::int16_t heal_champ_ad = 0;
+    // empowered autoattacks (empower_hits): each heals me empower_heal of my max health (100 = 1 %; half on non-champions), + empower_crit
+    // % critical chance; monster_pct: they deal this % to monsters (0 = 100)
+    std::int16_t empower_heal = 0, empower_crit = 0, monster_pct = 0;
+    // ---- [sec-dota] [U-692] Dota-like section: the Avatar Shard (Mech::Shard) upgrades this skill (shard 1; none marked: the champion's
+    // E): + shard_dmg_pct % damage, − shard_cd_pct % cooldown (0 = 20 / 15), + 10 % size
+    std::uint8_t shard = 0;
+    std::int16_t shard_dmg_pct = 0, shard_cd_pct = 0;
 };
+// [sec-vision] [U-688] stealth_rules bits
+inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
+inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattacks keep it", "Walking ends it (not in a bush)", "Champion damage ends it"};
+// [sec-vision] [U-688] the side a point-and-click skill may be cast on (target_side −1: by its kind)
+[[nodiscard]] constexpr int target_side_of(const SkillDef& d) {
+    if (d.target_side >= 0) return d.target_side;
+    if (d.ally) return 1;
+    return d.kind == SkillKind::Dash || d.kind == SkillKind::Blink ? 2 : 0;  // (a dash / blink to a unit: to an ally too, like Jax / Lee Sin)
+}
 [[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
 [[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) {
@@ -1014,6 +1084,9 @@ struct ChampionDef {
     std::array<SkillDef, 4> evolved{};
     // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
     std::array<AspectDef, kAspectOptions> aspects{};
+    // ---- [sec-dota] [U-692] Dota-like section (Mech::Innates): its Birthright (innate) skill's key — Slot (0 = the passive, always on);
+    // another key starts learned with a free point at level 1
+    std::uint8_t innate = 0;
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

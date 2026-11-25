@@ -6,6 +6,7 @@
 
 #include "core/numbers.hpp"
 #include "game/content.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/match/maps.hpp"
 
 namespace em {
@@ -29,10 +30,13 @@ const Levels& levels() {
     if (c.gen != g_gen || c.map != m) {
         c.gen = g_gen, c.map = m;
         const MapRules vm = version_map_rules();
-        for (std::size_t k = 0; k < std::size_t(RuleKey::Count); ++k) {
+        for (std::size_t k = 0; k < std::size_t(RuleKey::Count); ++k)
             c.upper.v[k] = vm.values.v[k] != kRuleUnset ? vm.values.v[k] : g_version.v[k];
-            c.lower.v[k] = m->rules.values.v[k] != kRuleUnset ? m->rules.values.v[k] : kRules[k].def;
-        }
+        // [sec-dota] [U-693] the Dota-like era (the version, else the map): the game's defaults of the dota.* keys are that patch's
+        const std::size_t ek = std::size_t(RuleKey::DotaEra);
+        const std::int32_t era = (c.upper.v[ek] != kRuleUnset ? c.upper.v[ek] : m->rules.values.v[ek] != kRuleUnset ? m->rules.values.v[ek] : 0) / 100;
+        for (std::size_t k = 0; k < std::size_t(RuleKey::Count); ++k)
+            c.lower.v[k] = m->rules.values.v[k] != kRuleUnset ? m->rules.values.v[k] : era_default(RuleKey(k), era);
         const AllowList* lv[] = {&g_match_allow, &m->rules.allow, &g_version_allow, &vm.allow};  // [U-591] the lobby's rule set, the map, the version, the version for the map
         c.allowed = resolve_allowed(lv);
     }
