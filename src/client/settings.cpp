@@ -95,6 +95,47 @@ int to_int(const std::string& s, int fallback = -1) {
 const char* action_name(Action a) { return kInfo[int(a)].name; }
 const char* action_id(Action a) { return kInfo[int(a)].id; }
 
+// [U-704][U-705] what a gesture or a sound does
+namespace {
+struct DoInfo { std::uint8_t d; const char* id; const char* name; };
+constexpr DoInfo kDoSpecial[] = {{kDoAttackThere, "attack_there", "Attack-move where I point"}, {kDoMoveThere, "move_there", "Move where I point"},
+                                 {kDoPingWay, "ping_way", "Ping: on my way"}, {kDoPingDanger, "ping_danger", "Ping: danger"},
+                                 {kDoPingAssist, "ping_assist", "Ping: assist me"}, {kDoNothing, "none", "nothing"}};
+// the choices in Options, in order (the actions a hand or the voice can sensibly do)
+constexpr std::uint8_t kDoChoices[] = {
+    std::uint8_t(Action::Q), std::uint8_t(Action::W), std::uint8_t(Action::E), std::uint8_t(Action::R), std::uint8_t(Action::T), std::uint8_t(Action::Y),
+    std::uint8_t(Action::F), std::uint8_t(Action::G), std::uint8_t(Action::AttackMoveChamp), std::uint8_t(Action::AttackMoveAny), kDoAttackThere, kDoMoveThere,
+    std::uint8_t(Action::Stop), std::uint8_t(Action::CancelCast), std::uint8_t(Action::Recall), std::uint8_t(Action::Item1), std::uint8_t(Action::Item2),
+    std::uint8_t(Action::Item3), std::uint8_t(Action::Item4), std::uint8_t(Action::Item5), std::uint8_t(Action::Item6), std::uint8_t(Action::Portal),
+    std::uint8_t(Action::Shop), std::uint8_t(Action::ToggleAutoAttack), kDoPingWay, kDoPingDanger, kDoPingAssist, kDoNothing};
+}  // namespace
+const char* do_name(std::uint8_t d) {
+    if (d < kActions) return kInfo[d].name;
+    for (const DoInfo& i : kDoSpecial)
+        if (i.d == d) return i.name;
+    return "nothing";
+}
+const char* do_id(std::uint8_t d) {
+    if (d < kActions) return kInfo[d].id;
+    for (const DoInfo& i : kDoSpecial)
+        if (i.d == d) return i.id;
+    return "none";
+}
+std::uint8_t do_from_id(const std::string& id, std::uint8_t fallback) {
+    for (int i = 0; i < kActions; ++i)
+        if (id == kInfo[i].id) return std::uint8_t(i);
+    for (const DoInfo& i : kDoSpecial)
+        if (id == i.id) return i.d;
+    return fallback;
+}
+std::uint8_t do_next(std::uint8_t d, int step) {
+    constexpr int n = int(std::size(kDoChoices));
+    int at = -1;
+    for (int i = 0; i < n; ++i)
+        if (kDoChoices[i] == d) at = i;
+    return kDoChoices[std::size_t(((at < 0 ? (step > 0 ? -1 : 0) : at) + step + n) % n)];
+}
+
 Settings::Settings() {
     default_keys();
     // a starter setup so "pick a full setup" has something to show [U-178]
@@ -240,7 +281,13 @@ bool Settings::load(const std::string& path) {
         else if (k == "face_camera_name") face_camera_name = v;  // [U-635]
         else if (k == "face_indicator") face_indicator = v == "1";
         else if (k == "hands_on") hands_on = v == "1";  // [U-567]
-        else if (k == "hands_gestures") hands_gestures = v == "1";
+        else if (k == "hands_gestures") hands_mode = v == "1" ? 2 : hands_mode;  // (before [U-704]: the bending moves were a switch)
+        else if (k == "hands_mode") hands_mode = std::clamp(to_int(v, 1), 0, 2);  // [U-704]
+        else if (k == "hands_indicator") hands_indicator = v == "1";
+        else if (k == "voice_keys_on") voice_keys_on = v == "1";  // [U-705]
+        else if (k == "voice_keys_device") voice_keys_device = v;
+        else if (k == "voice_keys_gate") voice_keys_gate = std::clamp(to_int(v, 50), 0, 100);
+        else if (k == "voice_keys_cal") voice_keys_cal = v;
         else if (k == "hands_swap") hands_swap = v == "1";
         else if (k == "hands_python") hands_python = v;
         else if (k == "eyes_first") eyes_first = v == "1";
@@ -365,6 +412,12 @@ bool Settings::load(const std::string& path) {
                 for (int i = 0; i < 8; ++i) bd.items[std::size_t(i)] = std::int16_t(to_int(p[2 + std::size_t(i)]));
                 builds.push_back(bd);
             }
+        } else if (k.starts_with("gesture_")) {  // [U-704] what each hand gesture does
+            for (int i = 0; i < kGestures; ++i)
+                if (k.substr(8) == kGestureIds[i]) gesture_do[std::size_t(i)] = do_from_id(v, gesture_do[std::size_t(i)]);
+        } else if (k.starts_with("voice_key_")) {  // [U-705] what each sound does
+            for (int i = 0; i < kSounds; ++i)
+                if (k.substr(10) == kSoundIds[i]) voice_keys_do[std::size_t(i)] = do_from_id(v, voice_keys_do[std::size_t(i)]);
         } else if (k.starts_with("key_")) {  // ([U-674] a key of an action that is gone, e.g. key_source_form, is skipped)
             for (int i = 0; i < kActions; ++i)
                 if (k.substr(4) == kInfo[i].id) {
@@ -424,7 +477,7 @@ void Settings::save(const std::string& path) const {
         << "\nzoom_smooth=" << zoom_smooth << "\nwatch_zoom_smooth=" << watch_zoom_smooth << "\nzoom_out_max=" << zoom_out_max
         << "\nface_on=" << face_on << "\nface_move=" << face_move << "\nface_mouth_stop=" << face_mouth_stop << "\nface_eyes_reset=" << face_eyes_reset << "\nface_slide_turn=" << face_slide_turn
         << "\nface_mirror=" << face_mirror << "\nface_up=" << face_up << "\nface_down=" << face_down << "\nface_left=" << face_left << "\nface_right=" << face_right << "\nface_slide=" << face_slide
-        << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nface_camera_name=" << face_camera_name << "\nface_indicator=" << face_indicator << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_gestures=" << (hands_gestures ? 1 : 0) << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
+        << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nface_camera_name=" << face_camera_name << "\nface_indicator=" << face_indicator << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_mode=" << hands_mode << "\nhands_indicator=" << hands_indicator << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
         << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_level=" << auto_level << '\n';
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
@@ -432,6 +485,9 @@ void Settings::save(const std::string& path) const {
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
     for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';
     for (int i = 0; i < kActions; ++i) out << "key_" << kInfo[i].id << '=' << SDL_GetScancodeName(keys[std::size_t(i)]) << '\n';
+    for (int i = 0; i < kGestures; ++i) out << "gesture_" << kGestureIds[i] << '=' << do_id(gesture_do[std::size_t(i)]) << '\n';  // [U-704]
+    out << "voice_keys_on=" << voice_keys_on << "\nvoice_keys_device=" << voice_keys_device << "\nvoice_keys_gate=" << voice_keys_gate << "\nvoice_keys_cal=" << voice_keys_cal << '\n';  // [U-705]
+    for (int i = 0; i < kSounds; ++i) out << "voice_key_" << kSoundIds[i] << '=' << do_id(voice_keys_do[std::size_t(i)]) << '\n';
     out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << '\n';
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog
         << "\ndamage_numbers=" << damage_numbers << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths

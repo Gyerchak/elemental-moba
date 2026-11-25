@@ -1645,12 +1645,22 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             text(r_, tx + 6, 67, hov->detail, {255, 255, 255});
         }
     }
-    // [U-635] control by the face is alive: the arrows it holds, "face lost" (small, above the chat)
-    if (set_.face_on && set_.face_indicator) {
-        const float fy0 = H - 320;
-        face_.draw(r_, 8, fy0, 68, now_s);
-        if (const std::string hint = face_.hint(now_s); !hint.empty()) text(r_, 82, fy0 + 30, hint, {255, 230, 120});
-        else if (!face_.problem().empty() && !face_.running()) text(r_, 82, fy0 + 30, tr(face_.problem()), {255, 170, 130});
+    // [U-635] control by the face is alive: the arrows it holds, "face lost" (small, above the chat); [U-704] the way the champion goes, the
+    // hands next to the face (Options can hide each); [U-705] what the voice control hears
+    {
+        const float fy0 = H - 330, sz = 92;
+        float fx = 8;
+        if (set_.face_on && set_.face_indicator) face_.draw(r_, fx, fy0, sz, now_s), fx += sz + 6;
+        if (set_.face_on && set_.hands_on && set_.hands_indicator && face_.hands_running()) face_.draw_hands(r_, fx, fy0, 70, sz, now_s), fx += 2 * 70 + 12;
+        if (set_.voice_keys_on) {
+            const int said = voice_keys_.said;
+            voice_keys_.draw(r_, fx, fy0, 150, now_s, said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(said)])) : std::string());
+            fx += 156;
+        }
+        if (set_.face_on && set_.face_indicator) {
+            if (const std::string hint = face_.hint(now_s); !hint.empty()) text(r_, fx, fy0 + 30, hint, {255, 230, 120});
+            else if (!face_.problem().empty() && !face_.running()) text(r_, fx, fy0 + 30, tr(face_.problem()), {255, 170, 130});
+        }
     }
     // kill feed under it
     float fy = 72;

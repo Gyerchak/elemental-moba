@@ -46,6 +46,8 @@ App::App(AppOptions o) : opt_(std::move(o)) {
         acct_pass_ = v.substr(0, v.find(',')), acct_register_ = v.find(",register") != std::string::npos, acct_remember_ = v.find(",forget") == std::string::npos;
     }
     if (SDL_getenv("EM_SETTINGS_SAVE")) set_.hold_saves = false;  // [U-103] (a test of what a run keeps: it may write settings.cfg)
+    if (SDL_getenv("EM_FACE_REPLAY")) set_.face_on = true, set_.hold_saves = true;  // [U-704] (a test: the face and hands from a recording; never saved)
+    if (SDL_getenv("EM_VOICE_KEYS_WAV")) set_.voice_keys_on = true, set_.hold_saves = true;  // [U-705] (a test: a sound file instead of the microphone)
     if (opt_.quality >= 0) set_.render_quality = std::min(opt_.quality, 3);  // [U-502]
     if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 4));
     loc::load(set_.language);  // [U-239]
@@ -709,6 +711,7 @@ void App::frame(double now_s) {
         go(Screen::Menu);
     }
     if (screen_ != Screen::Options || options_page_ != 8) face_preview_.stop();  // [U-635] it held the camera after Options closed (the match's own could not open it)
+    if (screen_ != Screen::Options || options_page_ != 9) voice_preview_.stop(), voice_cal_step_ = -1;  // [U-705] (the microphone too)
     switch (screen_) {
         case Screen::Menu: menu(); break;
         case Screen::Options: options(false); break;

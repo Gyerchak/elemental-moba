@@ -1,5 +1,6 @@
 // [U-551] em_face: looks at the camera and prints what the head does, one line per frame. It keeps no picture and sends none: only these numbers, to the game that started it.
-//   F <face 0/1> <yaw> <pitch> <roll> <tx> <ty> <eye L> <eye R> <mouth> <gaze x> <gaze y>      (degrees; shares of the face's width)
+//   F <face 0/1> <yaw> <pitch> <roll> <tx> <ty> <eye L> <eye R> <mouth> <gaze x> <gaze y> <nose x>   (degrees; shares of the face's width;
+//      yaw > 0 = the nose to the picture's right, pitch > 0 = looking up; [U-704] nose x = where the nose is in the picture, 0 … 1)
 //   S <frames a second> <camera name>                                                           (once a second) [U-635]
 //   E <message>                                                                                 (a problem; then it stops)
 //   em_face --camera N [--camera-name NAME]   the camera: by its name when it is there, else the N-th (from 0)
@@ -209,7 +210,7 @@ struct Tracker {
             const float row = float(bi / 8) * 4 + 32 * logit(g[0][std::size_t(64 + bi)], 8.f), col = float(bi % 8) * 4 + 32 * logit(g[0][std::size_t(128 + bi)], 8.f);
             gx += (col / 16 - 1) / 2, gy += (row / 16 - 1) / 2;
         }
-        std::printf("F 1 %.2f %.2f %.2f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", yaw, pitch, roll, tx, ty, eye_l, eye_r, mouth, gx, gy);
+        std::printf("F 1 %.2f %.2f %.2f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", yaw, pitch, roll, tx, ty, eye_l, eye_r, mouth, gx, gy, lx[30] / float(im.w));
         std::fflush(stdout);
         // the box follows the face
         const auto [nx, xx] = std::minmax_element(lx.begin(), lx.end());
@@ -218,7 +219,7 @@ struct Tracker {
         bx = (*nx + *xx) / 2 - s / 2, by = (*ny + *xy) / 2 - s / 2 - s * 0.05f, bw = bh = s;
     }
     static void none() {
-        std::puts("F 0 0 0 0 0 0 1 1 0 0 0");
+        std::puts("F 0 0 0 0 0 0 1 1 0 0 0 0");
         std::fflush(stdout);
     }
 };
@@ -235,7 +236,7 @@ int main(int argc, char** argv) {
         const bool more = i + 1 < argc;
         if (a == "--camera" && more) camera = std::atoi(argv[++i]);
         else if (a == "--camera-name" && more) camera_name = argv[++i];  // [U-635]
-        else if (a == "--image" && more) image = argv[++i];
+        else if (a == "--image" && more) image = std::filesystem::absolute(argv[++i]).string();  // [U-704] (it moves to the models' folder below)
         else if (a == "--list") list = true;
     }
     if (list) {  // [U-635] for diagnostics: what SDL sees (the game lists the same names in Options)
