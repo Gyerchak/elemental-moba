@@ -1,0 +1,7 @@
+# [U-698] a patch for one champion: only rule values, game keys and that champion's own numbers
+name = Frost Hunter crits
+desc = Frost Hunter's crits hit harder everywhere; the HUD shows its crit stats first
+when.champion = Frost Hunter
+rule.crit_damage = 210
+hud.stats = attack, crit_chance, crit_damage, attack_speed, move_speed, defence
+champion.Frost Hunter.attack = +2

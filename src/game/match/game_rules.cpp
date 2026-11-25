@@ -8,6 +8,8 @@
 #include "game/content.hpp"
 #include "game/match/dota_rules.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/pipeline.hpp"  // [U-698]
+#include "game/versions.hpp"        // [U-698] version_context_changed
 
 namespace em {
 
@@ -15,13 +17,16 @@ namespace {
 RuleValues g_version;                                         // level 1, every map
 std::vector<std::pair<std::string, RuleValues>> g_version_champ;  // level 0
 AllowList g_version_allow;                                    // [U-591]
-AllowList g_match_allow;                                      // [U-591] the lobby's rule set (lowest: the map and version may still say no)
+AllowList g_match_allow;                                      // [U-591] the lobby's rule set ([U-698] level Rules)
+std::uint8_t g_ruleset = 0;                                   // [U-698] … as a number (patches: when.systems)
 unsigned g_gen = 1;
-// levels 1 (the version for this map, then for every map) and 3 + 4 (the map, the game), built once per map / version
+// [U-698] every level of the pipeline (pipeline.hpp), built once per map / version / mode / rules / patches change. Rule values: the
+// highest level that sets one wins (rule_value adds the champion's own value and the champion-only levels between them)
 struct Levels {
     unsigned gen = 0;
     const MapDef* map = nullptr;
-    RuleValues upper, lower;
+    RuleValues patch, rules, mode, vmap, vall, map_level;
+    std::int32_t era = 0;  // [sec-dota] the Dota-like era: its patch's defaults of the dota.* keys
     Allowed allowed;  // [U-591]
 };
 const Levels& levels() {
@@ -30,17 +35,21 @@ const Levels& levels() {
     if (c.gen != g_gen || c.map != m) {
         c.gen = g_gen, c.map = m;
         const MapRules vm = version_map_rules();
-        const MapRules& pm = preset_rules();  // [U-691] [sec-modes] the lobby's mode preset: over the map, under the version
-        for (std::size_t k = 0; k < std::size_t(RuleKey::Count); ++k)
-            c.upper.v[k] = vm.values.v[k] != kRuleUnset ? vm.values.v[k] : g_version.v[k];
-        // [sec-dota] [U-693] the Dota-like era (the version, else the preset, else the map): the game's defaults of the dota.* keys are that patch's
+        const MapRules& pm = preset_rules();  // [U-691] [sec-modes] the lobby's mode preset
+        c.patch = patch_rules().values, c.rules = server_rule_level().values, c.mode = pm.values, c.vmap = vm.values, c.vall = g_version;
+        c.map_level = m->rules.values;
+        // [sec-dota] [U-693] the Dota-like era (the highest level that sets it): the game's defaults of the dota.* keys are that patch's
         const std::size_t ek = std::size_t(RuleKey::DotaEra);
-        const std::int32_t era = (c.upper.v[ek] != kRuleUnset ? c.upper.v[ek] : pm.values.v[ek] != kRuleUnset ? pm.values.v[ek]
-                                  : m->rules.values.v[ek] != kRuleUnset ? m->rules.values.v[ek] : 0) / 100;
-        for (std::size_t k = 0; k < std::size_t(RuleKey::Count); ++k)
-            c.lower.v[k] = pm.values.v[k] != kRuleUnset ? pm.values.v[k] : m->rules.values.v[k] != kRuleUnset ? m->rules.values.v[k] : era_default(RuleKey(k), era);
-        // [U-591] the lobby's rule set, the map, [sec-modes] the mode preset and the blocks the lobby switched, the version, the version for the map
-        const AllowList* lv[] = {&g_match_allow, &m->rules.allow, &pm.allow, &lobby_block_allow(), &g_version_allow, &vm.allow};
+        c.era = 0;
+        for (const RuleValues* r : {&c.patch, &c.rules, &c.mode, &c.vmap, &c.vall, &c.map_level})
+            if (r->v[ek] != kRuleUnset) {
+                c.era = r->v[ek] / 100;
+                break;
+            }
+        // [U-591][U-698] lowest first: the map, the version (every map, this map), the mode preset, the rules (the lobby's rule set,
+        // the blocks the owner switched, the server's lines), the active patches
+        const AllowList* lv[] = {&m->rules.allow, &g_version_allow, &vm.allow, &pm.allow, &g_match_allow, &lobby_block_allow(),
+                                 &server_rule_level().allow, &patch_rules().allow};
         c.allowed = resolve_allowed(lv);
     }
     return c;
@@ -77,17 +86,37 @@ void set_version_rule_values(RuleValues all, std::vector<std::pair<std::string, 
 void rules_changed() { ++g_gen; }
 unsigned rules_gen() { return g_gen; }
 
-std::int32_t rule_value(RuleKey k, int champ) {
+std::int32_t rule_value(RuleKey k, int champ) {  // [U-698] the pipeline's order, highest first
     const Levels& l = levels();
     const auto roster = champions();
-    if (champ < 0 || champ >= int(roster.size())) return l.upper[k] != kRuleUnset ? l.upper[k] : l.lower[k];
-    const ChampionDef& c = roster[std::size_t(champ)];
-    for (const auto& [name, r] : g_version_champ)
-        if (name == c.name && r[k] != kRuleUnset) return r[k];
-    if (l.upper[k] != kRuleUnset) return l.upper[k];
-    if (c.rules[k] != kRuleUnset) return c.rules[k];
-    return l.lower[k];
+    const bool one = champ >= 0 && champ < int(roster.size());
+    if (one)
+        if (const MapRules* pc = patch_rules_for(champ); pc && pc->values[k] != kRuleUnset) return pc->values[k];  // a patch for this champion
+    for (const RuleValues* r : {&l.patch, &l.rules, &l.mode})
+        if ((*r)[k] != kRuleUnset) return (*r)[k];
+    if (one)
+        for (const auto& [name, r] : g_version_champ)
+            if (name == roster[std::size_t(champ)].name && r[k] != kRuleUnset) return r[k];  // the version for this champion
+    for (const RuleValues* r : {&l.vmap, &l.vall})
+        if ((*r)[k] != kRuleUnset) return (*r)[k];
+    if (one && roster[std::size_t(champ)].rules[k] != kRuleUnset) return roster[std::size_t(champ)].rules[k];  // the champion's own
+    return l.map_level[k] != kRuleUnset ? l.map_level[k] : era_default(k, l.era);
 }
+
+// [U-698] the version's own lines of the rule values and allow lists (every map), and for one champion (the trace)
+std::vector<std::pair<std::string, std::string>> version_level_lines(int champ) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto& [k, v] : rule_value_lines(g_version)) out.push_back({"rule." + k, v});
+    for (const auto& [k, v] : allow_lines(g_version_allow)) out.push_back({"allow." + k, v});
+    for (auto& kv : version_override_lines()) out.push_back(std::move(kv));
+    if (champ >= 0 && champ < int(champions().size()))
+        for (const auto& [name, r] : g_version_champ)
+            if (name == champions()[std::size_t(champ)].name)
+                for (const auto& [k, v] : rule_value_lines(r)) out.push_back({"rule." + k, v + " (" + name + ")"});
+    return out;
+}
+const AllowList& match_allow_level() { return g_match_allow; }
+std::uint8_t match_ruleset() { return g_ruleset; }
 
 // ---- [U-591] allow lists
 
@@ -145,9 +174,10 @@ void set_match_ruleset(std::uint8_t ruleset) {  // [U-591] LoL-like switches the
     if (ruleset == 1) a.section[std::size_t(Section::League)] = 1;
     if (ruleset == 2) a.section[std::size_t(Section::Dota)] = 1;
     if (ruleset == 3) a.section[std::size_t(Section::Smite)] = 1;  // [U-614]
-    if (a == g_match_allow) return;
-    g_match_allow = a;
+    if (a == g_match_allow && ruleset == g_ruleset) return;
+    g_match_allow = a, g_ruleset = ruleset;  // ([U-698] the number too: the stat systems and patches ask for it)
     rules_changed();
+    version_context_changed();  // [U-698] patches may ask for the systems (when.systems)
 }
 
 void set_version_allow(AllowList a) {

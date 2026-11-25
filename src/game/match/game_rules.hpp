@@ -1,19 +1,22 @@
 #pragma once
 // [U-590] RULE VALUES: one priority for every global number of the game (e.g. the crit damage), ENGINE-EXTRAS [X-290].
-// The first level that sets a value wins:
-//   0 the game version, for one champion    version.txt   rule.<champion>.<key> = value
-//   1 the game version: for this map first  version.txt   map.<map id>.rule.<key> = value
-//                       then for every map  version.txt   rule.<key> = value
-//   2 the champion's own value              .champ        rule.<key> = value
-//   3 the map                               map file      rule.<key> value   (the map maker: Settings)
-//   4 the game                              kRules        (the default)
+// [U-698] The levels are the entering-game pipeline's (match/pipeline.hpp, docs/game-setup.md); the first that sets a value wins:
+//   a patch for this champion / a patch      version files  [patch …] blocks, patches/*.txt (rule.<key> = value, when.* conditions)
+//   the rules (the server's)                 server.cfg     rules = rule.<key> <value>; …
+//   the game mode                            mode preset    rule.<key> <value>
+//   the version for one champion             version.txt    rule.<champion>.<key> = value
+//   the version: for this map, every map     version.txt    map.<map id>.rule.<key> = value, rule.<key> = value
+//   the champion's own value                 .champ         rule.<key> = value
+//   the map                                  map file       rule.<key> value   (the map maker: Settings)
+//   the game                                 kRules         (the default)
 // Values are written in % (175 = × 1.75); kept in hundredths like every stat (17'500).
 //
 // [U-591] ALLOW LISTS: which stats and mechanics exist in a match. Every stat (StatKey) and mechanic (Mech) belongs to
 // one or more sections. A disallowed one is not shown, not available and does not work at all: a stat gets nothing
 // from items, skills, loadouts (World::recompute_stats), items that give only disallowed stats are not sold, the code of
-// a mechanic does nothing. Levels, the later one wins: the game (core allowed, the rest not), the map, the game version
-// for every map, the game version for this map. In each level a section comes first, then single stats / mechanics.
+// a mechanic does nothing. Levels, the later one wins ([U-698] the pipeline's order): the game (core allowed, the rest not), the map,
+// the game version for every map, the game version for this map, the mode preset, the rules (the lobby's rule set, the switched mode
+// blocks, the server's lines), the active patches. In each level a section comes first, then single stats / mechanics.
 //   map file: allow.<name> 0|1       version.txt: allow.<name> = 0|1 / map.<map id>.allow.<name> = 0|1
 //   <name> = a section (kSectionKeys), a stat (kStatKeyNames) or a mechanic (kMechs)
 #include <array>
@@ -550,7 +553,10 @@ struct AllowList {  // what ONE level sets (−1: nothing)
 bool set_allow(AllowList& a, std::string_view name, std::string_view value);  // value 0 / 1 / "" or "-" (unset). false = unknown
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> allow_lines(const AllowList& a);  // the set ones: name, 0/1
 void set_version_allow(AllowList a);
-void set_match_ruleset(std::uint8_t ruleset);  // [U-591] the lobby's rule set: 1 League-like, 2 Dota-like, 3 Smite-like (0: the map and version decide)  // the active game version's list for every map (versions.cpp)
+void set_match_ruleset(std::uint8_t ruleset);  // [U-591] the lobby's rule set: 1 League-like, 2 Dota-like, 3 Smite-like (0: the map and version decide)
+[[nodiscard]] const AllowList& match_allow_level();  // [U-698] … as the allow level it makes (level Rules)
+// [U-698] the version's lines of rule values and allow lists for every map, its map settings, and for one champion (the trace)
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> version_level_lines(int champ = -1);
 struct Allowed {
     std::bitset<std::size_t(kAllowThings)> on;
     std::array<bool, std::size_t(Section::Count)> section{};

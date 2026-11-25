@@ -8,6 +8,7 @@
 
 #include "map/default_map.hpp"
 #include "map/mode_maps.hpp"  // [sec-modes]
+#include "game/versions.hpp"   // [U-698] version_context_changed
 
 namespace em {
 
@@ -298,6 +299,7 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     }
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
+    if (game_key_index(key) >= 0) return set_game_key(r.keys, key, value);               // [U-698]
     return set_mode_rule(r.mode, key, value);                                             // [U-691] [sec-modes]
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {
@@ -316,6 +318,7 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
     if (!r.epic_era.empty()) out.push_back({"rule.epic_era", r.epic_era});                  // [U-689] [sec-epic]
     for (const auto& kv : r.epic) out.push_back(kv);
     for (auto& kv : mode_rule_lines(r.mode)) out.push_back(std::move(kv));                  // [U-691] [sec-modes]
+    for (auto& kv : game_key_lines(r.keys)) out.push_back(std::move(kv));                   // [U-698]
     return out;
 }
 namespace {
@@ -330,17 +333,24 @@ void set_map_overrides(std::vector<MapOverride> o) {
     g_overrides = std::move(o);
     rules_changed();  // [U-590]
 }
+std::vector<std::pair<std::string, std::string>> version_override_lines() {  // [U-698] every map ("*") first, then this map
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const bool all : {true, false})
+        for (const MapOverride& o : g_overrides)
+            if (all ? o.map_id == "*" : o.map_id == cur_map().id) out.push_back({o.key, o.value});
+    return out;
+}
 MapRules version_map_rules() {
     MapRules r;
-    for (const MapOverride& o : g_overrides)
-        if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
+    for (const auto& [k, v] : version_override_lines()) set_map_rule(r, k, v);
     return r;
 }
-MapRules cur_rules() {
-    MapRules r = cur_map().rules;
-    apply_preset_lines(r);  // [U-691] [sec-modes] the lobby's mode preset (the version still wins)
-    for (const MapOverride& o : g_overrides)  // a game version's change wins over the map's own setting
-        if (o.map_id == cur_map().id) set_map_rule(r, o.key, o.value);
+MapRules cur_rules() {  // [U-698] the pipeline's order, lowest first (pipeline.hpp)
+    MapRules r = cur_map().rules;                                                    // the map
+    for (const auto& [k, v] : version_override_lines()) set_map_rule(r, k, v);       // the version: every map, then this map
+    apply_preset_lines(r);                                                           // the mode preset ([U-698] over the version now)
+    for (const auto& [k, v] : server_rule_pairs()) set_map_rule(r, k, v);            // the server's rules
+    for (const auto& [k, v] : patch_lines()) set_map_rule(r, k, v);                  // the active patches
     return r;
 }
 SkyState map_sky(std::int64_t ms) {
@@ -405,6 +415,7 @@ const MapDef& cur_map() { return maps()[std::size_t(std::clamp(g_map, 0, int(map
 void set_map(int index) {
     g_map = std::clamp(index, 0, int(maps().size()) - 1);
     rules_changed();  // [U-590]
+    version_context_changed();  // [U-698] a version's patches may be for this map
 }
 int map_index(std::string_view id) {
     for (std::size_t i = 0; i < maps().size(); ++i)

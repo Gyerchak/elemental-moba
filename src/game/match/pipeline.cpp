@@ -1,0 +1,360 @@
+// [U-698][U-700][U-701] The entering-game pipeline: game keys, the server's rules, patches, the trace (see pipeline.hpp).
+#include "game/match/pipeline.hpp"
+
+#include <algorithm>
+#include <format>
+#include <map>
+
+#include "game/content.hpp"
+#include "game/loadout/loadout.hpp"
+#include "game/match/game_rules.hpp"
+#include "game/match/maps.hpp"
+#include "game/match/modes.hpp"
+
+namespace em {
+
+namespace {
+std::string trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+    return std::string(s);
+}
+std::vector<std::string> split_list(std::string_view v) {
+    std::vector<std::string> out;
+    while (!v.empty()) {
+        const std::size_t c = v.find(',');
+        if (std::string w = trim(v.substr(0, c)); !w.empty()) out.push_back(std::move(w));
+        v = c == std::string_view::npos ? std::string_view{} : v.substr(c + 1);
+    }
+    return out;
+}
+template <std::size_t N>
+bool one_of(const std::string& w, const char* const (&list)[N]) {
+    return std::ranges::any_of(list, [&](const char* k) { return w == k; });
+}
+}  // namespace
+
+// ================================================================ game keys
+int game_key_index(std::string_view key) {
+    for (std::size_t i = 0; i < std::size(kGameKeys); ++i)
+        if (key == kGameKeys[i].key) return int(i);
+    return -1;
+}
+
+bool set_game_key(GameKeys& g, std::string_view key, std::string_view value) {
+    const int i = game_key_index(key);
+    if (i < 0) return false;
+    const std::string v = trim(value);
+    if (v.empty() || v == "-") return g.set[std::size_t(i)] = false, g.v[std::size_t(i)].clear(), true;
+    const std::vector<std::string> words = split_list(v);
+    static constexpr const char* kParts[] = {"keystone", "tree", "shards", "runes", "quints", "masteries", "aspects", "all", "none"};
+    static constexpr const char* kSystems[] = {"auto", "core", "league", "dota", "smite"};
+    for (const std::string& w : words) {
+        bool ok = true;
+        switch (GK(i)) {
+            case GK::LoadoutParts: ok = one_of(w, kParts); break;
+            case GK::HudStats: ok = one_of(w, kHudStatKeys); break;
+            case GK::TooltipStats: ok = one_of(w, kTooltipStatKeys); break;
+            case GK::StatSystems: ok = one_of(w, kSystems); break;
+            case GK::Champions: case GK::Count: break;  // (names: check_champion_list where the roster is known)
+        }
+        if (!ok) return false;
+    }
+    std::string norm;  // "a, b, c": one way to write it (the trace and the lobby show it)
+    for (const std::string& w : words) norm += (norm.empty() ? "" : ", ") + w;
+    g.v[std::size_t(i)] = norm, g.set[std::size_t(i)] = true;
+    return true;
+}
+
+std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (std::size_t i = 0; i < std::size(kGameKeys); ++i)
+        if (g.set[i]) out.push_back({kGameKeys[i].key, g.v[i]});
+    return out;
+}
+
+std::string check_champion_list(std::string_view value) {
+    for (std::string w : split_list(value)) {
+        if (w == "all" || w == "builtin" || w == "own") continue;
+        if (w.starts_with('-')) w = trim(w.substr(1));
+        if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == w; })) return w;
+    }
+    return {};
+}
+
+// ================================================================ the server's rules (level Rules)
+namespace {
+std::string g_server_rules;
+MapRules g_server_level;
+std::vector<std::pair<std::string, std::string>> g_server_pairs;
+std::vector<Patch> g_patches;
+}  // namespace
+
+std::vector<std::pair<std::string, std::string>> rule_line_pairs(std::string_view text) {
+    std::vector<std::pair<std::string, std::string>> out;
+    while (!text.empty()) {
+        const std::size_t n = text.find_first_of(";\n");
+        std::string line(text.substr(0, n));
+        text = n == std::string_view::npos ? std::string_view{} : text.substr(n + 1);
+        if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
+        line = trim(line);
+        if (line.empty()) continue;
+        // "key value" or "key = value" (both are fine: the map file's way and version.txt's way)
+        std::size_t sp = line.find_first_of(" =");
+        std::string key = trim(line.substr(0, sp)), value = sp == std::string::npos ? std::string() : trim(line.substr(sp + 1));
+        if (value.starts_with('=')) value = trim(value.substr(1));
+        out.push_back({std::move(key), std::move(value)});
+    }
+    return out;
+}
+
+std::string check_rule_lines(std::string_view text) {
+    MapRules probe;
+    for (const auto& [k, v] : rule_line_pairs(text)) {
+        if (!set_map_rule(probe, k, v)) return std::format("'{} {}': not a rule, allow, map, mode or game key line", k, v);
+        if (k == "champions")
+            if (const std::string bad = check_champion_list(v); !bad.empty()) return std::format("champions: no champion named '{}'", bad);
+    }
+    return {};
+}
+
+void set_server_rules(std::string_view text) {
+    if (text == g_server_rules) return;
+    g_server_rules = std::string(text);
+    g_server_level = MapRules{};
+    g_server_pairs.clear();
+    for (auto& [k, v] : rule_line_pairs(text))
+        if (set_map_rule(g_server_level, k, v)) g_server_pairs.push_back({std::move(k), std::move(v)});
+    rules_changed();
+}
+const std::string& server_rules() { return g_server_rules; }
+const MapRules& server_rule_level() { return g_server_level; }
+const std::vector<std::pair<std::string, std::string>>& server_rule_pairs() { return g_server_pairs; }
+
+// ================================================================ patches
+void set_version_patches(std::vector<Patch> p) {
+    g_patches = std::move(p);
+    rules_changed();
+}
+const std::vector<Patch>& version_patches() { return g_patches; }
+
+bool patch_holds(const Patch& p) {
+    auto in = [](const std::vector<std::string>& l, std::string_view x) { return l.empty() || std::ranges::find(l, x) != l.end(); };
+    const std::string_view mode = mode_presets()[std::size_t(std::clamp(mode_preset(), 0, int(mode_presets().size()) - 1))].id;
+    return in(p.maps, cur_map().id) && in(p.modes, mode) && (p.rulesets.empty() || std::ranges::find(p.rulesets, match_ruleset()) != p.rulesets.end());
+}
+
+namespace {
+struct PatchCache {
+    unsigned gen = 0;
+    const MapDef* map = nullptr;
+    MapRules all;                                    // the active patches for every champion
+    std::vector<std::pair<std::string, std::string>> lines;
+    std::vector<std::pair<std::string, MapRules>> champ;  // champion name → its own patches' level
+};
+PatchCache& patch_cache() {
+    static PatchCache c;
+    if (c.gen == rules_gen() && c.map == &cur_map()) return c;
+    c.gen = rules_gen(), c.map = &cur_map();
+    c.all = MapRules{}, c.lines.clear(), c.champ.clear();
+    for (const Patch& p : g_patches) {
+        if (!patch_holds(p)) continue;
+        if (p.champions.empty()) {
+            for (const auto& [k, v] : p.settings) set_map_rule(c.all, k, v), c.lines.push_back({k, v});
+            continue;
+        }
+        for (const std::string& who : p.champions) {
+            auto it = std::ranges::find_if(c.champ, [&](const auto& e) { return e.first == who; });
+            if (it == c.champ.end()) it = c.champ.insert(c.champ.end(), {who, MapRules{}});
+            for (const auto& [k, v] : p.settings) set_map_rule(it->second, k, v);
+        }
+    }
+    return c;
+}
+}  // namespace
+
+const MapRules& patch_rules() { return patch_cache().all; }
+const std::vector<std::pair<std::string, std::string>>& patch_lines() { return patch_cache().lines; }
+const MapRules* patch_rules_for(int champ) {
+    if (champ < 0 || champ >= int(champions().size())) return nullptr;
+    const PatchCache& c = patch_cache();
+    if (c.champ.empty()) return nullptr;
+    const std::string_view name = champions()[std::size_t(champ)].name;
+    for (const auto& [who, r] : c.champ)
+        if (who == name) return &r;
+    return nullptr;
+}
+
+// ================================================================ the game keys now
+namespace {
+// [U-698] the defaults for the sections that are on (level Game). The stat systems: stat_systems.cpp reads "auto" itself.
+std::string default_key(GK k) {
+    const Allowed& a = allowed();
+    const std::uint8_t rs = match_ruleset();  // 1 League-like, 2 Dota-like, 3 Smite-like: that system alone
+    switch (k) {
+        case GK::LoadoutParts: return "keystone, tree, shards, runes, quints, masteries, aspects";
+        case GK::Champions: return "all";
+        case GK::TooltipStats: {
+            std::string s = "elemental_power, attack, bonus_attack";
+            if (a.section[std::size_t(Section::League)] || a.section[std::size_t(Section::Smite)] || allows(StatKey::AbilityPower)) s += ", ability_power";
+            return s + ", health";
+        }
+        case GK::StatSystems: return "auto";
+        case GK::HudStats: {
+            // the first six: the system's own main stats; then everything the sections that are on use
+            std::string s = rs == 1   ? "attack, ability_power, defence, elemental_defence, attack_speed, move_speed"
+                            : rs == 2 ? "attack, defence, attack_speed, move_speed, strength, agility"
+                            : rs == 3 ? "attack, elemental_power, defence, elemental_defence, attack_speed, move_speed"
+                                      : "attack, elemental_power, defence, elemental_defence, attack_speed, move_speed";
+            s += ", attack_range, haste, tenacity, model_size, cast_speed, crit_chance, crit_damage, arcane_power, martial_power, skill_amp, "
+                 "omnivamp, heal_amp, self_heal, heal_shield_power, buff_power";
+            if (rs != 1 && (a.section[std::size_t(Section::League)] || allows(StatKey::AbilityPower))) s += ", ability_power";
+            if (a.section[std::size_t(Section::League)] || allows(StatKey::MagicPen)) s += ", magic_pen";
+            if (rs == 2) s += ", intelligence";
+            else if (a.section[std::size_t(Section::Dota)]) s += ", strength, agility, intelligence";
+            if (a.section[std::size_t(Section::Dota)]) s += ", magic_resist";
+            if (a.section[std::size_t(Section::Dota)] || a.section[std::size_t(Section::Margonem)]) s += ", evasion";
+            return s + ", hp_regen, elemental_strength, grievous_on_hit, regen_cut_on_hit, shield_break, shield_break_on_hit";
+        }
+        case GK::Count: break;
+    }
+    return {};
+}
+struct KeyCache {
+    unsigned gen = 0;
+    const MapDef* map = nullptr;
+    std::array<std::string, std::size_t(GK::Count)> value;
+    std::array<Level, std::size_t(GK::Count)> level{};
+    std::array<std::vector<std::string>, std::size_t(GK::Count)> list;
+    std::bitset<128> champs;  // champion_available
+    std::array<bool, std::size_t(LoadoutPart::Count)> parts{};
+    // per champion (patches for one champion): index → its values and levels, built when asked (a map: the references stay valid)
+    std::map<int, std::array<std::pair<std::string, Level>, std::size_t(GK::Count)>> per_champ;
+};
+// the levels that may set a game key, highest first (the champion's patches come before them: key_for)
+std::array<std::pair<Level, const GameKeys*>, 5> key_levels(const MapRules& vm) {
+    return {{{Level::Patch, &patch_rules().keys},
+             {Level::Rules, &server_rule_level().keys},
+             {Level::Mode, &preset_rules().keys},
+             {Level::Version, &vm.keys},
+             {Level::Map, &cur_map().rules.keys}}};
+}
+KeyCache& key_cache() {
+    static KeyCache c;
+    if (c.gen == rules_gen() && c.map == &cur_map()) return c;
+    c.gen = rules_gen(), c.map = &cur_map();
+    c.per_champ.clear();
+    const MapRules vm = version_map_rules();
+    const auto lv = key_levels(vm);
+    for (std::size_t k = 0; k < std::size_t(GK::Count); ++k) {
+        c.level[k] = Level::Game;
+        c.value[k] = default_key(GK(k));
+        for (const auto& [l, g] : lv)
+            if (const std::string* v = g->get(GK(k))) {
+                c.value[k] = *v, c.level[k] = l;
+                break;
+            }
+        c.list[k] = split_list(c.value[k]);
+    }
+    // the champions available: left to right ("all", "builtin", "own", a name, "-" a name); a list that starts with "-": from all
+    c.champs.reset();
+    const auto& cl = c.list[std::size_t(GK::Champions)];
+    const int n = std::min<int>(int(champions().size()), 128), built = builtin_champion_count();
+    if (cl.empty() || cl.front().starts_with('-'))
+        for (int i = 0; i < n; ++i) c.champs[std::size_t(i)] = true;
+    for (const std::string& w : cl) {
+        const bool off = w.starts_with('-');
+        const std::string name = off ? trim(std::string_view(w).substr(1)) : w;
+        for (int i = 0; i < n; ++i)
+            if (name == "all" || (name == "builtin" && i < built) || (name == "own" && i >= built) || champions()[std::size_t(i)].name == name)
+                c.champs[std::size_t(i)] = !off;
+    }
+    // loadout parts
+    const auto& pl = c.list[std::size_t(GK::LoadoutParts)];
+    c.parts.fill(false);
+    for (const std::string& w : pl)
+        for (std::size_t p = 0; p < c.parts.size(); ++p)
+            if (w == "all" || w == kLoadoutPartKeys[p]) c.parts[p] = true;
+    return c;
+}
+const std::pair<std::string, Level>& key_for(GK k, int champ) {
+    KeyCache& c = key_cache();
+    auto [it, fresh] = c.per_champ.try_emplace(champ);
+    if (fresh) {
+        const MapRules* pc = patch_rules_for(champ);
+        for (std::size_t i = 0; i < std::size_t(GK::Count); ++i)
+            it->second[i] = pc && pc->keys.get(GK(i)) ? std::pair{*pc->keys.get(GK(i)), Level::Patch} : std::pair{c.value[i], c.level[i]};
+    }
+    return it->second[std::size_t(k)];
+}
+}  // namespace
+
+const std::string& game_key(GK k, int champ) {
+    if (champ >= 0 && patch_rules_for(champ)) return key_for(k, champ).first;
+    return key_cache().value[std::size_t(k)];
+}
+Level game_key_level(GK k, int champ) {
+    if (champ >= 0 && patch_rules_for(champ)) return key_for(k, champ).second;
+    return key_cache().level[std::size_t(k)];
+}
+std::vector<std::string> game_key_list(GK k, int champ) {
+    if (champ >= 0 && patch_rules_for(champ)) return split_list(key_for(k, champ).first);
+    return key_cache().list[std::size_t(k)];
+}
+bool list_has(GK k, std::string_view item, int champ) {
+    if (champ >= 0 && patch_rules_for(champ)) return std::ranges::contains(split_list(key_for(k, champ).first), item);
+    return std::ranges::contains(key_cache().list[std::size_t(k)], item);
+}
+bool loadout_part_on(LoadoutPart p) { return key_cache().parts[std::size_t(p)]; }
+bool champion_available(int champ) { return champ >= 0 && champ < 128 && key_cache().champs[std::size_t(champ)]; }
+
+Loadout match_loadout(Loadout l) {
+    const KeyCache& c = key_cache();
+    auto on = [&](LoadoutPart p) { return c.parts[std::size_t(p)]; };
+    if (!on(LoadoutPart::Keystone)) l.keystone = -1;
+    if (!on(LoadoutPart::Tree)) l.tree = -1, l.nodes = {-1, -1, -1};
+    if (!on(LoadoutPart::Shards)) l.runes = {-1, -1, -1};
+    if (!on(LoadoutPart::Runes)) l.classic = {};
+    if (!on(LoadoutPart::Quints)) l.quints = {-1, -1, -1};
+    if (!on(LoadoutPart::Masteries)) l.masteries = {};
+    if (!on(LoadoutPart::Aspects)) l.aspects = 0;
+    return l;
+}
+
+// ================================================================ the trace
+std::vector<TraceRow> pipeline_trace(int champ) {
+    std::vector<std::pair<Level, std::pair<std::string, std::string>>> all;  // every line of every level, lowest first
+    auto add = [&](Level l, const std::vector<std::pair<std::string, std::string>>& lines) {
+        for (const auto& [k, v] : lines) all.push_back({l, {k == "object" ? "object " + v : k, k == "object" ? std::string("placed") : v}});
+    };
+    for (std::size_t k = 0; k < std::size_t(GK::Count); ++k) all.push_back({Level::Game, {kGameKeys[k].key, default_key(GK(k))}});
+    add(Level::Map, map_rule_lines(cur_map().rules));
+    if (champ >= 0 && champ < int(champions().size()))
+        for (const auto& [k, v] : rule_value_lines(champions()[std::size_t(champ)].rules)) all.push_back({Level::Map, {"rule." + k, v + " (champion's own)"}});
+    add(Level::Version, version_level_lines(champ));
+    add(Level::Mode, mode_preset_lines());
+    {
+        std::vector<std::pair<std::string, std::string>> r;
+        for (const auto& [k, v] : allow_lines(match_allow_level())) r.push_back({"allow." + k, v});
+        for (const auto& [k, v] : allow_lines(lobby_block_allow())) r.push_back({"allow." + k, v});
+        for (const auto& kv : server_rule_pairs()) r.push_back(kv);
+        add(Level::Rules, r);
+    }
+    add(Level::Patch, patch_lines());
+    if (champ >= 0 && champ < int(champions().size()))
+        for (const Patch& p : g_patches)
+            if (patch_holds(p) && std::ranges::contains(p.champions, champions()[std::size_t(champ)].name)) add(Level::Patch, p.settings);
+    std::map<std::string, TraceRow> rows;
+    for (auto& [l, kv] : all) {
+        auto [it, fresh] = rows.try_emplace(kv.first);
+        TraceRow& r = it->second;
+        if (!fresh) r.under.insert(r.under.begin(), {r.level, r.value});
+        r.key = kv.first, r.value = kv.second, r.level = l;
+    }
+    std::vector<TraceRow> out;
+    out.reserve(rows.size());
+    for (auto& [k, r] : rows) out.push_back(std::move(r));
+    return out;
+}
+
+}  // namespace em

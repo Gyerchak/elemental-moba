@@ -1,6 +1,7 @@
 // [U-691][U-693] League modes as systems: the numbers of every block, their text form, the mode presets, the augment data
 // (see modes.hpp; the research behind each number: work/…/research/lol-modes.md — "NOT DOCUMENTED" numbers are our proposals).
 #include "game/match/modes.hpp"
+#include "game/versions.hpp"  // [U-698] version_context_changed
 
 #include <algorithm>
 #include <charconv>
@@ -586,10 +587,17 @@ void set_mode_preset(int preset, std::uint64_t switches) {
     if (preset == g_preset && switches == g_switches) return;
     g_preset = preset, g_switches = switches;
     rules_changed();
+    version_context_changed();  // [U-698] a version's patches may be for this mode
 }
 int mode_preset() { return g_preset; }
 std::uint64_t mode_block_switches() { return g_switches; }
 const MapRules& preset_rules() { return preset_cache().rules; }
+const std::vector<std::pair<std::string, std::string>>& mode_preset_lines() { return preset_cache().lines; }  // [U-698]
+int mode_preset_index(std::string_view id) {  // [U-700]
+    for (std::size_t i = 0; i < std::size(kModePresets); ++i)
+        if (kModePresets[i].id == id) return int(i);
+    return -1;
+}
 const AllowList& lobby_block_allow() { return preset_cache().blocks; }
 void apply_preset_lines(MapRules& r) {
     const auto& c = preset_cache();

@@ -13,6 +13,9 @@
 #include "game/loadout/loadout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/match/maps.hpp"
+#include "game/match/modes.hpp"     // [U-698] mode_preset_index (patches)
+#include "game/match/pipeline.hpp"  // [U-698]
+#include <mutex>
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/unit_tweaks.hpp"
 #include <span>
@@ -530,194 +533,355 @@ std::int32_t item_number(const ItemDef& d, const std::string& key) {
 }
 std::string apply_setup_text(const std::string& kind, const std::string& name, const std::string& key, const std::string& v) { return apply_setup_line(kind, name, key, v); }
 
-std::string apply_version(const std::string& name, int* changes) {
-    restore_official_numbers();
-    g_current = kOfficialVersion;
-    g_mods.clear(), g_linked_pack.clear();  // [U-478]
-    set_map_overrides({});                  // [U-578]
-    set_version_rule_values({}, {});        // [U-590]
-    set_version_allow({});                  // [U-591]
-    set_version_epic({});                   // [U-689] [sec-epic]
-    if (changes) *changes = 0;
-    if (name == kOfficialVersion) return {};
-    std::ifstream in(fs::path("versions") / name / "version.txt");
-    if (!in) return std::format("versions/{}/version.txt not found", name);
-    int n = 0, line_no = 0;
-    std::string error;
-    std::vector<MapOverride> map_changes;  // [U-578]
-    std::vector<std::pair<std::string, std::string>> epic_lines;  // [U-689] [sec-epic]
-    RuleValues rules;                                          // [U-590] rule.<key> …
-    std::vector<std::pair<std::string, RuleValues>> champ_rules;  // … rule.<champion>.<key>
-    AllowList allow;                                           // [U-591] allow.<name>
-    for (std::string line; std::getline(in, line) && error.empty();) {
-        ++line_no;
-        if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
-        line = trim(line);
-        if (line.empty()) continue;
-        const auto eq = line.find('=');
-        if (eq == std::string::npos) {
-            error = std::format("line {}: no '='", line_no);
-            break;
+// ---------------------------------------------------------------- [U-698] the number lines (tables) and the patches
+namespace {
+std::recursive_mutex g_apply_mu;  // the server thread and the game's thread (practice) apply the same version: one at a time
+struct TableLine {
+    std::string k, v, where;  // where: "line 12" / "patches/x.txt line 3" (the errors)
+};
+std::vector<TableLine> g_tables;          // the version's own number lines (every case)
+std::vector<std::vector<TableLine>> g_patch_tables;  // each patch's number lines (same order as version_patches())
+std::vector<std::size_t> g_applied;      // the patches whose number lines are in the tables now
+bool is_table_kind(std::string_view k) {
+    for (std::string_view kind : {"champion.", "skill.", "setup.", "aspect.", "unit.", "item."})
+        if (k.starts_with(kind)) return true;
+    return false;
+}
+// one number line of a version ("champion.<name>.<key>", "skill.…", "setup.…", "aspect.…", "unit.…", "item.…") → "" or why not.
+// only: a patch for these champions alone (champion / skill / aspect lines of theirs; the shared tables cannot be for one champion)
+std::string apply_table_line(const std::string& k, const std::string& v, const std::vector<std::string>& only) {
+    const auto d1 = k.find('.'), d2 = k.rfind('.');
+    if (d1 == std::string::npos || d1 == d2) return "write champion.<name>.<key>, skill.<name>.<key> or item.<name>.<key>";
+    const std::string kind = k.substr(0, d1), what = k.substr(d1 + 1, d2 - d1 - 1), key = k.substr(d2 + 1);
+    auto mine = [&](std::string_view champ) { return only.empty() || std::ranges::find(only, champ) != only.end(); };
+    if (!only.empty() && (kind == "setup" || kind == "unit" || kind == "item"))
+        return std::format("a {} line cannot be for one champion (when.champion): it changes the whole table", kind);
+    if (kind == "setup") {  // [U-483] setup.<kind>.<name>.<key>
+        const auto d3 = what.find('.');
+        if (d3 == std::string::npos) return "write setup.<kind>.<name>.<key>";
+        return apply_setup_line(what.substr(0, d3), what.substr(d3 + 1), key, v);
+    }
+    if (kind == "aspect") {  // [U-680] [fin-aspects] aspect.<champion>.<aspect id>.<key> (champion names have no dots)
+        const auto d3 = what.find('.');
+        if (d3 == std::string::npos) return "write aspect.<champion>.<aspect id>.<key>";
+        if (!mine(what.substr(0, d3))) return std::format("'{}' is not a champion of this patch (when.champion)", what.substr(0, d3));
+        return apply_aspect_line(what.substr(0, d3), what.substr(d3 + 1), key, v);
+    }
+    if (kind == "unit") return apply_unit_line(what, key, v);  // [U-546] unit.<name>.<key>
+    if (kind == "item") return item_line(what, key, v);         // [U-535] item.<name>.<key>
+    const std::optional<NumExpr> value = parse_num_expr(v);   // [U-482]
+    if (!value) return std::format("'{}' is not a number (570, +40, -20%, *1.5 …)", v);
+    bool found = false, key_ok = true;
+    if (kind == "champion") {
+        if (!mine(what)) return std::format("'{}' is not a champion of this patch (when.champion)", what);
+        for (ChampionDef& c : champions_mut())
+            if (c.name == what) found = true, key_ok = set_champion(c, key, *value);
+    } else if (kind == "skill") {
+        for (ChampionDef& c : champions_mut()) {
+            if (!mine(c.name)) continue;
+            for (SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own})
+                if (s->name == what && !s->name.empty()) found = true, key_ok = key_ok && set_skill(*s, key, *value);
         }
-        const std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        if (k == "description" || k == "base") continue;
-        if (k == "mods") {  // [U-478] mods = lol, other
-            std::string w;
-            for (char ch : v + " ") {
-                if (ch == ' ' || ch == ',') {
-                    if (!w.empty()) g_mods.push_back(w), ++n;
-                    w.clear();
-                } else {
-                    w += ch;
-                }
-            }
-            continue;
-        }
-        if (k == "resource_pack") {
-            g_linked_pack = v;
-            continue;
-        }
-        if (k.starts_with("allow.")) {  // [U-591] allow.<section / stat / mechanic> = 0 / 1 (every map)
-            if (!set_allow(allow, k.substr(6), v)) {
-                error = std::format("line {}: bad allow line '{}' = '{}' (a section, stat or mechanic; 0 or 1)", line_no, k, v);
-                break;
-            }
-            ++n;
-            continue;
-        }
-        if (k == "rule.epic_era" || k.starts_with("epic.")) {  // [U-689] [sec-epic] the League-like objectives, every map
-            if (!check_epic_line(k == "rule.epic_era" ? std::string_view("epic_era") : std::string_view(k), v)) {
-                error = std::format("line {}: bad objective line '{}' = '{}'", line_no, k, v);
-                break;
-            }
-            epic_lines.push_back({k == "rule.epic_era" ? std::string("epic_era") : k, v});
-            ++n;
-            continue;
-        }
-        if (k.starts_with("rule.")) {  // [U-590] rule.<key> = value (every map) / rule.<champion>.<key> = value (one champion)
-            const std::string rest = k.substr(5);
-            auto dot = rest.rfind('.');
-            if (rest.starts_with("dota.")) dot = std::string::npos;  // ([sec-dota] a dota.<key> has a dot of its own: rule.dota.<key> …
-            else if (const auto dk = rest.find(".dota."); dk != std::string::npos) dot = dk;  // … rule.<champion>.dota.<key>)
-            RuleValues* into = &rules;
-            if (dot != std::string::npos) {
-                const std::string who = rest.substr(0, dot);
-                if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == who; })) {
-                    error = std::format("line {}: no champion named '{}'", line_no, who);
-                    break;
-                }
-                auto it = std::ranges::find_if(champ_rules, [&](const auto& p) { return p.first == who; });
-                if (it == champ_rules.end()) it = champ_rules.insert(champ_rules.end(), {who, RuleValues{}});
-                into = &it->second;
-            }
-            if (!set_rule_value(*into, dot == std::string::npos ? rest : rest.substr(dot + 1), v)) {
-                error = std::format("line {}: bad rule '{}' = '{}'", line_no, k, v);
-                break;
-            }
-            ++n;
-            continue;
-        }
-        // "champion.<name>.<key>" / "skill.<name>.<key>" (names may contain spaces, not dots)
-        const auto d1 = k.find('.'), d2 = k.rfind('.');
-        if (d1 == std::string::npos || d1 == d2) {
-            error = std::format("line {}: write champion.<name>.<key>, skill.<name>.<key> or item.<name>.<key>", line_no);
-            break;
-        }
-        const std::string kind = k.substr(0, d1), what = k.substr(d1 + 1, d2 - d1 - 1), key = k.substr(d2 + 1);
-        if (kind == "setup") {  // [U-483] setup.<kind>.<name>.<key>
-            const auto d3 = what.find('.');
-            if (d3 == std::string::npos) {
-                error = std::format("line {}: write setup.<kind>.<name>.<key>", line_no);
-                break;
-            }
-            if (const std::string e = apply_setup_line(what.substr(0, d3), what.substr(d3 + 1), key, v); !e.empty()) {
-                error = std::format("line {}: {}", line_no, e);
-                break;
-            }
-            ++n;
-            continue;
-        }
-        if (kind == "aspect") {  // [U-680] [fin-aspects] aspect.<champion>.<aspect id>.<key> (champion names have no dots)
-            const auto d3 = what.find('.');
-            if (d3 == std::string::npos) {
-                error = std::format("line {}: write aspect.<champion>.<aspect id>.<key>", line_no);
-                break;
-            }
-            if (const std::string e = apply_aspect_line(what.substr(0, d3), what.substr(d3 + 1), key, v); !e.empty()) {
-                error = std::format("line {}: {}", line_no, e);
-                break;
-            }
-            ++n;
-            continue;
-        }
-        if (kind == "unit") {  // [U-546] unit.<name>.<key>
-            if (const std::string e = apply_unit_line(what, key, v); !e.empty()) {
-                error = std::format("line {}: {}", line_no, e);
-                break;
-            }
-            ++n;
-            continue;
-        }
-        if (kind == "map") {  // [U-578] map.<map id>.<key> = value (classic_recall, sky_events, day_night, day_seconds, vision_pct, vision_shape,
-                              // [U-590] rule.<key>: the key may have dots, the map id has none)
-            const auto d3 = k.find('.', d1 + 1);
-            const std::string id = k.substr(d1 + 1, d3 - d1 - 1), mkey = k.substr(d3 + 1);
-            MapRules probe;
-            if (!set_map_rule(probe, mkey, v)) {
-                error = std::format("line {}: bad map setting '{}' = '{}'", line_no, mkey, v);
-                break;
-            }
-            map_changes.push_back({id, mkey, v});
-            ++n;
-            continue;
-        }
-        if (kind == "item") {  // [U-535] item.<name>.<key>
-            if (const std::string e = item_line(what, key, v); !e.empty()) {
-                error = std::format("line {}: {}", line_no, e);
-                break;
-            }
-            ++n;
-            continue;
-        }
-        const std::optional<NumExpr> value = parse_num_expr(v);  // [U-482]
-        if (!value) {
-            error = std::format("line {}: '{}' is not a number (570, +40, -20%, *1.5 …)", line_no, v);
-            break;
-        }
-        bool found = false, key_ok = true;
-        if (kind == "champion") {
-            for (ChampionDef& c : champions_mut())
-                if (c.name == what) found = true, key_ok = set_champion(c, key, *value);
-        } else if (kind == "skill") {
-            for (ChampionDef& c : champions_mut())
-                for (SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y})
-                    if (s->name == what) found = true, key_ok = key_ok && set_skill(*s, key, *value);
+        if (only.empty()) {  // (the Q options and specials are shared: never for one champion)
             for (SkillDef& s : q_options_mut())
                 if (s.name == what) found = true, key_ok = key_ok && set_skill(s, key, *value);
             for (SkillDef& s : specials_mut())
                 if (s.name == what) found = true, key_ok = key_ok && set_skill(s, key, *value);
-        } else {
-            error = std::format("line {}: unknown '{}' (champion / skill / item / setup / unit / map / aspect)", line_no, kind);
-            break;
         }
-        if (!found) error = std::format("line {}: no {} named '{}'", line_no, kind, what);
-        else if (!key_ok) error = std::format("line {}: unknown key '{}'", line_no, key);
-        else ++n;
+    } else {
+        return std::format("unknown '{}' (champion / skill / item / setup / unit / map / aspect / rule / allow / a game key)", kind);
     }
+    if (!found) return std::format("no {} named '{}'{}", kind, what, only.empty() ? "" : " of this patch's champions");
+    if (!key_ok) return std::format("unknown key '{}'", key);
+    return {};
+}
+// the tables: official numbers, then the version's own lines, then these patches' lines ("" or the first error)
+std::string apply_tables(const std::vector<std::size_t>& patches) {
+    restore_official_numbers();
+    std::string error;
+    for (const TableLine& t : g_tables)
+        if (error.empty())
+            if (std::string e = apply_table_line(t.k, t.v, {}); !e.empty()) error = std::format("{}: {}", t.where, e);
+    for (const std::size_t p : patches)
+        for (const TableLine& t : g_patch_tables[p])
+            if (error.empty())
+                if (std::string e = apply_table_line(t.k, t.v, version_patches()[p].champions); !e.empty())
+                    error = std::format("patch '{}', {}: {}", version_patches()[p].name, t.where, e);
     if (error.empty()) error = check_all_aspects();  // [U-680] [fin-aspects] (the lines of one aspect may come in any order: checked at the end)
     aspects_changed();
+    return error;
+}
+std::vector<std::size_t> holding_table_patches() {
+    std::vector<std::size_t> out;
+    for (std::size_t p = 0; p < version_patches().size() && p < g_patch_tables.size(); ++p)
+        if (!g_patch_tables[p].empty() && patch_holds(version_patches()[p])) out.push_back(p);
+    return out;
+}
+std::vector<std::string> list_words(std::string_view v) {
+    std::vector<std::string> out;
+    while (!v.empty()) {
+        const std::size_t c = v.find(',');
+        if (std::string w = trim(std::string(v.substr(0, c))); !w.empty()) out.push_back(std::move(w));
+        v = c == std::string_view::npos ? std::string_view{} : v.substr(c + 1);
+    }
+    return out;
+}
+}  // namespace
+
+std::string apply_version(const std::string& name, int* changes) {
+    std::scoped_lock lock(g_apply_mu);  // [U-698]
+    restore_official_numbers();
+    g_current = kOfficialVersion;
+    g_mods.clear(), g_linked_pack.clear();  // [U-478]
+    g_tables.clear(), g_patch_tables.clear(), g_applied.clear();  // [U-698]
+    set_map_overrides({});                  // [U-578]
+    set_version_rule_values({}, {});        // [U-590]
+    set_version_allow({});                  // [U-591]
+    set_version_epic({});                   // [U-689] [sec-epic]
+    set_version_patches({});                // [U-698]
+    if (changes) *changes = 0;
+    if (name == kOfficialVersion) return {};
+    std::ifstream in(fs::path("versions") / name / "version.txt");
+    if (!in) return std::format("versions/{}/version.txt not found", name);
+    int n = 0;
+    std::string error;
+    std::vector<MapOverride> map_changes;  // [U-578] ([U-698] map id "*": every map — the game keys too)
+    std::vector<std::pair<std::string, std::string>> epic_lines;  // [U-689] [sec-epic]
+    RuleValues rules;                                          // [U-590] rule.<key> …
+    std::vector<std::pair<std::string, RuleValues>> champ_rules;  // … rule.<champion>.<key>
+    AllowList allow;                                           // [U-591] allow.<name>
+    std::vector<Patch> patches;                                // [U-698] the version's patches
+    // [U-698] one file's lines: the version itself (version.txt, until its first "[patch <name>]") or one patch (a block / a patches/*.txt)
+    auto read_lines = [&](std::istream& file, const std::string& where, Patch* patch) {
+        int line_no = 0;
+        for (std::string line; std::getline(file, line) && error.empty();) {
+            ++line_no;
+            if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
+            line = trim(line);
+            if (line.empty()) continue;
+            const std::string at = std::format("{}line {}", where, line_no);
+            if (line.starts_with("[patch") && line.ends_with(']')) {  // [U-698] a patch block in version.txt
+                patches.push_back({.name = trim(line.substr(6, line.size() - 7)), .file = where.empty() ? "version.txt" : where});
+                if (patches.back().name.empty()) patches.back().name = std::format("patch {}", patches.size());
+                patch = &patches.back();
+                continue;
+            }
+            const auto eq = line.find('=');
+            if (eq == std::string::npos) {
+                error = std::format("{}: no '='", at);
+                break;
+            }
+            const std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+            if (patch) {  // ---- [U-698] inside a patch: its name, what it is, its conditions, then any version line
+                if (k == "name") { patch->name = v; continue; }
+                if (k == "desc" || k == "description") { patch->desc = v; continue; }
+                if (k == "when.map") {
+                    patch->maps = list_words(v);
+                    for (const std::string& id : patch->maps)
+                        if (map_index(id) < 0) error = std::format("{}: no map with the id '{}'", at, id);
+                    continue;
+                }
+                if (k == "when.mode") {
+                    patch->modes = list_words(v);
+                    for (const std::string& id : patch->modes)
+                        if (mode_preset_index(id) < 0) error = std::format("{}: no mode preset with the id '{}'", at, id);
+                    continue;
+                }
+                if (k == "when.champion") {
+                    patch->champions = list_words(v);
+                    for (const std::string& c : patch->champions)
+                        if (std::ranges::none_of(champions(), [&](const ChampionDef& d) { return d.name == c; })) error = std::format("{}: no champion named '{}'", at, c);
+                    continue;
+                }
+                if (k == "when.systems") {  // the lobby's rule set: core (= as the map and version say), league, dota, smite
+                    for (const std::string& w : list_words(v)) {
+                        static constexpr std::string_view kSys[] = {"core", "league", "dota", "smite"};
+                        const auto it = std::ranges::find(kSys, w);
+                        if (it == std::end(kSys)) error = std::format("{}: when.systems is core, league, dota or smite (not '{}')", at, w);
+                        else patch->rulesets.push_back(std::uint8_t(it - std::begin(kSys)));
+                    }
+                    continue;
+                }
+                if (is_table_kind(k)) {
+                    patch->tables.push_back({k, v});
+                    patch->line_nos.push_back(line_no);
+                    ++n;
+                    continue;
+                }
+                if (k.starts_with("map.")) {
+                    error = std::format("{}: inside a patch write the map setting alone and the map in when.map", at);
+                    break;
+                }
+                if (!patch->champions.empty() && !k.starts_with("rule.") && game_key_index(k) < 0) {
+                    error = std::format("{}: a patch for one champion changes only rule.<key> lines and game keys", at);
+                    break;
+                }
+                MapRules probe;
+                if (!set_map_rule(probe, k, v) || (k == "champions" && !check_champion_list(v).empty())) {
+                    error = std::format("{}: bad patch line '{}' = '{}'", at, k, v);
+                    break;
+                }
+                patch->settings.push_back({k, v});
+                ++n;
+                continue;
+            }
+            if (k == "description" || k == "base") continue;
+            if (k == "mods") {  // [U-478] mods = lol, other
+                std::string w;
+                for (char ch : v + " ") {
+                    if (ch == ' ' || ch == ',') {
+                        if (!w.empty()) g_mods.push_back(w), ++n;
+                        w.clear();
+                    } else {
+                        w += ch;
+                    }
+                }
+                continue;
+            }
+            if (k == "resource_pack") {
+                g_linked_pack = v;
+                continue;
+            }
+            if (k.starts_with("allow.")) {  // [U-591] allow.<section / stat / mechanic> = 0 / 1 (every map)
+                if (!set_allow(allow, k.substr(6), v)) {
+                    error = std::format("{}: bad allow line '{}' = '{}' (a section, stat or mechanic; 0 or 1)", at, k, v);
+                    break;
+                }
+                ++n;
+                continue;
+            }
+            if (game_key_index(k) >= 0) {  // [U-698] a game key for every map (map.<id>.<key>: for one map)
+                GameKeys probe;
+                if (!set_game_key(probe, k, v)) {
+                    error = std::format("{}: bad value '{}' for {}", at, v, k);
+                    break;
+                }
+                if (k == "champions")
+                    if (const std::string bad = check_champion_list(v); !bad.empty()) {
+                        error = std::format("{}: no champion named '{}'", at, bad);
+                        break;
+                    }
+                map_changes.push_back({"*", k, v});
+                ++n;
+                continue;
+            }
+            if (k == "rule.epic_era" || k.starts_with("epic.")) {  // [U-689] [sec-epic] the League-like objectives, every map
+                if (!check_epic_line(k == "rule.epic_era" ? std::string_view("epic_era") : std::string_view(k), v)) {
+                    error = std::format("{}: bad objective line '{}' = '{}'", at, k, v);
+                    break;
+                }
+                epic_lines.push_back({k == "rule.epic_era" ? std::string("epic_era") : k, v});
+                ++n;
+                continue;
+            }
+            if (k.starts_with("rule.")) {  // [U-590] rule.<key> = value (every map) / rule.<champion>.<key> = value (one champion)
+                const std::string rest = k.substr(5);
+                auto dot = rest.rfind('.');
+                if (rest.starts_with("dota.")) dot = std::string::npos;  // ([sec-dota] a dota.<key> has a dot of its own: rule.dota.<key> …
+                else if (const auto dk = rest.find(".dota."); dk != std::string::npos) dot = dk;  // … rule.<champion>.dota.<key>)
+                RuleValues* into = &rules;
+                if (dot != std::string::npos) {
+                    const std::string who = rest.substr(0, dot);
+                    if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == who; })) {
+                        error = std::format("{}: no champion named '{}'", at, who);
+                        break;
+                    }
+                    auto it = std::ranges::find_if(champ_rules, [&](const auto& p) { return p.first == who; });
+                    if (it == champ_rules.end()) it = champ_rules.insert(champ_rules.end(), {who, RuleValues{}});
+                    into = &it->second;
+                }
+                if (!set_rule_value(*into, dot == std::string::npos ? rest : rest.substr(dot + 1), v)) {
+                    error = std::format("{}: bad rule '{}' = '{}'", at, k, v);
+                    break;
+                }
+                ++n;
+                continue;
+            }
+            if (k.starts_with("map.")) {  // [U-578] map.<map id>.<key> = value (classic_recall, sky_events, day_night, day_seconds, vision_pct,
+                                          // vision_shape, [U-590] rule.<key>, [U-698] a game key …: the key may have dots, the map id has
+                                          // none; "*" = every map)
+                const auto d3 = k.find('.', 4);
+                if (d3 == std::string::npos) {
+                    error = std::format("{}: write map.<map id>.<key>", at);
+                    break;
+                }
+                const std::string id = k.substr(4, d3 - 4), mkey = k.substr(d3 + 1);
+                MapRules probe;
+                if (!set_map_rule(probe, mkey, v)) {
+                    error = std::format("{}: bad map setting '{}' = '{}'", at, mkey, v);
+                    break;
+                }
+                map_changes.push_back({id, mkey, v});
+                ++n;
+                continue;
+            }
+            if (is_table_kind(k)) {  // [U-698] the number lines: kept, applied below (and again when a patch's case changes)
+                g_tables.push_back({k, v, at});
+                ++n;
+                continue;
+            }
+            error = std::format("{}: unknown '{}' (champion / skill / item / setup / unit / map / aspect / rule / allow / a game key)", at,
+                                k.substr(0, k.find('.')));
+        }
+    };
+    read_lines(in, "", nullptr);
+    {  // [U-698] versions/<name>/patches/*.txt: one patch each (the file's name unless it says name = …), in the order of their names
+        std::vector<fs::path> files;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(fs::path("versions") / name / "patches", ec))
+            if (e.is_regular_file() && e.path().extension() == ".txt") files.push_back(e.path());
+        std::ranges::sort(files);
+        for (const fs::path& f : files) {
+            if (!error.empty()) break;
+            std::ifstream pf(f);
+            patches.push_back({.name = f.stem().string(), .file = "patches/" + f.filename().string()});
+            read_lines(pf, "patches/" + f.filename().string() + " ", &patches.back());
+        }
+    }
+    for (const Patch& p : patches) {  // the patches' number lines, kept apart
+        g_patch_tables.emplace_back();
+        for (std::size_t i = 0; i < p.tables.size(); ++i)
+            g_patch_tables.back().push_back({p.tables[i].first, p.tables[i].second, std::format("line {}", p.line_nos[i])});
+    }
+    if (error.empty()) {  // every number line is checked once (each patch too, whatever its case), then the ones that hold now stay
+        set_version_patches(patches);
+        std::vector<std::size_t> every(patches.size());
+        for (std::size_t p = 0; p < every.size(); ++p) every[p] = p;
+        error = apply_tables(every);
+    }
     if (!error.empty()) {
         restore_official_numbers();
-        g_mods.clear(), g_linked_pack.clear();
+        aspects_changed();
+        g_mods.clear(), g_linked_pack.clear(), g_tables.clear(), g_patch_tables.clear();
+        set_version_patches({});
         return error;
     }
     set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings
     set_version_rule_values(rules, std::move(champ_rules));  // [U-590]
     set_version_allow(allow);                                // [U-591]
     set_version_epic(std::move(epic_lines));                 // [U-689] [sec-epic]
+    g_applied = holding_table_patches();                     // [U-698]
+    (void)apply_tables(g_applied);
     g_current = name;
     if (changes) *changes = n;
     return {};
+}
+
+// [U-698] the map, the mode preset or the lobby's systems changed: the patches whose case holds now change the tables (only when the
+// set of holding patches with number lines changed; the same case twice — the server and the game's thread — does nothing)
+void version_context_changed() {
+    std::scoped_lock lock(g_apply_mu);
+    if (g_current == kOfficialVersion || g_patch_tables.empty()) return;
+    std::vector<std::size_t> now = holding_table_patches();
+    if (now == g_applied) return;
+    g_applied = std::move(now);
+    (void)apply_tables(g_applied);  // (every line was checked when the version was read)
+}
+std::vector<std::string> active_patch_names() {
+    std::vector<std::string> out;
+    for (const Patch& p : version_patches())
+        if (patch_holds(p)) out.push_back(p.champions.empty() ? p.name : std::format("{} ({})", p.name, p.champions.front()));
+    return out;
 }
 
 }  // namespace em

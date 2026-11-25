@@ -20,6 +20,15 @@
 //       allow.<name> = 0 / 1                      # [U-591] allow / disallow a section (core league dota smite margonem), a stat or a
 //                                                 #   mechanic for every map (map.<map id>.allow.<name>: for one map); game_rules.hpp
 //       resource_pack = my_pack                   # [U-478] a pack from resourcepacks/ that comes with the version
+//       hud.stats = attack, defence, …            # [U-698] a game key for every map (match/pipeline.hpp: loadout.parts, champions,
+//                                                 #   hud.stats, tooltip.stats, stats.system); map.<map id>.<key> = … for one map,
+//                                                 #   map.*.<key> = … any map setting for every map
+//       [patch Swamp nerf]                        # [U-698] PATCHES (the highest level): until the next [patch …] / the end; also
+//       desc = Ember Monk is too strong there     #   versions/<name>/patches/*.txt (one patch a file). Conditions (empty = any):
+//       when.map = foggy_swamp                    #   when.map (map ids), when.mode (mode preset ids), when.systems (core league
+//       when.mode = twin_altars                   #   dota smite: the lobby's rule set), when.champion (names: then only rule.<key>
+//       champion.Ember Monk.hp = -5%              #   lines, game keys and that champion's champion. / skill. / aspect. lines)
+//       rule.crit_damage = 150                    #   Any other version line; map settings are written alone (no "map.<id>.")
 //   versions/<name>/pack/                         # [U-478] the version's OWN assets (a resource pack: icons/items/…)
 //
 // A skill change applies to every skill with that name (champion skills, Q options, specials).
@@ -46,6 +55,9 @@ std::string apply_setup_text(const std::string& kind, const std::string& name, c
 [[nodiscard]] std::vector<std::string> list_versions();  // official first, then versions/<name>/ folders
 // Switch the game's numbers to this version. Returns "" when fine, else why it failed (the official numbers stay).
 std::string apply_version(const std::string& name, int* changes = nullptr);
+// [U-698] the map / mode preset / lobby systems changed (maps.cpp, modes.cpp, game_rules.cpp): the patches whose case holds now
+void version_context_changed();
+[[nodiscard]] std::vector<std::string> active_patch_names();  // the patches that hold now ("name (champion)" for one champion's)
 [[nodiscard]] const std::string& current_version();
 [[nodiscard]] std::string version_description(const std::string& name);
 [[nodiscard]] std::string next_server_version_name(const std::string& server_name, const std::string& date);  // [U-525]

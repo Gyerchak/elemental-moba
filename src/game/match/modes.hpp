@@ -200,6 +200,8 @@ enum class Mech : std::uint8_t;
 [[nodiscard]] const MapRules& preset_rules();
 [[nodiscard]] const AllowList& lobby_block_allow();
 void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules (maps.cpp cur_rules)
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& mode_preset_lines();  // [U-698] the preset's lines ("@" bases expanded)
+[[nodiscard]] int mode_preset_index(std::string_view id);  // [U-700] −1 = no preset with this id
 // the preset's per-champion balance row (aura.balance: "balance.<champion name> dealt,taken,heal,shield,tenacity,haste"; "" = none)
 [[nodiscard]] std::string_view mode_balance_line(std::string_view champion);
 // the current rules of the mode blocks (the map, the preset, the version): cached per rules change

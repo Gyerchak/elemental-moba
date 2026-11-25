@@ -1,0 +1,21 @@
+# [U-698] Test version for the entering-game pipeline (Claude, for Hubert): the version keys, map settings for every map and PATCHES.
+# Priority, lowest first: game defaults < map < version < game mode < rules (the server's) < patches (docs/game-setup.md).
+description = Pipeline test: version keys, map settings for every map, three patches (map + mode, systems, one champion)
+base = official-0.1
+
+# ---- the version (level Version): its lines for every map, then for one map
+rule.crit_damage = 190                       # every map (a mode, the rules or a patch may still change it)
+map.*.vision_pct = 110                       # a map setting for every map
+map.foggy_swamp.day_night = 0                # … and one for the Foggy Swamp only
+hud.stats = attack, elemental_power, defence, elemental_defence, attack_speed, move_speed, haste, tenacity, crit_chance, crit_damage
+loadout.parts = keystone, tree, shards, aspects
+champion.Ember Monk.hp = 560                 # official 540
+
+# ---- a patch inside version.txt: only on the Foggy Swamp in the Twin Altars mode
+[patch Swamp altars]
+desc = Twin Altars on the Foggy Swamp: the old runes and masteries only, Ember Monk a little weaker there
+when.map = foggy_swamp
+when.mode = twin_altars
+loadout.parts = runes, quints, masteries
+champion.Ember Monk.hp = -5%
+rule.crit_damage = 160

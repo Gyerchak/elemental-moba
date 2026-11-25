@@ -1,0 +1,128 @@
+#pragma once
+// [U-698][U-700][U-701] THE ENTERING-GAME PIPELINE (docs/game-setup.md). Every lobby — the practice tool, bot games, custom games,
+// servers — picks in this order (the lobby's "Game loadout" tab shows the five steps):
+//   1 VERSION         versions/<name>/version.txt (+ patches/*.txt): the game's numbers, what exists, the version keys below, its patches
+//   2 MAP             a built-in map or custom_maps/<id>.emap: terrain, lanes, minion waves, monsters and their behaviour, base settings
+//   3 RESOURCE PACKS  resourcepacks/<pack>/ in order (the first wins): only looks and sounds, never a rule
+//   4 GAME MODE       a mode preset (match/modes.cpp): rule lines + the objects it places; what loadouts may use
+//   5 RULES           the server's rules: the lobby's systems (rule set), the mode blocks the owner switched, the server's own lines
+// Every setting of a match is then resolved through ONE priority, LOWEST FIRST (a higher level wins over every lower one):
+//   Game     the built-in defaults (and the defaults for the sections that are on)
+//   Map      the map's base settings (map file / MapDef::rules); a champion's own rule values (.champ rule.<key>) sit just above it
+//   Version  the version's changes: for every map (rule.<key>, allow.<name>, <game key>, map.*.<key>), then for this map
+//            (map.<id>.<key>), then for one champion (rule.<champion>.<key>)
+//   Mode     the mode preset's lines
+//   Rules    the lobby's systems, the switched mode blocks, the server's own rule lines (server.cfg rules = …)
+//   Patch    the version's patches whose conditions hold (on this map, in this mode, with these systems, for this champion)
+// The same order holds for the rule values (game_rules.hpp), the allow lists, the map settings (MapRules), the mode numbers and the
+// game keys of this file. pipeline_trace() lists every value with the level it came from and what it overrode.
+#include <array>
+#include <bitset>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace em {
+
+struct Loadout;
+
+enum class Level : std::uint8_t { Game, Map, Version, Mode, Rules, Patch, Count };
+inline constexpr const char* kLevelKeys[] = {"game", "map", "version", "mode", "rules", "patch"};
+inline constexpr const char* kLevelTitles[] = {"Game defaults", "Map base settings", "Version", "Game mode", "Rules", "Patches"};
+static_assert(std::size(kLevelKeys) == std::size_t(Level::Count) && std::size(kLevelTitles) == std::size_t(Level::Count));
+
+// ---- game keys: what a version (and every higher level) says about the match beyond numbers. "" / "-" = unset (the next lower
+// level decides; at the bottom: the defaults for the sections that are on). Lists are comma separated.
+enum class GK : std::uint8_t {
+    LoadoutParts,  // loadout.parts   which loadout parts players may pick: keystone tree shards runes quints masteries aspects (all / none)
+    Champions,     // champions       which champions are available: all builtin own <name> -<name> (left to right)
+    HudStats,      // hud.stats       the stats the HUD shows, in order (the first 6 always, the rest with C)
+    TooltipStats,  // tooltip.stats   the stats the tooltips show in a skill's scaling: elemental_power attack bonus_attack ability_power health
+    StatSystems,   // stats.system    whose stat system the champions' base stats follow: auto core league dota smite (stat_systems.hpp)
+    Count
+};
+struct GameKeyInfo {
+    const char* key;
+    const char* title;
+};
+inline constexpr GameKeyInfo kGameKeys[] = {
+    {"loadout.parts", "Loadout parts players may pick"}, {"champions", "Champions available"}, {"hud.stats", "Stats shown in the HUD"},
+    {"tooltip.stats", "Stats the tooltips show"},        {"stats.system", "Stat system of the champions"},
+};
+static_assert(std::size(kGameKeys) == std::size_t(GK::Count));
+struct GameKeys {
+    std::array<std::string, std::size_t(GK::Count)> v;
+    std::array<bool, std::size_t(GK::Count)> set{};
+    [[nodiscard]] const std::string* get(GK k) const { return set[std::size_t(k)] ? &v[std::size_t(k)] : nullptr; }
+    bool operator==(const GameKeys&) const = default;
+};
+[[nodiscard]] int game_key_index(std::string_view key);  // −1: not a game key
+// false: a bad value (an unknown part / stat / system); champion names are checked where champions are known (check_champion_list)
+bool set_game_key(GameKeys& g, std::string_view key, std::string_view value);
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g);
+[[nodiscard]] std::string check_champion_list(std::string_view value);  // "" = every name is a champion, else the first unknown one
+
+enum class LoadoutPart : std::uint8_t { Keystone, Tree, Shards, Runes, Quints, Masteries, Aspects, Count };
+inline constexpr const char* kLoadoutPartKeys[] = {"keystone", "tree", "shards", "runes", "quints", "masteries", "aspects"};
+static_assert(std::size(kLoadoutPartKeys) == std::size_t(LoadoutPart::Count));
+// the stats the HUD can show (hud.stats); attack_range is no StatKey
+inline constexpr const char* kHudStatKeys[] = {
+    "attack", "elemental_power", "defence", "elemental_defence", "attack_speed", "move_speed", "attack_range", "haste", "tenacity",
+    "model_size", "cast_speed", "crit_chance", "crit_damage", "arcane_power", "martial_power", "skill_amp", "omnivamp", "heal_amp",
+    "self_heal", "heal_shield_power", "buff_power", "ability_power", "magic_pen", "strength", "agility", "intelligence", "magic_resist",
+    "evasion", "hp_regen", "elemental_strength", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit"};
+inline constexpr const char* kTooltipStatKeys[] = {"elemental_power", "attack", "bonus_attack", "ability_power", "health"};
+
+// ---- what is active now (the current map, version, mode preset, rules and patches; cached per rules change)
+[[nodiscard]] const std::string& game_key(GK k, int champ = -1);              // its value, or the defaults for the sections on
+[[nodiscard]] Level game_key_level(GK k, int champ = -1);                     // where that value came from (Game = a default)
+[[nodiscard]] std::vector<std::string> game_key_list(GK k, int champ = -1);   // a list key split at the commas
+[[nodiscard]] bool list_has(GK k, std::string_view item, int champ = -1);     // e.g. list_has(GK::HudStats, "strength")
+[[nodiscard]] bool loadout_part_on(LoadoutPart p);
+[[nodiscard]] Loadout match_loadout(Loadout l);  // the parts this match does not use are cleared (the server and the world use it)
+[[nodiscard]] bool champion_available(int champ);
+[[nodiscard]] std::uint8_t match_ruleset();      // the lobby's rule set (RuleSet), as set_match_ruleset got it
+
+// ---- level Rules: the server's own lines ("<key> <value>" per line or separated by ';': rule.<key>, allow.<name>, a game key, a map
+// setting, a mode number). The server sends them in the lobby: every client resolves the same values.
+[[nodiscard]] std::string check_rule_lines(std::string_view text);  // "" = fine, else the first bad line and why
+void set_server_rules(std::string_view text);                       // (bad lines are left out)
+[[nodiscard]] const std::string& server_rules();
+// [U-698] the rule lines as single "key value" pairs (';' or new lines between them, '#' comments)
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> rule_line_pairs(std::string_view text);
+
+// ---- patches: part of a version's files (version.txt "[patch <name>]" blocks, versions/<name>/patches/*.txt). Each one says what
+// it changes (any version line) and in which case: when.map, when.mode, when.systems (core / league / dota / smite: the lobby's rule
+// set), when.champion. An empty condition = any. Its settings are level Patch (the highest); its number lines (champion., skill.,
+// item., setup., unit., aspect.) change the game's tables while it holds (versions.cpp applies them again when the case changes).
+struct Patch {
+    std::string name, desc, file;
+    std::vector<std::string> maps, modes, champions;
+    std::vector<std::uint8_t> rulesets;
+    std::vector<std::pair<std::string, std::string>> settings;  // level Patch: rule. allow. map settings, mode numbers, game keys
+    std::vector<std::pair<std::string, std::string>> tables;    // the number lines (versions.cpp)
+    std::vector<int> line_nos;                                   // (of the table lines, for the errors)
+};
+void set_version_patches(std::vector<Patch> p);  // versions.cpp
+[[nodiscard]] const std::vector<Patch>& version_patches();
+[[nodiscard]] bool patch_holds(const Patch& p);  // its map / mode / systems conditions hold now (a champion condition: per champion)
+// the rules levels of the active patches: every champion, and the champion-only ones (for rule_value / game_key)
+struct MapRules;
+[[nodiscard]] const MapRules& patch_rules();
+[[nodiscard]] const MapRules* patch_rules_for(int champ);  // nullptr: no patch for this champion
+[[nodiscard]] const MapRules& server_rule_level();         // the server's lines as one level
+// the lines of a level as they were written (maps.cpp cur_rules applies them in the pipeline's order; the trace shows them)
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& server_rule_pairs();
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& patch_lines();  // the active patches for every champion
+
+// ---- the trace: every value set now, where it came from (the highest level that sets it) and what it overrode
+struct TraceRow {
+    std::string key, value;
+    Level level = Level::Game;
+    std::vector<std::pair<Level, std::string>> under;  // the lower levels that set it too (highest first)
+};
+[[nodiscard]] std::vector<TraceRow> pipeline_trace(int champ = -1);
+
+}  // namespace em
