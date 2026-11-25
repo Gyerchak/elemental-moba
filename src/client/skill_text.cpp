@@ -1,5 +1,6 @@
 // Readable skill / champion numbers. See skill_text.hpp.
 #include "client/skill_text.hpp"
+#include "game/match/pipeline.hpp"  // [U-698] tooltip.stats
 
 #include <algorithm>
 #include <array>
@@ -147,13 +148,17 @@ std::string scaling_text(const SkillDef& d) {  // [U-626]
     auto add = [&](double pct, const std::string& what) {
         if (pct != 0) out += std::format("{}{:+g}% {}", out.empty() ? "" : " ", pct, what);
     };
-    add(d.ep, stat_icon(StatKey::ElementalPower));
-    add(d.ad, stat_icon(StatKey::Attack));
-    add(d.bonus_ad, trf("bonus {}", stat_icon(StatKey::Attack)));
-    if (allows(StatKey::AbilityPower)) add(d.ap, stat_icon(StatKey::AbilityPower));  // ([U-591] LoL only where allowed)
-    add(d.pct_current_hp / 100.0, stat_icon(StatKey::Health) + tr("target's current health"));
-    add(d.pct_max_hp / 100.0, stat_icon(StatKey::Health) + tr("target's max health"));
-    add(d.pct_missing_hp / 100.0, stat_icon(StatKey::Health) + tr("target's missing health"));
+    // [U-698] the stats the version (any level) lets the tooltips show: tooltip.stats (match/pipeline.hpp)
+    auto shows = [](std::string_view k) { return list_has(GK::TooltipStats, k); };
+    if (shows("elemental_power")) add(d.ep, stat_icon(StatKey::ElementalPower));
+    if (shows("attack")) add(d.ad, stat_icon(StatKey::Attack));
+    if (shows("bonus_attack")) add(d.bonus_ad, trf("bonus {}", stat_icon(StatKey::Attack)));
+    if (shows("ability_power") && allows(StatKey::AbilityPower)) add(d.ap, stat_icon(StatKey::AbilityPower));  // ([U-591] LoL only where allowed)
+    if (shows("health")) {
+        add(d.pct_current_hp / 100.0, stat_icon(StatKey::Health) + tr("target's current health"));
+        add(d.pct_max_hp / 100.0, stat_icon(StatKey::Health) + tr("target's max health"));
+        add(d.pct_missing_hp / 100.0, stat_icon(StatKey::Health) + tr("target's missing health"));
+    }
     return out;
 }
 
@@ -257,14 +262,27 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
         L.push_back(lvl ? std::format("{}{:<22} {:>7.2f}  (+{:.2f} {})", stat_icon(k), tr(n), base / double(div), lvl / double(div), tr("per level"))
                         : std::format("{}{:<22} {:>7.2f}", stat_icon(k), tr(n), base / double(div)));
     };
-    stat(StatKey::Health, "Health", c.hp, c.hp_lvl);
-    stat(StatKey::Attack, "Attack", c.attack, c.attack_lvl);
-    stat(StatKey::ElementalPower, "Elemental power", 0, c.ep_lvl);
-    stat(StatKey::Defence, "Defence", c.def, c.def_lvl);
-    stat(StatKey::ElementalDefence, "Elemental defence", c.edef, c.edef_lvl);
-    L.push_back(std::format("{}{:<22} {:>7.2f}  (+{:.2f}% {})", stat_icon(StatKey::AttackSpeed), tr("Attack speed"), c.as / 100.0, c.as_lvl / 100.0, tr("per level")));
-    stat(StatKey::MoveSpeed, "Move speed", c.ms, 0);
-    L.push_back(std::format("{}{:<22} {:>7}  ({})", stat_icon(StatIcon::AttackRange), tr("Attack range"), c.attack_range, tr("edge to edge")));
+    // [U-698] the numbers of the stat systems on now (ours alone: the champion's own), and which systems they follow
+    const StatProfile b = stat_profile(c);
+    if (const std::uint8_t sys = active_stat_systems(); sys != 1) {
+        std::string names;
+        for (int k = 0; k < int(StatSystem::Count); ++k)
+            if ((sys >> k) & 1) names += (names.empty() ? "" : " + ") + tr(kStatSystemTitles[k]);
+        L.push_back(trf("Stat system: {}", names));
+    }
+    stat(StatKey::Health, "Health", b.hp, b.hp_lvl);
+    stat(StatKey::Attack, "Attack", b.attack, b.attack_lvl);
+    stat(StatKey::ElementalPower, "Elemental power", 0, b.ep_lvl);
+    stat(StatKey::Defence, "Defence", b.def, b.def_lvl);
+    stat(StatKey::ElementalDefence, "Elemental defence", b.edef, b.edef_lvl);
+    L.push_back(std::format("{}{:<22} {:>7.2f}  (+{:.2f}% {})", stat_icon(StatKey::AttackSpeed), tr("Attack speed"), b.as / 100.0, b.as_lvl / 100.0, tr("per level")));
+    stat(StatKey::MoveSpeed, "Move speed", b.ms, 0);
+    L.push_back(std::format("{}{:<22} {:>7}  ({})", stat_icon(StatIcon::AttackRange), tr("Attack range"), b.attack_range, tr("edge to edge")));
+    if (b.attr && allows(StatKey::Strength)) {  // [U-698] the Dota-like attributes (only where they work)
+        static constexpr const char* kAttr[] = {"", "Strength", "Agility", "Intelligence", "Universal"};
+        L.push_back(trf("Attributes: {} {:.0f} (+{:.1f}), {} {:.0f} (+{:.1f}), {} {:.0f} (+{:.1f}); primary {}", tr("Strength"), b.str / 100.0, b.str_lvl / 100.0,
+                        tr("Agility"), b.agi / 100.0, b.agi_lvl / 100.0, tr("Intelligence"), b.intel / 100.0, b.int_lvl / 100.0, tr(kAttr[std::min<int>(b.attr, 4)])));
+    }
     if (c.res_max) L.push_back(std::format("{:<22} {:>7}  (+{:.1f}/s)", tr("Resource"), c.res_max / 100, c.res_regen / 100.0));
     L.push_back(std::format("{}: {}{}", tr("Autoattack"), c.range == Range::Ranged ? tr("ranged") : tr("melee"),
                             c.range == Range::Ranged && c.auto_projectile ? std::format(", {}", tr("projectile")) : ""));

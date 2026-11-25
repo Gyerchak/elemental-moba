@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 
+#include "game/champions/stat_systems.hpp"  // [U-698]
 #include "core/core.hpp"
 #include "game/match/game_rules.hpp"
 
@@ -1087,6 +1088,9 @@ struct ChampionDef {
     // ---- [sec-dota] [U-692] Dota-like section (Mech::Innates): its Birthright (innate) skill's key — Slot (0 = the passive, always on);
     // another key starts learned with a free point at level 1
     std::uint8_t innate = 0;
+    // ---- [U-698] (core-config) its own hand-written base stats in each stat system (.champ "<system>.<key> = value": league.hp,
+    // dota.strength …; game/champions/stat_systems.hpp); unset ones come from the conversion
+    std::array<ProfileValues, std::size_t(StatSystem::Count)> sys_stats{unset_profile(), unset_profile(), unset_profile(), unset_profile()};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

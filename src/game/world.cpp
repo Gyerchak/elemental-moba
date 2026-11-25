@@ -742,19 +742,20 @@ std::string_view World::nothing_to_act_on(const Unit& u, const SkillDef& d, std:
 void World::recompute_stats(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
     const ChampionDef& d = champions()[std::size_t(u.champ)];
+    const StatProfile b = stat_profile(d);  // [U-698] the base numbers of the stat systems on (ours alone: the champion's own)
     const std::int64_t gl = growth_levels(std::uint32_t(u.level), cfg.soft_cap);  // [X-45]
     const std::int32_t old_max = u.stats.health.total();
     Stats s;
     StatPcts pcts{};  // [U-624] step 3
-    s.health.base = std::int32_t(d.hp + d.hp_lvl * gl / 100);
-    s.attack.base = std::int32_t(d.attack + d.attack_lvl * gl / 100);
+    s.health.base = std::int32_t(b.hp + b.hp_lvl * gl / 100);
+    s.attack.base = std::int32_t(b.attack + b.attack_lvl * gl / 100);
     if (d.stance && u.stance_b) s.attack.base = s.attack.base * 80 / 100;  // [U-72] knives stance: weaker hits ([U-624] before any % bonus)
-    s.elemental_power.base = std::int32_t(d.ep_lvl * gl / 100);
-    s.defence.base = std::int32_t(d.def + d.def_lvl * gl / 100);
-    s.elemental_defence.base = std::int32_t(d.edef + d.edef_lvl * gl / 100);
-    s.attack_speed.base = d.as;
-    s.attack_speed.bonus = std::int32_t(d.as_lvl * gl / 100);
-    s.move_speed.base = d.ms;
+    s.elemental_power.base = std::int32_t(b.ep_lvl * gl / 100);
+    s.defence.base = std::int32_t(b.def + b.def_lvl * gl / 100);
+    s.elemental_defence.base = std::int32_t(b.edef + b.edef_lvl * gl / 100);
+    s.attack_speed.base = b.as;
+    s.attack_speed.bonus = std::int32_t(b.as_lvl * gl / 100);
+    s.move_speed.base = b.ms;
     s.turn_rate.base = 400;  // [U-74][X-88] 4 turns / s: faster than Dota, not instant like LoL
     s.range = d.range;
     s.resource = d.resource;
@@ -839,14 +840,14 @@ void World::recompute_stats(Unit& u) {
     {  // [U-614] the autoattack mode's range: + flat, + %
         const AutoAttackDef& am = auto_def(u);
         const std::int32_t emp = u.emp_hits && u.emp_def ? u.emp_def->empower_range : 0;  // and the empowered autoattacks' reach
-        u.attack_range = std::max(0, d.attack_range + am.range_add + emp) * (100 + am.range_pct) / 100;
+        u.attack_range = std::max(0, b.attack_range + am.range_add + emp) * (100 + am.range_pct) / 100;  // ([U-698] the stat system's)
     }
     u.attack_range = u.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
         u.attack_range = 420 * sky_boost(d.element, sky).auto_range_pct / 100;
     }
-    u.as100 = d.as;
+    u.as100 = b.as;  // [U-698]
     u.stats = s;
     u.res_max = d.res_max;
     u.res_regen = d.res_regen;
