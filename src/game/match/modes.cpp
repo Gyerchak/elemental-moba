@@ -615,6 +615,7 @@ const ModeRules& mode_rules() {
 }
 
 const std::vector<ModeObject>& mode_objects() { return mode_rules().objects; }
+int mode_team_count() { return mode_on(MB::Match) ? std::clamp(mode_rules()[MK::Teams], 2, kMaxTeams) : 2; }
 
 // ================================================================ augments (Charms of the Four): our names, Arena's families
 namespace {

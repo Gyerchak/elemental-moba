@@ -272,12 +272,22 @@ void App::champ_select() {
     bool i_own = false;
     for (const auto& s : net_.lobby)
         if (s.id == net_.my_id && s.host) i_own = true;
-    // ---- teams (mine left, the other right), bans under them
-    auto draw_team = [&](int team, float x) {
-        text(ren_, x, 60, team == 0 ? tr("FIRE NATION") : tr("EARTH NATION"), team == 0 ? hex(0xd8402a) : hex(0x4f9a35), 2);
-        float y = 86;
+    // ---- teams (mine left, the other right), bans under them ([U-695] a mode with more teams: the others under each other on the
+    // right, smaller)
+    const int nteams = mode_team_count();
+    auto draw_team = [&](int team, float x, float y0 = 60, bool small = false) {
+        const std::string head = team == 0 ? tr("FIRE NATION") : team == 1 ? tr("EARTH NATION") : trf("TEAM {}", team + 1);
+        text(ren_, x, y0, head, team < 2 ? (team == 0 ? hex(0xd8402a) : hex(0x4f9a35)) : view_->team_colour(int(team_of_index(team))), small ? 1.5f : 2);
+        float y = y0 + (small ? 18 : 26);
         for (const auto& s : net_.lobby) {
             if (s.team != team) continue;
+            if (small) {  // (one line: the name and the champion)
+                fill_rect(ren_, x, y, 250, 20, s.id == net_.my_id ? Rgba{50, 45, 30, 255} : Rgba{24, 24, 34, 255});
+                text(ren_, x + 6, y + 4, fit_text(std::format("{}{} — {}{}", s.host ? "* " : "", s.name, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"),
+                                                              s.ready ? " — " + tr("ready") : std::string()), 238), {225, 225, 235});
+                y += 22;
+                continue;
+            }
             fill_rect(ren_, x, y, 250, 54, s.id == net_.my_id ? Rgba{50, 45, 30, 255} : Rgba{24, 24, 34, 255});
             if (s.champ >= 0) {
                 if (SDL_Texture* t = res_.champion_icon(s.champ, "")) {
@@ -308,9 +318,15 @@ void App::champ_select() {
             }
             y += 58;
         }
+        return y;
     };
     draw_team(pick_team_, 16);
-    draw_team(1 - pick_team_, W - 266);
+    if (nteams == 2) draw_team(1 - pick_team_, W - 266);
+    else {
+        float y = 60;
+        for (int t = 0; t < nteams; ++t)
+            if (t != pick_team_) y = draw_team(t, W - 266, y, true) + 6;
+    }
     if (positions_allowed() && !net_.spectator) {  // [sec-roles] [U-687] League: my position, first (left click) and second (right click) choice
         const float py0 = H - 82 - 86;
         text(ren_, 16, py0, fit_text(tr("Position (left: first, right: second):"), 250), {255, 220, 140});
@@ -330,7 +346,7 @@ void App::champ_select() {
         }
         if (!tip.empty()) text(ren_, 16, py0 + 70, fit_text(tip, 250), {190, 190, 210});
     }
-    if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = 1 - pick_team_, send_pick();
+    if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = (pick_team_ + 1) % nteams, send_pick();  // ([U-695] the next team)
     if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
                                                                                  button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
         ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);

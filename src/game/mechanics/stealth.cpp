@@ -70,7 +70,7 @@ bool World::true_sighted(Team t, const Unit& u) const {
 }
 
 bool World::in_sight(Team t, const Unit& u) const {
-    const VisionMap& v = vision[std::size_t(t) & 1];
+    const VisionMap& v = vis(t);  // ([U-695] its team's)
     // [U-140] one sample point of the hitbox on a seen cell = seen
     const Shape s = hitbox(u);
     for (int i = 0; i < s.n; ++i) {

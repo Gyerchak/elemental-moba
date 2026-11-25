@@ -14,12 +14,7 @@ namespace em {
 
 inline constexpr std::uint8_t kStillMode = 10;  // Unit::still of a mode object (1 shrine, 2 courier, 3 deployable are the others)
 
-// a team as an index 0 … kMaxTeams − 1 (Fire 0, Earth 1, then Team3 …); −1 = neutral
-[[nodiscard]] constexpr int team_index(Team t) {
-    const int v = int(t);
-    return v < int(Team::Neutral) ? v : v == int(Team::Neutral) ? -1 : v - 1;
-}
-[[nodiscard]] constexpr Team team_of_index(int i) { return i < 0 ? Team::Neutral : i < 2 ? Team(i) : Team(i + 1); }
+// (a team as an index: team_index / team_of_index, map/default_map.hpp)
 
 struct ModeObj {
     ModeObjKind kind = ModeObjKind::Point;

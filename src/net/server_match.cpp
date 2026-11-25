@@ -66,8 +66,9 @@ void Server::start_match() {
             for (std::size_t i = 0; i < hs.size(); ++i) hs[i].second->slot.team = std::int8_t((i % 4 == 0 || i % 4 == 3) ? 0 : 1);
         }
     }
-    // [U-09] 5v5 default: fill each team up to 5 with bots [X-21]
-    int count[2] = {};
+    // [U-09] 5v5 default: fill each team up to 5 with bots [X-21] ([U-695] every team of the match: match.teams)
+    const int nteams = world_->modes.teams;
+    int count[kMaxTeams] = {};
     std::vector<bool> taken(champions().size(), false);  // [U-08] a character only once per game
     for (std::size_t c = 0; c < taken.size(); ++c) taken[c] = champion_banned(int(c));  // [U-181] bans
     // [U-449][U-454] a random order of the free champions: bots (and All Random players) get different ones every match
@@ -82,7 +83,7 @@ void Server::start_match() {
     // [sec-roles] [U-687] League positions: in each team the first choice when nobody holds it, else the second, else what is left (Fill);
     // bots take the rest in the fill order (top, jungle, mid, bot, support)
     std::vector<std::uint8_t> pos(players_.size(), 255);
-    std::array<std::array<bool, 5>, 2> held{};
+    std::array<std::array<bool, 5>, kMaxTeams> held{};
     const bool positions = world_->positions_on();
     const auto plays = [&](const Player& p) { return p.connected && p.joined && p.slot.plays && !p.spectator; };
     const auto free_pos = [&](int team) -> std::uint8_t {
@@ -95,7 +96,7 @@ void Server::start_match() {
             for (std::size_t i = 0; i < players_.size(); ++i) {
                 const Player& p = players_[i];
                 if (!plays(p) || pos[i] != 255) continue;
-                const int team = std::clamp<int>(p.slot.team, 0, 1);
+                const int team = std::clamp<int>(p.slot.team, 0, nteams - 1);
                 const std::uint8_t want = pass == 0 ? p.slot.position : p.slot.position2;
                 if (pass == 2) pos[i] = free_pos(team);
                 else if (want < 5 && !held[std::size_t(team)][want]) held[std::size_t(team)][want] = true, pos[i] = want;
@@ -103,26 +104,26 @@ void Server::start_match() {
     // [U-691] [sec-modes] the mode's champion select: one soul (each team plays the champion most of it voted for) / mirror pond (both
     // teams: the most voted of everyone); random (everyone a random one)
     const int pmode = pick_mode();
-    std::array<int, 2> forced{-1, -1};
+    std::array<int, kMaxTeams> forced;
+    forced.fill(-1);
     if (pmode == 3 || pmode == 4) {
-        std::array<std::vector<int>, 2> votes;
+        std::array<std::vector<int>, kMaxTeams> votes;
         for (const Player& p : players_)
-            if (p.connected && p.joined && p.slot.plays && !p.spectator && p.slot.champ >= 0) {
-                votes[std::size_t(std::clamp<int>(p.slot.team, 0, 1))].push_back(p.slot.champ);
-                if (pmode == 4) votes[std::size_t(1 - std::clamp<int>(p.slot.team, 0, 1))].push_back(p.slot.champ);
-            }
-        for (int t = 0; t < 2; ++t) {
+            if (p.connected && p.joined && p.slot.plays && !p.spectator && p.slot.champ >= 0)
+                for (int t = 0; t < nteams; ++t)  // (mirror pond: every vote counts for every team)
+                    if (pmode == 4 || t == std::clamp<int>(p.slot.team, 0, nteams - 1)) votes[std::size_t(t)].push_back(p.slot.champ);
+        for (int t = 0; t < nteams; ++t) {
             int best = -1, bn = 0;
             for (const int c : votes[std::size_t(t)])
                 if (const int n = int(std::ranges::count(votes[std::size_t(t)], c)); n > bn) bn = n, best = c;
             forced[std::size_t(t)] = best >= 0 ? best : next_random();
         }
-        if (pmode == 4) forced[1] = forced[0];
+        if (const int f0 = forced[0]; pmode == 4) std::ranges::fill(forced, f0);
     }
     for (Player& p : players_) {
         if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;  // [U-423] waiting players stay in the lobby (a server-list
                                                                                   // ping / version download and a watcher never get a champion)
-        const int team = std::clamp<int>(p.slot.team, 0, 1);
+        const int team = std::clamp<int>(p.slot.team, 0, nteams - 1);
         // [U-454] ([U-690] (sec-smite) random champions with rerolls: the one drawn in the lobby; none yet: one now; [sec-modes] pick.mode 1)
         int champ = cfg_.mode == std::uint8_t(GameMode::AllRandom) || pmode == 1 || (rule_value(RuleKey::RandomGod) > 0 && p.slot.champ < 0) ? next_random() : p.slot.champ;
         p.rerolls = 0;
@@ -136,7 +137,7 @@ void Server::start_match() {
         taken[std::size_t(champ)] = true;
         Loadout lo = p.slot.loadout;
         if (champ != p.slot.champ) lo.aspects = bot_aspects(champ);  // [U-680] [fin-aspects] (picked for another champion: a pair that fits this one)
-        p.unit = world_->add_champion(Team(team), champ, p.slot.q, p.slot.f, p.slot.g, cfg_.players_are_bots, p.slot.id,
+        p.unit = world_->add_champion(team_of_index(team), champ, p.slot.q, p.slot.f, p.slot.g, cfg_.players_are_bots, p.slot.id,
                                       p.slot.name, lo);
         const std::uint8_t my_pos = pos[std::size_t(&p - players_.data())];
         if (Unit* u = world_->find(p.unit); u && my_pos != 255) world_->lol_set_position(*u, my_pos);  // [sec-roles] [U-687]
@@ -144,14 +145,14 @@ void Server::start_match() {
         ++count[team];
     }
     const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
-    const int per_team = std::max({map_size, count[0], count[1]});  // [U-420] 5 v 5, 3 v 3 …
-    for (int team = 0; team < 2; ++team)
+    const int per_team = std::max(map_size, *std::max_element(count, count + nteams));  // [U-420] 5 v 5, 3 v 3 …
+    for (int team = 0; team < nteams; ++team)
         for (; count[team] < per_team; ++count[team]) {
             const int champ = forced[std::size_t(team)] >= 0 ? forced[std::size_t(team)] : next_random();  // [U-449] random bots (were always the same, from the end of the list)
             taken[std::size_t(champ)] = true;
             const std::string bot_name = std::format("Bot {}", champions()[std::size_t(champ)].name);
             const Loadout bot_lo = bot_loadout(champ);
-            const std::uint32_t id = world_->add_champion(Team(team), champ, -1, -1, -1, true, -1, bot_name, bot_lo);
+            const std::uint32_t id = world_->add_champion(team_of_index(team), champ, -1, -1, -1, true, -1, bot_name, bot_lo);
             const std::uint8_t bot_pos = positions ? free_pos(team) : 255;  // [sec-roles] [U-687]
             if (Unit* u = world_->find(id); u && bot_pos != 255) world_->lol_set_position(*u, bot_pos);
             replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos});  // [X-19]
@@ -292,7 +293,7 @@ void Server::send_snapshot(Player& p) {
     for (const Effect& e : W.fx)
         if (!e.dead && e.dash) dashers.push_back(e.owner);
     for (const Unit& u : W.units) {
-        const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vision[std::size_t(team) & 1].at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
+        const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vis(team).at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
         if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor && !flying_body) continue;
         if (!u.alive && u.team != team && u.kind == UnitKind::Champion && !flying_body) continue;
         std::uint8_t ghost = 0;  // [sec-vision] [U-688] unseen, but its shimmer (1) / silhouette (2) goes to this team
@@ -514,7 +515,7 @@ void Server::send_snapshot(Player& p) {
         for (std::size_t i = 0; i < std::min<std::size_t>(W.clouds.size(), 400); ++i)
             cs.push_back(NetCloud{W.clouds[i].x, W.clouds[i].y, std::int16_t(W.clouds[i].radius), std::uint8_t(W.clouds[i].kind), 0});
         for (const GroundMark& g : W.ground_marks)
-            if (((g.seen >> (int(team) & 1)) & 1) && cs.size() < 500)
+            if (((g.seen >> team_slot(team)) & 1) && cs.size() < 500)
                 cs.push_back(NetCloud{g.x, g.y, std::int16_t(g.radius), std::uint8_t(CloudKind::Marked), std::uint8_t(g.sub)});
         w.put<std::uint16_t>(std::uint16_t(cs.size()));
         for (const NetCloud& c : cs) w.put(c);
@@ -523,7 +524,7 @@ void Server::send_snapshot(Player& p) {
     // [U-288] damaged wall pieces the team can see (cracks on the client)
     {
         std::vector<NetWallHp> wh;
-        const VisionMap& vm = W.vision[std::size_t(team) & 1];  // (a watcher: the team it watches, not its lobby team)
+        const VisionMap& vm = W.vis(team);  // (a watcher: the team it watches, not its lobby team)
         for (const auto& [key, wc] : W.walls) {
             if (wc.hp >= wc.max || wh.size() >= 300) continue;
             const int x = int(key % kGridSize), y = int(key / kGridSize);
@@ -616,7 +617,7 @@ void Server::send_snapshot(Player& p) {
     sec();
     {  // [U-407] companions: of my team always, the others where my team sees
         std::vector<NetCompanion> cs;
-        const VisionMap& vm = W.vision[std::size_t(team) & 1];
+        const VisionMap& vm = W.vis(team);
         for (const Companion& c : W.companions) {
             const Unit* o = W.find(c.owner);
             const bool mine = o && o->team == team;
@@ -966,7 +967,7 @@ void Server::send_snapshot(Player& p) {
     // [U-640] skills that met where my team sees (or that my team made): a label at the spot
     {
         std::vector<NetMix> mx;
-        const VisionMap& vm = W.vision[std::size_t(team) & 1];
+        const VisionMap& vm = W.vis(team);
         for (const MixEvent& m : W.mix_events)
             if (m.ms > p.mixes_sent_ms && mx.size() < 60 && (m.team == team || vm.cell(m.x / kCellUnits, m.y / kCellUnits)))
                 mx.push_back({m.x, m.y, m.ms, m.kind, m.rule, std::uint8_t(m.level), m.n, std::uint8_t(m.fx), 0, m.champ, 0});
@@ -976,7 +977,7 @@ void Server::send_snapshot(Player& p) {
     }
     {  // [U-657] things on the map my team sees (couriers of my team always)
         std::vector<NetPickup> pk2;
-        const VisionMap& vm = W.vision[std::size_t(team) & 1];
+        const VisionMap& vm = W.vis(team);
         for (const Pickup& p : W.pickups)
             // ([sec-dota] [U-692] a neutral item dropped for my team: seen through the fog until taken (7.31))
             if ((vm.cell(p.x / kCellUnits, p.y / kCellUnits) || (p.kind == 1 && p.owner && W.find(p.owner) && W.find(p.owner)->team == team)) && pk2.size() < 300) {

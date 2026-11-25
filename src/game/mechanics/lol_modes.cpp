@@ -80,7 +80,7 @@ std::uint32_t World::mode_unit(ModeObj& o, Team team) {
 void World::mode_setup() {
     modes.made = true;
     const ModeRules& m = mode_rules();
-    modes.teams = mode_on(MB::Match) ? std::clamp(m[MK::Teams], 2, kMaxTeams) : 2;
+    // (modes.teams: set when the World is made, [U-695])
     for (TeamMode& t : modes.team) {
         t.score = mode_on(MB::Score) && !m[MK::ScoreRace] ? m[MK::ScoreStart] : 0;
         t.health = m[MK::RoundHealth];
@@ -1106,7 +1106,7 @@ void World::snowball_hit(Unit& u, Unit& target) {
     dmg_type_ = 0;
     if (target.kind == UnitKind::Champion && u.snow_until <= now_ms) {  // the first hit marks (and reveals) it
         u.snow_target = target.id, u.snow_until = now_ms + m[MK::SnowRecastMs];
-        if (u.team != Team::Neutral) target.shown_until[std::size_t(u.team) & 1] = now_ms + m[MK::SnowRevealMs];
+        if (u.team != Team::Neutral) target.shown_until[team_slot(u.team)] = now_ms + m[MK::SnowRevealMs];
     }
 }
 
@@ -1297,7 +1297,7 @@ void World::step_ascension() {
         add_feed("The Elder Colossus rises again");
     }
     for (Unit& u : units)  // the bearer is always seen
-        if (u.mantle && u.alive) u.shown_until = {now_ms + 300, now_ms + 300};
+        if (u.mantle && u.alive) u.shown_until.fill(now_ms + 300);
     if (modes.claim_open_until <= now_ms) return;
     int teams_in = 0, who = -1;
     for (int t = 0; t < modes.teams; ++t)

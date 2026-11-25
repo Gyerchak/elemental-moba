@@ -26,6 +26,8 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
+    modes.teams = mode_team_count();          // [U-695] the teams of this match …
+    vision.resize(std::size_t(modes.teams));  // … each with its own sight
     setup_match();
     make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
@@ -387,7 +389,7 @@ bool World::visible_to(Team t, const Effect& e) const {
     }
     const Shape s = shape_of(e);
     for (int i = 0; i < s.n; ++i)
-        if (vision[std::size_t(t)].at_units(s.c[i].x, s.c[i].y)) return true;  // [U-141] normal vision
+        if (vis(t).at_units(s.c[i].x, s.c[i].y)) return true;  // [U-141] normal vision
     return false;
 }
 
@@ -399,7 +401,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += 50;
         b.size_pct += 25, b.width_pct += 25, b.radius_pct += 25;
     }
-    if (u.team != Team::Neutral) b.power_pct += lion_stacks[std::size_t(u.team) & 1] * kLionTurtlePctPerStack;  // [U-364]
+    if (u.team != Team::Neutral) b.power_pct += lion_stacks[team_slot(u.team) & 1] * kLionTurtlePctPerStack;  // [U-364] ([U-695] a 2-team epic)
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms)  // [U-366] ([U-484] buff power makes it stronger)
         b.cd_pct = b.cd_pct * std::max(10, 100 - lol_buff(&u, 100 - kWisdomCdPct)) / 100;
     if (u.scepter && d->ultimate) {  // [U-478] scepter upgrade of the ultimate
@@ -1395,9 +1397,10 @@ void World::step() {
     const std::uint32_t every16 = std::max<std::uint32_t>(1, cfg.tick_hz / 16);
     if (tick % every16 == 0) step_lights();
     lap(6);
-    // [U-287] vision: team 0 a quarter step after the lights, team 1 three quarters → never two big jobs in one tick
-    if (tick % every16 == every16 / 4) step_vision(0);
-    if (tick % every16 == every16 * 3 / 4) step_vision(1);
+    // [U-287] vision: team 0 a quarter step after the lights, team 1 three quarters → never two big jobs in one tick ([U-695] more
+    // teams: spread the same way over the step)
+    for (int t = 0; t < modes.teams; ++t)
+        if (tick % every16 == every16 * std::uint32_t(2 * t + 1) / std::uint32_t(2 * modes.teams)) step_vision(t);
     lap(7);
     step_senses();
     lap(8);

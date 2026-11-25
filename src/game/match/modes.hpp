@@ -18,10 +18,9 @@
 
 #include "core/grid.hpp"
 #include "game/match/layout.hpp"
+#include "map/default_map.hpp"  // (Team, kMaxTeams)
 
 namespace em {
-
-inline constexpr int kMaxTeams = 8;  // [U-691] Arena: up to 8 teams (Team: FireNation, EarthNation, Neutral, then Team3 … Team8)
 
 // ---- the numbers of the blocks (one table: the key in the files, the makers' title, default, lowest, highest)
 enum class MK : std::uint16_t {
@@ -204,6 +203,8 @@ void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules 
 [[nodiscard]] std::string_view mode_balance_line(std::string_view champion);
 // the current rules of the mode blocks (the map, the preset, the version): cached per rules change
 [[nodiscard]] const ModeRules& mode_rules();
+// [U-695] the teams of a match with these rules (match.teams where the match block is on, else the usual two): the World, the lobby
+[[nodiscard]] int mode_team_count();
 // every object of the current map ("object" lines of the map file: MapRules::mode) or of the preset (its own replace the map's);
 // mirror copies NOT added (ModeObject::mirrored)
 [[nodiscard]] const std::vector<ModeObject>& mode_objects();

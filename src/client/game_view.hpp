@@ -66,6 +66,7 @@ public:
     float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally);
     void draw_special_icons(const RosterEntry& e, float x, float y, float size);  // [U-586] the Q / G / H skills in a row
 
+    [[nodiscard]] gfx::Rgba team_colour(int team) const;  // ([U-695] also the champion select's other teams)
 private:
     struct DrawUnit {
         net::NetUnit u;
@@ -147,7 +148,6 @@ private:
     [[nodiscard]] const SkillDef* skill_of(const NetClient& net, int slot) const;
     [[nodiscard]] const DrawUnit* unit_at(float wx, float wy, bool enemies_only, bool champions_only = false) const;
     [[nodiscard]] static bool dota_object(const net::NetUnit& u);  // [sec-dota] a map object a right click uses
-    [[nodiscard]] gfx::Rgba team_colour(int team) const;
 
     SDL_Renderer* r_;
     Settings& set_;

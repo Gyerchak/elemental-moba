@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
     std::array<double, World::kProfParts> total{};
     // [U-420] 5 v 5, 3 v 3 … ([U-695] a mode's own team size and team count: match.team_size, match.teams)
     const int ts = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;
-    const int nt = mode_on(MB::Match) ? std::clamp(mode_rules()[MK::Teams], 2, kMaxTeams) : 2;
+    const int nt = w.modes.teams;
     // [U-469] EM_CUSTOM=1: the own champions (custom_champions/*.champ) play too — the first players (Fire, then Earth)
     std::vector<int> own;
     if (const char* v = std::getenv("EM_VERSION")) {  // [U-546] a game version plays

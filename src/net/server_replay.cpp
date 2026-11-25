@@ -206,7 +206,7 @@ void Server::start_replay_match() {
             world_.reset();
             return;
         }
-        const std::uint32_t id = world_->add_champion(Team(c.team), c.champ, std::int8_t(c.q), std::int8_t(c.f), std::int8_t(c.g), c.bot != 0, c.slot_id, c.name, c.loadout);
+        const std::uint32_t id = world_->add_champion(team_of_index(c.team), c.champ, std::int8_t(c.q), std::int8_t(c.f), std::int8_t(c.g), c.bot != 0, c.slot_id, c.name, c.loadout);
         if (Unit* u = world_->find(id); u && c.position != 255) world_->lol_set_position(*u, c.position);  // [sec-roles] [U-687]
     }
     world_->rng = replay_.rng;

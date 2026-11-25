@@ -30,7 +30,7 @@
 namespace em {
 
 inline constexpr std::int32_t kSub = 256;  // [X-04] positions: 1 game unit = 256 sub-units (Q24.8)
-inline constexpr int kTeams = 2;
+inline constexpr int kTeams = 2;  // the usual match ([U-695] a mode may have up to kMaxTeams: World::modes.teams)
 // Amount for this tick of a per-second rate, exact over time (no rounding drift).
 [[nodiscard]] constexpr std::int64_t per_tick(std::int64_t per_s, std::uint64_t tick, std::uint32_t hz) {
     return per_s * std::int64_t(tick) / hz - per_s * std::int64_t(tick - 1) / hz;
@@ -421,7 +421,7 @@ struct Unit {
     bool riding = false;                // [U-407] carried home by the companion: no moving, casting or attacking
     std::int64_t companion_ready_ms = 0; // [U-491] the companion can be called again (3 min from the call)
     std::int64_t proc_ready_ms = 0;     // [U-416] the passive's own cooldown (procs)
-    std::array<std::int64_t, 2> sensed_until{};  // [U-431] sensed by team 0 / 1 (seismic, heat, sound) until then
+    std::array<std::int64_t, kMaxTeams> sensed_until{};  // [U-431] sensed by team 0 / 1 (seismic, heat, sound) until then ([U-695] by team_slot)
     std::uint8_t steer_slot = 0;        // [U-402] steering this skill's projectiles …
     std::int32_t steer_x = 0, steer_y = 0;
     std::int64_t steer_until = 0;       // … while the key is held (refreshed by every Steer command)
@@ -558,7 +558,7 @@ struct Unit {
     std::uint32_t killed_by = 0;               // the champion that killed me last … (avenge)
     std::int64_t killed_ms = -100'000;
     std::uint8_t chain_n = 0, double_n = 0;    // autoattacks toward the next charged one / the next double hit
-    std::array<std::int64_t, 2> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal)
+    std::array<std::int64_t, kMaxTeams> shown_until{}; // seen by team 0 / 1 wherever it is until then (a map reveal) ([U-695] by team_slot)
     std::int64_t seek_next_ms = 0;
     // [U-656] item effects: the autoattack armed by a skill until then (lol.cpp); a potion's heal still to come (economy.cpp);
     // the next income tick and aura burn (lol.cpp)
@@ -611,7 +611,7 @@ struct Unit {
     std::int32_t camo_r = 0;               // … its detection radius (several sources: the smallest)
     std::uint32_t camo_field = 0;          // … given by this ally camouflage field (Cloak of Mist): outside it enemies see a silhouette
     std::int64_t shimmer_until = 0;        // hit while hidden: enemies see where it is (only that) until then
-    std::array<std::int64_t, 2> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then
+    std::array<std::int64_t, kMaxTeams> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then ([U-695] by team_slot)
     const SkillDef* stealth_def = nullptr; // a skill's own stealth (SkillDef stealth): it hides again after stealth_wait …
     std::int64_t stealth_ready_ms = 0;     // … when it may hide again (an attack, a cast or a hit put it off)
     std::uint8_t tsight_sees = 0;          // what the skill's / item's true sight (tsight) shows (kSee…, 0 = all) …
@@ -1135,7 +1135,7 @@ public:
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
     // [U-426] a skill that only acts on something in the world (lava, water, a lifted stone…) is refused when there is
     // nothing — it is never "burned" on nothing (no cooldown, no cost). Returns the reason, or "" when it may be cast.
-    [[nodiscard]] bool sensed_by(Team t, const Unit& o) const { return t != Team::Neutral && o.sensed_until[std::size_t(t) & 1] > now_ms; }
+    [[nodiscard]] bool sensed_by(Team t, const Unit& o) const { return t != Team::Neutral && o.sensed_until[team_slot(t)] > now_ms; }
     [[nodiscard]] bool can_target(const Unit& caster, const SkillDef& d, const Unit& t) const;  // [U-431] seen, or sensed if allowed
     [[nodiscard]] std::string_view nothing_to_act_on(const Unit& u, const SkillDef& d, std::int32_t sx, std::int32_t sy) const;
     [[nodiscard]] bool has_passive(const Unit& u, PassiveId p) const;
@@ -1235,7 +1235,8 @@ public:
     SkyState sky;
     bool over = false;
     Team winner = Team::Neutral;
-    std::array<VisionMap, kTeams> vision;
+    std::vector<VisionMap> vision = std::vector<VisionMap>(kTeams);  // [U-695] one per team of the match (modes.teams): vis(team)
+    [[nodiscard]] const VisionMap& vis(Team t) const { return vision[std::min(team_slot(t), vision.size() - 1)]; }
     LightMap light;
     std::vector<LightOut> lights;          // rebuilt at 16 Hz, team-neutral [U-117]
     std::uint64_t lights_tick = 0;         // [U-280] tick of the last lights rebuild (the server sends lights only then)
@@ -1297,7 +1298,7 @@ public:
     void reward(Unit& champ, const Unit& dead, std::int32_t gold, std::int64_t xp);
     void keystone_used(Unit& u, std::int64_t value, Unit* on = nullptr);  // [U-587] counts what the keystone did (value: see KeystoneDef::impact)
     void refuse(Unit& u, std::string why); // tell the player why an order did nothing [X-103]
-    std::array<std::int32_t, kTeams> team_kills{};
+    std::array<std::int32_t, kMaxTeams> team_kills{};  // ([U-695] by team_slot)
 
     // used by sim parts
     std::uint32_t next_id = 1;
