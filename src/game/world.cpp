@@ -1040,7 +1040,12 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.waypoints.clear();
             if (c.item == kMoveAppend) u.waypoints.push_back({c.x, c.y});
             u.order = {OrderKind::Move, 0, c.x, c.y};
-            path_to(u, c.x, c.y);
+            if (c.item == kMoveStraight) {  // [U-704] straight to the point (follow_path walks to the order's point, move_towards slides)
+                u.path = {{std::int16_t(std::clamp(c.x / kCellUnits, 0, kGridSize - 1)), std::int16_t(std::clamp(c.y / kCellUnits, 0, kGridSize - 1))}};
+                u.path_i = 0, u.path_pending = false, u.repath_ms = now_ms;
+            } else {
+                path_to(u, c.x, c.y);
+            }
             break;
         case CmdKind::Attack: {
             const Unit* t = find(c.target);

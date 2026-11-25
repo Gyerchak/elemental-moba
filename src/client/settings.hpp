@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "client/hand_gestures.hpp"
+#include "client/sound_keys.hpp"
 #include "core/abilities.hpp"
 #include "game/loadout/loadout.hpp"
 
@@ -45,6 +47,13 @@ enum class Action : std::uint8_t {
 inline constexpr int kActions = int(Action::Count);
 [[nodiscard]] const char* action_name(Action a);
 [[nodiscard]] const char* action_id(Action a);  // name in settings.cfg
+// [U-704][U-705] what a hand gesture or a sound does: an action (as its key does, < kActions), or one of these. "There" = the way the hand
+// points / swipes (the champion's facing for the others); the pings are at my champion.
+inline constexpr std::uint8_t kDoAttackThere = 200, kDoMoveThere = 201, kDoPingWay = 202, kDoPingDanger = 203, kDoPingAssist = 204, kDoNothing = 255;
+[[nodiscard]] const char* do_name(std::uint8_t d);  // (to translate) "Skill Q", "Attack-move where I point", "nothing" …
+[[nodiscard]] const char* do_id(std::uint8_t d);    // in settings.cfg: an action's id, "attack_there" …, "none"
+[[nodiscard]] std::uint8_t do_from_id(const std::string& id, std::uint8_t fallback);
+[[nodiscard]] std::uint8_t do_next(std::uint8_t d, int step);  // the next choice in Options (a click), step −1 = the one before
 
 // ---------------------------------------------------------------- saved things
 struct BuildStep {      // [U-323] one step of the build creator: an item + a short text ("why / when")
@@ -175,7 +184,24 @@ struct Settings {
     bool face_indicator = true;    // [U-635] a small sign in the match: the arrows the face holds, "face lost"
     // [U-567] the hands (with the face: on by default when the face is on): up = skill keys Q W E R T (left) and A D F G B (right),
     // flat = level up Q … T (left) and items 1 … 5 (right); fold one finger, thumb first. [U-568] gestures: only bending moves, levels by itself
-    bool hands_on = true, hands_gestures = false, hands_swap = false;
+    bool hands_on = true, hands_swap = false;
+    // [U-704] what the hands do: 0 fold a finger = a key (U-567), 1 gestures (each one set below), 2 bending moves only (U-568);
+    // the hands shown in the match next to the face (face_indicator shows the face)
+    int hands_mode = 1;
+    bool hands_indicator = true;
+    std::array<std::uint8_t, kGestures> gesture_do = {
+        std::uint8_t(Action::Q), std::uint8_t(Action::W), std::uint8_t(Action::E), std::uint8_t(Action::R),  // pinch / fist, left / right
+        std::uint8_t(Action::Stop), kDoAttackThere, kDoPingWay, kDoPingDanger,                                // palm, point, thumbs
+        std::uint8_t(Action::F), std::uint8_t(Action::G), std::uint8_t(Action::T), std::uint8_t(Action::Y),  // swipes left right up down
+        std::uint8_t(Action::Item1), std::uint8_t(Action::Recall)};                                          // both fists, hands together
+    // [U-705] control by the voice (off by default: the microphone opens only while it is on)
+    bool voice_keys_on = false;
+    std::string voice_keys_device;  // the microphone by its name; empty = the system's default
+    int voice_keys_gate = 70;       // sensitivity %: higher = quieter sounds count (70: tested best in noise, no false presses)
+    std::array<std::uint8_t, kSounds> voice_keys_do = {
+        std::uint8_t(Action::Q), std::uint8_t(Action::W), std::uint8_t(Action::E), std::uint8_t(Action::R), std::uint8_t(Action::T), std::uint8_t(Action::Y),
+        std::uint8_t(Action::AttackMoveChamp), std::uint8_t(Action::AttackMoveAny), std::uint8_t(Action::F), std::uint8_t(Action::G)};  // a e o u i y, z s ż m
+    std::string voice_keys_cal;     // the player's own sounds (SoundRecognizer::save_cal)
     std::string hands_python;  // empty = found by itself             // sideways % of the face's width; how open the mouth is; which camera
     bool eyes_first = true, eyes_third = false;                        // [U-555] skills go where my eyes look
     [[nodiscard]] bool aim_eyes(int mode) const { return face_on && (mode == 3 ? eyes_first : mode == 2 ? eyes_third : false); }

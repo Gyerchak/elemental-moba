@@ -125,6 +125,10 @@ inline constexpr std::int16_t kCastWalkIn = 2;   // a skill aimed out of range w
 inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed this near me
 // [U-333] Cmd::item of a Move: append the point to my planned waypoints (Shift + right click) instead of replacing them
 inline constexpr std::int16_t kMoveAppend = 1;
+// [U-704] Cmd::item of a Move: a way held (the arrows, the face): walk the straight line to the point, sliding along what is in the way. A grid
+// path (8 ways) for a point that is sent again every 110 ms walked only the path's first leg, at 0 / 45 / 90° — up to 22° off the way held in the
+// turning cameras. (Older servers read it as a plain move.)
+inline constexpr std::int16_t kMoveStraight = 2;
 inline constexpr std::size_t kMaxWaypoints = 10;
 
 enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range

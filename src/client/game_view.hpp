@@ -48,6 +48,7 @@ public:
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
     [[nodiscard]] const r3d::Renderer* renderer3d() const { return r3d_.get(); }  // [fin-world] [U-683] (a test: EM_FRAME_STATS shows its triangles)
     FaceTrack& face() { return face_; }   // [U-551]
+    SoundKeys& voice_keys() { return voice_keys_; }  // [U-705]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
     bool leave = false;
@@ -482,6 +483,7 @@ private:
     [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);  // [U-611] a map rock's / iceberg's size from its cell
     [[nodiscard]] float building_turn() const { return classic_view_.flip ? -1.f : 1.f; }  // [U-637] the side the classic view shows (3/4)
     FaceTrack face_;                 // [U-551]
+    SoundKeys voice_keys_;           // [U-705] control by the voice
     float cam_yaw_ = 0, cam_pitch_ = 0.32f, base_bearing_ = 0, cam_zoom_ = 1.f;
     gfx::View classic_view_;
     bool cam3d_was_ = false;
@@ -499,6 +501,10 @@ private:
     void camera_begin(NetClient& net, const DrawUnit* mine);
     void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
     void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
+    [[nodiscard]] std::pair<float, float> screen_to_ground(float sx, float sy, bool with_base) const;  // [U-704]
+    [[nodiscard]] std::pair<float, float> ground_to_screen(float gx, float gy) const;
+    void control_do(NetClient& net, std::uint8_t d, bool ctrl, float sx, float sy);  // [U-704][U-705] a gesture's / a sound's action
+    std::pair<float, float> arrow_dir_{};  // [U-704] the way the arrows send me now, on the ground (0 0 = standing)
     [[nodiscard]] bool camera_hides(const NetClient& net, const DrawUnit& d) const;
     VoiceLink voice_;                // [U-553][U-554]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]

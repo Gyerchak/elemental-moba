@@ -256,6 +256,10 @@ private:
     FaceTrack face_preview_;  // [U-551] the face, seen in Options before a match
     std::vector<std::string> cameras_;  // [U-635] the cameras' names for Options (listed when the page opens, and by "Refresh")
     bool cameras_listed_ = false;
+    SoundKeys voice_preview_;         // [U-705] voice control, heard in Options before a match
+    std::vector<std::string> mics_;   // [U-705] the microphones' names (listed when the page opens, and by "Refresh")
+    bool mics_listed_ = false;
+    int voice_cal_step_ = -1;         // [U-705] calibration: the sound the player says now (−1 = none)
     int bind_wait_ = -1;             // Controls page: waiting for a key for this action
     std::string last_key_ = "none";  // keyboard diagnostics
     int key_count_ = 0;
