@@ -637,7 +637,6 @@ void set_mode_preset(int preset, std::uint64_t switches) {
     version_context_changed();  // [U-698] a version's patches may be for this mode
 }
 int mode_preset() { return g_preset; }
-std::uint64_t mode_block_switches() { return g_switches; }
 const MapRules& preset_rules() { return preset_cache().rules; }
 const std::vector<std::pair<std::string, std::string>>& mode_preset_lines() { return preset_cache().lines; }  // [U-698]
 const AllowList& lobby_block_allow() { return preset_cache().blocks; }

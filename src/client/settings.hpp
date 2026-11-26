@@ -90,7 +90,6 @@ enum class Action : std::uint8_t {
 };
 inline constexpr int kActions = int(Action::Count);
 [[nodiscard]] const char* action_name(Action a);
-[[nodiscard]] const char* action_id(Action a);  // name in settings.cfg
 // [U-704][U-705] what a hand gesture or a sound does: an action (as its key does, < kActions), or one of these. "There" = the way the hand
 // points / swipes (the champion's facing for the others); the pings are at my champion.
 inline constexpr std::uint8_t kDoAttackThere = 200, kDoMoveThere = 201, kDoPingWay = 202, kDoPingDanger = 203, kDoPingAssist = 204, kDoNothing = 255;

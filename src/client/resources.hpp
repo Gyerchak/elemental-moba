@@ -58,7 +58,6 @@ public:
     const Sound* sound(const std::string& name);  // "sounds/<name>.wav"
     const Sound* music(const std::string& name);  // "music/<name>.wav"
     [[nodiscard]] static std::string champion_id(int champ);
-    [[nodiscard]] SDL_Renderer* renderer() const { return r_; }
     [[nodiscard]] std::string pack() const;  // the whole search order as one key (sprite cache)
     // [U-636] at most this many pictures are read from the disk until the next call (−1 = no limit): a screen full of new icons
     // (the champion grid: ~80 at once, 260 ms) fills in over a few frames, the not-yet-read ones are nullptr meanwhile

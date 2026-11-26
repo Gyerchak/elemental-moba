@@ -109,7 +109,6 @@ void clamp_cam_tune(CamTune& t, std::uint8_t bit) {
 }
 
 const char* action_name(Action a) { return kInfo[int(a)].name; }
-const char* action_id(Action a) { return kInfo[int(a)].id; }
 
 // [U-704][U-705] what a gesture or a sound does
 namespace {

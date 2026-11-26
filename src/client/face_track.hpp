@@ -38,8 +38,6 @@ public:
     [[nodiscard]] bool camera_open() const { return proc_ && fps_ >= 0; }
     [[nodiscard]] float fps() const { return fps_; }
     [[nodiscard]] const std::string& camera_name() const { return cam_name_; }
-    [[nodiscard]] bool have_base() const { return have_base_; }
-    [[nodiscard]] const Pads& pads() const { return pads_; }
     [[nodiscard]] std::string hint(double now_s) const;  // what to do now ("" = nothing to say)
     void retry() { hands_problem_.clear(), retry_at_ = 0, stop(); }  // try the hands program again (after installing Python …)
     static std::vector<std::string> cameras();           // the cameras' names, in SDL's order (does not open any)

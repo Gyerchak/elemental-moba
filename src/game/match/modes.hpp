@@ -196,7 +196,6 @@ struct ModePreset {
 // blocks: kModeMechs order; 2 bits each: 0 as the preset, 1 off, 2 on)
 void set_mode_preset(int preset, std::uint64_t block_switches = 0);
 [[nodiscard]] int mode_preset();
-[[nodiscard]] std::uint64_t mode_block_switches();
 // the preset's lines as a level of the rules (MapRules: only what the preset sets; allow / rule values unset elsewhere), and the lobby's
 // block switches as an allow level (game_rules.cpp levels())
 struct MapRules;

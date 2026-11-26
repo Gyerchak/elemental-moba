@@ -2178,7 +2178,6 @@ public:
     void pick_offer(Unit& u, int i);
     void redraw_offer(Unit& u, int i);
     void step_charms(Unit& u);
-    [[nodiscard]] bool fighting(const Unit& u) const;                      // rounds: in a fight now (else invulnerable to other teams)
     [[nodiscard]] bool hostile(const Unit& a, const Unit& b) const;        // other teams, and in rounds only the ones of my fight
 };
 

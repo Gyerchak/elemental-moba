@@ -52,7 +52,6 @@ struct ItemDef;
 std::string apply_item_line(const std::string& name, const std::string& key, const std::string& value);
 std::string apply_unit_line(const std::string& name, const std::string& key, const std::string& value);  // [U-546]
 std::string apply_setup_text(const std::string& kind, const std::string& name, const std::string& key, const std::string& value);
-[[nodiscard]] std::vector<std::string> item_number_keys();
 [[nodiscard]] std::int32_t item_number(const ItemDef& d, const std::string& key);
 [[nodiscard]] std::vector<std::string> list_versions();  // official first, then versions/<name>/ folders
 // Switch the game's numbers to this version. Returns "" when fine, else why it failed (the official numbers stay).

@@ -115,7 +115,6 @@ SoundRecognizer::SoundRecognizer() {
     for (int i = 0; i < kSounds; ++i) mean_[std::size_t(i)] = kModel[i].mean, spread_[std::size_t(i)] = kModel[i].spread;
 }
 
-SoundRecognizer::Feat SoundRecognizer::features_of(VoiceSound s) { return kModel[int(s)].mean; }
 
 float SoundRecognizer::gate_snr() const { return 4 + float(100 - std::clamp(gate_pct_, 0, 100)) * 0.16f; }
 

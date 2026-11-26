@@ -23,7 +23,6 @@ const SkillDef* ultimate_of(const ChampionDef& c) {
 }
 }  // namespace
 
-bool World::fighting(const Unit& u) const { return mode_on(MB::Rounds) && modes.phase == 2 && u.round_team >= 0; }
 bool World::hostile(const Unit& a, const Unit& b) const {
     if (a.team == b.team) return false;
     if (!mode_on(MB::Rounds) || !modes.phase || a.kind != UnitKind::Champion || b.kind != UnitKind::Champion) return true;

@@ -153,7 +153,6 @@ public:
 
     // ---- quality: 0 … 3 (particles, the number of flames / rocks, soft particles from 1)
     void set_quality(int q);
-    [[nodiscard]] int quality() const { return quality_; }
 
     // ---- primitives (between Renderer::begin and end)
     void group(Vec3 anchor);     // what follows is one effect, sorted as one by this point's distance (its own layers keep their order)
