@@ -6,6 +6,7 @@
 //   the plan (once a second): shopping, the team and the map — defend a structure, join a fight, take an epic monster
 //   or push after a won fight, answer the team's pings, go home to spend gold.
 #include <algorithm>
+#include <cstdlib>  // EXPERIMENT
 
 #include "game/match/layout.hpp"
 #include "game/mobs/monsters.hpp"  // [sec-roles]
@@ -359,7 +360,10 @@ void World::step_bot(Unit& u) {
                     if (want >= 0) break;
                     const int ti = item_index(t);
                     if (ti < 0) continue;
-                    if (std::ranges::find(u.items, std::int16_t(ti)) != u.items.end()) {
+                    // ([tune-3v3] or what it grew into: a Heart Bender's finished trial turns the boots into their quest_up — the bot wanted
+                    // the old boots again and never bought anything more: a second pair is refused)
+                    const std::string_view up = kItems[std::size_t(ti)].quest_up;
+                    if (std::ranges::any_of(u.items, [&](std::int16_t i) { return i == ti || (i >= 0 && !up.empty() && kItems[std::size_t(i)].name == up); })) {
                         ++done;
                         if (done == 2 && count[top] >= 2 && std::ranges::find(u.items, kVs[top]) == u.items.end() && u.gold >= kItems[std::size_t(kVs[top])].cost) {
                             want = kVs[top];
@@ -426,9 +430,10 @@ void World::step_bot(Unit& u) {
             if (u.botm.goal == kGoalLane) (void)obj_bot(u);  // [U-689] [sec-epic] the League-like objectives' timers first (lol_objectives.cpp)
             // ([tune-3v3] a mode's time (match.group_ms: the old 3v3 mode from 12:00), and at once with the Web Mother's Crest)
             const bool edge = allies_alive > enemies_alive,
-                       late = now_ms >= group_ms && (allies_alive >= enemies_alive || now_ms >= group_ms + 10 * 60'000),
+                       late = now_ms >= group_ms && (allies_alive >= enemies_alive || now_ms >= group_ms * 3 / 2),
                        crest = team_index(u.team) >= 0 && modes.crest_until[std::size_t(team_index(u.team))] > now_ms;
-            if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late || crest)) {
+            static const bool xnoedge = std::getenv("EM_X_NOEDGE");  // EXPERIMENT
+            if (u.botm.goal == kGoalLane && allies_alive >= 3 && ((edge && !xnoedge) || late || crest)) {
                 best = 6'000LL * 6'000;
                 for (const Unit& m : units) {
                     // ([tune-3v3] the Web Mother only when obj_bot says so)
@@ -443,8 +448,12 @@ void World::step_bot(Unit& u) {
                 if (u.botm.goal == kGoalLane) {
                     best = INT64_MAX;
                     gx /= allies_alive, gy /= allies_alive;
+                    // ([tune-3v3] match.lane_push: before the group time a won fight pushes each one's own lane — all three in one lane left
+                    // the other lane's waves to die alone)
+                    const bool own_lane = mode_on(MB::Match) && mode_rules()[MK::LanePush] && !late && !crest;
                     for (const Unit& s : units) {
                         if (!s.alive || s.team == u.team || !(s.is_structure() || s.kind == UnitKind::Inhibitor) || !vulnerable(s)) continue;
+                        if (own_lane && s.lane != u.botm.lane) continue;
                         // near my team, and where my minions are coming (they tank the turret)
                         std::int64_t score = isqrt(dist2(s.ux(), s.uy(), gx, gy));
                         for (const Unit& m : units)
@@ -500,7 +509,7 @@ void World::step_bot(Unit& u) {
     // tanks it for the others. [U-592] also when it shoots nobody yet, or me while I am healthy: waiting for minions that the
     // base turrets kill at once kept won games going for 10+ minutes (the inhibitors came back meanwhile)
     // (also with 3 more of us than of them: defenders at their last turrets or the Nation Shrine held won games for 7+ minutes)
-    if (turret_unsafe && now_ms >= group_ms + 10 * 60'000 && u.botm.goal == kGoalPush && L.allies_near >= 2 && (L.enemies_near == 0 || L.allies_near + 1 >= L.enemies_near + 3) && hp >= 60 &&
+    if (turret_unsafe && now_ms >= group_ms * 3 / 2 && u.botm.goal == kGoalPush && L.allies_near >= 2 && (L.enemies_near == 0 || L.allies_near + 1 >= L.enemies_near + 3) && hp >= 60 &&
         vulnerable(*turret)) {
         const Unit* t = turret->order.kind == OrderKind::Attack ? find(turret->order.target) : nullptr;
         if (!t || t->kind != UnitKind::Champion || (t->team == u.team && hp_pct(*t) > 50)) turret_unsafe = false;
@@ -876,7 +885,8 @@ void World::step_bot(Unit& u) {
         // [U-573] two of us in a lane: the one with fewer last hits supports — it leaves the wave to the carry (while
         // the carry is there) and harasses instead
         bool support = false;
-        if (u.botm.goal == kGoalLane && now_ms < group_ms)
+        static const bool xnosup = std::getenv("EM_X_NOSUPPORT");  // EXPERIMENT
+        if (u.botm.goal == kGoalLane && now_ms < group_ms && !xnosup)
             for (const Unit& a : units)
                 if (a.alive && a.kind == UnitKind::Champion && a.team == u.team && a.id != u.id && a.botm.lane == u.botm.lane &&
                     (a.cs > u.cs || (a.cs == u.cs && a.id < u.id)) && dist2(a.ux(), a.uy(), u.ux(), u.uy()) < 1'000LL * 1'000)

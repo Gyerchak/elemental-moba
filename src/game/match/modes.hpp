@@ -32,7 +32,7 @@ enum class MK : std::uint16_t {
     RespawnBaseMs, RespawnLevelMs,  // [tune-3v3] death timers as a line: at level 1, + per level (the old 3v3 mode's 20 … 37 s)
     // the match: structures, minions, jungle, the win, teams
     Structures, Minions, Jungle, Win, TimeLimitMs, SurviveTeam, Teams, TeamSize, ShowdownKills, ShowdownCs, ShowdownTurret,
-    CampsFirstMs, GroupMs,  // [tune-3v3] the jungle camps' first spawn; the bots push together from then on
+    CampsFirstMs, GroupMs, LanePush,  // [tune-3v3] the jungle camps' first spawn; the bots push together from then on (before: own lanes)
     // champion select
     PickMode, PickOffers, PickThirdPct, PickRerolls,
     PickLoadout,  // [U-699] the loadout parts the mode allows
@@ -41,6 +41,7 @@ enum class MK : std::uint16_t {
     CapShootMs, CapUnlockMs, CapSealMs, CapRewardGold, CapVision, CapMinions, CapMinionMs, CapMinionMelee, CapMinionSuper,
     CapBuffStyle, CapBuffSpeedPct, CapBuffHealPct, CapBuffGold, CapBuffDamagePct, CapScore,
     CapTeamPlay,  // [tune-3v3] the bots play the points as a team (the old 3v3 mode's altars)
+    CapFogSeen,   // [tune-3v3] the points (and their capture) are seen through the fog
     // the score (Dominion's nexus HP drain; a race to a target: Ascension, Dark Star)
     ScoreStart, ScoreDrain, ScoreKill, ScoreKillFloor, ScoreRace, ScoreTarget, ScoreRaceKill, ScoreRaceKillBuffed, ScoreRaceBoss,
     // quests (Dominion's capture quests)

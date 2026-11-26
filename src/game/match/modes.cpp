@@ -54,6 +54,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"showdown.turret", "Duel: the first turret wins", 1, 0, 1, MB::Match},
     {"match.camps_first_ms", "Jungle camps first at (ms, 0 = the map's)", 0, 0, 3'600'000, MB::Match},  // [tune-3v3]
     {"match.group_ms", "Bots push together from (ms)", 1'200'000, 0, 7'200'000, MB::Match},
+    {"match.lane_push", "Bots: before then a won fight pushes each one's own lane", 0, 0, 1, MB::Match},
     // champion select (S-ARAM-5, One for All)
     {"pick.mode", "Pick: 0 the lobby's, 1 random, 2 random + bench, 3 one soul (team vote), 4 mirror pond", 0, 0, 4, MB::Pick},
     {"pick.offers", "Random champions offered", 2, 1, 5, MB::Pick},
@@ -88,6 +89,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.buff_damage_pct", "2 points (old): + damage %", 10, 0, 100, MB::Capture},
     {"capture.score", "Score race: points per capture", 0, 0, 1'000, MB::Capture},
     {"capture.team_play", "Bots: the whole team plays the points (a map with lanes)", 0, 0, 1, MB::Capture},  // [tune-3v3]
+    {"capture.fog_seen", "The points and their capture are seen through the fog", 0, 0, 1, MB::Capture},
     // the score (S-DOM-2; a race: Ascension, Dark Star)
     {"score.start", "Score: each Nation Flame starts at", 500, 1, 100'000, MB::Score},
     {"score.drain", "Drain per second per point held fewer", 0, 0, 100, MB::Score},  // ([U-695] 0 by default: only a preset drains)
@@ -557,7 +559,7 @@ constexpr ModePreset kModePresets[] = {
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
      "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"
      "capture.buff_style 1\ncapture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
-     "capture.team_play 1\n"  // [tune-3v3] T02: the whole team plays the altars from 2:30
+     "capture.team_play 1\ncapture.fog_seen 1\n"  // [tune-3v3] T02: the whole team plays the altars from 2:30; T12: their capture seen through the fog
      "boss.monster Web Mother\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
      // [tune-3v3] how the old mode PLAYED (research/tt-gameplay-study.md, its tuning list T01 … T14):
      // T06 the Crest (V5.11): the minion table near a living champion of the team (1 600) and the fear of the first contact (how long:
@@ -571,11 +573,12 @@ constexpr ModePreset kModePresets[] = {
      "economy.respawn_base_ms 20000\neconomy.respawn_level_ms 1000\n"
      // T04 the matches end: turrets about the old mode's (≈ 55 % of ours outside, the Nation Shrine's turret kept), the bots push together
      // from 12:00 (Riot's target: 15 … 20 minutes)
-     "allow.mode_match 1\nmatch.structure_hp_pct 55,60,70,100,100,100\nmatch.group_ms 720000\n"
-     // T05 the jungle: camps first at 1:05 (the wiki's timer box and camp boxes; the V5.11 note says 1:35), back after 75 s, ≈ 95 gold a camp,
-     // one camp = level 2 (V5.11: the camps start at level 2); no buff camp (the map's third camp is a plain one)
-     "match.camps_first_ms 65000\nunit.Wandering_Spirit.respawn 62\nunit.Wandering_Spirit.gold 136\nunit.Wandering_Spirit.xp 200\n"
-     "unit.Spirit_Wolf.respawn 62\nunit.Spirit_Wolf.gold 136\nunit.Spirit_Wolf.xp 200\n"
+     "allow.mode_match 1\nmatch.structure_hp_pct 55,60,70,100,100,100\nmatch.group_ms 720000\nmatch.lane_push 1\n"
+     // T05 the jungle: camps first at 1:05 (the wiki's timer box and camp boxes; the V5.11 note says 1:35), back after 75 s, ≈ 95 gold and
+     // 280 XP a camp of three (one camp = level 2, a full clear = level 3: V5.11's camps of level 2); no buff camp (the map's third camp is a
+     // plain one)
+     "match.camps_first_ms 65000\nunit.Wandering_Spirit.respawn 62\nunit.Wandering_Spirit.gold 45\nunit.Wandering_Spirit.xp 67\n"
+     "unit.Wandering_Spirit.hp 45\nunit.Spirit_Wolf.respawn 62\nunit.Spirit_Wolf.gold 45\nunit.Spirit_Wolf.xp 67\nunit.Spirit_Wolf.hp 45\n"
      "object altar 206 256 m\nobject wisp 256 330"},
     {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
      "crescent_hollow", "@hollow_altars_classic\npick.summoners 1,2,3,4,5,6,7,8,9,10,12", true},
