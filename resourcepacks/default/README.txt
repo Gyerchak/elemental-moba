@@ -22,7 +22,7 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
 THIS PACK HAS:
   champions/                    328 files
   emotes/                       12 files
-  fonts/                        3 files
+  fonts/                        2 files
   fx/                           1 files
   icons/                        1430 files
   models3d/                     383 files
