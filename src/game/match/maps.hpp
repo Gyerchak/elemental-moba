@@ -17,6 +17,7 @@
 #include "game/match/layout.hpp"
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/match/modes.hpp"
+#include "game/match/pipeline.hpp"  // [U-698]
 #include "map/places.hpp"
 
 namespace em {
@@ -52,6 +53,12 @@ struct MonsterSpot {
     bool mirrored = true;
 };
 
+// [U-698] a unit line of a map / mode / the rules: unit.<name>.<key> <value> (mobs/unit_tweaks.hpp; in files with "key value" lines the
+// name's spaces may be written as '_': unit.Melee_Minion.hp 120)
+struct UnitLine {
+    std::string name, key, value;
+    bool operator==(const UnitLine&) const = default;
+};
 // [U-574][U-578] the rules a map sets for the match (the map maker edits them, a game version can change them per map)
 enum class VisionShape : std::uint8_t { Eyes, Circle, Cone, Count };  // 210-degree eyes (the default), all around, a narrow 120-degree cone
 inline constexpr std::uint8_t kSkyEclipse = 1, kSkyFullMoon = 2, kSkyComet = 4, kSkyAlignment = 8, kSkyAll = 15;  // sky events (bits)
@@ -79,16 +86,20 @@ struct MapRules {
     std::string epic_era;
     std::vector<std::pair<std::string, std::string>> epic;
     ModeRules mode;                  // [U-691][U-693] [sec-modes] the numbers and objects of the League mode blocks (match/modes.hpp)
+    GameKeys keys;                   // [U-698] loadout.parts, champions, hud.stats, tooltip.stats, stats.system (match/pipeline.hpp)
+    std::vector<UnitLine> units;     // [U-698] its minions' and monsters' numbers and behaviour (the version's unit lines go over them)
+    std::vector<std::pair<std::string, std::string>> variants;  // [U-698] variant.<asset id> = 02, 01, base: the order of model variants (packs.hpp)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],
 // "swamps", "swamp_size", "volcanoes", "volcano_size", "eruptions", "eruption_every_s", "rain_water" [U-638],
 // "rune_power_s", "rune_bounty_s", "rune_wisdom_s" [U-657],
 // "elevation" (elemental / league / dota / smite), "elevation_era" (kUphillEras keys) [U-696],
-// "rule.<key>" [U-590], "allow.<name>" [U-591], [sec-modes] the mode keys and "object …" lines (modes.hpp) ← text (the map file and version.txt). false = bad key / value
+// "rule.<key>" [U-590], "allow.<name>" [U-591], [sec-modes] the mode keys and "object …" lines (modes.hpp), [U-698] the game keys and
+// unit lines (pipeline.hpp) ← text (the map file, version.txt, a mode preset, the server's rules, a patch). false = bad key / value
 bool set_map_rule(MapRules& r, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r);  // the same, to write
-struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value
+struct MapOverride {  // [U-578] a game version's change for one map: map.<id>.<key> = value ([U-698] map id "*": every map)
     std::string map_id, key, value;
 };
 void set_map_overrides(std::vector<MapOverride> o);  // the active version's changes (they win over the map's own rules)
@@ -96,8 +107,11 @@ void set_map_overrides(std::vector<MapOverride> o);  // the active version's cha
 // version's per-map ones: lol_objectives.cpp epic())
 void set_version_epic(std::vector<std::pair<std::string, std::string>> lines);
 [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& version_epic();
-[[nodiscard]] MapRules cur_rules();                  // the current map's rules with the version's changes applied
+// [U-698] the current map's rules with every level applied in the pipeline's order (pipeline.hpp): the map, the version (every map,
+// then this map), the mode preset, the server's rules, the active patches
+[[nodiscard]] MapRules cur_rules();
 [[nodiscard]] MapRules version_map_rules();          // [U-590] only the version's changes for the current map (on the defaults)
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> version_override_lines();  // [U-698] … as written (every map first)
 // [U-696] the current map's elevation system (cached; the uphill era resolved: never UphillEra::DotaEra)
 [[nodiscard]] ElevRules cur_elevation();
 // [U-578] the sky of the current map at a match time (day / night, the day's length and the events as the map sets them)

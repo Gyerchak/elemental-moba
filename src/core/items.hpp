@@ -232,6 +232,8 @@ struct ItemDef {
     // effects twice (Guinsoo's-like). (stack_on 5 = stacks per autoattack that leaves, all gone stack_ms after the last one.)
     std::uint8_t bolts = 0, phantom_every = 0;
     std::int16_t bolt_pct = 0, bolt_range = 0;
+    // ---- [U-699] a League mode's own item (the old 3v3 mode's): sold only where the mode lists it (shop.extra, match/modes.hpp)
+    bool mode_only = false;
 };
 
 inline constexpr std::array kBuiltinItems = {

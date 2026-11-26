@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 
+#include "game/champions/stat_systems.hpp"  // [U-698]
 #include "core/core.hpp"
 #include "game/match/game_rules.hpp"
 
@@ -1096,6 +1097,9 @@ struct ChampionDef {
     std::uint8_t innate = 0;
     // ---- [U-707] an own champion: the built-in one it started from (its model is drawn until it has its own, as the maker shows it)
     std::string_view based_on{};
+    // ---- [U-698] (core-config) its own hand-written base stats in each stat system (.champ "<system>.<key> = value": league.hp,
+    // dota.strength …; game/champions/stat_systems.hpp); unset ones come from the conversion
+    std::array<ProfileValues, std::size_t(StatSystem::Count)> sys_stats{unset_profile(), unset_profile(), unset_profile(), unset_profile()};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

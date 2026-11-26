@@ -1,0 +1,4 @@
+# [U-698] a map's own pack: used while the map "Foggy Swamp" is played (after my packs and the lobby's, before default)
+name = Foggy Swamp (the map's pack)
+description = Murky swamp ground textures, made from the default ones with ImageMagick [U-420]. Same folder layout as default.
+kind = map

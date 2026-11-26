@@ -212,6 +212,7 @@ void App::connect_to(const std::string& address_in) {
 // and the scroll positions stayed
 void App::new_lobby() {
     ban_pick_ = -1, show_loadout_ = false, grid_scroll_ = pick_scroll_ = 0, stage_hover_ = stage_champ_ = -1;
+    lobby_tab_ = 0, lobby_tab_auto_ = true, lobby_setup_scroll_ = 0;  // [U-698]
 }
 
 // [fin-ui] (a test: EM_SCREEN_TOUR=<prefix> with EM_NO_VSYNC=1 and `--autotest 0`-less menu start: goes through the menu, Options (every page,
@@ -303,6 +304,11 @@ int App::run() {
         if (const char* rs = std::getenv("EM_RULESET")) c.ruleset = std::uint8_t(std::atoi(rs));      // [U-657] (tests: 2 = Dota-like)
         c.features = default_features(c.map, c.ruleset);                                              // [U-695]
         if (const char* fe = std::getenv("EM_FEATURES")) c.features = std::uint16_t(std::atoi(fe));    // [U-657] (tests: Feature bits)
+        if (const char* pr = std::getenv("EM_PRESET"); pr && mode_preset_index(pr) > 0) {  // [U-699] (tests: a mode preset by id, on its map)
+            c.preset = std::uint8_t(mode_preset_index(pr));
+            if (const int pm = map_index(mode_presets()[c.preset].map); pm >= 0 && opt_.practice_map.empty()) c.map = pm;
+        }
+        if (const char* pk = std::getenv("EM_PACKS")) c.packs = pk;                                    // [U-698] (tests: the lobby's packs)
         std::string err;
         if (!start_server(c, &err)) {
             SDL_Log("server: %s", err.c_str());
@@ -548,7 +554,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
@@ -731,6 +737,21 @@ void App::frame(double now_s) {
             left_server();
         }
     }
+    if (screen_ == Screen::ChampSelect && !net_.lobby_version_id.empty() && net_.lobby_version_id != net_.asked_version_id) {
+        // [U-698] the lobby's version (step 1; the owner may switch it): my copy with the same content, else download it (then rejoin)
+        net_.asked_version_id = net_.lobby_version_id;
+        std::string same = version_id(current_version()) == net_.lobby_version_id ? current_version() : std::string();
+        for (const std::string& v : same.empty() ? list_versions() : std::vector<std::string>{})
+            if (version_id(v) == net_.lobby_version_id) same = v;
+        if (same.empty()) {
+            status_ = trf("Downloading the lobby's version {}…", net_.lobby_version);
+            net_.request_version();
+        } else if (same != current_version() && apply_version(same).empty()) {
+            status_ = trf("Version: {}", same);
+        }
+        if (!same.empty() && same != set_.version) set_.version = same, set_.save();
+    }
+    res_.set_lobby_packs(net_.lobby_packs);  // [U-698] step 3: the lobby's packs, after mine
     if (!net_.downloaded_version.empty()) {  // [U-374] downloaded: use it and join
         const std::string got = net_.downloaded_version;
         net_.downloaded_version.clear();

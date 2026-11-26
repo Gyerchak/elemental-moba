@@ -135,8 +135,8 @@ bool GameView::world3d_ready() {
     }
     if (r3d_ && !r3d_ground_ && now >= ground_retry_at_) {  // the surfaces' textures of this match's packs ([U-670] again every 3 s until made)
         ground_retry_at_ = now + 3.0;
-        const std::string f = res_.file("textures/grass.png");
-        r3d_ground_ = r3d_->set_ground(f.empty() ? std::string("resourcepacks/default/textures") : std::filesystem::path(f).parent_path().string());
+        // [U-698] each layer from the first pack that has it (its variant too): a pack with only some of them keeps the others
+        r3d_ground_ = r3d_->set_ground([&](std::string_view layer) { return res_.file(std::format("textures/{}.png", layer)); });
         const int pic_pct = SDL_getenv("EM_MAP_PICTURE") ? std::atoi(SDL_getenv("EM_MAP_PICTURE")) : cur_map().ground_picture;  // (EM_MAP_PICTURE=<%>: a test without a map file)
         r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct);  // [U-326] the map's one picture
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them

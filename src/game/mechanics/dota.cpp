@@ -28,7 +28,8 @@ namespace em {
 void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
     using K = RuleKey;
     const std::int32_t lv = std::max(0, u.level - 1);
-    s.strength += d.str + d.str_lvl * lv, s.agility += d.agi + d.agi_lvl * lv, s.intelligence += d.intel + d.int_lvl * lv;
+    const StatProfile b = stat_profile(d);  // [U-698] the attributes of the stat system on (ours: the champion's own written ones)
+    s.strength += b.str + b.str_lvl * lv, s.agility += b.agi + b.agi_lvl * lv, s.intelligence += b.intel + b.int_lvl * lv;
     if (u.attr_bonus) s.strength += 200 * u.attr_bonus, s.agility += 200 * u.attr_bonus, s.intelligence += 200 * u.attr_bonus;  // [sec-dota]
     if (!allows(StatKey::Strength)) s.strength = 0;  // [U-591] a disallowed attribute gives nothing either
     if (!allows(StatKey::Agility)) s.agility = 0;
@@ -47,8 +48,8 @@ void World::dota_attributes(Stats& s, Unit& u, const ChampionDef& d) {
         s.move_speed.bonus += std::int32_t(std::int64_t(s.move_speed.base) * s.agility * 6 / 1'000'000);
         s.mana_regen += std::int32_t(std::int64_t(s.mana_regen) * s.intelligence * 2 / 10'000);
     }
-    const std::int32_t primary = d.attr == 1 ? s.strength : d.attr == 2 ? s.agility : d.attr == 3 ? s.intelligence
-                               : d.attr == 4 ? (s.strength + s.agility + s.intelligence) * 70 / 100 : 0;
+    const std::int32_t primary = b.attr == 1 ? s.strength : b.attr == 2 ? s.agility : b.attr == 3 ? s.intelligence
+                               : b.attr == 4 ? (s.strength + s.agility + s.intelligence) * 70 / 100 : 0;
     s.attack.bonus += primary;                  // 1 attack per point
 }
 

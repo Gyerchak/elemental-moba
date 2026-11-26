@@ -13,6 +13,8 @@
 #include "net/server.hpp"
 #include "game/match/maps.hpp"
 #include "game/versions.hpp"
+#include "game/match/pipeline.hpp"  // [U-698]
+#include "game/packs.hpp"           // [U-698] pack data
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em::net {
@@ -78,11 +80,39 @@ void Server::receive(int pid, Reader& r) {
             const std::uint8_t rs = r.get<std::uint8_t>(), md = r.get<std::uint8_t>();
             const std::uint16_t ft = r.get<std::uint16_t>();  // [U-478]
             if (r.bad() || world_ || cfg_.queue_mode || pid != owner_) break;
+            bool loadout_pick = false;  // [U-700] a game loadout was clicked: its features count even on a new map
             {  // [U-691] [sec-modes] the mode preset and the switched blocks (at the end: an older client sends none); a new preset made
                // for one map brings that map
                 const std::uint8_t pr = r.get<std::uint8_t>();
                 const std::uint64_t bl = r.get<std::uint64_t>();
-                if (!r.bad() && pr < mode_presets().size()) {
+                const bool got_preset = !r.bad();
+                // [U-698][U-700] (at the end) step 1 the version, step 3 the resource packs, the game loadout's name. The version comes first:
+                // the map, the mode and the patches are resolved in it
+                if (got_preset) {
+                    const std::string ver = r.str(), packs = r.str().substr(0, 300), gl = r.str().substr(0, 60);
+                    if (!r.bad()) {
+                        if (!ver.empty() && ver != cfg_.version) {
+                            const auto all = list_versions();
+                            if (!cfg_.lobby_versions) send_chat(Chat::System, "server", "this server keeps its game version", nullptr, &p);
+                            else if (std::ranges::find(all, ver) == all.end()) send_chat(Chat::System, "server", std::format("this server has no version {}", ver), nullptr, &p);
+                            else if (const std::string e = apply_version(ver); !e.empty()) {
+                                send_chat(Chat::System, "server", std::format("version {}: {}", ver, e), nullptr, &p);
+                                (void)apply_version(cfg_.version);
+                            } else {
+                                cfg_.version = ver;
+                                send_chat(Chat::System, "server", std::format("Version: {} ({})", ver, version_id(ver)), nullptr, nullptr);
+                            }
+                        }
+                        if (packs != cfg_.packs) {  // [U-698] the lobby's packs' data (their data/ files) join the version
+                            std::string perr;
+                            set_pack_data(pack_data_text(split_pack_list(packs), &perr));
+                            if (!perr.empty() || !pack_data_error().empty())
+                                send_chat(Chat::System, "server", std::format("pack data: {}", perr.empty() ? pack_data_error() : perr), nullptr, &p);
+                        }
+                        cfg_.packs = packs, cfg_.game_loadout = gl, loadout_pick = !gl.empty();
+                    }
+                }
+                if (got_preset && pr < mode_presets().size()) {
                     const bool new_preset = pr != cfg_.preset;
                     cfg_.preset = pr, cfg_.blocks = new_preset ? 0 : bl;
                     if (const int pm = mode_presets()[pr].map.empty() ? -1 : map_index(mode_presets()[pr].map); new_preset && pm >= 0) m = std::uint8_t(pm);
@@ -95,8 +125,11 @@ void Server::receive(int pid, Reader& r) {
             cfg_.mode = std::uint8_t(std::min<int>(md, int(GameMode::Count) - 1));  // [U-454]
             set_map(cfg_.map);
             set_mode_preset(cfg_.preset, cfg_.blocks);  // [sec-modes]
-            // a new map ([U-695] or rule set): its defaults
-            cfg_.features = new_map || new_rules ? default_features(cfg_.map, cfg_.ruleset) : std::uint16_t(ft & ((1u << kFeatureCount) - 1));
+            if (!world_) set_match_ruleset(cfg_.ruleset);  // ([U-695] its blocks are on by the rule set)
+            for (Player& o : players_)  // [U-695] a mode with fewer teams: everyone in one of its teams
+                o.slot.team = std::int8_t(std::clamp<int>(o.slot.team, 0, mode_team_count() - 1));
+            // a new map ([U-695] or rule set): its defaults ([U-700] a game loadout's own features count)
+            cfg_.features = (new_map || new_rules) && !loadout_pick ? default_features(cfg_.map, cfg_.ruleset) : std::uint16_t(ft & ((1u << kFeatureCount) - 1));
             std::string fs;
             for (int f = 0; f < kFeatureCount; ++f)
                 if (cfg_.features & (1u << f)) fs += (fs.empty() ? "" : ", ") + std::string(kFeatureNames[f]);
@@ -166,7 +199,7 @@ void Server::receive(int pid, Reader& r) {
             const std::uint8_t team = r.get<std::uint8_t>();
             const std::uint16_t speed = r.get<std::uint16_t>();
             if (r.bad() || !p.spectator) break;
-            p.spec_team = std::uint8_t(team & 1);
+            p.spec_team = mode_team_count() > 2 ? std::uint8_t(team_of_index(std::min<int>(team, mode_team_count() - 1))) : std::uint8_t(team & 1);  // ([U-695])
             if (replaying_) replay_speed_pct_ = std::clamp<int>(speed, 0, 3200);  // ([U-549] fast to a moment)
             break;
         }
@@ -397,10 +430,11 @@ void Server::join(int pid, Hello h) {
     // [U-422] owner: the host of a hosted lobby; on a dedicated server the first player (until handed over / left)
     if (p.slot.host || owner_ < 0 || !players_[std::size_t(owner_)].joined) owner_ = pid;
     p.slot.plays = !cfg_.queue_mode;  // [U-423] in queue mode nobody plays until their queue pops
-    int n[2] = {};
+    const int nteams = mode_team_count();  // [U-695] the mode's teams (2 unless a preset has more): the smallest one
+    int n[kMaxTeams] = {};
     for (const Player& o : players_)
-        if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, 1)];
-    p.slot.team = std::int8_t(n[0] <= n[1] ? 0 : 1);
+        if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, nteams - 1)];
+    p.slot.team = std::int8_t(std::min_element(n, n + nteams) - n);
     p.slot.champ = -1;
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
     // [U-636] back in the lobby after a drop: my team and pick again (the champion only when nobody took it meanwhile and it is not banned)
@@ -447,6 +481,7 @@ void Server::end_bans() {
 }
 
 bool Server::champion_banned(int champ) const {
+    if (!champion_available(champ)) return true;  // [U-698] not in this match's champions (the version / mode / rules / patch: champions)
     for (const Player& o : players_)
         if (o.connected && o.joined && o.slot.ban == champ) return true;
     return false;
@@ -481,7 +516,7 @@ void Server::on_pick(Player& p, Reader& r) {
         }
         champ = p.slot.champ;
     }
-    p.slot.team = std::int8_t(std::clamp<int>(team, 0, 1));
+    p.slot.team = std::int8_t(std::clamp<int>(team, 0, mode_team_count() - 1));  // ([U-695] the mode's teams)
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);
@@ -851,6 +886,10 @@ void Server::send_lobby() {
                 if (&p.slot == s) rd = p.redraws;
             w.put(rd);
         }
+        // [U-698][U-700] (at the end) the pipeline as the server has it: the version (name, id), the packs, its rule lines, the game loadout
+        w.str(cfg_.version), w.str(version_id(cfg_.version)), w.str(cfg_.packs), w.str(cfg_.rules), w.str(cfg_.game_loadout);
+        w.put<std::uint8_t>(cfg_.lobby_versions);
+        w.long_str(pack_data());  // [U-698] the lobby's packs' data as the server read it (every player uses this text, not its own files)
         return w;
     };
     for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s

@@ -1,0 +1,8 @@
+{
+ "lines": {"map.foggy_swamp.capture.reward_gold": "100", "map.foggy_swamp.boss.buff_ms": "150000"},
+ "patches": [
+  {"name": "Faster altars", "desc": "the Twin Altars are taken faster with this pack",
+   "when": {"map": "foggy_swamp", "mode": "twin_altars"},
+   "lines": ["capture.ms = 7000", "loadout.parts = runes, quints, masteries"]}
+ ]
+}

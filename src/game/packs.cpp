@@ -1,0 +1,252 @@
+// [U-698] Resource packs as data: manifests, pack data, pack game loadouts, model variants (see packs.hpp, docs/making-a-pack.md).
+#include "game/packs.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <sstream>
+
+#include "core/json.hpp"
+#include "game/match/game_rules.hpp"
+#include "game/match/maps.hpp"
+
+namespace em {
+
+namespace fs = std::filesystem;
+
+namespace {
+std::string trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+    return std::string(s);
+}
+std::string read_file(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), {});
+}
+// pack.txt: "key = value" lines (name, description, kind, author, loadout = <a game loadout line>), or the old two lines (name, then
+// the description)
+struct PackTxt {
+    std::string name, desc, kind;
+    std::vector<std::string> loadouts;
+};
+PackTxt read_pack_txt(const fs::path& dir) {
+    PackTxt t;
+    std::ifstream in(dir / "pack.txt");
+    std::vector<std::string> plain;
+    for (std::string line; std::getline(in, line);) {
+        if (const auto h = line.find('#'); h == 0) continue;
+        line = trim(line);
+        if (line.empty()) continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) {
+            plain.push_back(line);
+            continue;
+        }
+        const std::string k = trim(std::string_view(line).substr(0, eq)), v = trim(std::string_view(line).substr(eq + 1));
+        if (k == "name") t.name = v;
+        else if (k == "description" || k == "desc") t.desc = v;
+        else if (k == "kind") t.kind = v;
+        else if (k == "loadout") t.loadouts.push_back(v);
+    }
+    if (t.name.empty() && !plain.empty()) t.name = plain[0];  // (the old format: the name, then the description)
+    if (t.desc.empty() && plain.size() > 1) t.desc = plain[1];
+    return t;
+}
+GameLoadout loadout_of(const Json* j, const std::string& pack) {
+    GameLoadout g{.name = std::string(str(j, "name")), .desc = std::string(str(j, "desc")), .version = std::string(str(j, "version")),
+                  .map = std::string(str(j, "map")), .packs = std::string(str(j, "packs")), .mode = std::string(str(j, "mode"))};
+    g.systems = std::uint8_t(std::clamp(int(num(j, "systems")), 0, 3));
+    g.features = std::uint16_t(std::clamp(int(num(j, "features")), 0, 127));
+    if (g.packs.empty()) g.packs = pack;  // (its own pack comes with it)
+    return g;
+}
+}  // namespace
+
+PackManifest read_pack_manifest(const std::string& dir, bool check_files) {
+    PackManifest m;
+    m.dir = dir, m.pack = fs::path(dir).filename().string();
+    if (m.pack == "pack") m.pack = fs::path(dir).parent_path().filename().string();  // (a version's own: versions/<name>/pack)
+    const PackTxt t = read_pack_txt(dir);
+    m.name = t.name, m.desc = t.desc, m.kind = t.kind;
+    std::error_code ec;
+    if (!fs::exists(fs::path(dir) / "manifest.json", ec)) return m;
+    const JsonPtr root = parse_json(read_file(fs::path(dir) / "manifest.json"));
+    if (!root || !root->get("assets")) return m.problem = "manifest.json is not readable JSON", m;
+    if (const std::string_view n = str(root.get(), "name"); !n.empty()) m.name = std::string(n);
+    if (const std::string_view d = str(root.get(), "description"); !d.empty()) m.desc = std::string(d);
+    if (const std::string_view k = str(root.get(), "kind"); !k.empty()) m.kind = std::string(k);
+    auto check = [&](std::string_view path, double size) {
+        m.paths.insert(std::string(path));
+        if (!check_files || !m.problem.empty()) return;
+        std::error_code e;
+        const auto real = fs::file_size(fs::path(dir) / path, e);
+        if (e) m.problem = std::format("{} is missing", path);
+        else if (real != std::uint64_t(size)) m.problem = std::format("{} has another size ({} bytes, the manifest says {})", path, real, std::uint64_t(size));
+    };
+    const Json* assets = root->get("assets");
+    for (std::size_t i = 0; i < assets->size(); ++i) {
+        const Json* a = assets->at(i);
+        PackAsset pa{.id = std::string(str(a, "id")), .kind = std::string(str(a, "kind")), .path = std::string(str(a, "path")),
+                     .size = std::uint64_t(num(a, "size")), .hash = std::string(str(a, "hash"))};
+        if (!pa.path.empty()) check(pa.path, num(a, "size"));
+        if (const Json* vs = a->get("variants"))
+            for (std::size_t k = 0; k < vs->size(); ++k) {
+                const Json* v = vs->at(k);
+                pa.variants.emplace_back(str(v, "variant"));
+                check(str(v, "path"), num(v, "size"));
+            }
+        m.assets.push_back(std::move(pa));
+    }
+    if (const Json* d = root->get("data"))
+        for (std::size_t i = 0; i < d->size(); ++i) m.data.emplace_back(d->at(i)->str());  // (checked as assets of the kind "data")
+    if (const Json* l = root->get("loadouts"))
+        for (std::size_t i = 0; i < l->size(); ++i)
+            if (GameLoadout g = loadout_of(l->at(i), m.pack); !g.name.empty()) m.loadouts.push_back(std::move(g));
+    if (check_files && m.problem.empty()) {  // a file added after the manifest was written would stay hidden: the manifest is old then
+        for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            const std::string rel = fs::relative(it->path(), dir, ec).generic_string();
+            if (rel == "manifest.json" || rel == "pack.txt" || rel.starts_with("README") || rel.starts_with(".") || m.paths.contains(rel)) continue;
+            m.problem = std::format("{} is not in the manifest", rel);
+            break;
+        }
+    }
+    m.ok = m.problem.empty();
+    return m;
+}
+
+const PackManifest* pack_manifest(const std::string& dir) {
+    static std::mutex mu;
+    static std::map<std::string, std::unique_ptr<PackManifest>> cache;
+    std::scoped_lock lock(mu);
+    auto [it, fresh] = cache.try_emplace(dir);
+    if (fresh) {
+        it->second = std::make_unique<PackManifest>(read_pack_manifest(dir));
+        if (!it->second->problem.empty())  // (said once: the pack is searched on the disk)
+            std::fprintf(stderr, "resource pack %s: the manifest is old (%s): searched on the disk — run tools/pack_index.py %s\n", dir.c_str(),
+                         it->second->problem.c_str(), dir.c_str());
+    }
+    return it->second->ok ? it->second.get() : nullptr;
+}
+
+std::vector<std::string> split_pack_list(std::string_view packs) {
+    std::vector<std::string> out;
+    while (!packs.empty()) {
+        const std::size_t c = packs.find(',');
+        if (std::string w = trim(packs.substr(0, c)); !w.empty() && w != "default" && std::ranges::find(out, w) == out.end()) out.push_back(std::move(w));
+        packs = c == std::string_view::npos ? std::string_view{} : packs.substr(c + 1);
+    }
+    return out;
+}
+
+std::vector<std::string> pack_folders() {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator("resourcepacks", ec))
+        if (e.is_directory()) out.push_back(e.path().filename().string());
+    std::ranges::sort(out);
+    return out;
+}
+
+std::string pack_data_text(const std::vector<std::string>& packs, std::string* error) {
+    std::string out;
+    for (auto p = packs.rbegin(); p != packs.rend(); ++p) {  // the first pack's lines last: it wins
+        const fs::path dir = fs::path("resourcepacks") / *p;
+        std::vector<std::string> files;
+        if (const PackManifest* m = pack_manifest(dir.string())) files = m->data;
+        else {  // (no manifest: the data folder as it is)
+            std::error_code ec;
+            for (const auto& e : fs::directory_iterator(dir / "data", ec))
+                if (e.is_regular_file() && (e.path().extension() == ".txt" || e.path().extension() == ".json")) files.push_back("data/" + e.path().filename().string());
+            std::ranges::sort(files);
+        }
+        for (const std::string& f : files) {
+            const std::string text = read_file(dir / f);
+            out += std::format("[version]\n# ---- pack {}: {}\n", *p, f);  // ("[version]": a patch of the file before ends here)
+            if (!f.ends_with(".json")) {
+                out += text + "\n";
+                continue;
+            }
+            const JsonPtr j = parse_json(text);
+            if (!j) {
+                if (error && error->empty()) *error = std::format("pack {}: {} is not readable JSON", *p, f);
+                continue;
+            }
+            auto lines = [&](const Json* l) {  // a list of "key = value" texts, or an object key → value
+                if (!l) return;
+                if (const auto* o = std::get_if<std::map<std::string, JsonPtr, std::less<>>>(&l->v)) {
+                    for (const auto& [k, v] : *o)
+                        out += std::format("{} = {}\n", k, v->str().empty() && std::holds_alternative<double>(v->v) ? std::format("{:g}", v->num()) : std::string(v->str()));
+                    return;
+                }
+                for (std::size_t i = 0; i < l->size(); ++i) out += std::string(l->at(i)->str()) + "\n";
+            };
+            lines(j->get("lines"));
+            if (const Json* ps = j->get("patches"))
+                for (std::size_t i = 0; i < ps->size(); ++i) {
+                    const Json* pt = ps->at(i);
+                    out += std::format("[patch {}]\n", str(pt, "name").empty() ? std::format("{} {}", *p, i + 1) : std::string(str(pt, "name")));
+                    if (!str(pt, "desc").empty()) out += std::format("desc = {}\n", str(pt, "desc"));
+                    if (const Json* w = pt->get("when"))
+                        for (const char* k : {"map", "mode", "systems", "champion"})
+                            if (!str(w, k).empty()) out += std::format("when.{} = {}\n", k, str(w, k));
+                    lines(pt->get("lines"));
+                }
+        }
+    }
+    return out;
+}
+
+std::vector<GameLoadout> pack_game_loadouts() {
+    std::vector<GameLoadout> out;
+    for (const std::string& p : pack_folders()) {
+        const std::string dir = (fs::path("resourcepacks") / p).string();
+        if (const PackManifest* m = pack_manifest(dir)) {
+            out.insert(out.end(), m->loadouts.begin(), m->loadouts.end());
+            continue;
+        }
+        for (const std::string& l : read_pack_txt(dir).loadouts)  // (no manifest: pack.txt's own lines)
+            if (GameLoadout g; parse_game_loadout(l, g)) {
+                g.own = false;
+                if (g.packs.empty()) g.packs = p;
+                out.push_back(std::move(g));
+            }
+    }
+    return out;
+}
+
+std::vector<std::string> variant_order(std::string_view id) {
+    struct Cache {
+        unsigned gen = 0;
+        const MapDef* map = nullptr;
+        std::vector<std::pair<std::string, std::vector<std::string>>> keys;
+    };
+    static Cache c;
+    if (c.gen != rules_gen() || c.map != &cur_map()) {
+        c.gen = rules_gen(), c.map = &cur_map(), c.keys.clear();
+        for (const auto& [k, v] : cur_rules().variants) {
+            std::vector<std::string> order;
+            for (std::string_view s = v; !s.empty();) {
+                const std::size_t cm = s.find(',');
+                if (std::string w = trim(s.substr(0, cm)); !w.empty()) order.push_back(std::move(w));
+                s = cm == std::string_view::npos ? std::string_view{} : s.substr(cm + 1);
+            }
+            c.keys.push_back({k, std::move(order)});
+        }
+    }
+    if (c.keys.empty()) return {};
+    for (const auto& [k, o] : c.keys)  // the whole id first, then the file's name alone
+        if (k == id) return o;
+    const std::string_view stem = id.substr(id.rfind('/') == std::string_view::npos ? 0 : id.rfind('/') + 1);
+    for (const auto& [k, o] : c.keys)
+        if (k == stem) return o;
+    return {};
+}
+
+}  // namespace em

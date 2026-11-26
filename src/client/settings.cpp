@@ -355,6 +355,7 @@ bool Settings::load(const std::string& path) {
             if (p.size() == 3 && p[2].size() == 64) logins.push_back({p[0], p[1], p[2]});
         }
         else if (k == "custom_champion") custom_champions.push_back(v);
+        else if (k == "game_loadout") game_loadouts.push_back(v);  // [U-700]
         else if (k == "server") {
             clear_lists();
             const auto p = split(v, '|');
@@ -582,6 +583,7 @@ void Settings::save(const std::string& path) const {
         out << '\n';
     }
     for (const auto& c : custom_champions) out << "custom_champion=" << c << '\n';
+    for (const auto& g : game_loadouts) out << "game_loadout=" << g << '\n';  // [U-700]
 }
 
 }  // namespace em

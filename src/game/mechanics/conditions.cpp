@@ -244,7 +244,7 @@ void World::leave_ground_mark(const Unit& u, const SkillDef& d, std::int32_t x, 
     if (ms <= 0) return;
     if (ground_marks.size() >= 96) ground_marks.erase(ground_marks.begin());  // the oldest goes
     GroundMark g{x, y, std::max(16, radius), now_ms + ms, u.id, u.team, d.ground_mark, skill_sub(u, d), 0};
-    if (u.team != Team::Neutral) g.seen = std::uint8_t(1u << (int(u.team) & 1));  // my team always knows it
+    if (u.team != Team::Neutral) g.seen = std::uint8_t(1u << team_slot(u.team));  // my team always knows it
     ground_marks.push_back(g);
 }
 
@@ -260,7 +260,7 @@ void World::step_ground_marks() {
         return false;
     });
     for (GroundMark& g : ground_marks)  // a team that sees the place once keeps seeing the mark
-        for (int t = 0; t < kTeams; ++t)
+        for (int t = 0; t < modes.teams; ++t)  // ([U-695] every team of the match: bit = its index)
             if (vision[std::size_t(t)].at_units(g.x, g.y)) g.seen |= std::uint8_t(1u << t);
 }
 

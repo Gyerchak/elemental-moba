@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "game/content.hpp"
+#include "game/loadout/aspects.hpp"  // [U-699] bot_classic_loadout
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/skills/summoners.hpp"
@@ -40,21 +41,30 @@ MB obj_block(ModeObjKind k) {
 }  // namespace
 
 bool mode_item_allowed(const ItemDef& d) {  // [sec-modes] shop.deny / shop.allow: item names, comma separated
-    if (!mode_on(MB::Economy)) return true;
+    if (!mode_on(MB::Economy)) return !d.mode_only;  // ([U-699] a mode's own item: only where its mode lists it)
     const ModeRules& m = mode_rules();
-    const auto listed = [&](std::string_view list) {
-        while (!list.empty()) {
-            const std::size_t c = list.find(',');
-            std::string_view n = list.substr(0, c);
-            while (!n.empty() && n.front() == ' ') n.remove_prefix(1);
-            while (!n.empty() && n.back() == ' ') n.remove_suffix(1);
-            if (n == d.name) return true;
-            list = c == std::string_view::npos ? std::string_view{} : list.substr(c + 1);
-        }
-        return false;
-    };
-    if (!m.shop_deny.empty() && listed(m.shop_deny)) return false;
-    return m.shop_allow.empty() || listed(m.shop_allow);
+    if (d.mode_only && !name_listed(m.shop_extra, d.name)) return false;
+    if (m[MK::NoWards] && !d.mode_only && (d.ward || d.active == ItemActive::Ward || d.active == ItemActive::SentryWard || d.active == ItemActive::Sweep ||
+                                           d.active == ItemActive::Reveal))
+        return false;  // [U-699] Twisted Treeline: "no wards or ward items available"
+    if (!m.shop_deny.empty() && name_listed(m.shop_deny, d.name)) return false;
+    return m.shop_allow.empty() || name_listed(m.shop_allow, d.name) || d.mode_only;
+}
+
+Loadout mode_loadout(Loadout l, int champ, bool bot) {
+    const std::int32_t parts = mode_loadout_parts();
+    if (parts == kLoadoutAll) return l;
+    if (!(parts & kLoadoutKeystone)) l.keystone = -1;
+    if (!(parts & kLoadoutTree)) l.tree = -1, l.nodes = {-1, -1, -1};
+    if (!(parts & kLoadoutShards)) l.runes = {-1, -1, -1};
+    if (!(parts & kLoadoutClassicRunes)) l.classic = {}, l.quints = {-1, -1, -1};
+    if (!(parts & kLoadoutMasteries)) l.masteries = {};
+    if (bot && l.keystone < 0 && l.tree < 0 && l.runes == std::array<std::int8_t, 3>{-1, -1, -1} && l.classic == Loadout{}.classic && l.masteries == Loadout{}.masteries) {
+        const Loadout old = bot_classic_loadout(champ);
+        if (parts & kLoadoutClassicRunes) l.classic = old.classic, l.quints = old.quints;
+        if (parts & kLoadoutMasteries) l.masteries = old.masteries;
+    }
+    return validated(l);
 }
 
 // ================================================================ setup
@@ -80,7 +90,7 @@ std::uint32_t World::mode_unit(ModeObj& o, Team team) {
 void World::mode_setup() {
     modes.made = true;
     const ModeRules& m = mode_rules();
-    modes.teams = mode_on(MB::Match) ? std::clamp(m[MK::Teams], 2, kMaxTeams) : 2;
+    // (modes.teams: set when the World is made, [U-695])
     for (TeamMode& t : modes.team) {
         t.score = mode_on(MB::Score) && !m[MK::ScoreRace] ? m[MK::ScoreStart] : 0;
         t.health = m[MK::RoundHealth];
@@ -163,6 +173,14 @@ void World::mode_setup() {
     if (mode_on(MB::Book) && m[MK::BookOffers] > 0)
         for (Unit& u : units)
             if (champ_alive(u)) offer_book(u);
+}
+
+bool World::mode_start_items(Unit& u) {  // [U-699] shop.start: these instead of the era's trinket (the old 3v3 mode's sweeper)
+    if (!mode_on(MB::Economy) || mode_rules().shop_start.empty()) return false;
+    for (std::size_t i = 0; i < kItems.size(); ++i)
+        if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name))
+            if (const int slot = bag_slot(u.items, d); slot >= 0) put_in_bag(u, slot, std::int16_t(i), d.charges);
+    return true;
 }
 
 void World::mode_new_champion(Unit& u) {
@@ -1106,8 +1124,46 @@ void World::snowball_hit(Unit& u, Unit& target) {
     dmg_type_ = 0;
     if (target.kind == UnitKind::Champion && u.snow_until <= now_ms) {  // the first hit marks (and reveals) it
         u.snow_target = target.id, u.snow_until = now_ms + m[MK::SnowRecastMs];
-        if (u.team != Team::Neutral) target.shown_until[std::size_t(u.team) & 1] = now_ms + m[MK::SnowRevealMs];
+        if (u.team != Team::Neutral) target.shown_until[team_slot(u.team)] = now_ms + m[MK::SnowRevealMs];
     }
+}
+
+// ================================================================ [U-695] Dominion's summoner spells (D12: Garrison = Bastion Vow, Promote = Raise the Guard)
+bool World::mode_summoner(Unit& u, const SkillDef& d, const data::SummonerRow& row, std::int32_t tx, std::int32_t ty) {
+    const auto give_back = [&](std::string_view why) {  // (nothing to use it on: not used)
+        for (Slot s : {Slot::F, Slot::G})
+            if (u.skill[std::size_t(s)] == &d) u.ab[std::size_t(s)].cd_end_ms = now_ms;
+        refuse(u, std::format("{}: {}", d.name, why));
+        return true;
+    };
+    if (d.summoner == std::uint8_t(Summoner::Garrison)) {  // base = ms own points stay, per_level = % of a capture given on an enemy one
+        ModeObj* best = nullptr;
+        for (ModeObj& o : modes.objs)
+            if ((o.kind == ModeObjKind::Point || o.kind == ModeObjKind::Altar) && dist2(o.x, o.y, u.ux(), u.uy()) <= std::int64_t(d.range) * d.range &&
+                (!best || dist2(o.x, o.y, tx, ty) < dist2(best->x, best->y, tx, ty)))
+                best = &o;
+        Unit* p = best ? find(best->unit) : nullptr;
+        if (!p || !mode_on(MB::Capture)) return give_back("no Spirit Seal near");
+        if (p->team == u.team) {
+            best->sealed_until = std::max(best->sealed_until, now_ms + row.base), best->progress = 0;
+        } else {
+            if (best->toward != u.team) best->progress = 0, best->toward = u.team;
+            best->progress = std::min(kCapFull - 1, best->progress + kCapFull / 100 * row.per_level);
+        }
+        add_glow(best->x, best->y, 400, 140, 1'000);
+        return true;
+    }
+    Unit* best = nullptr;  // Promote: the own lane minion nearest the cursor
+    for (Unit& o : units)
+        if (o.alive && o.kind == UnitKind::Minion && o.team == u.team && !o.still && !o.master && o.mtype != MinionType::Super &&
+            dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d.range) * d.range && (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
+            best = &o;
+    if (!best) return give_back("no own minion near");
+    best->mtype = MinionType::Super;
+    best->stats.health.base = best->stats.health.base * (100 + row.base) / 100, best->stats.attack.base = best->stats.attack.base * (100 + row.per_level) / 100;
+    best->hp = best->stats.health.total(), best->tmp_size = 30, best->tmp_size_until = kForever;
+    add_feed(std::format("{} raised a great guard", u.name));
+    return true;
 }
 
 // ================================================================ the end of a match
@@ -1297,7 +1353,7 @@ void World::step_ascension() {
         add_feed("The Elder Colossus rises again");
     }
     for (Unit& u : units)  // the bearer is always seen
-        if (u.mantle && u.alive) u.shown_until = {now_ms + 300, now_ms + 300};
+        if (u.mantle && u.alive) u.shown_until.fill(now_ms + 300);
     if (modes.claim_open_until <= now_ms) return;
     int teams_in = 0, who = -1;
     for (int t = 0; t < modes.teams; ++t)

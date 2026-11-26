@@ -1,0 +1,5 @@
+# [U-698] a patch in its own file (its name = the file name): only when the lobby's systems are Dota-like
+desc = Dota-like systems: champions follow the Dota-like stat system; no aspects
+when.systems = dota
+stats.system = dota
+loadout.parts = keystone, tree, shards

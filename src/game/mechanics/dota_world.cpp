@@ -588,7 +588,7 @@ bool World::dota_caster_vision(Unit& u, const Unit& target) {
     // (structures and lane minions are seen anyway: no extra sight for them, the vision rays stay few)
     if (u.is_structure() || (u.kind == UnitKind::Minion && !u.master) || target.team == u.team || target.team == Team::Neutral) return true;
     if (dist2(u.ux(), u.uy(), target.ux(), target.uy()) > sq(R(K::DotaCasterVisionRange))) return true;
-    const std::size_t t = std::size_t(target.team) & 1;
+    const std::size_t t = team_slot(target.team);  // ([U-695] any of up to 8 teams)
     u.bared_until[t] = std::max(u.bared_until[t], now_ms + R(K::DotaCasterVisionMs));
     u.bared_r[t] = std::int16_t(std::min(R(K::DotaCasterVisionR), 2'000));
     return true;

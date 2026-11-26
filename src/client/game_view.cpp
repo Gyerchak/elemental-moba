@@ -152,6 +152,9 @@ void GameView::reset() {
 
 Rgba GameView::team_colour(int team) const {
     if (team == 2) return hex(0x9a5ad0);
+    // [U-695] the teams after the second (Team3 … Team8: a mode with more teams): gold, sky, rose, teal, white, orange
+    static constexpr std::uint32_t kMore[] = {0xe0c040, 0x40b0f0, 0xe060a0, 0x30c0b0, 0xe8e8e8, 0xf08030};
+    if (team > 2) return hex(kMore[std::size_t(std::min(team, 8) - 3)]);
     if (set_.colourblind) return team == 0 ? hex(0xe08a1a) : hex(0x2a7ad8);  // [U-99]
     return team == 0 ? hex(0xd8402a) : hex(0x4f9a35);
 }
@@ -1996,6 +1999,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     } else {
         show_recap_ = false;
     }
+    draw_mode_hud(net, ui);  // [U-695]
     draw_announcements(net, now_s);  // [U-263]
     if (net.winner >= 0) {
         const bool won = net.winner == net.my_team || net.spectator;  // ([U-584] watching: the winner's picture, no "defeat")
@@ -2004,8 +2008,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             SDL_RenderTexture(r_, bg, nullptr, &d);
         }
         fill_rect(r_, 0, H / 2 - 50, W, 100, {0, 0, 0, 200});
-        const std::string big = net.spectator ? (net.winner == 0 ? tr("FIRE NATION") : tr("EARTH NATION")) : won ? tr("VICTORY") : tr("DEFEAT");
-        const std::string line = std::format("{} {}. {}", net.winner == 0 ? tr("Fire Nation") : tr("Earth Nation"), tr("wins"), tr("Esc = back to menu"));
+        // ([U-695] a team after the second: "Team N")
+        const int wi = team_index(Team(net.winner));
+        const std::string big = net.spectator ? (wi == 0 ? tr("FIRE NATION") : wi == 1 ? tr("EARTH NATION") : trf("TEAM {}", wi + 1)) : won ? tr("VICTORY") : tr("DEFEAT");
+        const std::string line = std::format("{} {}. {}", wi == 0 ? tr("Fire Nation") : wi == 1 ? tr("Earth Nation") : trf("Team {}", wi + 1), tr("wins"), tr("Esc = back to menu"));
         text(r_, (W - text_w(big, 5)) / 2, H / 2 - 30, big, won ? Rgba{255, 220, 100} : Rgba{255, 90, 90}, 5);
         text(r_, (W - text_w(line, 2)) / 2, H / 2 + 20, line, {255, 255, 255}, 2);
     }

@@ -1,0 +1,12 @@
+# [U-698] version lines carried by a pack: they count while this pack is one of the LOBBY's packs (level Version, after the version's
+# own lines; the first pack wins). Any version line works here, [patch …] blocks too.
+rule.crit_damage = 185
+unit.Platypus Bear.gold = 120
+variant.grass = 01, base            # the autumn grass (textures/grass_01.png) …
+variant.wall_ice = 01, base         # … and the ice wall that looks like metal (models3d/wall_ice_01.glb)
+variant.click = 01, base            # … a higher click (sounds/ui/click_01.wav)
+
+[patch Dota-like look]
+desc = with the Dota-like systems the grass is the blue one
+when.systems = dota
+variant.grass = 02, 01, base
