@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
     const fs::path root = argc > 1 ? argv[1] : "resourcepacks/default";
     SDL_Init(0);
     fs::create_directories(root);
-    std::ofstream(root / "pack.txt") << "name=Default (placeholder)\ndescription=Generated placeholder art, sounds and music. Replace any file.\n";
+    std::ofstream(root / "pack.txt") << "name=Default (placeholder)\ndescription=Generated placeholder art, sounds and music. Replace any file.\nkind=full\n";  // ([U-698] keys)
     for (const ChampionDef& c : champions()) {
         const fs::path base = root / "champions" / champ_id(c) / "base";
         save_image(base / "icon.bmp", 64, 64, c.colour, c.element, "", false);

@@ -101,6 +101,7 @@ private:
     bool lobby_tab_auto_ = true;   // a new lobby: the owner starts on the game loadout
     std::string loadout_name_;     // the name to save the current one as
     float lobby_setup_scroll_ = 0;
+    bool show_sources_ = false;    // the list shows where each file comes from (instead of the active values)
     void apply_champion_defaults(int champ);  // [U-178] last setup / Q / F / G of that champion
     void send_pick();
     void pick_champion(int champ);

@@ -33,6 +33,22 @@ void Resources::set_lobby_packs(const std::string& packs) {  // [U-698]
     lobby_ = split_packs(packs);
 }
 
+std::vector<std::pair<std::string, std::string>> Resources::sources() const {  // [U-698]
+    std::map<std::string, std::string> first;
+    for (const std::string& d : search_dirs()) {
+        if (const PackManifest* m = pack_manifest(d)) {
+            for (const std::string& p : m->paths) first.try_emplace(p, d);
+            continue;
+        }
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(d, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec))
+                if (const std::string rel = fs::relative(it->path(), d, ec).generic_string(); rel != "manifest.json" && rel != "pack.txt" && !rel.starts_with("README"))
+                    first.try_emplace(rel, d);
+    }
+    return {first.begin(), first.end()};
+}
+
 std::vector<std::string> Resources::split_packs(const std::string& packs) {
     std::vector<std::string> out;
     std::string w;

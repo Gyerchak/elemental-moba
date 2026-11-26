@@ -168,6 +168,21 @@ then the built-in pair table; enemy skills clash (strength = damage × edge). Th
     combo2 = Tornado                         # optional: its own unique skill (any skill fields: combo2.kind = …) …
     combo2.outcome = appears                 # … that appears where they meet (cast by this champion), or `replaces` them
 
+## 6b. Stats in every game system [U-698]
+
+Every champion has its base stats in each stat system — ours, League-like, Dota-like, Smite-like — so it can play by another
+game's rules at once ([stat-systems.md](stat-systems.md): the table, the conversion, every champion's numbers). What nobody wrote
+comes from the conversion; write your own with `<system>.<key>` (plain numbers, the same units as the base keys):
+
+    league.hp = 600                          # systems: core league dota smite
+    smite.attack_speed = 90                  # keys: hp hp_per_level attack attack_per_level ep_per_level defence defence_per_level
+    dota.primary = Agility                   #   elemental_defence elemental_defence_per_level attack_speed attack_speed_per_level
+    dota.agility = 24                        #   move_speed attack_range primary strength agility intelligence
+    dota.agility_per_level = 3.1             #   strength_per_level agility_per_level intelligence_per_level
+
+Which system is used: the game key `stats.system` ([game-setup.md](game-setup.md); `auto` = the lobby's systems). Mixed
+systems keep the original numbers (each stat type takes the most alike system among those on; ours is always the most alike).
+
 ## 7. Dota 2 mechanics (engine: `src/game/mechanics/dota.cpp`)
 
 Champion keys: `attr = Strength / Agility / Intelligence / Universal`, `strength agility intelligence` (points at

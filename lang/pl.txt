@@ -8494,3 +8494,5 @@ Uphill misses: off=Chybienia pod górę: wyłączone
 Caster vision: the attacked side sees around the attacker (radius; 0 none)=Widzenie atakującego: zaatakowana strona widzi wokół atakującego (promień; 0 = brak)
 Caster vision: lasts (ms)=Widzenie atakującego: trwa (ms)
 Caster vision: only within this of the target=Widzenie atakującego: tylko w tej odległości od celu
+Where each file comes from=Skąd pochodzi każdy plik
+Where each file comes from ({})=Skąd pochodzi każdy plik ({})

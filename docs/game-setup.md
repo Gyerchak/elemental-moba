@@ -13,7 +13,7 @@ authority: it keeps the choice and sends it in every lobby message.
 |---|---|---|
 | 1 Version | `versions/<name>/` (`official-0.1` = the game as built) | the game's numbers (champions, skills, items, loadout tables, units), what exists (allow lists, mods), the version keys below, its **patches** |
 | 2 Map | a built-in map or `custom_maps/<id>.emap` | terrain, lanes, minion waves, camps, monsters and their behaviour (unit lines), the map's base settings |
-| 3 Resource packs | `resourcepacks/<pack>/`, in order — the first that has a file wins | pictures, models, sounds, music only: never a rule |
+| 3 Resource packs | `resourcepacks/<pack>/`, in order — the first that has a file wins | pictures, models, sounds, music; a pack's `data/` may add version lines (level Version) |
 | 4 Game mode | a mode preset (`src/game/match/modes.cpp`) | rule lines and the objects it places; what loadouts may use |
 | 5 Rules | the server's rules | the lobby's systems (rule set), the switched mode blocks, the features, the server's own rule lines |
 
@@ -21,7 +21,8 @@ authority: it keeps the choice and sends it in every lobby message.
 
 1. **Game** — the built-in defaults, and the defaults for the sections that are on (game keys).
 2. **Map** — the map's base settings (map file / map maker Settings). A champion's own rule values (`.champ` `rule.<key>`) sit just above the map.
-3. **Version** — its changes for every map, then for this map (`map.<id>.<key>`), then for one champion (`rule.<champion>.<key>`).
+3. **Version** — its changes for every map, then for this map (`map.<id>.<key>`), then for one champion (`rule.<champion>.<key>`);
+   the lobby's packs' data (`data/*.txt`, `data/*.json` of a pack: [making-a-pack.md](making-a-pack.md)) come after the version's own lines.
 4. **Game mode** — the mode preset's lines.
 5. **Rules** — the lobby's systems, the mode blocks the owner switched, the server's own lines (`server.cfg`: `rules = …`).
 6. **Patches** — the version's patches whose case holds (on this map, in this mode, with these systems, for this champion).
@@ -73,6 +74,7 @@ mistake refuses the whole version with the line and the reason (the official num
 | `hud.stats` | stats in order (the first six always, the rest with C) | ours: attack, elemental power, defences …; League-like: ability power instead of elemental power; Dota-like: strength / agility / intelligence; + every section's own |
 | `tooltip.stats` | `elemental_power, attack, bonus_attack, ability_power, health` | the first three and health; ability power where League / Smite are on |
 | `stats.system` | `auto`, `core`, `league`, `dota`, `smite` | `auto` = the lobby's systems |
+| `variant.<id>` | numbered variants of an asset in order: `02, 01, base` ([making-a-pack.md](making-a-pack.md)) | none: the file itself |
 
 ### Map file (custom_maps/&lt;id&gt;.emap) — new lines
 

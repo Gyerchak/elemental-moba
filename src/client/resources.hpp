@@ -39,6 +39,8 @@ public:
     // then the game version's own pack, then the map's pack, then "default".
     void init(SDL_Renderer* r, std::string packs);
     void set_lobby_packs(const std::string& packs);  // [U-698] the lobby's packs (step 3): after mine, before the version's
+    // [U-698] every file the packs give now and the folder it comes from (the first that has it), sorted by path
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> sources() const;
     [[nodiscard]] const std::vector<std::string>& lobby_packs() const { return lobby_; }
     [[nodiscard]] static std::vector<std::string> split_packs(const std::string& packs);
     [[nodiscard]] std::vector<std::string> packs() const;          // folders in resourcepacks/

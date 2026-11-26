@@ -3,6 +3,7 @@
 
     python3 tools/pack_index.py resourcepacks/<pack>              write <pack>/manifest.json (every asset, its variants, the data, the loadouts)
     python3 tools/pack_index.py resourcepacks/<pack> --readme     … and a README.txt: what goes where, what this pack has
+    python3 tools/pack_index.py resourcepacks/<pack> --readme-only   only the README.txt (no manifest: the game searches the disk)
     python3 tools/pack_index.py resourcepacks/<pack> --check      compare the files with the manifest (missing, size, hash, not listed)
     python3 tools/pack_index.py --sources mine,other [--map foggy_swamp] [--version lol-mod] [--kind model]
                                                                   which pack each asset comes from, in the game's search order
@@ -95,7 +96,7 @@ def loadout_json(line, pack):
             "features": int(f[6] or 0), "desc": f[7] if len(f) > 7 else ""}
 
 
-def build(root):
+def build(root, hashes=True):
     root = root.rstrip("/")
     pack = os.path.basename(root) if os.path.basename(root) != "pack" else os.path.basename(os.path.dirname(root))
     info = read_pack_txt(root)
@@ -115,9 +116,9 @@ def build(root):
         entry = {"id": base_id, "kind": kind_of(g["base"] or next(iter(g["variants"].values()))), "path": g["base"] or ""}
         if g["base"]:
             p = os.path.join(root, g["base"])
-            entry.update(size=os.path.getsize(p), hash=blake64(p))
+            entry.update(size=os.path.getsize(p), hash=blake64(p) if hashes else "")
         if g["variants"]:
-            entry["variants"] = [{"variant": v, "path": r, "size": os.path.getsize(os.path.join(root, r)), "hash": blake64(os.path.join(root, r))}
+            entry["variants"] = [{"variant": v, "path": r, "size": os.path.getsize(os.path.join(root, r)), "hash": blake64(os.path.join(root, r)) if hashes else ""}
                                  for v, r in sorted(g["variants"].items())]
         assets.append(entry)
     return {
@@ -224,6 +225,7 @@ def main():
     ap.add_argument("pack", nargs="?")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--readme", action="store_true")
+    ap.add_argument("--readme-only", action="store_true")
     ap.add_argument("--sources")
     ap.add_argument("--map", default="elemental_world")
     ap.add_argument("--version", default="")
@@ -239,7 +241,11 @@ def main():
         ap.error("give a pack folder")
     if a.check:
         return check(a.pack)
-    man = build(a.pack)
+    man = build(a.pack, hashes=not a.readme_only)  # (a README needs no hashes: the default pack is 1.3 GB)
+    if a.readme_only:
+        write_readme(a.pack, man)
+        print(f"{a.pack}/README.txt")
+        return 0
     with open(os.path.join(a.pack, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(man, f, indent=1, ensure_ascii=False)
         f.write("\n")

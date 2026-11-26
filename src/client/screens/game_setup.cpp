@@ -2,6 +2,7 @@
 // order (version → map → resource packs → game mode → rules), the priority between them and every active value with where it came
 // from (docs/game-setup.md). The lobby owner changes them (the practice player owns the practice lobby); the server keeps them.
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <map>
 
@@ -167,6 +168,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             }
             px += pw + 4;
         }
+        if (button(ren_, ui_, x + w - 230, cy, 230, 20, tr("Where each file comes from"), show_sources_)) show_sources_ = !show_sources_, lobby_setup_scroll_ = 0;
         cy += 26;
     }
     {  // 4 the game mode (a preset) and how the champions are picked
@@ -220,6 +222,37 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         tc.gen = rules_gen(), tc.version = current_version(), tc.rows.clear();
         for (TraceRow& r : pipeline_trace())
             if (r.level != Level::Map || !r.under.empty()) tc.rows.push_back(std::move(r));  // (the map's own base settings: in the map maker)
+    }
+    if (SDL_getenv("EM_LOBBY_SOURCES")) show_sources_ = true;  // (screenshots)
+    if (show_sources_) {  // [U-698] every file and the pack it comes from (the first that has it), counted per pack
+        static std::string key;
+        static std::vector<std::pair<std::string, std::string>> files;
+        static std::string counts;
+        if (key != res_.pack()) {
+            key = res_.pack(), files = res_.sources();
+            std::map<std::string, int> n;
+            for (const auto& f : files) ++n[f.second];
+            counts.clear();
+            for (const auto& [d, k] : n) counts += std::format("{}{} {}", counts.empty() ? "" : "  ·  ", std::filesystem::path(d).filename().string() == "pack" ? d : std::filesystem::path(d).filename().string(), k);
+        }
+        text(ren_, x, cy, trf("Where each file comes from ({})", files.size()), {255, 220, 140});
+        text_fit(ren_, x + 8, cy + 16, counts, w - 8, {200, 210, 170});
+        cy += 34;
+        const float lh = std::max(40.f, y + h - 40 - cy);
+        if (hover(ui_, x, cy, w, lh)) lobby_setup_scroll_ -= ui_.wheel * 64;
+        lobby_setup_scroll_ = std::clamp(lobby_setup_scroll_, 0.f, std::max(0.f, float(files.size()) * 16 - lh));
+        const SDL_Rect fclip{int(x), int(cy), int(w), int(lh)};
+        SDL_SetRenderClipRect(ren_, &fclip);
+        for (std::size_t i = std::size_t(lobby_setup_scroll_ / 16); i < files.size(); ++i) {
+            const float ry = cy + float(i) * 16 - lobby_setup_scroll_;
+            if (ry > cy + lh) break;
+            const bool dflt = files[i].second.ends_with("default");
+            text(ren_, x + 4, ry, fit_text(files[i].first, w * 0.62f), {215, 215, 225});
+            text(ren_, x + w * 0.64f, ry, fit_text("← " + files[i].second, w * 0.36f), dflt ? Rgba{150, 150, 160} : Rgba{150, 220, 255});
+        }
+        SDL_SetRenderClipRect(ren_, nullptr);
+        if (button(ren_, ui_, x + w - 230, y + h - 32, 230, 30, tr("Champion select ▸"), true)) lobby_tab_ = 0;
+        return;
     }
     text(ren_, x, cy, trf("Active values, where each comes from ({})", tc.rows.size()), {255, 220, 140});
     cy += 18;
