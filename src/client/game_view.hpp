@@ -344,6 +344,7 @@ private:
     double auto_last_cmd_ = -10;
     std::unordered_set<std::uint32_t> auto_fx_seen_;  // [final-look] autoattack projectiles already seen (their release times the swing)
     double test_t0_ = -1;
+    double hit_showcase_at_ = -10;  // [U-716] EM_HIT_SHOWCASE: its last round of hits
     bool test_ready_ = false;
     void run_test_casts(NetClient& net, double now_s);
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …

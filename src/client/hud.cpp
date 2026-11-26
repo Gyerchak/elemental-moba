@@ -1516,15 +1516,15 @@ bool GameView::mix_label(const net::NetMix& m, std::string& s, std::uint32_t& co
     return true;
 }
 
-// [U-640] a label over the world: a band of its colour with an ink line, dark text on light bands, white on dark ones; (x, bottom) = the
-// middle of its bottom edge
+// [U-640] a label over the world: a band of its colour with an ink line; (x, bottom) = the middle of its bottom edge. [U-716] See-through
+// (the fight under it stays visible): a thin band, light text in its colour over it
 void GameView::draw_label_band(float x0, float bottom, const std::string& s, std::uint32_t col, float a, float sc) {
-    const float w = text_w(s, sc) + 16, h = 16 * sc + 8, x = x0 - w / 2, y = bottom - h;
+    const float w = text_w(s, sc) + 12, h = 16 * sc + 4, x = x0 - w / 2, y = bottom - h;
     const std::uint8_t r = std::uint8_t(col >> 16), g = std::uint8_t(col >> 8), b = std::uint8_t(col);
-    const bool light = r * 3 + g * 6 + b > 1'500;
-    fill_rect(r_, x, y, w, h, {r, g, b, std::uint8_t(215 * a)});
-    for (float k = 0; k < 2; ++k) rect(r_, x - k, y - k, w + 2 * k, h + 2 * k, {22, 16, 26, std::uint8_t(235 * a)});  // the ink line
-    text(r_, x + 8, y + 4, s, light ? Rgba{24, 18, 28, std::uint8_t(255 * a)} : Rgba{255, 255, 255, std::uint8_t(255 * a)}, sc);
+    fill_rect(r_, x, y, w, h, {r, g, b, std::uint8_t(70 * a)});
+    rect(r_, x, y, w, h, {22, 16, 26, std::uint8_t(150 * a)});  // the ink line
+    fill_rect(r_, x, y + h - 2, w, 2, {r, g, b, std::uint8_t(200 * a)});  // (its colour underlines it)
+    text(r_, x + 6, y + 2, s, with_alpha(mixc({r, g, b, 255}, {255, 255, 255, 255}, 55), std::uint8_t(235 * a)), sc);
 }
 
 // ------------------------------------------------------------------ gold / XP pop-ups [U-159]

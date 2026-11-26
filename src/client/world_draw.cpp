@@ -77,6 +77,18 @@ void outlined(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c, flo
     for (auto [dx, dy] : {std::pair{-1.f, 0.f}, {1.f, 0.f}, {0.f, -1.f}, {0.f, 1.f}}) text(r, x + dx, y + dy, s, o, scale);
     text(r, x, y, s, c, scale);
 }
+// [U-716] a combined ability's damage number, centred on x: see-through, no box, a thin edge in two colours (the joined mint echoes it
+// below right, under the hit's own colour) and before it its mark: two small linked rings, one in each colour
+void mix_number(SDL_Renderer* r, float x, float y, const std::string& s, Rgba c, float scale, std::uint8_t a) {
+    const Rgba own = with_alpha(mixc(c, {255, 255, 255, 255}, 30), a), fuse{110, 255, 205, std::uint8_t(a * 4 / 5)};
+    const float rr = 3.4f * scale, mark = 3.3f * rr, x0 = x - (mark + text_w(s, scale)) / 2, cy = y + 7.5f * scale;
+    for (float k = 0; k < 2; k += 0.6f) {  // (a ring 1.2 px thick)
+        circle(r, x0 + rr, cy, rr - k, own, 14);
+        circle(r, x0 + 2.2f * rr, cy, rr - k, fuse, 14);
+    }
+    text(r, x0 + mark + 1, y + 1, s, fuse, scale);
+    text(r, x0 + mark, y, s, own, scale);
+}
 }  // namespace
 
 // ---------------------------------------------------------------- walls raised by skills [U-288][U-438][U-443]
@@ -1266,6 +1278,15 @@ void GameView::draw_hits(NetClient& net, double now_s) {
         const float scale = dot ? (mine || on_me ? 1.4f : 1.1f) : (big ? 3.f : mine || on_me ? 2.f : 1.5f) * (t < 0.08f ? 1.3f : 1.f);
         const float side = dot ? 26.f + 30.f * t : float(int(lh.h.dst + lh.h.amount) % 9 - 4) * 4 * t * 10;
         const bool crit = (lh.h.pad & 8) != 0;  // [U-463] crits: bigger, "!!"
+        if (lh.h.pad & 16) {  // [U-716] a combined ability's hit (kHitMix): quiet and see-through, smaller than a crit, a short life, rising gently
+            if (t > 0.7f) continue;
+            net::NetHit own = lh.h;  // (in its element's colour even when it crits: the crit red stays the crits' own)
+            own.pad = std::int16_t(own.pad & ~8);
+            mix_number(r_, dx + side * 0.4f, dy - 26 - 34 * t, std::format("{}{}", lh.h.amount, crit ? "!" : ""),
+                       on_me ? mixc(damage_colour(own), {255, 60, 60, 255}, 40) : damage_colour(own), (mine || on_me ? 1.45f : 1.15f) * (crit ? 1.15f : 1.f),
+                       std::uint8_t(std::clamp(190.f * (1.f - t / 0.7f), 0.f, 190.f)));
+            continue;
+        }
         const std::string s = crit ? std::format("{}!!", lh.h.amount) : sweet ? std::format("{}!", lh.h.amount) : std::format("{}", lh.h.amount);
         if (crit) {
             outlined(r_, dx - text_w(s, scale * 1.3f) / 2 + side, dy - 30 - 60 * t + 40 * t * t, s, with_alpha(c, al), scale * 1.3f);

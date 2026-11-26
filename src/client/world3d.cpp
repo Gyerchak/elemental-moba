@@ -1484,8 +1484,10 @@ void GameView::effects3d(NetClient& net, double now_s) {
             std::string label;
             std::uint32_t c = 0;
             if (!mix_label(lm.m, label, c)) continue;
-            const float t = float(now_s - lm.born), a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f);
-            fx.label(at_h(float(lm.m.x), float(lm.m.y), 90 + 40 * std::min(t, 1.f)), label, r3d::fx_hex(c), a, 1.15f * (1.f + 0.25f * std::max(0.f, 1.f - t * 5.f)));
+            // ([U-716] smaller and shorter: 1.6 s, rising gently)
+            const float t = float(now_s - lm.born), a = std::clamp((1.6f - t) / 0.4f, 0.f, 1.f);
+            if (a <= 0) continue;
+            fx.label(at_h(float(lm.m.x), float(lm.m.y), 90 + 25 * std::min(t, 1.f)), label, r3d::fx_hex(c), a, 0.95f * (1.f + 0.12f * std::max(0.f, 1.f - t * 5.f)));
         }
         }
     }

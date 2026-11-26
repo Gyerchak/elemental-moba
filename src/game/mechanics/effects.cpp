@@ -289,7 +289,7 @@ void World::effect_hits(Effect& e) {
             crit = dmg > 0 && roll_crit(*owner, dmg, e.def, sweet);
             very_ = roll_very(*owner, dmg);
         }
-        hit_flags_ = std::uint8_t((sweet ? kHitSweet : 0) | (crit || very_ > 10'000 ? kHitCrit : 0));
+        hit_flags_ = std::uint8_t((sweet ? kHitSweet : 0) | (crit || very_ > 10'000 ? kHitCrit : 0) | (e.mix || e.mix_out ? kHitMix : 0));  // ([U-716])
         // [U-254][U-262] tag the hit with the skill that made it (its slot on the owner) or the combined ability's outcome
         dmg_tag_ = {e.mix_out ? DmgFrom::Combo : DmgFrom::Skill};
         if (owner && e.def)
