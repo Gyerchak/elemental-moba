@@ -352,6 +352,21 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] REAL 3D [U-667]: one renderer for units, buildings, objects, effects, the sky and the ground (Vulkan via SDL_gpu, skeletal animation on the GPU, 338 .glb models, 3D skins); the 2D world removed; smooth animation at any frame rate [U-665]; nothing shakes with the camera or zoom [U-666]; the same graphics in every camera mode, with a sky [U-637][U-645]
 - [x] Frame time 2–3 ms [U-664]; loading 8 s → 1.8 s and in the background [U-669]; no crash when the GPU is out of memory [U-670]
 - [x] Combustion can backfire [U-672]: a cast of a combustion skill broken by a stun-like hold (stun, fear, hex, polymorph, sleep, charm, taunt, terrify), knock-up, silence or any displacement (knock, pull, throw, carry) blows up on the caster and the allies the blast touches instead of just stopping (next tick, the skill's own size, picture and damage × the rule `combustion_backfire_pct`, 100 % by default, 0 = it only breaks; nobody's kill); slow, root, blind, freeze, mute / subdue and bloodbending only break it. Built; to play: cast Ember Monk's R and stun / knock it up / silence it during the 0.35 s cast
-- [~] The full audit of every request [U-648] and the last bug hunt [U-642][U-646]: the open items of the audit (`work/20261109-2130-worktrees/audit-*.md` in the box) are being built in six branches (wt-fin-*)
-- [ ] Dead files moved out to the box's `work/elemental-moba/xDeadFiles/` [U-671] — last, after the merges
+- [x] The full audit of every request [U-648] and the last bug hunts [U-642][U-646]: the audit's open items built (wt-fin-*, final-*), sanitizer runs clean, same-seed hashes equal in every rule set
+- [x] Dead files moved out to the box's `work/elemental-moba/xDeadFiles/` [U-671] (old 2D models, unused sounds / textures, unused code saved as .removed.txt)
   - [ ] Later, if it plays well: other "wrong-way" interactions of the elements the same way (see `docs/INTERACTIONS.md`), a per-skill switch, the backfire hitting enemies standing in the blast too
+
+## M35 — The other MOBAs' systems, setup pipeline, controls (2026-11-18 … 26) — protocol 37
+- [x] Champion select / camera / minimap / maker fixes [U-673][U-677][U-702][U-703][U-706][U-707]; no water / ice switch [U-674]; walk speed by stride [U-675]; Aatrox W [U-676]; solid shops [U-678]; trees burn in stages [U-679]; aspects [U-680]; emotes higher [U-681]; lighter effects [U-682]; light jungle trees [U-683]; autoattack looks from the hand [U-684]; dev mode = hitboxes [U-685]; drawn water skills [U-686]
+- [x] League section: roles, role quests, jungle and Spirit Strike [U-687]; vision and stealth (wards, trinkets, camouflage, shimmer, true sight) [U-688]; epic monsters (drakes, Great Gloom, grubs, Herald, Atakhan, Vilemaw-like) [U-689][U-697]; on-attack effects [U-694]; modes as blocks + legacy modes, 2–8 teams [U-691]
+- [x] Smite section [U-690]; Dota section and the merges of systems that were twice [U-692]; legacy eras everywhere [U-693]
+- [x] Elevation systems per map: Elemental (default), League-, Dota-, Smite-like [U-696]
+- [x] Entering a game: version → map → packs → mode → rules, patches on top, champion stats per game system, pack manifests and variants, the Game loadout tab [U-698][U-700][U-701]
+- [x] The old 3v3 mode's systems as our own Hollow Altars preset on our own Crescent Hollow map, tuned from a study of how it played [U-699]; 12 original own champions on the core systems
+- [x] Face control fixed, hands shown, gestures; voice control by sounds [U-704][U-705]; Polish announcer voice (Chatterbox) [U-512]
+- [x] Release: protocol 37, pushed, CI installers for Windows / macOS / Linux green, public server restarted, ~/Desktop/laptop-moba made
+- Still open, and why:
+  - [ ] Real people: two PCs, real camera / microphone, the installers on Windows and macOS, the feel of the new modes — only a person can check
+  - [ ] The pendrive bundle: the Ventoy pendrive was not plugged in (`TMPDIR=… bash tools/make_bundle.sh /run/media/hubertg/Ventoy/elemental-moba`)
+  - [ ] 3D models of their own for the new Dota / Smite objects and the epic monsters (they borrow existing ones); balance of the Dota- / Smite-like stat conversions
+  - [ ] Dota: fountain damage, Philosopher's Stone, talents to 30, item sharing, flagbearer creeps; Smite: old relics / starters, Wrath of the Gods
