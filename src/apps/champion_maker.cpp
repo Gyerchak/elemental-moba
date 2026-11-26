@@ -437,7 +437,10 @@ const std::vector<Page>& skill_pages() {
             SI("_rank_cap", "Ranks before the first step", rank_cap, 0, 9, 1, "0 = usual (2)"),
             Field{"passive", "Always-on passive", FT::Enum, 0, 0, 0, "Works while the skill is learned", [](const SkillDef& s) { return int(s.passive); }, kPassiveNames},
             Field{"passive_desc", "Passive text", FT::Text, 0, 0, 0, "", {}, {}, [](const SkillDef& s) { return std::string(s.passive_desc); }},
-            SI("proc", "Passive trigger", proc, 0, 6, 1, "1 next autoattack, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine (5 and 6: League section)"),
+            SI("proc", "Passive trigger", proc, 0, 7, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section)"),
+            SI("attack_bolts", "On-attack: companion bolts", attack_bolts, 0, 6, 1, "Trigger 7: a companion fires this many bolts at what you attack (passive damage + its ability power % each)"),  // [U-694]
+            SB("applies_on_attack", "Sets off on-attack effects", applies_on_attack, "A hit of this skill sets off your on-attack effects (League section), at the strength below"),
+            SI("on_attack_pct", "On-attack strength %", on_attack_pct, 0, 100, 5, "Of your on-attack effects' damage (100 = full)"),
             SI("proc_cd_ms", "Passive cooldown (ms)", proc_cd_ms, 0, 120000, 500, ""),
             SI("proc_dmg", "Passive damage", proc_dmg, 0, 2000, 5, ""),
             SI("proc_pct_max_hp", "Passive % max HP", proc_pct_max_hp, 0, 3000, 50, "100 = 1 %"),

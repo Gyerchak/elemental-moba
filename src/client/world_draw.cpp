@@ -345,6 +345,16 @@ std::string GameView::model_id(const net::NetUnit& u) const {
         case UnitKind::Boss: {
             const std::string id = Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);
             if (id == "dune_scorpion") return "sand_scorpion";  // [U-690] (sec-smite) the two scorpion camps share a model
+            // [cmp-lol] [U-689][U-697] the League-like objectives have no models of their own yet: the closest existing one (a resource pack
+            // with <slug>.glb gives its own: that comes first)
+            static constexpr std::pair<std::string_view, std::string_view> kBorrow[] = {
+                {"ember_drake", "companion_dragon"}, {"tide_drake", "companion_dragon"}, {"stone_drake", "companion_dragon"}, {"gale_drake", "companion_dragon"},
+                {"storm_drake", "companion_dragon"}, {"mire_drake", "companion_dragon"}, {"elder_sun_dragon", "sun_dragons"}, {"great_gloom", "face_stealer"},
+                {"gloom_grub", "cursed_spirit"}, {"shade_mite", "dark_spirit"}, {"spirit_herald", "knowledge_seeker"}, {"spirit_charger", "knowledge_seeker"},
+                {"hungering_spirit", "swamp_monster"}, {"ravaging_spirit", "swamp_monster"}, {"thorned_spirit", "swamp_monster"}, {"river_crab", "platypus_bear"},
+                {"web_mother", "dark_spirit"}};
+            for (const auto& [own, other] : kBorrow)
+                if (id == own && res_.file("models3d/" + id + ".glb").empty()) return std::string(other);
             return id == "bandit_archer" ? std::string("bandit") : id;  // (shares the bandit model until it has its own)
         }
     }

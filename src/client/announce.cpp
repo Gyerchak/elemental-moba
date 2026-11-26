@@ -84,6 +84,18 @@ void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::str
         case AnnounceKind::Awakened:  // b = the element, not a unit
             line = std::format("{}  →  {}", unit_label(net, a.a), tr(element_name(Element(std::min<std::uint32_t>(a.b, 4)))));
             return;
+        // [cmp-lol] [U-689] the objective banners whose b is not a unit (it was shown as one: some unrelated unit or "unknown")
+        case AnnounceKind::SoulGained:  // b = the drake kind (the soul), a = the champion who took the 4th drake
+            line = std::format("{} — {}", tr(std::format("Soul of the {}", kDrakeElements[std::min<std::uint32_t>(a.b, std::size(kDrakeElements) - 1)])),
+                               ours ? tr("your team") : tr("the enemy team"));
+            return;
+        case AnnounceKind::RiftFormed:  // b = the drake kind: the map takes its element
+            line = tr(kDrakeElements[std::min<std::uint32_t>(a.b, std::size(kDrakeElements) - 1)]);
+            return;
+        case AnnounceKind::ObjectiveBounty:  // team = whose objective bounties turned on (b = 1) or off (b = 0)
+            line = tr(a.b ? (ours ? "Your team can claim Spoils on objectives" : "The enemy team can claim Spoils on objectives")
+                          : (ours ? "Your team's Spoils are gone" : "The enemy team's Spoils are gone"));
+            return;
         default: break;
     }
     // [U-363] the killer by what it was, also when it is not on my screen (a jungle monster in the fog)
@@ -93,6 +105,7 @@ void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::str
         h.src = a.a, h.src_kind = a.a_kind, h.src_extra = a.a_extra;
         killer = recap_who(net, h);
     }
+    if (k == AnnounceKind::ObjectiveSpawning) return void(line = killer);  // [cmp-lol] a = the monster that comes (unseen: by its kind and name)
     if (a.a && a.b) line = std::format("{}  →  {}", killer, unit_label(net, a.b));
     else if (a.b) line = unit_label(net, a.b);
     else line.clear();

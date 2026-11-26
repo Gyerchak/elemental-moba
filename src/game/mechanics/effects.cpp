@@ -305,7 +305,9 @@ void World::effect_hits(Effect& e) {
             dmg_type_ = 0;
         } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
             dmg_tag_ = {DmgFrom::Auto};
+            auto_armed_ = e.armed, e.armed = 0;  // [U-694] (its marks: once)
             if (!e.missed) land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);  // ([U-696] an uphill miss rolled when it left)
+            auto_armed_ = 0;
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
@@ -688,7 +690,18 @@ void World::step_effects() {
                     e.missed = false;  // ([U-696] a new shot: an uphill miss rolled when it left was the attacker's)
                     continue;
                 }
-                if (e.missed || !land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite; [U-696] uphill)
+                if (e.only_damage) {  // [U-694] a companion's on-attack bolt: its damage only (no autoattack hit, no on-hit effects)
+                    const DmgTag keep = dmg_tag_;
+                    dmg_tag_ = {DmgFrom::Passive};
+                    deal_damage(owner, *t, e.damage, e.sub, e.physical, false, &e.src);
+                    dmg_tag_ = keep;
+                    e.dead = true;
+                    continue;
+                }
+                auto_armed_ = e.armed;  // [U-694] what its on-attack counting armed
+                const bool landed = !e.missed && land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src);  // ([U-696] uphill)
+                auto_armed_ = 0;
+                if (!landed) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
                     e.dead = true;
                     continue;
                 }

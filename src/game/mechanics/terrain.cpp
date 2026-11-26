@@ -568,6 +568,7 @@ void World::step_terrain() {
     lava_melts_walls();
     step_elevation();  // [U-440]
     if (tick % cfg.tick_hz == 0) std::erase_if(segs, [&](const auto& kv) { return kv.second.until_ms + 1'000 < now_ms; });  // [U-380]
+    std::vector<Unit*> displaced;  // [cmp-lol] who stands on terrain that came back: moved once after the loop (was: once per cell)
     for (std::size_t i = 0; i < cell_timers.size();) {
         CellTimer& t = cell_timers[i];
         if (t.at_ms > now_ms) {
@@ -613,11 +614,14 @@ void World::step_terrain() {
         if (const Cell back(t.raw); back.wall() != Wall::None || back.tree_stands() || back.walk() == Walk::Blocked) {
             const Circle cell{t.x * kCellUnits + kCellUnits / 2, t.y * kCellUnits + kCellUnits / 2, kCellUnits / 2};
             for (Unit& o : units)
-                if (o.alive && !o.flying() && !o.is_structure() && o.kind != UnitKind::Inhibitor && touches(hitbox(o), cell)) place_on_walkable(o);
+                if (o.alive && !o.flying() && !o.is_structure() && o.kind != UnitKind::Inhibitor && touches(hitbox(o), cell) &&
+                    std::ranges::find(displaced, &o) == displaced.end())
+                    displaced.push_back(&o);
         }
         t = cell_timers.back();
         cell_timers.pop_back();
     }
+    for (Unit* o : displaced) place_on_walkable(*o);
 }
 
 }  // namespace em

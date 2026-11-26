@@ -150,7 +150,7 @@ void World::trial_done(Unit& u) {
             u.cap_add += lol::kRidgeCapAdd, u.xp_more += lol::kRidgeXpPct;
             give_xp(u, lol::kRidgeXp);
             const int gate = summoner_special(std::uint8_t(Summoner::Teleport));
-            if (gate >= 0 && u.f_pick != gate && u.g_pick != gate)
+            if (gate >= 0 && u.f_pick != gate && u.g_pick != gate) {
                 for (Slot s : {Slot::Y, Slot::T})
                     if (!u.skill[std::size_t(s)] || u.skill[std::size_t(s)]->kind == SkillKind::None) {
                         u.skill[std::size_t(s)] = &specials()[std::size_t(gate)];
@@ -159,6 +159,10 @@ void World::trial_done(Unit& u) {
                         u.gate_slot = std::uint8_t(s);
                         break;
                     }
+                // [cmp-lol] no free key (every built-in champion has T and Y): the gate comes as an item in the role quest slot
+                if (const int it = item_index("Unbound Spirit Gate"); u.gate_slot == 255 && it >= 0 && u.items[kRoleSlot] < 0)
+                    put_in_bag(u, kRoleSlot, std::int16_t(it), 0), u.gate_slot = kGateInSlot;
+            }
             break;
         }
         case Position::Mid:  // the boots become tier 3 (lol_bought does it for a pair bought later); the empowered recall is ready
@@ -298,11 +302,23 @@ void World::lol_bought(Unit& u, int slot) {
             }
 }
 
-// the role quest slot: a finished Far Strider puts any item there, a finished Lotus Keeper one more ward item
+// the role quest slot: a finished Far Strider puts any item there, a finished Lotus Keeper one more ward item ([cmp-lol] Control Wards
+// too: League's "2 Control Wards in the role quest slot"; it took Special-group items only, and the beacons are not), a finished Ridge
+// Guard holds the Unbound Spirit Gate there
 bool World::lol_role_slot_takes(const Unit& u, const ItemDef& d) const {
     if (!trials_on() || !u.trial_done) return false;
     if (is(u, Position::Bot)) return d.group != ItemGroup::Boots;
-    return is(u, Position::Support) && d.group == ItemGroup::Special;
+    if (is(u, Position::Top)) return d.active == ItemActive::Gate;
+    const bool beacon = d.ward == std::uint8_t(WardId::SpiritBeacon) + 1 || d.ward == std::uint8_t(WardId::Beacon) + 1 || d.ward == std::uint8_t(WardId::BeaconV622) + 1;
+    return is(u, Position::Support) && (d.group == ItemGroup::Special || beacon);
+}
+
+// [cmp-lol] [U-687] the Unbound Spirit Gate used from the role quest slot (the item's cooldown: 7 min)
+void World::lol_use_gate(Unit& u, int slot, std::int32_t tx, std::int32_t ty) {
+    const int gate = summoner_special(std::uint8_t(Summoner::Teleport));
+    if (gate < 0 || !trials_on() || !spirit_gate(u, specials()[std::size_t(gate)], tx, ty)) return;
+    ++u.item_impact[std::size_t(slot)];
+    u.item_cd_ms[std::size_t(slot)] = now_ms + kItems[std::size_t(u.items[std::size_t(slot)])].active_cd_ms;
 }
 
 // ---------------------------------------------------------------- the support quest: Shared Bounty

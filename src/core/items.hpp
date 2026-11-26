@@ -36,7 +36,8 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        // [sec-vision] [U-688][U-693] a sweeper (ItemDef sweep_*): true sight around me (a drone) or at the aimed point
                                        Sweep,
                                        SpiritEye,  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
-                                       Banner };  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
+                                       Banner,  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
+                                       Gate };  // [cmp-lol] [U-687] the Ridge Guard's Unbound Spirit Gate (role quest slot): the Spirit Gate teleport (lol_roles.cpp)
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -150,8 +151,9 @@ struct ItemDef {
     bool evolution = false;
     std::string_view info{};
     // stacks (one system for every set: economy.cpp): + stack_value of stack_key per stack, up to stack_max. A stack comes with
-    // stack_on 1 = an autoattack hit, 2 = a kill (any unit), 3 = time (every stack_ms while it is in the slot), 4 = a champion
-    // takedown (kill or assist); stack_reset: all lost on death. They work where the item's effects are allowed: an item with
+    // stack_on 1 = an autoattack hit (it must land: on-hit), 2 = a kill (any unit), 3 = time (every stack_ms while it is in the slot), 4 = a
+    // champion takedown (kill or assist), [U-694] 5 = an autoattack that leaves (on-attack: a miss too; all lost stack_ms after the last
+    // one); stack_reset: all lost on death. They work where the item's effects are allowed: an item with
     // mech ItemEffects (the League set) where Mech::ItemEffects is, every other item where Mech::ItemStacks (Smite section) is.
     StatKey stack_key = StatKey::Count;
     std::int32_t stack_value = 0, stack_max = 0, stack_ms = 0;
@@ -222,6 +224,14 @@ struct ItemDef {
     // Lotus Ponds); picked up = the Spirit Cloak of Rebirth (an extra life, Mech::Aegis); used up = the Avatar Shard (Unit::shard);
     // bought = the team's courier (rule dota.courier_mode 1: no item in the bag)
     bool dropped = false, aegis = false, shard = false, courier = false;
+    // ---- [U-694] League section: on-attack effects (Mech::OnAttack, mechanics/lol.cpp lol_on_attack) — they fire the moment my autoattack
+    // leaves (melee: its windup ends; ranged: the shot is launched), a miss, a blind or a dodge too. bolts: a ranged autoattack also shoots
+    // this many bolts at the enemies closest to me within bolt_range (not its target, no buildings / wards), each bolt_pct % of the
+    // autoattack's damage, an autoattack hit of its own (on-hit effects, a crit only with the main one; it sets off no on-attack effects)
+    // (Runaan's-like). phantom_every: at the most stacks of its stack_on 5 stacks, every phantom_every-th autoattack applies its on-hit
+    // effects twice (Guinsoo's-like). (stack_on 5 = stacks per autoattack that leaves, all gone stack_ms after the last one.)
+    std::uint8_t bolts = 0, phantom_every = 0;
+    std::int16_t bolt_pct = 0, bolt_range = 0;
 };
 
 inline constexpr std::array kBuiltinItems = {

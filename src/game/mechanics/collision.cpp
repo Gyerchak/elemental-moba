@@ -154,10 +154,10 @@ void World::rebuild_collision_maps() {
 
 // How many sample points of the body (at a new position) sit on something it collides with.
 // Every circle: centre + 8 points on its border [U-130] → part of the body cannot enter a tree / wall.
-int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop) const {
+int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop, bool ground_there) const {
     const std::uint8_t m = collide_mask(u) & std::uint8_t(~drop);
     const Shape body = place_body(*u.body, xs / kSub, ys / kSub, u.face, u.walk_phase, size_pct(u));
-    const int gcx = u.ux() / kCellUnits, gcy = u.uy() / kCellUnits;
+    const int gcx = (ground_there ? xs / kSub : u.ux()) / kCellUnits, gcy = (ground_there ? ys / kSub : u.uy()) / kCellUnits;
     const int ground = Grid::in_bounds(gcx, gcy) ? grid.at(gcx, gcy).effective_elevation() : 0;
     int bad = 0;
     for (int i = 0; i < body.n; ++i) {
@@ -258,6 +258,8 @@ void World::resolve_overlaps(Unit& u) {
     }
 }
 
+// (each spot is judged by its own ground height: [cmp-lol] it was judged by the height of the cell the unit stood in, so a unit inside a
+// rock that came back (lava cooled over a map rock) found no spot at all — 6 240 tries, ~4.6 ms each time, a 60 ms tick)
 void World::place_on_walkable(Unit& u) {
     if (body_violations(u, u.x, u.y) == 0) return;
     const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
@@ -267,7 +269,7 @@ void World::place_on_walkable(Unit& u) {
                 if (std::max(std::abs(dx), std::abs(dy)) != r || !Grid::in_bounds(cx + dx, cy + dy)) continue;
                 const std::int32_t nx = ((cx + dx) * kCellUnits + kCellUnits / 2) * kSub;
                 const std::int32_t ny = ((cy + dy) * kCellUnits + kCellUnits / 2) * kSub;
-                if (body_violations(u, nx, ny) == 0) {
+                if (body_violations(u, nx, ny, 0, true) == 0) {
                     u.x = nx;
                     u.y = ny;
                     return;

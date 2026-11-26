@@ -313,6 +313,14 @@ void Server::run(std::stop_token stop) {
         const auto t0 = clock::now();
         if (clock::now() - next > std::chrono::milliseconds(250)) next = clock::now();  // [U-469] after a stall: drop the lost time
                                                                                        // (no fast-forward burst of ticks)
+        if (world_ && !replaying_ && skip_to_ms_ > 0) {  // [cmp-lol] EM_SKIP_MIN: 64 more ticks a loop until then, then the players get their champions
+            for (int k = 0; k < 64 && world_->now_ms < skip_to_ms_ && !world_->over; ++k) world_->step();
+            if (world_->now_ms >= skip_to_ms_ || world_->over) {
+                for (const std::uint32_t id : skip_humans_)
+                    if (Unit* u = world_->find(id)) u->bot = false;
+                skip_to_ms_ = 0, skip_humans_.clear();
+            }
+        }
         while (clock::now() >= next && steps < (replaying_ ? 16 : 4)) {
             // [X-19] a replay can run faster or slower
             next += replaying_ && replay_speed_pct_ > 0 ? std::chrono::duration_cast<std::remove_cvref_t<decltype(tick_len)>>(tick_len * 100 / replay_speed_pct_) : tick_len;

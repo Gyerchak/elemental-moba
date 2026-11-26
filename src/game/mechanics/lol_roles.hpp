@@ -72,6 +72,7 @@ inline constexpr std::int32_t kTrialPassive = 100, kTrialPassiveMs = 3'000, kTri
 inline constexpr std::int32_t kTrialLaneReach = 1'400;  // "in and around the own lane": this near its path (units)
 // rewards
 inline constexpr std::int32_t kRidgeCapAdd = 2, kRidgeXp = 600, kRidgeXpPct = 1'250;   // level cap +2, +600 XP, +12.5 % XP (100 = 1 %)
+inline constexpr std::int32_t kTrialLevelCap = 18;  // [cmp-lol] League's level cap where the path trials are on and the rule level_cap sets none (the +2 had nothing to add to)
 inline constexpr std::int32_t kRidgeGateCdMs = 420'000, kRidgeShieldPct = 30, kRidgeShieldMs = 30'000;  // the Unbound Spirit Gate
 inline constexpr std::int64_t kHeartRecallCdMs = 300'000, kHeartRecallCutMs = 60'000;  // empowered recall: every 5 min, −1 min per takedown
 inline constexpr std::int32_t kFarGold = 300, kFarMinionGold = 2, kFarTakedownGold = 50;

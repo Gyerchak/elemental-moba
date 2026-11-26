@@ -379,7 +379,7 @@ void World::obj_step() {
             if (tele > 0 && u.obj_next_ms != u.respawn_ms && now_ms >= u.respawn_ms - tele && (k != ObjKind::Atakhan || obj_.atakhan_side != 255) &&
                 k != ObjKind::Grubs && k != ObjKind::Scuttler) {
                 u.obj_next_ms = u.respawn_ms;  // (once for this spawn)
-                announce(AnnounceKind::ObjectiveSpawning, 0, u.id, Team::Neutral);
+                announce(AnnounceKind::ObjectiveSpawning, u.id, 0, Team::Neutral);  // ([cmp-lol] as `a`: its kind and name go with it, it is not seen yet)
             }
             if (now_ms < u.respawn_ms) continue;
             switch (k) {
@@ -984,18 +984,21 @@ void World::obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto)
     ObjTeam& T = obj_.team[ti(src->team)];
     const bool enemy_champ = dst.kind == UnitKind::Champion && dst.team != Team::Neutral;
     const std::int64_t minute = now_ms / 60'000;
+    // [cmp-lol] a burn's own tick is no new hit: it re-added the same burn (same source: its end moved on), so one hit burned until death
+    const bool burn_tick = dmg_tag_.from == DmgFrom::Burn;
     if (src->elder_until > now_ms && enemy_champ && dst.alive) {
         if (E[K::ElderMode] == 0) {  // [RPN-Elder] V9.24b: a burn of 75 – 225 true damage over 3 s (by the time), the execute below 20 %
             const std::int64_t total = lerp(E[K::ElderBurnMin], E[K::ElderBurnMax], minute, 25, 45) * (T.crown == 1 ? 100 + E[K::AtakhanCrown] : 100) / 100;
-            dst.st.add(StatusKind::Burn, now_ms + E[K::ElderBurnMs], std::int32_t(total * 100'000 / E[K::ElderBurnMs]), src->id);
+            if (!burn_tick) dst.st.add(StatusKind::Burn, now_ms + E[K::ElderBurnMs], std::int32_t(total * 100'000 / E[K::ElderBurnMs]), src->id);
             if (E[K::ElderExecute] > 0 && dst.hp > 0 && std::int64_t(dst.hp) * 100 < std::int64_t(dst.stats.health.total()) * E[K::ElderExecute] &&
                 std::ranges::none_of(obj_.later, [&](const ObjLater& l) { return l.kind == 1 && l.dst == dst.id; }))
                 obj_.later.push_back({1, src->id, dst.id, 0, 0, now_ms + E[K::ElderExecuteMs], src->team});
         } else {  // [L3] the old Elder: 45 per Elder taken + 45 per drake over 3 s
             const std::int64_t total = 45 * T.elders + 45 * T.drake_total;
-            dst.st.add(StatusKind::Burn, now_ms + 3'000, std::int32_t(total * 100'000 / 3'000), src->id);
+            if (!burn_tick) dst.st.add(StatusKind::Burn, now_ms + 3'000, std::int32_t(total * 100'000 / 3'000), src->id);
         }
     }
+    if (burn_tick) return;  // (the souls below: hits only)
     if (T.aspect_until > now_ms && enemy_champ && dst.alive)  // [L2] the Aspect of the Dragon: 150 true damage over 5 s
         dst.st.add(StatusKind::Burn, now_ms + 5'000, 150 * 100'000 / 5'000, src->id);
     // the souls that work on a hit
@@ -1169,6 +1172,11 @@ bool World::obj_unit_step(Unit& u) {
         return true;
     }
     if (u.obj_index != kCharger) return false;
+    if (u.obj_fight_ms == -2) {  // [cmp-lol] [W-Herald] the Rodeo: her summoner mounts her at her first step (the mark was never read: nobody rode)
+        u.obj_fight_ms = -1;
+        if (Unit* o = find(u.obj_owner); o && o->alive && !o->carried_by && dist2(o->ux(), o->uy(), u.ux(), u.uy()) <= 600LL * 600)
+            carry(*o, u, 240'000);  // (until a charge ends, Stop, or she falls: step_carried lets go)
+    }
     // ---- the Spirit Charger: a charge landed (or ended on a wall)
     if (u.obj_target && !u.pulled) {
         Unit* t = find(u.obj_target);

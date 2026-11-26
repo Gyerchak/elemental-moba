@@ -276,6 +276,8 @@ private:
     std::size_t feed_sent_ = 0;
     DraftPhase phase_ = DraftPhase::Picking;
     std::int64_t over_ms_ = -1;  // match time when it ended
+    std::int64_t skip_to_ms_ = 0;               // [cmp-lol] test hook EM_SKIP_MIN: played at once up to then (by the bots), in pieces …
+    std::vector<std::uint32_t> skip_humans_;    // … the players' champions, given back to them then
     std::int64_t over_ticks_ = 0;
     Ratings ratings_;                       // [U-276]
     std::int64_t lobby_deadline_ms_ = -1;

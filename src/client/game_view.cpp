@@ -367,7 +367,16 @@ void GameView::cast_at_cursor(NetClient& net, int slot) {
     src_x_ = src_y_ = -1;
     const SkillDef* d = skill_of(net, slot);
     if (d && d->targeted) {
-        const DrawUnit* t = unit_at(wx, wy, true, champs_only());  // X held: champions only [U-162]
+        // [cmp-lol] [U-688] the side it may be cast on (SkillDef target_side, as the server checks it): allies where it makes sense, either
+        // side in the League section, only me (it used to take enemies only, so no player could cast one on an ally)
+        const int side = target_side_of(*d);
+        const bool ally_ok = side == 1 || side == 3 || (side == 2 && allows(Mech::AllyTargets));
+        const DrawUnit* t = side == 3 ? me_unit() : unit_at(wx, wy, !ally_ok, champs_only());  // X held: champions only [U-162]
+        if (t && t->u.team == net.my_team && ally_ok) {
+            c.target = t->u.id;
+            return net.send_cmd(c);
+        }
+        if (side == 1 || side == 3) return hint(side == 1 ? "click on an ally" : "click on yourself");
         if (!t || t->u.team == net.my_team) {
             // [U-431] no visible enemy: a fresh sense wave (seismic / heat / sound) under the cursor = a sensed enemy;
             // the server checks if this skill may target sensed enemies
@@ -2033,7 +2042,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
 // [U-583] the scoreboard (Tab held, or the SCORE button): in every mode — playing, practice, watching, replays —
 // and also with the panels switched off in the director. At the end the victory screen + post-game stats take over [U-389].
 void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
-    if (!show_score_ || net.winner >= 0) return;
+    static const bool score_test = std::getenv("EM_SCORE_OPEN") != nullptr;  // [cmp-lol] (a test: the Tab board stays open, as with Tab held)
+    if ((!show_score_ && !score_test) || net.winner >= 0) return;
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
     const float W = view_.sw;

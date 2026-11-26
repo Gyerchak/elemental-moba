@@ -120,6 +120,10 @@ std::unordered_map<std::string, std::string>& cache_of(int which) {
 // [U-508] the server sends match events as finished English text with names inside. The longest patterns come first.
 const std::string& tr_feed(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
+        // [cmp-lol] [U-689] the epic objectives' feed lines with names / numbers inside ("{} calls the Spirit Charger" before "{} calls the {}")
+        "The {} claim the Spoils of a turret: {} gold", "The {} claim the Spoils: {} gold", "The {} slay the {} (Drake Slayer {})",
+        "{} burns in the Elder's judgement", "{} lives again on borrowed life", "{}'s Spirit Charger breaks a turret", "{} takes the Spirit Eye",
+        "{} steals the {}!", "{} calls the Spirit Charger",
         // [U-690] (sec-smite) the Smite section (before "{} slew {}": they are longer)
         "The {} complete a Moon Shrine ritual (+20 moon shards, {} / 75)", "The {} claim the Siege Golem: it marches with their next wave",
         "The Ashen Oni's war cry: the next {} minions are empowered", "The {} carry the Primal Cinder Beast's dread ({} / 3)",

@@ -928,9 +928,16 @@ const std::vector<SkillDef>& skill_templates() {
             s.kind = SkillKind::Bolt, s.targeted = true, s.range = 650, s.width = 60, s.speed = 1'600, s.dmg = 65, s.dmg_rank = 30, s.ad = 0, s.ap = 70, s.cd_ms = 9'000,
             s.arcane = true, s.self_cc = StatusKind::DamageReduction, s.self_cc_ms = 1'500, s.self_cc_val = 60, s.cc_groups = kDrMagic;
         });
-        add("@mystic_shot", "A shot: a hit takes 1.5 s off all your cooldowns", [](SkillDef& s) {  // (Ezreal Q-like)
+        add("@mystic_shot", "A shot: a hit takes 1.5 s off all your cooldowns and sets off your on-attack effects", [](SkillDef& s) {  // (Ezreal Q-like)
             s.kind = SkillKind::Bolt, s.range = 1'150, s.width = 60, s.speed = 2'000, s.dmg = 20, s.dmg_rank = 25, s.ad = 130, s.cd_ms = 5'500, s.cast_ms = 250,
-            s.cd_reset_if = 1, s.cd_reset_pct = 0, s.cd_reset_ms = 1'500, s.cd_reset_slots = 2 | 4 | 8 | 16;
+            s.cd_reset_if = 1, s.cd_reset_pct = 0, s.cd_reset_ms = 1'500, s.cd_reset_slots = 2 | 4 | 8 | 16, s.applies_on_attack = true;  // ([U-694])
+        });
+        add("@lotus_storm", "2.5 s of daggers all around you (550): each hit sets off your on-attack effects at 30 %", [](SkillDef& s) {  // [U-694] (Katarina R-like)
+            s.kind = SkillKind::Field, s.range = 0, s.radius = 550, s.dmg = 25, s.dmg_rank = 12, s.ad = 18, s.ap = 9, s.dur_ms = 2'500, s.tick_ms = 250, s.follow = true,
+            s.cd_ms = 90'000, s.ultimate = true, s.applies_on_attack = true, s.on_attack_pct = 30;
+        });
+        add("@fae_bolts", "Passive: a spirit companion fires 3 bolts at what you autoattack the moment the attack leaves (a miss too): 6 + 5 % of your ability power each", [](SkillDef& s) {  // [U-694] (Lulu Pix-like)
+            s.kind = SkillKind::Passive, s.sub = SubElement::Air, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.proc = 7, s.attack_bolts = 3, s.proc_dmg = 6, s.ap = 5;
         });
         add("@essence_mark", "A bolt that marks the enemy 4 s; your next autoattack or skill on it sets the mark off for 80 + 20 per level damage", [](SkillDef& s) {  // (Ezreal W-like)
             s.kind = SkillKind::Bolt, s.range = 1'150, s.width = 80, s.speed = 1'700, s.dmg = 0, s.dmg_rank = 0, s.ad = 0, s.cd_ms = 12'000, s.mark = 81, s.mark_ms = 4'000,
@@ -2043,7 +2050,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "charge_ms") ok = num(sk.charge_ms, 0, 600'000);
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, 6);  // ([U-594] 5 / 6: takedowns, kills)
+            else if (f == "proc") ok = num(sk.proc, 0, 7);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack)
+            else if (f == "attack_bolts") ok = num(sk.attack_bolts, 0, 6);  // [U-694]
+            else if (f == "on_attack_pct") ok = num(sk.on_attack_pct, 0, 100);
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
             else if (f == "proc_dmg") ok = num(sk.proc_dmg, 0, 100'000);
             else if (f == "proc_pct_max_hp") ok = num(sk.proc_pct_max_hp, 0, 10'000);
@@ -2092,11 +2101,12 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
                      f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "unavoidable_cc" || f == "drop_solid" ||
-                     f == "collects" || f == "burrow") {
+                     f == "collects" || f == "burrow" || f == "applies_on_attack") {
                 if (!number(x, 1)) return std::format("line {}: '{}' must be 0 or 1", n, v);
                 bool& b = f == "arcane" ? sk.arcane : f == "aa_reset" ? sk.aa_reset : f == "pass_units" ? sk.pass_units  // [U-464][U-465][U-471]
                         : f == "free_cast" ? sk.free_cast : f == "trap_hidden" ? sk.trap_hidden : f == "unavoidable_cc" ? sk.unavoidable_cc : f == "drop_solid" ? sk.drop_solid  // [U-456][U-614][U-599]
                         : f == "collects" ? sk.collects : f == "burrow" ? sk.burrow  // [U-599][U-50]
+                        : f == "applies_on_attack" ? sk.applies_on_attack  // [U-694]
                         : f == "pierce" ? sk.pierce : f == "targeted" ? sk.targeted : f == "ally" ? sk.ally : f == "group" ? sk.group
                         : f == "melee" ? sk.melee : f == "ground" ? sk.ground : f == "through_walls" ? sk.through_walls
                         : f == "turns_caster" ? sk.turns_caster : f == "teleport" ? sk.teleport : f == "env_bend" ? sk.env_bend

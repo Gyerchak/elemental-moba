@@ -593,7 +593,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     const Element el = base_element(d->sub);
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
     if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
-    if (d->targeted && u.st.has(StatusKind::Blind)) return no("blinded: no targeted skills");  // [U-160]
+    if (d->targeted && u.st.has(StatusKind::Blind) && !allows(Mech::BlindMiss)) return no("blinded: no targeted skills");  // [U-160] ([U-694] League: blind stops autoattack hits only)
     if ((d->kind == SkillKind::Dash || d->kind == SkillKind::Blink) && u.st.has(StatusKind::Leash)) return no("leashed: no dashes or blinks");  // [sec-dota]
     if (u.flying()) {  // [U-249] lifted into the air: only skills allowed for this kind of lift
         const bool melee_like = d->melee || d->kind == SkillKind::Dash;
@@ -1263,7 +1263,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
 void World::step() {
     if (over) return;
     elev_ = cur_elevation();  // [U-696] (asked once a tick: the hits ask for it per unit)
-    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
+    // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n> ([cmp-lol] 17: wards and a shimmer)
     // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
     // 2 s), 4 magic stance
     static const std::int64_t kill_at = std::getenv("EM_KILL_TURRET") ? std::atoll(std::getenv("EM_KILL_TURRET")) : -1;
@@ -1291,7 +1291,7 @@ void World::step() {
                         test_hooks_done |= 2;
                         break;
                     }
-    if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
+    if (cue >= 0 && now_ms >= 4'000 && (cue == 0 || cue == 17 || now_ms % 1'000 < 1'000 / cfg.tick_hz))
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && !u.bot && u.alive) {
                 if (now_ms < 5'000) {  // (the middle of the map: EM_CAM=256,256)
@@ -1315,6 +1315,28 @@ void World::step() {
                     case 12: u.st.add(StatusKind::Bleed, until, 100, u.id); break;
                     case 13: u.st.add(StatusKind::FreezingDamage, until, 100, u.id); break;
                     case 14: case 16: break;
+                    case 17: {  // [cmp-lol] (League, screenshots of the vision looks) my three wards around me, an enemy beacon, and the nearest
+                                // enemy champion hidden beside me and hit every tick: it shimmers
+                        const bool first = !(test_hooks_done & 4);
+                        test_hooks_done |= 4;
+                        if (first) {
+                            place_ward(u, u.ux() - 260, u.uy() - 120, WardId::EmberTotem), place_ward(u, u.ux() - 260, u.uy() + 140, WardId::SpiritBeacon);
+                            place_ward(u, u.ux() + 120, u.uy() + 260, WardId::SkyglassEye);
+                        }
+                        for (Unit& o : units)
+                            if (o.kind == UnitKind::Champion && o.team != u.team && o.alive) {
+                                if (first) {
+                                    o.x = u.x + 300 * kSub, o.y = u.y, o.order = {}, o.bot = false;
+                                    Unit foe = o;
+                                    place_ward(foe, u.ux() + 60, u.uy() - 300, WardId::SpiritBeacon);
+                                }
+                                o.order = {};
+                                o.st.add(StatusKind::Invisible, until + 1'000, 0, o.id);
+                                if (now_ms % 500 < 1'000 / std::int64_t(cfg.tick_hz)) deal_damage(&u, o, 1, SubElement::Physical, true, false);  // (2 a second)
+                                break;
+                            }
+                        break;
+                    }
                     default: u.magic_until = until, u.magic_sub = std::uint8_t(SubElement::Fire); break;
                 }
                 break;
@@ -1459,6 +1481,24 @@ namespace em {
 
 // [U-575] League-like summoner spells (game/skills/summoners.hpp; only where Mech::SummonerSpells is: special_allowed). Numbers grow
 // with the champion's level (row base + per_level); the cost, the cooldown and the charges are paid by finish_cast as for any skill.
+// a 4 s channel to the own building, lane minion or ward nearest the cursor (the Spirit Gate summoner spell; [cmp-lol] also the Ridge
+// Guard's Unbound Spirit Gate item). false: nothing near the point (refused, nothing used)
+bool World::spirit_gate(Unit& u, const SkillDef& d, std::int32_t tx, std::int32_t ty) {
+    const Unit* best = nullptr;
+    for (const Unit& o : units)
+        if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && !o.still && (!o.master || o.ward))) &&  // ([final-sim] not a shrine, courier or deployable)
+            (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
+            best = &o;
+    if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
+        refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
+        return false;
+    }
+    // (like League's: damage does not break it, crowd control and my own orders do; [sec-dota] D1: the one teleport)
+    start_teleport(u, best->ux(), best->uy(), 4'000, kIntHardCC | kIntMove);
+    add_feed(std::format("{} opens a spirit gate", u.name));
+    return true;
+}
+
 bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
     const data::SummonerRow* row = data::summoner_row(d.summoner);
     if (!row || !allows(Mech::SummonerSpells)) return true;  // (not in this match: nothing happens)
@@ -1515,23 +1555,10 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
             u.ghost_until = std::max(u.ghost_until, now_ms + d.dur_ms);
             return true;
         }
-        case Summoner::Teleport: {  // a 4 s channel to the own building, lane minion or ward nearest the cursor
-            const Unit* best = nullptr;
-            for (const Unit& o : units)
-                if (o.alive && o.team == u.team && (o.is_structure() || o.kind == UnitKind::Inhibitor || (o.kind == UnitKind::Minion && !o.still && (!o.master || o.ward))) &&  // ([final-sim] not a shrine, courier or deployable)
-                    (!best || dist2(o.ux(), o.uy(), tx, ty) < dist2(best->ux(), best->uy(), tx, ty)))
-                    best = &o;
-            if (!best || dist2(best->ux(), best->uy(), tx, ty) > 1'500LL * 1'500) {
-                u.ab[std::size_t(slot)].cd_end_ms = now_ms;  // (nothing there: the spell is not used)
-                refuse(u, std::format("{}: no own building, minion or ward near the cursor", d.name));
-                return true;
-            }
-            // (like League's: damage does not break it, crowd control and my own orders do; [sec-dota] D1: the one teleport)
-            start_teleport(u, best->ux(), best->uy(), 4'000, kIntHardCC | kIntMove);
-            add_feed(std::format("{} opens a spirit gate", u.name));
-            if (lol_gate_key(u, std::size_t(slot))) u.ab[std::size_t(slot)].cd_end_ms = now_ms + lol::kRidgeGateCdMs;  // [sec-roles] the Unbound Spirit Gate: 7 min
+        case Summoner::Teleport:
+            if (!spirit_gate(u, d, tx, ty)) u.ab[std::size_t(slot)].cd_end_ms = now_ms;  // (nothing there: the spell is not used)
+            else if (lol_gate_key(u, std::size_t(slot))) u.ab[std::size_t(slot)].cd_end_ms = now_ms + lol::kRidgeGateCdMs;  // [sec-roles] the Unbound Spirit Gate: 7 min
             return true;
-        }
         case Summoner::Smite: return lol_smite(u, d, slot, target, tx, ty);  // [sec-roles] [U-687] League's Smite lives in the League section (lol_jungle.cpp)
         case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
             place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);

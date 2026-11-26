@@ -156,6 +156,14 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
         L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
     if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) L.push_back(tr(d.info) + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
+    if (allows(Mech::OnAttack)) {  // [U-694] League section: which of its autoattack effects fire as the attack leaves, which need it to land
+        const bool counted = item_more(d, StatKey::DoubleHit) || item_more(d, StatKey::ChainDamage);  // (counted on-attack, dealt on-hit)
+        if (d.bolts || d.stack_on == 5 || d.phantom_every || counted)
+            L.push_back(tr("On-attack: when an autoattack leaves (melee: its windup ends; ranged: the shot flies), even if it misses or is dodged."));
+        if (d.on_hit_dmg || d.on_hit_max_hp || d.on_hit_cur_hp || d.on_hit_slow || d.on_hit_shred || d.grievous_on_hit || d.blade_dmg || d.blade_atk || d.blade_ap ||
+            d.vs_minion || d.vs_monster || d.monster_burn || d.stack_on == 1 || d.phantom_every || counted)
+            L.push_back(tr("On-hit: only when the autoattack lands (a miss, a blind or a dodge: nothing)."));
+    }
     if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", tr(d.upgrade)));  // [U-614]
     if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     // [U-656][U-657] the Dota-like items: where sold, charges, drops, the active, the passive (dota.cpp)

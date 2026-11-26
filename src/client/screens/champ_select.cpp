@@ -208,6 +208,10 @@ void App::champ_select() {
         for (const net::LobbySlot& s : net_.lobby) {
             if (s.id != net_.my_id) continue;
             pick_team_ = s.team;
+            if (s.position != pick_pos_ && s.position <= 5) {  // [cmp-lol] [U-687] a swap the server made: kept (the next pick message undid it)
+                pick_pos_ = s.position;
+                if (pick_pos2_ == pick_pos_) pick_pos2_ = 255;
+            }
             if (s.champ == pick_champ_) {
                 ready_ = s.ready;
             } else if (s.champ >= 0) {
@@ -316,23 +320,23 @@ void App::champ_select() {
     draw_team(pick_team_, 16);
     draw_team(1 - pick_team_, W - 266);
     if (positions_allowed() && !net_.spectator) {  // [sec-roles] [U-687] League: my position, first (left click) and second (right click) choice
-        const float py0 = H - 82 - 86;
+        const float py0 = H - 82 - 112;  // ([cmp-lol] two buttons a row: the names fit)
         text(ren_, 16, py0, fit_text(tr("Position (left: first, right: second):"), 250), {255, 220, 140});
         std::string tip;
         for (int p = 0; p < int(lol::Position::Count); ++p) {
-            const float bx = 16 + float(p % 3) * 84, by = py0 + 16 + float(p / 3) * 26;
+            const float bx = 16 + float(p % 2) * 126, by = py0 + 16 + float(p / 2) * 26;
             const std::string label = std::format("{}{}", pick_pos2_ == p ? "2: " : "", tr(lol::kPositionNames[p]));
-            if (button(ren_, ui_, bx, by, 80, 22, fit_text(label, 76), pick_pos_ == p)) {
+            if (button(ren_, ui_, bx, by, 122, 22, fit_text(label, 118), pick_pos_ == p)) {
                 pick_pos_ = p;
                 if (pick_pos2_ == p) pick_pos2_ = 255;
                 send_pick();
             }
-            if (hover(ui_, bx, by, 80, 22)) {
+            if (hover(ui_, bx, by, 122, 22)) {
                 tip = std::format("{}: {}", tr(lol::kPositionNames[p]), tr(lol::kPositionHints[p]));
                 if (ui_.rclicked && p != pick_pos_) pick_pos2_ = pick_pos2_ == p ? 255 : p, ui_.rclicked = false, send_pick();
             }
         }
-        if (!tip.empty()) text(ren_, 16, py0 + 70, fit_text(tip, 250), {190, 190, 210});
+        if (!tip.empty()) text(ren_, 16, py0 + 96, fit_text(tip, 250), {190, 190, 210});
     }
     if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = 1 - pick_team_, send_pick();
     if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
@@ -621,7 +625,8 @@ void App::champ_select() {
     const float chat_y = 86 + 58.f * 6;
     if (button(ren_, ui_, 16, chat_y - 26, 120, 22, tr("Team chat"), chat_channel_ == net::Chat::Team)) chat_channel_ = net::Chat::Team;
     if (button(ren_, ui_, 140, chat_y - 26, 126, 22, tr("Lobby chat"), chat_channel_ == net::Chat::Lobby)) chat_channel_ = net::Chat::Lobby;
-    draw_chat_box(16, chat_y, 250, H - chat_y - 92, chat_channel_);  // (room for the companion button [U-429])
+    // (room for the companion button [U-429]; [cmp-lol] and for the League position picker: the chat box covered it, so nobody saw it)
+    draw_chat_box(16, chat_y, 250, H - chat_y - (positions_allowed() && !net_.spectator ? 202 : 92), chat_channel_);
 
     // ---- ready / start / leave
     const float bx = W - 266;

@@ -18,7 +18,8 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     if (xp <= 0) return 0;
     u.xp += xp;
     std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap …
-    if (const std::int32_t cap = rule_value(RuleKey::LevelCap) / 100; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one
+    const std::int32_t rule_cap = rule_value(RuleKey::LevelCap) / 100;
+    if (const std::int32_t cap = rule_cap > 0 ? rule_cap : trials_on() ? lol::kTrialLevelCap : 0; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one ([cmp-lol] or the trials: 18)
     if (lvl > u.level) {
         u.skill_points += lvl - u.level;
         u.level = lvl;
@@ -285,6 +286,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
+    if (d.active == ItemActive::Gate) return lol_use_gate(u, slot, target_x, target_y);  // [cmp-lol] [U-687] (lol_roles.cpp)
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
         if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
         place_deployable(u, d, target_x, target_y);
@@ -425,7 +427,7 @@ Unit::ItemStack& slot_stacks(Unit& u, std::size_t sl, std::int64_t now_ms) {
 }
 }  // namespace
 
-// a hit (1), a kill (2) or a champion takedown (4): +1 stack on my items that stack on it
+// a hit (1), a kill (2), a champion takedown (4) or [U-694] an autoattack that leaves (5): +1 stack on my items that stack on it
 void World::item_stack_event(Unit& u, std::uint8_t on) {
     if (u.kind != UnitKind::Champion || !u.alive) return;
     bool changed = false;
@@ -433,7 +435,9 @@ void World::item_stack_event(Unit& u, std::uint8_t on) {
         if (u.items[sl] < 0) continue;
         const ItemDef& d = kItems[std::size_t(u.items[sl])];
         if (d.stack_on != on || d.stack_max <= 0 || !allows(stack_mech(d))) continue;
-        if (Unit::ItemStack& st = slot_stacks(u, sl, now_ms); st.n < d.stack_max) ++st.n, changed = true;
+        Unit::ItemStack& st = slot_stacks(u, sl, now_ms);
+        if (on == 5) st.next_ms = now_ms + d.stack_ms;  // [U-694] on-attack stacks: all gone stack_ms after the last attack
+        if (st.n < d.stack_max) ++st.n, changed = true;
     }
     if (!changed) return;
     recompute_stats(u);
@@ -464,6 +468,10 @@ void World::items_step(Unit& u) {
         if (u.items[sl] < 0) continue;
         const ItemDef& d = kItems[std::size_t(u.items[sl])];
         Unit::ItemStack& st = slot_stacks(u, sl, now_ms);
+        if (d.stack_on == 5 && st.n > 0 && d.stack_ms > 0 && now_ms >= st.next_ms) {  // [U-694] the on-attack stacks run out
+            st.n = 0, u.phantom_n = 0, stacked = true;
+            continue;
+        }
         if (d.stack_on != 3 || d.stack_ms <= 0 || st.n >= d.stack_max || now_ms < st.next_ms || !allows(stack_mech(d))) continue;
         ++st.n, st.next_ms = now_ms + d.stack_ms, stacked = true;
     }

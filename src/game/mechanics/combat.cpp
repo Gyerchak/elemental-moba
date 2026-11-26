@@ -558,7 +558,7 @@ void World::update_attack(Unit& u) {
         u.windup_end_ms = 0;
         return;
     }
-    if (u.st.has(StatusKind::Blind)) {  // [U-160] blinded: no autoattacks
+    if (u.st.has(StatusKind::Blind) && !allows(Mech::BlindMiss)) {  // [U-160] blinded: no autoattacks ([U-694] League: they go, but miss)
         u.windup_end_ms = 0;
         return;
     }
@@ -674,8 +674,9 @@ void World::fire_auto(Unit& u, Unit& target) {
     }
     // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
     const std::int32_t each = dmg * a.hit_pct / 100;
+    // [U-694] League section: the on-attack effects fire now, as it leaves (a miss too); what their counting armed goes with its first hit
+    next_auto_arm_ = allows(Mech::OnAttack) ? lol_on_attack(u, *t, dmg, crit, nullptr) : 0;
     release_auto(u, *t, each, sub, crit);
-    item_stack_event(u, 1);  // [U-657] item stacks per hit
     for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
     if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
         if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
@@ -688,7 +689,7 @@ void World::fire_auto(Unit& u, Unit& target) {
 void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (u.kind != UnitKind::Champion || !u.alive || now_ms < u.proc_ready_ms || u.st.has(StatusKind::Break)) return;  // [U-476]
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
-    if (!p || (trigger >= 5 && !allows(Mech::Takedowns))) return;  // ([U-594] takedown triggers: League section)
+    if (!p || ((trigger == 5 || trigger == 6) && !allows(Mech::Takedowns))) return;  // ([U-594] takedown triggers: League section)
     if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
         if (!count_hit(u, target, trigger)) return;
     } else if (p->proc != trigger) {
@@ -716,7 +717,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
-    if (trigger >= 5) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks
+    if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
         for (const SkillDef::StatChange& c : p->stat_changes)
             if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
@@ -784,7 +785,7 @@ void World::chain_hits(Unit& u, Unit& from_unit, std::int32_t dmg, int count, st
 
 // [U-217] walking AND autoattacking: fire at the closest enemy in range whenever the attack is ready.
 void World::attack_on_the_move(Unit& u) {
-    if (now_ms < u.attack_ready_ms || !auto_allowed(u) || u.st.has(StatusKind::Blind)) return;  // [U-474]
+    if (now_ms < u.attack_ready_ms || !auto_allowed(u) || (u.st.has(StatusKind::Blind) && !allows(Mech::BlindMiss))) return;  // [U-474] ([U-694])
     Unit* best = nullptr;
     std::int64_t bg = u.attack_range + 1;
     for (Unit& o : units)
@@ -1073,6 +1074,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                                         dist2(h->ux(), h->uy(), dead.ux(), dead.uy()) <= std::int64_t(rules::kXpRange) * rules::kXpRange)
                     near.push_back(h);
             if (dead.obj) {  // [U-689] [sec-epic] an objective: its own rewards and what comes next (lol_objectives.cpp)
+                lol_monster_killed(kc, dead, near, gold);  // [cmp-lol] [U-687] its trial points (+30 each) and monster gold too (they were skipped)
                 obj_killed(k, near, dead, kc || !near.empty() ? kt : Team::Neutral);
                 ++dead.deaths;
                 break;

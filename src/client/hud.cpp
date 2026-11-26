@@ -522,7 +522,13 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(std::format("{} {} {}", what, tr("when"), when));
         }
         // [U-589 … U-614] League section (shown only where it works)
-        if (d->proc >= 5 && allows(Mech::Takedowns)) L.push_back(tr(d->proc == 5 ? "Works on every champion takedown of yours" : "Works on every champion kill of yours"));
+        if ((d->proc == 5 || d->proc == 6) && allows(Mech::Takedowns)) L.push_back(tr(d->proc == 5 ? "Works on every champion takedown of yours" : "Works on every champion kill of yours"));
+        // [U-694] on-attack (as an autoattack leaves, a miss too) vs on-hit (only when it lands)
+        if (d->proc == 7) L.push_back(tr(allows(Mech::OnAttack) ? "On-attack: works the moment your autoattack leaves, even if it misses" : "Works on every autoattack hit of yours"));
+        if (d->proc == 7 && d->attack_bolts) L.push_back(trf("A companion fires {} bolts at what you attack: {} + {}% ability power each", d->attack_bolts, d->proc_dmg, d->ap));
+        if (d->proc == 1 && d->kind == SkillKind::Passive) L.push_back(tr("On-hit: works when your autoattack lands"));
+        if (d->applies_on_attack && allows(Mech::OnAttack))
+            L.push_back(d->on_attack_pct >= 100 ? tr("Its hits set off your on-attack effects") : trf("Its hits set off your on-attack effects at {}%", d->on_attack_pct));
         if (d->execute_pct && allows(Mech::Execution))
             L.push_back(stat_icon(StatKey::Health) + trf(d->execute_sweet ? "Executes an enemy champion left under {}% health (only in the sweet spot)" : "Executes an enemy champion left under {}% health", d->execute_pct));
         if (d->devour && allows(Mech::Devour))

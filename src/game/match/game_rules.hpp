@@ -449,6 +449,9 @@ enum class Mech : std::uint8_t {
     ModeEconomy, ModeMatch, ModePicks, CapturePoints, ObjectiveScore, ModeQuests, MapPads, ModeAura, BossBuff, Snowball, FrostPups,
     RoundPhases, ClosingRing, BattleObjects, Augments, RandomEvents, OnFire, SuddenDeath, Brawlers, Ascension, StarWell, MonsterWaves,
     Spellbook,
+    // [U-694] League section: on-attack effects (fire when an autoattack leaves, a miss too: mechanics/lol.cpp lol_on_attack); a blinded
+    // champion's autoattacks still go, but miss (the core rule: blind stops them)
+    OnAttack, BlindMiss,
     Count
 };
 struct MechInfo {
@@ -542,6 +545,8 @@ inline constexpr MechInfo kMechs[] = {
     {"star_well", "Star Well (only the well kills)", kSecLeague},
     {"monster_waves", "Waves of monsters, boosted bots", kSecLeague},
     {"spellbook", "Avatar Scroll (an ultimate on H)", kSecLeague},
+    {"on_attack", "On-attack effects (when an autoattack leaves, even if it misses)", kSecLeague},  // [U-694]
+    {"blind_misses", "Blinded autoattacks go but miss (instead of stopping)", kSecLeague},  // [U-694]
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 static_assert(int(Mech::Spellbook) - int(Mech::ModeEconomy) + 1 == int(MB::Count));  // [sec-modes] one Mech per block, in MB order
