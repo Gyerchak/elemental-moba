@@ -490,7 +490,10 @@ int App::run() {
         // autotest: screenshot + quit
         // ([cmp-lol] EM_SHOT_GAME_S=<s>: the picture when the match clock reaches s instead (with the server's EM_SKIP_MIN the real time is no guide))
         static const char* shot_game_s = SDL_getenv("EM_SHOT_GAME_S");
-        const bool shot_time = shot_game_s ? net_.cur.now_ms >= std::int64_t(std::atof(shot_game_s) * 1000) : now_s_ - match_start_s_ >= opt_.autotest_s;
+        bool shot_time = shot_game_s ? net_.cur.now_ms >= std::int64_t(std::atof(shot_game_s) * 1000) : now_s_ - match_start_s_ >= opt_.autotest_s;
+        // ([tune-3v3] EM_SHOT_BOSS=1: instead when an epic monster in sight is below 95 % health: a boss fight, whenever it comes)
+        if (static const bool shot_boss = SDL_getenv("EM_SHOT_BOSS") != nullptr; shot_boss)
+            shot_time = std::ranges::any_of(net_.cur.units, [](const net::NetUnit& n) { return UnitKind(n.kind) == UnitKind::Boss && n.hp > 0 && n.hp < n.hp_max * 95 / 100; });
         if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::Game && match_start_s_ >= 0 && shot_time && !shot_done_) {
             // [U-446] --shots N: N frames in a row (shot_00.bmp …) → frame-to-frame glitches (flicker, jumps) can be compared
             if (!opt_.shot.empty())
