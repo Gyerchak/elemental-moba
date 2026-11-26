@@ -455,6 +455,9 @@ void Effects::spawn(Element el, SubElement sub, Vec3 at, float spread, float pow
         q.c = fx_fade(fx_mix(col, white, 0.5f), 0.7f), q.shape = FxShape::Fleck;
     } else if (sub == SubElement::Steam) {  // steam: big soft puffs
         q.p.y += 10 + rnd() * 30, q.v.y = 30 + rnd() * 35, q.max = 0.8f + rnd() * 0.8f, q.size = 10 + rnd() * 12, q.grow = 18, q.c = fx_fade(col, 90.f / 255.f);
+    } else if (sub == SubElement::Wood) {  // [U-709] leaves: thrown up a little, they turn and float down
+        q.p.y += 10 + rnd() * 30, q.v.y = 50 + rnd() * 60, q.max = 0.8f + rnd() * 0.6f, q.size = 3 + rnd() * 3, q.gravity = 120;
+        q.c = fx_mix(col, fx_hex(0x9AD45A), rnd() * 0.6f), q.shape = FxShape::Fleck;
     } else if (el == Element::Fire) {  // embers: rise, glow, shrink
         q.p.y += 8 + rnd() * 30, q.v.y = 60 + rnd() * 110, q.max = 0.45f + rnd() * 0.7f, q.size = 4 + rnd() * 5, q.grow = -4, q.add = true;
         q.c = fx_mix(col, fx_hex(0xFFD25A), rnd() * 0.7f);

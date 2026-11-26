@@ -303,6 +303,7 @@ private:
     // the looks (effects_looks.cpp)
     void look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
+    void look_plant(const net::NetFx& f, Track& tr, float age, Vec3 lift);  // [U-709] Wood in both looks: vines, shoots, leaves
     void look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own, const net::NetFxPoly* poly, Track& tr, FxColor col, float age);
     void sky_bolt(const net::NetFx& f, float age);
     void skill_object(const net::NetFx& f, FxColor col, float age);

@@ -45,6 +45,12 @@ def styles():
             out[champ] = f[2] if f[2] in ("Water", "Earth", "Fire", "Air") else "None"
         elif f[0] == "skill" and out.get(champ) == "Fire" and "lightning" in line.lower():
             out[champ] = "Lightning"
+    for f in sorted((ROOT / "custom_champions").glob("*.champ")):  # [U-709] own champions: their `element` (a firebender with sub = Lightning)
+        kv = {k.strip(): v.split(" #")[0].strip() for k, v in (ln.split("=", 1) for ln in f.read_text(errors="replace").splitlines()
+                                                                 if "=" in ln and not ln.lstrip().startswith("#"))}
+        if kv.get("name") and kv.get("element") in ("Water", "Earth", "Fire", "Air"):
+            cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
+            out[cid] = "Lightning" if kv["element"] == "Fire" and kv.get("sub") == "Lightning" else kv["element"]
     return out
 
 

@@ -5,6 +5,7 @@ champion icons and splash arts. Nothing leaves this computer.
     EM_COMFY_OUT=<ComfyUI's --output-directory> python3 tools/art/hq_art.py [textures,alt,icons,splash]    (existing pictures are kept)
     python3 tools/art/hq_art.py install      (copies them, at the game's sizes, into the packs)
     … hq_art.py cards                         [U-667] the 3D foliage's pictures (art/raw/cards: leaves, needles, bush, grass, bark)
+    … hq_art.py own [id,id]                   [U-709] the own champions of OWN: front picture, icon, splash (then views_art.py, art_models.py)
 """
 import json
 import os
@@ -151,6 +152,130 @@ CARDS = {
 }
 
 
+# [U-709] the own champions of docs/own-champions.md (custom_champions/<id>.champ): (look, the action of the splash, its place).
+# Each look comes from one of our nations or spirits (the design notes there).
+OWN = {
+    "cinder_ronin": ("a lean grey-templed Fire Nation deserter swordsman in his forties with short cropped grey-black hair and a scorched "
+                     "red scarf, patched black and crimson lamellar armour, one heavy single-edged dao sword with a notched blade, thin "
+                     "glowing ember cracks along the scars on his forearms and neck",
+                     "swinging the notched sword in a wide arc that throws a fan of flame, embers rising from his scars",
+                     "a burning bamboo watchtower on a mountain pass at dusk"),
+    "bedrock_abbot": ("a huge gentle bald Earth Kingdom monk with a long braided grey beard, moss-green and tan monastery robes, slabs of "
+                      "bent grey rock armour held by bronze rings on his shoulders, forearms and shins, no weapon, a loose ring of "
+                      "fist-sized stones floating round his waist",
+                      "planting his feet and raising both arms as boulders burst up out of the ground around him",
+                      "a mountain monastery of carved stone terraces above the clouds"),
+    "stormtusk_brawler": ("a hulking bare-armed Fire Nation pit-fighter with a short black beard, a red and black sash and a studded "
+                          "leather kilt, the bleached tusked skull of a boar worn as a half-helm with his face visible beneath, iron "
+                          "knuckle-claws on both fists with blue-white lightning crawling between them",
+                          "leaping forward with a roar, both fists crackling with blue-white lightning",
+                          "a rain-lashed fighting pit on a stormy volcanic island, lightning in the clouds"),
+    "squall_corsair": ("a broad-shouldered Water Tribe deck-raider woman with dark braids under a knitted cap, a dark blue sealskin coat "
+                       "with white fur trim and a rope sash, a gourd of seawater on her hip, carved whalebone bracers on her forearms, "
+                       "empty hands, no gun, no bow",
+                       "blasting a spray of hail and brine from her open palms at close range",
+                       "the deck of a Water Tribe ship on a stormy grey sea with icebergs"),
+    "frost_chanter": ("a tall serene young Water Tribe man with long black hair tied back by whalebone clasps, layered white and pale blue "
+                      "robes with a high white fur collar, slow rings of water circling him and turning into snowflakes",
+                      "singing with his eyes closed and his hands open as healing water and snowflakes swirl around him",
+                      "a frozen northern city of ice towers under green and violet northern lights"),
+    "fen_ferrier": ("a tall weathered swamp ferrywoman in a wide woven reed hat and layered moss-green waxed cloth, mud-stained wraps on "
+                    "her legs, holding a long bamboo pole with a bronze boat-hook at its top, a round paper lantern of warm golden light "
+                    "hanging from her belt",
+                    "throwing the boat-hook on a rope from a flat ferry boat, the golden paper lantern glowing",
+                    "a misty swamp of giant mangrove roots at night with floating lantern lights"),
+    "copper_coilwright": ("a short stocky Fire Nation foundry engineer woman with soot on her cheeks, tinted round goggles pushed up on "
+                          "her forehead, a crimson work apron over brass-buckled leathers, a backpack of wound copper coils, holding a "
+                          "long insulated copper rod",
+                          "pointing the copper rod as a bolt of lightning arcs out of it, the coils on her back sparking",
+                          "a Fire Nation foundry of iron chimneys and red furnace light, copper cables overhead"),
+    "sulphur_runner": ("a long-legged wiry Earth Kingdom courier, a sweat-stained ochre tunic and wrapped brown trousers, a soot-blackened "
+                       "cloth over his nose and mouth, yellow-stained goggles, a bamboo yoke across his shoulders with two smouldering "
+                       "clay pots hanging from it that trail yellow-green smoke",
+                       "sprinting forward with the yoke on his shoulders, a long trail of yellow-green sulphur smoke behind him",
+                       "a yellow sulphur mine of steaming cracked rock and wooden scaffolds"),
+    "elder_bamboo": ("a towering forest spirit woven from living green bamboo stalks and pale birch bark, branching stag-like antlers, a "
+                     "calm smooth wooden mask for a face with glowing amber eyes, leaves sprouting from its shoulders, fireflies in the "
+                     "hollow of its chest, a spirit of the old bamboo groves",
+                     "striding forward as roots and bamboo shoots burst up out of the ground in a wave",
+                     "an ancient bamboo grove with shafts of green light and floating spirit lights"),
+    "dawnmirror_elder": ("a barrel-chested old sun warrior priest with a white beard and sun-darkened skin, white and saffron wraps with "
+                         "gold armbands, a tall headdress of golden feather rays, a round polished bronze mirror-shield on one arm and a "
+                         "short bronze mace in the other hand",
+                         "raising the bronze mirror-shield to catch the sun and throw a blinding beam of golden light",
+                         "the stepped stone ruins of an ancient sun temple in a jungle at noon"),
+    "moonblade_raider": ("a lithe dark-skinned young Water Tribe man with short cropped hair beaded with silver, a midnight blue quilted "
+                         "coat embroidered with silver crescents and a white fur collar, two short crescent-shaped blades of "
+                         "moon-silvered ice glowing faintly white",
+                         "diving down through the air with both crescent ice blades raised, a trail of moonlit water behind him",
+                         "an icy shore at night under a huge full moon"),
+    "tempest_exile": ("a tall raw-boned Air Nomad woman with long wild grey-streaked hair blown by the wind and a faded blue arrow tattoo "
+                      "on her forehead, torn saffron and maroon robes bound with rope, barefoot and bare-fisted, a long saffron scarf, "
+                      "a whirl of dust and wind around her",
+                      "spinning into a furious kick inside a roaring whirlwind of dust",
+                      "a ruined mountain air temple on a cliff in a storm"),
+}
+# [U-709] the look of the game art (painterly, a readable silhouette, glowing bending): style words only, no other game's pictures
+OWN_STYLE = "painterly stylised rendering, bold readable silhouette, glowing bending effects, dramatic warm and cool light"
+
+
+def own(only):
+    """[U-709] the pictures of the own champions in OWN (ComfyUI must run; existing pictures are kept): the front picture
+    (art/raw/champion_front: tools/art/views_art.py and art_models.py go on from it), then the icon and the splash as edits of the
+    front picture (it is their reference: the same face and costume as the model)"""
+    import views_art as va
+    for i, (cid, (look, action, place)) in enumerate(OWN.items()):
+        if only and cid not in only:
+            continue
+        front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
+        if not front.exists():
+            va.make(None, [(front, f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white "
+                                   "background, even lighting, no ground, no shadow, no text, hand painted fantasy game art", 6100 + i)], 768, 1024, 12)
+        if not (RAW / "icons" / f"{cid}.png").exists():
+            va.make(front, [(RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the "
+                             "picture, the same face, hair, clothes and colours, a strong rim light, a dark painted background, " + STYLE + ", "
+                             + OWN_STYLE, 8100 + i)], 768, 768, 12)
+        if not (RAW / "splash" / f"{cid}.png").exists():
+            va.make(front, [(RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours "
+                             f"and proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
+                             + OWN_STYLE, 9100 + i)], 832, 1216, 12)
+        # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
+        icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {OWN_FX.get(sub, OWN_FX['Physical'])}, a "
+                  "bold readable silhouette, centered, dark vignette background, no text, no letters, " + OWN_STYLE, 8500 + i * 10 + j)
+                 for j, (sid, what, sub) in enumerate(own_skills(cid))]
+        if missing := [x for x in icons if not x[0].exists()]:
+            va.make(None, missing, 512, 512, 12)
+
+
+# [U-709] the look of a skill icon by its sub-element
+OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue-white lightning", "Combustion": "a fiery blast", "Water": "flowing blue water",
+          "Ice": "pale blue ice and frost", "Steam": "white steam and mist", "Mud": "brown mud", "Wood": "green vines, roots and leaves",
+          "Earth": "brown rock and stone", "EarthArmor": "brown rock and stone", "Metal": "grey metal", "Air": "pale swirling wind",
+          "Physical": "yellow-green smoke, clay and leather"}
+
+
+# [U-709] skill icons whose description the model wrote into the picture as text: what they show instead
+OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under green northern lights, healing light falling on the allies around him, no microphone",
+            "bitter_tonic": "a hand raising a small corked clay bottle of bitter green tonic, a glowing shield round it"}
+
+
+def own_skills(cid):
+    """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
+    kv = {}
+    for ln in (ROOT / "custom_champions" / f"{cid}.champ").read_text().splitlines():
+        if "=" in ln and not ln.lstrip().startswith("#"):
+            k, v = ln.split("=", 1)
+            kv[k.strip()] = v.split(" #")[0].strip()
+    out = []
+    for s in "pwerty":
+        name, desc = kv.get(f"{s}.name", ""), kv.get(f"{s}.desc", "")
+        for pre in ("Passive: ", "Ultimate: "):
+            desc = desc.removeprefix(pre)
+        sid = "".join("_" if c in " -" else c.lower() for c in name if c != "'")
+        out.append((sid, OWN_ICON.get(sid, desc.split(". ")[0]), kv.get(f"{s}.sub", kv.get("sub", "Physical"))))
+    return out
+
+
 def who(cid, element, name):
     return f"{PERSON.get(cid, name)}, {NATION.get(element, NATION['Non-bender'])}, a clearly individual face, costume and silhouette unlike any other hero"
 
@@ -196,6 +321,8 @@ def main():
     what = set((sys.argv[1] if len(sys.argv) > 1 else "textures,alt,icons,splash").split(","))
     if "install" in what:
         return install()
+    if "own" in what:  # [U-709] hq_art.py own [id,id]
+        return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

@@ -64,6 +64,7 @@ FxColor fx_colour(const net::NetFx& f) {
     if (sub == SubElement::Steam) c = 0xe0e8f0;
     if (sub == SubElement::BlueFire) c = 0x40a0ff;
     if (sub == SubElement::Metal) c = 0xb8c0c8;
+    if (sub == SubElement::Wood) c = 0x5aa040;  // [U-709] plants are green (they were the water's blue)
     if (f.combo == std::uint8_t(MixFx::Firestorm)) c = kMixFx[std::size_t(MixFx::Firestorm)].colour;  // [U-640]
     if (const HeatLevel* heat = heat_of(f.pad4)) c = heat->colour;  // [U-523] the fire's temperature decides its colour
     else if (fire_family(sub) && sub != SubElement::Lightning && sub != SubElement::BlueFire) c = kHeat[2].colour;
@@ -404,6 +405,19 @@ void Effects::look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age,
         if (!shown) return;
         const bool charging = !moving && ring;
         std::array<Vec3, 8> line{};
+        if (!moving && Geo(f.geo) == Geo::Line && f.length > 0) {  // [U-709] a beam (a Line field from the caster): forks all along it
+            const float len = float(f.length), side_w = float(std::max<int>(f.width, 40));
+            for (int b = 0; b < 3; ++b) {
+                for (int s = 0; s < 8; ++s) {
+                    const float q = float(s) / 7, side = s ? (wig(seed, std::uint32_t(b * 16 + s), t) - 0.5f) * side_w : 0.f;
+                    line[std::size_t(s)] = P(x + dirx * len * q + nx * side, y + diry * len * q + ny * side, 40);
+                }
+                bolt_line(line, 1.6f, kBoltOuter, kBoltInner, kWhite);
+            }
+            sprite({.at = P(x + dirx * len, y + diry * len, 40), .size = 14, .col = kWhite, .col2 = fx_fade(kBoltOuter, 255.f / 150.f), .shape = FxShape::Star,
+                    .rot = t * 8.4f, .param = 5});
+            return;
+        }
         if (charging) {  // gathering: three broken arcs orbit the body
             const float rr = R * 0.95f, spin = t * 1.5f * kTau;
             for (int b = 0; b < 3; ++b) {
@@ -455,6 +469,7 @@ void Effects::look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age,
         return;
     }
     if (el == Element::Water) {  // ------- water and ice
+        if (sub == SubElement::Wood) return look_plant(f, tr, age, lift);  // [U-709]
         if (sub == SubElement::Ice) {
             if (moving) {  // a shard: a two-tone crystal with an edge, small ones and frost puffs behind it
                 for (int i = 3; i >= 1; --i) {
@@ -736,10 +751,92 @@ void Effects::look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age,
             }
         return;
     }
+    if (f.vcol && (k == FxKind::Field || (burst_k && f.armed))) {  // [U-709] a physical field / blast of its own colour (smoke, fumes, dust):
+        for (int i = 0; i < 9; ++i) {                                // cel clouds of that colour rolling low and rising away
+            const float a = rnd01(seed, std::uint32_t(i)) * kTau + age * 0.25f, q = std::fmod(age * (burst_k ? 0.9f : 0.35f) + float(i) / 9, 1.f);
+            const float d = R * (burst_k ? 0.2f + 0.8f * std::min(1.f, age * 2.5f) : 0.75f) * std::sqrt(rnd01(seed, std::uint32_t(i + 30)));
+            const float al = 0.8f * (1 - q * 0.7f) * (burst_k ? fade : 1.f);
+            const Vec3 c = P(x + std::cos(a) * d, y + std::sin(a) * d, 10 + q * 45);
+            group(c);
+            puff(c, R * (0.3f + q * 0.18f), fx_fade(col, al), fx_fade(fx_mix(col, {30, 28, 20, 255}, 0.45f), al));
+        }
+        return;
+    }
     // physical and the rest: a cel star of the impact ([U-558] it shrinks away instead of fading)
     if (keep > 0)
         sprite({.at = P(x, y, 26), .size = R * keep, .col = fx_fade(fx_mix(col, kWhite, 0.5f), 230.f / 255.f), .col2 = {40, 30, 30, 230}, .shape = FxShape::Star, .param = 6});
     (void)nrm3;
+}
+
+// [U-709] plants (Wood, of the water family) in both looks — solid things, drawn like the rocks: a vine snaking behind a thorny head, a
+// row of shoots rolling with a wide wave, or moss on the ground with shoots springing up one after another and swaying; leaves drift
+// (before it a plant skill looked like blue water)
+void Effects::look_plant(const net::NetFx& f, Track& tr, float age, Vec3 lift) {
+    const FxKind k = FxKind(f.kind);
+    const float x = float(f.x), y = float(f.y), t = t_;
+    const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy)));
+    const float dirx = float(f.dx) / dl, diry = float(f.dy) / dl, nx = -diry, ny = dirx;
+    const float R = float(std::max<int>({int(f.radius), f.width / 2, 12}));
+    const std::uint32_t seed = f.seed + f.id * 31u;
+    const bool moving = k == FxKind::Bolt || k == FxKind::Wave || k == FxKind::Boulder;
+    const float keep = k == FxKind::Burst ? std::clamp(1.f - (age - 0.55f) / 0.38f, 0.f, 1.f) : 1.f;  // (a blast's shoots sink at its end)
+    constexpr FxColor kLeafLit = fx_hex(0x9AD45A), kLeaf = fx_hex(0x4F9A32), kLeafDark = fx_hex(0x2C5A1C), kBarkLit = fx_hex(0xA07850), kBark = fx_hex(0x5E4028);
+    const auto P = [&](float px, float py, float ph) {
+        Vec3 p{px, ground(px, py) + ph, py};
+        return ph > 0 ? p + lift : p;
+    };
+    const auto leaf = [&](Vec3 at, float len, float turn, std::uint32_t i, float al = 1.f) {  // a pointed leaf, turning as it drifts
+        const Vec3 d{std::cos(turn) * len, std::sin(turn * 1.3f) * len * 0.5f, std::sin(turn) * len};
+        sprite(fx_flame(at, at + d, len * 0.38f, fx_fade(i % 3 ? kLeaf : kLeafLit, al)));
+    };
+    const auto shoot = [&](float sx, float sy, float h, float w, Vec3 lean, std::uint32_t i) {  // a bark foot, a green shoot, a leaf on it
+        const Vec3 b = P(sx, sy, 0), top = b + lean + Vec3{0, h, 0};
+        spike(b, b + (top - b) * 0.3f, w * 1.4f, kBarkLit, kBark, 1);
+        spike(b, top, w, kLeafLit, kLeaf, 1);
+        leaf(b + (top - b) * 0.65f, w * 2.6f, float(i) * 2.1f + t * 0.6f, i);
+    };
+    if (moving && !(k == FxKind::Wave && f.width >= 300)) {  // a vine: its rim, its body, a thorn at the head, leaves torn off behind it
+        std::array<FxPoint, 16> rim{}, body{};
+        for (std::size_t i = 0; i < rim.size(); ++i) {
+            const float q = float(i) / 15, back = R * 4.5f * q, wob = std::sin(t * 8 + float(i) * 0.8f) * R * 0.4f * q;
+            const Vec3 p = P(x - dirx * back - diry * wob, y - diry * back + dirx * wob, 30);
+            const float hw = R * (0.38f - q * 0.26f);
+            rim[i] = {p, hw + 1.6f, kLeafDark}, body[i] = {p, hw, kLeaf};
+        }
+        ribbon(rim, FxBlend::Alpha), ribbon(body, FxBlend::Alpha);
+        shard(P(x, y, 32), {dirx, 0, diry}, R * 1.8f, R * 0.45f, kLeafLit, kLeafDark, 1);
+        for (int i = 0; i < 5; ++i) {
+            const float q = std::fmod(t * 1.6f + float(i) / 5, 1.f), d = R * (1 + 3.5f * q), side = (rnd01(seed, std::uint32_t(i + 20)) - 0.5f) * R * 1.2f;
+            leaf(P(x - dirx * d + nx * side, y - diry * d + ny * side, 30 + 10 * q), R * 0.5f * (1 - q * 0.5f), t * 3 + float(i), std::uint32_t(i), 1 - q);
+        }
+        return;
+    }
+    if (moving) {  // a wide wave: shoots spring up across its front and sink behind it as it rolls on
+        const float half = float(f.width) / 2;
+        const int n = 8 + 4 * quality_;
+        for (int i = 0; i < n; ++i) {
+            const float u = (float(i) + 0.5f) / float(n) * 2 - 1, ph = std::fmod(t * 2.2f + rnd01(seed, std::uint32_t(i)), 1.f);
+            const float h = (70 + rnd01(seed, std::uint32_t(i + 40)) * 80) * std::sin(ph * 3.14159f);
+            if (h > 4) shoot(x + nx * u * half - dirx * ph * 60, y + ny * u * half - diry * ph * 60, h, 9 + R * 0.03f, {dirx * h * 0.35f, 0, diry * h * 0.35f}, std::uint32_t(i));
+        }
+        return;
+    }
+    FxDecal g = fx_disc_decal(x, y, R * 1.05f);  // moss under it
+    g.fill = fx_fade(kLeaf, 90.f / 255.f * keep), g.edge = fx_fade(kLeafLit, keep), g.edge_px = 1.5f;
+    decal(g);
+    const int n = std::clamp(int(R / 18), 5, 14) * (quality_ + 2) / 5 + 2;
+    for (int i = 0; i < n; ++i) {
+        const float a = rnd01(seed, std::uint32_t(i + 80)) * kTau, d = R * 0.8f * std::sqrt(rnd01(seed, std::uint32_t(i + 120))), dly = d / R * 0.15f;
+        const float h = (55 + (1 - d / R) * R * 1.2f + rnd01(seed, std::uint32_t(i + 160)) * 30) * pop(age - dly) * keep;
+        const float sway = std::sin(t * 2.4f + float(i)) * h * 0.08f;
+        if (h > 4) shoot(x + std::cos(a) * d, y + std::sin(a) * d, h, 10 + R * 0.1f + rnd01(seed, std::uint32_t(i + 200)) * 5,
+                         {std::cos(a) * h * 0.3f + sway, 0, std::sin(a) * h * 0.3f}, std::uint32_t(i));
+    }
+    for (int i = 0; i < 6; ++i) {  // leaves drifting up out of it
+        const float q = std::fmod(t * 0.45f + float(i) / 6, 1.f), a = rnd01(seed, std::uint32_t(i + 300)) * kTau + q;
+        leaf(P(x + std::cos(a) * R * 0.6f, y + std::sin(a) * R * 0.6f, 10 + q * 90), 7 + R * 0.04f, t * 2 + float(i), std::uint32_t(i), (1 - q) * keep);
+    }
+    if (k == FxKind::Burst && !tr.shatter_done) tr.shatter_done = true, burst(Element::Water, SubElement::Wood, P(x, y, 0), R, kLeaf, 2.f);
 }
 
 // ---------------------------------------------------------------- the soft look ([U-556])
@@ -779,6 +876,18 @@ void Effects::look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, 
 
     if (sub == SubElement::Lightning) {  // ------- forks that change every frame
         if (!f.vcol) col = fx_hex(0x56D1DF);  // [U-558] a skill's lightning glows cyan (a natural strike is warm white)
+        if (!moving && Geo(f.geo) == Geo::Line && f.length > 0) {  // [U-709] a beam (a Line field from the caster): forks all along it
+            const float len = float(f.length), side_w = float(std::max<int>(f.width, 40));
+            for (int b = 0; b < 3; ++b) {
+                std::array<Vec3, 9> line{};
+                for (int s = 0; s < 9; ++s) {
+                    const float q = float(s) / 8, side = s ? (wig(seed, std::uint32_t(b * 16 + s), t, 28) - 0.5f) * side_w : 0.f;
+                    line[std::size_t(s)] = P(x + dirx * len * q - diry * side, y + diry * len * q + dirx * side, 40);
+                }
+                bolt_line(line, 1.2f, fx_fade(col, 0.55f), fx_fade(col, 0.8f), kWhite, true);
+            }
+            return;
+        }
         const float len = moving ? std::max(R * 3, 120.f) : R;
         for (int b = 0; b < (moving ? 3 : 7); ++b) {
             float ang = moving ? std::atan2(diry, dirx) + kTau / 2 + (wig(seed, std::uint32_t(b), t, 28) - 0.5f) * 0.9f : wig(seed, std::uint32_t(b), t, 28) * kTau;
@@ -797,6 +906,7 @@ void Effects::look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, 
         return;
     }
     if (el == Element::Water) {
+        if (sub == SubElement::Wood) return look_plant(f, tr, age, lift);  // [U-709]
         if (sub == SubElement::Ice) {
             const FxColor lit{170, 225, 255, 225}, dark{60, 130, 205, 225};
             if (moving) {  // a spear of ice with frost behind it
@@ -972,6 +1082,14 @@ void Effects::look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, 
             ribbon(p, FxBlend::Alpha, FxPattern::Glow);
         }
         puff(P(x, y, 24), R * 0.8f, {230, 240, 248, 45}, false);
+        return;
+    }
+    if (f.vcol && (k == FxKind::Field || k == FxKind::Burst)) {  // [U-709] a physical field / blast of its own colour (smoke, fumes): soft clouds
+        for (int i = 0; i < 10; ++i) {
+            const float a = rnd01(seed, std::uint32_t(i)) * kTau + age * 0.25f, q = std::fmod(age * 0.4f + float(i) / 10, 1.f);
+            const float d = R * 0.75f * std::sqrt(rnd01(seed, std::uint32_t(i + 30)));
+            puff(P(x + std::cos(a) * d, y + std::sin(a) * d, 12 + q * 50), R * (0.35f + q * 0.2f), fx_fade(col, 0.55f * (1 - q) * fade), false);
+        }
         return;
     }
     puff(P(x, y, 26), R, fx_fade(col, 150.f / 255.f), true);  // physical and the rest: a soft strike
