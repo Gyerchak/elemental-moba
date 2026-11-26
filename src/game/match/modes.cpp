@@ -55,6 +55,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"match.camps_first_ms", "Jungle camps first at (ms, 0 = the map's)", 0, 0, 3'600'000, MB::Match},  // [tune-3v3]
     {"match.group_ms", "Bots push together from (ms)", 1'200'000, 0, 7'200'000, MB::Match},
     {"match.lane_push", "Bots: before then a won fight pushes each one's own lane", 0, 0, 1, MB::Match},
+    {"match.unstick", "Bots: a move that does not move steps to open ground first", 0, 0, 1, MB::Match},
     // champion select (S-ARAM-5, One for All)
     {"pick.mode", "Pick: 0 the lobby's, 1 random, 2 random + bench, 3 one soul (team vote), 4 mirror pond", 0, 0, 4, MB::Pick},
     {"pick.offers", "Random champions offered", 2, 1, 5, MB::Pick},
@@ -573,7 +574,7 @@ constexpr ModePreset kModePresets[] = {
      "economy.respawn_base_ms 20000\neconomy.respawn_level_ms 1000\n"
      // T04 the matches end: turrets about the old mode's (≈ 55 % of ours outside, the Nation Shrine's turret kept), the bots push together
      // from 12:00 (Riot's target: 15 … 20 minutes)
-     "allow.mode_match 1\nmatch.structure_hp_pct 55,60,70,100,100,100\nmatch.group_ms 720000\nmatch.lane_push 1\n"
+     "allow.mode_match 1\nmatch.structure_hp_pct 55,60,70,100,100,100\nmatch.group_ms 720000\nmatch.lane_push 1\nmatch.unstick 1\n"
      // T05 the jungle: camps first at 1:05 (the wiki's timer box and camp boxes; the V5.11 note says 1:35), back after 75 s, ≈ 95 gold and
      // 280 XP a camp of three (one camp = level 2, a full clear = level 3: V5.11's camps of level 2); no buff camp (the map's third camp is a
      // plain one)

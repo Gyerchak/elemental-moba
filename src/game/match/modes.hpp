@@ -33,6 +33,7 @@ enum class MK : std::uint16_t {
     // the match: structures, minions, jungle, the win, teams
     Structures, Minions, Jungle, Win, TimeLimitMs, SurviveTeam, Teams, TeamSize, ShowdownKills, ShowdownCs, ShowdownTurret,
     CampsFirstMs, GroupMs, LanePush,  // [tune-3v3] the jungle camps' first spawn; the bots push together from then on (before: own lanes)
+    Unstick,                          // [tune-3v3] a bot whose move does not move steps to open ground first
     // champion select
     PickMode, PickOffers, PickThirdPct, PickRerolls,
     PickLoadout,  // [U-699] the loadout parts the mode allows

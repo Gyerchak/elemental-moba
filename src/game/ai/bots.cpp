@@ -498,7 +498,9 @@ void World::step_bot(Unit& u) {
     // [tune-3v3] a move that does not move for 1.5 s: the body is in a narrow pocket (trees, a ridge) and every way the planner finds for
     // it is cut short (the Crescent Hollow's groves held a laner for 12 % of its first ten minutes) — first to the most open ground
     // within 10 cells it can walk to
-    if (!u.moving && u.stuck_ms > 1'500 && (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove) && !u.flying()) {
+    // (match.unstick: a mode's switch — the 5 v 5 bots get stuck too, but their game stays as it is until it is checked there)
+    if (mode_on(MB::Match) && mode_rules()[MK::Unstick] && !u.moving && u.stuck_ms > 1'500 && (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove) &&
+        !u.flying()) {
         constexpr int kR = 10, kW = 2 * kR + 1;
         const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
         std::array<std::uint8_t, kW * kW> seen{};
