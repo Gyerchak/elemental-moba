@@ -18,7 +18,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 36;  // 36: match accept, match files, loadouts in MatchStart, shop undo, skill upgrades, new statuses / effects / stats of the core, League, Dota and Smite sections
+inline constexpr std::uint16_t kProtocol = 37;  // 37: the real 3D world, the section systems (League vision / roles / objectives / modes, Dota, Smite), 2–8 teams, aspects, accounts and friends, waypoints, the game-setup pipeline and packs
+//inline constexpr std::uint16_t kProtocol = 36;  // 36: match accept, match files, loadouts in MatchStart, shop undo, skill upgrades, new statuses / effects / stats of the core, League, Dota and Smite sections
 //inline constexpr std::uint16_t kProtocol = 35;  // 35: snapshots as changes against the last one the client got [U-572]
 //inline constexpr std::uint16_t kProtocol = 34;  // 34: Ground Twist, three more companions [U-560][U-561]
 //inline constexpr std::uint16_t kProtocol = 33;  // 33: practice tools on any server [U-571]
