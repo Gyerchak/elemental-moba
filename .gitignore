@@ -8,24 +8,11 @@ zrodla/
 art/raw/
 *.log
 
-# local test copies of other games' champions — never publish
-custom_champions/aatrox.champ
-custom_champions/taliyah.champ
-custom_champions/_server/aatrox.champ
-custom_champions/_server/taliyah.champ
-resourcepacks/default/champions/aatrox/
-resourcepacks/default/champions/taliyah/
-resourcepacks/default/models/aatrox/
 logs/
 server.cfg
 resourcepacks/_maker/
 tools.cfg
 replays/
-resourcepacks/default/models/taliyah/
-resourcepacks/default/models_hd/taliyah/
-resourcepacks/default/models_hd/aatrox/
-resourcepacks/default/models3d/aatrox*.glb
-resourcepacks/default/models3d/taliyah*.glb
 resourcepacks/**/.recast
 __pycache__/
 # [U-667] the Metal shaders are made by the macOS CI (tools/build_shaders.py --msl)

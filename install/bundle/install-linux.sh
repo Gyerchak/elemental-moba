@@ -20,7 +20,6 @@ else
     DIR="$WORK/elemental-moba/install"
     SCRIPT="$DIR/linux.sh"
 fi
-[ -f "$HERE/elemental-moba-local.tar.gz" ] && cp "$HERE/elemental-moba-local.tar.gz" "$DIR/"  # local champions (not on GitHub)
 bash "$SCRIPT" "$@"
 if [ "$SCRIPT" = "$DIR/install.sh" ]; then  # the unpacked package is not needed any more (a source copy stays: its build is reused)
     gio trash "$DIR" 2>/dev/null || rm -rf "$DIR"

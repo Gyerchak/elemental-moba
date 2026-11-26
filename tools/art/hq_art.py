@@ -332,7 +332,6 @@ def main():
     champs = champions()
     if "customs" in what:  # [U-525] full-body pictures for own champions that have no model yet (tools/art/art_models.py makes the model)
         for i, (cid, look) in enumerate({"ash_monk": "a monk firebender in grey ash robes", "sky_monk_tenzo": "a tall airbender monk in yellow and orange robes, bald, blue arrow tattoos",
-                                         "taliyah": "a young desert earthbender woman, woven blue and gold clothes, long dark braid",
                                          "dark_avatar_vael": "a pale young person in dark purple and grey air nomad robes, black smoke around the hands",
                                          "iron_warden": "a squat two-legged walking machine of riveted grey steel plates, an engineer in goggles in the open cockpit on top, two big piston arms with claws, pipes on the back"}.items()):
             dst = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"

@@ -4,7 +4,7 @@ Version: see VERSION.txt. Every installer here is made from that one commit, so 
 
 INSTALL (pick your system)
   Windows:  double-click  elemental-moba-setup-<version>.exe
-            (or install-windows.cmd: the same, plus the local champions)
+            (or install-windows.cmd: the same)
             "Windows protected your PC": More info -> Run anyway (the setup is not signed).
             Start menu: Elemental MOBA, the server, the makers, Uninstall. Desktop icon: a checkbox in the setup.
   Linux:    open a terminal in this folder:  bash install-linux.sh
@@ -13,7 +13,7 @@ INSTALL (pick your system)
             Without installing: elemental-moba-<version>-x86_64.AppImage  (chmod +x, then double-click)
   macOS:    Apple Silicon (M1 or newer): open elemental-moba-<version>-macos.dmg, drag the app onto Applications,
             the first time: right-click the app -> Open (more in "How to open.txt" inside the .dmg).
-            Or in a terminal in this folder:  bash install-macos.sh  (also the local champions; an Intel Mac builds
+            Or in a terminal in this folder:  bash install-macos.sh  (an Intel Mac builds
             the source there, needs Homebrew)
 
   Installing again updates the game: settings, replays and own champions stay.
@@ -43,7 +43,6 @@ WHAT IS HERE
   elemental-moba-<version>-linux-x86_64.tar.gz  the ready Linux game (install-linux.sh uses it)
   elemental-moba-<version>-x86_64.AppImage    the Linux game in one file
   elemental-moba-source.tar.gz                the game's source: code, pictures, sounds, languages
-  elemental-moba-local.tar.gz                 Aatrox and Taliyah (private test copies, not on GitHub; do not share)
   windows-programs\                           the Windows programs without the setup
   SERVER.txt                                  address of the public server
   SHA256SUMS.txt                              check the copy on Linux:  sha256sum -c SHA256SUMS.txt

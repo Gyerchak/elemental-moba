@@ -196,8 +196,8 @@ std::string_view look_alike(std::string_view id) {
 }
 }  // namespace
 
-// [U-667] the packs' models3d/<id>.glb; else a champion's own local model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
-// <champion>_lod or <champion>__<skin>: Aatrox's League skins are made there, never committed)
+// [U-667] the packs' models3d/<id>.glb; else a champion's own model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
+// <champion>_lod or <champion>__<skin>)
 int GameView::model3d(const std::string& id) {
     if (const auto it = m3d_.find(id); it != m3d_.end()) return it->second;
     if (const std::string_view like = look_alike(id); !like.empty() && res_.file("models3d/" + id + ".glb").empty())  // [U-695]

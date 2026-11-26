@@ -24,7 +24,6 @@ GLB_GRID = 150  # [U-667] the silhouette grid of a .glb body (thinned to art_mod
 # [U-667] the bodies made from art: front pictures (art/raw/<folder>) and their back / side pictures (tools/art/views_art.py);
 # the minions also as one body per nation (minion_front: minion_<type>_fire / _earth; minion_<type> = the plain one)
 GLB_SOURCES = (("champion_front", "champion"), ("mob_front", "mob"), ("minion_front", "minion"))
-LOCAL_ONLY = {"aatrox", "taliyah"}  # (other games' champions: never made into files that git keeps)
 # [U-667] the companions (animals, art_model_blender.quad_main): their side picture art/raw/companion_side/<id>.png (+ companion_front,
 # companion_back; tools/art/views_art.py companions) and their height to the top of the head (metres)
 COMPANION_HEIGHT = {"companion_sky_bison": 2.4, "companion_polar_bear_dog": 1.5, "companion_monkey_cat": 0.7, "companion_shirshu": 1.4,
@@ -77,7 +76,7 @@ def main():
     for folder, pre in GLB_SOURCES:
         for pic in sorted((raw / folder).glob("*.png")):
             cid = pic.stem
-            if (only and cid not in only) or cid in LOCAL_ONLY:
+            if only and cid not in only:
                 continue
             blender(body_job(pic, mm.MODELS3D / f"{cid}.glb", mm.WORK / "glb" / cid, raw / f"{pre}_back" / pic.name, raw / f"{pre}_side" / pic.name,
                              mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, "None")), cid)
