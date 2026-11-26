@@ -1,5 +1,5 @@
 Resource pack "Hubert test pack" (hubert-test)
-Test of resource packs (Claude, 2026-10-25): pictures + a model for the own champion Sky Monk Tenzo, and a "comet" skin (pictures + model) for Ember Monk. Anything missing comes from the default pack.
+Test of resource packs (Claude, 2026-10-25): pictures for the own champion Sky Monk Tenzo, and a "comet" skin (pictures) for Ember Monk (their 2D sheet models are gone: U-667 D8). Anything missing comes from the default pack.
 Made for elemental-moba. A pack only changes looks and sounds — and, in data/, the game's numbers and rules (docs/making-a-pack.md).
 Packs are used in ORDER (Options → Graphics, the lobby's step 3): the first pack that has a file wins; anything missing comes from
 the next pack, then the version's pack, the map's pack and "default".
