@@ -1,0 +1,85 @@
+{
+ "format": 1,
+ "pack": "sample_variants",
+ "name": "Sample: variants and data",
+ "description": "Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher click) and data lines (rules, units, a mode block, patches)",
+ "kind": "sample",
+ "generated": "2026-11-26",
+ "assets": [
+  {
+   "id": "data/modes",
+   "kind": "data",
+   "path": "data/modes.json",
+   "size": 345,
+   "hash": "59b778c87fcdb45c"
+  },
+  {
+   "id": "data/rules",
+   "kind": "data",
+   "path": "data/rules.txt",
+   "size": 681,
+   "hash": "63c43c42872abe45"
+  },
+  {
+   "id": "models3d/wall_ice",
+   "kind": "model",
+   "path": "",
+   "variants": [
+    {
+     "variant": "01",
+     "path": "models3d/wall_ice_01.glb",
+     "size": 332768,
+     "hash": "46aa12df47b2d62f"
+    }
+   ]
+  },
+  {
+   "id": "sounds/ui/click",
+   "kind": "sound",
+   "path": "",
+   "variants": [
+    {
+     "variant": "01",
+     "path": "sounds/ui/click_01.wav",
+     "size": 3470,
+     "hash": "473f38e77d04bb19"
+    }
+   ]
+  },
+  {
+   "id": "textures/grass",
+   "kind": "texture",
+   "path": "",
+   "variants": [
+    {
+     "variant": "01",
+     "path": "textures/grass_01.png",
+     "size": 163136,
+     "hash": "a2c76f3e7944cb78"
+    },
+    {
+     "variant": "02",
+     "path": "textures/grass_02.png",
+     "size": 162160,
+     "hash": "372d5b739b74ed07"
+    }
+   ]
+  }
+ ],
+ "data": [
+  "data/modes.json",
+  "data/rules.txt"
+ ],
+ "loadouts": [
+  {
+   "name": "Sample: autumn swamp",
+   "version": "official-0.1",
+   "map": "foggy_swamp",
+   "packs": "sample_variants, autumn_realm",
+   "mode": "twin_altars",
+   "systems": 1,
+   "features": 0,
+   "desc": "the Twin Altars on the Foggy Swamp with this pack's variants and data"
+  }
+ ]
+}

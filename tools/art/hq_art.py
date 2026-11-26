@@ -181,7 +181,7 @@ def install():
             raw, s = seamless(f, 584)
             subprocess.run(["magick", "-size", f"{s}x{s}", "-depth", "8", f"rgb:{raw}", "-resize", "512x512", str(dst / f.name)], check=True)
             raw.unlink()
-    (ALT / "pack.txt").write_text("Autumn Realm\nThe whole map in autumn colours. Any file of the default pack can be replaced here: textures, sounds, music, models, animation scripts.\n")
+    (ALT / "pack.txt").write_text("name = Autumn Realm\ndescription = The whole map in autumn colours. Any file of the default pack can be replaced here: textures, sounds, music, models, animation scripts.\nkind = textures\n")  # [U-698] pack.txt keys
     for f in sorted((RAW / "icons").glob("*.png")):
         d = PACK / "champions" / f.stem / "base"
         d.mkdir(parents=True, exist_ok=True)

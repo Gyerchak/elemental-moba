@@ -1,6 +1,7 @@
 // [U-691][U-693] League modes as systems: the numbers of every block, their text form, the mode presets, the augment data
 // (see modes.hpp; the research behind each number: work/…/research/lol-modes.md — "NOT DOCUMENTED" numbers are our proposals).
 #include "game/match/modes.hpp"
+#include "game/versions.hpp"  // [U-698] version_context_changed
 
 #include <algorithm>
 #include <charconv>
@@ -628,27 +629,17 @@ int mode_preset_index(std::string_view id) {
         if (kModePresets[i].id == id) return int(i);
     return -1;
 }
-std::span<const GameLoadout> game_loadouts() {
-    static const std::vector<GameLoadout> list = [] {
-        std::vector<GameLoadout> v;
-        v.push_back({"elemental_moba", "Elemental-Moba", "The game as it is: 5 v 5 on the Elemental World, every system", "elemental_world", 0, 0});
-        const int trio = mode_preset_index("hollow_altars");
-        v.push_back({kModePresets[trio].id, kModePresets[trio].name, kModePresets[trio].desc, kModePresets[trio].map, trio, 1});
-        for (int i = 1; i < int(std::size(kModePresets)); ++i)
-            if (i != trio) v.push_back({kModePresets[i].id, kModePresets[i].name, kModePresets[i].desc, kModePresets[i].map, i, 1, kModePresets[i].legacy});
-        return v;
-    }();
-    return list;
-}
 void set_mode_preset(int preset, std::uint64_t switches) {
     preset = std::clamp(preset, 0, int(std::size(kModePresets)) - 1);
     if (preset == g_preset && switches == g_switches) return;
     g_preset = preset, g_switches = switches;
     rules_changed();
+    version_context_changed();  // [U-698] a version's patches may be for this mode
 }
 int mode_preset() { return g_preset; }
 std::uint64_t mode_block_switches() { return g_switches; }
 const MapRules& preset_rules() { return preset_cache().rules; }
+const std::vector<std::pair<std::string, std::string>>& mode_preset_lines() { return preset_cache().lines; }  // [U-698]
 const AllowList& lobby_block_allow() { return preset_cache().blocks; }
 void apply_preset_lines(MapRules& r) {
     const auto& c = preset_cache();

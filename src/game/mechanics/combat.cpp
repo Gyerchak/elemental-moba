@@ -1,6 +1,7 @@
 // Damage [X-15][U-40][U-136], CC [U-127], knock-back, autoattacks edge to edge [U-41][U-55][U-56][U-133], kills + rewards [X-11][X-12].
 #include <algorithm>
 #include <format>
+#include "game/mobs/unit_tweaks.hpp"  // [U-698]
 #include "game/match/dota_rules.hpp"
 #include "game/match/layout.hpp"
 #include "game/mechanics/element_rules.hpp"
@@ -1061,8 +1062,9 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             const bool boss = dead.kind == UnitKind::Boss;
             const MonsterDef* md = dead.mob >= 0 ? &kMonsters[std::size_t(dead.mob)] : nullptr;  // [U-308] its own reward
             // [U-365] worth more after every respawn
-            const std::int32_t gold = md ? md->gold + md->gold_growth * dead.deaths : boss ? 300 : 70;
-            const std::int64_t xp = md ? md->xp + std::int64_t(md->xp_growth) * dead.deaths : boss ? 600 : 140;
+            const UnitTweak* tw = tweak_of(dead.name);  // [U-698] its reward and respawn: map data, the version over it (%)
+            const std::int32_t gold = (md ? md->gold + md->gold_growth * dead.deaths : boss ? 300 : 70) * (tw ? tw->gold : 100) / 100;
+            const std::int64_t xp = (md ? md->xp + std::int64_t(md->xp_growth) * dead.deaths : boss ? 600 : 140) * (tw ? tw->xp : 100) / 100;
             // [U-195] sharers: the killer (no range needed) + champions of the killer's team who hit it in the
             // last 3 s and are within the XP range. Killer counts as N people, every helper as 1.
             std::vector<Unit*> near;
@@ -1085,7 +1087,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                        c == kc ? rules::jungle_killer_xp(xp, n) : kc ? rules::jungle_helper_xp(xp, n) : xp / std::max(1, n));
             if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16), k->coins += champions()[std::size_t(k->champ)].coin_last_hit;  // ([U-614] charges, coins)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
-            dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000);
+            dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000) * (tw ? tw->respawn : 100) / 100;
             ++dead.deaths;  // [U-365] the next one grows
             if (boss) announce(AnnounceKind::BossSlain, kc ? kc->id : 0, dead.id, kt);  // [U-263] objective taken
             if (md && md->buff != JungleBuff::None && kc) {  // [U-366] the killer carries the buff

@@ -1,0 +1,4 @@
+# [U-698] a map's own pack: used while the map "Elemental World" is played (after my packs and the lobby's, before default)
+name = Elemental World (the map's pack)
+description = Map-only textures, sounds and music of the Elemental World (the original map) [U-420]. Same folder layout as default.
+kind = map

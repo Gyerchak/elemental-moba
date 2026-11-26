@@ -191,16 +191,7 @@ struct ModePreset {
 };
 [[nodiscard]] std::span<const ModePreset> mode_presets();  // index 0 = "Normal" (nothing changed)
 [[nodiscard]] int mode_preset_index(std::string_view id);  // [U-699] −1 = none of that id
-// [U-699][U-700] the ready combinations for the lobby's game-loadout tab, in their order: first Elemental-Moba (the Elemental World as it
-// is), second the 3 v 3 two-lane preset (Hollow Altars on the Crescent Hollow), then every other mode preset on its map. ruleset: a
-// RuleSet (0 = as the map and version say); preset: an index of mode_presets(); map: a map id ("" = the lobby's)
-struct GameLoadout {
-    std::string_view id, name, desc, map;
-    int preset = 0;
-    std::uint8_t ruleset = 0;
-    bool legacy = false;
-};
-[[nodiscard]] std::span<const GameLoadout> game_loadouts();
+// ([U-700] the lobby's game-loadout tab lists the presets itself: match/pipeline.hpp builtin_game_loadouts)
 // the lobby's choice (server and every client the same): the preset, the blocks the owner switched (bit per Mech of the mode
 // blocks: kModeMechs order; 2 bits each: 0 as the preset, 1 off, 2 on)
 void set_mode_preset(int preset, std::uint64_t block_switches = 0);
@@ -216,6 +207,7 @@ enum class Mech : std::uint8_t;
 [[nodiscard]] const MapRules& preset_rules();
 [[nodiscard]] const AllowList& lobby_block_allow();
 void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules (maps.cpp cur_rules)
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& mode_preset_lines();  // [U-698] the preset's lines ("@" bases expanded)
 // the preset's per-champion balance row (aura.balance: "balance.<champion name> dealt,taken,heal,shield,tenacity,haste"; "" = none)
 [[nodiscard]] std::string_view mode_balance_line(std::string_view champion);
 // the current rules of the mode blocks (the map, the preset, the version): cached per rules change

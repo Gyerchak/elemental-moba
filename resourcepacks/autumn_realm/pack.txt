@@ -1,2 +1,4 @@
-Autumn Realm
-The whole map in autumn colours. Any file of the default pack can be replaced here: textures, sounds, music, models, animation scripts.
+# [U-698] pack.txt keys: name, description, kind, author, loadout (resourcepacks/README.txt). (The old two-line form is still read.)
+name = Autumn Realm
+description = The whole map in autumn colours. Any file of the default pack can be replaced here: textures, sounds, music, models, animation scripts.
+kind = textures

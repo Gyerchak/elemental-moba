@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 
 #include "client/game_view.hpp"
 #include "core/modifiers.hpp"
@@ -11,6 +12,7 @@
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
+#include "game/match/pipeline.hpp"  // [U-698] hud.stats
 #include "game/match/dota_rules.hpp"
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "game/match/layout.hpp"
@@ -737,46 +739,66 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     if (button(r_, ui, tab_x + (compact ? 60.f : 74.f), y0 - 20, compact ? 64.f : 80.f, 18, tr("Loadout"), panel_page_ == 1)) panel_page_ = 1;
     if (panel_page_ == 0) {
         // [U-626] like LoL: the stat's icon, then its value; hovering one shows its name
+        // [U-698] which stats and in which order: the game key hud.stats (the version / mode / rules / a patch; by default the
+        // sections on). The first six are always there; the rest with C, each only where it means something (as before)
+        struct Cand {
+            std::string text;
+            const char* name;
+            bool relevant;
+        };
+        std::map<std::string_view, Cand> cand;
+        auto put = [&](std::string_view key, auto icon, const char* name, std::string value, bool relevant = true) {
+            cand[key] = {stat_icon(icon) + " " + value, name, relevant};
+        };
+        put("attack", StatKey::Attack, "Attack", std::format("{}", me.attack));
+        put("elemental_power", StatKey::ElementalPower, "Elemental power", std::format("{}", me.ep));
+        put("defence", StatKey::Defence, "Defence", std::format("{}", me.def));
+        put("elemental_defence", StatKey::ElementalDefence, "Elemental defence", std::format("{}", me.edef));
+        put("attack_speed", StatKey::AttackSpeed, "Attack speed", std::format("{:.2f}", me.as100x / 100.0));
+        put("move_speed", StatKey::MoveSpeed, "Move speed", std::format("{}", me.move_speed));
+        put("attack_range", StatIcon::AttackRange, "Attack range", std::format("{}", me.attack_range));
+        put("haste", StatKey::Haste, "Haste", std::format("{}", me.haste));
+        put("tenacity", StatKey::Tenacity, "Tenacity", std::format("{}%", me.tenacity));
+        put("model_size", StatKey::ModelSize, "Size", std::format("{}%", me.model_size));
+        put("cast_speed", StatKey::CastSpeed, "Cast speed", std::format("{}", me.cast_speed / 100));
+        // [U-463][U-464] only what this champion can use: crits (champions that crit), the skill power of its kinds of skills
+        put("crit_chance", StatKey::CritChance, "Crit chance", std::format("{}%", me.crit_chance / 100), me.uses & 1);
+        put("crit_damage", StatKey::CritDamage, "Crit damage", std::format("{}%", me.crit_damage / 100), me.uses & 1);
+        put("arcane_power", StatKey::ArcanePower, "Arcane skill damage", std::format("+{}%", me.arcane_power / 100), me.uses & 2);
+        put("martial_power", StatKey::MartialPower, "Martial skill damage", std::format("+{}%", me.martial_power / 100), me.uses & 4);
+        put("skill_amp", StatKey::SkillAmp, "Skill damage (all)", std::format("+{}%", me.skill_amp / 100), me.skill_amp != 0);
+        put("omnivamp", StatKey::Omnivamp, "Healing from damage (all vamps)", std::format("{}%", me.vamp / 100), me.vamp != 0);
+        put("heal_amp", StatKey::HealAmp, "Healing received", std::format("{:+}%", me.heal_amp / 100), me.heal_amp != 0);  // [U-481]
+        put("self_heal", StatKey::SelfHeal, "Self-healing", std::format("{:+}%", me.self_heal / 100), me.self_heal != 0);  // [U-484]
+        put("heal_shield_power", StatKey::HealShieldPower, "Heal and shield power", std::format("{:+}%", me.heal_shield_power / 100), me.heal_shield_power != 0);
+        put("buff_power", StatKey::BuffPower, "Buff power", std::format("{:+}%", me.buff_power / 100), me.buff_power != 0);
+        // [U-475] LoL: ability power / magic pen — only when this champion has AP skills or the stats
+        put("ability_power", StatKey::AbilityPower, "Ability power", std::format("{}", me.ap / 100), (me.uses & 8) || me.ap);
+        put("magic_pen", StatKey::MagicPen, "Magic penetration", std::format("{}|{}%", me.mpen / 100, me.mpen_pct / 100), me.mpen || me.mpen_pct);
+        // [U-476] Dota: attributes, magic resistance, evasion, regen — only when present
+        const bool attrs = me.str || me.agi || me.intel;
+        put("strength", StatKey::Strength, "Strength", std::format("{}", me.str / 100), attrs);
+        put("agility", StatKey::Agility, "Agility", std::format("{}", me.agi / 100), attrs);
+        put("intelligence", StatKey::Intelligence, "Intelligence", std::format("{}", me.intel / 100), attrs);
+        put("magic_resist", StatKey::MagicResist, "Magic resistance", std::format("{}%", me.mres / 100), me.mres != 0);
+        put("evasion", StatKey::Evasion, "Evasion", std::format("{}%", me.eva / 100), me.eva != 0);
+        put("hp_regen", StatKey::HpRegen, "Health regeneration", std::format("{:.1f}/s", me.hp_regen / 100.0), me.hp_regen != 0);  // [U-613] base + bonuses
+        put("elemental_strength", StatKey::ElementalStrength, "Elemental strength", std::format("{:.2f}", me.elem_strength / 100.0), me.elem_strength != 0);  // [fin-bending] [U-314]
+        // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
+        put("grievous_on_hit", StatKey::GrievousOnHit, "Healing cut on hit (HP it took away)", std::format("{}% {}", me.heal_cut / 100, me.cut_total[0]), me.heal_cut || me.cut_total[0]);
+        put("regen_cut_on_hit", StatKey::RegenCutOnHit, "Regeneration cut on hit (HP it took away)", std::format("{}% {}", me.regen_cut / 100, me.cut_total[1]),
+            me.regen_cut || me.cut_total[1]);
+        put("shield_break", StatKey::ShieldBreak, "Shield breaking (shield it took away)", std::format("{}% {}", me.shield_break / 100, me.cut_total[2]),
+            me.shield_break || me.cut_total[2]);
+        put("shield_break_on_hit", StatKey::ShieldBreakOnHit, "Shield breaking on hit (shield it took away)", std::format("{}% {}", me.shield_break_hit / 100, me.cut_total[3]),
+            me.shield_break_hit || me.cut_total[3]);
         std::vector<std::pair<std::string, const char*>> stats;
-        auto put = [&](auto icon, const char* name, std::string value) { stats.push_back({stat_icon(icon) + " " + value, name}); };
-        put(StatKey::Attack, "Attack", std::format("{}", me.attack));
-        put(StatKey::ElementalPower, "Elemental power", std::format("{}", me.ep));
-        put(StatKey::Defence, "Defence", std::format("{}", me.def));
-        put(StatKey::ElementalDefence, "Elemental defence", std::format("{}", me.edef));
-        put(StatKey::AttackSpeed, "Attack speed", std::format("{:.2f}", me.as100x / 100.0));
-        put(StatKey::MoveSpeed, "Move speed", std::format("{}", me.move_speed));
-        if (stats_open()) {
-            put(StatIcon::AttackRange, "Attack range", std::format("{}", me.attack_range));
-            put(StatKey::Haste, "Haste", std::format("{}", me.haste));
-            put(StatKey::Tenacity, "Tenacity", std::format("{}%", me.tenacity));
-            put(StatKey::ModelSize, "Size", std::format("{}%", me.model_size));
-            put(StatKey::CastSpeed, "Cast speed", std::format("{}", me.cast_speed / 100));
-            // [U-463][U-464] only what this champion can use: crits (champions that crit), the skill power of its kinds of skills
-            if (me.uses & 1) put(StatKey::CritChance, "Crit chance", std::format("{}%", me.crit_chance / 100)), put(StatKey::CritDamage, "Crit damage", std::format("{}%", me.crit_damage / 100));
-            if (me.uses & 2) put(StatKey::ArcanePower, "Arcane skill damage", std::format("+{}%", me.arcane_power / 100));
-            if (me.uses & 4) put(StatKey::MartialPower, "Martial skill damage", std::format("+{}%", me.martial_power / 100));
-            if (me.skill_amp) put(StatKey::SkillAmp, "Skill damage (all)", std::format("+{}%", me.skill_amp / 100));
-            if (me.vamp) put(StatKey::Omnivamp, "Healing from damage (all vamps)", std::format("{}%", me.vamp / 100));
-            if (me.heal_amp) put(StatKey::HealAmp, "Healing received", std::format("{:+}%", me.heal_amp / 100));  // [U-481]
-            if (me.self_heal) put(StatKey::SelfHeal, "Self-healing", std::format("{:+}%", me.self_heal / 100));  // [U-484]
-            if (me.heal_shield_power) put(StatKey::HealShieldPower, "Heal and shield power", std::format("{:+}%", me.heal_shield_power / 100));
-            if (me.buff_power) put(StatKey::BuffPower, "Buff power", std::format("{:+}%", me.buff_power / 100));
-            // [U-475] LoL: ability power / magic pen — only when this champion has AP skills or the stats
-            if ((me.uses & 8) || me.ap) put(StatKey::AbilityPower, "Ability power", std::format("{}", me.ap / 100));
-            if (me.mpen || me.mpen_pct) put(StatKey::MagicPen, "Magic penetration", std::format("{}|{}%", me.mpen / 100, me.mpen_pct / 100));
-            // [U-476] Dota: attributes, magic resistance, evasion, regen — only when present
-            if (me.str || me.agi || me.intel)
-                put(StatKey::Strength, "Strength", std::format("{}", me.str / 100)), put(StatKey::Agility, "Agility", std::format("{}", me.agi / 100)),
-                    put(StatKey::Intelligence, "Intelligence", std::format("{}", me.intel / 100));
-            if (me.mres) put(StatKey::MagicResist, "Magic resistance", std::format("{}%", me.mres / 100));
-            if (me.eva) put(StatKey::Evasion, "Evasion", std::format("{}%", me.eva / 100));
-            if (me.hp_regen) put(StatKey::HpRegen, "Health regeneration", std::format("{:.1f}/s", me.hp_regen / 100.0));  // [U-613] base + bonuses
-            if (me.elem_strength) put(StatKey::ElementalStrength, "Elemental strength", std::format("{:.2f}", me.elem_strength / 100.0));  // [fin-bending] [U-314]
-            // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
-            if (me.heal_cut || me.cut_total[0]) put(StatKey::GrievousOnHit, "Healing cut on hit (HP it took away)", std::format("{}% {}", me.heal_cut / 100, me.cut_total[0]));
-            if (me.regen_cut || me.cut_total[1]) put(StatKey::RegenCutOnHit, "Regeneration cut on hit (HP it took away)", std::format("{}% {}", me.regen_cut / 100, me.cut_total[1]));
-            if (me.shield_break || me.cut_total[2]) put(StatKey::ShieldBreak, "Shield breaking (shield it took away)", std::format("{}% {}", me.shield_break / 100, me.cut_total[2]));
-            if (me.shield_break_hit || me.cut_total[3]) put(StatKey::ShieldBreakOnHit, "Shield breaking on hit (shield it took away)", std::format("{}% {}", me.shield_break_hit / 100, me.cut_total[3]));
+        int k = 0;
+        for (const std::string& key : game_key_list(GK::HudStats, champ)) {
+            const auto c = cand.find(key);
+            if (c == cand.end()) continue;
+            if (k < 6 || (stats_open() && c->second.relevant)) stats.push_back({c->second.text, c->second.name});
+            ++k;
         }
         const char* hovered_stat = nullptr;
         const std::size_t shown = compact ? 6 : 12;  // (what fits beside the skills; the rest goes in the panel above)

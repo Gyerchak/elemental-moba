@@ -1,0 +1,56 @@
+#pragma once
+// [U-698] RESOURCE PACKS AS DATA (docs/making-a-pack.md). A pack folder (resourcepacks/<pack>/, a version's versions/<name>/pack/) may have
+//   manifest.json   written by tools/pack_index.py: every asset (id, kind, path, size, hash, its numbered variants), the data files, the
+//                   pack's own game loadouts. The game finds files through it (no disk search) and checks it when it reads it: a file
+//                   missing or of another size = the manifest is old, the pack is searched on the disk instead (and the log says why).
+//   data/*.txt      version lines (any line of a version.txt, [patch …] blocks too) …
+//   data/*.json     … or the same as JSON: {"lines": ["rule.crit_damage = 200", …] or {"key": "value", …},
+//                   "patches": [{"name", "desc", "when": {"map", "mode", "systems", "champion"}, "lines": […]}]}
+// A pack's data counts only while it is one of the LOBBY's packs (the server reads its own files and sends the text to every player):
+// it joins the level Version after the version's own lines — the first pack's lines come last, so the first pack wins.
+// MODEL VARIANTS: files named <id>_01, <id>_02 … next to <id> (models, textures, sounds). The game key "variant.<id> = 02, 01, base"
+// (any level: version, map, mode, rules, a patch — e.g. a patch with when.systems = dota) is the order to try; no key = <id> itself.
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
+
+#include "game/match/pipeline.hpp"
+
+namespace em {
+
+struct PackAsset {
+    std::string id, kind, path;          // id = the path without the extension (and without a variant's _NN): "models3d/ember_monk"
+    std::uint64_t size = 0;
+    std::string hash;                    // BLAKE2b-64 of the bytes, 16 hex digits (tools/pack_index.py --check compares them)
+    std::vector<std::string> variants;   // its numbered variants found: "01", "02" …
+};
+struct PackManifest {
+    std::string dir;                      // its folder
+    std::string pack, name, desc, kind;   // the folder's name; pack.txt name / description / kind
+    std::vector<PackAsset> assets;
+    std::unordered_set<std::string> paths;  // every listed file (the variants too): what the game asks for
+    std::vector<std::string> data;        // its data files (relative paths)
+    std::vector<GameLoadout> loadouts;    // its own entries for the Game loadout tab
+    bool ok = false;                      // read, and every file there with its size
+    std::string problem;                  // why not
+};
+// read <dir>/manifest.json (check_files: each file is there with its size). ok = false with no manifest too (problem "").
+[[nodiscard]] PackManifest read_pack_manifest(const std::string& dir, bool check_files = true);
+[[nodiscard]] const PackManifest* pack_manifest(const std::string& dir);  // cached per folder (read and checked once); nullptr = none / old
+[[nodiscard]] std::vector<std::string> pack_folders();                      // resourcepacks/* (sorted)
+[[nodiscard]] std::vector<std::string> split_pack_list(std::string_view packs);  // "a, b" → {a, b} (no "default", no twice)
+// the version lines of these packs' data files (JSON turned into lines), the first pack's last; "" = none. error: a bad JSON file
+[[nodiscard]] std::string pack_data_text(const std::vector<std::string>& packs, std::string* error = nullptr);
+// the lobby's packs' data (the server: its own files; a client: the server's text). The version is applied again with it; a line
+// the version refuses drops all of it (the reason: pack_data_error)
+void set_pack_data(const std::string& text);
+[[nodiscard]] const std::string& pack_data();
+[[nodiscard]] const std::string& pack_data_error();
+// the game loadouts the manifests of resourcepacks/* add (the Game loadout tab: after Elemental-Moba and the 3v3 preset)
+[[nodiscard]] std::vector<GameLoadout> pack_game_loadouts();
+// the order of variants the levels ask for this asset: "models3d/ember_monk" or its file name "ember_monk" ("01", "02", "base"); empty = none
+[[nodiscard]] std::vector<std::string> variant_order(std::string_view id);
+
+}  // namespace em

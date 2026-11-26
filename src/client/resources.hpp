@@ -2,7 +2,7 @@
 // [U-97][U-197][U-199][U-200] Resource packs. Folder layout (a custom pack may override any file; anything
 // missing falls back to the "default" pack, and if that is missing too the game draws placeholders):
 //
-//   resourcepacks/<pack>/pack.txt                         name + description
+//   resourcepacks/<pack>/pack.txt                         [U-698] name, description, kind, author, … (resourcepacks/README.txt)
 //   resourcepacks/<pack>/champions/<id>/base/             icon.bmp  splash.bmp   (no skin)
 //   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  sounds/*.wav ([U-667] its 3D model: models3d/<id>__<skin>.glb)
 //   resourcepacks/<pack>/textures/                        ground / trees / bushes / walls (*.png or *.bmp)
@@ -14,6 +14,8 @@
 //   resourcepacks/<pack>/music/                           menu.wav  match.wav
 //
 // <id> = champion name in lower case with '_' for spaces (e.g. "stone_warden").
+// [U-698] manifest.json (tools/pack_index.py): files are found through it; numbered variants <file>_01, <file>_02 … are used in the order
+// of the game key variant.<id> (game/packs.hpp, docs/making-a-pack.md).
 #include <SDL3/SDL.h>
 
 #include <cstdint>
@@ -36,6 +38,10 @@ public:
     // [U-478] packs in ORDER, comma-separated ("my_pack,hubert-test"): like Minecraft, a file in an earlier pack wins;
     // then the game version's own pack, then the map's pack, then "default".
     void init(SDL_Renderer* r, std::string packs);
+    void set_lobby_packs(const std::string& packs);  // [U-698] the lobby's packs (step 3): after mine, before the version's
+    // [U-698] every file the packs give now and the folder it comes from (the first that has it), sorted by path
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> sources() const;
+    [[nodiscard]] const std::vector<std::string>& lobby_packs() const { return lobby_; }
     [[nodiscard]] static std::vector<std::string> split_packs(const std::string& packs);
     [[nodiscard]] std::vector<std::string> packs() const;          // folders in resourcepacks/
     [[nodiscard]] std::vector<std::string> skins_of(int champ) const;  // skin folders of a champion ([U-667] and its skins that are only a 3D model)
@@ -65,6 +71,8 @@ private:
     const Sound* load_sound(const std::string& path);
     SDL_Renderer* r_ = nullptr;
     std::vector<std::string> order_;  // [U-478] the chosen packs, first = strongest
+    std::vector<std::string> lobby_;  // [U-698]
+    std::string lobby_text_;
     [[nodiscard]] std::vector<std::string> search_dirs() const;  // full paths, in order
     // [U-636] where each asked file was found ("" = nowhere) for this search order: the champion select asked the disk ~400
     // times a frame. Forgotten when the order changes (pack, version, map) and every few seconds (a file added meanwhile).
@@ -72,6 +80,9 @@ private:
     mutable std::unordered_map<std::string, std::string> found_;
     mutable std::vector<std::string> found_dirs_;
     mutable std::uint64_t found_ms_ = 0;
+    mutable unsigned found_gen_ = 0;  // [U-698] (rules_gen: the variant keys)
+    [[nodiscard]] static bool in_pack(const std::string& dir, const std::string& relative);       // [U-698] (its manifest, else the disk)
+    [[nodiscard]] static std::vector<std::string> variant_names(const std::string& relative);   // [U-698]
     int budget_ = -1;
     std::map<std::string, SDL_Texture*> textures_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;

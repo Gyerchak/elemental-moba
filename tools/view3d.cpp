@@ -324,7 +324,7 @@ int main(int argc, char** argv) {
 
     // ---- the game's own default map: its terrain and buildings
     World world{MatchConfig{}};
-    r3.set_ground(pack + "/textures");
+    r3.set_ground([&](std::string_view layer) { return pack + "/textures/" + std::string(layer) + ".png"; });
     r3.set_terrain(world.grid);
     const Terrain& ter = r3.terrain();
     const std::string dir = pack + "/models3d/";

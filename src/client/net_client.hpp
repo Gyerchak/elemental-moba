@@ -205,6 +205,14 @@ public:
     std::string address;                    // [U-422] the server address I joined (for invites)
     std::uint16_t port = 0;
     void send_lobby_config(int map_index, int rules, int game_mode, int feats = -1, int preset_index = -1, std::int64_t block_bits = -1);  // feats −1 = keep  // [U-422][U-454] owner only ([sec-modes] preset / blocks −1 = keep)
+    // [U-698][U-700] … with the pipeline's other steps: the version ("" = keep), the lobby's resource packs, the game loadout's name
+    // ("" = a change by hand)
+    void send_lobby_setup(int map_index, int rules, int game_mode, int feats, int preset_index, std::int64_t block_bits, const std::string& version,
+                          const std::string& packs, const std::string& loadout);
+    void request_version();                 // [U-698] the server's game version files, over this connection (downloaded_version, then rejoin)
+    std::string lobby_version, lobby_version_id, lobby_packs, lobby_rules, lobby_loadout;  // [U-698][U-700] the server's pipeline
+    bool lobby_versions = false;            // [U-698] the owner may switch the version here
+    std::string asked_version_id;           // [U-698] the lobby's version I already followed / asked for
     std::uint8_t preset = 0;                // [U-691] [sec-modes] the lobby's mode preset (mode_presets()) …
     std::uint64_t blocks = 0;               // … the blocks the owner switched (2 bits each: 0 as the preset, 1 off, 2 on)
     std::vector<std::int8_t> bench;         // … my team's bench (random + bench champion select)

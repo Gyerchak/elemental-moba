@@ -10,6 +10,8 @@
 
 #include "game/content.hpp"
 #include "game/versions.hpp"
+#include "game/packs.hpp"  // [U-698] manifests, variants
+#include "game/match/game_rules.hpp"
 
 namespace em {
 
@@ -23,6 +25,28 @@ Resources::~Resources() {
 void Resources::init(SDL_Renderer* r, std::string packs) {
     r_ = r;
     order_ = split_packs(packs);
+}
+
+void Resources::set_lobby_packs(const std::string& packs) {  // [U-698]
+    if (packs == lobby_text_) return;
+    lobby_text_ = packs;
+    lobby_ = split_packs(packs);
+}
+
+std::vector<std::pair<std::string, std::string>> Resources::sources() const {  // [U-698]
+    std::map<std::string, std::string> first;
+    for (const std::string& d : search_dirs()) {
+        if (const PackManifest* m = pack_manifest(d)) {
+            for (const std::string& p : m->paths) first.try_emplace(p, d);
+            continue;
+        }
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(d, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec))
+                if (const std::string rel = fs::relative(it->path(), d, ec).generic_string(); rel != "manifest.json" && rel != "pack.txt" && !rel.starts_with("README"))
+                    first.try_emplace(rel, d);
+    }
+    return {first.begin(), first.end()};
 }
 
 std::vector<std::string> Resources::split_packs(const std::string& packs) {
@@ -40,11 +64,13 @@ std::vector<std::string> Resources::split_packs(const std::string& packs) {
     return out;
 }
 
-// [U-478] where files are searched, strongest first: my packs in my order → the game version's own pack
+// [U-478] where files are searched, strongest first: my packs in my order → [U-698] the lobby's packs → the game version's own pack
 // (versions/<name>/pack) → the pack the version links → the map's pack [U-420] → default
 std::vector<std::string> Resources::search_dirs() const {
     std::vector<std::string> d;
     for (const std::string& p : order_) d.push_back((fs::path("resourcepacks") / p).string());
+    for (const std::string& p : lobby_)  // [U-698] the lobby's packs (the ones I have), after mine
+        if (std::ranges::find(order_, p) == order_.end()) d.push_back((fs::path("resourcepacks") / p).string());
     if (const std::string v = version_pack_dir(); !v.empty()) d.push_back(v);
     if (!version_linked_pack().empty()) d.push_back((fs::path("resourcepacks") / version_linked_pack()).string());
     d.push_back((fs::path("resourcepacks") / std::string(cur_map().pack)).string());
@@ -68,19 +94,37 @@ std::string Resources::champion_id(int champ) {
 
 const std::string* Resources::remembered(const std::string& key) const {
     std::vector<std::string> dirs = search_dirs();
-    if (dirs != found_dirs_ || SDL_GetTicks() - found_ms_ > 5'000) found_.clear(), found_dirs_ = std::move(dirs), found_ms_ = SDL_GetTicks();
+    if (dirs != found_dirs_ || SDL_GetTicks() - found_ms_ > 5'000 || found_gen_ != rules_gen())  // ([U-698] variant keys follow the rules)
+        found_.clear(), found_dirs_ = std::move(dirs), found_ms_ = SDL_GetTicks(), found_gen_ = rules_gen();
     const auto it = found_.find(key);
     return it == found_.end() ? nullptr : &it->second;
+}
+
+// [U-698] is this file in this pack folder? Its manifest knows (no disk search); a folder without one (or with an old one) is searched
+bool Resources::in_pack(const std::string& dir, const std::string& relative) {
+    if (const PackManifest* m = pack_manifest(dir)) return m->paths.contains(relative);
+    std::error_code ec;
+    return fs::exists(fs::path(dir) / relative, ec);
+}
+
+// [U-698] the names to try for a file: its variants in the order the levels ask for (variant.<id>: version, mode, rules, a patch), then
+// the file itself
+std::vector<std::string> Resources::variant_names(const std::string& relative) {
+    const std::size_t dot = relative.rfind('.'), slash = relative.rfind('/');
+    const bool has_ext = dot != std::string::npos && (slash == std::string::npos || dot > slash);
+    const std::string stem = has_ext ? relative.substr(0, dot) : relative, ext = has_ext ? relative.substr(dot) : std::string();
+    std::vector<std::string> names;
+    for (const std::string& v : variant_order(stem)) names.push_back(v == "base" ? relative : stem + "_" + v + ext);
+    if (std::ranges::find(names, relative) == names.end()) names.push_back(relative);
+    return names;
 }
 
 std::string Resources::find(const std::string& relative) const {
     if (const std::string* f = remembered(relative)) return *f;  // [U-636]
     std::string& out = found_[relative];
-    for (const std::string& p : found_dirs_) {  // [U-478] the first pack that has the file wins
-        const fs::path f = fs::path(p) / relative;
-        std::error_code ec;
-        if (fs::exists(f, ec)) return out = f.string();
-    }
+    for (const std::string& name : variant_names(relative))  // [U-698] a variant first, when the levels ask for one
+        for (const std::string& p : found_dirs_)  // [U-478] the first pack that has the file wins
+            if (in_pack(p, name)) return out = (fs::path(p) / name).string();
     return out;
 }
 
@@ -138,12 +182,10 @@ std::string Resources::find_image(const std::string& relative) const {
     const std::string stem = relative.ends_with(".bmp") || relative.ends_with(".png") ? relative.substr(0, relative.size() - 4) : relative;
     if (const std::string* f = remembered(stem + ".*")) return *f;  // [U-636]
     std::string& out = found_[stem + ".*"];
-    for (const std::string& p : found_dirs_)  // [U-420][U-478] in pack order
-        for (const char* ext : {".png", ".bmp"}) {
-            const fs::path f = fs::path(p) / (stem + ext);
-            std::error_code ec;
-            if (fs::exists(f, ec)) return out = f.string();
-        }
+    for (const std::string& name : variant_names(stem))  // [U-698] variants (an image's id has no extension here)
+        for (const std::string& p : found_dirs_)  // [U-420][U-478] in pack order
+            for (const char* ext : {".png", ".bmp"})
+                if (in_pack(p, name + ext)) return out = (fs::path(p) / (name + ext)).string();
     return out;
 }
 

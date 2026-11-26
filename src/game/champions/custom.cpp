@@ -1207,6 +1207,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const int e = enum_of(kKeys, v);
             if (e < 0 || e == 1) return std::format("line {}: innate = P / W / E / R / T / Y", n);
             out.innate = std::uint8_t(e);
+        } else if (std::string perr; set_profile_line(out.sys_stats, k, v, &perr)) {  // [U-698] league.hp / dota.strength / smite.defence …
+            if (!perr.empty()) return std::format("line {}: {}", n, perr);
         } else if (k == "strength") ok = decimal(out.str);  // [U-476] points (2.8 per level → strength_per_level = 2.8)
         else if (k == "agility") ok = decimal(out.agi);
         else if (k == "intelligence") ok = decimal(out.intel);

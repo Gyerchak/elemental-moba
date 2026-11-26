@@ -3,7 +3,13 @@
 //   unit.<name>.<key> = value   (versions/<name>/version.txt, the unit maker writes it)
 //   hp, attack, defence, elemental_defence, move_speed, attack_speed, attack_range, size: % of the usual; body = Humanoid / Slim / Broad / Beast;
 //   skill1, skill2, skill3 = the name of any skill: the unit casts it by itself at the enemies near it.
+//   [U-698] behaviour (monsters): respawn, gold, xp, sight, leash (how far it chases), give_up (how long it chases a target out of its
+//   reach): % of its own; aggressive = 0 / 1 (attacks on sight).
+// [U-698] They are MAP data first: a map file's "unit.<name>.<key> <value>" lines (the map maker), then the version's unit lines
+// (version.txt, its patches), then map.<map id>.unit.… of the version, the mode preset, the server's rules — the pipeline's order
+// (match/pipeline.hpp). tweak_of() gives the result for the current map.
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -16,9 +22,18 @@ struct UnitTweak {
     int hp = 100, attack = 100, defence = 100, elemental_defence = 100, move_speed = 100, attack_speed = 100, attack_range = 100, size = 100;
     const BodyDef* body = nullptr;
     std::array<const SkillDef*, 3> skills{};
+    int respawn = 100, gold = 100, xp = 100, sight = 100, leash = 100, give_up = 100;  // [U-698] behaviour, % of its own
+    int aggressive = -1;                                                            // [U-698] −1 its own, 0 / 1
+    std::uint32_t set = 0;  // [U-698] bit per key of kUnitKeys that a line set (the levels lay over each other key by key)
 };
-[[nodiscard]] std::vector<UnitTweak>& unit_tweaks();
-[[nodiscard]] const UnitTweak* tweak_of(const std::string& name);
+// [U-698] the keys of a unit line, in the bit order of UnitTweak::set
+inline constexpr const char* kUnitKeys[] = {"hp", "attack", "defence", "elemental_defence", "move_speed", "attack_speed", "attack_range", "size",
+                                            "body", "skill1", "skill2", "skill3", "respawn", "gold", "xp", "sight", "leash", "give_up", "aggressive"};
+[[nodiscard]] std::vector<UnitTweak>& unit_tweaks();  // the version's (the unit maker edits them)
+[[nodiscard]] const UnitTweak* tweak_of(const std::string& name);  // [U-698] the current map's, every level laid over it
+// [U-698] one line into a list ("" or why not) — the map's lines and the levels over the version use it
+std::string apply_unit_line_to(std::vector<UnitTweak>& list, const std::string& name, const std::string& key, const std::string& value);
+void clear_unit_tweaks();  // the version's are gone (restore_official_numbers)
 [[nodiscard]] std::vector<std::string> tweakable_units();  // every name there is: minions, structures, monsters
 
 }  // namespace em
