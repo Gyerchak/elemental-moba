@@ -1498,7 +1498,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         {"Grass texture", "textures/grass.png", true}, {"Dry land texture", "textures/dirt.png", true}, {"Sand texture", "textures/sand.png", true}, {"Stone texture", "textures/structure_stone.png", true},
         {"Road texture", "textures/stone_road.png", true}, {"Path texture", "textures/forest_path.png", true}, {"Glacier texture", "textures/glacier.png", true}, {"Wood texture", "textures/wood.png", true},
         {"Shallow water texture", "textures/shallow_water.png", true}, {"Deep water texture", "textures/deep_water.png", true}, {"Lava texture", "textures/lava.png", true},
-        {"Tree picture", "textures/tree_canopy.png", true}, {"Bush picture", "textures/bush.png", true}, {"Picture of the whole map", "textures/map_picture.png", true},
+        {"Bush picture", "textures/bush.png", true}, {"Picture of the whole map", "textures/map_picture.png", true},
         {"Music of the match", "music/match.wav", false},
     };
     for (const Tex& t : kTex) {  // ([U-326] the last: one picture for the whole map; how much of the ground it covers is the slider under the list)

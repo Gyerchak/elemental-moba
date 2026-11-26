@@ -26,7 +26,7 @@ writes it):
 | `champions/<id>/base/` | `icon.png`, `splash.png` of a champion without a skin (`<id>`: the name in lower case, `_` for spaces) |
 | `champions/<id>/skins/<skin>/` | `icon.png`, `splash.png`, `sounds/*.wav` of a skin |
 | `models3d/<id>.glb` | 3D models (`<champion>__<skin>.glb` a skin's, `<id>_lod.glb` far away) — docs/RENDER3D.md |
-| `textures/` | ground, trees, bushes, walls |
+| `textures/` | the ground: one picture per surface (grass, sand, lava, bush …) |
 | `icons/skills/`, `icons/items/`, `icons/stats/` … | icons (`"Fire Lord's Mantle"` → `fire_lords_mantle.png`) |
 | `screens/` | menu, loading, victory, defeat pictures |
 | `sounds/fx`, `sounds/ui`, `sounds/world` … | sound effects (`.wav`, `.ogg`) |

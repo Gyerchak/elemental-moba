@@ -9,7 +9,7 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   champions/<id>/skins/<skin>/  icon.png, splash.png, sounds/*.wav of a skin
   models3d/<id>.glb             3D models (<champion>__<skin>.glb a skin's, <id>_lod.glb far away)
   models3d/<id>_01.glb …        numbered VARIANTS of a model: the game key variant.<id> = 02, 01, base picks the order
-  textures/                     ground, trees, bushes, walls (*.png / *.bmp)
+  textures/                     the ground: one picture per surface (grass, sand, lava, bush …; *.png / *.bmp)
   icons/skills|items|stats|…/   icons (<slug>.png: "Fire Lord's Mantle" → fire_lords_mantle)
   screens/                      menu, loading, victory, defeat pictures
   sounds/ (fx, ui, world, …)    sound effects (*.wav / *.ogg)
@@ -29,4 +29,4 @@ THIS PACK HAS:
   music/                        2 files
   screens/                      8 files
   sounds/                       239 files
-  textures/                     22 files
+  textures/                     18 files
