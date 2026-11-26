@@ -135,6 +135,74 @@ int main(int argc, char** argv) {
         }
         seen_id = top;
     };
+    // [tune-3v3] the objectives of a mode match (altars taken, the Web Mother, first turret / inhibitor) and where each bot's time goes
+    // (sampled 8 times a second): dead, at home, the lane with enemy minions near (farming), the lane without, a fight, a mode goal
+    // (altar / bloom), an epic monster, a push, defending / joining, the jungle
+    struct Objectives {
+        int altars[2] = {}, boss_kills[2] = {}, turrets[2] = {}, inhibs[2] = {};
+        std::int64_t first_altar = -1, first_boss = -1, first_turret = -1, first_inhib = -1, cs_10[2] = {};
+    } obj;
+    std::map<std::uint32_t, Team> altar_owner;
+    std::map<std::uint32_t, bool> boss_alive, struct_alive;
+    static constexpr const char* kTimeNames[] = {"dead", "home", "farm", "lane", "fight", "mode", "epic", "push", "help", "jungle"};
+    std::array<std::int64_t, std::size(kTimeNames)> bot_time{};
+    const auto watch = [&] {
+        for (const Unit& u : w.units) {
+            if (u.name == "Spirit Altar") {
+                auto [it, fresh] = altar_owner.try_emplace(u.id, u.team);
+                if (!fresh && it->second != u.team && int(u.team) < 2) {
+                    ++obj.altars[int(u.team)];
+                    if (obj.first_altar < 0) obj.first_altar = w.now_ms;
+                }
+                it->second = u.team;
+            }
+            if (u.kind == UnitKind::Boss && u.obj) {
+                auto [it, fresh] = boss_alive.try_emplace(u.id, u.alive);
+                if (!fresh && it->second && !u.alive) {
+                    int best = -1;  // (the team that carries the buff now: its champions are ghosted)
+                    for (const Unit& c : w.units)
+                        if (c.kind == UnitKind::Champion && c.ghost_until > w.now_ms && int(c.team) < 2) best = int(c.team);
+                    if (best >= 0) ++obj.boss_kills[best];
+                    if (obj.first_boss < 0) obj.first_boss = w.now_ms;
+                }
+                it->second = u.alive;
+            }
+            if ((u.kind == UnitKind::Turret || u.kind == UnitKind::Inhibitor) && int(u.team) < 2) {
+                auto [it, fresh] = struct_alive.try_emplace(u.id, u.alive);
+                if (!fresh && it->second && !u.alive) {
+                    const bool turret = u.kind == UnitKind::Turret;
+                    ++(turret ? obj.turrets : obj.inhibs)[1 - int(u.team)];  // (counted for the team that took it)
+                    std::int64_t& first = turret ? obj.first_turret : obj.first_inhib;
+                    if (first < 0) first = w.now_ms;
+                }
+                it->second = u.alive;
+            }
+        }
+        if (w.now_ms == 10 * 60'000)
+            for (const Unit& u : w.units)
+                if (u.kind == UnitKind::Champion && int(u.team) < 2) obj.cs_10[int(u.team)] += u.cs;
+        if (w.tick % 16) return;
+        for (const Unit& u : w.units) {
+            if (u.kind != UnitKind::Champion || !u.bot || u.master) continue;
+            int k = 0;
+            if (!u.alive) k = 0;
+            else if (w.in_base(u)) k = 1;
+            else if (u.botm.mode == 2) k = 4;
+            else if (u.botm.goal == 6) k = 5;
+            else if (u.botm.goal == 3) k = 6;
+            else if (u.botm.goal == 4) k = 7;
+            else if (u.botm.goal == 1 || u.botm.goal == 2) k = 8;
+            else if (u.botm.goal == 5) k = 9;
+            else {
+                bool foes = false;
+                for (const Unit& m : w.units)
+                    foes |= m.alive && m.kind == UnitKind::Minion && !m.still && !m.master && m.team != u.team && m.team != Team::Neutral &&
+                            dist2(m.ux(), m.uy(), u.ux(), u.uy()) < 1'000LL * 1'000;
+                k = foes ? 2 : 3;
+            }
+            ++bot_time[std::size_t(k)];
+        }
+    };
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t feed_seen = 0;
     // [U-573] bot quality: champion deaths near an enemy turret (dives), and the worst bots part of one tick
@@ -148,6 +216,7 @@ int main(int argc, char** argv) {
         w.step();
         const double cpu_ms = double(std::clock() - c0) * 1'000.0 / CLOCKS_PER_SEC;
         count_uses();
+        if (cfg.preset) watch();  // [tune-3v3]
         if (hash_every && w.tick % std::uint64_t(hash_every) == 0) std::println("hash {} {:016x}", w.tick, w.state_hash());
         if (profile) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
@@ -190,7 +259,7 @@ int main(int argc, char** argv) {
                 if (u.kind == UnitKind::Champion) lvl[int(u.team)] += u.level;
             }
             std::println("{:>3} min  kills {:>2}-{:<2}  structures {:>2}-{:<2}  avg lvl {:.1f}-{:.1f}  units {:>3}  fx {:>3}  tick {:.3f} ms  clouds {}  feed {}",
-                         w.now_ms / 60'000, w.team_kills[0], w.team_kills[1], st[0], st[1], lvl[0] / 5.0, lvl[1] / 5.0,
+                         w.now_ms / 60'000, w.team_kills[0], w.team_kills[1], st[0], st[1], lvl[0] / double(ts), lvl[1] / double(ts),  // ([tune-3v3] the team size, not 5)
                          units, w.fx.size(), minute_ms / (128.0 * 60), w.clouds.size(), w.feed.size());
             minute_ms = 0;
         }
@@ -249,6 +318,21 @@ int main(int argc, char** argv) {
         for (std::size_t k = 0; k < std::size(objs); ++k)
             if (objs[k]) list += std::format(" {} {}", kObjKindKeys[k], objs[k]);
         std::println("  objects:{}", list);
+        // [tune-3v3] the objectives (Fire-Earth), CS a minute per team (the whole match; and to 10:00), where the bots' time went
+        const auto at = [](std::int64_t ms) { return ms < 0 ? std::string("-") : std::format("{}:{:02}", ms / 60'000, ms / 1'000 % 60); };
+        int cs[2] = {};
+        for (const Unit& u : w.units)
+            if (u.kind == UnitKind::Champion && int(u.team) < 2) cs[int(u.team)] += u.cs;
+        const double mins = std::max(0.01, double(w.now_ms) / 60'000.0);
+        std::println("  objectives: altars {}-{}  boss kills {}-{}  turrets {}-{}  inhibitors {}-{}  first altar {} boss {} turret {} inhibitor {}",
+                     obj.altars[0], obj.altars[1], obj.boss_kills[0], obj.boss_kills[1], obj.turrets[0], obj.turrets[1], obj.inhibs[0], obj.inhibs[1],
+                     at(obj.first_altar), at(obj.first_boss), at(obj.first_turret), at(obj.first_inhib));
+        std::println("  cs/min per team {:.1f}-{:.1f}  (to 10:00: {:.1f}-{:.1f})", cs[0] / mins, cs[1] / mins, obj.cs_10[0] / 10.0, obj.cs_10[1] / 10.0);
+        std::int64_t all = 0;
+        for (const std::int64_t t : bot_time) all += t;
+        std::string tl;
+        for (std::size_t k = 0; k < bot_time.size(); ++k) tl += std::format(" {} {:.0f}%", kTimeNames[k], 100.0 * double(bot_time[k]) / double(std::max<std::int64_t>(1, all)));
+        std::println("  bot time:{}", tl);
     }
     for (const Unit& u : w.units)
         if (u.kind == UnitKind::Champion)

@@ -8892,3 +8892,5 @@ Caster vision: lasts (ms)=Widzenie atakującego: trwa (ms)
 Caster vision: only within this of the target=Widzenie atakującego: tylko w tej odległości od celu
 Where each file comes from=Skąd pochodzi każdy plik
 Where each file comes from ({})=Skąd pochodzi każdy plik ({})
+Hollow Altars: classic altars=Ołtarze Kotliny: klasyczne ołtarze
+Hollow Altars with the altars before V5.11: one altar gives gold per kill, two give more damage=Ołtarze Kotliny z ołtarzami sprzed V5.11: jeden ołtarz daje złoto za każde zabójstwo, dwa dają więcej obrażeń

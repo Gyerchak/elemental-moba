@@ -212,6 +212,7 @@ void World::step_modes() {
     if (mode_on(MB::Quest)) step_quests();
     if (mode_on(MB::Pads)) step_pads();
     if (mode_on(MB::Pups)) step_pups();
+    if (mode_on(MB::Boss) && tick % (cfg.tick_hz / 4) == 0) step_crest();  // [tune-3v3]
     if (mode_on(MB::Rounds) && modes.phase) step_rounds();
     if (mode_on(MB::Ring)) step_rings();
     if (mode_on(MB::Battle)) step_battle_objects();
@@ -361,6 +362,7 @@ std::int64_t World::mode_respawn_ms(const Unit& dead, std::int64_t normal) const
     if (!mode_on(MB::Economy)) return normal;
     if (const auto& t = m.list(ML::RespawnS); !t.empty())
         return std::int64_t(t[std::size_t(std::clamp(dead.deaths - 1, 0, int(t.size()) - 1))]) * 1'000;
+    if (m[MK::RespawnBaseMs] > 0) normal = m[MK::RespawnBaseMs] + std::int64_t(m[MK::RespawnLevelMs]) * std::max(0, dead.level - 1);  // [tune-3v3] a line by level
     return normal * m[MK::RespawnPct] / 100;
 }
 
@@ -633,8 +635,15 @@ void World::step_pads() {
                 for (Unit& c : units) {
                     if (!champ_alive(c) || d2(c, o.x, o.y) > std::int64_t(kPickupReach + 60) * (kPickupReach + 60)) continue;
                     if (wisp) {
-                        heal_missing(c, m[MK::WispMissingPct], 0, 0, &c);
-                        c.st.add(StatusKind::Haste, now_ms + m[MK::WispSpeedMs], std::int16_t(m[MK::WispSpeedPct]), c.id);
+                        heal_missing(c, m[MK::WispMissingPct], 0, m[MK::WispFlat] + m[MK::WispFlatLevel] * (c.level - 1), &c);
+                        // [tune-3v3] the ghost relic: flat mana by level; the speed fades over its time (five steps: the graded hastes
+                        // live side by side, the strongest counts)
+                        if (const std::int64_t mana = (m[MK::WispMana] + std::int64_t(m[MK::WispManaLevel]) * (c.level - 1)) * 100;
+                            mana > 0 && c.res_max > 0 && c.stats.resource == ResourceKind::Mana)
+                            c.res = std::int32_t(std::min<std::int64_t>(c.res_max, c.res + mana));
+                        const int steps = m[MK::WispSpeedFade] ? 5 : 1;
+                        for (int i = 0; i < steps; ++i)
+                            c.st.add(StatusKind::Haste, now_ms + m[MK::WispSpeedMs] * (i + 1) / steps, std::int16_t(m[MK::WispSpeedPct] * (steps - i) / steps), c.id);
                         o.ready_at = now_ms + m[MK::WispRespawnMs];
                     } else {
                         heal_missing(c, m[MK::HealMissingPct], m[MK::HealMaxPct], m[MK::HealFlat] + m[MK::HealFlatLevel] * (c.level - 1), &c);
@@ -992,15 +1001,57 @@ void World::mode_minion_spawned(Unit& mn) {
     const ModeRules& m = mode_rules();
     const int ti = team_index(mn.team);
     if (ti < 0) return;
-    if (mode_on(MB::Boss) && modes.crest_until[std::size_t(ti)] > now_ms && mn.crest_until <= now_ms) {
-        // armour / MR, attack speed %, attack, range by type: melee, caster, siege, super
-        static constexpr std::int32_t kDef[] = {20, 10, 30, 10}, kAs[] = {20, 10, 10, 10}, kAd[] = {15, 20, 50, 10}, kRange[] = {75, 100, 750, 0};
-        const std::size_t t = std::min<std::size_t>(std::size_t(mn.mtype), 3);
-        const std::int32_t pct = m[MK::BossMinionPct];
-        mn.stats.defence.bonus += kDef[t] * pct, mn.stats.elemental_defence.bonus += kDef[t] * pct;
-        mn.stats.attack_speed.bonus += kAs[t] * pct, mn.stats.attack.bonus += kAd[t] * pct;
-        mn.attack_range += kRange[t] * pct / 100;
+    if (mode_on(MB::Boss) && modes.crest_until[std::size_t(ti)] > now_ms && mn.crest_until <= now_ms && m[MK::BossMinionRadius] == 0) {
+        crest_table(mn, 1);
         mn.crest_until = modes.crest_until[std::size_t(ti)];
+    }
+}
+
+void World::crest_table(Unit& mn, int sign) {
+    // armour / MR, attack speed %, attack, range by type: melee, caster, siege, super
+    static constexpr std::int32_t kDef[] = {20, 10, 30, 10}, kAs[] = {20, 10, 10, 10}, kAd[] = {15, 20, 50, 10}, kRange[] = {75, 100, 750, 0};
+    const std::size_t t = std::min<std::size_t>(std::size_t(mn.mtype), 3);
+    const std::int32_t pct = mode_rules()[MK::BossMinionPct] * sign;
+    mn.stats.defence.bonus += kDef[t] * pct, mn.stats.elemental_defence.bonus += kDef[t] * pct;
+    mn.stats.attack_speed.bonus += kAs[t] * pct, mn.stats.attack.bonus += kAd[t] * pct;
+    mn.attack_range += kRange[t] * pct / 100;
+}
+
+// [tune-3v3] the old 3v3 mode's Crest (V5.11): the table only on the minions near a living champion of the team (boss.minion_radius;
+// it goes when they walk away or the Crest ends), and a minion's first contact with enemy minions fears those near it (boss.fear_ms;
+// how long is not in the sources: our number) — it breaks the waves' balance, the siege goes on
+void World::step_crest() {
+    const ModeRules& m = mode_rules();
+    const std::int64_t r = m[MK::BossMinionRadius];
+    if (r <= 0) return;
+    for (Unit& mn : units) {
+        const int ti = team_index(mn.team);
+        if (mn.kind != UnitKind::Minion || mn.master || mn.still || ti < 0) continue;
+        bool want = false;
+        if (mn.alive && modes.crest_until[std::size_t(ti)] > now_ms)
+            for (const Unit& c : units)
+                if (champ_alive(c) && c.team == mn.team && dist2(c.ux(), c.uy(), mn.ux(), mn.uy()) <= r * r) {
+                    want = true;
+                    break;
+                }
+        if (want != (mn.crest_until > 0)) {
+            crest_table(mn, want ? 1 : -1);
+            mn.crest_until = want ? modes.crest_until[std::size_t(ti)] : 0;
+        }
+        if (!want || mn.crest_feared || m[MK::BossFearMs] <= 0) continue;
+        const Unit* first = nullptr;  // the first enemy minion it touches (within its reach)
+        for (const Unit& e : units)
+            if (e.alive && e.kind == UnitKind::Minion && !e.still && e.team != mn.team && e.team != Team::Neutral && edge_gap(mn, e) <= mn.attack_range + 60) {
+                first = &e;
+                break;
+            }
+        if (!first) continue;
+        mn.crest_feared = true;
+        const std::int32_t fx = first->ux(), fy = first->uy();
+        for (Unit& e : units)
+            if (e.alive && e.kind == UnitKind::Minion && !e.still && !e.master && e.team != mn.team && e.team != Team::Neutral &&
+                dist2(e.ux(), e.uy(), fx, fy) <= 400LL * 400)
+                apply_cc(mn.stats, mn.id, e, StatusKind::Fear, std::int32_t(m[MK::BossFearMs]), 25);
     }
 }
 

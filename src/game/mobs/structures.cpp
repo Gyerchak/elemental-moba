@@ -39,8 +39,17 @@ Unit structure(UnitKind k, Team t, CellPt c, int lane, int tier) {
 void World::spawn_structures() {
     // [U-629] a bigger building does not shoot farther: its range (edge to edge) loses what its body grew, so the reach from its
     // centre stays as before (680 + 75 for a turret)
-    const auto spawn_unit = [this](Unit u) {
+    // [tune-3v3] a mode's structure health by tier (match.structure_hp_pct: outer, inner, inhibitor turret, Nation Shrine turret, inhibitor,
+    // Nation Shrine; the last value repeats): the old 3v3 mode's turrets had about 55 % of ours
+    const auto& hp_pct = mode_rules().list(ML::StructHpPct);
+    const bool scaled = mode_on(MB::Match) && !hp_pct.empty();
+    const auto spawn_unit = [this, scaled](Unit u) {
         if (u.attack_range > 0) u.attack_range = std::max<std::int32_t>(0, u.attack_range - (body_reach(*u.body, size_pct(u)) - body_reach(*u.body, 100)));
+        if (scaled) {
+            const int row = u.kind == UnitKind::Nexus ? 6 : u.kind == UnitKind::Inhibitor ? 5 : std::clamp<int>(u.tier, 1, 4);
+            u.stats.health.base = std::int32_t(std::int64_t(u.stats.health.base) * mode_rules().at(ML::StructHpPct, row, 100) / 100);
+            u.hp = u.stats.health.total();
+        }
         this->spawn_unit(std::move(u));
     };
     for (int side = 0; side < 2; ++side) {

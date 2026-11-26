@@ -38,6 +38,8 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"shop.fountain_regen", "The fountain heals", 1, 0, 1, MB::Economy},
     {"shop.base_gates_ms", "Base gates closed for (ms)", 0, 0, 600'000, MB::Economy},
     {"shop.no_wards", "No wards or ward items sold (the mode's own trinket only)", 0, 0, 1, MB::Economy},  // [U-699]
+    {"economy.respawn_base_ms", "Death timer at level 1 (ms, 0 = the game's)", 0, 0, 600'000, MB::Economy},  // [tune-3v3]
+    {"economy.respawn_level_ms", "… + per level above 1 (ms)", 0, 0, 60'000, MB::Economy},
     // the match
     {"match.structures", "Turrets, inhibitors and the Nation Shrine", 1, 0, 1, MB::Match},
     {"match.minions", "Lane minions", 1, 0, 1, MB::Match},
@@ -50,6 +52,8 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"showdown.kills", "Duel: kills to win", 2, 0, 20, MB::Match},
     {"showdown.cs", "Duel: minion kills to win", 100, 0, 1'000, MB::Match},
     {"showdown.turret", "Duel: the first turret wins", 1, 0, 1, MB::Match},
+    {"match.camps_first_ms", "Jungle camps first at (ms, 0 = the map's)", 0, 0, 3'600'000, MB::Match},  // [tune-3v3]
+    {"match.group_ms", "Bots push together from (ms)", 1'200'000, 0, 7'200'000, MB::Match},
     // champion select (S-ARAM-5, One for All)
     {"pick.mode", "Pick: 0 the lobby's, 1 random, 2 random + bench, 3 one soul (team vote), 4 mirror pond", 0, 0, 4, MB::Pick},
     {"pick.offers", "Random champions offered", 2, 1, 5, MB::Pick},
@@ -83,6 +87,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.buff_gold", "1 point (old): + gold per kill", 3, 0, 100, MB::Capture},
     {"capture.buff_damage_pct", "2 points (old): + damage %", 10, 0, 100, MB::Capture},
     {"capture.score", "Score race: points per capture", 0, 0, 1'000, MB::Capture},
+    {"capture.team_play", "Bots: the whole team plays the points (a map with lanes)", 0, 0, 1, MB::Capture},  // [tune-3v3]
     // the score (S-DOM-2; a race: Ascension, Dark Star)
     {"score.start", "Score: each Nation Flame starts at", 500, 1, 100'000, MB::Score},
     {"score.drain", "Drain per second per point held fewer", 0, 0, 100, MB::Score},  // ([U-695] 0 by default: only a preset drains)
@@ -117,6 +122,11 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"pad.wisp_speed_ms", "Wisp Bloom: for (ms)", 3'000, 0, 60'000, MB::Pads},
     {"pad.wisp_respawn_ms", "Wisp Bloom grows back (ms)", 90'000, 1'000, 3'600'000, MB::Pads},
     {"pad.wisp_first_ms", "Wisp Bloom first (ms)", 150'000, 0, 3'600'000, MB::Pads},
+    {"pad.wisp_flat", "Wisp Bloom: flat heal", 0, 0, 10'000, MB::Pads},  // [tune-3v3]
+    {"pad.wisp_flat_level", "… + per level above 1", 0, 0, 1'000, MB::Pads},
+    {"pad.wisp_mana", "Wisp Bloom: flat mana", 0, 0, 10'000, MB::Pads},
+    {"pad.wisp_mana_level", "… + per level above 1", 0, 0, 1'000, MB::Pads},
+    {"pad.wisp_speed_fade", "Wisp Bloom: the speed fades over its time", 0, 0, 1, MB::Pads},
     {"pad.core_shield", "Great Spirit Core: shield", 300, 0, 10'000, MB::Pads},
     {"pad.core_shield_level", "… + per level", 20, 0, 1'000, MB::Pads},
     {"pad.core_ms", "… lasts (ms)", 20'000, 1'000, 600'000, MB::Pads},
@@ -151,6 +161,8 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"boss.buff_ms", "Crest of Wrath lasts (ms)", 180'000, 1'000, 3'600'000, MB::Boss},
     {"boss.ghost_ms", "… the champions walk through units (ms)", 180'000, 0, 3'600'000, MB::Boss},
     {"boss.minion_pct", "… the minions' bonus %", 100, 0, 1'000, MB::Boss},
+    {"boss.minion_radius", "… only minions near a champion of the team (units, 0 = all of them)", 0, 0, 5'000, MB::Boss},  // [tune-3v3]
+    {"boss.fear_ms", "… a minion's first contact fears the enemy minions near (ms, 0 = none)", 0, 0, 10'000, MB::Boss},
     // the snowball (S-ARAM-3)
     {"snowball.force", "Everyone has the Ice Seeker on H", 0, 0, 1, MB::Snowball},
     {"snowball.range", "Ice Seeker: range", 1'600, 200, 5'000, MB::Snowball},
@@ -545,12 +557,28 @@ constexpr ModePreset kModePresets[] = {
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
      "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"
      "capture.buff_style 1\ncapture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
-     "boss.monster Web Mother\nboss.minion_pct 0\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
-     "pad.wisp_missing_pct 20\npad.wisp_speed_pct 40\npad.wisp_speed_ms 3000\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
+     "capture.team_play 1\n"  // [tune-3v3] T02: the whole team plays the altars from 2:30
+     "boss.monster Web Mother\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
+     // [tune-3v3] how the old mode PLAYED (research/tt-gameplay-study.md, its tuning list T01 … T14):
+     // T06 the Crest (V5.11): the minion table near a living champion of the team (1 600) and the fear of the first contact (how long:
+     // our number), not the Gloom-like aura of the League objective
+     "boss.minion_pct 100\nboss.minion_radius 1600\nboss.fear_ms 1500\nepic.vilemaw.aura 0\n"
+     // T09 the Wisp Bloom = the Ghost Relic: 94 … 315 health and 90 … 328 mana by level, + 20 % speed fading over 5 s, 2:30, 90 s
+     "pad.wisp_missing_pct 0\npad.wisp_flat 94\npad.wisp_flat_level 13\npad.wisp_mana 90\npad.wisp_mana_level 14\n"
+     "pad.wisp_speed_pct 20\npad.wisp_speed_ms 5000\npad.wisp_speed_fade 1\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
      "economy.start_gold 850\neconomy.start_level 1\n"
+     // T07 death timers 20 s at level 1 … 37 s at 18 (V1.0.0.52; V5.11 "smoothed" them without numbers)
+     "economy.respawn_base_ms 20000\neconomy.respawn_level_ms 1000\n"
+     // T04 the matches end: turrets about the old mode's (≈ 55 % of ours outside, the Nation Shrine's turret kept), the bots push together
+     // from 12:00 (Riot's target: 15 … 20 minutes)
+     "allow.mode_match 1\nmatch.structure_hp_pct 55,60,70,100,100,100\nmatch.group_ms 720000\n"
+     // T05 the jungle: camps first at 1:05 (the wiki's timer box and camp boxes; the V5.11 note says 1:35), back after 75 s, ≈ 95 gold a camp,
+     // one camp = level 2 (V5.11: the camps start at level 2); no buff camp (the map's third camp is a plain one)
+     "match.camps_first_ms 65000\nunit.Wandering_Spirit.respawn 62\nunit.Wandering_Spirit.gold 136\nunit.Wandering_Spirit.xp 200\n"
+     "unit.Spirit_Wolf.respawn 62\nunit.Spirit_Wolf.gold 136\nunit.Spirit_Wolf.xp 200\n"
      "object altar 206 256 m\nobject wisp 256 330"},
     {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
-     "crescent_hollow", "@hollow_altars\npick.summoners 1,2,3,4,5,6,7,8,9,10,12\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
+     "crescent_hollow", "@hollow_altars_classic\npick.summoners 1,2,3,4,5,6,7,8,9,10,12", true},
     // ---- [U-695] the legacy modes the first presets missed (research/lol-modes.md a5, a7)
     {"ember_pit_6", "Ember Pit: six trios", "6 teams of three in the pits (an event of the bouts)", "ember_pit",
      "@ember_pit\nmatch.teams 6\nmatch.team_size 3\nround.winners 3", true},
@@ -562,6 +590,9 @@ constexpr ModePreset kModePresets[] = {
      "howling_gorge",
      "@frostbridge\npick.mode 1\nsnowball.range 2500\nsnowball.cd_ms 20000\nsnowball.width 100\nsnowball.damage 5\nsnowball.damage_level 3\n"
      "pups.treats 2\npups.treats_max 4", true},
+    // [tune-3v3] T08 (last: a preset's index goes over the network) the eras of the altars: 5.11 (hollow_altars, the default) and the classic ones before it (gold per kill, then more damage)
+    {"hollow_altars_classic", "Hollow Altars: classic altars", "Hollow Altars with the altars before V5.11: one altar gives gold per kill, two give more damage",
+     "crescent_hollow", "@hollow_altars\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10"},
 };
 static_assert(std::size(kModePresets) > 1);
 

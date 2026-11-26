@@ -35,7 +35,10 @@ bool World::bot_mode_plan(Unit& u) {
     if (mode_on(MB::Rounds) && modes.phase == 1 && !u.ready) command(u.id, {.kind = CmdKind::ModeAct, .slot = std::uint8_t(ModeAct::Ready)});
     if (mode_on(MB::Brawlers) && m[MK::ShellMs] > 0 && u.shells >= m[MK::BrawlerCost])
         for (std::int16_t area : {std::int16_t(0), std::int16_t(1), std::int16_t(2)}) command(u.id, {.kind = CmdKind::ModeAct, .slot = std::uint8_t(ModeAct::Hire), .item = area});
-    if (!u.alive || (u.botm.goal != 0 && u.botm.goal != kGoalMode)) return false;  // (defending, joining a fight: the plan of bots.cpp first)
+    // ([tune-3v3] the team's altars call the jungler from its camps too)
+    const bool team_play = mode_on(MB::Capture) && m[MK::CapTeamPlay] && !(mode_on(MB::Match) && !m[MK::Minions]);
+    const bool jungling = u.botm.goal == 5 && team_play;  // (BotGoal kGoalJungle)
+    if (!u.alive || (u.botm.goal != 0 && u.botm.goal != kGoalMode && !jungling)) return false;  // (defending, joining a fight: the plan of bots.cpp first)
     if (u.botm.goal == kGoalMode) u.botm.goal = 0, u.botm.goal_unit = 0;
     const auto go = [&](std::uint32_t unit, std::int32_t x, std::int32_t y) {
         u.botm.goal = kGoalMode, u.botm.goal_unit = unit, u.botm.goal_x = x, u.botm.goal_y = y;
@@ -56,6 +59,44 @@ bool World::bot_mode_plan(Unit& u) {
         const auto [fx_, fy_] = fountain(u.team);
         return go(0, fx_, fy_);
     }
+    // [tune-3v3] the old 3v3 mode's altars (study T02, [DIG-ALT][DIG-DUM]): the whole team, one altar at a time — defend ours first, help
+    // a capture of ours, else the free altar nearest our base, from 12 s before it opens; not with fewer of us alive than of them, not the
+    // second one while one of us is dead, not into more of them than we are; a laner leaves only a wave it has cleared (but for the first
+    // opening). In the circle the capture speed counts every one of us (capture.speed).
+    if (team_play) {
+        int team = 0, alive = 0, foes_alive = 0, held = 0;
+        for (const Unit& a : units)
+            if (a.kind != UnitKind::Champion || a.master || a.clone || a.team == Team::Neutral) continue;
+            else if (a.team == u.team) ++team, alive += a.alive;
+            else foes_alive += a.alive;
+        for (const ModeObj& o : modes.objs)
+            if (const Unit* p = o.kind == ModeObjKind::Altar ? find(o.unit) : nullptr; p && p->team == u.team) ++held;
+        bool wave = false;  // an enemy lane wave in front of me
+        for (const Unit& e : units)
+            wave |= e.alive && e.kind == UnitKind::Minion && !e.still && !e.master && e.team != u.team && e.team != Team::Neutral &&
+                    dist2(e.ux(), e.uy(), u.ux(), u.uy()) < 1'100LL * 1'100;
+        const auto [hx, hy] = fountain(u.team);
+        const ModeObj* best = nullptr;
+        std::int64_t bs = INT64_MAX;
+        for (const ModeObj& o : modes.objs) {
+            const Unit* p = o.kind == ModeObjKind::Altar ? find(o.unit) : nullptr;
+            if (!p || o.sealed_until > now_ms + 12'000) continue;
+            const bool mine = p->team == u.team, open = o.sealed_until <= now_ms;
+            const bool attacked = mine && open && o.progress > 0 && o.toward != u.team, taking = !mine && open && o.progress > 0 && o.toward == u.team;
+            if (mine && !attacked) continue;
+            int foes = 0;
+            for (const Unit& e : units)
+                foes += champ_alive(e) && e.team != u.team && visible_to(u.team, e) && dist2(e.ux(), e.uy(), o.x, o.y) < 1'500LL * 1'500;
+            if (!attacked && !taking) {
+                if (alive < foes_alive || (held >= 1 && alive < team) || foes > alive) continue;
+                if (wave && now_ms > m[MK::CapUnlockMs] + 20'000) continue;  // (finish the wave first)
+            }
+            const std::int64_t score = isqrt(dist2(o.x, o.y, hx, hy)) - (attacked ? 20'000 : 0) - (taking ? 10'000 : 0);
+            if (score < bs) bs = score, best = &o;
+        }
+        if (best) return go(best->unit, best->x, best->y);
+        if (jungling) return false;  // (back to the camps: bots.cpp's goal stays)
+    }
     // hurt: a ready Life Bloom / Wisp Bloom near
     if (hp < 55 && mode_on(MB::Pads))
         for (const ModeObj& o : modes.objs)
@@ -75,7 +116,7 @@ bool World::bot_mode_plan(Unit& u) {
                                                   std::ranges::none_of(units, [&](const Unit& a) { return a.team == u.team && a.core_until > now_ms; }))
                     return go(o.unit, o.x, o.y);
     // capture points: defend one being taken, else the nearest one we do not own (not all of us to the same one)
-    if (mode_on(MB::Capture)) {
+    if (mode_on(MB::Capture) && !team_play) {
         const bool lanes_too = !(mode_on(MB::Match) && !m[MK::Minions]);  // (a map with lanes: only the bot nearest a point goes)
         const ModeObj* best = nullptr;
         std::int64_t bs = INT64_MAX;

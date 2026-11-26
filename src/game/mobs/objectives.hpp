@@ -239,6 +239,7 @@ struct ObjSlotAt {
     X(VilemawBuff, "vilemaw", "buff_ms", 180'000, 10'000, 1'200'000)                                                             \
     X(VilemawGold, "vilemaw", "gold", 190, 0, 3'000)                                                                             \
     X(VilemawXp, "vilemaw", "xp", 290, 0, 3'000)                                                                                 \
+    X(VilemawAura, "vilemaw", "aura", 1, 0, 1) /* [tune-3v3] the Gloom-like minion aura (0: a mode's own Crest table instead) */  \
     /* objective bounties [Bounty] */                                                                                            \
     X(BountyMode, "bounty", "mode", 2, 0, 2)            /* 0 off, 1 V11.23, 2 V14.21 */                                         \
     X(BountyDelay, "bounty", "delay_ms", 15'000, 0, 120'000) /* on / off this long after the gap crosses the line */            \

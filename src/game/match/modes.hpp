@@ -29,8 +29,10 @@ enum class MK : std::uint16_t {
     NearMinionGold, NearMinionRadius, RespawnPct, LevelCap, TeamSharePct, KillBounty,
     Recall, RecallMs, Buy, FountainRegen, BaseGatesMs,
     NoWards,  // [U-699] no ward items sold (the old 3v3 mode: its sweeper the only vision item)
+    RespawnBaseMs, RespawnLevelMs,  // [tune-3v3] death timers as a line: at level 1, + per level (the old 3v3 mode's 20 … 37 s)
     // the match: structures, minions, jungle, the win, teams
     Structures, Minions, Jungle, Win, TimeLimitMs, SurviveTeam, Teams, TeamSize, ShowdownKills, ShowdownCs, ShowdownTurret,
+    CampsFirstMs, GroupMs,  // [tune-3v3] the jungle camps' first spawn; the bots push together from then on
     // champion select
     PickMode, PickOffers, PickThirdPct, PickRerolls,
     PickLoadout,  // [U-699] the loadout parts the mode allows
@@ -38,6 +40,7 @@ enum class MK : std::uint16_t {
     CapMs, CapStyle, CapRadius, CapRevertMs, CapInterruptMs, CapTwoStep, CapMinionsCount, CapShoot, CapShootDamage, CapShootRange,
     CapShootMs, CapUnlockMs, CapSealMs, CapRewardGold, CapVision, CapMinions, CapMinionMs, CapMinionMelee, CapMinionSuper,
     CapBuffStyle, CapBuffSpeedPct, CapBuffHealPct, CapBuffGold, CapBuffDamagePct, CapScore,
+    CapTeamPlay,  // [tune-3v3] the bots play the points as a team (the old 3v3 mode's altars)
     // the score (Dominion's nexus HP drain; a race to a target: Ascension, Dark Star)
     ScoreStart, ScoreDrain, ScoreKill, ScoreKillFloor, ScoreRace, ScoreTarget, ScoreRaceKill, ScoreRaceKillBuffed, ScoreRaceBoss,
     // quests (Dominion's capture quests)
@@ -45,6 +48,7 @@ enum class MK : std::uint16_t {
     // pads (health relics, speed shrines, the ghost relic, the greater relic)
     HealMissingPct, HealMaxPct, HealFlat, HealFlatLevel, HealBeamMs, HealBeamRadius, HealBeamPct, HealRespawnMs, HealFirstMs, HealFirst2Ms,
     SpeedPct, SpeedMs, WispMissingPct, WispSpeedPct, WispSpeedMs, WispRespawnMs, WispFirstMs,
+    WispFlat, WispFlatLevel, WispMana, WispManaLevel, WispSpeedFade,  // [tune-3v3] the ghost relic's heal by level, its fading speed
     CoreShield, CoreShieldLevel, CoreMs, CoreProc, CoreProcMs, CoreRespawnMs, CoreChannelMs,
     // the mode aura (a bundle of changes on every champion: ARAM, URF, One for All, Spellbook, Blitz)
     AuraHaste, AuraSummonerHaste, AuraTenacity, AuraMoveSpeed, AuraOocMoveSpeed, AuraManaRegen, AuraCostPct, AuraHealthCostPct,
@@ -52,6 +56,7 @@ enum class MK : std::uint16_t {
     AuraMinionAoePct, AuraMeleeMr, AuraBalance, AuraBonusHpPct,
     // the boss buff (Twisted Treeline's Vilemaw crest: the team's minions grow, the champions are ghosted)
     BossFirstMs, BossRespawnMs, BossBuffMs, BossGhostMs, BossMinionPct,
+    BossMinionRadius, BossFearMs,  // [tune-3v3] the table only near a champion of the team; the fear on the first contact
     // the snowball summoner (ARAM's Mark / Dash)
     SnowForce, SnowRange, SnowCdMs, SnowWidth, SnowDmgBase, SnowDmgLevel, SnowRevealMs, SnowRecastMs, SnowDashSpeed, SnowRefundPct,
     // frost pups (poros) and their treats
@@ -113,14 +118,15 @@ enum class ML : std::uint8_t {
     BrawlerAd,     // + attack per level
     BrawlerHp,     // + health per level
     PickSummoners, // [U-699] the summoner spells the mode allows (Summoner numbers: 1 Wind Step, 2 Kindle …); empty = all
+    StructHpPct,   // [tune-3v3] structure health % by tier: outer, inner, inhibitor turret, Nation Shrine turret, inhibitor, Nation Shrine
     Count
 };
 inline constexpr const char* kModeListKeys[] = {"economy.respawn_s", "capture.speed", "round.level", "round.gold", "round.damage",
                                                 "augment.rounds", "augment.rarity", "anvil.rounds", "anvil.kind", "augment.at_min",
-                                                "brawlers.upgrade", "brawlers.attack", "brawlers.health", "pick.summoners"};
+                                                "brawlers.upgrade", "brawlers.attack", "brawlers.health", "pick.summoners", "match.structure_hp_pct"};
 static_assert(std::size(kModeListKeys) == std::size_t(ML::Count));
 inline constexpr MB kModeListBlock[] = {MB::Economy, MB::Capture, MB::Rounds, MB::Rounds, MB::Rounds, MB::Augments, MB::Augments,
-                                        MB::Augments, MB::Augments, MB::Augments, MB::Brawlers, MB::Brawlers, MB::Brawlers, MB::Pick};
+                                        MB::Augments, MB::Augments, MB::Augments, MB::Brawlers, MB::Brawlers, MB::Brawlers, MB::Pick, MB::Match};
 
 // ---- what a mode places on the map (map file / preset: "object <kind> <x> <y> [m] [name]"; m = also at the mirror point)
 enum class ModeObjKind : std::uint8_t {  // ([merge] not ObjKind: that is sec-epic's objectives, mobs/objectives.hpp)
