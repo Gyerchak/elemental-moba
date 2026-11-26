@@ -347,8 +347,9 @@ std::vector<GameLoadout> builtin_game_loadouts() {
         {.name = "Smite-like", .desc = "the Smite-like section: its objectives, camps, items and the Smite-like stats of every champion",
          .version = "official-0.1", .map = "elemental_world", .mode = "normal", .systems = 3},
     };
+    const std::string three = first_existing(kThreeVThreeMode, false);  // (already the second one)
     for (const ModePreset& p : mode_presets()) {  // then every mode preset (on its own map)
-        if (p.id == "normal" || std::string(kThreeVThreeMode).starts_with(p.id)) continue;
+        if (p.id == "normal" || p.id == three) continue;
         out.push_back({.name = std::string(p.name), .desc = std::string(p.desc), .map = std::string(p.map), .mode = std::string(p.id)});
     }
     return out;

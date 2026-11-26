@@ -1,5 +1,5 @@
 // Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
-// (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_PRESET, EM_CUSTOM, EM_VERSION, [final-sim] EM_SWAP = the teams change sides)
+// (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [final-sim] EM_SWAP = the teams change sides)
 #include "game/versions.hpp"
 #include <chrono>
 #include <ctime>
@@ -29,7 +29,6 @@ int main(int argc, char** argv) {
     if (const char* rs = std::getenv("EM_RULESET")) cfg.ruleset = std::uint8_t(std::atoi(rs));  // [U-416] 1 LoL-like, 2 Dota-like
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
     if (const char* mp = std::getenv("EM_MAP")) cfg.map = std::uint8_t(std::max(0, map_index(mp)));  // [U-420] e.g. twisted_grove
-    if (const char* pr = std::getenv("EM_PRESET")) cfg.preset = std::uint8_t(std::max(0, mode_preset_index(pr)));  // [U-698] a mode preset id
     World w(cfg);
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)

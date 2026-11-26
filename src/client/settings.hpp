@@ -240,6 +240,7 @@ struct Settings {
     std::vector<ChampPrefs> champs;        // [U-178][U-180]
     std::vector<Build> builds;             // [U-220]
     std::vector<std::string> custom_champions;  // [U-210] enabled custom champion files
+    std::vector<std::string> game_loadouts;     // [U-700] my own game loadouts (match/pipeline.hpp game_loadout_line)
 
     Settings();
     void default_keys();
