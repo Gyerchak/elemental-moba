@@ -272,6 +272,101 @@ def fx(shape, element):
     return finish(room(x * env(n, att, dec)), 0.75)
 
 
+# [U-709] the own champions of docs/own-champions.md: their sounds (sounds/champions/<id>/cast_<p w e r t y>.wav, death.wav; the game
+# plays them instead of the shape + element sound). id: (element of fx(), pitch, own layer, the shape of each skill p w e r t y)
+OWN = {
+    "cinder_ronin": ("Fire", 0.9, "blade", "heal cone dash cone auto burst"),
+    "bedrock_abbot": ("Earth", 0.8, "stone", "boulder boulder dash wave field burst"),
+    "stormtusk_brawler": ("Lightning", 0.85, "roar", "auto dash cone heal cone burst"),
+    "squall_corsair": ("Water", 1.15, "hail", "auto cone dash steam bolt bolt"),
+    "frost_chanter": ("Water", 1.2, "chant", "bolt heal bolt field heal heal"),
+    "fen_ferrier": ("Water", 0.95, "lantern", "heal bolt lantern cone steam burst"),
+    "copper_coilwright": ("Lightning", 1.1, "coil", "bolt lantern bolt field bolt wave"),
+    "sulphur_runner": ("Non-bender", 1.0, "hiss", "heal field burst field dash burst"),
+    "elder_bamboo": ("Earth", 0.7, "creak", "heal bolt burst field cone wave"),
+    "dawnmirror_elder": ("Fire", 0.95, "gong", "auto cone cone dash heal burst"),
+    "moonblade_raider": ("Water", 1.1, "moon", "auto bolt burst heal wave dash"),
+    "tempest_exile": ("Air", 1.0, "howl", "auto cone dash tornado tornado tornado"),
+}
+
+
+def own_layer(kind, n, seed):
+    """[U-709] each champion's own colour on top of its element: a steel ring, a rumble, a growl, hail ticks, a sung vowel, a soft bell,
+    an electric hum, a gas hiss, a creak of wood with rustling leaves, a bronze gong, a glassy shimmer, a howling wind"""
+    t = np.arange(n) / RATE
+    r = np.random.default_rng(seed)
+    z = r.standard_normal(n)
+    if kind == "blade":
+        return sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) for f, d in ((2900, 9), (4350, 12), (5800, 16))) * 0.35 + sweep_bp(z, 1500, 5000, q=4) * 0.4
+    if kind == "stone":
+        return lp(z, 160) * 1.6 * np.exp(-t * 3) + np.sin(2 * np.pi * np.cumsum(np.linspace(70, 40, n)) / RATE) * np.exp(-t * 5) * 0.8
+    if kind == "roar":
+        saw = 2 * ((np.cumsum(np.linspace(95, 70, n)) / RATE) % 1) - 1
+        return bp(saw + z * 0.4, 150, 1100) * (0.7 + 0.3 * np.sin(2 * np.pi * 24 * t)) * 0.9
+    if kind == "hail":
+        x = crackle(n, 260, seed) * 0.7
+        for st in r.integers(0, max(1, n - 1500), 8):
+            k = min(1500, n - st)
+            x[st:st + k] += np.sin(2 * np.pi * r.uniform(3000, 5200) * np.arange(k) / RATE) * np.exp(-np.arange(k) / 250) * 0.3
+        return x
+    if kind == "chant":  # a soft sung "ah" with vibrato (a few harmonics through two vowel bands)
+        f0 = 247 * (1 + 0.012 * np.sin(2 * np.pi * 5.5 * t))
+        ph = 2 * np.pi * np.cumsum(f0) / RATE
+        voice = sum(np.sin(ph * h) / h for h in range(1, 9))
+        return (bp(voice, 600, 1300) + bp(voice, 1000, 1400) * 0.6) * np.minimum(1, t * 8) * 0.9
+    if kind == "lantern":
+        return sum(np.sin(2 * np.pi * f * t) * np.exp(-t * 3.5) for f in (660, 990, 1320)) * 0.25 + lp(z, 300) * 0.25
+    if kind == "coil":
+        hum = np.sign(np.sin(2 * np.pi * 120 * t)) * 0.3 + np.sin(2 * np.pi * 240 * t) * 0.2
+        return bp(hum, 100, 3000) + crackle(n, 180, seed) * 0.6
+    if kind == "hiss":
+        x = hp(z, 2500) * 0.6 * np.minimum(1, t * 10)
+        for st in r.integers(0, max(1, n - 900), 5):  # a few bubbles of the pot
+            k = min(900, n - st)
+            fb = r.uniform(180, 420)
+            x[st:st + k] += np.sin(2 * np.pi * np.cumsum(np.linspace(fb, fb * 1.6, k)) / RATE) * np.exp(-np.arange(k) / 200) * 0.4
+        return x
+    if kind == "creak":
+        clicks = np.zeros(n)
+        clicks[:: int(RATE / 45)] = 1.0
+        creak = bp(clicks * np.exp(-t * 2), 250, 1100) * 3
+        rustle = bp(z, 2500, 7000) * (r.random(n) < 0.25) * 0.35
+        return creak + rustle
+    if kind == "gong":
+        return sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) / (k + 1) for k, (f, d) in enumerate(((180, 1.6), (287, 2.2), (411, 2.8), (553, 3.4), (790, 4.5)))) * 0.8
+    if kind == "moon":
+        return sum(np.sin(2 * np.pi * f * t) for f in (1760, 2637, 3520)) * (0.6 + 0.4 * np.sin(2 * np.pi * 9 * t)) * np.exp(-t * 4) * 0.15
+    if kind == "howl":
+        return sweep_bp(z, 350, 900, q=6) * (0.8 + 0.2 * np.sin(2 * np.pi * 0.7 * t)) * 1.2
+    return np.zeros(n)
+
+
+def champion_sounds(only=None):
+    """[U-709] python3 tools/art/make_sounds.py --champions [id,id]: the own champions' cast and death sounds"""
+    for cid, (el, pitch, kind, shapes) in OWN.items():
+        if only and cid not in only:
+            continue
+        d = SND / "champions" / cid
+        for slot, shape in zip("pwerty", shapes.split()):
+            secs, att, dec, (p0, p1) = SHAPE[shape]
+            n = int(secs * RATE)
+            seed = sum(map(ord, cid + slot)) * 7919 % 2**31
+            base = ELEMENT[el][1] * pitch
+            x = element_layer(el, n, base * p0, base * p1, seed) + own_layer(kind, n, seed) * 0.8
+            if shape in ("burst", "boulder"):  # an impact at the start
+                k = min(n, 900)
+                x[:k] += lp(np.random.default_rng(seed).standard_normal(k), 1200) * np.exp(-np.arange(k) / 150) * 1.5
+            save(d / f"cast_{slot}.wav", finish(room(x * env(n, att, dec)), 0.75))
+        n = int(1.3 * RATE)  # death: the element falling away, its own layer, a low falling voice
+        t = np.arange(n) / RATE
+        seed = sum(map(ord, cid)) * 104729 % 2**31
+        ph = 2 * np.pi * np.cumsum(np.linspace(170 * pitch, 70 * pitch, n)) / RATE
+        voice = bp(sum(np.sin(ph * h) / h for h in range(1, 7)), 120, 900) * np.exp(-t * 2.2)
+        x = element_layer(el, n, ELEMENT[el][1] * pitch * 0.7, ELEMENT[el][1] * pitch * 0.3, seed) * np.exp(-t * 3) + own_layer(kind, n, seed) * 0.5 + voice
+        save(d / "death.wav", finish(room(x * env(n, 0.01, 2.0), 0.25), 0.7))
+        print("sounds", cid, flush=True)
+
+
 def status_sounds(n):
     """[U-525] every crowd control and new mechanic has its own sound (sounds/status/<name>.wav, sounds/world/…): a pack can replace each one."""
     d = SND / "status"
@@ -426,6 +521,10 @@ if __name__ == "__main__":
     if "--voices" in sys.argv:  # [U-512] only the voices: --voices pl / --voices en / --voices all
         which = sys.argv[sys.argv.index("--voices") + 1] if len(sys.argv) > sys.argv.index("--voices") + 1 else "all"
         voices(None if which == "all" else which)
+        sys.exit(0)
+    if "--champions" in sys.argv:  # [U-709] only the own champions' sounds: --champions [id,id]
+        rest = sys.argv[sys.argv.index("--champions") + 1:]
+        champion_sounds(set(rest[0].split(",")) if rest else None)
         sys.exit(0)
     if "--mobs-only" in sys.argv:
         mob_sounds()

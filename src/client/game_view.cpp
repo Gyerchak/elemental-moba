@@ -2207,7 +2207,9 @@ void GameView::play_sounds(NetClient& net) {
         const bool structure = d.u.kind >= std::uint8_t(UnitKind::Turret) && d.u.kind <= std::uint8_t(UnitKind::Nexus);
         if (!fresh && it->second && !d.u.alive) {
             const bool champ = d.u.kind == std::uint8_t(UnitKind::Champion);
-            const std::string own = champ ? std::string() : "mobs/" + model_id(d.u) + "_death";  // [U-541]
+            // [U-541] a monster's own death; [U-709] a champion's own (sounds/champions/<id>/death.wav: the champion maker writes it)
+            const std::string own = !champ ? "mobs/" + model_id(d.u) + "_death"
+                                    : set_.fx_own_pictures && d.u.champ >= 0 ? "champions/" + Resources::champion_id(d.u.champ) + "/death" : std::string();
             at(!own.empty() && res_.sound(own) ? own : structure ? "world/structure_down" : champ ? "death_champion" : "death", d.x, d.y, structure ? 99'999.f : float(kHearLoud));
             if (!champ) {  // its own burst
                 const std::uint32_t c = mob_colour(model_id(d.u));

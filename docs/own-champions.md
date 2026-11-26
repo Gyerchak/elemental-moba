@@ -38,9 +38,9 @@ League player recognise it as a specific League champion? (Honest answer; if yes
    floats round his waist. *Check:* the stone taunter there is a winged gargoyle statue, the other stone tank a living rock elemental.
    This is a bearded human in robes wearing rock armour: not recognisable.
 3. **Stormtusk Brawler.** A hulking bare-armed pit-fighter from the Fire Nation's storm islands, in a red and black sash and a studded
-   leather kilt, wearing the bleached tusked skull of a boar as a half-helm with his own bearded face visible beneath. Blue-white
+   leather kilt, wearing the bleached tusked skull of a storm boar as a mask over his whole head. Blue-white
    lightning crawls between the iron knuckle-claws on both fists. *Check:* the storm brawler there is a giant thunder bear; the spirit
-   brawler wears animal pelts with long wild hair. A human with a boar-skull half-helm, Fire Nation colours and claws: not recognisable.
+   brawler wears animal pelts with long wild hair. A human with a boar-skull mask, Fire Nation colours and claws: not recognisable.
 4. **Squall Corsair.** A broad-shouldered Water Tribe deck-raider woman with dark braids under a knitted cap, in a dark blue sealskin coat
    with white fur trim and a rope sash. A gourd of seawater hangs on her hip, and her whalebone bracers frost over as she blasts hail
    from her open palms. *Check:* the scatter-shot marksman there is a cigar-smoking man with a shotgun; the ice archer has a bow. A
@@ -49,8 +49,8 @@ League player recognise it as a specific League champion? (Honest answer; if yes
    with a high fur collar. Water circles him in slow rings that turn to snowflakes while he sings. *Check:* the healers there are a
    horned celestial with a staff and a mermaid. A human man singing in northern robes: not recognisable.
 6. **Fen Ferrier.** A tall, weathered swamp ferrywoman in a wide woven reed hat and layered moss-green waxed cloth, with mud-stained
-   wraps on her legs. She carries a long bamboo pole with a bronze boat-hook at one end and a paper lantern of warm golden spirit light
-   hanging from the other. *Check:* the hook-and-lantern warden there is a skeletal green ghost with a chain sickle and a green soul
+   wraps on her legs. She carries a long bamboo pole with a bronze boat-hook at its top, and a round paper lantern of warm golden spirit
+   light hangs at her belt. *Check:* the hook-and-lantern warden there is a skeletal green ghost with a chain sickle and a green soul
    lantern. A living woman with a reed hat, a wooden pole and a warm paper lantern, no chains, no skull: not recognisable.
 7. **Copper Coilwright.** A short, stocky Fire Nation foundry engineer woman with soot on her cheeks, tinted round goggles pushed up on
    her forehead and a crimson work apron over brass-buckled leathers. She carries a backpack of wound copper coils and a long insulated
@@ -60,10 +60,10 @@ League player recognise it as a specific League champion? (Honest answer; if yes
    soot-blackened cloth over his nose and mouth and yellow-stained goggles. Across his shoulders he carries a bamboo yoke with two
    smouldering clay pots that trail yellow-green sulphur smoke. *Check:* the chemical runner there is a bald mad chemist with a chemical
    tank on his back. A courier with a yoke of clay pots and a face cloth: not recognisable.
-9. **Elder Bamboo.** A towering forest spirit woven from living green bamboo stalks and pale bark, with branching stag-like antlers and a
-   calm, smooth wooden mask for a face with glowing amber eyes. Leaves sprout from its shoulders and fireflies drift in the hollow of its
+9. **Elder Bamboo.** A towering forest spirit woven from living green bamboo stalks and pale bark, with branching stag antlers and a calm
+   carved wooden deer mask for a face with glowing amber eyes. Leaves sprout from its shoulders and fireflies drift in the hollow of its
    chest. *Check:* the tree tank there is a dark twisted treant with one glowing eye; the friendly tree-man has a beard. Bamboo, antlers
-   and a mask face: not recognisable.
+   and a wooden deer mask (not a fawn girl, not a tree with a face): not recognisable.
 10. **Dawnmirror Elder.** A barrel-chested old sun-warrior priest with a white beard and sun-darkened skin, in white and saffron wraps
     with gold armbands and a tall headdress of golden feather rays. He carries a round bronze mirror-shield polished to throw sunlight,
     and a short bronze mace. *Check:* the sun-shield support there is a young red-haired woman in golden plate with a sword. An old
@@ -76,3 +76,15 @@ League player recognise it as a specific League champion? (Honest answer; if yes
     and a faded blue arrow tattoo on her forehead, in torn saffron and maroon robes bound with rope, barefoot and bare-fisted. A long
     saffron scarf and a constant whirl of dust and wind lash around her. *Check:* the gale fighters there are a blindfolded bald monk
     and a wild man in spirit pelts. A woman monk with long hair and a scarf: not recognisable.
+
+## How they were made and checked
+
+- **Pictures:** `python3 tools/art/hq_art.py own` (ComfyUI, FLUX.2 klein 9B): the front picture from the look above, then the icon and
+  the splash as edits of that front picture (the same face and costume as the model); `hq_art.py install` puts them into
+  `resourcepacks/default/champions/<id>/base/`. Three front pictures were edited once more without their effects (water rings, dust,
+  smoke), which would have become parts of the 3D body. The raw pictures (`art/raw/`) are not kept by git.
+- **Back and side pictures:** `python3 tools/art/views_art.py champions <ids>` (edits of the front picture).
+- **Models:** `EM_GPU=1 python3 tools/art/art_models.py <ids>` → `models3d/<id>.glb` + `<id>_lod.glb` (a skeleton and the clips idle,
+  walk, attack, cast, death; the casting style of the champion's element); checked with `./build/em_view3d --check`.
+- **Sounds:** `python3 tools/art/make_sounds.py --champions` → `sounds/champions/<id>/cast_<p w e r t y>.wav` and `death.wav`.
+- **Kits:** `./build/dump_content --check-champ custom_champions/<id>.champ`; a short practice match per champion that casts every skill.
