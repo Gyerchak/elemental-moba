@@ -254,6 +254,11 @@ OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue
           "Physical": "yellow-green smoke, clay and leather"}
 
 
+# [U-709] skill icons whose description the model wrote into the picture as text: what they show instead
+OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under green northern lights, healing light falling on the allies around him, no microphone",
+            "bitter_tonic": "a hand raising a small corked clay bottle of bitter green tonic, a glowing shield round it"}
+
+
 def own_skills(cid):
     """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
     kv = {}
@@ -267,7 +272,7 @@ def own_skills(cid):
         for pre in ("Passive: ", "Ultimate: "):
             desc = desc.removeprefix(pre)
         sid = "".join("_" if c in " -" else c.lower() for c in name if c != "'")
-        out.append((sid, desc.split(". ")[0], kv.get(f"{s}.sub", kv.get("sub", "Physical"))))
+        out.append((sid, OWN_ICON.get(sid, desc.split(". ")[0]), kv.get(f"{s}.sub", kv.get("sub", "Physical"))))
     return out
 
 
