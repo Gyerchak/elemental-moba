@@ -264,7 +264,7 @@ middle of the feet, the front looking along +Z, one base-colour texture, one ski
 docs/RENDER3D.md section 5). Far away the game draws `<champion>_lod.glb` (the same skeleton, fewer triangles). A skin's model is
 `models3d/<champion>__<skin>.glb` (two underscores; `<skin>` = the skin's folder, `resourcepacks/<pack>/champions/<champion>/skins/<skin>/`
 with its `splash.png`, `icon.png`). Made by `tools/art/art_models.py` (from the champion's art), `tools/art/skin_models.py` (a recoloured
-skin), `tools/art/lol_skin_make.py --glb` (from a League mod, local only) or the champion maker (a .glb, or Blender builds one from a
+skin) or the champion maker (a .glb, or Blender builds one from a
 picture or another 3D file).
 
 Animation keys the game asks for (a model needs only `idle`; a missing key falls back step by step):

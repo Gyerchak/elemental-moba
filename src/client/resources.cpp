@@ -150,7 +150,7 @@ std::vector<std::string> Resources::skins_of(int champ) const {
         for (const auto& e : fs::directory_iterator(fs::path(p) / "champions" / id / "skins", ec))
             if (e.is_directory() && std::ranges::find(out, e.path().filename().string()) == out.end())
                 out.push_back(e.path().filename().string());
-        // [U-667] a skin that is only a 3D model: models3d/<champion>__<skin>.glb, or the champion's own folder (Aatrox's League skins)
+        // [U-667] a skin that is only a 3D model: models3d/<champion>__<skin>.glb, or the champion's own folder
         for (const fs::path& d : {fs::path(p) / "models3d", fs::path(p) / "champions" / id})
             for (const auto& e : fs::directory_iterator(d, ec))
                 if (const std::string n = e.path().filename().string(); n.starts_with(glb) && n.ends_with(".glb"))

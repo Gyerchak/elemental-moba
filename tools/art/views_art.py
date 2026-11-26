@@ -36,7 +36,6 @@ NATIONS = {
     "fire": "Recolour this soldier for the Fire Nation: deep red and gold cloth, dark red lacquered armour plates, gold trim, keep everything else the same, " + LOOK,
     "earth": "Recolour this soldier for the Earth Kingdom: green and tan cloth, bronze and dark green armour plates, keep everything else the same, " + LOOK,
 }
-LOCAL_ONLY = {"aatrox", "taliyah"}  # (other games' champions: never made here)
 # companions: their SIDE picture is made first (text to picture, facing left), then their front and back from it
 ANIMAL_LOOK = "full body side view of one animal facing left, standing on four legs, the whole animal visible, " + LOOK.replace(", the same art style", "")
 COMPANIONS = {
@@ -120,8 +119,7 @@ def jobs(kind):
     if kind in ("champions", "mobs"):
         folder, pre, seed0 = ("champion_front", "champion", 4100) if kind == "champions" else ("mob_front", "mob", 4300)
         for i, pic in enumerate(sorted((RAW / folder).glob("*.png"))):
-            if pic.stem not in LOCAL_ONLY:
-                out.append((pic, [(RAW / f"{pre}_{v}" / pic.name, p, seed0 + i) for v, p in VIEWS.items()]))
+            out.append((pic, [(RAW / f"{pre}_{v}" / pic.name, p, seed0 + i) for v, p in VIEWS.items()]))
     elif kind == "companions":  # (the side picture first, then its front and back)
         for i, (cid, look) in enumerate(COMPANIONS.items()):
             side = RAW / "companion_side" / f"{cid}.png"

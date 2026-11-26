@@ -338,7 +338,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
   - [ ] Windows, macOS and AppImage installers: built only by CI, never run by a person
   - [ ] Face and hand control with a real camera; voice between two computers; real matches with people: only a person can check
   - [ ] League list leftovers (throw after a hook, Azir / Illaoi / Maokai more than summons, old Corki package, Bard chimes); Dota shrines, scepter upgrades that swap a skill
-  - [ ] More than 8 directions for sprites (needs engine changes); the full-quality Aatrox re-render with fitted frames (local only)
+  - [ ] More than 8 directions for sprites (needs engine changes) (the Aatrox re-render was dropped with U-711)
 
 
 ## M34 — Real 3D, the last wave (2026-11-12 … 18)
@@ -365,6 +365,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] The old 3v3 mode's systems as our own Hollow Altars preset on our own Crescent Hollow map, tuned from a study of how it played [U-699]; 12 original own champions on the core systems
 - [x] Face control fixed, hands shown, gestures; voice control by sounds [U-704][U-705]; Polish announcer voice (Chatterbox) [U-512]
 - [x] Release: protocol 37, pushed, CI installers for Windows / macOS / Linux green, public server restarted, ~/Desktop/laptop-moba made
+- [x] The directly copied League content removed [U-711]: the local Aatrox and Taliyah (champion files, pictures, 3D models), the League-mod importer (`lol_skin.py`, `lol_skin_make.py`, `lol_maps/`), their `.gitignore` lines and the bundle's local tarball; moved to the box's `xDeadFiles/`. League-like *mechanics* stay
 - Still open, and why:
   - [ ] Real people: two PCs, real camera / microphone, the installers on Windows and macOS, the feel of the new modes — only a person can check
   - [ ] The pendrive bundle: the Ventoy pendrive was not plugged in (`TMPDIR=… bash tools/make_bundle.sh /run/media/hubertg/Ventoy/elemental-moba`)

@@ -43,7 +43,6 @@ WHAT IS HERE
   elemental-moba-<version>-linux-x86_64.tar.gz  the ready Linux game (install-linux.sh uses it)
   elemental-moba-<version>-x86_64.AppImage    the Linux game in one file
   elemental-moba-source.tar.gz                the game's source: code, pictures, sounds, languages
-  elemental-moba-local.tar.gz                 Aatrox and Taliyah (private test copies, not on GitHub; do not share)
   windows-programs\                           the Windows programs without the setup
   SERVER.txt                                  address of the public server
   SHA256SUMS.txt                              check the copy on Linux:  sha256sum -c SHA256SUMS.txt
