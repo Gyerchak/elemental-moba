@@ -53,14 +53,14 @@ public:
     std::array<Hand, 2> hand{};  // 0 left, 1 right (the person's own)
     [[nodiscard]] const HandRead& hand_read(int h) const { return moves_.read(h); }
     float gaze_x = 0, gaze_y = 0;  // −1 … 1, relative to the base
-    float yaw = 0, pitch = 0, roll = 0, tx = 0, ty = 0, eye_l = 1, eye_r = 1, mouth = 0;  // now (degrees; share of the face's width); yaw, pitch, roll, tx smoothed
+    float yaw = 0, pitch = 0, roll = 0, tx = 0, eye_l = 1, eye_r = 1, mouth = 0;  // now (degrees; share of the face's width); yaw, pitch, roll, tx smoothed
     float rel_yaw = 0, rel_pitch = 0, rel_tx = 0;
     float shown_dx = 0, shown_dy = 0;  // [U-704] the way the arrows send the champion on the screen now (0 0 = standing); the game sets it
 
 private:
     SDL_Process* proc_ = nullptr;
     std::string buf_, problem_, hands_problem_, cam_name_, last_error_;
-    bool ok_ = false, had_face_ = false, have_base_ = false, want_reset_ = false, talking_ = false, got_line_ = false;
+    bool ok_ = false, had_face_ = false, have_base_ = false, want_reset_ = false, talking_ = false;
     bool up_ = false, down_ = false, left_ = false, right_ = false;
     int slide_ = 0;  // [U-704] the head held sideways (−1 / 1), with a little give
     float base_yaw_ = 0, base_pitch_ = 0, base_tx_ = 0, base_gx_ = 0, base_gy_ = 0, raw_gx_ = 0, raw_gy_ = 0, mouth_last_ = 0, nose_x_ = 0.5f;

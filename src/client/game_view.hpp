@@ -267,10 +267,9 @@ private:
     double frame_ms_ = 0, last_frame_ = 0;
     gfx::Ui* ui_ = nullptr;
     bool mouse_on_hud_ = false;
-    bool ping_wheel_ = false, swallow_click_ = false;  // [U-246]
+    bool ping_wheel_ = false;  // [U-246]
     bool emote_wheel_ = false;                         // [U-414]
     std::vector<OwnEmote> my_emotes_;                  // [U-414] my own emotes (custom_emotes/), loaded per match
-    bool my_emotes_loaded_ = false;
     [[nodiscard]] int wheel_count() const { return 6 + int(my_emotes_.size()); }
     std::unordered_map<std::uint32_t, std::uint8_t> emote_seen_;  // [U-414] last emote per unit (its sound once)
     std::unordered_map<std::uint32_t, SDL_FRect> pic_box_;  // [U-627] the screen box of each unit's model as drawn last (any camera): unit_at picks by it

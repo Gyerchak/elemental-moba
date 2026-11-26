@@ -1220,7 +1220,6 @@ void World::step_events() {
         modes.event = std::exchange(modes.event_next, std::uint8_t(0));
         modes.event_end_ms = now_ms + m[MK::EventLengthMs];
         modes.event_score = {};
-        modes.event_x = cx, modes.event_y = cy;
         add_feed(std::format("Omen: {}!", kOmen[modes.event]));
         ModeObj o;
         o.x = cx, o.y = cy;

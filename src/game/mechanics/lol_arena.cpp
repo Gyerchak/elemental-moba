@@ -226,7 +226,7 @@ void World::step_rounds() {
         if (L.health <= 0) {  // out: its place = the teams still in
             int left = 0;
             for (int t = 0; t < modes.teams; ++t) left += !modes.team[std::size_t(t)].place;
-            L.place = std::int8_t(left), L.out_ms = now_ms;
+            L.place = std::int8_t(left);
             add_feed(std::format("Team {} is out ({}. place)", lt + 1, left));
         }
         for (Unit& u : units)

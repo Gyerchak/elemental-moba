@@ -140,7 +140,7 @@ void GameView::reset() {
     first_paint_ = false;
     r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
     sent_companion_ = -1;
-    my_emotes_ = load_own_emotes(), my_emotes_loaded_ = true;  // [U-414]
+    my_emotes_ = load_own_emotes();  // [U-414]
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again
     fog_from_px_.clear(), fog_shown_px_.clear(), fog_changed_.clear(), fog_fade_from_ = -1;  // [U-703] the fog starts over too (the last match's showed)
     // [U-389] nothing of the last match may leak into the next one
@@ -726,7 +726,6 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         ping_x_ = e.button.x;
         ping_y_ = e.button.y;
         if (ui_) ui_->clicked = false;
-        swallow_click_ = true;
         return;
     }
     if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT && ping_wheel_) {

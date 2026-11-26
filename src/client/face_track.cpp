@@ -22,7 +22,7 @@ void FaceTrack::stop() {
         SDL_DestroyProcess(proc_);
         proc_ = nullptr;
     }
-    ok_ = false, had_face_ = false, have_base_ = false, got_line_ = false;
+    ok_ = false, had_face_ = false, have_base_ = false;
     up_ = down_ = left_ = right_ = false, slide_ = 0, pads_ = {};
     fps_ = -1, cam_name_.clear();
     buf_.clear(), frame_hands_.clear(), moves_.clear();
@@ -39,7 +39,7 @@ bool FaceTrack::spawn(const std::vector<std::string>& argv) {
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
     proc_ = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
-    last_error_.clear(), got_line_ = false, fps_ = -1;
+    last_error_.clear(), fps_ = -1;
     return proc_ != nullptr;
 }
 
@@ -152,7 +152,7 @@ void FaceTrack::face_line(const Settings& s, const float* v, double now_s) {
     const float m = s.face_mirror ? -1.f : 1.f;
     const float k = now_s - face_at_ > 0.7 ? 1.f : 0.4f;
     yaw += (v[0] * m - yaw) * k, pitch += (v[1] - pitch) * k, roll += (v[2] * m - roll) * k, tx += (v[3] * m - tx) * k;
-    ty = v[4], eye_l = v[5], eye_r = v[6], mouth = v[7], raw_gx_ = v[8] * m, raw_gy_ = v[9];
+    eye_l = v[5], eye_r = v[6], mouth = v[7], raw_gx_ = v[8] * m, raw_gy_ = v[9];
     face_at_ = now_s;
 }
 
@@ -188,7 +188,7 @@ void FaceTrack::take_line(const Settings& s, std::string_view sv, double now_s) 
     float v[11]{};
     v[10] = -1;  // (em_face before [U-704] sent no nose)
     if (std::sscanf(line.c_str(), "F %d %f %f %f %f %f %f %f %f %f %f %f", &face, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10]) >= 11) {
-        last_line_ = now_s, got_line_ = true;
+        last_line_ = now_s;
         if (face) face_line(s, v, now_s);
         if (face && v[10] >= 0) nose_x_ = v[10];
         if (hands_mode_ || !frame_hands_.empty() || hand[0].seen || hand[1].seen) hands_frame(s, now_s);  // (em_face sends no hands)
