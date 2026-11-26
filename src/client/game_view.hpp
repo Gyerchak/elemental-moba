@@ -302,7 +302,7 @@ private:
     void draw_veiled(NetClient& net, double now_s);  // shimmers and silhouettes of units my team does not see
     void stealth_cues(NetClient& net, const DrawUnit& du, float lift, float H, double now_s);
     void stealth_tint(const net::NetUnit& u, gfx::Rgba& tint, double now_s) const;
-    void stealth_sounds(const DrawUnit& du, double now_s);
+    void stealth_sounds(const DrawUnit& du);
     std::unordered_map<std::uint32_t, std::pair<bool, bool>> stealth_seen_;  // per unit: its sweeper was on, it was hidden (last frame)
     std::unordered_map<std::uint32_t, double> shimmer_heard_;                // per unit: its shimmer sound played then
     std::unordered_map<std::uint32_t, std::array<float, 3>> my_wards_;       // my team's wards last frame: x, y, seconds left
