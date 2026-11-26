@@ -176,7 +176,7 @@ namespace {
 std::string_view look_alike(std::string_view id) {
     static constexpr std::pair<std::string_view, std::string_view> kLike[] = {
         // Dota-like (the Face Stealer stays out of a match with the Colossus: jungle.cpp)
-        {"ancient_colossus", "face_stealer"}, {"spirit_idol", "great_spirit_core"}, {"eye_of_wan_shi_tong", "spirit_chime"},
+        {"ancient_colossus", "face_stealer"}, {"spirit_idol", "great_spirit_core"}, {"eye_of_wan_shi_tong", "knowledge_seeker"},
         {"watchtower_camp", "spirit_seal"}, {"spirit_lotus_pond", "spirit_lotus"}, {"nation_banner", "spirit_altar"},
         // Smite-like: bosses, camps, lane units, objects; the phoenix and the titan are the inhibitor and the nexus
         {"ember_sovereign", "sun_dragons"}, {"ashen_oni", "angry_beast"}, {"primal_cinder_beast", "angry_beast"}, {"magma_colossus", "swamp_monster"},
