@@ -12,6 +12,7 @@ q1 = Water Whip
 q2 = Water Wave
 q3 = Ice Spear
 hp = 690
+model_size = 15            # a towering spirit: +15 % model and hitbox
 attack = 60
 defence = 40
 move_speed = 330

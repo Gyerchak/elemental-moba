@@ -9,6 +9,7 @@ role = Tank
 groups = Monk Sage
 colour = 8a7a5a
 hp = 680
+model_size = 15            # a giant: +15 % model and hitbox
 attack = 60
 defence = 40
 move_speed = 330
