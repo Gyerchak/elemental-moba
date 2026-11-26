@@ -135,6 +135,9 @@ const std::string& tr_feed(std::string_view line) {
         "{}'s combustion backfired!", "{} was blown up by their own combustion", "{} was blown up by the combustion of an ally ({})",  // [U-672]
         "{} steals {} from {}", "{} takes the {}'s extra life", "{} uses the extra life", "{}: multicast x{}",  // [U-614] dota
         "{} takes the {} rune", "{} bottles the {} rune", "{} uses up the {}", "{} drops the {}", "A tier {} neutral item drops for {}",  // [U-657]
+        // [U-695] the Dota-like section's map objects and drops (sec-dota)
+        "{} closes an enemy Eye of Wan Shi Tong", "{} opens an Eye of Wan Shi Tong", "{} takes a tier {} neutral item", "The Spirit Idol gives {} the Avatar Shard",
+        "The Ancient Colossus falls ({}. time)", "{} plants the Nation Banner", "{} takes a Watchtower Camp", "{} buys the team's courier", "{} takes the {}",
         "{} finished the {}", "{}'s {} became {}", "{}'s {} grows: {}", "{} gains {}", "{} finished gleaning",  // [sec-roles] [U-687] League roles
     };
     auto& cache = cache_of(0);
@@ -155,6 +158,7 @@ const std::string& tr_server(std::string_view line) {
         "{} is not online here", "{} owns the lobby now", "friend request sent to {}", "Pick your champion: {} s", "{} registered",
         "{} joined", "to {}",
         "only a {} may buy this",  // [sec-roles] [U-687]
+        "{} already has the Avatar Shard",  // [U-695]
     };
     auto& cache = cache_of(1);
     const std::string whole(line);

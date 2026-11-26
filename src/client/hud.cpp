@@ -1245,7 +1245,8 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
         }
         case UnitKind::Minion: {
             static const char* kM[] = {"melee", "ranged", "siege", "super"};
-            title = std::format("{} {} ({})", tr(side), tr("minion"), tr(kM[std::min<int>(u.mtype, 3)]));
+            title = u.name_id > 0 ? std::format("{} — {}", tr(side), tr(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]))  // [U-695] a map object, a summon: its name
+                                  : std::format("{} {} ({})", tr(side), tr("minion"), tr(kM[std::min<int>(u.mtype, 3)]));
             break;
         }
         case UnitKind::Turret: title = std::format("{} {}", tr(side), tr("turret — a fixed wall, cannot be bent")); break;

@@ -309,6 +309,7 @@ void World::step_bot(Unit& u) {
     const auto [fx_, fy_] = fountain(u.team);
     if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
     if (bot_vision(u)) return;     // [sec-vision] [U-688] wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp)
+    if (dota_bot(u)) return;       // [U-695] buyback, courier, talents, glyph, runes, map objects, stacking (dota_world.cpp)
 
     // ---- the plan, once a second: shopping, the team, the map
     if (now_ms >= u.botm.next_plan_ms) {
@@ -326,7 +327,10 @@ void World::step_bot(Unit& u) {
                     send({.kind = CmdKind::Buy, .item = std::int16_t(i)});
                     break;
                 }
-        if (in_shop(u) || !u.alive || mode_buy_anywhere()) {  // ([U-617] the shop range; [sec-modes] a mode's shop phase)
+        // ([U-695] Dota-like: with the courier on, a bot with gold to spend buys from the field: into the stash, the courier brings it
+        // (dota_bot); one courier load at a time)
+        const bool by_courier = feature(kFeatCourier) && u.alive && u.gold >= 1'500 && std::ranges::all_of(u.stash, [](std::int16_t i) { return i < 0; });
+        if (in_shop(u) || !u.alive || mode_buy_anywhere() || by_courier) {  // ([U-617] the shop range; [sec-modes] a mode's shop phase)
             // [U-136] one element-defensive item against the strongest enemy element
             const int top = int(std::max_element(count, count + 4) - count);
             static constexpr std::int16_t kVs[] = {14, 16, 13, 15};  // vs water, earth, fire, air

@@ -110,6 +110,7 @@ void World::dota_buyback(Unit& u) {
     const std::int32_t cost = buyback_cost(u);
     if (u.gold < cost) return refuse(u, std::format("buyback costs {} gold", cost));
     u.gold -= cost;
+    ++uses.buybacks;  // [U-695]
     u.buyback_ready_ms = now_ms + (allows(Mech::DotaEconomy) ? std::int64_t(dota_rule(RuleKey::DotaBuybackCdS)) * 1'000 : 300'000);
     std::erase_if(companions, [&](const Companion& c) { return c.owner == u.id; });  // (no body fetching)
     respawn(u);  // [U-495] at once
@@ -124,6 +125,7 @@ void World::dota_glyph(Unit& u) {
     if (!use_charge(glyph_n[t], glyph_ready[t], dota_rule(RuleKey::DotaGlyphCharges), std::int64_t(dota_rule(RuleKey::DotaGlyphCdS)) * 1'000))
         return refuse(u, std::format("glyph ready in {} s", (glyph_ready[t] - now_ms + 999) / 1000));
     glyph_until[t] = now_ms + dota_rule(RuleKey::DotaGlyphMs);
+    ++uses.glyphs;  // [U-695]
 }
 
 // Talents: one of two bonuses at levels 10 / 15 / 20 / 25 (kDefaultTalents or the champion's own).
@@ -132,6 +134,7 @@ void World::dota_talent(Unit& u, int tier, int side) {
     if (u.level < 10 + 5 * tier) return refuse(u, std::format("talent at level {}", 10 + 5 * tier));
     if (u.talents[std::size_t(tier)]) return;
     u.talents[std::size_t(tier)] = std::uint8_t(side + 1);
+    ++uses.talents;  // [U-695]
     recompute_stats(u);
 }
 
@@ -142,18 +145,22 @@ void World::dota_talent(Unit& u, int tier, int side) {
 // dropping is allowed), dota.neutral_era how it is earned: 0 a flat 25 % chance, 1 the 7.23 drops (10 % halved after every drop of the
 // tier, each item once per team) [F 7.23], 2 tokens (a 7.23 drop is an offer of up to 4 items of the tier to pick from), 3 Spirit
 // Stones (no drops: monsters give stones, enough of them buy an offer, dota_economy.cpp) [M]; dota.neutral_items 0: none (before 7.23)
+// [U-695] D5: the neutral item tier now — Dota-like: from 5 / 15 / 25 / 35 / 60 min (7.23 [F]); the core set: one more every 10 min, 1 … 4
+int World::neutral_tier(bool dota) const {
+    if (!dota) return int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
+    static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
+    int tier = 0;
+    while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;
+    return tier;
+}
+
 void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     if (!feature(kFeatNeutralItems) || killer.kind != UnitKind::Champion || !dota_rule(RuleKey::DotaNeutralItems)) return;
     const bool dota = allows(Mech::ItemDropping);  // (the item list: the Dota-like set where its section is on)
     const std::int32_t era = dota ? dota_rule(RuleKey::DotaNeutralEra) : 0, mode = dota_rule(RuleKey::DotaNeutralMode);
     const bool ground = mode == 2 || (mode == 0 && dota);
     if (era == 3) return;
-    static constexpr std::int64_t kTierFrom[] = {300'000, 900'000, 1'500'000, 2'100'000, 3'600'000};
-    int tier = 0;
-    if (dota)
-        while (tier < 5 && now_ms >= kTierFrom[tier]) ++tier;
-    else
-        tier = int(std::min<std::int64_t>(4, 1 + now_ms / 600'000));
+    const int tier = neutral_tier(dota);
     if (tier == 0) return;
     const std::size_t t = std::size_t(killer.team) & 1, ti = std::size_t(tier - 1);
     if (dota && neutral_drops[t][ti] >= 4) return;
@@ -164,6 +171,7 @@ void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
         if (neutral_items()[i].tier == tier && (era == 0 || !((neutral_got[t][i / 64] >> (i % 64)) & 1))) pick.push_back(int(i));
     if (pick.empty()) return;
     if (dota) ++neutral_drops[t][ti];
+    if (era != 2) ++uses.neutral_items;  // [U-695] (an offer counts when it is taken: neutral_pick)
     if (era == 2) {  // a token: the killer picks one of up to 4 (CmdKind::NeutralPick)
         neutral_offer(killer, tier);
         add_feed(std::format("A tier {} neutral item drops for {}", tier, killer.name));
@@ -563,6 +571,7 @@ void World::dota_courier_cmd(Unit& u, std::uint8_t what) {
         const bool stash = std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; });
         if (!stash && std::ranges::all_of(c->carry, [](std::int16_t i) { return i < 0; })) return refuse(u, "the courier has nothing to bring");
         c->state = stash ? 3 : 1;
+        ++uses.courier_calls;  // [U-695]
     } else if (what == 1) {
         c->state = 2;
     } else if (what == 2) {
@@ -682,7 +691,7 @@ void World::dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y) {
 
 void World::dota_pick_up(Unit& u, std::uint32_t id) {
     const auto it = std::ranges::find(pickups, id, &Pickup::id);
-    if (it == pickups.end() || !u.alive || u.kind != UnitKind::Champion) return;
+    if (it == pickups.end() || !u.alive || u.kind != UnitKind::Champion || it->kind > 2) return;  // ([U-695] items, neutral items, runes only)
     if (dist2(it->x, it->y, u.ux(), u.uy()) > sq(kPickupReach + 40)) {  // walk there first
         u.order = {OrderKind::Move, 0, it->x, it->y};
         path_to(u, it->x, it->y);
@@ -787,6 +796,7 @@ void World::step_runes() {
 // regeneration % a second (damage ends it before 7.35), arcane 25 % shorter cooldowns as ability haste (30 % before 7.35), the shield
 // (7.33), bounty gold to the team, wisdom XP per 7 minutes [F]; water 40 health + 80 mana [M]
 void World::take_rune(Unit& u, RuneKind k) {
+    ++uses.runes;  // [U-695]
     using K = RuleKey;
     const std::int32_t max_hp = u.stats.health.total(), minutes = std::int32_t(now_ms / 60'000);
     switch (k) {
@@ -865,19 +875,23 @@ void World::dota_item_on_hit(Unit& u, Unit& target, std::int32_t dmg) {
         const int s = item_with_passive(u, p);
         return s >= 0 ? &kItems[std::size_t(u.items[std::size_t(s)])] : nullptr;
     };
+    // [U-695] [U-693] dota.uam 1 (before 7.07 [F]): the old unique attack modifiers — only the first orb effect (armour cut, frost slow,
+    // poison, in this order) lands on one autoattack
+    bool orb = false;
+    const auto orb_ok = [&] { return !(dota_rule(RuleKey::DotaUam) && std::exchange(orb, true)); };
     const DmgTag keep = dmg_tag_;
     dmg_tag_ = {DmgFrom::Item};
     if (const ItemDef* d = item(ItemPassive::MinionDamage); d && target.alive && target.kind != UnitKind::Champion && !target.is_structure())
         deal_damage(&u, target, dmg * (melee ? d->pv : d->pv2) / 100, SubElement::Physical, true, false);
     if (const ItemDef* d = item(ItemPassive::ProcDamage); d && target.alive && chance(std::int64_t(d->pv2) * 100))
         deal_damage(&u, target, d->pv, SubElement::Physical, false, false);  // magic: defended by elemental defence and magic resistance
-    if (const ItemDef* d = item(ItemPassive::ArmorCut); d && target.alive)
+    if (const ItemDef* d = item(ItemPassive::ArmorCut); d && target.alive && orb_ok())
         add_timed_stat(target, StatKey::Defence, -d->pv * 100, false, d->pms, 1, u.id);
-    if (const ItemDef* d = item(ItemPassive::SlowOnHit); d && target.alive) {
+    if (const ItemDef* d = item(ItemPassive::SlowOnHit); d && target.alive && orb_ok()) {
         apply_cc(u.stats, u.id, target, StatusKind::Slow, d->pms, melee ? d->pv : d->pv / 2);
         if (d->pv2 > 0 && target.alive) apply_cc(u.stats, u.id, target, StatusKind::Burn, d->pms, d->pv2 * 100);
     }
-    if (const ItemDef* d = item(ItemPassive::PoisonMaxHp); d && target.alive)
+    if (const ItemDef* d = item(ItemPassive::PoisonMaxHp); d && target.alive && orb_ok())
         apply_cc(u.stats, u.id, target, StatusKind::Burn, d->pms, std::int32_t(std::int64_t(target.stats.health.total()) * d->pv / 10'000));
     if (const ItemDef* d = item(ItemPassive::Cleave); d && melee)  // around the target (not the target itself)
         for (Unit& o : units)
@@ -1056,6 +1070,11 @@ void World::dota_item_stats(Unit& u, Stats& s, StatPcts& pcts) {
     });
     if (cn > 1) s.crit_chance += std::int32_t(10'000 - ckeep) - csum;
     s.crit_damage += cbest - dsum;
+    if (!dota_rule(RuleKey::DotaLifestealAdd)) {  // [U-695] [U-693] dota.lifesteal_add 0 (before 7.07 [F]): only the biggest item lifesteal counts
+        std::int32_t lsum = 0, lbest = 0;
+        bag([&](const ItemDef& d) { lsum += d.lifesteal, lbest = std::max(lbest, d.lifesteal); });
+        s.lifesteal += lbest - lsum;
+    }
 }
 
 // ---------------------------------------------------------------- item actives

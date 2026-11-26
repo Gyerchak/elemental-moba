@@ -20,7 +20,6 @@
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
-#include "game/reference/lol_dota.hpp"  // [U-230] reference only, not used
 #include "game/mechanics/lol_roles.hpp"  // [sec-roles] [U-687]
 #include "game/mechanics/vision.hpp"
 #include "game/match/maps.hpp"  // [U-574] cur_map() in classic_recall()
@@ -131,7 +130,7 @@ inline constexpr std::int16_t kMoveAppend = 1;
 inline constexpr std::int16_t kMoveStraight = 2;
 inline constexpr std::size_t kMaxWaypoints = 10;
 
-enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range
+enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range ([U-695] Recall: every teleport channel, D1)
                                       Interact };  // [sec-dota] walking to / channelling at a map object (target)
 struct Order {
     OrderKind kind = OrderKind::None;
@@ -181,6 +180,9 @@ struct BotMem {
     std::int64_t next_plan_ms = 0;
     std::uint8_t goal = 0;        // BotGoal (bots.cpp): 0 my lane, 1 defend, 2 join a fight, 3 epic monster, 4 push
     std::uint32_t goal_unit = 0;  // the structure / ally / monster of the goal (0 = only the point)
+    std::uint32_t skip_obj = 0;   // [U-695] a map object it could not reach (dota_bot leaves it alone a while) …
+    std::int64_t skip_until = 0;  // … until then
+    std::uint32_t skip_pick = 0;  // [U-695] a thing on the ground it walked to and could not take (Pickup::id)
     std::int32_t goal_x = 0, goal_y = 0;
     bool recall_to_shop = false;  // going home to spend gold
     bool autos_off = false;       // the bot picks every autoattack itself (auto-acquire off: no pushing by accident)
@@ -588,6 +590,8 @@ struct Unit {
     std::int64_t return_until = 0;          // a returning item's active: damage from champions goes back until then
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
+    bool respawn_guard = false;             // [U-695] Dota-like: born with an enemy champion in its base: invulnerable until it acts
+    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers
     // ---- [fin-sections] sections worker
     std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
     const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
@@ -616,7 +620,8 @@ struct Unit {
     std::int32_t camo_r = 0;               // … its detection radius (several sources: the smallest)
     std::uint32_t camo_field = 0;          // … given by this ally camouflage field (Cloak of Mist): outside it enemies see a silhouette
     std::int64_t shimmer_until = 0;        // hit while hidden: enemies see where it is (only that) until then
-    std::array<std::int64_t, 2> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then
+    std::array<std::int64_t, 2> bared_until{};  // attacked a champion from fog / a bush: team 0 / 1 sees 300 around it until then …
+    std::array<std::int16_t, 2> bared_r{};      // … [U-695] or this radius (the Dota-like caster vision; 0 = the League 300)
     const SkillDef* stealth_def = nullptr; // a skill's own stealth (SkillDef stealth): it hides again after stealth_wait …
     std::int64_t stealth_ready_ms = 0;     // … when it may hide again (an attack, a cast or a hit put it off)
     std::uint8_t tsight_sees = 0;          // what the skill's / item's true sight (tsight) shows (kSee…, 0 = all) …
@@ -1037,6 +1042,12 @@ inline constexpr const char* kFeatureDescs[] = {
 enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, SmiteLike, Count };  // ([U-614] SmiteLike added at the end)
 inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like", "Smite-like"};  // [U-591] what is allowed: game_rules
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
+// [U-695] the Dota features a match starts with: the map's, and every one where the rule set is the Dota-like one (the lobby owner still
+// switches each of them)
+[[nodiscard]] inline std::uint16_t default_features(int map, std::uint8_t ruleset) {
+    const std::uint16_t own = maps()[std::size_t(std::clamp(map, 0, int(maps().size()) - 1))].features;
+    return std::uint16_t(own | (ruleset == std::uint8_t(RuleSet::DotaLike) ? (1u << kFeatureCount) - 1 : 0u));
+}
 // ([sec-dota] D7: denies are gated once, by the mechanic Denies of the allow lists — the old rule-set check is gone)
 [[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike) && r != std::uint8_t(RuleSet::SmiteLike); }  // [U-612] the League-only mechanics
 // [U-454] game modes: how the champions are chosen (maps and systems are separate choices)
@@ -1629,7 +1640,17 @@ public:
     void dota_steal(Unit& u, Unit& from, const SkillDef* skill, const SkillDef& by);
     void dota_steal_end(Unit& u);
     void dota_attach_end(Unit& u);
-    [[nodiscard]] bool spell_immune(const Unit& u) const { return u.immune_until > now_ms; }
+    // [U-695] D10: the immunity family in ONE place — what Invulnerable, Stasis, spell immunity (immune_until + DebuffImmune), Ethereal and
+    // Undying stop (SpellShield eats a whole skill: effects.cpp). The status kinds stay for the HUD; every check asks here (combat.cpp).
+    enum class Block : std::uint8_t {
+        AnyDamage,       // no damage of any type, burns too (Invulnerable, Stasis)
+        MagicDamage,     // an enemy's elemental / arcane skill damage (spell immunity)
+        PhysicalDamage,  // physical damage (Ethereal, Mech::Ethereal)
+        EnemyTarget,     // an enemy's targeted skill (spell immunity)
+        Cc,              // this crowd control / debuff (Stasis lets nothing else land; DebuffImmune by its groups)
+        Death,           // an execute (Invulnerable, Undying, Stasis)
+    };
+    [[nodiscard]] bool blocks_effect(const Unit& dst, Block what, bool by_enemy = true, StatusKind cc = StatusKind::Count) const;
     void dota_share_heal(Unit& u, std::int64_t hundredths);             // attached: a part of my healing goes to the ally too
     bool dota_aegis(Unit& dead);                                         // dying with the extra life: back where it fell
     void smite_hard_cc(Unit& dst, StatusKind k);                         // a hard CC landed: the immunity window starts
@@ -1643,7 +1664,9 @@ public:
     void reveal(Unit& u, std::uint8_t why = 0);
     // ---- [sec-vision] [U-688][U-693] vision and stealth, core (mechanics/stealth.cpp): true sight, camouflage, the shimmer, wards
     // a ward of `w` (WardId) at x / y (units): sight / true sight / life < 0 = the ward's own (a skill's ward gives its own numbers)
-    void place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight = -1, std::int32_t true_sight = -1, std::int32_t life_ms = -1);
+    // ([U-695] limit ≥ 0: a rule's limit instead of the WardDef's; team_limit: it counts the team's wards of this kind, not the player's group)
+    void place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, std::int32_t sight = -1, std::int32_t true_sight = -1, std::int32_t life_ms = -1,
+                    std::int32_t limit = -1, bool team_limit = false);
     [[nodiscard]] bool true_sighted(Team t, const Unit& u) const;   // a true-sight source of team t that shows u is near it
     [[nodiscard]] std::int32_t true_sight_of(const Unit& u) const;  // [U-614] items / stats, a detection skill, a ward, a turret (rule value)
     [[nodiscard]] std::uint8_t sees_of(const Unit& u) const;        // what that true sight shows (kSee… bits)
@@ -1661,7 +1684,8 @@ public:
     void stealth_from(Unit& u, const SkillDef& d, std::int32_t ms);  // a skill's stealth starts (SkillDef stealth)
     void veil_step(const Effect& field);               // an ally camouflage field (SkillDef veil): its allies inside
     bool ally_cast(Unit& u, const SkillDef& d, std::uint32_t target);  // a point-and-click skill on an ally: its ally effect (true: the cast ends)
-    void attack_reveal(Unit& u, const Unit& target);   // League: a champion attacked a champion from fog / a bush (lol_vision.cpp)
+    void attack_reveal(Unit& u, const Unit& target);   // League: a champion attacked a champion from fog / a bush (lol_vision.cpp) …
+    bool dota_caster_vision(Unit& u, const Unit& target);  // … [U-695] Dota-like: any attack on an enemy shows the attacker (dota_world.cpp)
     bool sweep(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y);  // a sweeper / an elixir of sight (lol_vision.cpp)
     void trinket_step(Unit& u);                        // trinket charges come back (lol_vision.cpp)
     void trap_limit(const Unit& owner, const SkillDef& d);  // a trap skill at its limit: the oldest goes (stealth.cpp)
@@ -1944,6 +1968,12 @@ public:
     struct Camp { std::int32_t x = 0, y = 0; std::vector<std::uint8_t> mobs; };  // a neutral camp: its middle (units), its monsters (kMonsters)
     std::vector<Camp> camps;
     std::int64_t camp_next_ms = 0;
+    // [U-695] when a dead monster comes back, for the timers: a Dota-like camp on its next minute; a Smite-like camp member waiting for
+    // the rest of its camp: −1 (no time yet); else its own respawn
+    [[nodiscard]] std::int64_t respawn_at(const Unit& u) const {
+        if (u.camp >= 0 && u.respawn_ms <= 0) return camp_next_ms;
+        return u.respawn_ms >= INT64_MAX / 4 ? -1 : u.respawn_ms;
+    }
     bool dota_made_ = false;                       // the map objects were made
     std::int32_t colossus_kills = 0;               // the Ancient Colossus died this often
     Team colossus_by = Team::Neutral;              // … the team that killed it last (its roar is for them)
@@ -1951,6 +1981,12 @@ public:
     std::array<std::int32_t, 2> scan_x{}, scan_y{};         // … where (units)
     std::array<std::int8_t, 2> scan_n{-1, -1}, glyph_n{-1, -1};  // charges of each team's Spirit Sight / glyph (−1: full, not counted yet)
     bool use_charge(std::int8_t& n, std::int64_t& ready, std::int32_t most, std::int64_t every_ms);
+    // [U-695] the shop's ward stock of each team (Owl Totem, Truth Totem; −1: not counted yet = the start stock): dota.observer_* / sentry_*
+    std::array<std::array<std::int8_t, 2>, 2> ward_stock{{{-1, -1}, {-1, -1}}};
+    std::array<std::array<std::int64_t, 2>, 2> ward_stock_ready{};
+    bool take_ward_stock(Unit& u, const ItemDef& d, bool take);
+    void dota_respawn_guard(Unit& u, bool born);  // [U-695] (respawn: born; command / the economy step: it acted, or the enemies left)
+    [[nodiscard]] int neutral_tier(bool dota) const;  // [U-695] D5: the neutral item tier now (one table for drops and offers)  // a Dota-like ward: one left? (false: none, refused) take: bought, one less
     std::uint16_t rune_bag_ = 0;                   // power runes already drawn in this cycle (bit per RuneKind)
     std::int32_t rune_cycle = 0;                   // cycles of power runes so far
     std::array<std::array<std::uint64_t, 2>, 2> neutral_got{};  // neutral items a team got (bit per index in neutral_items())
@@ -2042,7 +2078,6 @@ public:
     void smite_respawned(Unit& u);                                    // (step_match) a phoenix comes back at 25 %
     void smite_wave_spawned(std::uint32_t first_id);                  // (spawn_wave) boosted waves, siege beasts, golems
     [[nodiscard]] bool smite_shop_closed(const Unit& u) const;        // (in_shop) fountain_shop
-    void smite_ward_placed(Unit& owner);                              // (place_ward) ward limits
     bool smite_teleport(Unit& u, std::int32_t x, std::int32_t y);     // (Portal command) a base teleporter: true = used
     void smite_aim_attack(Unit& u, const Cmd& c);                     // (AimAttack command) the aimed autoattack
     [[nodiscard]] Unit* smite_aim_target(const Unit& u, std::int32_t x, std::int32_t y, int assist);
@@ -2050,7 +2085,15 @@ public:
     void smite_bomb(Unit& b);                                         // the Rune-Fire Charge bursts (step_deployables)
     void smite_stats(const Unit& u, Stats& s, StatPcts& pcts) const;  // (section_stats) imps, moon shards, the moon queen
     bool smite_bot(Unit& u);                                          // (step_bot) pots, dropped buffs, the bomb, camps: true = busy
+    bool dota_bot(Unit& u);  // [U-695] (step_bot) the Dota-like habits: buyback, courier, talents, runes, map objects, stacking (dota_world.cpp)
+    // [U-695] how often the sections' systems were used in this match (the sim tool prints them; play never reads them)
+    struct SectionUses {
+        int runes = 0, buybacks = 0, courier_calls = 0, wards = 0, stacks = 0, map_objects = 0, colossus = 0, idols = 0, glyphs = 0, talents = 0,
+            neutral_items = 0, pots = 0, smite_bosses = 0, smite_buffs = 0;
+    } uses;
     void smite_props_step();
+    void smite_break_pot(std::size_t pickup, Unit& by);  // [U-695]
+    void smite_swing_pots(Unit& u);                      // [U-695] a melee swing at the air
     void smite_sites_step();
     void smite_moon_step();
     // ---- [U-691][U-693] [sec-modes] League modes as systems (mechanics/lol_modes.cpp, lol_arena.cpp; numbers: match/modes.hpp)

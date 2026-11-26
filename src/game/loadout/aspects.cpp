@@ -170,14 +170,23 @@ bool aspects_exclude(const ChampionDef& c, int a, int b) {
     return a != b && x.group > 0 && x.group == y.group;
 }
 
+// [U-695] how many aspects a champion picks: the game's 2; where a section is on, its rule (D3: Dota's facets = dota.facet_picks; Smite 2's
+// aspects = aspect_picks)
+int aspect_picks() {
+    const auto& on = allowed().section;
+    if (on[std::size_t(Section::Dota)]) return std::clamp(dota_rule(RuleKey::DotaFacetPicks), 0, kAspectOptions);
+    if (on[std::size_t(Section::Smite)]) return std::clamp(rule_value(RuleKey::AspectPicks) / 100, 0, kAspectOptions);
+    return kAspectPicks;
+}
+
 std::uint8_t validated_aspects(int champ, std::uint8_t picks) {
     if (champ < 0 || champ >= int(champions().size()) || !aspects_on()) return 0;
     const ChampionDef& c = champions()[std::size_t(champ)];
     std::uint8_t out = 0;
     int n = 0;
     // [sec-dota] [U-692] D3: Dota's facets ARE aspects — where the Dota-like section is on, a champion picks dota.facet_picks of them
-    // (1 since 7.36, none before; the picks in the loadout order) instead of the game's 2
-    const int most = allowed().section[std::size_t(Section::Dota)] ? std::min(kAspectOptions, dota_rule(RuleKey::DotaFacetPicks)) : kAspectPicks;
+    // (1 since 7.36, none before; the picks in the loadout order) instead of the game's 2 ([U-695] Smite 2-like: aspect_picks)
+    const int most = aspect_picks();
     for (int b = 0; b < kAspectOptions && n < most; ++b) {
         if (!((picks >> b) & 1) || c.aspects[std::size_t(b)].name.empty()) continue;
         bool clash = false;

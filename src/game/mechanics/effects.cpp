@@ -283,7 +283,7 @@ void World::effect_hits(Effect& e) {
         }
         dmg = dmg * (100 + mix_pct(e.mix_lv, e.mix_n)) / 100;  // [U-640] its combination's level: + % per ability in it
         dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
-        if (e.def && !e.auto_shot && o.team != e.team && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && spell_immune(o)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane)
+        if (e.def && !e.auto_shot && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && blocks_effect(o, Block::MagicDamage, o.team != e.team)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane) ([U-695] D10)
         bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
         if (owner && e.def && o.team != e.team) {
             crit = dmg > 0 && roll_crit(*owner, dmg, e.def, sweet);

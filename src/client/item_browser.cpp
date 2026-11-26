@@ -10,6 +10,7 @@
 #include "client/skill_text.hpp"
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
 #include "core/stat_rules.hpp"
+#include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
 
 namespace em {
@@ -511,7 +512,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         const float ix = gx + float(int(k) % cols) * 64, iy = gy - scroll + float(int(k) / cols) * row_h;
         if (iy + row_h < gy || iy > gy + gh) continue;
         draw_item_icon(r, i, ix, iy, 52);
-        const int price = bag ? plan_buy(*bag, i).price : kItems[std::size_t(i)].cost;  // [U-261] parts I carry count
+        const int price = dota_item_price(kItems[std::size_t(i)], bag ? plan_buy(*bag, i).price : kItems[std::size_t(i)].cost);  // [U-261] parts I carry count ([U-695] the Dota-like ward prices)
         text(r, ix, iy + 55, std::format("{}", price), gold < 0 || gold >= price ? Rgba{255, 215, 80} : Rgba{150, 120, 80});
         if (!recommended_on && sort == 3) text(r, ix, iy + 67, std::format("{:.0f}", stat_amount(kItems[std::size_t(i)], sort_stats)), {170, 230, 255});  // [U-547]
         if (!recommended_on && sort == 4) text(r, ix, iy + 67, std::format("{:.0f} %", gold_efficiency(kItems[std::size_t(i)], sort_stats)), {170, 230, 255});
@@ -631,9 +632,9 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 px += 36;
             }
         }
-        const int price = bag ? plan_buy(*bag, selected).price : d.cost;
-        text(r, tx + 8, y + h - 74, price != d.cost ? std::format("{}: {}  ({} {})", tr("Price"), price, tr("full"), d.cost)
-                                                    : std::format("{}: {}", tr("Price"), d.cost), {255, 215, 80}, 2);
+        const int full = dota_item_price(d, d.cost), price = dota_item_price(d, bag ? plan_buy(*bag, selected).price : d.cost);  // ([U-695])
+        text(r, tx + 8, y + h - 74, price != full ? std::format("{}: {}  ({} {})", tr("Price"), price, tr("full"), full)
+                                                  : std::format("{}: {}", tr("Price"), full), {255, 215, 80}, 2);
         const bool ok = can ? can(selected) : true;
         if (!action.empty() && button(r, ui, tx + 8, y + h - 46, tip_w - 16, 34, action, false, ok)) result = selected;
     } else {

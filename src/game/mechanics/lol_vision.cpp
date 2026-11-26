@@ -4,6 +4,7 @@
 // The core of hiding (true sight, camouflage, the shimmer, wards, traps, the vision score): mechanics/stealth.cpp.
 #include <algorithm>
 
+#include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
 
 namespace em {
@@ -11,10 +12,11 @@ namespace em {
 // A champion that attacks an enemy champion (an autoattack or a targeted skill) while that team does not see it (fog, a bush) is seen
 // 300 around for 2 s by that team [SI][BR]
 void World::attack_reveal(Unit& u, const Unit& target) {
+    if (dota_caster_vision(u, target)) return;  // [U-695] the Dota-like section's own rule (dota_world.cpp)
     if (!allows(Mech::AttackReveal) || u.kind != UnitKind::Champion || target.kind != UnitKind::Champion || target.team == u.team ||
         target.team == Team::Neutral || visible_to(target.team, u))
         return;
-    u.bared_until[std::size_t(target.team) & 1] = now_ms + kAttackRevealMs;
+    u.bared_until[std::size_t(target.team) & 1] = now_ms + kAttackRevealMs, u.bared_r[std::size_t(target.team) & 1] = 0;
 }
 
 // A sweeper: true sight (what the item shows) around me for sweep_ms — the Seeker Wisp follows me (Oracle Lens; an elixir of sight) —
@@ -95,6 +97,13 @@ bool World::bot_vision(Unit& u) {
             if (!item_available(d, cfg.features, cfg.ruleset)) continue;
             const bool beacon = wd && !wd->stealth && wd->group == 2 && d.consumed;
             if (beacon && (support || now_ms > 480'000) && u.gold >= d.cost + 300 && std::ranges::find(u.items, std::int16_t(i)) == u.items.end()) {
+                command(u.id, {.kind = CmdKind::Buy, .item = std::int16_t(i)});
+                break;
+            }
+            // [U-695] where the Dota-like / Smite-like section is on: a plain ward item (the Owl Totem, the Watcher Stone: Smite's Sky Idol),
+            // supports from the start, the others from 8 min, one carried at a time (the Dota-like stock may say no)
+            const bool plain = d.active == ItemActive::Ward && !d.ward && d.consumed && allowed().any_section(kSecDota | kSecSmite);
+            if (plain && (support || now_ms > 480'000) && u.gold >= dota_item_price(d, d.cost) + 200 && std::ranges::find(u.items, std::int16_t(i)) == u.items.end()) {
                 command(u.id, {.kind = CmdKind::Buy, .item = std::int16_t(i)});
                 break;
             }

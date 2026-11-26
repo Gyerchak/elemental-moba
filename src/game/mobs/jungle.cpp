@@ -138,8 +138,11 @@ void World::spawn_jungle() {
         for (CellPt p : {c, mirror(c)}) spawn_unit(make_monster("Dark Spirit", cell_mid(p.first), cell_mid(p.second)));
     // [X-55][U-364][U-404][U-420] the map's epic monsters (some appear later: first_spawn_ms)
     obj_setup();  // [U-689] [sec-epic] the League-like objectives on the map's slots (their pits: no map epic there)
-    for (const EpicSpot& e : own ? cur_map().epics : std::vector<EpicSpot>{})  // ([U-690] (sec-smite) not where the Smite jungle replaces it)
-        if (!obj_takes(e.cell)) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
+    // ([U-690] (sec-smite) not where the Smite jungle replaces it; [U-695] the map's aegis boss not where the Ancient Colossus has its pits:
+    // the Dota-like section's Roshan takes its place)
+    const bool colossus = allows(Mech::RoshanPits) && !cur_map().dota.roshan_pits.empty();
+    for (const EpicSpot& e : own ? cur_map().epics : std::vector<EpicSpot>{})
+        if (const int mi = monster_index(e.monster); !obj_takes(e.cell) && !(colossus && mi >= 0 && kMonsters[std::size_t(mi)].aegis)) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
     for (const MonsterSpot& s : cur_map().spots) {  // [U-518] an own map's monsters
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
         if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));

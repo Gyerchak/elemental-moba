@@ -488,6 +488,7 @@ private:
     void draw_shop(int i, gfx::Rgba tint = {255, 255, 255, 255});
     [[nodiscard]] std::pair<float, float> shop_at(int i) const;
     [[nodiscard]] int shop_count() const;
+    [[nodiscard]] int side_shop_from() const;  // [U-695] the first side shop's index in shop_at (= shop_count without them)
     std::vector<SDL_FRect> shop_box_;  // [U-659] each shop's screen box as drawn this frame (any camera): a click on mine or a secret one opens the shop
     struct RockSize { std::uint32_t hash; float radius, height; };
     [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);  // [U-611] a map rock's / iceberg's size from its cell

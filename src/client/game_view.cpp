@@ -19,6 +19,7 @@
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/match/layout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
@@ -1772,6 +1773,17 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         auto mmy = [&](float wy) { return my + view_.fx(wy) * sc; };
         for (const DrawUnit& du : draw_) {
             if (!du.u.alive || du.u.kind == std::uint8_t(UnitKind::Champion)) continue;
+            // [U-695] the Dota-like map objects: their own colour in a ring of their team's (grey: nobody's), bigger than a minion
+            if (du.u.kind == std::uint8_t(UnitKind::Minion) && du.u.name_id > 0) {
+                static constexpr std::pair<std::string_view, Rgba> kObj[] = {{"eye_of_wan_shi_tong", {255, 210, 90}}, {"watchtower_camp", {235, 235, 235}},
+                                                                            {"spirit_lotus_pond", {255, 150, 210}}, {"nation_banner", {255, 120, 60}}, {"shrine", {120, 230, 140}}};
+                const std::string id = model_id(du.u);
+                if (const auto o = std::ranges::find(kObj, std::string_view(id), &std::pair<std::string_view, Rgba>::first); o != std::end(kObj)) {
+                    fill_circle(r_, mmx(du.x), mmy(du.y), 3.6f, du.u.team == 2 ? Rgba{120, 120, 120} : team_colour(du.u.team), 10);
+                    fill_circle(r_, mmx(du.x), mmy(du.y), 2.3f, o->second, 10);
+                    continue;
+                }
+            }
             const float rr = du.u.kind == std::uint8_t(UnitKind::Minion) ? 1.5f : 3.f;
             fill_circle(r_, mmx(du.x), mmy(du.y), rr, team_colour(du.u.team), 8);
         }
@@ -1925,7 +1937,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         shop_.in_range = me.can_shop;
         const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, me.can_shop ? tr("Buy") : tr("Stand in the shop ring to buy"),
-                                      [&](int it2) { return me.can_shop && me.gold >= plan_buy(bag, it2).price; }, me.gold);
+                                      [&](int it2) { return me.can_shop && me.gold >= dota_item_price(kItems[std::size_t(it2)], plan_buy(bag, it2).price); }, me.gold);  // ([U-695])
         shop_.bag = nullptr;
         if (bought >= 0) net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(bought)});
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]

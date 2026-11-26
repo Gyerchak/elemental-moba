@@ -198,21 +198,24 @@ void World::buy(Unit& u, int item) {
     }
     // [U-261] parts I carry are used up; I pay only the rest
     BuyPlan plan = plan_buy(u.items, item);
-    plan.price = lol_price(u, d, plan.price);  // [sec-roles] a cheaper ward after the Lotus Keeper's trial
+    plan.price = dota_item_price(d, lol_price(u, d, plan.price));  // [sec-roles] a cheaper ward after the Lotus Keeper's trial ([U-695] Dota-like ward prices)
     if (u.gold < plan.price) return refuse(u, "not enough gold");
     // [sec-roles] [U-687] a finished Lotus Keeper carries a second ward item in the role quest slot
     const bool second = u.items[kRoleSlot] < 0 && lol_role_slot_takes(u, d) && std::ranges::count(u.items, std::int16_t(item)) == 1;
     if (const std::string why = carry_limit(u, item, plan.used, second); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
+    if (!take_ward_stock(u, d, false)) return;  // [U-695] the Dota-like ward stock (dota_economy.cpp; taken below when it is bought)
     if (by_courier) {  // [U-478] paid now; the parts go with the courier ([U-657] the item waits in the stash, the courier brings it)
         if (!to_stash(u, item)) return refuse(u, "the stash is full");
         for (std::size_t s = 0; s < u.items.size(); ++s)
             if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
         u.gold -= plan.price;
+        take_ward_stock(u, d, true);
         recompute_stats(u);
         return;
     }
     if (!has_parts(d) && stack_charges(u, item)) {  // [U-657] more charges of an item I carry: no new slot
         u.gold -= plan.price;
+        take_ward_stock(u, d, true);
         return;
     }
     // [sec-vision] [U-688] a trinket replaces the trinket in the special slot (one trinket: the level-9 swap)
@@ -236,6 +239,7 @@ void World::buy(Unit& u, int item) {
         if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
     put_in_bag(u, free_slot, std::int16_t(item), d.charges);  // [U-657] with its charges
     u.gold -= plan.price;
+    take_ward_stock(u, d, true);
     lol_bought(u, free_slot);  // [sec-roles] [U-687] tier 3 boots for a Heart Bender, an enchantment
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
 }
@@ -346,13 +350,18 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             const std::int64_t reach = item_range(u, slot), dd = isqrt(dist2(target_x, target_y, u.ux(), u.uy()));
             const std::int32_t wx = dd > reach ? u.ux() + std::int32_t((target_x - u.ux()) * reach / dd) : target_x;
             const std::int32_t wy = dd > reach ? u.uy() + std::int32_t((target_y - u.uy()) * reach / dd) : target_y;
-            // [sec-vision] [U-688] one ward definition (core/ward_rules.hpp): the item's own, else a watcher / a sentry; [merge] where the
-            // Dota-like section is on, the watcher's sight and the sentry's true sight and both lives are sec-dota's numbers of the patch
-            // (dota.observer_sight, dota.sentry_truesight, dota.observer_s, dota.sentry_s)
+            // [sec-vision] [U-688] one ward definition (core/ward_rules.hpp): the item's own, else a section's rows: [U-695] the Smite-like
+            // idols (their life and per-champion limit: the rules ward_ms / ward_max), else a watcher / a sentry; [merge] where the Dota-like
+            // section is on, the watcher's sight and the sentry's true sight and both lives are sec-dota's numbers of the patch
+            // (dota.observer_sight, dota.sentry_truesight, dota.observer_s, dota.sentry_s) and dota.ward_limit counts the team's of each kind
             const bool watcher = d.active == ItemActive::Ward, dota_ward = !d.ward && allowed().any_section(kSecDota);
-            place_ward(u, wx, wy, d.ward ? WardId(d.ward - 1) : watcher ? WardId::Watcher : WardId::Sentry,
-                       dota_ward && watcher ? dota_rule(RuleKey::DotaObserverSight) : -1, dota_ward && !watcher ? dota_rule(RuleKey::DotaSentryTrueSight) : -1,
-                       dota_ward ? dota_rule(watcher ? RuleKey::DotaObserverS : RuleKey::DotaSentryS) * 1'000 : -1);
+            if (!d.ward && !dota_ward && allows(Mech::SmiteWards))
+                place_ward(u, wx, wy, watcher ? WardId::SkyIdol : WardId::TruthIdol, -1, -1, rule_value(RuleKey::WardMs) / 100, rule_value(RuleKey::WardMax) / 100);
+            else
+                place_ward(u, wx, wy, d.ward ? WardId(d.ward - 1) : watcher ? WardId::Watcher : WardId::Sentry,
+                           dota_ward && watcher ? dota_rule(RuleKey::DotaObserverSight) : -1, dota_ward && !watcher ? dota_rule(RuleKey::DotaSentryTrueSight) : -1,
+                           dota_ward ? dota_rule(watcher ? RuleKey::DotaObserverS : RuleKey::DotaSentryS) * 1'000 : -1,
+                           dota_ward ? dota_rule(RuleKey::DotaWardLimit) : -1, dota_ward);
             break;
         }
         case ItemActive::Reveal:  // dust: invisible enemies around me are shown 12 s, and I see them there
