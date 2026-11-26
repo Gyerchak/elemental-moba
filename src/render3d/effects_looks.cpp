@@ -405,6 +405,19 @@ void Effects::look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age,
         if (!shown) return;
         const bool charging = !moving && ring;
         std::array<Vec3, 8> line{};
+        if (!moving && Geo(f.geo) == Geo::Line && f.length > 0) {  // [U-709] a beam (a Line field from the caster): forks all along it
+            const float len = float(f.length), side_w = float(std::max<int>(f.width, 40));
+            for (int b = 0; b < 3; ++b) {
+                for (int s = 0; s < 8; ++s) {
+                    const float q = float(s) / 7, side = s ? (wig(seed, std::uint32_t(b * 16 + s), t) - 0.5f) * side_w : 0.f;
+                    line[std::size_t(s)] = P(x + dirx * len * q + nx * side, y + diry * len * q + ny * side, 40);
+                }
+                bolt_line(line, 1.6f, kBoltOuter, kBoltInner, kWhite);
+            }
+            sprite({.at = P(x + dirx * len, y + diry * len, 40), .size = 14, .col = kWhite, .col2 = fx_fade(kBoltOuter, 255.f / 150.f), .shape = FxShape::Star,
+                    .rot = t * 8.4f, .param = 5});
+            return;
+        }
         if (charging) {  // gathering: three broken arcs orbit the body
             const float rr = R * 0.95f, spin = t * 1.5f * kTau;
             for (int b = 0; b < 3; ++b) {
@@ -863,6 +876,18 @@ void Effects::look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, 
 
     if (sub == SubElement::Lightning) {  // ------- forks that change every frame
         if (!f.vcol) col = fx_hex(0x56D1DF);  // [U-558] a skill's lightning glows cyan (a natural strike is warm white)
+        if (!moving && Geo(f.geo) == Geo::Line && f.length > 0) {  // [U-709] a beam (a Line field from the caster): forks all along it
+            const float len = float(f.length), side_w = float(std::max<int>(f.width, 40));
+            for (int b = 0; b < 3; ++b) {
+                std::array<Vec3, 9> line{};
+                for (int s = 0; s < 9; ++s) {
+                    const float q = float(s) / 8, side = s ? (wig(seed, std::uint32_t(b * 16 + s), t, 28) - 0.5f) * side_w : 0.f;
+                    line[std::size_t(s)] = P(x + dirx * len * q - diry * side, y + diry * len * q + dirx * side, 40);
+                }
+                bolt_line(line, 1.2f, fx_fade(col, 0.55f), fx_fade(col, 0.8f), kWhite, true);
+            }
+            return;
+        }
         const float len = moving ? std::max(R * 3, 120.f) : R;
         for (int b = 0; b < (moving ? 3 : 7); ++b) {
             float ang = moving ? std::atan2(diry, dirx) + kTau / 2 + (wig(seed, std::uint32_t(b), t, 28) - 0.5f) * 0.9f : wig(seed, std::uint32_t(b), t, 28) * kTau;
