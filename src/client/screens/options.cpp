@@ -20,8 +20,8 @@ void reset_options_page(Settings& s, int page) {
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; s.cast_range = d.cast_range; s.cast_range_items = d.cast_range_items; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_animations = d.fx_animations; s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; s.fx_water = d.fx_water; break;
-        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_gestures = d.hands_gestures; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; break;
-        case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; break;
+        case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_mode = d.hands_mode; s.hands_indicator = d.hands_indicator; s.gesture_do = d.gesture_do; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; s.cam_tune = d.cam_tune; break;
+        case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; s.voice_keys_on = d.voice_keys_on; s.voice_keys_device = d.voice_keys_device; s.voice_keys_gate = d.voice_keys_gate; s.voice_keys_do = d.voice_keys_do; s.voice_keys_cal = d.voice_keys_cal; break;
         default: break;
     }
 }
@@ -359,6 +359,25 @@ void App::options(bool in_game) {
             slide(88, tr("Zoom smoothness, playing"), set_.zoom_smooth, 0, 100);  // [U-584]
             slide(89, tr("Zoom smoothness, watching"), set_.watch_zoom_smooth, 0, 100);
             slide(91, tr("Farthest zoom-out, playing (×)"), set_.zoom_out_max, 2, 20);
+            {  // [U-706] every angle of each camera: a tab per camera (first the one in use), its rows, its own defaults
+                y += 8;
+                text(ren_, x, y, tr("Angles of each camera"), {255, 220, 150}, 1.5f);
+                y += 26;
+                if (const char* tp = SDL_getenv("EM_CAM_TUNE_PAGE")) cam_tune_page_ = std::clamp(std::atoi(tp), 0, 3);  // (a picture of one camera's rows)
+                const int page = cam_tune_page_ < 0 ? std::clamp(set_.camera_mode, 0, 3) : cam_tune_page_;
+                for (int m = 0; m < 4; ++m)
+                    if (button(ren_, ui_, x + float(m) * 161, y, 157, 24, fit_text(tr(kCam[m]), 150), page == m)) cam_tune_page_ = m;
+                y += 30;
+                CamTune& t = set_.cam_tune[std::size_t(page)];
+                int id = 9100;
+                for (const CamField& f : kCamFields) {
+                    ++id;
+                    if (f.cams & cam_bit(page, false)) slide(id, tr(f.label), t.*f.m, f.lo, f.hi);
+                }
+                if (changed) clamp_cam_tune(t, cam_bit(page, false));
+                if (button(ren_, ui_, x, y, 320, 26, tr("This camera: defaults"), false, t != cam_tune_default(page))) t = cam_tune_default(page), changed = true;
+                y += 34;
+            }
             for (const std::string& l : wrap_lines(tr("Turn the look: up + down + left / right, or S + left / right. Alt shows the cursor in the cameras that aim with a cross."), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
             y += 14;
@@ -374,7 +393,7 @@ void App::options(bool in_game) {
                 // [U-635] the live drawing (from the numbers, never the picture) on the right; the hands under it
                 const float dx = x + 650, dy = y - 30;
                 ft.draw(ren_, dx, dy, 150, now_s_);
-                if (set_.hands_on && ft.hands_running()) ft.draw_hands(ren_, dx, dy + 158, 71);
+                if (set_.hands_on && ft.hands_running()) ft.draw_hands(ren_, dx, dy + 158, 72, 92, now_s_);
                 // what runs: the camera, the face, how fast
                 std::string state;
                 if (!ft.running()) state = ft.problem().empty() ? tr("starting...") : tr(ft.problem());
@@ -409,8 +428,13 @@ void App::options(bool in_game) {
                     if (button(ren_, ui_, x + 80, y, 450, 26, fit_text(cameras_[i], 440), on)) set_.face_camera = int(i), set_.face_camera_name = cameras_[i], changed = true;
                     y += 30;
                 }
-                if (button(ren_, ui_, x, y, 300, 26, tr("This is my base position now"))) ft.reset_base();
-                if (button(ren_, ui_, x + 310, y, 330, 26, std::format("{}: {}", tr("Arrows sign in the match"), set_.face_indicator ? tr("ON") : tr("OFF")), set_.face_indicator)) set_.face_indicator = !set_.face_indicator, changed = true;
+                if (button(ren_, ui_, x, y, 640, 26, tr("This is my base position now"))) ft.reset_base();
+                y += 30;
+                // [U-704] the face (with its arrows) and the hands in the match: each can be hidden
+                if (button(ren_, ui_, x, y, 316, 26, fit_text(std::format("{}: {}", tr("Face in the match"), set_.face_indicator ? tr("ON") : tr("OFF")), 306), set_.face_indicator))
+                    set_.face_indicator = !set_.face_indicator, changed = true;
+                if (button(ren_, ui_, x + 324, y, 316, 26, fit_text(std::format("{}: {}", tr("Hands in the match"), set_.hands_indicator ? tr("ON") : tr("OFF")), 306), set_.hands_indicator))
+                    set_.hands_indicator = !set_.hands_indicator, changed = true;
                 y += 32;
                 toggle(tr("Head up / down / sideways = the arrows"), set_.face_move);
                 // [U-635] two to a row (the page grew past the screen): a short label, the bar, the number
@@ -437,10 +461,26 @@ void App::options(bool in_game) {
                 // [U-567][U-568] the hands
                 toggle(tr("Hands (needs Python with mediapipe and opencv; runs together with the face)"), set_.hands_on);
                 if (set_.hands_on) {
-                    text(ren_, x, y + 2, fit_text(tr("Up + fold a finger: left Q W E R T, right A D F G B. Flat: left levels up, right items 1-5"), 640), {160, 160, 180});
-                    y += 22;
+                    // [U-704] what the hands do: fingers (U-567), gestures, bending moves (U-568)
+                    constexpr const char* kModes[] = {"Fold a finger = a key", "Gestures", "Bending moves (experimental)"};
+                    for (int m = 0; m < 3; ++m)
+                        if (button(ren_, ui_, x + float(m) * 216, y, 208, 26, fit_text(tr(kModes[m]), 200), set_.hands_mode == m)) set_.hands_mode = m, changed = true;
+                    y += 32;
+                    const char* about = set_.hands_mode == 0 ? "Up + fold a finger: left Q W E R T, right A D F G B. Flat: left levels up, right items 1-5"
+                                      : set_.hands_mode == 2 ? "Push Q, sweep W, up E, down R, both hands push Y; levels go up by themselves"
+                                                             : "Each gesture does what is set below (click = next, right click = back). A gesture counts once, after a short hold.";
+                    for (const std::string& l : wrap_lines(tr(about), 640)) text(ren_, x, y + 2, l, {160, 160, 180}), y += 14;
+                    y += 8;
+                    if (set_.hands_mode == 1)
+                        for (int g = 0; g < kGestures; ++g) {  // two to a row: the gesture, what it does
+                            const float gx = x + float(g % 2) * 324;
+                            text(ren_, gx, y + 7, fit_text(tr(kGestureNames[g]), 140), {210, 210, 220});
+                            std::uint8_t& d = set_.gesture_do[std::size_t(g)];
+                            if (button(ren_, ui_, gx + 144, y, 172, 26, fit_text(tr(do_name(d)), 164), d != kDoNothing)) d = do_next(d, 1), changed = true;
+                            if (ui_.rclicked && hover(ui_, gx + 144, y, 172, 26)) d = do_next(d, -1), ui_.rclicked = false, changed = true;
+                            if (g % 2 == 1 || g == kGestures - 1) y += 30;
+                        }
                     toggle(tr("Swap left and right hands"), set_.hands_swap);
-                    toggle(tr("Experimental: bending moves only (push Q, sweep W, up E, down R, both Y)"), set_.hands_gestures);
                 }
             }
             break;
@@ -458,6 +498,61 @@ void App::options(bool in_game) {
             for (const std::string& l : wrap_lines(tr("K: talk to who is near (or the whole channel, as the server allows). L: the team radio. Tab: mute or set the volume of each player."), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
             y += 14;
+            // [U-705] control by the voice: short sounds = keys
+            y += 10;
+            text(ren_, x, y, tr("Control by the voice (sounds = keys)"), {255, 220, 150}, 1.5f);
+            y += 26;
+            toggle(tr("Voice control (off: the microphone stays closed)"), set_.voice_keys_on);
+            SoundKeys& vk = in_game && view_ ? view_->voice_keys() : voice_preview_;
+            if (!in_game) {
+                voice_preview_.step(set_.voice_keys_on, set_.voice_keys_device, set_.voice_keys_gate, set_.voice_keys_cal);
+                for (const VoiceSound snd : voice_preview_.rec.take()) voice_preview_.said = int(snd), voice_preview_.said_at = now_s_;
+            }
+            if (!set_.voice_keys_on) {
+                voice_cal_step_ = -1;
+                break;
+            }
+            vk.draw(ren_, x + 650, y - 30, 150, now_s_, vk.said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(vk.said)])) : std::string());
+            for (const std::string& l : wrap_lines(tr("Say a short sound: a e o u i y = Q W E R T Y, z = A, s = D, zh (Polish ż, English j) = F, m = G. A pause between two sounds. Higher sensitivity: quieter sounds count too."), 640))
+                text(ren_, x, y + 4, l, {160, 160, 180}), y += 14;
+            y += 10;
+            if (!mics_listed_) mics_ = SoundKeys::devices(), mics_listed_ = true;
+            text(ren_, x, y + 6, tr("Microphone:"), {200, 200, 210});
+            if (button(ren_, ui_, x + 540, y, 100, 26, tr("Refresh"))) mics_ = SoundKeys::devices();
+            if (button(ren_, ui_, x + 120, y, 410, 26, tr("The system's default"), set_.voice_keys_device.empty())) set_.voice_keys_device.clear(), changed = true;
+            y += 30;
+            for (const std::string& m : mics_) {
+                if (button(ren_, ui_, x + 120, y, 410, 26, fit_text(m, 400), set_.voice_keys_device == m)) set_.voice_keys_device = m, changed = true;
+                y += 30;
+            }
+            slide(92, tr("Sensitivity %"), set_.voice_keys_gate, 0, 100);
+            // calibration: the player says each sound once; the recogniser keeps his own
+            if (voice_cal_step_ >= 0 && !vk.rec.calibrating()) {  // the sound asked for is taken: the next one
+                if (++voice_cal_step_ < kSounds) vk.rec.calibrate(VoiceSound(voice_cal_step_));
+                else voice_cal_step_ = -1, set_.voice_keys_cal = vk.rec.save_cal(), changed = true;
+            }
+            if (voice_cal_step_ >= 0) {
+                text(ren_, x, y + 4, std::format("{} {}   ({} / {})", tr("Say once, clearly:"), tr(kSoundNames[voice_cal_step_]), voice_cal_step_ + 1, kSounds), {255, 220, 90}, 1.5f);
+                if (button(ren_, ui_, x + 540, y, 100, 26, tr("Stop"))) voice_cal_step_ = -1, vk.rec.load_cal(set_.voice_keys_cal);
+                y += 32;
+            } else {
+                if (button(ren_, ui_, x, y, 316, 26, tr("Calibrate: say each sound once"))) voice_cal_step_ = 0, vk.rec.calibrate(VoiceSound::A);
+                if (button(ren_, ui_, x + 324, y, 316, 26, tr("Forget my calibration"))) set_.voice_keys_cal.clear(), vk.rec.clear_cal(), changed = true;
+                y += 30;
+            }
+            std::string own;
+            for (int i = 0; i < kSounds; ++i)
+                if (vk.rec.calibrated(VoiceSound(i))) own += std::string(own.empty() ? "" : " ") + kSoundIds[i];
+            text(ren_, x, y + 4, fit_text(std::format("{} {}", tr("My own sounds:"), own.empty() ? tr("none yet (built-in averages)") : own), 640), {160, 160, 180});
+            y += 24;
+            for (int i = 0; i < kSounds; ++i) {  // what each sound does: two to a row (click = next, right click = back)
+                const float sx = x + float(i % 2) * 324;
+                text(ren_, sx, y + 7, fit_text(tr(kSoundNames[i]), 140), {210, 210, 220});
+                std::uint8_t& d = set_.voice_keys_do[std::size_t(i)];
+                if (button(ren_, ui_, sx + 144, y, 172, 26, fit_text(tr(do_name(d)), 164), d != kDoNothing)) d = do_next(d, 1), changed = true;
+                if (ui_.rclicked && hover(ui_, sx + 144, y, 172, 26)) d = do_next(d, -1), ui_.rclicked = false, changed = true;
+                if (i % 2 == 1) y += 30;
+            }
             break;
         }
         default: break;

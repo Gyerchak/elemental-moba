@@ -111,6 +111,7 @@ void World::step_vision(int only_team) {
                 v.fy = u.face.y;
                 v.fov_cos = fov_cos_of_shape(int(rules.vision_shape));  // [U-578]
                 v.near = kBodySense;
+                v.flying = u.flying();  // [U-696]
             }
             vs.push_back(v);
         }
@@ -123,6 +124,7 @@ void World::step_vision(int only_team) {
         std::vector<VisionCache*> still;
         for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         // ([final-sim] at most 2 structures' rays built again per step; all of them when the World is made: tick 0)
+        vision[std::size_t(t)].set_elevation(elev_.system);  // [U-696]
         vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells, still, tick == 0 ? -1 : 2, tick);
     }
 }

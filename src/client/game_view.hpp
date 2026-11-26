@@ -48,6 +48,7 @@ public:
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
     [[nodiscard]] const r3d::Renderer* renderer3d() const { return r3d_.get(); }  // [fin-world] [U-683] (a test: EM_FRAME_STATS shows its triangles)
     FaceTrack& face() { return face_; }   // [U-551]
+    SoundKeys& voice_keys() { return voice_keys_; }  // [U-705]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
     bool leave = false;
@@ -170,10 +171,19 @@ private:
     std::unordered_set<std::uint64_t> mud_seen_;
     // [U-549] the director (client/director.cpp)
     struct Director {
-        struct Key { double t = 0; float cx = 0, cy = 0, zoom = 1, gy = 1, hz = 0; int speed = 100; };
+        struct Key {
+            double t = 0; float cx = 0, cy = 0, zoom = 1, gy = 1, hz = 0; int speed = 100;
+            int cam = -1; float yaw = 0, pitch = 50, dist = 130, fov = 51;  // [U-706] the 3D camera of the key (cam −1: the flat one)
+        };
         bool open = false, on = false;
         int tab = 0, turn = -1;            // turn: -1 as usual, 0 not turned, 1 turned
         float gy = 0.78f, hz = 0.62f;
+        // [U-706] the director's own camera: −1 = the player's (Options), 0 flat (the classic, gy / hz above), 1 an orbit around what it
+        // watches, 2 behind the followed champion, 3 its eyes — every angle set here (cam_bit: which ones each shows); spin = degrees a second
+        int cam = -1, spin = 0;
+        CamTune tune{.pitch = 50, .dist = 130, .smooth = 30};
+        float spun = 0, yaw_seen = 0;      // the orbit's turn so far; the followed champion's look, smoothed (radians)
+        struct Angles { float yaw = 0, pitch = 50, dist = 130, fov = 51; } shown;  // what is drawn: tune's, or a sequence gliding between keys
         std::uint32_t follow = 0;
         bool hud = true, bars = true, names = true, fog = true, champions = true, minions = true, monsters = true, structures = true,
              effects = true, clouds = true, particles = true, post = true;
@@ -189,6 +199,7 @@ private:
     } dir_;
     void director_camera(NetClient& net, std::int64_t now_ms);
     void director_reset();
+    void director_preset(int p);  // [U-706]
     void watch_follow_next();
     void draw_watch_panel(NetClient& net, std::int64_t now_ms, gfx::Ui& ui);  // [U-584] instead of my own panel while watching
     void watch_panels(bool on);  // [U-584] the camera follows the next champion (after the last one: a free camera again)
@@ -482,7 +493,16 @@ private:
     [[nodiscard]] static RockSize rock_size(int x, int y, bool berg);  // [U-611] a map rock's / iceberg's size from its cell
     [[nodiscard]] float building_turn() const { return classic_view_.flip ? -1.f : 1.f; }  // [U-637] the side the classic view shows (3/4)
     FaceTrack face_;                 // [U-551]
+    SoundKeys voice_keys_;           // [U-705] control by the voice
     float cam_yaw_ = 0, cam_pitch_ = 0.32f, base_bearing_ = 0, cam_zoom_ = 1.f;
+    // [U-706] the camera drawn now: the director's own, else the player's (Options); the tuning it uses; the look's start and the
+    // turning start direction as last applied (a change in Options moves the camera at once); the followed point, gliding
+    [[nodiscard]] int cam_mode() const { return dir_.cam >= 0 ? dir_.cam : set_.camera_mode; }
+    [[nodiscard]] const CamTune& cam_tune() const { return dir_.cam >= 1 ? dir_.tune : set_.cam_tune[std::size_t(std::clamp(cam_mode(), 0, 3))]; }
+    int cam_pitch_seen_ = -1000, cam_yaw_seen_ = 0;
+    bool cam_glide_set_ = false;
+    float cam_glide_x_ = 0, cam_glide_y_ = 0;
+    [[nodiscard]] float glide_k(int smooth) const;  // this frame's part of the way (smooth 0 = all of it)
     gfx::View classic_view_;
     bool cam3d_was_ = false;
     bool cam_yaw_set_ = false, cam_captured_ = false;
@@ -499,6 +519,10 @@ private:
     void camera_begin(NetClient& net, const DrawUnit* mine);
     void camera_input(NetClient& net, double now_s, gfx::Ui& ui);
     void arrow_control(NetClient& net, double now_s, bool up, bool down, bool left, bool right, bool stop_held);
+    [[nodiscard]] std::pair<float, float> screen_to_ground(float sx, float sy, bool with_base) const;  // [U-704]
+    [[nodiscard]] std::pair<float, float> ground_to_screen(float gx, float gy) const;
+    void control_do(NetClient& net, std::uint8_t d, bool ctrl, float sx, float sy);  // [U-704][U-705] a gesture's / a sound's action
+    std::pair<float, float> arrow_dir_{};  // [U-704] the way the arrows send me now, on the ground (0 0 = standing)
     [[nodiscard]] bool camera_hides(const NetClient& net, const DrawUnit& d) const;
     VoiceLink voice_;                // [U-553][U-554]
     float pred_x_ = 0, pred_y_ = 0;  // [X-02]

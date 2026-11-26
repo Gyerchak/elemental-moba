@@ -156,10 +156,10 @@ public:
             win.end();
         }
     }
-    // [fin-ui] (EM_MAKER_TOUR: the five tabs; the Settings tab also scrolled to its end)
+    // [fin-ui] (EM_MAKER_TOUR: the five tabs; the Settings tab also scrolled to its end; [U-696] and to its match rules)
     void tour() {
         static tool::Tour t;
-        t.run(win, 6, [&](std::size_t i) { tab_ = i < 4 ? int(i) : i == 4 ? 3 : 4, scroll_ = i == 4 ? 1e6f : 0.f; if (i == 5) check_map(); },
+        t.run(win, 7, [&](std::size_t i) { tab_ = i < 4 ? int(i) : i != 5 ? 3 : 4, scroll_ = i == 4 ? 1e6f : i == 6 ? rules_at_ : 0.f; if (i == 5) check_map(); },
               [&](std::size_t i) { return std::format("map{}", i); });
     }
     void take_drop(const std::string& path);
@@ -175,6 +175,7 @@ private:
     int tab_ = 0;
     std::string tip_, status_;
     float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the Settings page's height measured last frame: it never scrolls past its end)
+    float rules_at_ = 0;                 // [U-696] (the tour) the scroll that shows "Rules on this map" at the top
     // view
     SDL_Texture* tex_ = nullptr;
     std::vector<std::uint32_t> px_;
@@ -1417,6 +1418,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     y += 34;
     {  // [U-574][U-578] rules of the match on this map (a game version can change them per map)
         MapRules& ru = d_.rules;
+        rules_at_ = y + scroll_ - y0 - 24;
         text(r, x, y, tr("Rules on this map"), {255, 220, 150}, 2);
         y += 26;
         auto toggle = [&](float bx, const char* label, bool on, const char* tip, auto&& flip) {
@@ -1444,6 +1446,24 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         static constexpr const char* kShapes[] = {"Eyes (210 degrees)", "Circle (all around)", "Narrow cone (120 degrees)"};
         if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Vision shape"), tr(kShapes[int(ru.vision_shape)])))) ru.vision_shape = VisionShape((int(ru.vision_shape) + 1) % int(VisionShape::Count)), dirty_ = true;
         y += 30;
+        {  // [U-696] the elevation system (core/elevation_rules.hpp); Dota-like: the uphill misses by era
+            static constexpr const char* kElevTips[] = {
+                "Higher ground stops sight (its edge is seen); melee autoattacks and ground skills reach only 1 level up",
+                "The heights are only a look: sight, hits and skills ignore them",
+                "No sight of higher ground (flying units see over it and over trees); trees do not hide what is 2 or more levels below; ranged autoattacks uphill can miss",
+                "Plain line of sight over the heights: a cliff hides what is behind it, both ways; a cliff stops skill projectiles like a wall"};
+            ElevRules& el = ru.elevation;
+            if (hover(ui, x, y, w, 26)) tip_ = tr(kElevTips[int(el.system)]);
+            if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Elevation system"), tr(kElevTitles[int(el.system)]))))
+                el.system = ElevSystem((int(el.system) + 1) % int(ElevSystem::Count)), dirty_ = true;
+            y += 30;
+            if (el.system == ElevSystem::Dota) {
+                if (hover(ui, x, y, w, 26)) tip_ = tr("A ranged autoattack at a target on higher ground misses 25 % of the time (true strike cancels it); the patch decides how");
+                if (button(r, ui, x, y, w, 24, fit_text(tr(kUphillEras[int(el.uphill)].title), w - 10)))
+                    el.uphill = UphillEra((int(el.uphill) + 1) % int(UphillEra::Count)), dirty_ = true;
+                y += 30;
+            }
+        }
         // [U-657] Dota-like runes: how often each kind appears at its spots (Objects: rune spots); 0 = never
         int rp = ru.rune_power_s, rb = ru.rune_bounty_s, rw = ru.rune_wisdom_s;
         if (slider(r, ui, 61, x, y, w, rp, 0, 600, tr("Power runes every (s)"))) ru.rune_power_s = rp, dirty_ = true;

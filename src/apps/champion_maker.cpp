@@ -220,7 +220,7 @@ const std::vector<Page>& skill_pages() {
             Field{"sub", "Element / modifier", FT::Enum, 0, 0, 0, "Decides colour, sounds, resist, every element rule (Physical = no element)", [](const SkillDef& s) { return int(s.sub); }, kSubNames},
             SB("arcane", "Non-elemental magic", arcane, "Magic without an element: chi block and disarm do not stop it"),
             Field{"heat", "Heat of fire", FT::Enum, 0, 0, 0, "Hotter: stronger, faster, brighter, burns longer, melts more. Its colour shows it", [](const SkillDef& s) { return int(s.heat); }, kHeatNames, {}, false},
-            Field{"sweet_heat", "Heat in the sweet spot", FT::Enum, 0, 0, 0, "The sweet part of the shape can burn hotter than the rest", [](const SkillDef& s) { return int(s.sweet_heat); }, {"Same", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"}},
+            Field{"sweet_heat", "Heat in the sweet spot", FT::Enum, 0, 0, 0, "The sweet part of the shape can burn hotter than the rest", [](const SkillDef& s) { return int(s.sweet_heat); }, {"Same", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"}, {}, false},  // ([U-707] the file holds the number: the name broke the champion)
             Field{"dmg_type", "Damage type", FT::Enum, 0, 0, 0, "Normal, True (ignores defence), Absolute (also ignores reductions)", [](const SkillDef& s) { return int(s.dmg_type); }, {"Normal", "True", "Absolute"}},
             SI("true_pct", "% as that type", true_pct, 0, 100, 5, "This % of the damage is the type above, the rest normal"),
             SB("targeted", "Click on an enemy", targeted, "Point and click instead of aiming (one per kit)"),
@@ -447,6 +447,7 @@ const std::vector<Page>& skill_pages() {
             SI("proc_shield", "Passive shield", proc_shield, 0, 30000, 100, "Hundredths of HP"),
             Field{"proc_cc", "Passive effect", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.proc_cc); }, kCcNames},
             SI("proc_cc_ms", "Passive effect lasts (ms)", proc_cc_ms, 0, 8000, 50, ""),
+            SI("cc_val", "Passive effect strength", cc_val, 0, 2000, 5, "Slow %, blind % … of the passive effect (the same number as Strength on the Crowd control page; 0: a slow does nothing)"),  // [U-707]
             SI("size_bonus", "Model size bonus", size_bonus, 0, 5000, 50, "Shield, Transform: 100 = +1 %"),
             SI("buff_attack_pct", "Form: attack %", buff_attack_pct, 0, 300, 5, "Transform"),
             SI("buff_heal_pct", "Form: healing %", buff_heal_pct, 0, 300, 5, "Transform"),
@@ -886,14 +887,21 @@ void Maker::changed(const Draft& before) {
     reparse();
 }
 
+// [U-707] a number the tool writes is the value itself: "-3300" alone means "3300 less than the base" in the file ([U-482]), so a
+// negative number gets "=" (cooldown per rank −3300 on a base with −1000 became −4300; every negative field of a copied skill was off)
+[[nodiscard]] std::string file_value(const std::string& v) {
+    const bool negative = v.size() > 1 && v[0] == '-' && std::ranges::all_of(v.substr(1), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '.'; });
+    return negative ? "=" + v : v;
+}
+
 void Maker::set_skill(const std::string& k, const std::string& v) {
     const Draft before = d_;
-    set_kv(kv(), k, v);
+    set_kv(kv(), k, file_value(v));
     changed(before);
 }
 void Maker::set_champ(const std::string& k, const std::string& v) {
     const Draft before = d_;
-    set_kv(d_.champ, k, v);
+    set_kv(d_.champ, k, file_value(v));
     changed(before);
 }
 
@@ -1072,7 +1080,7 @@ void Maker::load_model(const std::string& glb) {
     status_ = tr("model loaded with its animations");
 }
 
-// What the champion has already: its own model, else its base's (only a preview: the game draws its own model only)
+// What the champion has already: its own model, else its base's ([U-707] the game draws the base's too until it has its own)
 void Maker::load_pack_model() {
     model_ = {};
     for (const std::string& id : {id_of(d_.name), id_of(d_.base)})
@@ -1179,6 +1187,9 @@ void Maker::draw_picker() {
 
 // ---------------------------------------------------------------- one setting of a skill
 void Maker::field_row(const Field& f, float x, float& y, float w) {
+    // [U-707] the rank rules (w_ultimate …) exist only for P W E R T Y: on Q / F / G the file did not load, on a form, an evolved skill or
+    // a combination they were never saved
+    if (f.key[0] == '_' && std::string_view("pwerty").find(slot_) == std::string_view::npos) return;
     const float rowh = f.type == FT::Mask ? 56.f : f.type == FT::Text ? 46.f : 28.f;  // ([U-596] a gap before the next label)
     if (!in_view(y)) {
         y += rowh;
@@ -1336,7 +1347,7 @@ void Maker::page_shape(float x, float& y, float w) {
     y += 18;
     num("sweet_pct", "Bonus damage %", sk().sweet_pct, 0, 300, "0 = no sweet spot");
     const SweetZone z = sk().sweet_zone;
-    const char* const zones[] = {"Auto", "Centre", "Edge", "Tip", "Custom"};
+    const char* const zones[] = {"Auto", "Centre", "Edge", "Tip", "Band"};  // ([U-707] the fifth one is the band from "Starts at %": it said Custom)
     const float zw = (w - 8) / 5;
     for (int i = 0; i < 5; ++i)
         if (button(r, ui, x + zw * float(i), y, zw - 4, 24, tr(zones[i]), z == SweetZone(i))) set_skill("sweet_zone", std::string(kZoneNames[std::size_t(i)]));
@@ -1381,10 +1392,11 @@ void Maker::page_time(float x, float& y, float w) {
     }
     if (n > 0 && button(r, ui, x + 170, y, 170, 28, tr("Remove the last key"))) {
         const Draft before = d_;
+        // [U-707] its line goes, and key_count says how many stay (a key of the copied skill could not be removed)
         set_kv(kv(), std::format("key{}", n), "");
-        if (n == 1) set_kv(kv(), "key_loop_ms", "");
+        set_kv(kv(), "key_count", std::to_string(n - 1));
+        if (n == 1) set_kv(kv(), "key_loop_ms", get_kv(kv(), "key_loop_ms") ? "" : "0");
         changed(before);
-        // (a skill copied from another one keeps its keys: an empty draft line cannot remove those)
     }
     y += 36;
     int loop = d.key_loop_ms;
@@ -1633,12 +1645,27 @@ void Maker::skill_editor(float x, float& y, float w) {
             if (button(r, ui, x, py, 200, 24, name)) {
                 std::vector<Pick> items;
                 for (int k = 0; k < int(StatKey::Count); ++k) items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
-                open_picker(tr("Stat"), std::move(items), [this](const std::string& v) { set_skill("learned." + v, "100"); });
+                // [U-707] another stat for this row: the old one goes (it stayed beside the new one; a copied skill's is set to 0)
+                const std::string old = l.key == StatKey::Count ? std::string() : std::string(kStatKeyNames[int(l.key)]);
+                open_picker(tr("Stat"), std::move(items), [this, old](const std::string& v) {
+                    const Draft before = d_;
+                    if (!old.empty() && old != v) {
+                        const bool own = get_kv(kv(), "learned." + old) || get_kv(kv(), "learned_rank." + old);
+                        set_kv(kv(), "learned." + old, own ? "" : "0"), set_kv(kv(), "learned_rank." + old, own ? "" : "0");
+                    }
+                    set_kv(kv(), "learned." + v, "100");
+                    changed(before);
+                });
             }
-            if (l.key != StatKey::Count) {
-                int b = l.base;
+            if (l.key != StatKey::Count) {  // [U-707] in points (it showed hundredths), and per rank too
                 const std::string k(kStatKeyNames[int(l.key)]);
-                if (slider(r, ui, id_for(std::string(1, slot_) + "ln" + k), x + 210, py, w - 210, b, -5000, 5000, tr("Value"))) set_skill("learned." + k, std::to_string(b));
+                const float sw = (w - 210) / 2 - 4;
+                int b = l.base / 100, pr = l.per_rank / 100;
+                const auto put = [&](const std::string& key, int v) { set_skill(key + k, l.pct ? std::format("{}%", v) : std::to_string(v * 100)); };
+                text(r, x + 210, py + 7, fit_text(tr(l.pct ? "Value %" : "Value"), 70), {200, 200, 210});
+                if (slider_bar(r, ui, id_for(std::string(1, slot_) + "ln" + k), x + 284, py, sw - 74 - 62, 58, b, -500, 1000)) put("learned.", b);
+                text(r, x + 214 + sw, py + 7, fit_text(tr("Per rank"), 70), {200, 200, 210});
+                if (slider_bar(r, ui, id_for(std::string(1, slot_) + "lr" + k), x + 288 + sw, py, sw - 74 - 62, 58, pr, -200, 500)) put("learned_rank.", pr);
             }
             py += 28;
         }
@@ -2095,10 +2122,11 @@ void Maker::tab_champion(float x, float& y, float w) {
     for (int t = 0; t < 4; ++t)
         for (int s = 0; s < 2; ++s) {
             const SkillDef::Learned& l = talent_of(cur_, t, s);
-            const float bx = x + (w / 2) * float(s);
-            const std::string pre = std::format("talent{}.{}.", t + 1, s == 0 ? "left" : "right");
-            const std::string shown = std::format("{}: {} {}", 10 + 5 * t, kStatKeyNames[int(l.key)], l.base);
-            if (button(r, ui, bx, py, w / 2 - 4, 24, fit_text(shown, w / 2 - 12))) {
+            const float bx = x + (w / 2) * float(s), hw = w / 2 - 4;
+            const std::string pre = std::format("talent{}.{}.", t + 1, s == 0 ? "left" : "right"), stat(kStatKeyNames[int(l.key)]);
+            // [U-707] the value in points (it showed hundredths: "attack 2000" for +20) and a row to change it (it stayed at 10)
+            const std::string shown = std::format("{}: {} {:+g}{}", 10 + 5 * t, stat, l.base / 100.0, l.pct ? "%" : "");
+            if (button(r, ui, bx, py, hw, 24, fit_text(shown, hw - 8))) {
                 std::vector<Pick> items;
                 for (int k = 0; k < int(StatKey::Count); ++k) items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
                 open_picker(tr("Stat"), std::move(items), [this, pre](const std::string& v) {
@@ -2108,7 +2136,13 @@ void Maker::tab_champion(float x, float& y, float w) {
                     changed(before);
                 });
             }
-            if (s == 1) py += 28;
+            int v = l.base / 100;
+            if (in_view(py + 26)) {  // (a short label and the bar: a full slider left no room for its bar in half a row)
+                text(r, bx, py + 33, fit_text(tr(l.pct ? "Value %" : "Value"), 70), {200, 200, 210});
+                if (slider_bar(r, ui, id_for(pre + "v"), bx + 76, py + 26, hw - 76 - 62, 58, v, l.pct ? -100 : -500, l.pct ? 200 : 1000))
+                    set_champ(pre + stat, l.pct ? std::format("{}%", v) : std::to_string(v * 100));
+            }
+            if (s == 1) py += 56;
         }
     scroll_end(py);
     SDL_SetRenderClipRect(r, nullptr);
@@ -2756,9 +2790,11 @@ void Maker::toolbar() {
     if (button(r, ui, win.w - 120, 8, 110, 28, loc::current() == "en" ? "EN" : "PL")) loc::load(tool::next_language(loc::current()));
     const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds", "Combined abilities", "Aspects"};  // [U-641] ([U-680] [fin-aspects] Aspects)
     float tx = 14;
+    // [U-707] the five tabs share the left panel: as wide as the window allowed, the preview (drawn after) covered Aspects and half of
+    // Combined abilities, so they could not be clicked
+    const float panel = std::min(760.f, win.w * 0.5f), tw = (panel - 14 - 6) / 5 - 4;
     for (int i = 0; i < 5; ++i) {
-        const float tw = std::min(186.f, (win.w - 140 - 14) / 5 - 4);
-        if (button(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) {
+        if (button(r, ui, tx, 44, tw, 32, fit_text(tr(tabs[i]), tw - 8), tab_ == i)) {
             tab_ = i, scroll_ = 0;
             if (i == 3 && kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];  // [U-641]
         }
