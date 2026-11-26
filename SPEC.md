@@ -963,3 +963,12 @@ Research the real systems carefully (wikis, official documentation, patch notes)
 - [U-716] The **damage numbers of combined abilities** hide everything: make them see-through, simple and readable, marked uniquely (like critical hits are, but their own style).
 - [U-717] The **Game loadout tab**: some things hide each other — organise its UI better.
 - [U-718] Check that **everything can be set, in any way imaginable**, in the champion maker, the map maker, the item maker, the loadout maker and the unit maker.
+- [U-719] 2026-11-26 · **Fan-based champions of the Avatar series** (Avatar: The Last Airbender, The Legend of Korra, Seven Havens — there is no Avatar MOBA): their most iconic abilities as skills, their most common attacks as basic attacks, their biggest feats as ultimates. The user asked to make the models from the series' videos. The list:
+  - **Avatars:** Korra, Aang, Wan, Pavi, Nisha, Roku, Kyoshi, Szeto, Yangchen, Kuruk. **Dark Avatar:** Unalaq infused with Vaatu (Unavaatu).
+  - **Firebenders:** Iroh, Jeong Jeong, Zuko, Azula, Iroh Jr, Sozin, P'Li, Zhao (?: "zi"), Mako.
+  - **Waterbenders:** Katara, Pakku, Noatak (plus an Amon skin), Eska, Desna, Tarrlok, Yakone, Tonraq, Daemin, Ming-Hua.
+  - **Earthbenders:** Bumi, Toph, Kuvira, Suyin, Lin, Huan, Wei, Wing, Bolin, Ghazan, Agham.
+  - **Airbenders:** Aang, Zaheer, Tagah, Tenzin, Gyatso, Opal, Jinora, Ikki, Karthik, Jay.
+  - **Non-benders:** Ty Lee, the Equalist chi blocker, Sokka, Suki, Piandao, Bumi Jr, Mai, Asami, Hakoda, June.
+  - **Non-human:** the Equalist / Earth-Empire style mecha robots of the occupied South Pole, a sky bison (earthbender as the user wrote), a dragon (firebender; skins Ran, Shaw, Druk, Fang, Sozin's dragon, Wan's white dragon), a badgermole (earthbender), the Ocean Spirit La (waterbender), the Moon Spirit Tui (waterbender; a Yue spirit skin), Geet, Ruhi, Naga, Nyla (the shirshu), Hei Bai.
+  - **Decided (2026-11-26):** the series' episodes are not downloaded or turned into models (copyrighted footage; video → rigged model is not workable either); every model, picture and sound is a fan rendition made by our own pipeline from written descriptions. They form their own switchable pack ("Avatar Legends"), so the core game stays the same without it. Aang is one champion (his Avatar State as the ultimate).
