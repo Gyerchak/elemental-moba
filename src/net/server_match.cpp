@@ -1018,7 +1018,9 @@ void Server::send_snapshot(Player& p) {
             const std::size_t ring = me->round_team >= 0 ? std::size_t(me->round_team) : 0;
             if (ring < ms.rings.size() && W.now_ms >= ms.rings[ring].start - 10'000 && (!ms.phase || ms.phase == 2))
                 nm.ring_x = ms.rings[ring].x, nm.ring_y = ms.rings[ring].y, nm.ring_r = ms.rings[ring].r;
-            nm.offer_kind = me->offer_kind, nm.offer_n = me->offer_n, nm.rerolls = me->rerolls, nm.treats = me->pup_treats, nm.mantle = me->mantle;
+            // ([U-695] the treats only where frost pups live: every League match gives them, the HUD showed them everywhere)
+            const bool pups = std::ranges::any_of(ms.objs, [](const ModeObj& o) { return o.kind == ModeObjKind::Pup; });
+            nm.offer_kind = me->offer_kind, nm.offer_n = me->offer_n, nm.rerolls = me->rerolls, nm.treats = pups ? me->pup_treats : 0, nm.mantle = me->mantle;
             for (std::size_t i = 0; i < 6; ++i) nm.offer[i] = me->mode_offer[i];
             nm.offer_left_ms = std::int32_t(std::clamp<std::int64_t>(me->offer_until - W.now_ms, 0, 1'000'000'000));
             nm.shells = me->shells, nm.ablaze = me->ablaze, nm.ready = me->ready;

@@ -193,8 +193,7 @@ void World::mode_new_champion(Unit& u) {
             u.level = lvl;
         }
     }
-    if (mode_on(MB::Pups) && std::ranges::any_of(mode_objects(), [](const ModeObject& o) { return o.kind == ModeObjKind::Pup; }))
-        u.pup_treats = std::uint8_t(m[MK::PupSnax]);  // ([U-695] only where pups live: the HUD showed treats in every League mode)
+    if (mode_on(MB::Pups)) u.pup_treats = std::uint8_t(m[MK::PupSnax]);
     if (mode_on(MB::Augments)) u.rerolls = std::uint8_t(std::min(255, m[MK::AugRerolls]));
     if (mode_on(MB::Snowball) && m[MK::SnowForce])  // [S-ARAM-3] everyone's H key: the Ice Seeker
         if (const int sp = summoner_special(std::uint8_t(Summoner::IceSeeker)); sp >= 0 && u.f_pick != sp) {
