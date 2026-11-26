@@ -4,7 +4,7 @@ Version: see VERSION.txt. Every installer here is made from that one commit, so 
 
 INSTALL (pick your system)
   Windows:  double-click  elemental-moba-setup-<version>.exe
-            (or install-windows.cmd: the same, plus the local champions)
+            (or install-windows.cmd: the same)
             "Windows protected your PC": More info -> Run anyway (the setup is not signed).
             Start menu: Elemental MOBA, the server, the makers, Uninstall. Desktop icon: a checkbox in the setup.
   Linux:    open a terminal in this folder:  bash install-linux.sh
@@ -13,7 +13,7 @@ INSTALL (pick your system)
             Without installing: elemental-moba-<version>-x86_64.AppImage  (chmod +x, then double-click)
   macOS:    Apple Silicon (M1 or newer): open elemental-moba-<version>-macos.dmg, drag the app onto Applications,
             the first time: right-click the app -> Open (more in "How to open.txt" inside the .dmg).
-            Or in a terminal in this folder:  bash install-macos.sh  (also the local champions; an Intel Mac builds
+            Or in a terminal in this folder:  bash install-macos.sh  (an Intel Mac builds
             the source there, needs Homebrew)
 
   Installing again updates the game: settings, replays and own champions stay.
