@@ -150,10 +150,11 @@ Look look_around(World& w, const Unit& u) {
             case UnitKind::Champion:
                 if (!w.targetable(o) || !w.visible_to(u.team, o)) break;
                 L.enemies_near += d < 1'200LL * 1'200;
-                if (d < L.ed) L.ed = d, L.enemy = &o;
+                if (d < L.ed && !w.in_enemy_fountain(u.team, o.ux(), o.uy(), 150)) L.ed = d, L.enemy = &o;  // ([U-710] none in their fountain: no diving)
                 break;
             case UnitKind::Minion:
-                if (d < 1'000LL * 1'000 && L.nfoes < int(L.foes.size()) && w.targetable(o) && w.visible_to(u.team, o)) L.foes[std::size_t(L.nfoes++)] = &o;
+                if (d < 1'000LL * 1'000 && L.nfoes < int(L.foes.size()) && w.targetable(o) && w.visible_to(u.team, o) && !w.in_enemy_fountain(u.team, o.ux(), o.uy(), 150))
+                    L.foes[std::size_t(L.nfoes++)] = &o;
                 break;
             case UnitKind::Turret:
             case UnitKind::Nexus:
@@ -281,6 +282,14 @@ void World::step_bot(Unit& u) {
     // every 8 ticks). Urgent (dodges, a turret shooting me): not "not too often" and not "one per tick" (short steps).
     auto walk = [&](CmdKind kind, std::int64_t x, std::int64_t y, std::int64_t every_ms, bool urgent = false) {
         x = std::clamp<std::int64_t>(x, 0, kMapUnits - 1), y = std::clamp<std::int64_t>(y, 0, kMapUnits - 1);
+        for (int i = 0; i < modes.teams; ++i)  // [U-710] never into an enemy fountain's reach: to its edge instead
+            if (const Team t = team_of_index(i); t != u.team && fountain_danger_[team_slot(t)] > 0) {
+                const auto [ex, ey] = fountain(t);
+                const std::int64_t r = fountain_danger_[team_slot(t)] + 200, d = isqrt(dist2(x, y, ex, ey));
+                if (d >= r) continue;
+                const Dir o = d > 0 ? dir_of(x - ex, y - ey) : dir_of(kMapUnits / 2 - ex, kMapUnits / 2 - ey);
+                x = std::clamp<std::int64_t>(ex + std::int64_t(o.x) * r / kOne, 0, kMapUnits - 1), y = std::clamp<std::int64_t>(ey + std::int64_t(o.y) * r / kOne, 0, kMapUnits - 1);
+            }
         const OrderKind ok = kind == CmdKind::Move ? OrderKind::Move : OrderKind::AttackMove;
         const std::int64_t near = std::max<std::int64_t>(90, isqrt(dist2(u.ux(), u.uy(), x, y)) / 4);  // (far away: roughly there is fine)
         if (u.order.kind == ok && dist2(u.order.x, u.order.y, x, y) < near * near && (u.path_i < u.path.size() || u.path_pending)) return;
@@ -307,6 +316,11 @@ void World::step_bot(Unit& u) {
     }
     const int hp = hp_pct(u);
     const auto [fx_, fy_] = fountain(u.team);
+    // [U-710] within an enemy fountain's reach, or hunted by an enemy fountain spirit: home at once
+    if (u.alive && (in_enemy_fountain(u.team, u.ux(), u.uy()) || std::ranges::any_of(spirits, [&](const FountainSpirit& s) { return s.team != u.team && s.target == u.id; }))) {
+        walk(CmdKind::Move, fx_, fy_, 300, true);
+        return;
+    }
     // [tune-3v3] the bots' "late game" from this time on: the team pushes together, no lane support, the siege tanks turrets
     const std::int64_t group_ms = mode_on(MB::Match) ? mode_rules()[MK::GroupMs] : 20 * 60'000;
     if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
@@ -649,6 +663,7 @@ void World::step_bot(Unit& u) {
             if (isqrt(dist2(u.ux(), u.uy(), ax, ay)) > reach + body_reach(*u.body, size_pct(u)) + body_reach(*t.body, size_pct(t))) return false;
             // a dash never ends under a turret nobody tanks
             if (d->kind == SkillKind::Dash && turret_unsafe && in_turret_reach(*this, *turret, ax, ay, 0)) return false;
+            if (d->kind == SkillKind::Dash && in_enemy_fountain(u.team, ax, ay, 100)) return false;  // [U-710] … nor in an enemy fountain
         }
         send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = t.id, .x = std::int32_t(ax), .y = std::int32_t(ay)});
         return true;

@@ -261,6 +261,10 @@ int main(int argc, char** argv) {
     // [U-573] bot quality: champion deaths near an enemy turret (dives), and the worst bots part of one tick
     std::vector<char> was_alive(w.units.size(), 1);
     int tower_deaths = 0, deaths = 0;
+    // [U-710] the fountains: champions killed by one (per team), the spirits' wakes, the first tick a fountain hit anyone
+    int fountain_deaths[2] = {}, spirit_wakes = 0;
+    std::uint64_t first_fountain_tick = 0;
+    std::vector<std::int32_t> spirit_size;
     double bots_max = 0;
     double minute_ms = 0;  // [U-572] the tick time of each minute: does the match get slower as it goes on?
     while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
@@ -323,6 +327,7 @@ int main(int argc, char** argv) {
             if (u.kind != UnitKind::Champion) continue;
             if (was_alive[i] && !u.alive) {
                 ++deaths;
+                if (!u.taken.empty() && u.taken.back().tag.from == DmgFrom::Fountain && int(u.team) < 2) ++fountain_deaths[int(u.team)];  // [U-710]
                 for (const Unit& t : w.units)
                     if (t.alive && (t.kind == UnitKind::Turret || t.kind == UnitKind::Nexus) && t.team != u.team &&
                         dist2(t.ux(), t.uy(), u.ux(), u.uy()) < 900LL * 900) {
@@ -332,6 +337,11 @@ int main(int argc, char** argv) {
             }
             was_alive[i] = u.alive;
         }
+        if (!first_fountain_tick)  // [U-710]
+            for (const HitEvent& h : w.hits)
+                if (h.flags & kHitFountain) first_fountain_tick = w.tick;
+        spirit_size.resize(w.spirits.size());
+        for (std::size_t i = 0; i < w.spirits.size(); ++i) spirit_wakes += spirit_size[i] == 0 && w.spirits[i].size > 0, spirit_size[i] = w.spirits[i].size;
         if (w.tick % (128 * 60) == 0) {
             int st[2] = {}, lvl[2] = {}, units = 0;
             for (const Unit& u : w.units) {
@@ -382,6 +392,11 @@ int main(int argc, char** argv) {
                      "glyphs {}  talents {}  neutral items {}  pots {}  smite bosses {}  smite buffs {}",
                      s.runes, s.buybacks, s.courier_calls, s.wards, s.stacks, s.map_objects, s.colossus, s.idols, s.glyphs, s.talents, s.neutral_items, s.pots,
                      s.smite_bosses, s.smite_buffs);
+    }
+    {  // [U-710]
+        static constexpr const char* kKinds[] = {"none", "spirit", "League-like", "Dota-like", "Smite-like"};
+        std::println("fountains: {}  spirit wakes {}  champions killed by a fountain {}-{}  first fountain hit at tick {}", kKinds[int(w.fountain_kind())],
+                     spirit_wakes, fountain_deaths[0], fountain_deaths[1], first_fountain_tick);
     }
     std::println("result: {}", !w.over ? "no winner yet" : w.winner == Team::FireNation ? "FIRE NATION WINS" : w.winner == Team::EarthNation ? "EARTH NATION WINS"
                                                                                                          : std::format("TEAM {} WINS", team_index(w.winner) + 1));

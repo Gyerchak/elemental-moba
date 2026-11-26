@@ -191,7 +191,7 @@ struct BotMem {
 };
 
 // [U-254][U-262] WHAT dealt a hit: autoattack, a skill (slot), an item, a burn (damage over time) …
-enum class DmgFrom : std::uint8_t { Other, Auto, Skill, Item, Passive, Burn, Keystone, Combo, Chain, Turret, Minion, Monster };
+enum class DmgFrom : std::uint8_t { Other, Auto, Skill, Item, Passive, Burn, Keystone, Combo, Chain, Turret, Minion, Monster, Fountain };  // ([U-710] Fountain)
 struct DmgTag {
     DmgFrom from = DmgFrom::Other;
     std::uint8_t slot = 0;     // Skill: 0 P … 7 G
@@ -242,7 +242,8 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // [U-691][U-693] [sec-modes] the League modes' objects
                                                "Spirit Seal", "Spirit Altar", "Life Bloom", "Wind Ring", "Wisp Bloom", "Great Spirit Core", "Spirit Lotus",
                                                "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
-                                               "Mist Gate", "Training Dummy", "Escort Boat"};
+                                               "Mist Gate", "Training Dummy", "Escort Boat",
+                                               "Fountain Spirit"};  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -601,7 +602,8 @@ struct Unit {
     // a still object of the map (a minion-kind unit that never walks; its model by its name, net::kMobNames): 1 a Dota-like shrine,
     // 2 a courier's body (Courier moves it; courier_of = its owner), 3 a Smite-like deployable, [sec-dota] 4 an Eye of Wan Shi Tong,
     // 5 a Watchtower Camp, 6 a Spirit Lotus Pond, 7 a Nation Banner (dota_world.cpp), [sec-roles] 8 a jungle hatchling's body (courier_of
-    // = its owner; lol_jungle.cpp), [sec-modes] 10 a mode object (kStillMode, lol_modes.hpp)
+    // = its owner; lol_jungle.cpp), [sec-modes] 10 a mode object (kStillMode, lol_modes.hpp), [U-710] 11 a fountain spirit's body (kStillSpirit:
+    // its FountainSpirit moves it)
     std::uint8_t still = 0;
     std::uint32_t courier_of = 0;
     std::int64_t still_until = 0, still_ready = 0;  // shrine: heals until / ready again then; deployable: gone then
@@ -962,7 +964,7 @@ struct HitEvent {
     std::uint8_t is_auto = 0, sub = 0;
     std::uint8_t flags = 0;  // kHitSweet, kHitPhysical, kHitDot [U-222][U-223][U-254]
 };
-inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8;  // [U-463]
+inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
 // [U-640] skills met (a combination, a unique outcome, an enemy clash): a short label at the spot on the client
 struct MixEvent {
     std::int32_t x = 0, y = 0;  // game units
@@ -1105,6 +1107,31 @@ struct Courier {
     std::int64_t shield_until = 0, shield_ready = 0;  // [sec-dota] its shield
 };
 inline constexpr std::int32_t kCourierSpeed = 700;  // units / s (a burst: twice as fast for 5 s, every 60 s)
+
+// [U-710] the fountain's circle (units): it heals there [X-12]; the fountain spirit wakes there (rule guardian_area)
+inline constexpr std::int32_t kFountainRadius = 700;
+// [U-710] the core fountain guardian (mechanics/fountains.cpp): each team's spirit sleeps over its fountain. An enemy stepping into the
+// circle (rule guardian_area) wakes it: it grows in guardian_wake_ms, chases the first targetable enemy that came in (untargetable ones
+// are skipped), hits it and the others round it; with nobody to chase it goes home at its base speed and shrinks asleep there in
+// guardian_sleep_ms (a shrink broken off grows back from the size it has). No hitbox: nothing targets it, it passes through everything.
+// Its body (a still unit, kStillSpirit) is made at its first wake: before that the sleeping spirit is only the client's picture.
+inline constexpr std::uint8_t kStillSpirit = 11;
+inline constexpr std::int32_t kSpiritFull = 1'000'000;  // FountainSpirit::size when fully awake
+struct FountainSpirit {
+    Team team = Team::FireNation;
+    std::uint32_t body = 0;            // its unit (0: none yet)
+    std::int32_t x = 0, y = 0;         // where it is (sub-units, as Unit::x)
+    std::int32_t size = 0;             // 0 asleep … kSpiritFull awake
+    std::vector<std::uint32_t> came;   // the enemies that stepped into the circle, the first first (the dead leave; asleep, those gone out)
+    std::uint32_t target = 0;          // whom it chases (0: nobody: home)
+    std::int64_t charge_ms = -1;       // its chase started then (the speed grows from it; −1: not chasing)
+    std::int64_t next_hit_ms = 0;      // its next autoattack
+    std::int64_t last_ms = 0;          // its last step (the growth by the time passed)
+    std::uint8_t element = 0;          // the next autoattack's element: 0 Fire, 1 Air, 2 Water, 3 Earth (kSpiritElements)
+};
+inline constexpr SubElement kSpiritElements[] = {SubElement::Fire, SubElement::Air, SubElement::Water, SubElement::Earth};
+// which fountain a match has (World::fountain_kind): the core spirit, or a section's own (it switches the spirit off)
+enum class FountainKind : std::uint8_t { None, Spirit, League, Dota, Smite };
 
 // The terrain timers: walls collapse [U-24], trees regrow [U-14], lava cools [X-56], fog clears [X-57].
 // [U-679] BurnDown: a burning tree (bare, standing) falls into a burnt tree, then regrows
@@ -1619,6 +1646,29 @@ public:
     // ---- [U-656][U-657] worker items-dota: Dota-like shop, couriers, things on the ground, runes, item passives (dota.cpp)
     std::vector<Pickup> pickups;
     std::vector<Courier> couriers;
+    // ---- [U-710] fountains (mechanics/fountains.cpp; the sections' own: lol.cpp, dota.cpp, smite_rules.cpp)
+    std::vector<FountainSpirit> spirits;
+    [[nodiscard]] FountainKind fountain_kind() const;
+    [[nodiscard]] std::int32_t fountain_reach(Team t, std::int32_t want) const;  // units: never as far as the own nexus's attackers
+    [[nodiscard]] std::int32_t spirit_speed() const;                             // its base move speed (units / s)
+    [[nodiscard]] std::int32_t spirit_hit_radius() const;                        // its hit area round the main target (units)
+    [[nodiscard]] bool fountain_foe(const Unit& o, Team t) const;               // an enemy of team t a fountain acts on
+    [[nodiscard]] Unit* fountain_nearest(Team t, std::int64_t range);           // … the nearest it sees within range (edge)
+    void step_fountains();
+    void step_spirit(FountainSpirit& s);
+    void spirit_strike(FountainSpirit& s, Unit& body, Unit& target);
+    void fountain_hit(Unit* src, Unit& dst, std::int32_t points, SubElement sub, bool physical, std::uint8_t dtype, bool is_auto = false);
+    void fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const;  // per second, hundredths: the own fountain's heal
+    void lol_fountain();
+    [[nodiscard]] bool lol_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const;
+    void dota_fountain();
+    [[nodiscard]] bool dota_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const;
+    std::vector<std::pair<std::uint32_t, std::pair<std::int32_t, std::int64_t>>> dota_fountain_stacks_;  // [U-710] unit, (hits, until)
+    void smite_fountain();
+    [[nodiscard]] bool smite_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const;
+    std::array<std::int64_t, kMaxTeams> fountain_next_ms_{};  // [U-710] a section fountain's next shot / tick (by team_slot)
+    std::array<std::int32_t, kMaxTeams> fountain_danger_{};   // [U-710] how far round each team's fountain it hurts (units; 0: it does not)
+    [[nodiscard]] bool in_enemy_fountain(Team mine, std::int64_t x, std::int64_t y, std::int64_t margin = 0) const;  // (the bots keep out)
     std::uint32_t next_pickup_id = 1;
     std::array<std::int64_t, 3> rune_next_ms{};  // the next power / bounty / wisdom runes (0 = not counted yet)
     std::array<std::array<std::uint8_t, 5>, 2> neutral_drops{};  // Dota-like neutral items dropped per team and tier

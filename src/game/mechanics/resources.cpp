@@ -12,8 +12,9 @@ void World::regen(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
     const std::int32_t max_hp = u.stats.health.total();
     std::int64_t hp_rate = u.stats.hp_regen;  // hundredths / s: base [X-11] + Strength, items … [U-476][U-613] (recompute_stats)
-    const auto [fx_, fy_] = fountain(u.team);
-    if (dist2(u.ux(), u.uy(), fx_, fy_) < 700LL * 700 && mode_fountain_heals()) hp_rate += max_hp / 8;  // fountain [X-12] ([sec-modes] shop.fountain_regen)
+    std::int64_t fount_hp = 0, fount_res = 0;
+    fountain_regen(u, fount_hp, fount_res);  // fountain [X-12] ([sec-modes] shop.fountain_regen; [U-710] a section's own: fountains.cpp)
+    hp_rate += fount_hp;
     if (u.flask_until > now_ms) {  // [U-81] intense flat heal; [U-209] counted on the flask
         hp_rate += 3'000;
         for (std::size_t sl = 0; sl < u.items.size(); ++sl)
@@ -41,7 +42,7 @@ void World::regen(Unit& u) {
         if (o.decay > 0 && now_ms - u.own_gain_ms >= o.decay_ms) u.res = std::int32_t(std::max<std::int64_t>(0, u.res - per_tick(o.decay, tick, cfg.tick_hz)));
         return;
     }
-    std::int64_t r = u.res_regen;
+    std::int64_t r = u.res_regen + (u.stats.resource == ResourceKind::Mana ? fount_res : 0);  // ([U-710] a section fountain's mana)
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms) r = r * (100 + lol_buff(&u, kWisdomRegenPct - 100)) / 100;  // [U-366][U-484]
     if (!u.sbuffs.empty()) r = r * smite_regen_pct(u) / 100;  // [U-690] (sec-smite) Smite buffs
     switch (u.stats.resource) {

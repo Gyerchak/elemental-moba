@@ -797,4 +797,30 @@ void World::lol_pickups() {
     }
 }
 
+// ================================================================ [U-710] the League-like fountain (Mech::LolFountain; World::step_fountains)
+// The Nexus Obelisk's laser: every lol_fountain_every_ms the nearest enemy within lol_fountain_range (no preference for champions, never
+// neutral monsters, blind to untargetable units) takes lol_fountain_damage as absolute damage (no defence or damage reduction counts)
+// [S wiki.leagueoflegends.com/en-us/Nexus_Obelisk]. The platform (the fountain's circle) gives lol_fountain_hp_pct of the max health and
+// lol_fountain_mana_pct of the max mana a second [S wiki.leagueoflegends.com/en-us/Fountain, V25.07].
+void World::lol_fountain() {
+    for (int i = 0; i < modes.teams; ++i) {
+        const Team t = team_of_index(i);
+        std::int64_t& next = fountain_next_ms_[team_slot(t)];
+        if (now_ms < next) continue;
+        Unit* o = fountain_nearest(t, fountain_reach(t, rule_value(RuleKey::LolFountainRange) / 100));
+        if (!o) continue;
+        next = now_ms + rule_value(RuleKey::LolFountainEveryMs) / 100;
+        fountain_hit(nullptr, *o, rule_value(RuleKey::LolFountainDamage) / 100, SubElement::Physical, false, 2);
+    }
+}
+
+bool World::lol_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const {
+    const auto [fx_, fy_] = fountain(u.team);
+    if (dist2(u.ux(), u.uy(), fx_, fy_) < std::int64_t(kFountainRadius) * kFountainRadius) {
+        hp = std::int64_t(u.stats.health.total()) * rule_value(RuleKey::LolFountainHpPct) / 10'000;
+        res = std::int64_t(u.res_max) * rule_value(RuleKey::LolFountainManaPct) / 10'000;
+    }
+    return true;
+}
+
 }  // namespace em

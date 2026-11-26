@@ -1415,6 +1415,7 @@ void World::step() {
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
     step_couriers();    // [U-657]
     step_sections();    // [fin-sections] shrines, deployables
+    step_fountains();   // [U-710] the fountain spirits, or a section's own fountain (fountains.cpp)
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_stealth();     // [sec-vision] [U-688] wards, camouflage, a skill's stealth, the vision score (stealth.cpp)
@@ -1723,8 +1724,10 @@ void World::step_sections() {
     step_smite();  // [U-690] (sec-smite) the Smite section (smite_objectives.cpp)
 }
 
-// a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it)
+// a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it;
+// [U-710] a fountain spirit's body: its spirit moves it and gives its orders)
 void World::step_still(Unit& u) {
+    if (u.still == kStillSpirit) return;
     u.order = {}, u.path.clear();
     if (u.still != 2) u.x = u.home_x, u.y = u.home_y;
 }
