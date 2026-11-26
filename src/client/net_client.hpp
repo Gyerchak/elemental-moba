@@ -148,7 +148,7 @@ public:
     Grid grid;       // what the server says
     Grid seen;       // what my team last saw: bending under the fog stays hidden [U-142][X-92]
     bool grid_dirty = true;
-    Snapshot prev, cur;
+    Snapshot cur;
     struct SnapBase { std::uint64_t tick = 0; std::vector<net::NetUnit> units; std::vector<net::NetScore> scores; net::NetMe me{}; };
     std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), the last kSnapBases
     std::size_t next_base_ = 0;                           //         … filled in turn (by tick % 32 only every other slot was used)

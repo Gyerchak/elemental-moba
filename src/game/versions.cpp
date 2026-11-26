@@ -579,11 +579,6 @@ const UnitTweak* tweak_of(const std::string& name) {
 }
 
 std::string apply_item_line(const std::string& name, const std::string& key, const std::string& v) { return item_line(name, key, v); }
-std::vector<std::string> item_number_keys() {
-    std::vector<std::string> out;
-    for (const ItemNumber& f : kItemNumbers) out.push_back(f.key);
-    return out;
-}
 std::int32_t item_number(const ItemDef& d, const std::string& key) {
     for (const ItemNumber& f : kItemNumbers)
         if (key == f.key) return d.*f.field / f.scale;

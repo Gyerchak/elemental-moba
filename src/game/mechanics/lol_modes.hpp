@@ -38,7 +38,6 @@ struct TeamMode {
     std::int32_t score = 0;            // the score block (a Nation Flame's HP, or race points)
     std::int32_t health = 0;           // the Spirit Pool (rounds)
     std::int8_t place = 0;             // its place when out (1 = the winner); 0 = still in
-    std::int64_t out_ms = 0;
     bool first_turret = false;         // its first enemy turret fell (Pup Treats)
     std::int32_t quest_take = -1, quest_hold = -1;  // Spirit Pledges: the enemy point to take, the own point to hold (indices in objs)
     std::int64_t quest_hold_since = 0;
@@ -66,7 +65,6 @@ struct ModeState {
     std::int64_t event_next_ms = 0, event_end_ms = 0;
     std::uint8_t event = 0, event_next = 0;  // 0 none, 1 closing flame, 2 hill of spirits, 3 escort, 4 training dummy
     std::uint32_t event_unit = 0;
-    std::int32_t event_x = 0, event_y = 0;
     std::array<std::int64_t, kMaxTeams> event_score{};
     // sudden death, waves, the ascendant
     bool sudden = false;
@@ -84,7 +82,6 @@ struct ModeState {
     std::array<std::int64_t, kMaxTeams> crest_until{};  // the Crest of Wrath of each team (its minions)
     std::vector<std::array<std::int16_t, 6>> balance;   // per champion (roster index): dealt, taken, heal, shield %, tenacity, haste
     std::vector<std::uint8_t> aug_offered;              // charms: how often each was offered this round
-    std::int64_t charm_tick_ms = 0;
 };
 
 }  // namespace em

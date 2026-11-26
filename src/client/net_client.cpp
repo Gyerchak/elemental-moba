@@ -738,7 +738,6 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             if (SDL_getenv("EM_NET_STATS") && good_snapshots % 640 == 0)  // (a test: every ~10 s)
                 std::fprintf(stderr, "client tick %llu good %u bad %u base misses %u delta %d units %zu mix labels %u\n", static_cast<unsigned long long>(s.tick), good_snapshots,
                              bad_snapshots, base_misses, sb ? 1 : 0, s.units.size(), mixes_got);
-            prev = have_snapshot ? std::move(cur) : s;
             cur = std::move(s);
             {  // [U-338] position history for the delayed interpolation
                 PosFrame f{double(cur.now_ms) / 1000.0, {}};

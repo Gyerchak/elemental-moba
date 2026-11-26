@@ -24,7 +24,6 @@
 namespace em {
 
 inline constexpr int kAspectPicks = 2, kAspectVariants = 3;
-inline constexpr std::uint8_t kAspectMask = (1u << kAspectOptions) - 1;
 
 [[nodiscard]] bool aspects_on();  // the mechanic is allowed now (map + game version)
 [[nodiscard]] int aspect_slot(const AspectDef& a);  // the Slot number of the skill its lines change (P 0 … G 8), −1 = none / mixed

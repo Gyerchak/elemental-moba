@@ -640,7 +640,6 @@ void App::champ_select() {
         if (button(ren_, ui_, px0 + 156, py, 120, 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
         text_fit(ren_, px0 + 286, py + 6, summary, pw - 286, {200, 200, 215});  // [fin-lang] smaller before cut
         py += 30;
-        (void)pw;  // (the editor is an overlay now [U-432])
         // how far it can scroll
         const float content = py + pick_scroll_ - ptop;
         pick_panel_h_ = content + 12;

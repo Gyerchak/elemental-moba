@@ -23,7 +23,6 @@ const SkillDef* ultimate_of(const ChampionDef& c) {
 }
 }  // namespace
 
-bool World::fighting(const Unit& u) const { return mode_on(MB::Rounds) && modes.phase == 2 && u.round_team >= 0; }
 bool World::hostile(const Unit& a, const Unit& b) const {
     if (a.team == b.team) return false;
     if (!mode_on(MB::Rounds) || !modes.phase || a.kind != UnitKind::Champion || b.kind != UnitKind::Champion) return true;
@@ -227,7 +226,7 @@ void World::step_rounds() {
         if (L.health <= 0) {  // out: its place = the teams still in
             int left = 0;
             for (int t = 0; t < modes.teams; ++t) left += !modes.team[std::size_t(t)].place;
-            L.place = std::int8_t(left), L.out_ms = now_ms;
+            L.place = std::int8_t(left);
             add_feed(std::format("Team {} is out ({}. place)", lt + 1, left));
         }
         for (Unit& u : units)

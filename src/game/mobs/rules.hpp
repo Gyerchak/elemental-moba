@@ -69,9 +69,6 @@ enum class MinionPriority : std::uint8_t {
 inline constexpr std::int32_t kSightChampion = 1'200;
 inline constexpr std::int32_t kSightMinion = 800;
 inline constexpr std::int32_t kSightTurret = 1'700;     // also inhibitors and the Nation Shrine [U-351] (was 1 100)
-inline constexpr std::int32_t kSightMonster = 600;
-inline constexpr std::int32_t kSightAggressiveMonster = 700;
-inline constexpr std::int32_t kSightBoss = 700;
 inline constexpr std::int32_t kSightFalcon = 900;       // what a falcon records [U-235]
 
 // ---------------------------------------------------------------- jungle monsters [U-154]

@@ -1,5 +1,5 @@
 Resource pack "Hubert test pack" (hubert-test)
-Test of resource packs (Claude, 2026-10-25): pictures + a model for the own champion Sky Monk Tenzo, and a "comet" skin (pictures + model) for Ember Monk. Anything missing comes from the default pack.
+Test of resource packs (Claude, 2026-10-25): pictures for the own champion Sky Monk Tenzo, and a "comet" skin (pictures) for Ember Monk (their 2D sheet models are gone: U-667 D8). Anything missing comes from the default pack.
 Made for elemental-moba. A pack only changes looks and sounds — and, in data/, the game's numbers and rules (docs/making-a-pack.md).
 Packs are used in ORDER (Options → Graphics, the lobby's step 3): the first pack that has a file wins; anything missing comes from
 the next pack, then the version's pack, the map's pack and "default".
@@ -9,7 +9,7 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   champions/<id>/skins/<skin>/  icon.png, splash.png, sounds/*.wav of a skin
   models3d/<id>.glb             3D models (<champion>__<skin>.glb a skin's, <id>_lod.glb far away)
   models3d/<id>_01.glb …        numbered VARIANTS of a model: the game key variant.<id> = 02, 01, base picks the order
-  textures/                     ground, trees, bushes, walls (*.png / *.bmp)
+  textures/                     the ground: one picture per surface (grass, sand, lava, bush …; *.png / *.bmp)
   icons/skills|items|stats|…/   icons (<slug>.png: "Fire Lord's Mantle" → fire_lords_mantle)
   screens/                      menu, loading, victory, defeat pictures
   sounds/ (fx, ui, world, …)    sound effects (*.wav / *.ogg)

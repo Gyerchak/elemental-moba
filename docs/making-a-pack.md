@@ -26,7 +26,7 @@ writes it):
 | `champions/<id>/base/` | `icon.png`, `splash.png` of a champion without a skin (`<id>`: the name in lower case, `_` for spaces) |
 | `champions/<id>/skins/<skin>/` | `icon.png`, `splash.png`, `sounds/*.wav` of a skin |
 | `models3d/<id>.glb` | 3D models (`<champion>__<skin>.glb` a skin's, `<id>_lod.glb` far away) — docs/RENDER3D.md |
-| `textures/` | ground, trees, bushes, walls |
+| `textures/` | the ground: one picture per surface (grass, sand, lava, bush …) |
 | `icons/skills/`, `icons/items/`, `icons/stats/` … | icons (`"Fire Lord's Mantle"` → `fire_lords_mantle.png`) |
 | `screens/` | menu, loading, victory, defeat pictures |
 | `sounds/fx`, `sounds/ui`, `sounds/world` … | sound effects (`.wav`, `.ogg`) |
@@ -63,7 +63,7 @@ the disk and says so in its log. A pack without a manifest is always searched on
 ## 4. Model variants
 
 Put numbered variants next to an asset: `models3d/wall_ice_01.glb`, `textures/grass_01.png`, `textures/grass_02.png`,
-`sounds/ui/click_01.wav` (two or three digits; the base may be in another pack). The game key `variant.<id>` says which to use,
+`sounds/ui/buy_01.wav` (two or three digits; the base may be in another pack). The game key `variant.<id>` says which to use,
 in order; `base` is the file itself:
 
 ```

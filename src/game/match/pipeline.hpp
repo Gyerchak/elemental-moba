@@ -89,7 +89,6 @@ inline constexpr const char* kTooltipStatKeys[] = {"elemental_power", "attack", 
 // setting, a mode number). The server sends them in the lobby: every client resolves the same values.
 [[nodiscard]] std::string check_rule_lines(std::string_view text);  // "" = fine, else the first bad line and why
 void set_server_rules(std::string_view text);                       // (bad lines are left out)
-[[nodiscard]] const std::string& server_rules();
 // [U-698] the rule lines as single "key value" pairs (';' or new lines between them, '#' comments)
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> rule_line_pairs(std::string_view text);
 

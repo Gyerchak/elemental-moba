@@ -109,7 +109,6 @@ void clamp_cam_tune(CamTune& t, std::uint8_t bit) {
 }
 
 const char* action_name(Action a) { return kInfo[int(a)].name; }
-const char* action_id(Action a) { return kInfo[int(a)].id; }
 
 // [U-704][U-705] what a gesture or a sound does
 namespace {
@@ -267,12 +266,10 @@ bool Settings::load(const std::string& path) {
         else if (k == "fx_grade") fx_grade = b;
         else if (k == "fx_vignette") fx_vignette = b;
         else if (k == "fx_sharpen") fx_sharpen = b;
-        else if (k == "fx_water") fx_water = b;
         else if (k == "fx_particles") fx_particles = std::clamp(to_int(v, 0), 0, 4);
         else if (k == "fx_skills") fx_skills = std::clamp(to_int(v, 3), 0, 4);  // (was 0..3: the top level was lost on every start)
         else if (k == "fx_style") fx_style = std::clamp(to_int(v, 0), 0, 2);
         else if (k == "fx_own_pictures") fx_own_pictures = v == "1";
-        else if (k == "fx_animations") fx_animations = v == "1";
         else if (k == "camera_mode") camera_mode = std::clamp(to_int(v, 0), 0, 3);
         else if (k == "arrow_move") arrow_move = v == "1";
         else if (k == "turn_map") turn_map = v == "1";
@@ -530,7 +527,7 @@ void Settings::save(const std::string& path) const {
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind
         << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_shadows=" << fx_shadows
         << "\nfx_glow=" << fx_glow << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette
-        << "\nfx_sharpen=" << fx_sharpen << "\nfx_water=" << fx_water << "\nfx_particles=" << fx_particles << "\nfx_skills=" << fx_skills << "\nfx_style=" << fx_style << "\nfx_own_pictures=" << (fx_own_pictures ? 1 : 0) << "\nfx_animations=" << (fx_animations ? 1 : 0) << '\n';
+        << "\nfx_sharpen=" << fx_sharpen << "\nfx_particles=" << fx_particles << "\nfx_skills=" << fx_skills << "\nfx_style=" << fx_style << "\nfx_own_pictures=" << (fx_own_pictures ? 1 : 0) << '\n';
     out << "# ---- skins / resource packs\nresource_pack=" << resource_pack << "\nshow_other_skins=" << show_other_skins
         << "\nforce_own_skins=" << force_own_skins << "\nserver_skins_only=" << server_skins_only
         << "\nskin_see_groups=" << int(skin_see_groups) << "\nskin_force_groups=" << int(skin_force_groups) << '\n';

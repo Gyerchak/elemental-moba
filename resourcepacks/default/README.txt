@@ -9,7 +9,7 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   champions/<id>/skins/<skin>/  icon.png, splash.png, sounds/*.wav of a skin
   models3d/<id>.glb             3D models (<champion>__<skin>.glb a skin's, <id>_lod.glb far away)
   models3d/<id>_01.glb …        numbered VARIANTS of a model: the game key variant.<id> = 02, 01, base picks the order
-  textures/                     ground, trees, bushes, walls (*.png / *.bmp)
+  textures/                     the ground: one picture per surface (grass, sand, lava, bush …; *.png / *.bmp)
   icons/skills|items|stats|…/   icons (<slug>.png: "Fire Lord's Mantle" → fire_lords_mantle)
   screens/                      menu, loading, victory, defeat pictures
   sounds/ (fx, ui, world, …)    sound effects (*.wav / *.ogg)
@@ -20,13 +20,13 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   manifest.json                 written by tools/pack_index.py (run it after every change: an old one makes the game search the disk)
 
 THIS PACK HAS:
-  champions/                    338 files
+  champions/                    288 files
   emotes/                       12 files
-  fonts/                        3 files
+  fonts/                        2 files
   fx/                           1 files
   icons/                        1430 files
   models3d/                     383 files
   music/                        2 files
   screens/                      8 files
-  sounds/                       289 files
-  textures/                     22 files
+  sounds/                       239 files
+  textures/                     18 files

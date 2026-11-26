@@ -218,7 +218,7 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
     const SDL_AudioSpec mono{SDL_AUDIO_S16, 1, kRate}, stereo{SDL_AUDIO_S16, 2, kRate};
     SDL_AudioDeviceID out = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
     SDL_AudioStream* mic = nullptr;
-    struct Speaker { SDL_AudioStream* s = nullptr; double last = -10, said = -10; int ch = -1; bool radio_open = false; };
+    struct Speaker { SDL_AudioStream* s = nullptr; double last = -10, said = -10; bool radio_open = false; };
     std::map<int, Speaker> speakers;
     std::map<int, float> vol;  // per player
     std::map<int, bool> muted;
@@ -354,7 +354,7 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
                         const float v = vol.contains(id) ? vol[id] : 1.f;
                         put(id, em::Voice::decode(std::string(reinterpret_cast<const char*>(d + 5), n - 5)), gain * v * master, pan);
                     }
-                    sp.last = t, sp.ch = ch;
+                    sp.last = t;
                     if (t - sp.said > 0.25) {
                         std::printf("speak %d %d\n", id, ch);
                         std::fflush(stdout);

@@ -53,7 +53,6 @@ public:
     std::int64_t replay_total_ms = 0;
     bool leave = false;
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
-    bool screenshot_ready = false;
     [[nodiscard]] bool wants_text() const { return chat_open_; }
     // [U-636] the setup made in champion select for this match (build / levelling / auto-buy) and the champion it is for (−1: none)
     SavedSetup match_setup;
@@ -249,7 +248,7 @@ private:
     // [U-517] practice tool: temporary sizes, saved on request
     std::array<std::int16_t, 12> size_pct_{};
     int model_pct_ = 0, size_slot_ = 1;
-    void save_practice_sizes(NetClient& net);
+    void save_practice_sizes();
     [[nodiscard]] std::string key_of_slot(int slot) const;
     void hint(std::string h);
     struct MiniRect { float x, y, s; };  // [U-646]
@@ -268,10 +267,9 @@ private:
     double frame_ms_ = 0, last_frame_ = 0;
     gfx::Ui* ui_ = nullptr;
     bool mouse_on_hud_ = false;
-    bool ping_wheel_ = false, swallow_click_ = false;  // [U-246]
+    bool ping_wheel_ = false;  // [U-246]
     bool emote_wheel_ = false;                         // [U-414]
     std::vector<OwnEmote> my_emotes_;                  // [U-414] my own emotes (custom_emotes/), loaded per match
-    bool my_emotes_loaded_ = false;
     [[nodiscard]] int wheel_count() const { return 6 + int(my_emotes_.size()); }
     std::unordered_map<std::uint32_t, std::uint8_t> emote_seen_;  // [U-414] last emote per unit (its sound once)
     std::unordered_map<std::uint32_t, SDL_FRect> pic_box_;  // [U-627] the screen box of each unit's model as drawn last (any camera): unit_at picks by it
@@ -303,7 +301,7 @@ private:
     void draw_veiled(NetClient& net, double now_s);  // shimmers and silhouettes of units my team does not see
     void stealth_cues(NetClient& net, const DrawUnit& du, float lift, float H, double now_s);
     void stealth_tint(const net::NetUnit& u, gfx::Rgba& tint, double now_s) const;
-    void stealth_sounds(const DrawUnit& du, double now_s);
+    void stealth_sounds(const DrawUnit& du);
     std::unordered_map<std::uint32_t, std::pair<bool, bool>> stealth_seen_;  // per unit: its sweeper was on, it was hidden (last frame)
     std::unordered_map<std::uint32_t, double> shimmer_heard_;                // per unit: its shimmer sound played then
     std::unordered_map<std::uint32_t, std::array<float, 3>> my_wards_;       // my team's wards last frame: x, y, seconds left

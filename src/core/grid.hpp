@@ -26,8 +26,6 @@ public:
     [[nodiscard]] Cell& at(int x, int y) { return cells_[index(x, y)]; }
     [[nodiscard]] Cell at(int x, int y) const { return cells_[index(x, y)]; }
 
-    [[nodiscard]] std::span<const Cell> cells() const { return cells_; }
-
     // [U-93] Can a ground unit step between two neighbouring cells?
     // 1 elevation level difference = walkable, 2+ = not.
     [[nodiscard]] bool can_step(int x0, int y0, int x1, int y1) const {

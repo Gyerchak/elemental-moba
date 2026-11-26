@@ -130,7 +130,6 @@ void set_server_rules(std::string_view text) {
         if (set_map_rule(g_server_level, k, v)) g_server_pairs.push_back({std::move(k), std::move(v)});
     rules_changed();
 }
-const std::string& server_rules() { return g_server_rules; }
 const MapRules& server_rule_level() { return g_server_level; }
 const std::vector<std::pair<std::string, std::string>>& server_rule_pairs() { return g_server_pairs; }
 

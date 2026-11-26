@@ -108,7 +108,6 @@ inline constexpr SmiteEra kSmiteEras[] = {
 };
 inline constexpr std::int32_t kSmiteSplash = 300;      // UNVERIFIED radius ("nearby")
 inline constexpr std::int32_t kSmiteEpicPick = 125;    // no unit under the cursor: an epic monster this near the cursor
-inline constexpr std::int32_t kSmiteRecallMs = 90'000;  // a charge comes back (ability haste counts)
 // the removed upgrades (an item of the old eras gives one): Challenging marks a champion (its damage to me −20 %, my hits burn it true
 // damage by level over 2.5 s), Chilling steals speed (true damage by level, 20 % slow and 20 % speed for me, 2 s), Blasting bursts
 // (50 % around, 1.5 s stun, 15 % of my missing health and mana back), Scavenging (an enemy-jungle great monster: half the recharge, 30 gold)

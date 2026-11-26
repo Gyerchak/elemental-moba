@@ -23,7 +23,7 @@ bool has(const net::NetUnit& u, StatusKind k) { return ((net::status_mask(u) >> 
 }  // namespace
 
 // the unit's own sounds of hiding: its sweeper starts, my own champion hides
-void GameView::stealth_sounds(const DrawUnit& du, double now_s) {
+void GameView::stealth_sounds(const DrawUnit& du) {
     const net::NetUnit& u = du.u;
     const auto [it, fresh] = stealth_seen_.try_emplace(u.id);
     auto& [sweep, hidden] = it->second;
@@ -56,7 +56,7 @@ void GameView::stealth_cues(NetClient& net, const DrawUnit& du, float lift, floa
     const float z = view_.zoom, sx0 = view_.sx(du.x);
     const float rb = float(body_reach(body_by_index(u.body), u.size_pct));
     const bool mine = u.team == net.my_team;
-    stealth_sounds(du, now_s);
+    stealth_sounds(du);
     if (u.vis & kVisCamo) {  // a slow ripple of the air at the feet; my own champion: the detection radius
         for (int k = 0; k < 2; ++k) {
             const float f = float(std::fmod(now_s * 0.6 + k * 0.5, 1.0));

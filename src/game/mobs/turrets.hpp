@@ -13,7 +13,5 @@ inline constexpr std::int32_t kChampionRampMaxPct = 120;  // … up to +120 %
 // focus: a champion that damages an allied champion near the turret becomes its target at once (call for help)
 inline constexpr std::int32_t kCallForHelpRange = 900;
 inline constexpr std::int64_t kCallForHelpMs = 2'500;
-// later: turrets may cast skills (not used now) [U-309]
-inline constexpr bool kTurretsCastSkills = false;
 
 }  // namespace em::turrets

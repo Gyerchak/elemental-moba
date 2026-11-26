@@ -1,3 +1,3 @@
 name=Hubert test pack
-description=Test of resource packs (Claude, 2026-10-25): pictures + a model for the own champion Sky Monk Tenzo, and a "comet" skin (pictures + model) for Ember Monk. Anything missing comes from the default pack.
+description=Test of resource packs (Claude, 2026-10-25): pictures for the own champion Sky Monk Tenzo, and a "comet" skin (pictures) for Ember Monk (their 2D sheet models are gone: U-667 D8). Anything missing comes from the default pack.
 kind=skins

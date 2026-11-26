@@ -16,7 +16,7 @@ enum class Slot : std::uint8_t { P, Q, W, E, R, T, Y, F, G, Count };
 inline constexpr int kSkillSlots = int(Slot::Count);  // 9: arrays per skill slot use this, never a number
 
 // [U-37] [U-109] PointClick (targeted) must stay close to 0 — see kit_ok().
-enum class Delivery : std::uint8_t { Projectile, NonProjectile, Skillshot, PointClick, MultiHit };
+enum class Delivery : std::uint8_t { Projectile, Skillshot, PointClick };
 
 // [U-53]
 enum class CastMove : std::uint8_t { Free, Rooted, Slowed };
@@ -58,29 +58,16 @@ struct ScaleCtx {
            std::int64_t(st.ability_power) * s.ap_pct / 10'000;  // [U-475]
 }
 
-// [U-105] Every skill can carry its own passive (always-on effect while learned).
-struct PassiveDef {
-    bool enabled = false;
-    std::uint16_t effect_id = 0;  // [X-13] points into data-driven effect table
-};
-
 // [U-106] Multicast / recast (one cooldown, several casts): one cooldown, several casts in a window.
 struct MulticastDef {
     std::uint8_t max_casts = 1;           // 1 = normal skill
     std::uint16_t recast_window_ms = 0;   // time to use the next cast
-    std::uint8_t falloff_pct = 0;         // [X-41] damage drop per extra hit on same target
-    bool cooldown_on_first_cast = false;  // false = CD starts after last cast / window end
 };
 
 struct AbilityDef {
     Slot slot = Slot::Q;
     SubElement sub = SubElement::Physical;  // Physical → non-elemental haste [U-57]
     Delivery delivery = Delivery::Skillshot;
-    bool has_active = true;  // false = passive-only skill (P is usually passive-only)
-    PassiveDef passive;      // [U-105]
-    MulticastDef multicast;  // [U-106]
-    CastMove cast_move = CastMove::Rooted;  // [U-53]
-    std::uint16_t move_speed_while_casting_pct = 100;
     // [U-110][U-112] every number scales; sizes/speeds can grow with rank/level.
     Scaling damage;
     Scaling range, width, length, radius, speed;  // [U-54]
@@ -91,7 +78,6 @@ struct AbilityDef {
     // kFireLightRadius when 0 [X-61]. light_ms = how long it stays after the skill ends.
     Scaling light_radius, light_ms;
     bool changes_water_state = false;   // [U-28] → state_change_nerf on every number
-    bool melee_ranged_aspect = false;   // [U-29] weak ranged version for melee mages
 };
 
 // Final numbers of one cast, after scaling, items and effects.

@@ -44,7 +44,6 @@ public:
     [[nodiscard]] float gate_snr() const;          // how far above the room a sound must be (dB), from the sensitivity
     [[nodiscard]] bool in_sound() const { return run_ > 0; }
     [[nodiscard]] double time() const { return double(done_) / kRate; }  // seconds of sound analysed
-    [[nodiscard]] static Feat features_of(VoiceSound s);  // the built-in average of a sound (diagnostics)
 
 private:
     std::vector<float> buf_;

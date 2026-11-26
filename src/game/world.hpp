@@ -1511,7 +1511,6 @@ public:
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);
     // ---- [U-589 … U-614] League section worker (lol.cpp)
-    static constexpr std::int32_t kBrittleMark = 255;  // the Mark id of brittle
     void lol_skill_hit(Effect& e, Unit* owner, Unit& o, bool sweet, std::int32_t hp_before);  // a skill hit landed (effects.cpp)
     void lol_execute(Unit* by, Unit& o);
     // a cast's League parts (casting.cpp); false: the cast ends here (e.g. nobody to devour)
@@ -2065,7 +2064,6 @@ public:
     std::array<std::int64_t, 2> fury_ward_until{}, towers_off_until{}, struct_weak_until{};  // per team: structures stronger / silent / weaker
     std::array<bool, 2> oni_wave{}, star_strike{};
     std::array<std::uint8_t, 2> primal_stacks{}, vengeant{};
-    std::array<std::int64_t, 2> totem_until{};
     std::array<std::int32_t, 2> tickets{}, shards{}, siege_points{}, capture_points{}, siege_kills{};
     std::array<std::uint8_t, 2> siege_beasts{}, golems{};  // queued for the next wave
     std::uint8_t moon_phase = 0;
@@ -2178,7 +2176,6 @@ public:
     void pick_offer(Unit& u, int i);
     void redraw_offer(Unit& u, int i);
     void step_charms(Unit& u);
-    [[nodiscard]] bool fighting(const Unit& u) const;                      // rounds: in a fight now (else invulnerable to other teams)
     [[nodiscard]] bool hostile(const Unit& a, const Unit& b) const;        // other teams, and in rounds only the ones of my fight
 };
 

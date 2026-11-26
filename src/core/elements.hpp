@@ -71,14 +71,7 @@ enum class WallHit : std::uint8_t { PassesOver, Stopped, Melts, BreaksThrough };
 inline constexpr int kStateChangeNerfPct = 20;
 [[nodiscard]] constexpr int state_change_nerf(int value) { return value * (100 - kStateChangeNerfPct) / 100; }
 
-// [U-44] Map walls = 6 × typical ability strength.
-inline constexpr int kTypicalAbilityStrength = 100;  // [X-37] placeholder unit
-inline constexpr int kMapWallStrength = 6 * kTypicalAbilityStrength;
-// [U-18] Ice wall weaker / shorter. [X-38] numbers are placeholders.
-inline constexpr int kStoneWallStrength = 2 * kTypicalAbilityStrength;
-inline constexpr int kIceWallStrength = kTypicalAbilityStrength;
 inline constexpr int kStoneWallLifeMs = 4'000;  // [U-24] collapse time
-inline constexpr int kIceWallLifeMs = 2'500;
 
 static_assert(wall_hit(WallKind::Ice, {.sub = SubElement::BlueFire}) == WallHit::Melts);
 static_assert(state_change_nerf(100) == 80);

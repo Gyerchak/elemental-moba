@@ -382,14 +382,12 @@ void World::step_capture() {
     const ModeRules& m = mode_rules();
     const std::int64_t r = m[MK::CapRadius], r2 = r * r;
     const std::int32_t hz = std::int32_t(cfg.tick_hz);
-    int held[kMaxTeams] = {};
     bool changed = false;
     for (ModeObj& o : modes.objs) {
         if (o.kind != ModeObjKind::Point && o.kind != ModeObjKind::Altar) continue;
         Unit* p = find(o.unit);
         if (!p) continue;
         const Team owner = p->team;
-        if (const int ti = team_index(owner); ti >= 0) ++held[ti];
         // who captures: champions in the circle (style 1: standing still, the channel unbroken), minions that help
         int n[kMaxTeams] = {};
         for (Unit& u : units) {
@@ -511,7 +509,6 @@ void World::step_capture() {
     if (changed)  // the team buffs by points held (S-TT-1)
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion) recompute_stats(u);
-    (void)held;
 }
 
 // a point minion: to its point; there it stays (and helps capture) until its team owns it, then it is gone
@@ -742,7 +739,6 @@ void World::mode_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
                 if (a.pct) pcts[k] += v;
                 else add_stat(s, StatKey(k), v);
             }
-            if (a.stat2 == std::uint8_t(StatKey::DamageDealt) && false) {}
         }
         add_stat(s, StatKey::Attack, u.charm_power), add_stat(s, StatKey::ElementalPower, u.charm_power);
         if (u.charm_armor_until > now_ms)
@@ -1224,7 +1220,6 @@ void World::step_events() {
         modes.event = std::exchange(modes.event_next, std::uint8_t(0));
         modes.event_end_ms = now_ms + m[MK::EventLengthMs];
         modes.event_score = {};
-        modes.event_x = cx, modes.event_y = cy;
         add_feed(std::format("Omen: {}!", kOmen[modes.event]));
         ModeObj o;
         o.x = cx, o.y = cy;
