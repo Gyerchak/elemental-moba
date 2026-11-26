@@ -125,6 +125,10 @@ inline constexpr std::int16_t kCastWalkIn = 2;   // a skill aimed out of range w
 inline constexpr std::int32_t kWardRange = 600;  // [U-654] a ward is placed this near me
 // [U-333] Cmd::item of a Move: append the point to my planned waypoints (Shift + right click) instead of replacing them
 inline constexpr std::int16_t kMoveAppend = 1;
+// [U-704] Cmd::item of a Move: a way held (the arrows, the face): walk the straight line to the point, sliding along what is in the way. A grid
+// path (8 ways) for a point that is sent again every 110 ms walked only the path's first leg, at 0 / 45 / 90° — up to 22° off the way held in the
+// turning cameras. (Older servers read it as a plain move.)
+inline constexpr std::int16_t kMoveStraight = 2;
 inline constexpr std::size_t kMaxWaypoints = 10;
 
 enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Portal, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range
@@ -465,6 +469,7 @@ struct Unit {
     std::uint8_t auto_mode = 0, auto_mode_back = 0;  // the autoattack mode now (0 = autos); a skill's mode goes back to auto_mode_back …
     std::int64_t auto_mode_until = 0;                // … then (0 = it stays)
     std::int16_t auto_ammo = -1;                     // shots left in this mode (−1 = full)
+    std::uint8_t uphill_n = 0;                       // [U-696] Dota-like uphill misses (pseudo-random): attacks uphill since the last miss
     std::uint8_t hit_count = 0;                      // hits counted for a passive with proc_every …
     std::uint32_t hit_count_on = 0;                  // … on this unit (proc_same_target) …
     std::int64_t hit_count_ms = 0;                   // … the last one then
@@ -785,6 +790,7 @@ struct Effect {
     std::uint32_t target = 0;  // homing (autos, tower shots); [U-614] Orb: the unit it is attached to
     const SkillDef* def = nullptr;
     bool crit = false;        // [U-463] a critical autoattack on its way
+    bool missed = false;      // [U-696] an autoattack shot that misses (an uphill miss rolled when it left: World::uphill_miss)
     std::uint8_t heat = 0, sweet_heat = 0;  // [U-523]
     std::uint8_t geo = 0, sweet_zone = 0, sweet_size = 0;  // [U-461][U-462] Geo / SweetZone of this cast (0 = Auto)
     std::int32_t inner = 0;   // [U-462] Ring / Arc hole
@@ -1335,6 +1341,7 @@ public:
     [[nodiscard]] bool fixed_at(std::int32_t x, std::int32_t y) const;  // inside one (units)
     std::vector<Effect> fx_pending_;         // [U-383] effects made while the effect loop runs (added after it)
     std::vector<ElevLayer> elev_layers_;     // [U-440]
+    ElevRules elev_;                         // [U-696] the map's elevation system (cur_elevation(): when the World is made, every tick)
     std::vector<Tether> tethers;             // [U-456]
     void step_tethers();
     // [U-672] a combustion cast broken by a stun / knock-up / silence / displacement (interrupt, combat.cpp): it blows up on the caster and
@@ -1575,7 +1582,9 @@ public:
     static constexpr std::uint8_t kEvSkill = 1, kEvAuto = 2, kEvElemental = 4, kEvRanged = 8;  // the kind of a hit
     static constexpr std::uint8_t kEvaded = 1, kUntouched = 2;  // evade(): dodged / dodged even though unavoidable
     [[nodiscard]] std::uint8_t evade(const Unit& target, std::uint8_t kind, bool unavoidable);
-    [[nodiscard]] bool auto_evaded(const Unit& attacker, const Unit& target, SubElement sub, bool ranged);
+    [[nodiscard]] bool auto_evaded(Unit& attacker, const Unit& target, SubElement sub, bool ranged);
+    // [U-696] Dota-like elevation: does this ranged autoattack miss uphill (rolled now: launch = it leaves now, else it arrives now)
+    [[nodiscard]] bool uphill_miss(Unit& attacker, const Unit& target, bool launch);
     // what of a skill hit happens: on = kFx… bits, land_pct = % of the damage that lands; false = dodged, nothing happens
     [[nodiscard]] bool skill_hit_effects(const Effect& e, const Unit* owner, const Unit& o, std::uint8_t& on, std::int32_t& land_pct);
     bool roll_crit(const Unit& u, std::int32_t& dmg, const SkillDef* skill, bool sweet);  // autoattacks: skill = nullptr
