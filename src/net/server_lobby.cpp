@@ -95,6 +95,9 @@ void Server::receive(int pid, Reader& r) {
             cfg_.mode = std::uint8_t(std::min<int>(md, int(GameMode::Count) - 1));  // [U-454]
             set_map(cfg_.map);
             set_mode_preset(cfg_.preset, cfg_.blocks);  // [sec-modes]
+            if (!world_) set_match_ruleset(cfg_.ruleset);  // ([U-695] its blocks are on by the rule set)
+            for (Player& o : players_)  // [U-695] a mode with fewer teams: everyone in one of its teams
+                o.slot.team = std::int8_t(std::clamp<int>(o.slot.team, 0, mode_team_count() - 1));
             // a new map ([U-695] or rule set): its defaults
             cfg_.features = new_map || new_rules ? default_features(cfg_.map, cfg_.ruleset) : std::uint16_t(ft & ((1u << kFeatureCount) - 1));
             std::string fs;
@@ -166,7 +169,7 @@ void Server::receive(int pid, Reader& r) {
             const std::uint8_t team = r.get<std::uint8_t>();
             const std::uint16_t speed = r.get<std::uint16_t>();
             if (r.bad() || !p.spectator) break;
-            p.spec_team = std::uint8_t(team & 1);
+            p.spec_team = mode_team_count() > 2 ? std::uint8_t(team_of_index(std::min<int>(team, mode_team_count() - 1))) : std::uint8_t(team & 1);  // ([U-695])
             if (replaying_) replay_speed_pct_ = std::clamp<int>(speed, 0, 3200);  // ([U-549] fast to a moment)
             break;
         }
@@ -397,10 +400,11 @@ void Server::join(int pid, Hello h) {
     // [U-422] owner: the host of a hosted lobby; on a dedicated server the first player (until handed over / left)
     if (p.slot.host || owner_ < 0 || !players_[std::size_t(owner_)].joined) owner_ = pid;
     p.slot.plays = !cfg_.queue_mode;  // [U-423] in queue mode nobody plays until their queue pops
-    int n[2] = {};
+    const int nteams = mode_team_count();  // [U-695] the mode's teams (2 unless a preset has more): the smallest one
+    int n[kMaxTeams] = {};
     for (const Player& o : players_)
-        if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, 1)];
-    p.slot.team = std::int8_t(n[0] <= n[1] ? 0 : 1);
+        if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, nteams - 1)];
+    p.slot.team = std::int8_t(std::min_element(n, n + nteams) - n);
     p.slot.champ = -1;
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
     // [U-636] back in the lobby after a drop: my team and pick again (the champion only when nobody took it meanwhile and it is not banned)
@@ -481,7 +485,7 @@ void Server::on_pick(Player& p, Reader& r) {
         }
         champ = p.slot.champ;
     }
-    p.slot.team = std::int8_t(std::clamp<int>(team, 0, 1));
+    p.slot.team = std::int8_t(std::clamp<int>(team, 0, mode_team_count() - 1));  // ([U-695] the mode's teams)
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);

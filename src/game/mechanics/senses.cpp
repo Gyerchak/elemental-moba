@@ -74,13 +74,14 @@ void World::step_vision(int only_team) {
     const int ambient = vision_range_pct(sky);
     const MapRules rules = cur_rules();  // [U-578] the map's (or its game version's) vision range and shape
     if (only_team <= 0) cloud_mask(clouds, cloud_cells), mask_clouds_ = clouds;  // [U-241] steam / smoke / sand / snow block vision for both teams
-    for (int t = 0; t < kTeams; ++t) {
+    for (int t = 0; t < modes.teams; ++t) {  // ([U-695] every team of the match)
         if (only_team >= 0 && t != only_team) continue;  // [U-287] one team per tick: no 4 ms tick
+        const Team team = team_of_index(t);
         std::vector<Viewer> vs;
         const bool blind_misses = allows(Mech::BlindMiss);
         std::vector<std::size_t> still_at;  // [U-592] structures: their cached rays (indices: the list may grow meanwhile)
         for (const Unit& u : units) {
-            if (!u.alive || u.team != Team(t)) continue;
+            if (!u.alive || u.team != team) continue;
             if (u.st.has(StatusKind::Blind) && !blind_misses) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses ([U-694] League: its autoattacks miss instead)
             if (u.disabled_until > now_ms) continue;     // [sec-vision] a disabled ward sees nothing
             if (const WardDef* w = ward_def_of(u.ward_id); w && w->brush) {  // [sec-vision] a sight spot that sees into bushes
@@ -116,11 +117,11 @@ void World::step_vision(int only_team) {
             vs.push_back(v);
         }
         for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
-            if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
+            if (u.alive && u.team != team && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
         for (const Unit& u : units)  // [sec-vision] [U-688] League: a champion that attacked from fog / a bush is seen around it
-            if (u.alive && u.team != Team(t) && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), u.bared_r[std::size_t(t)] > 0 ? u.bared_r[std::size_t(t)] : kAttackRevealRadius});  // ([U-695])
+            if (u.alive && u.team != team && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), u.bared_r[std::size_t(t)] > 0 ? u.bared_r[std::size_t(t)] : kAttackRevealRadius});  // ([U-695])
         for (const ObjVision& ov : obj_.vision)  // [U-689] [sec-epic] the objectives' sight (a Tide Shrine, a Scryer's Bloom, a gloom-touched crab)
-            if (ov.team == Team(t) && ov.until > now_ms) vs.push_back(Viewer{ov.x, ov.y, ov.sight});
+            if (ov.team == team && ov.until > now_ms) vs.push_back(Viewer{ov.x, ov.y, ov.sight});
         std::vector<VisionCache*> still;
         for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         // ([final-sim] at most 2 structures' rays built again per step; all of them when the World is made: tick 0)
@@ -136,8 +137,8 @@ void World::step_senses() {
     const bool seis = due(kSeismicPeriodMs), heat = due(kHeatPeriodMs), wind = due(kWindPeriodMs);
     // [U-151] sound: outside vision but inside hearing → sound waves (no identity, a bit off the exact spot)
     if (due(kSoundPeriodMs))
-        for (int t = 0; t < kTeams; ++t) {
-            const Team team = Team(t);
+        for (int t = 0; t < modes.teams; ++t) {  // ([U-695] every team of the match)
+            const Team team = team_of_index(t);
             auto heard = [&](std::int32_t x, std::int32_t y, std::int64_t range) {
                 for (const Unit& h : units)
                     if (h.alive && h.team == team && h.kind == UnitKind::Champion) {
@@ -156,7 +157,7 @@ void World::step_senses() {
                 const std::int32_t jx = std::int32_t(mix_hash(o.id + 9, std::uint32_t(now_ms / 400)) % 81) - 40;
                 const std::int32_t jy = std::int32_t(mix_hash(o.id + 99, std::uint32_t(now_ms / 400)) % 81) - 40;
                 waves.push_back({{loud ? WaveKind::SoundLoud : WaveKind::Sound, o.ux() + jx, o.uy() + jy}, now_ms, team, 0});
-                o.sensed_until[std::size_t(team) & 1] = now_ms + 600;  // [U-431]
+                o.sensed_until[team_slot(team)] = now_ms + 600;  // [U-431]
             }
             for (const Effect& e : fx)  // explosions, fields, storms
                 if (!e.dead && e.team != team && (e.kind == FxKind::Burst || e.kind == FxKind::Field || e.kind == FxKind::Tornado) &&
@@ -172,7 +173,7 @@ void World::step_senses() {
             if (s.flying() || s.st.has(StatusKind::Airborne) || s.st.has(StatusKind::WaterRide)) continue;  // [U-345] off the ground
             const std::int32_t x = cx * kCellUnits + 16, y = cy * kCellUnits + 16;
             if (dist2(s.ux(), s.uy(), x, y) > std::int64_t(kSeismicRange) * kSeismicRange) continue;
-            if (vision[std::size_t(s.team)].at_units(x, y)) continue;
+            if (vis(s.team).at_units(x, y)) continue;
             // one wave per 4×4 cell block per tick is enough
             if ((cx % 4) || (cy % 4)) continue;
             waves.push_back({{WaveKind::SeismicBending, x, y}, now_ms, s.team, 0});
@@ -187,7 +188,7 @@ void World::step_senses() {
         const bool use_heat = heat && has_passive(s, PassiveId::HeatSense);
         const bool use_wind = wind && (has_passive(s, PassiveId::WindSense) || s.wind_sense_until > now_ms);  // [U-274]
         if (!use_seis && !use_heat && !use_wind) continue;
-        const VisionMap& vis = vision[std::size_t(s.team)];
+        const VisionMap& vis = this->vis(s.team);
         if (use_seis || use_heat) {
             const std::int64_t range = use_seis ? kSeismicRange : kHeatRange;
             for (Unit& o : units) {
@@ -200,11 +201,11 @@ void World::step_senses() {
                 const bool moving = now_ms - o.last_move_ms < 400;
                 if (use_seis && seismic_feels(o.flying(), o.st.has(StatusKind::Airborne), moving) && !o.st.unsensed(kSenseSeismic)) {  // ([U-614])
                     waves.push_back({{WaveKind::Seismic, o.ux() + jx, o.uy() + jy}, now_ms, s.team, 0});
-                    o.sensed_until[std::size_t(s.team) & 1] = now_ms + 600;  // [U-431]
+                    o.sensed_until[team_slot(s.team)] = now_ms + 600;  // [U-431]
                 }
                 if (use_heat && heat_feels(o.st.has(StatusKind::Frozen)) && !o.st.unsensed(kSenseHeat)) {  // ([U-614])
                     waves.push_back({{WaveKind::Heat, o.ux() + jx, o.uy() + jy}, now_ms, s.team, 0});
-                    o.sensed_until[std::size_t(s.team) & 1] = now_ms + 900;
+                    o.sensed_until[team_slot(s.team)] = now_ms + 900;
                 }
             }
             if (use_heat)  // enemy fire skills are heat sources too

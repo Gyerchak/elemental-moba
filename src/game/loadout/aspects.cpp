@@ -279,6 +279,31 @@ Loadout bot_loadout(int champ) {
     return lo;
 }
 
+Loadout bot_classic_loadout(int champ) {  // [U-699] (Claude idea pages: kinds of loadout.hpp; masteries: 21 in the main tree, 9 in the second)
+    Loadout lo{};
+    if (champ < 0 || champ >= int(champions().size())) return lo;
+    // marks / seals / glyphs: the kind of each (9 of it), the quintessence (3 of it), the main and second mastery tree
+    struct Page { std::uint8_t mark, seal, glyph; std::int8_t quint; int main, second; };
+    Page p{1, 0, 4, 1, 0, 1};  // attack: might marks, hide seals, tempo glyphs, might quints; offence + defence
+    switch (champions()[std::size_t(champ)].role) {
+        case Role::Tank: p = {1, 0, 0, 2, 1, 0}; break;      // vitality quints; defence + offence
+        case Role::Support: p = {0, 0, 0, 5, 2, 1}; break;   // power marks, clarity glyphs, swiftness quints; utility + defence
+        case Role::Mage: p = {3, 0, 0, 0, 0, 1}; break;      // piercing marks, clarity glyphs, power quints
+        case Role::Fighter: case Role::Assassin: case Role::Marksman: break;
+    }
+    lo.classic[0][p.mark] = lo.classic[1][p.seal] = lo.classic[2][p.glyph] = kClassicSlots;
+    lo.quints = {p.quint, p.quint, p.quint};
+    for (const auto& [tree, points] : {std::pair{p.main, 21}, std::pair{p.second, 9}}) {
+        int left = points;
+        for (int tier = 0; tier < kMasteryTiers && left > 0; ++tier)
+            for (int c = 0; c < kMasteryPerTier && left > 0; ++c) {
+                const int r = std::min<int>(left, mastery_trees()[std::size_t(tree)].tiers[std::size_t(tier)][std::size_t(c)].max_rank);
+                lo.masteries[std::size_t(mastery_index(tree, tier, c))] = std::uint8_t(r), left -= r;
+            }
+    }
+    return validated(lo);
+}
+
 void fill_builtin_aspects(ChampionDef& c) {
     for (const BuiltinAspects& b : builtin_aspect_table())
         if (b.champ == c.name) c.aspects = b.list;

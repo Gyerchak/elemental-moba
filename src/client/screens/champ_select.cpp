@@ -280,12 +280,22 @@ void App::champ_select() {
     bool i_own = false;
     for (const auto& s : net_.lobby)
         if (s.id == net_.my_id && s.host) i_own = true;
-    // ---- teams (mine left, the other right), bans under them
-    auto draw_team = [&](int team, float x) {
-        text(ren_, x, 60, team == 0 ? tr("FIRE NATION") : tr("EARTH NATION"), team == 0 ? hex(0xd8402a) : hex(0x4f9a35), 2);
-        float y = 86;
+    // ---- teams (mine left, the other right), bans under them ([U-695] a mode with more teams: the others under each other on the
+    // right, smaller)
+    const int nteams = mode_team_count();
+    auto draw_team = [&](int team, float x, float y0 = 60, bool small = false) {
+        const std::string head = team == 0 ? tr("FIRE NATION") : team == 1 ? tr("EARTH NATION") : trf("TEAM {}", team + 1);
+        text(ren_, x, y0, head, team < 2 ? (team == 0 ? hex(0xd8402a) : hex(0x4f9a35)) : view_->team_colour(int(team_of_index(team))), small ? 1.5f : 2);
+        float y = y0 + (small ? 18 : 26);
         for (const auto& s : net_.lobby) {
             if (s.team != team) continue;
+            if (small) {  // (one line: the name and the champion)
+                fill_rect(ren_, x, y, 250, 20, s.id == net_.my_id ? Rgba{50, 45, 30, 255} : Rgba{24, 24, 34, 255});
+                text(ren_, x + 6, y + 4, fit_text(std::format("{}{} — {}{}", s.host ? "* " : "", s.name, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"),
+                                                              s.ready ? " — " + tr("ready") : std::string()), 238), {225, 225, 235});
+                y += 22;
+                continue;
+            }
             fill_rect(ren_, x, y, 250, 54, s.id == net_.my_id ? Rgba{50, 45, 30, 255} : Rgba{24, 24, 34, 255});
             if (s.champ >= 0) {
                 if (SDL_Texture* t = res_.champion_icon(s.champ, "")) {
@@ -316,9 +326,15 @@ void App::champ_select() {
             }
             y += 58;
         }
+        return y;
     };
     draw_team(pick_team_, 16);
-    draw_team(1 - pick_team_, W - 266);
+    if (nteams == 2) draw_team(1 - pick_team_, W - 266);
+    else {
+        float y = 60;
+        for (int t = 0; t < nteams; ++t)
+            if (t != pick_team_) y = draw_team(t, W - 266, y, true) + 6;
+    }
     if (positions_allowed() && !net_.spectator) {  // [sec-roles] [U-687] League: my position, first (left click) and second (right click) choice
         const float py0 = H - 82 - 112;  // ([cmp-lol] two buttons a row: the names fit)
         text(ren_, 16, py0, fit_text(tr("Position (left: first, right: second):"), 250), {255, 220, 140});
@@ -338,7 +354,7 @@ void App::champ_select() {
         }
         if (!tip.empty()) text(ren_, 16, py0 + 96, fit_text(tip, 250), {190, 190, 210});
     }
-    if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = 1 - pick_team_, send_pick();
+    if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = (pick_team_ + 1) % nteams, send_pick();  // ([U-695] the next team)
     if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
                                                                                  button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
         ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
@@ -648,6 +664,26 @@ void App::champ_select() {
                                                               : std::format("{} ({} {})", tr("Find a match"), same, tr("waiting")), queued))
                 net_.send_queue(!queued, queue_map_, queue_rules_);
         } else {
+            // [U-695] the League mode preset (a click: the next, a right click: the one before; it brings its own map) and its blocks
+            const int np = int(mode_presets().size()), pr = std::min<int>(net_.preset, np - 1);
+            if (button(ren_, ui_, bx, H - 308, 186, 26, fit_text(std::format("{}: {}", tr("Mode preset"), tr(mode_presets()[std::size_t(pr)].name)), 180), false, i_own))
+                net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, -1, (pr + 1) % np);
+            if (i_own && hover(ui_, bx, H - 308, 186, 26) && ui_.rclicked)
+                ui_.rclicked = false, net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, -1, (pr + np - 1) % np);
+            if (button(ren_, ui_, bx + 190, H - 308, 60, 26, tr("Blocks"), blocks_open_)) blocks_open_ = !blocks_open_;
+            if (blocks_open_) {  // each block of the League modes: as the preset says / off / on (the owner cycles it)
+                const float fx = bx - 270, fy = H - 312 - float(int(MB::Count)) * 22 - 8;
+                fill_rect(ren_, fx - 4, fy - 4, 526, float(int(MB::Count)) * 22 + 8, {10, 10, 18, 235});
+                for (int b = 0; b < int(MB::Count); ++b) {
+                    const int st = int((net_.blocks >> (2 * b)) & 3);
+                    const bool on = mode_on(MB(b));
+                    const std::string label = std::format("{} {}", st == 0 ? tr("(preset)") : st == 1 ? tr("off") : tr("on"), tr(kMechs[std::size_t(mode_mech(MB(b)))].title));
+                    if (button(ren_, ui_, fx, fy + float(b) * 22, 518, 20, fit_text(label, 510), on, i_own)) {
+                        const std::uint64_t next = std::uint64_t((st + 1) % 3) << (2 * b);
+                        net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, -1, pr, std::int64_t((net_.blocks & ~(std::uint64_t(3) << (2 * b))) | next));
+                    }
+                }
+            }
             if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Map"), tr(md.name)), false, i_own))
                 net_.send_lobby_config((map_index(md.id) + 1) % int(maps().size()), net_.ruleset, net_.mode);
             // [U-454] the game mode (how champions are chosen) and — separately — which systems are on
@@ -674,9 +710,11 @@ void App::champ_select() {
         {  // [U-596] the map and the mode in words, wrapped (two lines each), just above their buttons
             std::vector<std::string> d = wrap_lines(tr(md.desc), 250);
             d.resize(std::min<std::size_t>(d.size(), 2));
-            std::vector<std::string> m = wrap_lines(tr(kGameModeDescs[std::min<int>(net_.queue_mode ? queue_rules_ : net_.mode, 2)]), 250);
+            // ([U-695] a mode preset: its own words instead of the pick mode's)
+            const bool pr_on = !net_.queue_mode && net_.preset > 0 && net_.preset < mode_presets().size();
+            std::vector<std::string> m = wrap_lines(pr_on ? tr(mode_presets()[net_.preset].desc) : tr(kGameModeDescs[std::min<int>(net_.queue_mode ? queue_rules_ : net_.mode, 2)]), 250);
             m.resize(std::min<std::size_t>(m.size(), 2));
-            float dy = H - 286 - float(d.size() + m.size()) * 13;
+            float dy = (net_.queue_mode ? H - 286 : H - 316) - float(d.size() + m.size()) * 13;
             for (const std::string& l : d) text(ren_, bx, dy, fit_text(l, 250), {170, 180, 200}), dy += 13;
             for (const std::string& l : m) text(ren_, bx, dy, fit_text(l, 250), {150, 160, 180}), dy += 13;
         }

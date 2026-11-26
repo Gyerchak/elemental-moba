@@ -875,14 +875,14 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                         if (Unit* c = find(id); c && c->kind == UnitKind::Champion && c->team != dead.team) best = ms, k = c;
             }
             if (k && k->team != Team::Neutral) kt = k->team;  // [U-383] the credited champion's team (also after a monster finished it)
-            if (kt == Team::Neutral) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+            if (kt == Team::Neutral && modes.teams == 2) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;  // ([U-695] more teams: nobody's)
             ++dead.deaths;
             smite_champion_died(dead, k, kt);  // [U-690] (sec-smite) the curse's bounty, fallen buffs, tickets, points
             dota_champion_died(dead);  // [U-657] urns fill, items that fall where it died (dota.cpp)
             // [U-495] −3 s: after the timer the companion still has to fetch the body
             dead.respawn_ms = now_ms + mode_respawn_ms(dead, respawn_time_ms(dead));  // [sec-dota] (the game's 8 s + 2 s per level, or the Dota-like table of its patch; [sec-modes] the mode's timers)
             try_revive(dead);  // [U-614] a revive shortens it
-            if (kt != Team::Neutral && !own_lava) ++team_kills[std::size_t(kt)];
+            if (kt != Team::Neutral && !own_lava) ++team_kills[team_slot(kt)];
             std::vector<Unit*> helpers;
             for (const auto& [id, ms] : dead.assist_by)
                 if (id && now_ms - ms <= 10'000 && (!k || id != k->id) && !own_lava)

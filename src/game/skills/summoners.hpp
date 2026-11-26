@@ -13,6 +13,8 @@ namespace em {
 enum class Summoner : std::uint8_t { None, Flash, Ignite, Heal, Exhaust, Barrier, Cleanse, Ghost, Teleport, Smite,
                                      Clairvoyance,  // [sec-vision] [U-693] the old one (removed V5.22): only in the ward eras before it
                                      IceSeeker,  // [U-691] [sec-modes] ARAM's Mark / Dash (only where Mech::Snowball is)
+                                     Clarity,    // [U-699] Clarity: the Howling Abyss's (and Twisted Treeline's until V5.22): where a mode lists it
+                                     Garrison, Promote,  // [U-695] Dominion's two (research/lol-modes.md D12): where a mode lists them
                                      Count };
 
 namespace data {
@@ -69,6 +71,18 @@ inline constexpr SummonerRow kSummonerRows[] = {
     {{.name = "Ice Seeker", .kind = K::Bolt, .range = 1'600, .width = 80, .speed = 1'300, .cast_ms = 0, .cd_ms = 80'000, .casts = 2, .recast_ms = 3'000,
       .desc = "Throw a snowball: the first enemy hit takes 15 + 5 per level damage that no defence lowers and is seen for 3 s. Cast again within 3 s to dash to it (the same damage again; a dash gives back 25 % of the cooldown). Cooldown 80 s",
       .turns_caster = false, .summoner = std::uint8_t(Summoner::IceSeeker)}, 15, 5},
+    // [U-699] Clarity (League wiki: "Restores 50 % maximum mana to yourself and 25 % to nearby allied champions"; exclusive to the Howling
+    // Abyss, "[V5.22] Disabled on Summoner's Rift and Twisted Treeline"): only where a mode's pick.summoners lists it (World::cast_summoner)
+    {{.name = "Moon Calm", .kind = K::Redirect, .radius = 600, .cast_ms = 0, .cd_ms = 240'000,
+      .desc = "The calm of the moon: you get back 50 % of your max mana, the allies within 600 25 % of theirs. Cooldown 240 s",
+      .turns_caster = false, .summoner = std::uint8_t(Summoner::Clarity)}, 50, 25},
+    // [U-695] Garrison and Promote (Dominion; "Exact numbers NOT DOCUMENTED": the numbers are our proposal): World::mode_summoner
+    {{.name = "Bastion Vow", .kind = K::Redirect, .range = 1'250, .cast_ms = 0, .cd_ms = 210'000,
+      .desc = "Vow to a Spirit Seal near the cursor (within 1250): your own cannot be taken for 8 s; an enemy one is a quarter taken for your team. Cooldown 210 s",
+      .turns_caster = false, .summoner = std::uint8_t(Summoner::Garrison)}, 8'000, 25},
+    {{.name = "Raise the Guard", .kind = K::Redirect, .range = 1'000, .cast_ms = 0, .cd_ms = 240'000,
+      .desc = "Your minion nearest the cursor (within 1000) rises as a great guard: twice its health, half again its attack. Cooldown 240 s",
+      .turns_caster = false, .summoner = std::uint8_t(Summoner::Promote)}, 100, 50},
 };
 static_assert(std::size(kSummonerRows) + 1 == std::size_t(Summoner::Count));
 [[nodiscard]] constexpr const SummonerRow* summoner_row(std::uint8_t s) {

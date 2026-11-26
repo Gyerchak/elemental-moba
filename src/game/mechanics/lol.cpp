@@ -416,7 +416,7 @@ bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std
             u.look_champ = a->champ, u.look_all = false, u.look_until = now_ms + d.disguise_ms;
     if (d.reveal_all_ms > 0 && allows(Mech::Teleports) && u.team != Team::Neutral)  // [U-614] every enemy champion is seen
         for (Unit& o : units)
-            if (o.alive && o.kind == UnitKind::Champion && o.team != u.team) o.shown_until[std::size_t(u.team) & 1] = now_ms + d.reveal_all_ms;
+            if (o.alive && o.kind == UnitKind::Champion && o.team != u.team) o.shown_until[team_slot(u.team)] = now_ms + d.reveal_all_ms;
     if (d.cycle_ms > 0 && allows(Mech::Cards)) u.cycle_def = &d, u.cycle_from = now_ms, u.card = 0;  // [U-614] the cards start turning
     if (d.forge && allows(Mech::Forging))  // [U-614] one item of mine and of every ally around becomes its masterwork
         for (Unit& o : units)
@@ -727,7 +727,7 @@ void World::lol_step() {
             for (Unit& o : units)
                 if (o.alive && o.id != u.id && o.kind == UnitKind::Champion && (p->seek_who == 2) == (o.team == u.team) && hp_pct100(o) < p->seek_pct * 100 &&
                     dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 2'500LL * 2'500) {
-                    if (o.team != u.team && u.team != Team::Neutral) o.sensed_until[std::size_t(u.team) & 1] = now_ms + 300;
+                    if (o.team != u.team && u.team != Team::Neutral) o.sensed_until[team_slot(u.team)] = now_ms + 300;
                     const bool toward = u.moving && (std::int64_t(o.x - u.x) * u.face.x + std::int64_t(o.y - u.y) * u.face.y) > 0;
                     if (toward && p->seek_haste) u.st.add(StatusKind::Haste, now_ms + 300, p->seek_haste, u.id);
                 }

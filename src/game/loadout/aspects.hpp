@@ -46,6 +46,7 @@ inline constexpr std::uint8_t kAspectMask = (1u << kAspectOptions) - 1;
 [[nodiscard]] const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved = false);
 [[nodiscard]] std::uint8_t bot_aspects(int champ);  // a pair that fits the champion's class
 [[nodiscard]] Loadout bot_loadout(int champ);       // [final-sim] runes, keystone and aspects by class (server bots, sim_run)
+[[nodiscard]] Loadout bot_classic_loadout(int champ);  // [U-699] the old ones by class: a classic rune page and 30 masteries (a mode with only these)
 // the picked aspects of `slot` (bits), for texts
 [[nodiscard]] std::uint8_t aspects_on_slot(const ChampionDef& c, int slot, std::uint8_t picks);
 

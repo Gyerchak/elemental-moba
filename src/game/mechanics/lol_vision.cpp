@@ -16,7 +16,7 @@ void World::attack_reveal(Unit& u, const Unit& target) {
     if (!allows(Mech::AttackReveal) || u.kind != UnitKind::Champion || target.kind != UnitKind::Champion || target.team == u.team ||
         target.team == Team::Neutral || visible_to(target.team, u))
         return;
-    u.bared_until[std::size_t(target.team) & 1] = now_ms + kAttackRevealMs, u.bared_r[std::size_t(target.team) & 1] = 0;
+    u.bared_until[team_slot(target.team)] = now_ms + kAttackRevealMs, u.bared_r[team_slot(target.team)] = 0;
 }
 
 // A sweeper: true sight (what the item shows) around me for sweep_ms — the Seeker Wisp follows me (Oracle Lens; an elixir of sight) —

@@ -366,7 +366,7 @@ void World::put_side_marks(const Unit& owner, const Unit& o, const SkillDef& d) 
     for (int k = 0; k < count; ++k) {
         if (ground_marks.size() >= 96) ground_marks.erase(ground_marks.begin());  // the oldest goes (as leave_ground_mark)
         GroundMark g{o.ux(), o.uy(), 45, now_ms + std::max(1'000, d.mark_ms), owner.id, owner.team, d.mark, skill_sub(owner, d), 0};
-        if (owner.team != Team::Neutral) g.seen = std::uint8_t(1u << (int(owner.team) & 1));
+        if (owner.team != Team::Neutral) g.seen = std::uint8_t(1u << team_slot(owner.team));
         g.on = o.id, g.side = std::uint8_t((first + k) & 3), g.def = &d;
         ground_marks.push_back(g);
     }

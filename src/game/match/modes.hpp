@@ -18,10 +18,9 @@
 
 #include "core/grid.hpp"
 #include "game/match/layout.hpp"
+#include "map/default_map.hpp"  // (Team, kMaxTeams)
 
 namespace em {
-
-inline constexpr int kMaxTeams = 8;  // [U-691] Arena: up to 8 teams (Team: FireNation, EarthNation, Neutral, then Team3 … Team8)
 
 // ---- the numbers of the blocks (one table: the key in the files, the makers' title, default, lowest, highest)
 enum class MK : std::uint16_t {
@@ -29,10 +28,12 @@ enum class MK : std::uint16_t {
     StartGold, StartLevel, PassiveGold, PassiveGoldMs, PassiveGoldFromMs, PassiveXp, PassiveXpMs, XpPct, MinionGoldPct, KillGoldPct,
     NearMinionGold, NearMinionRadius, RespawnPct, LevelCap, TeamSharePct, KillBounty,
     Recall, RecallMs, Buy, FountainRegen, BaseGatesMs,
+    NoWards,  // [U-699] no ward items sold (the old 3v3 mode: its sweeper the only vision item)
     // the match: structures, minions, jungle, the win, teams
     Structures, Minions, Jungle, Win, TimeLimitMs, SurviveTeam, Teams, TeamSize, ShowdownKills, ShowdownCs, ShowdownTurret,
     // champion select
     PickMode, PickOffers, PickThirdPct, PickRerolls,
+    PickLoadout,  // [U-699] the loadout parts the mode allows
     // capture points (Dominion points, Twisted Treeline altars, Ascension relics)
     CapMs, CapStyle, CapRadius, CapRevertMs, CapInterruptMs, CapTwoStep, CapMinionsCount, CapShoot, CapShootDamage, CapShootRange,
     CapShootMs, CapUnlockMs, CapSealMs, CapRewardGold, CapVision, CapMinions, CapMinionMs, CapMinionMelee, CapMinionSuper,
@@ -111,14 +112,15 @@ enum class ML : std::uint8_t {
     BrawlerUp,     // costs of the brawler upgrades (levels 1 … 3)
     BrawlerAd,     // + attack per level
     BrawlerHp,     // + health per level
+    PickSummoners, // [U-699] the summoner spells the mode allows (Summoner numbers: 1 Wind Step, 2 Kindle …); empty = all
     Count
 };
 inline constexpr const char* kModeListKeys[] = {"economy.respawn_s", "capture.speed", "round.level", "round.gold", "round.damage",
                                                 "augment.rounds", "augment.rarity", "anvil.rounds", "anvil.kind", "augment.at_min",
-                                                "brawlers.upgrade", "brawlers.attack", "brawlers.health"};
+                                                "brawlers.upgrade", "brawlers.attack", "brawlers.health", "pick.summoners"};
 static_assert(std::size(kModeListKeys) == std::size_t(ML::Count));
 inline constexpr MB kModeListBlock[] = {MB::Economy, MB::Capture, MB::Rounds, MB::Rounds, MB::Rounds, MB::Augments, MB::Augments,
-                                        MB::Augments, MB::Augments, MB::Augments, MB::Brawlers, MB::Brawlers, MB::Brawlers};
+                                        MB::Augments, MB::Augments, MB::Augments, MB::Brawlers, MB::Brawlers, MB::Brawlers, MB::Pick};
 
 // ---- what a mode places on the map (map file / preset: "object <kind> <x> <y> [m] [name]"; m = also at the mirror point)
 enum class ModeObjKind : std::uint8_t {  // ([merge] not ObjKind: that is sec-epic's objectives, mobs/objectives.hpp)
@@ -162,6 +164,8 @@ struct ModeRules {
     std::array<std::int32_t, std::size_t(MK::Count)> v{};
     std::array<std::vector<std::int32_t>, std::size_t(ML::Count)> lists;
     std::string shop_deny, shop_allow;  // item names (comma separated): not sold / only these sold (Dominion's item set)
+    std::string shop_extra, shop_start; // [U-699] the mode's own items (ItemDef::mode_only: sold only where listed) / what everyone starts with
+                                        // instead of the era's trinket (Twisted Treeline: no wards, a sweeper)
     std::string boss;                   // the monster whose kill gives the boss buff (Vilemaw-like)
     std::vector<ModeObject> objects;    // what the map / preset places ("object" lines)
     ModeRules();
@@ -171,7 +175,8 @@ struct ModeRules {
     [[nodiscard]] std::int32_t at(ML l, int r, std::int32_t def = 0) const;
     bool operator==(const ModeRules&) const = default;
 };
-// "economy.start_gold" … / a list key / "shop.deny" "shop.allow" "boss.monster" / "object <kind> …" ← text. false = not a mode key
+// "economy.start_gold" … / a list key / "shop.deny" "shop.allow" "shop.extra" "shop.start" "boss.monster" / "object <kind> …" ← text.
+// false = not a mode key
 bool set_mode_rule(ModeRules& m, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> mode_rule_lines(const ModeRules& m);  // only what differs from the defaults
 [[nodiscard]] bool parse_object(std::string_view text, ModeObject& out);  // "<kind> <x> <y> [m] [name]"
@@ -185,6 +190,17 @@ struct ModePreset {
     bool legacy = false;     // [U-693] a removed mode
 };
 [[nodiscard]] std::span<const ModePreset> mode_presets();  // index 0 = "Normal" (nothing changed)
+[[nodiscard]] int mode_preset_index(std::string_view id);  // [U-699] −1 = none of that id
+// [U-699][U-700] the ready combinations for the lobby's game-loadout tab, in their order: first Elemental-Moba (the Elemental World as it
+// is), second the 3 v 3 two-lane preset (Hollow Altars on the Crescent Hollow), then every other mode preset on its map. ruleset: a
+// RuleSet (0 = as the map and version say); preset: an index of mode_presets(); map: a map id ("" = the lobby's)
+struct GameLoadout {
+    std::string_view id, name, desc, map;
+    int preset = 0;
+    std::uint8_t ruleset = 0;
+    bool legacy = false;
+};
+[[nodiscard]] std::span<const GameLoadout> game_loadouts();
 // the lobby's choice (server and every client the same): the preset, the blocks the owner switched (bit per Mech of the mode
 // blocks: kModeMechs order; 2 bits each: 0 as the preset, 1 off, 2 on)
 void set_mode_preset(int preset, std::uint64_t block_switches = 0);
@@ -204,6 +220,17 @@ void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules 
 [[nodiscard]] std::string_view mode_balance_line(std::string_view champion);
 // the current rules of the mode blocks (the map, the preset, the version): cached per rules change
 [[nodiscard]] const ModeRules& mode_rules();
+// [U-695] the teams of a match with these rules (match.teams where the match block is on, else the usual two): the World, the lobby
+[[nodiscard]] int mode_team_count();
+// [U-699] the loadout parts the mode allows (pick.loadout bits: kLoadoutKeystone …; all where the pick block is off) and whether a
+// summoner spell (its Summoner value) may be picked (the list pick.summoners)
+inline constexpr std::int32_t kLoadoutKeystone = 1, kLoadoutTree = 2, kLoadoutShards = 4, kLoadoutClassicRunes = 8, kLoadoutMasteries = 16,
+                              kLoadoutAll = 31;
+[[nodiscard]] std::int32_t mode_loadout_parts();
+[[nodiscard]] bool mode_summoner_allowed(std::uint8_t summoner);
+[[nodiscard]] bool mode_summoner_listed(std::uint8_t summoner);  // (named in that list: a mode's own spell, Moon Calm)
+// a named in-match item list ("a, b, c"): is `name` one of them
+[[nodiscard]] bool name_listed(std::string_view list, std::string_view name);
 // every object of the current map ("object" lines of the map file: MapRules::mode) or of the preset (its own replace the map's);
 // mirror copies NOT added (ModeObject::mirrored)
 [[nodiscard]] const std::vector<ModeObject>& mode_objects();

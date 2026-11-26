@@ -27,6 +27,8 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
+    modes.teams = mode_team_count();          // [U-695] the teams of this match …
+    vision.resize(std::size_t(modes.teams));  // … each with its own sight
     setup_match();
     make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
@@ -388,7 +390,7 @@ bool World::visible_to(Team t, const Effect& e) const {
     }
     const Shape s = shape_of(e);
     for (int i = 0; i < s.n; ++i)
-        if (vision[std::size_t(t)].at_units(s.c[i].x, s.c[i].y)) return true;  // [U-141] normal vision
+        if (vis(t).at_units(s.c[i].x, s.c[i].y)) return true;  // [U-141] normal vision
     return false;
 }
 
@@ -400,7 +402,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += 50;
         b.size_pct += 25, b.width_pct += 25, b.radius_pct += 25;
     }
-    if (u.team != Team::Neutral) b.power_pct += lion_stacks[std::size_t(u.team) & 1] * kLionTurtlePctPerStack;  // [U-364]
+    if (u.team != Team::Neutral) b.power_pct += lion_stacks[team_slot(u.team) & 1] * kLionTurtlePctPerStack;  // [U-364] ([U-695] a 2-team epic)
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms)  // [U-366] ([U-484] buff power makes it stronger)
         b.cd_pct = b.cd_pct * std::max(10, 100 - lol_buff(&u, 100 - kWisdomCdPct)) / 100;
     if (u.scepter && d->ultimate) {  // [U-478] scepter upgrade of the ultimate
@@ -914,7 +916,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
         u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
-    u.loadout = validated(loadout);  // [U-177] bad indices → nothing [X-24]
+    u.loadout = mode_loadout(validated(loadout), champ, bot);  // [U-177] bad indices → nothing [X-24] ([U-699] the mode's parts only)
     // [U-680] [fin-aspects] the aspects that fit this champion (none when the mechanic is off) change its skills from the start
     u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
     for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})
@@ -1426,9 +1428,10 @@ void World::step() {
     const std::uint32_t every16 = std::max<std::uint32_t>(1, cfg.tick_hz / 16);
     if (tick % every16 == 0) step_lights();
     lap(6);
-    // [U-287] vision: team 0 a quarter step after the lights, team 1 three quarters → never two big jobs in one tick
-    if (tick % every16 == every16 / 4) step_vision(0);
-    if (tick % every16 == every16 * 3 / 4) step_vision(1);
+    // [U-287] vision: team 0 a quarter step after the lights, team 1 three quarters → never two big jobs in one tick ([U-695] more
+    // teams: spread the same way over the step)
+    for (int t = 0; t < modes.teams; ++t)
+        if (tick % every16 == every16 * std::uint32_t(2 * t + 1) / std::uint32_t(2 * modes.teams)) step_vision(t);
     lap(7);
     step_senses();
     lap(8);
@@ -1563,6 +1566,13 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
         case Summoner::Clairvoyance:  // [sec-vision] [U-693] a sight spot at the point (stealth.cpp: it sees into the bushes)
             place_ward(u, std::clamp(tx, 0, kMapUnits - 1), std::clamp(ty, 0, kMapUnits - 1), WardId::FarGlimpse);
             return true;
+        case Summoner::Garrison: case Summoner::Promote: return mode_summoner(u, d, *row, tx, ty);  // [U-695] (lol_modes.cpp)
+        case Summoner::Clarity:  // [U-699] base % of my max mana, per_level % of the allies' near (the row's two numbers)
+            for (Unit& o : units)
+                if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master && o.stats.resource == ResourceKind::Mana &&
+                    (&o == &u || dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d.radius) * d.radius))
+                    o.res = std::min(o.res_max, o.res + std::int32_t(std::int64_t(o.res_max) * (&o == &u ? row->base : row->per_level) / 100));
+            return true;
         case Summoner::None: case Summoner::Count: break;
     }
     return true;
@@ -1611,6 +1621,22 @@ bool World::bot_summoners(Unit& u) {
                 if (best && dist2(best->ux(), best->uy(), u.ux(), u.uy()) > 4'000LL * 4'000) return cast(0, best->ux(), best->uy());
                 break;
             }
+            case Summoner::Clarity:  // [U-699] low on mana
+                if (u.stats.resource == ResourceKind::Mana && u.res * 10 < u.res_max * 3) return cast(0, u.ux(), u.uy());
+                break;
+            case Summoner::Garrison:  // [U-695] an own point being taken near, or an enemy one I am taking
+                for (const ModeObj& o : modes.objs)
+                    if (const Unit* p = find(o.unit); p && (o.kind == ModeObjKind::Point || o.kind == ModeObjKind::Altar) && o.progress > 0 &&
+                                                      dist2(o.x, o.y, u.ux(), u.uy()) < std::int64_t(d->range) * d->range &&
+                                                      ((p->team == u.team && o.toward != u.team) || (p->team != u.team && o.toward == u.team)))
+                        return cast(0, o.x, o.y);
+                break;
+            case Summoner::Promote:  // [U-695] an own minion near
+                for (const Unit& o : units)
+                    if (o.alive && o.kind == UnitKind::Minion && o.team == u.team && !o.still && !o.master && o.mtype != MinionType::Super &&
+                        dist2(o.ux(), o.uy(), u.ux(), u.uy()) < 600LL * 600)
+                        return cast(o.id, o.ux(), o.uy());
+                break;
             default: break;
         }
     }

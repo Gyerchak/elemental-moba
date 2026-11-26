@@ -36,6 +36,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"shop.buy", "Buying: 0 in the shop, 1 only dead or at spawn, 2 only in the shop phase, 3 anywhere", 0, 0, 3, MB::Economy},
     {"shop.fountain_regen", "The fountain heals", 1, 0, 1, MB::Economy},
     {"shop.base_gates_ms", "Base gates closed for (ms)", 0, 0, 600'000, MB::Economy},
+    {"shop.no_wards", "No wards or ward items sold (the mode's own trinket only)", 0, 0, 1, MB::Economy},  // [U-699]
     // the match
     {"match.structures", "Turrets, inhibitors and the Nation Shrine", 1, 0, 1, MB::Match},
     {"match.minions", "Lane minions", 1, 0, 1, MB::Match},
@@ -53,6 +54,8 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"pick.offers", "Random champions offered", 2, 1, 5, MB::Pick},
     {"pick.third_pct", "Chance of one more offer %", 0, 0, 100, MB::Pick},
     {"pick.rerolls", "Redraws", 0, 0, 10, MB::Pick},
+    // [U-699] (the old 3v3 mode: the old runes and masteries only; its summoner spells)
+    {"pick.loadout", "Loadout parts (bits: 1 keystone, 2 tree, 4 shards, 8 classic runes, 16 masteries)", kLoadoutAll, 0, kLoadoutAll, MB::Pick},
     // capture points (S-DOM-1, S-TT-1)
     {"capture.ms", "Capture time, one champion (ms)", 10'000, 500, 120'000, MB::Capture},
     {"capture.style", "Capture: 0 stand in the circle, 1 channel standing still", 1, 0, 1, MB::Capture},
@@ -81,7 +84,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.score", "Score race: points per capture", 0, 0, 1'000, MB::Capture},
     // the score (S-DOM-2; a race: Ascension, Dark Star)
     {"score.start", "Score: each Nation Flame starts at", 500, 1, 100'000, MB::Score},
-    {"score.drain", "Drain per second per point held fewer", 1, 0, 100, MB::Score},
+    {"score.drain", "Drain per second per point held fewer", 0, 0, 100, MB::Score},  // ([U-695] 0 by default: only a preset drains)
     {"score.kill", "A kill takes", 2, 0, 1'000, MB::Score},
     {"score.kill_floor", "Kills stop taking below", 100, 0, 100'000, MB::Score},
     {"score.race", "A race up to a target instead", 0, 0, 1, MB::Score},
@@ -90,7 +93,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"score.race_kill_buffed", "Race: killing the Mantle's bearer", 5, 0, 1'000, MB::Score},
     {"score.race_boss", "Race: killing the boss", 5, 0, 1'000, MB::Score},
     // quests (S-DOM-2)
-    {"quest.first_ms", "Spirit pledges start at (ms)", 300'000, 0, 3'600'000, MB::Quest},
+    {"quest.first_ms", "Spirit pledges start at (ms, 0 = none)", 0, 0, 3'600'000, MB::Quest},  // ([U-695] none by default: only a preset sets them)
     {"quest.repeat_ms", "A new pledge after (ms)", 300'000, 10'000, 3'600'000, MB::Quest},
     {"quest.damage", "A kept pledge takes from the enemy score", 20, 0, 10'000, MB::Quest},
     {"quest.mark_pct", "Mark of Resolve: + damage %", 10, 0, 100, MB::Quest},
@@ -361,6 +364,8 @@ bool set_mode_rule(ModeRules& m, std::string_view key, std::string_view value) {
         }
     if (key == "shop.deny") return m.shop_deny = std::string(value), true;
     if (key == "shop.allow") return m.shop_allow = std::string(value), true;
+    if (key == "shop.extra") return m.shop_extra = std::string(value), true;  // [U-699]
+    if (key == "shop.start") return m.shop_start = std::string(value), true;
     if (key == "boss.monster") return m.boss = std::string(value), true;
     if (key == "object") {
         ModeObject o;
@@ -385,6 +390,8 @@ std::vector<std::pair<std::string, std::string>> mode_rule_lines(const ModeRules
         }
     if (!m.shop_deny.empty()) out.push_back({"shop.deny", m.shop_deny});
     if (!m.shop_allow.empty()) out.push_back({"shop.allow", m.shop_allow});
+    if (!m.shop_extra.empty()) out.push_back({"shop.extra", m.shop_extra});  // [U-699]
+    if (!m.shop_start.empty()) out.push_back({"shop.start", m.shop_start});
     if (!m.boss.empty()) out.push_back({"boss.monster", m.boss});
     for (const ModeObject& o : m.objects) out.push_back({"object", object_line(o)});
     return out;
@@ -400,6 +407,7 @@ constexpr ModePreset kModePresets[] = {
     {"spirit_crossing", "Spirit Crossing", "5 v 5 on the Seal Ring: hold more Spirit Seals than the enemy and their Nation Flame burns down",
      "seal_ring",
      "allow.mode_economy 1\nallow.mode_match 1\nallow.capture_points 1\nallow.objective_score 1\nallow.mode_quests 1\nallow.map_pads 1\n"
+     "allow.mode_picks 1\npick.summoners 1,2,3,4,5,6,7,12,13,14\n"  // [U-695] Dominion's spells: Garrison and Promote instead of Teleport and Smite
      "match.structures 0\nmatch.minions 0\nmatch.jungle 0\nmatch.win 1\n"
      "capture.ms 10000\ncapture.style 1\ncapture.speed 100,160,220,270,300\ncapture.revert_ms 30000\ncapture.interrupt_ms 2500\n"
      "capture.minions 1\ncapture.minion_ms 30000\nscore.start 500\nscore.drain 1\nscore.kill 2\nscore.kill_floor 100\n"
@@ -426,7 +434,7 @@ constexpr ModePreset kModePresets[] = {
     {"frostbridge", "Frostbridge Brawl", "5 v 5 on one lane: random champions with a bench, Life Blooms, the Ice Seeker, frost pups; no recall, buy only when dead",
      "howling_gorge",
      "allow.mode_economy 1\nallow.mode_picks 1\nallow.map_pads 1\nallow.mode_aura 1\nallow.snowball 1\nallow.frost_pups 1\nallow.summoner_spells 1\n"
-     "pick.mode 2\npick.offers 2\npick.third_pct 15\n"
+     "pick.mode 2\npick.offers 2\npick.third_pct 15\npick.summoners 1,2,3,4,5,6,7,11,12\n"  // ([U-695] no Teleport or Smite there; Clarity only there)
      "economy.start_level 3\neconomy.start_gold 1400\neconomy.passive_gold 60\neconomy.passive_gold_ms 10000\neconomy.passive_gold_from_ms 60000\n"
      "economy.passive_xp 5\neconomy.passive_xp_ms 1000\neconomy.near_minion_gold 6\neconomy.near_minion_radius 1250\neconomy.kill_bounty 180\n"
      "economy.respawn_s 11,13,15,17,19,21,22,24,26,28,30,32,34,36,38,40\n"
@@ -456,69 +464,103 @@ constexpr ModePreset kModePresets[] = {
      "object spawn 40 256 1\nobject spawn 471 255 2\nobject spawn 256 40 3\nobject spawn 255 471 4\n"
      "object spawn 40 40 5\nobject spawn 471 471 6\nobject spawn 40 471 7\nobject spawn 471 40 8\n"
      "object forge 52 268 m\nobject forge 268 52\nobject forge 243 459"},
-    {"ember_pit_8", "Ember Pit: eight teams", "Arena v2: 8 teams of two in the pits, four fights at a time",
+    {"ember_pit_8", "Ember Pit: eight teams", "8 teams of two in the pits, four fights at a time",
      "ember_pit", "@ember_pit\nmatch.teams 8\nround.winners 4"},
     // ---- [U-693] legacy modes
-    {"spirit_rush", "Spirit Rush", "Nexus Blitz: omens (random events) every few minutes, Ablaze streaks, the shrines march as golems at 18:00",
+    {"spirit_rush", "Spirit Rush", "Omens (random events) every few minutes, Ablaze streaks, the shrines march as golems at 18:00",
      "foggy_swamp",
      "allow.random_events 1\nallow.on_fire 1\nallow.sudden_death 1\nallow.mode_aura 1\nallow.mode_economy 1\nallow.closing_ring 1\nallow.capture_points 1\n"
      "events.every_ms 180000\nevents.jitter_ms 30000\nevents.warn_ms 30000\nevents.first_ms 240000\nevents.length_ms 90000\nevents.gold 300\n"
      "onfire.kills 3\nsudden.at_ms 1080000\nsudden.end_ms 1800000\naura.summoner_haste 70\neconomy.team_share_pct 30\neconomy.passive_xp 10\n"
      "economy.passive_xp_ms 5000\nshop.recall_ms 4500\nshop.recall 2\ncapture.ms 6000\ncapture.style 0\ncapture.shoot 0\ncapture.minions 0", true},
-    {"rapid_spirit", "Rapid Spirit", "URF: Boundless Energy — no skill costs, +300 ability haste, +25 % tenacity, +60 speed, more attack speed and XP",
+    {"rapid_spirit", "Rapid Spirit", "Boundless Energy: no skill costs, +300 ability haste, +25 % tenacity, +60 speed, more attack speed and XP",
      "",
      "allow.mode_aura 1\nallow.mode_economy 1\naura.cost_pct 0\naura.health_cost_pct 50\naura.haste 300\naura.summoner_haste 300\naura.tenacity 25\n"
      "aura.move_speed 60\naura.attack_speed 50\naura.heal_embargo 1\naura.shield_pct 70\naura.balance 1\neconomy.passive_xp 90\n"
      "economy.passive_xp_ms 30000\neconomy.kill_bounty 200\neconomy.minion_gold_pct 150\nbalance.Iron Sentinel 100,100,100,100,0,-50", true},
-    {"rapid_spirit_random", "Rapid Spirit: all random", "ARURF: Rapid Spirit with random champions", "", "@rapid_spirit\nallow.mode_picks 1\npick.mode 1", true},
-    {"rapid_spirit_2014", "Rapid Spirit (first)", "The first URF (2014): cooldowns −80 %, no mana costs (unverified numbers)", "",
+    {"rapid_spirit_random", "Rapid Spirit: all random", "Rapid Spirit with random champions", "", "@rapid_spirit\nallow.mode_picks 1\npick.mode 1", true},
+    {"rapid_spirit_2014", "Rapid Spirit (first)", "The first Rapid Spirit (2014): cooldowns −80 %, no mana costs (unverified numbers)", "",
      "allow.mode_aura 1\naura.cost_pct 0\naura.cd_pct 20\naura.attack_speed 50", true},
-    {"sloth_spirit", "Sloth Spirit", "N.U.R.F.: costs doubled, cooldowns tripled, everyone slow", "",
+    {"sloth_spirit", "Sloth Spirit", "Costs doubled, cooldowns tripled, everyone slow", "",
      "allow.mode_aura 1\naura.cost_pct 200\naura.cd_pct 300\naura.move_speed -225\naura.attack_speed 0", true},
-    {"one_soul", "One Soul", "One for All: the team votes and plays one champion; +70 summoner haste, +40 speed out of combat", "",
+    {"one_soul", "One Soul", "The team votes and plays one champion; +70 summoner haste, +40 speed out of combat", "",
      "allow.mode_picks 1\nallow.mode_aura 1\npick.mode 3\naura.summoner_haste 70\naura.ooc_move_speed 40", true},
-    {"mirror_pond", "Mirror Pond", "Mirror Mode: both teams play the same champion, on the Howling Gorge", "howling_gorge",
+    {"mirror_pond", "Mirror Pond", "Both teams play the same champion, on the Howling Gorge", "howling_gorge",
      "@frostbridge\npick.mode 4", true},
-    {"avatar_scroll", "Avatar Scroll", "Ultimate Spellbook: pick an ultimate of another champion for your H key; swap it every 6 minutes", "",
+    {"avatar_scroll", "Avatar Scroll", "Pick an ultimate of another champion for your H key; swap it every 6 minutes", "",
      "allow.spellbook 1\nallow.mode_economy 1\nallow.mode_aura 1\nbook.offers 4\nbook.cd_ms 131000\neconomy.start_level 3\neconomy.start_gold 950\n"
      "aura.summoner_haste 80\naura.ooc_move_speed 40\naura.health_pct 10", true},
-    {"ascent", "Ascent", "Ascension: kill the Elder Colossus and claim the Mantle of the Avatar; a race to 200 points", "seal_ring",
+    {"ascent", "Ascent", "Kill the Elder Colossus and claim the Mantle of the Avatar; a race to 200 points", "seal_ring",
      "allow.ascension 1\nallow.objective_score 1\nallow.capture_points 1\nallow.mode_economy 1\nallow.mode_match 1\n"
      "match.structures 0\nmatch.minions 0\nmatch.jungle 0\nmatch.win 1\nscore.race 1\nscore.target 200\nscore.race_kill 1\nscore.race_kill_buffed 5\n"
      "score.race_boss 5\nscore.kill 0\ncapture.score 3\ncapture.style 0\ncapture.shoot 0\ncapture.minions 0\ncapture.two_step 0\ncapture.seal_ms 30000\n"
      "capture.ms 4000\nscore.drain 0\neconomy.start_level 3\neconomy.start_gold 1300\neconomy.passive_gold 56\neconomy.passive_gold_ms 10000\n"
-     "shop.recall 0\nshop.buy 1\n"
+     "shop.recall 0\nshop.buy 1\nvision_pct 60\n"  // ([U-695] the sandstorm: much less sight)
      "object claim 256 256 Lion Turtle\nobject altar 150 150\nobject altar 362 150\nobject altar 256 400\nobject spawn 24 256 1\nobject spawn 487 255 2", true},
-    {"six_winds", "Six Winds", "Hexakill: six players a team on any map", "", "allow.mode_match 1\nmatch.team_size 6", true},
-    {"voyage_rescue", "Voyage: Rescue", "Odyssey: five players against waves of monsters and a final boss; Charms over time", "",
+    {"six_winds", "Six Winds", "Six players a team on any map", "", "allow.mode_match 1\nmatch.team_size 6", true},
+    {"voyage_rescue", "Voyage: Rescue", "Five players against waves of monsters and a final boss; Charms over time", "",
      "allow.monster_waves 1\nallow.augments 1\nallow.mode_match 1\nwaves.every_ms 45000\nwaves.count 4\nwaves.grow 2\nwaves.boss_at 10\nwaves.team 1\n"
      "match.win 5\naugment.at_min 2,6,10,14,18\naugment.rarity 0,1,1,2,2", true},
-    {"dying_star", "Dying Star", "Dark Star: 3 v 3, a Star Well in the middle pulls everyone in; only the well kills; first to 100", "seal_ring",
+    {"dying_star", "Dying Star", "3 v 3, a Star Well in the middle pulls everyone in; only the well kills; first to 100", "seal_ring",
      "allow.star_well 1\nallow.objective_score 1\nallow.mode_match 1\nallow.mode_economy 1\nallow.map_pads 1\nmatch.team_size 3\nmatch.structures 0\n"
      "match.minions 0\nmatch.jungle 0\nmatch.win 1\nscore.race 1\nscore.target 100\nscore.race_kill 0\nscore.kill 0\nscore.drain 0\nstar.points 5\n"
      "economy.start_level 3\neconomy.start_gold 0\neconomy.passive_gold 0\nshop.buy 3\npad.heal_max_pct 100\npad.heal_missing_pct 0\npad.heal_beam_ms 0\n"
      "pad.heal_first_ms 0\npad.heal_first2_ms 0\npad.heal_respawn_ms 30000\n"
      "object well 256 256\nobject heal 200 200 m\nobject heal 312 200 m\nobject spawn 24 256 1\nobject spawn 487 255 2", true},
-    {"doom_constructs", "Doom Constructs", "Doom Bots: your team against boosted bots; survive 15 minutes", "",
+    {"doom_constructs", "Doom Constructs", "Your team against boosted bots; survive 15 minutes", "",
      "allow.monster_waves 1\nallow.mode_match 1\ndoom.damage_pct 160\ndoom.xp_pct 155\ndoom.player_haste 50\nwaves.team 1\nmatch.win 3\n"
      "match.time_limit_ms 900000\nmatch.survive_team 0", true},
-    {"smugglers_brawlers", "Smugglers' Brawlers", "Black Market Brawlers: earn Tide Shells, hire a brawler that joins every wave, upgrade it", "",
+    {"smugglers_brawlers", "Smugglers' Brawlers", "Earn Tide Shells, hire a brawler that joins every wave, upgrade it", "",
      "allow.brawlers 1\nbrawlers.shell_ms 60000\nbrawlers.kill 2\nbrawlers.assist 1\nbrawlers.epic 1\nbrawlers.cost 5\n"
      "brawlers.upgrade 5,10,20\nbrawlers.attack 10,30,60\nbrawlers.health 100,300,600", true},
-    {"duel_pit", "Duel Pit", "Showdown: 1 v 1 on one lane; first blood twice, 100 minion kills or the first turret wins", "howling_gorge",
+    {"duel_pit", "Duel Pit", "1 v 1 on one lane; two kills, 100 minion kills or the first turret wins", "howling_gorge",
      "allow.mode_match 1\nallow.mode_economy 1\nmatch.team_size 1\nmatch.win 4\nshowdown.kills 2\nshowdown.cs 100\nshowdown.turret 1\n"
      "economy.start_level 3\neconomy.start_gold 1400\nshop.recall 1", true},
-    {"tidewreck_bridge", "Tidewreck Bridge", "Butcher's Bridge: the single lane with Surge Cannons by the fountains and a Spirit Lotus", "howling_gorge",
+    {"tidewreck_bridge", "Tidewreck Bridge", "The single lane with Surge Cannons by the fountains and a Spirit Lotus", "howling_gorge",
      "@frostbridge\nallow.battle_objects 1\nobject cannon 52 450 m\nobject lotus 180 330 m\nlotus.respawn_ms 60000\nlotus.first_ms 40000\n"
      "lotus.refund_pct 8\nlotus.heal_pct 6\nlotus.mana_pct 15\nlotus.shield 1200\nlotus.shield_ms 12000", true},
-    {"old_frostbridge", "Frostbridge Brawl (old)", "ARAM before 2018: flat Life Blooms by level, a faster Ice Seeker (2015 numbers), redraws", "howling_gorge",
+    {"old_frostbridge", "Frostbridge Brawl (old)", "Frostbridge Brawl before 2018: flat Life Blooms by level, a faster Ice Seeker (2015 numbers), redraws", "howling_gorge",
      "@frostbridge\npick.mode 1\npick.rerolls 2\npad.heal_missing_pct 0\npad.heal_flat 55\npad.heal_flat_level 5\npad.heal_beam_ms 0\n"
      "pad.heal_respawn_ms 60000\npad.heal_first_ms 180000\npad.heal_first2_ms 180000\nsnowball.range 2500\nsnowball.cd_ms 20000\nsnowball.width 100\n"
      "snowball.damage 5\nsnowball.damage_level 3", true},
-    {"seal_trio", "Seal Trio", "Definitely Not Dominion: three seals, first to take 500 from the enemy Nation Flame", "seal_ring",
+    {"seal_trio", "Seal Trio", "Three seals, first to take 500 from the enemy Nation Flame", "seal_ring",
      "@spirit_crossing\nscore.drain 2\nobject point 256 80 Gale Mill\nobject point 118 362 Stone Quarry\nobject point 394 362 Ash Grave", true},
-    {"old_altars", "Twin Altars (old)", "Twisted Treeline before 5.11: altars give gold per kill and damage", "foggy_swamp",
+    {"old_altars", "Twin Altars (old)", "Twin Altars before V5.11: altars give gold per kill and damage", "foggy_swamp",
      "@twin_altars\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
+    // ---- [U-699] the old 3v3 mode (Twisted Treeline, V5.11 … V7.x: the last years of the old runes and masteries) as OUR OWN preset on our
+    // own map (the Crescent Hollow): the League game system; only the classic runes and masteries in the loadout (no keystones, trees,
+    // shards, aspects); its summoner spells (all of that time but the Ice Seeker; Moon Calm left the map at V5.22: the 2015 variant); its
+    // item rules (no wards, the Crescent Lamp sweeper, the map's own items, the Witchcap-like hood instead of the Hourglass and the Crown);
+    // the altars (S-TT-1: open at 2:30, 9 s, sealed 90 s, 80 gold, vision, 1 altar +10 % speed, 2 altars 1 % health a kill); the Web Mother
+    // (sec-epic's objective: 10:00, every 6:00, the Mother's Wrath on the minions; the Crest's 3 min of walking through units from the
+    // boss block); the Wisp Bloom (2:30, 90 s); 850 gold at level 1 (S-TT-3)
+    {"hollow_altars", "Hollow Altars", "3 v 3 on two lanes in the Crescent Hollow: take the Spirit Altars, slay the Web Mother; the old runes and masteries",
+     "crescent_hollow",
+     "allow.league 1\nallow.dota 0\nallow.smite 0\nallow.margonem 0\nallow.mode_economy 1\nallow.mode_picks 1\nallow.capture_points 1\nallow.map_pads 1\n"
+     "allow.boss_buff 1\nallow.objectives 1\nallow.summoner_spells 1\nallow.aspects 0\nallow.snowball 0\nallow.objective_score 0\nallow.mode_quests 0\n"
+     "pick.loadout 24\npick.summoners 1,2,3,4,5,6,7,8,9,10\n"
+     "shop.no_wards 1\nshop.start Crescent Lamp\nshop.extra Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
+     "shop.deny Hourglass of Ages,Masterforged Hourglass of Ages,Crown of Ages,Masterforged Crown of Ages\n"
+     "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
+     "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"
+     "capture.buff_style 1\ncapture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
+     "boss.monster Web Mother\nboss.minion_pct 0\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
+     "pad.wisp_missing_pct 20\npad.wisp_speed_pct 40\npad.wisp_speed_ms 3000\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
+     "economy.start_gold 850\neconomy.start_level 1\n"
+     "object altar 206 256 m\nobject wisp 256 330"},
+    {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
+     "crescent_hollow", "@hollow_altars\npick.summoners 1,2,3,4,5,6,7,8,9,10,12\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
+    // ---- [U-695] the legacy modes the first presets missed (research/lol-modes.md a5, a7)
+    {"ember_pit_6", "Ember Pit: six trios", "6 teams of three in the pits (an event of the bouts)", "ember_pit",
+     "@ember_pit\nmatch.teams 6\nmatch.team_size 3\nround.winners 3", true},
+    {"duel_pit_2v2", "Duel Pit: two on two", "2 v 2 on one lane; the team's kills and minion kills count together", "howling_gorge",
+     "@duel_pit\nmatch.team_size 2", true},
+    {"six_winds_hollow", "Six Winds of the Hollow", "Six players a team in the Crescent Hollow (the 3 v 3 map's six-a-side event)", "crescent_hollow",
+     "@hollow_altars\nallow.mode_match 1\nmatch.team_size 6", true},
+    {"pup_king", "Legend of the Pup King", "The single lane before the Ice Seeker: everyone throws the frost pup's first snowball (long, quick, weak), random champions",
+     "howling_gorge",
+     "@frostbridge\npick.mode 1\nsnowball.range 2500\nsnowball.cd_ms 20000\nsnowball.width 100\nsnowball.damage 5\nsnowball.damage_level 3\n"
+     "pups.treats 2\npups.treats_max 4", true},
 };
 static_assert(std::size(kModePresets) > 1);
 
@@ -581,6 +623,23 @@ PresetCache& preset_cache() {
 }  // namespace
 
 std::span<const ModePreset> mode_presets() { return kModePresets; }
+int mode_preset_index(std::string_view id) {
+    for (std::size_t i = 0; i < std::size(kModePresets); ++i)
+        if (kModePresets[i].id == id) return int(i);
+    return -1;
+}
+std::span<const GameLoadout> game_loadouts() {
+    static const std::vector<GameLoadout> list = [] {
+        std::vector<GameLoadout> v;
+        v.push_back({"elemental_moba", "Elemental-Moba", "The game as it is: 5 v 5 on the Elemental World, every system", "elemental_world", 0, 0});
+        const int trio = mode_preset_index("hollow_altars");
+        v.push_back({kModePresets[trio].id, kModePresets[trio].name, kModePresets[trio].desc, kModePresets[trio].map, trio, 1});
+        for (int i = 1; i < int(std::size(kModePresets)); ++i)
+            if (i != trio) v.push_back({kModePresets[i].id, kModePresets[i].name, kModePresets[i].desc, kModePresets[i].map, i, 1, kModePresets[i].legacy});
+        return v;
+    }();
+    return list;
+}
 void set_mode_preset(int preset, std::uint64_t switches) {
     preset = std::clamp(preset, 0, int(std::size(kModePresets)) - 1);
     if (preset == g_preset && switches == g_switches) return;
@@ -615,6 +674,24 @@ const ModeRules& mode_rules() {
 }
 
 const std::vector<ModeObject>& mode_objects() { return mode_rules().objects; }
+int mode_team_count() { return mode_on(MB::Match) ? std::clamp(mode_rules()[MK::Teams], 2, kMaxTeams) : 2; }
+std::int32_t mode_loadout_parts() { return mode_on(MB::Pick) ? mode_rules()[MK::PickLoadout] : kLoadoutAll; }
+bool mode_summoner_listed(std::uint8_t s) {
+    const auto& l = mode_rules().list(ML::PickSummoners);
+    return mode_on(MB::Pick) && std::ranges::find(l, std::int32_t(s)) != l.end();
+}
+bool mode_summoner_allowed(std::uint8_t s) { return !mode_on(MB::Pick) || mode_rules().list(ML::PickSummoners).empty() || mode_summoner_listed(s); }
+bool name_listed(std::string_view list, std::string_view name) {
+    while (!list.empty()) {
+        const std::size_t c = list.find(',');
+        std::string_view n = list.substr(0, c);
+        while (!n.empty() && n.front() == ' ') n.remove_prefix(1);
+        while (!n.empty() && n.back() == ' ') n.remove_suffix(1);
+        if (n == name) return true;
+        list = c == std::string_view::npos ? std::string_view{} : list.substr(c + 1);
+    }
+    return false;
+}
 
 // ================================================================ augments (Charms of the Four): our names, Arena's families
 namespace {

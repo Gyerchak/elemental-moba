@@ -28,6 +28,14 @@ int main(int argc, char** argv) {
     cfg.seed = argc > 2 ? std::uint32_t(std::atoi(argv[2])) : 1;
     if (const char* rs = std::getenv("EM_RULESET")) cfg.ruleset = std::uint8_t(std::atoi(rs));  // [U-416] 1 LoL-like, 2 Dota-like
     if (const char* mp = std::getenv("EM_MAP")) cfg.map = std::uint8_t(std::max(0, map_index(mp)));  // [U-420] e.g. twisted_grove
+    if (const char* pr = std::getenv("EM_PRESET")) {  // [U-695] a League mode preset by its id (its own map unless EM_MAP says another)
+        for (std::size_t i = 0; i < mode_presets().size(); ++i)
+            if (mode_presets()[i].id == pr) {
+                cfg.preset = std::uint8_t(i);
+                if (!std::getenv("EM_MAP") && !mode_presets()[i].map.empty()) cfg.map = std::uint8_t(std::max(0, map_index(mode_presets()[i].map)));
+            }
+        if (!cfg.preset) std::println("unknown preset {}", pr);
+    }
     cfg.features = default_features(cfg.map, cfg.ruleset);  // [U-695] (the rule set's defaults; EM_FEATURES sets them)
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
     World w(cfg);
@@ -47,7 +55,9 @@ int main(int argc, char** argv) {
     };
     std::vector<Slow> slow;
     std::array<double, World::kProfParts> total{};
-    const int ts = cur_map().team_size;  // [U-420] 5 v 5, 3 v 3 …
+    // [U-420] 5 v 5, 3 v 3 … ([U-695] a mode's own team size and team count: match.team_size, match.teams)
+    const int ts = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;
+    const int nt = w.modes.teams;
     // [U-469] EM_CUSTOM=1: the own champions (custom_champions/*.champ) play too — the first players (Fire, then Earth)
     std::vector<int> own;
     if (const char* v = std::getenv("EM_VERSION")) {  // [U-546] a game version plays
@@ -68,11 +78,11 @@ int main(int argc, char** argv) {
         }
         std::println("own champions in this match: {}", own.size());
     }
-    for (int i = 0; i < 2 * ts; ++i) {
-        const int champ = i < int(own.size()) ? own[std::size_t(i)] : i;  // [final-sim] every own champion plays (both teams: up to 2 × team size)
+    for (int i = 0; i < nt * ts; ++i) {
+        const int champ = i < int(own.size()) ? own[std::size_t(i)] : i % int(champions().size());  // [final-sim] every own champion plays (both teams: up to 2 × team size)
         // [final-sim] EM_SWAP=1: the two teams' champions change sides (does a side win, or a team of champions?)
-        const bool fire = (i < ts) != (std::getenv("EM_SWAP") != nullptr);
-        w.add_champion(fire ? Team::FireNation : Team::EarthNation, champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
+        const int ti = nt == 2 && std::getenv("EM_SWAP") ? 1 - i / ts : i / ts;
+        w.add_champion(team_of_index(ti), champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
     }
     // [final-sim] how often the bots use the newer mechanics (a cast = a key's cooldown started)
     struct Uses {
@@ -175,6 +185,7 @@ int main(int argc, char** argv) {
             int st[2] = {}, lvl[2] = {}, units = 0;
             for (const Unit& u : w.units) {
                 ++units;
+                if (int(u.team) >= 2) continue;  // ([U-695] the Fire and Earth columns only)
                 if (u.alive && (u.kind == UnitKind::Turret || u.kind == UnitKind::Inhibitor)) ++st[int(u.team)];
                 if (u.kind == UnitKind::Champion) lvl[int(u.team)] += u.level;
             }
@@ -221,7 +232,24 @@ int main(int argc, char** argv) {
                      s.runes, s.buybacks, s.courier_calls, s.wards, s.stacks, s.map_objects, s.colossus, s.idols, s.glyphs, s.talents, s.neutral_items, s.pots,
                      s.smite_bosses, s.smite_buffs);
     }
-    std::println("result: {}", !w.over ? "no winner yet" : w.winner == Team::FireNation ? "FIRE NATION WINS" : "EARTH NATION WINS");
+    std::println("result: {}", !w.over ? "no winner yet" : w.winner == Team::FireNation ? "FIRE NATION WINS" : w.winner == Team::EarthNation ? "EARTH NATION WINS"
+                                                                                                         : std::format("TEAM {} WINS", team_index(w.winner) + 1));
+    if (cfg.preset) {  // [U-695] the mode blocks' state at the end (per team: score, Spirit Pool, place, kills; the objects)
+        std::println("preset {} on {}: {} teams, bout {} phase {}", mode_presets()[cfg.preset].id, cur_map().id, w.modes.teams, w.modes.round, int(w.modes.phase));
+        for (int t = 0; t < w.modes.teams; ++t) {
+            const TeamMode& m = w.modes.team[std::size_t(t)];
+            int champs = 0, lvl = 0;
+            for (const Unit& u : w.units) champs += u.kind == UnitKind::Champion && team_index(u.team) == t, lvl += u.kind == UnitKind::Champion && team_index(u.team) == t ? u.level : 0;
+            std::println("  team {}: champions {} avg lvl {:.1f}  score {}  pool {}  place {}  kills {}  cs {}", t + 1, champs, lvl / std::max(1.0, double(champs)), m.score,
+                         m.health, int(m.place), m.kills, m.cs);
+        }
+        int objs[std::size_t(ModeObjKind::Count)] = {};
+        for (const ModeObj& o : w.modes.objs) ++objs[std::size_t(o.kind)];
+        std::string list;
+        for (std::size_t k = 0; k < std::size(objs); ++k)
+            if (objs[k]) list += std::format(" {} {}", kObjKindKeys[k], objs[k]);
+        std::println("  objects:{}", list);
+    }
     for (const Unit& u : w.units)
         if (u.kind == UnitKind::Champion)
             std::println("  {:<15} {} lvl {:>2}  {}/{}/{}  cs {:>3}  gold {:>5}  items {}  F {} / G {}  aspects {:06b}", u.name,
@@ -230,5 +258,15 @@ int main(int argc, char** argv) {
                          u.skill[std::size_t(Slot::F)] ? u.skill[std::size_t(Slot::F)]->name : "-", u.skill[std::size_t(Slot::G)] ? u.skill[std::size_t(Slot::G)]->name : "-",
                          u.loadout.aspects);  // [final-sim]
     int n = 0;
-    for (auto it = w.feed.rbegin(); it != w.feed.rend() && n < 12; ++it, ++n) std::println("  feed {:>5}s {}", it->ms / 1000, it->text);
+    const int feed_n = std::getenv("EM_FEED") ? 100'000 : 12;  // [U-695] EM_FEED=1: the whole kill feed
+    for (auto it = w.feed.rbegin(); it != w.feed.rend() && n < feed_n; ++it, ++n) std::println("  feed {:>5}s {}", it->ms / 1000, it->text);
+    if (std::getenv("EM_FEED"))  // ([U-699] and what everyone carries)
+        for (const Unit& u : w.units)
+            if (u.kind == UnitKind::Champion) {
+                std::string items;
+                for (const auto i : u.items)
+                    if (i >= 0) items += std::format("{}, ", kItems[std::size_t(i)].name);
+                std::println("  {:<15} items: {} at cell {} {} (order {}, lane {}, goal {})", u.name, items, u.ux() / kCellUnits, u.uy() / kCellUnits, int(u.order.kind),
+                             int(u.botm.lane), int(u.botm.goal));
+            }
 }
