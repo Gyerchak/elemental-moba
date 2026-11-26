@@ -423,7 +423,7 @@ int Renderer::pump(double ms) {
     return on_way_;
 }
 
-bool Renderer::set_ground(const std::string& dir) {
+bool Renderer::set_ground(const std::function<std::string(std::string_view layer)>& file_of) {
     if (!dev_) return false;
     const std::span<const char* const> names = ground_layers();
     constexpr int kSide = 512;
@@ -450,9 +450,10 @@ bool Renderer::set_ground(const std::string& dir) {
     for (std::size_t i = 0; i < names.size(); ++i) {  // each picture at 512², a missing one = mid grey
         std::uint8_t* px = dst + i * layer_bytes;
         std::memset(px, 128, layer_bytes);
-        SDL_Surface* s = SDL_LoadPNG((dir + "/" + names[i] + ".png").c_str());
+        const std::string file = file_of(names[i]);
+        SDL_Surface* s = file.empty() ? nullptr : SDL_LoadPNG(file.c_str());
         if (!s) {
-            SDL_Log("render3d: no ground texture %s/%s.png", dir.c_str(), names[i]);
+            SDL_Log("render3d: no ground texture %s (%s)", names[i], file.c_str());
             continue;
         }
         SDL_Surface* sc = SDL_ScaleSurface(s, kSide, kSide, SDL_SCALEMODE_LINEAR);

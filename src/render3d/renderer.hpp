@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -85,7 +86,9 @@ public:
     int pump(double ms);
     [[nodiscard]] const ModelData* model(int id) const { return model_ok(id) ? models_[std::size_t(id)].data.get() : nullptr; }
     [[nodiscard]] std::int64_t vram() const { return vram_; }  // [U-669] bytes of the models' buffers and textures on the GPU
-    bool set_ground(const std::string& textures_dir);  // the surfaces' textures (<dir>/<layer>.png)
+    // the surfaces' textures: file_of(layer) = the .png of each layer of ground_layers() ([U-698] each one from the first pack that has it,
+    // its variant included; "" = mid grey)
+    bool set_ground(const std::function<std::string(std::string_view layer)>& file_of);
     // [U-669] a ground layer's mean colour (sRGB; a = 0: not known — no texture), for the minimap
     [[nodiscard]] FxColor ground_mean(int layer) const { return layer >= 0 && std::size_t(layer) < ground_mean_.size() ? ground_mean_[std::size_t(layer)] : FxColor{0, 0, 0, 0}; }
     // [U-326] one picture for the whole map (stretched over the 512 × 512 cells), `pct` % of the ground's colour (100 = instead of the

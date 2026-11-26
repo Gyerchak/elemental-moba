@@ -304,6 +304,7 @@ int App::run() {
         if (const char* rs = std::getenv("EM_RULESET")) c.ruleset = std::uint8_t(std::atoi(rs));      // [U-657] (tests: 2 = Dota-like)
         c.features = default_features(c.map, c.ruleset);                                              // [U-695]
         if (const char* fe = std::getenv("EM_FEATURES")) c.features = std::uint16_t(std::atoi(fe));    // [U-657] (tests: Feature bits)
+        if (const char* pk = std::getenv("EM_PACKS")) c.packs = pk;                                    // [U-698] (tests: the lobby's packs)
         std::string err;
         if (!start_server(c, &err)) {
             SDL_Log("server: %s", err.c_str());
