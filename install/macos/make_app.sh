@@ -34,7 +34,8 @@ for p in "${PROGRAMS[@]}"; do args+=(-x "$C/MacOS/$p"); done
 dylibbundler -od -b "${args[@]}" -d "$C/Frameworks/" -p "@executable_path/../Frameworks/" \
     -s "$(brew --prefix llvm)/lib/c++" -s "$(brew --prefix llvm)/lib" -s "$(brew --prefix)/lib"
 for p in "${PROGRAMS[@]}"; do
-    otool -l "$C/MacOS/$p" | awk '/cmd LC_RPATH/ {getline; getline; print $2}' | grep -E '^/(opt/homebrew|usr/local)' \
+    # (no Homebrew path left is fine: grep finding nothing must not stop the script under set -e / pipefail)
+    otool -l "$C/MacOS/$p" | awk '/cmd LC_RPATH/ {getline; getline; print $2}' | { grep -E '^/(opt/homebrew|usr/local)' || true; } \
         | while read -r r; do install_name_tool -delete_rpath "$r" "$C/MacOS/$p"; done
 done
 if for f in "${PROGRAMS[@]/#/$C/MacOS/}" "$C"/Frameworks/*; do otool -L "$f"; done | grep -E '/(opt/homebrew|usr/local)/'; then
