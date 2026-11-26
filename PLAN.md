@@ -338,7 +338,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
   - [ ] Windows, macOS and AppImage installers: built only by CI, never run by a person
   - [ ] Face and hand control with a real camera; voice between two computers; real matches with people: only a person can check
   - [ ] League list leftovers (throw after a hook, Azir / Illaoi / Maokai more than summons, old Corki package, Bard chimes); Dota shrines, scepter upgrades that swap a skill
-  - [ ] More than 8 directions for sprites (needs engine changes) (the Aatrox re-render was dropped with U-711)
+  - [ ] More than 8 directions for sprites (needs engine changes; the Aatrox re-render was dropped with U-711)
 
 
 ## M34 — Real 3D, the last wave (2026-11-12 … 18)
