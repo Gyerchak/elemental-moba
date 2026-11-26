@@ -5,12 +5,12 @@ Best: put your files in your OWN pack (resourcepacks/<name>/sounds/... same name
 Options → Graphics; anything you did not make comes from this default pack.
 
 fx/<shape>_<element>.wav   skill sounds
-    shape:   bolt wave burst field cone tornado lantern auto towershot boulder heal steam dash
+    shape:   bolt wave burst field cone tornado lantern auto towershot boulder heal steam
     element: Water Earth Fire Air Lightning Non-bender
 hit_<element>.wav          a skill hits (Water Earth Fire Air Non-bender, Lightning)
 hit_auto.wav auto_ranged.wav death.wav death_champion.wav
-ui/  click buy sell gold level_up error
-world/  structure_down recall footstep splash
+ui/  buy sell level_up error
+world/  structure_down recall mud grapple shimmer stealth_in sweep ward_place ward_break
 en/announce/<id>.wav pl/announce/<id>.wav   announcer (ids: see tools/art/make_sounds.py ANNOUNCE; pl made with Chatterbox: tools/art/pl_voices.py;
    the game plays <voice language>/announce/<id> and falls back to en/)
 music/menu.wav music/match.wav

@@ -63,7 +63,7 @@ the disk and says so in its log. A pack without a manifest is always searched on
 ## 4. Model variants
 
 Put numbered variants next to an asset: `models3d/wall_ice_01.glb`, `textures/grass_01.png`, `textures/grass_02.png`,
-`sounds/ui/click_01.wav` (two or three digits; the base may be in another pack). The game key `variant.<id>` says which to use,
+`sounds/ui/buy_01.wav` (two or three digits; the base may be in another pack). The game key `variant.<id>` says which to use,
 in order; `base` is the file itself:
 
 ```

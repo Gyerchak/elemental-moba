@@ -1,5 +1,5 @@
 Resource pack "Sample: variants and data" (sample_variants)
-Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher click) and data lines (rules, units, a mode block, patches)
+Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher buy sound) and data lines (rules, units, a mode block, patches)
 Made for elemental-moba. A pack only changes looks and sounds — and, in data/, the game's numbers and rules (docs/making-a-pack.md).
 Packs are used in ORDER (Options → Graphics, the lobby's step 3): the first pack that has a file wins; anything missing comes from
 the next pack, then the version's pack, the map's pack and "default".
@@ -24,5 +24,5 @@ THIS PACK HAS:
   models3d/                     1 files
   sounds/                       1 files
   textures/                     2 files
-  variants of: models3d/wall_ice, sounds/ui/click, textures/grass
+  variants of: models3d/wall_ice, sounds/ui/buy, textures/grass
   game loadouts: Sample: autumn swamp

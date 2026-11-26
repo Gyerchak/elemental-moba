@@ -20,7 +20,7 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   manifest.json                 written by tools/pack_index.py (run it after every change: an old one makes the game search the disk)
 
 THIS PACK HAS:
-  champions/                    338 files
+  champions/                    328 files
   emotes/                       12 files
   fonts/                        3 files
   fx/                           1 files
@@ -28,5 +28,5 @@ THIS PACK HAS:
   models3d/                     383 files
   music/                        2 files
   screens/                      8 files
-  sounds/                       289 files
+  sounds/                       239 files
   textures/                     22 files

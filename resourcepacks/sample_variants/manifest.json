@@ -2,7 +2,7 @@
  "format": 1,
  "pack": "sample_variants",
  "name": "Sample: variants and data",
- "description": "Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher click) and data lines (rules, units, a mode block, patches)",
+ "description": "Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher buy sound) and data lines (rules, units, a mode block, patches)",
  "kind": "sample",
  "generated": "2026-11-26",
  "assets": [
@@ -17,8 +17,8 @@
    "id": "data/rules",
    "kind": "data",
    "path": "data/rules.txt",
-   "size": 681,
-   "hash": "63c43c42872abe45"
+   "size": 683,
+   "hash": "c3af6e7c2045c761"
   },
   {
    "id": "models3d/wall_ice",
@@ -34,13 +34,13 @@
    ]
   },
   {
-   "id": "sounds/ui/click",
+   "id": "sounds/ui/buy",
    "kind": "sound",
    "path": "",
    "variants": [
     {
      "variant": "01",
-     "path": "sounds/ui/click_01.wav",
+     "path": "sounds/ui/buy_01.wav",
      "size": 3470,
      "hash": "473f38e77d04bb19"
     }

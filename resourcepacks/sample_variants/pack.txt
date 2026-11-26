@@ -1,6 +1,6 @@
 # [U-698] A sample pack (Claude, for Hubert): made only from the game's own models, textures and sounds (docs/making-a-pack.md).
 name = Sample: variants and data
-description = Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher click) and data lines (rules, units, a mode block, patches)
+description = Numbered variants (an ice wall that looks like metal, autumn and blue grass, a higher buy sound) and data lines (rules, units, a mode block, patches)
 kind = sample
 author = elemental-moba
 loadout = Sample: autumn swamp | official-0.1 | foggy_swamp | sample_variants, autumn_realm | twin_altars | 1 | 0 | the Twin Altars on the Foggy Swamp with this pack's variants and data
