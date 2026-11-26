@@ -510,10 +510,11 @@ void World::obj_step() {
             if (!m.alive || m.kind != UnitKind::Minion || m.master || m.still || m.obj || m.team == Team::Neutral) continue;
             bool aura = false;
             const ObjTeam& T = obj_.team[ti(m.team)];
+            const bool wrath = T.wrath_until > now_ms && E[K::VilemawAura];  // ([tune-3v3] off: a mode's own Crest table, lol_modes.cpp)
             for (const Unit& c : units)
-                if (c.alive && c.kind == UnitKind::Champion && c.team == m.team && (c.baron_until > now_ms || T.wrath_until > now_ms) &&
+                if (c.alive && c.kind == UnitKind::Champion && c.team == m.team && (c.baron_until > now_ms || wrath) &&
                     dist2(c.ux(), c.uy(), m.ux(), m.uy()) < 1'600LL * 1'600) aura = true;
-            aura = aura && (E[K::BaronAura] || T.wrath_until > now_ms);
+            aura = aura && (E[K::BaronAura] || wrath);
             const std::int32_t range = m.mtype == MinionType::Melee ? 75 : m.mtype == MinionType::Ranged ? 100 : m.mtype == MinionType::Siege ? 750 : 0;
             if (aura) {
                 const std::int32_t dr = std::int32_t(lerp(50, 70, minute, 20, 40));  // 50 – 70 % from champions (by the time), 85 % from minions
@@ -1645,7 +1646,30 @@ bool World::obj_bot(Unit& u) {
             return true;
         }
     }
-    if (allies < 3 && enemies_dead < 2) return false;
+    // [tune-3v3] the Web Mother as the old 3v3 mode's players took her (study T03; [DIG-VIL][DIG-511]): not at 10:00 by reflex, only
+    // (a) with numbers (two of them dead, or more of us alive), (b) with a lead (our level 1+ above theirs, all of us alive), each only
+    // strong enough (our average level ≥ kWebLevel), or (c) a steal: they are on her, she is low and we are behind. Once started the team
+    // stays on her (obj_bot_commit).
+    constexpr int kWebLevel10 = 90;  // (the team's average level × 10: the study's 9; at 8 the team often left her at a quarter of her health)
+    int team = 0, foes = 0, my_lvl = 0, their_lvl = 0;
+    for (const Unit& o : units)
+        if (o.kind == UnitKind::Champion && !o.master && !o.clone && o.team != Team::Neutral)
+            (o.team == u.team ? team : foes) += 1, (o.team == u.team ? my_lvl : their_lvl) += o.level;
+    const int my10 = my_lvl * 10 / std::max(1, team), their10 = their_lvl * 10 / std::max(1, foes), foes_alive = foes - enemies_dead;
+    const auto web_ok = [&](const Unit& m) {
+        if (!m.alive) return false;
+        bool they_on = false;
+        for (const Unit& e : units)
+            they_on |= e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && visible_to(u.team, e) &&
+                       dist2(e.ux(), e.uy(), m.ux(), m.uy()) < 1'300LL * 1'300;
+        const bool steal = they_on && m.hp < m.stats.health.total() * 2 / 5 && allies >= 2 && my10 <= their10;
+        const bool numbers = enemies_dead >= 2 || (allies > foes_alive && allies >= 2);
+        const bool lead = allies == team && my10 >= their10 + 10;
+        return steal || ((numbers || lead) && my10 >= kWebLevel10);
+    };
+    bool web_steal = false;  // (a steal may go with one of us dead)
+    for (const Unit& m : units) web_steal |= is_obj(m, ObjKind::Vilemaw) && m.team == Team::Neutral && allies >= 2 && web_ok(m);
+    if (allies < 3 && enemies_dead < 2 && !web_steal) return false;
     const ObjTeam& T = obj_.team[std::size_t(u.team) & 1];
     const Unit* best = nullptr;
     int best_pri = -1;
@@ -1661,7 +1685,7 @@ bool World::obj_bot(Unit& u) {
             case ObjKind::Elder: pri = 75, go = 5; break;
             case ObjKind::Herald: pri = 60, go = 3; break;
             case ObjKind::Atakhan: pri = 55, go = 4; break;
-            case ObjKind::Vilemaw: pri = 45, go = 3; break;
+            case ObjKind::Vilemaw: pri = web_ok(m) ? 45 : 0, go = 3; break;  // [tune-3v3]
             case ObjKind::Grubs: pri = 40, go = 2; break;
             case ObjKind::Scuttler: pri = now_ms < 12 * 60'000 ? 30 : 10, go = 1; break;
             case ObjKind::Count: break;
@@ -1680,6 +1704,26 @@ bool World::obj_bot(Unit& u) {
     u.botm.goal_unit = best->alive ? best->id : 0;
     u.botm.goal_x = best->home_x / kSub, u.botm.goal_y = best->home_y / kSub;
     return true;
+}
+
+// [tune-3v3] the team is on the Web Mother (she is hurt and one of us is at her): stay until she dies or two of us fell (study T03:
+// "commit"). bots.cpp asks this before defending and joining fights.
+bool World::obj_bot_commit(Unit& u) {
+    if (!obj_.on || !u.alive || u.team == Team::Neutral) return false;
+    for (const Unit& m : units) {
+        if (!m.alive || !is_obj(m, ObjKind::Vilemaw) || m.hp >= m.stats.health.total() * 97 / 100 || dist2(u.ux(), u.uy(), m.ux(), m.uy()) > 5'000LL * 5'000)
+            continue;
+        int on = 0, fallen = 0;
+        for (const Unit& a : units)
+            if (a.kind == UnitKind::Champion && !a.master && !a.clone && a.team == u.team) {
+                fallen += !a.alive;
+                on += a.alive && dist2(a.ux(), a.uy(), m.ux(), m.uy()) < 1'200LL * 1'200;
+            }
+        if (on == 0 || fallen >= 2) continue;
+        u.botm.goal = 3, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();  // BotGoal kGoalEpic
+        return true;
+    }
+    return false;
 }
 
 }  // namespace em

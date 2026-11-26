@@ -233,9 +233,11 @@ std::vector<MapDef> make_maps() {
                   {{74, 273}, {96, 315}, {130, 351}, {180, 373}, {256, 381}, {331, 373}, {381, 351}, {415, 315}, {437, 273}}},
         .lane_structs = {{{205, 135}, {148, 151}, {104, 187}, {84, 219}}, {{205, 376}, {148, 360}, {104, 324}, {84, 292}}},
         .nexus_turrets = {{76, 256}},
-        .camps = {{168, 210}, {168, 301}},
-        .buff_camps = {{136, 256}},
+        .camps = {{168, 210}, {168, 301}, {136, 256}},  // [tune-3v3] three plain camps a side: the old 3v3 map had no buff camp (study T05)
         .minions = {.melee = 3, .ranged = 3, .siege_every = 3, .first_ms = 45'000, .period_ms = 30'000},
+        // [tune-3v3] three monsters a camp (the old 3v3 map's camps had 2 … 4: nine a side, every one a last hit)
+        .spots = {{{164, 207}, "Wandering Spirit"}, {{172, 207}, "Wandering Spirit"}, {{164, 304}, "Spirit Wolf"}, {{172, 304}, "Spirit Wolf"},
+                  {{133, 251}, "Wandering Spirit"}, {{133, 261}, "Wandering Spirit"}},
         .objective_slots = {{ObjSlot::VilemawPit, {256, 180}}},  // [sec-epic] the Web Mother in the pit at the top centre
     });
     // [U-690][U-693] (sec-smite) the Smite-like modes as presets of the Elemental World ([U-695] last: the maps before keep their old

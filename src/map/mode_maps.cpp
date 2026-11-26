@@ -221,6 +221,9 @@ Grid make_crescent_hollow() {
                 c.set_surface(glade_d > 42 || glade_d < 30 || std::abs(y - 256) > 19 ? Surface::Mud : Surface::Water);
             } else if (path <= 4 || camp_d < 10 || wisp_d < 8 || gap) {
                 c.set_surface(camp_d < 6 || wisp_d < 4 ? Surface::Stone : Surface::ForestPath);
+            } else if (path <= 7) {
+                // [tune-3v3] the paths' edges stay free of trees: a big body (3 … 4 cells of clearance) fits through every turn — the bots
+                // with one stood for minutes in the glade, their way to a lane cut off
             } else if (hash(cx / 2, cy / 2, 53) % 1000 < 6 && path > 8) {  // a fallen column of the old temple
                 c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(1);
                 c.set_vision_fog(SenseBlock::Partial);

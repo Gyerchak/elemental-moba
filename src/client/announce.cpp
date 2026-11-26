@@ -71,6 +71,17 @@ void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::str
             break;
         case AnnounceKind::TurretDestroyed:
         case AnnounceKind::InhibitorDestroyed:
+            // [tune-3v3] a capture point taken (the mode block announces it as a turret: "TURRET DESTROYED" stood over an altar): its own
+            // words, and no turret voice
+            for (const DrawUnit& d : draw_)
+                if (d.u.id == a.a && UnitKind(d.u.kind) == UnitKind::Minion) {
+                    const std::string_view n = net::kMobNames[std::min<int>(d.u.name_id, int(std::size(net::kMobNames)) - 1)];
+                    if (n == "Spirit Altar" || n == "Spirit Seal") {
+                        title = std::format("{} — {}", tr(n == "Spirit Altar" ? "SPIRIT ALTAR TAKEN" : "SPIRIT SEAL TAKEN"), ours ? tr("by your team") : tr("by the enemy team"));
+                        voice.clear();
+                        return;
+                    }
+                }
             title = std::format("{} — {}", title, ours ? tr("by your team") : tr("your team lost it"));
             voice += ours ? "_theirs" : "_ours";
             break;
@@ -112,6 +123,7 @@ void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::str
 }
 
 void GameView::play_voice(const std::string& id) {
+    if (id.empty()) return;  // ([tune-3v3] a banner without a voice)
     const std::string lang = set_.voice_follows_text ? set_.language : set_.voice_language;
     const Sound* s = res_.sound(lang + "/announce/" + id);
     if (!s) s = res_.sound("en/announce/" + id);  // fallback: English voice

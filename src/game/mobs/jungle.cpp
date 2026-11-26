@@ -149,11 +149,14 @@ void World::spawn_jungle() {
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
         if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));
     }
+    // ([tune-3v3] a mode's first spawn of the camps: match.camps_first_ms; the epic monsters keep their own)
+    const std::int64_t camps_first = mode_on(MB::Match) ? mode_rules()[MK::CampsFirstMs] : 0;
     for (Unit& u : units)
-        if (u.mob >= 0 && kMonsters[std::size_t(u.mob)].first_spawn_ms > 0 && u.alive && u.respawn_ms == 0) {
-            u.alive = false;
-            u.respawn_ms = kMonsters[std::size_t(u.mob)].first_spawn_ms;
-        }
+        if (u.mob >= 0 && u.alive && u.respawn_ms == 0)
+            if (const std::int64_t first = camps_first > 0 && u.kind == UnitKind::Monster && !u.obj ? camps_first : kMonsters[std::size_t(u.mob)].first_spawn_ms; first > 0) {
+                u.alive = false;
+                u.respawn_ms = first;
+            }
 }
 
 void World::step_monster(Unit& u) {

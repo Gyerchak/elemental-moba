@@ -370,6 +370,10 @@ std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::ed
 
 bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure() || (u.still >= 4 && u.still <= 6)) return true;  // ([sec-dota] the Dota-like map objects: always seen)
+    // [tune-3v3] a capture point through the fog (capture.fog_seen: the old 3v3 mode showed the altars' capture everywhere)
+    if (u.still == kStillMode && u.alive && t != Team::Neutral && (u.name == "Spirit Altar" || u.name == "Spirit Seal") && mode_on(MB::Capture) &&
+        mode_rules()[MK::CapFogSeen])
+        return true;
     if ((!u.alive && u.kind != UnitKind::Champion) || t == Team::Neutral) return false;  // [U-495] a champion's body stays visible
     if (u.vanish_until > now_ms) return false;  // [U-614] vanished: not even true sight
     if (const WardDef* w = ward_def_of(u.ward_id); w && w->spot_only) return false;  // [sec-vision] a sight spot: its enemies never see it

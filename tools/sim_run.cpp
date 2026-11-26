@@ -135,6 +135,127 @@ int main(int argc, char** argv) {
         }
         seen_id = top;
     };
+    // [tune-3v3] the objectives of a mode match (altars taken, the Web Mother, first turret / inhibitor) and where each bot's time goes
+    // (sampled 8 times a second): dead, at home, the lane with enemy minions near (farming), the lane without, a fight, a mode goal
+    // (altar / bloom), an epic monster, a push, defending / joining, the jungle
+    struct Objectives {
+        int altars[2] = {}, boss_kills[2] = {}, turrets[2] = {}, inhibs[2] = {};
+        std::int64_t first_altar = -1, first_boss = -1, first_turret = -1, first_inhib = -1, cs_10[2] = {}, cs_90[2] = {};
+    } obj;
+    std::map<std::uint32_t, Team> altar_owner;
+    std::map<std::uint32_t, bool> boss_alive, struct_alive, minion_alive;
+    int minion_deaths[2] = {}, minion_near[2] = {};
+    // the Crest (study T06): the most minions under it at once, minions feared, turrets taken by a team while it carries the Crest / not
+    // (and how long each team carried it)
+    int crest_max = 0, fears = 0, crest_turrets = 0, plain_turrets = 0;
+    std::int64_t crest_ticks = 0, plain_ticks = 0;
+    std::map<std::uint32_t, bool> feared;  // lane minions of the OTHER team that died (to 10:00) / with one of the team's champions near
+    struct Attempt { std::int64_t at = -1; int near[2] = {}; int lowest = 100; };  // the Web Mother: a fight on her (from 97 % down) …
+    Attempt web;
+    std::string attempts;  // … and how each ended (killed / let go), with how many of each team were at her
+    static constexpr const char* kTimeNames[] = {"dead", "home", "farm", "lane", "fight", "mode", "epic", "push", "help", "jungle", "stuck"};
+    std::array<std::int64_t, std::size(kTimeNames)> bot_time{};
+    std::map<std::uint32_t, std::array<std::int64_t, std::size(kTimeNames)>> early_time;  // each bot's, to 10:00
+    const auto watch = [&] {
+        for (const Unit& u : w.units) {
+            if (u.name == "Spirit Altar") {
+                auto [it, fresh] = altar_owner.try_emplace(u.id, u.team);
+                if (!fresh && it->second != u.team && int(u.team) < 2) {
+                    ++obj.altars[int(u.team)];
+                    if (obj.first_altar < 0) obj.first_altar = w.now_ms;
+                }
+                it->second = u.team;
+            }
+            if (u.kind == UnitKind::Boss && u.obj) {
+                const int pct = u.alive ? int(std::int64_t(u.hp) * 100 / std::max(1, u.stats.health.total())) : 0;
+                if (u.alive && web.at < 0 && pct < 97) {
+                    web = {w.now_ms, {0, 0}, pct};
+                    for (const Unit& c : w.units)
+                        if (c.kind == UnitKind::Champion && c.alive && int(c.team) < 2 && dist2(c.ux(), c.uy(), u.ux(), u.uy()) < 1'500LL * 1'500) ++web.near[int(c.team)];
+                }
+                if (web.at >= 0) {
+                    web.lowest = std::min(web.lowest, pct);
+                    if (!u.alive || pct >= 100) {
+                        attempts += std::format(" {}:{:02}(F{} E{} low {}% {})", web.at / 60'000, web.at / 1'000 % 60, web.near[0], web.near[1], web.lowest,
+                                                u.alive ? "let go" : "killed");
+                        web.at = -1;
+                    }
+                }
+                auto [it, fresh] = boss_alive.try_emplace(u.id, u.alive);
+                if (!fresh && it->second && !u.alive) {
+                    int best = -1;  // (the team that carries the buff now: its champions are ghosted)
+                    for (const Unit& c : w.units)
+                        if (c.kind == UnitKind::Champion && c.ghost_until > w.now_ms && int(c.team) < 2) best = int(c.team);
+                    if (best >= 0) ++obj.boss_kills[best];
+                    if (obj.first_boss < 0) obj.first_boss = w.now_ms;
+                }
+                it->second = u.alive;
+            }
+            if ((u.kind == UnitKind::Turret || u.kind == UnitKind::Inhibitor) && int(u.team) < 2) {
+                auto [it, fresh] = struct_alive.try_emplace(u.id, u.alive);
+                if (!fresh && it->second && !u.alive) {
+                    const bool turret = u.kind == UnitKind::Turret;
+                    if (turret) ++(w.modes.crest_until[std::size_t(1 - int(u.team))] > w.now_ms ? crest_turrets : plain_turrets);
+                    ++(turret ? obj.turrets : obj.inhibs)[1 - int(u.team)];  // (counted for the team that took it)
+                    std::int64_t& first = turret ? obj.first_turret : obj.first_inhib;
+                    if (first < 0) first = w.now_ms;
+                }
+                it->second = u.alive;
+            }
+        }
+        if (w.now_ms <= 10 * 60'000)
+            for (const Unit& m : w.units) {
+                if (m.kind != UnitKind::Minion || m.still || m.master || int(m.team) >= 2) continue;
+                auto [it, fresh] = minion_alive.try_emplace(m.id, m.alive);
+                if (!fresh && it->second && !m.alive) {
+                    const int t = 1 - int(m.team);
+                    ++minion_deaths[t];
+                    for (const Unit& c : w.units)
+                        if (c.kind == UnitKind::Champion && c.alive && int(c.team) == t && dist2(c.ux(), c.uy(), m.ux(), m.uy()) < 1'000LL * 1'000) {
+                            ++minion_near[t];
+                            break;
+                        }
+                }
+                it->second = m.alive;
+            }
+        if (w.now_ms == 10 * 60'000 || w.now_ms == 90'000)  // (the study's measure: from 1:30 to 10:00)
+            for (const Unit& u : w.units)
+                if (u.kind == UnitKind::Champion && int(u.team) < 2) (w.now_ms == 90'000 ? obj.cs_90 : obj.cs_10)[int(u.team)] += u.cs;
+        for (int t = 0; t < 2; ++t) ++(w.modes.crest_until[std::size_t(t)] > w.now_ms ? crest_ticks : plain_ticks);
+        if (w.tick % 16) return;
+        int buffed = 0;
+        for (const Unit& m : w.units) {
+            if (m.kind != UnitKind::Minion || m.still || m.master) continue;
+            buffed += m.alive && m.crest_until > 0;
+            const bool f = m.alive && m.st.has(StatusKind::Fear);
+            auto [it, fresh] = feared.try_emplace(m.id, f);
+            if (f && !it->second) ++fears;
+            it->second = f;
+        }
+        crest_max = std::max(crest_max, buffed);
+        for (const Unit& u : w.units) {
+            if (u.kind != UnitKind::Champion || !u.bot || u.master) continue;
+            int k = 0;
+            if (!u.alive) k = 0;
+            else if (!u.moving && u.stuck_ms > 1'000 && (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove)) k = 10;  // (a move that does not move)
+            else if (w.in_base(u)) k = 1;
+            else if (u.botm.mode == 2) k = 4;
+            else if (u.botm.goal == 6) k = 5;
+            else if (u.botm.goal == 3) k = 6;
+            else if (u.botm.goal == 4) k = 7;
+            else if (u.botm.goal == 1 || u.botm.goal == 2) k = 8;
+            else if (u.botm.goal == 5) k = 9;
+            else {
+                bool foes = false;
+                for (const Unit& m : w.units)
+                    foes |= m.alive && m.kind == UnitKind::Minion && !m.still && !m.master && m.team != u.team && m.team != Team::Neutral &&
+                            dist2(m.ux(), m.uy(), u.ux(), u.uy()) < 1'000LL * 1'000;
+                k = foes ? 2 : 3;
+            }
+            ++bot_time[std::size_t(k)];
+            if (w.now_ms <= 10 * 60'000) ++early_time[u.id][std::size_t(k)];
+        }
+    };
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t feed_seen = 0;
     // [U-573] bot quality: champion deaths near an enemy turret (dives), and the worst bots part of one tick
@@ -148,6 +269,36 @@ int main(int argc, char** argv) {
         w.step();
         const double cpu_ms = double(std::clock() - c0) * 1'000.0 / CLOCKS_PER_SEC;
         count_uses();
+        if (cfg.preset) watch();  // [tune-3v3]
+        if (const char* tr = std::getenv("EM_TRACE"); tr && w.tick % 256 == 0)  // [tune-3v3] EM_TRACE=<champion>: where it is and what it does, every 2 s
+            for (const Unit& u : w.units)
+                if (u.kind == UnitKind::Champion && u.name == tr) {
+                    std::int64_t em = -1, am = -1;
+                    for (const Unit& m : w.units)
+                        if (m.alive && m.kind == UnitKind::Minion && !m.still && !m.master && m.team != Team::Neutral) {
+                            const std::int64_t d = isqrt(dist2(m.ux(), m.uy(), u.ux(), u.uy()));
+                            std::int64_t& b = m.team == u.team ? am : em;
+                            if (b < 0 || d < b) b = d;
+                        }
+                    std::println("trace {:>4}s {} cell {} {} hp {} goal {} mode {} order {} to {} {} path {}/{}{} lane {}  nearest enemy minion {} allied {}", w.now_ms / 1000,
+                                 u.alive ? "alive" : "dead ", u.ux() / kCellUnits, u.uy() / kCellUnits, u.hp / 100, int(u.botm.goal), int(u.botm.mode), int(u.order.kind),
+                                 u.order.x / kCellUnits, u.order.y / kCellUnits, u.path_i, u.path.size(), u.path_pending ? " pending" : "", int(u.botm.lane), em, am);
+                    if (std::getenv("EM_TRACE_MORE")) {
+                        std::string st;
+                        for (int i = 0; i < u.st.size(); ++i) st += std::format(" {}:{}", int(u.st[i].kind), u.st[i].value);
+                        std::println("      channel {} speed {} can_move {} moving {} casting {} stuck {} statuses{}", u.channel_end_ms, u.stats.move_speed.total() / 100, u.st.can_move(),
+                                     u.moving, u.casting, u.stuck_ms, st);
+                        for (const Unit& o : w.units)
+                            if (o.id != u.id && dist2(o.ux(), o.uy(), u.ux(), u.uy()) < 250LL * 250)
+                                std::println("      near: {} (kind {} team {} alive {} still {} collide {}) at {} {}", o.name, int(o.kind), int(o.team), o.alive, int(o.still),
+                                             int(o.collide), o.ux() - u.ux(), o.uy() - u.uy());
+                        if (!u.path.empty()) {
+                            std::string ps;
+                            for (const auto& [px, py] : u.path) ps += std::format(" ({},{})", px, py);
+                            std::println("      path:{}", ps);
+                        }
+                    }
+                }
         if (hash_every && w.tick % std::uint64_t(hash_every) == 0) std::println("hash {} {:016x}", w.tick, w.state_hash());
         if (profile) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s0).count();
@@ -190,7 +341,7 @@ int main(int argc, char** argv) {
                 if (u.kind == UnitKind::Champion) lvl[int(u.team)] += u.level;
             }
             std::println("{:>3} min  kills {:>2}-{:<2}  structures {:>2}-{:<2}  avg lvl {:.1f}-{:.1f}  units {:>3}  fx {:>3}  tick {:.3f} ms  clouds {}  feed {}",
-                         w.now_ms / 60'000, w.team_kills[0], w.team_kills[1], st[0], st[1], lvl[0] / 5.0, lvl[1] / 5.0,
+                         w.now_ms / 60'000, w.team_kills[0], w.team_kills[1], st[0], st[1], lvl[0] / double(ts), lvl[1] / double(ts),  // ([tune-3v3] the team size, not 5)
                          units, w.fx.size(), minute_ms / (128.0 * 60), w.clouds.size(), w.feed.size());
             minute_ms = 0;
         }
@@ -249,6 +400,36 @@ int main(int argc, char** argv) {
         for (std::size_t k = 0; k < std::size(objs); ++k)
             if (objs[k]) list += std::format(" {} {}", kObjKindKeys[k], objs[k]);
         std::println("  objects:{}", list);
+        // [tune-3v3] the objectives (Fire-Earth), CS a minute per team (the whole match; and to 10:00), where the bots' time went
+        const auto at = [](std::int64_t ms) { return ms < 0 ? std::string("-") : std::format("{}:{:02}", ms / 60'000, ms / 1'000 % 60); };
+        int cs[2] = {};
+        for (const Unit& u : w.units)
+            if (u.kind == UnitKind::Champion && int(u.team) < 2) cs[int(u.team)] += u.cs;
+        const double mins = std::max(0.01, double(w.now_ms) / 60'000.0);
+        std::println("  objectives: altars {}-{}  boss kills {}-{}  turrets {}-{}  inhibitors {}-{}  first altar {} boss {} turret {} inhibitor {}",
+                     obj.altars[0], obj.altars[1], obj.boss_kills[0], obj.boss_kills[1], obj.turrets[0], obj.turrets[1], obj.inhibs[0], obj.inhibs[1],
+                     at(obj.first_altar), at(obj.first_boss), at(obj.first_turret), at(obj.first_inhib));
+        std::println("  cs/min per team {:.1f}-{:.1f}  (1:30 to 10:00: {:.1f}-{:.1f})", cs[0] / mins, cs[1] / mins, (obj.cs_10[0] - obj.cs_90[0]) / 8.5,
+                     (obj.cs_10[1] - obj.cs_90[1]) / 8.5);
+        std::println("  web mother:{}", attempts.empty() ? std::string(" no fight") : attempts);
+        std::println("  enemy lane minions died to 10:00 {}-{}, with a champion of the team near {}-{}", minion_deaths[0], minion_deaths[1], minion_near[0], minion_near[1]);
+        const auto per_min = [&](int n, std::int64_t ticks) { return ticks ? n * 60.0 * 128.0 / double(ticks) : 0.0; };
+        std::println("  crest: most minions buffed at once {}, minions feared {}; turrets a team-minute with it {:.2f} ({} in {:.1f} min), without {:.2f} ({} in {:.1f} min)",
+                     crest_max, fears, per_min(crest_turrets, crest_ticks), crest_turrets, crest_ticks / 7'680.0, per_min(plain_turrets, plain_ticks), plain_turrets,
+                     plain_ticks / 7'680.0);
+        std::int64_t all = 0;
+        for (const std::int64_t t : bot_time) all += t;
+        std::string tl;
+        for (std::size_t k = 0; k < bot_time.size(); ++k) tl += std::format(" {} {:.0f}%", kTimeNames[k], 100.0 * double(bot_time[k]) / double(std::max<std::int64_t>(1, all)));
+        std::println("  bot time:{}", tl);
+        for (const auto& [id, t] : early_time) {
+            std::int64_t n = 0;
+            for (const std::int64_t x : t) n += x;
+            std::string row;
+            for (std::size_t k = 0; k < t.size(); ++k) row += std::format(" {} {:.0f}%", kTimeNames[k], 100.0 * double(t[k]) / double(std::max<std::int64_t>(1, n)));
+            const Unit* c = w.find(id);
+            std::println("  to 10:00 {:<15} lane {}{}:{}", c ? c->name : "?", c ? int(c->botm.lane) : -1, c && c->position == 1 ? " (hunter)" : "", row);
+        }
     }
     for (const Unit& u : w.units)
         if (u.kind == UnitKind::Champion)

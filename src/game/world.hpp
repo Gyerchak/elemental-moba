@@ -750,6 +750,7 @@ struct Unit {
     std::int64_t mark_until = 0;           // Mark of Resolve (+ damage) until then (−1 until death)
     std::int64_t core_until = 0, core_next_ms = 0;  // the Great Spirit Core's strike until then / the next one possible
     std::int64_t crest_until = 0;          // a minion under the Crest of Wrath until then
+    bool crest_feared = false;             // [tune-3v3] … its first contact feared the enemy minions (boss.fear_ms)
     std::uint8_t pup_treats = 0;           // Pup Treats held ([merge] not treats: the roles' hatchling offerings)
     std::int16_t shells = 0;               // Tide Shells
     bool ablaze = false;                   // Ablaze now (kills in a row: Unit::spree)
@@ -1926,6 +1927,7 @@ public:
     void obj_use_eye(Unit& u, int slot);                            // the Spirit Eye's active (economy.cpp use_item)
     [[nodiscard]] bool obj_steer(Unit& u, const Cmd& c);            // a ride on the Spirit Charger: a move steers her (true: taken)
     [[nodiscard]] bool obj_bot(Unit& u);                            // bots.cpp: play the objectives (true: the bot has its goal)
+    [[nodiscard]] bool obj_bot_commit(Unit& u);                     // [tune-3v3] the team is on the Web Mother: stay (true: the goal set)
     void obj_spawn(Unit& u, std::string_view monster);              // the objective's unit comes alive as this monster
     void obj_level(Unit& u);                                        // its level and stats by now
     void obj_team_changed(Team t);                                  // a team's objective stats changed: its champions count again
@@ -2141,6 +2143,7 @@ public:
     void step_quests();
     void step_pads();
     void step_pups();
+    void step_crest();  // [tune-3v3] the Crest's table near the team's champions (boss.minion_radius), the fear of the first contact
     void step_events();
     void step_sudden();
     void step_ascension();
@@ -2158,6 +2161,7 @@ public:
     [[nodiscard]] bool mode_buy_anywhere() const;                          // shop.buy 2 (in the shop phase) / 3
     void mode_minion(Unit& u);                                             // a point minion walks to its point (step_minion)
     void mode_minion_spawned(Unit& m);                                     // spawn_wave: the Crest of Wrath
+    void crest_table(Unit& m, int sign);                                   // [tune-3v3] the Crest's stats on (1) / off (−1) a minion
     void mode_brawler(Unit& m, int& nth);                                  // spawn_wave: a hired brawler instead of a melee minion
     bool star_kill_ = false;                                               // the death being dealt is the Star Well's
     void snowball_cast(Unit& u, const SkillDef& d, std::int32_t tx, std::int32_t ty);  // the Ice Seeker / Ice Dash (cast_summoner)
