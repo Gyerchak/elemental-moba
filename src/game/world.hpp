@@ -1648,10 +1648,10 @@ public:
     std::vector<Courier> couriers;
     // ---- [U-710] fountains (mechanics/fountains.cpp; the sections' own: lol.cpp, dota.cpp, smite_rules.cpp)
     std::vector<FountainSpirit> spirits;
-    [[nodiscard]] FountainKind fountain_kind() const;
+    [[nodiscard]] static FountainKind fountain_kind();  // (the client asks too: the allow lists)
     [[nodiscard]] std::int32_t fountain_reach(Team t, std::int32_t want) const;  // units: never as far as the own nexus's attackers
     [[nodiscard]] std::int32_t spirit_speed() const;                             // its base move speed (units / s)
-    [[nodiscard]] std::int32_t spirit_hit_radius() const;                        // its hit area round the main target (units)
+    [[nodiscard]] static std::int32_t spirit_hit_radius();                       // its hit area round the main target (units; the client draws it)
     [[nodiscard]] bool fountain_foe(const Unit& o, Team t) const;               // an enemy of team t a fountain acts on
     [[nodiscard]] Unit* fountain_nearest(Team t, std::int64_t range);           // … the nearest it sees within range (edge)
     void step_fountains();

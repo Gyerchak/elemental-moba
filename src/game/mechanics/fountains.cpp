@@ -19,7 +19,7 @@ std::int32_t champ_reach() { return body_reach(kHumanoidBody, rule_value(RuleKey
 }  // namespace
 
 // the first section that is on brings its own fountain (no two fountains at once); else the core spirit, unless switched off
-FountainKind World::fountain_kind() const {
+FountainKind World::fountain_kind() {
     if (allows(Mech::LolFountain)) return FountainKind::League;
     if (allows(Mech::DotaFountain)) return FountainKind::Dota;
     if (allows(Mech::SmiteFountain)) return FountainKind::Smite;
@@ -45,7 +45,7 @@ std::int32_t World::spirit_speed() const {
 }
 
 // its hit area: as wide as guardian_hit_width champions standing in a line, outer edge to outer edge (round the main target)
-std::int32_t World::spirit_hit_radius() const { return std::int32_t(std::int64_t(champ_reach()) * rule_value(RuleKey::GuardianHitWidth) / 100); }
+std::int32_t World::spirit_hit_radius() { return std::int32_t(std::int64_t(champ_reach()) * rule_value(RuleKey::GuardianHitWidth) / 100); }
 
 // what a fountain acts on: an enemy unit of team t (champions, minions, summons, monsters of other teams; not buildings, map objects, wards)
 bool World::fountain_foe(const Unit& o, Team t) const {

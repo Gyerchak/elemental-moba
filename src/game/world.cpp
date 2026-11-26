@@ -1370,6 +1370,19 @@ void World::step() {
         cell_public_ = false;
         std::fprintf(stderr, "EM_BURN_TREES: %d trees round cell %d,%d\n", n, bx, by);
     }
+    // [U-710] test hook: EM_TEST_SPIRITS=<ms> from then on one bot champion of each team stands in the other team's fountain, kept alive:
+    // both fountain spirits wake and keep fighting (pictures of the spirits: EM_CAM at a fountain)
+    static const std::int64_t spirits_at = std::getenv("EM_TEST_SPIRITS") ? std::atoll(std::getenv("EM_TEST_SPIRITS")) : -1;
+    if (spirits_at >= 0 && now_ms >= spirits_at)
+        for (const Team t : {Team::FireNation, Team::EarthNation})
+            for (Unit& u : units)
+                if (u.kind == UnitKind::Champion && u.bot && u.alive && u.team != t) {
+                    const auto [fx_, fy_] = fountain(t);
+                    const Dir mid = dir_of(kMapUnits / 2 - fx_, kMapUnits / 2 - fy_);
+                    u.x = (fx_ + mid.x * 330 / kOne) * kSub, u.y = (fy_ + mid.y * 330 / kOne) * kSub, u.order = {}, u.path.clear();
+                    u.hp = u.stats.health.total();
+                    break;
+                }
     // [U-287] optional timing of every part (profile = true)
     using clk = std::chrono::steady_clock;
     auto t = clk::now();

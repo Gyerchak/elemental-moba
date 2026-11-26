@@ -321,7 +321,8 @@ struct NetUnit {
     std::uint8_t mtype, body, alive;
     std::int32_t x, y;
     std::int16_t fx, fy;
-    std::uint16_t walk, size_pct, sight, model_pct, pad_model;  // size_pct: the hitbox; [U-536] model_pct: the picture
+    std::uint16_t walk, size_pct, sight, model_pct, pad_model;  // size_pct: the hitbox; [U-536] model_pct: the picture; pad_model: 1 on Ice Surf, [U-710]
+                                                                 // a fountain spirit awake: 2 + its next element (kSpiritElements)
     std::int32_t hp, hp_max, res, res_max;
     std::uint16_t level;
     std::uint32_t status;  // bit per StatusKind
