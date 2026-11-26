@@ -239,6 +239,36 @@ def own(only):
             va.make(front, [(RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours "
                              f"and proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
                              + OWN_STYLE, 9100 + i)], 832, 1216, 12)
+        # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
+        icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {OWN_FX.get(sub, OWN_FX['Physical'])}, a "
+                  "bold readable silhouette, centered, dark vignette background, no text, no letters, " + OWN_STYLE, 8500 + i * 10 + j)
+                 for j, (sid, what, sub) in enumerate(own_skills(cid))]
+        if missing := [x for x in icons if not x[0].exists()]:
+            va.make(None, missing, 512, 512, 12)
+
+
+# [U-709] the look of a skill icon by its sub-element
+OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue-white lightning", "Combustion": "a fiery blast", "Water": "flowing blue water",
+          "Ice": "pale blue ice and frost", "Steam": "white steam and mist", "Mud": "brown mud", "Wood": "green vines, roots and leaves",
+          "Earth": "brown rock and stone", "EarthArmor": "brown rock and stone", "Metal": "grey metal", "Air": "pale swirling wind",
+          "Physical": "yellow-green smoke, clay and leather"}
+
+
+def own_skills(cid):
+    """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
+    kv = {}
+    for ln in (ROOT / "custom_champions" / f"{cid}.champ").read_text().splitlines():
+        if "=" in ln and not ln.lstrip().startswith("#"):
+            k, v = ln.split("=", 1)
+            kv[k.strip()] = v.split(" #")[0].strip()
+    out = []
+    for s in "pwerty":
+        name, desc = kv.get(f"{s}.name", ""), kv.get(f"{s}.desc", "")
+        for pre in ("Passive: ", "Ultimate: "):
+            desc = desc.removeprefix(pre)
+        sid = "".join("_" if c in " -" else c.lower() for c in name if c != "'")
+        out.append((sid, desc.split(". ")[0], kv.get(f"{s}.sub", kv.get("sub", "Physical"))))
+    return out
 
 
 def who(cid, element, name):

@@ -779,8 +779,8 @@ void Effects::look_plant(const net::NetFx& f, Track& tr, float age, Vec3 lift) {
     const auto shoot = [&](float sx, float sy, float h, float w, Vec3 lean, std::uint32_t i) {  // a bark foot, a green shoot, a leaf on it
         const Vec3 b = P(sx, sy, 0), top = b + lean + Vec3{0, h, 0};
         spike(b, b + (top - b) * 0.3f, w * 1.4f, kBarkLit, kBark, 1);
-        spike(b, top, w, kLeafLit, kLeafDark, 1);
-        leaf(b + (top - b) * 0.65f, w * 2.4f, float(i) * 2.1f + t * 0.6f, i);
+        spike(b, top, w, kLeafLit, kLeaf, 1);
+        leaf(b + (top - b) * 0.65f, w * 2.6f, float(i) * 2.1f + t * 0.6f, i);
     };
     if (moving && !(k == FxKind::Wave && f.width >= 300)) {  // a vine: its rim, its body, a thorn at the head, leaves torn off behind it
         std::array<FxPoint, 16> rim{}, body{};
@@ -803,21 +803,21 @@ void Effects::look_plant(const net::NetFx& f, Track& tr, float age, Vec3 lift) {
         const int n = 8 + 4 * quality_;
         for (int i = 0; i < n; ++i) {
             const float u = (float(i) + 0.5f) / float(n) * 2 - 1, ph = std::fmod(t * 2.2f + rnd01(seed, std::uint32_t(i)), 1.f);
-            const float h = (50 + rnd01(seed, std::uint32_t(i + 40)) * 60) * std::sin(ph * 3.14159f);
-            if (h > 4) shoot(x + nx * u * half - dirx * ph * 60, y + ny * u * half - diry * ph * 60, h, 5 + R * 0.02f, {dirx * h * 0.2f, 0, diry * h * 0.2f}, std::uint32_t(i));
+            const float h = (70 + rnd01(seed, std::uint32_t(i + 40)) * 80) * std::sin(ph * 3.14159f);
+            if (h > 4) shoot(x + nx * u * half - dirx * ph * 60, y + ny * u * half - diry * ph * 60, h, 9 + R * 0.03f, {dirx * h * 0.35f, 0, diry * h * 0.35f}, std::uint32_t(i));
         }
         return;
     }
     FxDecal g = fx_disc_decal(x, y, R * 1.05f);  // moss under it
-    g.fill = fx_fade(kLeafDark, 110.f / 255.f * keep), g.edge = fx_fade(kLeaf, keep), g.edge_px = 1.5f;
+    g.fill = fx_fade(kLeaf, 90.f / 255.f * keep), g.edge = fx_fade(kLeafLit, keep), g.edge_px = 1.5f;
     decal(g);
     const int n = std::clamp(int(R / 18), 5, 14) * (quality_ + 2) / 5 + 2;
     for (int i = 0; i < n; ++i) {
         const float a = rnd01(seed, std::uint32_t(i + 80)) * kTau, d = R * 0.8f * std::sqrt(rnd01(seed, std::uint32_t(i + 120))), dly = d / R * 0.15f;
-        const float h = (45 + (1 - d / R) * R * 0.8f + rnd01(seed, std::uint32_t(i + 160)) * 30) * pop(age - dly) * keep;
+        const float h = (55 + (1 - d / R) * R * 1.2f + rnd01(seed, std::uint32_t(i + 160)) * 30) * pop(age - dly) * keep;
         const float sway = std::sin(t * 2.4f + float(i)) * h * 0.08f;
-        if (h > 4) shoot(x + std::cos(a) * d, y + std::sin(a) * d, h, 4 + R * 0.035f + rnd01(seed, std::uint32_t(i + 200)) * 3,
-                         {std::cos(a) * h * 0.15f + sway, 0, std::sin(a) * h * 0.15f}, std::uint32_t(i));
+        if (h > 4) shoot(x + std::cos(a) * d, y + std::sin(a) * d, h, 10 + R * 0.1f + rnd01(seed, std::uint32_t(i + 200)) * 5,
+                         {std::cos(a) * h * 0.3f + sway, 0, std::sin(a) * h * 0.3f}, std::uint32_t(i));
     }
     for (int i = 0; i < 6; ++i) {  // leaves drifting up out of it
         const float q = std::fmod(t * 0.45f + float(i) / 6, 1.f), a = rnd01(seed, std::uint32_t(i + 300)) * kTau + q;
