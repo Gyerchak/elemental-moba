@@ -87,4 +87,20 @@ League player recognise it as a specific League champion? (Honest answer; if yes
 - **Models:** `EM_GPU=1 python3 tools/art/art_models.py <ids>` → `models3d/<id>.glb` + `<id>_lod.glb` (a skeleton and the clips idle,
   walk, attack, cast, death; the casting style of the champion's element); checked with `./build/em_view3d --check`.
 - **Sounds:** `python3 tools/art/make_sounds.py --champions` → `sounds/champions/<id>/cast_<p w e r t y>.wav` and `death.wav`.
-- **Kits:** `./build/dump_content --check-champ custom_champions/<id>.champ`; a short practice match per champion that casts every skill.
+- **Skill icons:** `hq_art.py own` makes them too (`art/raw/skill/` → `tools/art/install_art.py` → `icons/skills/<skill>.png`).
+- **Kits:** `./build/dump_content --check-champ custom_champions/<id>.champ`; a short practice match per champion (`--autotest
+  --manual --champ <n>` with `EM_CAST` casting W E R T Y one after another and `EM_SHOT_EVERY` taking a picture after each).
+- **Effect looks added for them** (`src/render3d/effects_looks.cpp`, both the drawn and the soft look of "Look of skills: best"):
+  plants (Wood: Root Lash, Trunk Sweep, Grove Awakening, and every built-in Wood skill) as vines, shoots and leaves instead of blue
+  water; physical fields and blasts with their own colour (Sulphur Trail, Smoke Pot, Choking Cloud) as rolling clouds of that colour
+  instead of a star; lightning along a line (Live Current, Thunderhead Lance, and every lightning line skill) as forks along the whole
+  line instead of a knot at its start.
+
+## What to look at
+
+- The pictures and models: icons and splashes in champion select, the models in a match (Bedrock Abbot and Elder Bamboo are 15 %
+  bigger; Elder Bamboo is a slim spirit with a deer-mask face, not a bulky tree).
+- Copper Coilwright's Arc Coil uses the existing still "deployable" model (no own coil model).
+- Squall Corsair's autoattack is three pellets: up close all three hit (strong at point blank, by design).
+- Bedrock Abbot and Tempest Exile have no resource (like their bases): their skills cost nothing.
+- The balance numbers are first guesses (one test match each, no bot games).
