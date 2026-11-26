@@ -129,11 +129,14 @@ Grid make_ember_pit() {
     return g;
 }
 
-// ---- [U-699] the Crescent Hollow (Claude idea, our own 3 v 3 map): a moonlit hollow among the ruins of an old air temple. Two lanes run
-// along its rims (a stone road, three turrets and an inhibitor a lane, one turret at the Nation Shrine); rock ridges with four gaps a
-// side part them from the jungle. In the jungle three camps a side, a Spirit Altar on each side of the middle, the Web Mother's pit in
-// the centre (a ring of rock with four ways in), held between two crescent ponds (the hollow's name), and a Wisp Bloom
-// above and below it. West Fire, east Earth (the point mirror); the Fire half is also mirrored top / bottom, so the lanes meet.
+// ---- [U-699] the Crescent Hollow (Claude idea, our own 3 v 3 map): a moonlit hollow among the ruins of an old air temple. The genre's
+// layout of a 3 v 3 map (the user's reference: only that) — bases west and east, a top and a bottom lane making a ring round the middle,
+// the jungle between them, two altars in the middle, the boss pit at the top centre; the look is ours. Two lanes along the hollow's rims
+// (a stone road, three turrets and an inhibitor a lane, one turret at the Nation Shrine); rock ridges with four gaps a side part them
+// from the jungle. Three camps a side; a Spirit Altar west and east of the middle, the moonlit glade between them held by two crescent
+// ponds (the hollow's name); the Web Mother's pit at the top centre (a ring of rock: ways in from the south and the sides); the Wisp
+// Bloom at the bottom centre. West Fire, east Earth: the east half is the west one turned over left / right (the point mirror of the
+// engine still lands every structure and camp on its place: those are mirrored top / bottom in the west half).
 namespace {
 struct Pt {
     double x, y;
@@ -155,16 +158,21 @@ double hollow_top_y(double x) {  // the top lane's middle line at x
         }
     return kHollowTop[std::size(kHollowTop) - 1].y;
 }
-// the jungle's paths (Fire half, top side; mirrored in y): base to the pit, camps, the altar, the wisp, the ridge gaps
-constexpr Pt kHollowPaths[][2] = {{{80, 256}, {232, 256}}, {{136, 256}, {168, 210}}, {{168, 210}, {122, 168}}, {{168, 210}, {206, 256}},
-                                  {{206, 256}, {242, 204}}, {{242, 204}, {226, 142}}, {{136, 256}, {104, 200}}};
+// the jungle's paths (Fire half, top side; mirrored in y): base to the glade, camps, the altar, the ridge gaps …
+constexpr Pt kHollowPaths[][2] = {{{80, 256}, {256, 256}}, {{136, 256}, {168, 210}}, {{168, 210}, {122, 168}}, {{168, 210}, {206, 256}},
+                                  {{136, 256}, {104, 200}}};
+// … and the top's own (to the pit: its west way, its south way, the ridge gap) and the bottom's own (to the Wisp Bloom)
+constexpr Pt kHollowTopPaths[][2] = {{{206, 256}, {226, 200}}, {{226, 200}, {236, 180}}, {{226, 145}, {226, 200}}, {{256, 232}, {256, 204}}};
+constexpr Pt kHollowBotPaths[][2] = {{{206, 256}, {226, 312}}, {{226, 312}, {256, 330}}, {{226, 366}, {226, 312}}, {{256, 280}, {256, 330}}};
+constexpr Pt kHollowPit{256, 180}, kHollowWisp{256, 330};  // (the preset's object and the MapDef's objective slot: the same cells)
 constexpr double kHollowGaps[] = {104, 122, 176, 226};  // where the ridges open (x of the gap's middle)
 }  // namespace
 
 Grid make_crescent_hollow() {
-    return mirrored(true, [](int cx, int cy) {
+    const auto cell = [](int cx, int cy) {
         const double x = cx + 0.5, y = cy + 0.5, ym = std::min(y, 511 - y);  // ym: the top side's mirror
-        const double lane_d = hollow_lane(x, y), base_d = std::hypot(x - 50, y - 256), pit_d = std::hypot(x - 256, y - 256);
+        const double lane_d = hollow_lane(x, y), base_d = std::hypot(x - 50, y - 256), glade_d = std::hypot(x - 256, y - 256);
+        const double pit_d = std::hypot(x - kHollowPit.x, y - kHollowPit.y);
         const bool base = base_d <= 34;
         const bool lane = lane_d <= kHollowLane;
         const bool inside = x > 84 && ym > hollow_top_y(x) && lane_d > kHollowLane;  // between the two lanes
@@ -184,18 +192,20 @@ Grid make_crescent_hollow() {
         if (inside) {
             double path = 1e9;
             for (const auto& p : kHollowPaths) path = std::min(path, seg_dist(x, ym, p[0].x, p[0].y, p[1].x, p[1].y));
+            for (const auto& p : kHollowTopPaths) path = std::min(path, seg_dist(x, y, p[0].x, p[0].y, p[1].x, p[1].y));
+            for (const auto& p : kHollowBotPaths) path = std::min(path, seg_dist(x, y, p[0].x, p[0].y, p[1].x, p[1].y));
             bool gap = false;  // (a gap: only through the ridge)
             for (const double g : kHollowGaps) gap |= std::abs(x - g) < 6.5 && lane_d <= kHollowLane + kHollowRidge + 3;
             const double altar_d = std::hypot(x - 206, y - 256);
             const double camp_d = std::min({std::hypot(x - 136, y - 256), std::hypot(x - 168, ym - 210)});
-            const double wisp_d = std::hypot(x - 242, ym - 204);
+            const double wisp_d = std::hypot(x - kHollowWisp.x, y - kHollowWisp.y);
             if (lane_d <= kHollowLane + kHollowRidge && !gap) {  // the rock ridge along the lane
                 c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(2);
                 c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
                 return c;
             }
-            if (pit_d >= 20 && pit_d <= 26 && std::abs(x - 256) > 7 && std::abs(y - 256) > 7) {  // the pit's ring of rock (four ways in: from the
-                                                                                                  // altars' paths and from north and south)
+            if (pit_d >= 20 && pit_d <= 26 && std::abs(y - kHollowPit.y) > 7 && (std::abs(x - kHollowPit.x) > 7 || y < kHollowPit.y)) {  // the pit's ring
+                // of rock (ways in: west, east, south)
                 c.set_surface(Surface::Stone), c.set_walk(Walk::Blocked), c.set_elevation(2);
                 c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
                 return c;
@@ -205,8 +215,10 @@ Grid make_crescent_hollow() {
                 c.set_surface(pit_d < 9 || hash(cx / 2, cy / 2, 47) % 100 < 70 ? Surface::Stone : Surface::Mud);  // the Web Mother's floor
             } else if (altar_d < 9) {
                 c.set_surface(altar_d < 5 ? Surface::Platinum : Surface::Stone);  // the altar's moonstone plaza
-            } else if (pit_d >= 31 && pit_d <= 50 && std::abs(y - 256) < 42 && path > 4) {  // the crescent pond (fords on the paths)
-                c.set_surface(pit_d > 48 || pit_d < 33 || std::abs(y - 256) > 39 ? Surface::Mud : Surface::Water);
+            } else if (glade_d < 14) {
+                c.set_surface(glade_d < 9 ? Surface::Platinum : Surface::Stone);  // the moonlit glade's stone circle
+            } else if (glade_d >= 28 && glade_d <= 44 && std::abs(y - 256) < 22 && path > 4) {  // the crescent pond (fords on the paths)
+                c.set_surface(glade_d > 42 || glade_d < 30 || std::abs(y - 256) > 19 ? Surface::Mud : Surface::Water);
             } else if (path <= 4 || camp_d < 10 || wisp_d < 8 || gap) {
                 c.set_surface(camp_d < 6 || wisp_d < 4 ? Surface::Stone : Surface::ForestPath);
             } else if (hash(cx / 2, cy / 2, 53) % 1000 < 6 && path > 8) {  // a fallen column of the old temple
@@ -225,7 +237,11 @@ Grid make_crescent_hollow() {
             c.set_surface(base_d < 20 ? Surface::Stone : base_d < 24 ? Surface::Wood : Surface::Dryland);  // a wooden deck round the shrine's stone
         }
         return c;
-    });
+    };
+    Grid g;  // the east half: the west one turned over left / right
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) g.at(x, y) = x < N / 2 ? cell(x, y) : cell(M - x, y);
+    return g;
 }
 
 }  // namespace em

@@ -547,7 +547,7 @@ constexpr ModePreset kModePresets[] = {
      "boss.monster Web Mother\nboss.minion_pct 0\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
      "pad.wisp_missing_pct 20\npad.wisp_speed_pct 40\npad.wisp_speed_ms 3000\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
      "economy.start_gold 850\neconomy.start_level 1\n"
-     "object altar 206 256 m\nobject wisp 256 196 m"},
+     "object altar 206 256 m\nobject wisp 256 330"},
     {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
      "crescent_hollow", "@hollow_altars\npick.summoners 1,2,3,4,5,6,7,8,9,10,12\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10", true},
     // ---- [U-695] the legacy modes the first presets missed (research/lol-modes.md a5, a7)
