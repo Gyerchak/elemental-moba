@@ -24,6 +24,7 @@ namespace em {
 
 
 World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), set_mode_preset(c.preset, c.blocks), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
+    elev_ = cur_elevation();  // [U-696]
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
@@ -480,11 +481,11 @@ bool World::can_hit_elevated(const Effect& e) const {
     }
 }
 
-// ---------------------------------------------------------------- heights [U-216]
-inline constexpr std::int32_t kLevelHeight = 40, kAirborneHeight = 60, kWaterRideHeight = 80, kFlyingHeight = 120;
+// ---------------------------------------------------------------- heights [U-216] (kLevelHeight …: core/elevation_rules.hpp)
+// [U-696] only the Elemental elevation system lets the ground's height limit what melee / ground skills reach (the others: flat)
 std::int32_t World::ground_height(std::int32_t ux, std::int32_t uy) const {
     const int cx = ux / kCellUnits, cy = uy / kCellUnits;
-    return Grid::in_bounds(cx, cy) ? grid.at(cx, cy).effective_elevation() * kLevelHeight : 0;
+    return Grid::in_bounds(cx, cy) && elev_.system == ElevSystem::Elemental ? grid.at(cx, cy).effective_elevation() * kLevelHeight : 0;
 }
 std::int32_t World::unit_height(const Unit& u) const {
     std::int32_t h = ground_height(u.ux(), u.uy());
@@ -682,7 +683,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
-    if (t.team != caster.team && spell_immune(t)) return false;  // [U-614] spell immunity: no enemy targeted skills (dota.cpp)
+    if (blocks_effect(t, Block::EnemyTarget, t.team != caster.team)) return false;  // [U-614] spell immunity: no enemy targeted skills ([U-695] D10)
     if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
     const bool senses = has_passive(caster, PassiveId::SeismicSense) || has_passive(caster, PassiveId::HeatSense) ||
@@ -852,8 +853,8 @@ void World::recompute_stats(Unit& u) {
     u.stats = s;
     u.res_max = d.res_max;
     u.res_regen = d.res_regen;
-    if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana and +0.05 mana regen per point
-        u.res_max += s.intelligence * 12 + s.mana;  // ([U-656] + max mana from items)
+    if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana (dota.int_mana: 11 before 7.07) and +0.05 mana regen per point
+        u.res_max += s.intelligence * dota_rule(RuleKey::DotaIntMana) + s.mana;  // ([U-656] + max mana from items)
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
     u.water_max = d.avatar && d.resource != ResourceKind::Water ? elements::kAvatarWaterMax : 0;  // [U-339]
@@ -951,6 +952,10 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (!up) return;
     Unit& u = *up;
     if (u.kind != UnitKind::Champion) return;
+    // [U-695] guarded at its respawn (dota_economy.cpp): an order that acts ends the guard
+    if (u.respawn_guard && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::Buy && c.kind != CmdKind::Sell &&
+        c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SetCompanion)
+        u.respawn_guard = false, u.st.remove(StatusKind::Invulnerable);
     if (u.carried_by && obj_steer(u, c)) return;  // [U-689] [sec-epic] riding the Spirit Charger: moves steer her
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&
@@ -1042,7 +1047,12 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.waypoints.clear();
             if (c.item == kMoveAppend) u.waypoints.push_back({c.x, c.y});
             u.order = {OrderKind::Move, 0, c.x, c.y};
-            path_to(u, c.x, c.y);
+            if (c.item == kMoveStraight) {  // [U-704] straight to the point (follow_path walks to the order's point, move_towards slides)
+                u.path = {{std::int16_t(std::clamp(c.x / kCellUnits, 0, kGridSize - 1)), std::int16_t(std::clamp(c.y / kCellUnits, 0, kGridSize - 1))}};
+                u.path_i = 0, u.path_pending = false, u.repath_ms = now_ms;
+            } else {
+                path_to(u, c.x, c.y);
+            }
             break;
         case CmdKind::Attack: {
             const Unit* t = find(c.target);
@@ -1198,18 +1208,16 @@ void World::command(std::uint32_t id, const Cmd& c) {
             if (gates && u.stats.resource == ResourceKind::Mana && u.res < dota_rule(RuleKey::DotaGateMana) * 100) return refuse(u, "not enough mana for the Spirit Gates");
             for (const auto& p : {cur_map().portal, mirror(cur_map().portal)}) {
                 if (dist2(u.ux(), u.uy(), p.first * kCellUnits, p.second * kCellUnits) <= 260LL * 260) {
-                    u.order = {OrderKind::Portal};
-                    u.path.clear();
-                    u.channel_end_ms = now_ms + (gates ? std::max(100, dota_rule(RuleKey::DotaGateChannelMs)) : kRecallMs);
+                    const auto& far = p == cur_map().portal ? mirror(cur_map().portal) : cur_map().portal;
+                    // [U-695] D1: the one teleport (its channel ends at the far portal)
+                    start_teleport(u, far.first * kCellUnits + 16, far.second * kCellUnits + 16,
+                                   gates ? std::max(100, dota_rule(RuleKey::DotaGateChannelMs)) : kRecallMs, kIntPortal);
                     if (gates) {
                         if (u.stats.resource == ResourceKind::Mana) u.res -= dota_rule(RuleKey::DotaGateMana) * 100;
                         u.gate_ready_ms = now_ms + std::int64_t(dota_rule(RuleKey::DotaGateCdS)) * 1'000;
                     }
-                    u.channel_interrupt = kIntPortal;
-                    u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
                     u.fail_ms = -1;
                     // the far portal shows that someone is coming (everybody sees it)
-                    const auto& far = p == cur_map().portal ? mirror(cur_map().portal) : cur_map().portal;
                     std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Arrival && c.owner == u.id; });
                     clouds.push_back({far.first * kCellUnits, far.second * kCellUnits, 90, u.channel_end_ms, CloudKind::Arrival, u.id});
                 }
@@ -1256,6 +1264,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
 
 void World::step() {
     if (over) return;
+    elev_ = cur_elevation();  // [U-696] (asked once a tick: the hits ask for it per unit)
     // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n>
     // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every
     // 2 s), 4 magic stance

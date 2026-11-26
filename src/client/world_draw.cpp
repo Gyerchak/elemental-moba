@@ -13,6 +13,7 @@
 #include "game/mobs/mob_looks.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
 #include "client/locale.hpp"
+#include "game/match/dota_rules.hpp"  // [U-695] dota.side_shops
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
@@ -126,12 +127,12 @@ bool GameView::building_hit(const SDL_FRect& box, float x, float y, float reach,
 // [U-617][U-659] a shop: its nation's building, as big as the other buildings (the size rule); the name over it. [U-657][U-660] a secret
 // shop (Dota-like) is its own building (models/secret_shop), the same size
 void GameView::draw_shop(int i, Rgba tint) {
-    const bool secret = i >= 2;
+    const bool secret = i >= 2, side = i >= side_shop_from();  // ([U-695] a side shop of the old Dota-like patches: a neutral shop)
     const auto [sx, sy] = shop_at(i);
     if (shop_box_.size() <= std::size_t(i)) shop_box_.resize(std::size_t(i) + 1);
     const SDL_FRect box = shop_box_[std::size_t(i)] =
-        draw_building(secret ? "secret_shop" : "shop", secret ? int(Team::Neutral) : i, sx, sy, structure_scale(), tint);
-    const std::string_view name = secret ? "SECRET SHOP" : "SHOP";
+        draw_building(side ? "shop" : secret ? "secret_shop" : "shop", secret ? int(Team::Neutral) : i, sx, sy, structure_scale(), tint);
+    const std::string_view name = side ? "SIDE SHOP" : secret ? "SECRET SHOP" : "SHOP";
     if (box.h >= 30 && dir_.names) text(r_, std::round(box.x + (box.w - text_w(tr(name))) / 2), std::round(box.y - 14), tr(name), {255, 230, 140});  // ([U-666] the director's names switch)
 }
 
@@ -164,11 +165,17 @@ std::pair<float, float> GameView::shop_at(int i) const {
         const auto [sx, sy] = shop_point(Team(i));
         return {float(sx), float(sy)};
     }
-    const CellPt c = cur_map().secret_shops[std::size_t(i - 2) / 2], p = (i - 2) % 2 ? mirror(c) : c;
+    const int side = side_shop_from();  // [U-695] after the secret shops: the side shops
+    const CellPt c = i >= side ? cur_map().dota.side_shops[std::size_t(i - side) / 2] : cur_map().secret_shops[std::size_t(i - 2) / 2];
+    const CellPt p = (i - (i >= side ? side : 2)) % 2 ? mirror(c) : c;
     return {float(p.first * kCellUnits + 16), float(p.second * kCellUnits + 16)};
 }
 
-int GameView::shop_count() const { return 2 + (allows(Mech::SecretShop) ? 2 * int(cur_map().secret_shops.size()) : 0); }
+int GameView::side_shop_from() const { return 2 + (allows(Mech::SecretShop) ? 2 * int(cur_map().secret_shops.size()) : 0); }
+// [U-695] the side shops (Dota-like patches before 7.23: rule dota.side_shops) come after the secret shops
+int GameView::shop_count() const {
+    return side_shop_from() + (allows(Mech::SecretShop) && dota_rule(RuleKey::DotaSideShops) ? 2 * int(cur_map().dota.side_shops.size()) : 0);
+}
 
 bool GameView::shop_clicked(float wx, float wy, float mx, float my) const {
     for (int i = 0; i < shop_count(); ++i)
@@ -832,6 +839,13 @@ void GameView::draw_units(NetClient& net, double now_s) {
             fill_rect(r_, bx - 1, below - 1, bw + 2, 6, {0, 0, 0, 220});
             fill_rect(r_, bx, below, bw * float(std::clamp(u.res, 0, u.res_max)) / float(u.res_max), 4, rc);
             below += 6;
+        } else if (kind == UnitKind::Minion && u.res_max > 0 && u.res_max <= 2'000 && model_id(u) == "spirit_lotus_pond") {
+            // [U-695] a Spirit Lotus Pond: its lotuses, one pip each (both teams see them, like Dota's pools)
+            const int most = u.res_max / 100, have = std::clamp(u.res / 100, 0, most);
+            const float pw = std::min(10.f, (bw - 2) / float(most));
+            for (int i = 0; i < most; ++i)
+                fill_rect(r_, bx + 1 + float(i) * pw, below, pw - 2, 5, i < have ? Rgba{255, 150, 210} : Rgba{60, 40, 55, 200});
+            below += 7;
         }
         // [U-237][U-255] modifiers under the bars: sky first (gold frame), then terrain, then statuses (red frame =
         // debuff). Tags of 3 letters; what does not fit → "+N". Minions: statuses only.
@@ -1302,9 +1316,9 @@ void GameView::draw_world(NetClient& net, double now_s) {
         ground_fill(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 28}, 96);
         ground_ring(r_, view_, float(sx), float(sy), float(kShopRange), {255, 215, 90, 170}, 96);
     }
-    for (int i = 2; i < shop_count(); ++i) {  // [U-657] the ring of every secret shop (Dota-like)
+    for (int i = 2; i < shop_count(); ++i) {  // [U-657] the ring of every secret shop (Dota-like) ([U-695] a side shop's: gold)
         const auto [x, y] = shop_at(i);
-        ground_ring(r_, view_, x, y, float(kSecretShopRange), {190, 130, 255, 110}, 64);
+        ground_ring(r_, view_, x, y, float(kSecretShopRange), i >= side_shop_from() ? Rgba{255, 215, 90, 110} : Rgba{190, 130, 255, 110}, 64);
     }
     for (const DrawUnit& du : draw_)  // enemy turret ranges, for my safety
         if (set_.dev_mode && du.u.alive && du.u.kind == std::uint8_t(UnitKind::Turret) && du.u.team != net.my_team)  // [U-576] developer view only

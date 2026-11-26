@@ -36,6 +36,7 @@ inline constexpr std::uint8_t kAspectMask = (1u << kAspectOptions) - 1;
 [[nodiscard]] std::string aspects_problem(const ChampionDef& c);
 [[nodiscard]] bool aspects_exclude(const ChampionDef& c, int a, int b);  // two places that cannot be picked together
 // the picks a champion may play with (places with an aspect, no two that exclude each other, 2 at most; 0 when off)
+[[nodiscard]] int aspect_picks();  // [U-695] how many a champion picks here (kAspectPicks; Dota-like / Smite-like: their rule)
 [[nodiscard]] std::uint8_t validated_aspects(int champ, std::uint8_t picks);
 // the skill on `slot` with the picked aspects applied (err: the reason when a line failed)
 // ([final-sim] base: another skill of that key to change, e.g. its evolved one)

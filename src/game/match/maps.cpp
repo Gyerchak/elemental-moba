@@ -30,7 +30,8 @@ std::vector<MonsterSpot> smite_conquest_spots() {
     };
 }
 std::vector<std::pair<CellPt, std::uint8_t>> smite_conquest_props() {  // pots, vases, crates; the bandit stashes by the bandit camp
-    return {{{70, 300}, 0}, {{200, 470}, 1}, {{160, 350}, 2}, {{230, 300}, 0}, {{120, 420}, 1}, {{300, 455}, 0}, {{66, 258}, 3}, {{54, 242}, 3}};
+    // ([U-695] 70,300 / 120,420 / 300,455 stood in thick forest — nobody could walk into them: moved to the nearest open ground)
+    return {{{86, 317}, 0}, {{200, 470}, 1}, {{160, 350}, 2}, {{230, 300}, 0}, {{116, 423}, 1}, {{297, 451}, 0}, {{66, 258}, 3}, {{54, 242}, 3}};
 }
 // the modes (Smite's Joust, Assault, Arena, Slash; [U-693] the removed Siege, Clash, Domination; Conquest of older eras) as presets: the
 // Elemental World's ground with other lanes, places and rule values (a version / map file may still change every one)
@@ -154,12 +155,13 @@ std::vector<MapDef> make_maps() {
         .objective_slots = {{ObjSlot::DragonPit, {341, 341}}, {ObjSlot::BaronPit, {170, 170}}, {ObjSlot::RiverTop, {170, 170}},
                             {ObjSlot::RiverBot, {341, 341}}, {ObjSlot::AtakhanTop, {78, 34}}, {ObjSlot::AtakhanBot, {433, 477}}},
         // [sec-dota] [U-692] the Colossus's day pit on the Fire bank, its night pit on the Earth bank; the rest also at the mirror point
-        .dota = {.roshan_pits = {{175, 285}, {336, 226}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {55, 330}},
+        // ([U-695] the pits were in thick forest (moved to the nearest open ground: 163,297 and its mirror); the Eye at 55,330 stood on a raised
+        // spot no body reaches: 68,336)
+        .dota = {.roshan_pits = {{163, 297}, {348, 214}}, .tormentors = {{90, 250}}, .watchers = {{110, 235}, {245, 345}, {165, 440}, {68, 336}},
                  .outposts = {{100, 215}, {280, 445}}, .lotus_pools = {{225, 315}}, .side_shops = {{45, 230}, {290, 470}}},
         // [U-690] (sec-smite) the Smite section's jungle on this map (rule set Smite-like): Conquest-like, on the old clearings
         .smite_spots = smite_conquest_spots(), .props = smite_conquest_props(), .smite_sites = {{120, 200}, {391, 311}}, .teleporters = {{30, 478}},
     });
-    add_smite_modes(m);  // [U-690][U-693] (sec-smite) the Smite-like modes as presets of this map
     // ---- [U-421][U-455] the Foggy Swamp: 3 v 3, two lanes (top / bottom) around the swamp — shallow water, vines,
     // groves and the great banyan tree whose roots ring the centre pit, where the Swamp Monster waits. A place of
     // its own in the Avatar world (only the two-lane layout is kept from LoL's old map). West Fire, east Earth.
@@ -220,6 +222,9 @@ std::vector<MapDef> make_maps() {
         .nexus_turrets = {{46, 248}, {46, 264}},
         .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
     });
+    // [U-690][U-693] (sec-smite) the Smite-like modes as presets of the Elemental World ([U-695] last: the maps before keep their old
+    // index, e.g. a saved map=1 is the Foggy Swamp again)
+    add_smite_modes(m);
     return m;
 }
 int g_map = 0;
@@ -281,6 +286,8 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key == "day_seconds") return read_int(value, x, 30, 600) && ((r.day_seconds = x), true);
     if (key == "vision_pct") return read_int(value, x, 30, 300) && ((r.vision_pct = x), true);
     if (key == "vision_shape") return read_int(value, x, 0, int(VisionShape::Count) - 1) && ((r.vision_shape = VisionShape(x)), true);
+    if (key == "elevation") return parse_elevation(value, r.elevation.system);            // [U-696]
+    if (key == "elevation_era") return parse_uphill_era(value, r.elevation.uphill);
     if (key == "swamps") return read_int(value, r.swamps, 0, kMaxPlaces);  // [U-638]
     if (key == "swamp_size") return read_int(value, r.swamp_size, 6, 40);
     if (key == "volcanoes") return read_int(value, r.volcanoes, 0, kMaxPlaces);
@@ -326,6 +333,9 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
         {"rain_water", std::to_string(r.rain_water)},
         {"rune_power_s", std::to_string(r.rune_power_s)}, {"rune_bounty_s", std::to_string(r.rune_bounty_s)},  // [U-657]
         {"rune_wisdom_s", std::to_string(r.rune_wisdom_s)}};
+    // [U-696] only when not the default (the maps written before it stay the same)
+    if (r.elevation.system != ElevSystem::Elemental) out.push_back({"elevation", kElevKeys[std::size_t(r.elevation.system)]});
+    if (r.elevation.uphill != UphillEra::DotaEra) out.push_back({"elevation_era", kUphillEras[std::size_t(r.elevation.uphill)].key});
     for (const auto& [k, v] : rule_value_lines(r.values)) out.push_back({"rule." + k, v});  // [U-590]
     for (const auto& [k, v] : allow_lines(r.allow)) out.push_back({"allow." + k, v});      // [U-591]
     if (!r.epic_era.empty()) out.push_back({"rule.epic_era", r.epic_era});                  // [U-689] [sec-epic]
@@ -370,6 +380,17 @@ MapRules cur_rules() {  // [U-698] the pipeline's order, lowest first (pipeline.
     for (const auto& [k, v] : server_rule_pairs()) set_map_rule(r, k, v);            // the server's rules
     for (const auto& [k, v] : patch_lines()) set_map_rule(r, k, v);                  // the active patches
     return r;
+}
+ElevRules cur_elevation() {  // [U-696]
+    static ElevRules c;
+    static unsigned gen = 0;
+    static const MapDef* map = nullptr;
+    if (gen != rules_gen() || map != &cur_map()) {
+        gen = rules_gen(), map = &cur_map();
+        c = cur_rules().elevation;
+        if (c.uphill == UphillEra::DotaEra) c.uphill = uphill_era_of(rule_value(RuleKey::DotaEra) / 100);
+    }
+    return c;
 }
 SkyState map_sky(std::int64_t ms) {
     const MapRules r = cur_rules();

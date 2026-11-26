@@ -1,0 +1,7 @@
+# [U-695] [U-693] Own game version: official-0.1 with the Years 9-12 era of the Smite-like section's systems (every rule of the era: game/mobs/smite_data.hpp, game/mobs/monsters.hpp).
+# Pick it in Menu → Version, then a Smite-like rule set (or "As the map and version say").
+description = Smite-like Year 12: flame seer and its bomb, ox-spirit king, burden of riches, bandit stashes
+base = official-0.1
+
+allow.smite = 1
+rule.legacy_era = 6

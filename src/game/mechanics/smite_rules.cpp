@@ -161,31 +161,9 @@ void World::smite_wave_spawned(std::uint32_t first_id) {
     }
 }
 
-// ---------------------------------------------------------------- shop, wards, teleporters, the bomb
+// ---------------------------------------------------------------- shop, teleporters, the bomb ([U-695] wards: the shared WardDef rows, economy.cpp)
 bool World::smite_shop_closed(const Unit& u) const {
     return u.alive && !u.shop_open && rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes);
-}
-
-// [U-690] Smite ward rules: at most ward_max of mine at once (the oldest goes), each lasts ward_ms. (data only: sec-vision's shared ward
-// definition replaces the numbers when it lands)
-void World::smite_ward_placed(Unit& owner) {
-    if (!allows(Mech::SmiteWards) || units_pending_.empty() || !units_pending_.back().ward) return;
-    Unit& w = units_pending_.back();
-    w.expire_ms = now_ms + rule_value(RuleKey::WardMs) / 100;
-    if (w.st.has(StatusKind::Invisible)) w.st.add(StatusKind::Invisible, w.expire_ms, 0, owner.id);  // ([merge] a hidden one: to its new end)
-    const int max = rule_value(RuleKey::WardMax) / 100;
-    if (max <= 0) return;
-    for (;;) {
-        int n = 1;
-        Unit* oldest = nullptr;
-        for (Unit& o : units)
-            if (o.alive && o.ward && o.master == owner.id) {
-                ++n;
-                if (!oldest || o.expire_ms < oldest->expire_ms) oldest = &o;
-            }
-        if (n <= max || !oldest) return;
-        oldest->alive = false, oldest->hp = 0, oldest->respawn_ms = now_ms;
-    }
 }
 
 // [V FIRE12][V S2MAP] base teleporters: in the base, a 4.5 s channel to the farthest own tower of the lane nearest the aim, then 2 min
@@ -283,6 +261,7 @@ void World::smite_free_shot(Unit& u) {
     u.order = {}, u.path.clear();
     turn_towards(u, dir_of(std::int64_t(u.aim_x) - u.ux(), std::int64_t(u.aim_y) - u.uy()));
     u.attack_ready_ms = now_ms + attack_period_ms(u);
+    if (u.stats.range == Range::Melee) smite_swing_pots(u);  // [U-695] a melee swing breaks the pots it reaches
     // (only a flying shot can go without a target: a melee swing, an instant hit or a landing shot needs one)
     if (u.stats.range != Range::Ranged || !champions()[std::size_t(u.champ)].auto_projectile || auto_def(u).land_ms > 0) return;
     const bool elemental = champions()[std::size_t(u.champ)].element != Element::None;
@@ -323,6 +302,17 @@ bool World::smite_bot(Unit& u) {
                 return true;
             }
         }
+    // [U-695] an open site (a moon ritual, a Domination-like capture site) my team does not hold: the bots share them out by id and stand
+    // in it (it is the fight: enemies there do not send them away)
+    std::vector<const SmiteSite*> open;
+    for (const SmiteSite& s : sites_)
+        if (s.open && (s.owner != u.team || std::abs(s.prog) < 1'000)) open.push_back(&s);
+    if (!open.empty() && (capture_points[0] > 0 || !foe)) {
+        const SmiteSite& s = *open[u.id % open.size()];
+        if (dist2(s.x, s.y, u.ux(), u.uy()) > std::int64_t(smite::kSiteRadius / 2) * (smite::kSiteRadius / 2) && (u.order.kind != OrderKind::AttackMove || dist2(u.order.x, u.order.y, s.x, s.y) > 100LL * 100))
+            command(u.id, {.kind = CmdKind::AttackMove, .slot = 1, .x = s.x, .y = s.y});
+        if (dist2(s.x, s.y, u.ux(), u.uy()) > std::int64_t(smite::kSiteRadius / 2) * (smite::kSiteRadius / 2) || !foe) return true;
+    }
     if (foe) return false;
     // things on the ground near me: a fallen buff (walk over it), the bomb (pick it up), a pot (walk into it)
     const Pickup* best = nullptr;

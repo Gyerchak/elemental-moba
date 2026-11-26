@@ -49,6 +49,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     e.crit = crit;
     e.physical = sub == SubElement::Physical;
     e.src = u.stats;
+    e.missed = auto_ranged(u) && uphill_miss(u, t, true);  // [U-696] the classic Dota-like era rolls the uphill miss when it leaves
     if (fire_family(sub)) e.light = 96;
     if (a.land_ms > 0) {  // [U-614] a heavy shot: it lands where the target stands now, as an area
         e.kind = FxKind::Burst;
@@ -88,7 +89,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
         return;
     }
     if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
-        if (land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats) && cc.kind != StatusKind::Count)
+        if (!e.missed && land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats) && cc.kind != StatusKind::Count)
             apply_cc(u.stats, u.id, t, cc.kind, cc.ms, cc.val, sub);
         return;
     }

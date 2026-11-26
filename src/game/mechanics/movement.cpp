@@ -476,12 +476,6 @@ void World::step_units() {
                     if (u.tp_x >= 0) teleport_now(u, u.tp_x, u.tp_y), lol_gate_arrival(u);  // [U-657] a teleport item: to its building / ally ([sec-dota] D1; [sec-roles] the Ridge Guard's arrival shield)
                     else u.x = fx_ * kSub, u.y = fy_ * kSub;
                     u.tp_x = u.tp_y = -1;
-                } else if (u.order.kind == OrderKind::Portal) {  // [X-54]
-                    const CellPt n = cur_map().portal, s = mirror(cur_map().portal);
-                    const bool at_north = dist2(u.ux(), u.uy(), n.first * kCellUnits, n.second * kCellUnits) <
-                                          dist2(u.ux(), u.uy(), s.first * kCellUnits, s.second * kCellUnits);
-                    const CellPt to = at_north ? s : n;
-                    teleport_now(u, to.first * kCellUnits + 16, to.second * kCellUnits + 16);  // ([sec-dota] D1)
                 } else if (u.order.kind == OrderKind::Interact) {  // [sec-dota] [U-692] a map object's channel (dota_world.cpp)
                     dota_interact_done(u);
                     if (u.channel_end_ms) continue;  // (the next lotus: the channel goes on)
@@ -545,7 +539,13 @@ void World::step_units() {
                 break;
             case OrderKind::Interact:  // [sec-dota] [U-692] walking to a map object: there, it starts its channel
                 if (const Unit* o = find(u.order.target); !o || !o->alive) u.order = {}, u.path.clear();
-                else if (dist2(u.ux(), u.uy(), o->ux(), o->uy()) <= 250LL * 250) dota_interact(u, o->id);
+                else if (dist2(u.ux(), u.uy(), o->ux(), o->uy()) <= 250LL * 250) {
+                    dota_interact(u, o->id);
+                    if (!u.channel_end_ms) u.order = {}, u.path.clear();  // [U-695] refused there: the order ends (it stood there for good)
+                } else if (u.path_i >= u.path.size() && !u.path.empty()) {  // [U-695] the way ended out of reach: no getting nearer
+                    refuse(u, "you can't get near enough to use that");
+                    u.order = {}, u.path.clear();
+                }
                 else if (u.path_i >= u.path.size()) path_to(u, o->ux(), o->uy());
                 else follow_path(u);
                 break;
@@ -1159,6 +1159,8 @@ void World::respawn(Unit& u) {
     recompute_stats(u);
     u.hp = u.stats.health.total();
     u.res = u.stats.resource == ResourceKind::Rage ? 0 : u.res_max;  // [U-268] rage starts empty
+    u.respawn_guard = false;
+    dota_respawn_guard(u, true);  // [U-695] Dota-like: an enemy in my base: unhurt until I act (dota_economy.cpp)
     u.x += std::int32_t(kDirs[u.id % 64].x * 40 / kOne * kSub);  // spread around the fountain
     u.y += std::int32_t(kDirs[u.id % 64].y * 40 / kOne * kSub);
     place_on_walkable(u);

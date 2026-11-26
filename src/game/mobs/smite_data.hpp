@@ -120,7 +120,7 @@ inline constexpr std::array<BuffDef, kBuffCount> kBuffs = {{
      {{{StatKey::MoveSpeedPct, 500}}}, 0, 25, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, true, 0xa0e0ff},
     // [V S2MAP] Moonlight Queen: +5 % strength and intelligence for good, and the Ritual of Star Strike
     {"Moon-Spirit's Blessing", "+5 % attack and elemental power; your skill hits strike again a moment later", 3'600'000,
-     {{{StatKey::Attack, 500, true}, {StatKey::ElementalPower, 500, true}}}, 0, 0, 0, 0, 0, 0, 0, 0, 0, true, false, false, true, false, 0xc0d8ff},
+     {}, 0, 0, 0, 0, 0, 0, 0, 0, 0, true, false, false, true, false, 0xc0d8ff},  // ([U-695] its +5 % is the team's for good: smite_stats, not twice)
     // [V FIRE12] cyclops rogue's Aspect of the Rogue: +20 % move speed for 60 s
     {"Bandit's Haste", "+20 % move speed", 60'000, {{{StatKey::MoveSpeedPct, 2'000}}}, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false, false, false, false, 0xc0a060},
     // [V FIRE12] the Y12 gold fury: the team's structures hit harder and take less damage [? how long: 3 min]
@@ -146,15 +146,18 @@ struct PropDef {
     std::string_view name, model;
     std::int32_t radius;   // units: walking into it / a skill touching it breaks it
     std::int32_t gold_pct; // % of the rule pot_gold
+    std::uint8_t era_from = 0, era_to = 0;  // [U-695] the eras that have it (Era; 0, 0 = every era)
 };
 inline constexpr std::array<PropDef, kPropKinds> kProps = {{
-    {"Clay pot", "smite_pot", 46, 100}, {"Earthen vase", "smite_vase", 46, 150}, {"Supply crate", "smite_crate", 56, 120},
-    {"Bandit stash", "bandit_stash", 56, 250},  // [V FIRE12] the rogues' stashes: 25 gold each
+    // [S S2MAP] the pots came with Smite 2 (OB46); [V FIRE12] the rogues' stashes (25 gold each) with the Year 12 map
+    {"Clay pot", "smite_pot", 46, 100, kNow, kNow}, {"Earthen vase", "smite_vase", 46, 150, kNow, kNow}, {"Supply crate", "smite_crate", 56, 120, kNow, kNow},
+    {"Bandit stash", "bandit_stash", 56, 250, kY9, kY9},
 }};
 
 // ---- [V FIRE12][CA2] structures in the Smite section (our HP scale): phoenix (= the inhibitor) and titan (= the nexus)
 inline constexpr std::int32_t kPhoenixBackHpPct = 25, kPhoenixRegenToPct = 70;  // a phoenix comes back at 25 %, regenerates to 70 %
 inline constexpr std::int32_t kPhoenixRange = 680;                               // it shoots like a tower
+inline constexpr std::int32_t kSiteRadius = 300;  // [U-695] (was local) units: standing this near a ritual / capture site counts
 inline constexpr std::int32_t kBackdoorRange = 1'000;                            // attacking minions this near: no protection
 inline constexpr std::int32_t kTitanRegenPerPhoenix = 1'200;                     // hundredths a second, while nobody hurt it for 8 s
 

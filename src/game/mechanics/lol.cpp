@@ -217,7 +217,7 @@ void World::lol_brittle(const Unit& src, Unit& o, std::int32_t pct, std::int32_t
 // [U-594] execution: an enemy champion under the threshold falls at once (what keeps it alive still does: invulnerable, undying,
 // stasis, a bailout)
 void World::lol_execute(Unit* by, Unit& o) {
-    if (!o.alive || o.st.has(StatusKind::Invulnerable) || o.st.has(StatusKind::Undying) || o.st.has(StatusKind::Stasis) || o.bailout_until > now_ms) return;
+    if (!o.alive || blocks_effect(o, Block::Death) || o.bailout_until > now_ms) return;  // ([U-695] D10)
     if (by) o.last_hitter = by->id;
     add_feed(std::format("{} was executed", o.name));
     o.hp = 0;

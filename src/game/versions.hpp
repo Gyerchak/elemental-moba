@@ -14,6 +14,8 @@
 //       map.<map id>.<key> = value                # [U-578] a change for ONE map (wins over the map's own setting): classic_recall (0/1),
 //                                                 #   sky_events (bits: 1 eclipse, 2 full moon, 4 comet, 8 alignment; 15 = all),
 //                                                 #   day_night (0/1), day_seconds (30..600), vision_pct (30..300), vision_shape (0 eyes, 1 circle, 2 cone)
+//                                                 #   [U-696] elevation (elemental / league / dota / smite), elevation_era (dota_era, 7.41,
+//                                                 #   7.22e, 7.06, 6.87, classic, off: Dota-like uphill misses)
 //                                                 #   [U-590] rule.<key> (a rule value only for that map)
 //       rule.<key> = value                        # [U-590] a rule value for every map (game/match/game_rules.hpp: crit_damage,
 //       rule.<champion>.<key> = value             #   skill_crit_damage, very_damage, cc_crit_damage, evasion_cap; in %) / for one champion

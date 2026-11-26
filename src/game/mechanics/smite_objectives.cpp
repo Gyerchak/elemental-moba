@@ -23,7 +23,6 @@ namespace em {
 
 namespace {
 constexpr std::uint32_t kBuffSource = 0x5B00'0000u;  // timed stats of a Smite buff: this + its BuffId (a new one refreshes it)
-constexpr std::int32_t kSiteRadius = 300;
 constexpr std::int64_t kSiteCaptureMs = 25'000, kSiteOpenMs = 90'000;
 std::size_t ti(Team t) { return std::size_t(t) & 1; }
 Team other(Team t) { return t == Team::FireNation ? Team::EarthNation : Team::FireNation; }
@@ -80,19 +79,21 @@ void World::smite_spawn_jungle() {
                 smite_spots_.push_back({x, y, s.monster, 0});
             }
     for (std::size_t i = 0; i < smite_spots_.size(); ++i) smite_spawn_at(smite_spots_[i], std::uint16_t(i + 1));
-    props_.clear();  // [U-690] pots and vases (they appear at pot_first_s: smite_props_step)
-    for (const auto& [c, kind] : m.props)
+    props_.clear();  // [U-690] pots and vases (they appear at pot_first_s: smite_props_step) ([U-695] only those of the era, where allowed)
+    for (const auto& [c, kind] : allows(Mech::BreakableProps) ? m.props : decltype(m.props){})
         for (const CellPt p : {c, mirror(c)}) {
+            if (const smite::PropDef& pd = smite::kProps[std::size_t(std::min<int>(kind, smite::kPropKinds - 1))]; !smite::era_in(smite_era(), pd.era_from, pd.era_to)) continue;
             const auto [x, y] = mid(p);
             props_.push_back({x, y, std::uint8_t(std::min<int>(kind, smite::kPropKinds - 1)), smite_timer(RuleKey::PotFirstS, 15'000)});
         }
-    sites_.clear();  // ritual / capture sites (opened by the moon phases, or always with capture_sites)
-    for (const CellPt c : m.smite_sites) {
+    sites_.clear();  // ritual / capture sites (opened by the moon phases, or always with capture_sites) ([U-695] only where one of them is on)
+    const bool sites = allows(Mech::MoonPhases) || (allows(Mech::SmiteModes) && rule_value(RuleKey::CaptureSites) > 0);
+    for (const CellPt c : sites ? m.smite_sites : std::vector<CellPt>{}) {
         const auto [x, y] = mid(c);
         sites_.push_back({x, y, 0, Team::Neutral, false});
     }
     teles_.clear();
-    for (const CellPt c : m.teleporters)
+    for (const CellPt c : allows(Mech::SmiteTeleporters) ? m.teleporters : std::vector<CellPt>{})  // ([U-695] only where they are on)
         for (int k = 0; k < 2; ++k) {
             const auto [x, y] = mid(k ? mirror(c) : c);
             teles_.push_back({x, y, k ? Team::EarthNation : Team::FireNation});
@@ -244,6 +245,7 @@ std::int32_t World::smite_regen_pct(const Unit& u) const {
 void World::smite_give_buff(Unit& c, std::uint8_t buff, const Unit* from) {
     if (buff == smite::kBuffNone || buff >= smite::kBuffCount || !c.alive || c.kind != UnitKind::Champion) return;
     const smite::BuffDef& b = smite::kBuffs[buff];
+    ++uses.smite_buffs;  // [U-695]
     const bool camp = !b.team;
     const std::int32_t ms = camp && rule_value(RuleKey::BuffMs) > 0 ? rule_value(RuleKey::BuffMs) / 100 : b.ms;
     const std::uint32_t src = kBuffSource + buff;
@@ -268,6 +270,11 @@ void World::smite_monster_died(Unit& dead, Unit* killer, const std::vector<Unit*
     if (dead.mob < 0) return;
     const MonsterDef& d = kMonsters[std::size_t(dead.mob)];
     if (d.role == smite::Role::None) return;
+    switch (d.role) {  // [U-695] (uses: the bosses)
+        case smite::Role::Fury: case smite::Role::Giant: case smite::Role::GiantAwake: case smite::Role::SoloObj: case smite::Role::OxKing:
+        case smite::Role::MoonQueen: case smite::Role::AncientFury: ++uses.smite_bosses; break;
+        default: break;
+    }
     Unit* kc = killer && killer->kind == UnitKind::Champion ? killer : !near.empty() ? near.front() : nullptr;
     const std::int32_t mins = minutes_of(now_ms);
     // the respawn by its rule value (0: the row's own), a camp only when all of it died, a despawn time ends it
@@ -594,7 +601,7 @@ void World::smite_props_step() {
     }
     // broken by walking into it or by a skill touching it: gold to the breaker
     for (std::size_t i = 0; i < pickups.size();) {
-        const Pickup p = pickups[i];
+        const Pickup& p = pickups[i];
         if (p.kind != 5) { ++i; continue; }
         const smite::PropDef& pd = smite::kProps[std::size_t(std::clamp<int>(p.what, 0, smite::kPropKinds - 1))];
         const Circle body{p.x, p.y, pd.radius};
@@ -606,15 +613,35 @@ void World::smite_props_step() {
                 if (!e.dead && e.arm_ms <= now_ms && e.kind != FxKind::TowerShot && e.kind != FxKind::Dropped && e.team != Team::Neutral)
                     if (Unit* o = find(e.owner); o && o->kind == UnitKind::Champion && touches(shape_of(e), body)) by = o;
         if (!by) { ++i; continue; }
-        pickups.erase(pickups.begin() + std::ptrdiff_t(i));
-        Unit at;  // (where the gold shows)
-        at.x = p.x * kSub, at.y = p.y * kSub;
-        reward(*by, at, std::max(1, rule_value(RuleKey::PotGold) / 100 * pd.gold_pct / 100), 0);
-        wall_breaks.push_back({std::int16_t(p.x / kCellUnits), std::int16_t(p.y / kCellUnits), 0, 0, std::uint8_t(Wall::Stone), now_ms});  // (its shards fall)
-        if (p.spot < props_.size()) {
-            const std::int32_t again = rule_value(RuleKey::PotRespawnS);
-            props_[p.spot].back_ms = again > 0 ? now_ms + std::int64_t(again) * 10 : INT64_MAX / 2;
-        }
+        smite_break_pot(i, *by);
+    }
+}
+
+// [U-695] a pot breaks (walked into, a skill, an autoattack): gold to the breaker, its shards fall, it comes back later
+void World::smite_break_pot(std::size_t i, Unit& by) {
+    const Pickup p = pickups[i];
+    const smite::PropDef& pd = smite::kProps[std::size_t(std::clamp<int>(p.what, 0, smite::kPropKinds - 1))];
+    pickups.erase(pickups.begin() + std::ptrdiff_t(i));
+    ++uses.pots;
+    Unit at;  // (where the gold shows)
+    at.x = p.x * kSub, at.y = p.y * kSub;
+    reward(by, at, std::max(1, rule_value(RuleKey::PotGold) / 100 * pd.gold_pct / 100), 0);
+    wall_breaks.push_back({std::int16_t(p.x / kCellUnits), std::int16_t(p.y / kCellUnits), 0, 0, std::uint8_t(Wall::Stone), now_ms});  // (its shards fall)
+    if (p.spot < props_.size()) {
+        const std::int32_t again = rule_value(RuleKey::PotRespawnS);
+        props_[p.spot].back_ms = again > 0 ? now_ms + std::int64_t(again) * 10 : INT64_MAX / 2;
+    }
+}
+
+// [U-695] a melee swing at the air (the aimed autoattack, smite_free_shot): every pot it reaches in front of the champion breaks
+void World::smite_swing_pots(Unit& u) {
+    if (!allows(Mech::BreakableProps)) return;
+    const std::int64_t ax = std::int64_t(u.aim_x) - u.ux(), ay = std::int64_t(u.aim_y) - u.uy();
+    for (std::size_t i = 0; i < pickups.size();) {
+        const Pickup& p = pickups[i];
+        const std::int64_t px = p.x - u.ux(), py = p.y - u.uy(), r = u.attack_range + smite::kProps[std::size_t(std::clamp<int>(p.what, 0, smite::kPropKinds - 1))].radius + 40;
+        if (p.kind == 5 && px * px + py * py <= r * r && px * ax + py * ay >= 0) smite_break_pot(i, u);
+        else ++i;
     }
 }
 
@@ -626,7 +653,7 @@ void World::smite_sites_step() {
         if (!s.open) continue;
         int n[2] = {};
         for (const Unit& c : units)
-            if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != Team::Neutral && dist2(c.ux(), c.uy(), s.x, s.y) <= std::int64_t(kSiteRadius) * kSiteRadius)
+            if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != Team::Neutral && dist2(c.ux(), c.uy(), s.x, s.y) <= std::int64_t(smite::kSiteRadius) * smite::kSiteRadius)
                 ++n[ti(c.team)];
         if ((n[0] > 0) == (n[1] > 0)) continue;  // nobody, or both: it holds
         const int side = n[0] > 0 ? 0 : 1, count = n[side];

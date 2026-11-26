@@ -112,12 +112,14 @@ void Server::receive(int pid, Reader& r) {
                 }
             }
             const bool new_map = std::clamp<int>(m, 0, int(maps().size()) - 1) != cfg_.map;
+            const bool new_rules = std::min<int>(rs, int(RuleSet::Count) - 1) != cfg_.ruleset;  // [U-695]
             cfg_.map = std::clamp<int>(m, 0, int(maps().size()) - 1);
             cfg_.ruleset = std::uint8_t(std::min<int>(rs, int(RuleSet::Count) - 1));  // ([U-614] Smite-like)
             cfg_.mode = std::uint8_t(std::min<int>(md, int(GameMode::Count) - 1));  // [U-454]
             set_map(cfg_.map);
             set_mode_preset(cfg_.preset, cfg_.blocks);  // [sec-modes]
-            cfg_.features = new_map && !loadout_pick ? cur_map().features : std::uint16_t(ft & ((1u << kFeatureCount) - 1));  // a new map: its defaults
+            // a new map ([U-695] or rule set): its defaults ([U-700] a game loadout's own features count)
+            cfg_.features = (new_map || new_rules) && !loadout_pick ? default_features(cfg_.map, cfg_.ruleset) : std::uint16_t(ft & ((1u << kFeatureCount) - 1));
             std::string fs;
             for (int f = 0; f < kFeatureCount; ++f)
                 if (cfg_.features & (1u << f)) fs += (fs.empty() ? "" : ", ") + std::string(kFeatureNames[f]);
@@ -769,7 +771,7 @@ void Server::start_queue_match(std::vector<Player*> same) {
     cfg_.map = same.front()->slot.q_map;
     cfg_.mode = std::uint8_t(std::min<int>(same.front()->slot.q_rules, int(GameMode::Count) - 1));  // [U-454] the queue is map + game mode
     set_map(cfg_.map);
-    cfg_.features = cur_map().features;  // [U-478] a queue match: the map's default features
+    cfg_.features = default_features(cfg_.map, cfg_.ruleset);  // [U-478] a queue match: the map's default features ([U-695] and the rule set's)
     std::shuffle(same.begin(), same.end(), std::mt19937{std::random_device{}()});  // random teams
     for (Player& p : players_) p.slot.plays = false;
     for (std::size_t i = 0; i < same.size(); ++i) {

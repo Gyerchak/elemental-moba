@@ -5,6 +5,8 @@
 
 #include <array>
 
+#include "core/items.hpp"
+
 namespace em {
 
 namespace {
@@ -67,7 +69,7 @@ constexpr EraStep kSteps[] = {
     {K::DotaBuybackLvlSq10, 711, 15}, {K::DotaBuybackPerMin, 711, 15}, {K::DotaBuybackCdS, 706, 420},
     {K::DotaDeathGoldLvl, 700, 30}, {K::DotaDeathGoldBase, 707, 100}, {K::DotaDeathGoldNwDiv, 700, 0}, {K::DotaDeathGoldNwDiv, 707, 50},
     {K::DotaRespawnSet, 707, 1}, {K::DotaRespawnSet, 720, 2}, {K::DotaRespawnSet, 740, 3}, {K::DotaIllusionBounty, 700, 0},
-    {K::DotaFirstBloodGold, 700, 0},
+    {K::DotaFirstBloodGold, 700, 0}, {K::DotaRespawnGuard, 731, 0},  // ([U-695] the fountain's respawn guard from 7.31 [F])
     // ---- the courier [L2]: one per team before 7.23 [F]; ground 380 / flying 450 [F 7.07], flying from 3:00 (7.07 [F]; before: never,
     // the flying upgrade was bought), a burst before 7.07, the shield 7.07 … 7.22 [F]; levels from 7.23 [F]; the 1 / 2 / 6 hits from 7.35
     // [F]; 275 speed (7.23) [F], 290 now; respawn 50 + 7 per level until 7.40, 45 + 5 now [F]; the old one's respawn and bounty [M]
@@ -112,6 +114,13 @@ std::int32_t era_default(RuleKey k, std::int32_t era) {
     for (const EraStep& s : kSteps)
         if (s.key == k && era < s.until) return s.value * 100;
     return def;
+}
+
+std::int32_t dota_item_price(const ItemDef& d, std::int32_t price) {
+    if (!(d.section & kItemSecDota) || d.ward || !allowed().any_section(kSecDota)) return price;
+    if (d.active == ItemActive::Ward) return dota_rule(K::DotaObserverCost);
+    if (d.active == ItemActive::SentryWard) return dota_rule(K::DotaSentryCost);
+    return price;
 }
 
 }  // namespace em

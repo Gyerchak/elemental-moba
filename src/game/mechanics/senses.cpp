@@ -110,18 +110,20 @@ void World::step_vision(int only_team) {
                 v.fy = u.face.y;
                 v.fov_cos = fov_cos_of_shape(int(rules.vision_shape));  // [U-578]
                 v.near = kBodySense;
+                v.flying = u.flying();  // [U-696]
             }
             vs.push_back(v);
         }
         for (const Unit& u : units)  // [U-614] League: an enemy shown to my team (a map reveal) is seen where it stands
             if (u.alive && u.team != Team(t) && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
         for (const Unit& u : units)  // [sec-vision] [U-688] League: a champion that attacked from fog / a bush is seen around it
-            if (u.alive && u.team != Team(t) && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), kAttackRevealRadius});
+            if (u.alive && u.team != Team(t) && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), u.bared_r[std::size_t(t)] > 0 ? u.bared_r[std::size_t(t)] : kAttackRevealRadius});  // ([U-695])
         for (const ObjVision& ov : obj_.vision)  // [U-689] [sec-epic] the objectives' sight (a Tide Shrine, a Scryer's Bloom, a gloom-touched crab)
             if (ov.team == Team(t) && ov.until > now_ms) vs.push_back(Viewer{ov.x, ov.y, ov.sight});
         std::vector<VisionCache*> still;
         for (const std::size_t i : still_at) still.push_back(&vision_cache_[i]);
         // ([final-sim] at most 2 structures' rays built again per step; all of them when the World is made: tick 0)
+        vision[std::size_t(t)].set_elevation(elev_.system);  // [U-696]
         vision[std::size_t(t)].compute(grid, vs, light, ambient, &cloud_cells, still, tick == 0 ? -1 : 2, tick);
     }
 }

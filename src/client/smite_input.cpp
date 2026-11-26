@@ -7,6 +7,7 @@
 
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
+#include "game/match/dota_rules.hpp"  // [U-695] the Dota-like era
 #include "game/match/game_rules.hpp"
 #include "game/mobs/smite_data.hpp"
 
@@ -60,6 +61,10 @@ void GameView::draw_smite_hud(NetClient& net) {
         line += std::format("{}{} {} · {}: {} – {}", line.empty() ? "" : "   ", tr("Moon phase"), int(me.moon_phase), tr("Moon shards"), me.smite_shards[0], me.smite_shards[1]);
     if (allows(Mech::SmiteLegacy) && me.smite_era > 0 && me.smite_era < smite::kNow)
         line += std::format("{}{}: {}", line.empty() ? "" : "   ", tr("Era"), tr(smite::kEraNames[me.smite_era]));
+    // [U-695] the Dota-like patch the match plays (rule dota.era, a version sets it), in the same strip
+    if (const std::int32_t era = dota_rule(RuleKey::DotaEra); era > 0 && allowed().any_section(kSecDota))
+        for (const DotaEraInfo& e : kDotaEras)
+            if (e.era == era) line += std::format("{}{}: {}", line.empty() ? "" : "   ", tr("Era"), e.name);
     if (line.empty()) return;
     const float w = text_w(line) + 20, x = view_.sw / 2 - w / 2;
     fill_rect(r_, x, 92, w, 22, {12, 14, 22, 190});

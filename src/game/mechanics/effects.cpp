@@ -283,7 +283,7 @@ void World::effect_hits(Effect& e) {
         }
         dmg = dmg * (100 + mix_pct(e.mix_lv, e.mix_n)) / 100;  // [U-640] its combination's level: + % per ability in it
         dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
-        if (e.def && !e.auto_shot && o.team != e.team && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && spell_immune(o)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane)
+        if (e.def && !e.auto_shot && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && blocks_effect(o, Block::MagicDamage, o.team != e.team)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane) ([U-695] D10)
         bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
         if (owner && e.def && o.team != e.team) {
             crit = dmg > 0 && roll_crit(*owner, dmg, e.def, sweet);
@@ -305,7 +305,7 @@ void World::effect_hits(Effect& e) {
             dmg_type_ = 0;
         } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
             dmg_tag_ = {DmgFrom::Auto};
-            land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);
+            if (!e.missed) land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);  // ([U-696] an uphill miss rolled when it left)
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
@@ -685,9 +685,10 @@ void World::step_effects() {
                 Unit* owner = find(e.owner);
                 if (t->st.has(StatusKind::Reflect) && owner && owner->alive && owner->team != t->team) {  // [U-614] it flies back at the attacker
                     e.target = owner->id, e.owner = t->id, e.team = t->team, e.src = t->stats;
+                    e.missed = false;  // ([U-696] a new shot: an uphill miss rolled when it left was the attacker's)
                     continue;
                 }
-                if (!land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
+                if (e.missed || !land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src)) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite; [U-696] uphill)
                     e.dead = true;
                     continue;
                 }
@@ -879,7 +880,13 @@ void World::step_effects() {
                 // [U-471][U-618] over what it may pass (walls, trees, cliffs by skill) the dash goes on, the dasher lands on the
                 // first free spot behind it; anything else (a unit it does not pass, a structure) stops it
                 const std::uint8_t over = dash_passes_terrain(*e.def);
-                if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) e.dead = true;
+                if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) {
+                    // [U-707] what stopped it is hit first, as wide as the dasher's body: a dash at an enemy stopped at its body (the
+                    // bodies touch long before the dash's own circle does) and never hit it ("rush, hitting on the way" did nothing)
+                    e.radius = std::max(e.radius, reach_of(*owner) + 8);
+                    effect_hits(e);
+                    e.dead = true;
+                }
                 if (e.dead) continue;
             } else {
                 owner->x = e.x;
@@ -962,6 +969,15 @@ void World::step_effects() {
             if (c.tree_stands() && !fire_family(e.sub) && e.kind != FxKind::Tornado && !destroys && !(dash_over & kCollTree) && !(pw & 8)) {  // trees stop skills
                 e.dead = true;
                 continue;
+            }
+            // [U-696] Smite-like elevation: a cliff (the ground 2+ levels above the cell the skill comes from) stops it like a wall
+            // (skills that pass stone walls pass it; a dash meets it as the dasher's body does)
+            if (elev_.system == ElevSystem::Smite && (e.vx || e.vy) && !e.dash && !(pw & 1)) {
+                const int px = (e.x - e.vx) / kSub / kCellUnits, py = (e.y - e.vy) / kSub / kCellUnits;
+                if (Grid::in_bounds(px, py) && c.effective_elevation() - grid.at(px, py).effective_elevation() >= 2) {
+                    e.dead = true;
+                    continue;
+                }
             }
             if (!(dash_over & kCollWall) && fixed_at(e.ux(), e.uy())) {  // [U-678] a shop stops a skill like a wall (through_walls passes)
                 e.dead = true;

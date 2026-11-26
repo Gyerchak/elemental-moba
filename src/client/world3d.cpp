@@ -170,10 +170,38 @@ bool GameView::ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const
     return false;
 }
 
+// [U-695] the Dota-like / Smite-like things without a model of their own yet: the nearest look the game has (an animated monster
+// borrows a monster's, a still object a map object's); their own .glb (models3d/<id>.glb) always comes first
+namespace {
+std::string_view look_alike(std::string_view id) {
+    static constexpr std::pair<std::string_view, std::string_view> kLike[] = {
+        // Dota-like (the Face Stealer stays out of a match with the Colossus: jungle.cpp)
+        {"ancient_colossus", "face_stealer"}, {"spirit_idol", "great_spirit_core"}, {"eye_of_wan_shi_tong", "knowledge_seeker"},
+        {"watchtower_camp", "spirit_seal"}, {"spirit_lotus_pond", "spirit_lotus"}, {"nation_banner", "spirit_altar"},
+        // Smite-like: bosses, camps, lane units, objects; the phoenix and the titan are the inhibitor and the nexus
+        {"ember_sovereign", "sun_dragons"}, {"ashen_oni", "angry_beast"}, {"primal_cinder_beast", "angry_beast"}, {"magma_colossus", "swamp_monster"},
+        {"awakened_colossus", "swamp_monster"}, {"ash_effigy", "training_dummy"}, {"flame_seer", "cursed_spirit"}, {"ox_spirit_king", "platypus_bear"},
+        {"totem_of_the_four_winds", "spirit_seal"}, {"fire_ferret_manticore", "angry_beast"}, {"pond_satyr_spirit", "wandering_spirit"},
+        {"chimera_of_three_nations", "platypus_bear"}, {"saber_moose_centaur", "angry_beast"}, {"tree_dryad", "wandering_spirit"},
+        {"sand_scorpion", "spirit_wolf"}, {"void_lurker", "dark_spirit"}, {"wind_harpy", "wandering_spirit"}, {"elder_wind_harpy", "wandering_spirit"},
+        {"bandit_brute", "bandit"}, {"moon_spirit_queen", "knowledge_seeker"}, {"elder_cinder", "sun_dragons"}, {"cinder_imp", "cursed_spirit"},
+        {"siege_golem", "minion_siege"}, {"stone_ox", "minion_siege"}, {"rune_fire_charge", "rune_2"}, {"smite_pot", "item_pouch"}, {"smite_vase", "item_pouch"},
+        {"smite_crate", "item_chest"}, {"bandit_stash", "item_chest"}, {"smite_ritual_site", "spirit_altar"}, {"smite_teleporter", "wind_gate"},
+        {"smite_phoenix_fire", "inhibitor_fire"}, {"smite_phoenix_earth", "inhibitor_earth"}, {"smite_phoenix", "inhibitor_fire"},
+        {"smite_titan_fire", "nexus_fire"}, {"smite_titan_earth", "nexus_earth"}, {"smite_titan", "nexus_fire"},
+    };
+    for (const auto& [a, b] : kLike)
+        if (a == id) return b;
+    return {};
+}
+}  // namespace
+
 // [U-667] the packs' models3d/<id>.glb; else a champion's own local model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
 // <champion>_lod or <champion>__<skin>: Aatrox's League skins are made there, never committed)
 int GameView::model3d(const std::string& id) {
     if (const auto it = m3d_.find(id); it != m3d_.end()) return it->second;
+    if (const std::string_view like = look_alike(id); !like.empty() && res_.file("models3d/" + id + ".glb").empty())  // [U-695]
+        return m3d_[id] = model3d(std::string(like));
     int m = -1;
     std::string champ = id.substr(0, id.find("__"));
     if (champ.ends_with("_lod")) champ.resize(champ.size() - 4);
@@ -445,11 +473,11 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     // ---- the camera: the classic view's own numbers (its ground = the 2D layers' ground: the tilt from its squash), or camera_begin's
     r3d::CamMode mode = r3d::CamMode::Classic;
     r3d::CamInput ci = cam_in_;
-    if (cam3d_.on) mode = set_.camera_mode == 1 ? r3d::CamMode::Turning : set_.camera_mode == 2 ? r3d::CamMode::Behind : r3d::CamMode::FirstPerson;
+    if (cam3d_.on) mode = cam_mode() == 1 ? r3d::CamMode::Turning : cam_mode() == 2 ? r3d::CamMode::Behind : r3d::CamMode::FirstPerson;  // ([U-706] or the director's)
     else ci = {}, ci.focus = {view_.cx, 0, view_.cy}, ci.zoom = view_.zoom, ci.flip = view_.flip, ci.tilt = std::asin(std::clamp(view_.gy, 0.05f, 1.f));
     cam3_ = r3d::make_camera(mode, ci, W, H);
     // ---- the turning cameras: what the player aims at (the cross in the middle, or the cursor) on the ground
-    const bool cross = cam3d_.on && set_.camera_mode >= 2;
+    const bool cross = cam3d_.on && set_.camera_mode >= 2 && dir_.cam < 0;  // ([U-706] the director's cameras: the cursor)
     float ax = cross ? W / 2 : ui.mx, ay = cross ? H / 2 : ui.my;
     if (cross && set_.aim_eyes(set_.camera_mode) && face_.ok()) ax += face_.gaze_x * W / 2 * 0.8f, ay += face_.gaze_y * H / 2 * 0.8f;  // [U-555]
     ++frame3d_, pick_sx_ = ax, pick_sy_ = ay;
@@ -467,7 +495,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
         su = s * view_.zoom / W, sv = s * view_.zoom * view_.gy / H, ou = 0.5f - su * view_.cx, ov = 0.5f - sv * view_.cy;
     } else {  // from above, around where the camera looks (like the turning cameras' ground picture)
         constexpr int kRt = 2048;
-        const float span = set_.camera_mode == 1 ? 5200.f : 3600.f;
+        const float span = (cam_mode() == 1 ? 5200.f : 3600.f) * std::clamp(cam_in_.dist_k, 1.f, 2.5f);  // ([U-706] a farther camera sees more ground)
         const float gcx = cam3d_.ex + cam3d_.cyw * span * 0.42f, gcy = cam3d_.ey + cam3d_.syw * span * 0.42f;
         layer_target(layer_rt_, layer_w_, layer_h_, kRt, kRt);
         view_.flip = false, view_.gy = 1.f, view_.hz = 0.f, view_.zoom = float(kRt) / span, view_.sw = view_.sh = float(kRt), view_.cx = gcx, view_.cy = gcy;
@@ -582,6 +610,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         id += "__" + skin;
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (model < 0 && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()))  // [U-707] an own champion without a model of
+        if (const std::string_view b = champions()[std::size_t(u.champ)].based_on; !b.empty())          // its own: its base's (as the maker shows it)
+            for (std::size_t c = 0; c < champions().size() && model < 0; ++c)
+                if (champions()[c].name == b) model = model3d(Resources::champion_id(int(c)));
     if (model >= 0 && !r3d_->model(model))  // [U-669] still on the way: its far model meanwhile, if that is here
         if (const auto mid = m3d_id_.find(model); mid != m3d_id_.end())
             if (const int lod = model3d(mid->second.substr(0, mid->second.find("__")) + "_lod"); r3d_->model(lod)) model = lod;
@@ -939,7 +971,7 @@ void GameView::cells3d_update(NetClient& net) {
 // skills (blocks: one per cell, a turned one per segment; darker as they break), the map's buildings, volcanoes, portals, the shops, things
 // on the ground, couriers, companions, falcons (their 2D parts — names, glows, icons — go to the top layer)
 void GameView::statics3d(NetClient& net, double now_s) {
-    const bool near_only = cam3d_.on && set_.camera_mode >= 2;  // [U-667] (kTreesFade)
+    const bool near_only = cam3d_.on && cam_mode() >= 2;  // [U-667] (kTreesFade)
     // [fin-world] [U-683] the far models (<id>_lod) of a chunk's trees: when even the biggest tree at the chunk's nearest point to the eye
     // is small on the screen (far3d: the units' rule, by quality; Ultra never). One test per chunk: the classic camera sees all alike
     const float tall = 6.5f * 0.66f * terrain_scale() * kUnitsPerMetre;

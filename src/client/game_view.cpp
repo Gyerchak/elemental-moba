@@ -19,6 +19,7 @@
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/mechanics/element_rules.hpp"
+#include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/match/layout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
@@ -141,6 +142,7 @@ void GameView::reset() {
     sent_companion_ = -1;
     my_emotes_ = load_own_emotes(), my_emotes_loaded_ = true;  // [U-414]
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again
+    fog_from_px_.clear(), fog_shown_px_.clear(), fog_changed_.clear(), fog_fade_from_ = -1;  // [U-703] the fog starts over too (the last match's showed)
     // [U-389] nothing of the last match may leak into the next one
     companion_last_x_.clear(), companion_last_y_.clear(), companion_face_.clear();
     cc_max_.clear(), cc_last_.clear(), pings_seen_.clear(), fx_marks_.clear();
@@ -258,12 +260,14 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
                 v.fy = u.fy;
                 v.fov_cos = fov_cos_of_shape(int(rules.vision_shape));  // [U-578]
                 v.near = kBodySense;
+                v.flying = (status_mask(u) >> int(StatusKind::Flying)) & 1;  // [U-696]
             }
             vs.push_back(v);
         }
     std::vector<Cloud> cl;
     for (const auto& c : net.cur.clouds) cl.push_back({c.x, c.y, c.radius, 0, CloudKind(c.kind)});
     cloud_mask(cl, cloud_cells_);
+    vis_.set_elevation(rules.elevation.system);                   // [U-696] the map's elevation system (as the server's)
     vis_.compute(net.grid, vs, light_, ambient, &cloud_cells_);  // [U-241] clouds block like walls
     // terrain: what I see now, what I saw before elsewhere [X-92]
     bool changed = force || net.grid_dirty;
@@ -327,6 +331,10 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
             x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
         }
     fog_rect_ = x1 >= x0 ? SDL_Rect{x0, y0, x1 - x0 + 1, y1 - y0 + 1} : SDL_Rect{0, 0, 0, 0};
+    // [U-703] the whole picture goes up at once the first time (and when forced): the fade uploads only the changed rectangle, and the first
+    // rebuild (behind the loading bar) came before any fade ran — the minimap's texture kept nothing (or the last match) outside the
+    // rectangles that changed later: fog only in a square around the units
+    if (first || force) SDL_UpdateTexture(fog_tex_, nullptr, fog_shown_px_.data(), kGridSize * 4);
 }
 
 // ------------------------------------------------------------------ input
@@ -554,17 +562,20 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
     if (e.type == SDL_EVENT_MOUSE_MOTION && cam_captured_) {  // [U-552] the mouse looks around
         const float k = 0.0022f * float(set_.mouse_look) / 100.f;
         cam_yaw_ += e.motion.xrel * k;
-        cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, -0.5f, 1.2f);
+        const CamTune& t = cam_tune();  // [U-706] as far up / down as this camera's Options allow
+        cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, float(t.pitch_lo) * 0.0174533f, float(t.pitch_hi) * 0.0174533f);
         return;
     }
     if (e.type == SDL_EVENT_MOUSE_WHEEL && show_shop_ && mouse_on_hud_) return;  // [U-619] the shop list scrolls
-    if (e.type == SDL_EVENT_MOUSE_WHEEL && set_.camera_mode >= 1 && !set_.dev_mode) {  // [U-552] closer or farther
-        cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), 0.35f, 2.8f);
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && cam_mode() >= 1 && !set_.dev_mode) {  // [U-552] closer or farther ([U-706] within the Options' range)
+        const CamTune& t = dir_.cam >= 1 ? set_.cam_tune[1] : cam_tune();  // (the director's cameras: the turning camera's range)
+        cam_zoom_ = std::clamp(cam_zoom_ * (e.wheel.y > 0 ? 1.12f : 0.89f), float(t.zoom_far) / 100.f, float(std::max(t.zoom_near, t.zoom_far)) / 100.f);
         return;
     }
     if (e.type == SDL_EVENT_MOUSE_WHEEL) {  // [U-584] the wheel sets where the zoom goes; frame() glides there (finer wheels: finer steps)
         const bool far = dir_.open || dir_.on || net.spectator;  // [U-549] the director and watching may look from far away
-        const float lo = far ? 0.05f : 1.f / float(std::clamp(set_.zoom_out_max, 2, 20)), hi = far ? 3.f : 1.6f;
+        const float closest = float(set_.cam_tune[0].zoom_near) / 100.f;  // [U-706] the closest zoom (Options)
+        const float lo = far ? 0.05f : 1.f / float(std::clamp(set_.zoom_out_max, 2, 20)), hi = far ? std::max(3.f, closest) : closest;
         zoom_goal_ = std::clamp((zoom_goal_ > 0 ? zoom_goal_ : view_.zoom) * std::pow(1.12f, std::clamp(e.wheel.y, -3.f, 3.f)), lo, hi);
         zoom_seen_ = view_.zoom;
         return;
@@ -905,8 +916,8 @@ void GameView::center_on(float x, float y) {
     cam_lock_ = false;
     cam_started_ = true;
     cam_free_x_ = x, cam_free_y_ = y, cam_free_set_ = true;  // [U-677]
-    view_.cx = x;
-    view_.cy = y;
+    view_.cx = classic_view_.cx = x;  // ([U-706] the turning cameras' panels see an aiming view: the camera's own place is classic_view_)
+    view_.cy = classic_view_.cy = y;
 }
 
 
@@ -1110,10 +1121,15 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     const std::int64_t now_ms = cur.now_ms + std::int64_t((now_s - cur.arrived) * 1000);
     tick_f_ = std::max(double(cur.tick), (render_t + 0.1) * double(net.tick_hz));  // [U-597] on the steady clock (no arrival jitter)
+    // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view for the orders and the panels).
+    // [U-706] Here, before any camera work: restored later, it threw away what this frame did (the director's follow, the camera lock)
+    if (cam3d_was_) view_ = classic_view_;
     // camera [U-174] my base is always bottom-left; [U-175] tilted (game) or top-down (debug) view
     view_.flip = net.my_team == 1 && (set_.map_side == 1 || (set_.map_side == 0 && cur_map().turn_for_team));  // [U-532]
-    view_.gy = set_.tilted() ? 0.78f : 1.f;
-    view_.hz = set_.tilted() ? 0.62f : 0.f;
+    // [U-706] the classic camera's angle (Options): the ground squashed by its sine, heights by its cosine (51° ≈ the old 0.78 / 0.62)
+    const float tilt = float(set_.cam_tune[0].pitch) * 0.0174533f;
+    view_.gy = set_.tilted() ? std::sin(tilt) : 1.f;
+    view_.hz = set_.tilted() ? std::cos(tilt) : 0.f;
     const DrawUnit* mine = nullptr;
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) mine = &d;
@@ -1135,7 +1151,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (const char* cam = SDL_getenv("EM_CAM"))  // (x,y in cells: to look at a place without a person)
         if (int cx = 0, cy = 0; std::sscanf(cam, "%d,%d", &cx, &cy) == 2) view_.cx = float(cx * kCellUnits), view_.cy = float(cy * kCellUnits), cam_started_ = true, dir_.seq_play = true;
     if (const char* zm = SDL_getenv("EM_ZOOM"))  // [U-639] (a test: this zoom — the classic view's, or the turning cameras' closeness)
-        if (const float zv = float(std::atof(zm)); zv > 0.04f) (set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom) = zv;
+        if (const float zv = float(std::atof(zm)); zv > 0.04f) (cam_mode() >= 1 ? cam_zoom_ : view_.zoom) = zv;
     // [U-666] (a test: EM_CAM_PATH=<vx>,<vy>,<swing>[,<period s>] with EM_CAM: the place moves vx, vy units a second and the zoom
     // swings smoothly by ± that part once a period (1.5 s), on the frame clock (EM_FRAME_DT): consecutive --shots of a camera that pans
     // and zooms; no panels, bars or names over the world)
@@ -1146,7 +1162,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             static const double from = now_s;
             const double t = now_s - from;
             view_.cx += vx * float(t), view_.cy += vy * float(t);
-            float& zoom = set_.camera_mode >= 1 ? cam_zoom_ : view_.zoom;
+            float& zoom = cam_mode() >= 1 ? cam_zoom_ : view_.zoom;
             static const float base = zoom;
             zoom = base * (1 + swing * float(std::sin(t * 2 * 3.14159265 / std::max(0.05f, period))));
         }
@@ -1165,7 +1181,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     cam_follow_ = (cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play;  // [U-677] (the turning camera reads it)
     cam_edge_x_ = cam_edge_y_ = 0;
-    if (set_.camera_mode == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera
+    if (cam_mode() == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera ([U-706] and the director's orbit)
         SDL_Window* focus = SDL_GetMouseFocus();
         if (focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h)) {
             cam_edge_x_ = ui.mx < 6 ? -1 : ui.mx > float(w) - 6 ? 1 : 0;
@@ -1173,10 +1189,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
         cam_edge_pan_ = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, cam_zoom_);
     }
-    if (cam_follow_) {
-        view_.cx = mine->x;
-        view_.cy = mine->y;
-    } else if (!dir_.follow && !dir_.seq_play) {
+    if (cam_follow_) {  // ([U-706] gliding after me as smoothly as the Options say; a jump across the map comes at once)
+        const float k = std::hypot(mine->x - view_.cx, mine->y - view_.cy) > 2500.f ? 1.f : glide_k(set_.cam_tune[0].smooth);
+        view_.cx += (mine->x - view_.cx) * k;
+        view_.cy += (mine->y - view_.cy) * k;
+    } else if (!dir_.follow && !dir_.seq_play && cam_mode() != 1) {  // ([U-706] the turning cameras pan in their own turned directions: camera_begin)
         const float pan = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, view_.zoom * 1.6f);
         const bool* ks = SDL_GetKeyboardState(nullptr);
         const float sg = view_.flip ? -1.f : 1.f;  // pan in SCREEN directions
@@ -1185,7 +1202,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         // corner — the whole screen showed the void
         SDL_Window* focus = SDL_GetMouseFocus();
         const bool edge_ok = focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h);
-        const bool apan = !set_.arrow_move && !cam3d_.on && set_.camera_mode == 0;  // [U-550] the arrows move the champion instead
+        const bool apan = !set_.arrow_move && !cam3d_.on && cam_mode() == 0;  // [U-550] the arrows move the champion instead
         if ((edge_ok && ui.mx < 6) || (apan && ks[SDL_SCANCODE_LEFT])) view_.cx -= pan * sg;
         if ((edge_ok && ui.mx > float(w) - 6) || (apan && ks[SDL_SCANCODE_RIGHT])) view_.cx += pan * sg;
         if ((edge_ok && ui.my < 6) || (apan && ks[SDL_SCANCODE_UP])) view_.cy -= pan * sg / view_.gy;
@@ -1209,11 +1226,13 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
     camera_input(net, now_s, ui);  // [U-550][U-552]
-    if (cam3d_was_) view_ = classic_view_;  // [U-552] the flat view of the classic camera comes back (the turning one left an aiming view)
     classic_view_ = view_;
     cam3d_.on = false;
-    if (set_.camera_mode >= 1 && !set_.dev_mode) {
-        camera_begin(net, mine);
+    if (cam_mode() >= 1 && !set_.dev_mode) {
+        const DrawUnit* followed = nullptr;  // [U-706] the director's cameras look at the followed champion (else at the camera's place)
+        for (const DrawUnit& d : draw_)
+            if (dir_.follow && d.u.id == dir_.follow) followed = &d;
+        camera_begin(net, dir_.cam >= 1 ? followed : mine);
     } else if (cam_captured_) {
         if (SDL_Window* cw = SDL_GetRenderWindow(r_)) SDL_SetWindowRelativeMouseMode(cw, false);
         cam_captured_ = false;
@@ -1668,12 +1687,22 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             text(r_, tx + 6, 67, hov->detail, {255, 255, 255});
         }
     }
-    // [U-635] control by the face is alive: the arrows it holds, "face lost" (small, above the chat)
-    if (set_.face_on && set_.face_indicator) {
-        const float fy0 = H - 320;
-        face_.draw(r_, 8, fy0, 68, now_s);
-        if (const std::string hint = face_.hint(now_s); !hint.empty()) text(r_, 82, fy0 + 30, hint, {255, 230, 120});
-        else if (!face_.problem().empty() && !face_.running()) text(r_, 82, fy0 + 30, tr(face_.problem()), {255, 170, 130});
+    // [U-635] control by the face is alive: the arrows it holds, "face lost" (small, above the chat); [U-704] the way the champion goes, the
+    // hands next to the face (Options can hide each); [U-705] what the voice control hears
+    {
+        const float fy0 = H - 330, sz = 92;
+        float fx = 8;
+        if (set_.face_on && set_.face_indicator) face_.draw(r_, fx, fy0, sz, now_s), fx += sz + 6;
+        if (set_.face_on && set_.hands_on && set_.hands_indicator && face_.hands_running()) face_.draw_hands(r_, fx, fy0, 86, sz, now_s), fx += 2 * 86 + 12;
+        if (set_.voice_keys_on) {
+            const int said = voice_keys_.said;
+            voice_keys_.draw(r_, fx, fy0, 184, now_s, said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(said)])) : std::string());
+            fx += 190;
+        }
+        if (set_.face_on && set_.face_indicator) {
+            if (const std::string hint = face_.hint(now_s); !hint.empty()) text(r_, fx, fy0 + 30, hint, {255, 230, 120});
+            else if (!face_.problem().empty() && !face_.running()) text(r_, fx, fy0 + 30, tr(face_.problem()), {255, 170, 130});
+        }
     }
     // kill feed under it
     float fy = 72;
@@ -1744,6 +1773,17 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         auto mmy = [&](float wy) { return my + view_.fx(wy) * sc; };
         for (const DrawUnit& du : draw_) {
             if (!du.u.alive || du.u.kind == std::uint8_t(UnitKind::Champion)) continue;
+            // [U-695] the Dota-like map objects: their own colour in a ring of their team's (grey: nobody's), bigger than a minion
+            if (du.u.kind == std::uint8_t(UnitKind::Minion) && du.u.name_id > 0) {
+                static constexpr std::pair<std::string_view, Rgba> kObj[] = {{"eye_of_wan_shi_tong", {255, 210, 90}}, {"watchtower_camp", {235, 235, 235}},
+                                                                            {"spirit_lotus_pond", {255, 150, 210}}, {"nation_banner", {255, 120, 60}}, {"shrine", {120, 230, 140}}};
+                const std::string id = model_id(du.u);
+                if (const auto o = std::ranges::find(kObj, std::string_view(id), &std::pair<std::string_view, Rgba>::first); o != std::end(kObj)) {
+                    fill_circle(r_, mmx(du.x), mmy(du.y), 3.6f, du.u.team == 2 ? Rgba{120, 120, 120} : team_colour(du.u.team), 10);
+                    fill_circle(r_, mmx(du.x), mmy(du.y), 2.3f, o->second, 10);
+                    continue;
+                }
+            }
             const float rr = du.u.kind == std::uint8_t(UnitKind::Minion) ? 1.5f : 3.f;
             fill_circle(r_, mmx(du.x), mmy(du.y), rr, team_colour(du.u.team), 8);
         }
@@ -1805,8 +1845,29 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         {  // [U-389] the camera frame stays inside the minimap (far zoom made it huge)
             const SDL_Rect clip{int(mx), int(my), int(ms), int(ms)};
             SDL_SetRenderClipRect(r_, &clip);
-            rect(r_, std::min(mmx(view_.wx(0)), mmx(view_.wx(view_.sw))), std::min(mmy(view_.wy(0)), mmy(view_.wy(view_.sh))),
-                 view_.sw / view_.zoom * sc, view_.sh / (view_.zoom * view_.gy) * sc, {255, 255, 255, 180});
+            if (cam3d_.on && r3d_) {  // [U-703] the turning cameras: what the 3D camera sees of the ground (the flat aiming view's box was another place)
+                const float ground = r3d_->terrain().height(cam3d_.ex, cam3d_.ey), reach = 6000.f;
+                std::vector<std::pair<float, float>> pts;
+                const auto at = [&](float px, float py) {
+                    const r3d::Ray ray = cam3_.ray(px, py);
+                    float t = ray.d.y < -1e-4f ? (ground - ray.o.y) / ray.d.y : reach;
+                    if (t < 0 || t > reach) t = reach;  // (above the horizon: as far as the frame reaches)
+                    pts.push_back({mmx(ray.o.x + ray.d.x * t), mmy(ray.o.z + ray.d.z * t)});
+                };
+                constexpr int kSteps = 8;
+                for (int i = 0; i < kSteps; ++i) at(view_.sw * float(i) / kSteps, 0);
+                for (int i = 0; i < kSteps; ++i) at(view_.sw, view_.sh * float(i) / kSteps);
+                for (int i = 0; i < kSteps; ++i) at(view_.sw * float(kSteps - i) / kSteps, view_.sh);
+                for (int i = 0; i < kSteps; ++i) at(0, view_.sh * float(kSteps - i) / kSteps);
+                for (std::size_t i = 0; i < pts.size(); ++i) {
+                    const auto& [ax, ay] = pts[i];
+                    const auto& [bx, by] = pts[(i + 1) % pts.size()];
+                    line(r_, ax, ay, bx, by, {255, 255, 255, 180});
+                }
+            } else {
+                rect(r_, std::min(mmx(view_.wx(0)), mmx(view_.wx(view_.sw))), std::min(mmy(view_.wy(0)), mmy(view_.wy(view_.sh))),
+                     view_.sw / view_.zoom * sc, view_.sh / (view_.zoom * view_.gy) * sc, {255, 255, 255, 180});
+            }
             SDL_SetRenderClipRect(r_, nullptr);
         }
         rect(r_, mx, my, ms, ms, {140, 140, 160});
@@ -1821,8 +1882,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             }
             if (ui.clicked) {
                 cam_lock_ = false;
-                view_.cx = wx;
-                view_.cy = wy;
+                view_.cx = classic_view_.cx = wx;  // ([U-706] classic_view_: the camera's own place while a turning camera left an aiming view)
+                view_.cy = classic_view_.cy = wy;
                 cam_free_x_ = wx, cam_free_y_ = wy, cam_free_set_ = true;  // [U-677] the turning camera goes there too
                 ui.clicked = false;
             }
@@ -1876,7 +1937,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         shop_.in_range = me.can_shop;
         const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, me.can_shop ? tr("Buy") : tr("Stand in the shop ring to buy"),
-                                      [&](int it2) { return me.can_shop && me.gold >= plan_buy(bag, it2).price; }, me.gold);
+                                      [&](int it2) { return me.can_shop && me.gold >= dota_item_price(kItems[std::size_t(it2)], plan_buy(bag, it2).price); }, me.gold);  // ([U-695])
         shop_.bag = nullptr;
         if (bought >= 0) net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(bought)});
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]

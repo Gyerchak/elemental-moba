@@ -1,0 +1,7 @@
+# [U-695] [U-693] Own game version: official-0.1 with the 7.23 era of the Dota-like section's systems (every rule of the era: src/game/match/dota_rules.cpp).
+# Pick it in Menu → Version, then a Dota-like rule set (or "As the map and version say").
+description = Dota-like 7.23: personal couriers with levels, neutral items, outposts with XP, free observer wards
+base = official-0.1
+
+allow.dota = 1
+rule.dota.era = 723
