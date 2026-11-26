@@ -328,12 +328,11 @@ void App::postgame() {
     }
     // ---- the chat stays open after the match
     {
-        const float cx = W - 620, cy = H - 124;
+        const float cy = H - 124;
         float ly = cy - 4;
         std::size_t shown = 0;
         for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && shown < 2; ++it, ++shown, ly -= 14)
             text(ren_, 30, H - 84 - float(shown) * 14, fit_text(it->channel == net::Chat::System ? tr_server(it->text) : it->text, W / 2 - 200), {200, 200, 210});  // ([U-182])
-        (void)cx;
         if (text_field(ren_, ui_, 61, 30, H - 58, W / 2 - 200, post_chat_, tr("Chat (Enter sends)")) && !post_chat_.empty()) {
             net_.send_chat(net::Chat::All, post_chat_);
             post_chat_.clear();

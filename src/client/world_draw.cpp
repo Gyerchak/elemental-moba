@@ -1337,8 +1337,7 @@ void GameView::draw_world(NetClient& net, double now_s) {
     if (dir_.clouds) draw_clouds(net);
     draw_fx_marks(now_s);
     // skills [U-131]: the effects themselves are 3D (effects3d)
-    if (const char* show = SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)
-        (void)show;
+    if (SDL_getenv("EM_FX_SHOWCASE")) {  // (a sheet of every element and kind around the camera: to look at the Realistic look without a match)
         static const SubElement kS[] = {SubElement::Water, SubElement::Ice, SubElement::Fire, SubElement::BlueFire, SubElement::Earth, SubElement::Air, SubElement::Lightning, SubElement::Lava};
         static const FxKind kK[] = {FxKind::Burst, FxKind::Bolt, FxKind::Field};
         std::uint32_t id = 900'000;

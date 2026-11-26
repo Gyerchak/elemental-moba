@@ -258,14 +258,12 @@ private:
             const Entry& e = *it;
             text(r, x, y, fit_text(e.name, w, 2), {255, 220, 150}, 2);
             y += 34;
-            const std::string before = name_edit_;
             text_field(r, ui, 1, x, y + 12, w - 110, name_edit_, tr("Name"));
             if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Rename"), false, name_edit_ != e.name && !name_edit_.empty()) && name_edit_ != e.name && !name_edit_.empty()) {
                 std::erase(name_edit_, '.');
                 put(e.name, "name", name_edit_);
                 chosen_ = name_edit_;
             }
-            (void)before;
             y += 54;
             if (e.has_desc) {
                 text_field(r, ui, 2, x, y + 12, w - 110, desc_edit_, std::string_view(kKinds[kind_]) == "tree" ? tr("Theme") : tr("What it does (text)"));

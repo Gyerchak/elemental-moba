@@ -149,7 +149,7 @@ Draft draft_from_text(const std::string& text) {
 }
 
 // ================================================================ the fields: one row of a table per setting
-enum class FT : std::uint8_t { Int, Dec, Bool, Enum, Text, Mask };
+enum class FT : std::uint8_t { Int, Bool, Enum, Text, Mask };
 struct Field {
     const char* key;
     const char* label;

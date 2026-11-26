@@ -483,8 +483,7 @@ std::string GameView::key_of_slot(int slot) const {
     return slot >= 0 && slot < int(std::size(kKeys)) ? kKeys[slot] : "?";
 }
 
-void GameView::save_practice_sizes(NetClient& net) {
-    const net::NetMe& me = net.cur.me;
+void GameView::save_practice_sizes() {
     const DrawUnit* mu = me_unit();
     if (!mu || mu->u.champ < 0) return;
     const ChampionDef& c = champions()[std::size_t(mu->u.champ)];
@@ -521,7 +520,6 @@ void GameView::save_practice_sizes(NetClient& net) {
     std::ofstream out(fs::path("custom_champions") / file, std::ios::app);
     out << text << "# saved from the practice tool\n" << lines;
     if (!out) return hint(tr("could not save the sizes"));
-    (void)me;
     hint(trf("saved in custom_champions/{} (from the next match)", file));
 }
 
@@ -647,7 +645,7 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
                 hint(set_.dev_mode ? "developer view on" : "developer view off");
                 return;
             }
-            if (key(Action::PracticeSaveSizes)) return save_practice_sizes(net);  // [U-517]
+            if (key(Action::PracticeSaveSizes)) return save_practice_sizes();  // [U-517]
             if (key(Action::PracticeResetSizes)) {  // [U-517] back to normal
                 for (std::size_t i = 0; i < size_pct_.size(); ++i)
                     if (size_pct_[i]) net.send_cmd({.kind = CmdKind::PracticeSize, .slot = std::uint8_t(i), .y = 1});

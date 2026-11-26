@@ -248,7 +248,7 @@ private:
     // [U-517] practice tool: temporary sizes, saved on request
     std::array<std::int16_t, 12> size_pct_{};
     int model_pct_ = 0, size_slot_ = 1;
-    void save_practice_sizes(NetClient& net);
+    void save_practice_sizes();
     [[nodiscard]] std::string key_of_slot(int slot) const;
     void hint(std::string h);
     struct MiniRect { float x, y, s; };  // [U-646]

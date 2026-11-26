@@ -16,7 +16,7 @@ enum class Slot : std::uint8_t { P, Q, W, E, R, T, Y, F, G, Count };
 inline constexpr int kSkillSlots = int(Slot::Count);  // 9: arrays per skill slot use this, never a number
 
 // [U-37] [U-109] PointClick (targeted) must stay close to 0 — see kit_ok().
-enum class Delivery : std::uint8_t { Projectile, NonProjectile, Skillshot, PointClick, MultiHit };
+enum class Delivery : std::uint8_t { Projectile, Skillshot, PointClick };
 
 // [U-53]
 enum class CastMove : std::uint8_t { Free, Rooted, Slowed };
