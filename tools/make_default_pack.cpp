@@ -1,5 +1,5 @@
 // [U-197][U-198][U-199][U-201][U-226] Generates the placeholder DEFAULT resource pack:
-//   resourcepacks/default/{pack.txt, champions/<id>/base/{icon,splash}.bmp + model.txt, champions/<id>/skins/shadow/…,
+//   resourcepacks/default/{pack.txt, champions/<id>/base/{icon,splash}.bmp, champions/<id>/skins/shadow/…,
 //   sounds/*.wav (casts, hits, autos, deaths, pings, emotes, ui, anim/<slot>.wav, en/ + pl/ voice), music/{menu,match}.wav}
 // Usage: make_default_pack [output root]   (default: resourcepacks/default). Real art replaces these files later.
 #include <SDL3/SDL.h>
@@ -133,9 +133,6 @@ int main(int argc, char** argv) {
         const fs::path base = root / "champions" / champ_id(c) / "base";
         save_image(base / "icon.bmp", 64, 64, c.colour, c.element, "", false);
         save_image(base / "splash.bmp", 240, 360, c.colour, c.element, c.name, false);
-        std::ofstream(base / "model.txt") << "# [U-198] placeholder model: body circles from the hitbox, height in game units\n"
-                                          << "body=" << (c.body == &kBroadBody ? "broad" : c.body == &kSlimBody ? "slim" : "humanoid")
-                                          << "\nheight=70\ncolour=" << std::hex << c.colour << std::dec << "\n";
         // one example skin per champion: "shadow" (darker) [U-97]
         const fs::path skin = root / "champions" / champ_id(c) / "skins" / "shadow";
         save_image(skin / "icon.bmp", 64, 64, c.colour, c.element, "", true);

@@ -1,4 +1,0 @@
-# [U-198] placeholder model: body circles from the hitbox, height in game units
-body=slim
-height=70
-colour=f0f0d0
