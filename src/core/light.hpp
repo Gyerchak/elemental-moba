@@ -109,7 +109,6 @@ inline constexpr AbilityDef kSkyLantern{
     .slot = Slot::F,
     .sub = SubElement::Fire,
     .delivery = Delivery::Skillshot,
-    .cast_move = CastMove::Free,
     .range = {.base = 900, .per_rank = 50},
     .radius = {.base = 64},
     .speed = {.base = 700},

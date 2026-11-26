@@ -84,7 +84,6 @@ struct ModeState {
     std::array<std::int64_t, kMaxTeams> crest_until{};  // the Crest of Wrath of each team (its minions)
     std::vector<std::array<std::int16_t, 6>> balance;   // per champion (roster index): dealt, taken, heal, shield %, tenacity, haste
     std::vector<std::uint8_t> aug_offered;              // charms: how often each was offered this round
-    std::int64_t charm_tick_ms = 0;
 };
 
 }  // namespace em

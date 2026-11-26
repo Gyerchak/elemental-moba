@@ -119,8 +119,6 @@ inline constexpr const char* kModeListKeys[] = {"economy.respawn_s", "capture.sp
                                                 "augment.rounds", "augment.rarity", "anvil.rounds", "anvil.kind", "augment.at_min",
                                                 "brawlers.upgrade", "brawlers.attack", "brawlers.health", "pick.summoners"};
 static_assert(std::size(kModeListKeys) == std::size_t(ML::Count));
-inline constexpr MB kModeListBlock[] = {MB::Economy, MB::Capture, MB::Rounds, MB::Rounds, MB::Rounds, MB::Augments, MB::Augments,
-                                        MB::Augments, MB::Augments, MB::Augments, MB::Brawlers, MB::Brawlers, MB::Brawlers, MB::Pick};
 
 // ---- what a mode places on the map (map file / preset: "object <kind> <x> <y> [m] [name]"; m = also at the mirror point)
 enum class ModeObjKind : std::uint8_t {  // ([merge] not ObjKind: that is sec-epic's objectives, mobs/objectives.hpp)
@@ -187,7 +185,6 @@ struct ModePreset {
     std::string_view id, name, desc;
     std::string_view map;    // the map it is made for ("" = any map: the lobby's)
     std::string_view lines;  // rule lines, one per line: "<key> <value>" (also allow.<mech>, rule.<key>, object …)
-    bool legacy = false;     // [U-693] a removed mode
 };
 [[nodiscard]] std::span<const ModePreset> mode_presets();  // index 0 = "Normal" (nothing changed)
 [[nodiscard]] int mode_preset_index(std::string_view id);  // [U-699] −1 = none of that id

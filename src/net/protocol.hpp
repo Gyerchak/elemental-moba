@@ -103,7 +103,6 @@ enum class AccountMode : std::uint8_t { None, Login, Register };
 // [U-182] friend messages (both ways); Online only comes from the server
 enum class FriendOp : std::uint8_t { List, Request, Accept, Decline, Remove, Online };
 inline constexpr std::size_t kMaxFriends = 100;
-inline constexpr std::size_t kVoiceFrameMax = 1'000;
 
 // [U-414] own emotes: up to 4 per player, a PNG ≤ 96 KB (≤ 256 × 256) + an optional WAV ≤ 256 KB; emote slots 6…9
 inline constexpr int kOwnEmotes = 4, kOwnEmoteSlot0 = 6;

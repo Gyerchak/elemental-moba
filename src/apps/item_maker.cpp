@@ -78,11 +78,10 @@ public:
 private:
     makers::Picker picker_;
     makers::VersionDoc doc_;
-    std::string item_, search_, status_, tip_, new_version_, icon_path_;
+    std::string item_, search_, status_, tip_, icon_path_;
     bool dirty_ = false, naming_ = false, new_item_ = false;
     std::string naming_text_;
     float list_scroll_ = 0, scroll_ = 0, list_max_ = 0, scroll_max_ = 0;  // [fin-ui] (the most each may scroll: its height measured last frame)
-    int show_all_ = 1;
 
     void rebuild() {  // the table = the version as saved + what is being edited
         std::string e = doc_.name.empty() ? apply_version(kOfficialVersion) : std::string();

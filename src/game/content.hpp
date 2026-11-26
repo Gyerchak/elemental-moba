@@ -29,15 +29,15 @@ enum class SweetZone : std::uint8_t { Auto, Centre, Edge, Tip, Band };
 // [U-523] fire heat levels: the hotter, the stronger and faster, the brighter and the more it melts.
 struct HeatLevel {
     const char* name;
-    std::int16_t celsius, dmg_pct, speed_pct, burn_pct, light_pct, melt_pct;
+    std::int16_t dmg_pct, speed_pct, burn_pct, light_pct, melt_pct;  // (the name says its temperature)
     std::uint32_t colour, core;
 };
 inline constexpr HeatLevel kHeat[] = {
-    {"Red 600", 600, 70, 85, 60, 60, 40, 0x7a1408, 0xc8341a},      {"Red 800", 800, 85, 92, 80, 80, 70, 0xb0200c, 0xe8502a},
-    {"Orange 1000", 1000, 100, 100, 100, 100, 100, 0xff6a14, 0xffb050}, {"Yellow 1400", 1400, 115, 106, 125, 120, 140, 0xffc828, 0xfff0a0},
-    {"White 1600", 1600, 130, 112, 150, 140, 180, 0xfff0d8, 0xffffff}, {"Blue 2000", 2000, 150, 118, 180, 160, 240, 0x8ccaff, 0xeaf6ff},
-    {"Blue 2500", 2500, 170, 124, 210, 180, 300, 0x4c98ff, 0xcfe6ff}, {"Blue 3000", 3000, 190, 130, 240, 200, 380, 0x2c62f0, 0xb4d0ff},
-    {"Blue 3333", 3333, 210, 136, 270, 220, 460, 0x2438d8, 0xa0b8ff},
+    {"Red 600", 70, 85, 60, 60, 40, 0x7a1408, 0xc8341a},      {"Red 800", 85, 92, 80, 80, 70, 0xb0200c, 0xe8502a},
+    {"Orange 1000", 100, 100, 100, 100, 100, 0xff6a14, 0xffb050}, {"Yellow 1400", 115, 106, 125, 120, 140, 0xffc828, 0xfff0a0},
+    {"White 1600", 130, 112, 150, 140, 180, 0xfff0d8, 0xffffff}, {"Blue 2000", 150, 118, 180, 160, 240, 0x8ccaff, 0xeaf6ff},
+    {"Blue 2500", 170, 124, 210, 180, 300, 0x4c98ff, 0xcfe6ff}, {"Blue 3000", 190, 130, 240, 200, 380, 0x2c62f0, 0xb4d0ff},
+    {"Blue 3333", 210, 136, 270, 220, 460, 0x2438d8, 0xa0b8ff},
 };
 [[nodiscard]] constexpr const HeatLevel* heat_of(int level) { return level >= 1 && level <= int(std::size(kHeat)) ? &kHeat[level - 1] : nullptr; }
 
@@ -957,8 +957,6 @@ struct AutoAttackDef {
         .slot = slot,
         .sub = s.sub,
         .delivery = d,
-        .multicast = {.max_casts = std::uint8_t(s.casts), .recast_window_ms = std::uint16_t(s.recast_ms)},
-        .cast_move = s.move,
         .damage = {.base = s.dmg, .per_rank = s.dmg_rank, .ep_pct = std::int16_t(s.ep), .ad_pct = std::int16_t(s.ad),
                    .bonus_ad_pct = std::int16_t(s.bonus_ad), .ap_pct = s.ap},
         .range = {.base = s.range, .per_rank = s.range_rank},  // [U-470]

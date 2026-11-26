@@ -53,7 +53,6 @@ public:
     std::int64_t replay_total_ms = 0;
     bool leave = false;
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
-    bool screenshot_ready = false;
     [[nodiscard]] bool wants_text() const { return chat_open_; }
     // [U-636] the setup made in champion select for this match (build / levelling / auto-buy) and the champion it is for (−1: none)
     SavedSetup match_setup;
