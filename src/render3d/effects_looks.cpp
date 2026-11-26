@@ -1214,7 +1214,7 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
         for (int i = 0; i < count; ++i) {
             const float k = float(std::fmod(double(t_) * 2.0 + double(i) / double(count) + double(rnd01(seed, std::uint32_t(i))), 1.0));
             const Vec3 p = at - dir * (k * s * 5.f) + side * ((rnd01(seed, std::uint32_t(i + 40)) - 0.5f) * spread * (0.4f + k)) + Vec3{0, rise * k - 4.f * k * k * s * 0.3f, 0};
-            sprite({.at = p, .size = s * 0.22f * (1 - k) + 0.8f, .col = fx_fade(c, 0.9f * (1 - k)), .shape = shape, .blend = shape == FxShape::Puff ? FxBlend::Alpha : FxBlend::Add});
+            sprite({.at = p, .size = size * 0.22f * (1 - k) + 0.8f, .col = fx_fade(c, 0.9f * (1 - k)), .shape = shape, .blend = shape == FxShape::Puff ? FxBlend::Alpha : FxBlend::Add});
         }
     };
     glow(s * 2.4f, fx_fade(pal.mid, 0.35f));
