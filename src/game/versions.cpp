@@ -15,6 +15,9 @@
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"     // [U-698] mode_preset_index (patches)
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/packs.hpp"           // [U-698] pack data
+#include <cstdio>
+#include <sstream>
 #include <mutex>
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/unit_tweaks.hpp"
@@ -591,6 +594,7 @@ std::string apply_setup_text(const std::string& kind, const std::string& name, c
 // ---------------------------------------------------------------- [U-698] the number lines (tables) and the patches
 namespace {
 std::recursive_mutex g_apply_mu;  // the server thread and the game's thread (practice) apply the same version: one at a time
+std::string g_pack_data, g_pack_error;  // [U-698] the lobby's packs' data (game/packs.hpp)
 struct TableLine {
     std::string k, v, where;  // where: "line 12" / "patches/x.txt line 3" (the errors)
 };
@@ -695,9 +699,9 @@ std::string apply_version(const std::string& name, int* changes) {
     set_version_epic({});                   // [U-689] [sec-epic]
     set_version_patches({});                // [U-698]
     if (changes) *changes = 0;
-    if (name == kOfficialVersion) return {};
+    if (name == kOfficialVersion && g_pack_data.empty()) return {};
     std::ifstream in(fs::path("versions") / name / "version.txt");
-    if (!in) return std::format("versions/{}/version.txt not found", name);
+    if (!in && name != kOfficialVersion) return std::format("versions/{}/version.txt not found", name);
     int n = 0;
     std::string error;
     std::vector<MapOverride> map_changes;  // [U-578] ([U-698] map id "*": every map — the game keys too)
@@ -715,6 +719,10 @@ std::string apply_version(const std::string& name, int* changes) {
             line = trim(line);
             if (line.empty()) continue;
             const std::string at = std::format("{}line {}", where, line_no);
+            if (line == "[version]") {  // [U-698] back to the version's own lines (pack data: one file after another)
+                patch = nullptr;
+                continue;
+            }
             if (line.starts_with("[patch") && line.ends_with(']')) {  // [U-698] a patch block in version.txt
                 patches.push_back({.name = trim(line.substr(6, line.size() - 7)), .file = where.empty() ? "version.txt" : where});
                 if (patches.back().name.empty()) patches.back().name = std::format("patch {}", patches.size());
@@ -820,6 +828,16 @@ std::string apply_version(const std::string& name, int* changes) {
                 ++n;
                 continue;
             }
+            if (k.starts_with("variant.")) {  // [U-698] variant.<asset id> = 02, 01, base: the order of a model's variants (game/packs.hpp)
+                MapRules probe;
+                if (!set_map_rule(probe, k, v)) {
+                    error = std::format("{}: bad variant line '{}' = '{}' (numbers like 01 and base, comma separated)", at, k, v);
+                    break;
+                }
+                map_changes.push_back({"*", k, v});
+                ++n;
+                continue;
+            }
             if (k == "rule.epic_era" || k.starts_with("epic.")) {  // [U-689] [sec-epic] the League-like objectives, every map
                 if (!check_epic_line(k == "rule.epic_era" ? std::string_view("epic_era") : std::string_view(k), v)) {
                     error = std::format("{}: bad objective line '{}' = '{}'", at, k, v);
@@ -879,7 +897,7 @@ std::string apply_version(const std::string& name, int* changes) {
                                 k.substr(0, k.find('.')));
         }
     };
-    read_lines(in, "", nullptr);
+    if (in) read_lines(in, "", nullptr);
     {  // [U-698] versions/<name>/patches/*.txt: one patch each (the file's name unless it says name = …), in the order of their names
         std::vector<fs::path> files;
         std::error_code ec;
@@ -892,6 +910,10 @@ std::string apply_version(const std::string& name, int* changes) {
             patches.push_back({.name = f.stem().string(), .file = "patches/" + f.filename().string()});
             read_lines(pf, "patches/" + f.filename().string() + " ", &patches.back());
         }
+    }
+    if (error.empty() && !g_pack_data.empty()) {  // [U-698] the lobby's packs' data: after the version's own lines (game/packs.hpp)
+        std::istringstream pd(g_pack_data);
+        read_lines(pd, "pack data ", nullptr);
     }
     for (const Patch& p : patches) {  // the patches' number lines, kept apart
         g_patch_tables.emplace_back();
@@ -922,11 +944,26 @@ std::string apply_version(const std::string& name, int* changes) {
     return {};
 }
 
+// [U-698] the lobby's packs' data: the version again with it (the same text twice — the server and the game's thread — does nothing)
+void set_pack_data(const std::string& text) {
+    std::scoped_lock lock(g_apply_mu);
+    if (text == g_pack_data && g_pack_error.empty()) return;
+    g_pack_data = text, g_pack_error.clear();
+    const std::string name = g_current;
+    if (std::string e = apply_version(name); !e.empty()) {  // a bad line: none of the packs' data (the reason is kept for the lobby)
+        g_pack_error = e, g_pack_data.clear();
+        (void)apply_version(name);
+        std::fprintf(stderr, "pack data refused: %s\n", e.c_str());
+    }
+}
+const std::string& pack_data() { return g_pack_data; }
+const std::string& pack_data_error() { return g_pack_error; }
+
 // [U-698] the map, the mode preset or the lobby's systems changed: the patches whose case holds now change the tables (only when the
 // set of holding patches with number lines changed; the same case twice — the server and the game's thread — does nothing)
 void version_context_changed() {
     std::scoped_lock lock(g_apply_mu);
-    if (g_current == kOfficialVersion || g_patch_tables.empty()) return;
+    if (g_patch_tables.empty()) return;  // ([U-698] the official version with pack data may have patches too)
     std::vector<std::size_t> now = holding_table_patches();
     if (now == g_applied) return;
     g_applied = std::move(now);

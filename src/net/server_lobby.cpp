@@ -14,6 +14,7 @@
 #include "game/match/maps.hpp"
 #include "game/versions.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/packs.hpp"           // [U-698] pack data
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em::net {
@@ -101,6 +102,12 @@ void Server::receive(int pid, Reader& r) {
                                 cfg_.version = ver;
                                 send_chat(Chat::System, "server", std::format("Version: {} ({})", ver, version_id(ver)), nullptr, nullptr);
                             }
+                        }
+                        if (packs != cfg_.packs) {  // [U-698] the lobby's packs' data (their data/ files) join the version
+                            std::string perr;
+                            set_pack_data(pack_data_text(split_pack_list(packs), &perr));
+                            if (!perr.empty() || !pack_data_error().empty())
+                                send_chat(Chat::System, "server", std::format("pack data: {}", perr.empty() ? pack_data_error() : perr), nullptr, &p);
                         }
                         cfg_.packs = packs, cfg_.game_loadout = gl, loadout_pick = !gl.empty();
                     }
@@ -878,6 +885,7 @@ void Server::send_lobby() {
         // [U-698][U-700] (at the end) the pipeline as the server has it: the version (name, id), the packs, its rule lines, the game loadout
         w.str(cfg_.version), w.str(version_id(cfg_.version)), w.str(cfg_.packs), w.str(cfg_.rules), w.str(cfg_.game_loadout);
         w.put<std::uint8_t>(cfg_.lobby_versions);
+        w.long_str(pack_data());  // [U-698] the lobby's packs' data as the server read it (every player uses this text, not its own files)
         return w;
     };
     for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s

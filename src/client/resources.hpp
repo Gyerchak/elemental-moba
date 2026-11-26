@@ -14,6 +14,8 @@
 //   resourcepacks/<pack>/music/                           menu.wav  match.wav
 //
 // <id> = champion name in lower case with '_' for spaces (e.g. "stone_warden").
+// [U-698] manifest.json (tools/pack_index.py): files are found through it; numbered variants <file>_01, <file>_02 … are used in the order
+// of the game key variant.<id> (game/packs.hpp, docs/making-a-pack.md).
 #include <SDL3/SDL.h>
 
 #include <cstdint>
@@ -76,6 +78,9 @@ private:
     mutable std::unordered_map<std::string, std::string> found_;
     mutable std::vector<std::string> found_dirs_;
     mutable std::uint64_t found_ms_ = 0;
+    mutable unsigned found_gen_ = 0;  // [U-698] (rules_gen: the variant keys)
+    [[nodiscard]] static bool in_pack(const std::string& dir, const std::string& relative);       // [U-698] (its manifest, else the disk)
+    [[nodiscard]] static std::vector<std::string> variant_names(const std::string& relative);   // [U-698]
     int budget_ = -1;
     std::map<std::string, SDL_Texture*> textures_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;

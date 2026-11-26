@@ -88,6 +88,7 @@ struct MapRules {
     ModeRules mode;                  // [U-691][U-693] [sec-modes] the numbers and objects of the League mode blocks (match/modes.hpp)
     GameKeys keys;                   // [U-698] loadout.parts, champions, hud.stats, tooltip.stats, stats.system (match/pipeline.hpp)
     std::vector<UnitLine> units;     // [U-698] its minions' and monsters' numbers and behaviour (the version's unit lines go over them)
+    std::vector<std::pair<std::string, std::string>> variants;  // [U-698] variant.<asset id> = 02, 01, base: the order of model variants (packs.hpp)
     bool operator==(const MapRules&) const = default;
 };
 // "classic_recall", "sky_events", "day_night", "day_seconds", "vision_pct", "vision_shape", "skills_hit_structures" [U-614],

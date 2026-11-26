@@ -308,6 +308,22 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
     if (key.starts_with("rule.")) return set_rule_value(r.values, key.substr(5), value);  // [U-590]
     if (key.starts_with("allow.")) return set_allow(r.allow, key.substr(6), value);      // [U-591]
     if (game_key_index(key) >= 0) return set_game_key(r.keys, key, value);               // [U-698]
+    if (key.starts_with("variant.") && key.size() > 8) {  // [U-698] variant.<asset id> = 02, 01, base (game/packs.hpp)
+        bool ok = !value.empty();
+        for (std::string_view v = value; !v.empty() && ok;) {
+            const std::size_t c = v.find(',');
+            std::string_view w = v.substr(0, c);
+            while (!w.empty() && w.front() == ' ') w.remove_prefix(1);
+            while (!w.empty() && w.back() == ' ') w.remove_suffix(1);
+            ok = w == "base" || (!w.empty() && w.size() <= 3 && std::ranges::all_of(w, [](char ch) { return ch >= '0' && ch <= '9'; }));
+            v = c == std::string_view::npos ? std::string_view{} : v.substr(c + 1);
+        }
+        if (!ok) return false;
+        const std::string id(key.substr(8));
+        std::erase_if(r.variants, [&](const auto& kv) { return kv.first == id; });
+        r.variants.push_back({id, std::string(value)});
+        return true;
+    }
     if (key.starts_with("unit.")) {  // [U-698] unit.<name>.<key> (the name's spaces may be '_')
         const std::size_t d = key.rfind('.');
         if (d <= 5) return false;
@@ -342,6 +358,7 @@ std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& 
     for (const auto& kv : r.epic) out.push_back(kv);
     for (auto& kv : mode_rule_lines(r.mode)) out.push_back(std::move(kv));                  // [U-691] [sec-modes]
     for (auto& kv : game_key_lines(r.keys)) out.push_back(std::move(kv));                   // [U-698]
+    for (const auto& [id, v] : r.variants) out.push_back({"variant." + id, v});               // [U-698]
     for (const UnitLine& u : r.units) {                                                       // [U-698] (spaces as '_': "key value" files)
         std::string n = u.name;
         std::ranges::replace(n, ' ', '_');

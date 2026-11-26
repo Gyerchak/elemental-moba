@@ -1,5 +1,6 @@
 // Client networking. See net_client.hpp.
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/packs.hpp"           // [U-698]
 #include "game/match/game_rules.hpp"
 #include "game/champions/custom.hpp"
 #include <cctype>
@@ -95,7 +96,9 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
 }
 
 void NetClient::disconnect() {
-    if (!lobby_rules.empty()) lobby_rules.clear(), set_server_rules({});  // [U-698] the server's rules leave with it
+    // [U-698] the server's rules leave with it (its packs' data stay until the next lobby says otherwise: taking them away here would
+    // build the tables again while a practice server's world may still run)
+    if (!lobby_rules.empty()) lobby_rules.clear(), set_server_rules({});
     asked_version_id.clear(), lobby_packs.clear(), lobby_version.clear(), lobby_version_id.clear();
     if (thread_.joinable()) {
         thread_.request_stop();
@@ -489,6 +492,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             {  // [U-698][U-700] the server's pipeline: version, packs, its rule lines (level Rules), the game loadout (an older server: none)
                 std::string v = r.str(), vid = r.str(), pk = r.str(), ru = r.str(), gl = r.str();
                 const bool lv = r.get<std::uint8_t>() != 0;
+                std::string pd = r.long_str();  // [U-698] the lobby's packs' data
+                if (!r.bad() && state != State::Match) set_pack_data(pd);
                 if (!r.bad()) {
                     lobby_version = std::move(v), lobby_version_id = std::move(vid), lobby_packs = std::move(pk), lobby_loadout = std::move(gl), lobby_versions = lv;
                     if (ru != lobby_rules && check_rule_lines(ru).empty()) lobby_rules = ru;

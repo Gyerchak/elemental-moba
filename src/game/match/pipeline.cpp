@@ -11,6 +11,7 @@
 #include "game/match/game_rules.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
+#include "game/packs.hpp"  // [U-698] the packs' game loadouts
 #include "game/versions.hpp"  // version_unit_lines
 
 namespace em {
@@ -347,6 +348,9 @@ std::vector<GameLoadout> builtin_game_loadouts() {
         {.name = "Smite-like", .desc = "the Smite-like section: its objectives, camps, items and the Smite-like stats of every champion",
          .version = "official-0.1", .map = "elemental_world", .mode = "normal", .systems = 3},
     };
+    // [U-698] the packs' own entries (their manifests), next to Elemental-Moba and the 3v3 preset
+    const auto from_packs = pack_game_loadouts();
+    out.insert(out.begin() + 2, from_packs.begin(), from_packs.end());
     const std::string three = first_existing(kThreeVThreeMode, false);  // (already the second one)
     for (const ModePreset& p : mode_presets()) {  // then every mode preset (on its own map)
         if (p.id == "normal" || p.id == three) continue;
