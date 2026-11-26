@@ -4,6 +4,7 @@
 // block; the Arena blocks (bouts, the Circle of Flame, battle objects, charms, forges, the Avatar Scroll) are in lol_arena.cpp.
 // Shown names are elemental; the League originals only in these comments.
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <limits>
 

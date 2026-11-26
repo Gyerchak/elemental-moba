@@ -88,7 +88,7 @@ jobs:
           export CXX="$(brew --prefix llvm)/bin/clang++"
           export LDFLAGS="-L$(brew --prefix llvm)/lib/c++ -Wl,-rpath,$(brew --prefix llvm)/lib/c++"
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target $(bash install/stage.sh --programs)
+          cmake --build build --target $(bash install/stage.sh --programs) -- -k 0  # (keep going: every macOS-only error shows in one run)
           cmake --build build --target em_face || echo "::warning::no em_face: this build has no face tracking"
       - uses: actions/upload-artifact@v4
         with:
