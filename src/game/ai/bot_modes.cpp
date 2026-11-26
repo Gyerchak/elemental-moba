@@ -5,7 +5,6 @@
 //   bot_mode_urgent before everything else: out of the Circle of Flame, away from the Star Well, a lotus within reach
 //   bot_mode_goal   walking to the goal and holding it (standing still: a capture channel)
 #include <algorithm>
-#include <cstdlib>  // EXPERIMENT
 
 #include "game/content.hpp"
 #include "game/world.hpp"
@@ -61,12 +60,12 @@ bool World::bot_mode_plan(Unit& u) {
         return go(0, fx_, fy_);
     }
     // [tune-3v3] the old 3v3 mode's altars (study T02, [DIG-ALT][DIG-DUM]), one altar at a time: defend ours first, help a capture of
-    // ours, else the free altar nearest our base. The opening (2:30): the whole team, from 12 s before; later two of us take one (the
-    // Spirit Hunter first, then the nearest laner whose wave is cleared: an altar trip cost half the farm), the whole team after the time
-    // it groups (match.group_ms); a defence or a capture of ours: those near. Not with fewer of us alive than of them, not the second
+    // ours, else the free altar nearest our base. The opening (2:30): the whole team, from 12 s before; later one of us takes one, two when
+    // they are seen near it (the Spirit Hunter first, then the nearest laner whose wave is cleared: altar trips cost half the farm), the whole team after the time
+    // it groups (match.group_ms; a push only for an altar on its way); a defence or a capture of ours: those near. Not with fewer of us
+    // alive than of them, not the second
     // altar while one of us is dead, not into more of them than we are. In the circle the capture speed counts every one of us.
-    static const bool xnoalt = std::getenv("EM_X_NOALTAR");  // EXPERIMENT
-    if (team_play && !xnoalt) {
+    if (team_play) {
         int team = 0, alive = 0, foes_alive = 0, held = 0;
         for (const Unit& a : units)
             if (a.kind != UnitKind::Champion || a.master || a.clone || a.team == Team::Neutral) continue;
@@ -101,9 +100,11 @@ bool World::bot_mode_plan(Unit& u) {
             }
             if (attacked && !opening && !grouped && far > 5'000) continue;
             if (taking && !grouped && far > 3'500) continue;
+            if (pushing && far > 4'000) continue;  // (a push goes on: only an altar on its way; the team ran across the map for each one)
             if (!attacked && !taking) {
                 if (alive < foes_alive || (held >= 1 && alive < team) || foes > alive) continue;
-                if (!opening && !grouped && (ahead >= 2 || (wave && !hunter))) continue;  // (two of us; a laner finishes its wave first)
+                // (one of us, two when they are seen near it; a laner finishes its wave first)
+                if (!opening && !grouped && (ahead >= (foes > 0 ? 2 : 1) || (wave && !hunter))) continue;
             }
             const std::int64_t score = isqrt(dist2(o.x, o.y, hx, hy)) - (attacked ? 20'000 : 0) - (taking ? 10'000 : 0);
             if (score < bs) bs = score, best = &o;
@@ -111,8 +112,8 @@ bool World::bot_mode_plan(Unit& u) {
         if (best) return go(best->unit, best->x, best->y);
         if (jungling || pushing) return false;  // (back to the camps / the push: bots.cpp's goal stays)
     }
-    // hurt: a ready Life Bloom / Wisp Bloom near
-    if (hp < 55 && mode_on(MB::Pads))
+    // hurt: a ready Life Bloom / Wisp Bloom near ([tune-3v3] the old 3v3 mode's players took the relic before a fight: below 70 %)
+    if (hp < (team_play ? 70 : 55) && mode_on(MB::Pads))
         for (const ModeObj& o : modes.objs)
             if ((o.kind == ModeObjKind::Heal || o.kind == ModeObjKind::Wisp) && dist2(o.x, o.y, u.ux(), u.uy()) < 2'500LL * 2'500)
                 if (const Unit* p = find(o.unit); p && p->alive) return go(o.unit, o.x, o.y);

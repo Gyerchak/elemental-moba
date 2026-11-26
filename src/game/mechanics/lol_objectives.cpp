@@ -1650,7 +1650,7 @@ bool World::obj_bot(Unit& u) {
     // (a) with numbers (two of them dead, or more of us alive), (b) with a lead (our level 1+ above theirs, all of us alive), each only
     // strong enough (our average level ≥ kWebLevel), or (c) a steal: they are on her, she is low and we are behind. Once started the team
     // stays on her (obj_bot_commit).
-    constexpr int kWebLevel10 = 80;  // (the team's average level × 10; own number, tuned by sim)
+    constexpr int kWebLevel10 = 90;  // (the team's average level × 10: the study's 9; at 8 the team often left her at a quarter of her health)
     int team = 0, foes = 0, my_lvl = 0, their_lvl = 0;
     for (const Unit& o : units)
         if (o.kind == UnitKind::Champion && !o.master && !o.clone && o.team != Team::Neutral)

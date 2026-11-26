@@ -6,7 +6,6 @@
 //   the plan (once a second): shopping, the team and the map — defend a structure, join a fight, take an epic monster
 //   or push after a won fight, answer the team's pings, go home to spend gold.
 #include <algorithm>
-#include <cstdlib>  // EXPERIMENT
 
 #include "game/match/layout.hpp"
 #include "game/mobs/monsters.hpp"  // [sec-roles]
@@ -432,8 +431,7 @@ void World::step_bot(Unit& u) {
             const bool edge = allies_alive > enemies_alive,
                        late = now_ms >= group_ms && (allies_alive >= enemies_alive || now_ms >= group_ms * 3 / 2),
                        crest = team_index(u.team) >= 0 && modes.crest_until[std::size_t(team_index(u.team))] > now_ms;
-            static const bool xnoedge = std::getenv("EM_X_NOEDGE");  // EXPERIMENT
-            if (u.botm.goal == kGoalLane && allies_alive >= 3 && ((edge && !xnoedge) || late || crest)) {
+            if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late || crest)) {
                 best = 6'000LL * 6'000;
                 for (const Unit& m : units) {
                     // ([tune-3v3] the Web Mother only when obj_bot says so)
@@ -451,7 +449,10 @@ void World::step_bot(Unit& u) {
                     // ([tune-3v3] match.lane_push: before the group time a won fight pushes each one's own lane — all three in one lane left
                     // the other lane's waves to die alone)
                     const bool own_lane = mode_on(MB::Match) && mode_rules()[MK::LanePush] && !late && !crest;
+                    // (… and the Spirit Hunter stays on its camps: it joined a lane's push for 30 % of its first ten minutes)
+                    const bool hunter = own_lane && u.position == std::uint8_t(lol::Position::Jungle) && positions_on();
                     for (const Unit& s : units) {
+                        if (hunter) break;
                         if (!s.alive || s.team == u.team || !(s.is_structure() || s.kind == UnitKind::Inhibitor) || !vulnerable(s)) continue;
                         if (own_lane && s.lane != u.botm.lane) continue;
                         // near my team, and where my minions are coming (they tank the turret)
@@ -494,6 +495,35 @@ void World::step_bot(Unit& u) {
     }
 
     if (bot_mode_urgent(u)) return;  // [U-691] [sec-modes] out of the Circle of Flame, away from the Star Well, a lotus
+    // [tune-3v3] a move that does not move for 1.5 s: the body is in a narrow pocket (trees, a ridge) and every way the planner finds for
+    // it is cut short (the Crescent Hollow's groves held a laner for 12 % of its first ten minutes) — first to the most open ground
+    // within 10 cells it can walk to
+    if (!u.moving && u.stuck_ms > 1'500 && (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove) && !u.flying()) {
+        constexpr int kR = 10, kW = 2 * kR + 1;
+        const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;
+        std::array<std::uint8_t, kW * kW> seen{};
+        std::array<std::pair<int, int>, kW * kW> queue{};
+        int head = 0, tail = 0, bx = cx, by = cy, best = -1;
+        queue[std::size_t(tail++)] = {cx, cy}, seen[std::size_t(kR * kW + kR)] = 1;
+        while (head < tail) {
+            const auto [x, y] = queue[std::size_t(head++)];
+            const int c = clearance[std::size_t(y) * kGridSize + std::size_t(x)];
+            if (c > best) best = c, bx = x, by = y;  // (the first found of the most open: the nearest)
+            static constexpr int kStep[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& d : kStep) {
+                const int nx = x + d[0], ny = y + d[1];
+                if (std::abs(nx - cx) > kR || std::abs(ny - cy) > kR || !Grid::in_bounds(nx, ny) || seen[std::size_t((ny - cy + kR) * kW + nx - cx + kR)] ||
+                    clearance[std::size_t(ny) * kGridSize + std::size_t(nx)] == 0)
+                    continue;
+                seen[std::size_t((ny - cy + kR) * kW + nx - cx + kR)] = 1;
+                queue[std::size_t(tail++)] = {nx, ny};
+            }
+        }
+        if (bx != cx || by != cy) {
+            walk(CmdKind::Move, bx * kCellUnits + kCellUnits / 2, by * kCellUnits + kCellUnits / 2, 300, true);
+            return;
+        }
+    }
     Look L = look_around(*this, u);
     Unit* enemy = L.enemy;
     const std::int64_t ed = L.ed;
@@ -831,9 +861,12 @@ void World::step_bot(Unit& u) {
             }
             if (u.botm.goal == kGoalEpic && g && dist2(gx, gy, u.ux(), u.uy()) < 1'000LL * 1'000) {
                 // together, or finish it ([sec-epic] a crab / grub alone; [tune-3v3] the Web Mother once the team started on her)
-                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss ||
-                    (g->obj == 1 + int(ObjKind::Vilemaw) && g->hp < g->stats.health.total() * 97 / 100))
-                    attack(*g);
+                const bool web = g->obj == 1 + int(ObjKind::Vilemaw) && g->hp < g->stats.health.total() * 97 / 100;
+                // ([tune-3v3] her damage skills too, with resource to spare: autoattacks alone took so long the team fell back at a quarter)
+                if (web && (u.res_max == 0 || u.res > u.res_max * 3 / 10))
+                    for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::T, Slot::Y})
+                        if (const SkillDef* d = u.skill[std::size_t(s)]; d && !d->ultimate && !escape(*d) && offensive(d->kind) && cast_at(s, *g)) return;
+                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss || web) attack(*g);
                 else move_to(gx, gy, 600);
                 return;
             }
@@ -885,8 +918,7 @@ void World::step_bot(Unit& u) {
         // [U-573] two of us in a lane: the one with fewer last hits supports — it leaves the wave to the carry (while
         // the carry is there) and harasses instead
         bool support = false;
-        static const bool xnosup = std::getenv("EM_X_NOSUPPORT");  // EXPERIMENT
-        if (u.botm.goal == kGoalLane && now_ms < group_ms && !xnosup)
+        if (u.botm.goal == kGoalLane && now_ms < group_ms)
             for (const Unit& a : units)
                 if (a.alive && a.kind == UnitKind::Champion && a.team == u.team && a.id != u.id && a.botm.lane == u.botm.lane &&
                     (a.cs > u.cs || (a.cs == u.cs && a.id < u.id)) && dist2(a.ux(), a.uy(), u.ux(), u.uy()) < 1'000LL * 1'000)
