@@ -1049,7 +1049,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().t ? &net.pos_hist.front() : &net.pos_hist.back();
     const float alpha = fa && fb && fb->t > fa->t ? float(std::clamp((render_t - fa->t) / (fb->t - fa->t), 0.0, 1.0)) : 1.f;
     // [U-716] (a test: EM_HIT_SHOWCASE=x,y in cells — seven dummies in a row, hit by me every 0.3 s: a hit, a big one, a crit, a sweet
-    // spot, a burn, a combined ability's hit, a combined crit; over the sixth, the label of the skills that met)
+    // spot, a burn, a combined ability's hit, a combined crit; [U-723] mud and steam forming among them, over and over)
     if (const char* at = SDL_getenv("EM_HIT_SHOWCASE"); at && net.my_unit)
         if (int cx = 0, cy = 0; std::sscanf(at, "%d,%d", &cx, &cy) == 2) {
             static constexpr std::int16_t kPad[] = {0, 0, 8, 1, 4, 16, 16 | 8};
@@ -1067,7 +1067,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
                 hit_showcase_at_ = now_s;
                 for (std::uint32_t k = 0; k < 7; ++k)
                     net.hits.push_back({{net.my_unit, 990'300 + k, kAmount[k] + std::int32_t(std::lround(now_s * 7)) % 9, 0, kSub[k], kPad[k], 0}, now_s});
-                if (net.mixes.size() < 2) net.mixes.push_back({{cx * kCellUnits + 340, cy * kCellUnits, 0, 0, 0, 3, 3, 0, 0, -1, 0}, now_s});
+                if (net.mixes.size() < 8)  // ([U-723] mud forming on the left, steam on the right, again and again: merged, placed off the row)
+                    for (const auto [rule, dx] : {std::pair{5, -300}, std::pair{8, 340}})
+                        net.mixes.push_back({{cx * kCellUnits + dx, cy * kCellUnits, 0, 0, std::uint8_t(rule), std::uint8_t(kMixRules[rule].level), 2, std::uint8_t(kMixRules[rule].fx), 0, -1, 0}, now_s});
             }
         }
     for (net::NetUnit u : cur.units) {

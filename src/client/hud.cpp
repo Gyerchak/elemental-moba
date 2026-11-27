@@ -1516,12 +1516,6 @@ bool GameView::mix_label(const net::NetMix& m, std::string& s, std::uint32_t& co
     return true;
 }
 
-// [U-640] a label over the world; (x, bottom) = the middle of its bottom edge. [U-723] No band over the fight any more: the words in
-// its colour with the mark of skills that met (mix_tag), see-through
-void GameView::draw_label_band(float x0, float bottom, const std::string& s, std::uint32_t col, float a, float sc) {
-    mix_tag(x0, bottom - 16 * sc, s, hex(col), sc, std::uint8_t(225 * std::clamp(a, 0.f, 1.f)));
-}
-
 // [U-716][U-723] the look of what skills did together (a combined ability's damage number, the label of skills that met), centred on x:
 // see-through, no box, a thin edge in two colours (dark ink above left, the joined mint below right: readable on bright effects too)
 // and before the words the mark: two small linked rings, one in each colour

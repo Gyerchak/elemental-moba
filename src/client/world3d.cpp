@@ -575,9 +575,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     const SDL_FRect full{0, 0, W, H};
     if (pic) SDL_RenderTexture(r_, pic, nullptr, &full);
     if (top_rt_) SDL_RenderTexture(r_, top_rt_, nullptr, &full);
-    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())  // [U-640] the effects' labels (a fed zone's ×n), where the effects placed them
-        draw_label_band(l.x / rs, l.y / rs_y, l.text, std::uint32_t(l.col.r) << 16 | std::uint32_t(l.col.g) << 8 | l.col.b, l.alpha, l.scale);
-    draw_mix_labels(W, H);  // [U-723]
+    draw_popups(W, H, rs, rs_y);  // [U-640][U-723] the words of skills that met, of group bending
     // ---- 5. the turning cameras: the cross, and a flat view for everything after this (the panels; the orders go to what I aim at)
     if (cam3d_.on) {
         if (cross) {
@@ -590,11 +588,24 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
 }
 
 
-// [U-723] the labels of skills that met, off the fight: up and to the side of the spot (about 1.25 champion heights over the effect's
-// edge), on the side with fewer units, clear of every unit's body and bar on the screen and of each other (a second one beside the
-// first), inside the screen; a faint thin line leads to the spot
-void GameView::draw_mix_labels(float W, float H) {
-    std::vector<SDL_FRect> taken;  // the units' boxes with their bars over them, then the labels placed
+// [U-640][U-723] every word the skills put over the world goes out here, in one look (mix_tag) and one placement: the labels of skills
+// that met (mix_shown_: Mud, Steam, Lava, Firestorm, group bending, the clashes …) and the effects' own (a fed zone's x2, where the
+// effects placed them). Off the fight: up and to the side of the spot (the skills' about 1.25 champion heights over the effect's edge),
+// on the side with fewer units, clear of every unit's body and bar on the screen and of each other (a second one beside the first),
+// inside the screen; a faint thin line leads to the spot. Options: none at all when the group-bending labels are off.
+void GameView::draw_popups(float W, float H, float rs, float rs_y) {
+    if (set_.mix_labels == 0) return;
+    struct Pop { std::string text; std::uint32_t col; float sx, sy, rise, alpha, scale; };
+    std::vector<Pop> pops;
+    for (const MixShown& m : mix_shown_) {
+        float sx = 0, sy = 0, ux = 0, uy = 0;
+        if (cam3_.to_screen(m.spot, sx, sy) && cam3_.to_screen(m.spot + r3d::Vec3{0, 140.f + 1.25f * 75.f + 12.f * std::min(m.t, 1.f), 0}, ux, uy))
+            pops.push_back({m.text, m.col, sx, sy, std::max(20.f, sy - uy), m.alpha, m.scale});
+    }
+    int fed = 0;  // (two at most of these too)
+    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())
+        if (fed++ < 2) pops.push_back({l.text, std::uint32_t(l.col.r) << 16 | std::uint32_t(l.col.g) << 8 | l.col.b, l.x / rs, l.y / rs_y, 50.f, l.alpha, set_.mix_labels == 1 ? 1.f : 1.1f});
+    std::vector<SDL_FRect> taken;  // the units' boxes with their bars over them, then the words placed
     for (const auto& [id, b] : pic_box_)
         if (b.w > 0) taken.push_back({b.x - 4, b.y - 34, b.w + 8, b.h + 38});
     const std::size_t units = taken.size();
@@ -603,19 +614,17 @@ void GameView::draw_mix_labels(float W, float H) {
             if (r.x < taken[i].x + taken[i].w && taken[i].x < r.x + r.w && r.y < taken[i].y + taken[i].h && taken[i].y < r.y + r.h) return true;
         return false;
     };
-    for (const MixShown& m : mix_shown_) {
-        float sx = 0, sy = 0, ux = 0, uy = 0;
-        if (!cam3_.to_screen(m.spot, sx, sy) || !cam3_.to_screen(m.spot + r3d::Vec3{0, 140.f + 1.25f * 75.f + 12.f * std::min(m.t, 1.f), 0}, ux, uy)) continue;
-        const float lw = text_w(m.text, m.scale) + 12 * m.scale, lh = 16 * m.scale + 4, rise = std::max(20.f, sy - uy);
+    for (const Pop& p : pops) {
+        const float lw = text_w(p.text, p.scale) + 12 * p.scale, lh = 16 * p.scale + 4, uy = p.sy - p.rise;
         int left = 0, right = 0;  // the units near the spot on each side
         for (std::size_t i = 0; i < units; ++i) {
             const float cx = taken[i].x + taken[i].w / 2;
-            if (std::abs(cx - sx) < lw * 2 + rise && taken[i].y < sy + 20 && taken[i].y + taken[i].h > uy - lh * 3) ++(cx < sx ? left : right);
+            if (std::abs(cx - p.sx) < lw * 2 + p.rise && taken[i].y < p.sy + 20 && taken[i].y + taken[i].h > uy - lh * 3) ++(cx < p.sx ? left : right);
         }
         const float side = right <= left ? 1.f : -1.f;
-        SDL_FRect r{sx + side * (rise * 0.5f + 10) - (side < 0 ? lw : 0), uy - lh, lw, lh};
+        SDL_FRect r{p.sx + side * (p.rise * 0.5f + 10) - (side < 0 ? lw : 0), uy - lh, lw, lh};
         for (int k = 0; k < 12 && hits(r, 0); ++k) {
-            if (k == 0 && hits(r, units)) {  // the other label is there: beside it
+            if (k == 0 && hits(r, units)) {  // another word is there: beside it
                 const SDL_FRect& o = taken.back();
                 r.x = side > 0 ? o.x + o.w + 8 : o.x - lw - 8, r.y = o.y;
                 continue;
@@ -624,10 +633,8 @@ void GameView::draw_mix_labels(float W, float H) {
         }
         r.x = std::clamp(r.x, 4.f, W - lw - 4), r.y = std::clamp(r.y, 44.f, H - lh - 150);
         taken.push_back(r);
-        const std::uint8_t la = std::uint8_t(55 * m.alpha);
-        const float lx = side > 0 ? r.x : r.x + r.w, ly = r.y + r.h;
-        line(r_, lx, ly, sx, sy - 6, {235, 235, 245, la});  // the leader line to the spot
-        mix_tag(r.x + r.w / 2, r.y + 2, m.text, hex(m.col), m.scale, std::uint8_t(225 * m.alpha));
+        line(r_, side > 0 ? r.x : r.x + r.w, r.y + r.h, p.sx, p.sy - 6, {235, 235, 245, std::uint8_t(55 * p.alpha)});  // the leader line to the spot
+        mix_tag(r.x + r.w / 2, r.y + 2, p.text, hex(p.col), p.scale, std::uint8_t(225 * std::clamp(p.alpha, 0.f, 1.f)));
     }
 }
 
@@ -1525,7 +1532,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
             fx.chain(at_h(float(t.sx), float(t.sy), 40), at_h(float(t.dx), float(t.dy), t.radius != 0 ? 40.f : 30.f), col3(c), t.radius != 0);
         }
         if (set_.mix_labels > 0) {  // [U-640] skills that met: their label rises over the spot. [U-723] Small and short (Options: the whole
-                                    // line, only its name, none), the same words nearby merged (×n), two at most; placed off the fight (draw_mix_labels)
+                                    // line, only its name, none), the same words nearby merged (×n), two at most; placed off the fight (draw_popups)
             struct Shown { std::string text; std::uint32_t col; float x, y; double born; int n; };
             std::vector<Shown> shown;
             const bool small = set_.mix_labels == 1;
