@@ -734,7 +734,9 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         else if (u.casting) lean = -0.12f;
         else if (k.walking) bob = std::abs(std::sin(walk_phase * 6.2831853f)) * 0.04f;
     }
-    if (const double ht = now_s - am.hit; u.alive && ht >= 0 && ht < 0.15) lean -= 0.1f * float(1 - ht / 0.15);  // [U-633] a hit throws it back a little
+    if (const double ht = now_s - am.hit; u.alive && ht >= 0 && !building && ht < 0.15) lean -= 0.1f * float(1 - ht / 0.15);  // [U-633] a hit throws it back a little
+    // [U-736] a building under fire only sways: a quarter of the throw, slower (0.4 s) and smooth, so many hits in a row do not make it shake
+    else if (u.alive && building && ht >= 0 && ht < 0.4) lean -= 0.025f * std::sin(3.14159f * float(ht / 0.4));
     // ---- the place: on the ground (the terrain's height), lifted (thrown up, riding), half in the water while swimming
     const float height = unit_height(u) * size;
     const float k_m = kUnitsPerMetre * size;  // model metres → units
