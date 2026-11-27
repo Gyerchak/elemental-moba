@@ -33,9 +33,9 @@ enum class BodyClass : std::uint8_t {
     Turret, Inhibitor, Nexus,
     Count
 };
-inline constexpr const char* kBodyClassTitles[] = {"Champion", "Big champion", "Melee minion", "Ranged minion", "Siege minion", "Super minion",
+inline constexpr const char* kBodyClassTitles[] = {"Champion", "Big champion", "Melee Minion", "Ranged Minion", "Siege Minion", "Super Minion",
                                                    "Small monster", "Medium monster", "Great monster", "Epic monster", "Boss",
-                                                   "Turret", "Inhibitor", "Nexus"};
+                                                   "Turret", "Inhibitor", "Nation Shrine"};
 static_assert(std::size(kBodyClassTitles) == std::size_t(BodyClass::Count));
 
 // what each system calls its two circles
@@ -119,6 +119,13 @@ inline constexpr std::array<BodyDef, kCircleBodyCount> kCircleBodies = [] {
 [[nodiscard]] inline int circle_system_of(const BodyDef* b) {
     if (std::less<const BodyDef*>{}(b, kCircleBodies.data()) || !std::less<const BodyDef*>{}(b, kCircleBodies.data() + kCircleBodyCount)) return 0;
     return int(std::size_t(b - kCircleBodies.data()) / (std::size_t(BodyClass::Count) * 2)) + 1;
+}
+
+// a champion's class: League's 80 tier for a broad or a beast body, or an own drawn one at least as wide as the broad body
+[[nodiscard]] inline BodyClass champion_body_class(const BodyDef* b) {
+    const bool own = b != &kHumanoidBody && b != &kSlimBody && b != &kBroadBody && b != &kBeastBody && b != &kMinionBody;
+    const bool big = b == &kBroadBody || b == &kBeastBody || (own && body_reach(*b, 100) >= body_reach(kBroadBody, 100));
+    return big ? BodyClass::BigChampion : BodyClass::Champion;
 }
 
 static_assert(circle_body(1, BodyClass::Champion, false)->parts[0].r == 65 && circle_body(1, BodyClass::Champion, true)->parts[0].r == 35);

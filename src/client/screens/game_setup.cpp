@@ -11,6 +11,7 @@
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
 #include "game/match/pipeline.hpp"
+#include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/versions.hpp"
 
 namespace em {
@@ -197,6 +198,11 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             const int n = int(RuleSet::Count);
             send(m, (r + d + n) % n, g, f, p, -1, "", net_.lobby_packs, "");
         }
+        // [U-712][U-715] the hitbox and turn-rate systems the units use (game keys hitbox.system, turn.system: by the systems above unless
+        // the version, map, mode, the server's rules or a patch say another one)
+        text_fit(ren_, x + lw, cy - 2, std::format("{}: {}  ·  {}: {}", tr("Hitboxes"), tr(kHitboxSystemTitles[std::size_t(active_hitbox_system())]), tr("Turning"),
+                                                   tr(kTurnSystemTitles[std::size_t(active_turn_system())])), w - lw, {150, 220, 255});
+        cy += 18;
     }
 
     // ---- the priority between them, and the version's patches that hold now

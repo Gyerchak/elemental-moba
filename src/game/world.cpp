@@ -196,12 +196,7 @@ std::int32_t World::move_reach(const Unit& u) const { return u.move_body ? body_
 
 int World::body_class(const Unit& u) const {
     if (u.ward || u.still) return -1;  // (wards and map objects keep their own small bodies)
-    if (u.kind == UnitKind::Champion || u.clone) {
-        // League's 80 tier: a broad or a beast body, or an own drawn one at least as wide as the broad body
-        const BodyDef* b = u.champ >= 0 ? champions()[std::size_t(u.champ)].body : u.body;
-        const bool big = b == &kBroadBody || b == &kBeastBody || (body_index(b) < 0 && body_reach(*b, 100) >= body_reach(kBroadBody, 100));
-        return int(big ? BodyClass::BigChampion : BodyClass::Champion);
-    }
+    if (u.kind == UnitKind::Champion || u.clone) return int(champion_body_class(u.champ >= 0 ? champions()[std::size_t(u.champ)].body : u.body));
     switch (u.kind) {
         case UnitKind::Minion: return int(BodyClass::MeleeMinion) + std::min(int(u.mtype), 3);
         case UnitKind::Boss: return int(BodyClass::Boss);

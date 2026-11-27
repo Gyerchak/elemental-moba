@@ -13,6 +13,8 @@
 #include "apps/maker_ui.hpp"
 #include "apps/makers.hpp"
 #include "game/content.hpp"
+#include "game/mobs/hitbox_systems.hpp"  // [U-712]
+#include "game/mobs/monsters.hpp"
 #include "game/mobs/unit_tweaks.hpp"
 #include "game/versions.hpp"
 
@@ -191,7 +193,25 @@ private:
                 for (const char* n : {"Usual", "Humanoid", "Slim", "Broad", "Beast"}) items.push_back({tr(n), n, ""});
                 picker_.open(win, tr("Hitbox of the body"), std::move(items), [this](const std::string& val) { put("body", val); });
             }
-            y += 38;
+            y += 30;
+            {  // [U-712] the setup's hitbox system (game key hitbox.system): in a circle system this unit is the system's circle
+                const StatSystem hs = active_hitbox_system();
+                std::string line = trf("Hitbox system now: {}", tr(kHitboxSystemTitles[std::size_t(hs)]));
+                static constexpr const char* kNamed[] = {"Melee Minion", "Ranged Minion", "Siege Minion", "Super Minion", "Turret", "Inhibitor", "Nation Shrine"};
+                static constexpr BodyClass kNamedClass[] = {BodyClass::MeleeMinion, BodyClass::RangedMinion, BodyClass::SiegeMinion, BodyClass::SuperMinion,
+                                                            BodyClass::Turret, BodyClass::Inhibitor, BodyClass::Nexus};
+                int c = -1;
+                for (std::size_t i = 0; i < std::size(kNamed); ++i)
+                    if (chosen_ == kNamed[i]) c = int(kNamedClass[i]);
+                if (const int mi = monster_index(chosen_); c < 0 && mi >= 0)
+                    c = kMonsters[std::size_t(mi)].boss ? int(BodyClass::Boss) : int(BodyClass::SmallMonster) + int(kMonsters[std::size_t(mi)].size);
+                if (hs != StatSystem::Core && c >= 0) {
+                    const CircleSize cs = kCircleSizes[std::size_t(hs) - 1][std::size_t(c)];
+                    line += "  ·  " + trf("{}: a circle of {} (walks with {}); the body and the size above count only in Elemental-Moba", tr(kBodyClassTitles[c]), cs.hit, cs.move);
+                }
+                text_fit(r, x, y, line, w, {150, 220, 255});
+            }
+            y += 26;
             text(r, x, y, tr("Skills it casts by itself"), {255, 220, 150}, 2);
             y += 28;
             for (int i = 0; i < 3; ++i) {
