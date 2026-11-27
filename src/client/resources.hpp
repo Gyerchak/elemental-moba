@@ -57,6 +57,11 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> skin_upload(int champ, const std::string& skin) const;  // [U-200]
     const Sound* sound(const std::string& name);  // "sounds/<name>.wav"
     const Sound* music(const std::string& name);  // "music/<name>.wav"
+    // [U-721] a match's sounds read behind the loading screen: preload_sounds lists every sound of the packs and the match music
+    // (champions' own folders only of `champions`: their ids), preload_sounds_step reads them for about `ms` milliseconds; both
+    // return how many are still to read
+    int preload_sounds(const std::vector<std::string>& champions);
+    int preload_sounds_step(double ms);
     [[nodiscard]] static std::string champion_id(int champ);
     [[nodiscard]] std::string pack() const;  // the whole search order as one key (sprite cache)
     // [U-636] at most this many pictures are read from the disk until the next call (−1 = no limit): a screen full of new icons
@@ -85,6 +90,7 @@ private:
     int budget_ = -1;
     std::map<std::string, SDL_Texture*> textures_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;
+    std::vector<std::string> to_preload_;  // [U-721] (relative paths)
 };
 
 }  // namespace em

@@ -43,6 +43,10 @@ public:
         else if (k > SDL_SCANCODE_UNKNOWN && k < SDL_SCANCODE_COUNT) keys_down_[std::size_t(k)] = down;
     }
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
+    // [U-721] everything the match shows, read behind the one loading screen (App::loading) a slice a frame: the 3D models (worker
+    // threads, then the GPU), the ground, the sounds, the map's first paint. 0 … 1 (never back); preloaded() = all of it is here
+    float preload(NetClient& net, double now_s);
+    [[nodiscard]] bool preloaded() const { return first_paint_; }
     void record_frame(double now_s);      // [U-549]
     int auto_shot();                      // [final-look] (a test: EM_SHOT_ON_AUTO=n: 0 … 3 = save a picture now: the n-th autoattack of my champion just left, then 1 … 3 frames later; else -1)
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
@@ -309,6 +313,8 @@ private:
     int preload_total_ = 0;
     double load_from_ = 0;  // [U-639] when the models started loading
     bool first_paint_ = false;
+    float preload_shown_ = 0;  // [U-721] the progress shown last (it never goes back)
+    int sounds_total_ = 0;     // [U-721] the match's sounds to read
     PostFx post_;              // [U-501] post-processing of the world
     bool post_tried_ = false;
     // [U-639] a transformation's entrance: a ring as wide as its reach, flashing out on the ground (draw_fx_marks)

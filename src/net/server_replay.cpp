@@ -215,6 +215,7 @@ void Server::start_replay_match() {
     in_match = true;
     feed_sent_ = 0;
     over_ms_ = -1;
+    begin_loading();  // [U-721] (it starts when the viewers have loaded)
     for (Player& p : players_)
         if (p.connected && p.joined) send_match_start(p);
 }

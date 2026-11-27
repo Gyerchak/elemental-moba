@@ -947,31 +947,27 @@ Shape GameView::fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std:
     return s;
 }
 
-// ------------------------------------------------------------------ frame
-void GameView::frame(NetClient& net, double now_s, Ui& ui) {
-    ui_ = &ui;
-    frame_ms_ = (now_s - last_frame_) * 1000;
-    last_frame_ = now_s;
-    int w = 0, h = 0;
-    SDL_GetRenderOutputSize(r_, &w, &h);
-    view_.sw = float(w);
-    view_.sh = float(h);
-    // [U-505][U-669] everything the match can show is read BEFORE it is shown: the 3D models on worker threads (the .glb files and their
-    // pictures), made on the GPU a slice a frame while the loading bar moves; a model asked for later comes the same way (never a long frame:
-    // its far model or the placeholder meanwhile)
-    if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, before the models load)
+// [U-505][U-669][U-721] everything the match can show is read BEFORE it is shown, behind the one loading screen: the 3D models on worker
+// threads (the .glb files and their pictures), made on the GPU a slice a frame; the match's sounds a slice a frame; then the first full
+// paint of the map. A model asked for later comes the same way (never a long frame: its far model or the placeholder meanwhile).
+float GameView::preload(NetClient& net, double now_s) {
+    constexpr double kModelMs = 6.0, kSoundMs = 2.0;  // a frame's share, so the loading screen stays smooth
     if (!preload_started_ && !net.roster.empty()) {
         preload_started_ = true;
         load_from_ = now_s;
+        preload_shown_ = 0;
+        std::vector<std::string> roster_dirs;
+        for (const auto& [id, r] : net.roster) roster_dirs.push_back(Resources::champion_id(r.champ));
+        sounds_total_ = res_.preload_sounds(roster_dirs);
         if (world3d_ready()) {  // [U-667] the roster's champions (their skins, far models), everything else but the other champions
             std::vector<std::string> champion_dirs;
             for (int c = 0; c < int(champions().size()); ++c) champion_dirs.push_back(Resources::champion_id(c));
             for (const auto& [id, r] : net.roster) {
                 const std::string cid = Resources::champion_id(r.champ);
                 (void)model3d(cid), (void)model3d(cid + "_lod");
-                for (const net::NetUnit& u : net.cur.units)
-                    if (u.id == id)
-                        if (const std::string sk = skin3d(net, u); !sk.empty()) (void)model3d(cid + "__" + sk);
+                net::NetUnit as_seen{};  // ([U-721] before the first snapshot: the skin goes by the roster)
+                as_seen.id = id, as_seen.team = r.team, as_seen.champ = r.champ;
+                if (const std::string sk = skin3d(net, as_seen); !sk.empty()) (void)model3d(cid + "__" + sk);
             }
             std::error_code ec;
             for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))
@@ -981,22 +977,33 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             preload_total_ = r3d_->pump(0);
         }
     }
-    const int left = r3d_ ? r3d_->pump(first_paint_ ? 2.0 : 12.0) : 0;
-    if (preload_started_ && !first_paint_) {
-        if (left == 0 && net.have_snapshot) {  // [U-505] the first full paint of the map (70 ms) also happens behind the bar
-            first_paint_ = true;
-            SDL_Log("models loaded in %.2f s, %.0f MiB of 3D models on the GPU", now_s - load_from_, r3d_ ? double(r3d_->vram()) / 1048576.0 : 0.0);  // [U-639][U-669]
-            rebuild_textures(net, net.cur.now_ms, true);
-            last_fog_ = now_s;
-        }
-        fill_rect(r_, 0, 0, float(w), float(h), {6, 8, 14, 255});
-        const float bw = 420, bx = (float(w) - bw) / 2, by = float(h) / 2;
-        const std::string msg = tr("Loading models");
-        text(r_, (float(w) - text_w(msg, 2)) / 2, by - 34, msg, {230, 225, 200}, 2);
-        fill_rect(r_, bx, by, bw, 12, {40, 40, 56, 255});
-        fill_rect(r_, bx, by, bw * float(preload_total_ - left) / float(std::max(1, preload_total_)), 12, {255, 200, 110, 255});
-        return;
+    const int left = r3d_ ? r3d_->pump(first_paint_ ? 2.0 : kModelMs) : 0;
+    if (!preload_started_ || first_paint_) return first_paint_ ? 1.f : 0.f;
+    const int sounds_left = res_.preload_sounds_step(kSoundMs);
+    if (left == 0 && sounds_left == 0 && net.have_snapshot) {  // [U-505] the first full paint of the map also happens behind it
+        first_paint_ = true;
+        SDL_Log("match loaded in %.2f s: %.0f MiB of 3D models on the GPU, %d sounds", now_s - load_from_, r3d_ ? double(r3d_->vram()) / 1048576.0 : 0.0, sounds_total_);  // [U-639][U-669]
+        rebuild_textures(net, net.cur.now_ms, true);
+        last_fog_ = now_s;
+        return 1.f;
     }
+    const float m = preload_total_ > 0 ? float(preload_total_ - left) / float(preload_total_) : 1.f;
+    const float s = sounds_total_ > 0 ? float(sounds_total_ - sounds_left) / float(sounds_total_) : 1.f;
+    preload_shown_ = std::max(preload_shown_, std::min(0.99f, 0.85f * m + 0.1f * s + (net.have_snapshot ? 0.05f : 0.f)));
+    return preload_shown_;
+}
+
+// ------------------------------------------------------------------ frame
+void GameView::frame(NetClient& net, double now_s, Ui& ui) {
+    ui_ = &ui;
+    frame_ms_ = (now_s - last_frame_) * 1000;
+    last_frame_ = now_s;
+    int w = 0, h = 0;
+    SDL_GetRenderOutputSize(r_, &w, &h);
+    view_.sw = float(w);
+    view_.sh = float(h);
+    if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, after the loading screen)
+    (void)preload(net, now_s);  // [U-721] (all done behind the loading screen: here only a model asked for later, a slice a frame)
     if (!net.have_snapshot) {
         fill_rect(r_, 0, 0, float(w), float(h), {10, 10, 16, 255});
         text(r_, float(w) / 2 - 160, float(h) / 2, tr("Waiting for the server..."), {230, 230, 230}, 2);
@@ -1032,6 +1039,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     {
         const double newest = double(cur.now_ms) / 1000.0 + std::clamp(now_s - cur.arrived, 0.0, 0.25);
         const double target = newest - 0.1, dt = std::clamp(frame_ms_, 0.0, 100.0) / 1000.0;
+        if (net.paused()) play_rate_ = 0;  // [U-722] paused: the picture stands still at the last moment (and runs on from there)
         if (play_rate_ <= 0 || std::abs(target - play_s_) > 0.3) play_s_ = target, play_rate_ = 1;  // (start, a jump in a replay)
         else {
             play_s_ += dt * play_rate_;

@@ -314,6 +314,36 @@ const Sound* Resources::sound_from_wav(std::uint32_t key, const std::vector<std:
     return p;
 }
 
+int Resources::preload_sounds(const std::vector<std::string>& champions) {  // [U-721]
+    std::vector<std::string> rel{"music/match.wav"};
+    const auto take = [&](const std::string& r) {
+        if (!r.starts_with("sounds/") || !r.ends_with(".wav")) return;
+        if (r.starts_with("sounds/champions/") && std::ranges::find(champions, r.substr(17, r.find('/', 17) - 17)) == champions.end()) return;
+        rel.push_back(r);
+    };
+    for (const std::string& d : search_dirs()) {
+        if (const PackManifest* m = pack_manifest(d)) {
+            for (const std::string& p : m->paths) take(p);
+            continue;
+        }
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(fs::path(d) / "sounds", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec)) take(fs::relative(it->path(), d, ec).generic_string());
+    }
+    std::ranges::sort(rel);
+    rel.erase(std::ranges::unique(rel).begin(), rel.end());
+    to_preload_ = std::move(rel);
+    return int(to_preload_.size());
+}
+int Resources::preload_sounds_step(double ms) {
+    const Uint64 t0 = SDL_GetTicksNS();
+    while (!to_preload_.empty() && double(SDL_GetTicksNS() - t0) / 1e6 < ms) {
+        (void)load_sound(find(to_preload_.back()));  // (the same path a later sound() / music() finds: read only once)
+        to_preload_.pop_back();
+    }
+    return int(to_preload_.size());
+}
+
 const Sound* Resources::sound(const std::string& name) { return load_sound(find("sounds/" + name + ".wav")); }
 const Sound* Resources::music(const std::string& name) { return load_sound(find("music/" + name + ".wav")); }
 
