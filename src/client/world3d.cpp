@@ -661,6 +661,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
     if (spirit_unit(u)) tint = mulc(tint, spirit_tint(u.team));  // [U-710] (watching: its team's colour)
+    if (u.anim_flags & 128) tint = mulc(tint, {150, 205, 255, 135});  // [avl-b2] [U-719] E1 a projected spirit: see-through, pale blue
     if (model < 0 && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()))  // [U-707] an own champion without a model of
         if (const std::string_view b = champions()[std::size_t(u.champ)].based_on; !b.empty())          // its own: its base's (as the maker shows it)
             for (std::size_t c = 0; c < champions().size() && model < 0; ++c)
@@ -1255,6 +1256,15 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
             const float a = float(now_s) * 2.2f + float(k) * 1.2566f, rr = r * (0.9f + 0.25f * std::sin(a * 1.7f));
             fx.sprite({.at = {du.x + std::cos(a) * rr, b.foot.y - b.radius + 6.f, du.y + std::sin(a) * rr}, .size = r * 0.55f, .col = {235, 242, 250, 150}, .col2 = {160, 175, 195, 120},
                        .shape = r3d::FxShape::Puff, .param = 1});
+        }
+    }
+    if (u.anim_flags & 128) {  // [avl-b2] [U-719] E1 a projected spirit: a soft blue-white glow round it, motes drifting up (no outline)
+        fx.group(b.foot);
+        fx.sprite({.at = {du.x, ground + tall * 0.5f, du.y}, .size = r + tall * 0.5f, .col = {170, 215, 255, 70}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+        for (int k = 0; k < 4; ++k) {
+            const float f = float(std::fmod(now_s * 0.6 + k * 0.25, 1.0)), a = float(k) * 1.5708f + float(now_s) * 0.8f;
+            fx.sprite({.at = {du.x + std::cos(a) * r * 0.8f, ground + tall * (0.2f + 0.9f * f), du.y + std::sin(a) * r * 0.8f}, .size = 6.f * (1 - f) + 2.f,
+                       .col = {225, 240, 255, std::uint8_t(200 * (1 - f))}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
         }
     }
     if (u.anim_flags & 64) {  // [U-396] a magic stance: a violet ring turning at the feet, sparks rising round the body

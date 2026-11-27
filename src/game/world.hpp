@@ -782,6 +782,15 @@ struct Unit {
     std::vector<std::uint8_t> forged;      // Elemental Forge stats taken (index in forge_stats())
     bool ooc = false;                      // out of combat (aura.ooc_move_speed): counted with it
     std::uint8_t scorch = 0, char_n = 0;   // seconds outside the Circle of Flame now; Scorch Circle stacks for good
+    // ---- [avl-b2] [U-719] Avatar Legends engine work (kit.cpp)
+    std::int64_t project_until = 0;        // E1 my spirit is out of my body until then (SkillDef project_ms) …
+    const SkillDef* project_def = nullptr; // … by this skill (its recast wakes me) …
+    std::int32_t project_sight = 0;        // … and sees this far
+    bool spirit_body = false;              // E1 the body a projected spirit left (a still clone of its master)
+    bool bending_lost = false;             // E2 the key in stolen_slot lost its bending (an ally Avatar gives it back)
+    std::int32_t pup_x = -1, pup_y = -1;   // E3 a puppet: where its bloodbender walks it (−1: it stands) …
+    std::uint32_t pup_on = 0;              // … the unit it strikes for its bloodbender
+    bool giant = false;                    // E7 in a giant form (SkillDef giant) while tmp_size lasts
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1553,6 +1562,19 @@ public:
     void kit_turn(Effect& e);                                   // a returning bolt turns: its cc and pull, the way back's damage
     void kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y);  // a leap to the point (units)
     void kit_skill_hit(const Effect& e, Unit& owner, Unit& o);  // a skill hit: champion stacks, the heal per champion
+    // ---- [avl-b2] [U-719] Avatar Legends engine work (legends.cpp): E1 projection, E2 bending loss, E3 puppets, E7 giants
+    void legends_step();                                        // every tick: projections, giant forms, lost keys that ran out
+    void legends_cast(Unit& u, const SkillDef& d, std::int32_t px, std::int32_t py, std::int32_t dur_ms);  // a cast starts them
+    bool legends_command(Unit& u, const Cmd& c);                // a spirit's attack refused, my puppets steered: true = done
+    void start_projection(Unit& u, const SkillDef& d, std::int32_t ms);
+    void end_projection(Unit& u, bool hit);                     // wake in the body (hit: stunned a moment)
+    bool spirit_body_hit(const Unit* src, Unit& body);          // a hit on a left body wakes its spirit; true = nothing more happens
+    void take_bending(Unit& o, const Unit& by, const SkillDef& d);  // a key of o loses its bending (SkillDef bend_loss_ms)
+    void restore_bending_near(Unit& u, std::int32_t x, std::int32_t y, std::int32_t r);  // an Avatar gives it back (restore_bending)
+    [[nodiscard]] std::uint32_t puppet_of(const Unit& p) const;  // its bloodbender (a puppet), else 0
+    [[nodiscard]] std::int32_t puppet_value(std::uint32_t by, const Unit& dst, std::int32_t most) const;  // 1 = one more puppet
+    bool puppet_step(Unit& p);                                  // a puppet walks / strikes for its bloodbender: true = only that
+    void puppets_cast(Unit& u, std::int32_t x, std::int32_t y); // the recast: my puppets cast at the point
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);

@@ -49,7 +49,8 @@ const char* World::skill_block_reason(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::auto_allowed(const Unit& u) const {
-    if (!u.st.can_attack()) return false;
+    if (u.project_until > now_ms) return false;  // [avl-b2] [U-719] E1 a projected spirit does not fight
+    if (!u.st.can_attack() && !(u.pup_on && u.st.puppet_free())) return false;  // ([avl-b2] E3 a puppet strikes for its bloodbender)
     const Element el = base_element(auto_sub(u));
     if (u.st.has(StatusKind::Swimming)) {  // [U-650] in deep water: only an autoattack type that allows it (waterbending: by default)
         const std::uint8_t w = auto_def(u).from_water;

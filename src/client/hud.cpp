@@ -890,7 +890,8 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         }
         if (const double fl = last_frame_ - cd_ready_t_[std::size_t(i)]; fl >= 0 && fl < 0.35)
             fill_rect(r_, sx, sy, ss, ss, {255, 255, 230, std::uint8_t(160 * (1 - fl / 0.35))});
-        if (me.stolen_ms > 0 && me.stolen_slot == i) text(r_, sx + 2, sy + ss - 12, compact ? "ST" : "STOLEN", {255, 80, 255});
+        if (me.stolen_ms > 0 && (me.stolen_slot & 0x7f) == i)  // ([avl-b2] [U-719] E2 bit 128: its bending was taken)
+            text(r_, sx + 2, sy + ss - 12, me.stolen_slot & 0x80 ? tr(compact ? "LO" : "LOST") : std::string(compact ? "ST" : "STOLEN"), {255, 80, 255});
         if (me.recast[i] > 0 && d && d->casts > 1) {  // [U-458] a multicast: which cast is next + how long it stays open
             const std::int64_t wl = std::max<std::int64_t>(0, me.recast_left_ms[i] - std::int64_t(since * 1000));
             for (int k = 0; k < std::min(d->casts, 6); ++k) {  // one pip per cast: done = dim, next = bright, later = outline

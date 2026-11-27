@@ -103,6 +103,15 @@ Any existing skill works too: `w = Fire Whip`.
 
 A Field with `geo = Line`, `follow = 1` and `control = 1` is a beam from you that turns after the cursor while the key is held.
 
+### 3b2. Avatar Legends mechanics [U-719] (champion maker page "Bending", engine: `src/game/mechanics/legends.cpp`)
+
+| Key | What it does |
+|---|---|
+| `project_ms`, `project_sight` | **Spirit projection**: your spirit leaves your body that long. The body sits where you stood (any hit or crowd control on it wakes you there, stunned 0.5 s, and lands on you); the spirit cannot be targeted, walks through walls, trees and units, sees `project_sight` (0 = 2 400) and cannot attack or cast; the recast (or the end) wakes you in the body |
+| `bend_loss_ms`, `restore_bending = 1` | **Bending loss**: an enemy champion hit loses the bending of its last cast bending skill of W E R T that long (`-1` = the rest of the match; the key shows LOST). Only an ally **Avatar**'s skill with `restore_bending` gives it back (the allies within its radius, at least 400): the special *Energy Bending* has it |
+| `puppet = N` | **Puppets** (bloodbending): the Bloodbound this skill gives (kind `Bloodbend`, or `cc = Bloodbound`) holds at most N puppets at once. Your move clicks walk them, your attack clicks make them strike that unit (their own allies too: a kill counts for you); you stand while you bend. With `casts = 2` the recast makes each puppet cast its first ready skill of W E R T at the point, against its own team |
+| `giant = 1` (with `size_bonus`) | **Giant form**: the size bonus is a giant body for the skill's time (a Transform's, else its `dur_ms`): it counts in every hitbox system (League-, Dota-, Smite-like circles too), walks over units and through trees, and the player's camera pulls back with it (`size_bonus` up to 20 000 = +200 %) |
+
 ## 4. Stat names (`learned.*`, items)
 
 `health attack elemental_power defence elemental_defence attack_speed move_speed move_speed_pct elemental_haste

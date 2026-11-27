@@ -217,6 +217,7 @@ void World::finish_cast(Unit& u) {
     if (!can_cast_now(u, s, nullptr, u.cast.sx, u.cast.sy)) return;
     const SkillDef& d = *u.skill[std::size_t(s)];
     if (u.vanish_until > now_ms && u.vanish_def == &d) return come_out(u, u.cast.x, u.cast.y);  // [U-614] the recast: out there
+    if (u.project_until > now_ms && u.project_def == &d) return end_projection(u, false);       // [avl-b2] E1 the recast: wake up
     if (lol_recast(u, d)) return;  // [U-594][U-614] League: spit out who I devoured, pick the card shown (no cost, no cooldown)
     if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
@@ -312,6 +313,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         pop_my_skill(u, d);
         return;
     }
+    if (d.puppet && d.casts > 1 && u.cast_stage > 0) return puppets_cast(u, tx, ty);  // [avl-b2] [U-719] E3 the recast: my puppets cast
     // [U-456] a multicast whose casts differ: this cast's own shape / size / damage
     SkillKind kind = d.kind;
     if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
@@ -532,6 +534,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
+    if (d.puppet && e.cc == StatusKind::Bloodbound) e.cc_val = d.puppet;  // [avl-b2] [U-719] E3 a hold that makes puppets (at most this many)
     e.knock = d.knock + d.knock_rank * rk;
     dota_roll(d, e.damage, e.cc_ms);  // [U-614] Dota-like random damage (dota.cpp)
     e.roll_pick = roll_pick_;
@@ -613,6 +616,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         trails_.push_back({u.id, now_ms + std::max(dur_ms, 500), d.trail_ms, p});
         if (kind == SkillKind::Field) return;
     }
+    legends_cast(u, d, px, py, dur_ms);  // [avl-b2] [U-719] E1 projection, E2 giving bending back, E7 giant form (legends.cpp)
     const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id); };  // the speed of hastes, flights, forms
     switch (kind) {
         case SkillKind::Bolt:
@@ -895,7 +899,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         case SkillKind::Bloodbend: {  // [U-78] targeted, full moon only
             Unit* t = find(target);
-            if (t && t->alive && t->team != u.team) apply_cc(u.stats, u.id, *t, StatusKind::Bloodbound, cc_ms, 0);
+            if (t && t->alive && t->team != u.team) apply_cc(u.stats, u.id, *t, StatusKind::Bloodbound, cc_ms, d.puppet);  // ([avl-b2] E3 a puppet)
             break;
         }
         case SkillKind::Boulder: {  // [U-27] cast 1 = raise, cast 2 = push

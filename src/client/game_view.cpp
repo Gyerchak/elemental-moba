@@ -539,7 +539,8 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
     if (net.have_snapshot && me.rank[slot] == 0)
         return hint(trf("{} not learned: Ctrl+{} or the + button ({} skill points)", tr(d->name), kSlotKeys[slot], me.skill_points));
     if (net.have_snapshot && me.respawn_ms > 0) return hint("you are dead");
-    if (net.have_snapshot && me.stolen_ms > 0 && me.stolen_slot == slot) return hint("the Face Stealer took this skill");
+    if (net.have_snapshot && me.stolen_ms > 0 && (me.stolen_slot & 0x7f) == slot)  // ([avl-b2] [U-719] E2 bit 128: its bending was taken)
+        return hint(me.stolen_slot & 0x80 ? "its bending was taken: an ally Avatar's energybending gives it back" : "the Face Stealer took this skill");
     const bool recast = d->casts > 1 && me.recast[slot] > 0;
     if (net.have_snapshot && me.cd_left_ms[slot] > 0 && !recast && !me.no_cd)
         return hint(trf("{} on cooldown ({:.1f} s)", tr(d->name), me.cd_left_ms[slot] / 1000.0));
@@ -1214,6 +1215,20 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             if (std::abs(zoom_goal_ - view_.zoom) < 0.0005f) view_.zoom = zoom_goal_, zoom_goal_ = -1;
         }
         zoom_seen_ = view_.zoom;
+    }
+    {  // [avl-b2] [U-719] E7 a size bonus of mine (a giant form) pulls the classic / turning camera back, gliding; the player's zoom stays under it
+        float want = 1.f;
+        if (mine && mine->u.alive && !net.spectator)
+            for (int i = 0; i < net.cur.me.nstatus && i < int(std::size(net.cur.me.status)); ++i)
+                if (net.cur.me.status[i].kind == kModWireBase + std::uint8_t(ModKind::Bigger)) want = std::clamp(1.f + float(net.cur.me.status[i].value) / 100.f * 0.75f, 1.f, 3.f);
+        giant_k_ += (want - giant_k_) * glide_k(8);
+        if (std::abs(giant_k_ - giant_used_) > 1e-4f) {
+            const float r = giant_used_ / giant_k_;
+            view_.zoom *= r;
+            if (cam_mode() == 1) cam_zoom_ *= r;  // (behind / the eyes: they follow the body's size already)
+            if (zoom_goal_ > 0) zoom_goal_ *= r, zoom_seen_ = view_.zoom;
+            giant_used_ = giant_k_;
+        }
     }
     cam_follow_ = (cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play;  // [U-677] (the turning camera reads it)
     cam_edge_x_ = cam_edge_y_ = 0;

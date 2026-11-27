@@ -126,7 +126,7 @@ void World::step_summon(Unit& s) {
         s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone at once, no reward)
         return;
     }
-    if (s.ward) return void(s.order = {});  // [U-614] a ward only stands and sees
+    if (s.ward || s.spirit_body) return void(s.order = {});  // [U-614] a ward only stands and sees ([avl-b2] E1 a left body only sits)
     if (s.summon_def && s.summon_def->summon_ai) return step_summon_ai(s, *m, *s.summon_def);  // [fin-kits]
     constexpr std::int64_t kLeash = 900;
     if (now_ms >= s.next_scan_ms) {

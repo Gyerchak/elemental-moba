@@ -165,7 +165,8 @@ std::int32_t World::size_pct(const Unit& u) const {
     std::int32_t v = 0;
     if (const int sys = circle_system_of(u.body)) {  // [U-712] a circle of a hitbox system: its own size in game units (see hitbox_systems.hpp)
         v = 100 + u.practice_hitbox;
-        if (sys == int(StatSystem::League) && (u.kind == UnitKind::Champion || u.clone) && u.champ >= 0)  // League: size changes count
+        // League: size changes count ([avl-b2] [U-719] E7 a giant form in every hitbox system)
+        if ((sys == int(StatSystem::League) || (u.giant && u.tmp_size_until > now_ms)) && (u.kind == UnitKind::Champion || u.clone) && u.champ >= 0)
             v = v * std::max(50, 100 + (u.stats.model_size - champions()[std::size_t(u.champ)].model_size) / 100) / 100;
         v = std::max(10, v);
     } else {
@@ -645,10 +646,11 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (!u.st.can_cast() && !(d->summoner == std::uint8_t(Summoner::Cleanse) && !u.st.has(StatusKind::Hex) && !u.st.has(StatusKind::Polymorph)))
         return no("can't cast (CC)");  // ([fin-sections] [U-575] the cleansing summoner spell works while held, like League's)
     if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
+    if (u.project_until > now_ms) return d == u.project_def ? true : no("your spirit is out of your body");  // [avl-b2] E1 only the recast (wake up)
     if (lol_recast_ready(u, *d)) return true;                                          // [U-614] League: spit out, pick a card (no cooldown)
     if (const char* why_not = lol_refuses(u, *d)) return no(why_not);                  // [U-614] League: style grade
     if (const char* why_not = d->summoner ? nullptr : skill_block_reason(u, *d)) return no(why_not);  // [U-474] silence / chi block / disarm / subdue ([fin-sections] not summoner spells)
-    if (u.stolen_until > now_ms && u.stolen_slot == std::uint8_t(s)) return no("stolen by the Face Stealer");
+    if (u.stolen_until > now_ms && u.stolen_slot == std::uint8_t(s)) return no(u.bending_lost ? "its bending was taken" : "stolen by the Face Stealer");  // ([avl-b2] E2)
     const Element el = base_element(d->sub);
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
     if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
@@ -1082,6 +1084,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         default: break;
     }
     if (!u.alive) return refuse(u, "you are dead");
+    if (legends_command(u, c)) return;  // [avl-b2] [U-719] E1 a spirit does not fight, E3 my moves and attacks steer my puppets
     if (u.channel_end_ms && (u.channel_interrupt & kIntMove)) {  // [U-337] a move order breaks recall / portal (by their rules)
         u.channel_end_ms = 0;
         std::erase_if(clouds, [&](const Cloud& k) { return k.kind == CloudKind::Arrival && k.owner == u.id; });  // [U-508] nobody comes
