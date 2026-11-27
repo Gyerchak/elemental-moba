@@ -724,9 +724,14 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
             lol_brittle(u, *target, p->brittle_pct, p->proc_cc_ms);  // [U-614] its crowd control makes it brittle
         }
     }
-    const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
-    if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
-    if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
+    Unit* to = &u;  // [avl-b3] [U-719] proc_ally: the heal and the shield go to the ally champion nearest me (within kAllyNear; none: me)
+    if (p->proc_ally)
+        for (std::int64_t best = std::int64_t(kAllyNear) * kAllyNear; Unit& o : units)
+            if (o.alive && &o != &u && o.team == u.team && o.kind == UnitKind::Champion)
+                if (const std::int64_t dd = dist2(o.ux(), o.uy(), u.ux(), u.uy()); dd <= best) best = dd, to = &o;
+    const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(to->stats.health.total()) * p->proc_heal_max_hp / 10'000;
+    if (h > 0) heal(*to, std::int32_t(h), &u);  // [U-484] a self-heal
+    if (p->proc_shield > 0) to->st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
         for (const SkillDef::StatChange& c : p->stat_changes)

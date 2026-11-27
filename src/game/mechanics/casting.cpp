@@ -777,13 +777,21 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         case SkillKind::Pillar: {  // [U-45]
             if (d.dent) {  // [U-352] a dent: the same as a raised rock, the other way; the middle is the deepest
-                const int rc = std::int32_t(r.radius) / kCellUnits, ccx = px / kCellUnits, ccy = py / kCellUnits;
+                const int rc = std::int32_t(std::max<std::int64_t>(r.radius, r.width / 2)) / kCellUnits, ccx = px / kCellUnits, ccy = py / kCellUnits;
+                const bool rect = Geo(e.geo) == Geo::Rect;  // [avl-b3] [U-719] a long chasm: the dent follows its hitbox (2 × radius along the aim × width)
+                const std::int64_t half = std::max<std::int64_t>(kCellUnits, r.width / 2);
                 cell_team_ = u.team;
                 for (int yy = ccy - rc; yy <= ccy + rc; ++yy)
                     for (int xx = ccx - rc; xx <= ccx + rc; ++xx) {
                         const int d2 = (xx - ccx) * (xx - ccx) + (yy - ccy) * (yy - ccy);
-                        if (d2 > rc * rc || !Grid::in_bounds(xx, yy) || protected_cell(xx, yy)) continue;
-                        const int depth = d.dent >= 2 && d2 * 4 <= rc * rc * 3 ? 2 : 1;
+                        if ((!rect && d2 > rc * rc) || !Grid::in_bounds(xx, yy) || protected_cell(xx, yy)) continue;
+                        int depth = d.dent >= 2 && d2 * 4 <= rc * rc * 3 ? 2 : 1;
+                        if (rect) {
+                            const std::int64_t ax = std::int64_t(xx - ccx) * kCellUnits, ay = std::int64_t(yy - ccy) * kCellUnits;
+                            const std::int64_t along = std::abs(ax * dir.x + ay * dir.y) / kOne, across = std::abs(ay * dir.x - ax * dir.y) / kOne;
+                            if (along > r.radius || across > half) continue;
+                            depth = d.dent >= 2 && across * 4 <= half * 3 && along * 8 <= r.radius * 7 ? 2 : 1;
+                        }
                         raise_ground(xx, yy, -depth, now_ms + dur_ms);
                     }
                 cell_team_ = Team::Neutral;

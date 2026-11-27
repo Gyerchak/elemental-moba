@@ -1984,6 +1984,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "elem_all") ok = num(sk.elem_all, 0, 4);               // [avl-b3] [U-719] E10 one version per element …
             else if (f == "elem_all_pct") ok = num(sk.elem_all_pct, 0, 200);     // … each this % of the damage
             else if (f == "copy_elem_ms") ok = num(sk.copy_elem_ms, 0, 60'000);  // [avl-b3] [U-719] E10 a hit's element for my next skill
+            else if (f == "proc_ally") ok = num(sk.proc_ally, 0, 1);             // [avl-b3] [U-719] the proc's heal / shield to the nearest ally
             else if (f == "evolve") {  // evolve = <stat> <value> (attack 180, ability_power 100, attack_speed 100%) or level <n>
                 std::istringstream ws{std::string(v)};
                 std::string stat, val;

@@ -752,6 +752,7 @@ struct SkillDef {
     // E6 the summons' attacks are of this skill's element (a dragon's fire breath); summon_reach over 150 makes followers shoot from
     // that far too. (A passive with summon: its summons stay by me while I live; one that falls comes back after the passive's cd_ms.)
     bool summon_elem = false;
+    bool proc_ally = false;  // a passive's proc heals / shields the ally champion nearest me (within kAllyNear; none there: me)
 };
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;

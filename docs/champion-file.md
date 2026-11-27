@@ -101,6 +101,8 @@ Any existing skill works too: `w = Fire Whip`.
 | `summon_elem = 1`, `summon_reach` (followers too) | [U-719] the summons attack with the skill's element (a dragon breathes fire); a reach over 150 makes them attack from that far |
 | `p.summon = 1` (on a passive) | [U-719] a companion: the passive's summons stay by you while you live (`summon_ms = 0`: until they fall); one that falls comes back after the passive's `cd_ms` |
 | `elem_all = 4`, `elem_all_pct = 40` | [U-719] several elements at once: for the skill's `dur_ms` every bolt, wave, blast and fan you cast fires that many versions, each of another element (its own, then Fire → Air → Water → Earth), each that % of the damage, with its element's effect (fire burns, water slows, earth +20 %, air pushes) |
+| `proc_ally = 1` (a passive with a proc) | [U-719] the proc's heal (`proc_heal_max_hp`: of the ally's health) and shield go to the ally champion nearest you (none close: you) |
+| `geo = Rect` on a `Pillar` with `dent` | [U-719] the dent (a chasm) follows the long hitbox: 2 × `radius` along the aim × `width` |
 | `copy_elem_ms = 4000` (a passive) | [U-719] element copy: an enemy skill with an element that hits you gives your next damaging skill its element and its effect, if you cast it that soon |
 | `evolved.q = <skill>`, `evolved.q.evolve = attack 160` (or `attack_speed 100%`, `level 11`) | the key becomes the evolved skill for good when the stat (or level) is reached (League section) |
 | `pickup_ms pickup_at pickup_max` (a passive) | own pickups on the map (0 anywhere, 1 by the fountain), seen by the team; taking one gives the passive's `drop_buff`, `drop_heal_pct`, `gold_give`, `xp_on_hit`, `empower_skills`; `scale = pickups 4 200` grows with them (League section) |
