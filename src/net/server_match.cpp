@@ -169,11 +169,67 @@ void Server::start_match() {
     in_match = true;
     feed_sent_ = 0;
     over_ms_ = -1;
+    begin_loading();  // [U-721]
     for (Player& p : players_)
         if (p.connected && p.joined && (p.unit || p.spectator)) send_match_start(p);  // [U-423] (waiting players have no unit)
     send_skins();
     if (cfg_.allow_own_emotes) send_own_emotes();  // [U-414] a server option, separate from skins
     send_lobby();
+}
+
+// [U-721] the world waits on the loading screen until every player has loaded; [U-722] no pause from the last match
+void Server::begin_loading() {
+    loading_ = true, load_dirty_ = false, load_from_ms_ = wall_ms(), hold_snap_ms_ = 0;
+    const auto env_ms = [](const char* name, int s) { return SDL_getenv(name) ? std::max(0, int(std::atof(SDL_getenv(name)) * 1000)) : s * 1000; };
+    load_min_ms_ = env_ms("EM_LOAD_MIN_S", cfg_.load_min_s);
+    load_max_ms_ = std::max(load_min_ms_, env_ms("EM_LOAD_MAX_S", cfg_.load_max_s));
+    pause_ = {};
+    for (Player& p : players_) p.load_back = false, p.pause_again_ms = 0, p.unpause_vote = false;
+}
+
+// [U-721] every frame of the loading: everyone loaded (and the shortest time over) → the match runs; the longest time over with
+// somebody still loading → the game is disbanded; else the progress goes out (at most 10 times a second, at least once a second)
+void Server::step_loading() {
+    const std::int64_t t = wall_ms(), since = t - load_from_ms_;
+    std::vector<std::string> late;
+    for (const Player& p : players_)
+        if (must_load(p) && !(p.connected && p.load_pct >= 100)) late.push_back(p.slot.name);
+    if (late.empty() && since >= load_min_ms_) {
+        loading_ = false;
+        send_load_state(LoadPhase::Started);
+        if (SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] everyone loaded in %.1f s: the match starts\n", static_cast<long long>(t % 1'000'000), double(since) / 1000.0);
+        return;
+    }
+    if (since >= load_max_ms_) {
+        std::string names;
+        for (const std::string& n : late) names += (names.empty() ? "" : ", ") + n;
+        send_chat(Chat::System, "server", std::format("Not loaded in {} s: {} — the game was disbanded", load_max_ms_ / 1000, names), nullptr, nullptr);
+        send_load_state(LoadPhase::Disbanded, late);
+        world_.reset();  // (nothing was played: no replay, no statistics)
+        back_to_lobby();
+        return;
+    }
+    if ((load_dirty_ && t - load_sent_ms_ >= 100) || t - load_sent_ms_ >= 1'000) send_load_state(LoadPhase::Loading);
+}
+
+void Server::send_load_state(LoadPhase phase, const std::vector<std::string>& late, Player* only) {
+    Writer w;
+    w.put(Msg::LoadState);
+    w.put(phase);
+    w.put<std::uint16_t>(std::uint16_t(std::clamp<std::int64_t>((wall_ms() - load_from_ms_) / 100, 0, 65'535)));
+    w.put<std::uint16_t>(std::uint16_t(load_min_ms_ / 1000)), w.put<std::uint16_t>(std::uint16_t(load_max_ms_ / 1000));
+    std::vector<const Player*> list;  // the players' champions (a champion not in it is a bot's: ready)
+    for (const Player& p : players_)
+        if (p.unit && !p.spectator) list.push_back(&p);
+    w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(list.size(), 255)));
+    for (std::size_t i = 0; i < list.size() && i < 255; ++i) w.put(list[i]->unit), w.put<std::uint8_t>(list[i]->connected ? list[i]->load_pct : 0);
+    if (phase == LoadPhase::Disbanded) {
+        w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(late.size(), 255)));
+        for (std::size_t i = 0; i < late.size() && i < 255; ++i) w.str(late[i]);
+    }
+    if (only) return send(only->peer, w, true);
+    broadcast(w, true);
+    load_sent_ms_ = wall_ms(), load_dirty_ = false;
 }
 
 void Server::send_match_start(Player& p) {
@@ -202,6 +258,8 @@ void Server::send_match_start(Player& p) {
     for (const Unit* u : champs) w.put(u->loadout);  // [U-586] everyone's loadout, in the same order (at the end: older clients stop before it)
     send(p.peer, w, true);
     send_all_cells(p);
+    send_load_state(loading_ ? LoadPhase::Loading : LoadPhase::Started, {}, &p);  // [U-721] (a match running already: in as soon as I have loaded)
+    if (pause_.phase != PausePhase::Running) send_pause_state();                // [U-722]
 }
 
 void Server::send_all_cells(Player& p) {  // reconnect / late start: every cell that differs from the start map
@@ -1200,7 +1258,12 @@ void Server::finish_match() {
     if (++over_ticks_ < std::int64_t(cfg_.tick_hz) * 5) return;
     over_ticks_ = 0;
     world_.reset();
+    back_to_lobby();
+}
+
+void Server::back_to_lobby() {
     in_match = false;
+    loading_ = false, pause_ = {};  // [U-721][U-722]
     for (Player& p : players_) {
         p.unit = 0;
         p.slot.ready = false;
@@ -1210,6 +1273,135 @@ void Server::finish_match() {
     }
     phase_ = cfg_.bans ? DraftPhase::Banning : DraftPhase::Picking;
     send_lobby();
+}
+
+// ---------------------------------------------------------------- [U-722] the pause
+// Dota 2's public-match rules (researched 2026-11-27: hotspawn.com and hawk.live pause guides; cybersport.ru 2021-12-15 for the early
+// lock): any player pauses, each once per pause_cooldown_s (5 min) of match time; with everyone connected it stops after a 3 s
+// countdown, with somebody disconnected at once; the pausing team (and a team with a player disconnected) may unpause at once, the
+// other team after 5 s — after 30 s when the pausing side has a player disconnected (the reconnect pause); unpausing counts 3 s down.
+// Ours on top: a team's pauses last at most pause_team_s in all (as tournaments do; 0 = no limit), everyone's /unpause together
+// resumes at once (the vote). Matchmaking (queue servers): no pause in the first 3 min after the first wave (Dota since 2021-12).
+// Practice: no limits and no countdowns (Dota has none against bots).
+namespace {
+constexpr std::int64_t kPauseCountdownMs = 3'000, kUnpauseWaitMs = 5'000, kUnpauseWaitDcMs = 30'000, kPauseLockMs = 180'000;
+}  // namespace
+
+void Server::pause_command(Player& p, bool want) {
+    const Unit* me = world_->find(p.unit);
+    const auto tell = [&](const std::string& s) { send_chat(Chat::System, "server", s, nullptr, &p); };
+    if (!me || p.spectator || replaying_) return tell("only the players can pause");
+    if (loading_) return tell("the match has not started yet");
+    if (world_->over) return tell("the match is over");
+    const std::int64_t now = wall_ms();
+    const bool practice = cfg_.practice;
+    if (want) {
+        if (pause_.phase == PausePhase::Pausing || pause_.phase == PausePhase::Paused) return tell("the game is already paused");
+        if (!cfg_.pauses) return tell("pausing is off on this server");
+        if (!practice) {
+            if (cfg_.queue_mode && world_->now_ms < cfg_.first_wave_ms + kPauseLockMs)
+                return tell(std::format("no pause in the first {} min after the first wave", kPauseLockMs / 60'000));
+            if (world_->now_ms < p.pause_again_ms) return tell(std::format("you can pause again in {} s", (p.pause_again_ms - world_->now_ms + 999) / 1000));
+            if (cfg_.pause_team_s > 0 && pause_.used_ms[team_slot(me->team)] >= std::int64_t(cfg_.pause_team_s) * 1000) return tell("your team has no pause time left");
+        }
+        p.pause_again_ms = world_->now_ms + std::int64_t(cfg_.pause_cooldown_s) * 1000;
+        pause_.by = int(&p - players_.data()), pause_.team = me->team;
+        for (Player& o : players_) o.unpause_vote = false;
+        const bool someone_out = std::ranges::any_of(players_, [](const Player& o) { return o.unit && !o.spectator && (!o.connected || o.load_back); });
+        const bool at_once = practice || someone_out || pause_.phase == PausePhase::Resuming;  // (resuming: it still stands still)
+        pause_.phase = at_once ? PausePhase::Paused : PausePhase::Pausing;
+        pause_.until_ms = now + kPauseCountdownMs;
+        pause_.from_ms = pause_.counted_ms = now;
+        send_chat(Chat::System, "server", at_once ? std::format("{} paused the game", p.slot.name) : std::format("{} pauses the game in {} s", p.slot.name, kPauseCountdownMs / 1000),
+                  nullptr, nullptr);
+        return send_pause_state();
+    }
+    if (pause_.phase == PausePhase::Running || pause_.phase == PausePhase::Resuming) return tell("the game is not paused");
+    if (pause_.phase == PausePhase::Pausing) {  // still counting down: only its own team calls it off
+        if (me->team != pause_.team) return tell("the game is about to pause");
+        pause_.phase = PausePhase::Running;
+        send_chat(Chat::System, "server", std::format("{} called the pause off", p.slot.name), nullptr, nullptr);
+        return send_pause_state();
+    }
+    p.unpause_vote = true;
+    int votes = 0, voters = 0;  // (every player of the match: a disconnected one too, so the vote of all needs everyone back)
+    for (const Player& o : players_)
+        if (o.unit && !o.spectator) ++voters, votes += o.unpause_vote && o.connected ? 1 : 0;
+    if (const std::int64_t wait = unpause_wait_ms(p); wait > 0 && votes < voters) {
+        send_chat(Chat::System, "server", std::format("{} votes to unpause ({} / {})", p.slot.name, votes, voters), nullptr, nullptr);
+        tell(std::format("your team can unpause in {} s", (wait + 999) / 1000));
+        return send_pause_state();
+    }
+    resume(votes >= voters && voters > 1 ? std::string("everyone voted to unpause") : std::format("{} unpaused the game", p.slot.name));
+}
+
+std::int64_t Server::unpause_wait_ms(const Player& p) const {
+    const Unit* me = world_ ? world_->find(p.unit) : nullptr;
+    if (!me || p.spectator) return -1;
+    if (cfg_.practice) return 0;
+    bool mine_out = false, theirs_out = false;  // a player of my team / of another team disconnected (or still loading again)
+    for (const Player& o : players_)
+        if (o.unit && !o.spectator && (!o.connected || o.load_back))
+            if (const Unit* u = world_->find(o.unit)) (u->team == me->team ? mine_out : theirs_out) = true;
+    if (me->team == pause_.team || mine_out) return 0;
+    return std::max<std::int64_t>(0, (theirs_out ? kUnpauseWaitDcMs : kUnpauseWaitMs) - (wall_ms() - pause_.from_ms));
+}
+
+void Server::resume(std::string_view why) {
+    pause_.phase = cfg_.practice ? PausePhase::Running : PausePhase::Resuming;
+    pause_.until_ms = wall_ms() + kPauseCountdownMs;
+    send_chat(Chat::System, "server", why, nullptr, nullptr);
+    send_pause_state();
+}
+
+// every loop while not running: the countdowns, the team's pause time (it resumes by itself when used up), the banner's numbers each second
+void Server::step_pause() {
+    const std::int64_t now = wall_ms();
+    bool changed = false;
+    if (pause_.phase == PausePhase::Pausing && now >= pause_.until_ms) pause_.phase = PausePhase::Paused, pause_.from_ms = pause_.counted_ms = now, changed = true;
+    if (pause_.phase == PausePhase::Paused) {
+        std::int64_t& used = pause_.used_ms[team_slot(pause_.team)];
+        used += now - pause_.counted_ms;
+        pause_.counted_ms = now;
+        if (!cfg_.practice && cfg_.pause_team_s > 0 && used >= std::int64_t(cfg_.pause_team_s) * 1000) return resume("the pausing team has no pause time left");
+    }
+    if (pause_.phase == PausePhase::Resuming && now >= pause_.until_ms) pause_.phase = PausePhase::Running, changed = true;
+    if (changed || now - pause_.sent_ms >= 1'000) send_pause_state();
+}
+
+void Server::send_pause_state() {
+    const std::int64_t now = wall_ms();
+    pause_.sent_ms = now;
+    int votes = 0, voters = 0;
+    for (const Player& o : players_)
+        if (o.unit && !o.spectator) ++voters, votes += o.unpause_vote && o.connected ? 1 : 0;
+    if (SDL_getenv("EM_NET_LOG"))  // (a test: every pause state with the match time, which must stand still while paused)
+        std::fprintf(stderr, "[%lld] pause phase %d, match time %lld ms, votes %d / %d\n", static_cast<long long>(now % 1'000'000), int(pause_.phase),
+                     static_cast<long long>(world_ ? world_->now_ms : 0), votes, voters);
+    const std::string by = pause_.by >= 0 ? players_[std::size_t(pause_.by)].slot.name : std::string();
+    const bool counting = pause_.phase == PausePhase::Pausing || pause_.phase == PausePhase::Resuming;
+    const bool still = pause_.phase == PausePhase::Paused || pause_.phase == PausePhase::Resuming;
+    for (Player& p : players_) {
+        if (!p.connected || !p.joined) continue;
+        const Unit* me = world_ ? world_->find(p.unit) : nullptr;
+        if (p.spectator) me = nullptr;
+        NetPause n;
+        n.phase = pause_.phase;
+        n.by_team = std::uint8_t(pause_.team);
+        n.votes = std::uint8_t(votes), n.voters = std::uint8_t(voters);
+        n.countdown_ms = counting ? std::int32_t(std::max<std::int64_t>(0, pause_.until_ms - now)) : 0;
+        n.paused_ms = still ? std::int32_t(now - pause_.from_ms) : 0;
+        n.my_unpause_ms = std::int32_t(unpause_wait_ms(p));
+        n.team_left_ms = me && cfg_.pause_team_s > 0 && !cfg_.practice
+                             ? std::int32_t(std::max<std::int64_t>(0, std::int64_t(cfg_.pause_team_s) * 1000 - pause_.used_ms[team_slot(me->team)]))
+                             : -1;
+        n.my_pause_ms = !cfg_.pauses || !me ? -1 : cfg_.practice ? 0 : std::int32_t(std::max<std::int64_t>(0, p.pause_again_ms - (world_ ? world_->now_ms : 0)));
+        Writer w;
+        w.put(Msg::PauseState);
+        w.put(n);
+        w.str(by);
+        send(p.peer, w, true);
+    }
 }
 
 }  // namespace em::net

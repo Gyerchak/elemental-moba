@@ -229,6 +229,23 @@ public:
     std::unordered_map<std::uint32_t, std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4>> own_emotes;
     void send_own_emote(std::uint8_t idx, const std::vector<std::uint8_t>& png, const std::vector<std::uint8_t>& wav);
     bool own_emotes_allowed = false;        // [U-414] the server passes players' own emotes on             // [U-277] own champions taken from the server (−1 = none sent)
+    // [U-721] the one loading screen: the server's phase, how long it has loaded (when it came), its limits, every player's progress
+    // (unit → %; a champion not in it is a bot's: ready), who had not loaded when it was disbanded
+    struct LoadInfo {
+        net::LoadPhase phase = net::LoadPhase::Loading;
+        bool got = false;           // a LoadState came in this match
+        double since_s = 0, at = 0;  // seconds of loading when it came; my clock then
+        int min_s = 6, max_s = 180;
+        std::unordered_map<std::uint32_t, std::uint8_t> pct;
+        std::vector<std::string> late;
+        [[nodiscard]] int of(std::uint32_t unit) const { const auto it = pct.find(unit); return it == pct.end() ? 100 : it->second; }
+    } load;
+    void send_load(int pct);  // how much of the match I have loaded (100 = ready)
+    // [U-722] the pause as the server tells me (net::NetPause), who paused, my clock when it came
+    net::NetPause pause{};
+    std::string pause_by;
+    double pause_at = 0;
+    [[nodiscard]] bool paused() const { return pause.phase == net::PausePhase::Paused || pause.phase == net::PausePhase::Resuming; }
     bool back_in_lobby = false;              // server returned to the lobby after the match
     std::string notice;           // last "why nothing happened" from the server
     int notice_seq = 0;

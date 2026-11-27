@@ -288,6 +288,12 @@ void NetClient::send_accept(bool yes) {  // [U-623]
     w.put(std::uint8_t(yes));
     send_raw(w, true);
 }
+void NetClient::send_load(int pct) {  // [U-721]
+    Writer w;
+    w.put(Msg::LoadProgress);
+    w.put(std::uint8_t(std::clamp(pct, 0, 100)));
+    send_raw(w, true);
+}
 void NetClient::send_queue(bool on, int map_index, int rules) {
     Writer w;
     w.put(Msg::Queue);
@@ -330,6 +336,7 @@ void NetClient::poll(double now_s) {
         }
     }
     ping_ms = rtt_.load();
+    if (paused()) cur.arrived = now_s;  // [U-722] the clocks the picture and the HUD run on stand still with the game
     std::erase_if(waves, [&](const LocalWave& w) { return now_s - w.born > 1.6; });
     std::erase_if(feed, [&](const TextLine& t) { return now_s - t.born > 12; });
     std::erase_if(hits, [&](const LocalHit& h) { return now_s - h.born > 0.9; });
@@ -547,7 +554,32 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             winner = -1;
             final_stats.clear();
             back_in_lobby = false;
+            load = {}, pause = {}, pause_by.clear();  // [U-721][U-722] (the server tells them next)
             state = State::Match;
+            break;
+        }
+        case Msg::LoadState: {  // [U-721]
+            LoadInfo l;
+            l.phase = r.get<LoadPhase>();
+            l.since_s = r.get<std::uint16_t>() / 10.0;
+            l.min_s = r.get<std::uint16_t>(), l.max_s = r.get<std::uint16_t>();
+            for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i) {
+                const std::uint32_t unit = r.get<std::uint32_t>();
+                l.pct[unit] = r.get<std::uint8_t>();
+            }
+            if (l.phase == LoadPhase::Disbanded)
+                for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i) l.late.push_back(r.str());
+            if (r.bad() || state != State::Match) break;
+            l.got = true, l.at = now_s;
+            load = std::move(l);
+            if (load.phase == LoadPhase::Disbanded) state = State::Lobby, winner = -1;  // (the app goes back to champion select)
+            break;
+        }
+        case Msg::PauseState: {  // [U-722]
+            const NetPause p = r.get<NetPause>();
+            std::string by = r.str();
+            if (r.bad()) break;
+            pause = p, pause_by = std::move(by), pause_at = now_s;
             break;
         }
         case Msg::Cells: {

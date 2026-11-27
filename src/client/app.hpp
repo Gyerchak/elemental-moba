@@ -163,6 +163,14 @@ private:
     void draw_chat_box(float x, float y, float w, float h, net::Chat channel);
     // ---- screens/postgame.cpp
     void loading(double now_s);
+    // [U-721] what the mouse is on, on the loading screen: a part's lines (beside `at`), or a player's name (their whole loadout card)
+    struct LoadHover {
+        std::vector<std::string> tip;
+        SDL_FRect at{};
+        const RosterEntry* whole = nullptr;
+        float screen_w = 0, scale = 1;  // the screen's width, the tooltip text's scale
+    };
+    void loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, int icon_rows, LoadHover& hv);  // one player's card
     void postgame();
     // ---- screens/collection.cpp
     void items_screen();
@@ -258,6 +266,9 @@ private:
     ItemBrowser shop_;
     // ---- state
     double match_start_s_ = -1, loading_since_ = -1, over_since_ = -1;
+    int load_sent_pct_ = -1;    // [U-721] my loading progress the server has (−1: none sent yet) …
+    double load_sent_at_ = 0;   // … sent then
+    bool load_shot_done_ = false;  // [U-721] (a test: EM_LOADING_SHOT taken)
     bool quit_ = false, shot_done_ = false, ingame_menu_ = false;
     int exit_code_ = 0;  // [final-net2] run()'s result: 1 = an autotest that could not play (refused, cut off)
     int menu_frames_ = 0;

@@ -8,6 +8,7 @@
 #undef far
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 
 #include "net/server.hpp"
@@ -182,8 +183,21 @@ void Server::receive(int pid, Reader& r) {
             }
             start_match();
             break;
+        case Msg::LoadProgress: {  // [U-721]
+            const std::uint8_t pct = r.get<std::uint8_t>();
+            if (r.bad() || !world_ || pct == p.load_pct) break;
+            p.load_pct = std::min<std::uint8_t>(pct, 100);
+            load_dirty_ = true;
+            if (p.load_pct == 100 && p.load_back) {  // back in the running match and loaded: the champion is mine again
+                p.load_back = false;
+                if (Unit* u = world_->find(p.unit)) u->bot = cfg_.players_are_bots;
+                replay_note(2, p.unit);  // [X-19]
+                if (SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] %s loaded again: plays its champion\n", static_cast<long long>(wall_ms() % 1'000'000), p.slot.name.c_str());
+            }
+            break;
+        }
         case Msg::Command: {
-            if (!world_ || !p.unit) break;
+            if (!world_ || !p.unit || held()) break;  // ([U-721][U-722] loading / paused: no orders)
             Cmd c = r.get<Cmd>();
             // (an order this server does not know; [final-net2] it was UpgradeSkill: the Dota-like DropItem / PickUp / Courier orders after it were dropped)
             if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(kLastCmdKind)) break;
@@ -392,8 +406,7 @@ void Server::join(int pid, Hello h) {
                 old.peer->data = reinterpret_cast<void*>(std::intptr_t(i));
                 p = Player{};
                 ++players;  // (drop() counted it out)
-                if (Unit* u = world_->find(old.unit)) u->bot = false;
-                replay_note(2, old.unit);  // [X-19]
+                old.load_back = true;  // [U-721] its bot plays on until its client has loaded the match (LoadProgress 100)
                 welcome(old, i);
                 send_voice_info(old, i);  // [U-553] (drop() made the voice server forget it)
                 send_match_start(old);
@@ -600,6 +613,12 @@ void Server::on_chat(Player& p, Reader& r) {
     const std::string target = r.str().substr(0, 24);
     const std::string text = r.str().substr(0, 200);
     if (r.bad() || text.empty()) return;
+    if (world_ && text.starts_with('/')) {  // [U-722] the pause commands (any channel; never shown as chat)
+        std::string cmd = text.substr(1, text.find(' ') == std::string::npos ? std::string::npos : text.find(' ') - 1);
+        for (char& c : cmd) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (cmd == "pause" || cmd == "pauza") return pause_command(p, true);
+        if (cmd == "unpause" || cmd == "resume" || cmd == "wznow" || cmd == "wznów") return pause_command(p, false);
+    }
     switch (ch) {
         case Chat::Team: send_chat(ch, p.slot.name, text, &p, nullptr); break;
         case Chat::Whisper: {  // friends chat: to one player by name, echo to me
