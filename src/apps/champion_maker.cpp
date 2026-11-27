@@ -447,6 +447,7 @@ const std::vector<Page>& skill_pages() {
             SI("proc_pct_max_hp", "Passive % max HP", proc_pct_max_hp, 0, 3000, 50, "100 = 1 %"),
             SI("proc_heal_pct", "Heal % of that damage", proc_heal_pct, 0, 300, 5, ""),
             SI("proc_heal_max_hp", "Heal % my max HP", proc_heal_max_hp, 0, 3000, 50, "100 = 1 %"),
+            SI("proc_heal_ally", "Heal the nearest ally % of its max HP", proc_heal_ally, 0, 3000, 50, "100 = 1 %"),  // [U-719]
             SI("proc_hp_pct", "Low HP means under %", proc_hp_pct, 1, 100, 1, ""),
             SI("proc_shield", "Passive shield", proc_shield, 0, 30000, 100, "Hundredths of HP"),
             Field{"proc_cc", "Passive effect", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.proc_cc); }, kCcNames},

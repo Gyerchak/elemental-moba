@@ -723,6 +723,14 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     }
     const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
+    if (p->proc_heal_ally > 0) {  // [U-719] … and the ally champion nearest to me
+        Unit* best = nullptr;
+        std::int64_t bd = 700LL * 700;
+        for (Unit& o : units)
+            if (&o != &u && o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master)
+                if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 <= bd) bd = d2, best = &o;
+        if (best) heal(*best, std::int32_t(std::int64_t(best->stats.health.total()) * p->proc_heal_ally / 10'000), &u);
+    }
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)

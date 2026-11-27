@@ -1,0 +1,104 @@
+# [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 10): Bumi, the mad King of Omashu. Earth, a chaos mage.
+# Kit method: the boulder lobs = the basic attack, his test boulders / tunnels / the Omashu chutes / the cage puzzles = the skills,
+# dropping hundreds of boulders on the Fire Nation army = the ultimate.
+# Multicast and rolled damage need the "multicast" and "random_rolls" mechanics: the pack's data switches them on.
+base = Basalt Hermit
+name = Bumi
+element = Earth
+sub = Earth
+role = Mage
+mage = 1
+groups = Noble Sage
+colour = 5a8a3a
+hp = 560
+defence = 32
+attack_range = 450
+move_speed = 335
+auto_look = RockShard
+q1 = Rock Throw
+q2 = Heavy Stone
+q3 = Stone Wall
+p = @multicast
+p.name = Mad Genius
+p.sub = Earth
+p.desc = Passive: nobody can predict him. Each of his skills has a 30 % chance to be cast again (rolled again, up to 3 more times).
+w = @chaos_bolt
+w.name = Mad Boulder
+w.sub = Earth
+w.arcane = 0
+w.range = 800
+w.width = 90
+w.dmg = 80
+w.dmg_rank = 40
+w.ad = 0
+w.ap = 0
+w.ep = 80
+w.cd_ms = 8000
+w.cost = 40
+w.desc = A test boulder: its damage rolls between 50 % and 200 %; a weak roll stuns the first enemy longer (1 … 4 s).
+e = Burrow
+e.name = Burrow
+e.range = 550
+e.cc = Airborne
+e.cc_ms = 400
+e.cd_ms = 14000
+e.cost = 40
+e.desc = He ducks into the ground and tunnels to the point (nobody sees or hits him on the way, he passes walls); he comes up throwing the enemies there up.
+r = @rect_slam
+r.name = Stone Slide Chute
+r.sub = Earth
+r.range = 450
+r.radius = 450
+r.width = 110
+r.delay_ms = 300
+r.dmg = 70
+r.dmg_rank = 35
+r.ad = 0
+r.ep = 70
+r.knock = 450
+r.ground = 1
+r.cd_ms = 12000
+r.cost = 45
+r.desc = One of Omashu's delivery chutes opens along your aim: the enemies on it slide 450 away.
+t = @cage
+t.name = Rock Puzzle
+t.cd_ms = 18000
+t.cost = 50
+t.desc = A ring of stone walls at the point for 2.5 s: nobody walks in or out. Solve it if you can.
+y = @barrage
+y.name = Boulder Storm
+y.sub = Earth
+y.arcane = 0
+y.dmg = 150
+y.dmg_rank = 60
+y.ad = 0
+y.ap = 0
+y.ep = 130
+y.cd_ms = 100000
+y.cost = 0
+y.desc = Ultimate: arms thrown to the sky, he drops boulders on the enemy: three casts within 10 s, each a blast anywhere up to 5 000 away, 0.6 s after the cast.
+aspect1.name = Fool's Luck
+aspect1.desc = Mad Genius: a 35 % chance to cast again
+aspect1.group = 0
+aspect1.change = p.multicast_pct = 35
+aspect2.name = Unstable Rocks
+aspect2.desc = Mad Boulder rolls between 70 % and 200 %
+aspect2.group = 0
+aspect2.change = w.roll_lo = 70
+aspect3.name = Deep Tunnel
+aspect3.desc = Burrow reaches 250 farther
+aspect3.group = 0
+aspect3.change = e.range = +250
+aspect4.name = Slippery Chute
+aspect4.desc = Stone Slide Chute throws 150 farther and slows 30 % for 1.5 s
+aspect4.group = 0
+aspect4.change = r.knock = +150; r.cc = Slow; r.cc_ms = 1500; r.cc_val = 30
+aspect5.name = Locked Room
+aspect5.desc = The Rock Puzzle stands 1 s longer
+aspect5.group = 0
+aspect5.change = t.dur_ms = +1000
+aspect6.name = Barrage of Barrages
+aspect6.desc = Boulder Storm has a 4th cast, each a little weaker
+aspect6.group = 0
+aspect6.change = y.casts = 4; y.dmg = -15%; y.ep = -15%
+aspect6.ultimate = 1
