@@ -370,6 +370,7 @@ std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::ed
 
 bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure() || (u.still >= 4 && u.still <= 6)) return true;  // ([sec-dota] the Dota-like map objects: always seen)
+    if (u.still == kStillSpirit) return true;  // [U-710] a fountain spirit shines through the fog: nobody is hit by one they cannot see
     // [tune-3v3] a capture point through the fog (capture.fog_seen: the old 3v3 mode showed the altars' capture everywhere)
     if (u.still == kStillMode && u.alive && t != Team::Neutral && (u.name == "Spirit Altar" || u.name == "Spirit Seal") && mode_on(MB::Capture) &&
         mode_rules()[MK::CapFogSeen])

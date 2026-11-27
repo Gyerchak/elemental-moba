@@ -191,7 +191,7 @@ low-poly design inspired by that look, not copies of the show's drawings.
   in each team's colour.
 - **Size**: asleep half, awake whole — the server's `model_pct` (the unit's `model_size`, from −50 % to 0); it grows in 1 s and shrinks in
   3 s, so the picture grows and shrinks with it. Before its first wake the spirit has no unit: the client draws it asleep over the
-  fountain (`sleeping_spirits3d`).
+  fountain (`sleeping_spirits3d`); after it, every team sees its unit through the fog (nobody is hit by a spirit they cannot see).
 - **Effects** (`fountain_fx3d`): awake, a turning ring and motes of its next element (fire flames, air sparks, water drops, earth flecks,
   `NetUnit::pad_model` = 2 + element) circle it, with Raava's shine (a soft halo, gold-white stars) or Vaatu's darkness (purple-black
   smoke, red glints); each autoattack: the element's melee impact (the usual autoattack look), a stroke of the element from the spirit

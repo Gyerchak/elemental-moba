@@ -48,7 +48,7 @@ bool GameView::spirit_unit(const net::NetUnit& u) {
 bool GameView::spirit_light(int team) const { return watching_ || team == my_team_; }
 Rgba GameView::spirit_tint(int team) const { return watching_ ? mixc({255, 255, 255, 255}, team_colour(team), 55) : Rgba{255, 255, 255, 255}; }
 
-// the spirits asleep over their fountains that have no unit yet (one is made at its first wake), or whose unit this team does not see
+// the spirits asleep over their fountains that have no unit yet (one is made at its first wake; every team sees it then: World::visible_to)
 void GameView::sleeping_spirits3d(NetClient& net, double now_s) {
     if (World::fountain_kind() != FountainKind::Spirit || !dir_.shows(UnitKind::Minion)) return;
     (void)net;
