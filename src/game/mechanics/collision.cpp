@@ -62,7 +62,7 @@ bool World::clearance_blocked(int x, int y) const {
 void World::stamp_structures(int x0, int y0, int x1, int y1) {
     std::vector<Shape> solid;
     for (const Unit& s : units)
-        if (s.alive && (s.is_structure() || s.kind == UnitKind::Inhibitor)) solid.push_back(hitbox(s));
+        if (s.alive && (s.is_structure() || s.kind == UnitKind::Inhibitor)) solid.push_back(move_shape(s));  // ([U-712] its walking circle)
     for (const FixedBody& b : fixed_bodies_) solid.push_back(b.s);
     for (const Shape& sh : solid) {
         for (int i = 0; i < sh.n; ++i) {
@@ -70,8 +70,10 @@ void World::stamp_structures(int x0, int y0, int x1, int y1) {
             const int r = c.r / kCellUnits + 1;
             for (int y = std::max(y0, c.y / kCellUnits - r); y <= std::min(y1, c.y / kCellUnits + r); ++y)
                 for (int x = std::max(x0, c.x / kCellUnits - r); x <= std::min(x1, c.x / kCellUnits + r); ++x)
+                    // [U-724] every cell the body touches at all (a circle of 3/4 of a cell covers the whole square): the paths keep clear of
+                    // it (with 1/4 the squares missed up to ~16 units of its edge, so lane paths grazed turrets and minions stuck on them)
                     if (Grid::in_bounds(x, y) &&
-                        touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits / 4}))
+                        touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits * 3 / 4}))
                         struct_block[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
         }
     }
@@ -80,7 +82,7 @@ void World::stamp_structures(int x0, int y0, int x1, int y1) {
 // [final-sim] a structure fell or came back: only the cells under it change (it rebuilt the whole map, ~6.5 ms, in late-game fights)
 void World::structure_cells_changed(const Unit& s) {
     clearance_dirty = true;
-    const Shape sh = hitbox(s);
+    const Shape sh = move_shape(s);
     for (int i = 0; i < sh.n; ++i) {
         const int r = sh.c[i].r / kCellUnits + 1, cx = sh.c[i].x / kCellUnits, cy = sh.c[i].y / kCellUnits;
         clr_x0_ = std::max(0, std::min(clr_x0_, cx - r)), clr_y0_ = std::max(0, std::min(clr_y0_, cy - r));
@@ -156,7 +158,7 @@ void World::rebuild_collision_maps() {
 // Every circle: centre + 8 points on its border [U-130] → part of the body cannot enter a tree / wall.
 int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop, bool ground_there) const {
     const std::uint8_t m = collide_mask(u) & std::uint8_t(~drop);
-    const Shape body = place_body(*u.body, xs / kSub, ys / kSub, u.face, u.walk_phase, size_pct(u));
+    const Shape body = move_shape(u, xs / kSub, ys / kSub);  // [U-712] the walking body (the hitbox in ours)
     const int gcx = (ground_there ? xs / kSub : u.ux()) / kCellUnits, gcy = (ground_there ? ys / kSub : u.uy()) / kCellUnits;
     const int ground = Grid::in_bounds(gcx, gcy) ? grid.at(gcx, gcy).effective_elevation() : 0;
     int bad = 0;
@@ -182,7 +184,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         }
     }
     // structures and other units: exact circle tests
-    const std::int64_t reach = reach_of(u);
+    const std::int64_t reach = move_reach(u);
     // [U-386] stone skills (Heavy Stone's boulder …) are solid like walls: only what passes walls (flying) goes through
     if (m & kCollWall)
         for (const Circle& rc : rock_bodies_) {
@@ -202,14 +204,14 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
     for (const Unit& o : units) {
         if (&o == &u || !o.alive) continue;
         // [final-sim] the cheap distance test first (the status scans below ran for every unit on the map, billions of times a match)
-        const std::int64_t rr = reach + reach_of(o);
+        const std::int64_t rr = reach + move_reach(o);
         const std::int64_t d2 = dist2(xs / kSub, ys / kSub, o.ux(), o.uy());
         if (d2 > rr * rr) continue;
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
-        const std::int64_t gap = em::edge_gap(body, hitbox(o));
+        const std::int64_t gap = em::edge_gap(body, move_shape(o));
         // overlap depth; touching is fine. [U-653] for units the depth is how far the centres are inside each other's reach:
         // the deepest pair of body circles is not steady (two bodies of 3 circles side by side can hook into each other: every
         // step got "deeper" somewhere, so neither could move again — minions of a wave, which spawned inside each other with
@@ -234,26 +236,34 @@ bool World::walkable_at(const Unit& u, std::int32_t xs, std::int32_t ys, std::ui
 
 void World::resolve_overlaps(Unit& u) {
     if (u.is_structure() || u.kind == UnitKind::Inhibitor || u.flying() || !u.alive || u.riding) return;
-    const std::int64_t reach = reach_of(u);
-    const Shape me = hitbox(u);
+    const std::int64_t reach = move_reach(u);  // ([U-712] the walking bodies)
+    const Shape me = move_shape(u);
     for (Unit& o : units) {
         if (&o == &u || !o.alive) continue;
-        const std::int64_t rr = reach + reach_of(o);  // [final-sim] the cheap distance test first
+        const std::int64_t rr = reach + move_reach(o);  // [final-sim] the cheap distance test first
         if (dist2(u.ux(), u.uy(), o.ux(), o.uy()) > rr * rr) continue;
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
-        const std::int64_t gap = em::edge_gap(me, hitbox(o));
+        const std::int64_t gap = em::edge_gap(me, move_shape(o));
         if (gap >= 0) continue;
         Dir d = dir_of(std::int64_t(u.x) - o.x, std::int64_t(u.y) - o.y);
         if (u.x == o.x && u.y == o.y) d = kDirs[u.id % 64];  // same spot (spawn): spread by id
         // structures don't move; two units each take half (at most 3 units per tick → smooth)
         const std::int64_t push = std::min<std::int64_t>(structure ? -gap + 1 : (-gap + 1) / 2 + 1, structure ? 999 : 3);
-        const std::int32_t nx = u.x + std::int32_t(d.x * push * kSub / kOne), ny = u.y + std::int32_t(d.y * push * kSub / kOne);
-        if (walkable_at(u, nx, ny) && keeps_dry(u, nx, ny)) {  // ([U-651])
-            u.x = nx;
-            u.y = ny;
+        // [U-724] out of a structure: straight out, else sliding along its body (45°, 90° to either side): a minion knocked into a
+        // turret next to a wall or other units stayed inside it
+        for (const int turn : {0, 8, -8, 16, -16}) {
+            if (turn && !structure) break;
+            const Dir r = kDirs[std::size_t(turn) & 63];
+            const std::int64_t rx = (std::int64_t(d.x) * r.x - std::int64_t(d.y) * r.y) / kOne, ry = (std::int64_t(d.x) * r.y + std::int64_t(d.y) * r.x) / kOne;
+            const std::int32_t nx = u.x + std::int32_t(rx * push * kSub / kOne), ny = u.y + std::int32_t(ry * push * kSub / kOne);
+            if (walkable_at(u, nx, ny) && keeps_dry(u, nx, ny)) {  // ([U-651])
+                u.x = nx;
+                u.y = ny;
+                break;
+            }
         }
     }
 }
@@ -299,7 +309,7 @@ void World::separate_minions() {
     std::vector<Unit*> ms;
     std::vector<std::int64_t> reach;  // [U-592] each body's reach once (was: twice for every pair, the size rules looked up each time)
     for (Unit& u : units)
-        if (u.alive && u.kind == UnitKind::Minion && !u.still) ms.push_back(&u), reach.push_back(body_reach(*u.body, size_pct(u)));  // ([fin-sections] still objects stay put)
+        if (u.alive && u.kind == UnitKind::Minion && !u.still) ms.push_back(&u), reach.push_back(move_reach(u));  // ([fin-sections] still objects stay put)
     for (std::size_t i = 0; i < ms.size(); ++i)
         for (std::size_t j = i + 1; j < ms.size(); ++j) {
             Unit& a = *ms[i];

@@ -31,6 +31,7 @@
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/content.hpp"
 #include "game/world.hpp"
+#include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "render3d/renderer.hpp"
 
 using namespace em;
@@ -2241,6 +2242,17 @@ void Maker::tab_model(float x, float& y, float w) {
     py += 24;
     text_fit(r, x, py, tr("The circles the game hits. Shown on the model in the preview."), w, {170, 170, 190});
     py += 18;
+    if (const StatSystem hs = active_hitbox_system(); hs == StatSystem::Core) {  // [U-712] the setup's hitbox system (game key hitbox.system)
+        text_fit(r, x, py, trf("Hitbox system now: {}", tr(kHitboxSystemTitles[0])), w, {150, 220, 255});
+        py += 18;
+    } else {
+        const CircleSize c = kCircleSizes[std::size_t(hs) - 1][std::size_t(champion_body_class(cur_.body))];
+        text_fit(r, x, py, trf("Hitbox system now: {}", tr(kHitboxSystemTitles[std::size_t(hs)])), w, {150, 220, 255});
+        py += 18;
+        text_fit(r, x, py, trf("This champion is a circle of {} there (walks with {}; blue in the preview). The shape below is the Elemental-Moba one.", c.hit, c.move),
+                 w, {150, 220, 255});
+        py += 18;
+    }
     {   // [U-536] its size alone: the model and its animations stay as they are
         int hs = cur_.hitbox_pct;
         if (hover(ui, x, py, w, 26)) tip_ = tr("Only the hitbox changes: the model and its animations stay as they are");
@@ -2497,6 +2509,11 @@ void Maker::preview(float x, float y, float w, float h) {
         const Shape b = mover ? place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, hit_pct) : body;
         fill_shape(r, v, b, {255, 255, 255, 40});  // [U-522] one clean shape
         outline_shape(r, v, b, {255, 230, 80, 255}, 1.5f);
+        if (const StatSystem hs = active_hitbox_system(); hs != StatSystem::Core) {  // [U-712] the circle of the hitbox system on now
+            Shape c;
+            c.add({std::int32_t(bx), std::int32_t(by), kCircleSizes[std::size_t(hs) - 1][std::size_t(champion_body_class(cur_.body))].hit});
+            outline_shape(r, v, c, {120, 200, 255, 255}, 1.5f);
+        }
         if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr) {  // [U-667] its 3D model, seen as the preview's camera sees the ground
             const float yaw = tab_ == 2 ? r3d::yaw_to(float(std::cos(dir_a)), float(std::sin(dir_a))) : r3d::yaw_to(float(aim.x), float(aim.y));
             r3d::CamInput ci;

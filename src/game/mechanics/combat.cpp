@@ -536,11 +536,15 @@ void World::update_attack(Unit& u) {
             return;
         }
     }
-    if (edge_gap(u, *t) > u.attack_range) {
+    // [U-712] Dota-like: a swing that has started holds up to 250 beyond the range (the attack range buffer, npc_units.txt)
+    const std::int32_t buffer = hitbox_sys_ == StatSystem::Dota && u.windup_end_ms != 0 && u.windup_target == t->id ? 250 : 0;
+    if (edge_gap(u, *t) > u.attack_range + buffer) {
         u.windup_end_ms = 0;
         if (u.kind == UnitKind::Champion && now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
         if (u.kind == UnitKind::Champion && u.path_i < u.path.size())
             follow_path(u);
+        else if (u.kind == UnitKind::Minion)
+            chase_step(u, *t);  // [U-724] round the others, not into their backs
         else
             move_towards(u, t->x, t->y, move_speed_sub(u));
         return;
@@ -570,6 +574,8 @@ void World::update_attack(Unit& u) {
     const std::int32_t period = attack_period_ms(u);
     if (u.windup_end_ms == 0) {
         if (now_ms < u.attack_ready_ms) return;
+        // [U-715] Dota-like: the swing starts only once the attacker faces the target (within 11.5°)
+        if (turn_sys_ == StatSystem::Dota && (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
         u.windup_end_ms = now_ms + period * 30 / 100;
         u.windup_target = t->id;
         return;

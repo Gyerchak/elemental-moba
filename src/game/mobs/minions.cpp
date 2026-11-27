@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 #include "game/match/layout.hpp"
+#include "game/mobs/hitbox_systems.hpp"  // [U-724]
 #include "game/mobs/rules.hpp"
 #include "game/world.hpp"
 #include "game/match/maps.hpp"
@@ -53,7 +54,8 @@ void World::spawn_wave() {
                 m.stats.turn_rate.base = 600;
                 m.stats.range = kRange[std::size_t(m.mtype)] > 100 ? Range::Ranged : Range::Melee;
                 m.hp = m.stats.health.total();
-                m.attack_range = kRange[std::size_t(m.mtype)];
+                m.attack_range = hitbox_sys_ == StatSystem::Core ? kRange[std::size_t(m.mtype)]  // [U-724] with a system's circles: its ranges
+                                                                 : kMinionRanges[std::size_t(hitbox_sys_) - 1][std::size_t(m.mtype)];
                 m.as100 = m.mtype == MinionType::Ranged ? 67 : 125;
                 m.sight = rules::kSightMinion;
                 m.lane_wp = side == 0 ? 1 : int(path.size()) - 2;
@@ -103,7 +105,8 @@ void World::step_minion(Unit& u) {
         u.next_scan_ms = now_ms + R.retarget_ms;
         Unit* cur = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr;
         if (cur && (!cur->alive || !targetable(*cur) || !visible_to(u.team, *cur) ||
-                    dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range))
+                    dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range ||
+                    (u.stuck_ms > 750 && edge_gap(u, *cur) > u.attack_range)))  // [U-724] boxed in on the way to it: the closest one again
             cur = nullptr;
         auto best_pr = cur ? minion_priority(u, *cur) : rules::MinionPriority::None;
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;
@@ -147,6 +150,7 @@ void World::step_minion(Unit& u) {
         u.path.clear();
         return;
     }
+    if (sidestep(u, tx, ty)) return;  // [U-724] round a column that stopped
     if (u.path_i >= u.path.size() || now_ms - u.repath_ms > R.repath_ms) path_to(u, tx / kSub, ty / kSub);
     follow_path(u);
 

@@ -14,6 +14,7 @@
 
 #include "game/world.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/pipeline.hpp"  // [U-712] set_server_rules
 #include "game/champions/custom.hpp"
 #include "game/loadout/aspects.hpp"  // [final-sim] bot_loadout
 #include <map>
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
     }
     cfg.features = default_features(cfg.map, cfg.ruleset);  // [U-695] (the rule set's defaults; EM_FEATURES sets them)
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
+    if (const char* r = std::getenv("EM_RULES")) set_server_rules(r);  // [U-712] the server's rule lines (before the world: its units take them), e.g. "hitbox.system core; turn.system dota"
     World w(cfg);
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
@@ -155,6 +157,8 @@ int main(int argc, char** argv) {
     std::string attempts;  // … and how each ended (killed / let go), with how many of each team were at her
     static constexpr const char* kTimeNames[] = {"dead", "home", "farm", "lane", "fight", "mode", "epic", "push", "help", "jungle", "stuck"};
     std::array<std::int64_t, std::size(kTimeNames)> bot_time{};
+    std::int64_t minion_stuck = 0, minion_samples = 0;  // [U-714] lane minions whose move has not moved for over 2 s (narrow places)
+    int minion_stuck_max = 0;
     std::map<std::uint32_t, std::array<std::int64_t, std::size(kTimeNames)>> early_time;  // each bot's, to 10:00
     const auto watch = [&] {
         for (const Unit& u : w.units) {
@@ -223,6 +227,12 @@ int main(int argc, char** argv) {
                 if (u.kind == UnitKind::Champion && int(u.team) < 2) (w.now_ms == 90'000 ? obj.cs_90 : obj.cs_10)[int(u.team)] += u.cs;
         for (int t = 0; t < 2; ++t) ++(w.modes.crest_until[std::size_t(t)] > w.now_ms ? crest_ticks : plain_ticks);
         if (w.tick % 16) return;
+        {  // [U-714]
+            int now = 0;
+            for (const Unit& m : w.units)
+                if (m.kind == UnitKind::Minion && m.alive && !m.still && !m.master) ++minion_samples, now += m.stuck_ms > 2'000;
+            minion_stuck += now, minion_stuck_max = std::max(minion_stuck_max, now);
+        }
         int buffed = 0;
         for (const Unit& m : w.units) {
             if (m.kind != UnitKind::Minion || m.still || m.master) continue;
@@ -377,6 +387,10 @@ int main(int argc, char** argv) {
         const double mins = double(w.now_ms) / 60'000.0;
         std::println("summary: length {:.1f} min  deaths {}  under enemy towers {}  cs/min per champion {:.2f}  bots max {:.2f} ms",
                      mins, deaths, tower_deaths, cs / std::max(0.01, mins) / double(2 * ts), bots_max);
+        std::int64_t all = 0;  // [U-714] stuck in narrow places: the bots' "a move that does not move" time, lane minions not moving for 2 s
+        for (const std::int64_t t : bot_time) all += t;
+        std::println("stuck: bots {:.2f} % of their time, lane minions {:.2f} % (most at once {})", 100.0 * double(bot_time.back()) / double(std::max<std::int64_t>(1, all)),
+                     100.0 * double(minion_stuck) / double(std::max<std::int64_t>(1, minion_samples)), minion_stuck_max);
     }
     {  // [final-sim]
         int chimes = 0, scepters = 0;

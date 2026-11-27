@@ -12,6 +12,7 @@
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
 #include "game/mobs/monsters.hpp"
+#include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/mechanics/element_rules.hpp"
 
 #include <algorithm>
@@ -61,6 +62,7 @@ std::uint64_t World::state_hash() const {  // [U-592] FNV-1a over what the playe
 
 Unit& World::spawn_unit(Unit u) {
     if (u.kind != UnitKind::Champion) apply_unit_tweak(u);  // [U-546]
+    apply_hitbox_system(u);                                 // [U-712]
     u.id = next_id++;
     index[u.id] = units.size();
     units.push_back(std::move(u));
@@ -150,6 +152,7 @@ std::int32_t World::kind_size_pct(const Unit& u) const {
 }
 
 void World::refresh_size_rules() {  // [U-592]
+    hitbox_sys_ = active_hitbox_system(), turn_sys_ = active_turn_system();  // [U-712][U-715]
     size_rule_ = {rule_value(RuleKey::SizeMinion), rule_value(RuleKey::SizeStructure), rule_value(RuleKey::SizeMonster)};
     champ_size_rule_.resize(champions().size());
     for (std::size_t c = 0; c < champ_size_rule_.size(); ++c) champ_size_rule_[c] = rule_value(RuleKey::SizeChampion, int(c));
@@ -159,8 +162,16 @@ void World::refresh_size_rules() {  // [U-592]
 std::int32_t World::size_pct(const Unit& u) const {
     if (u.size_tick == tick && u.size_model == u.stats.model_size && u.size_practice == u.practice_hitbox && u.size_body == u.body)
         return u.size_value;  // [final-sim] (kept for the tick)
-    const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-    const std::int32_t v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+    std::int32_t v = 0;
+    if (const int sys = circle_system_of(u.body)) {  // [U-712] a circle of a hitbox system: its own size in game units (see hitbox_systems.hpp)
+        v = 100 + u.practice_hitbox;
+        if (sys == int(StatSystem::League) && (u.kind == UnitKind::Champion || u.clone) && u.champ >= 0)  // League: size changes count
+            v = v * std::max(50, 100 + (u.stats.model_size - champions()[std::size_t(u.champ)].model_size) / 100) / 100;
+        v = std::max(10, v);
+    } else {
+        const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
+        v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+    }
     u.size_tick = tick, u.size_model = u.stats.model_size, u.size_practice = u.practice_hitbox, u.size_body = u.body;
     u.size_value = v, u.size_reach = std::int32_t(body_reach(*u.body, v));
     return v;
@@ -176,6 +187,41 @@ std::int32_t World::model_pct(const Unit& u) const {
 
 Shape World::hitbox(const Unit& u) const {
     return place_body(*u.body, u.ux(), u.uy(), u.face, u.walk_phase, size_pct(u));
+}
+
+// ---------------------------------------------------------------- [U-712] hitbox systems (mobs/hitbox_systems.hpp)
+Shape World::move_shape(const Unit& u, std::int32_t x, std::int32_t y) const {
+    return place_body(u.move_body ? *u.move_body : *u.body, x, y, u.face, u.walk_phase, size_pct(u));
+}
+std::int32_t World::move_reach(const Unit& u) const { return u.move_body ? body_reach(*u.move_body, size_pct(u)) : reach_of(u); }
+
+int World::body_class(const Unit& u) const {
+    if (u.ward || u.still) return -1;  // (wards and map objects keep their own small bodies)
+    if (u.kind == UnitKind::Champion || u.clone) return int(champion_body_class(u.champ >= 0 ? champions()[std::size_t(u.champ)].body : u.body));
+    switch (u.kind) {
+        case UnitKind::Minion: return int(BodyClass::MeleeMinion) + std::min(int(u.mtype), 3);
+        case UnitKind::Boss: return int(BodyClass::Boss);
+        case UnitKind::Monster: return int(BodyClass::SmallMonster) + (u.mob >= 0 ? int(kMonsters[std::size_t(u.mob)].size) : 1);
+        case UnitKind::Turret: return int(BodyClass::Turret);
+        case UnitKind::Inhibitor: return int(BodyClass::Inhibitor);
+        case UnitKind::Nexus: return int(BodyClass::Nexus);
+        case UnitKind::Champion: break;
+    }
+    return -1;
+}
+
+void World::apply_hitbox_system(Unit& u) const {
+    const StatSystem s = active_hitbox_system();
+    if (s == StatSystem::Core) return;  // ours: the custom bodies
+    const int c = body_class(u);
+    if (c < 0) return;
+    u.body = circle_body(int(s), BodyClass(c), false);
+    u.move_body = circle_body(int(s), BodyClass(c), true);
+}
+
+std::int64_t World::target_gap(const Unit& a, const Unit& b) const {
+    if (hitbox_sys_ == StatSystem::League) return isqrt(dist2(a.ux(), a.uy(), b.ux(), b.uy()));  // "unit-targeted spells are centred"
+    return edge_gap(a, b);
 }
 
 Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width,
@@ -324,6 +370,8 @@ Shape sweet_shape(FxKind kind, Geo geo, SweetZone z, int size, std::int32_t x, s
 namespace {
 constexpr const BodyDef* kBodies[] = {&kHumanoidBody, &kSlimBody, &kBroadBody, &kMinionBody,
                                       &kBeastBody,    &kTowerBody, &kNexusBody};
+constexpr int kFirstCircle = int(std::size(kBodies));  // [U-712] then the hitbox systems' circles (7 … 90)
+static_assert(kFirstCircle + int(kCircleBodyCount) <= 100);
 }
 // [U-510] 100 + champion: that champion's own hitbox (own champions; both sides know it from the same .champ text)
 int unit_body_index(const Unit& u) {
@@ -332,11 +380,13 @@ int unit_body_index(const Unit& u) {
 }
 const BodyDef& body_by_index(int i) {
     if (i >= 100 && i - 100 < int(champions().size())) return *champions()[std::size_t(i - 100)].body;  // [U-510]
+    if (i >= kFirstCircle && i < kFirstCircle + int(kCircleBodyCount)) return kCircleBodies[std::size_t(i - kFirstCircle)];  // [U-712]
     return *kBodies[std::size_t(std::clamp(i, 0, int(std::size(kBodies)) - 1))];
 }
 int body_index(const BodyDef* b) {
     for (int i = 0; i < int(std::size(kBodies)); ++i)
         if (kBodies[i] == b) return i;
+    if (circle_system_of(b)) return kFirstCircle + int(b - kCircleBodies.data());  // [U-712]
     return -1;
 }
 
@@ -766,7 +816,8 @@ void World::recompute_stats(Unit& u) {
     s.attack_speed.base = b.as;
     s.attack_speed.bonus = std::int32_t(b.as_lvl * gl / 100);
     s.move_speed.base = b.ms;
-    s.turn_rate.base = 400;  // [U-74][X-88] 4 turns / s: faster than Dota, not instant like LoL
+    s.turn_rate.base = kCoreTurnRate;  // [U-74][X-88] 4 turns / s: faster than Dota, not instant like LoL
+    if (active_turn_system() == StatSystem::Dota) s.turn_rate.base = dota_turn_rate(system_profile(d, StatSystem::Dota).turn);  // [U-715] its Dota-like rate
     s.range = d.range;
     s.resource = d.resource;
     const std::int32_t base_regen = 600 + u.level * 60;  // [X-11] hundredths / s

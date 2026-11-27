@@ -278,6 +278,7 @@ struct Unit {
     bool moving = false;
     std::int64_t last_move_ms = -1'000'000;
     const BodyDef* body = &kHumanoidBody;
+    const BodyDef* move_body = nullptr;  // [U-712] walking and blocking (League's pathing radius, Dota's hull); nullptr = the body itself
 
     Stats stats;       // final (level + items + passives)
     std::int32_t hp = 0, res = 0;  // hundredths
@@ -379,6 +380,10 @@ struct Unit {
     std::int64_t stolen_until = 0;  // [X-55] Face Stealer took a skill
     std::uint8_t stolen_slot = 0;
     std::int64_t blocked_ms = 0;    // [U-13] minion stuck time
+    std::uint8_t slot_dir = 0;      // [U-724] a chasing minion's place around its target (one of the 64 directions) …
+    std::int64_t slot_ms = 0;       // … chosen again then
+    std::uint8_t side_dir = 0;      // [U-724] a blocked minion steps aside this way …
+    std::int64_t side_until = 0;    // … until then
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;
@@ -1175,6 +1180,14 @@ public:
     [[nodiscard]] std::int32_t size_pct(const Unit& u) const;   // the hitbox
     [[nodiscard]] std::int32_t reach_of(const Unit& u) const;   // [final-sim] body_reach(*u.body, size_pct(u)), kept for the tick
     [[nodiscard]] std::int32_t model_pct(const Unit& u) const;  // [U-536] the picture
+    // [U-712] the body for walking and blocking (terrain, units, structures): the hitbox, or the hitbox system's own circle for it
+    [[nodiscard]] Shape move_shape(const Unit& u, std::int32_t x, std::int32_t y) const;
+    [[nodiscard]] Shape move_shape(const Unit& u) const { return move_shape(u, u.ux(), u.uy()); }
+    [[nodiscard]] std::int32_t move_reach(const Unit& u) const;
+    [[nodiscard]] int body_class(const Unit& u) const;  // [U-712] BodyClass in the circle systems; −1: keeps its own body (wards, map objects)
+    // [U-712] how far a unit-targeted skill reaches: League-like centre to centre, else edge to edge
+    [[nodiscard]] std::int64_t target_gap(const Unit& a, const Unit& b) const;
+    [[nodiscard]] std::int64_t face_min() const;  // [U-715] the facing (Q14 cosine) needed to walk / cast: ours 60°, Dota-like 11.5°
     [[nodiscard]] Shape shape_of(const Effect& e) const;
     [[nodiscard]] bool targetable(const Unit& u) const;
     [[nodiscard]] bool vulnerable(const Unit& u) const;  // structure order rules
@@ -1341,6 +1354,8 @@ public:
     std::array<std::int32_t, 3> size_rule_{};
     std::vector<std::int32_t> champ_size_rule_;
     void refresh_size_rules();
+    StatSystem hitbox_sys_ = StatSystem::Core, turn_sys_ = StatSystem::Core;  // [U-712][U-715] read once a tick (refresh_size_rules)
+    void apply_hitbox_system(Unit& u) const;  // [U-712] at spawn_unit: the system's circles (nothing in ours)
     std::vector<Cloud> mask_clouds_;       // [U-592] the clouds cloud_cells was made of (team 1's vision uses it a few ticks later)
     std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);
@@ -1450,6 +1465,8 @@ public:
     void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
+    void chase_step(Unit& u, const Unit& t);  // [U-724] a minion walks to a free place around the target it cannot reach yet
+    bool sidestep(Unit& u, std::int32_t tx_sub, std::int32_t ty_sub);  // [U-724] a blocked minion steps aside round the others (true: it did)
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
     [[nodiscard]] bool keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const;  // [U-651] false: a minion on dry ground would step into water
     void place_on_walkable(Unit& u);

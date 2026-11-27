@@ -30,15 +30,17 @@ inline constexpr const char* kStatSystemTitles[] = {"Elemental-Moba (our own)", 
 // hp 580, attack_speed 65 = 0.65 a second, attack_speed_per_level 2 = +2 % a level, attributes in points: 2.8 = 2.8)
 enum class PK : std::uint8_t {
     Hp, HpLvl, Attack, AttackLvl, EpLvl, Def, DefLvl, Edef, EdefLvl, As, AsLvl, Ms, Range,
-    Primary, Str, Agi, Int, StrLvl, AgiLvl, IntLvl, Count
+    Primary, Str, Agi, Int, StrLvl, AgiLvl, IntLvl,
+    TurnRate,  // [U-715] read by the turn system (turn.system), not by the stat mixing: core 4 = turns a second, dota 0.6 = radians a 0.03 s
+    Count
 };
 inline constexpr const char* kProfileKeys[] = {
     "hp", "hp_per_level", "attack", "attack_per_level", "ep_per_level", "defence", "defence_per_level", "elemental_defence",
     "elemental_defence_per_level", "attack_speed", "attack_speed_per_level", "move_speed", "attack_range",
-    "primary", "strength", "agility", "intelligence", "strength_per_level", "agility_per_level", "intelligence_per_level"};
+    "primary", "strength", "agility", "intelligence", "strength_per_level", "agility_per_level", "intelligence_per_level", "turn_rate"};
 static_assert(std::size(kProfileKeys) == std::size_t(PK::Count));
 // how a written number becomes the stored one (stored like ChampionDef: hundredths; attack speed × 100; range and primary plain)
-inline constexpr std::int32_t kProfileScale[] = {100, 100, 100, 100, 100, 100, 100, 100, 100, 1, 100, 100, 1, 1, 100, 100, 100, 100, 100, 100};
+inline constexpr std::int32_t kProfileScale[] = {100, 100, 100, 100, 100, 100, 100, 100, 100, 1, 100, 100, 1, 1, 100, 100, 100, 100, 100, 100, 100};
 static_assert(std::size(kProfileScale) == std::size_t(PK::Count));
 inline constexpr std::int32_t kProfileUnset = INT32_MIN;
 using ProfileValues = std::array<std::int32_t, std::size_t(PK::Count)>;
@@ -117,6 +119,11 @@ inline constexpr HandStat kHandStats[] = {
     {"Avatar Kyren", StatSystem::Dota, "primary", 4},
     // Smite-like: the fastest and the toughest keep their place in that system
     {"Wind Nomad", StatSystem::Smite, "move_speed", 380}, {"Iron Sentinel", StatSystem::Smite, "defence", 22},
+    // [U-715] Dota-like turn rates (radians a 0.03 s; the conversion gives 0.6, the base of most heroes): the nimble faster, like Dota's
+    // 0.7 … 0.9 heroes (Windranger 0.8, Shadow Fiend 0.9), the heavy armoured ones at the base
+    {"Wind Nomad", StatSystem::Dota, "turn_rate", 0.9}, {"Avatar Kyren", StatSystem::Dota, "turn_rate", 0.8},
+    {"Mist Dancer", StatSystem::Dota, "turn_rate", 0.8}, {"Storm Daughter", StatSystem::Dota, "turn_rate", 0.7},
+    {"Frost Hunter", StatSystem::Dota, "turn_rate", 0.7}, {"Chi Blocker", StatSystem::Dota, "turn_rate", 0.7},
 };
 
 struct ChampionDef;
@@ -126,6 +133,7 @@ struct StatProfile {
     std::int32_t as = 0, as_lvl = 0, ms = 0, attack_range = 0;
     std::uint8_t attr = 0;
     std::int32_t str = 0, agi = 0, intel = 0, str_lvl = 0, agi_lvl = 0, int_lvl = 0;
+    std::int32_t turn = 0;  // [U-715] PK::TurnRate in the system's own unit × 100 (0 = turns at once: League-like, Smite-like)
     bool operator==(const StatProfile&) const = default;
 };
 [[nodiscard]] StatProfile system_profile(const ChampionDef& c, StatSystem s);  // one system alone
@@ -133,6 +141,17 @@ struct StatProfile {
 [[nodiscard]] StatSystem stat_type_system(StatType t, std::uint8_t systems);   // the system a type takes from these (mixing)
 [[nodiscard]] StatProfile stat_profile(const ChampionDef& c);                  // what the match uses now (World::recompute_stats)
 [[nodiscard]] int profile_key(std::string_view key);                           // −1: not a profile key
+// [U-712][U-715] a one-system game key (hitbox.system, turn.system): its system, "auto" = the lobby's rule set (any section: a unit's
+// shape and turning need none of a section's mechanics, so they mix with every game)
+[[nodiscard]] StatSystem ruleset_system(std::uint8_t ruleset);  // 1 League-like, 2 Dota-like, 3 Smite-like, else ours
+[[nodiscard]] StatSystem active_hitbox_system();
+[[nodiscard]] StatSystem active_turn_system();
+inline constexpr const char* kTurnSystemTitles[] = {"Elemental-Moba: 4 turns a second", "League-like: instant",
+                                                    "Dota-like: per champion, faces within 11.5° to act", "Smite-like: instant (faces the aim)"};
+inline constexpr std::int32_t kCoreTurnRate = 400;  // [U-74][X-88] ours: 4 turns a second (the turn_rate stat, 100 = one turn a second)
+// [U-715] a Dota-like turn rate (radians a 0.03 s × 100, e.g. 60) in the turn_rate stat's unit: × 30 / 2π
+[[nodiscard]] constexpr std::int32_t dota_turn_rate(std::int32_t rad_per_tick100) { return std::int32_t(std::int64_t(rad_per_tick100) * 30'000 / 6'283); }
+static_assert(dota_turn_rate(60) == 286 && dota_turn_rate(100) == 477);
 // "<system>.<key>" of a .champ → its own value (custom.cpp); false: not such a key (true with *error set: a bad value)
 bool set_profile_line(std::array<ProfileValues, 4>& own, std::string_view key, std::string_view value, std::string* error);
 
