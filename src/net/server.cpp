@@ -68,6 +68,36 @@ void Server::load_custom_champions() {
                 custom_files_.push_back({file, text});
                 break;
             }
+    own_files_ = custom_files_.size();  // [U-719]
+}
+
+// [U-719] the champions the lobby's packs carry (game/packs.hpp) join custom_files_ after the own champions (an own champion or an
+// earlier pack's of the same name wins). register_now: the roster becomes built-ins + custom_files_ here (the start; a dedicated server's
+// lobby). A hosting client shares its roster with this server: in its lobby its own client registers the list when it arrives
+// (Msg::CustomChampions), like every other player, so the roster is never changed by two threads.
+void Server::pack_champions(bool register_now) {
+    custom_files_.resize(std::min(own_files_, custom_files_.size()));
+    const std::size_t cap = std::size_t(std::max(0, 127 - builtin_champion_count()));  // (the roster's cap: send_custom_champions)
+    std::vector<std::string> names;
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        names.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
+    }
+    for (auto& [file, text] : pack_champion_files(split_pack_list(cfg_.packs))) {
+        ChampionDef d;
+        if (custom_files_.size() >= cap || text.size() > 64'000 || !parse_champion_text(text, d).empty() || std::ranges::find(names, d.name) != names.end()) continue;
+        names.emplace_back(d.name);
+        custom_files_.push_back({std::move(file), std::move(text)});
+    }
+    if (!register_now) return;
+    bool same = int(champions().size()) - builtin_champion_count() == int(names.size());
+    for (std::size_t i = 0; same && i < names.size(); ++i) same = champions()[std::size_t(builtin_champion_count()) + i].name == names[i];
+    if (same) return;
+    reset_custom_champions();
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        if (parse_champion_text(text, d).empty()) register_champion(d);
+    }
 }
 
 std::int64_t Server::wall_ms() {
@@ -199,6 +229,7 @@ bool Server::start(std::string* error) {
     set_server_rules(cfg_.rules);
     set_pack_data(pack_data_text(split_pack_list(cfg_.packs)));  // [U-698] the lobby's packs' data
     if (cfg_.allow_custom_champions) load_custom_champions();  // [U-277]
+    pack_champions(true);  // [U-719] (the lobby's packs at the start)
     if (cfg_.ranked && !cfg_.practice) ratings_.load(std::format("server_data/ratings_{}.txt", cfg_.port));  // [U-276]
     if (cfg_.registration && !cfg_.practice) accounts_.load(std::format("server_data/accounts_{}.txt", cfg_.port));  // [U-103]
     ENetAddress addr{};

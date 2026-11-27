@@ -15,6 +15,7 @@
 #include "game/versions.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
 #include "game/packs.hpp"           // [U-698] pack data
+#include "game/champions/custom.hpp"  // [U-719] the packs' champions
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em::net {
@@ -109,7 +110,9 @@ void Server::receive(int pid, Reader& r) {
                             if (!perr.empty() || !pack_data_error().empty())
                                 send_chat(Chat::System, "server", std::format("pack data: {}", perr.empty() ? pack_data_error() : perr), nullptr, &p);
                         }
+                        const bool new_packs = packs != cfg_.packs;
                         cfg_.packs = packs, cfg_.game_loadout = gl, loadout_pick = !gl.empty();
+                        if (new_packs) lobby_pack_champions();  // [U-719] the champions the packs carry come and go with them
                     }
                 }
                 if (got_preset && pr < mode_presets().size()) {
@@ -478,6 +481,43 @@ void Server::end_bans() {
     if (lobby_deadline_ms_ >= 0) lobby_deadline_ms_ = wall_ms() + std::int64_t(cfg_.queue_mode ? std::max(cfg_.pick_seconds, 60) : cfg_.pick_seconds) * 1000;
     send_chat(Chat::System, "server", "Ban phase over — pick your champions", nullptr, nullptr);
     send_lobby();
+}
+
+// [U-719] the lobby's packs changed: their champions join / leave (Server::pack_champions; a dedicated server changes its roster now, a
+// hosting client's own client does it when the list arrives), every player gets the new list (before the lobby that names them),
+// and the picks and bans of the champions that moved follow them by name (gone: no pick)
+void Server::lobby_pack_champions() {
+    std::vector<std::string> before;
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        before.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
+    }
+    pack_champions(cfg_.host_secret == 0);
+    std::vector<std::string> after;
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        after.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
+    }
+    if (after == before) return;
+    const int base = builtin_champion_count();
+    auto moved = [&](int champ) -> std::int8_t {
+        if (champ < base) return std::int8_t(champ);
+        if (std::size_t(champ - base) >= before.size()) return -1;
+        const auto it = std::ranges::find(after, before[std::size_t(champ - base)]);
+        return it == after.end() ? std::int8_t(-1) : std::int8_t(base + (it - after.begin()));
+    };
+    for (Player& o : players_) {
+        if (o.slot.champ >= base && (o.slot.champ = moved(o.slot.champ)) < 0) o.slot.ready = false;
+        if (o.slot.ban >= base) o.slot.ban = moved(o.slot.ban);
+    }
+    for (auto& bench : bench_) {
+        for (std::int8_t& c : bench) c = moved(c);
+        std::erase(bench, std::int8_t(-1));
+    }
+    for (LeftPick& l : left_picks_)
+        if (l.slot.champ >= base) l.slot.champ = moved(l.slot.champ);
+    for (Player& o : players_)
+        if (o.connected && o.joined) send_custom_champions(o);
 }
 
 bool Server::champion_banned(int champ) const {
