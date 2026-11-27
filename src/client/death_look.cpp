@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <unordered_set>
+#include <unordered_map>
 
 #include "client/game_view.hpp"
 #include "core/senses.hpp"
@@ -111,12 +111,11 @@ void GameView::track_corpses(NetClient& net, double now_s) {
     };
     if (net.cur.arrived != corpse_snap_) {  // a new snapshot: who of the last one is missing, and was killed
         corpse_snap_ = net.cur.arrived;
-        std::unordered_set<std::uint32_t> here;
-        for (const DrawUnit& d : draw_)
-            if (mob(d.u)) here.insert(d.u.id);
+        std::unordered_map<std::uint32_t, bool> here;  // (alive?) — a body the server still sends (a kicked one) is its own: no corpse
+        for (const DrawUnit& d : draw_) here[d.u.id] = d.u.alive != 0;
         for (auto it = mob_seen_.begin(); it != mob_seen_.end();) {
-            if (here.contains(it->first)) {
-                ++it;
+            if (const auto h = here.find(it->first); h != here.end()) {
+                it = h->second ? std::next(it) : mob_seen_.erase(it);
                 continue;
             }
             const MobSeen& m = it->second;
