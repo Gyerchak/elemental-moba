@@ -379,6 +379,10 @@ struct Unit {
     std::int64_t stolen_until = 0;  // [X-55] Face Stealer took a skill
     std::uint8_t stolen_slot = 0;
     std::int64_t blocked_ms = 0;    // [U-13] minion stuck time
+    std::uint8_t slot_dir = 0;      // [U-724] a chasing minion's place around its target (one of the 64 directions) …
+    std::int64_t slot_ms = 0;       // … chosen again then
+    std::uint8_t side_dir = 0;      // [U-724] a blocked minion steps aside this way …
+    std::int64_t side_until = 0;    // … until then
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;
@@ -1433,6 +1437,8 @@ public:
     void stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo);
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
+    void chase_step(Unit& u, const Unit& t);  // [U-724] a minion walks to a free place around the target it cannot reach yet
+    bool sidestep(Unit& u, std::int32_t tx_sub, std::int32_t ty_sub);  // [U-724] a blocked minion steps aside round the others (true: it did)
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
     [[nodiscard]] bool keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const;  // [U-651] false: a minion on dry ground would step into water
     void place_on_walkable(Unit& u);

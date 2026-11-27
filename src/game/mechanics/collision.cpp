@@ -70,8 +70,10 @@ void World::stamp_structures(int x0, int y0, int x1, int y1) {
             const int r = c.r / kCellUnits + 1;
             for (int y = std::max(y0, c.y / kCellUnits - r); y <= std::min(y1, c.y / kCellUnits + r); ++y)
                 for (int x = std::max(x0, c.x / kCellUnits - r); x <= std::min(x1, c.x / kCellUnits + r); ++x)
+                    // [U-724] every cell the body touches at all (a circle of 3/4 of a cell covers the whole square): the paths keep clear of
+                    // it (with 1/4 the squares missed up to ~16 units of its edge, so lane paths grazed turrets and minions stuck on them)
                     if (Grid::in_bounds(x, y) &&
-                        touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits / 4}))
+                        touches(c, Circle{x * kCellUnits + kCellUnits / 2, y * kCellUnits + kCellUnits / 2, kCellUnits * 3 / 4}))
                         struct_block[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
         }
     }
@@ -250,10 +252,18 @@ void World::resolve_overlaps(Unit& u) {
         if (u.x == o.x && u.y == o.y) d = kDirs[u.id % 64];  // same spot (spawn): spread by id
         // structures don't move; two units each take half (at most 3 units per tick → smooth)
         const std::int64_t push = std::min<std::int64_t>(structure ? -gap + 1 : (-gap + 1) / 2 + 1, structure ? 999 : 3);
-        const std::int32_t nx = u.x + std::int32_t(d.x * push * kSub / kOne), ny = u.y + std::int32_t(d.y * push * kSub / kOne);
-        if (walkable_at(u, nx, ny) && keeps_dry(u, nx, ny)) {  // ([U-651])
-            u.x = nx;
-            u.y = ny;
+        // [U-724] out of a structure: straight out, else sliding along its body (45°, 90° to either side): a minion knocked into a
+        // turret next to a wall or other units stayed inside it
+        for (const int turn : {0, 8, -8, 16, -16}) {
+            if (turn && !structure) break;
+            const Dir r = kDirs[std::size_t(turn) & 63];
+            const std::int64_t rx = (std::int64_t(d.x) * r.x - std::int64_t(d.y) * r.y) / kOne, ry = (std::int64_t(d.x) * r.y + std::int64_t(d.y) * r.x) / kOne;
+            const std::int32_t nx = u.x + std::int32_t(rx * push * kSub / kOne), ny = u.y + std::int32_t(ry * push * kSub / kOne);
+            if (walkable_at(u, nx, ny) && keeps_dry(u, nx, ny)) {  // ([U-651])
+                u.x = nx;
+                u.y = ny;
+                break;
+            }
         }
     }
 }

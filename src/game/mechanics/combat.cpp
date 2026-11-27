@@ -543,6 +543,8 @@ void World::update_attack(Unit& u) {
         if (u.kind == UnitKind::Champion && now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
         if (u.kind == UnitKind::Champion && u.path_i < u.path.size())
             follow_path(u);
+        else if (u.kind == UnitKind::Minion)
+            chase_step(u, *t);  // [U-724] round the others, not into their backs
         else
             move_towards(u, t->x, t->y, move_speed_sub(u));
         return;

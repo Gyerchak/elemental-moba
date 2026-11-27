@@ -97,6 +97,17 @@ inline constexpr std::array<std::array<CircleSize, std::size_t(BodyClass::Count)
       {160, 160}}}, // titan
 }};
 
+// [U-724] the lane minions' attack ranges with these circles (edge to edge; melee, ranged, siege, super): ours (40, 470, 300, 50) were
+// made for our bodies — with League's 48-wide circles a melee minion at 40 rarely reached past the first row, and stood out of reach.
+// League: the minion pages of wiki.leagueoflegends.com; Dota: npc_units.txt AttackRange; Smite: none published (~ our estimate: a melee
+// minion shorter than a melee god's 1.92 m ≈ 120, archers shorter than a ranged god, champion minions a little longer; our siege minion
+// is a cannon, which Smite has not: it keeps ours)
+inline constexpr std::array<std::array<std::int32_t, 4>, kCircleSystems> kMinionRanges{{
+    {110, 550, 300, 170},  // League-like [L]
+    {100, 500, 690, 100},  // Dota-like [D]
+    {100, 450, 300, 150},  // Smite-like ~
+}};
+
 // one body of one circle for each system, class and use (hit, move): their addresses are the bodies (World::body_by_index sends them
 // as 7 + index, after the standard bodies)
 inline constexpr std::size_t kCircleBodyCount = kCircleSystems * std::size_t(BodyClass::Count) * 2;

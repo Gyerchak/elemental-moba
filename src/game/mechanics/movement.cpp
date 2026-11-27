@@ -55,6 +55,76 @@ void World::turn_towards(Unit& u, Dir want) {
     u.face = dir_of(nx, ny);
 }
 
+// [U-724] a minion that chases a target out of its reach walks to a FREE place around the target, at about half its reach from the
+// target's edge: the way from the target to the minion first, then 22.5° steps to either side (up to 90°) — so a wave at a turret
+// spreads round it instead of queueing behind the first minions (they stood there, out of reach, for the whole fight). The place is
+// chosen again every 400 ms (it moves with the target); none free: straight at it, as before.
+void World::chase_step(Unit& u, const Unit& t) {
+    if (sidestep(u, t.x, t.y)) return;
+    const std::int32_t ring = reach_of(t) + reach_of(u) + u.attack_range / 2;
+    auto spot = [&](int d) { return std::pair{t.ux() + kDirs[std::size_t(d) & 63].x * ring / kOne, t.uy() + kDirs[std::size_t(d) & 63].y * ring / kOne}; };
+    if (now_ms >= u.slot_ms) {
+        u.slot_ms = now_ms + 400;
+        const std::int64_t dx = std::int64_t(u.ux()) - t.ux(), dy = std::int64_t(u.uy()) - t.uy();
+        int base = 0;
+        std::int64_t best = INT64_MIN;
+        for (int i = 0; i < 64; ++i)
+            if (const std::int64_t d = dx * kDirs[i].x + dy * kDirs[i].y; d > best) best = d, base = i;
+        const std::int64_t mine = move_reach(u);
+        auto free_at = [&](std::int32_t px, std::int32_t py) {
+            for (const Unit& o : units) {
+                if (&o == &u || &o == &t || !o.alive || o.flying() || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;
+                const std::int64_t rr = mine + move_reach(o);
+                if (dist2(px, py, o.ux(), o.uy()) < rr * rr) return false;
+            }
+            return walkable_at(u, px * kSub, py * kSub);
+        };
+        u.slot_dir = std::uint8_t(base);
+        for (const int off : {0, 4, -4, 8, -8, 12, -12, 16, -16})
+            if (const auto [px, py] = spot(base + off); free_at(px, py)) {
+                u.slot_dir = std::uint8_t((base + off) & 63);
+                break;
+            }
+    }
+    const auto [px, py] = spot(u.slot_dir);
+    move_towards(u, std::clamp(px, 0, kMapUnits - 1) * kSub, std::clamp(py, 0, kMapUnits - 1) * kSub, move_speed_sub(u));
+}
+
+// [U-724] a minion blocked for a quarter of a second by other bodies (a column behind a minion that stopped to fight, wedged between two
+// touching allies: every slide of move_towards ran into one of them) steps aside for 0.4 s: the first way, 45° … 135° off its own to
+// either side, where a body fits two body widths away; then it walks on as before
+bool World::sidestep(Unit& u, std::int32_t tx, std::int32_t ty) {
+    auto go = [&] {
+        const Dir d = kDirs[u.side_dir & 63];
+        move_towards(u, std::clamp(u.ux() + d.x * 64 / kOne, 0, kMapUnits - 1) * kSub, std::clamp(u.uy() + d.y * 64 / kOne, 0, kMapUnits - 1) * kSub, move_speed_sub(u));
+    };
+    if (now_ms < u.side_until) return go(), true;
+    if (u.stuck_ms <= 250) return false;
+    const std::int64_t dx = std::int64_t(tx) - u.x, dy = std::int64_t(ty) - u.y;
+    int base = 0;
+    std::int64_t best = INT64_MIN;
+    for (int i = 0; i < 64; ++i)
+        if (const std::int64_t d = dx / kSub * kDirs[i].x + dy / kSub * kDirs[i].y; d > best) best = d, base = i;
+    const std::int64_t mine = move_reach(u);
+    for (const int off : {8, -8, 12, -12, 16, -16, 20, -20, 24, -24}) {
+        const Dir d = kDirs[std::size_t(base + off) & 63];
+        const std::int32_t px = u.ux() + std::int32_t(d.x * 2 * mine / kOne), py = u.uy() + std::int32_t(d.y * 2 * mine / kOne);
+        bool free = px >= 0 && py >= 0 && px < kMapUnits && py < kMapUnits;
+        for (const Unit& o : units) {
+            if (!free) break;
+            if (&o == &u || !o.alive || o.flying() || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;
+            const std::int64_t rr = mine + move_reach(o);
+            free = dist2(px, py, o.ux(), o.uy()) >= rr * rr;
+        }
+        if (free && walkable_at(u, px * kSub, py * kSub) && keeps_dry(u, px * kSub, py * kSub)) {
+            u.side_dir = std::uint8_t((base + off) & 63), u.side_until = now_ms + 400;
+            go();
+            return true;
+        }
+    }
+    return false;
+}
+
 // [U-715] Dota-like units act only when facing within 11.5° of the way (cos 11.5° = 0.98: the Dota 2 blog, 2015); ours within 60°
 std::int64_t World::face_min() const { return turn_sys_ == StatSystem::Dota ? 16'055 : kOne / 2; }
 
