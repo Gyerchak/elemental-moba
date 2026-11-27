@@ -1516,15 +1516,19 @@ bool GameView::mix_label(const net::NetMix& m, std::string& s, std::uint32_t& co
     return true;
 }
 
-// [U-640] a label over the world: a band of its colour with an ink line, dark text on light bands, white on dark ones; (x, bottom) = the
-// middle of its bottom edge
-void GameView::draw_label_band(float x0, float bottom, const std::string& s, std::uint32_t col, float a, float sc) {
-    const float w = text_w(s, sc) + 16, h = 16 * sc + 8, x = x0 - w / 2, y = bottom - h;
-    const std::uint8_t r = std::uint8_t(col >> 16), g = std::uint8_t(col >> 8), b = std::uint8_t(col);
-    const bool light = r * 3 + g * 6 + b > 1'500;
-    fill_rect(r_, x, y, w, h, {r, g, b, std::uint8_t(215 * a)});
-    for (float k = 0; k < 2; ++k) rect(r_, x - k, y - k, w + 2 * k, h + 2 * k, {22, 16, 26, std::uint8_t(235 * a)});  // the ink line
-    text(r_, x + 8, y + 4, s, light ? Rgba{24, 18, 28, std::uint8_t(255 * a)} : Rgba{255, 255, 255, std::uint8_t(255 * a)}, sc);
+// [U-716][U-723] the look of what skills did together (a combined ability's damage number, the label of skills that met), centred on x:
+// see-through, no box, a thin edge in two colours (dark ink above left, the joined mint below right: readable on bright effects too)
+// and before the words the mark: two small linked rings, one in each colour
+void GameView::mix_tag(float x, float y, const std::string& s, Rgba c, float scale, std::uint8_t a) {
+    const Rgba own = with_alpha(mixc(c, {255, 255, 255, 255}, 45), a), fuse{110, 255, 205, std::uint8_t(a * 4 / 5)}, ink{16, 12, 24, std::uint8_t(a * 3 / 4)};
+    const float rr = 3.4f * scale, mark = 3.3f * rr, x0 = x - (mark + text_w(s, scale)) / 2, cy = y + 7.5f * scale, tx = x0 + mark;
+    for (float k = 0; k < 2; k += 0.6f) {  // (a ring 1.2 px thick, on a dark one)
+        circle(r_, x0 + rr, cy, rr + 1 - k, ink, 14), circle(r_, x0 + 2.2f * rr, cy, rr + 1 - k, ink, 14);
+        circle(r_, x0 + rr, cy, rr - k, own, 14), circle(r_, x0 + 2.2f * rr, cy, rr - k, fuse, 14);
+    }
+    text(r_, tx - 1, y, s, ink, scale), text(r_, tx, y - 1, s, ink, scale);
+    text(r_, tx + 1, y + 1, s, fuse, scale);
+    text(r_, tx, y, s, own, scale);
 }
 
 // ------------------------------------------------------------------ gold / XP pop-ups [U-159]

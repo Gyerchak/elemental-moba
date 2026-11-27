@@ -123,6 +123,7 @@ void GameView::reset() {
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
+    corpses_.clear(), mob_seen_.clear(), corpse_snap_ = -1;  // [U-713]
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
     auto_sent_ = false;
@@ -1024,6 +1025,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // A late packet then never shows as a freeze-and-jump (the old way blended only the last two and waited).
     draw_.clear();
     my_team_ = net.my_team;
+    watching_ = net.spectator;  // [U-710]
     // [U-608][U-597] the picture runs on a steady clock in the SERVER's time: the snapshots are placed by their own tick, not by when a
     // packet happened to arrive (that jitter shook every moving unit and, with the camera on my champion, the whole map and its
     // buildings). The clock follows the newest snapshot 0.1 s behind ([U-389] one late packet never freezes the picture) and keeps its
@@ -1047,6 +1049,30 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         if (net.pos_hist[i].t <= render_t && render_t <= net.pos_hist[i + 1].t) fa = &net.pos_hist[i], fb = &net.pos_hist[i + 1];
     if (!fa && !net.pos_hist.empty()) fa = fb = render_t < net.pos_hist.front().t ? &net.pos_hist.front() : &net.pos_hist.back();
     const float alpha = fa && fb && fb->t > fa->t ? float(std::clamp((render_t - fa->t) / (fb->t - fa->t), 0.0, 1.0)) : 1.f;
+    // [U-716] (a test: EM_HIT_SHOWCASE=x,y in cells — seven dummies in a row, hit by me every 0.3 s: a hit, a big one, a crit, a sweet
+    // spot, a burn, a combined ability's hit, a combined crit; [U-723] mud and steam forming among them, over and over)
+    if (const char* at = SDL_getenv("EM_HIT_SHOWCASE"); at && net.my_unit)
+        if (int cx = 0, cy = 0; std::sscanf(at, "%d,%d", &cx, &cy) == 2) {
+            static constexpr std::int16_t kPad[] = {0, 0, 8, 1, 4, 16, 16 | 8};
+            static constexpr std::int32_t kAmount[] = {84, 640, 212, 131, 18, 236, 455};
+            static constexpr std::uint8_t kSub[] = {12, 7, 21, 0, 12, 12, 6};  // fire, earth, physical, water, fire, fire, air
+            if (std::ranges::none_of(net.cur.units, [](const net::NetUnit& n) { return n.id >= 990'300 && n.id < 990'310; }))
+                for (std::uint32_t k = 0; k < 7; ++k) {
+                    net::NetUnit d{};
+                    d.id = 990'300 + k, d.kind = std::uint8_t(UnitKind::Monster), d.team = std::uint8_t(Team::Neutral), d.champ = -1, d.alive = 1;
+                    d.name_id = 2, d.x = cx * kCellUnits + (std::int32_t(k) - 3) * 170, d.y = cy * kCellUnits, d.fx = 0, d.fy = kOne;
+                    d.size_pct = d.model_pct = 100, d.hp = d.hp_max = 2'000'00, d.cc_kind = d.emote = 255;
+                    net.cur.units.push_back(d);
+                }
+            if (now_s - hit_showcase_at_ > 0.3) {
+                hit_showcase_at_ = now_s;
+                for (std::uint32_t k = 0; k < 7; ++k)
+                    net.hits.push_back({{net.my_unit, 990'300 + k, kAmount[k] + std::int32_t(std::lround(now_s * 7)) % 9, 0, kSub[k], kPad[k], 0}, now_s});
+                if (net.mixes.size() < 8)  // ([U-723] mud forming on the left, steam on the right, again and again: merged, placed off the row)
+                    for (const auto& [rule, dx] : {std::pair{5, -300}, std::pair{8, 340}})
+                        net.mixes.push_back({{cx * kCellUnits + dx, cy * kCellUnits, 0, 0, std::uint8_t(rule), std::uint8_t(kMixRules[rule].level), 2, std::uint8_t(kMixRules[rule].fx), 0, -1, 0}, now_s});
+            }
+        }
     for (net::NetUnit u : cur.units) {
         float x = float(u.x), y = float(u.y);
         if (fa && fb) {
@@ -1080,6 +1106,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
         draw_.push_back({u, x, y});
     }
+    track_corpses(net, now_s);  // [U-713]
     // [U-389] effects + companions on the same delayed timeline as the units (they ran ahead of their casters)
     auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
     fx_draw_ = cur.fx;

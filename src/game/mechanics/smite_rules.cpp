@@ -343,4 +343,36 @@ bool World::smite_bot(Unit& u) {
     return true;
 }
 
+// ================================================================ [U-710] the Smite-like fountain (Mech::SmiteFountain)
+// The enemies in the fountain's circle take smite_fountain_pct of their max health a second as true damage, a tick every
+// smite_fountain_every_ms [S smite.fandom.com/wiki/Structures (its search text); wiki.smite2.com SMITE 2 Open Beta 5: 0.2 s ticks]; the
+// allies there get smite_fountain_hp_pct / smite_fountain_mana_pct of their max health / mana a second (our numbers: none were found).
+void World::smite_fountain() {
+    const std::int64_t every = std::max<std::int64_t>(50, rule_value(RuleKey::SmiteFountainEveryMs) / 100);
+    for (int i = 0; i < modes.teams; ++i) {
+        const Team t = team_of_index(i);
+        std::int64_t& next = fountain_next_ms_[team_slot(t)];
+        if (now_ms < next) continue;
+        next = now_ms + every;
+        const auto [fx_, fy_] = fountain(t);
+        const std::int64_t area = fountain_reach(t, kFountainRadius);
+        std::vector<std::uint32_t> in;
+        for (const Unit& o : units)
+            if (fountain_foe(o, t) && targetable(o) && dist2(o.ux(), o.uy(), fx_, fy_) <= area * area) in.push_back(o.id);
+        for (const std::uint32_t id : in)
+            if (Unit* o = find(id); o && o->alive)
+                fountain_hit(nullptr, *o, std::int32_t(std::int64_t(o->stats.health.total()) * rule_value(RuleKey::SmiteFountainPct) / 10'000 * every / 1'000 / 100),
+                             SubElement::Physical, false, 1);
+    }
+}
+
+bool World::smite_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const {
+    const auto [fx_, fy_] = fountain(u.team);
+    if (dist2(u.ux(), u.uy(), fx_, fy_) < std::int64_t(kFountainRadius) * kFountainRadius) {
+        hp = std::int64_t(u.stats.health.total()) * rule_value(RuleKey::SmiteFountainHpPct) / 10'000;
+        res = std::int64_t(u.res_max) * rule_value(RuleKey::SmiteFountainManaPct) / 10'000;
+    }
+    return true;
+}
+
 }  // namespace em

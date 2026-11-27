@@ -196,8 +196,8 @@ std::string_view look_alike(std::string_view id) {
 }
 }  // namespace
 
-// [U-667] the packs' models3d/<id>.glb; else a champion's own local model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
-// <champion>_lod or <champion>__<skin>: Aatrox's League skins are made there, never committed)
+// [U-667] the packs' models3d/<id>.glb; else a champion's own model in its folder, champions/<champion>/<id>.glb (<id> = <champion>,
+// <champion>_lod or <champion>__<skin>)
 int GameView::model3d(const std::string& id) {
     if (const auto it = m3d_.find(id); it != m3d_.end()) return it->second;
     if (const std::string_view like = look_alike(id); !like.empty() && res_.file("models3d/" + id + ".glb").empty())  // [U-695]
@@ -539,6 +539,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     statics3d(net, now_s);
     draw_units(net, now_s);
     view_ = keep;
+    draw_corpses(now_s);  // [U-713]
     draw_veiled(net, now_s);  // [sec-vision] [U-688] shimmers and silhouettes
     view_ = keep;
     if (!set_.dev_mode) draw_skill_objects_over(now_s);  // [U-614] held things
@@ -574,8 +575,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     const SDL_FRect full{0, 0, W, H};
     if (pic) SDL_RenderTexture(r_, pic, nullptr, &full);
     if (top_rt_) SDL_RenderTexture(r_, top_rt_, nullptr, &full);
-    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())  // [U-640] the labels of skills that met, where the effects placed them
-        draw_label_band(l.x / rs, l.y / rs_y, l.text, std::uint32_t(l.col.r) << 16 | std::uint32_t(l.col.g) << 8 | l.col.b, l.alpha, l.scale);
+    draw_popups(W, H, rs, rs_y);  // [U-640][U-723] the words of skills that met, of group bending
     // ---- 5. the turning cameras: the cross, and a flat view for everything after this (the panels; the orders go to what I aim at)
     if (cam3d_.on) {
         if (cross) {
@@ -587,6 +587,56 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     }
 }
 
+
+// [U-640][U-723] every word the skills put over the world goes out here, in one look (mix_tag) and one placement: the labels of skills
+// that met (mix_shown_: Mud, Steam, Lava, Firestorm, group bending, the clashes …) and the effects' own (a fed zone's x2, where the
+// effects placed them). Off the fight: up and to the side of the spot (the skills' about 1.25 champion heights over the effect's edge),
+// on the side with fewer units, clear of every unit's body and bar on the screen and of each other (a second one beside the first),
+// inside the screen; a faint thin line leads to the spot. Options: none at all when the group-bending labels are off.
+void GameView::draw_popups(float W, float H, float rs, float rs_y) {
+    if (set_.mix_labels == 0) return;
+    struct Pop { std::string text; std::uint32_t col; float sx, sy, rise, alpha, scale; };
+    std::vector<Pop> pops;
+    for (const MixShown& m : mix_shown_) {
+        float sx = 0, sy = 0, ux = 0, uy = 0;
+        if (cam3_.to_screen(m.spot, sx, sy) && cam3_.to_screen(m.spot + r3d::Vec3{0, 140.f + 1.25f * 75.f + 12.f * std::min(m.t, 1.f), 0}, ux, uy))
+            pops.push_back({m.text, m.col, sx, sy, std::max(20.f, sy - uy), m.alpha, m.scale});
+    }
+    int fed = 0;  // (two at most of these too)
+    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())
+        if (fed++ < 2) pops.push_back({l.text, std::uint32_t(l.col.r) << 16 | std::uint32_t(l.col.g) << 8 | l.col.b, l.x / rs, l.y / rs_y, 50.f, l.alpha, set_.mix_labels == 1 ? 1.f : 1.1f});
+    std::vector<SDL_FRect> taken;  // the units' boxes with their bars over them, then the words placed
+    for (const auto& [id, b] : pic_box_)
+        if (b.w > 0) taken.push_back({b.x - 4, b.y - 34, b.w + 8, b.h + 38});
+    const std::size_t units = taken.size();
+    const auto hits = [&](const SDL_FRect& r, std::size_t from) {
+        for (std::size_t i = from; i < taken.size(); ++i)
+            if (r.x < taken[i].x + taken[i].w && taken[i].x < r.x + r.w && r.y < taken[i].y + taken[i].h && taken[i].y < r.y + r.h) return true;
+        return false;
+    };
+    for (const Pop& p : pops) {
+        const float lw = text_w(p.text, p.scale) + 12 * p.scale, lh = 16 * p.scale + 4, uy = p.sy - p.rise;
+        int left = 0, right = 0;  // the units near the spot on each side
+        for (std::size_t i = 0; i < units; ++i) {
+            const float cx = taken[i].x + taken[i].w / 2;
+            if (std::abs(cx - p.sx) < lw * 2 + p.rise && taken[i].y < p.sy + 20 && taken[i].y + taken[i].h > uy - lh * 3) ++(cx < p.sx ? left : right);
+        }
+        const float side = right <= left ? 1.f : -1.f;
+        SDL_FRect r{p.sx + side * (p.rise * 0.5f + 10) - (side < 0 ? lw : 0), uy - lh, lw, lh};
+        for (int k = 0; k < 12 && hits(r, 0); ++k) {
+            if (k == 0 && hits(r, units)) {  // another word is there: beside it
+                const SDL_FRect& o = taken.back();
+                r.x = side > 0 ? o.x + o.w + 8 : o.x - lw - 8, r.y = o.y;
+                continue;
+            }
+            r.y -= lh * 0.75f;  // over the units' bars
+        }
+        r.x = std::clamp(r.x, 4.f, W - lw - 4), r.y = std::clamp(r.y, 44.f, H - lh - 150);
+        taken.push_back(r);
+        line(r_, side > 0 ? r.x : r.x + r.w, r.y + r.h, p.sx, p.sy - 6, {235, 235, 245, std::uint8_t(55 * p.alpha)});  // the leader line to the spot
+        mix_tag(r.x + r.w / 2, r.y + 2, p.text, hex(p.col), p.scale, std::uint8_t(225 * std::clamp(p.alpha, 0.f, 1.f)));
+    }
+}
 
 // [U-667] D2: a unit as its 3D model. What it plays comes from what it does (anim_key: idle, walk on its real steps, an attack whose strike
 // lands on the hit — the next swing winds up ahead of it at the unit's own rhythm —, a cast stage, death, dash, a ride, an emote; frozen /
@@ -610,6 +660,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         id += "__" + skin;
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (spirit_unit(u)) tint = mulc(tint, spirit_tint(u.team));  // [U-710] (watching: its team's colour)
     if (model < 0 && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()))  // [U-707] an own champion without a model of
         if (const std::string_view b = champions()[std::size_t(u.champ)].based_on; !b.empty())          // its own: its base's (as the maker shows it)
             for (std::size_t c = 0; c < champions().size() && model < 0; ++c)
@@ -660,7 +711,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             float spd = 1;
             if (ac >= 0 && swing(std::max(0.05f, md->clips[std::size_t(ac)].duration), from, spd)) clip = ac, start = from, speed = spd, loop = false;
             else if (k.name.ends_with("attack") || k.name.ends_with("attack2") || k.name.ends_with("crit")) clip = clip_for(*md, form ? "form_idle" : "idle");
-            else if (!u.alive) start = am.died, loop = false;
+            else if (!u.alive) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
             else if (u.casting || k.name.ends_with("recall")) start = am.cast_from, loop = k.name.ends_with("recall");
             else if (k.walking && clip >= 0) {
                 auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
@@ -678,7 +729,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     } else if (!building) {  // ---- a placeholder: the whole body moves
         double from = 0;
         float spd = 1;
-        if (!u.alive) lean = -1.45f * std::clamp(float(now_s - am.died) / 0.6f, 0.f, 1.f);
+        if (!u.alive) lean = -1.45f * std::clamp(float(now_s - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
         else if (swing(0.5f, from, spd)) lean = 0.3f * std::sin(3.14159f * std::clamp(float(now_s - from) * spd / 0.5f, 0.f, 1.f));
         else if (u.casting) lean = -0.12f;
         else if (k.walking) bob = std::abs(std::sin(walk_phase * 6.2831853f)) * 0.04f;
@@ -796,6 +847,7 @@ void GameView::unit_ground3d(NetClient& net) {
             const float sr = float(body_reach(body_by_index(u.body), u.size_pct)) * 1.7f;
             soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(sr), view_.ry(sr), {0, 0, 0, 110});
         }
+        if (spirit_unit(u)) continue;  // [U-710] a fountain spirit has no hitbox
         const Shape body = place_body(body_by_index(u.body), std::int32_t(du.x), std::int32_t(du.y), {u.fx, u.fy}, u.walk, u.size_pct);
         if (set_.dev_mode) {  // [U-685] the developer view: the plain hitbox in the team's colour with a white edge (no model is drawn)
             if (!u.alive) continue;
@@ -1049,6 +1101,7 @@ void GameView::statics3d(NetClient& net, double now_s) {
         const SDL_FRect b = stand3d(model3d("falcon"), Ph::Crystal, {1.4f, 0.3f, 0.9f}, float(f.x), float(f.y), 160, 1, 0, 1.5f, {255, 255, 255, 255}, "walk", now_s);  // (no facing on the wire)
         if (b.w > 0) text(r_, b.x + b.w / 2 - text_w(tr("falcon")) / 2, b.y - 14, tr("falcon"), {240, 230, 200});
     }
+    sleeping_spirits3d(net, now_s);  // [U-710]
 }
 
 // [U-647][U-667] D7: the champion on the stage as its real 3D model: lit, animated (idle; `anim` — cast / attack — once from anim_at), seen
@@ -1335,6 +1388,7 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
 void GameView::effects3d(NetClient& net, double now_s) {
     r3d::Effects& fx = r3d_->effects();
     fx.set_hands(hands3d_);
+    mix_shown_.clear();  // [U-723] (made again below)
     const auto col3 = [](Rgba c) { return r3d::FxColor{c.r, c.g, c.b, c.a}; };
     const auto at_h = [&](float x, float y, float h) { return r3d::Vec3{x, r3d_->terrain().height(x, y) + h, y}; };
     const auto picture = [&](const std::string& file) {  // [U-639] an own picture, given to the effects once
@@ -1422,6 +1476,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), seed);
                 }
             }
+        fountain_fx3d(net, now_s);  // [U-710] the fountain spirits' auras and strikes, the sections' fountains
         for (const DrawUnit& du : draw_) {
             const auto it = u3d_.find(du.u.id);
             if (!du.u.alive || it == u3d_.end() || it->second.drawn != frame3d_) continue;
@@ -1480,12 +1535,29 @@ void GameView::effects3d(NetClient& net, double now_s) {
                          : gs == SubElement::Ice ? Rgba{190, 240, 255, 255} : gs == SubElement::Metal ? Rgba{180, 186, 200, 255} : hex(element_colour(base_element(gs)));
             fx.chain(at_h(float(t.sx), float(t.sy), 40), at_h(float(t.dx), float(t.dy), t.radius != 0 ? 40.f : 30.f), col3(c), t.radius != 0);
         }
-        for (const LocalMix& lm : net.mixes) {  // [U-640] skills that met: their label rises over the spot
-            std::string label;
-            std::uint32_t c = 0;
-            if (!mix_label(lm.m, label, c)) continue;
-            const float t = float(now_s - lm.born), a = std::clamp((2.2f - t) / 0.5f, 0.f, 1.f);
-            fx.label(at_h(float(lm.m.x), float(lm.m.y), 90 + 40 * std::min(t, 1.f)), label, r3d::fx_hex(c), a, 1.15f * (1.f + 0.25f * std::max(0.f, 1.f - t * 5.f)));
+        if (set_.mix_labels > 0) {  // [U-640] skills that met: their label rises over the spot. [U-723] Small and short (Options: the whole
+                                    // line, only its name, none), the same words nearby merged (×n), two at most; placed off the fight (draw_popups)
+            struct Shown { std::string text; std::uint32_t col; float x, y; double born; int n; };
+            std::vector<Shown> shown;
+            const bool small = set_.mix_labels == 1;
+            const double life = small ? 1.0 : 1.4;
+            for (const LocalMix& lm : net.mixes) {
+                std::string label;
+                std::uint32_t c = 0;
+                if (now_s - lm.born > life || !mix_label(lm.m, label, c)) continue;
+                if (small) label = label.substr(0, label.find(" — "));
+                const auto same = std::ranges::find_if(shown, [&](const Shown& o) {
+                    return o.text == label && std::abs(o.x - float(lm.m.x)) < 500 && std::abs(o.y - float(lm.m.y)) < 500;
+                });
+                if (same != shown.end()) ++same->n, same->born = std::max(same->born, lm.born);
+                else shown.push_back({label, c, float(lm.m.x), float(lm.m.y), lm.born, 1});
+            }
+            std::ranges::sort(shown, [](const Shown& a, const Shown& b) { return a.born > b.born; });
+            if (shown.size() > 2) shown.resize(2);
+            for (const Shown& l : shown) {
+                const float t = float(now_s - l.born), a = std::clamp(float(life - t) / 0.35f, 0.f, 1.f);
+                mix_shown_.push_back({l.n > 1 ? std::format("{} ×{}", l.text, l.n) : l.text, l.col, at_h(l.x, l.y, 30), a, small ? 1.f : 1.1f, t});
+            }
         }
         }
     }

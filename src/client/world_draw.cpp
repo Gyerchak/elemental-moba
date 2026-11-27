@@ -334,6 +334,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
     switch (UnitKind(u.kind)) {
         case UnitKind::Champion: return Resources::champion_id(u.champ);
         case UnitKind::Minion: {
+            if (spirit_unit(u)) return spirit_model(u.team);  // [U-710] the viewer's team decides: Raava's look or Vaatu's
             if (u.name_id > 0) return Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);  // [U-614] a summoned spirit / animal
             static const char* kM[] = {"minion_melee", "minion_ranged", "minion_siege", "minion_super"};
             return kM[std::min<int>(u.mtype, 3)];
@@ -824,7 +825,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const View unit_view = view_;  // [U-552]
         deferred.push_back([=, this, &net] {  // [U-389] bars / names / CC timers after every unit's cues
         view_ = unit_view;
-        if (!dir_.bars) return;  // [U-549]
+        if (!dir_.bars || spirit_unit(u)) return;  // [U-549] ([U-710] a fountain spirit: nothing hurts it, no bar)
         // ---- bars [U-155][U-166]
         const bool is_struct = u.kind >= std::uint8_t(UnitKind::Turret) && u.kind <= std::uint8_t(UnitKind::Nexus);
         const float bw = kind == UnitKind::Champion ? 96 : is_struct ? 110 : kind == UnitKind::Boss ? 120 : 40;
@@ -1266,6 +1267,26 @@ void GameView::draw_hits(NetClient& net, double now_s) {
         const float scale = dot ? (mine || on_me ? 1.4f : 1.1f) : (big ? 3.f : mine || on_me ? 2.f : 1.5f) * (t < 0.08f ? 1.3f : 1.f);
         const float side = dot ? 26.f + 30.f * t : float(int(lh.h.dst + lh.h.amount) % 9 - 4) * 4 * t * 10;
         const bool crit = (lh.h.pad & 8) != 0;  // [U-463] crits: bigger, "!!"
+        if (lh.h.pad & kHitMix) {  // [U-716] a combined ability's hit (kHitMix): quiet and see-through, smaller than a crit, a short life, rising gently
+            if (t > 0.7f) continue;
+            net::NetHit own = lh.h;  // (in its element's colour even when it crits: the crit red stays the crits' own)
+            own.pad = std::int16_t(own.pad & ~8);
+            const std::string ms = std::format("{}{}", lh.h.amount, crit ? "!" : "");
+            const float msc = (mine || on_me ? 1.45f : 1.15f) * (crit ? 1.15f : 1.f), mw = text_w(ms, msc) + 12 * msc;
+            float mx = dx + side * 0.4f, my = dy - 26 - 34 * t;
+            if (box != pic_box_.end() && !set_.dev_mode) {  // [U-723] beside the body it hit (the side no other body is on), not over the fight
+                const SDL_FRect& b = box->second;
+                const auto clear = [&](float cx) {
+                    for (const auto& [id, o] : pic_box_)
+                        if (id != lh.h.dst && cx - mw / 2 < o.x + o.w && o.x < cx + mw / 2 && my < o.y + o.h && o.y - 30 < my + 20) return false;
+                    return true;
+                };
+                const float r = b.x + b.w + 4 + mw / 2, l = b.x - 4 - mw / 2;
+                mx = clear(r) || !clear(l) ? r : l, my = b.y + std::min(b.h * 0.25f, 30.f) - 24 * t;
+            }
+            mix_tag(mx, my, ms, on_me ? mixc(damage_colour(own), {255, 60, 60, 255}, 40) : damage_colour(own), msc, std::uint8_t(std::clamp(190.f * (1.f - t / 0.7f), 0.f, 190.f)));
+            continue;
+        }
         const std::string s = crit ? std::format("{}!!", lh.h.amount) : sweet ? std::format("{}!", lh.h.amount) : std::format("{}", lh.h.amount);
         if (crit) {
             outlined(r_, dx - text_w(s, scale * 1.3f) / 2 + side, dy - 30 - 60 * t + 40 * t * t, s, with_alpha(c, al), scale * 1.3f);

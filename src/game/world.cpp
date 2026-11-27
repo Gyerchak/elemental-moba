@@ -1,6 +1,7 @@
 // [X-05] World: setup, commands, the fixed tick, shared queries.
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <tuple>
 #include <chrono>
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
@@ -420,6 +421,7 @@ std::int64_t World::edge_gap(const Unit& a, const Unit& b) const { return em::ed
 
 bool World::visible_to(Team t, const Unit& u) const {
     if (u.team == t || u.is_structure() || (u.still >= 4 && u.still <= 6)) return true;  // ([sec-dota] the Dota-like map objects: always seen)
+    if (u.still == kStillSpirit) return true;  // [U-710] a fountain spirit shines through the fog: nobody is hit by one they cannot see
     // [tune-3v3] a capture point through the fog (capture.fog_seen: the old 3v3 mode showed the altars' capture everywhere)
     if (u.still == kStillMode && u.alive && t != Team::Neutral && (u.name == "Spirit Altar" || u.name == "Spirit Seal") && mode_on(MB::Capture) &&
         mode_rules()[MK::CapFogSeen])
@@ -1400,6 +1402,46 @@ void World::step() {
                 }
                 break;
             }
+    // [U-713] test hook: EM_TEST_DEATHS=<ms>[,<monster>,<monster>] — at 4 s the first human champion stands at EM_TEST_CUES_AT (else the middle
+    // of the map) and before it, in a row, still: an enemy lane minion, a small and a big jungle monster and two epic monsters (by default
+    // the Ember Drake and the Great Gloom); at <ms> it kills all five at once (the client's death looks, side by side in one picture sequence)
+    static const char* deaths = std::getenv("EM_TEST_DEATHS");
+    static std::vector<std::uint32_t> doomed;
+    if (deaths && now_ms >= 4'000 && !(test_hooks_done & 8)) {
+        test_hooks_done |= 8, doomed.clear();
+        Unit* me = nullptr;
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Champion && !u.bot && u.alive && !me) me = &u;
+        if (me) {
+            int cx = 256, cy = 256;
+            if (const char* at = std::getenv("EM_TEST_CUES_AT")) std::sscanf(at, "%d,%d", &cx, &cy);
+            me->x = (cx * kCellUnits - 420) * kSub, me->y = (cy * kCellUnits + 60) * kSub, me->order = {};  // (beside the row: they fall across the picture)
+            const Team foe = me->team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+            std::vector<std::string> epic;
+            for (std::string_view rest = std::strchr(deaths, ',') ? std::strchr(deaths, ',') + 1 : ""; !rest.empty() && epic.size() < 4;) {
+                const std::size_t c = rest.find(',');
+                epic.emplace_back(rest.substr(0, c));
+                rest = c == std::string_view::npos ? std::string_view{} : rest.substr(c + 1);
+            }
+            if (epic.empty()) epic = {"Ember Drake", "Great Gloom"};
+            const std::int32_t y = (cy * kCellUnits - 300) * kSub;
+            std::vector<Unit> row;
+            Unit m;  // a melee lane minion that does not walk
+            m.kind = UnitKind::Minion, m.team = foe, m.mtype = MinionType::Melee, m.body = &kMinionBody, m.name = "Minion";
+            m.stats.health.base = 47'700, m.stats.attack.base = 1'200, m.stats.turn_rate.base = 600, m.stats.range = Range::Melee;
+            m.hp = m.stats.health.total(), m.attack_range = 40, m.as100 = 125, m.sight = rules::kSightMinion;
+            row.push_back(m);
+            for (const std::string_view n : {std::string_view("Spirit Wolf"), std::string_view("Platypus Bear")}) row.push_back(make_monster(n, 0, 0));
+            for (const std::string& n : epic) row.push_back(make_monster(n, 0, 0));
+            for (std::size_t k = 0; k < row.size(); ++k) {
+                Unit& u = row[k];
+                static constexpr std::int32_t kAt[] = {0, -560, -280, 300, 620, 920, -880};  // (the minion straight ahead)
+                u.x = u.home_x = (cx * kCellUnits + kAt[std::min<std::size_t>(k, 6)]) * kSub, u.y = u.home_y = y;
+                u.aggressive = false, u.stats.move_speed.base = 0, u.face = dir_of(0, 1);
+                doomed.push_back(spawn_unit(std::move(u)).id);
+            }
+        }
+    }
     // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
     // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
     static const char* burn = std::getenv("EM_BURN_TREES");
@@ -1421,6 +1463,20 @@ void World::step() {
         cell_public_ = false;
         std::fprintf(stderr, "EM_BURN_TREES: %d trees round cell %d,%d\n", n, bx, by);
     }
+    // [U-710] test hook: EM_TEST_SPIRITS=<ms> from then on one bot champion of each team stands in the other team's fountain, kept alive and still:
+    // both fountain spirits wake and keep fighting (pictures of the spirits: EM_CAM at a fountain)
+    static const std::int64_t spirits_at = std::getenv("EM_TEST_SPIRITS") ? std::atoll(std::getenv("EM_TEST_SPIRITS")) : -1;
+    if (spirits_at >= 0 && now_ms >= spirits_at)
+        for (const Team t : {Team::FireNation, Team::EarthNation})
+            for (Unit& u : units)
+                if (u.kind == UnitKind::Champion && u.bot && u.alive && u.team != t) {
+                    const auto [fx_, fy_] = fountain(t);
+                    const Dir mid = dir_of(kMapUnits / 2 - fx_, kMapUnits / 2 - fy_);
+                    u.x = (fx_ + mid.x * 330 / kOne) * kSub, u.y = (fy_ + mid.y * 330 / kOne) * kSub, u.order = {}, u.path.clear();
+                    u.hp = u.stats.health.total();
+                    u.face = {-mid.x, -mid.y}, u.botm.next_think_ms = now_ms + 1'000;  // (it stands looking at the fountain: its team sees the spirit)
+                    break;
+                }
     // [U-287] optional timing of every part (profile = true)
     using clk = std::chrono::steady_clock;
     auto t = clk::now();
@@ -1439,6 +1495,17 @@ void World::step() {
         path_budget_ = ph == e16 / 4 || ph == e16 * 3 / 4 ? kPathCellsPerTick / 2 : kPathCellsPerTick;
     }
     refresh_size_rules();               // [U-592]
+    // [U-713] (EM_TEST_DEATHS: the kill, in this tick's time: its hits go out with this snapshot)
+    if (deaths && (test_hooks_done & 8) && !(test_hooks_done & 16) && now_ms >= std::atoll(deaths)) {
+        test_hooks_done |= 16;
+        Unit* me = nullptr;
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Champion && !u.bot && !me) me = &u;
+        int n = 0;
+        for (const std::uint32_t id : doomed)
+            if (Unit* d = find(id); d && d->alive) apply_hit(me, *d, d->hp + 100, SubElement::Fire, false, false), ++n;
+        std::fprintf(stderr, "EM_TEST_DEATHS: %d of %zu units killed at %lld ms\n", n, doomed.size(), static_cast<long long>(now_ms));
+    }
     const bool was_full = sky.full_moon;
     sky = map_sky(cfg.start_ms + now_ms);
     if (sky.full_moon != was_full)  // [U-370] the full moon starts / ends: autoattack ranges change
@@ -1466,6 +1533,7 @@ void World::step() {
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
     step_couriers();    // [U-657]
     step_sections();    // [fin-sections] shrines, deployables
+    step_fountains();   // [U-710] the fountain spirits, or a section's own fountain (fountains.cpp)
     step_runes();
     lol_step();         // [U-589 … U-614] League section (lol.cpp)
     step_stealth();     // [sec-vision] [U-688] wards, camouflage, a skill's stealth, the vision score (stealth.cpp)
@@ -1774,8 +1842,10 @@ void World::step_sections() {
     step_smite();  // [U-690] (sec-smite) the Smite section (smite_objectives.cpp)
 }
 
-// a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it)
+// a still object (Unit::still): no orders, no walking; pushed or pulled it is back where it was put (a courier's body: its courier moves it;
+// [U-710] a fountain spirit's body: its spirit moves it and gives its orders)
 void World::step_still(Unit& u) {
+    if (u.still == kStillSpirit) return;
     u.order = {}, u.path.clear();
     if (u.still != 2) u.x = u.home_x, u.y = u.home_y;
 }

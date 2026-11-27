@@ -1401,4 +1401,44 @@ void World::step_shrines() {
     }
 }
 
+// ================================================================ [U-710] the Dota-like fountain (Mech::DotaFountain; the audit's open item 59)
+// It attacks the nearest enemy within dota.fountain_range every dota.fountain_bat_ms: dota.fountain_damage physical (armour counts) +
+// dota.fountain_stack for each of its hits on the same target in the last 12 s, and dota.fountain_splash_pct of that on the other enemies
+// within dota.fountain_splash_r of the target. Its Rejuvenation Aura gives the allies within dota.fountain_aura_r dota.fountain_hp_pct of
+// the max health and dota.fountain_mana_pct of the max mana a second [S liquipedia.net/dota2/Fountain, 7.42].
+void World::dota_fountain() {
+    using K = RuleKey;
+    std::erase_if(dota_fountain_stacks_, [&](const auto& s) { return s.second.second <= now_ms; });
+    for (int i = 0; i < modes.teams; ++i) {
+        const Team t = team_of_index(i);
+        std::int64_t& next = fountain_next_ms_[team_slot(t)];
+        if (now_ms < next) continue;
+        Unit* o = fountain_nearest(t, fountain_reach(t, dota_rule(K::DotaFountainRange)));
+        if (!o) continue;
+        next = now_ms + dota_rule(K::DotaFountainBatMs);
+        auto it = std::ranges::find(dota_fountain_stacks_, o->id, &std::pair<std::uint32_t, std::pair<std::int32_t, std::int64_t>>::first);
+        if (it == dota_fountain_stacks_.end()) it = dota_fountain_stacks_.insert(it, {o->id, {0, 0}});
+        const std::int32_t dmg = dota_rule(K::DotaFountainDamage) + dota_rule(K::DotaFountainStack) * it->second.first;
+        ++it->second.first, it->second.second = now_ms + 12'000;
+        const std::int64_t sr = dota_rule(K::DotaFountainSplashR);
+        std::vector<std::uint32_t> splash;
+        for (const Unit& s : units)
+            if (s.id != o->id && fountain_foe(s, t) && targetable(s) && dist2(s.ux(), s.uy(), o->ux(), o->uy()) <= sr * sr) splash.push_back(s.id);
+        fountain_hit(nullptr, *o, dmg, SubElement::Physical, true, 0, true);
+        for (const std::uint32_t id : splash)
+            if (Unit* s = find(id); s && s->alive) fountain_hit(nullptr, *s, dmg * dota_rule(K::DotaFountainSplashPct) / 100, SubElement::Physical, true, 0);
+    }
+}
+
+bool World::dota_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const {
+    using K = RuleKey;
+    const auto [fx_, fy_] = fountain(u.team);
+    const std::int64_t r = dota_rule(K::DotaFountainAuraR);
+    if (dist2(u.ux(), u.uy(), fx_, fy_) < r * r) {
+        hp = std::int64_t(u.stats.health.total()) * rule_value(K::DotaFountainHpPct) / 10'000;
+        res = std::int64_t(u.res_max) * rule_value(K::DotaFountainManaPct) / 10'000;
+    }
+    return true;
+}
+
 }  // namespace em

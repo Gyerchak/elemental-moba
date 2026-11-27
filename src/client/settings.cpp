@@ -250,6 +250,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "hitbox_opacity") hitbox_opacity = std::clamp(to_int(v, 10), 0, 100);
         else if (k == "smooth_fog") smooth_fog = b;
         else if (k == "damage_numbers") damage_numbers = b;
+        else if (k == "mix_labels") mix_labels = std::clamp(to_int(v, 1), 0, 2);  // [U-723]
         else if (k == "cc_timers") cc_timers = b;
         else if (k == "show_paths") show_paths = b;
         else if (k == "show_rewards") show_rewards = b;
@@ -523,7 +524,7 @@ void Settings::save(const std::string& path) const {
     for (int i = 0; i < kSounds; ++i) out << "voice_key_" << kSoundIds[i] << '=' << do_id(voice_keys_do[std::size_t(i)]) << '\n';
     out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << '\n';
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog
-        << "\ndamage_numbers=" << damage_numbers << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
+        << "\ndamage_numbers=" << damage_numbers << "\nmix_labels=" << mix_labels << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind
         << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_shadows=" << fx_shadows
         << "\nfx_glow=" << fx_glow << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette

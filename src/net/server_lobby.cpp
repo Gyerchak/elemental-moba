@@ -517,6 +517,7 @@ void Server::on_pick(Player& p, Reader& r) {
         champ = p.slot.champ;
     }
     p.slot.team = std::int8_t(std::clamp<int>(team, 0, mode_team_count() - 1));  // ([U-695] the mode's teams)
+    if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) p.slot.team = std::int8_t(std::clamp(std::atoi(tt), 0, mode_team_count() - 1));  // [U-710] (a test: my team)
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);

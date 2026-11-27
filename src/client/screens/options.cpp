@@ -14,7 +14,7 @@ void reset_options_page(Settings& s, int page) {
     switch (page) {
         case 0: s.attack_move_cursor = d.attack_move_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
         case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
-        case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
+        case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.mix_labels = d.mix_labels; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
         case 4: s.default_keys(), s.smite_click_attack = d.smite_click_attack, s.smite_aim_assist = d.smite_aim_assist, s.smite_hold_attack = d.smite_hold_attack, s.smite_flat_aim = d.smite_flat_aim; break;  // ([U-690] the Smite-like control)
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; s.cast_range = d.cast_range; s.cast_range_items = d.cast_range_items; break;
@@ -167,6 +167,12 @@ void App::options(bool in_game) {
             slide(10, tr("Hitbox shadow opacity %"), set_.hitbox_opacity, 0, 100);
             toggle(tr("Smooth fog of war"), set_.smooth_fog);
             toggle(tr("Damage numbers"), set_.damage_numbers);
+            {  // [U-723] the labels of skills that met: small (default), the whole line, none
+                constexpr const char* kMix[] = {"OFF", "SMALL", "ON"};
+                if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Group-bending labels"), tr(kMix[std::clamp(set_.mix_labels, 0, 2)])), false))
+                    set_.mix_labels = (set_.mix_labels + 1) % 3, changed = true;
+                y += 32;
+            }
             toggle(tr("Crowd-control timers above units"), set_.cc_timers);
             toggle(tr("Path lines (mine and allies')"), set_.show_paths);
             toggle(tr("Tree and bush models"), set_.tree_models);

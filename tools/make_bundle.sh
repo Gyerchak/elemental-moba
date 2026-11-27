@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the install folder for a pendrive from the current commit:  bash tools/make_bundle.sh <folder>
-# Contains the game (git archive of HEAD), the local-only champions, the Windows programs of that commit (GitHub Actions),
+# Contains the game (git archive of HEAD), the Windows programs of that commit (GitHub Actions),
 # the installers of that commit ([U-593]: Windows setup, macOS .dmg, Linux package + AppImage) and the install scripts.
 # Never contains settings.cfg, server.cfg, logs or replays. The Desktop folder too [U-625]: bash tools/make_bundle.sh ~/Desktop/laptop-moba
 set -euo pipefail
@@ -16,13 +16,6 @@ VERSION_LINE="$(bash install/version.sh --line)"
 # the source knows its version even without git (install/version.sh reads VERSION.txt)
 git archive --format=tar.gz --prefix=elemental-moba/ --add-virtual-file="elemental-moba/VERSION.txt:$VERSION_LINE
 " HEAD -o "$DEST/elemental-moba-source.tar.gz"
-LOCAL=()
-for p in custom_champions/aatrox.champ custom_champions/taliyah.champ custom_champions/_server/aatrox.champ custom_champions/_server/taliyah.champ \
-         resourcepacks/default/champions/aatrox resourcepacks/default/champions/taliyah \
-         resourcepacks/default/models3d/aatrox*.glb resourcepacks/default/models3d/taliyah*.glb; do  # ([U-667] their 3D models)
-    [ -e "$p" ] && LOCAL+=("$p")
-done
-[ ${#LOCAL[@]} -eq 0 ] || tar czf "$DEST/elemental-moba-local.tar.gz" "${LOCAL[@]}"
 TMP="$(mktemp -d)"
 gh run download "$RUN" -n elemental-moba-windows-programs -D "$TMP"
 mkdir -p "$DEST/windows-programs"

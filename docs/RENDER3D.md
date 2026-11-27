@@ -78,8 +78,7 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   −x). Clips: idle, walk, run, attack, attack2, crit, cast, dash, death, recall, ride, swim, emote_wave / cheer / laugh / taunt /
   dance / joke; an attack's blow lands at **42 %** of its clip (the [U-558] element styles time their release to it). Animals
   (companions, `quad_main`): `root`, `hips`, `spine`, `chest`, `neck`, `head`, `tail1/2`, `front_upper_R/L`, `front_lower_R/L`,
-  `hind_upper_R/L`, `hind_lower_R/L`; clips idle, walk, run, attack, death. Aatrox (`lol_skin.py`, local only): the League joints,
-  `Head` / the hand effect points renamed `head` / `armR` / `armL`.
+  `hind_upper_R/L`, `hind_lower_R/L`; clips idle, walk, run, attack, death. (The League-skeleton importer `lol_skin.py` and the local Aatrox were removed [U-711].)
 - **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture. The game
   draws a unit (or a companion) by its far model when it is small on the screen: under 260 / 170 / 100 px tall at Low / Medium /
   High, never at Ultra (12 % margin both ways: no flicker); the clips are mapped by name (`GameView::lod3d`). A skin's far model is its
@@ -97,8 +96,7 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   idle, attack; 3 m), `plant_sapling` (1.2 m), `sand_soldier` (animated: idle, walk, attack; joints hips, head, arm_L / arm_R; 1.9 m),
   `spirit_chime` (a small floating pickup, 0.5 m, mostly glow). All made by `tools/art/world_models.py` and clean under `em_view3d --check`.
   **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name): recolour skins from
-  `tools/art/skin_models.py` (the atlas recoloured like the skin's pictures), League skins from `lol_skin_make.py --glb <folder>`
-  (local only); far away the champion's `<champion>_lod.glb`.
+  `tools/art/skin_models.py` (the atlas recoloured like the skin's pictures); far away the champion's `<champion>_lod.glb`.
 - Made by Blender scripts through ONE exporter, `tools/art/glb_export.py`:
   - `bake_atlas(root, tex_px, png, team_mats, joints)` — a kit model (the parts under one empty): modifiers
     applied, `_TEAM` / `_GLOW` per vertex from each part's material, every painted colour × a soft ambient
@@ -135,7 +133,7 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
 - **Ids**: units by `model_id` (minions and buildings by their nation: `nation3d`, `<kind>_fire|_earth` first; wards are units named
   Ward / Sentry Ward → `ward`, `sentry_ward`); a champion in its **skin**: mine as chosen in champion select, another player's as the
   server sent it (Options: other players' skins; found among my own skins by its splash picture), with "force own skins" the one I
-  chose for that champion (`skin3d`); a champion's local models (Aatrox's League skins) are also read from `champions/<champion>/<id>.glb`.
+  chose for that champion (`skin3d`); a champion's own model in its folder is also read from `champions/<champion>/<id>.glb`.
 - **Cells**: trees (`tree`, `tree_1`, `tree_2` by the cell; [U-679] by its stage: whole, `<id>_bare` while it burns — flames up it,
   `effects3d` — or after its fire was put out, `<id>_burned` once it burnt down), shrubs (`shrub_0…2` on one in five of the
   other tree cells), long grass (`bush`), swamp trees, rocks, icebergs; walls raised by skills = `wall_stone|ice|metal` pieces, one per
@@ -168,6 +166,35 @@ placement 3 × 4, tint, team colour, first joint). Culled per instance by a sphe
   to its start with no blend.
 - The joints' matrices (3 × 4 each) for all units go into **one storage buffer** per frame;
   `skin.vert` blends 4 joints per vertex. Measured: 0.4 µs per 9-joint skeleton on the CPU.
+
+### Fountain spirits (U-710): the Raava / Vaatu look
+**Design note.** The fountain guardian is our own spirit in the look of the Avatar world's two great spirits (The Legend of Korra,
+Book 2): **Raava**, the spirit of light and peace, and **Vaatu**, the spirit of darkness and chaos. Both are flat, kite- / manta-ray-like
+spirits with long wispy tendrils that fly and duel in the air; the art book calls them "negative images" of each other, imagined fused
+back to back; Raava is a glowing white-and-light-blue spirit with swirling line patterns and a diamond eye, Vaatu the same shape in
+dark red and black (other sources: purple with orange highlights); Vaatu's pattern grows more detailed and he gains tendrils as chaos
+grows, and he attacks with tendrils and energy beams. Sources (read 2026-11-26; Fandom pages only through search-result quotes):
+avatar.fandom.com/wiki/Raava, …/wiki/Vaatu, …/wiki/File:Vaatu_attacks.png ("light-blue spirit with swirling patterns and a diamond eye" /
+"dark red-and-black … diamond eye"), …/wiki/The_Legend_of_Korra—The_Art_of_the_Animated_Series,_Book_Two:_Spirits ("negative images"),
+…/wiki/Battle_during_Harmonic_Convergence_(9,829_BG) (tendrils and energy beams), …/wiki/Transcript:Beginnings,_Part_1,
+…/wiki/Dark_Avatar, tvtropes.org Recap/TheLegendOfKorraS2E7BeginningsPartOne (purple with orange highlights). Our models are an original
+low-poly design inspired by that look, not copies of the show's drawings.
+- **Models** (`tools/art/spirit_models.py`, Blender → `models3d/raava_spirit.glb`, `vaatu_spirit.glb`): a flat kite body (4 m wingspan)
+  hovering 2 m over a faint glow disc, a pointed crest with a diamond eye, raised glowing lines (wing edges, a swirl on each wing, a
+  spine), two long trailing ribbon tendrils and four short side ones. raava_spirit: glowing white, sky-blue lines, gold eye and crest tip;
+  vaatu_spirit: crimson and black, red-orange lines, purple barbs, sharper wings, two horns. Clips: `idle` (the float), `walk` (the
+  ribbon flow of a glide), `attack` (rear back, lunge, the tendrils whip down; the strike at 42 %).
+- **Per viewer** (`client/fountain_look.cpp`): the server sends one unit "Fountain Spirit"; each client picks the model by its own
+  team — its team's spirit as Raava, the enemies' as Vaatu (`GameView::spirit_model`). A spectator sees both with the light look, tinted
+  in each team's colour.
+- **Size**: asleep half, awake whole — the server's `model_pct` (the unit's `model_size`, from −50 % to 0); it grows in 1 s and shrinks in
+  3 s, so the picture grows and shrinks with it. Before its first wake the spirit has no unit: the client draws it asleep over the
+  fountain (`sleeping_spirits3d`); after it, every team sees its unit through the fog (nobody is hit by a spirit they cannot see).
+- **Effects** (`fountain_fx3d`): awake, a turning ring and motes of its next element (fire flames, air sparks, water drops, earth flecks,
+  `NetUnit::pad_model` = 2 + element) circle it, with Raava's shine (a soft halo, gold-white stars) or Vaatu's darkness (purple-black
+  smoke, red glints); each autoattack: the element's melee impact (the usual autoattack look), a stroke of the element from the spirit
+  to the target, a burst, stars or smoke flying out, and its hit area (three champions wide) flashing on the ground. No health bar, no
+  hitbox on the ground (it has none).
 
 ## 6. Light, sky, shadows
 - `sky_light(SkyState)`: the **sun from the sky clock** (rises east at 06:00, orange when low), the
@@ -213,7 +240,7 @@ Effects are geometry in the renderer's own pass (`Renderer::effects()`, one `Eff
   stride instead: `r3d::clip_stride(model, clip)` (anim.cpp, once per model + clip, cached in `GameView::stride3d_`) follows the feet (vertices
   whose strongest joint is a foot / toe; animals: a lower leg; else the lowest vertices) through one cycle: stride = how far a foot swings
   (back to front) / the share of the cycle it spends moving back. `unit3d` plays `walk_cycles * clamp(90 / (stride x model size), 0.4, 2.5)`;
-  an unknown stride (0) keeps the old rate. Checked: Aatrox 2.03 m a cycle (3.3 m tall), the procedural champions 0.7-1.2 m, animals 0.2-1.1 m.
+  an unknown stride (0) keeps the old rate. Checked: the procedural champions 0.7-1.2 m, animals 0.2-1.1 m.
 - **Autoattack looks** (`AutoLook`, content.hpp): Fireball, BlueFlame, Spark, Powder, WaterOrb, IceShard, Steam, Thorn, Blood, RockShard, Lava,
   MetalShard, MudBall, Gust, WindBlade, Arrow, Bullet, ChiDart, Dagger. `auto_look_of(champion)`: its `auto_look` key (`.champ`
   `auto_look = Arrow`, the champion maker's "Autoattack look"), else the theme table in roster.cpp (by name), else by its sub-element. The
@@ -334,8 +361,7 @@ workers, each running its Blender jobs through the shared lock.
    trees, portal, runes, dropped items, courier, wards, falcon), plus the missing ones: bushes as grass
    clumps, wall blocks (skills), map decor. Better trees
    (alpha-cut leaf cards: `alpha_cut` already works). Files: `world_models.py`, `world_kit.py`.
-4. **B4 local Aatrox** (local only, never committed): `lol_skin.py` already has the real skeleton —
-   export its mesh, skin and animations straight to `.glb` (U-595, U-639).
+4. **B4 local Aatrox**: removed [U-711] with the League-based champions (the importer `lol_skin.py` is in the box's xDeadFiles).
 
 ### Phase C — effects in 3D (code; parallel with B)
 Files: new `src/render3d/effects.*`, shaders `fx.vert` / `fx.frag`, `renderer.*` (a blended pass).

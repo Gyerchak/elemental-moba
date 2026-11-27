@@ -108,9 +108,6 @@ done
 echo "$VERSION_LINE" | $SUDO tee "$PREFIX/VERSION.txt" > /dev/null
 $SUDO cp -f "$LIST" "$PREFIX/game-files.txt"
 $SUDO install -m 755 "$ASSETS/launcher.sh" "$PREFIX/elemental-moba"
-for t in "$SELF_DIR/elemental-moba-local.tar.gz" "$SELF_DIR/aatrox-local.tar.gz" "$HOME/Downloads/aatrox-local.tar.gz"; do
-    [ -f "$t" ] && { $SUDO tar xzf "$t" -C "$PREFIX"; echo "   own content: unpacked $t"; break; }  # local champions, not on GitHub
-done
 OLD="$HOME/elemental-moba"  # the game used to run from its source folder: bring its settings and replays along once
 if [ "$SYSTEM" = 0 ] && [ "$OLD" != "$PREFIX" ] && [ -f "$OLD/settings.cfg" ] && [ ! -f "$PREFIX/settings.cfg" ]; then
     cp "$OLD/settings.cfg" "$PREFIX/"
