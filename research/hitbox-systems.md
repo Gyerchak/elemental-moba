@@ -108,5 +108,16 @@ documented): god ~45 (~0.7 m), melee / archer minion ~28, brute / champion minio
 ## Elemental-Moba (ours, the default)
 
 The custom bodies of core/hitbox.hpp (3–5 circles moving with the walk) × the size rules ([U-629]). [U-714] made them smaller and
-rounder (reach at 100 % was → now: humanoid 38 → 25, slim 31 → 21, broad 51 → 31, minion 26 → 20, beast 106 → 39; with the size rules a
-humanoid champion 114 → 75, a slim one 93 → 63, a broad one 153 → 93, a minion 52 → 40). Turning: 4 turns a second, acts within 60°.
+rounder, [U-729] a quarter smaller again (the pictures keep their sizes). Reach in game units:
+
+| Body | at 100 %: before → U-714 → U-729 | in the game (× the size rule) | width × depth now (at 100 %) |
+|---|---|---|---|
+| Humanoid (champions, most monsters) | 38 → 25 → 19 | champion × 3: 114 → 75 → 57 | 38 × 35 |
+| Slim | 31 → 21 → 16 | champion × 3: 93 → 63 → 48 | 30 × 30 |
+| Broad | 51 → 31 → 24 | champion × 3: 153 → 93 → 72 | 48 × 41 |
+| Minion | 26 → 20 → 16 | minion × 2: 52 → 40 → 32 | 32 × 26 |
+| Beast | 106 → 39 → 30 | × 3: 318 → 117 → 90 | 36 × 58 |
+| Epic monster (Face Stealer, humanoid at 480 %) | | 182 → 120 → 91 | |
+| Tower / Nation Shrine | 75 / 140 (unchanged) | × 2: 150 / 280 | |
+
+Turning: 4 turns a second, acts within 60°.
