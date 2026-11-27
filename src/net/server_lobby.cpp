@@ -435,7 +435,6 @@ void Server::join(int pid, Hello h) {
     for (const Player& o : players_)
         if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, nteams - 1)];
     p.slot.team = std::int8_t(std::min_element(n, n + nteams) - n);
-    if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) p.slot.team = std::int8_t(std::clamp(std::atoi(tt), 0, nteams - 1));  // [U-710] (a test: my team)
     p.slot.champ = -1;
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
     // [U-636] back in the lobby after a drop: my team and pick again (the champion only when nobody took it meanwhile and it is not banned)
@@ -518,6 +517,7 @@ void Server::on_pick(Player& p, Reader& r) {
         champ = p.slot.champ;
     }
     p.slot.team = std::int8_t(std::clamp<int>(team, 0, mode_team_count() - 1));  // ([U-695] the mode's teams)
+    if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) p.slot.team = std::int8_t(std::clamp(std::atoi(tt), 0, mode_team_count() - 1));  // [U-710] (a test: my team)
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);
