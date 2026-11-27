@@ -113,12 +113,15 @@ struct BodyDef {
 
 // Placeholder bodies (sizes in game units at 100 % model size). Heads and limbs are NOT core body.
 // Humanoid: two shoulders, belly, butt. Slim = air nomad. Broad = earth warden. Beast = tail.
-inline constexpr BodyDef kHumanoidBody{{{{0, -22, 16, 6}, {0, 22, 16, 6}, {6, 0, 21, 0}, {-12, 0, 18, -3}}}, 4};
-inline constexpr BodyDef kSlimBody{{{{0, -18, 13, 6}, {0, 18, 13, 6}, {4, 0, 17, 0}, {-9, 0, 15, -3}}}, 4};
-inline constexpr BodyDef kBroadBody{{{{0, -30, 21, 4}, {0, 30, 21, 4}, {7, 0, 27, 0}, {-15, 0, 24, -3}}}, 4};
-inline constexpr BodyDef kMinionBody{{{{0, -14, 12, 4}, {0, 14, 12, 4}, {3, 0, 15, 0}}}, 3};
-inline constexpr BodyDef kBeastBody{{{{33, 0, 24, 3}, {0, 0, 33, 0}, {-33, 0, 27, -3}, {-64, 0, 12, 9}, {-82, 0, 9, 15}}},
-                                    5};  // spirit animal: chest, belly, butt, tail
+// [U-714] smaller and rounder: the circles sit close together (one smooth, almost round outline) and the swing is small; each body keeps
+// a little of its own shape (slim the narrowest, broad the widest shoulders, a beast longer than wide). Reach at 100 % (× the size rules:
+// champions × 3, minions × 2) — was → now: humanoid 38 → 25, slim 31 → 21, broad 51 → 31, minion 26 → 20, beast 106 → 39.
+inline constexpr BodyDef kHumanoidBody{{{{0, -9, 15, 3}, {0, 9, 15, 3}, {3, 0, 20, 0}, {-5, 0, 18, -2}}}, 4};
+inline constexpr BodyDef kSlimBody{{{{0, -7, 12, 3}, {0, 7, 12, 3}, {2, 0, 17, 0}, {-4, 0, 15, -2}}}, 4};
+inline constexpr BodyDef kBroadBody{{{{0, -13, 18, 3}, {0, 13, 18, 3}, {3, 0, 23, 0}, {-6, 0, 21, -2}}}, 4};
+inline constexpr BodyDef kMinionBody{{{{0, -8, 12, 2}, {0, 8, 12, 2}, {2, 0, 16, 0}}}, 3};
+inline constexpr BodyDef kBeastBody{{{{14, 0, 20, 2}, {0, 0, 24, 0}, {-14, 0, 21, -2}, {-26, 0, 8, 5}}},
+                                    4};  // spirit animal: chest, belly, butt, tail
 inline constexpr BodyDef kTowerBody{{{{0, 0, 75, 0}}}, 1};
 inline constexpr BodyDef kNexusBody{{{{0, 0, 140, 0}}}, 1};
 
@@ -312,12 +315,12 @@ static_assert(edge_gap(Circle{0, 0, 10}, Circle{100, 0, 20}) == 70);  // edge to
 static_assert(dir_of(3, 4).x == 9'830 && dir_of(3, 4).y == 13'107);
 static_assert(walk_wave(0) == -1024 && walk_wave(256) == 0 && walk_wave(512) == 1024 && walk_wave(768) == 0);
 // [U-129] Double model size = double body.
-static_assert(place_body(kHumanoidBody, 0, 0, {}, 256, 200).c[2].r == 42);
-static_assert(place_body(kHumanoidBody, 0, 0, {}, 256, 100).c[1].y == 22);
-// Facing down (0, 1): the right shoulder (side +22) ends up at x = −22.
-static_assert(place_body(kHumanoidBody, 0, 0, {0, kOne}, 256, 100).c[1].x == -22);
-// [U-133] Two bodies 100 units apart, both facing +x: belly (6, r21) to the other butt (88, r18) → 82 − 39 = 43.
-static_assert(edge_gap(place_body(kHumanoidBody, 0, 0, {}, 256, 100), place_body(kHumanoidBody, 100, 0, {}, 256, 100)) == 43);
+static_assert(place_body(kHumanoidBody, 0, 0, {}, 256, 200).c[2].r == 40);
+static_assert(place_body(kHumanoidBody, 0, 0, {}, 256, 100).c[1].y == 9);
+// Facing down (0, 1): the right shoulder (side +9) ends up at x = −9.
+static_assert(place_body(kHumanoidBody, 0, 0, {0, kOne}, 256, 100).c[1].x == -9);
+// [U-133] Two bodies 100 units apart, both facing +x: belly (3, r20) to the other butt (95, r18) → 92 − 38 = 54.
+static_assert(edge_gap(place_body(kHumanoidBody, 0, 0, {}, 256, 100), place_body(kHumanoidBody, 100, 0, {}, 256, 100)) == 54);
 // [U-131] Fluid shapes stay inside 125 % of their nominal size and still hit their centre.
 static_assert([] {
     for (std::uint32_t t = 0; t < 200; t += 7) {
