@@ -977,3 +977,4 @@ Research the real systems carefully (wikis, official documentation, patch notes)
 - [U-721] **Loading:** no second loading screen — loading runs in the background while the first screen (all the splash arts and the loadouts) stays. It lasts at least **6 s** and at most **3 min**, until every player has loaded successfully; if not everyone has loaded by then, the game is disbanded.
 - [U-722] A **pause vote** like Dota's, as a command.
 - [U-723] The **group-bending popups** (the labels of skills that met) still hide the action: make them small and see-through, never covering the fight.
+- [U-724] Improve **minion pathing, especially around towers**: minions often get stuck on hitboxes on their way.
