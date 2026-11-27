@@ -10,6 +10,7 @@
 //     colossi crumble into boulders, the spirits rise and dissolve, the fire bosses burn out into ash.
 // Its death sound (sounds/mobs/<model>_death.wav) plays when the body appears: before, it never did (the body never came dead).
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_set>
 
@@ -134,7 +135,10 @@ void GameView::track_corpses(NetClient& net, double now_s) {
                     if (s.u.id == last->h.src) {
                         const float dx = c.du.x - s.x, dy = c.du.y - s.y, d = std::hypot(dx, dy);
                         const float push = c.look == 0 ? 26.f : c.look == 1 ? 16.f : c.look == 2 ? 8.f : 0.f;
-                        if (d > 1) c.kx = dx / d * push, c.ky = dy / d * push;
+                        if (d > 1) {  // (it turns to the blow: its death clip falls on its back, away from the killer)
+                            c.kx = dx / d * push, c.ky = dy / d * push;
+                            c.du.u.fx = std::int16_t(-dx / d * float(kOne)), c.du.u.fy = std::int16_t(-dy / d * float(kOne));
+                        }
                     }
                 if (const auto b = u3d_.find(it->first); b != u3d_.end() && b->second.top.y > b->second.foot.y)  // its height as drawn
                     c.tall = b->second.top.y - b->second.foot.y + b->second.radius * 1.5f, c.wide = b->second.radius;
@@ -244,6 +248,28 @@ void GameView::draw_corpses(double now_s) {
         const auto trail = [&](Element el, SubElement sub, Vec3 at, float r, Rgba col, float boost) {
             if (parts) fx.trail(el, sub, at, r, fxc(col), boost);
         };
+        // (a big body gets its bursts all over it, not one point in its middle; random but the same every frame: by its id and the moment)
+        const int pts = std::clamp(int(h / 45.f), 1, 6);
+        const auto on_body = [&](int k, int salt) {
+            const float a = rnd(seed, k + salt) * 6.2832f, r = w * std::sqrt(rnd(seed, k + salt + 40));
+            return foot + Vec3{std::cos(a) * r, std::max(4.f, h * (0.15f + 0.7f * rnd(seed, k + salt + 80)) + lift), std::sin(a) * r};
+        };
+        const auto body_burst = [&](Element el, SubElement sub, float r, Rgba col, float power, int salt) {
+            for (int k = 0; k < pts; ++k) burst(el, sub, on_body(k, salt), r, col, power);
+        };
+        const auto body_trail = [&](Element el, SubElement sub, float r, Rgba col, float boost) {
+            for (int k = 0; k < pts; ++k) trail(el, sub, on_body(k, 300), r, col, boost);
+        };
+        const auto dust_ring = [&](float radius, float power) {  // dust thrown up all round where it lands
+            for (int k = 0; k < 8; ++k) {
+                const float a = float(k) * 0.785f + rnd(seed, k + 500);
+                burst(Element::Earth, SubElement::Earth, {du.x + std::cos(a) * radius, ground, du.y + std::sin(a) * radius}, radius * 0.35f, dust, power);
+            }
+        };
+        const auto flash = [&](float since, float dur, float size, Rgba col) {  // a short flash of light (grows, fades)
+            if (since >= 0 && since < dur)
+                fx.sprite({.at = mid, .size = size * (0.5f + 0.5f * since / dur), .col = fxc(col, 0.85f * (1 - since / dur)), .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
+        };
         fx.group(foot);
         switch (L.style) {
             case Style::Minion:
@@ -260,14 +286,35 @@ void GameView::draw_corpses(double now_s) {
                 if (t > 1.05f && t < 1.6f) trail(Element::Air, SubElement::Air, mid, w, body, 2.5f);  // its spirit leaves
                 break;
             case Style::Heavy:
-                if (once(0, 0)) burst(Element::Air, SubElement::Air, mid, 60, body, 1.4f);
-                if (once(1, 1.3f)) burst(Element::Earth, SubElement::Earth, foot, 80, dust, 1.5f);
-                if (t > 2.f && t < T - 0.4f) trail(Element::Air, SubElement::Air, mid, w * 1.5f, body, 3.f);
+                if (once(0, 0)) body_burst(Element::Air, SubElement::Air, 40, body, 1.2f, 0);
+                if (once(1, 1.3f)) dust_ring(w * 1.3f, 1.2f);
+                if (t > 2.f && t < T - 0.4f) body_trail(Element::Air, SubElement::Air, w * 0.6f, body, 2.f);
                 break;
             case Style::Crash: {
                 const Rgba ec = hex(L.col);
-                if (once(0, 0)) burst(kel, L.sub, mid, 50, ec, 1.2f);
-                if (once(1, 0.9f)) burst(kel, L.sub, foot, 90, ec, 2.f), burst(Element::Earth, SubElement::Earth, foot, 100, dust, 1.6f);
+                if (once(0, 0)) body_burst(kel, L.sub, 40, ec, 1.2f, 0);
+                if (once(1, 0.9f)) body_burst(kel, L.sub, 60, ec, 1.8f, 100), dust_ring(w * 1.4f, 1.4f);
+                flash(t - 0.9f, 0.35f, w * 1.3f, mixc(ec, {255, 255, 255, 255}, 40));
+                if (t > 0.9f && t < 2.4f) {  // its element breaks out of it where it fell: flames, sparks, spray, a gust
+                    const float q = 1 - ramp(t, 1.2f, 2.4f);
+                    if (L.sub == SubElement::Lightning) {
+                        for (int k = 0; k < 2; ++k)
+                            if (std::fmod(t * 7.f + float(k) * 0.5f, 1.f) < 0.45f) {
+                                const Vec3 a = on_body(k + int(t * 7.f) * 3, 700), b = foot + Vec3{(rnd(seed, int(t * 7.f) + k) - 0.5f) * w * 3.f, 0, (rnd(seed, int(t * 7.f) + k + 9) - 0.5f) * w * 3.f};
+                                const Vec3 mid2 = (a + b) * 0.5f + Vec3{(rnd(seed, k + 33) - 0.5f) * w, 0, 0};
+                                const std::array<Vec3, 3> line{a, mid2, b};
+                                fx.bolt_line(line, 3.f * q + 1.f, fxc(ec, 0.6f * q), fxc(mixc(ec, {255, 255, 255, 255}, 50), q), fxc({255, 255, 255, 255}, q), !drawn_fx());
+                            }
+                    } else if (kel == Element::Fire) {
+                        for (int k = 0; k < pts * 2; ++k) {
+                            const float ph = float(std::fmod(t * 1.6 + rnd(seed, k + 900), 1.0));
+                            const Vec3 at = on_body(k, 800);
+                            fx.sprite(r3d::fx_flame(at, at + Vec3{0, h * 0.3f * (1 - ph) + 8, 0}, w * 0.22f + 3, fxc(mixc(ec, {255, 220, 120, 255}, int(60 * ph)), q * (1 - ph)), r3d::FxBlend::Add));
+                        }
+                    } else {
+                        body_trail(kel, L.sub, w * 0.5f, ec, 3.f * q);
+                    }
+                }
                 if (t > 0.9f) {  // the ground it fell on: scorched, wet, cracked, frosted by its element
                     r3d::FxDecal d = r3d::fx_disc_decal(du.x, du.y, w * 2.4f + 30);
                     const float k = 1 - ramp(t, T - 1.2f, T);
@@ -278,8 +325,8 @@ void GameView::draw_corpses(double now_s) {
                     else d.fill = fxc(ec, 0.25f * k);
                     fx.decal(d);
                 }
-                if (t > 0.9f && t < T - 1.5f) trail(kel, L.sub, mid, w, ec, 1.5f);                  // its element still flickers on it
-                if (t > T - 1.6f && t < T - 0.2f) trail(kel, L.sub, mid, w * 1.4f, ec, 4.f);         // … and carries it away
+                if (t > 2.4f && t < T - 1.5f) body_trail(kel, L.sub, w * 0.4f, ec, 1.f);    // its element still flickers on it
+                if (t > T - 1.6f && t < T - 0.2f) body_trail(kel, L.sub, w * 0.6f, ec, 3.f);  // … and carries it away
                 break;
             }
             case Style::Implode: {
@@ -293,14 +340,14 @@ void GameView::draw_corpses(double now_s) {
                         fx.sprite({.at = foot + Vec3{std::cos(a) * rr, core + (1 - f) * 0.4f * h * (rnd(seed, k + 20) - 0.5f), std::sin(a) * rr},
                                    .size = 5.f + 7.f * (1 - f), .col = fxc(mixc(ec, {10, 0, 20, 255}, 55), 0.75f * f), .shape = r3d::FxShape::Puff, .soft = 6.f});
                     }
-                    fx.sprite({.at = foot + Vec3{0, core, 0}, .size = w * (0.6f + 1.4f * q), .col = fxc(mixc(ec, {255, 255, 255, 255}, 35), 0.25f + 0.6f * q),
+                    fx.sprite({.at = foot + Vec3{0, core, 0}, .size = w * (0.3f + 0.6f * q) * (1 + 0.1f * std::sin(t * 18)), .col = fxc(mixc(ec, {255, 255, 255, 255}, 35), 0.25f + 0.6f * q),
                                .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
                 }
-                if (once(1, 3.2f)) burst(Element::Air, SubElement::Air, foot + Vec3{0, 0.6f * h, 0}, 90, mixc(ec, {20, 0, 40, 255}, 40), 2.2f),
+                if (once(1, 3.2f)) body_burst(Element::Air, SubElement::Air, 70, mixc(ec, {20, 0, 40, 255}, 40), 1.6f, 0),
                                    burst(Element::Air, SubElement::Air, foot + Vec3{0, 0.6f * h, 0}, 60, {235, 220, 255, 255}, 1.2f);
                 if (t > 3.2f) {  // the flash, then its shadow on the ground fading
                     const float q = (t - 3.2f) / (T - 3.2f);
-                    if (q < 0.3f) fx.sprite({.at = foot + Vec3{0, 0.6f * h, 0}, .size = w * 4.f * (0.4f + 2 * q), .col = fxc({235, 220, 255, 255}, 1 - q / 0.3f),
+                    if (q < 0.3f) fx.sprite({.at = foot + Vec3{0, 0.6f * h, 0}, .size = w * (0.6f + 4 * q), .col = fxc({235, 220, 255, 255}, 1 - q / 0.3f),
                                              .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
                     r3d::FxDecal d = r3d::fx_disc_decal(du.x, du.y, w * 2.f + 20);
                     d.fill = fxc(mixc(ec, {0, 0, 0, 255}, 75), 0.55f * (1 - q));
@@ -318,23 +365,25 @@ void GameView::draw_corpses(double now_s) {
                         fx.sprite({.at = p, .size = 4.f + 6.f * ramp(t, 0.2f, 1.5f), .col = fxc(mixc(ec, {255, 255, 255, 255}, 50), fl * ramp(t, 0.1f, 0.8f)),
                                    .shape = r3d::FxShape::Star, .blend = r3d::FxBlend::Add, .param = 4});
                     }
-                if (once(1, 1.6f)) burst(Element::Air, SubElement::Air, mid, 70, ec, 2.f), burst(Element::Water, SubElement::Ice, mid, 50, mixc(ec, {255, 255, 255, 255}, 50), 1.2f);
+                if (once(1, 1.6f)) body_burst(Element::Air, SubElement::Air, 50, ec, 1.6f, 0), body_burst(Element::Water, SubElement::Ice, 40, mixc(ec, {255, 255, 255, 255}, 50), 1.f, 50);
                 if (t > 1.6f) {  // its pieces fly out, fall and fade; the flash
                     const float s = t - 1.6f, k = 1 - ramp(t, T - 1.2f, T);
-                    if (s < 0.35f) fx.sprite({.at = mid, .size = w * 3.5f * (0.5f + 2 * s), .col = fxc({255, 255, 255, 255}, 1 - s / 0.35f), .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
-                    for (int i = 0; i < 14; ++i) {
-                        const float a = float(i) * 0.4488f + rnd(seed, i) * 0.4f, up = 60.f + 120.f * rnd(seed, i + 30), out = 70.f + 110.f * rnd(seed, i + 60);
-                        Vec3 p = mid + Vec3{std::cos(a) * out * s, up * s - 230.f * s * s, std::sin(a) * out * s};
+                    flash(s, 0.35f, w * 1.6f, {255, 255, 255, 255});
+                    for (int i = 0; i < 14; ++i) {  // (each flies until it lands, then lies there)
+                        const float a = float(i) * 0.4488f + rnd(seed, i) * 0.4f, up = 60.f + 120.f * rnd(seed, i + 30), out = (40.f + 70.f * rnd(seed, i + 60)) * std::max(1.f, w / 50.f);
+                        const float land = (up + std::sqrt(up * up + 920.f * std::max(0.f, mid.y - ground))) / 460.f, f = std::min(s, land);
+                        Vec3 p = mid + Vec3{std::cos(a) * out * f, up * f - 230.f * f * f, std::sin(a) * out * f};
                         p.y = std::max(p.y, ground + 3);
-                        const Vec3 dir = r3d::normalize(Vec3{std::cos(a + s * 6), 0.6f + rnd(seed, i + 90), std::sin(a + s * 6)});
-                        fx.shard(p, dir, 9.f + 9.f * rnd(seed, i + 120), 4.f, fxc(mixc(ec, {255, 255, 255, 255}, 45), 0.85f * k), fxc(ec, 0.7f * k), 0.f, false);
+                        const Vec3 dir = r3d::normalize(Vec3{std::cos(a + f * 6), 0.6f + rnd(seed, i + 90), std::sin(a + f * 6)});
+                        fx.shard(p, dir, (9.f + 9.f * rnd(seed, i + 120)) * std::max(1.f, h / 120.f), 4.f * std::max(1.f, h / 120.f), fxc(mixc(ec, {255, 255, 255, 255}, 45), 0.85f * k), fxc(ec, 0.7f * k), 0.f, false);
                     }
                 }
                 break;
             }
             case Style::Sink: {
                 const Rgba ec = hex(L.col);
-                if (once(0, 0)) burst(kel, L.sub, mid, 40, ec, 1.1f);
+                if (once(0, 0)) body_burst(kel, L.sub, 40, ec, 1.1f, 0);
+                if (once(1, 1.3f)) dust_ring(w * 1.2f, 0.9f);
                 if (t > 0.8f) {  // the ground opens under it: a dark pool / a web of cracks growing, then closing
                     const float k = ramp(t, 0.8f, 1.6f) * (1 - ramp(t, T - 0.8f, T));
                     r3d::FxDecal d = r3d::fx_disc_decal(du.x, du.y, (w * 2.2f + 26) * (0.6f + 0.4f * ramp(t, 0.8f, 2.f)));
@@ -349,8 +398,8 @@ void GameView::draw_corpses(double now_s) {
             case Style::Crumble: {
                 const Rgba ec = hex(L.col);
                 const bool lava = L.sub == SubElement::Lava;
-                if (once(0, 0)) burst(kel, L.sub, mid, 50, ec, 1.f);
-                if (once(1, 1.2f)) burst(Element::Earth, SubElement::Earth, foot, 90, dust, 1.6f);
+                if (once(0, 0)) body_burst(kel, L.sub, 40, ec, 1.f, 0);
+                if (once(1, 1.2f)) dust_ring(w * 1.3f, 1.4f);
                 for (int i = 0; i < 9; ++i) {  // boulders break off it, fall, roll a little and sink with it
                     const float from = 1.5f + 1.3f * float(i) / 9.f + 0.15f * rnd(seed, i), s = t - from;
                     if (s < 0) continue;
@@ -359,15 +408,15 @@ void GameView::draw_corpses(double now_s) {
                     const float y = ground + r * 0.7f + (y0 - r * 0.7f) * (1 - fall * fall) - 0.9f * h * ramp(t, T - 1.4f, T - 0.2f);
                     fx.boulder({du.x + std::cos(a) * out * (1 + 0.4f * fall), y, du.y + std::sin(a) * out * (1 + 0.4f * fall)}, r, s * 2.f * (1 - fall * 0.8f), seed + std::uint32_t(i),
                                fxc(lava ? mixc(ec, {60, 40, 35, 255}, 55) : mixc(ec, {90, 85, 80, 255}, 45)), 1.f);
-                    if (once(2 + i, from + 0.45f)) burst(Element::Earth, SubElement::Earth, {du.x + std::cos(a) * out * 1.4f, ground, du.y + std::sin(a) * out * 1.4f}, 22, dust, 0.6f);
+                    if (once(4 + i, from + 0.45f)) burst(Element::Earth, SubElement::Earth, {du.x + std::cos(a) * out * 1.4f, ground, du.y + std::sin(a) * out * 1.4f}, 22, dust, 0.6f);
                 }
-                if (lava && t > 1.f && t < T - 0.6f) trail(Element::Fire, SubElement::Lava, mid, w, ec, 2.f);  // glowing cracks: embers
+                if (lava && t > 1.f && t < T - 0.6f) body_trail(Element::Fire, SubElement::Lava, w * 0.4f, ec, 1.5f);  // glowing cracks: embers
                 break;
             }
             case Style::Rise: {
                 const Rgba ec = hex(L.col);
-                if (once(0, 0)) burst(Element::Air, SubElement::Air, foot, 60, ec, 1.2f);
-                if (t < T - 0.4f) trail(Element::Air, SubElement::Air, mid, w * 1.2f, ec, 4.f);
+                if (once(0, 0)) body_burst(Element::Air, SubElement::Air, 50, ec, 1.2f, 0);
+                if (t < T - 0.4f) body_trail(Element::Air, SubElement::Air, w * 0.6f, ec, 2.5f);
                 if (t > T * 0.55f) {  // a column of its light where it was
                     const float q = ramp(t, T * 0.55f, T * 0.75f) * (1 - ramp(t, T - 0.6f, T));
                     fx.sprite({.at = foot + Vec3{0, h * 1.1f, 0}, .size = w * 0.8f, .col = fxc(mixc(ec, {255, 255, 255, 255}, 40), 0.55f * q), .shape = r3d::FxShape::Glow,
@@ -377,7 +426,7 @@ void GameView::draw_corpses(double now_s) {
             }
             case Style::Burnout: {
                 const Rgba ec = hex(L.col);
-                if (once(0, 0)) burst(kel, L.sub, mid, 50, ec, 1.4f);
+                if (once(0, 0)) body_burst(kel, L.sub, 40, ec, 1.2f, 0);
                 if (t < 2.5f) {  // flames over the whole body, highest at 1.2 s, then dying down
                     const float q = ramp(t, 0.f, 1.2f) * (1 - ramp(t, 1.6f, 2.5f));
                     for (int k = 0; k < 9; ++k) {
@@ -387,8 +436,8 @@ void GameView::draw_corpses(double now_s) {
                                                 fxc(mixc(ec, {255, 220, 120, 255}, int(60 * ph)), q * (1 - ph)), r3d::FxBlend::Add));
                     }
                 }
-                if (t > 0.2f && t < T - 0.6f) trail(Element::Fire, L.sub, mid, w, ec, 2.5f);  // embers rising
-                if (once(1, 2.2f)) burst(Element::Earth, SubElement::Earth, foot, 70, {90, 84, 80, 255}, 1.5f);  // it falls in as ash
+                if (t > 0.2f && t < T - 0.6f) body_trail(Element::Fire, L.sub, w * 0.5f, ec, 2.f);  // embers rising
+                if (once(1, 2.2f)) body_burst(Element::Earth, SubElement::Earth, 50, {90, 84, 80, 255}, 1.4f, 0), dust_ring(w * 1.1f, 1.f);  // it falls in as ash
                 if (t > 2.2f) {
                     r3d::FxDecal d = r3d::fx_disc_decal(du.x, du.y, w * 2.f + 24);
                     d.look = r3d::FxDecalLook::Scorch, d.seed = float(seed % 997), d.fill = {30, 26, 24, std::uint8_t(170 * (1 - ramp(t, T - 1.f, T)))};

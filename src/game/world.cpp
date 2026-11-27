@@ -1363,7 +1363,7 @@ void World::step() {
         if (me) {
             int cx = 256, cy = 256;
             if (const char* at = std::getenv("EM_TEST_CUES_AT")) std::sscanf(at, "%d,%d", &cx, &cy);
-            me->x = cx * kCellUnits * kSub, me->y = cy * kCellUnits * kSub, me->order = {};
+            me->x = (cx * kCellUnits - 420) * kSub, me->y = (cy * kCellUnits + 60) * kSub, me->order = {};  // (beside the row: they fall across the picture)
             const Team foe = me->team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             std::vector<std::string> epic;
             for (std::string_view rest = std::strchr(deaths, ',') ? std::strchr(deaths, ',') + 1 : ""; !rest.empty() && epic.size() < 4;) {
@@ -1383,20 +1383,12 @@ void World::step() {
             for (const std::string& n : epic) row.push_back(make_monster(n, 0, 0));
             for (std::size_t k = 0; k < row.size(); ++k) {
                 Unit& u = row[k];
-                u.x = u.home_x = (cx * kCellUnits + (std::int32_t(k) - std::int32_t(row.size() / 2)) * 300) * kSub, u.y = u.home_y = y;
+                static constexpr std::int32_t kAt[] = {0, -560, -280, 300, 620, 920, -880};  // (the minion straight ahead)
+                u.x = u.home_x = (cx * kCellUnits + kAt[std::min<std::size_t>(k, 6)]) * kSub, u.y = u.home_y = y;
                 u.aggressive = false, u.stats.move_speed.base = 0, u.face = dir_of(0, 1);
                 doomed.push_back(spawn_unit(std::move(u)).id);
             }
         }
-    }
-    if (deaths && (test_hooks_done & 8) && !(test_hooks_done & 16) && now_ms >= std::atoll(deaths)) {
-        test_hooks_done |= 16;
-        Unit* me = nullptr;
-        for (Unit& u : units)
-            if (u.kind == UnitKind::Champion && !u.bot && !me) me = &u;
-        for (const std::uint32_t id : doomed)
-            if (Unit* d = find(id); d && d->alive) apply_hit(me, *d, d->hp + 100, SubElement::Fire, false, false);
-        std::fprintf(stderr, "EM_TEST_DEATHS: %zu units killed at %lld ms\n", doomed.size(), static_cast<long long>(now_ms));
     }
     // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
     // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
@@ -1437,6 +1429,17 @@ void World::step() {
         path_budget_ = ph == e16 / 4 || ph == e16 * 3 / 4 ? kPathCellsPerTick / 2 : kPathCellsPerTick;
     }
     refresh_size_rules();               // [U-592]
+    // [U-713] (EM_TEST_DEATHS: the kill, in this tick's time: its hits go out with this snapshot)
+    if (deaths && (test_hooks_done & 8) && !(test_hooks_done & 16) && now_ms >= std::atoll(deaths)) {
+        test_hooks_done |= 16;
+        Unit* me = nullptr;
+        for (Unit& u : units)
+            if (u.kind == UnitKind::Champion && !u.bot && !me) me = &u;
+        int n = 0;
+        for (const std::uint32_t id : doomed)
+            if (Unit* d = find(id); d && d->alive) apply_hit(me, *d, d->hp + 100, SubElement::Fire, false, false), ++n;
+        std::fprintf(stderr, "EM_TEST_DEATHS: %d of %zu units killed at %lld ms\n", n, doomed.size(), static_cast<long long>(now_ms));
+    }
     const bool was_full = sky.full_moon;
     sky = map_sky(cfg.start_ms + now_ms);
     if (sky.full_moon != was_full)  // [U-370] the full moon starts / ends: autoattack ranges change
