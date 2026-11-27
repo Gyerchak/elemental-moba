@@ -105,6 +105,15 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     FountainShop, RandomGod, GodRerolls,         // Assault-like: shop only at the start / after a death; random champions with rerolls
     AimConeDeg, AimReachPct,                     // the aimed autoattack's assist (Mech::MouseAttack)
     AspectPicks,                                 // [U-695] Smite 2-like: the aspects a champion picks (where the Smite section is on)
+    // ---- [U-710] fountains: the core fountain spirit (mechanics/fountains.cpp; written plain: units, ms, counts, %) …
+    GuardianArea, GuardianWakeMs, GuardianSleepMs, GuardianSpeed, GuardianSpeedRamp, GuardianAttacks, GuardianRange, GuardianTruePct,
+    GuardianElemPct, GuardianSplashPct, GuardianHitWidth,
+    // … and the sections' own fountains: the League-like laser and platform (lol.cpp), the Dota-like fountain's attack and aura
+    // (dota.cpp), the Smite-like fountain (smite_rules.cpp)
+    LolFountainDamage, LolFountainEveryMs, LolFountainRange, LolFountainHpPct, LolFountainManaPct,
+    DotaFountainDamage, DotaFountainBatMs, DotaFountainRange, DotaFountainSplashPct, DotaFountainSplashR, DotaFountainStack, DotaFountainHpPct,
+    DotaFountainManaPct, DotaFountainAuraR,
+    SmiteFountainPct, SmiteFountainEveryMs, SmiteFountainHpPct, SmiteFountainManaPct,
     Count
 };
 struct RuleInfo {
@@ -387,6 +396,42 @@ inline constexpr RuleInfo kRules[] = {
     {"aim_cone_deg", "Aim assist cone (degrees)", 600, 0, 4'500},
     {"aim_reach_pct", "Aim assist reach (% of the attack range)", 12'500, 10'000, 30'000},
     {"aspect_picks", "Smite-like: aspects a champion picks", 100, 0, 600},  // [U-695] [S dotesports: one aspect per god]
+    // [U-710] the core fountain spirit (the user's numbers, SPEC U-710)
+    {"guardian_area", "Fountain spirit: wakes when an enemy comes this near its fountain (units)", 70'000, 0, 500'000},
+    {"guardian_wake_ms", "Fountain spirit: grows awake in (ms)", 100'000, 0, 6'000'000},
+    {"guardian_sleep_ms", "Fountain spirit: shrinks asleep at home in (ms)", 300'000, 0, 6'000'000},
+    {"guardian_speed", "Fountain spirit: move speed (0 = the slowest champion's)", 0, 0, 300'000},
+    {"guardian_speed_ramp", "Fountain spirit: more move speed each second of a chase", 3'000, 0, 100'000},
+    {"guardian_attacks", "Fountain spirit: autoattacks per second", 133, 10, 1'000},
+    {"guardian_range", "Fountain spirit: autoattack reach from its middle (units)", 25'000, 0, 300'000},
+    {"guardian_true_pct", "Fountain spirit: true damage, % of the max health", 1'000, 0, 10'000},
+    {"guardian_elem_pct", "Fountain spirit: elemental damage, % of the max health", 5'000, 0, 10'000},
+    {"guardian_splash_pct", "Fountain spirit: damage to the others in the hit area %", 6'667, 0, 10'000},
+    {"guardian_hit_width", "Fountain spirit: hit area as wide as this many champions in a line", 300, 0, 2'000},
+    // [U-710] the League-like fountain [S wiki.leagueoflegends.com Nexus_Obelisk, Fountain (V25.07): 1000 true damage twice a second,
+    // 1250 range; the platform 8 % health and 10 % mana a second]
+    {"lol_fountain_damage", "League-like fountain laser: damage a shot", 100'000, 0, 10'000'000},
+    {"lol_fountain_every_ms", "League-like fountain laser: a shot every (ms)", 50'000, 5'000, 1'000'000},
+    {"lol_fountain_range", "League-like fountain laser: range (units)", 125'000, 0, 500'000},
+    {"lol_fountain_hp_pct", "League-like fountain: health a second, % of the max", 800, 0, 10'000},
+    {"lol_fountain_mana_pct", "League-like fountain: mana a second, % of the max", 1'000, 0, 10'000},
+    // [U-710] the Dota-like fountain (the audit's open item 59) [S liquipedia.net/dota2/Fountain (7.42): 300 damage (290-310), base attack
+    // time 0.15, range 1200, 25 % splash in 250, +3 damage a hit on the same target (12 s); Rejuvenation Aura 1200: 5 % health, 6 % mana a second]
+    {"dota.fountain_damage", "Dota-like fountain: attack damage", 30'000, 0, 1'000'000},
+    {"dota.fountain_bat_ms", "Dota-like fountain: an attack every (ms)", 15'000, 1'000, 1'000'000},
+    {"dota.fountain_range", "Dota-like fountain: attack range (units)", 120'000, 0, 500'000},
+    {"dota.fountain_splash_pct", "Dota-like fountain: splash damage %", 2'500, 0, 10'000},
+    {"dota.fountain_splash_r", "Dota-like fountain: splash radius (units)", 25'000, 0, 200'000},
+    {"dota.fountain_stack", "Dota-like fountain: more damage each hit on the same target (12 s)", 300, 0, 100'000},
+    {"dota.fountain_hp_pct", "Dota-like fountain aura: health a second, % of the max", 500, 0, 10'000},
+    {"dota.fountain_mana_pct", "Dota-like fountain aura: mana a second, % of the max", 600, 0, 10'000},
+    {"dota.fountain_aura_r", "Dota-like fountain aura: radius (units)", 120'000, 0, 500'000},
+    // [U-710] the Smite-like fountain [S smite.fandom.com/wiki/Structures (search text): it hurts enemy gods, true damage, 35 % of their
+    // health a second as we read it; wiki.smite2.com Open Beta 5: ticks every 0.2 s; the heal and mana numbers are ours (not found)]
+    {"smite_fountain_pct", "Smite-like fountain: true damage to enemies a second, % of their max health", 3'500, 0, 10'000},
+    {"smite_fountain_every_ms", "Smite-like fountain: a tick every (ms)", 20'000, 5'000, 1'000'000},
+    {"smite_fountain_hp_pct", "Smite-like fountain: health a second, % of the max", 1'000, 0, 10'000},
+    {"smite_fountain_mana_pct", "Smite-like fountain: mana a second, % of the max", 1'000, 0, 10'000},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;
@@ -455,6 +500,8 @@ enum class Mech : std::uint8_t {
     // [U-694] League section: on-attack effects (fire when an autoattack leaves, a miss too: mechanics/lol.cpp lol_on_attack); a blinded
     // champion's autoattacks still go, but miss (the core rule: blind stops them)
     OnAttack, BlindMiss,
+    // [U-710] fountains: the core fountain spirit; each section's own fountain switches it off where that section is on (fountains.cpp)
+    FountainGuardian, LolFountain, DotaFountain, SmiteFountain,
     Count
 };
 struct MechInfo {
@@ -550,6 +597,10 @@ inline constexpr MechInfo kMechs[] = {
     {"spellbook", "Avatar Scroll (an ultimate on H)", kSecLeague},
     {"on_attack", "On-attack effects (when an autoattack leaves, even if it misses)", kSecLeague},  // [U-694]
     {"blind_misses", "Blinded autoattacks go but miss (instead of stopping)", kSecLeague},  // [U-694]
+    {"fountain_spirit", "Fountain spirit (wakes and hunts enemies at the fountain)", kSecCore},  // [U-710]
+    {"lol_fountain", "League-like fountain: the laser and the platform's heal", kSecLeague},
+    {"dota_fountain", "Dota-like fountain: its attack and its aura", kSecDota},
+    {"smite_fountain", "Smite-like fountain: it hurts enemies and heals allies", kSecSmite},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 static_assert(int(Mech::Spellbook) - int(Mech::ModeEconomy) + 1 == int(MB::Count));  // [sec-modes] one Mech per block, in MB order

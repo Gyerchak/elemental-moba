@@ -551,6 +551,14 @@ private:
     bool shop_drag_ = false;
     std::uint8_t my_team_ = 0;
     [[nodiscard]] std::string model_id(const net::NetUnit& u) const;
+    // ---- [U-710] the fountain spirits (client/fountain_look.cpp)
+    bool watching_ = false;                                          // a spectator: every spirit in its team's colour
+    [[nodiscard]] static bool spirit_unit(const net::NetUnit& u);   // a fountain spirit's body
+    [[nodiscard]] bool spirit_light(int team) const;                 // drawn with the Raava look (my team's; watching: all)
+    [[nodiscard]] std::string spirit_model(int team) const { return spirit_light(team) ? "raava_spirit" : "vaatu_spirit"; }
+    [[nodiscard]] gfx::Rgba spirit_tint(int team) const;
+    void sleeping_spirits3d(NetClient& net, double now_s);           // the spirits asleep with no unit yet
+    void fountain_fx3d(NetClient& net, double now_s);                // auras, the spirits' strikes, the sections' fountain shots
     std::vector<std::uint8_t> cloud_cells_;                         // [U-241]
     bool expand_stats_ = false;                                     // C [U-238]
     ItemBrowser shop_;                                              // [U-220]

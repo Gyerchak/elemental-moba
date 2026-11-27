@@ -167,6 +167,35 @@ placement 3 × 4, tint, team colour, first joint). Culled per instance by a sphe
 - The joints' matrices (3 × 4 each) for all units go into **one storage buffer** per frame;
   `skin.vert` blends 4 joints per vertex. Measured: 0.4 µs per 9-joint skeleton on the CPU.
 
+### Fountain spirits (U-710): the Raava / Vaatu look
+**Design note.** The fountain guardian is our own spirit in the look of the Avatar world's two great spirits (The Legend of Korra,
+Book 2): **Raava**, the spirit of light and peace, and **Vaatu**, the spirit of darkness and chaos. Both are flat, kite- / manta-ray-like
+spirits with long wispy tendrils that fly and duel in the air; the art book calls them "negative images" of each other, imagined fused
+back to back; Raava is a glowing white-and-light-blue spirit with swirling line patterns and a diamond eye, Vaatu the same shape in
+dark red and black (other sources: purple with orange highlights); Vaatu's pattern grows more detailed and he gains tendrils as chaos
+grows, and he attacks with tendrils and energy beams. Sources (read 2026-11-26; Fandom pages only through search-result quotes):
+avatar.fandom.com/wiki/Raava, …/wiki/Vaatu, …/wiki/File:Vaatu_attacks.png ("light-blue spirit with swirling patterns and a diamond eye" /
+"dark red-and-black … diamond eye"), …/wiki/The_Legend_of_Korra—The_Art_of_the_Animated_Series,_Book_Two:_Spirits ("negative images"),
+…/wiki/Battle_during_Harmonic_Convergence_(9,829_BG) (tendrils and energy beams), …/wiki/Transcript:Beginnings,_Part_1,
+…/wiki/Dark_Avatar, tvtropes.org Recap/TheLegendOfKorraS2E7BeginningsPartOne (purple with orange highlights). Our models are an original
+low-poly design inspired by that look, not copies of the show's drawings.
+- **Models** (`tools/art/spirit_models.py`, Blender → `models3d/raava_spirit.glb`, `vaatu_spirit.glb`): a flat kite body (4 m wingspan)
+  hovering 2 m over a faint glow disc, a pointed crest with a diamond eye, raised glowing lines (wing edges, a swirl on each wing, a
+  spine), two long trailing ribbon tendrils and four short side ones. raava_spirit: glowing white, sky-blue lines, gold eye and crest tip;
+  vaatu_spirit: crimson and black, red-orange lines, purple barbs, sharper wings, two horns. Clips: `idle` (the float), `walk` (the
+  ribbon flow of a glide), `attack` (rear back, lunge, the tendrils whip down; the strike at 42 %).
+- **Per viewer** (`client/fountain_look.cpp`): the server sends one unit "Fountain Spirit"; each client picks the model by its own
+  team — its team's spirit as Raava, the enemies' as Vaatu (`GameView::spirit_model`). A spectator sees both with the light look, tinted
+  in each team's colour.
+- **Size**: asleep half, awake whole — the server's `model_pct` (the unit's `model_size`, from −50 % to 0); it grows in 1 s and shrinks in
+  3 s, so the picture grows and shrinks with it. Before its first wake the spirit has no unit: the client draws it asleep over the
+  fountain (`sleeping_spirits3d`); after it, every team sees its unit through the fog (nobody is hit by a spirit they cannot see).
+- **Effects** (`fountain_fx3d`): awake, a turning ring and motes of its next element (fire flames, air sparks, water drops, earth flecks,
+  `NetUnit::pad_model` = 2 + element) circle it, with Raava's shine (a soft halo, gold-white stars) or Vaatu's darkness (purple-black
+  smoke, red glints); each autoattack: the element's melee impact (the usual autoattack look), a stroke of the element from the spirit
+  to the target, a burst, stars or smoke flying out, and its hit area (three champions wide) flashing on the ground. No health bar, no
+  hitbox on the ground (it has none).
+
 ## 6. Light, sky, shadows
 - `sky_light(SkyState)`: the **sun from the sky clock** (rises east at 06:00, orange when low), the
   **moon** at night as bright as its phase; sky / ground ambient; a distance haze for the perspective cameras.

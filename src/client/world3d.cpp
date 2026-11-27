@@ -610,6 +610,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         id += "__" + skin;
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (spirit_unit(u)) tint = mulc(tint, spirit_tint(u.team));  // [U-710] (watching: its team's colour)
     if (model < 0 && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()))  // [U-707] an own champion without a model of
         if (const std::string_view b = champions()[std::size_t(u.champ)].based_on; !b.empty())          // its own: its base's (as the maker shows it)
             for (std::size_t c = 0; c < champions().size() && model < 0; ++c)
@@ -796,6 +797,7 @@ void GameView::unit_ground3d(NetClient& net) {
             const float sr = float(body_reach(body_by_index(u.body), u.size_pct)) * 1.7f;
             soft_disc(r_, view_.sx(du.x), view_.sy(du.y), view_.rx(sr), view_.ry(sr), {0, 0, 0, 110});
         }
+        if (spirit_unit(u)) continue;  // [U-710] a fountain spirit has no hitbox
         const Shape body = place_body(body_by_index(u.body), std::int32_t(du.x), std::int32_t(du.y), {u.fx, u.fy}, u.walk, u.size_pct);
         if (set_.dev_mode) {  // [U-685] the developer view: the plain hitbox in the team's colour with a white edge (no model is drawn)
             if (!u.alive) continue;
@@ -1049,6 +1051,7 @@ void GameView::statics3d(NetClient& net, double now_s) {
         const SDL_FRect b = stand3d(model3d("falcon"), Ph::Crystal, {1.4f, 0.3f, 0.9f}, float(f.x), float(f.y), 160, 1, 0, 1.5f, {255, 255, 255, 255}, "walk", now_s);  // (no facing on the wire)
         if (b.w > 0) text(r_, b.x + b.w / 2 - text_w(tr("falcon")) / 2, b.y - 14, tr("falcon"), {240, 230, 200});
     }
+    sleeping_spirits3d(net, now_s);  // [U-710]
 }
 
 // [U-647][U-667] D7: the champion on the stage as its real 3D model: lit, animated (idle; `anim` — cast / attack — once from anim_at), seen
@@ -1422,6 +1425,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), seed);
                 }
             }
+        fountain_fx3d(net, now_s);  // [U-710] the fountain spirits' auras and strikes, the sections' fountains
         for (const DrawUnit& du : draw_) {
             const auto it = u3d_.find(du.u.id);
             if (!du.u.alive || it == u3d_.end() || it->second.drawn != frame3d_) continue;

@@ -334,6 +334,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
     switch (UnitKind(u.kind)) {
         case UnitKind::Champion: return Resources::champion_id(u.champ);
         case UnitKind::Minion: {
+            if (spirit_unit(u)) return spirit_model(u.team);  // [U-710] the viewer's team decides: Raava's look or Vaatu's
             if (u.name_id > 0) return Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);  // [U-614] a summoned spirit / animal
             static const char* kM[] = {"minion_melee", "minion_ranged", "minion_siege", "minion_super"};
             return kM[std::min<int>(u.mtype, 3)];
@@ -824,7 +825,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const View unit_view = view_;  // [U-552]
         deferred.push_back([=, this, &net] {  // [U-389] bars / names / CC timers after every unit's cues
         view_ = unit_view;
-        if (!dir_.bars) return;  // [U-549]
+        if (!dir_.bars || spirit_unit(u)) return;  // [U-549] ([U-710] a fountain spirit: nothing hurts it, no bar)
         // ---- bars [U-155][U-166]
         const bool is_struct = u.kind >= std::uint8_t(UnitKind::Turret) && u.kind <= std::uint8_t(UnitKind::Nexus);
         const float bw = kind == UnitKind::Champion ? 96 : is_struct ? 110 : kind == UnitKind::Boss ? 120 : 40;

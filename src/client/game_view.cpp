@@ -1024,6 +1024,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // A late packet then never shows as a freeze-and-jump (the old way blended only the last two and waited).
     draw_.clear();
     my_team_ = net.my_team;
+    watching_ = net.spectator;  // [U-710]
     // [U-608][U-597] the picture runs on a steady clock in the SERVER's time: the snapshots are placed by their own tick, not by when a
     // packet happened to arrive (that jitter shook every moving unit and, with the camera on my champion, the whole map and its
     // buildings). The clock follows the newest snapshot 0.1 s behind ([U-389] one late packet never freezes the picture) and keeps its
