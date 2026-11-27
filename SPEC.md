@@ -1001,3 +1001,26 @@ Research the real systems carefully (wikis, official documentation, patch notes)
   - everything made is saved in **intuitive custom-maker folders**, easy to use in an own game version and an own resource pack — **single skills and whole champions saved separately**.
 - [U-735] **Sharing development data through servers** (a server feature, on when picked): a button to **send all own makers' data** to the server's collection; buttons to **download what is not used / sync without deleting own files**, and a **full sync** with a warning that own makers' data will be lost. Usable in the lobby while no game is running, so people can share their development data easily.
 - [U-736] **Turrets shake too much** while being damaged: a smaller and slower hit sway for buildings. Done 2026-11-27: buildings sway a quarter of a unit's hit throw, over 0.4 s, smoothly.
+
+## 47. Round 2026-11-27 (setups, lobby, UI, bots, tutorial, order of work)
+The user's order: **first the Avatar champions** (U-719; their real names, so he can judge them); then the rest; **bots after everything else is done**; the **tutorial after that**; then a **bug / repeat / performance sweep**; then the **Polish translation** of everything (no Polish lines until then); the **code reorganisation absolutely last**.
+- [U-737] **Lobby chat:** the team chat leaks outside its window. In the window a **show / mute system messages** switch: shown by default on a server, hidden by default in the player client.
+- [U-738] Sometimes minions or allied minions (or both) still have **no death animation** (the rest of it works and looks good).
+- [U-739] **One easy system for what stacks and how** — crowd control, damage, areas, buffs …: same source / other sources, refresh / extend / add / strongest wins / never; easy to state in code and in the makers (U-242 covers only non-CC effects so far).
+- [U-740] **"Not … for x time" states** as conditions / statuses: out of combat for x, not damaged for x, not attacked an enemy for x, not crowd-controlled for x, and a general "not been X for x" for creative exceptions (any event).
+- [U-741] **Burning trees** feel bugged / inconsistent and are not clear enough.
+- [U-742] **More setup parts to pick in the game lobby** (as parts of a setup): **turret behaviour**, the **fountain** mechanic, the **nexus** mechanics (Smite's works very differently from League's and Dota's), **homeguards** (League's and its versions through history, by balance changes), **minion and monster spawn times** (each camp its own time — League's camps do not all spawn at once), **minion behaviour** (League changed it several times) — each with the historical versions.
+- [U-743] **Champion maker:** not improved yet (U-730 … U-734 queued); also change the **view / perspective smoothly with the mouse**.
+- [U-744] After everything: check the code for **bugs, unnecessary repeats, and things that only cost performance** without changing the logic.
+- [U-745] **The shop:** more intuitive, working better — check the League shop's mechanics (it works perfectly) as the example.
+- [U-746] **Charges and costs:** a skill with charges can cost resource on every charge, or only on the first cast (the later charges free); easy to set in code and in the champion maker. ("Mana" earlier always meant any resource.)
+- [U-747] **UI overlaps:** hover info is hidden by kill notifications; the gold amount hides stats (the runes' among them) and even champion names — move it.
+- [U-748] **Server:** latency slowly grows over a match — near perfect already, but improve efficiency and stability.
+- [U-749] **Tab — drakes:** hovering a drake shows its effects.
+- [U-750] **Epic monster icons / timers not on the minimap** — only in Tab, with a timer there for every big jungle monster too.
+- [U-751] **Lightning redirection:** a miss (nothing redirected) → 1 s cooldown; a successful redirect → 30 s.
+- [U-752] **Bots** (after everything else): much more intelligent with all the new systems; difficulty levels, more and more intelligent ones, picked per bot like in League lobbies.
+- [U-753] **Tutorial** (after the bots): its own tutorial map, not in the normal map list, teaching a new player the basics with missions and explanations of how to do each thing; any champion; its lobby has a tutorial for picking a loadout and a champion.
+- [U-754] **Code reorganisation — absolutely last:** every skill in a clear, distinct file structure; each champion's data (stats, skills, its own modifiers) together; whatever makes the code cleanest for a person reading and editing it by hand.
+- [U-755] The **post-game graphs** do not seem to work.
+- [U-756] **Polish:** translate nothing more for now; at the end translate everything still missing in the Polish language pack, as the last task before U-754.
