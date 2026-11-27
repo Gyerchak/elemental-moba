@@ -980,3 +980,4 @@ Research the real systems carefully (wikis, official documentation, patch notes)
 - [U-723] The **group-bending popups** (the labels of skills that met) still hide the action: make them small and see-through, never covering the fight.
 - [U-724] Improve **minion pathing, especially around towers**: minions often get stuck on hitboxes on their way.
 - [U-725] With U-720: check that every skill's graphics stay **fully in sync when any of its properties is modified** — size / radius / width / length, speed, range, duration, cast time, stage count … changed by items, aspects, stats, ranks, levels, rules or versions: the look must always match the changed hitbox and timing.
+- [U-726] A **systematic, unified tie between a skill's graphics and its hitbox**: by default both come from the **same script** with the **same modifications**, so they always match; optionally a skill can have its own **custom synced scripts** for graphics and hitbox.
