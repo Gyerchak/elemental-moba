@@ -539,6 +539,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     statics3d(net, now_s);
     draw_units(net, now_s);
     view_ = keep;
+    draw_corpses(now_s);  // [U-713]
     draw_veiled(net, now_s);  // [sec-vision] [U-688] shimmers and silhouettes
     view_ = keep;
     if (!set_.dev_mode) draw_skill_objects_over(now_s);  // [U-614] held things
@@ -660,7 +661,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             float spd = 1;
             if (ac >= 0 && swing(std::max(0.05f, md->clips[std::size_t(ac)].duration), from, spd)) clip = ac, start = from, speed = spd, loop = false;
             else if (k.name.ends_with("attack") || k.name.ends_with("attack2") || k.name.ends_with("crit")) clip = clip_for(*md, form ? "form_idle" : "idle");
-            else if (!u.alive) start = am.died, loop = false;
+            else if (!u.alive) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
             else if (u.casting || k.name.ends_with("recall")) start = am.cast_from, loop = k.name.ends_with("recall");
             else if (k.walking && clip >= 0) {
                 auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
@@ -678,7 +679,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     } else if (!building) {  // ---- a placeholder: the whole body moves
         double from = 0;
         float spd = 1;
-        if (!u.alive) lean = -1.45f * std::clamp(float(now_s - am.died) / 0.6f, 0.f, 1.f);
+        if (!u.alive) lean = -1.45f * std::clamp(float(now_s - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
         else if (swing(0.5f, from, spd)) lean = 0.3f * std::sin(3.14159f * std::clamp(float(now_s - from) * spd / 0.5f, 0.f, 1.f));
         else if (u.casting) lean = -0.12f;
         else if (k.walking) bob = std::abs(std::sin(walk_phase * 6.2831853f)) * 0.04f;

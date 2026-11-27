@@ -123,6 +123,7 @@ void GameView::reset() {
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
+    corpses_.clear(), mob_seen_.clear(), corpse_snap_ = -1;  // [U-713]
     cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
     cam_started_ = false;
     auto_sent_ = false;
@@ -1102,6 +1103,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
         draw_.push_back({u, x, y});
     }
+    track_corpses(net, now_s);  // [U-713]
     // [U-389] effects + companions on the same delayed timeline as the units (they ran ahead of their casters)
     auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
     fx_draw_ = cur.fx;
