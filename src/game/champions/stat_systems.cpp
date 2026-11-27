@@ -17,7 +17,7 @@ namespace {
 StatProfile own_profile(const ChampionDef& c) {  // our own numbers (the original)
     return {.hp = c.hp, .hp_lvl = c.hp_lvl, .attack = c.attack, .attack_lvl = c.attack_lvl, .ep_lvl = c.ep_lvl, .def = c.def, .def_lvl = c.def_lvl,
             .edef = c.edef, .edef_lvl = c.edef_lvl, .as = c.as, .as_lvl = c.as_lvl, .ms = c.ms, .attack_range = c.attack_range, .attr = c.attr,
-            .str = c.str, .agi = c.agi, .intel = c.intel, .str_lvl = c.str_lvl, .agi_lvl = c.agi_lvl, .int_lvl = c.int_lvl};
+            .str = c.str, .agi = c.agi, .intel = c.intel, .str_lvl = c.str_lvl, .agi_lvl = c.agi_lvl, .int_lvl = c.int_lvl, .turn = kCoreTurnRate};
 }
 std::int32_t* field(StatProfile& p, PK k) {
     switch (k) {
@@ -40,6 +40,7 @@ std::int32_t* field(StatProfile& p, PK k) {
         case PK::StrLvl: return &p.str_lvl;
         case PK::AgiLvl: return &p.agi_lvl;
         case PK::IntLvl: return &p.int_lvl;
+        case PK::TurnRate: return &p.turn;  // [U-715]
         case PK::Primary: case PK::Count: break;
     }
     return nullptr;
@@ -63,8 +64,10 @@ StatProfile converted(const ChampionDef& c, StatSystem s) {
         row(StatType::Defence, p.def, &p.def_lvl), row(StatType::ElementalDefence, p.edef, &p.edef_lvl), row(StatType::MoveSpeed, p.ms, nullptr);
         row(StatType::AttackRange, p.attack_range, nullptr), row(StatType::Power, p.ep_lvl, nullptr);
         p.attr = 0, p.str = p.agi = p.intel = p.str_lvl = p.agi_lvl = p.int_lvl = 0;  // (no attributes outside the Dota-like system)
+        p.turn = 0;  // [U-715] League-like and Smite-like: no turn rate (they face at once)
         return p;
     }
+    p.turn = 60;  // [U-715] Dota-like: 0.6, the base of ~87 of the heroes (Liquipedia Turn Rate; research/hitbox-systems.md)
     // Dota-like: the primary attribute by the role (a champion's own written attributes stay), the level-1 totals kept
     const DotaConversion& d = kDotaConversion;
     if (c.attr == 0) {
@@ -136,7 +139,7 @@ std::uint8_t active_stat_systems() {
     for (const std::string& w : game_key_list(GK::StatSystems)) {
         if (w == "auto") {
             const std::uint8_t rs = match_ruleset();
-            const StatSystem s = rs == 1 ? StatSystem::League : rs == 2 ? StatSystem::Dota : rs == 3 ? StatSystem::Smite : StatSystem::Core;
+            const StatSystem s = ruleset_system(rs);
             if (on(s)) bits |= std::uint8_t(1u << int(s));
             continue;
         }
@@ -145,6 +148,20 @@ std::uint8_t active_stat_systems() {
     }
     return bits ? bits : std::uint8_t(1);  // (nothing on: our own)
 }
+
+StatSystem ruleset_system(std::uint8_t rs) {
+    return rs == 1 ? StatSystem::League : rs == 2 ? StatSystem::Dota : rs == 3 ? StatSystem::Smite : StatSystem::Core;
+}
+namespace {
+StatSystem one_system(GK k) {  // [U-712][U-715]
+    const std::string& w = game_key(k);
+    for (int s = 0; s < int(StatSystem::Count); ++s)
+        if (w == kStatSystemKeys[s]) return StatSystem(s);
+    return ruleset_system(match_ruleset());  // "auto"
+}
+}  // namespace
+StatSystem active_hitbox_system() { return one_system(GK::HitboxSystem); }
+StatSystem active_turn_system() { return one_system(GK::TurnSystem); }
 
 StatSystem stat_type_system(StatType t, std::uint8_t systems) {
     StatSystem best = StatSystem::Core;

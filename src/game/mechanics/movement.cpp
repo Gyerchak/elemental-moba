@@ -31,8 +31,16 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
 }
 
 // [U-74] Turn at most `turn_rate` per tick; Q14 small-angle rotation (cos ≈ 1 − a²/2, sin ≈ a − a³/6).
+// [U-715] the turn system (turn.system): League-like and Smite-like units face at once (no turn rate); Dota-like ones turn at Dota's
+// rates (a champion's own: recompute_stats; lane creeps 0.5, neutrals 0.9, Roshan and towers 1.0 radians a 0.03 s)
 void World::turn_towards(Unit& u, Dir want) {
-    const std::int64_t a = 102'944LL * u.stats.turn_rate.total() / (100LL * cfg.tick_hz);  // Q14 radians per tick
+    if (turn_sys_ == StatSystem::League || turn_sys_ == StatSystem::Smite) {
+        u.face = want;
+        return;
+    }
+    const std::int32_t rate = turn_sys_ != StatSystem::Dota || u.kind == UnitKind::Champion ? u.stats.turn_rate.total()
+                              : dota_turn_rate(u.kind == UnitKind::Minion ? 50 : u.kind == UnitKind::Monster ? 90 : 100);
+    const std::int64_t a = 102'944LL * rate / (100LL * cfg.tick_hz);  // Q14 radians per tick
     const std::int64_t c = kOne - a * a / (2 * kOne);
     const std::int64_t sn = a - a * a / kOne * a / (6 * kOne);
     const std::int64_t dot = (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne;
@@ -47,6 +55,9 @@ void World::turn_towards(Unit& u, Dir want) {
     u.face = dir_of(nx, ny);
 }
 
+// [U-715] Dota-like units act only when facing within 11.5° of the way (cos 11.5° = 0.98: the Dota 2 blog, 2015); ours within 60°
+std::int64_t World::face_min() const { return turn_sys_ == StatSystem::Dota ? 16'055 : kOne / 2; }
+
 // [U-651] a minion never goes from dry ground into water (shallow or deep): not walking, not after a target, not pushed
 bool World::keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const {
     if (u.kind != UnitKind::Minion) return true;
@@ -60,8 +71,8 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     if (d == 0 || speed <= 0) return;
     const Dir want = dir_of(dx, dy);
     turn_towards(u, want);
-    // [U-74] must face roughly the way (within 60°) before walking
-    if ((std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < kOne / 2) return;
+    // [U-74] must face roughly the way (within 60°; [U-715] Dota-like 11.5°) before walking
+    if ((std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
     const std::int64_t step = std::min<std::int64_t>(speed, d);
     const std::int32_t nx = u.x + std::int32_t(dx * step / d), ny = u.y + std::int32_t(dy * step / d);
     auto ok = [&](std::int32_t x, std::int32_t y) { return walkable_at(u, x, y) && keeps_dry(u, x, y); };  // [U-651]
@@ -111,7 +122,7 @@ bool World::body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::i
     constexpr std::int64_t kNear = 900;
     if (&o == &u || !o.alive || o.is_structure() || o.kind == UnitKind::Inhibitor || o.flying() || !targetable(o)) return false;  // (structures: in the clearance map)
     if (!(collide_mask(u) & o.collide & kCollUnit) || dist2(o.ux(), o.uy(), u.ux(), u.uy()) > kNear * kNear) return false;
-    const std::int64_t rr = body_reach(*o.body, size_pct(o)) + body_reach(*u.body, size_pct(u));
+    const std::int64_t rr = move_reach(o) + move_reach(u);
     return dist2(o.ux(), o.uy(), gx, gy) > rr * rr;
 }
 
@@ -121,7 +132,7 @@ void World::stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::v
     if (u.kind != UnitKind::Champion || u.flying() || !(collide_mask(u) & kCollUnit)) return;
     for (const Unit& o : units) {
         if (!body_in_my_way(u, o, gx, gy)) continue;
-        const int cx = o.ux() / kCellUnits, cy = o.uy() / kCellUnits, rb = int(body_reach(*o.body, size_pct(o)) / kCellUnits);
+        const int cx = o.ux() / kCellUnits, cy = o.uy() / kCellUnits, rb = int(move_reach(o) / kCellUnits);
         for (int y = cy - rb - 4; y <= cy + rb + 4; ++y)
             for (int x = cx - rb - 4; x <= cx + rb + 4; ++x) {
                 if (!Grid::in_bounds(x, y)) continue;
@@ -144,7 +155,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     // again for each search (50 ms ticks in fights); a map one tick old is fine (walking itself still tests the real ground)
     if (clearance.empty() || (clearance_dirty && clearance_tick_ != tick)) rebuild_collision_maps();
     // [X-94] the body must fit: k = cells the body reaches past its own cell
-    const int k = std::min(kMaxBodyCells, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
+    const int k = std::min(kMaxBodyCells, int((move_reach(u) + kCellUnits / 2) / kCellUnits));
     // [U-287] a goal the body cannot stand on (trees, a wall, a structure) → the nearest cell where it fits.
     // Without this the search had to explore the whole reachable map before giving up (30–40 ms spikes).
     auto fits = [&](int x, int y) { return Grid::in_bounds(x, y) && clearance[std::size_t(y) * kGridSize + std::size_t(x)] > k; };
@@ -188,7 +199,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         // Each search may explore only what is left of this tick's budget; a search that runs out returns the
         // best part of the way (towards the goal) and the unit asks again later.
         int used = 0;
-        const int body_r = int(body_reach(*u.body, size_pct(u)));  // [U-394] thin passes the body fits through
+        const int body_r = int(move_reach(u));  // [U-394] thin passes the body fits through
         bool ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry);
         path_budget_ -= used;
         if (!ok && !bodies.undo.empty() && path_budget_ > 2'000) {  // [U-582] no way around the bodies: as if they were not there
@@ -223,7 +234,7 @@ void World::follow_path(Unit& u) {
     // [U-357] look ahead: skip waypoints while the straight line to a later one keeps the whole body clear
     // (clearance ≥ the body's reach) → smooth paths, no zig-zag along walls; at most 6 checks per tick.
     if (!u.flying() && u.path.size() > u.path_i + 1) {
-        const int k = std::min(kMaxBodyCells, int((body_reach(*u.body, size_pct(u)) + kCellUnits / 2) / kCellUnits));
+        const int k = std::min(kMaxBodyCells, int((move_reach(u) + kCellUnits / 2) / kCellUnits));
         const int ux_ = u.ux() / kCellUnits, uy_ = u.uy() / kCellUnits;
         // [U-582] … and no body in my way on that line (the path went around it)
         const std::int32_t gx = u.path.back().first * kCellUnits + kCellUnits / 2, gy = u.path.back().second * kCellUnits + kCellUnits / 2;
@@ -235,7 +246,7 @@ void World::follow_path(Unit& u) {
                 if (!body_in_my_way(u, o, gx, gy)) continue;
                 const std::int64_t t = std::clamp<std::int64_t>(((o.ux() - ax) * (bx - ax) + (o.uy() - ay) * (by - ay)) * 1'024 / len2, 0, 1'024);
                 const std::int64_t px = ax + (bx - ax) * t / 1'024, py = ay + (by - ay) * t / 1'024;
-                const std::int64_t rr = body_reach(*o.body, size_pct(o)) + body_reach(*u.body, size_pct(u));
+                const std::int64_t rr = move_reach(o) + move_reach(u);
                 if (dist2(std::int32_t(px), std::int32_t(py), o.ux(), o.uy()) < rr * rr) return false;
             }
             return true;
@@ -494,7 +505,7 @@ void World::step_units() {
             const Dir want = dir_of(std::int64_t(u.cast.x) - u.ux(), std::int64_t(u.cast.y) - u.uy());
             const bool turns = !d || d->turns_caster;  // [U-184] some skills cast without turning
             if (turns && (u.cast.x != u.ux() || u.cast.y != u.uy())) turn_towards(u, want);
-            const bool facing = !turns || (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne >= kOne / 2;
+            const bool facing = !turns || (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne >= face_min();  // ([U-715])
             if (!facing) u.cast_end_ms += tick_ms;  // [U-74] turn first, then the cast time runs
             if (d && d->charge_up_ms > 0 && u.charge_from_ms > 0) {  // [U-614] charge-up: the aim follows the cursor; letting go casts it
                 if (steering(u, d)) u.cast.x = u.steer_x, u.cast.y = u.steer_y;
@@ -591,7 +602,7 @@ void World::step_units() {
                 if (!od) t = nullptr;
                 if (!follow_target(u, t, t && t->alive && can_target(u, *od, *t))) break;  // [U-431] seen, or sensed; [U-628] out of sight: its last spot
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
-                if (edge_gap(u, *t) <= r.range) {
+                if (target_gap(u, *t) <= r.range) {  // ([U-712] League-like: centre to centre)
                     if (cast_order(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot})) u.order = {};  // ([U-654] after a running cast)
                 } else {  // [U-628] walk round walls and bodies to it (a path, renewed while it moves), not in a straight line into a wall
                     if (now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());

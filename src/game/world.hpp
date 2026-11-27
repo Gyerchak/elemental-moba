@@ -277,6 +277,7 @@ struct Unit {
     bool moving = false;
     std::int64_t last_move_ms = -1'000'000;
     const BodyDef* body = &kHumanoidBody;
+    const BodyDef* move_body = nullptr;  // [U-712] walking and blocking (League's pathing radius, Dota's hull); nullptr = the body itself
 
     Stats stats;       // final (level + items + passives)
     std::int32_t hp = 0, res = 0;  // hundredths
@@ -1147,6 +1148,14 @@ public:
     [[nodiscard]] std::int32_t size_pct(const Unit& u) const;   // the hitbox
     [[nodiscard]] std::int32_t reach_of(const Unit& u) const;   // [final-sim] body_reach(*u.body, size_pct(u)), kept for the tick
     [[nodiscard]] std::int32_t model_pct(const Unit& u) const;  // [U-536] the picture
+    // [U-712] the body for walking and blocking (terrain, units, structures): the hitbox, or the hitbox system's own circle for it
+    [[nodiscard]] Shape move_shape(const Unit& u, std::int32_t x, std::int32_t y) const;
+    [[nodiscard]] Shape move_shape(const Unit& u) const { return move_shape(u, u.ux(), u.uy()); }
+    [[nodiscard]] std::int32_t move_reach(const Unit& u) const;
+    [[nodiscard]] int body_class(const Unit& u) const;  // [U-712] BodyClass in the circle systems; −1: keeps its own body (wards, map objects)
+    // [U-712] how far a unit-targeted skill reaches: League-like centre to centre, else edge to edge
+    [[nodiscard]] std::int64_t target_gap(const Unit& a, const Unit& b) const;
+    [[nodiscard]] std::int64_t face_min() const;  // [U-715] the facing (Q14 cosine) needed to walk / cast: ours 60°, Dota-like 11.5°
     [[nodiscard]] Shape shape_of(const Effect& e) const;
     [[nodiscard]] bool targetable(const Unit& u) const;
     [[nodiscard]] bool vulnerable(const Unit& u) const;  // structure order rules
@@ -1313,6 +1322,8 @@ public:
     std::array<std::int32_t, 3> size_rule_{};
     std::vector<std::int32_t> champ_size_rule_;
     void refresh_size_rules();
+    StatSystem hitbox_sys_ = StatSystem::Core, turn_sys_ = StatSystem::Core;  // [U-712][U-715] read once a tick (refresh_size_rules)
+    void apply_hitbox_system(Unit& u) const;  // [U-712] at spawn_unit: the system's circles (nothing in ours)
     std::vector<Cloud> mask_clouds_;       // [U-592] the clouds cloud_cells was made of (team 1's vision uses it a few ticks later)
     std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
     void add_cloud(CloudKind k, std::int32_t x, std::int32_t y, std::int32_t radius, std::int64_t ms);

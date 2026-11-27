@@ -14,6 +14,7 @@
 
 #include "game/world.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/pipeline.hpp"  // [U-712] set_server_rules
 #include "game/champions/custom.hpp"
 #include "game/loadout/aspects.hpp"  // [final-sim] bot_loadout
 #include <map>
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
     }
     cfg.features = default_features(cfg.map, cfg.ruleset);  // [U-695] (the rule set's defaults; EM_FEATURES sets them)
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
+    if (const char* r = std::getenv("EM_RULES")) set_server_rules(r);  // [U-712] the server's rule lines (before the world: its units take them), e.g. "hitbox.system core; turn.system dota"
     World w(cfg);
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)

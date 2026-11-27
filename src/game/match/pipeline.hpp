@@ -41,6 +41,8 @@ enum class GK : std::uint8_t {
     HudStats,      // hud.stats       the stats the HUD shows, in order (the first 6 always, the rest with C)
     TooltipStats,  // tooltip.stats   the stats the tooltips show in a skill's scaling: elemental_power attack bonus_attack ability_power health
     StatSystems,   // stats.system    whose stat system the champions' base stats follow: auto core league dota smite (stat_systems.hpp)
+    HitboxSystem,  // hitbox.system   [U-712] the units' hitbox shapes: auto core league dota smite (mobs/hitbox_systems.hpp)
+    TurnSystem,    // turn.system     [U-715] how units turn: auto core league dota smite (World::turn_towards)
     Count
 };
 struct GameKeyInfo {
@@ -50,6 +52,7 @@ struct GameKeyInfo {
 inline constexpr GameKeyInfo kGameKeys[] = {
     {"loadout.parts", "Loadout parts players may pick"}, {"champions", "Champions available"}, {"hud.stats", "Stats shown in the HUD"},
     {"tooltip.stats", "Stats the tooltips show"},        {"stats.system", "Stat system of the champions"},
+    {"hitbox.system", "Hitbox system of the units"},     {"turn.system", "Turn-rate system of the units"},  // [U-712][U-715]
 };
 static_assert(std::size(kGameKeys) == std::size_t(GK::Count));
 struct GameKeys {
