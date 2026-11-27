@@ -965,6 +965,7 @@ struct HitEvent {
     std::uint8_t flags = 0;  // kHitSweet, kHitPhysical, kHitDot [U-222][U-223][U-254]
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
+inline constexpr std::uint8_t kHitMix = 32;  // [U-716] a combined ability's hit (a skill in a combination, or its unique outcome): its own number look (16 is the fountain's)
 // [U-640] skills met (a combination, a unique outcome, an enemy clash): a short label at the spot on the client
 struct MixEvent {
     std::int32_t x = 0, y = 0;  // game units

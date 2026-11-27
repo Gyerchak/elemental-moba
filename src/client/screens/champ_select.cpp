@@ -247,7 +247,10 @@ void App::champ_select() {
         for (const auto& s : net_.lobby)
             if (s.id == net_.my_id && s.host && !net_.spectator && !net_.queue_mode && opt_.autotest_s == 0) lobby_tab_ = 1;  // (the owner sets it up first)
     }
-    const float gsx = 282, gsy = 76, gsw = W - 564, gsh = H - 76 - 34;
+    // ([U-717] from y 64: over the champion search; on a small screen all of it under the tabs: the team lists, the buttons and the
+    // status line under it, the status in its header)
+    const bool gs_small = W < 1100;
+    const float gsx = gs_small ? 12 : 282, gsy = gs_small ? 44 : 64, gsw = gs_small ? W - 24 : W - 564, gsh = gs_small ? H - gsy - 8 : H - gsy - 34;
     const bool setup_open = lobby_tab_ == 1 && !accept_open;
     if (setup_open) show_loadout_ = false;
     const bool in_setup = setup_open && hover(ui_, gsx - 6, gsy - 6, gsw + 12, gsh + 12);
@@ -277,8 +280,11 @@ void App::champ_select() {
     if (button(ren_, ui_, 16, 10, 124, 24, tr("Game loadout"), lobby_tab_ == 1)) lobby_tab_ = 1;
     if (button(ren_, ui_, 144, 10, 122, 24, tr("Champions"), lobby_tab_ == 0)) lobby_tab_ = 0;
     float tsc = 2.5f;  // [U-636] smaller when it would not fit between the team lists (it ran off a 1280 x 720 screen)
-    while (tsc > 1 && text_w(title, tsc) > W - 560) tsc -= 0.25f;
-    text(ren_, W / 2 - text_w(title, tsc) / 2, 12, fit_text(title, W - 560, tsc), banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, tsc);
+    const float tspace = W < 1100 ? W - 290 : W - 560, tmid = W < 1100 ? 280 + tspace / 2 : W / 2;  // ([U-717] a small screen: right of the tabs)
+    while (tsc > 1 && text_w(title, tsc) > tspace) tsc -= 0.25f;
+    const std::string tfit = fit_text(title, tspace, tsc);
+    if (!(setup_open && gs_small))  // ([U-717] the small page's own header says it: the team panel's text stays clear there)
+        text(ren_, tmid - text_w(tfit, tsc) / 2, 12, tfit, banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, tsc);
     {  // [U-596] centred as a whole, never wider than the middle
         const std::string sub = fit_text(std::format("{} — {}", net_.server_name, net_.server_motd), W - 580);
         text(ren_, W / 2 - text_w(sub) / 2, 40, sub, {160, 160, 180});

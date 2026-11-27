@@ -102,6 +102,10 @@ private:
     std::string loadout_name_;     // the name to save the current one as
     float lobby_setup_scroll_ = 0;
     bool show_sources_ = false;    // the list shows where each file comes from (instead of the active values)
+    // [U-717] its layout: on a small page its parts as tabs (0 the ready combinations, 1 the steps, 2 the active values, 3 the files);
+    // the combinations' list and the steps scroll in their own boxes
+    int setup_section_ = 0;
+    float setup_list_scroll_ = 0, setup_steps_scroll_ = 0, setup_steps_h_ = 0;
     void apply_champion_defaults(int champ);  // [U-178] last setup / Q / F / G of that champion
     void send_pick();
     void pick_champion(int champ);

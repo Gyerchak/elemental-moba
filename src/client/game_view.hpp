@@ -93,6 +93,25 @@ private:
     void draw_wall_damage(NetClient& net);  // [U-288][U-341] a wall breaking: its pieces (the 3D effects')
     void draw_ghosts(NetClient& net);
     void draw_units(NetClient& net, double now_s);
+    // ---- [U-713] deaths of minions and monsters (death_look.cpp). The server drops them the moment they die; their bodies stay here
+    // for their death: the clip, a knock-back, a fade / sink / dissolve and a small burst in the colour of what killed them (lane
+    // minions quick, jungle monsters a little slower, big ones slower still; every epic monster its own long death)
+    struct Corpse {
+        DrawUnit du;                // as it was last drawn (alive = 0 now)
+        double died = 0;
+        float life = 1;             // seconds until it is gone
+        float kx = 0, ky = 0;       // knocked back this far (units) along the killing blow
+        float tall = 0, wide = 0;   // its body as last drawn alive (units): height, half width
+        std::uint8_t look = 0;      // its death (kDeathLooks)
+        SubElement sub = SubElement::Physical;  // what killed it
+        std::uint32_t fired = 0;    // its moments that went off already (bits)
+    };
+    std::vector<Corpse> corpses_;
+    struct MobSeen { DrawUnit du; double at = 0; };  // a minion / monster as last drawn, in the snapshot that arrived at `at`
+    std::unordered_map<std::uint32_t, MobSeen> mob_seen_;
+    double corpse_snap_ = -1;  // the snapshot the corpses were looked for in
+    void track_corpses(NetClient& net, double now_s);  // after draw_ is made: who of the last snapshot was killed (a killing hit came)
+    void draw_corpses(double now_s);                   // in the 3D pass, after the units
     void draw_paths(NetClient& net);
     // [fin-net] [U-333] the planned way (Shift + right click): my clicks at once, the server's list once it can have answered
     void draw_plan(NetClient& net, double now_s);
@@ -292,6 +311,7 @@ private:
         double hit = -10;           // [U-633] when it was last hit (its picture flashes)
         double period = 0;          // [U-667] seconds between its last two swings (its next swing winds up ahead of the hit)
         gfx::Rgba hit_col{};        // … in the colour of what hit it
+        float death_speed = 1;      // [U-713] its death clip plays this fast (a minion's quick, an epic monster's slow)
     };
     std::unordered_map<std::uint32_t, AnimMem> anim_mem_;
     struct AnimKey { std::string name; double t; bool hold, walking; };
@@ -325,7 +345,10 @@ private:
     void draw_skill_objects_over(double now_s);                   // over the units ([U-667] the 3D effects')
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
     [[nodiscard]] bool mix_label(const net::NetMix& m, std::string& s, std::uint32_t& col) const;  // [U-640] the label of skills that met (false: none)
-    void draw_label_band(float x, float bottom, const std::string& s, std::uint32_t col, float alpha, float scale);  // [U-640] a label: a band of its colour
+    void mix_tag(float x, float y, const std::string& s, gfx::Rgba c, float scale, std::uint8_t alpha);  // [U-716][U-723] what skills did together
+    struct MixShown { std::string text; std::uint32_t col; r3d::Vec3 spot; float alpha, scale, t; };  // [U-723] this frame's labels of skills that met
+    std::vector<MixShown> mix_shown_;
+    void draw_popups(float W, float H, float rs, float rs_y);  // [U-723] every word of skills over the world, off the fight (world3d.cpp)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
     struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; };  // (f: the effect it will be — its picture)
     void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast (effects3d)
@@ -344,6 +367,7 @@ private:
     double auto_last_cmd_ = -10;
     std::unordered_set<std::uint32_t> auto_fx_seen_;  // [final-look] autoattack projectiles already seen (their release times the swing)
     double test_t0_ = -1;
+    double hit_showcase_at_ = -10;  // [U-716] EM_HIT_SHOWCASE: its last round of hits
     bool test_ready_ = false;
     void run_test_casts(NetClient& net, double now_s);
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …
