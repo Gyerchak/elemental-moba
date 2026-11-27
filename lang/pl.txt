@@ -9054,5 +9054,5 @@ Hollow Altars with the altars before V5.11: one altar gives gold per kill, two g
 SPIRIT ALTAR TAKEN=DUCHOWY OŁTARZ ZDOBYTY
 SPIRIT SEAL TAKEN=DUCHOWA PIECZĘĆ ZDOBYTA
 by the enemy team=przez wrogą drużynę
-Group-bending labels=Napisy wspólnego magii żywiołów
+Group-bending labels=Napisy magii grupowej
 SMALL=MAŁE
