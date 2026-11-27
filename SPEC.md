@@ -983,3 +983,20 @@ Research the real systems carefully (wikis, official documentation, patch notes)
 - [U-725] With U-720: check that every skill's graphics stay **fully in sync when any of its properties is modified** — size / radius / width / length, speed, range, duration, cast time, stage count … changed by items, aspects, stats, ranks, levels, rules or versions: the look must always match the changed hitbox and timing.
 - [U-726] A **systematic, unified tie between a skill's graphics and its hitbox**: by default both come from the **same script** with the **same modifications**, so they always match; optionally a skill can have its own **custom synced scripts** for graphics and hitbox.
 - [U-727] 2026-11-27 · **The mouse cursor** designed after the electrified gauntlet of the Equalists (The Legend of Korra; the user's reference pictures): a mechanical glove of bronze / brass plates with rivets over dark leather, a round glowing green power core on the back of the hand, and blue-white electric sparks — our own drawing in that style, with states (normal, attack over an enemy, ally, aiming a skill, unavailable) and a spark on click.
+
+## 46. Round 2026-11-27 (makers, talents, dev data)
+- [U-728] The **fountain spirits'** growing and shrinking is not visible enough: asleep they are **tiny**, awake they are full size (the current awake size is fine). Done 2026-11-27: asleep 15 % of the awake size.
+- [U-729] The **default hitboxes** of champions, minions, monsters and epic monsters: **even smaller**.
+- [U-730] **Champion maker — rule values:** next to the yellow "own rule values" text, a button to pick **from which game system the presets come**.
+- [U-731] **Champion maker — sections** (stats and the rest): expandable and collapsible, **collapsed by default**.
+- [U-732] **Talents per game system:** talents can be turned on / off per picked game system; and the **Dota-like talent tree** (picking one of two upgrades every few levels that modify the champion) as a full system in the Dota section if it is not complete.
+- [U-733] **Champion view (maker and collection):** turn the model smoothly by dragging with the mouse to see it from any side; the direction numbers at the bottom are clickable preset orientations. Similar camera handling for the spectator mode.
+- [U-734] **Champion maker — skill design for full, easy, intuitive customisation:**
+  - far more **default skill types**; an **add** button to add a new type or **copy** an existing one; **custom types** edited and saved in a custom folder (the champion maker's own dataset);
+  - the **element and other properties per part** of a skill: a skill can be made of **several parts / types at once**, combined freely as **phases with their own timings**, built on the unified skill code, and combined into one custom skill;
+  - the **damage popup type** adjustable per skill / part;
+  - many detailed options instead of only standard picks, in expandable sections so nothing hides the rest;
+  - an **evolution system**: first pick the number of evolutions, then each evolution starts as a copy of the previous state and is adjusted by hand;
+  - **graphics, effects (gfx), sounds and sfx** picked from the loaded game version's defaults (the base official version's when none is picked; with none at all only the dev-mode hitboxes show), adjustable, with own ones addable;
+  - everything made is saved in **intuitive custom-maker folders**, easy to use in an own game version and an own resource pack — **single skills and whole champions saved separately**.
+- [U-735] **Sharing development data through servers** (a server feature, on when picked): a button to **send all own makers' data** to the server's collection; buttons to **download what is not used / sync without deleting own files**, and a **full sync** with a warning that own makers' data will be lost. Usable in the lobby while no game is running, so people can share their development data easily.

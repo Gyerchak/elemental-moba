@@ -187,11 +187,11 @@ void World::step_spirit(FountainSpirit& s) {
         body = find(s.body);  // (a kill may have changed the units)
         if (!body) return;
     }
-    // ---- its body follows it: the place, the steps (one cycle per 90 units, as everyone's), its size (asleep half of it, awake whole)
+    // ---- its body follows it: the place, the steps (one cycle per 90 units, as everyone's), its size ([U-728] asleep tiny: 15 % of it, awake whole)
     body->x = body->home_x = s.x, body->y = body->home_y = s.y;
     body->moving = moved > 0;
     body->walk_phase += std::int32_t(moved * 1'024 / (90 * kSub));
-    body->stats.model_size = -5'000 + std::int32_t(std::int64_t(5'000) * s.size / kSpiritFull);
+    body->stats.model_size = -8'500 + std::int32_t(std::int64_t(8'500) * s.size / kSpiritFull);
     body->order = s.target ? Order{OrderKind::Attack, s.target} : Order{};
     body->st.clear();  // (nothing holds it)
     body->hp = body->stats.health.total();

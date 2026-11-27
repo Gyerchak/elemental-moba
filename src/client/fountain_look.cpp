@@ -1,6 +1,6 @@
 // [U-710] The fountain spirits as each viewer sees them (docs/RENDER3D.md "Fountain spirits"): the own team's with the Raava look (light:
 // white, sky blue and gold), the enemies' with the Vaatu look (dark: crimson, purple and black); watching, every spirit takes the light
-// look in its team's colour. Its size (asleep half, awake whole) comes with its unit (model_pct); before its first wake it has no unit:
+// look in its team's colour. Its size (asleep tiny 15 %, awake whole) comes with its unit (model_pct); before its first wake it has no unit:
 // the sleeping spirit over the fountain is drawn here. Awake, an aura of its next element circles it; its autoattacks land with their
 // element's impact (effects3d) plus a shiny (Raava) or dark (Vaatu) touch and a flash of the area they hit. The sections' own fountains
 // shoot from the fountain: a League-like laser, a Dota-like bolt, a Smite-like burn.
@@ -52,7 +52,7 @@ Rgba GameView::spirit_tint(int team) const { return watching_ ? mixc({255, 255, 
 void GameView::sleeping_spirits3d(NetClient& net, double now_s) {
     if (World::fountain_kind() != FountainKind::Spirit || !dir_.shows(UnitKind::Minion)) return;
     (void)net;
-    const float k = float(rule_value(RuleKey::SizeMinion)) / 10'000.f * 0.5f;  // (asleep: half its size, as its unit)
+    const float k = float(rule_value(RuleKey::SizeMinion)) / 10'000.f * 0.15f;  // (asleep: tiny, 15 % of its size, as its unit [U-728])
     for (int t = 0; t < 2; ++t) {
         if (std::ranges::any_of(draw_, [&](const DrawUnit& d) { return spirit_unit(d.u) && d.u.team == t; })) continue;
         const CellPt c = t == 0 ? cur_map().fountain : mirror(cur_map().fountain);
