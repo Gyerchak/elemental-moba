@@ -186,6 +186,7 @@ struct Settings {
     int hitbox_opacity = 10;               // [U-176] game view: hitbox = grey shadow, this % opacity
     bool smooth_fog = true;                // [U-204] soft fog edges (off in dev mode)
     bool damage_numbers = true;            // [U-192]
+    int mix_labels = 1;                    // [U-723] the labels of skills that met (group bending): 0 off, 1 small (a mark and the name), 2 on (the whole line)
     bool cc_timers = true;                 // [U-193]
     bool show_paths = true;                // [U-203] my path + allies' paths
     bool show_rewards = true;              // [U-159] "+21g +60xp" on kills

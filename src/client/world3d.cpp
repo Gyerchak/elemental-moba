@@ -575,8 +575,9 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     const SDL_FRect full{0, 0, W, H};
     if (pic) SDL_RenderTexture(r_, pic, nullptr, &full);
     if (top_rt_) SDL_RenderTexture(r_, top_rt_, nullptr, &full);
-    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())  // [U-640] the labels of skills that met, where the effects placed them
+    for (const r3d::FxLabel& l : r3d_->effects().screen_labels())  // [U-640] the effects' labels (a fed zone's ×n), where the effects placed them
         draw_label_band(l.x / rs, l.y / rs_y, l.text, std::uint32_t(l.col.r) << 16 | std::uint32_t(l.col.g) << 8 | l.col.b, l.alpha, l.scale);
+    draw_mix_labels(W, H);  // [U-723]
     // ---- 5. the turning cameras: the cross, and a flat view for everything after this (the panels; the orders go to what I aim at)
     if (cam3d_.on) {
         if (cross) {
@@ -588,6 +589,47 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     }
 }
 
+
+// [U-723] the labels of skills that met, off the fight: up and to the side of the spot (about 1.25 champion heights over the effect's
+// edge), on the side with fewer units, clear of every unit's body and bar on the screen and of each other (a second one beside the
+// first), inside the screen; a faint thin line leads to the spot
+void GameView::draw_mix_labels(float W, float H) {
+    std::vector<SDL_FRect> taken;  // the units' boxes with their bars over them, then the labels placed
+    for (const auto& [id, b] : pic_box_)
+        if (b.w > 0) taken.push_back({b.x - 4, b.y - 34, b.w + 8, b.h + 38});
+    const std::size_t units = taken.size();
+    const auto hits = [&](const SDL_FRect& r, std::size_t from) {
+        for (std::size_t i = from; i < taken.size(); ++i)
+            if (r.x < taken[i].x + taken[i].w && taken[i].x < r.x + r.w && r.y < taken[i].y + taken[i].h && taken[i].y < r.y + r.h) return true;
+        return false;
+    };
+    for (const MixShown& m : mix_shown_) {
+        float sx = 0, sy = 0, ux = 0, uy = 0;
+        if (!cam3_.to_screen(m.spot, sx, sy) || !cam3_.to_screen(m.spot + r3d::Vec3{0, 140.f + 1.25f * 75.f + 12.f * std::min(m.t, 1.f), 0}, ux, uy)) continue;
+        const float lw = text_w(m.text, m.scale) + 12 * m.scale, lh = 16 * m.scale + 4, rise = std::max(20.f, sy - uy);
+        int left = 0, right = 0;  // the units near the spot on each side
+        for (std::size_t i = 0; i < units; ++i) {
+            const float cx = taken[i].x + taken[i].w / 2;
+            if (std::abs(cx - sx) < lw * 2 + rise && taken[i].y < sy + 20 && taken[i].y + taken[i].h > uy - lh * 3) ++(cx < sx ? left : right);
+        }
+        const float side = right <= left ? 1.f : -1.f;
+        SDL_FRect r{sx + side * (rise * 0.5f + 10) - (side < 0 ? lw : 0), uy - lh, lw, lh};
+        for (int k = 0; k < 12 && hits(r, 0); ++k) {
+            if (k == 0 && hits(r, units)) {  // the other label is there: beside it
+                const SDL_FRect& o = taken.back();
+                r.x = side > 0 ? o.x + o.w + 8 : o.x - lw - 8, r.y = o.y;
+                continue;
+            }
+            r.y -= lh * 0.75f;  // over the units' bars
+        }
+        r.x = std::clamp(r.x, 4.f, W - lw - 4), r.y = std::clamp(r.y, 44.f, H - lh - 150);
+        taken.push_back(r);
+        const std::uint8_t la = std::uint8_t(55 * m.alpha);
+        const float lx = side > 0 ? r.x : r.x + r.w, ly = r.y + r.h;
+        line(r_, lx, ly, sx, sy - 6, {235, 235, 245, la});  // the leader line to the spot
+        mix_tag(r.x + r.w / 2, r.y + 2, m.text, hex(m.col), m.scale, std::uint8_t(225 * m.alpha));
+    }
+}
 
 // [U-667] D2: a unit as its 3D model. What it plays comes from what it does (anim_key: idle, walk on its real steps, an attack whose strike
 // lands on the hit — the next swing winds up ahead of it at the unit's own rhythm —, a cast stage, death, dash, a ride, an emote; frozen /
@@ -1336,6 +1378,7 @@ void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du
 void GameView::effects3d(NetClient& net, double now_s) {
     r3d::Effects& fx = r3d_->effects();
     fx.set_hands(hands3d_);
+    mix_shown_.clear();  // [U-723] (made again below)
     const auto col3 = [](Rgba c) { return r3d::FxColor{c.r, c.g, c.b, c.a}; };
     const auto at_h = [&](float x, float y, float h) { return r3d::Vec3{x, r3d_->terrain().height(x, y) + h, y}; };
     const auto picture = [&](const std::string& file) {  // [U-639] an own picture, given to the effects once
@@ -1481,14 +1524,29 @@ void GameView::effects3d(NetClient& net, double now_s) {
                          : gs == SubElement::Ice ? Rgba{190, 240, 255, 255} : gs == SubElement::Metal ? Rgba{180, 186, 200, 255} : hex(element_colour(base_element(gs)));
             fx.chain(at_h(float(t.sx), float(t.sy), 40), at_h(float(t.dx), float(t.dy), t.radius != 0 ? 40.f : 30.f), col3(c), t.radius != 0);
         }
-        for (const LocalMix& lm : net.mixes) {  // [U-640] skills that met: their label rises over the spot
-            std::string label;
-            std::uint32_t c = 0;
-            if (!mix_label(lm.m, label, c)) continue;
-            // ([U-716] smaller and shorter: 1.6 s, rising gently)
-            const float t = float(now_s - lm.born), a = std::clamp((1.6f - t) / 0.4f, 0.f, 1.f);
-            if (a <= 0) continue;
-            fx.label(at_h(float(lm.m.x), float(lm.m.y), 90 + 25 * std::min(t, 1.f)), label, r3d::fx_hex(c), a, 0.95f * (1.f + 0.12f * std::max(0.f, 1.f - t * 5.f)));
+        if (set_.mix_labels > 0) {  // [U-640] skills that met: their label rises over the spot. [U-723] Small and short (Options: the whole
+                                    // line, only its name, none), the same words nearby merged (×n), two at most; placed off the fight (draw_mix_labels)
+            struct Shown { std::string text; std::uint32_t col; float x, y; double born; int n; };
+            std::vector<Shown> shown;
+            const bool small = set_.mix_labels == 1;
+            const double life = small ? 1.0 : 1.4;
+            for (const LocalMix& lm : net.mixes) {
+                std::string label;
+                std::uint32_t c = 0;
+                if (now_s - lm.born > life || !mix_label(lm.m, label, c)) continue;
+                if (small) label = label.substr(0, label.find(" — "));
+                const auto same = std::ranges::find_if(shown, [&](const Shown& o) {
+                    return o.text == label && std::abs(o.x - float(lm.m.x)) < 500 && std::abs(o.y - float(lm.m.y)) < 500;
+                });
+                if (same != shown.end()) ++same->n, same->born = std::max(same->born, lm.born);
+                else shown.push_back({label, c, float(lm.m.x), float(lm.m.y), lm.born, 1});
+            }
+            std::ranges::sort(shown, [](const Shown& a, const Shown& b) { return a.born > b.born; });
+            if (shown.size() > 2) shown.resize(2);
+            for (const Shown& l : shown) {
+                const float t = float(now_s - l.born), a = std::clamp(float(life - t) / 0.35f, 0.f, 1.f);
+                mix_shown_.push_back({l.n > 1 ? std::format("{} ×{}", l.text, l.n) : l.text, l.col, at_h(l.x, l.y, 30), a, small ? 1.f : 1.1f, t});
+            }
         }
         }
     }

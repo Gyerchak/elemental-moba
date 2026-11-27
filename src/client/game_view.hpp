@@ -345,7 +345,11 @@ private:
     void draw_skill_objects_over(double now_s);                   // over the units ([U-667] the 3D effects')
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
     [[nodiscard]] bool mix_label(const net::NetMix& m, std::string& s, std::uint32_t& col) const;  // [U-640] the label of skills that met (false: none)
-    void draw_label_band(float x, float bottom, const std::string& s, std::uint32_t col, float alpha, float scale);  // [U-640] a label: a band of its colour
+    void draw_label_band(float x, float bottom, const std::string& s, std::uint32_t col, float alpha, float scale);  // [U-640] a label ([U-723] mix_tag's look)
+    void mix_tag(float x, float y, const std::string& s, gfx::Rgba c, float scale, std::uint8_t alpha);  // [U-716][U-723] what skills did together
+    struct MixShown { std::string text; std::uint32_t col; r3d::Vec3 spot; float alpha, scale, t; };  // [U-723] this frame's labels of skills that met
+    std::vector<MixShown> mix_shown_;
+    void draw_mix_labels(float W, float H);  // [U-723] placed off the fight (world3d.cpp)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
     struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; };  // (f: the effect it will be — its picture)
     void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast (effects3d)
