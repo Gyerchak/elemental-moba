@@ -26,7 +26,7 @@ p.name = Pro-bending Combo
 p.sub = Water
 p.desc = Passive: she links the elements like a pro-bender. Every hit with another key than the last raises her style (up to 6 grades, 4 s each): +2 % move speed per grade. At the full style the Four-Element Finale opens.
 w = @dash
-w.name = Tide Surge
+w.name = Tidal Surf
 w.sub = Water
 w.dmg = 55
 w.dmg_rank = 30
@@ -107,7 +107,7 @@ aspect2.desc = Earthen Heel bursts up as lava: it also burns for 2 s
 aspect2.group = 1
 aspect2.change = e.sub = Lava; e.cc = Burn; e.cc_ms = 2000; e.cc_val = 1500
 aspect3.name = Airbender's Spiral
-aspect3.desc = Tide Surge reaches 30 % farther and carries the enemies along to its end
+aspect3.desc = Tidal Surf reaches 30 % farther and carries the enemies along to its end
 aspect3.group = 0
 aspect3.change = w.range = +30%; w.pass_units = 1; w.knock = 250
 aspect4.name = Dragon's Heat

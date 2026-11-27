@@ -39,7 +39,7 @@ w.cd_ms = 8000
 w.cost = 0
 w.desc = Five knives fanned out toward the point, each hitting the first enemy on its way.
 e = @wall_pin
-e.name = Pin Down
+e.name = Sleeve Pin
 e.sub = Physical
 e.range = 600
 e.width = 80
@@ -107,7 +107,7 @@ aspect2.desc = Shuriken Fan also roots for 0.4 s
 aspect2.group = 0
 aspect2.change = w.cc = Root; w.cc_ms = 400
 aspect3.name = Long Pin
-aspect3.desc = Pin Down reaches 150 farther
+aspect3.desc = Sleeve Pin reaches 150 farther
 aspect3.group = 0
 aspect3.change = e.range = +150
 aspect4.name = Poison Dart
