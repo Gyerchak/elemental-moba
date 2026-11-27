@@ -976,3 +976,4 @@ Research the real systems carefully (wikis, official documentation, patch notes)
 - [U-720] 2026-11-27 · **After everything else:** a long analysis of **every unique skill in the game**: does its texture / graphic match its hitbox exactly, is it clearly distinct from the others, are its sweet spots (and other zones) visible in the graphics — fix every mismatch.
 - [U-721] **Loading:** no second loading screen — loading runs in the background while the first screen (all the splash arts and the loadouts) stays. It lasts at least **6 s** and at most **3 min**, until every player has loaded successfully; if not everyone has loaded by then, the game is disbanded.
 - [U-722] A **pause vote** like Dota's, as a command.
+- [U-723] The **group-bending popups** (the labels of skills that met) still hide the action: make them small and see-through, never covering the fight.
