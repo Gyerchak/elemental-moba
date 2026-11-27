@@ -151,7 +151,7 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
     const float band = 6 + big + chip + 4 + float(icon_rows) * (icon + 4) + 2 + 2 * lh + 4 + bar;
     const float by = y + h - band;
     for (int i = 0; i < 8; ++i)  // a soft top edge, then dark enough to read on any picture
-        fill_rect(ren_, x, by + float(i) * band / 8, w, band / 8 + 1, {6, 8, 14, std::uint8_t(60 + i * 20)});
+        fill_rect(ren_, x, by + float(i) * band / 8, w, band / 8 + 1, {6, 8, 14, std::uint8_t(100 + i * 18)});
     float ly = by + 6;
     if (!gives.empty()) {
         for (const std::string& g : gives) text(ren_, x + 8, ly, g, {170, 230, 170}, ts), ly += lh;

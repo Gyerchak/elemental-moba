@@ -137,7 +137,7 @@ void GameView::play_voice(const std::string& id) {
 void GameView::draw_pause(const NetClient& net, double now_s) {
     const net::NetPause& p = net.pause;
     if (p.phase == net::PausePhase::Running || net.state != NetClient::State::Match) return;
-    const float W = view_.sw, H = view_.sh;
+    const float W = view_.sw;
     const double ago_ms = (now_s - net.pause_at) * 1000;
     const int count_s = std::max(0, int(std::ceil((p.countdown_ms - ago_ms) / 1000)));
     const double still_s = (p.paused_ms + (p.phase == net::PausePhase::Paused ? ago_ms : 0)) / 1000;
@@ -153,7 +153,7 @@ void GameView::draw_pause(const NetClient& net, double now_s) {
         what = wait_s == 0 ? tr("/unpause resumes the game") : trf("/unpause: your vote ({} / {}); alone in {} s", p.votes, p.voters, wait_s);
     }
     if (p.team_left_ms >= 0 && !net.spectator) what += (what.empty() ? "" : "   ·   ") + trf("pause time left: {}", mmss((p.team_left_ms - (p.phase == net::PausePhase::Paused && p.by_team == net.my_team ? ago_ms : 0)) / 1000));
-    const float bw = std::min(560.f, W - 16), bh = 74, bx = (W - bw) / 2, by = std::clamp(H * 0.3f, 70.f, std::max(70.f, H - 220));
+    const float bw = std::min(560.f, W - 16), bh = 74, bx = (W - bw) / 2, by = 68;  // (under the top panels, over the fight: never on my champion)
     fill_rect(r_, bx, by, bw, bh, {0, 0, 0, 200});
     rect(r_, bx, by, bw, bh, {255, 200, 90});
     text(r_, (W - text_w(title, 2.f)) / 2, by + 8, title, {255, 220, 120}, 2.f);
