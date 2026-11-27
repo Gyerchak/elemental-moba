@@ -2007,6 +2007,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     }
     draw_mode_hud(net, ui);  // [U-695]
     draw_announcements(net, now_s);  // [U-263]
+    draw_pause(net, now_s);          // [U-722]
     if (net.winner >= 0) {
         const bool won = net.winner == net.my_team || net.spectator;  // ([U-584] watching: the winner's picture, no "defeat")
         if (SDL_Texture* bg = res_.texture(won ? "screens/victory.png" : "screens/defeat.png")) {  // [U-257]

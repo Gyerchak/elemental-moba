@@ -137,6 +137,7 @@ private:
     void draw_buffs(NetClient& net, float x, float y, double since);
     // announce.cpp [U-262][U-263]
     void draw_announcements(NetClient& net, double now_s);
+    void draw_pause(const NetClient& net, double now_s);  // [U-722] the pause banner
     void draw_death_recap(NetClient& net, double now_s);
     void test_recap(NetClient& net);  // [U-626] EM_DEATH_RECAP: hits from the first enemy champion (to look at the window)
     void announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const;

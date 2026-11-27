@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -18,6 +19,8 @@ namespace em {
 namespace fs = std::filesystem;
 
 Resources::~Resources() {
+    for (auto& [path, f] : decoding_)  // [U-721] (pictures still being decoded)
+        if (SDL_Surface* s = f.get()) SDL_DestroySurface(s);
     for (auto& [k, t] : textures_)
         if (t) SDL_DestroyTexture(t);
 }
@@ -165,10 +168,23 @@ std::vector<std::string> Resources::skins_of(int champ) const {
 SDL_Texture* Resources::load_texture(const std::string& path) {
     if (path.empty()) return nullptr;
     if (auto it = textures_.find(path); it != textures_.end()) return it->second;
-    if (budget_ == 0) return nullptr;  // [U-636] (read in a later frame)
-    if (budget_ > 0) --budget_;
+    const auto decode = [](const std::string& p) { return p.ends_with(".png") ? SDL_LoadPNG(p.c_str()) : SDL_LoadBMP(p.c_str()); };  // [U-257] PNG or BMP
+    SDL_Surface* s = nullptr;
+    if (auto d = decoding_.find(path); d != decoding_.end()) {  // [U-721] on its way: taken when ready (at once when not async any more)
+        if (async_ && (budget_ == 0 || d->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) return nullptr;
+        if (async_ && budget_ > 0) --budget_;  // (a few made into textures a frame)
+        s = d->second.get();
+        decoding_.erase(d);
+    } else if (async_) {
+        decoding_.emplace(path, std::async(std::launch::async, decode, path));
+        return nullptr;
+    } else {
+        if (budget_ == 0) return nullptr;  // [U-636] (read in a later frame)
+        if (budget_ > 0) --budget_;
+        s = decode(path);
+    }
     SDL_Texture* t = nullptr;
-    if (SDL_Surface* s = path.ends_with(".png") ? SDL_LoadPNG(path.c_str()) : SDL_LoadBMP(path.c_str())) {  // [U-257] PNG or BMP
+    if (s) {
         t = SDL_CreateTextureFromSurface(r_, s);
         SDL_DestroySurface(s);
         if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);

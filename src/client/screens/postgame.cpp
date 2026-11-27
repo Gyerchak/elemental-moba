@@ -170,7 +170,7 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
             const std::string key(1, sl >= 0 ? "PQWERTYGH"[sl] : '?');
             fill_rect(ren_, cx + 1, ly + 1, chip - 2, chip - 2, a.ultimate ? Rgba{120, 30, 30, 230} : Rgba{60, 50, 100, 230});
             text(ren_, cx + (chip - text_w(key, ts)) / 2, ly + 2, key, {255, 230, 150}, ts);
-            text_fit(ren_, cx + chip + 3, ly + 2, tr(a.name), cw2 - chip - 6, {220, 210, 255}, ts);
+            text(ren_, cx + chip + 3, ly + 2, fit_text(tr(a.name), cw2 - chip - 6, ts), {220, 210, 255}, ts);
             if (hover(ui_, cx, ly, cw2, chip)) hv.tip = aspect_tip_lines(cd, i, wrap), hv.at = {cx, ly, cw2, chip};
         }
         if (k == 0) text_fit(ren_, x + 8, ly + 2, std::format("{}: {}", tr("Aspects"), tr("none")), w - 16, {150, 150, 170}, ts);
@@ -268,6 +268,8 @@ void App::loading(double now_s) {
     SDL_GetRenderOutputSize(ren_, &w, &h);
     const float W = float(w), H = float(h);
     fill_rect(ren_, 0, 0, W, H, {8, 8, 14, 255});
+    res_.load_async(true), res_.load_budget(3);  // [U-721] new pictures (the background, splash arts, icons) decoded on worker threads, 3 made a
+                                                 // frame: ten at once held the first frame ~400 ms
     // [U-257] a loading picture behind the splashes (one of loading_1…5, chosen by the match start time)
     if (SDL_Texture* bg = res_.texture(std::format("screens/loading_{}.png", 1 + int(std::uint64_t(net_.start_ms / 1000) % 5)))) {
         float tw = 0, th = 0;
@@ -326,14 +328,17 @@ void App::loading(double now_s) {
     const float cw = std::floor(ch * kAspect);
     ch = std::floor(ch);
     // the icon size: one for every card (the most icons any card has must fit)
-    int most = 8;
+    int most = 6;  // (3 specials + 3 others: the same size whatever the loadouts)
     for (const auto& list : teams)
         for (const RosterEntry* e : list) {
             const Loadout& lo = e->loadout;
-            int n = 3 + (lo.keystone >= 0) + (lo.tree >= 0) + int(std::ranges::count_if(lo.runes, [](std::int8_t r) { return r >= 0; })) + (mastery_points(lo) > 0) + 1;
-            most = std::max(most, n + 1);
+            const bool classic = std::ranges::any_of(lo.classic, [](const auto& sec) { return std::ranges::any_of(sec, [](std::uint8_t n) { return n > 0; }); }) ||
+                                 std::ranges::any_of(lo.quints, [](std::int8_t q) { return q >= 0; });
+            most = std::max(most, 3 + (lo.keystone >= 0) + (lo.tree >= 0) + int(std::ranges::count_if(lo.runes, [](std::int8_t r) { return r >= 0; })) + classic +
+                                      (mastery_points(lo) > 0) + (e->id == net_.my_unit));
         }
-    const float icon = std::floor(std::clamp((cw - 14) / float(most) - 4, 10.f, 34.f));
+    // (the row: 3 specials 6 px apart, 2 px, the rest 3 px apart, inside the card's 6 px edges)
+    const float icon = std::floor(std::clamp((cw - 12 - 2 - 18 - 3 * float(most - 3)) / float(most), 10.f, 34.f));
     const int rows = (nt + best_per - 1) / best_per;
     const float total_h = float(rows) * ch + float(rows - 1) * row_gap;
     LoadHover hv;
@@ -355,6 +360,7 @@ void App::loading(double now_s) {
             }
         }
     }
+    res_.load_async(false), res_.load_budget(-1);
     const std::string help = trf("Hover an icon or an aspect: its exact numbers   ·   a name: the whole loadout   ·   hold {}: everyone's",
                                  SDL_GetScancodeName(set_.keys[std::size_t(Action::Score)]));
     const std::string help_fit = fit_text(help, W - 24);
