@@ -111,11 +111,11 @@ std::string mm_ss(double s) {
 // [U-199][U-721] One player's card: the splash art (skin from the network if allowed, else my pack, else a placeholder) as big as the
 // card, brighter as it loads; over its lower part, on a see-through band (the face stays free): the aspects, the loadout's parts as
 // icons, the champion, the player and the loading progress. Every size comes from the card's size alone (no jitter [U-668]).
-void App::loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, LoadHover& hv) {
+void App::loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, int icon_rows, LoadHover& hv) {
     const Loadout& lo = e.loadout;
     const int pct = net_.load.of(e.id);
     const float ts = std::clamp(w / 190.f, 1.f, 1.6f), lh = 14 * ts, bar = std::max(3.f, std::round(h * 0.018f));
-    const float wrap = std::min(420.f, float(hv.screen_w) - 24);
+    const float wrap = std::min(420.f, hv.screen_w - 24) / hv.scale;  // (the tooltip's lines at its own scale)
     SDL_Texture* splash = nullptr;
     // [fin-ui][U-98] the same rules as the model in the match (groups, per champion, per server)
     const std::string_view cname = champions()[std::size_t(e.champ)].name;
@@ -143,11 +143,12 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
     if (h >= 420) {
         std::string all;
         for (const std::string& g : loadout_stat_lines(lo)) all += (all.empty() ? "" : "  ") + g;
-        if (!all.empty()) gives = wrap_lines(all, w - 16);
-        if (gives.size() > 2) gives.resize(2), gives[1] = fit_text(gives[1] + " …", w - 16);
+        if (!all.empty()) gives = wrap_lines(all, (w - 16) * 0.9f / ts);  // (wrapped at scale 1, drawn at ts: a bigger font is a little wider)
+        if (gives.size() > 2) gives.resize(2), gives[1] += " …";
+        for (std::string& g : gives) g = fit_text(g, w - 16, ts);
         big = float(gives.size()) * lh;
     }
-    const float band = 6 + big + chip + 4 + icon + 6 + 2 * lh + 4 + bar;
+    const float band = 6 + big + chip + 4 + float(icon_rows) * (icon + 4) + 2 + 2 * lh + 4 + bar;
     const float by = y + h - band;
     for (int i = 0; i < 8; ++i)  // a soft top edge, then dark enough to read on any picture
         fill_rect(ren_, x, by + float(i) * band / 8, w, band / 8 + 1, {6, 8, 14, std::uint8_t(60 + i * 20)});
@@ -190,6 +191,7 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
         for (int i = 0; i < 3; ++i)
             if (list[i]) part(ix + float(i) * (icon + 6), special_tip(*list[i], kKey[i], i == 0 ? tr("the Q option") : tr("special spell"), wrap));
         ix += 3 * (icon + 6) + 2;
+        if (icon_rows > 1) ix = x + 6, ly += icon + 4;  // (a small card: the rest on a second row)
     }
     const auto pic = [&](const std::string& tag, std::vector<std::string> tip) {
         fill_rect(ren_, ix - 1, ly - 1, icon + 2, icon + 2, {10, 10, 16, 230});
@@ -290,7 +292,8 @@ void App::loading(double now_s) {
     }
     if (const auto it = by_team.find(net_.my_team); it != by_team.end()) teams.push_back(it->second);
     // ---- the top bar: what it waits for, the time (and its limit); the help line at the bottom
-    const float top = std::clamp(H * 0.075f, 26.f, 56.f), tscale = top >= 44 ? 2.f : 1.5f, help_h = 22;
+    const float ui_s = H >= 900 ? 1.4f : 1.f;  // (the bars' text: bigger on a big screen)
+    const float top = std::clamp(H * 0.075f, 26.f, 56.f), tscale = top >= 44 ? 2.f : 1.5f, help_h = 8 + 14 * ui_s;
     const double since = net_.load.got ? net_.load.since_s + (now_s - net_.load.at) : now_s - loading_since_;
     std::string waiting;
     int n_wait = 0;
@@ -305,27 +308,31 @@ void App::loading(double now_s) {
     const std::string title = tr("Loading");
     text(ren_, 12, (top - 14 * tscale) / 2, title, {255, 220, 140}, tscale);
     text(ren_, 12 + text_w(title, tscale), (top - 14 * tscale) / 2, std::string(std::size_t(int(now_s * 3) % 4), '.'), {255, 220, 140}, tscale);
-    const float title_w = text_w(title + "...", tscale) + 24, clock_w = text_w(clock) + 16;
-    text(ren_, W - clock_w, (top - 14) / 2, clock, {220, 220, 230});
-    text_fit(ren_, title_w, (top - 14) / 2, status, W - title_w - clock_w - 12, n_wait ? Rgba{230, 230, 240} : Rgba{140, 230, 140});
+    const float title_w = text_w(title + "...", tscale) + 24, clock_w = text_w(clock, ui_s) + 16;
+    text(ren_, W - clock_w, (top - 14 * ui_s) / 2, clock, {220, 220, 230}, ui_s);
+    text(ren_, title_w, (top - 14 * ui_s) / 2, fit_text(status, W - title_w - clock_w - 12, ui_s), n_wait ? Rgba{230, 230, 240} : Rgba{140, 230, 140}, ui_s);
     // ---- the cards as big as the screen allows: every way of putting the teams in rows is tried, the biggest card wins
-    constexpr float kAspect = 0.70f;  // the splash arts' shape (640 × 935), a little wider for the loadout
+    // the splash arts' shape (640 × 935), a little wider for the loadout; where the width is left over, up to kWide (the picture's
+    // bottom is cut, never the face)
+    constexpr float kAspect = 0.70f, kWide = 0.85f;
     const float gap = std::clamp(W * 0.008f, 4.f, 12.f), team_gap = gap * 4, row_gap = std::clamp(H * 0.02f, 6.f, 20.f);
     const float ax = 8, ay = top + 6, aw = W - 16, ah = H - top - 6 - help_h - 6;
     const int nt = std::max<int>(1, int(teams.size()));
     int best_per = nt;
-    float ch = 0;
+    float ch = 0, cw_max = 0, best_score = 0;
     for (int per = 1; per <= nt; ++per) {  // teams per row
         const int rows = (nt + per - 1) / per;
-        float h_card = (ah - float(rows - 1) * row_gap) / float(rows);
+        float h_card = (ah - float(rows - 1) * row_gap) / float(rows), w_card = aw;
         for (int r = 0; r < rows; ++r) {
             int cards = 0, in_row = 0;
             for (int t = r * per; t < std::min(nt, (r + 1) * per); ++t) cards += int(teams.empty() ? 0 : teams[std::size_t(t)].size()), ++in_row;
-            if (cards > 0) h_card = std::min(h_card, (aw - float(cards - in_row) * gap - float(in_row - 1) * team_gap) / float(cards) / kAspect);
+            if (cards > 0) w_card = std::min(w_card, (aw - float(cards - in_row) * gap - float(in_row - 1) * team_gap) / float(cards));
         }
-        if (h_card > ch) ch = h_card, best_per = per;
+        h_card = std::min(h_card, w_card / kAspect);
+        // (nearly the same size: the teams in rows of their own win, mine at the bottom)
+        if (const float score = h_card * (1 + 0.1f * float(rows - 1)); score > best_score) best_score = score, ch = h_card, cw_max = w_card, best_per = per;
     }
-    const float cw = std::floor(ch * kAspect);
+    const float cw = std::floor(std::min(ch * kWide, cw_max));
     ch = std::floor(ch);
     // the icon size: one for every card (the most icons any card has must fit)
     int most = 6;  // (3 specials + 3 others: the same size whatever the loadouts)
@@ -337,12 +344,15 @@ void App::loading(double now_s) {
             most = std::max(most, 3 + (lo.keystone >= 0) + (lo.tree >= 0) + int(std::ranges::count_if(lo.runes, [](std::int8_t r) { return r >= 0; })) + classic +
                                       (mastery_points(lo) > 0) + (e->id == net_.my_unit));
         }
-    // (the row: 3 specials 6 px apart, 2 px, the rest 3 px apart, inside the card's 6 px edges)
-    const float icon = std::floor(std::clamp((cw - 12 - 2 - 18 - 3 * float(most - 3)) / float(most), 10.f, 34.f));
+    // (the row: 3 specials 6 px apart, 2 px, the rest 3 px apart, inside the card's 6 px edges; too small for 12 px icons: two rows,
+    // the specials on the first)
+    float icon = std::floor(std::min(34.f, (cw - 12 - 2 - 18 - 3 * float(most - 3)) / float(most)));
+    int icon_rows = 1;
+    if (icon < 12) icon = std::floor(std::clamp(std::min((cw - 12 - 18) / 3, (cw - 12 + 3) / float(most - 3) - 3), 8.f, 34.f)), icon_rows = 2;
     const int rows = (nt + best_per - 1) / best_per;
     const float total_h = float(rows) * ch + float(rows - 1) * row_gap;
     LoadHover hv;
-    hv.screen_w = W;
+    hv.screen_w = W, hv.scale = ui_s;
     const bool all = SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::Score)]];  // [U-586] everyone's loadout while held
     for (int r = 0; r < rows; ++r) {
         float row_w = 0;
@@ -354,7 +364,7 @@ void App::loading(double now_s) {
         for (int t = r * best_per; t < std::min(nt, (r + 1) * best_per); ++t) {
             if (t > r * best_per) x += team_gap - gap;
             for (const RosterEntry* e : teams[std::size_t(t)]) {
-                loading_card(*e, x, y, cw, ch, icon, hv);
+                loading_card(*e, x, y, cw, ch, icon, icon_rows, hv);
                 if (all) view_->draw_loadout_card(*e, x + 4, y + 4, cw - 8, true, e->team == net_.my_team);
                 x += cw + gap;
             }
@@ -363,28 +373,30 @@ void App::loading(double now_s) {
     res_.load_async(false), res_.load_budget(-1);
     const std::string help = trf("Hover an icon or an aspect: its exact numbers   ·   a name: the whole loadout   ·   hold {}: everyone's",
                                  SDL_GetScancodeName(set_.keys[std::size_t(Action::Score)]));
-    const std::string help_fit = fit_text(help, W - 24);
-    fill_rect(ren_, W / 2 - text_w(help_fit) / 2 - 8, H - help_h, text_w(help_fit) + 16, help_h, {0, 0, 0, 170});
-    text(ren_, W / 2 - text_w(help_fit) / 2, H - help_h + 4, help_fit, {220, 220, 230});
+    const std::string help_fit = fit_text(help, W - 24, ui_s);
+    fill_rect(ren_, W / 2 - text_w(help_fit, ui_s) / 2 - 8, H - help_h, text_w(help_fit, ui_s) + 16, help_h, {0, 0, 0, 170});
+    text(ren_, W / 2 - text_w(help_fit, ui_s) / 2, H - help_h + 4, help_fit, {220, 220, 230}, ui_s);
     // ---- what the mouse is on, last (on top), beside the thing it belongs to and inside the screen
     if (!all && hv.whole && hv.tip.empty()) {
         const float lw = std::min(320.f, W - 8), lx = hv.at.x + hv.at.w + 8 + lw <= W ? hv.at.x + hv.at.w + 8 : std::max(4.f, hv.at.x - lw - 8);
         view_->draw_loadout_card(*hv.whole, lx, std::clamp(hv.at.y, 4.f, std::max(4.f, H - 420)), lw, false, hv.whole->team == net_.my_team);
     }
     if (!hv.tip.empty()) {
+        const float lh = 14 * ui_s;
         float tw = 0;
-        for (const std::string& l : hv.tip) tw = std::max(tw, text_w(l));
+        for (const std::string& l : hv.tip) tw = std::max(tw, text_w(l, ui_s));
         tw = std::min(tw + 16, W - 8);
-        const std::size_t fit_n = std::size_t(std::max(1.f, (H - 18) / 14));
+        const std::size_t fit_n = std::size_t(std::max(1.f, (H - 18) / lh));
         if (hv.tip.size() > fit_n) hv.tip.resize(fit_n), hv.tip.back() = "…";
-        const float th = float(hv.tip.size()) * 14 + 10;
+        const float th = float(hv.tip.size()) * lh + 10;
         float tx = hv.at.x + hv.at.w + 6;
         if (tx + tw > W - 4) tx = hv.at.x - tw - 6;
         tx = std::clamp(tx, 4.f, std::max(4.f, W - tw - 4));
         const float ty = std::clamp(hv.at.y, 4.f, std::max(4.f, H - th - 4));
         fill_rect(ren_, tx, ty, tw, th, {12, 12, 20, 245});
         rect(ren_, tx, ty, tw, th, {255, 190, 100});
-        for (std::size_t i = 0; i < hv.tip.size(); ++i) text(ren_, tx + 8, ty + 6 + float(i) * 14, fit_text(hv.tip[i], tw - 12), i == 0 ? Rgba{255, 220, 140} : Rgba{225, 225, 235});
+        for (std::size_t i = 0; i < hv.tip.size(); ++i)
+            text(ren_, tx + 8, ty + 6 + float(i) * lh, fit_text(hv.tip[i], tw - 12, ui_s), i == 0 ? Rgba{255, 220, 140} : Rgba{225, 225, 235}, ui_s);
     }
     // (a test: EM_LOADING_SHOT=<file.bmp> a picture of this screen EM_LOADING_SHOT_AT s after it came (default 3); EM_LOADING_SHOT_QUIT=1: then quit)
     if (const char* shot = SDL_getenv("EM_LOADING_SHOT"); shot && !load_shot_done_ &&

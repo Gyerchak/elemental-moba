@@ -164,9 +164,9 @@ private:
         std::vector<std::string> tip;
         SDL_FRect at{};
         const RosterEntry* whole = nullptr;
-        float screen_w = 0;
+        float screen_w = 0, scale = 1;  // the screen's width, the tooltip text's scale
     };
-    void loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, LoadHover& hv);  // one player's card
+    void loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, int icon_rows, LoadHover& hv);  // one player's card
     void postgame();
     // ---- screens/collection.cpp
     void items_screen();

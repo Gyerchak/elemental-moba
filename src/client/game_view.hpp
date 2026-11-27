@@ -352,6 +352,9 @@ private:
     std::unordered_set<std::uint32_t> auto_fx_seen_;  // [final-look] autoattack projectiles already seen (their release times the swing)
     double test_t0_ = -1;
     bool test_ready_ = false;
+    // [U-722] (a test without a person) EM_SAY="3:/pause;9:/unpause": chat lines sent that many seconds after the match is shown
+    std::vector<std::pair<double, std::string>> test_says_;
+    double say_t0_ = -1;
     void run_test_casts(NetClient& net, double now_s);
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …
     std::array<double, kSkillSlots> cd_ready_t_{};     // … ready since (the flash)

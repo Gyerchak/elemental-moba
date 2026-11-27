@@ -192,6 +192,7 @@ void Server::receive(int pid, Reader& r) {
                 p.load_back = false;
                 if (Unit* u = world_->find(p.unit)) u->bot = cfg_.players_are_bots;
                 replay_note(2, p.unit);  // [X-19]
+                if (SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] %s loaded again: plays its champion\n", static_cast<long long>(wall_ms() % 1'000'000), p.slot.name.c_str());
             }
             break;
         }

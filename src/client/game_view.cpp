@@ -119,6 +119,13 @@ void GameView::reset() {
             TestCast c{0, 0, 400, 0, false};
             if (std::sscanf(one.c_str(), "%d@%lf:%f;%f", &c.slot, &c.at, &c.dx, &c.dy) >= 2) test_casts_.push_back(c);
         }
+    test_says_.clear(), say_t0_ = -1;  // [U-722] (EM_SAY)
+    if (const char* say = std::getenv("EM_SAY"))
+        for (std::string_view rest = say; !rest.empty();) {
+            const std::string one(rest.substr(0, std::min(rest.find(';'), rest.size())));
+            rest.remove_prefix(std::min(rest.size(), one.size() + 1));
+            if (const auto colon = one.find(':'); colon != std::string::npos) test_says_.push_back({std::atof(one.c_str()), one.substr(colon + 1)});
+        }
     if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
@@ -1012,6 +1019,10 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     update_controls(net, now_s);  // [U-402]
     run_auto_play(net, set_, now_s, &match_setup, match_setup_champ);  // [U-323][U-324] auto-buy / auto-levelling from my setup (Options: off by default)
     if (!test_casts_.empty()) run_test_casts(net, now_s);  // [U-639]
+    if (!test_says_.empty()) {  // [U-722] (EM_SAY)
+        if (say_t0_ < 0) say_t0_ = now_s;
+        std::erase_if(test_says_, [&](const auto& s) { return now_s - say_t0_ >= s.first && (net.send_chat(net::Chat::Team, s.second), true); });
+    }
     if (auto_shot_n_ > 0 && now_s - auto_last_cmd_ > 0.5) {  // [final-look] EM_SHOT_ON_AUTO: my champion attacks the nearest enemy (a minion, a totem …) all the time
         auto_last_cmd_ = now_s;
         const net::NetUnit* me = nullptr;

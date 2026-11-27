@@ -1323,9 +1323,9 @@ void Server::pause_command(Player& p, bool want) {
         return send_pause_state();
     }
     p.unpause_vote = true;
-    int votes = 0, voters = 0;
+    int votes = 0, voters = 0;  // (every player of the match: a disconnected one too, so the vote of all needs everyone back)
     for (const Player& o : players_)
-        if (o.unit && !o.spectator && o.connected && !o.load_back) ++voters, votes += o.unpause_vote ? 1 : 0;
+        if (o.unit && !o.spectator) ++voters, votes += o.unpause_vote && o.connected ? 1 : 0;
     if (const std::int64_t wait = unpause_wait_ms(p); wait > 0 && votes < voters) {
         send_chat(Chat::System, "server", std::format("{} votes to unpause ({} / {})", p.slot.name, votes, voters), nullptr, nullptr);
         tell(std::format("your team can unpause in {} s", (wait + 999) / 1000));
@@ -1373,7 +1373,10 @@ void Server::send_pause_state() {
     pause_.sent_ms = now;
     int votes = 0, voters = 0;
     for (const Player& o : players_)
-        if (o.unit && !o.spectator && o.connected && !o.load_back) ++voters, votes += o.unpause_vote ? 1 : 0;
+        if (o.unit && !o.spectator) ++voters, votes += o.unpause_vote && o.connected ? 1 : 0;
+    if (SDL_getenv("EM_NET_LOG"))  // (a test: every pause state with the match time, which must stand still while paused)
+        std::fprintf(stderr, "[%lld] pause phase %d, match time %lld ms, votes %d / %d\n", static_cast<long long>(now % 1'000'000), int(pause_.phase),
+                     static_cast<long long>(world_ ? world_->now_ms : 0), votes, voters);
     const std::string by = pause_.by >= 0 ? players_[std::size_t(pause_.by)].slot.name : std::string();
     const bool counting = pause_.phase == PausePhase::Pausing || pause_.phase == PausePhase::Resuming;
     const bool still = pause_.phase == PausePhase::Paused || pause_.phase == PausePhase::Resuming;
