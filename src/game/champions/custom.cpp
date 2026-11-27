@@ -1854,7 +1854,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "phase_ms") ok = num(sk.phase_ms, 0, 30'000);
             else if (f == "wall_hit_pct") ok = num(sk.wall_hit_pct, 0, 2'000);
             else if (f == "summon") ok = num(sk.summon, 0, 8);
-            else if (f == "summon_look") ok = num(sk.summon_look, 0, 18);  // ([fin-kits] 16 … 18: soldier, tentacle, sapling)
+            else if (f == "summon_look") ok = num(sk.summon_look, 0, int(std::size(kSummonLookNames)) - 1);  // ([fin-kits] 16 … 18: soldier, tentacle, sapling; [avl-b3] 19 … 21: Fang, light / dark spirits)
             else if (f == "summon_ms") ok = num(sk.summon_ms, 0, 120'000);
             else if (f == "summon_hp") ok = num(sk.summon_hp, 0, 100'000);
             else if (f == "summon_atk") ok = num(sk.summon_atk, 0, 10'000);
@@ -1974,6 +1974,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "summon_reach") ok = num(sk.summon_reach, 0, 3'000);
             else if (f == "summon_every_ms") ok = num(sk.summon_every_ms, 0, 60'000);
             else if (f == "summon_move") ok = num(sk.summon_move, 0, 1);
+            else if (f == "summon_elem") ok = num(sk.summon_elem, 0, 1);         // [avl-b3] [U-719] E6 the summons attack with its element
+            else if (f == "elem_all") ok = num(sk.elem_all, 0, 4);               // [avl-b3] [U-719] E10 one version per element …
+            else if (f == "elem_all_pct") ok = num(sk.elem_all_pct, 0, 200);     // … each this % of the damage
+            else if (f == "copy_elem_ms") ok = num(sk.copy_elem_ms, 0, 60'000);  // [avl-b3] [U-719] E10 a hit's element for my next skill
             else if (f == "evolve") {  // evolve = <stat> <value> (attack 180, ability_power 100, attack_speed 100%) or level <n>
                 std::istringstream ws{std::string(v)};
                 std::string stat, val;

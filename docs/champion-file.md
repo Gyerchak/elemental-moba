@@ -97,7 +97,11 @@ Any existing skill works too: `w = Fire Whip`.
 | `split split_deg split_pct split_range` | a projectile splits in two where it ends (0 = right angles) |
 | `bounce bounce_range` | a Bolt jumps to the next enemy after each hit (champions first); a Burst lands again further along its way |
 | `returns = 1` / `recall_drops = 1` | a projectile comes back to me / my skills' things on the ground fly back to me, hitting |
-| `summon_ai = 1 / 2 / 3`, `summon_reach`, `summon_every_ms`, `summon_move = 1` | summons that guard their spot, hide as a trap, or slam a line now and then; a skill that sends the guards to the point. Looks: `summon_look = 16` Sand Soldier, 17 Water Tentacle, 18 Plant Sapling |
+| `summon_ai = 1 / 2 / 3`, `summon_reach`, `summon_every_ms`, `summon_move = 1` | summons that guard their spot, hide as a trap, or slam a line now and then; a skill that sends the guards to the point. Looks: `summon_look = 16` Sand Soldier, 17 Water Tentacle, 18 Plant Sapling, [U-719] 19 Fang (a red dragon), 20 Light Spirit, 21 Darkened Spirit |
+| `summon_elem = 1`, `summon_reach` (followers too) | [U-719] the summons attack with the skill's element (a dragon breathes fire); a reach over 150 makes them attack from that far |
+| `p.summon = 1` (on a passive) | [U-719] a companion: the passive's summons stay by you while you live (`summon_ms = 0`: until they fall); one that falls comes back after the passive's `cd_ms` |
+| `elem_all = 4`, `elem_all_pct = 40` | [U-719] several elements at once: for the skill's `dur_ms` every bolt, wave, blast and fan you cast fires that many versions, each of another element (its own, then Fire → Air → Water → Earth), each that % of the damage, with its element's effect (fire burns, water slows, earth +20 %, air pushes) |
+| `copy_elem_ms = 4000` (a passive) | [U-719] element copy: an enemy skill with an element that hits you gives your next damaging skill its element and its effect, if you cast it that soon |
 | `evolved.q = <skill>`, `evolved.q.evolve = attack 160` (or `attack_speed 100%`, `level 11`) | the key becomes the evolved skill for good when the stat (or level) is reached (League section) |
 | `pickup_ms pickup_at pickup_max` (a passive) | own pickups on the map (0 anywhere, 1 by the fountain), seen by the team; taking one gives the passive's `drop_buff`, `drop_heal_pct`, `gold_give`, `xp_on_hit`, `empower_skills`; `scale = pickups 4 200` grows with them (League section) |
 

@@ -660,6 +660,9 @@ void World::fire_auto(Unit& u, Unit& target) {
     } else if (a.sub != 255 || u.magic_until > now_ms) {  // [U-264] a non-bender in a magic stance ([U-614] or a mode with an element)
         sub = SubElement(a.sub != 255 ? a.sub : u.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
+    } else if (u.summon_def && u.summon_def->summon_elem && u.summon_def->sub != SubElement::Physical) {  // [avl-b3] [U-719] E6 a summon's
+        sub = u.summon_def->sub;                                                                          // own element (a dragon's fire)
+        dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;
     }
     if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)

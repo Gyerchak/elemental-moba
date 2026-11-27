@@ -388,7 +388,8 @@ inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit
                                      "Spirit Seal", "Spirit Altar", "Life Bloom", "Wind Ring", "Wisp Bloom", "Great Spirit Core", "Spirit Lotus",
                                      "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
                                      "Mist Gate", "Training Dummy", "Escort Boat",
-                                     "Fountain Spirit"};  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
+                                     "Fountain Spirit",  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
+                                     "Fang", "Light Spirit", "Darkened Spirit"};  // [avl-b3] [U-719] E6 summon looks 19 … 21 (World kMobNameList)
 
 struct NetFx {
     std::uint32_t id, seed;

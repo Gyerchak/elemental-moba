@@ -97,7 +97,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
             m.attack_range = u.attack_range, m.as100 = u.as100, m.stats.range = u.stats.range;
         } else {
             m.body = &kMinionBody;
-            m.name = d.summon_look > 0 && d.summon_look < std::size(kMobNameList) ? kMobNameList[d.summon_look] : "Spirit";
+            m.name = summon_look_name(d.summon_look);  // ([avl-b3] [U-719] E6 looks 19 … at the list's end)
             m.attack_range = 40, m.as100 = 100, m.stats.range = Range::Melee;
         }
         m.stats.health.base = d.summon_hp > 0 ? d.summon_hp * 100 : std::int32_t(std::int64_t(u.stats.health.total()) * d.summon_pct / 100);
@@ -108,7 +108,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.hp = m.stats.health.total();
         m.sight = 800, m.bounty = 0;
         m.summon_def = &d;  // [fin-kits] how it acts (summon_ai)
-        if (d.summon_ai == 1 && d.summon_reach > 150) m.attack_range = d.summon_reach, m.stats.range = Range::Ranged;  // a shooter
+        if (d.summon_ai <= 1 && d.summon_reach > 150) m.attack_range = d.summon_reach, m.stats.range = Range::Ranged;  // a shooter ([avl-b3] a follower too)
         if (d.summon_ai == 2 && d.trap_arm_ms > 0) m.arm_until = now_ms + d.trap_arm_ms;     // [sec-vision] seen while it arms
         else if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
         if (d.summon_ai == 2 && d.trap_hits) m.stats.health.base = d.trap_hits * 100;      // [sec-vision] killed by champions' autoattacks
@@ -116,6 +116,20 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.home_x = m.x, m.home_y = m.y;
         units_pending_.push_back(std::move(m));
     }
+}
+
+// [avl-b3] [U-719] E6 a passive's summons (a companion, e.g. Roku's dragon): by my side while I live; when the last one falls (or its
+// summon_ms ends) they come back after the passive's cd_ms. pet_back_ms: −1 they are out, 0 at once, else then
+void World::step_pets(Unit& u) {
+    const SkillDef* p = u.skill[std::size_t(Slot::P)];
+    if (!p || p->kind != SkillKind::Passive || p->summon == 0 || u.kind != UnitKind::Champion) return;
+    if (!u.alive) return void(u.pet_back_ms = 0);  // (they went with me; after the respawn at once)
+    const auto mine = [&](const Unit& m) { return m.alive && m.master == u.id && m.summon_def == p; };
+    if (std::ranges::any_of(units, mine) || std::ranges::any_of(units_pending_, mine)) return void(u.pet_back_ms = -1);
+    if (u.pet_back_ms < 0) u.pet_back_ms = now_ms + p->cd_ms;  // the last one fell just now
+    if (now_ms < u.pet_back_ms || u.st.has(StatusKind::Break)) return;
+    summon(u, *p, u.ux(), u.uy(), p->summon_ms > 0 ? p->summon_ms : 3'600'000);
+    u.pet_back_ms = -1;
 }
 
 // a summon: vanishes with its time or its master; attacks what the master attacks, else the nearest enemy near the master

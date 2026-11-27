@@ -243,7 +243,10 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                "Spirit Seal", "Spirit Altar", "Life Bloom", "Wind Ring", "Wisp Bloom", "Great Spirit Core", "Spirit Lotus",
                                                "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
                                                "Mist Gate", "Training Dummy", "Escort Boat",
-                                               "Fountain Spirit"};  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
+                                               "Fountain Spirit",  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
+                                               // [avl-b3] [U-719] E6 summon looks 19 … 21 (summon_look_name): Roku's dragon, Wan's light spirits,
+                                               // Unavaatu's dark spirits (a pack's models fang, light_spirit, darkened_spirit; else the client borrows one)
+                                               "Fang", "Light Spirit", "Darkened Spirit"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -510,7 +513,7 @@ struct Unit {
     std::uint32_t vanish_host = 0;   // … inside this unit (SkillDef enter) …
     std::int32_t vanish_x = 0, vanish_y = 0, vanish_dmg = 0;  // … where it vanished (units), the burst out of an enemy
     const SkillDef* vanish_def = nullptr;
-    std::uint8_t taken_sub = 255;    // an element taken from the ground (SkillDef ground_elem; 255 none) …
+    std::uint8_t taken_sub = 255;    // an element taken from the ground (SkillDef ground_elem; [avl-b3] or copied from a hit: copy_elem_ms; 255 none) …
     std::int64_t taken_until = 0;    // … kept until then
     std::uint8_t revive_mode = 0;    // coming back (SkillDef / ItemDef revive): 1 at the base, 2 where it died …
     std::int32_t revive_x = 0, revive_y = 0;
@@ -782,6 +785,11 @@ struct Unit {
     std::vector<std::uint8_t> forged;      // Elemental Forge stats taken (index in forge_stats())
     bool ooc = false;                      // out of combat (aura.ooc_move_speed): counted with it
     std::uint8_t scorch = 0, char_n = 0;   // seconds outside the Circle of Flame now; Scorch Circle stacks for good
+    // ---- [avl-b3] [U-719] Avatar Legends batch 3 (SkillDef elem_all, copy_elem_ms, a passive's summons)
+    std::int64_t elem_all_until = 0;           // E10 my casts fire one version per element until then …
+    const SkillDef* elem_all_def = nullptr;    // … the skill that started it (how many, how strong)
+    bool taken_next = false;                   // E10 taken_sub was copied from a hit: only my next damaging cast takes it
+    std::int64_t pet_back_ms = 0;              // E6 my passive's summons (a companion) come (back) then (0 = at once)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1257,6 +1265,7 @@ public:
     void step_summon(Unit& s);
     void summons_move(Unit& u, const Effect& proto, std::int32_t x, std::int32_t y, std::int64_t speed);  // [fin-kits] my standing summons fly there
     void step_summon_ai(Unit& s, const Unit& m, const SkillDef& d);  // [fin-kits] a summon with summon_ai (guard, trap, striker)
+    void step_pets(Unit& u);  // [avl-b3] [U-719] E6 my passive's summons (a companion): by me while I live, back after its cooldown
     static constexpr std::int32_t kBallLeash = 1'300;  // [U-614] the ball comes back to its owner when farther
     [[nodiscard]] Effect* ball_of(std::uint32_t owner);
     void step_orb(Effect& b);

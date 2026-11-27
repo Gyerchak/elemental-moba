@@ -162,6 +162,7 @@ void World::step_kit() {
     });
     for (Unit& u : units) {
         step_evolution(u);  // [fin-kits]
+        step_pets(u);       // [avl-b3] [U-719] E6 (companions.cpp)
         kit_rise_step(u);   // [sec-roles] [U-614] falling champion stacks, the alive revive
         if (u.auto_mode_until && u.auto_mode_until <= now_ms) {
             u.auto_mode_until = 0;
@@ -611,6 +612,9 @@ void World::kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y)
 // a skill hit o: a champion stack for an enemy champion; the heal per champion hit
 void World::kit_skill_hit(const Effect& e, Unit& owner, Unit& o) {
     if (o.team == owner.team || o.kind != UnitKind::Champion || e.auto_shot) return;
+    // [avl-b3] [U-719] E10 element copy: the element of the enemy skill that hit me goes into my next damaging skill (casting.cpp)
+    if (const SkillDef* p = o.skill[std::size_t(Slot::P)]; p && p->copy_elem_ms > 0 && o.alive && e.sub != SubElement::Physical && !o.st.has(StatusKind::Break))
+        o.taken_sub = std::uint8_t(e.sub), o.taken_until = now_ms + p->copy_elem_ms, o.taken_next = true;
     champ_stack_hit(owner, o);
     if (e.def && (e.def->heal_champ > 0 || e.def->heal_champ_ad > 0) && owner.alive)
         heal(owner, e.def->heal_champ * 100 + std::int32_t(std::int64_t(owner.stats.attack.bonus) * e.def->heal_champ_ad / 100), &owner);
