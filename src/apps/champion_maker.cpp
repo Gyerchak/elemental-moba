@@ -173,6 +173,12 @@ const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
                                                 "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
                                                 "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "Ethereal", "Leash", "None"};  // ([fin-bending] [U-59][U-614]; [sec-dota])
+// [avl-b3] [U-719] the summon looks: a minion of the team, then every monster / summon name (the value is the index in World kMobNameList)
+const std::vector<std::string_view> kSummonLooks = [] {
+    std::vector<std::string_view> v{"Minion"};
+    for (std::size_t i = 1; i < std::size(kMobNameList); ++i) v.push_back(kMobNameList[i]);
+    return v;
+}();
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle", "KeenHearing"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -416,7 +422,7 @@ const std::vector<Page>& skill_pages() {
             SI("summon_hp", "Summon HP", summon_hp, 0, 5000, 10, "0 = Summon % of your HP"),
             SI("summon_atk", "Summon attack", summon_atk, 0, 500, 1, "0 = Summon % of your attack"),
             SI("summon_pct", "Summon %", summon_pct, 1, 200, 5, "Of your HP / attack / defence"),
-            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {std::begin(kSummonLookNames), std::end(kSummonLookNames)}, {}, false},  // ([fin-kits] … Plant Sapling; [avl-b3] [U-719] E6 Fang, Light Spirit, Darkened Spirit)
+            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, kSummonLooks, {}, false},  // ([avl-b3] [U-719] every name of World kMobNameList)
             SB("summon_elem", "Summons attack with its element", summon_elem, "The summons' attacks are of this skill's element (a dragon breathes fire); with Summon reach over 150 followers attack from that far"),  // [avl-b3] [U-719] E6
             SB("clone", "Clones of me", clone, "The summons are copies of you (your picture and name; enemies see a champion): a decoy"),
             Field{"ball", "Controlled ball", FT::Mask, 0, 0, 0, "Your own ball that lasts: this skill moves it to the point, is cast from it, or sends it onto an ally (it follows them)", [](const SkillDef& s) { return int(s.ball); }, {"Moves it", "Cast from it", "Onto an ally"}, {}, false},

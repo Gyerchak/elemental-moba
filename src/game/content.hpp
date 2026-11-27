@@ -753,15 +753,6 @@ struct SkillDef {
     // that far too. (A passive with summon: its summons stay by me while I live; one that falls comes back after the passive's cd_ms.)
     bool summon_elem = false;
 };
-// [avl-b3] [U-719] E6 the name (World kMobNameList, net::kMobNames) of a summon look (SkillDef summon_look): 1 … 18 are its own places, the later looks were
-// added at the list's end (the network order); 0 = a minion of the team
-inline constexpr const char* kSummonLookNames[] = {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer",
-                                                   "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit",
-                                                   "Swamp Monster", "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling",
-                                                   "Fang", "Light Spirit", "Darkened Spirit"};
-[[nodiscard]] constexpr const char* summon_look_name(std::uint8_t look) {
-    return look > 0 && look < std::size(kSummonLookNames) ? kSummonLookNames[look] : "Spirit";
-}
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
 inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattacks keep it", "Walking ends it (not in a bush)", "Champion damage ends it"};

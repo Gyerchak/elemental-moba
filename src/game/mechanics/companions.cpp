@@ -97,7 +97,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
             m.attack_range = u.attack_range, m.as100 = u.as100, m.stats.range = u.stats.range;
         } else {
             m.body = &kMinionBody;
-            m.name = summon_look_name(d.summon_look);  // ([avl-b3] [U-719] E6 looks 19 … at the list's end)
+            m.name = d.summon_look > 0 && d.summon_look < std::size(kMobNameList) ? kMobNameList[d.summon_look] : "Spirit";
             m.attack_range = 40, m.as100 = 100, m.stats.range = Range::Melee;
         }
         m.stats.health.base = d.summon_hp > 0 ? d.summon_hp * 100 : std::int32_t(std::int64_t(u.stats.health.total()) * d.summon_pct / 100);

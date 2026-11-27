@@ -16,6 +16,7 @@
 
 #include "game/content.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/world.hpp"  // [avl-b3] [U-719] (kMobNameList: the summon looks)
 
 namespace em {
 
@@ -1854,7 +1855,12 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "phase_ms") ok = num(sk.phase_ms, 0, 30'000);
             else if (f == "wall_hit_pct") ok = num(sk.wall_hit_pct, 0, 2'000);
             else if (f == "summon") ok = num(sk.summon, 0, 8);
-            else if (f == "summon_look") ok = num(sk.summon_look, 0, int(std::size(kSummonLookNames)) - 1);  // ([fin-kits] 16 … 18: soldier, tentacle, sapling; [avl-b3] 19 … 21: Fang, light / dark spirits)
+            else if (f == "summon_look") {  // ([fin-kits] 16 … 18: soldier, tentacle, sapling) [avl-b3] [U-719] any index of World kMobNameList (it
+                // was held to 18 before: a higher number became a sapling), or its name (summon_look = Fang)
+                const auto it = std::ranges::find(kMobNameList, v);
+                if (it != std::end(kMobNameList) && it != std::begin(kMobNameList)) sk.summon_look = std::uint8_t(it - std::begin(kMobNameList));
+                else ok = num(sk.summon_look, 0, int(std::size(kMobNameList)) - 1);
+            }
             else if (f == "summon_ms") ok = num(sk.summon_ms, 0, 120'000);
             else if (f == "summon_hp") ok = num(sk.summon_hp, 0, 100'000);
             else if (f == "summon_atk") ok = num(sk.summon_atk, 0, 10'000);

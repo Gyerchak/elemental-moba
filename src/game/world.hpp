@@ -244,8 +244,9 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                "Geyser Cone", "Earth Pillar", "Wind Gate", "Surge Cannon", "Elemental Forge", "Frost Pup", "Star Well",
                                                "Mist Gate", "Training Dummy", "Escort Boat",
                                                "Fountain Spirit",  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
-                                               // [avl-b3] [U-719] E6 summon looks 19 … 21 (summon_look_name): Roku's dragon, Wan's light spirits,
-                                               // Unavaatu's dark spirits (a pack's models fang, light_spirit, darkened_spirit; else the client borrows one)
+                                               // [avl-b3] [U-719] E6 summon looks (SkillDef summon_look = the index here, 93 … 95): Roku's dragon, Wan's
+                                               // light spirits, Unavaatu's dark spirits (a pack's models fang, light_spirit, darkened_spirit; else the client
+                                               // borrows one)
                                                "Fang", "Light Spirit", "Darkened Spirit"};
 struct TakenHit {
     std::int64_t ms = 0;
