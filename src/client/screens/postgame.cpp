@@ -260,7 +260,8 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
 // [U-721] The one loading screen: it stays while the match loads behind it (GameView::preload: the models, the map, the sounds), at
 // least load_min_s and until every player has loaded (each card shows its progress); a player not loaded by load_max_s disbands the game
 void App::loading(double now_s) {
-    const float prog = view_->preload(net_, now_s);
+    // (not in the frame the match came in: that one read the map already; the renderer and the ground start in the next one)
+    const float prog = now_s > loading_since_ ? view_->preload(net_, now_s) : 0.f;
     int pct = view_->preloaded() ? 100 : std::min(99, int(prog * 100));
     if (const char* st = SDL_getenv("EM_LOAD_STALL")) pct = std::min(pct, std::atoi(st));  // (a test: a client that never finishes)
     if (pct != load_sent_pct_ && (pct == 100 || now_s - load_sent_at_ >= 0.1)) net_.send_load(pct), load_sent_pct_ = pct, load_sent_at_ = now_s;

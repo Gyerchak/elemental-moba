@@ -1292,6 +1292,7 @@ void Server::pause_command(Player& p, bool want) {
     const auto tell = [&](const std::string& s) { send_chat(Chat::System, "server", s, nullptr, &p); };
     if (!me || p.spectator || replaying_) return tell("only the players can pause");
     if (loading_) return tell("the match has not started yet");
+    if (world_->over) return tell("the match is over");
     const std::int64_t now = wall_ms();
     const bool practice = cfg_.practice;
     if (want) {
