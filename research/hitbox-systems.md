@@ -121,3 +121,18 @@ rounder, [U-729] a quarter smaller again (the pictures keep their sizes). Reach 
 | Tower / Nation Shrine | 75 / 140 (unchanged) | × 2: 150 / 280 | |
 
 Turning: 4 turns a second, acts within 60°.
+
+## Minion pathing [U-724]
+
+Lane minions per system, from the research: League-like ranges 110 / 550 / 300 / 170 (melee / caster / siege / super, the minion pages
+of wiki.leagueoflegends.com), Dota-like 100 / 500 / 690 / 100 (npc_units.txt AttackRange), Smite-like ~100 / 450 / 300 / 150 (none
+published), ours 40 / 470 / 300 / 50. Fixes (code [U-724]): paths keep clear of every cell a structure touches; a chasing minion walks
+to a free place round its target; a blocked minion steps aside for 0.4 s; boxed in, it re-picks the closest target; units slide out of
+a structure along its body. Measured (5 v 5 bots, 12 min, seed 7; minions not moving for over 1 s with somewhere to go):
+
+| System | before | after |
+|---|---|---|
+| Elemental-Moba | 914 minion-s (1.69 %; 638 at turrets; 167 s inside a structure) | 50 (0.11 %; 5 at turrets; 7 s inside) |
+| League-like | 9 881 (14.1 %) | 160 (0.30 %) |
+| Dota-like | 21 880 (28.3 %) | 200 (0.42 %) |
+| Smite-like | 7 073 (11.4 %) | 80 (0.15 %) |
