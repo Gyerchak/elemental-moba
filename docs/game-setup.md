@@ -74,6 +74,8 @@ mistake refuses the whole version with the line and the reason (the official num
 | `hud.stats` | stats in order (the first six always, the rest with C) | ours: attack, elemental power, defences …; League-like: ability power instead of elemental power; Dota-like: strength / agility / intelligence; + every section's own |
 | `tooltip.stats` | `elemental_power, attack, bonus_attack, ability_power, health` | the first three and health; ability power where League / Smite are on |
 | `stats.system` | `auto`, `core`, `league`, `dota`, `smite` | `auto` = the lobby's systems |
+| `hitbox.system` | ONE of `auto`, `core`, `league`, `dota`, `smite`: the units' hitboxes ([U-712]; `core` = our own body shapes, the others circles: [research/hitbox-systems.md](../research/hitbox-systems.md)) | `auto` = by the rule set (League-like → league …, else core) |
+| `turn.system` | ONE of `auto`, `core`, `league`, `dota`, `smite`: how units turn ([U-715]; league / smite at once, dota Dota's rates and 11.5°) | `auto` = by the rule set |
 | `variant.<id>` | numbered variants of an asset in order: `02, 01, base` ([making-a-pack.md](making-a-pack.md)) | none: the file itself |
 
 ### Map file (custom_maps/&lt;id&gt;.emap) — new lines
