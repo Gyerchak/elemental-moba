@@ -82,6 +82,7 @@ y.ep = 60
 y.cc = Bloodbound
 y.cc_ms = 3000
 y.puppet = 3
+y.hits = Champion
 y.casts = 2
 y.recast_ms = 3000
 y.cd_ms = 100000

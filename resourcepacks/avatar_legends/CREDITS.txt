@@ -1,0 +1,38 @@
+Avatar Legends — credits, BATCH 2 (The Legend of Korra) (U-719)
+
+  Kits (champions_data/*.champ): our own designs from the series' most iconic moves (research/avatar-legends-design.md, entries 13-24).
+  Pictures (champions/*/base/, champions/noatak/skins/amon/, icons/skills/*.png): made on this computer (tools/art/hq_art.py avatar:
+    ComfyUI with FLUX.2 klein 9B) from written descriptions only (tools/art/avatar_b2.py): fan renditions, our own poses and
+    compositions. No frame of the shows and no other picture was used as a reference.
+  3D models (models3d/*.glb): made from those pictures by tools/art/art_models.py (Blender); the motions (model.clips) are mimicked
+    from the reference study of the bending (fx-reference.md, fx-spec.md), never a copied motion.
+  Sounds (sounds/champions/*/*.wav): synthesised by tools/art/make_sounds.py --avatar from the design's sound notes, voice-less.
+    No recording is inside them.
+
+The characters, their names and the Avatar world belong to their owners. This is a non-commercial fan pack for elemental-moba.
+
+RECORDINGS THAT COULD BE LAYERED IN LATER FOR BATCH 2 (NOT USED: Freesound needs a login to download them). CC0 in Freesound's CC0
+search (confirm the licence on each page before use; a CC-BY one needs its author's name here). The synthesised layers stand in:
+
+  S-ZAP      asami_sato mako           Resaural "Electric Zap Loop" https://freesound.org/people/Resaural/sounds/531421/
+                                       AnthonyChan0 "stun gun zap" https://freesound.org/people/AnthonyChan0/sounds/265247/
+  S-THUNDER  mako                      kingsrow "Thunder Crack" https://freesound.org/people/kingsrow/sounds/361772/
+  S-FIRE1    mako                      LookIMadeAThing "Basic Fire Whoosh 2" https://freesound.org/people/LookIMadeAThing/sounds/260555/
+  S-ROBOT    asami_sato suyin kuvira   pryanic "electric servo motor" https://freesound.org/people/pryanic/sounds/776274/
+                                       hullum "mehackit_robot_4" https://freesound.org/people/hullum/sounds/415567/
+  S-METAL    asami lin suyin kuvira    SecureSubset "Metal Chain Moving" https://freesound.org/people/SecureSubset/sounds/797655/
+                                       Tim_Verberne "Metal Chain 01" https://freesound.org/people/Tim_Verberne/sounds/537753/
+  S-ROCK     bolin lin zaheer          lolamadeus "Small Rock and Stone Hits" https://freesound.org/people/lolamadeus/sounds/179365/
+  S-LAVA     bolin                     Fission9 "Lava Loop 4" https://freesound.org/people/Fission9/sounds/474852/
+                                       Breviceps "Hot Bubbling Mud" https://freesound.org/people/Breviceps/sounds/456806/
+  S-RUMBLE   lin noatak                metrostock99 "Earthquake or distant rumble" https://freesound.org/people/metrostock99/sounds/203281/
+  S-WIND     tenzin jinora opal zaheer florianreichelt "Woosh" https://freesound.org/people/florianreichelt/sounds/683096/
+                                       NIKOKnecht "Short Wind/Air Woosh, a gust" https://freesound.org/people/NIKOKnecht/sounds/569109/
+  S-CLOTH    opal                      PelicanPolice "Fabric flaps" https://freesound.org/people/PelicanPolice/sounds/580967/
+  S-BOWL     tenzin jinora suyin tarrlok  hollandm "Singing Bowl, long without reverb" https://freesound.org/people/hollandm/sounds/573805/
+  S-GONG     tenzin                    kerozenne "Temple Gong 2" https://freesound.org/people/kerozenne/sounds/803159/
+  S-MAGIC    kuvira jinora             Iridiuss "Magical focus energy" https://freesound.org/people/Iridiuss/sounds/519415/
+  S-BOOM     kuvira                    misosound "Booming punchy explosion" https://freesound.org/people/misosound/sounds/251759/
+  S-ICE      noatak tarrlok            getwecked "ice cracking" https://freesound.org/people/getwecked/sounds/764657/
+                                       humanoide9000 "Ice break" https://freesound.org/people/humanoide9000/sounds/329744/
+  S-WATER    noatak tarrlok            PPWEISS "waterFLOSH" https://freesound.org/people/PPWEISS/sounds/161717/
