@@ -5,6 +5,7 @@ series is ever an input: every picture comes from the words below, the icon and 
 
     python3 tools/art/avl_batch3.py pictures [id,id]   (ComfyUI must run: front picture, icon, splash, skill icons; existing ones are kept)
     python3 tools/art/avl_batch3.py install [id,id]    (into resourcepacks/avatar_legends: champions/<id>/base, skins, icons/skills)
+    python3 tools/art/avl_batch3.py sounds [id,id]     (voice-less cast / death sounds into resourcepacks/avatar_legends/sounds/champions)
 
 Then, like the own champions (docs/own-champions.md): tools/art/views_art.py champions <ids> (back / side), and
 EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids> (the models).
@@ -12,6 +13,8 @@ EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art
 import subprocess
 import sys
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hq_art  # noqa: E402  (STYLE, OWN_FX: like the own champions)
@@ -216,6 +219,135 @@ def pictures(arg):
             va.make(None, missing, 512, 512, 12)
 
 
+# id: (element of the death, pitch, {slot: (shape of make_sounds.SHAPE, [(layer, gain), …])}), the design's sound notes (part 6): the
+# library tags (S-FIRE2, S-RUMBLE, S-GONG …) are made here by synthesis, no recording is inside (CREDITS.txt lists the recordings)
+SOUNDS = {
+    "roku": ("Fire", 0.85, {"p": ("auto", [("fire", 0.8), ("drone", 0.4)]), "w": ("field", [("fire", 1.2), ("rumble", 0.3)]),
+                            "e": ("field", [("fire", 1), ("hiss", 0.5)]), "r": ("burst", [("fire", 1), ("boom", 0.6), ("wind", 0.4)]),
+                            "t": ("field", [("rumble", 0.9), ("bowl", 0.5)]), "y": ("burst", [("boom", 1.2), ("rumble", 1), ("gong", 0.7)])}),
+    "kyoshi": ("Earth", 0.8, {"p": ("auto", [("blade", 0.8), ("rock", 0.5)]), "w": ("cone", [("blade", 1), ("cloth", 0.5)]),
+                              "e": ("boulder", [("rock", 1.2), ("rumble", 0.4)]), "r": ("heal", [("rock", 0.8), ("rumble", 0.3)]),
+                              "t": ("bolt", [("rock", 1), ("boom", 0.4)]), "y": ("burst", [("rumble", 1.3), ("rock", 1), ("boom", 0.6)])}),
+    "yangchen": ("Air", 1.1, {"p": ("heal", [("bowl", 0.9)]), "w": ("wave", [("wind", 0.8), ("bowl", 0.6)]),
+                              "e": ("heal", [("wind", 0.5), ("bowl", 0.6)]), "r": ("tornado", [("wind", 1.1)]),
+                              "t": ("field", [("wind", 0.7), ("drone", 0.3)]), "y": ("tornado", [("wind", 1.2), ("gong", 0.8), ("bowl", 0.5)])}),
+    "kuruk": ("Water", 1.05, {"p": ("auto", [("water", 0.7), ("bowl", 0.3)]), "w": ("lantern", [("bowl", 1), ("taps", 0.4)]),
+                              "e": ("bolt", [("pour", 1), ("wind", 0.3)]), "r": ("tornado", [("wind", 1), ("water", 0.4)]),
+                              "t": ("bolt", [("water", 0.7), ("rock", 0.4), ("fire", 0.3)]), "y": ("bolt", [("drone", 0.8), ("bowl", 0.8), ("water", 0.5)])}),
+    "wan": ("Fire", 1.1, {"p": ("heal", [("fire", 0.4), ("water", 0.4), ("wind", 0.4), ("rock", 0.4)]), "w": ("bolt", [("fire", 0.8), ("rock", 0.5)]),
+                          "e": ("dash", [("fire", 1.1), ("wind", 0.5)]), "r": ("bolt", [("fire", 0.6), ("bowl", 0.4)]),
+                          "t": ("steam", [("steam", 0.8), ("cloth", 0.6)]), "y": ("heal", [("bowl", 1), ("gong", 0.6), ("wind", 0.5), ("fire", 0.4)])}),
+    "szeto": ("Fire", 0.9, {"p": ("steam", [("cloth", 0.8)]), "w": ("dash", [("cloth", 1), ("wind", 0.3)]),
+                            "e": ("bolt", [("lava", 1), ("fire", 0.4)]), "r": ("field", [("lava", 1.2), ("rumble", 0.3)]),
+                            "t": ("dash", [("wind", 1), ("cloth", 0.7), ("fire", 0.4)]), "y": ("burst", [("boom", 1), ("lava", 1), ("rumble", 0.6)])}),
+    "unavaatu": ("Water", 0.7, {"p": ("auto", [("drone", 0.7), ("water", 0.5)]), "w": ("bolt", [("creak", 1), ("wind", 0.3)]),
+                                "e": ("heal", [("drone", 1), ("wind", 0.5)]), "r": ("dash", [("bowl", 0.6), ("drone", 0.8)]),
+                                "t": ("wave", [("water", 1), ("drone", 0.7)]), "y": ("burst", [("rumble", 1.2), ("drone", 1), ("boom", 0.6)])}),
+    "ghazan": ("Earth", 0.75, {"p": ("auto", [("lava", 0.8), ("rock", 0.4)]), "w": ("bolt", [("lava", 1), ("wind", 0.4)]),
+                               "e": ("wave", [("lava", 1.2), ("rumble", 0.5)]), "r": ("boulder", [("lava", 1), ("rock", 0.8)]),
+                               "t": ("field", [("lava", 1), ("wind", 0.4)]), "y": ("burst", [("boom", 1.2), ("lava", 1), ("rumble", 1)])}),
+    "ming_hua": ("Water", 1.15, {"p": ("auto", [("water", 1), ("pour", 0.3)]), "w": ("bolt", [("water", 1), ("pour", 0.5)]),
+                                 "e": ("field", [("water", 1), ("rumble", 0.3)]), "r": ("cone", [("water", 1.1), ("ice", 0.3)]),
+                                 "t": ("dash", [("pour", 1), ("wind", 0.4)]), "y": ("burst", [("water", 1.2), ("ice", 0.6), ("pour", 0.6)])}),
+    "pli": ("Fire", 1.25, {"p": ("lantern", [("drone", 0.5), ("hiss", 0.3)]), "w": ("bolt", [("zap", 0.7), ("boom", 0.9)]),
+                           "e": ("bolt", [("zap", 0.6), ("hiss", 0.6), ("boom", 0.6)]), "r": ("burst", [("boom", 1), ("fire", 0.6)]),
+                           "t": ("dash", [("cloth", 1), ("wind", 0.4)]), "y": ("bolt", [("zap", 0.8), ("boom", 1.2), ("fire", 0.5)])}),
+    "pakku": ("Water", 0.95, {"p": ("heal", [("ice", 0.8), ("creak", 0.4)]), "w": ("bolt", [("water", 1), ("pour", 0.4)]),
+                              "e": ("boulder", [("ice", 1), ("creak", 0.6)]), "r": ("cone", [("ice", 1.2), ("rock", 0.3)]),
+                              "t": ("heal", [("water", 0.8), ("wind", 0.4)]), "y": ("burst", [("ice", 1), ("gong", 0.8), ("creak", 0.8)])}),
+    "jeong_jeong": ("Fire", 0.8, {"p": ("heal", [("bowl", 0.8)]), "w": ("field", [("fire", 1), ("drone", 0.3)]),
+                                  "e": ("heal", [("fire", 0.8), ("wind", 0.4)]), "r": ("bolt", [("fire", 1)]),
+                                  "t": ("tornado", [("fire", 0.8), ("wind", 0.6)]), "y": ("field", [("fire", 1.3), ("boom", 0.6), ("bowl", 0.5)])}),
+}
+
+
+def layer(kind, n, f0, f1, seed):
+    """one voice-less layer of SOUNDS (make_sounds' element and own layers, and a few of this batch: lava bubbling, a drone, a boom, a
+    singing bowl, cloth flaps, ice, small taps, a creak, a soft pour)"""
+    import make_sounds as ms
+    t = np.arange(n) / ms.RATE
+    r = np.random.default_rng(seed)
+    z = r.standard_normal(n)
+    if kind in ("water", "fire", "earth", "air", "lightning"):
+        return ms.element_layer(kind.capitalize(), n, f0, f1, seed)
+    if kind in ("rock", "wind", "zap"):
+        return ms.element_layer({"rock": "Earth", "wind": "Air", "zap": "Lightning"}[kind], n, f0, f1, seed)
+    if kind in ("gong", "blade", "creak", "lantern"):
+        return ms.own_layer(kind, n, seed)
+    if kind == "rumble":
+        return ms.lp(z, 140) * 2.2 * (0.7 + 0.3 * np.sin(2 * np.pi * 5 * t)) + ms.lp(z, 60) * 1.5
+    if kind == "hiss":
+        return ms.hp(ms.element_layer("Fire", n, f0, f1, seed), 1400) * 1.3 + ms.hp(z, 4000) * 0.25
+    if kind == "steam":
+        return ms.hp(z, 2500) * 0.7 * np.minimum(1, t * 6)
+    if kind == "bowl":
+        return sum(np.sin(2 * np.pi * f * t + np.sin(2 * np.pi * b * t)) * np.exp(-t * d) / (k + 1)
+                   for k, (f, b, d) in enumerate(((523, 3.1, 1.2), (1305, 4.7, 1.6), (2370, 6.3, 2.2)))) * 0.7
+    if kind == "cloth":
+        x = np.zeros(n)
+        for st in r.integers(0, max(1, n - 2500), 3):
+            k = min(2500, n - st)
+            x[st:st + k] += ms.bp(r.standard_normal(k), 300, 3000) * np.sin(np.pi * np.arange(k) / k) ** 2 * 0.8
+        return x
+    if kind == "ice":
+        return ms.hp(z, 3000) * np.exp(-t * 25) * 1.3 + sum(np.sin(2 * np.pi * f * t) * np.exp(-t * 9) for f in (3100, 4700)) * 0.25
+    if kind == "taps":
+        x = np.zeros(n)
+        for st in r.integers(0, max(1, n - 300), 5):
+            k = min(300, n - st)
+            x[st:st + k] += ms.hp(r.standard_normal(k), 1800) * np.exp(-np.arange(k) / 25)
+        return x
+    if kind == "pour":
+        x = ms.lp(ms.bp(z, 300, 2200), 1800) * 0.5 * (0.8 + 0.2 * np.sin(2 * np.pi * 3 * t))
+        for st in r.integers(0, max(1, n - 700), 10 + n // 4000):
+            k = min(700, n - st)
+            fb = r.uniform(600, 1500)
+            x[st:st + k] += np.sin(2 * np.pi * np.cumsum(np.linspace(fb, fb * 1.5, k)) / ms.RATE) * np.exp(-np.arange(k) / 160) * 0.35
+        return x
+    if kind == "lava":  # a thick bubbling: low rumble and slow fat bubbles
+        x = ms.lp(z, 220) * 1.2
+        for st in r.integers(0, max(1, n - 3000), 5 + n // 5000):
+            k = min(3000, n - st)
+            fb = r.uniform(70, 160)
+            x[st:st + k] += np.sin(2 * np.pi * np.cumsum(np.linspace(fb, fb * 2.2, k)) / ms.RATE) * np.exp(-np.arange(k) / 700) * 0.9
+        return x
+    if kind == "drone":  # a low dark hum, slowly beating
+        saw = 2 * ((np.cumsum(np.full(n, 55.0)) / ms.RATE) % 1) - 1
+        saw2 = 2 * ((np.cumsum(np.full(n, 55.7)) / ms.RATE) % 1) - 1
+        return ms.lp(saw + saw2, 320) * 0.4 * np.minimum(1, t * 3)
+    if kind == "boom":
+        return ms.lp(z, 300) * np.exp(-t * 3) * 2.5 + np.sin(2 * np.pi * np.cumsum(np.linspace(80, 30, n)) / ms.RATE) * np.exp(-t * 4) * 1.5
+    return np.zeros(n)
+
+
+def sounds(arg):
+    """the voice-less cast sounds (cast_<p w e r t y>.wav: the game plays them instead of the shape + element sound) and death.wav"""
+    import make_sounds as ms
+    for cid, (el, pitch, slots) in SOUNDS.items():
+        if arg and cid not in arg:
+            continue
+        d = PACK / "sounds" / "champions" / cid
+        for slot, (shape, layers) in slots.items():
+            secs, att, dec, (p0, p1) = ms.SHAPE[shape]
+            n = int(secs * ms.RATE * (1.6 if shape == "field" else 1.0))
+            seed = sum(map(ord, cid + slot)) * 6373 % 2**31
+            base = ms.ELEMENT[el][1] * pitch
+            x = sum(layer(k, n, base * p0, base * p1, seed + i) * g for i, (k, g) in enumerate(layers))
+            if shape in ("burst", "boulder"):  # an impact at the start
+                k = min(n, 900)
+                x[:k] += ms.lp(np.random.default_rng(seed).standard_normal(k), 1200) * np.exp(-np.arange(k) / 150) * 1.5
+            ms.save(d / f"cast_{slot}.wav", ms.finish(ms.room(x * ms.env(n, att, dec)), 0.75))
+        n = int(1.2 * ms.RATE)  # death: the element falling away, a cloth flap and a thud (no voice)
+        t = np.arange(n) / ms.RATE
+        seed = sum(map(ord, cid)) * 7741 % 2**31
+        x = ms.element_layer(el, n, ms.ELEMENT[el][1] * pitch * 0.7, ms.ELEMENT[el][1] * pitch * 0.3, seed) * np.exp(-t * 3) + layer("cloth", n, 0, 0, seed) * 0.6
+        thud = np.zeros(n)
+        k0 = int(0.45 * ms.RATE)
+        thud[k0:] = ms.lp(np.random.default_rng(seed + 1).standard_normal(n - k0), 180) * np.exp(-np.arange(n - k0) / (0.08 * ms.RATE)) * 2.2
+        ms.save(d / "death.wav", ms.finish(ms.room((x + thud) * ms.env(n, 0.01, 1.6), 0.2), 0.7))
+        print("sounds", cid, flush=True)
+
+
 def magick(src, dst, *ops):
     dst.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["magick", str(src), *ops, "-strip", str(dst)], check=True)
@@ -245,5 +377,7 @@ if __name__ == "__main__":
         pictures(only)
     elif what == "install":
         install(only)
+    elif what == "sounds":
+        sounds(only)
     else:
         sys.exit(__doc__)
