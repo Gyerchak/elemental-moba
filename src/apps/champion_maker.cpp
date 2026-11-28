@@ -304,8 +304,8 @@ const std::vector<Page>& skill_pages() {
             SI("tether_radius", "Chain radius", tether_radius, 0, 1500, 10, ""),
             SI("pull", "Pull distance", pull, 0, 1500, 10, "A chain pulls this far when it ends; with 'Pull toward': at once on the hit"),
             Field{"pull_to", "Pull toward", FT::Enum, 0, 0, 0, "A hit pulls the unit (Pull distance, at the grapple speed)", [](const SkillDef& s) { return int(s.pull_to); }, {"Only a chain", "Me", "The skill's middle", "Over me (flip)"}, {}, false},
-            Field{"cc2", "Chain effect", FT::Enum, 0, 0, 0, "When the chain pulls", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},
-            SI("cc2_ms", "Chain effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
+            Field{"cc2", "Second effect", FT::Enum, 0, 0, 0, "A chain: when it pulls; any other skill: a second crowd control on every hit (with the first)", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},  // ([avl-b2] [U-719])
+            SI("cc2_ms", "Second effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
             SI("cc_groups", "Groups (immunity / spell shield / less damage)", cc_groups, 0, 255, 1,
                "Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Not sensed: 1 hearing, 2 seismic, 4 heat, 8 wind. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all"),
             Field{"self_cc", "On me when cast", FT::Enum, 0, 0, 0, "A status the caster gets (immunity, spell shield, less damage, haste …)", [](const SkillDef& s) { return int(s.self_cc); }, kCcNames},

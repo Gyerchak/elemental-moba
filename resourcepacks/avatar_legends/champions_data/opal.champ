@@ -1,0 +1,117 @@
+# [U-719] Avatar Legends (The Legend of Korra): Opal, the wingsuit airbender of Zaofu. A gliding skirmisher fighter: kicks
+# that throw crescents of air, speed after every hit, a wingsuit glide, cyclone kicks, a volley of air blades, a run over the
+# walls, and the wingsuit dive into an army. Fan rendition: own pictures, model and sounds.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/opal.champ
+base = Skylark Dancer
+name = Opal
+element = Air
+sub = Air
+role = Fighter
+groups = Noble Monk
+colour = c4552e
+hp = 570
+attack = 63
+attack_range = 60
+autos.shape = Line           # Airbending Kick: a step-in kick that throws a crescent of air
+autos.line_length = 260
+p = @storm_stacks
+p.name = Zaofu Heritage
+p.sub = Air
+p.proc = 2
+p.stat1 = move_speed_pct 20 2000 self
+p.desc = Passive: every skill hit of yours (the dive and the run too) gives +20 % move speed for 2 s.
+w = Updraft
+w.name = Wingsuit Glide
+w.range = 600
+w.dur_ms = 4000
+w.cast_ms = 0
+w.cc_val = 25
+w.cd_ms = 14000
+w.desc = Spread the wingsuit and glide for 4 s, 25 % faster: you fly over walls and ground skills and may cast while gliding.
+e = @arc
+e.name = Cyclone Kicks
+e.sub = Air
+e.range = 250
+e.width = 360
+e.inner = 40
+e.dmg = 55
+e.dmg_rank = 25
+e.ad = 55
+e.knock = 150
+e.cd_ms = 8000
+e.cost = 30
+e.desc = A spinning double kick that throws a fan of air: the enemies in it are hit and pushed back.
+r = @missile_swarm
+r.name = Air Blade Volley
+r.sub = Air
+r.range = 600
+r.dmg = 40
+r.dmg_rank = 20
+r.ad = 45
+r.ap = 0
+r.if1 = level 1 : copies 3
+r.cd_ms = 9000
+r.cost = 30
+r.desc = Four crescents of air fanned out toward the point.
+t = @dash
+t.name = Metal-Run
+t.sub = Air
+t.range = 420
+t.width = 100
+t.speed = 1600
+t.dash_terrain = Cliffs Trees Walls
+t.dmg = 30
+t.dmg_rank = 15
+t.ad = 40
+t.cd_ms = 11000
+t.cost = 30
+t.desc = Run along the walls: a dash to the point that goes over walls, rocks and trees, hitting the enemies on the way.
+y = @gilded_rush
+y.name = Wingsuit Dive
+y.sub = Air
+y.casts = 2
+y.recast_ms = 2500
+y.stage1.kind = Flight
+y.stage2.kind = Burst
+y.dur_ms = 2000
+y.cc_val = 20
+y.range = 900
+y.radius = 380
+y.delay_ms = 500
+y.leap_ms = 500
+y.dmg = 150
+y.dmg_rank = 75
+y.bonus_ad = 0
+y.ad = 140
+y.sweet_pct = 0
+y.cc = Airborne
+y.cc_ms = 600
+y.cd_ms = 100000
+y.cost = 80
+y_ultimate = 1
+y.desc = Ultimate: rise on the wind for 2 s. Cast again to dive to the point: you land within 0.5 s and every enemy within 380 is hit and knocked up.
+aspect1.name = Light Feet
+aspect1.desc = Zaofu Heritage lasts 3 s
+aspect1.group = 0
+aspect1.change = p.stat1 = move_speed_pct 20 3000 self
+aspect2.name = Long Glide
+aspect2.desc = Wingsuit Glide lasts 2 s longer
+aspect2.group = 0
+aspect2.change = w.dur_ms = +2000
+aspect3.name = Triple Cyclone
+aspect3.desc = Cyclone Kicks can be cast 3 times within 3 s
+aspect3.group = 0
+aspect3.change = e.casts = 3; e.recast_ms = 3000
+aspect4.name = Fan Volley
+aspect4.desc = Air Blade Volley throws 6 crescents
+aspect4.group = 0
+aspect4.change = r.if1 = level 1 : copies 5
+aspect5.name = Skimmer
+aspect5.desc = Metal-Run goes 150 farther
+aspect5.group = 0
+aspect5.change = t.range = +150
+aspect6.name = Meteor Dive
+aspect6.desc = The dive hits 80 wider
+aspect6.group = 0
+aspect6.change = y.radius = +80
+aspect6.ultimate = 1

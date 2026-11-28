@@ -396,6 +396,9 @@ void World::effect_hits(Effect& e) {
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
             apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? status_rule(*e.def, cc) : 0);  // ([fin-bending] [U-242] non-CC: its own rule)
+            // [avl-b2] [U-719] a second crowd control on every hit (cc2 / cc2_ms; a chain keeps its cc2 for the pull, cards for the picked card)
+            if (e.def && e.def->cc2 != StatusKind::Count && e.def->cc2_ms > 0 && !e.def->tether_ms && !e.def->cycle_ms && o.alive && o.team != e.team)
+                apply_cc(e.src, e.owner, o, e.def->cc2, e.def->cc2_ms, 0, e.sub);
         }
         unavoid_cc_ = false;
         // [U-241] water soaks, fire dries

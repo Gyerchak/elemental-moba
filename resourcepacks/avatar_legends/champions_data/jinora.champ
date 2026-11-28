@@ -1,0 +1,96 @@
+# [U-719] Avatar Legends (The Legend of Korra): Jinora, the spirit guide. An airbending support mage: small air blades that
+# pass through, stillness that hides her, a glider lift, a gust spiral, the spirit projection (her body stays behind while her
+# spirit walks free), a spirit lantern, and the guide that brings her team across the map. Fan rendition: own pictures, model, sounds.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/jinora.champ
+base = Wisp Hermit
+name = Jinora
+element = Air
+sub = Air
+role = Support
+mage = 1
+groups = Monk Spirit
+colour = e3a33a
+hp = 500
+attack = 48
+attack_range = 480
+autos.shape = Line           # Air Blade Flick: the small crescent passes through the first unit
+autos.line_length = 480
+p = @spirit_walk
+p.name = Stillness
+p.sub = Air
+p.desc = Passive: standing still for 1.5 s you sink into meditation and become invisible (walking ends it outside a bush).
+w = Updraft
+w.name = Glider Lift
+w.range = 400
+w.dur_ms = 2000
+w.cast_ms = 0
+w.cc_val = 20
+w.cd_ms = 12000
+w.desc = Open the glider and ride the wind for 2 s: you fly over walls and ground skills, 20 % faster.
+e = @bolt
+e.name = Gust Spiral
+e.kind = Wave
+e.sub = Air
+e.range = 700
+e.width = 220
+e.speed = 1200
+e.pierce = 1
+e.dmg = 60
+e.dmg_rank = 30
+e.ad = 0
+e.ep = 60
+e.knock = 100
+e.cd_ms = 9000
+e.cost = 40
+e.desc = A spiral of wind rolls along your aim, through every enemy, hitting and pushing them back.
+r = @haste
+r.name = Spirit Projection
+r.sub = Air
+r.cc_val = 0
+r.dur_ms = 100
+r.cast_ms = 300
+r.project_ms = 4000
+r.cd_ms = 20000
+r.cost = 40
+r.desc = Sit and send your spirit out for 4 s: your body stays where you sat. The spirit cannot be hit, walks through walls and units and sees far, but cannot fight. A hit on your body wakes you there (stunned a moment). Cast again to wake up.
+t = Sky Lantern
+t.name = Spirit Lantern
+t.range = 900
+t.dur_ms = 8000
+t.cd_ms = 18000
+t.desc = Light a spirit lantern that hangs in the air at the point for 8 s, lighting the way for the lost.
+y = @team_teleport
+y.name = Spirit Guide
+y.sub = Air
+y.range = 3000
+y.cast_ms = 2000
+y.team_radius = 450
+y.cd_ms = 100000
+y.cost = 80
+y_ultimate = 1
+y.desc = Ultimate: lead the way through the spirit world: after 2 s you appear at the point (up to 3 000 away). Where team teleports work (League-like setups) your allies around you come too.
+aspect1.name = Bookworm
+aspect1.desc = Stillness hides you after 1 s
+aspect1.group = 0
+aspect1.change = p.stealth_wait_ms = 1000
+aspect2.name = Wide Lift
+aspect2.desc = Glider Lift lasts 3 s
+aspect2.group = 0
+aspect2.change = w.dur_ms = 3000
+aspect3.name = Double Spiral
+aspect3.desc = Gust Spiral can be cast a second time within 2 s
+aspect3.group = 0
+aspect3.change = e.casts = 2; e.recast_ms = 2000
+aspect4.name = Long Journey
+aspect4.desc = Spirit Projection lasts 6 s
+aspect4.group = 0
+aspect4.change = r.project_ms = 6000
+aspect5.name = Lantern Festival
+aspect5.desc = Spirit Lantern has 2 charges
+aspect5.group = 0
+aspect5.change = t.charges = 2; t.charge_ms = 18000
+aspect6.name = Guide the Way
+aspect6.desc = Spirit Guide takes you there 1.5 s sooner
+aspect6.group = 0
+aspect6.change = y.cast_ms = 500
+aspect6.ultimate = 1

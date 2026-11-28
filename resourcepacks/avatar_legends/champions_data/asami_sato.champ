@@ -1,0 +1,116 @@
+# [U-719] Avatar Legends (The Legend of Korra): Asami Sato, the engineer of Future Industries. A non-bender marksman:
+# the Equalist electro-glove she kept (every 3rd hit stuns), a sparking cable, the Satomobile rush, a grapple hook, an electro-net
+# and the Hummingbird mecha suit (fly, then a fan of missiles). Fan rendition: own pictures, model and sounds.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/asami_sato.champ
+base = Glider Scout
+name = Asami Sato
+element = None
+role = Marksman
+groups = Machine Noble
+colour = 8a1c2c
+hp = 540
+attack = 62
+attack_range = 330           # the glove's short spark (melee jabs up close)
+attack_speed = 72
+move_speed = 345
+p = @storm_marks             # every 3rd hit on one enemy within 6 s: the glove discharges (stun)
+p.name = Glove Charge
+p.desc = Passive: every 3rd hit of yours (autoattacks and skills) on the same enemy within 6 s discharges the electro-glove: 30 damage and a 1.25 s stun.
+w = @line
+w.name = Sparking Cable
+w.sub = Physical
+w.range = 320
+w.width = 80
+w.dmg = 60
+w.dmg_rank = 30
+w.ad = 75
+w.cc = Slow
+w.cc_ms = 1500
+w.cc_val = 30
+w.cd_ms = 6000
+w.cost = 30
+w.vis.colour = 7fe8ff
+w.desc = Lash the glove's cable straight along your aim: the enemies on it are shocked and slowed 30 % for 1.5 s.
+e = @dash
+e.name = Satomobile
+e.sub = Physical
+e.range = 800
+e.width = 120
+e.speed = 2200
+e.dmg = 50
+e.dmg_rank = 25
+e.ad = 60
+e.knock = 120
+e.cd_ms = 13000
+e.cost = 40
+e.free_cast = 1
+e.desc = Floor it: a fast rush to the point that rams the enemies on the way aside. Usable during another cast.
+r = @metal_cable
+r.name = Grapple Hook
+r.sub = Physical
+r.grapple = 1
+r.range = 750
+r.dmg = 30
+r.dmg_rank = 15
+r.ad = 40
+r.cd_ms = 12000
+r.cost = 30
+r.desc = Fire a grappling hook: it catches the first wall or unit on its way and reels you there.
+t = @sticky_ground
+t.name = Electro-Net
+t.sub = Physical
+t.range = 700
+t.radius = 240
+t.dur_ms = 3000
+t.dmg = 15
+t.dmg_rank = 8
+t.ad = 25
+t.cc = Slow
+t.cc_val = 40
+t.cd_ms = 16000
+t.cost = 50
+t.vis.colour = 7fe8ff
+t.desc = Throw an electrified net at the point for 3 s: enemies in it are shocked every half second, slowed 40 % and cannot dash, blink or fly.
+y = @missile_swarm
+y.name = Hummingbird Mecha Suit
+y.sub = Physical
+y.casts = 2
+y.recast_ms = 6000
+y.stage1.kind = Flight
+y.stage2.kind = Bolt
+y.dur_ms = 6000
+y.cc_val = 25
+y.range = 800
+y.dmg = 60
+y.dmg_rank = 30
+y.ad = 60
+y.ap = 0
+y.cd_ms = 100000
+y.cost = 80
+y_ultimate = 1
+y.desc = Ultimate: the Hummingbird suit snaps on: you fly for 6 s, 25 % faster. Cast again to fire six missiles fanned out toward the point.
+aspect1.name = Overcharged Glove
+aspect1.desc = Glove Charge discharges on every 2nd hit instead of every 3rd
+aspect1.group = 0
+aspect1.change = p.proc_every = 2
+aspect2.name = Thin Wire
+aspect2.desc = Sparking Cable reaches 150 farther
+aspect2.group = 0
+aspect2.change = w.range = +150
+aspect3.name = Racing Line
+aspect3.desc = The Satomobile leaves a trail of burnt rubber for 2 s that slows enemies 30 %
+aspect3.group = 0
+aspect3.change = e.trail_ms = 2000; e.cc = Slow; e.cc_ms = 1000; e.cc_val = 30
+aspect4.name = Winch
+aspect4.desc = Grapple Hook reels the unit it catches to you instead
+aspect4.group = 0
+aspect4.change = r.grapple = 2
+aspect5.name = Static Field
+aspect5.desc = Electro-Net lasts 1 s longer
+aspect5.group = 0
+aspect5.change = t.dur_ms = +1000
+aspect6.name = Hummingbird II
+aspect6.desc = The suit fires nine missiles instead of six
+aspect6.group = 0
+aspect6.change = y.if1 = level 1 : copies 8
+aspect6.ultimate = 1
