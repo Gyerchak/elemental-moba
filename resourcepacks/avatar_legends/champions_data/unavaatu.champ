@@ -16,6 +16,7 @@ attack_range = 500
 q1 = Water Whip
 q2 = Ice Spear
 q3 = Mist Bolt
+model.height = 2.3         # (read by the model pipeline only)
 p = @frost_stacks            # Infused Vaatu: every 4th autoattack on the same enemy blocks its bending
 p.name = Infused Vaatu
 p.sub = Water

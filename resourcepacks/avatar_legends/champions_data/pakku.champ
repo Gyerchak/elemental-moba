@@ -15,6 +15,7 @@ attack_range = 460
 q1 = Ice Block
 q2 = Water Wave
 q3 = Ice Spear
+model.height = 1.85         # (read by the model pipeline only)
 p = @frost_stacks            # Ice Armour: plates of ice that grow back
 p.name = Ice Armour
 p.sub = Ice

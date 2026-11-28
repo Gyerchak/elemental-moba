@@ -15,6 +15,7 @@ move_speed = 350
 q1 = Water Whip
 q2 = Ice Spear
 q3 = Ice Shards
+model.height = 1.85         # (read by the model pipeline only)
 p = @frost_stacks            # Water Arms: bending arms, never disarmed; every 3rd lash drags
 p.name = Water Arms
 p.sub = Water

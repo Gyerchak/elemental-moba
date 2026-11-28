@@ -14,6 +14,7 @@ attack_range = 650
 q1 = Fire Bolt
 q2 = Spark Volley
 q3 = Lightning Bolt
+model.height = 1.78         # (read by the model pipeline only)
 p = @hunt                    # Focus Chi: her chi gathers, the next blasts reach farther and hit harder
 p.name = Focus Chi
 p.sub = Combustion

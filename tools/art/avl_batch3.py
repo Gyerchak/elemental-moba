@@ -200,12 +200,12 @@ def pictures(arg):
             va.make(None, [(front, f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white "
                                    f"background, even lighting, no ground, no shadow, no text, {ART}", SEED + i)], 768, 1024, 12)
         outs = []
-        if not (RAW / "icons" / f"{cid}.png").exists():
-            outs.append((RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the picture, "
+        if not (hq_art.RAW / "icons" / f"{cid}.png").exists():
+            outs.append((hq_art.RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the picture, "
                          "the same face, hair, clothes and colours, a strong rim light, a dark painted background, " + hq_art.STYLE + ", " + STYLE,
                          SEED + 100 + i))
-        if not (RAW / "splash" / f"{cid}.png").exists():
-            outs.append((RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours and "
+        if not (hq_art.RAW / "splash" / f"{cid}.png").exists():
+            outs.append((hq_art.RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours and "
                          f"proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + hq_art.STYLE + ", " +
                          STYLE, SEED + 200 + i))
         for dst, prompt, seed in outs:  # (a portrait is square, a splash tall: one job each)
@@ -358,10 +358,10 @@ def install(arg):
     for cid in ids(arg):
         champ, _, skin = cid.partition("__")
         d = PACK / "champions" / champ / (f"skins/{skin}" if skin else "base")
-        if (RAW / "icons" / f"{cid}.png").exists():
-            magick(RAW / "icons" / f"{cid}.png", d / "icon.png", "-resize", "256x256")
-        if (RAW / "splash" / f"{cid}.png").exists():  # (a skin's splash goes to other players: kept small, U-200)
-            magick(RAW / "splash" / f"{cid}.png", d / "splash.png", "-resize", "300x438" if skin else "640x936", "-colors", "200" if skin else "4096")
+        if (hq_art.RAW / "icons" / f"{cid}.png").exists():
+            magick(hq_art.RAW / "icons" / f"{cid}.png", d / "icon.png", "-resize", "256x256")
+        if (hq_art.RAW / "splash" / f"{cid}.png").exists():  # (a skin's splash goes to other players: kept small, U-200)
+            magick(hq_art.RAW / "splash" / f"{cid}.png", d / "splash.png", "-resize", "300x438" if skin else "640x936", "-colors", "200" if skin else "4096")
         if skin:
             continue
         for sid, _, _ in skills(cid):

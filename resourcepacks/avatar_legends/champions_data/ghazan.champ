@@ -14,6 +14,7 @@ attack_range = 500
 q1 = Lava Glob
 q2 = Magma Spit
 q3 = Rock Throw
+model.height = 2.05         # (read by the model pipeline only)
 p = @frost_stacks            # Heat Mastery: his autoattacks ignite; his skills hit burning units harder
 p.name = Heat Mastery
 p.sub = Lava

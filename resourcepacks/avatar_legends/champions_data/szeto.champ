@@ -14,6 +14,7 @@ attack_range = 480
 q1 = Lava Glob
 q2 = Fire Bolt
 q3 = Rock Throw
+model.height = 1.85         # (read by the model pipeline only)
 p = @camouflage              # Dutiful Mask
 p.name = Dutiful Mask
 p.sub = Fire

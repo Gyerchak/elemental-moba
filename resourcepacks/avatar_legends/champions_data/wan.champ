@@ -17,6 +17,7 @@ move_speed = 350
 q1 = Fire Bolt
 q2 = Air Blade
 q3 = Water Whip
+model.height = 1.75         # (read by the model pipeline only)
 p = @hunt                    # Copycat (E10): a skill that hits him lends its element to his next skill
 p.name = Copycat
 p.sub = Fire

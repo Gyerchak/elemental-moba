@@ -15,6 +15,7 @@ attack_range = 500
 q1 = Air Gust
 q2 = Water Wave
 q3 = Mist Bolt
+model.height = 1.85         # (read by the model pipeline only)
 p = @hunt                    # Pacifist's Resolve: a skill hit heals the ally nearest her
 p.name = Pacifist's Resolve
 p.sub = Air

@@ -14,6 +14,7 @@ attack_range = 430
 q1 = Fire Bolt
 q2 = Fire Whip
 q3 = Spark Volley
+model.height = 1.8         # (read by the model pipeline only)
 p = @hunt                    # Master of Control
 p.name = Master of Control
 p.sub = Fire

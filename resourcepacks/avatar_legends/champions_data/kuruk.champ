@@ -15,6 +15,7 @@ attack_speed = 70
 q1 = Ice Spear
 q2 = Air Blade
 q3 = Rock Throw
+model.height = 1.92         # (read by the model pipeline only)
 p = @hunt                    # Hunter's Eye: the wounded are sensed (where seeking is allowed); a hit speeds the hunt
 p.name = Hunter's Eye
 p.sub = Water

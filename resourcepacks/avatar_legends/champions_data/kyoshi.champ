@@ -20,6 +20,7 @@ model_size = 8               # the tallest of the Avatars
 q1 = Heavy Stone
 q2 = Stone Wall
 q3 = Rock Throw
+model.height = 2.15         # (read by the model pipeline only)
 p = @frost_stacks            # Unbroken Warrior: every 3rd hit on the same enemy in 4 s cuts deep
 p.name = Unbroken Warrior
 p.sub = Earth
