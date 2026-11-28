@@ -1,0 +1,117 @@
+# [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 01): Aang, the last Airbender. Air (+ all four, an Avatar),
+# a mobility mage that cycles the four elements. Kit method: his air flicks = the basic attack, his scooter / octopus / earth wave =
+# the skills, taking Ozai's bending = the ultimate-level T, the Avatar State = the ultimate.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/aang.champ
+base = Typhoon Caller
+name = Aang
+element = Air
+sub = Air
+role = Mage
+mage = 1
+avatar = 1
+groups = Monk Avatar
+colour = f0a830
+hp = 500
+attack_range = 520
+move_speed = 345
+auto_look = Gust
+q1 = Air Blade
+q2 = Fire Bolt
+q3 = Rock Throw
+p = Elemental Cycle
+p.name = Elemental Cycle
+p.desc = Passive: he learned all four elements in one year. Use water, earth, fire and air skills in any order: the next skill deals 40 % more.
+w = @dash
+w.name = Air Scooter
+w.sub = Air
+w.dmg = 45
+w.dmg_rank = 25
+w.ad = 0
+w.ep = 45
+w.range = 520
+w.width = 110
+w.speed = 1300
+w.knock = 100
+w.cd_ms = 9000
+w.cost = 0
+w.free_cast = 1
+w.desc = He hops onto a spinning ball of air and rides it to the point: the enemies on the way take damage and are knocked aside. Usable during another cast.
+e = @ring_blast
+e.name = Octopus Form
+e.sub = Water
+e.range = 0
+e.radius = 350
+e.inner = 80
+e.delay_ms = 500
+e.dmg = 80
+e.dmg_rank = 40
+e.ad = 0
+e.ep = 70
+e.knock = 150
+e.knock_from = 1
+e.sweet_pct = 30
+e.cd_ms = 11000
+e.cost = 0
+e.desc = Eight arms of water whip out around him after 0.5 s: the ring hurts and throws the enemies outward; the tips of the arms (the outer edge) hit 30 % harder. Right next to him is safe.
+r = @rect_slam
+r.name = Rising Earth Wave
+r.sub = Earth
+r.range = 800
+r.radius = 800
+r.width = 160
+r.delay_ms = 350
+r.dmg = 85
+r.dmg_rank = 40
+r.ad = 0
+r.ep = 75
+r.cc = Airborne
+r.cc_ms = 500
+r.sweet_pct = 25
+r.sweet_zone = Tip
+r.ground = 1
+r.cd_ms = 12000
+r.cost = 0
+r.desc = A stomp and a push: a wave of earth rolls out along your aim and knocks the enemies up for 0.5 s; its far end hits 25 % harder.
+t = Energy Bending
+t.name = Energybending
+t.cc = ChiBlock
+t.cc_ms = 8000
+t.cc_ms_rank = 4000
+t.cc_val = 0
+t.cd_ms = 100000
+t.cast_ms = 800
+t.cost = 0
+t_ultimate = 1
+t_unlock_level = 6
+t.desc = Ultimate-level: a hand on the forehead, a hand on the chest. He touches the enemy you click and blocks all of its bending for 8 s (+4 s per rank).
+y = Avatar State
+y.name = Avatar State
+y.cast_ms = 600
+y.cd_ms = 120000
+y.dur_ms = 6000
+y.desc = Ultimate: his arrows and eyes glow. For 6 s he flies, his skills are 25 % bigger and stronger, and he runs faster.
+aspect1.name = Penguin Sled
+aspect1.desc = Air Scooter becomes a slide on a path of ice that he freezes ahead of him
+aspect1.change = w.sub = Ice; w.range = +15%
+aspect1.group = 1
+aspect2.name = Sphere Rider
+aspect2.desc = Air Scooter reaches 25 % farther and knocks 20 % harder
+aspect2.change = w.range = +25%; w.knock = +20%
+aspect2.group = 1
+aspect3.name = Eight Arms Frenzy
+aspect3.desc = Octopus Form can be cast once more within 2 s: a second, smaller ring
+aspect3.group = 0
+aspect3.change = e.casts = 2; e.recast_ms = 2000; e.stage2.kind = Burst; e.stage2.radius = 260; e.stage2.inner = 60; e.stage2.dmg_pct = 70
+aspect4.name = Earth Kingdom Rhythm
+aspect4.desc = Rising Earth Wave is 40 % wider and comes back 2 s sooner
+aspect4.group = 0
+aspect4.change = r.width = +40%; r.cd_ms = -2000
+aspect5.name = Waterbending Scroll
+aspect5.desc = Octopus Form also slows the enemies it hits by 30 % for 1.5 s
+aspect5.group = 0
+aspect5.change = e.cc = Slow; e.cc_ms = 1500; e.cc_val = 30
+aspect6.name = Long Avatar State
+aspect6.desc = The Avatar State lasts 2 s longer, but comes back 20 s later
+aspect6.group = 0
+aspect6.change = y.dur_ms = +2000; y.cd_ms = +20000
+aspect6.ultimate = 1

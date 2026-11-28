@@ -2,6 +2,7 @@
 #include "game/packs.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -198,6 +199,30 @@ std::string pack_data_text(const std::vector<std::string>& packs, std::string* e
                             if (!str(w, k).empty()) out += std::format("when.{} = {}\n", k, str(w, k));
                     lines(pt->get("lines"));
                 }
+        }
+    }
+    return out;
+}
+
+std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::vector<std::string>& packs) {  // [U-719]
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const std::string& p : packs) {
+        if (p.find_first_of("/\\") != std::string::npos || p.find("..") != std::string::npos) continue;  // (a folder of resourcepacks/ only)
+        const fs::path dir = fs::path("resourcepacks") / p;
+        std::vector<std::string> files;
+        if (const PackManifest* m = pack_manifest(dir.string())) {
+            for (const std::string& f : m->paths)
+                if (f.starts_with("champions_data/") && f.ends_with(".champ") && f.find('/', 15) == std::string::npos) files.push_back(f.substr(15));
+        } else {  // (no manifest: the folder as it is)
+            std::error_code ec;
+            for (const auto& e : fs::directory_iterator(dir / "champions_data", ec))
+                if (e.is_regular_file() && e.path().extension() == ".champ") files.push_back(e.path().filename().string());
+        }
+        std::ranges::sort(files);
+        for (const std::string& f : files) {
+            std::string name = p + "-" + f;  // (the file name the players save it under: letters, digits, _ - . only)
+            std::ranges::replace_if(name, [](char c) { return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'); }, '_');
+            out.push_back({std::move(name), read_file(dir / "champions_data" / f)});
         }
     }
     return out;

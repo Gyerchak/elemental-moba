@@ -98,6 +98,24 @@ enum class Msg : std::uint8_t {
     FriendInfo,    // [U-182] server → client: u8 FriendOp; Online: u8 n + n × (str name, u8 where: 1 lobby, 2 match, 3 watching);
                    //         Request / Accept / Decline / Remove: str name (who asked / accepted / declined / removed me)
     PositionSwap,  // [sec-roles] [U-687] client → server: u8 slot id — I ask this ally to swap positions (or accept its ask)
+    // [U-721] the one loading screen: the match starts when every player has loaded (at least load_min_s, at most load_max_s)
+    LoadProgress,  // client → server: u8 % of the match loaded on my side (100 = ready to play)
+    LoadState,     // server → players: u8 LoadPhase, u16 time since the loading began (0.1 s), u16 min s, u16 max s, u8 n + n × (u32 unit,
+                   //   u8 %); LoadPhase::Disbanded: then u8 m + m × str name (who did not load in time)
+    PauseState,    // [U-722] server → player: NetPause (its numbers seen by that player), str the name of who paused
+};
+enum class LoadPhase : std::uint8_t { Loading, Started, Disbanded };  // [U-721]
+// [U-722] the pause (Dota-like rules, server_match.cpp): what one player is told
+enum class PausePhase : std::uint8_t { Running, Pausing, Paused, Resuming };
+struct NetPause {
+    PausePhase phase = PausePhase::Running;
+    std::uint8_t by_team = 0;     // the team of who paused
+    std::uint8_t votes = 0, voters = 0;  // /unpause votes so far, of how many players
+    std::int32_t countdown_ms = 0;  // Pausing / Resuming: left until it stops / runs again
+    std::int32_t paused_ms = 0;     // how long it has stood still
+    std::int32_t my_unpause_ms = 0; // when my /unpause alone resumes it (0: now; −1: only by the vote of all)
+    std::int32_t team_left_ms = 0;  // my team's pause time left (−1: no limit)
+    std::int32_t my_pause_ms = 0;   // when I may pause again (0: now; −1: pausing is off)
 };
 // [U-103] what a player's Hello asks for on a server with registration
 enum class AccountMode : std::uint8_t { None, Login, Register };

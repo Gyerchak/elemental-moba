@@ -43,6 +43,10 @@ public:
         else if (k > SDL_SCANCODE_UNKNOWN && k < SDL_SCANCODE_COUNT) keys_down_[std::size_t(k)] = down;
     }
     void frame(NetClient& net, double now_s, gfx::Ui& ui);
+    // [U-721] everything the match shows, read behind the one loading screen (App::loading) a slice a frame: the 3D models (worker
+    // threads, then the GPU), the ground, the sounds, the map's first paint. 0 … 1 (never back); preloaded() = all of it is here
+    float preload(NetClient& net, double now_s);
+    [[nodiscard]] bool preloaded() const { return first_paint_; }
     void record_frame(double now_s);      // [U-549]
     int auto_shot();                      // [final-look] (a test: EM_SHOT_ON_AUTO=n: 0 … 3 = save a picture now: the n-th autoattack of my champion just left, then 1 … 3 frames later; else -1)
     void test_turn(float deg);            // [U-663] (a test: EM_CAM_YAW_STEP with --shots N: the turning camera turns after each picture)
@@ -152,6 +156,7 @@ private:
     void draw_buffs(NetClient& net, float x, float y, double since);
     // announce.cpp [U-262][U-263]
     void draw_announcements(NetClient& net, double now_s);
+    void draw_pause(const NetClient& net, double now_s);  // [U-722] the pause banner
     void draw_death_recap(NetClient& net, double now_s);
     void test_recap(NetClient& net);  // [U-626] EM_DEATH_RECAP: hits from the first enemy champion (to look at the window)
     void announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const;
@@ -330,6 +335,8 @@ private:
     int preload_total_ = 0;
     double load_from_ = 0;  // [U-639] when the models started loading
     bool first_paint_ = false;
+    float preload_shown_ = 0;  // [U-721] the progress shown last (it never goes back)
+    int sounds_total_ = 0;     // [U-721] the match's sounds to read
     PostFx post_;              // [U-501] post-processing of the world
     bool post_tried_ = false;
     // [U-639] a transformation's entrance: a ring as wide as its reach, flashing out on the ground (draw_fx_marks)
@@ -370,6 +377,9 @@ private:
     double test_t0_ = -1;
     double hit_showcase_at_ = -10;  // [U-716] EM_HIT_SHOWCASE: its last round of hits
     bool test_ready_ = false;
+    // [U-722] (a test without a person) EM_SAY="3:/pause;9:/unpause": chat lines sent that many seconds after the match is shown
+    std::vector<std::pair<double, std::string>> test_says_;
+    double say_t0_ = -1;
     void run_test_casts(NetClient& net, double now_s);
     std::array<bool, kSkillSlots> cd_was_{};          // [U-444] on cooldown last frame …
     std::array<double, kSkillSlots> cd_ready_t_{};     // … ready since (the flash)

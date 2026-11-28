@@ -534,6 +534,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
+    if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].cc != StatusKind::Count) {  // [U-719] E4: this cast's own
+        const SkillDef::CastStage& st = d.stages[u.cast_stage];                                              // crowd control
+        e.cc = st.cc, e.cc_ms = st.cc_ms > 0 ? st.cc_ms : cc_ms, e.cc_val = status_value(st.cc, cc_val, d.cc_groups);
+    }
     if (d.puppet && e.cc == StatusKind::Bloodbound) e.cc_val = d.puppet;  // [avl-b2] [U-719] E3 a hold that makes puppets (at most this many)
     e.knock = d.knock + d.knock_rank * rk;
     dota_roll(d, e.damage, e.cc_ms);  // [U-614] Dota-like random damage (dota.cpp)

@@ -68,6 +68,36 @@ void Server::load_custom_champions() {
                 custom_files_.push_back({file, text});
                 break;
             }
+    own_files_ = custom_files_.size();  // [U-719]
+}
+
+// [U-719] the champions the lobby's packs carry (game/packs.hpp) join custom_files_ after the own champions (an own champion or an
+// earlier pack's of the same name wins). register_now: the roster becomes built-ins + custom_files_ here (the start; a dedicated server's
+// lobby). A hosting client shares its roster with this server: in its lobby its own client registers the list when it arrives
+// (Msg::CustomChampions), like every other player, so the roster is never changed by two threads.
+void Server::pack_champions(bool register_now) {
+    custom_files_.resize(std::min(own_files_, custom_files_.size()));
+    const std::size_t cap = std::size_t(std::max(0, 127 - builtin_champion_count()));  // (the roster's cap: send_custom_champions)
+    std::vector<std::string> names;
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        names.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
+    }
+    for (auto& [file, text] : pack_champion_files(split_pack_list(cfg_.packs))) {
+        ChampionDef d;
+        if (custom_files_.size() >= cap || text.size() > 64'000 || !parse_champion_text(text, d).empty() || std::ranges::find(names, d.name) != names.end()) continue;
+        names.emplace_back(d.name);
+        custom_files_.push_back({std::move(file), std::move(text)});
+    }
+    if (!register_now) return;
+    bool same = int(champions().size()) - builtin_champion_count() == int(names.size());
+    for (std::size_t i = 0; same && i < names.size(); ++i) same = champions()[std::size_t(builtin_champion_count()) + i].name == names[i];
+    if (same) return;
+    reset_custom_champions();
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        if (parse_champion_text(text, d).empty()) register_champion(d);
+    }
 }
 
 std::int64_t Server::wall_ms() {
@@ -199,6 +229,7 @@ bool Server::start(std::string* error) {
     set_server_rules(cfg_.rules);
     set_pack_data(pack_data_text(split_pack_list(cfg_.packs)));  // [U-698] the lobby's packs' data
     if (cfg_.allow_custom_champions) load_custom_champions();  // [U-277]
+    pack_champions(true);  // [U-719] (the lobby's packs at the start)
     if (cfg_.ranked && !cfg_.practice) ratings_.load(std::format("server_data/ratings_{}.txt", cfg_.port));  // [U-276]
     if (cfg_.registration && !cfg_.practice) accounts_.load(std::format("server_data/accounts_{}.txt", cfg_.port));  // [U-103]
     ENetAddress addr{};
@@ -312,6 +343,8 @@ void Server::run(std::stop_token stop) {
             }
         }
         if (!world_) lobby_timer();  // [U-276]
+        if (world_ && loading_) step_loading();  // [U-721]
+        if (world_ && pause_.phase != PausePhase::Running) step_pause();  // [U-722]
         check_logins();                                         // [U-103]
         if (wall_ms() - friends_ms_ >= 1'000) send_friends();  // [U-182] who of each player's friends is online (joins, leaves, matches)
         if (lobby_dirty_ && wall_ms() - lobby_sent_ms_ >= 50) send_lobby();  // [U-636] picks / bans: at most 20 lobbies a second
@@ -321,7 +354,7 @@ void Server::run(std::stop_token stop) {
         const auto t0 = clock::now();
         if (clock::now() - next > std::chrono::milliseconds(250)) next = clock::now();  // [U-469] after a stall: drop the lost time
                                                                                        // (no fast-forward burst of ticks)
-        if (world_ && !replaying_ && skip_to_ms_ > 0) {  // [cmp-lol] EM_SKIP_MIN: 64 more ticks a loop until then, then the players get their champions
+        if (world_ && !replaying_ && skip_to_ms_ > 0 && !held()) {  // [cmp-lol] EM_SKIP_MIN: 64 more ticks a loop until then, then the players get their champions
             for (int k = 0; k < 64 && world_->now_ms < skip_to_ms_ && !world_->over; ++k) world_->step();
             if (world_->now_ms >= skip_to_ms_ || world_->over) {
                 for (const std::uint32_t id : skip_humans_)
@@ -334,6 +367,14 @@ void Server::run(std::stop_token stop) {
             next += replaying_ && replay_speed_pct_ > 0 ? std::chrono::duration_cast<std::remove_cvref_t<decltype(tick_len)>>(tick_len * 100 / replay_speed_pct_) : tick_len;
             ++steps;
             if (!world_) continue;
+            if (held()) {  // [U-721][U-722] loading / paused: the world stands still; a snapshot now and then (who joins or loads gets one)
+                if (const std::int64_t t = wall_ms(); t - hold_snap_ms_ >= 500) {
+                    hold_snap_ms_ = t;
+                    for (Player& p : players_)
+                        if (p.connected && (p.unit || p.spectator)) send_snapshot(p);
+                }
+                continue;
+            }
             const auto s0 = clock::now();
             if (replaying_) {  // [X-19]
                 if (replay_speed_pct_ == 0) continue;

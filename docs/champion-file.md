@@ -73,7 +73,8 @@ Any existing skill works too: `w = Fire Whip`.
 - **Growth per rank** [U-470] — `dmg_rank cd_rank cc_ms_rank cc_val_rank dur_ms_rank range_rank width_rank radius_rank
   knock_rank cost_rank`. The tooltip (hold Alt) shows each as base + growth × (rank − 1).
 - **Multicast** — `casts recast_ms`, each cast its own shape: `stage1.kind / range / width / radius / dmg_pct /
-  sweet_pct / geo / inner / sweet_zone / sweet_size` (stage1 … stage3).
+  sweet_pct / geo / inner / sweet_zone / sweet_size` (stage1 … stage3; a 4th cast and later ones are the skill itself), and
+  [U-719] its own crowd control `stage1.cc / cc_ms` (empty = the skill's).
 - **Chains** — `tether_ms tether_radius pull`, then `cc2 cc2_ms`. [U-719] On any other skill `cc2 cc2_ms` is a second crowd control on every hit (e.g. a blindfold and a bind at once).
 - **Switches (0 / 1)** — `free_cast` (usable during another cast), `pass_units`, `through_walls`, `aa_reset`,
   `arcane` (non-elemental magic), `melee pierce targeted ally ground`.

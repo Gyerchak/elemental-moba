@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "game/match/pipeline.hpp"
@@ -48,6 +49,10 @@ struct PackManifest {
 void set_pack_data(const std::string& text);
 [[nodiscard]] const std::string& pack_data();
 [[nodiscard]] const std::string& pack_data_error();
+// [U-719] the champions these packs CARRY: resourcepacks/<pack>/champions_data/*.champ (the first pack's first, each pack's files by
+// name) as (the file name "<pack>-<file>", its text). They play only while their pack is one of the lobby's packs: the server
+// registers them after the own champions and sends them to every player like those (Msg::CustomChampions)
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::vector<std::string>& packs);
 // the game loadouts the manifests of resourcepacks/* add (the Game loadout tab: after Elemental-Moba and the 3v3 preset)
 [[nodiscard]] std::vector<GameLoadout> pack_game_loadouts();
 // the order of variants the levels ask for this asset: "models3d/ember_monk" or its file name "ember_monk" ("01", "02", "base"); empty = none

@@ -164,6 +164,8 @@ const std::string& tr_server(std::string_view line) {
         "{} joined", "to {}",
         "only a {} may buy this",  // [sec-roles] [U-687]
         "{} already has the Avatar Shard",  // [U-695]
+        "Not loaded in {} s: {} — the game was disbanded",  // [U-721]
+        "{} pauses the game in {} s", "{} votes to unpause ({} / {})", "{} called the pause off", "{} unpaused the game", "{} paused the game",  // [U-722]
     };
     auto& cache = cache_of(1);
     const std::string whole(line);

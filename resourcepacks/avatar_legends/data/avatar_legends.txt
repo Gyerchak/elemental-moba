@@ -1,0 +1,10 @@
+# [U-719] The pack's rules (they count only while Avatar Legends is one of the lobby's packs, docs/making-a-pack.md section 5).
+# The base game keeps these mechanics in a section (League-like / Dota-like); the pack's champions are built on them, so they are
+# switched on with the pack. No built-in champion uses them; the Dota-like evasion stat also works for items that carry it.
+allow.style = 1          # Korra: Pro-bending Combo (style grades) and the Four-Element Finale (only at full style)
+allow.grit = 1           # Zuko: Scar's Resolve (grit) and Resolve Burst (grit into a shield)
+allow.seeking = 1        # Iroh: Wanderer's Mercy (faster toward wounded allies)
+allow.bailout = 1        # Katara: Spirit Oasis Water (the ally cannot die for a moment)
+allow.multicast = 1      # Bumi: Mad Genius (skills cast again by chance)
+allow.random_rolls = 1   # Bumi: Mad Boulder (rolled damage)
+allow.auto_evasion = 1   # Ty Lee: Cartwheel (autoattacks miss her)

@@ -8,6 +8,7 @@
 #undef far
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 
 #include "net/server.hpp"
@@ -15,6 +16,7 @@
 #include "game/versions.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
 #include "game/packs.hpp"           // [U-698] pack data
+#include "game/champions/custom.hpp"  // [U-719] the packs' champions
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em::net {
@@ -109,7 +111,9 @@ void Server::receive(int pid, Reader& r) {
                             if (!perr.empty() || !pack_data_error().empty())
                                 send_chat(Chat::System, "server", std::format("pack data: {}", perr.empty() ? pack_data_error() : perr), nullptr, &p);
                         }
+                        const bool new_packs = packs != cfg_.packs;
                         cfg_.packs = packs, cfg_.game_loadout = gl, loadout_pick = !gl.empty();
+                        if (new_packs) lobby_pack_champions();  // [U-719] the champions the packs carry come and go with them
                     }
                 }
                 if (got_preset && pr < mode_presets().size()) {
@@ -182,8 +186,21 @@ void Server::receive(int pid, Reader& r) {
             }
             start_match();
             break;
+        case Msg::LoadProgress: {  // [U-721]
+            const std::uint8_t pct = r.get<std::uint8_t>();
+            if (r.bad() || !world_ || pct == p.load_pct) break;
+            p.load_pct = std::min<std::uint8_t>(pct, 100);
+            load_dirty_ = true;
+            if (p.load_pct == 100 && p.load_back) {  // back in the running match and loaded: the champion is mine again
+                p.load_back = false;
+                if (Unit* u = world_->find(p.unit)) u->bot = cfg_.players_are_bots;
+                replay_note(2, p.unit);  // [X-19]
+                if (SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] %s loaded again: plays its champion\n", static_cast<long long>(wall_ms() % 1'000'000), p.slot.name.c_str());
+            }
+            break;
+        }
         case Msg::Command: {
-            if (!world_ || !p.unit) break;
+            if (!world_ || !p.unit || held()) break;  // ([U-721][U-722] loading / paused: no orders)
             Cmd c = r.get<Cmd>();
             // (an order this server does not know; [final-net2] it was UpgradeSkill: the Dota-like DropItem / PickUp / Courier orders after it were dropped)
             if (r.bad() || std::uint8_t(c.kind) > std::uint8_t(kLastCmdKind)) break;
@@ -392,8 +409,7 @@ void Server::join(int pid, Hello h) {
                 old.peer->data = reinterpret_cast<void*>(std::intptr_t(i));
                 p = Player{};
                 ++players;  // (drop() counted it out)
-                if (Unit* u = world_->find(old.unit)) u->bot = false;
-                replay_note(2, old.unit);  // [X-19]
+                old.load_back = true;  // [U-721] its bot plays on until its client has loaded the match (LoadProgress 100)
                 welcome(old, i);
                 send_voice_info(old, i);  // [U-553] (drop() made the voice server forget it)
                 send_match_start(old);
@@ -478,6 +494,43 @@ void Server::end_bans() {
     if (lobby_deadline_ms_ >= 0) lobby_deadline_ms_ = wall_ms() + std::int64_t(cfg_.queue_mode ? std::max(cfg_.pick_seconds, 60) : cfg_.pick_seconds) * 1000;
     send_chat(Chat::System, "server", "Ban phase over — pick your champions", nullptr, nullptr);
     send_lobby();
+}
+
+// [U-719] the lobby's packs changed: their champions join / leave (Server::pack_champions; a dedicated server changes its roster now, a
+// hosting client's own client does it when the list arrives), every player gets the new list (before the lobby that names them),
+// and the picks and bans of the champions that moved follow them by name (gone: no pick)
+void Server::lobby_pack_champions() {
+    std::vector<std::string> before;
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        before.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
+    }
+    pack_champions(cfg_.host_secret == 0);
+    std::vector<std::string> after;
+    for (const auto& [file, text] : custom_files_) {
+        ChampionDef d;
+        after.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
+    }
+    if (after == before) return;
+    const int base = builtin_champion_count();
+    auto moved = [&](int champ) -> std::int8_t {
+        if (champ < base) return std::int8_t(champ);
+        if (std::size_t(champ - base) >= before.size()) return -1;
+        const auto it = std::ranges::find(after, before[std::size_t(champ - base)]);
+        return it == after.end() ? std::int8_t(-1) : std::int8_t(base + (it - after.begin()));
+    };
+    for (Player& o : players_) {
+        if (o.slot.champ >= base && (o.slot.champ = moved(o.slot.champ)) < 0) o.slot.ready = false;
+        if (o.slot.ban >= base) o.slot.ban = moved(o.slot.ban);
+    }
+    for (auto& bench : bench_) {
+        for (std::int8_t& c : bench) c = moved(c);
+        std::erase(bench, std::int8_t(-1));
+    }
+    for (LeftPick& l : left_picks_)
+        if (l.slot.champ >= base) l.slot.champ = moved(l.slot.champ);
+    for (Player& o : players_)
+        if (o.connected && o.joined) send_custom_champions(o);
 }
 
 bool Server::champion_banned(int champ) const {
@@ -600,6 +653,12 @@ void Server::on_chat(Player& p, Reader& r) {
     const std::string target = r.str().substr(0, 24);
     const std::string text = r.str().substr(0, 200);
     if (r.bad() || text.empty()) return;
+    if (world_ && text.starts_with('/')) {  // [U-722] the pause commands (any channel; never shown as chat)
+        std::string cmd = text.substr(1, text.find(' ') == std::string::npos ? std::string::npos : text.find(' ') - 1);
+        for (char& c : cmd) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (cmd == "pause" || cmd == "pauza") return pause_command(p, true);
+        if (cmd == "unpause" || cmd == "resume" || cmd == "wznow" || cmd == "wznów") return pause_command(p, false);
+    }
     switch (ch) {
         case Chat::Team: send_chat(ch, p.slot.name, text, &p, nullptr); break;
         case Chat::Whisper: {  // friends chat: to one player by name, echo to me

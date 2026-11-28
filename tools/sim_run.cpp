@@ -1,5 +1,5 @@
 // Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
-// (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [final-sim] EM_SWAP = the teams change sides)
+// (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [U-719] EM_PACKS + EM_PACK_FIRST, [final-sim] EM_SWAP = the teams change sides)
 #include "game/versions.hpp"
 #include <chrono>
 #include <ctime>
@@ -16,6 +16,7 @@
 #include "game/match/maps.hpp"
 #include "game/match/pipeline.hpp"  // [U-712] set_server_rules
 #include "game/champions/custom.hpp"
+#include "game/packs.hpp"  // [U-719] EM_PACKS
 #include "game/loadout/aspects.hpp"  // [final-sim] bot_loadout
 #include <map>
 #include <filesystem>
@@ -79,6 +80,22 @@ int main(int argc, char** argv) {
             if (parse_champion_text(std::string((std::istreambuf_iterator<char>(in)), {}), keep.back()).empty()) own.push_back(register_champion(keep.back()));
         }
         std::println("own champions in this match: {}", own.size());
+    }
+    // [U-719] EM_PACKS=<pack, pack>: the champions those packs carry play too (after the own ones, as the server puts them); EM_PACK_FIRST=k
+    // starts at the k-th of them (so other ones get the slots)
+    if (const char* pk = std::getenv("EM_PACKS")) {
+        static std::vector<ChampionDef> keep;
+        keep.reserve(64);
+        std::vector<int> carried;
+        for (const auto& [file, text] : pack_champion_files(split_pack_list(pk))) {
+            keep.emplace_back();
+            if (parse_champion_text(text, keep.back()).empty())
+                if (const int c = register_champion(keep.back()); c >= 0) carried.push_back(c);
+        }
+        if (const char* k = std::getenv("EM_PACK_FIRST"); k && !carried.empty())
+            std::ranges::rotate(carried, carried.begin() + std::atoi(k) % int(carried.size()));
+        own.insert(own.end(), carried.begin(), carried.end());
+        std::println("pack champions in this match: {}", carried.size());
     }
     for (int i = 0; i < nt * ts; ++i) {
         const int champ = i < int(own.size()) ? own[std::size_t(i)] : i % int(champions().size());  // [final-sim] every own champion plays (both teams: up to 2 × team size)
