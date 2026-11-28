@@ -45,4 +45,4 @@ tools/art/art_models.py; credits and the fan models worth a look later (not down
 (Vaatu by benee, CC-BY; Roku's and Kyoshi's crowns as props, CC-BY). The data lines switch on what their kits use (borrowed skills,
 disguise, portals, execution). Stand-ins until the engine has them: Yangchen's Air Spouts lift only her (E5), Unavaatu's Dark Avatar
 is a 40 % bigger form (E7). Summons: Fang (Roku's dragon), Light Spirits (Wan), Darkened Spirits (Unavaatu): the summon looks
-fang / light_spirit / darkened_spirit (models3d/<look>.glb; without one the game borrows companion_dragon, raava_spirit, vaatu_spirit).
+fang / light_spirit / darkened_spirit (models3d/<look>.glb; without one the game borrows companion_dragon, wandering_spirit, dark_spirit).
