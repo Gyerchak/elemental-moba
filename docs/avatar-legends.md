@@ -1,0 +1,52 @@
+# The Avatar Legends pack (U-719)
+
+Fan champions of the Avatar series with their **real names**, carried by the resource pack `resourcepacks/avatar_legends/`
+(how packs carry champions: [making-a-pack.md](making-a-pack.md) section 6b). Put `avatar_legends` in the lobby's packs (step 3):
+the champions come with it and leave with it; with the pack off the game is exactly as without it. The design of all 71:
+`research/avatar-legends-design.md` (work folder). The kits follow the user's method: the most iconic abilities are the skills,
+the most common attacks the basic attack, the biggest feats the ultimate.
+
+Check one: `./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/<id>.champ`.
+
+## Batch 1
+
+| Champion | Element | Role | In one line |
+|---|---|---|---|
+| **Aang** | Air (all four, an Avatar) | Mage | Elemental Cycle; rides an Air Scooter, Octopus Form rings of water, a Rising Earth Wave, Energybending (an ultimate-level T: 8 s without bending), the Avatar State. |
+| **Korra** | Water (all four, an Avatar) | Fighter | Pro-bending Combo style grades; Tidal Surf, Earthen Heel knock-up, a burning Fire Roundhouse, the Four-Element Finale at full style, the Spirit Giant. |
+| **Toph Beifong** | Earth (metal, sand) | Fighter | Seismic Sight; Earth Armour Gauntlets turn her autoattacks into punches, Rumble Pillars, a Metalbending Peel that pins to walls, a blinding Sand Slip, the three-ring Beifong Quake. |
+| **Zuko** | Fire (dao swords) | Fighter | Scar's Resolve (grit); the Blue Spirit Dance (three cuts), a Fire Kick Stream, Redirection of lightning, Resolve Burst, the Agni Kai ring. |
+| **Katara** | Water (healing, ice, blood) | Support | Hope heals the nearest ally on every 3rd skill hit; Healing Water, the Tidal Surge wave, Ice Shackles, full-moon Bloodbending, Spirit Oasis Water (allies cannot die). |
+| **Azula** | Fire (blue fire, lightning) | Mage | Perfection (vitals, true damage); a Blue Flame Fan, a Jet Step over walls, Terror (panic), a charged Lightning bolt, the Comet Crown (chained autoattacks). |
+| **Iroh** | Fire (lightning) | Support | Wanderer's Mercy; a healing Tea Brew zone, Breath of Fire, Heat Draw (eats a skill, shields), Lightning Generation, the Dragon of the West's wall of fire. |
+| **Sokka** | Non-bender | Marksman | The Plan (every 3rd hit); a returning Boomerang, the Space Sword (part true damage, cuts walls), a War Club Slam into walls, Master's Test guard, the Day of Black Sun (no firebending around him). |
+| **Suki** | Non-bender | Fighter | Warrior's Discipline (attack speed); three Fan Flurry cuts, a Judo Throw, Fan Guard reflection, an Acrobat Dash, Kyoshi Warriors Form Up (two copies). |
+| **Bumi** | Earth | Mage | Mad Genius (multicast); a Mad Boulder of rolled damage, Burrow, the Stone Slide Chute, a Rock Puzzle cage, the Boulder Storm anywhere on the map. |
+| **Ty Lee** | Non-bender | Assassin | Cartwheel (20 % evasion, every 4th jab blocks bending); the Chi Chain (arms, legs, torso, head: disarm, root, silence, stun), Handspring, Pirouette, Circus Dodge, Betrayal at Boiling Rock. |
+| **Mai** | Non-bender | Marksman | Knife Pouch (6 knives, then stabs); a Shuriken Fan, a Sleeve Pin to walls, Sleeve Darts, Boredom, the Knife Storm. |
+
+Every one has 6 aspects; an aspect of the ultimate only on the ultimate (one each).
+
+## Engine additions made for them
+
+- **Packs carry champions** (`champions_data/*.champ`, the server sends them; `pack_champion_files`, `Server::pack_champions`).
+- **Per-stage crowd control** in a multicast: `stage1.cc / cc_ms` (Ty Lee's Chi Chain; design item E4).
+- **A passive proc that heals the nearest ally**: `proc_heal_ally` (Katara's Hope).
+- **An ally zone heals**: a Field with `ally = 1` heals the ally champions in it every tick and hurts nobody (Iroh's Tea Brew).
+- The pack's `data/avatar_legends.txt` switches on the section mechanics the kits use (style, grit, seeking, bailout, multicast,
+  random rolls, autoattack evasion) while the pack is on.
+- The art pipeline: `hq_art.py avatar` / `install avatar`, `make_sounds.py --avatar` (voice-less), the `.champ` keys
+  `model.height`, `model.body = child`, `model.clips` read by `art_models.py` (a child's proportions; poses and idles of
+  `art_model_blender.py` POSES / `idle_pose`).
+
+## Stand-ins (what the engine does not have yet)
+
+- Aang's Energybending: an 8 s (+4 s per rank) chi block, not a match-long loss of bending (design E2).
+- Katara's Bloodbending: the existing full-moon Bloodbound control (moves the target only; E3).
+- Azula's Comet Crown: a form with chained autoattacks, no personal comet sky tint (E9); her lightning can still be redirected.
+- Zuko's Agni Kai: a ring of fire walls around him and +20 % damage for him, not a real 1-vs-1 lock (E11).
+- Korra's Spirit Giant: a form 80 % bigger (model and hitbox); a real giant two or three times as big, with the camera, is E7.
+- Katara's Spirit Oasis Water: a shield + "cannot die" (bailout) for the allies around her, not a 40 % heal.
+- Ty Lee's Betrayal at Boiling Rock: Subdue 3 s and an 80 % slow for 1 s (a skill has one crowd control), not a stun.
+- Mai's knives: the autoattack's ammo (6 throws, then 2 stabs), not charges shared with the skills.
+- Sokka's passive: every 3rd hit on one enemy (the design's "out of combat" vision share is not in the engine).
