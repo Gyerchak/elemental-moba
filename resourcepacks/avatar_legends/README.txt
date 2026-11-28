@@ -22,9 +22,9 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   manifest.json                 written by tools/pack_index.py (run it after every change: an old one makes the game search the disk)
 
 THIS PACK HAS:
-  champions_data/               1 files
+  champions_data/               13 files
   data/                         1 files
-  champions it carries: 1
+  champions it carries: 13
 
 ---- the pack's own notes (kept by tools/pack_index.py --readme) ----
 

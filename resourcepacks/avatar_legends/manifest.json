@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-11-27",
+ "generated": "2026-11-28",
  "assets": [
   {
    "id": "champions_data/aang",
@@ -14,18 +14,114 @@
    "hash": "14de00e2b5a0b5a9"
   },
   {
+   "id": "champions_data/ghazan",
+   "kind": "champion",
+   "path": "champions_data/ghazan.champ",
+   "size": 3817,
+   "hash": "802ba15622e4442d"
+  },
+  {
+   "id": "champions_data/jeong_jeong",
+   "kind": "champion",
+   "path": "champions_data/jeong_jeong.champ",
+   "size": 3453,
+   "hash": "dc93c9f575f50918"
+  },
+  {
+   "id": "champions_data/kuruk",
+   "kind": "champion",
+   "path": "champions_data/kuruk.champ",
+   "size": 3558,
+   "hash": "52f028000240acbc"
+  },
+  {
+   "id": "champions_data/kyoshi",
+   "kind": "champion",
+   "path": "champions_data/kyoshi.champ",
+   "size": 3649,
+   "hash": "d6a8054b38e7cb41"
+  },
+  {
+   "id": "champions_data/ming_hua",
+   "kind": "champion",
+   "path": "champions_data/ming_hua.champ",
+   "size": 3234,
+   "hash": "88c45f6bc43a2820"
+  },
+  {
+   "id": "champions_data/pakku",
+   "kind": "champion",
+   "path": "champions_data/pakku.champ",
+   "size": 3170,
+   "hash": "1d195a8ca2dc7e5f"
+  },
+  {
+   "id": "champions_data/pli",
+   "kind": "champion",
+   "path": "champions_data/pli.champ",
+   "size": 3379,
+   "hash": "0a2b0ef5ee96a8d6"
+  },
+  {
+   "id": "champions_data/roku",
+   "kind": "champion",
+   "path": "champions_data/roku.champ",
+   "size": 3990,
+   "hash": "538e94196857da6b"
+  },
+  {
+   "id": "champions_data/szeto",
+   "kind": "champion",
+   "path": "champions_data/szeto.champ",
+   "size": 3366,
+   "hash": "85c0aa139863f57f"
+  },
+  {
+   "id": "champions_data/unavaatu",
+   "kind": "champion",
+   "path": "champions_data/unavaatu.champ",
+   "size": 3860,
+   "hash": "694b1f141a8c4454"
+  },
+  {
+   "id": "champions_data/wan",
+   "kind": "champion",
+   "path": "champions_data/wan.champ",
+   "size": 3947,
+   "hash": "378d258e3e021665"
+  },
+  {
+   "id": "champions_data/yangchen",
+   "kind": "champion",
+   "path": "champions_data/yangchen.champ",
+   "size": 3688,
+   "hash": "e609b67bc0847952"
+  },
+  {
    "id": "data/avatar_legends",
    "kind": "data",
    "path": "data/avatar_legends.txt",
-   "size": 965,
-   "hash": "5c054c0817550451"
+   "size": 1304,
+   "hash": "fa04c36d8c790dab"
   }
  ],
  "data": [
   "data/avatar_legends.txt"
  ],
  "champions": [
-  "champions_data/aang.champ"
+  "champions_data/aang.champ",
+  "champions_data/ghazan.champ",
+  "champions_data/jeong_jeong.champ",
+  "champions_data/kuruk.champ",
+  "champions_data/kyoshi.champ",
+  "champions_data/ming_hua.champ",
+  "champions_data/pakku.champ",
+  "champions_data/pli.champ",
+  "champions_data/roku.champ",
+  "champions_data/szeto.champ",
+  "champions_data/unavaatu.champ",
+  "champions_data/wan.champ",
+  "champions_data/yangchen.champ"
  ],
  "loadouts": []
 }

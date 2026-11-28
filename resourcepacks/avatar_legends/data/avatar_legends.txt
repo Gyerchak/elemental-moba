@@ -8,3 +8,7 @@ allow.bailout = 1        # Katara: Spirit Oasis Water (the ally cannot die for a
 allow.multicast = 1      # Bumi: Mad Genius (skills cast again by chance)
 allow.random_rolls = 1   # Bumi: Mad Boulder (rolled damage)
 allow.auto_evasion = 1   # Ty Lee: Cartwheel (autoattacks miss her)
+allow.borrowed_skills = 1  # Wan: Mimic (his last skill again)
+allow.disguise = 1         # Szeto: Court Disguise (enemies see him as an ally)
+allow.portals = 1          # Unavaatu: Spirit Portal (champions who walk in come out at its end)
+allow.execution = 1        # Kuruk: Hunt of the Dark Spirits (executes the marked prey under 15 %)
