@@ -22,8 +22,10 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   manifest.json                 written by tools/pack_index.py (run it after every change: an old one makes the game search the disk)
 
 THIS PACK HAS:
+  (the pack's folder)/          1 files
   champions_data/               13 files
   data/                         1 files
+  sounds/                       84 files
   champions it carries: 13
 
 ---- the pack's own notes (kept by tools/pack_index.py --readme) ----
@@ -36,3 +38,11 @@ was taken from the shows or from other games.
 
 HOW TO PLAY THEM: put "avatar_legends" in the lobby's packs (step 3). The champions come with it (champions_data/*.champ) and leave
 with it; the server sends them to every player.
+
+BATCH 3 (the past Avatars and the Red Lotus): Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu (skin: Unalaq), Ghazan, Ming-Hua,
+P'Li, Pakku, Jeong Jeong (research/avatar-legends-design.md entries 25-36). Their pictures, sounds: tools/art/avl_batch3.py; models:
+tools/art/art_models.py; credits and the fan models worth a look later (not downloaded: Sketchfab needs a login): CREDITS-batch3.txt
+(Vaatu by benee, CC-BY; Roku's and Kyoshi's crowns as props, CC-BY). The data lines switch on what their kits use (borrowed skills,
+disguise, portals, execution). Stand-ins until the engine has them: Yangchen's Air Spouts lift only her (E5), Unavaatu's Dark Avatar
+is a 40 % bigger form (E7). Summons: Fang (Roku's dragon), Light Spirits (Wan), Darkened Spirits (Unavaatu): the summon looks
+fang / light_spirit / darkened_spirit (models3d/<look>.glb; without one the game borrows companion_dragon, raava_spirit, vaatu_spirit).
