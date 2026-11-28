@@ -10,6 +10,8 @@ sub = Blood
 role = Assassin
 groups = Rebel Noble
 colour = 6b1f2a
+model.height = 1.90           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:behind_back attack:jabs attack2:jabs cast_w:rise cast_e:None cast_r:Water cast_t:jabs cast_y:None
 hp = 540
 attack = 64
 attack_range = 50
@@ -43,7 +45,7 @@ e.cd_ms = 14000
 e.cost = 40
 e.desc = Click an enemy: you seize its blood with your mind, no moon needed. For 1.2 s it is your puppet: your move clicks walk it, your attack clicks make it strike (its own allies too).
 r = @bolt
-r.name = Water Whip
+r.name = Northern Water Whip
 r.sub = Water
 r.range = 800
 r.width = 70
@@ -100,7 +102,7 @@ aspect3.desc = Psychic Bloodbend holds 1.6 s
 aspect3.group = 0
 aspect3.change = e.cc_ms = 1600
 aspect4.name = Whip Crack
-aspect4.desc = Water Whip reaches 200 farther
+aspect4.desc = Northern Water Whip reaches 200 farther
 aspect4.group = 0
 aspect4.change = r.range = +200
 aspect5.name = Prison Jab

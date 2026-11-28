@@ -8,6 +8,8 @@ element = None
 role = Marksman
 groups = Machine Noble
 colour = 8a1c2c
+model.height = 1.70           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:still attack:jabs attack2:jabs cast_w:throw cast_e:None cast_r:throw cast_t:throw cast_y:rise
 hp = 540
 attack = 62
 attack_range = 330           # the glove's short spark (melee jabs up close)
@@ -46,7 +48,7 @@ e.cost = 40
 e.free_cast = 1
 e.desc = Floor it: a fast rush to the point that rams the enemies on the way aside. Usable during another cast.
 r = @metal_cable
-r.name = Grapple Hook
+r.name = Grappling Hook
 r.sub = Physical
 r.grapple = 1
 r.range = 750
@@ -102,7 +104,7 @@ aspect3.desc = The Satomobile leaves a trail of burnt rubber for 2 s that slows 
 aspect3.group = 0
 aspect3.change = e.trail_ms = 2000; e.cc = Slow; e.cc_ms = 1000; e.cc_val = 30
 aspect4.name = Winch
-aspect4.desc = Grapple Hook reels the unit it catches to you instead
+aspect4.desc = Grappling Hook reels the unit it catches to you instead
 aspect4.group = 0
 aspect4.change = r.grapple = 2
 aspect5.name = Static Field
