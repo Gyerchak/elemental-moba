@@ -23,9 +23,8 @@ p.seek_who = 0
 p.seek_haste = 0
 p.proc = 2
 p.proc_cd_ms = 6000
-p.proc_ally = 1
-p.proc_heal_max_hp = 500
-p.desc = Passive: once every 6 s, a skill of yours that hits an enemy heals the ally champion nearest you 5 % of their maximum health (none close: you).
+p.proc_heal_max_hp = 300     # (stand-in until wt-avl-b1's proc_heal_ally is in main: then p.proc_heal_max_hp = 0, p.proc_heal_ally = 500)
+p.desc = Passive: once every 6 s, a skill of yours that hits an enemy heals you 3 % of your maximum health.
 w = @taunt                   # Raised Voice: her voice, carried by the air, draws everyone
 w.name = Raised Voice
 w.sub = Air
@@ -97,9 +96,9 @@ y.cd_ms = 110000
 y.cost = 0
 y.desc = Ultimate: turn the sky itself: for 4 s a current 520 wide carries the enemies round and draws them to its middle, hurting them every half second.
 aspect1.name = Festival Healer
-aspect1.desc = Pacifist's Resolve heals 8 %
+aspect1.desc = Pacifist's Resolve heals 5 %
 aspect1.group = 0
-aspect1.change = p.proc_heal_max_hp = 800
+aspect1.change = p.proc_heal_max_hp = 500
 aspect2.name = Resounding Voice
 aspect2.desc = Raised Voice reaches 80 farther
 aspect2.group = 0
