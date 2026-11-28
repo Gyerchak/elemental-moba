@@ -1527,6 +1527,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 }
                 else if (g == "inner") ok = num(st.inner, -1, 2'000);
                 else if (g == "sweet_size") ok = num(st.sweet_size, 0, 100);
+                else if (g == "cc") {  // [U-719] E4: this cast's own crowd control (stage1.cc = Disarm, stage1.cc_ms = 1000)
+                    const int e = status_index(v);
+                    if (e < 0 || v == "None") return std::format("line {}: unknown status '{}'", n, v);
+                    st.cc = StatusKind(e);
+                } else if (g == "cc_ms") ok = num(st.cc_ms, 0, 10'000);
                 else if (g == "sheet") sk.stage_sheet[std::size_t(f[5] - '1')] = keep(v);  // [U-639] this stage's own picture: skills/<file>
                 else return std::format("line {}: unknown key '{}'", n, k);
             }

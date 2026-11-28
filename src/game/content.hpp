@@ -217,6 +217,9 @@ struct SkillDef {
         std::int16_t inner = -1;                         // −1 = the skill's own
         SweetZone sweet_zone = SweetZone::Auto;          // [U-461] Auto = the skill's own
         std::int16_t sweet_size = 0;                     // 0 = the skill's own
+        // [U-719] (E4, the Avatar Legends pack) this cast's own crowd control (Count = the skill's own) and its time (0 = the skill's)
+        StatusKind cc = StatusKind::Count;
+        std::int32_t cc_ms = 0;
     };
     std::array<CastStage, 3> stages{};
     // [U-456] a chain / tether: a hit unit that is STILL within tether_radius of the hit point after tether_ms is pulled

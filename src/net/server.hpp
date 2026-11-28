@@ -201,6 +201,7 @@ private:
     void drop(int pid);
     // [U-277] own champions: (file name, text) in roster order; loaded at start, sent to every joining player
     std::vector<std::pair<std::string, std::string>> custom_files_;
+    std::size_t own_files_ = 0;  // [U-719] how many of custom_files_ are own champions (the rest: the champions the lobby's packs carry)
     void send_custom_maps(Player& p);  // [U-518]
     // [X-19][X-20] server_replay.cpp
     struct ReplayData {
@@ -225,6 +226,8 @@ private:
     void start_replay_match();
     void replay_step();
     void load_custom_champions();
+    void pack_champions(bool register_now);  // [U-719]
+    void lobby_pack_champions();             // [U-719] (server_lobby.cpp)
     void send_custom_champions(Player& p);
     // server_lobby.cpp
     void receive(int pid, Reader& r);

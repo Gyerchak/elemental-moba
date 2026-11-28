@@ -29,6 +29,8 @@ def kind_of(rel):
     ext = os.path.splitext(rel)[1].lower()
     if top == "data" and ext in (".txt", ".json"):
         return "data"
+    if top == "champions_data" and ext == ".champ":  # [U-719] the champions a pack carries
+        return "champion"
     if ext in (".glb", ".gltf"):
         return "model"
     if ext in (".png", ".bmp", ".jpg", ".jpeg"):
@@ -130,6 +132,7 @@ def build(root, hashes=True):
         "generated": datetime.date.today().isoformat(),
         "assets": assets,
         "data": [a["path"] for a in assets if a["kind"] == "data" and a["path"]],
+        "champions": [a["path"] for a in assets if a["kind"] == "champion" and a["path"]],  # [U-719]
         "loadouts": [loadout_json(l, pack) for l in info["loadouts"]],
     }
 
@@ -179,11 +182,15 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   music/                        menu.wav, match.wav
   fonts/                        *.ttf
   data/*.txt, data/*.json       version lines (rules, items, units, mode blocks, patches) used while this is one of the lobby's packs
+  champions_data/<id>.champ     champions this pack CARRIES (own-champion files, docs/champion-file.md): they play only while this is
+                                one of the lobby's packs (the server sends them to every player)
   pack.txt                      name = …, description = …, kind = …, author = …, loadout = <a game loadout line> (one per line)
   manifest.json                 written by tools/pack_index.py (run it after every change: an old one makes the game search the disk)
 
 THIS PACK HAS:
-{have}"""
+{have}{own}"""
+# [U-719] the pack's own notes: everything from this line on in its README.txt is kept when the README is written again
+OWN_NOTES = "---- the pack's own notes (kept by tools/pack_index.py --readme) ----"
 
 
 def write_readme(root, man):
@@ -197,9 +204,14 @@ def write_readme(root, man):
         have += "  variants of: " + ", ".join(variants) + "\n"
     if man["loadouts"]:
         have += "  game loadouts: " + ", ".join(l["name"] for l in man["loadouts"]) + "\n"
+    if n := sum(1 for a in man["assets"] if a["kind"] == "champion"):  # [U-719]
+        have += f"  champions it carries: {n}\n"
     desc = f"\n{man['description']}" if man["description"] else ""
-    with open(os.path.join(root, "README.txt"), "w", encoding="utf-8") as f:
-        f.write(README.format(name=man["name"], pack=man["pack"], desc=desc, have=have))
+    path = os.path.join(root, "README.txt")
+    old = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    own = "\n" + old[old.index(OWN_NOTES):] if OWN_NOTES in old else ""  # [U-719]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(README.format(name=man["name"], pack=man["pack"], desc=desc, have=have, own=own))
 
 
 def sources(order, kind):
@@ -252,7 +264,7 @@ def main():
     if a.readme:
         write_readme(a.pack, man)
     nv = sum(len(x.get("variants", [])) for x in man["assets"])
-    print(f"{a.pack}/manifest.json: {len(man['assets'])} assets, {nv} variants, {len(man['data'])} data files, {len(man['loadouts'])} game loadouts")
+    print(f"{a.pack}/manifest.json: {len(man['assets'])} assets, {nv} variants, {len(man['data'])} data files, {len(man['champions'])} champions, {len(man['loadouts'])} game loadouts")
     return 0
 
 

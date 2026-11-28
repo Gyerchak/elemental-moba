@@ -1,0 +1,7 @@
+# [U-719] The Avatar Legends pack: fan champions of the Avatar series (Avatar: The Last Airbender, The Legend of Korra, Seven Havens)
+# with their real names. Every picture, model and sound is our own fan rendition (tools/art). It CARRIES its champions
+# (champions_data/*.champ): they play only while this pack is one of the lobby's packs.
+name = Avatar Legends
+description = Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.
+kind = champions
+author = elemental-moba (fan work)

@@ -1,0 +1,31 @@
+{
+ "format": 1,
+ "pack": "avatar_legends",
+ "name": "Avatar Legends",
+ "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
+ "kind": "champions",
+ "generated": "2026-11-27",
+ "assets": [
+  {
+   "id": "champions_data/aang",
+   "kind": "champion",
+   "path": "champions_data/aang.champ",
+   "size": 3794,
+   "hash": "14de00e2b5a0b5a9"
+  },
+  {
+   "id": "data/avatar_legends",
+   "kind": "data",
+   "path": "data/avatar_legends.txt",
+   "size": 965,
+   "hash": "5c054c0817550451"
+  }
+ ],
+ "data": [
+  "data/avatar_legends.txt"
+ ],
+ "champions": [
+  "champions_data/aang.champ"
+ ],
+ "loadouts": []
+}
