@@ -54,6 +54,11 @@ void each_field(ServerConfig& c, F&& f) {
     f("allow_own_emotes", c.allow_own_emotes);
     f("allow_spectators", c.allow_spectators);
     f("record_replays", c.record_replays);
+    f("load_min_s", c.load_min_s);  // [U-721]
+    f("load_max_s", c.load_max_s);
+    f("pauses", c.pauses);  // [U-722]
+    f("pause_cooldown_s", c.pause_cooldown_s);
+    f("pause_team_s", c.pause_team_s);
 }
 void read_into(std::string& dst, const std::string& v) { dst = v; }
 void read_into(bool& dst, const std::string& v) { dst = v == "1" || v == "yes" || v == "true"; }

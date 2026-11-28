@@ -580,16 +580,17 @@ int App::run() {
         auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
         const auto w3 = clock::now();
         frame_parts_ms_ = {ms(w1 - w0), ms(w2 - w1), ms(w3 - w2)};  // [U-636]
-        if (screen_ == Screen::Game && SDL_getenv("EM_FRAME_STATS")) {  // [U-637] (a test: the mean and the worst whole frame of every 5 s, to stderr;
+        // [U-721] the loading screen too, every second (its frames must stay short while the match loads behind it)
+        if ((screen_ == Screen::Game || screen_ == Screen::Loading) && SDL_getenv("EM_FRAME_STATS")) {  // [U-637] (a test: the mean and the worst whole frame of every 5 s, to stderr;
             static double sum = 0, worst = 0, from = now_s_;                // cpu = the processor time of the whole game per frame, all threads)
             static std::clock_t cpu0 = std::clock();
             static int n = 0;
             const double whole = ms(w3 - w0);
             sum += whole, worst = std::max(worst, whole), ++n;
-            if (now_s_ - from >= 5) {
+            if (now_s_ - from >= (screen_ == Screen::Loading ? 1 : 5)) {
                 const std::clock_t cpu = std::clock();
                 const r3d::Renderer* r3 = view_ ? view_->renderer3d() : nullptr;  // [fin-world] [U-683] the last frame's 3D work
-                std::fprintf(stderr, "frames %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu  triangles %.2f M  instances %d  draws %d\n", n, sum / n, worst,
+                std::fprintf(stderr, "%sframes %d  mean %.2f ms  worst %.2f ms  cpu %.2f ms  units %zu  triangles %.2f M  instances %d  draws %d\n", screen_ == Screen::Loading ? "loading: " : "", n, sum / n, worst,
                              double(cpu - cpu0) * 1000.0 / CLOCKS_PER_SEC / n, net_.cur.units.size(), r3 ? double(r3->stats().triangles) / 1e6 : 0.0,
                              r3 ? r3->stats().instances : 0, r3 ? r3->stats().draws : 0);
                 sum = worst = 0, n = 0, from = now_s_, cpu0 = cpu;
@@ -693,13 +694,25 @@ void App::frame(double now_s) {
         view_->match_setup = match_setup_;
         view_->match_setup_champ = pick_setup_ >= 0 || touched ? pick_champ_ : -1;
         go(Screen::Loading);
+        view_->reset();  // [U-721] (before the loading screen: it reads this match's models, sounds and map)
         loading_since_ = now_s;
+        load_sent_pct_ = -1;
     }
-    if (screen_ == Screen::Loading && net_.have_snapshot && now_s - loading_since_ > 2.0) {  // [U-199]
+    // [U-199][U-721] the one loading screen stays until the server starts the match (every player loaded) and all of mine is here
+    if (screen_ == Screen::Loading && net_.load.phase == net::LoadPhase::Started && view_->preloaded() && net_.have_snapshot) {
         go(Screen::Game);
-        view_->reset();
         match_start_s_ = now_s;
         over_since_ = -1;
+        SDL_Log("loading screen: %.1f s", now_s - loading_since_);
+    }
+    if (screen_ == Screen::Loading && net_.load.phase == net::LoadPhase::Disbanded) {  // [U-721] not everyone loaded in time: champion select again
+        std::string names;
+        for (const std::string& n : net_.load.late) names += (names.empty() ? "" : ", ") + n;
+        status_ = trf("Not everyone loaded in time ({}): the game was disbanded", names);
+        SDL_Log("%s", status_.c_str());
+        ready_ = false, ban_pick_ = -1, autotest_started_ = false;
+        go(Screen::ChampSelect);
+        if (opt_.autotest_s > 0) quit_ = true;  // (a test: nothing more to see)
     }
     if (screen_ == Screen::Game && net_.winner >= 0 && !net_.final_stats.empty()) {
         // the result banner shows in the game view for a moment, then the statistics [U-179]

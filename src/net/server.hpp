@@ -87,6 +87,13 @@ struct ServerConfig {
     bool pick_timeout_ends = true;        // [U-623] the pick time ran out and somebody did not pick: the champion select ends
                                           //         (off: the time stays at 0, they can still pick; the match starts when all did)
     bool allow_own_emotes = true;         // [U-414] players' own emotes are sent to everyone (separate from skins)
+    // [U-721] the loading screen: the match starts when every player has loaded, not before load_min_s; somebody not loaded by
+    // load_max_s disbands the game (everyone back in the lobby). (Tests: EM_LOAD_MIN_S / EM_LOAD_MAX_S.)
+    int load_min_s = 6, load_max_s = 180;
+    // [U-722] the pause, Dota-like (/pause, /unpause in the chat): every player once per pause_cooldown_s of match time, a team's
+    // pauses at most pause_team_s in all (0 = no limit); practice: no limits, no countdowns
+    bool pauses = true;
+    int pause_cooldown_s = 300, pause_team_s = 600;
 };
 
 // [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
@@ -175,12 +182,17 @@ private:
         std::vector<std::string> asked;    // … the friend requests it sent that wait for an answer
         std::vector<std::pair<std::string, std::uint8_t>> friends_sent;  // … and the online friends it was told last
         std::uint8_t rerolls = 0;          // [U-690] (sec-smite) random champions (rule random_god): rerolls used this champion select
+        std::uint8_t load_pct = 0;         // [U-721] how much of the match its client has loaded (100 = ready to play)
+        bool load_back = false;            // [U-721] came back into a running match: its bot plays on until it has loaded
+        std::int64_t pause_again_ms = 0;   // [U-722] the match time from which it may pause again
+        bool unpause_vote = false;         // [U-722] it asked to unpause this pause
         // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {
             acked = 0, sent = {};
             waves_sent_ms = hits_sent_ms = rewards_sent_ms = mixes_sent_ms = fail_sent_ms = -1;
             lights_sent_tick = ~0ull;
+            load_pct = 0;  // [U-721] (a new connection loads the match again)
         }
     };
     // server.cpp
@@ -269,6 +281,32 @@ private:
     void send_snapshot(Player& p);
     void send_all_cells(Player& p);
     void finish_match();  // final statistics, then back to the lobby
+    void back_to_lobby();  // the match is over or disbanded: everyone in the lobby again
+    // [U-721] the loading screen: the world stands still until every player has loaded (at least load_min_s, at most load_max_s)
+    bool loading_ = false, load_dirty_ = false;
+    std::int64_t load_from_ms_ = 0, load_sent_ms_ = 0, hold_snap_ms_ = 0;
+    int load_min_ms_ = 6'000, load_max_ms_ = 180'000;
+    [[nodiscard]] bool must_load(const Player& p) const { return (p.unit && !p.spectator) || (replaying_ && p.connected && p.joined); }
+    void begin_loading();
+    void step_loading();
+    void send_load_state(LoadPhase phase, const std::vector<std::string>& late = {}, Player* only = nullptr);
+    // [U-722] the pause (Dota-like): a countdown before it stops (none when somebody is disconnected), the pausing team may unpause
+    // at once, the others after kUnpauseWaitMs (kUnpauseWaitDcMs when the pausing side has somebody disconnected) or by everyone's vote
+    struct Pause {
+        PausePhase phase = PausePhase::Running;
+        int by = -1;                // the player who paused
+        Team team = Team::FireNation;
+        std::int64_t until_ms = 0;  // wall clock: the countdown ends
+        std::int64_t from_ms = 0;   // wall clock: it stands still since
+        std::int64_t counted_ms = 0, sent_ms = 0;
+        std::array<std::int64_t, kMaxTeams> used_ms{};  // pause time used per team (team_slot), this match
+    } pause_;
+    [[nodiscard]] bool held() const { return loading_ || pause_.phase == PausePhase::Paused || pause_.phase == PausePhase::Resuming; }
+    void pause_command(Player& p, bool pause);
+    [[nodiscard]] std::int64_t unpause_wait_ms(const Player& p) const;  // until its /unpause alone counts (0 = now)
+    void resume(std::string_view why);
+    void step_pause();
+    void send_pause_state();
 
     ServerConfig cfg_;
     _ENetHost* host_ = nullptr;

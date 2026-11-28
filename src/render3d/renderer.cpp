@@ -2,6 +2,7 @@
 #include "render3d/renderer.hpp"
 
 #include <algorithm>
+#include <future>
 #include <bit>
 #include <cstddef>
 #include <cstdlib>
@@ -447,14 +448,13 @@ bool Renderer::set_ground(const std::function<std::string(std::string_view layer
         return false;
     }
     ground_mean_.assign(names.size(), FxColor{0, 0, 0, 0});
-    for (std::size_t i = 0; i < names.size(); ++i) {  // each picture at 512², a missing one = mid grey
+    const auto layer = [&](std::size_t i, const std::string& file) {  // each picture at 512², a missing one = mid grey
         std::uint8_t* px = dst + i * layer_bytes;
         std::memset(px, 128, layer_bytes);
-        const std::string file = file_of(names[i]);
         SDL_Surface* s = file.empty() ? nullptr : SDL_LoadPNG(file.c_str());
         if (!s) {
             SDL_Log("render3d: no ground texture %s (%s)", names[i], file.c_str());
-            continue;
+            return;
         }
         SDL_Surface* sc = SDL_ScaleSurface(s, kSide, kSide, SDL_SCALEMODE_LINEAR);
         SDL_Surface* rgba = sc ? SDL_ConvertSurface(sc, SDL_PIXELFORMAT_RGBA32) : nullptr;
@@ -466,6 +466,10 @@ bool Renderer::set_ground(const std::function<std::string(std::string_view layer
             ground_mean_[i] = {std::uint8_t(sum[0] / n), std::uint8_t(sum[1] / n), std::uint8_t(sum[2] / n), 255};
         }
         SDL_DestroySurface(rgba), SDL_DestroySurface(sc), SDL_DestroySurface(s);
+    };
+    {  // [U-721] the layers decoded side by side (one after another they held the loading screen's first frame ~100 ms)
+        std::vector<std::future<void>> work;
+        for (std::size_t i = 0; i < names.size(); ++i) work.push_back(std::async(std::launch::async, layer, i, file_of(names[i])));
     }
     SDL_UnmapGPUTransferBuffer(dev_, tb);
     for (std::size_t i = 0; i < names.size(); ++i) {  // (the uploads)

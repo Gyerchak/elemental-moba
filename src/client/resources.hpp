@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -57,11 +58,19 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> skin_upload(int champ, const std::string& skin) const;  // [U-200]
     const Sound* sound(const std::string& name);  // "sounds/<name>.wav"
     const Sound* music(const std::string& name);  // "music/<name>.wav"
+    // [U-721] a match's sounds read behind the loading screen: preload_sounds lists every sound of the packs and the match music
+    // (champions' own folders only of `champions`: their ids), preload_sounds_step reads them for about `ms` milliseconds; both
+    // return how many are still to read
+    int preload_sounds(const std::vector<std::string>& champions);
+    int preload_sounds_step(double ms);
     [[nodiscard]] static std::string champion_id(int champ);
     [[nodiscard]] std::string pack() const;  // the whole search order as one key (sprite cache)
     // [U-636] at most this many pictures are read from the disk until the next call (−1 = no limit): a screen full of new icons
     // (the champion grid: ~80 at once, 260 ms) fills in over a few frames, the not-yet-read ones are nullptr meanwhile
     void load_budget(int n) { budget_ = n; }
+    // [U-721] while on, a new picture is decoded on a worker thread: nullptr until it is ready (the loading screen's splash arts: ten at
+    // once held its first frame ~400 ms), then made a texture on a later call (load_budget of them a frame)
+    void load_async(bool on) { async_ = on; }
 
 private:
     [[nodiscard]] std::string find(const std::string& relative) const;  // pack first, then default
@@ -83,8 +92,11 @@ private:
     [[nodiscard]] static bool in_pack(const std::string& dir, const std::string& relative);       // [U-698] (its manifest, else the disk)
     [[nodiscard]] static std::vector<std::string> variant_names(const std::string& relative);   // [U-698]
     int budget_ = -1;
+    bool async_ = false;                                            // [U-721]
+    std::map<std::string, std::future<SDL_Surface*>> decoding_;     // [U-721] (by path)
     std::map<std::string, SDL_Texture*> textures_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;
+    std::vector<std::string> to_preload_;  // [U-721] (relative paths)
 };
 
 }  // namespace em

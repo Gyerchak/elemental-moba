@@ -343,6 +343,8 @@ void Server::run(std::stop_token stop) {
             }
         }
         if (!world_) lobby_timer();  // [U-276]
+        if (world_ && loading_) step_loading();  // [U-721]
+        if (world_ && pause_.phase != PausePhase::Running) step_pause();  // [U-722]
         check_logins();                                         // [U-103]
         if (wall_ms() - friends_ms_ >= 1'000) send_friends();  // [U-182] who of each player's friends is online (joins, leaves, matches)
         if (lobby_dirty_ && wall_ms() - lobby_sent_ms_ >= 50) send_lobby();  // [U-636] picks / bans: at most 20 lobbies a second
@@ -352,7 +354,7 @@ void Server::run(std::stop_token stop) {
         const auto t0 = clock::now();
         if (clock::now() - next > std::chrono::milliseconds(250)) next = clock::now();  // [U-469] after a stall: drop the lost time
                                                                                        // (no fast-forward burst of ticks)
-        if (world_ && !replaying_ && skip_to_ms_ > 0) {  // [cmp-lol] EM_SKIP_MIN: 64 more ticks a loop until then, then the players get their champions
+        if (world_ && !replaying_ && skip_to_ms_ > 0 && !held()) {  // [cmp-lol] EM_SKIP_MIN: 64 more ticks a loop until then, then the players get their champions
             for (int k = 0; k < 64 && world_->now_ms < skip_to_ms_ && !world_->over; ++k) world_->step();
             if (world_->now_ms >= skip_to_ms_ || world_->over) {
                 for (const std::uint32_t id : skip_humans_)
@@ -365,6 +367,14 @@ void Server::run(std::stop_token stop) {
             next += replaying_ && replay_speed_pct_ > 0 ? std::chrono::duration_cast<std::remove_cvref_t<decltype(tick_len)>>(tick_len * 100 / replay_speed_pct_) : tick_len;
             ++steps;
             if (!world_) continue;
+            if (held()) {  // [U-721][U-722] loading / paused: the world stands still; a snapshot now and then (who joins or loads gets one)
+                if (const std::int64_t t = wall_ms(); t - hold_snap_ms_ >= 500) {
+                    hold_snap_ms_ = t;
+                    for (Player& p : players_)
+                        if (p.connected && (p.unit || p.spectator)) send_snapshot(p);
+                }
+                continue;
+            }
             const auto s0 = clock::now();
             if (replaying_) {  // [X-19]
                 if (replay_speed_pct_ == 0) continue;

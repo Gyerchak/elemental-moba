@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 #include "client/game_view.hpp"
@@ -129,6 +130,36 @@ void GameView::play_voice(const std::string& id) {
     if (!s) s = res_.sound("en/announce/" + id);  // fallback: English voice
     if (SDL_getenv("EM_VOICE_LOG")) std::fprintf(stderr, "voice %s/announce/%s -> %s\n", lang.c_str(), id.c_str(), s ? "played" : "missing");  // [U-512] (a test: which voice file played)
     audio_.play(s, SoundCat::Voice);
+}
+
+// [U-722] the pause banner: what it does now and its countdown, who paused and how long it stands, what I may do (/unpause and when),
+// my team's pause time left. Fixed size and place (only its numbers change).
+void GameView::draw_pause(const NetClient& net, double now_s) {
+    const net::NetPause& p = net.pause;
+    if (p.phase == net::PausePhase::Running || net.state != NetClient::State::Match) return;
+    const float W = view_.sw;
+    const double ago_ms = (now_s - net.pause_at) * 1000;
+    const int count_s = std::max(0, int(std::ceil((p.countdown_ms - ago_ms) / 1000)));
+    const double still_s = (p.paused_ms + (p.phase == net::PausePhase::Paused ? ago_ms : 0)) / 1000;
+    const auto mmss = [](double s) { const int t = std::max(0, int(s)); return std::format("{}:{:02}", t / 60, t % 60); };
+    const int wi = team_index(Team(p.by_team));
+    const std::string team = wi == 0 ? tr("Fire Nation") : wi == 1 ? tr("Earth Nation") : trf("Team {}", wi + 1);
+    const std::string title = p.phase == net::PausePhase::Pausing ? trf("PAUSING IN {}", count_s) : p.phase == net::PausePhase::Resuming ? trf("RESUMING IN {}", count_s) : tr("PAUSED");
+    const std::string who = trf("Paused by {} ({})", net.pause_by, team) + (p.phase == net::PausePhase::Pausing ? std::string() : "   " + mmss(still_s));
+    std::string what;
+    if (p.phase == net::PausePhase::Pausing) what = p.by_team == net.my_team && !net.spectator ? tr("/unpause calls it off") : std::string();
+    else if (p.phase == net::PausePhase::Paused && p.my_unpause_ms >= 0) {
+        const int wait_s = std::max(0, int(std::ceil((p.my_unpause_ms - ago_ms) / 1000)));
+        what = wait_s == 0 ? tr("/unpause resumes the game") : trf("/unpause: your vote ({} / {}); alone in {} s", p.votes, p.voters, wait_s);
+    }
+    if (p.team_left_ms >= 0 && !net.spectator) what += (what.empty() ? "" : "   ·   ") + trf("pause time left: {}", mmss((p.team_left_ms - (p.phase == net::PausePhase::Paused && p.by_team == net.my_team ? ago_ms : 0)) / 1000));
+    const float bw = std::min(560.f, W - 16), bh = 74, bx = (W - bw) / 2, by = 68;  // (under the top panels, over the fight: never on my champion)
+    fill_rect(r_, bx, by, bw, bh, {0, 0, 0, 200});
+    rect(r_, bx, by, bw, bh, {255, 200, 90});
+    text(r_, (W - text_w(title, 2.f)) / 2, by + 8, title, {255, 220, 120}, 2.f);
+    const std::string who_fit = fit_text(who, bw - 16, 1.2f), what_fit = fit_text(what, bw - 16);
+    text(r_, (W - text_w(who_fit, 1.2f)) / 2, by + 36, who_fit, {235, 235, 240}, 1.2f);
+    text(r_, (W - text_w(what_fit)) / 2, by + 56, what_fit, {190, 210, 255});
 }
 
 void GameView::draw_announcements(NetClient& net, double now_s) {
