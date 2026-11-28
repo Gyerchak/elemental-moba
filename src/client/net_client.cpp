@@ -843,7 +843,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             }
             bool same = int(champions().size()) - builtin_champion_count() == int(defs.size());
             for (std::size_t i = 0; same && i < defs.size(); ++i) same = champions()[std::size_t(builtin_champion_count()) + i].name == defs[i].name;
-            if (same) break;  // already the same list (e.g. I am the host)
+            if (same) {  // already the same list (e.g. I am the host)
+                custom_from_server = int(defs.size());  // [U-719] (a pack's champions the host's server registered leave with the server)
+                break;
+            }
             std::error_code ec;
             // the server's files go into their own folder: they never overwrite my own champions (same file name) [U-415]
             std::filesystem::create_directories("custom_champions/_server", ec);

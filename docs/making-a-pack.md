@@ -32,6 +32,7 @@ writes it):
 | `sounds/fx`, `sounds/ui`, `sounds/world` … | sound effects (`.wav`, `.ogg`) |
 | `music/` | `menu.wav`, `match.wav` |
 | `data/` | rules and numbers (section 5) |
+| `champions_data/<id>.champ` | [U-719] champions the pack CARRIES (section 6b) |
 
 ### pack.txt
 
@@ -49,7 +50,8 @@ The old two-line `pack.txt` (the name, then the description) still works.
 
 ```
 python3 tools/pack_index.py resourcepacks/my_pack            # writes my_pack/manifest.json
-python3 tools/pack_index.py resourcepacks/my_pack --readme   # … and README.txt
+python3 tools/pack_index.py resourcepacks/my_pack --readme   # … and README.txt (it keeps the pack's own notes: everything from the
+                                                             # line "---- the pack's own notes (kept by tools/pack_index.py --readme) ----")
 python3 tools/pack_index.py resourcepacks/my_pack --check    # missing files, other sizes, other content, files not listed
 python3 tools/pack_index.py --sources my_pack,autumn_realm --map foggy_swamp --kind model   # which pack each file comes from
 ```
@@ -106,6 +108,28 @@ the version's. A line the game refuses drops all of the packs' data, and the lob
 Each `loadout = …` line of `pack.txt` (copied into the manifest) adds an entry to the lobby's **Game loadout** tab, right after
 Elemental-Moba and the 3v3 preset. Its fields: name | version | map | packs | mode | systems | features | description (an empty
 `packs` = this pack).
+
+## 6b. Champions a pack carries [U-719]
+
+A pack can bring whole champions: own-champion files ([champion-file.md](champion-file.md)) in `champions_data/<id>.champ`, with
+their pictures, models and sounds in the usual folders of the same pack (`champions/<id>/base/`, `models3d/<id>.glb`,
+`sounds/champions/<id>/`, `icons/skills/`). Example: `resourcepacks/avatar_legends/` (the Avatar Legends pack).
+
+- They play **only while the pack is one of the lobby's packs** (the lobby's step 3, or the server's `packs = …`). With the pack off
+  nothing of them is there: the roster, the numbers and every match are exactly as without the pack.
+- The **server** reads them from its own `resourcepacks/<pack>/champions_data/` (the first pack's first, each pack's files by
+  name), puts them after the own champions (`custom_champions/`; an own champion or an earlier pack's of the same name wins) and
+  sends them to every player who joins, the same way as the own champions (players save them in `custom_champions/_server/`).
+  A player without the pack plays them with the default look.
+- The lobby owner switches a pack on or off: its champions join or leave at once; the players get the new list, and a pick of a
+  champion that left is taken back.
+- The pack's `data/` lines count with them (section 5): a pack whose champions need a mechanic of a section switches it on there
+  (`allow.style = 1` …).
+- Check one: `./build/dump_content --check-champ resourcepacks/<pack>/champions_data/<id>.champ`. Bots with them:
+  `EM_PACKS=<pack> ./build/sim_run <minutes> <seed>` (`EM_PACK_FIRST=k`: start at the k-th champion). A practice match:
+  `EM_PACKS=<pack> ./build/elemental_moba --autotest … --champ <n>` (the pack's champions come after the built-in ones and the own
+  champions that are switched on).
+- `tools/pack_index.py` lists them in the manifest (kind `champion`, key `champions`) and counts them in the README.
 
 ## 7. Checking a pack
 
