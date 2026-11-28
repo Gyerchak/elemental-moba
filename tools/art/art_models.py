@@ -2,6 +2,7 @@
 """[U-504][U-667] The bodies made from art → real 3D models: resourcepacks/default/models3d/<id>.glb + <id>_lod.glb (the far model).
 
     EM_GPU=1 python3 tools/art/art_models.py [id,id,…]     (all when no ids are given)
+    EM_MODELS3D=resourcepacks/<pack>/models3d …              [U-719] a pack's champions: their models into the pack
 
 Every champion (art/raw/champion_front), monster (mob_front) and minion (plain and of each nation: minion_front) from its front picture,
 its back / side pictures (tools/art/views_art.py) and its element's casting style (tools/art/art_model_blender.py glb_main: depth and
@@ -31,6 +32,32 @@ COMPANION_HEIGHT = {"companion_sky_bison": 2.4, "companion_polar_bear_dog": 1.5,
                     "companion_dragon": 2.0}
 
 
+def champ_files():
+    """[U-709] the own champions' files and [U-719] the ones packs carry (resourcepacks/<pack>/champions_data)"""
+    return sorted((ROOT / "custom_champions").glob("*.champ")) + sorted(ROOT.glob("resourcepacks/*/champions_data/*.champ"))
+
+
+def champ_keys(f):
+    """a .champ file's key = value lines (comments dropped)"""
+    return {k.strip(): v.split(" #")[0].strip() for k, v in (ln.split("=", 1) for ln in f.read_text(errors="replace").splitlines()
+                                                         if "=" in ln and not ln.lstrip().startswith("#"))}
+
+
+def model_keys():
+    """[U-719] the body keys of the own / pack champions' files (the game reads none of them): model.height = 1.42 (metres),
+    model.body = child (a child's proportions: a bigger head, a shorter torso and legs), model.clips = cast_w:Air cast_t:meditate
+    idle:bounce attack:throw … (a clip by a casting style — Water Earth Fire Air Lightning None — or by a pose of
+    art_model_blender.POSES; idle:<variant> and attack:<pose> replace the usual ones)"""
+    out = {}
+    for f in champ_files():
+        kv = champ_keys(f)
+        if kv.get("name"):
+            cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
+            out[cid] = {"height": float(kv.get("model.height", HEIGHT)), "child": kv.get("model.body") == "child",
+                        "clips": dict(c.split(":", 1) for c in kv.get("model.clips", "").split() if ":" in c)}
+    return out
+
+
 def styles():
     """[U-558] each champion's casting style: its element (Water / Earth / Fire / Air, else None); a firebender with a lightning
     skill casts in the Lightning style"""
@@ -44,20 +71,21 @@ def styles():
             out[champ] = f[2] if f[2] in ("Water", "Earth", "Fire", "Air") else "None"
         elif f[0] == "skill" and out.get(champ) == "Fire" and "lightning" in line.lower():
             out[champ] = "Lightning"
-    for f in sorted((ROOT / "custom_champions").glob("*.champ")):  # [U-709] own champions: their `element` (a firebender with sub = Lightning)
-        kv = {k.strip(): v.split(" #")[0].strip() for k, v in (ln.split("=", 1) for ln in f.read_text(errors="replace").splitlines()
-                                                                 if "=" in ln and not ln.lstrip().startswith("#"))}
+    for f in champ_files():  # [U-709] own champions ([U-719] and the packs'): their `element` (a firebender with sub = Lightning)
+        kv = champ_keys(f)
         if kv.get("name") and kv.get("element") in ("Water", "Earth", "Fire", "Air"):
             cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
             out[cid] = "Lightning" if kv["element"] == "Fire" and kv.get("sub") == "Lightning" else kv["element"]
     return out
 
 
-def body_job(picture, glb, work, back="", side="", lod="", style="None"):
+def body_job(picture, glb, work, back="", side="", lod="", style="None", body=None):
     """[U-667] the art_model_blender.py job of one body from its front picture (+ its back / side pictures when they exist) → glb
-    (+ the far model lod)"""
+    (+ the far model lod); [U-719] body: the champion's model keys (model_keys: height, child, clips)"""
+    body = body or {}
     return {"picture": str(picture), "back": str(back), "side": str(side), "glb": str(glb), "lod": str(lod), "work": str(work),
-            "height": HEIGHT, "grid": GLB_GRID, "style": style, "tex": 2048}
+            "height": body.get("height", HEIGHT), "grid": GLB_GRID, "style": style, "tex": 2048, "child": body.get("child", False),
+            "clips": body.get("clips", {})}
 
 
 def blender(job, what):
@@ -71,7 +99,7 @@ def blender(job, what):
 def main():
     """[U-667] one .glb (+ the far model <id>_lod.glb) per picture (all when no ids are given)"""
     only = set(filter(None, (sys.argv[1] if len(sys.argv) > 1 else "").split(",")))
-    sty = styles()
+    sty, bodies = styles(), model_keys()
     raw = Path(os.environ.get("EM_ART", ROOT / "art")) / "raw"
     for folder, pre in GLB_SOURCES:
         for pic in sorted((raw / folder).glob("*.png")):
@@ -79,7 +107,7 @@ def main():
             if only and cid not in only:
                 continue
             blender(body_job(pic, mm.MODELS3D / f"{cid}.glb", mm.WORK / "glb" / cid, raw / f"{pre}_back" / pic.name, raw / f"{pre}_side" / pic.name,
-                             mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, "None")), cid)
+                             mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, "None"), bodies.get(cid)), cid)
     for pic in sorted((raw / "companion_side").glob("*.png")):  # the animals
         cid = pic.stem
         if (only and cid not in only) or cid not in COMPANION_HEIGHT:

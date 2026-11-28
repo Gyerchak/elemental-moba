@@ -10,6 +10,10 @@ role = Fighter
 mage = 0
 groups = Noble Warrior Rebel
 colour = b8281e
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.80
+model.clips = idle:guard attack:Fire attack2:Fire cast_w:jabs cast_e:kick cast_r:Lightning cast_t:Fire cast_y:bow
 hp = 600
 attack = 66
 defence = 34

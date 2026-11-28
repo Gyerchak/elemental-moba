@@ -10,6 +10,10 @@ role = Mage
 mage = 1
 groups = Noble
 colour = 3a8ae0
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.70
+model.clips = idle:still attack:Fire attack2:Fire cast_w:Fire cast_e:dash cast_r:None cast_t:Lightning cast_y:rise
 hp = 500
 attack_range = 500
 attack_speed = 70

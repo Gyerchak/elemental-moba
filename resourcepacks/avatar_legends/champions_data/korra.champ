@@ -11,6 +11,10 @@ mage = 0
 avatar = 1
 groups = Warrior Avatar
 colour = 2f6fc0
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.82
+model.clips = idle:guard attack:Fire attack2:Fire crit:Earth cast_w:Water cast_e:Earth cast_r:spin_kick cast_t:jabs cast_y:rise
 hp = 610
 attack = 65
 defence = 34

@@ -9,6 +9,10 @@ role = Marksman
 mage = 0
 groups = Warrior Scholar Hunter
 colour = 3a66a8
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.78
+model.clips = idle:sway attack:throw cast_w:throw cast_e:None cast_r:throw cast_t:block cast_y:arms_v
 hp = 540
 attack = 64
 attack_range = 560

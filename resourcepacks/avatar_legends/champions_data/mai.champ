@@ -9,6 +9,10 @@ role = Marksman
 mage = 0
 groups = Noble
 colour = 6a1e28
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.72
+model.clips = idle:still attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:throw cast_t:None cast_y:cross_spin
 hp = 530
 attack = 66
 attack_range = 620

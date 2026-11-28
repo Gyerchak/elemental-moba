@@ -11,6 +11,11 @@ mage = 1
 avatar = 1
 groups = Monk Avatar
 colour = f0a830
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.42
+model.body = child
+model.clips = idle:bounce attack:Air attack2:Air cast_w:scooter cast_e:Water cast_r:Earth cast_t:meditate cast_y:rise
 hp = 500
 attack_range = 520
 move_speed = 345

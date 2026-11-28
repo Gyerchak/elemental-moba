@@ -12,6 +12,7 @@ Effects: synthesised with numpy (noise + tones + envelopes) — one sound per sk
     sounds/world/<name>.wav            structure_down, recall, footstep, splash
     sounds/<lang>/announce/<id>.wav    the announcer (see ANNOUNCE)
 Real sounds replace these files later (same names).
+[U-719] python3 tools/art/make_sounds.py --avatar [id,id]: the Avatar Legends pack's champions (voice-less), into that pack.
 """
 import os
 import sys
@@ -367,6 +368,169 @@ def champion_sounds(only=None):
         print("sounds", cid, flush=True)
 
 
+# [U-719] THE AVATAR LEGENDS PACK: voice-less sounds of each champion (resourcepacks/avatar_legends/sounds/champions/<id>/cast_<p w e r t y>.wav,
+# death.wav) from the design's sound notes (research/avatar-legends-design.md "Sound"; the library tags S-WIND, S-ROCK … are made here
+# by synthesis: no recording is copied). Each skill: its shape (SHAPE: length, attack, decay, pitch glide) and its layers with gains.
+AVATAR_PACK_SND = ROOT / "resourcepacks" / "avatar_legends" / "sounds"
+
+
+def avatar_layer(kind, n, f0, f1, seed):
+    """[U-719] one voice-less layer: wind (a soft whoosh, high-passed), staff (a bamboo stick's whoosh with a knock), water, pour
+    (a soft stream with bubbles), rock (a thump with gravel), rumble (a low quake), fire, hiss (a high hissing flame), zap (a
+    lightning crack), thunder (a rolling tail), steam, gong, bowl (a singing bowl's beating overtones), metal (a chain's rattle and a
+    screech), blade (steel rings), cloth (fabric flaps), knife (a short thrown whoosh and a tick), taps (small finger taps), ice (a
+    crack and a ring), creak (a low muffled creak), sand (a gusting desert hiss), drone (a low hum), boom (a big low blast)"""
+    t = np.arange(n) / RATE
+    r = np.random.default_rng(seed)
+    z = r.standard_normal(n)
+    if kind == "wind":
+        return hp(sweep_bp(z, max(500, f0 * 1.5), max(700, f1 * 2.5), q=2.2), 350) * 1.2
+    if kind == "staff":
+        knock = np.sin(2 * np.pi * 520 * t) * np.exp(-t * 60) * 0.6 + np.sin(2 * np.pi * 860 * t) * np.exp(-t * 80) * 0.3
+        return sweep_bp(z, 250, 1400, q=3) * 1.1 + knock
+    if kind in ("water", "fire", "earth", "air", "lightning"):
+        return element_layer(kind.capitalize(), n, f0, f1, seed)
+    if kind == "pour":
+        x = lp(bp(z, 300, 2200), 1800) * 0.5 * (0.8 + 0.2 * np.sin(2 * np.pi * 3 * t))
+        for st in r.integers(0, max(1, n - 700), 10 + n // 4000):
+            k = min(700, n - st)
+            fb = r.uniform(600, 1500)
+            x[st:st + k] += np.sin(2 * np.pi * np.cumsum(np.linspace(fb, fb * 1.5, k)) / RATE) * np.exp(-np.arange(k) / 160) * 0.35
+        return x
+    if kind == "rock":
+        return element_layer("Earth", n, f0, f1, seed)
+    if kind == "rumble":
+        return lp(z, 140) * 2.2 * (0.7 + 0.3 * np.sin(2 * np.pi * 5 * t)) + lp(z, 60) * 1.5
+    if kind == "hiss":
+        return hp(element_layer("Fire", n, f0, f1, seed), 1400) * 1.3 + hp(z, 4000) * 0.25
+    if kind == "zap":
+        return element_layer("Lightning", n, f0, f1, seed)
+    if kind == "thunder":
+        crack = hp(z, 2000) * np.exp(-t * 30) * 1.2
+        roll = lp(z, 220) * np.exp(-t * 2.2) * 2.0 * (0.6 + 0.4 * np.sin(2 * np.pi * 3.3 * t))
+        return crack + roll
+    if kind == "steam":
+        return hp(z, 2500) * 0.7 * np.minimum(1, t * 6)
+    if kind == "gong":
+        return own_layer("gong", n, seed)
+    if kind == "bowl":
+        return sum(np.sin(2 * np.pi * f * t + np.sin(2 * np.pi * b * t)) * np.exp(-t * d) / (k + 1)
+                   for k, (f, b, d) in enumerate(((523, 3.1, 1.2), (1305, 4.7, 1.6), (2370, 6.3, 2.2)))) * 0.7
+    if kind == "metal":
+        x = np.zeros(n)
+        for st in r.integers(0, max(1, n - 400), 14):
+            k = min(400, n - st)
+            x[st:st + k] += np.sin(2 * np.pi * r.uniform(2500, 6000) * np.arange(k) / RATE) * np.exp(-np.arange(k) / 70) * r.uniform(0.3, 0.8)
+        screech = bp(np.sign(np.sin(2 * np.pi * np.cumsum(np.linspace(1900, 1500, n)) / RATE)), 1200, 4000) * np.exp(-t * 4) * 0.3
+        return x + screech
+    if kind == "blade":
+        return own_layer("blade", n, seed)
+    if kind == "cloth":
+        x = np.zeros(n)
+        for st in r.integers(0, max(1, n - 2500), 3):
+            k = min(2500, n - st)
+            x[st:st + k] += bp(r.standard_normal(k), 300, 3000) * np.sin(np.pi * np.arange(k) / k) ** 2 * 0.8
+        return x
+    if kind == "knife":
+        whoosh = sweep_bp(z, 2500, 6000, q=5) * np.exp(-t * 12) * 1.1
+        k = min(n, 1200)
+        tick = np.zeros(n)
+        tick[n // 2:n // 2 + k // 2] = np.sin(2 * np.pi * 4200 * np.arange(k // 2) / RATE) * np.exp(-np.arange(k // 2) / 90) * 0.5
+        return whoosh + tick
+    if kind == "taps":
+        x = np.zeros(n)
+        for st in r.integers(0, max(1, n - 300), 5):
+            k = min(300, n - st)
+            x[st:st + k] += hp(r.standard_normal(k), 1800) * np.exp(-np.arange(k) / 25)
+        return x
+    if kind == "ice":
+        crack = hp(z, 3000) * np.exp(-t * 25) * 1.3
+        ring = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * 9) for f in (3100, 4700)) * 0.25
+        return crack + ring
+    if kind == "creak":
+        clicks = np.zeros(n)
+        clicks[:: int(RATE / 28)] = 1.0
+        return lp(bp(clicks * np.exp(-t * 1.5), 90, 500), 600) * 4
+    if kind == "sand":
+        return bp(z, 300, 2400) * (0.6 + 0.4 * np.sin(2 * np.pi * 1.7 * t)) * 0.9
+    if kind == "drone":
+        saw = 2 * ((np.cumsum(np.full(n, 55.0)) / RATE) % 1) - 1
+        return lp(saw, 300) * 0.6 * np.minimum(1, t * 3)
+    if kind == "boom":
+        return lp(z, 300) * np.exp(-t * 3) * 2.5 + np.sin(2 * np.pi * np.cumsum(np.linspace(80, 30, n)) / RATE) * np.exp(-t * 4) * 1.5
+    return np.zeros(n)
+
+
+# id: (element of the death, pitch, {slot: (shape, [(layer, gain), …])}) — the slots p w e r t y (p: the passive's own sound)
+AVATAR_SND = {
+    "aang": ("Air", 1.25, {"p": ("auto", [("wind", 1), ("staff", 0.6)]), "w": ("dash", [("wind", 1), ("staff", 0.8)]),
+                           "e": ("burst", [("water", 1), ("wind", 0.4)]), "r": ("burst", [("rock", 1), ("rumble", 0.8)]),
+                           "t": ("heal", [("bowl", 1), ("wind", 0.25)]), "y": ("tornado", [("gong", 0.9), ("bowl", 0.7), ("wind", 1)])}),
+    "korra": ("Water", 1.0, {"p": ("auto", [("water", 1), ("rock", 0.5)]), "w": ("wave", [("water", 1), ("pour", 0.5)]),
+                             "e": ("boulder", [("rock", 1), ("rumble", 0.5)]), "r": ("cone", [("fire", 1), ("wind", 0.4)]),
+                             "t": ("field", [("water", 0.6), ("rock", 0.6), ("fire", 0.6), ("wind", 0.6)]),
+                             "y": ("tornado", [("rumble", 1), ("gong", 0.8), ("wind", 0.9)])}),
+    "toph_beifong": ("Earth", 0.85, {"p": ("auto", [("rock", 1), ("taps", 0.3)]), "w": ("boulder", [("rock", 1), ("rumble", 0.4)]),
+                                     "e": ("burst", [("rock", 1), ("rumble", 1)]), "r": ("bolt", [("metal", 1), ("rock", 0.3)]),
+                                     "t": ("cone", [("sand", 1), ("wind", 0.4)]), "y": ("burst", [("rumble", 1.2), ("rock", 1)])}),
+    "zuko": ("Fire", 1.0, {"p": ("auto", [("blade", 1), ("fire", 0.5)]), "w": ("cone", [("blade", 1), ("fire", 0.7)]),
+                           "e": ("bolt", [("fire", 1), ("wind", 0.3)]), "r": ("bolt", [("zap", 1), ("boom", 0.4)]),
+                           "t": ("cone", [("fire", 1), ("boom", 0.5)]), "y": ("field", [("gong", 1), ("fire", 0.9)])}),
+    "katara": ("Water", 1.15, {"p": ("heal", [("bowl", 0.8), ("pour", 0.4)]), "w": ("heal", [("pour", 0.7), ("bowl", 0.8)]),
+                               "e": ("wave", [("water", 1), ("pour", 0.6)]), "r": ("bolt", [("ice", 1), ("water", 0.4)]),
+                               "t": ("field", [("creak", 1), ("ice", 0.3)]), "y": ("heal", [("pour", 0.9), ("bowl", 1)])}),
+    "azula": ("Fire", 1.35, {"p": ("auto", [("hiss", 1), ("zap", 0.3)]), "w": ("cone", [("hiss", 1), ("zap", 0.3)]),
+                             "e": ("dash", [("hiss", 1), ("wind", 0.4)]), "r": ("bolt", [("hiss", 0.6), ("drone", 0.5)]),
+                             "t": ("bolt", [("zap", 1), ("thunder", 1)]), "y": ("burst", [("boom", 1), ("drone", 0.8), ("hiss", 0.5)])}),
+    "iroh": ("Fire", 0.75, {"p": ("auto", [("fire", 1)]), "w": ("steam", [("steam", 0.7), ("bowl", 0.6)]),
+                            "e": ("cone", [("fire", 1.2), ("rumble", 0.3)]), "r": ("heal", [("fire", 0.5), ("steam", 0.5)]),
+                            "t": ("bolt", [("zap", 1), ("thunder", 0.7)]), "y": ("wave", [("fire", 1.2), ("boom", 0.6)])}),
+    "sokka": ("Non-bender", 1.0, {"p": ("auto", [("staff", 1)]), "w": ("tornado", [("staff", 1), ("wind", 0.3)]),
+                                  "e": ("cone", [("blade", 1), ("staff", 0.3)]), "r": ("boulder", [("staff", 0.7), ("rock", 0.6)]),
+                                  "t": ("auto", [("blade", 1)]), "y": ("field", [("gong", 1), ("drone", 0.4)])}),
+    "suki": ("Non-bender", 1.1, {"p": ("auto", [("cloth", 0.8), ("blade", 0.6)]), "w": ("cone", [("blade", 1), ("cloth", 0.6)]),
+                                 "e": ("boulder", [("cloth", 1), ("rock", 0.4)]), "r": ("auto", [("blade", 0.8), ("cloth", 0.8)]),
+                                 "t": ("dash", [("wind", 1), ("cloth", 0.6)]), "y": ("heal", [("cloth", 1), ("blade", 0.6), ("gong", 0.4)])}),
+    "bumi": ("Earth", 0.8, {"p": ("auto", [("rock", 1)]), "w": ("boulder", [("rock", 1.2), ("rumble", 0.3)]),
+                            "e": ("field", [("rumble", 1.2), ("rock", 0.4)]), "r": ("wave", [("rock", 1), ("sand", 0.4)]),
+                            "t": ("burst", [("gong", 0.7), ("rock", 1)]), "y": ("burst", [("boom", 1), ("rock", 1), ("rumble", 0.8)])}),
+    "ty_lee": ("Non-bender", 1.35, {"p": ("auto", [("taps", 1), ("bowl", 0.4)]), "w": ("cone", [("taps", 1), ("cloth", 0.5)]),
+                                    "e": ("dash", [("cloth", 1), ("wind", 0.4)]), "r": ("dash", [("cloth", 1), ("wind", 0.6)]),
+                                    "t": ("auto", [("cloth", 1)]), "y": ("bolt", [("taps", 1), ("bowl", 0.8)])}),
+    "mai": ("Non-bender", 1.2, {"p": ("auto", [("knife", 1)]), "w": ("cone", [("knife", 1)]), "e": ("bolt", [("knife", 1), ("blade", 0.4)]),
+                                "r": ("bolt", [("knife", 1)]), "t": ("heal", [("cloth", 0.6), ("blade", 0.3)]),
+                                "y": ("field", [("knife", 1), ("cloth", 0.4)])}),
+}
+
+
+def avatar_sounds(only=None):
+    """[U-719] python3 tools/art/make_sounds.py --avatar [id,id]: the Avatar Legends champions' voice-less cast and death sounds"""
+    for cid, (el, pitch, skills) in AVATAR_SND.items():
+        if only and cid not in only:
+            continue
+        d = AVATAR_PACK_SND / "champions" / cid
+        for slot, (shape, layers) in skills.items():
+            secs, att, dec, (p0, p1) = SHAPE[shape]
+            n = int(secs * RATE * (1.6 if shape == "field" else 1.0))
+            seed = sum(map(ord, cid + slot)) * 6271 % 2**31
+            base = ELEMENT[el][1] * pitch
+            x = sum(avatar_layer(k, n, base * p0, base * p1, seed + i) * g for i, (k, g) in enumerate(layers))
+            if shape in ("burst", "boulder"):  # an impact at the start
+                k = min(n, 900)
+                x[:k] += lp(np.random.default_rng(seed).standard_normal(k), 1200) * np.exp(-np.arange(k) / 150) * 1.5
+            save(d / f"cast_{slot}.wav", finish(room(x * env(n, att, dec)), 0.75))
+        n = int(1.2 * RATE)  # death: the element falling away, a cloth flap and a thud — no voice
+        t = np.arange(n) / RATE
+        seed = sum(map(ord, cid)) * 7727 % 2**31
+        x = element_layer(el, n, ELEMENT[el][1] * pitch * 0.7, ELEMENT[el][1] * pitch * 0.3, seed) * np.exp(-t * 3)
+        x = x + avatar_layer("cloth", n, 0, 0, seed) * 0.6
+        thud = np.zeros(n)
+        k0 = int(0.45 * RATE)
+        thud[k0:] = lp(np.random.default_rng(seed + 1).standard_normal(n - k0), 180) * np.exp(-np.arange(n - k0) / (0.08 * RATE)) * 2.2
+        save(d / "death.wav", finish(room((x + thud) * env(n, 0.01, 1.6), 0.2), 0.7))
+        print("sounds", cid, flush=True)
+
+
 def status_sounds(n):
     """[U-525] every crowd control and new mechanic has its own sound (sounds/status/<name>.wav, sounds/world/…): a pack can replace each one."""
     d = SND / "status"
@@ -521,6 +685,10 @@ if __name__ == "__main__":
     if "--voices" in sys.argv:  # [U-512] only the voices: --voices pl / --voices en / --voices all
         which = sys.argv[sys.argv.index("--voices") + 1] if len(sys.argv) > sys.argv.index("--voices") + 1 else "all"
         voices(None if which == "all" else which)
+        sys.exit(0)
+    if "--avatar" in sys.argv:  # [U-719] only the Avatar Legends pack's champions: --avatar [id,id]
+        rest = sys.argv[sys.argv.index("--avatar") + 1:]
+        avatar_sounds(set(rest[0].split(",")) if rest else None)
         sys.exit(0)
     if "--champions" in sys.argv:  # [U-709] only the own champions' sounds: --champions [id,id]
         rest = sys.argv[sys.argv.index("--champions") + 1:]

@@ -10,6 +10,10 @@ role = Support
 mage = 1
 groups = Healer
 colour = 2a78c8
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.64
+model.clips = idle:sway cast_w:palms_up cast_e:Water cast_r:Water cast_t:Earth cast_y:kneel
 hp = 520
 attack_range = 480
 move_speed = 340

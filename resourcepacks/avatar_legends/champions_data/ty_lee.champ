@@ -10,6 +10,10 @@ role = Assassin
 mage = 0
 groups = Noble
 colour = e07aa0
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.68
+model.clips = idle:bounce attack:jabs attack2:jabs cast_w:jabs cast_e:frontflip cast_r:spin_kick cast_t:backflip cast_y:jabs
 hp = 540
 attack = 64
 attack_range = 45
