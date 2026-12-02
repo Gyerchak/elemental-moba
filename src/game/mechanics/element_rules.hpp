@@ -76,5 +76,7 @@ inline constexpr int kGroundSourceCells = 4;
 // rain in a stormy place is a weak water source: this % of what water on the ground gives (bonus, range bonus; the rest of the
 // water cost is still paid), anywhere inside, never used up
 inline constexpr std::int32_t kRainWaterPct = 40;
+// [U-759] rain also refills a waterbender's water a little faster: +this % of its regeneration while in the rain
+inline constexpr std::int32_t kRainRegenPct = 25;
 
 }  // namespace em::elements
