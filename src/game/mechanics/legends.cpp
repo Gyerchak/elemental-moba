@@ -25,6 +25,10 @@ void World::legends_step() {
         if (u.project_until && (now_ms >= u.project_until || !u.alive)) end_projection(u, false);
         if (u.giant && u.tmp_size_until <= now_ms) u.giant = false;
         if (u.bending_lost && u.stolen_until <= now_ms) u.bending_lost = false;
+        if ((u.pup_on || u.pup_x >= 0) && !puppet_of(u)) {  // E3 the hold is over: its own will again (no more strikes at its allies)
+            if (const Unit* t = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr; t && t->team == u.team) u.order = {};
+            u.pup_on = 0, u.pup_x = u.pup_y = -1;
+        }
     }
 }
 
