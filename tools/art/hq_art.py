@@ -344,7 +344,11 @@ OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue
 
 # [U-709] skill icons whose description the model wrote into the picture as text: what they show instead
 OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under green northern lights, healing light falling on the allies around him, no microphone",
-            "bitter_tonic": "a hand raising a small corked clay bottle of bitter green tonic, a glowing shield round it"}
+            "bitter_tonic": "a hand raising a small corked clay bottle of bitter green tonic, a glowing shield round it",
+            # [U-719] the Avatar Legends icons whose numbers the model wrote into the picture
+            "beifong_quake": "a small barefoot girl slamming both palms on the ground, three rings of cracked earth spreading out around her",
+            "fire_kick_stream": "a fighter in a high front kick throwing a stream of flame forward",
+            "rumble_pillars": "a girl stamping her foot as a row of square rock pillars bursts up out of the ground ahead of her"}
 
 
 def champ_file(cid):
