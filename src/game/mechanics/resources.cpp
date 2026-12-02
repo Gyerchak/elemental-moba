@@ -1,6 +1,7 @@
 // Health / resource regeneration [U-26][U-60..U-64][U-81][U-138][U-139][X-89].
 #include <algorithm>
 #include "game/match/layout.hpp"
+#include "game/match/maps.hpp"
 #include "game/world.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mechanics/element_rules.hpp"
@@ -81,6 +82,7 @@ void World::regen(Unit& u) {
                         water += s == Surface::Water || s == Surface::DeepWater;
                     }
             r = r * (100 + std::min(water, 20) * 25) / 100;  // up to 6× [X-89]
+            if (in_rain(u.ux(), u.uy())) r = r * (100 + elements::kRainRegenPct) / 100;  // [U-759] the rain refills it a little faster
             break;
         }
         default: break;

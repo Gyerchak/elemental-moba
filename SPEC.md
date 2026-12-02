@@ -1024,3 +1024,9 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-754] **Code reorganisation — absolutely last:** every skill in a clear, distinct file structure; each champion's data (stats, skills, its own modifiers) together; whatever makes the code cleanest for a person reading and editing it by hand.
 - [U-755] The **post-game graphs** do not seem to work.
 - [U-756] **Polish:** translate nothing more for now; at the end translate everything still missing in the Polish language pack, as the last task before U-754.
+
+## 48. Round 2026-12-02 (play test)
+- [U-757] **Aatrox** — the user's own custom champion (a fan-made model free for non-commercial use; skills as Elemental-Moba implementations) — was moved out by the U-711 cleanup by mistake: restored 2026-12-02 as before, local only (git-ignored, never committed or published).
+- [U-758] **Hitboxes and pathing:** the hitboxes are almost perfect now; champions still a little smaller, minions smaller by a tiny amount. Then adjust **pathing for everything**: it is still a little clunky — wrong in some cases, units stuck in a wall while trying to move (the biggest issue), and **pathing while autoattacking / chasing** someone is bad: it should work like League's.
+- [U-759] In the **rain** a waterbender's water refills a little faster. Done 2026-12-02: +25 % regeneration in the rain.
+- [U-760] **Snow by day is far too bright** (pure white, nothing visible); fine at night. Some **water skills are too bright on snow**, even at night.
