@@ -6,6 +6,7 @@ series is ever an input: every picture comes from the words below, the icon and 
     python3 tools/art/avl_batch3.py pictures [id,id]   (ComfyUI must run: front picture, icon, splash, skill icons; existing ones are kept)
     python3 tools/art/avl_batch3.py install [id,id]    (into resourcepacks/avatar_legends: champions/<id>/base, skins, icons/skills)
     python3 tools/art/avl_batch3.py sounds [id,id]     (voice-less cast / death sounds into resourcepacks/avatar_legends/sounds/champions)
+    python3 tools/art/avl_batch3.py arms_out id,id     (ComfyUI: a front picture with hidden hands edited to show the arms: the model needs them)
 
 Then, like the own champions (docs/own-champions.md): tools/art/views_art.py champions <ids> (back / side), and
 EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids> (the models).
@@ -27,7 +28,7 @@ CHAMPS = PACK / "champions_data"
 # id: (the look, the action of the splash, its place). A skin is "<champion>__<skin>" (its own front picture and model).
 LOOKS = {
     "roku": ("Avatar Roku from Avatar The Last Airbender, a stern tall Fire Nation man of fifty with a long thin black moustache and a short pointed goatee, grey eyes, a fire-red and "
-             "gold layered robe with a golden shoulder piece, a tall golden flame-shaped crown in his black topknot, hands behind his back",
+             "gold layered robe with a golden shoulder piece, a tall golden flame-shaped crown in his black topknot",
              "kneeling at the rim of an erupting volcano with both arms raised, holding back the fire, a crimson dragon with golden scales "
              "circling above him", "a volcanic island at night with rivers of lava and clouds of ash"),
     "kyoshi": ("Avatar Kyoshi from Avatar The Last Airbender, a very tall Earth Kingdom woman warrior with long dark hair under a high golden headdress shaped like a flower and fans, white "
@@ -35,8 +36,7 @@ LOOKS = {
                "iron war fans in her hands", "stomping the ground and pulling her hands apart as the land splits open in a long dark chasm "
                "in front of her", "a rocky green coast where a peninsula breaks away into the sea"),
     "yangchen": ("Avatar Yangchen from Avatar The Last Airbender, a tall calm Air Nomad woman of thirty with brown hair in a long braid, pale grey eyes, a blue arrow tattoo on her forehead "
-                 "and hands, an orange and gold robe with a long layered maroon sash, a golden ornament in her hair, bare feet, hands "
-                 "joined calmly", "raising one hand over her head as huge circular currents of pale wind spiral across the sky around her",
+                 "and hands, an orange and gold robe with a long layered maroon sash, a golden ornament in her hair, bare feet", "raising one hand over her head as huge circular currents of pale wind spiral across the sky around her",
                  "an air temple hanging under a cliff above a sea of clouds"),
     "kuruk": ("Avatar Kuruk from Avatar The Last Airbender, a tall handsome Water Tribe man of thirty with a long dark ponytail and a topknot, a short beard, blue eyes, an ornate blue and "
               "white robe with silver clasps, bare arms with blue wrist guards, a small white lotus game tile at his belt",
@@ -47,7 +47,7 @@ LOOKS = {
             "leaping through the air in a spinning dance on a jet of fire, tiny shards of water, stone and wind swirling around him",
             "an ancient wild forest of giant trees full of glowing spirits"),
     "szeto": ("Avatar Szeto from Avatar The Last Airbender, a Fire Nation court minister of forty with a trimmed black goatee, a high topknot with a bronze-gold crown pin, a layered "
-              "black and red robe with a heavy gold collar and long wide sleeves, hands folded in his sleeves",
+              "black and red robe with a heavy gold collar and long wide sleeves",
               "swinging his arms toward four corners as four small volcanoes of glowing lava erupt around him",
               "a palace courtyard with red pillars and golden roofs at dusk"),
     "unavaatu": ("the Dark Avatar Unavaatu (Unalaq fused with the dark spirit Vaatu) from The Legend of Korra, a huge thin dark spirit giant with a dark navy blue body and a glowing teal rim light, a glowing mint-green mouth, crimson "
@@ -68,7 +68,7 @@ LOOKS = {
             "her forehead, a dark red fitted top with leather straps, dark trousers, fingerless gloves",
             "firing a thin white-orange beam of fire from her forehead that explodes far away", "a snowy mountain pass with a ruined bridge"),
     "pakku": ("Master Pakku from Avatar The Last Airbender, a straight muscular old man of seventy with white hair tied in two buns and a white beard, a blue and white layered robe with "
-              "a high collar, a belt of blue panels, a blue pendant, hands behind his back",
+              "a high collar, a belt of blue panels, a blue pendant",
               "raising both arms in a long arc as a great wall of ice climbs out of the sea", "a frozen northern city of ice walls under the moon"),
     "jeong_jeong": ("Jeong Jeong from Avatar The Last Airbender, a lean old man of sixty with a grey-white topknot, a long white moustache, a deep scar across his face, a worn dark red "
                     "and brown hooded travel robe without any crest, a necklace of prayer beads",
@@ -348,6 +348,20 @@ def sounds(arg):
         print("sounds", cid, flush=True)
 
 
+def arms_out(arg):
+    """the front pictures given (their hands were behind the back / in the sleeves): an edit of the same picture with the arms hanging
+    slightly away from the body (the model pipeline needs to see them); the old one stays as <id>_hands.png"""
+    for cid in [i for i in LOOKS if i in arg]:
+        front = RAW / "champion_front" / f"{cid}.png"
+        old = front.with_name(f"{cid}_hands.png")
+        if not front.exists() or old.exists():
+            continue
+        front.rename(old)
+        va.make(old, [(front, "Show the same character standing straight in a front view: both arms hanging down slightly away from the body, "
+                              "both hands visible at the sides, the same face, hair, clothes, colours and proportions, the whole body from head "
+                              f"to feet, plain flat white background, even lighting, no ground, no shadow, no text, {ART}", SEED + 50)], 768, 1024, 12)
+
+
 def magick(src, dst, *ops):
     dst.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["magick", str(src), *ops, "-strip", str(dst)], check=True)
@@ -379,5 +393,7 @@ if __name__ == "__main__":
         install(only)
     elif what == "sounds":
         sounds(only)
+    elif what == "arms_out":
+        arms_out(only)
     else:
         sys.exit(__doc__)
