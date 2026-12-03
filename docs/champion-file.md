@@ -75,6 +75,8 @@ Any existing skill works too: `w = Fire Whip`.
 - **Multicast** — `casts recast_ms`, each cast its own shape: `stage1.kind / range / width / radius / dmg_pct /
   sweet_pct / geo / inner / sweet_zone / sweet_size` (stage1 … stage3; a 4th cast and later ones are the skill itself), and
   [U-719] its own crowd control `stage1.cc / cc_ms` (empty = the skill's).
+- **Charges** — `charges charge_ms charge_gap_ms`; [U-746] `cost_first = 1`: only the first cast pays its cost (a charge taken from a
+  full stock, a multicast's first cast); the later charges / recasts are free (0, the default: every cast pays).
 - **Chains** — `tether_ms tether_radius pull`, then `cc2 cc2_ms`. [U-719] On any other skill `cc2 cc2_ms` is a second crowd control on every hit (e.g. a blindfold and a bind at once).
 - **Switches (0 / 1)** — `free_cast` (usable during another cast), `pass_units`, `through_walls`, `aa_reset`,
   `arcane` (non-elemental magic), `melee pierce targeted ally ground`.

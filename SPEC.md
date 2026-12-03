@@ -1013,7 +1013,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-743] **Champion maker:** not improved yet (U-730 … U-734 queued); also change the **view / perspective smoothly with the mouse**.
 - [U-744] After everything: check the code for **bugs, unnecessary repeats, and things that only cost performance** without changing the logic.
 - [U-745] **The shop:** more intuitive, working better — check the League shop's mechanics (it works perfectly) as the example.
-- [U-746] **Charges and costs:** a skill with charges can cost resource on every charge, or only on the first cast (the later charges free); easy to set in code and in the champion maker. ("Mana" earlier always meant any resource.)
+- [U-746] **Charges and costs:** a skill with charges can cost resource on every charge, or only on the first cast (the later charges free); easy to set in code and in the champion maker. ("Mana" earlier always meant any resource.) Done 2026-12-03: skill key `cost_first = 1` (code SkillDef::cost_first, champion maker "Cost: first cast only"): only a charge taken from a full stock / a multicast's first cast pays; the later ones are free.
 - [U-747] **UI overlaps:** hover info is hidden by kill notifications; the gold amount hides stats (the runes' among them) and even champion names — move it.
 - [U-748] **Server:** latency slowly grows over a match — near perfect already, but improve efficiency and stability.
 - [U-749] **Tab — drakes:** hovering a drake shows its effects. Done 2026-12-03: hovering any drake icon in the Tab objective bar (a pit, the next drake, the stacks taken, the soul) shows its Dragon Slayer stack and its soul with the era's numbers.

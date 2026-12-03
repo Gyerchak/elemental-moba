@@ -161,6 +161,12 @@ struct AbilityRt {
     std::int64_t reset_until = 0;
     std::int64_t last_cast_ms = -1;      // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast; −1 = never)
 };
+// [U-746] cost_first: this cast is a later charge (the stock is not full) or a multicast's recast → it costs nothing
+[[nodiscard]] inline bool later_cast_free(const SkillDef& d, const AbilityRt& a, std::int64_t now_ms) {
+    if (!d.cost_first) return false;
+    if (d.charges > 0) return a.charges_used > 0;
+    return d.casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d.casts && now_ms <= a.mc.window_end_ms;
+}
 
 // [X-94] Collision layers. Every check uses the whole body border, not the centre [U-130].
 enum CollideBits : std::uint8_t {

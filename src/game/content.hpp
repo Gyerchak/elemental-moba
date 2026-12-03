@@ -204,6 +204,9 @@ struct SkillDef {
     // between two casts at least charge_gap_ms
     std::uint8_t charges = 0;
     std::int32_t charge_ms = 0, charge_gap_ms = 300;
+    // [U-746] the cost (any resource): 0 = every cast pays; 1 = only the first pays — a charge taken from a full stock, a
+    // multicast's first cast — and the later charges / recasts are free
+    std::uint8_t cost_first = 0;
     // [U-434] the caster stays rooted this long after the cast (−1 = default: 300 ms for skills that shape the ground —
     // pillars, walls, lifting / pushing stones — else 0)
     std::int16_t self_root_ms = -1;

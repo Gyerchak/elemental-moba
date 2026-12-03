@@ -277,6 +277,7 @@ const std::vector<Page>& skill_pages() {
             SI("charges", "Charges", charges, 0, 9, 1, "Stored casts"),
             SI("charge_ms", "Charge comes back (ms)", charge_ms, 0, 120000, 500, ""),
             SI("charge_gap_ms", "Between charges (ms)", charge_gap_ms, 0, 5000, 50, ""),
+            SI("cost_first", "Cost: first cast only", cost_first, 0, 1, 1, "1 = only the first charge / cast pays; the later charges and recasts are free"),
             SI("self_root_ms", "Roots you after (ms)", self_root_ms, -1, 3000, 50, "-1 = the usual: 300 ms for skills that shape the ground"),
             SI("lock_ms", "Locks other skills (ms)", lock_ms, 0, 20000, 100, "Casting it puts your other skills on cooldown this long"),
             Field{"lock_slots", "Which ones it locks", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.lock_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
