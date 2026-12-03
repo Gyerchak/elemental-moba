@@ -1,5 +1,5 @@
 Resource pack "Avatar Legends" (avatar_legends)
-Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.
+Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.
 Made for elemental-moba. A pack only changes looks and sounds — and, in data/, the game's numbers and rules (docs/making-a-pack.md).
 Packs are used in ORDER (Options → Graphics, the lobby's step 3): the first pack that has a file wins; anything missing comes from
 the next pack, then the version's pack, the map's pack and "default".
@@ -22,11 +22,14 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   manifest.json                 written by tools/pack_index.py (run it after every change: an old one makes the game search the disk)
 
 THIS PACK HAS:
-  (the pack's folder)/          1 files
-  champions_data/               13 files
+  (the pack's folder)/          2 files
+  champions/                    24 files
+  champions_data/               48 files
   data/                         1 files
-  sounds/                       84 files
-  champions it carries: 13
+  icons/                        66 files
+  models3d/                     24 files
+  sounds/                       336 files
+  champions it carries: 48
 
 ---- the pack's own notes (kept by tools/pack_index.py --readme) ----
 
@@ -94,3 +97,15 @@ tools/art/art_models.py; credits and the fan models worth a look later (not down
 disguise, portals, execution). Stand-ins until the engine has them: Yangchen's Air Spouts lift only her (E5), Unavaatu's Dark Avatar
 is a 40 % bigger form (E7). Summons: Fang (Roku's dragon), Light Spirits (Wan), Darkened Spirits (Unavaatu): the summon looks
 fang / light_spirit / darkened_spirit (models3d/<look>.glb; without one the game borrows companion_dragon, wandering_spirit, dark_spirit).
+BATCH 4 (Seven Havens and the new faces): Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin
+(research/avatar-legends-design.md entries 37-48; docs/avatar-legends-batch4.md). The data lines also switch on sleep (Pavi's
+lullaby), attaching (Ruhi's tether and ride), dispel (Ruhi, Tagah) and drain (Agam's kachoris heal whoever of her team takes one).
+The engine mechanics made for them work everywhere (game/mechanics/legends.cpp): chakras (Pavi's walls and Nisha's stone open at
+level 11 in every rule set), a personal comet (Sozin: his firebending as under the comet at half its strength, his screen red),
+a mimic of what she saw (Pavi), absorbing damage to let it out (Pavi, Sozin), quenching enemy skills (Tagah), a guardian's share
+of her allies' damage (Ruhi), a passive that washes an ally's crowd control off (Daemin). Sounds: voice-less, synthesised
+(tools/art/make_sounds.py --avatar; a kalimba for Pavi's lullaby). Pictures and models come later (the art worker): Pavi and Nisha
+have a child's body (model.body = child), Geet and Ruhi are four-legged cat monkeys (model.body = quadruped: the companion rig).
+No fan model of the Seven Havens cast, Iroh II or Sozin was found with a good licence (the series is too new; none on Sketchfab).
+Stand-ins: Jae's and Iroh II's passives reach the allies only where auras work; Twin Link (Nisha) counts an ally earthbender, as two
+Avatars never share a team.
