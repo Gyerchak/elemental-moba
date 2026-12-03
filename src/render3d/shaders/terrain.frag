@@ -7,7 +7,7 @@ layout(location = 1) in vec3 v_nrm;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for the effects after the opaque pass (soft particles, decals)
 layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' textures (sRGB)
-layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent, 16 murky)
+layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent, 16 murky, 32 snow)
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
 layout(set = 2, binding = 3) uniform sampler2D u_overlay;      // [U-667] the ground layer (skill shapes, rings, the aim …), premultiplied
 layout(set = 2, binding = 4) uniform sampler2D u_mappic;      // [U-326] one picture for the whole map (sRGB)
@@ -34,7 +34,7 @@ void main() {
     vec2 i0 = floor(c), q = c - i0;
     vec2 uv = v_world.xz / f.map.w;
     vec3 col = vec3(0.0);
-    float wsum = 0.0, water = 0.0, lava = 0.0, shade_k = 0.0, dent = 0.0, murky = 0.0;
+    float wsum = 0.0, water = 0.0, lava = 0.0, shade_k = 0.0, dent = 0.0, murky = 0.0, snow = 0.0;
     for (int k = 0; k < 4; ++k) {
         ivec2 o = ivec2(k & 1, k >> 1);
         ivec2 ic = clamp(ivec2(i0) + o, ivec2(0), ivec2(int(f.map.z) - 1));
@@ -45,13 +45,13 @@ void main() {
         // [U-667] the 2D ground's scale (map.w = 32 cells), with a finer copy of the same texture for the close cameras
         col += w * mix(texture(u_ground, vec3(uv, cl.r * 255.0)).rgb, texture(u_ground, vec3(uv * 8.0, cl.r * 255.0)).rgb, 0.3);
         water += w * float(flags & 1), lava += w * float((flags >> 1) & 1), shade_k += w * float((flags >> 2) & 1), dent += w * float((flags >> 3) & 1);
-        murky += w * float((flags >> 4) & 1);
+        murky += w * float((flags >> 4) & 1), snow += w * float((flags >> 5) & 1);
         wsum += w;
     }
-    col /= wsum, water /= wsum, lava /= wsum, shade_k /= wsum, dent /= wsum, murky /= wsum;
+    col /= wsum, water /= wsum, lava /= wsum, shade_k /= wsum, dent /= wsum, murky /= wsum, snow /= wsum;
     if (f.mappic.x > 0.0)  // [U-326] the map's one picture: over the surfaces' textures (a part) or instead of them (all)
         col = mix(col, texture(u_mappic, v_world.xz * f.map.x).rgb, f.mappic.x);
-    col *= 1.0 - 0.35 * shade_k - 0.4 * dent;  // under the trees' crowns; a dent in the ground
+    col *= 1.0 - 0.35 * shade_k - 0.4 * dent - 0.25 * snow;  // under the trees' crowns; a dent in the ground; [U-760] snow and ice darker (~12 % in the picture)
     vec3 n = normalize(v_nrm);
     vec3 lit = shade(f, col, n);
     float t = f.eye.w;

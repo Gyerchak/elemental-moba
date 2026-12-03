@@ -14,11 +14,18 @@ struct Frame {
 };
 vec3 to_linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 to_srgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+// [U-760] a soft highlight shoulder: what is lit below 0.75 (linear) stays as it is; above it the light rolls off smoothly towards 1
+// instead of clipping (the sun + sky of the day are ~1.45 × the albedo: near-white snow and ice went flat white, their texture gone)
+vec3 shoulder(vec3 c) {
+    const float k = 0.75, room = 1.0 - k;
+    vec3 over = max(c - k, vec3(0.0));
+    return min(c, vec3(k)) + room * over / (over + room);
+}
 // sun + sky + ground light on a surface with normal n and colour albedo (linear)
 vec3 shade(Frame f, vec3 albedo, vec3 n) {
     float sun = max(dot(n, f.sun_dir.xyz), 0.0) * f.sun_dir.w;
     vec3 amb = mix(f.ground_col.rgb, f.sky_col.rgb, n.y * 0.5 + 0.5);
-    return albedo * (amb + f.sun_col.rgb * sun);
+    return shoulder(albedo * (amb + f.sun_col.rgb * sun));
 }
 // the fog of war and the night over a place (the light map: rgb = the tint of that layer, a = how much of it), then the far haze
 vec3 place_light(Frame f, vec3 col, vec3 world, sampler2D light_map) {
