@@ -18,8 +18,14 @@
 #include "game/versions.hpp"
 #include "game/loadout/loadout.hpp"
 #include "game/world.hpp"
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
+#include <vector>
+
+#include "game/packs.hpp"  // [roster16] --check-roster: the packs' champions
 
 using namespace em;
 
@@ -181,6 +187,31 @@ int main(int argc, char** argv) {
         std::println("{} champions with aspects, {} aspects, {} pairs that exclude each other, {} on ultimates; {} problems", champs, total, exclusive, ults, bad);
         return bad ? 1 : 0;
     }
+    // [roster16] --check-roster [pack, pack]: the roster as a server builds it — the built-ins, every own champion file
+    // (custom_champions/*.champ, by name), then the champions the packs carry; prints every file that does not join (why) and the counts
+    if (argc > 1 && std::string_view(argv[1]) == "--check-roster") {
+        std::vector<std::filesystem::path> own;
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator("custom_champions", ec))
+            if (e.path().extension() == ".champ") own.push_back(e.path());
+        std::ranges::sort(own);
+        int joined[2] = {}, refused = 0;
+        const auto add = [&](const std::string& file, const std::string& text, int part) {
+            ChampionDef d;
+            std::string why = parse_champion_text(text, d);
+            if (why.empty() && register_champion(d, &why) >= 0) return void(++joined[part]);
+            std::println("refused {}: {}", file, why);
+            ++refused;
+        };
+        for (const auto& f : own) {
+            std::ifstream in(f, std::ios::binary);
+            add(f.filename().string(), std::string((std::istreambuf_iterator<char>(in)), {}), 0);
+        }
+        for (const auto& [file, text] : pack_champion_files(split_pack_list(argc > 2 ? argv[2] : ""))) add(file, text, 1);
+        std::println("roster {} (cap {}): built-in {}, own {}, pack {}, refused {}", champions().size(), kMaxChampions, builtin_champion_count(),
+                     joined[0], joined[1], refused);
+        return refused ? 1 : 0;
+    }
     if (argc > 2 && std::string_view(argv[1]) == "--check-champ") {  // [U-460] parse an own champion file, print what it became
         std::ifstream in(argv[2]);
         std::stringstream ss;
@@ -191,7 +222,11 @@ int main(int argc, char** argv) {
             std::println("ERROR {}", err);
             return 1;
         }
-        std::println("ok {}", c.name);
+        if (std::string why; register_champion(c, &why) < 0) {  // [roster16] the roster may still refuse it (the reason, never silently)
+            std::println("ERROR {}", champion_refused(c.name, why));
+            return 1;
+        }
+        std::println("ok {} (champion {})", c.name, champions().size() - 1);
         for (const SkillDef* d : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y}) {
             std::println("  {}: kind {} casts {} stages {}/{}/{} tether {} pull {} free {} vis {:06x}", d->name, int(d->kind), d->casts,
                          int(d->stages[0].kind), int(d->stages[1].kind), int(d->stages[2].kind), d->tether_ms, d->pull, d->free_cast,

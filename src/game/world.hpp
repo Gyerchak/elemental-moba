@@ -264,7 +264,8 @@ struct TakenHit {
     std::int32_t shielded = 0;  // absorbed by shields
     std::uint8_t sub = 0;
     bool physical = false;
-    std::uint8_t src_kind = 255, src_extra = 0;  // [U-302] what dealt it (UnitKind; minion type / monster name id / champion)
+    std::uint8_t src_kind = 255;  // [U-302] what dealt it (UnitKind) …
+    std::uint16_t src_extra = 0;  // … minion type / monster name id / champion ([roster16] was uint8: champions past 255)
     std::uint8_t cc = 255;      // [U-343] a crowd-control entry (StatusKind), amount 0 …
     std::int32_t cc_ms = 0;     // … and how long it held
     // [U-492] LoL-style damage record: before defences (pre-mitigation), what it would have been WITHOUT the attacker's
@@ -277,7 +278,7 @@ struct Unit {
     UnitKind kind = UnitKind::Minion;
     Team team = Team::Neutral;
     bool alive = true;
-    std::int8_t champ = -1;  // index into champions()
+    ChampId champ = -1;  // index into champions() ([roster16] was int8)
     MinionType mtype = MinionType::Melee;
     std::uint8_t lane = 0;
     std::int8_t tier = 0;    // turrets: 1 outer … 3 base, 4 nexus turret
@@ -582,7 +583,7 @@ struct Unit {
         const SkillDef* next = nullptr; std::int64_t next_until = 0; bool next_once = false;  // lent at the next tick (not inside the cast that lends it)
     };
     std::array<Lent, std::size_t(Slot::Count)> lent{};  // borrowed skills: what the key held before, until when (once: one cast)
-    std::int8_t look_champ = -1;               // seen as this champion (a form taken from the fallen: by all; a disguise: by enemies) …
+    ChampId look_champ = -1;                   // seen as this champion (a form taken from the fallen: by all; a disguise: by enemies) …
     bool look_all = false;
     std::int64_t look_until = 0;               // … until then
     const SkillDef* cycle_def = nullptr;       // cards: this skill's cycle runs since cycle_from …
@@ -1004,7 +1005,8 @@ struct Announce {
     std::uint32_t a = 0, b = 0;  // killer / victim (or the structure)
     Team team = Team::Neutral;    // the team that scored
     std::int64_t ms = 0;
-    std::uint8_t a_kind = 255, a_extra = 0;  // [U-363] what the killer was (shown even when it is not on screen)
+    std::uint8_t a_kind = 255;    // [U-363] what the killer was (shown even when it is not on screen) …
+    std::uint16_t a_extra = 0;    // … its minion type / monster name id / champion ([roster16] was uint8)
 };
 // [X-103] every damage instance, for floating numbers / swing marks on the client
 struct HitEvent {
@@ -1021,7 +1023,7 @@ struct MixEvent {
     std::int32_t x = 0, y = 0;  // game units
     std::int64_t ms = 0;
     std::uint8_t kind = 0;      // 0 a combination, 1 a unique outcome, 2 an enemy clash
-    std::int8_t champ = -1;     // kind 0 / 1: whose rule (champion index; −1 = kMixRules); kind 2: −1
+    ChampId champ = -1;         // kind 0 / 1: whose rule (champion index; −1 = kMixRules); kind 2: −1 ([roster16] was int8)
     std::uint8_t rule = 0;      // index in kMixRules / that champion's combos / kClashRules
     MixLevel level = MixLevel::Minimal;
     std::uint8_t n = 0;         // abilities in the combination (clash: % left of the stronger)
@@ -1037,7 +1039,7 @@ struct RewardEvent {
 // [U-235] falcons: fly to a spot, watch, fly back; on landing the team sees the recording as ghosts
 struct GhostUnit {
     std::uint32_t id = 0;
-    std::int8_t champ = -1;
+    ChampId champ = -1;  // [roster16] was int8
     std::uint8_t team = 0, kind = 0;
     std::int32_t x = 0, y = 0;
 };
@@ -1565,8 +1567,8 @@ public:
     // [U-302] index of a monster's name in kMobNameList (0 = not a named monster)
     [[nodiscard]] static std::uint8_t mob_name_id(const Unit& u);
     // [U-302][U-655] what a unit was, for the recap and the kill feed: minion type / champion / monster name id (with its UnitKind)
-    [[nodiscard]] static std::uint8_t unit_extra(const Unit& u) {
-        return std::uint8_t(u.kind == UnitKind::Minion ? int(u.mtype) : u.kind == UnitKind::Champion ? u.champ : mob_name_id(u));
+    [[nodiscard]] static std::uint16_t unit_extra(const Unit& u) {  // ([roster16] uint16: a champion number)
+        return std::uint16_t(u.kind == UnitKind::Minion ? int(u.mtype) : u.kind == UnitKind::Champion ? int(u.champ) : mob_name_id(u));
     }
     // [U-264] the element a skill really has now (a non-bender in a magic stance turns physical into magic)
     [[nodiscard]] SubElement skill_sub(const Unit& u, const SkillDef& d) const {

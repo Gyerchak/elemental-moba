@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "game/champions/stat_systems.hpp"  // [U-698]
@@ -1232,8 +1233,18 @@ static_assert(std::size(kSubElementNames) == std::size_t(SubElement::Physical) +
     return "?";
 }
 
+// [roster16] a champion's number (index into champions(), −1 = none): this type in the sim, on the wire, in replays and saved files
+using ChampId = std::int16_t;
+// [roster16] the roster's cap (built-ins + own + pack champions; was 127 while the number was an int8). The roster is reserved for it,
+// so pointers into champions() stay valid (≈ 39 KB per champion of address space: pages are only used when a champion fills them).
+inline constexpr std::size_t kMaxChampions = 1'000;
+static_assert(kMaxChampions <= std::size_t(INT16_MAX));
 // [U-210] Own champions: add one more to the roster (before any match starts). Returns its index or −1.
-int register_champion(const ChampionDef& c);
+// [roster16] −1: the reason goes into *why (if given) and is logged once per champion and reason (stderr).
+int register_champion(const ChampionDef& c, std::string* why = nullptr);
+// [roster16] a champion (file) that does not join the roster, for any reason: logged once per name and reason (stderr); returns the
+// line "Champion <name> did not join: <reason>" that the lobby / pack messages show
+std::string champion_refused(std::string_view name, std::string_view reason);
 void reset_custom_champions();
 // [U-95] own game versions change numbers in these tables (only from the menu / server start, never in a match)
 std::span<ChampionDef> champions_mut();

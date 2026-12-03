@@ -99,9 +99,10 @@ pack is one of the lobby's packs. Undying (Gyatso), taunt (Eska), true sight and
   twelve, `EM_PACK_FIRST=0 / 2`, for Yakone, see below): no crash, every batch-5 champion played; damage to champions in 12 minutes
   750 – 7 900 (the other pack champions in the same games: 260 – 7 850).
 
-## Open: the roster is full
+## Solved: the roster was full
 
-The network sends champion numbers as int8, so the roster holds at most 127 champions (`kMaxChampions`). 73 built-in + 60 of this
-pack = 133: when every pack champion loads, the last six files by name (Wan, Yakone, Yangchen, Zaheer, Zi, Zuko) do not register
-(and own champion files take places before the pack's). Batch 6 adds 11 more. It needs a decision outside this batch: wider
-champion numbers on the wire (a protocol change), or a lobby that loads only the pack champions it picked.
+The network sent champion numbers as int8, so the roster held at most 127 champions. 73 built-in + 60 of this pack = 133: when
+every pack champion loaded, the last six files by name (Wan, Yakone, Yangchen, Zaheer, Zi, Zuko) did not register. Since protocol 38
+(wt-roster16) champion numbers are int16 (`ChampId`, game/content.hpp) in the sim, on the wire, in replays and match history files,
+and the roster holds `kMaxChampions` = 1 000. A champion that still cannot join says why: stderr (once), the lobby chat, the own
+champion list, `dump_content --check-champ <file>` and `dump_content --check-roster <packs>` (the whole roster with its counts).

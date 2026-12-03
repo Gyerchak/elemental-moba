@@ -202,6 +202,10 @@ private:
     // [U-277] own champions: (file name, text) in roster order; loaded at start, sent to every joining player
     std::vector<std::pair<std::string, std::string>> custom_files_;
     std::size_t own_files_ = 0;  // [U-719] how many of custom_files_ are own champions (the rest: the champions the lobby's packs carry)
+    // [roster16] own / pack champion files that did not join ("Champion <name> did not join: <why>", logged once), the own ones first
+    // (own_refused_ of them): the lobby is told when its packs change, a joining player gets them all
+    std::vector<std::string> refused_;
+    std::size_t own_refused_ = 0;
     void send_custom_maps(Player& p);  // [U-518]
     // [X-19][X-20] server_replay.cpp
     struct ReplayData {
@@ -239,7 +243,7 @@ private:
     void on_status_query(Player& p, Reader& q);  // ([U-182] q: the friends asked about)
     void send_lobby();
     // [U-691] [sec-modes] champion select of the mode (pick.mode): random champions with a team bench and redraws
-    std::array<std::vector<std::int8_t>, 2> bench_;
+    std::array<std::vector<ChampId>, 2> bench_;  // ([roster16] was int8)
     void deal_bench();
     [[nodiscard]] int pick_mode() const;
     // [U-103] joining after the checks (and the login on a registration server); a refusal says why and closes the connection

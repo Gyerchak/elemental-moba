@@ -955,7 +955,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     Unit u;
     u.kind = UnitKind::Champion;
     u.team = team;
-    u.champ = std::int8_t(champ);
+    u.champ = ChampId(champ);  // ([roster16] was int8)
     u.name = name.empty() ? std::string(d.name) : std::move(name);
     u.body = d.body;
     u.collision_pct = std::uint8_t(std::clamp<int>(d.collision_pct, 10, 100));  // [U-761]

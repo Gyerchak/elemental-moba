@@ -339,7 +339,7 @@ void GameView::test_recap(NetClient& net) {
         net.recap.born = 0;
         const auto hit = [&](int i, bool mine) {
             net::NetRecapHit h{};
-            h.before_ms = 4'000 - i * 450 - (mine ? 200 : 0) - (n - 1) * 300, h.src = id, h.src_kind = std::uint8_t(UnitKind::Champion), h.src_extra = std::uint8_t(e.champ), h.cc = 255;
+            h.before_ms = 4'000 - i * 450 - (mine ? 200 : 0) - (n - 1) * 300, h.src = id, h.src_kind = std::uint8_t(UnitKind::Champion), h.src_extra = std::uint16_t(e.champ), h.cc = 255;
             h.from = std::uint8_t(i % 3 == 0 ? DmgFrom::Auto : i % 3 == 1 ? DmgFrom::Skill : DmgFrom::Burn);
             h.slot = std::uint8_t(1 + i % 4), h.physical = i % 3 == 0, h.sub = std::uint8_t(champions()[std::size_t(e.champ)].w.sub);
             h.amount = (60 + i * 15) / n / (mine ? 2 : 1), h.pre = h.amount * 3 / 2, h.pre_pen = h.amount * 4 / 3, h.shielded = i == 4 ? 40 : 0, h.item = -1;
@@ -349,7 +349,7 @@ void GameView::test_recap(NetClient& net) {
         for (int i = 0; i < 9 / n; ++i) net.recap.hits.push_back(hit(i, false));
         for (int i = 0; i < 5; ++i) net.recap.dealt.push_back(hit(i, true));
         net::NetRecapHit cc{};
-        cc.before_ms = 2'000, cc.src = id, cc.src_kind = std::uint8_t(UnitKind::Champion), cc.src_extra = std::uint8_t(e.champ), cc.cc = 0, cc.cc_cs = 150, cc.item = -1;
+        cc.before_ms = 2'000, cc.src = id, cc.src_kind = std::uint8_t(UnitKind::Champion), cc.src_extra = std::uint16_t(e.champ), cc.cc = 0, cc.cc_cs = 150, cc.item = -1;
         if (n == 1) net.recap.hits.push_back(cc);
     }
     std::ranges::sort(net.recap.hits, std::greater{}, &net::NetRecapHit::before_ms);

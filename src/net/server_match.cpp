@@ -250,7 +250,7 @@ void Server::send_match_start(Player& p) {
     for (const Unit* u : champs) {
         w.put(u->id);
         w.put<std::uint8_t>(std::uint8_t(u->team));
-        w.put(u->champ);
+        w.put<ChampId>(u->champ);  // [roster16] (int16)
         w.put(u->q_pick);
         w.put(u->f_pick);
         w.put(u->g_pick);
@@ -574,7 +574,7 @@ void Server::send_snapshot(Player& p) {
         for (const GhostFrame& fr : f.frames)
             if (fr.t <= t) best = &fr;
         for (const GhostUnit& g : best->units)
-            if (gh.size() < 120) gh.push_back({g.id, g.champ, g.team, g.kind, {}, g.x, g.y});
+            if (gh.size() < 120) gh.push_back({g.id, g.champ, g.team, g.kind, g.x, g.y});
     }
     w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(fl.size(), 40)));
     for (std::size_t i = 0; i < std::min<std::size_t>(fl.size(), 40); ++i) w.put(fl[i]);
@@ -1050,7 +1050,7 @@ void Server::send_snapshot(Player& p) {
         const VisionMap& vm = W.vis(team);
         for (const MixEvent& m : W.mix_events)
             if (m.ms > p.mixes_sent_ms && mx.size() < 60 && (m.team == team || vm.cell(m.x / kCellUnits, m.y / kCellUnits)))
-                mx.push_back({m.x, m.y, m.ms, m.kind, m.rule, std::uint8_t(m.level), m.n, std::uint8_t(m.fx), 0, m.champ, 0});
+                mx.push_back({m.x, m.y, m.ms, m.kind, m.rule, std::uint8_t(m.level), m.n, std::uint8_t(m.fx), 0, m.champ});
         p.mixes_sent_ms = W.now_ms;
         w.put<std::uint16_t>(std::uint16_t(mx.size()));
         for (const NetMix& m : mx) w.put(m);

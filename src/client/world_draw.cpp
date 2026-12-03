@@ -1386,8 +1386,8 @@ void GameView::draw_world(NetClient& net, double now_s) {
             }
         if (net.mixes.empty()) {  // [U-640] the labels of skills that met, above the sheet: a combination, a unique outcome, an enemy clash
             const int kyren = int(std::ranges::find_if(champions(), [](const ChampionDef& c) { return c.avatar && !c.dark; }) - champions().begin());
-            const net::NetMix kM[] = {{0, 0, 0, 0, 3, 3, 2, std::uint8_t(MixFx::Firestorm), 0, -1, 0}, {0, 0, 0, 0, 8, 0, 2, std::uint8_t(MixFx::Steam), 0, -1, 0},
-                                      {0, 0, 0, 1, 0, 3, 2, 0, 0, std::int8_t(kyren), 0}, {0, 0, 0, 2, 0, 0, 34, 0, 0, -1, 0}};
+            const net::NetMix kM[] = {{0, 0, 0, 0, 3, 3, 2, std::uint8_t(MixFx::Firestorm), 0, -1}, {0, 0, 0, 0, 8, 0, 2, std::uint8_t(MixFx::Steam), 0, -1},
+                                      {0, 0, 0, 1, 0, 3, 2, 0, 0, ChampId(kyren)}, {0, 0, 0, 2, 0, 0, 34, 0, 0, -1}};
             for (int k = 0; k < 4; ++k) {
                 net::NetMix m = kM[k];
                 m.x = std::int32_t(view_.cx + (float(k) - 1.5f) * 420), m.y = std::int32_t(view_.cy - 330);

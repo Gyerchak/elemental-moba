@@ -397,6 +397,7 @@ void Server::join(int pid, Hello h) {
         send(to.peer, w, true);
         send_custom_maps(to);      // [U-518]
         send_custom_champions(to);  // [U-277] before any lobby state that names champions
+        for (std::size_t i = 0; i < refused_.size() && i < 20; ++i) send_chat(Chat::System, "server", refused_[i], nullptr, &to);  // [roster16]
     };
     // [X-22] reconnect: same name, match running, slot free
     if (world_) {
@@ -506,6 +507,8 @@ void Server::lobby_pack_champions() {
         before.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
     }
     pack_champions(cfg_.host_secret == 0);
+    for (std::size_t i = own_refused_; i < refused_.size() && i < own_refused_ + 20; ++i)  // [roster16] the pack champions that stay out: why
+        send_chat(Chat::System, "server", refused_[i], nullptr, nullptr);
     std::vector<std::string> after;
     for (const auto& [file, text] : custom_files_) {
         ChampionDef d;
@@ -513,19 +516,19 @@ void Server::lobby_pack_champions() {
     }
     if (after == before) return;
     const int base = builtin_champion_count();
-    auto moved = [&](int champ) -> std::int8_t {
-        if (champ < base) return std::int8_t(champ);
+    auto moved = [&](int champ) -> ChampId {  // ([roster16] was int8)
+        if (champ < base) return ChampId(champ);
         if (std::size_t(champ - base) >= before.size()) return -1;
         const auto it = std::ranges::find(after, before[std::size_t(champ - base)]);
-        return it == after.end() ? std::int8_t(-1) : std::int8_t(base + (it - after.begin()));
+        return it == after.end() ? ChampId(-1) : ChampId(base + (it - after.begin()));
     };
     for (Player& o : players_) {
         if (o.slot.champ >= base && (o.slot.champ = moved(o.slot.champ)) < 0) o.slot.ready = false;
         if (o.slot.ban >= base) o.slot.ban = moved(o.slot.ban);
     }
     for (auto& bench : bench_) {
-        for (std::int8_t& c : bench) c = moved(c);
-        std::erase(bench, std::int8_t(-1));
+        for (ChampId& c : bench) c = moved(c);
+        std::erase(bench, ChampId(-1));
     }
     for (LeftPick& l : left_picks_)
         if (l.slot.champ >= base) l.slot.champ = moved(l.slot.champ);
@@ -543,14 +546,15 @@ bool Server::champion_banned(int champ) const {
 // ---------------------------------------------------------------- picks and bans [U-10][U-181]
 void Server::on_pick(Player& p, Reader& r) {
     if (world_ || p.spectator) return;  // ([U-584] a watcher never takes a champion from the others)
-    const std::int8_t team = r.get<std::int8_t>(), asked = r.get<std::int8_t>(), q = r.get<std::int8_t>(),
-                      f = r.get<std::int8_t>(), g = r.get<std::int8_t>();
+    const std::int8_t team = r.get<std::int8_t>();
+    const ChampId asked = r.get<ChampId>();  // [roster16] was int8
+    const std::int8_t q = r.get<std::int8_t>(), f = r.get<std::int8_t>(), g = r.get<std::int8_t>();
     const bool ready = r.get<std::uint8_t>() != 0;
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;
     if (const std::uint8_t want = r.get<std::uint8_t>(), want2 = r.get<std::uint8_t>(); !r.bad())  // [sec-roles] [U-687] (an older client sends none)
         p.slot.position = want <= 5 ? want : 255, p.slot.position2 = want2 <= 5 ? want2 : 255;
-    std::int8_t champ = asked;
+    ChampId champ = asked;
     // [U-690] (sec-smite) random champions (rule random_god, Assault-like): the server draws mine; −2 asks for a reroll (god_rerolls times);
     // asking for any other champion keeps the drawn one (the rest of the message — specials, loadout, ready — still counts)
     if (rule_value(RuleKey::RandomGod) > 0 && phase_ == DraftPhase::Picking) {
@@ -562,7 +566,7 @@ void Server::on_pick(Player& p, Reader& r) {
                     std::ranges::none_of(players_, [&](const Player& o) { return &o != &p && o.connected && o.joined && o.slot.champ == c; }))
                     free.push_back(c);
             if (!free.empty()) {
-                p.slot.champ = std::int8_t(free[std::mt19937{std::random_device{}()}() % free.size()]);
+                p.slot.champ = ChampId(free[std::mt19937{std::random_device{}()}() % free.size()]);
                 p.slot.loadout.aspects = bot_aspects(p.slot.champ);
                 if (reroll) ++p.rerolls;
             }
@@ -573,7 +577,7 @@ void Server::on_pick(Player& p, Reader& r) {
     if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) p.slot.team = std::int8_t(std::clamp(std::atoi(tt), 0, mode_team_count() - 1));  // [U-710] (a test: my team)
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
-    bool free = champ >= 0 && champ < std::int8_t(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);
+    bool free = champ >= 0 && champ < int(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);  // ([roster16] int8(size) went negative past 127)
     const int pm = pick_mode();  // [U-691] [sec-modes] 2: random + bench (only my champion, one of my team's bench, −2 = a redraw); 3, 4: votes
     if (pm == 2 && champ != p.slot.champ) {
         auto& bench = bench_[std::size_t(std::clamp<int>(p.slot.team, 0, 1))];
@@ -585,7 +589,7 @@ void Server::on_pick(Player& p, Reader& r) {
                     pool.push_back(c);
             if (!pool.empty()) {
                 bench.push_back(p.slot.champ);
-                p.slot.champ = std::int8_t(pool[std::size_t(std::random_device{}() % pool.size())]);
+                p.slot.champ = ChampId(pool[std::size_t(std::random_device{}() % pool.size())]);
                 --p.redraws;
             }
         } else if (const auto it = std::ranges::find(bench, champ); it != bench.end() && p.slot.champ >= 0) {  // a swap with the bench
@@ -626,9 +630,9 @@ void Server::on_pick(Player& p, Reader& r) {
 }
 
 void Server::on_ban(Player& p, Reader& r) {
-    const std::int8_t champ = r.get<std::int8_t>();
+    const ChampId champ = r.get<ChampId>();  // [roster16] was int8
     if (r.bad() || world_ || phase_ != DraftPhase::Banning) return;
-    if (champ >= -1 && champ < std::int8_t(champions().size())) p.slot.ban = champ;
+    if (champ >= -1 && champ < int(champions().size())) p.slot.ban = champ;
     lobby_dirty_ = true;  // [U-636]
 }
 
@@ -905,14 +909,14 @@ void Server::send_lobby() {
             w.put(s->id);
             w.str(s->name);
             w.put(s->team);
-            w.put(hide ? std::int8_t(-1) : s->champ);
+            w.put<ChampId>(hide ? ChampId(-1) : s->champ);  // [roster16] (int16)
             w.put(s->q);
             w.put(s->f);
             w.put(s->g);
             w.put<std::uint8_t>(s->ready);
             w.put<std::uint8_t>(s->bot);
             w.put<std::uint8_t>(s->host);
-            w.put(hide ? std::int8_t(-1) : s->ban);
+            w.put<ChampId>(hide ? ChampId(-1) : s->ban);  // [roster16]
             w.put(s->platform);
             w.put<std::uint8_t>(s->has_skin);
             w.put<std::int32_t>(s->lp);
@@ -939,7 +943,7 @@ void Server::send_lobby() {
         const auto& bench = bench_[std::size_t(std::clamp(viewer_team, 0, 1))];
         w.put<std::uint8_t>(std::uint8_t(viewer_team >= 0 ? std::min<std::size_t>(bench.size(), 30) : 0));
         if (viewer_team >= 0)
-            for (std::size_t i = 0; i < bench.size() && i < 30; ++i) w.put(bench[i]);
+            for (std::size_t i = 0; i < bench.size() && i < 30; ++i) w.put<ChampId>(bench[i]);  // [roster16] (int16)
         for (const LobbySlot* s : slots) {
             std::uint8_t rd = 0;
             for (const Player& p : players_)
@@ -984,10 +988,10 @@ void Server::deal_bench() {
             pool.push_back(c);
     std::shuffle(pool.begin(), pool.end(), rng);
     const auto take = [&] {
-        if (pool.empty()) return std::int8_t(-1);
+        if (pool.empty()) return ChampId(-1);
         const int c = pool.back();
         pool.pop_back();
-        return std::int8_t(c);
+        return ChampId(c);  // ([roster16] was int8)
     };
     int players[2] = {};
     for (Player& p : players_) {
@@ -998,12 +1002,12 @@ void Server::deal_bench() {
             p.slot.champ = take();
             p.redraws = std::uint8_t(m[MK::PickRerolls]);
             if (std::uniform_int_distribution<int>(0, 99)(rng) < m[MK::PickThirdPct])
-                if (const std::int8_t c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);  // (a "blessing": one more)
+                if (const ChampId c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);  // (a "blessing": one more)
         }
     }
     for (int t = 0; t < 2; ++t)
         while (int(bench_[std::size_t(t)].size()) < players[t] * (m[MK::PickOffers] - 1))
-            if (const std::int8_t c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);
+            if (const ChampId c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);
             else break;
 }
 

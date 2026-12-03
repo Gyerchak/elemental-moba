@@ -173,7 +173,7 @@ void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, 
     Writer w;
     w.put(Msg::Pick);
     w.put(std::int8_t(team));
-    w.put(std::int8_t(champ));
+    w.put(ChampId(champ));  // [roster16] (int16)
     w.put(std::int8_t(q));
     w.put(std::int8_t(f));
     w.put(std::int8_t(g));
@@ -191,7 +191,7 @@ void NetClient::send_swap(int slot_id) {  // [sec-roles] [U-687]
 void NetClient::send_ban(int champ) {
     Writer w;
     w.put(Msg::Ban);
-    w.put(std::int8_t(champ));
+    w.put(ChampId(champ));  // [roster16] (int16)
     send_raw(w, true);
 }
 void NetClient::send_start() {
@@ -433,7 +433,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 s.id = r.get<std::uint8_t>();
                 s.name = r.str();
                 s.team = r.get<std::int8_t>();
-                s.champ = r.get<std::int8_t>();
+                s.champ = r.get<ChampId>();  // [roster16] (int16)
                 if (s.champ < -1 || s.champ >= int(champions().size())) s.champ = -1;  // [U-383]
                 s.q = r.get<std::int8_t>();
                 s.f = r.get<std::int8_t>();
@@ -441,7 +441,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 s.ready = r.get<std::uint8_t>() != 0;
                 s.bot = r.get<std::uint8_t>() != 0;
                 s.host = r.get<std::uint8_t>() != 0;
-                s.ban = r.get<std::int8_t>();
+                s.ban = r.get<ChampId>();  // [roster16]
                 s.platform = r.get<std::uint8_t>();
                 s.has_skin = r.get<std::uint8_t>() != 0;
                 s.lp = r.get<std::int32_t>();
@@ -482,15 +482,15 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             {  // [U-691] [sec-modes] the mode preset, the switched blocks, my team's bench and everyone's redraws (an older server: none)
                 const std::uint8_t pr = r.get<std::uint8_t>();
                 const std::uint64_t bl = r.get<std::uint64_t>();
-                std::vector<std::int8_t> b(r.get<std::uint8_t>());
-                for (auto& c : b) c = r.get<std::int8_t>();
+                std::vector<ChampId> b(r.get<std::uint8_t>());
+                for (auto& c : b) c = r.get<ChampId>();  // [roster16] (int16)
                 std::vector<std::uint8_t> rd(lobby.size());
                 for (auto& x : rd) x = r.get<std::uint8_t>();
                 if (!r.bad()) {
                     preset = pr, blocks = bl, bench = std::move(b);
                     for (std::size_t i = 0; i < rd.size(); ++i) lobby[i].redraws = rd[i];
                     for (auto& c : bench)
-                        if (c >= std::int8_t(champions().size())) c = -1;  // (never trusted)
+                        if (c < -1 || c >= int(champions().size())) c = -1;  // (never trusted; [roster16] int8(size) went negative past 127)
                     if (state != State::Match) set_mode_preset(preset, blocks);
                 } else {
                     preset = 0, blocks = 0, bench.clear();
@@ -530,7 +530,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 RosterEntry e;
                 e.id = r.get<std::uint32_t>();
                 e.team = r.get<std::uint8_t>();
-                e.champ = r.get<std::int8_t>();
+                e.champ = r.get<ChampId>();  // [roster16] (int16)
                 if (e.champ < 0 || e.champ >= int(champions().size())) e.champ = 0;  // [U-383] a server can't make me index past the roster
                 e.q = r.get<std::int8_t>();
                 e.f = r.get<std::int8_t>();
@@ -828,7 +828,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             break;
         }
         case Msg::CustomChampions: {  // [U-277] take the server's own champions (save the files, same order)
-            const int n = r.get<std::uint8_t>();
+            const int n = r.get<std::uint16_t>();  // ([roster16] was u8)
             std::vector<std::pair<std::string, std::string>> files;
             for (int i = 0; i < n && !r.bad(); ++i) {
                 std::string f = r.str(), text = r.long_str();  // [U-425]
@@ -837,9 +837,12 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             }
             if (r.bad()) break;
             std::vector<ChampionDef> defs;
+            // [roster16] a file or champion that does not join says why (the lobby chat; logged once)
+            const auto refused = [&](std::string line) { chat.push_back({Chat::System, "server", std::move(line), now_s}); };
             for (auto& [f, text] : files) {
                 ChampionDef d;
-                if (parse_champion_text(text, d).empty()) defs.push_back(d);
+                if (std::string why = parse_champion_text(text, d); why.empty()) defs.push_back(d);
+                else refused(champion_refused(f, why));
             }
             bool same = int(champions().size()) - builtin_champion_count() == int(defs.size());
             for (std::size_t i = 0; same && i < defs.size(); ++i) same = champions()[std::size_t(builtin_champion_count()) + i].name == defs[i].name;
@@ -852,7 +855,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::filesystem::create_directories("custom_champions/_server", ec);
             for (auto& [f, text] : files) std::ofstream(std::filesystem::path("custom_champions/_server") / f, std::ios::binary) << text;
             reset_custom_champions();
-            for (const ChampionDef& d : defs) register_champion(d);
+            for (const ChampionDef& d : defs)
+                if (std::string why; register_champion(d, &why) < 0) refused(champion_refused(d.name, why));  // [roster16]
             custom_from_server = int(defs.size());
             break;
         }

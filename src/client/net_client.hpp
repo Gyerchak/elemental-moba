@@ -54,7 +54,8 @@ struct Snapshot {
 struct RosterEntry {
     std::uint32_t id = 0;
     std::uint8_t team = 0;
-    std::int8_t champ = 0, q = 0, f = -1, g = -1;
+    ChampId champ = 0;  // [roster16] was int8
+    std::int8_t q = 0, f = -1, g = -1;
     std::string name;
     Loadout loadout{};  // [U-586] (a server without it: nothing picked)
 };
@@ -215,7 +216,7 @@ public:
     std::string asked_version_id;           // [U-698] the lobby's version I already followed / asked for
     std::uint8_t preset = 0;                // [U-691] [sec-modes] the lobby's mode preset (mode_presets()) …
     std::uint64_t blocks = 0;               // … the blocks the owner switched (2 bits each: 0 as the preset, 1 off, 2 on)
-    std::vector<std::int8_t> bench;         // … my team's bench (random + bench champion select)
+    std::vector<ChampId> bench;             // … my team's bench (random + bench champion select) ([roster16] was int8)
     std::uint8_t mode = 0;                  // [U-454] the lobby's game mode
     std::uint16_t features = 0;             // [U-478] the lobby's switched-on Feature bits
     void send_transfer_owner(std::uint8_t slot_id);

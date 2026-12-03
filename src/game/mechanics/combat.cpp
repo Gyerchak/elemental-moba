@@ -374,7 +374,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         std::erase_if(list, [&](const TakenHit& h) { return now_ms - h.ms > 30'000; });
         if (list.size() >= 400) return;
         list.push_back({now_ms, who ? who->id : 0, tag, hund / 100, (before_shield - hund) / 100, std::uint8_t(sub), physical,
-                        std::uint8_t(who ? int(who->kind) : 255), who ? unit_extra(*who) : std::uint8_t(0)});
+                        std::uint8_t(who ? int(who->kind) : 255), who ? unit_extra(*who) : std::uint16_t(0)});
         list.back().pre = last_pre_, list.back().pre_pen = last_pre_pen_, list.back().dtype = dmg_type_;  // [U-492]
     };
     if (dst.kind == UnitKind::Champion) note(dst.taken, by);

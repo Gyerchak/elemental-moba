@@ -1090,7 +1090,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
                     net.hits.push_back({{net.my_unit, 990'300 + k, kAmount[k] + std::int32_t(std::lround(now_s * 7)) % 9, 0, kSub[k], kPad[k], 0}, now_s});
                 if (net.mixes.size() < 8)  // ([U-723] mud forming on the left, steam on the right, again and again: merged, placed off the row)
                     for (const auto& [rule, dx] : {std::pair{5, -300}, std::pair{8, 340}})
-                        net.mixes.push_back({{cx * kCellUnits + dx, cy * kCellUnits, 0, 0, std::uint8_t(rule), std::uint8_t(kMixRules[rule].level), 2, std::uint8_t(kMixRules[rule].fx), 0, -1, 0}, now_s});
+                        net.mixes.push_back({{cx * kCellUnits + dx, cy * kCellUnits, 0, 0, std::uint8_t(rule), std::uint8_t(kMixRules[rule].level), 2, std::uint8_t(kMixRules[rule].fx), 0, -1}, now_s});
             }
         }
     for (net::NetUnit u : cur.units) {
