@@ -447,7 +447,7 @@ const std::vector<Page>& skill_pages() {
             SI("_rank_cap", "Ranks before the first step", rank_cap, 0, 9, 1, "0 = usual (2)"),
             Field{"passive", "Always-on passive", FT::Enum, 0, 0, 0, "Works while the skill is learned", [](const SkillDef& s) { return int(s.passive); }, kPassiveNames},
             Field{"passive_desc", "Passive text", FT::Text, 0, 0, 0, "", {}, {}, [](const SkillDef& s) { return std::string(s.passive_desc); }},
-            SI("proc", "Passive trigger", proc, 0, 7, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section)"),
+            SI("proc", "Passive trigger", proc, 0, 8, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once. Every proc also puts Self effect on you"),  // ([avl-b4] [U-719] 8)
             SI("attack_bolts", "On-attack: companion bolts", attack_bolts, 0, 6, 1, "Trigger 7: a companion fires this many bolts at what you attack (passive damage + its ability power % each)"),  // [U-694]
             SB("applies_on_attack", "Sets off on-attack effects", applies_on_attack, "A hit of this skill sets off your on-attack effects (League section), at the strength below"),
             SI("on_attack_pct", "On-attack strength %", on_attack_pct, 0, 100, 5, "Of your on-attack effects' damage (100 = full)"),
@@ -548,9 +548,10 @@ const std::vector<Page>& skill_pages() {
                   [](const SkillDef& s) { return int(s.devour); }, {"No", "An enemy", "An ally", "Either"}, {}, false},
             SI("devour_ms", "Inside for (ms)", devour_ms, 0, 15000, 250, "Then it comes out by itself (Movement page: Come out within = how far the spit reaches)"),
             SI("brittle_pct", "Brittle: % max HP", brittle_pct, 0, 100, 1, "Units this skill's effect holds become brittle: your next hit on one deals this % of its max HP"),
-            Field{"borrow", "Borrow a skill", FT::Enum, 0, 0, 0, "Take the form of a fallen enemy champion (its look, Q W E), or cast your last skill again (an enemy's ultimate: Skill stealing on the Dota & Smite page)",
-                  [](const SkillDef& s) { return int(s.borrow); }, {"No", "(Skill stealing)", "Form of the fallen", "Mimic my last skill"}, {}, false},
+            Field{"borrow", "Borrow a skill", FT::Enum, 0, 0, 0, "Take the form of a fallen enemy champion (its look, Q W E), cast your last skill again, or the last skill another champion cast within its radius (0 = 1 000) in the last 6 s (an enemy's ultimate: Skill stealing on the Dota & Smite page)",
+                  [](const SkillDef& s) { return int(s.borrow); }, {"No", "(Skill stealing)", "Form of the fallen", "Mimic my last skill", "Mimic what I saw"}, {}, false},  // ([avl-b4] [U-719] 4)
             SI("borrow_ms", "Borrowed for (ms)", borrow_ms, 0, 180000, 500, "0 = 10 s"),
+            SI("borrow_pct", "Mimicked skill's damage %", borrow_pct, 0, 300, 5, "A mimic (your last skill, or what you saw) deals this % of the skill's damage (0 = 100)"),  // [avl-b4] [U-719]
             SI("disguise_ms", "Disguise (ms)", disguise_ms, 0, 120000, 500, "Enemies see you as the ally champion nearest the point; a champion's hit ends it"),
             SI("grant_ms", "Picked-up skill lasts (ms)", grant_ms, 0, 180000, 500, "Picking up this skill's thing on the ground gives you a random special skill on a free key (T or Y)"),
             SI("drop_heal_pct", "Picked-up thing heals % max HP", drop_heal_pct, 0, 100, 1, ""),
@@ -602,9 +603,9 @@ const std::vector<Page>& skill_pages() {
             SI("summon_reach", "Summon reach", summon_reach, 0, 2000, 10, "Follow or guard: its attack reach (over 150: they shoot); trap: how near an enemy sets it off; striker: the slam's length (Width: how wide)"),
             SI("summon_every_ms", "Striker: every (ms)", summon_every_ms, 0, 30000, 250, "0 = 3 s"),
             SB("summon_move", "Moves my summons", summon_move, "Your guarding summons fly to the point, hitting on the way"),
-            Field{"evolve", "Evolves at", FT::Text, 0, 0, 0, "On an evolved skill (the Evolved Q W E R buttons): stat value (attack 160, ability_power 100, attack_speed 100%) or level 11",
+            Field{"evolve", "Evolves at", FT::Text, 0, 0, 0, "On an evolved skill (the Evolved Q W E R buttons): stat value (attack 160, ability_power 100, attack_speed 100%), level 11, or chakra 11 (a level that counts in every rule set, not only where skills evolve)",
                   {}, {}, [](const SkillDef& s) {
-                      return s.evolve_level ? std::format("level {}", s.evolve_level)
+                      return s.evolve_level ? std::format("{} {}", s.chakra ? "chakra" : "level", s.evolve_level)  // ([avl-b4] [U-719] E8)
                            : s.evolve_stat == StatKey::Count ? std::string()
                            : s.evolve_stat == StatKey::AttackSpeed ? std::format("attack_speed {:g}%", (s.evolve_at - 10'000) / 100.0)
                                                                     : std::format("{} {:g}", kStatKeyNames[int(s.evolve_stat)], s.evolve_at / 100.0);
@@ -632,6 +633,14 @@ const std::vector<Page>& skill_pages() {
             SB("restore_bending", "Gives bending back", restore_bending, "Cast by an Avatar: the allies near you (or its radius) get the bending they lost back"),
             SI("puppet", "Puppets (bloodbending)", puppet, 0, 8, 1,
                "Its Bloodbound makes puppets, at most this many: your move clicks walk them, your attack clicks make them strike (their allies too); with 2 casts the recast makes them cast their first ready skill at the point"),
+            // [avl-b4] [U-719] Avatar Legends batch 4 (legends.cpp)
+            SI("comet", "Own comet (% of its strength)", comet, 0, 100, 5,
+               "For the skill's time you are under your own comet: your firebending's power, sizes, cooldowns and fuel as the comet makes them at this %, 'sky comet' passes for you, your screen turns red"),
+            SI("absorb_pct", "Absorb: stored damage % into its hits", absorb_pct, 0, 500, 5,
+               "For the skill's duration no damage reaches you, it is stored; each hit of this skill (e.g. its blast when the time ends) deals + this % of it (at most 40 % of the unit's max health)"),
+            SB("quench", "Quenches enemy skills", quench, "Casting it destroys the enemy projectiles, blasts still to land and zones within its radius of the point"),
+            SI("guard_pct", "Guard: allies' damage taken %", guard_pct, 0, 100, 1, "A passive: this % of the damage ally champions near you take from enemies is taken by you instead"),
+            SI("guard_range", "Guard range", guard_range, 0, 3000, 25, "0 = 600"),
         }},
         {"Vision & stealth", {  // [sec-vision] [U-688]
             Field{"stealth", "Stealth", FT::Enum, 0, 0, 0, "Casting it hides you (a passive: by itself): invisible = only true sight shows you; camouflaged = enemy champions within the radius see you",

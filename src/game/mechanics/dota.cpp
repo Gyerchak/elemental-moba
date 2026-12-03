@@ -291,7 +291,7 @@ bool World::dota_steal_key(Unit& u, std::uint8_t slot) {
 
 // ---------------------------------------------------------------- casts: what the stealers remember, multicast, immunity, attaching
 bool World::dota_on_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t x, std::int32_t y, std::uint32_t target) {
-    if (d.borrow != 3) u.last_cast = &d;  // ([U-614] a mimic is not "my last skill" itself)
+    if (d.borrow != 3 && d.borrow != 4) u.last_cast = &d;  // ([U-614] a mimic is not "my last skill" itself; [avl-b4] nor one of what I saw)
     if (u.kind == UnitKind::Champion && allows(Mech::ItemRules))  // [U-657] wands of the enemies around fill up
         for (Unit& o : units)
             if (o.alive && o.kind == UnitKind::Champion && o.team != u.team && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= 1'200LL * 1'200)

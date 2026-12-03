@@ -24,6 +24,7 @@ void World::legends_step() {
     for (Unit& u : units) {
         if (u.project_until && (now_ms >= u.project_until || !u.alive)) end_projection(u, false);
         if (u.giant && u.tmp_size_until <= now_ms) u.giant = false;
+        if (u.own_comet_until && u.own_comet_until <= now_ms) u.own_comet_until = 0, u.own_comet_pct = 0, recompute_stats(u);  // [avl-b4] E9
         if (u.bending_lost && u.stolen_until <= now_ms) u.bending_lost = false;
         if ((u.pup_on || u.pup_x >= 0) && !puppet_of(u)) {  // E3 the hold is over: its own will again (no more strikes at its allies)
             if (const Unit* t = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr; t && t->team == u.team) u.order = {};
@@ -41,6 +42,10 @@ void World::legends_cast(Unit& u, const SkillDef& d, std::int32_t px, std::int32
         u.giant = true;
         recompute_stats(u);
     }
+    // [avl-b4] [U-719] batch 4: my own comet, storing the damage I take, quenching enemy skills
+    if (d.comet > 0) u.own_comet_until = now_ms + std::max(dur_ms, 500), u.own_comet_pct = d.comet, recompute_stats(u);
+    if (d.absorb_pct > 0) u.absorb_until = now_ms + std::max(dur_ms, 500), u.absorbed = 0;
+    if (d.quench) quench_at(u, px, py, std::int32_t(resolved(u, Slot(slot_of(u, &d))).radius));
 }
 
 // an order of mine that these mechanics take (World::command): true = it is done
@@ -214,6 +219,104 @@ void World::puppets_cast(Unit& u, std::int32_t x, std::int32_t y) {
             break;
         }
     }
+}
+
+}  // namespace em
+
+// ======================================================================== [avl-b4] [U-719] Avatar Legends batch 4 (core, everywhere)
+//   E9 a personal comet (SkillDef comet): the sky as it works for one unit
+//   a mimic of what I saw (borrow 4), absorbing damage to release it (absorb_pct), quenching enemy skills (quench), a guardian that
+//   takes a part of its allies' damage (guard_pct), a passive that cleanses an ally's crowd control (proc 8)
+namespace em {
+
+namespace {
+constexpr std::int32_t kSeenReach = 1'000;  // borrow 4: how near a cast must be (radius 0)
+constexpr std::int64_t kSeenMs = 6'000;     // … and how recent
+constexpr std::int32_t kGuardReach = 600;   // guard_range 0, proc 8 range 0
+}  // namespace
+
+SkyState World::sky_for(const Unit& u) const {
+    SkyState s = sky;
+    if (u.own_comet_until > now_ms) s.own_comet_pct = u.own_comet_pct;
+    return s;
+}
+
+// borrow 4: the most recent skill another champion cast within reach of me (any team; never an ultimate, a passive or a mimic)
+const SkillDef* World::seen_skill(const Unit& u, const SkillDef& d) const {
+    const std::int64_t reach = d.radius > 0 ? d.radius : kSeenReach;
+    const SkillDef* best = nullptr;
+    std::int64_t best_ms = now_ms - kSeenMs;
+    for (const Unit& o : units) {
+        if (&o == &u || !o.alive || o.kind != UnitKind::Champion || o.master || !o.last_cast) continue;
+        const SkillDef* s = o.last_cast;
+        if (s->ultimate || s->kind == SkillKind::None || s->kind == SkillKind::Passive || s->borrow >= 3 || s == &d) continue;
+        if (dist2(o.ux(), o.uy(), u.ux(), u.uy()) > reach * reach) continue;
+        std::int64_t at = -1;  // (when it was cast: its key's last cast)
+        for (const AbilityRt& a : o.ab) at = std::max(at, a.last_cast_ms);
+        if (at >= best_ms) best = s, best_ms = at;
+    }
+    return best;
+}
+
+// apply_hit: while I absorb, a hit is stored instead (true: nothing more happens)
+bool World::absorb_hit(Unit& dst, std::int32_t hund) {
+    if (dst.absorb_until <= now_ms) return false;
+    dst.absorbed += hund;
+    return true;
+}
+
+// a hit of an absorbing skill: + absorb_pct % of what its owner stored, at most kAbsorbCapPct % of the unit's max health (hundredths)
+std::int32_t World::absorbed_part(const Effect& e, const Unit& o) const {
+    if (!e.def || e.def->absorb_pct <= 0 || o.team == e.team) return 0;
+    const Unit* by = find(e.owner);
+    if (!by || by->absorbed <= 0) return 0;
+    return std::int32_t(std::min<std::int64_t>(by->absorbed * e.def->absorb_pct / 100, std::int64_t(o.stats.health.total()) * kAbsorbCapPct / 100));
+}
+
+// quench: the enemy projectiles (not dashes), blasts still to land, zones and barriers within r of the point are gone
+void World::quench_at(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t r) {
+    int n = 0;
+    for (Effect& e : fx) {
+        if (e.dead || e.team == u.team || e.dash) continue;
+        const bool goes = e.kind == FxKind::Bolt || e.kind == FxKind::Wave || e.kind == FxKind::Field || e.kind == FxKind::Tornado ||
+                          e.kind == FxKind::Auto || e.kind == FxKind::Barrier || (e.kind == FxKind::Burst && now_ms < e.arm_ms);
+        if (goes && dist2(e.ux(), e.uy(), x, y) <= std::int64_t(r + e.radius) * (r + e.radius)) e.dead = true, ++n;
+    }
+    if (n > 0) add_feed(std::format("{} quenches {} enemy skill{}", u.name, n, n == 1 ? "" : "s"));
+}
+
+// apply_hit: an ally guardian near dst (a passive with guard_pct) takes its part of an enemy's hit; returns what is left for dst
+std::int32_t World::guard_share(Unit* src, Unit& dst, std::int32_t hund) {
+    if (guarding_ || !src || src->team == dst.team || dst.kind != UnitKind::Champion || dst.master) return hund;
+    for (Unit& g : units) {
+        const SkillDef* p = g.kind == UnitKind::Champion ? g.skill[std::size_t(Slot::P)] : nullptr;
+        if (&g == &dst || !p || p->guard_pct <= 0 || !g.alive || g.team != dst.team || g.st.has(StatusKind::Break)) continue;
+        const std::int64_t reach = p->guard_range > 0 ? p->guard_range : kGuardReach;
+        if (dist2(g.ux(), g.uy(), dst.ux(), dst.uy()) > reach * reach) continue;
+        const std::int32_t part = hund * p->guard_pct / 100;
+        if (part <= 0) return hund;
+        guarding_ = true;
+        apply_hit(src, g, part, SubElement::Physical, true, false);  // (its part, as it came: no defence a second time)
+        guarding_ = false;
+        return hund - part;  // (one guardian per hit)
+    }
+    return hund;
+}
+
+// apply_cc: an enemy's crowd control k just landed on dst: an ally champion's passive with proc 8 (ready, in range) cleanses it at once
+bool World::squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k) {
+    const Unit* src = find(src_id);
+    if (dst.kind != UnitKind::Champion || dst.master || !src || src->team == dst.team) return false;
+    for (Unit& a : units) {
+        const SkillDef* p = a.kind == UnitKind::Champion && &a != &dst ? a.skill[std::size_t(Slot::P)] : nullptr;
+        if (!p || p->proc != 8 || !a.alive || a.team != dst.team || now_ms < a.proc_ready_ms || a.st.has(StatusKind::Break)) continue;
+        const std::int64_t reach = p->range > 0 ? p->range : kGuardReach;
+        if (dist2(a.ux(), a.uy(), dst.ux(), dst.uy()) > reach * reach) continue;
+        dst.st.remove(k);
+        passive_proc(a, &dst, 8);  // (its cooldown, heal, own effects)
+        return true;
+    }
+    return false;
 }
 
 }  // namespace em

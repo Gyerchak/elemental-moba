@@ -48,14 +48,14 @@ void World::regen(Unit& u) {
     if (!u.sbuffs.empty()) r = r * smite_regen_pct(u) / 100;  // [U-690] (sec-smite) Smite buffs
     switch (u.stats.resource) {
         case ResourceKind::Fuel:
-            if (unlimited_fuel(sky)) {  // [U-138]
+            if (unlimited_fuel(sky_for(u))) {  // [U-138] ([avl-b4] [U-719] E9 my own comet too)
                 u.res = u.res_max;
                 return;
             }
             r = r * fuel_regen_pct(sky) / 100;  // [U-139] sun height
             break;
         case ResourceKind::Rage:  // [U-268] drains after 5 s without dealing or taking damage; the comet keeps it full
-            if (unlimited_fuel(sky)) {
+            if (unlimited_fuel(sky_for(u))) {
                 u.res = u.res_max;
                 return;
             }

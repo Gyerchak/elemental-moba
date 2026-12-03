@@ -49,15 +49,16 @@ inline constexpr int kCometMoonFactor = 2;  // [U-377] comet (fire) = 2 × full 
 [[nodiscard]] constexpr SkyBoost sky_boost(Element e, const SkyState& s) {
     SkyBoost b;
     const bool comet = s.comet_landed && s.real_ms < WorldClock::kCometMs + kCometBuffMs;
+    const int cp = comet ? 100 : s.own_comet_pct;  // [avl-b4] [U-719] E9 a champion's own comet: this % of the comet's bonuses
     switch (e) {
         case Element::Fire:
             if (s.is_day) b.power_pct += 5;  // [X-53]
-            if (comet) {  // [U-123][X-67][U-377] the comet = exactly 2 × the full moon's bonuses for waterbending
-                b.moon_pm += kCometMoonFactor * moon_power_pm(100);  // +100 %
-                const int sz = kCometMoonFactor * kFullMoonSizePct;  // +50 %
+            if (cp > 0) {  // [U-123][X-67][U-377] the comet = exactly 2 × the full moon's bonuses for waterbending
+                b.moon_pm += kCometMoonFactor * moon_power_pm(100) * cp / 100;  // +100 %
+                const int sz = kCometMoonFactor * kFullMoonSizePct * cp / 100;  // +50 %
                 b.size_pct += sz, b.width_pct += sz, b.radius_pct += sz, b.speed_pct += sz, b.auto_range_pct += sz;
-                b.cd_pct = 100 - kCometMoonFactor * (100 - kFullMoonCdPct);  // cooldowns × 0.80
-                b.xp_pct += kCometMoonFactor * 25;
+                b.cd_pct = 100 - kCometMoonFactor * (100 - kFullMoonCdPct) * cp / 100;  // cooldowns × 0.80
+                b.xp_pct += kCometMoonFactor * 25 * cp / 100;
             }
             break;
         case Element::Water:
@@ -102,7 +103,7 @@ inline constexpr int kNoonFuelBonusPct = 30;
 
 // [U-138] Comet: unlimited fuel for firebenders. [X-77] = the comet buff window 30:00–34:00 [U-266].
 [[nodiscard]] constexpr bool unlimited_fuel(const SkyState& s) {
-    return s.comet_landed && s.real_ms < WorldClock::kCometMs + kCometBuffMs;
+    return s.own_comet_pct > 0 || (s.comet_landed && s.real_ms < WorldClock::kCometMs + kCometBuffMs);  // ([avl-b4] [U-719] E9 an own comet too)
 }
 
 

@@ -398,11 +398,11 @@ const SkillDef* World::own_skill(const Unit& u, std::size_t sl) const {
 void World::step_evolution(Unit& u) {
     if (u.kind != UnitKind::Champion || u.champ < 0 || !u.alive) return;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
-    if (std::ranges::all_of(c.evolved, [](const SkillDef& d) { return d.kind == SkillKind::None; }) || !allows(Mech::Evolution)) return;
+    if (std::ranges::all_of(c.evolved, [](const SkillDef& d) { return d.kind == SkillKind::None; })) return;
     for (std::size_t k = 0; k < c.evolved.size(); ++k) {
         const SkillDef& ev = c.evolved[k];
         const std::size_t sl = std::size_t(Slot::Q) + k;
-        if (ev.kind == SkillKind::None || ((u.evolved >> sl) & 1)) continue;
+        if (ev.kind == SkillKind::None || ((u.evolved >> sl) & 1) || (!ev.chakra && !allows(Mech::Evolution))) continue;  // ([avl-b4] [U-719] E8 a chakra: everywhere)
         const bool by_stat = ev.evolve_stat != StatKey::Count && stat_value(u.stats, ev.evolve_stat) >= ev.evolve_at;
         const bool by_level = ev.evolve_level > 0 && u.level >= ev.evolve_level;
         if ((!by_stat && !by_level) || u.lent[sl].on || u.steal_slot == sl) continue;  // (a borrowed or stolen skill on the key: later)
@@ -413,7 +413,7 @@ void World::step_evolution(Unit& u) {
         else if (u.scepter_slot == sl) u.scepter_keep = to;
         else u.skill[sl] = to;
         u.ab[sl].mc = {};
-        add_feed(std::format("{}'s {} evolves", u.name, "QWER"[k]));
+        add_feed(ev.chakra ? std::format("{} opens a chakra: {}", u.name, ev.name) : std::format("{}'s {} evolves", u.name, "QWER"[k]));
     }
 }
 

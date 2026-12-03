@@ -793,6 +793,7 @@ void Server::send_snapshot(Player& p) {
     m.res = me->res;
     m.res_max = me->res_max;
     m.auto_attack = me->auto_attack;
+    m.own_comet = me->own_comet_until > W.now_ms ? me->own_comet_pct : 0;  // [avl-b4] [U-719] E9
     m.loadout = me->loadout;
     m.keystone_impact = std::int32_t(std::min<std::int64_t>(me->stat_keystone, 2'000'000'000));
     m.ep_raw = me->stats.elemental_power.total();

@@ -268,7 +268,9 @@ struct SkillDef {
     // [U-416] a PASSIVE with a trigger and its own cooldown (works in every rule set; LoL-like passives):
     //   proc 1 = the next autoattack hit, 2 = a skill hit, 3 = every proc_cd_ms by itself, 4 = HP falls under proc_hp_pct,
     //   [U-594] League section: 5 = a champion takedown of mine (kill or assist), 6 = a champion kill of mine (these also give the
-    //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots)
+    //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots); [avl-b4] [U-719] 8 = an enemy's crowd control lands
+    //   on an ally champion within range (0 = 600): it is cleansed of it at once (and healed proc_heal_ally); every proc also puts the
+    //   passive's self_cc on me
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
     std::uint8_t proc = 0;
@@ -775,7 +777,27 @@ struct SkillDef {
     // E6 the summons' attacks are of this skill's element (a dragon's fire breath); summon_reach over 150 makes followers shoot from
     // that far too. (A passive with summon: its summons stay by me while I live; one that falls comes back after the passive's cd_ms.)
     bool summon_elem = false;
+    // ---- [avl-b4] [U-719] Avatar Legends batch 4 (core, everywhere: mechanics/legends.cpp, kit.cpp, combat.cpp)
+    // E8 a chakra: an evolved skill (ChampionDef evolved, evolve_level) that opens at that level in every rule set (skills that evolve
+    // are a League-section mechanic; a chakra is not)
+    bool chakra = false;
+    // E9 a personal comet: casting it puts me for its time (a Transform's, else dur_ms) under my own comet at `comet` % of its strength:
+    // my firebending's power, sizes, cooldowns and fuel as the comet makes them, the condition "sky comet" passes for me, my screen is red
+    std::uint8_t comet = 0;
+    // borrow 4 = a mimic of what I saw: it casts the last skill another champion cast within its radius (0 = 1 000) of me in the last
+    // 6 s (an enemy's too, never an ultimate) as mine, on this key's rank. borrow_pct: a mimicked skill (borrow 3 / 4) deals this % (0 = 100)
+    std::int16_t borrow_pct = 0;
+    // absorb: for the skill's dur_ms no damage reaches me — it is stored — and each hit of this skill (its blast when the time ends)
+    // deals + absorb_pct % of what was stored (at most kAbsorbCapPct % of the unit's max health)
+    std::int16_t absorb_pct = 0;
+    // quench: casting it destroys the enemy projectiles, the enemy blasts still to land and the enemy zones within its radius of the point
+    bool quench = false;
+    // guard (a passive): guard_pct % of the damage that ally champions within guard_range (0 = 600) take from enemies is taken by me instead
+    std::int16_t guard_pct = 0, guard_range = 0;
+    // (a passive with drop_ms drops its thing at my feet at every cast of mine (casting.cpp); drop_heal_pct heals whoever of my team takes it;
+    //  a passive's condition rows with "damage" count for every skill hit of mine (conditions.cpp))
 };
+inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most a stored-damage blast adds to one unit, % of its max health
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
 inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattacks keep it", "Walking ends it (not in a bush)", "Champion damage ends it"};
