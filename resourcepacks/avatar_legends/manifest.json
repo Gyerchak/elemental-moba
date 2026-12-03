@@ -409,8 +409,8 @@
    "id": "champions_data/ruhi",
    "kind": "champion",
    "path": "champions_data/ruhi.champ",
-   "size": 3785,
-   "hash": "53ef36f2016ca5d7"
+   "size": 3822,
+   "hash": "36e19c73b92599fe"
   },
   {
    "id": "champions_data/sokka",
@@ -521,8 +521,8 @@
    "id": "champions_data/zuko",
    "kind": "champion",
    "path": "champions_data/zuko.champ",
-   "size": 3766,
-   "hash": "90e3e728931ecee9"
+   "size": 3802,
+   "hash": "2fdaf8489421c787"
   },
   {
    "id": "data/avatar_legends",
