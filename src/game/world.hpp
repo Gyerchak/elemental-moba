@@ -247,7 +247,9 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // [avl-b3] [U-719] E6 summon looks (SkillDef summon_look = the index here, 93 … 95): Roku's dragon, Wan's
                                                // light spirits, Unavaatu's dark spirits (a pack's models fang, light_spirit, darkened_spirit; else the client
                                                // borrows one)
-                                               "Fang", "Light Spirit", "Darkened Spirit"};
+                                               "Fang", "Light Spirit", "Darkened Spirit",
+                                               // [avl-b5] [U-719] E6 (96, 97): June's shirshu Nyla, Huan's monument (models shirshu, metal_monument)
+                                               "Shirshu", "Metal Monument"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -1598,6 +1600,7 @@ public:
     void quench_at(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t r);  // enemy projectiles, blasts and zones there are gone
     std::int32_t guard_share(Unit* src, Unit& dst, std::int32_t hund);  // an ally guardian takes its part of the hit: what is left for dst
     bool squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k);  // proc 8: an ally's passive cleanses dst of the cc that just landed
+    void scent_hit(const Unit& src, Unit& dst);  // [avl-b5] [U-719] a passive's reveal_ms: an enemy champion src hurt is shown to src's team
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);

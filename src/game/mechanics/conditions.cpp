@@ -1,6 +1,7 @@
 // [U-602][U-607] Conditions ("if … then …") on any skill, scaling beyond ranks and stats, and [U-603] marked ground.
 // One place for every check: hits (effects.cpp), casts (casting.cpp), moving skills (step_effects) all ask here.
 #include <algorithm>
+#include "game/champions/custom.hpp"  // [avl-b5] [U-719] late_ally_name
 #include "game/world.hpp"
 
 namespace em {
@@ -98,7 +99,9 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
         case CondIf::Group: return tc && c.value >= 0 && c.value < 16 && ((tc->groups >> c.value) & 1);
         case CondIf::UnitIs: return t && (c.value & cat_bit(t->category()));
         case CondIf::Ranged: return t && t->stats.range == Range::Ranged;
-        case CondIf::Ally: return ally_near([&](const Unit& a) { return a.champ == c.value; });
+        case CondIf::Ally:  // ([avl-b5] [U-719] a champion not built in: by its name)
+            if (c.value < 0) return ally_near([&, n = late_ally_name(c.value)](const Unit& a) { return !n.empty() && champions()[std::size_t(a.champ)].name == n; });
+            return ally_near([&](const Unit& a) { return a.champ == c.value; });
         case CondIf::AllyElement: return ally_near([&](const Unit& a) { return int(element_of(a)) == c.value; });
         case CondIf::AllyRole: return ally_near([&](const Unit& a) { return int(champions()[std::size_t(a.champ)].role) == c.value; });
         case CondIf::Sky: return sky_is(c.value) || (SkyIs(c.value) == SkyIs::Comet && me.own_comet_until > now_ms);  // ([avl-b4] [U-719] E9 my own comet)

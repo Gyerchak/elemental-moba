@@ -14,6 +14,7 @@
 #include "game/match/game_rules.hpp"
 #include "game/reference/interactions.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/custom.hpp"  // [avl-b5] [U-719] late_ally_name
 
 namespace em {
 
@@ -71,7 +72,9 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::Group: when = trf("the target is a {}", tr(kChampGroupNames[std::size_t(std::clamp(v, 0, 15))])); break;
         case CondIf::UnitIs: when = tr("the target is one of the chosen unit kinds"); break;
         case CondIf::Ranged: when = tr("the target is ranged"); break;
-        case CondIf::Ally: when = trf("{} is near you", v >= 0 && std::size_t(v) < champions().size() ? tr(champions()[std::size_t(v)].name) : "?"); break;
+        case CondIf::Ally:  // ([avl-b5] [U-719] a champion not built in: by its name)
+            when = trf("{} is near you", v < 0 ? tr(late_ally_name(v)) : std::size_t(v) < champions().size() ? tr(champions()[std::size_t(v)].name) : "?");
+            break;
         case CondIf::AllyElement: when = trf("an ally {} champion is near you", tr(element_name(Element(std::clamp(v, 0, 4))))); break;
         case CondIf::AllyRole: when = trf("an ally {} is near you", tr(role_name(Role(std::clamp(v, 0, 5))))); break;
         case CondIf::Sky: {
@@ -380,6 +383,7 @@ std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillD
             if (d.proc_shield) add(trf("a shield of {}", d.proc_shield / 100));
             if (d.proc_heal_max_hp) add(trf("heals {}% of max health", std::format("{:g}", d.proc_heal_max_hp / 100.0)));
             if (d.proc_heal_ally) add(trf("heals the nearest ally champion {}% of its max health", std::format("{:g}", d.proc_heal_ally / 100.0)));  // [U-719]
+            if (d.proc_shield_ally) add(trf("a shield of {} on the nearest ally champion", d.proc_shield_ally / 100));  // [avl-b5] [U-719]
             const std::string when = d.proc == 4 ? trf(kWhen[4], d.proc_hp_pct) : tr(kWhen[d.proc]);
             L.push_back(trf("Every {} s, {}: {}", std::format("{:g}", d.proc_cd_ms / 1000.0), when, what));
         }

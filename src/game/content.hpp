@@ -270,7 +270,8 @@ struct SkillDef {
     //   [U-594] League section: 5 = a champion takedown of mine (kill or assist), 6 = a champion kill of mine (these also give the
     //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots); [avl-b4] [U-719] 8 = an enemy's crowd control lands
     //   on an ally champion within range (0 = 600): it is cleansed of it at once (and healed proc_heal_ally); every proc also puts the
-    //   passive's self_cc on me
+    //   passive's self_cc on me; [avl-b5] 9 = a dash or blink of mine (every proc also empowers my next autoattacks by the passive's
+    //   empower_*; a passive with `needs` procs only while what it needs is near)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
     std::uint8_t proc = 0;
@@ -796,6 +797,13 @@ struct SkillDef {
     std::int16_t guard_pct = 0, guard_range = 0;
     // (a passive with drop_ms drops its thing at my feet at every cast of mine (casting.cpp); drop_heal_pct heals whoever of my team takes it;
     //  a passive's condition rows with "damage" count for every skill hit of mine (conditions.cpp))
+    // ---- [avl-b5] [U-719] Avatar Legends batch 5 (core, everywhere: mechanics/legends.cpp, combat.cpp, casting.cpp)
+    // a passive's proc also shields the ally champion nearest to me (within 700) with proc_shield_ally (hundredths of HP; Gyatso's gift)
+    std::int32_t proc_shield_ally = 0;
+    // (no new fields for the rest: proc 9 = a dash of mine, and a passive's empower_* at its proc; a passive with `needs` procs only
+    //  while that is near; a passive's reveal_ms: an enemy champion I hurt is shown to my team wherever it is, and revealed, that long;
+    //  a summon skill with proc_every N: every N-th hit of each summon puts the skill's cc on what it hits; an ally shield gives its
+    //  "hit" stat changes to the allies it shields; a condition `ally <name>` of a champion not built in is found by its name in the match)
 };
 inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most a stored-damage blast adds to one unit, % of its max health
 // [sec-vision] [U-688] stealth_rules bits

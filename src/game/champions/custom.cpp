@@ -23,6 +23,7 @@ namespace em {
 namespace {
 std::deque<std::string> g_strings;  // keeps names alive (ChampionDef stores string_view)
 std::deque<BodyDef> g_bodies;       // [U-510] own hitboxes (ChampionDef stores a pointer)
+std::deque<std::string> g_late_allies;  // [avl-b5] [U-719] the names of `ally <name>` rows that are found in the match (late_ally_name)
 
 std::string trim(std::string s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
@@ -139,8 +140,16 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
         }
         case CondIf::Ally: {
             const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& cd) { return cd.name == val; });
-            if (it == champions().end()) return std::format("ally: unknown champion '{}'", val);
-            c.value = std::int32_t(it - champions().begin());
+            if (it != champions().end() && it - champions().begin() < builtin_champion_count()) {
+                c.value = std::int32_t(it - champions().begin());
+                break;
+            }
+            // [avl-b5] [U-719] an own or a pack's champion (a twin in another file of the pack, read later or not at all): kept by its
+            // name, found among the match's champions (its index would change with the roster)
+            if (!good_name(val)) return std::format("ally: '{}' is not a champion name", val);
+            auto at = std::ranges::find(g_late_allies, val);
+            if (at == g_late_allies.end()) g_late_allies.push_back(val), at = std::prev(g_late_allies.end());
+            c.value = -1 - std::int32_t(at - g_late_allies.begin());
             break;
         }
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: case CondIf::MySummon:  // ([fin-kits] my_summon)
@@ -2128,6 +2137,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "absorb_pct") ok = num(sk.absorb_pct, 0, 500);
             else if (f == "guard_pct") ok = num(sk.guard_pct, 0, 100);
             else if (f == "guard_range") ok = num(sk.guard_range, 0, 3'000);
+            else if (f == "proc_shield_ally") ok = num(sk.proc_shield_ally, 0, 100'000);  // [avl-b5] [U-719]
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
                      f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "unavoidable_cc" || f == "drop_solid" ||
@@ -2270,7 +2280,8 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
             for (std::size_t i = 0; i < std::size(kUnitCats); ++i)
                 if ((c.value >> i) & 1) val += (val.empty() ? "" : " ") + std::string(kUnitCats[i]);
             break;
-        case CondIf::Ally: val = c.value >= 0 && std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
+        case CondIf::Ally: val = c.value < 0 ? std::string(late_ally_name(c.value))  // ([avl-b5] by its name)
+                                 : std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: break;
         default: val = c.value ? std::to_string(c.value) : ""; break;
     }
@@ -2288,6 +2299,11 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
         default: amt = std::to_string(c.amount); break;
     }
     return std::format("{}{}{}{} : {}{}{}", c.negate ? "not " : "", kCondNames[c.what], val.empty() ? "" : " ", val, kCondDoNames[c.then], amt.empty() ? "" : " ", amt);
+}
+
+std::string_view late_ally_name(std::int32_t value) {  // [avl-b5] [U-719]
+    const std::int64_t i = -1 - std::int64_t(value);
+    return i >= 0 && i < std::int64_t(g_late_allies.size()) ? std::string_view(g_late_allies[std::size_t(i)]) : std::string_view{};
 }
 
 std::string scale_text(const SkillDef& d) {  // [U-607] the inverse of parse_scale
