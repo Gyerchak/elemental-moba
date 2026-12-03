@@ -16,6 +16,7 @@ q1 = Ice Spear
 q2 = Air Blade
 q3 = Rock Throw
 model.height = 1.92         # (read by the model pipeline only)
+model.clips = idle:sway attack:Water attack2:Water cast_w:bow cast_e:Water cast_r:cross_spin cast_t:Water cast_y:Lightning   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @hunt                    # Hunter's Eye: the wounded are sensed (where seeking is allowed); a hit speeds the hunt
 p.name = Hunter's Eye
 p.sub = Water

@@ -16,6 +16,7 @@ q1 = Air Gust
 q2 = Water Wave
 q3 = Mist Bolt
 model.height = 1.85         # (read by the model pipeline only)
+model.clips = idle:sway attack:Air attack2:Air cast_w:breath cast_e:palms_up cast_r:rise cast_t:Air cast_y:Air   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @hunt                    # Pacifist's Resolve: a skill hit heals the ally nearest her
 p.name = Pacifist's Resolve
 p.sub = Air

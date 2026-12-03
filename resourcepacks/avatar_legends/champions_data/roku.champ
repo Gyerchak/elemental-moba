@@ -18,6 +18,7 @@ q1 = Fire Whip
 q2 = Rock Throw
 q3 = Water Wave
 model.height = 1.95         # (read by the model pipeline only)
+model.clips = idle:behind_back attack:Fire attack2:Fire cast_w:Fire cast_e:breath cast_r:Fire cast_t:slam_ground cast_y:arms_v   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @spirit_wolves           # a companion: Fang is by his side; a fallen Fang comes back after 20 s
 p.kind = Passive
 p.name = Fang the Red Dragon

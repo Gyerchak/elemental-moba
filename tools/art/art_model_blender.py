@@ -41,7 +41,11 @@ def silhouette(px, gw):
         fg = px[ys.astype(int)][:, xs.astype(int), 3] > 0.5
     else:
         bg_col = np.median(np.concatenate([g[0], g[-1], g[:, 0], g[:, -1]]), axis=0)
-        near = np.abs(g - bg_col).max(axis=2) < 0.10
+        # [U-719] a cell is background only when ALL its pixels are: one sample per cell stepped over the thin ink outline of white
+        # hair, a white beard or a white robe hem, and the fill ran into them (Bumi's and Pakku's heads)
+        far = (np.abs(px[..., :3] - bg_col).max(axis=2) >= 0.10).astype(np.int32)
+        r0, c0 = (np.arange(gh) * h / gh).astype(int), (np.arange(gw) * w / gw).astype(int)
+        near = np.add.reduceat(np.add.reduceat(far, r0, axis=0), c0, axis=1) == 0
         seen = np.zeros((gh, gw), bool)
         stack = [(y, x) for y in range(gh) for x in (0, gw - 1) if near[y, x]] + [(y, x) for x in range(gw) for y in (0, gh - 1) if near[y, x]]
         while stack:
@@ -771,7 +775,9 @@ def _flip(t, way):  # up, one whole turn (way −1 backwards, +1 forwards), the 
     q = smooth(0.1, 0.8, t)
     up = math.sin(math.pi * min(1.0, max(0.0, (t - 0.05) / 0.85)))
     tuck = math.sin(math.pi * q)
-    return _pose(dz=0.22 * up, floor=False, root=[("X", way * 360 * q)], thigh_R=[("X", -80 * tuck)], thigh_L=[("X", -80 * tuck)],
+    # [avl-art] floor: the lowest point of the turning body 0.22 × up over the ground (the turn is about the feet: upside down the
+    # body went under the ground, only the feet showed: Ty Lee, Suki, Zi …)
+    return _pose(dz=0.22 * up, floor=True, root=[("X", way * 360 * q)], thigh_R=[("X", -80 * tuck)], thigh_L=[("X", -80 * tuck)],
                  shin_R=[("X", 100 * tuck)], shin_L=[("X", 100 * tuck)], upperarm_R=[("Y", 60 * (1 - tuck)), ("X", -60 * tuck)],
                  upperarm_L=[("Y", -60 * (1 - tuck)), ("X", -60 * tuck)])
 
@@ -847,6 +853,29 @@ POSE_SECONDS = {"meditate": 0.8, "rise": 1.0, "kick": 0.6, "spin_kick": 0.6, "th
                 "block": 0.8, "scooter": 0.5}
 
 
+ARM_REST = {"R": 0.0, "L": 0.0}  # [avl-art] the turn (degrees about Y) that brings each drawn arm straight down (glb_main)
+ARM_WIDE, ARM_TO = 25.0, 15.0  # [avl-art] an arm drawn wider than this (an A-pose picture) moves as if drawn at ARM_TO
+
+
+def hanging(P, keep=0.0):
+    """[avl-art] arm turns made for an arm that hangs straight down: each arm's drawn angle (ARM_REST) is taken out first, all but
+    `keep` degrees (the upper arm turned down, the forearm's turns made about that straightened arm)"""
+    for s in "RL":
+        c = math.copysign(max(0.0, abs(ARM_REST[s]) - keep), ARM_REST[s])
+        P[f"upperarm_{s}"] = P.get(f"upperarm_{s}", []) + [("Y", c)]
+        P[f"forearm_{s}"] = [("Y", -c)] + P.get(f"forearm_{s}", []) + [("Y", c)]
+    P["hung"] = True
+    return P
+
+
+def narrowed(P):
+    """[avl-art] every clip: arms drawn wider than ARM_WIDE move as if drawn at ARM_TO (the poses were made for arms that hang
+    slightly out); a pose made with hanging() is straightened already"""
+    if P.get("hung") or max(abs(a) for a in ARM_REST.values()) <= ARM_WIDE:
+        return P
+    return hanging(P, ARM_TO)
+
+
 def idle_pose(kind, t, robe=False):
     """[U-719] the idle of a character (a loop): bounce (light on the toes), planted (feet wide and flat, the head tilted to listen),
     still (utterly still, chin up), guard (fists up, weight back), jitter (quick head turns, a hop), behind_back (the hands behind the
@@ -871,8 +900,11 @@ def idle_pose(kind, t, robe=False):
         h = max(0.0, math.sin(8 * math.pi * t)) ** 4
         P.update(head=[("Z", 18 * math.sin(6 * math.pi * t)), ("X", -4)], dz=0.015 * h, chest=[("Z", 4 * math.sin(6 * math.pi * t))])
     elif kind == "behind_back":
-        P.update(upperarm_R=[("Y", 10), ("X", 25)], upperarm_L=[("Y", -10), ("X", 25)], forearm_R=[("Z", -30), ("X", -70)],
-                 forearm_L=[("Z", 30), ("X", -70)], spine=[("X", 2 * s)], head=[("X", 3 * s)])
+        # [avl-art] the elbows out and a little back, the hands meeting behind the waist (it turned the forearms forward and out:
+        # the hands stood 0.7 m out at the sides)
+        P.update(hanging({"upperarm_R": [("Y", 40), ("X", 15)], "upperarm_L": [("Y", -40), ("X", 15)],
+                          "forearm_R": [("Z", 40), ("Y", -100), ("X", -20)], "forearm_L": [("Z", -40), ("Y", 100), ("X", -20)]}),
+                 spine=[("X", 2 * s)], head=[("X", 3 * s)])
     elif kind == "sway":
         P.update(hips=[("Z", 4 * s)], chest=[("Z", -5 * s)], upperarm_R=[("Y", 10), ("X", -20 + 4 * s)], upperarm_L=[("Y", -10), ("X", -20 - 4 * s)],
                  forearm_R=[("X", -50)], forearm_L=[("X", -50)])
@@ -974,6 +1006,9 @@ def glb_main(job):
         front = trimmed(front, back)
     prof = profile(front, H, side)
     J, arms, tw, robe = skeleton(front, H, prof)
+    for s in "RL":  # [avl-art] the turn that brings each drawn arm straight down (hanging())
+        (sx, _, sz), (tx, _, tz) = J[f"upperarm_{s}"][0], J[f"arm{s}"][0]
+        ARM_REST[s] = math.degrees(math.atan((tx - sx) / max(1e-6, sz - tz)))
     v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))
     lo, hi = float(v[:, 1].min()), float(v[:, 1].max())  # (a tail, a cape, long hair behind: the origin moves just as far toward the
     shift = (lo + hi) / 2 - np.clip((lo + hi) / 2, -0.15 * (hi - lo), 0.15 * (hi - lo))  # middle as the asset rule wants)
@@ -987,12 +1022,12 @@ def glb_main(job):
     if side:
         on_side = _proj(side, 1, 1, H)
         pictures["side"] = (side["img"], lambda p: on_side(p + np.array([0.0, shift, 0.0])))  # (the picture where the body was drawn)
-    clips = {anim: (secs, lambda t, a=anim: body_pose(a, t, job.get("style", ""), robe)) for anim, secs in GLB_SECONDS.items()}
+    clips = {anim: (secs, lambda t, a=anim: narrowed(body_pose(a, t, job.get("style", ""), robe))) for anim, secs in GLB_SECONDS.items()}
     for name, spec in job.get("clips", {}).items():  # [U-719] the champion's own clips (cast_w … cast_y, idle, attack …)
         secs = POSE_SECONDS.get(spec, GLB_SECONDS.get(name, GLB_SECONDS["cast"]))
         if name in ("idle", "attack", "attack2", "crit"):
             secs = GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
-        clips[name] = (secs, lambda t, n=name, sp=spec: clip_pose(n, sp, t, robe))
+        clips[name] = (secs, lambda t, n=name, sp=spec: narrowed(clip_pose(n, sp, t, robe)))
     rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
 
 
@@ -1102,7 +1137,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
 # [U-667] ANIMALS (companions): the same way from the SIDE picture — the body's outline from the side (its width row by row from the
 # front picture), the legs cut off below the belly as pieces of their own and set left and right, a quadruped skeleton (root, hips,
 # spine, chest, neck, head, tail1/2, front / hind upper and lower leg on each side), the side / front / back pictures blended as paint.
-QUAD_SECONDS = {"idle": 2.4, "walk": 1.0, "run": 0.6, "attack": 0.7, "death": 1.2}
+QUAD_SECONDS = {"idle": 2.4, "walk": 1.0, "run": 0.6, "attack": 0.7, "death": 1.2, "cast": 0.8}  # [avl-art] cast: a champion's skills
 QUAD_TRIS, QUAD_LOD = 9000, 3000
 QUAD_BONES = {"root": None, "hips": "root", "spine": "hips", "chest": "spine", "neck": "chest", "head": "neck", "tail1": "hips", "tail2": "tail1",
               **{f"{e}_{p}_{s}": (("chest" if e == "front" else "hips") if p == "upper" else f"{e}_upper_{s}")
@@ -1113,7 +1148,10 @@ LEG_PIECES = {1: ("front", "R"), 2: ("front", "L"), 3: ("hind", "R"), 4: ("hind"
 def quad_legs(S, prof, H):
     """the side figure's legs: cells under the belly (the lowest row where the middle of the body is one run again), each group that
     stands on the ground; the ones before the middle are the front legs (the animal faces left). → piece per cell (0 body, 1 front,
-    3 hind legs, −1 a crumb), the belly's height"""
+    3 hind legs, −1 a crumb), the belly's height. [avl-art] Each leg is a piece of its own found strictly under the belly (the band
+    over it joined all legs and a tail curled down to the ground into one slab, set left and right: Geet and Ruhi stood on eight
+    legs); two legs of a group seen: 1 / 3 the right one, 2 / 4 the left one, one (a pair drawn overlapping): 1 / 3 on both sides; a
+    piece behind the body's rump (a tail) stays with the body; each leg goes up into the body by the band (0.03 H)"""
     m, bottom, cx = S["mask"], S["bottom"], S["mid"]
     z = prof["z"]
     cols = np.nonzero(m.any(axis=0))[0]
@@ -1128,14 +1166,40 @@ def quad_legs(S, prof, H):
             belly = float(z[r])
             break
     piece = np.where(m, 0, -1).astype(np.int8)
-    low = m & (z[:, None] < belly + 0.03 * H)
-    lab, sizes = labels(low)
+    rb = int(np.nonzero(z >= belly)[0].max())  # (the belly's row: the body's run there, from its front to its rump)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], m[rb].astype(int), [0]))))
+    runs = list(zip(edges[::2], edges[1::2] - 1))
+    x0, x1 = next(((a, b) for a, b in runs if a <= cx <= b), max(runs, key=lambda ab: ab[1] - ab[0]))
+    shin = 0.45 * belly  # (drawn legs touch higher up; the lower legs part)
+    lab, sizes = labels(m & (z[:, None] < shin))
+    legs = []
     for i in range(1, len(sizes)):
         cells = lab == i
-        rows = np.nonzero(cells.any(axis=1))[0]
-        if z[rows[-1]] > 0.06 * H:  # (not on the ground: a hanging tail or head stays with the body)
+        rows, cs = np.nonzero(cells)
+        # on the ground (a far paw is drawn a little higher) and under the body: a leg; behind the rump: a tail curled down
+        if sizes[i] >= 6 and z[rows.max()] <= 0.15 * H and x0 <= cs.mean() <= x1:
+            legs.append((sizes[i], cs.mean(), cells))
+    for k, group in ((1, [g for g in legs if g[1] < (x0 + x1) / 2]), (3, [g for g in legs if g[1] >= (x0 + x1) / 2])):
+        two = sorted(sorted(group, key=lambda g: -g[0])[:2], key=lambda g: g[1])  # (the two biggest, front to back: right, left)
+        for _size, mx, cells in group:  # (a smaller one joins the nearer)
+            piece[cells] = k + min(range(len(two)), key=lambda j: abs(two[j][1] - mx))
+    # up to the belly: a cell takes the leg under it, else (under the body) the nearest leg cell of its run; then up into the body
+    # by the band (0.03 H) only straight over a leg
+    for r in range(len(z) - 2, -1, -1):
+        if z[r] >= belly + 0.03 * H:
+            break
+        if z[r] < shin:
             continue
-        piece[cells] = -1 if sizes[i] < 15 else (1 if np.nonzero(cells)[1].mean() < cx else 3)
+        row = np.where(m[r] & (piece[r] == 0) & (piece[r + 1] > 0), piece[r + 1], piece[r])
+        if z[r] < belly:
+            edges = np.flatnonzero(np.diff(np.concatenate(([0], m[r].astype(int), [0]))))
+            for a, b in zip(edges[::2], edges[1::2]):
+                seg, have = row[a:b], np.flatnonzero(row[a:b] > 0)
+                if have.size:
+                    near = seg[have[np.abs(np.arange(b - a)[:, None] - have[None, :]).argmin(axis=1)]]
+                    under = (np.arange(a, b) >= x0) & (np.arange(a, b) <= x1)
+                    row[a:b] = np.where((seg == 0) & under, near, seg)
+        piece[r] = row
     return piece, belly
 
 
@@ -1154,18 +1218,19 @@ def quad_main(job):
     Z = z_rows[ys]
     body_rows = (z_rows > belly) & (z_rows < belly + 0.25 * H)
     half_w = float(np.median(prof["half"][body_rows])) if body_rows.any() else 0.15 * H
-    parts = [relief(S, prof, np.where(piece == 0, 0, -1))]
+    # [avl-art] the body keeps the band its legs go up into (no notches where they meet)
+    parts = [relief(S, prof, np.where((piece == 0) | ((piece > 0) & (z_rows[:, None] >= belly)), 0, -1))]
     tags = [np.zeros(len(parts[0][0]), int)]
     leg_x = {}
     for k, end in ((1, "front"), (3, "hind")):  # each leg group twice: right (relief +y = the body's −x) and left
-        on = piece == k
-        if not on.any():
+        if not (piece == k).any():
             continue
-        th = np.where(on, thickness(on), 0.0)
-        tmax = th.max(axis=1)
-        off = max(0.55 * half_w, 0.85 * float(tmax.max()) * scale + 0.02)
-        leg_x[end] = (float(X[piece[ys, xs] == k].mean()), off)
-        for sgn, tag in ((1, k), (-1, k + 1)):
+        ons = [piece == k, piece == (k + 1 if (piece == k + 1).any() else k)]  # [avl-art] two legs seen: one on each side
+        ths = [np.where(on, thickness(on), 0.0) for on in ons]
+        off = max(0.55 * half_w, 0.85 * max(float(th.max()) for th in ths) * scale + 0.02)
+        for (sgn, tag), on, th in zip(((1, k), (-1, k + 1)), ons, ths):
+            tmax = th.max(axis=1)
+            leg_x[tag] = (float(X[on[ys, xs]].mean()), off)
             lp = {"scale": scale, "z": z_rows, "tmax": tmax, "yc": np.full(len(z_rows), sgn * off), "half": 0.85 * tmax * scale}
             lv, lf, _ = relief(S, lp, np.where(on, k, -1))
             parts.append((lv, lf, None))
@@ -1192,8 +1257,8 @@ def quad_main(job):
     def mid_z(x):
         near = np.abs(bx - x) < 0.6 * scale + 0.01 * L
         return float((bz[near].min() + bz[near].max()) / 2) if near.any() else belly + 0.1 * H
-    xf = leg_x.get("front", (x_front + 0.25 * L, half_w))[0]
-    xh = leg_x.get("hind", (x_back - 0.25 * L, half_w))[0]
+    xf = (leg_x[1][0] + leg_x[2][0]) / 2 if 1 in leg_x else x_front + 0.25 * L
+    xh = (leg_x[3][0] + leg_x[4][0]) / 2 if 3 in leg_x else x_back - 0.25 * L
     neck_x = xf - 0.12 * (xh - xf)
     head_x = x_front + 0.45 * (neck_x - x_front)
     tail = x_back - xh > 0.18 * L
@@ -1206,7 +1271,7 @@ def quad_main(job):
          "tail2": (pt((tail_x + x_back) / 2, mid_z((tail_x + x_back) / 2)), pt(x_back, mid_z(x_back)))}
     knee = 0.5 * belly
     for k, (end, side) in LEG_PIECES.items():
-        y, off = leg_x.get(end, (xf if end == "front" else xh, half_w))
+        y, off = leg_x.get(k, (xf if end == "front" else xh, half_w))  # [avl-art] each leg at its own place along the body
         x = -off if side == "R" else off
         J[f"{end}_upper_{side}"] = ((x, y, belly + 0.02 * H), (x, y, knee))
         J[f"{end}_lower_{side}"] = ((x, y, knee), (x, y, 0.02 * H))
@@ -1260,6 +1325,10 @@ def quad_pose(anim, t):
         q = math.sin(math.pi * min(1.0, t * 1.2))
         P.update(neck=[("X", 22 * q)], head=[("X", -12 * q)], front_upper_R=[("X", -18 * q)], front_upper_L=[("X", -10 * q)],
                  hind_upper_R=[("X", 10 * q)], hind_upper_L=[("X", 10 * q)], tail1=[("X", -12 * q)], floor=True)
+    elif anim == "cast":  # [avl-art] a four-legged champion's skill: it rears up on the hind legs, the forepaws up, then down
+        q = math.sin(math.pi * min(1.0, t * 1.15))
+        P.update(root=[("X", -24 * q)], front_upper_R=[("X", -50 * q)], front_upper_L=[("X", -40 * q)], front_lower_R=[("X", 35 * q)],
+                 front_lower_L=[("X", 30 * q)], neck=[("X", -12 * q)], head=[("X", -6 * q)], tail1=[("X", 14 * q)], floor=True)
     elif anim == "death":  # it rolls onto its side, the legs go limp
         q = min(1.0, t * 1.15)
         q = q * q * (3 - 2 * q)

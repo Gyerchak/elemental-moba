@@ -23,11 +23,11 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
 
 THIS PACK HAS:
   (the pack's folder)/          2 files
-  champions/                    24 files
+  champions/                    100 files
   champions_data/               48 files
   data/                         1 files
-  icons/                        66 files
-  models3d/                     24 files
+  icons/                        275 files
+  models3d/                     100 files
   sounds/                       336 files
   champions it carries: 48
 
@@ -104,8 +104,9 @@ The engine mechanics made for them work everywhere (game/mechanics/legends.cpp):
 level 11 in every rule set), a personal comet (Sozin: his firebending as under the comet at half its strength, his screen red),
 a mimic of what she saw (Pavi), absorbing damage to let it out (Pavi, Sozin), quenching enemy skills (Tagah), a guardian's share
 of her allies' damage (Ruhi), a passive that washes an ally's crowd control off (Daemin). Sounds: voice-less, synthesised
-(tools/art/make_sounds.py --avatar; a kalimba for Pavi's lullaby). Pictures and models come later (the art worker): Pavi and Nisha
-have a child's body (model.body = child), Geet and Ruhi are four-legged cat monkeys (model.body = quadruped: the companion rig).
+(tools/art/make_sounds.py --avatar; a kalimba for Pavi's lullaby). Pictures and models: our own (tools/art/hq_art.py avatar with
+the words of tools/art/avatar_b4.py; the grown-ups' models from A-pose front pictures): Pavi and Nisha have a child's body
+(model.body = child), Geet and Ruhi are four-legged cat monkeys (model.body = quadruped: the companion rig; it rears up to cast).
 No fan model of the Seven Havens cast, Iroh II or Sozin was found with a good licence (the series is too new; none on Sketchfab).
 Stand-ins: Jae's and Iroh II's passives reach the allies only where auras work; Twin Link (Nisha) counts an ally earthbender, as two
 Avatars never share a team.

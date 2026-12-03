@@ -6,7 +6,7 @@ champion icons and splash arts. Nothing leaves this computer.
     python3 tools/art/hq_art.py install      (copies them, at the game's sizes, into the packs)
     … hq_art.py cards                         [U-667] the 3D foliage's pictures (art/raw/cards: leaves, needles, bush, grass, bark)
     … hq_art.py own [id,id]                   [U-709] the own champions of OWN: front picture, icon, splash (then views_art.py, art_models.py)
-    … hq_art.py avatar [id,id]                [U-719] the same for the Avatar Legends pack (AVATAR); … install avatar: into that pack
+    … hq_art.py avatar [id,id]                [U-719] the same for the Avatar Legends pack (AVATAR); … install avatar [id,id]: into that pack
 """
 import json
 import os
@@ -288,47 +288,77 @@ AVATAR_STYLE = "fan art in the clean style of a 2D animated fantasy series, cris
 AVATAR_PACK = ROOT / "resourcepacks" / "avatar_legends"
 # [U-719] skills of the pack named like a built-in skill (the same move): they keep the game's icon (the pack does not replace it)
 AVATAR_KEEP_ICON = {"elemental_cycle", "air_scooter", "avatar_state", "heat_draw", "healing_water", "bloodbending"}
+# [U-719] batch 2 (The Legend of Korra): its words (tools/art/avatar_b2.py) join the tables; a skin is "<champion>__<skin>"
+from avatar_b2 import AVATAR_B2, FX_B2, ICON_B2, ICON_NOTE_B2, KEEP_ICON_B2  # noqa: E402
+AVATAR.update(AVATAR_B2)
+from avatar_b4 import AVATAR_B4, FX_B4, ICON_B4  # noqa: E402  [avl-art] batch 4 (Seven Havens and the new faces)
+AVATAR.update(AVATAR_B4)
+AVATAR_KEEP_ICON |= KEEP_ICON_B2
 
 
-def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy game art", keep=()):
+def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy game art", keep=(), fx=None):
     """[U-709] the pictures of the own champions in OWN (ComfyUI must run; existing pictures are kept): the front picture
     (art/raw/champion_front: tools/art/views_art.py and art_models.py go on from it), then the icon and the splash as edits of the
     front picture (it is their reference: the same face and costume as the model). [U-719] table / seed / style / art / keep: another
-    set of champions (the Avatar Legends pack: AVATAR), its seeds, its style words, the skill icons it keeps"""
+    set of champions (the Avatar Legends pack: AVATAR), its seeds, its style words, the skill icons it keeps, fx: champion → the look
+    of all its skill icons (instead of each skill's sub-element; "<champion>:<sub>": of its skills of that sub-element); a skin ("<champion>__<skin>") has no skill icons of its own"""
     import views_art as va
     for i, (cid, (look, action, place)) in enumerate((table or OWN).items()):
         if only and cid not in only:
             continue
         front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
+        quad = champ_file(cid.split("__")[0]).exists() and champ_kv(cid.split("__")[0]).get("model.body") == "quadruped"
+        # [avl-art] an animal's icon and splash say so (the words "face, hair, clothes" made Geet a cat-eared person in a coat)
+        icon_of = ("Make a close portrait of this same animal, an animal and not a person: its head fills the picture, the same muzzle, "
+                   "ears, eyes, fur and colours, no clothes" if quad else "Make a close portrait bust of this same character: the head and "
+                   "shoulders fill the picture, the same face, hair, clothes and colours")
+        splash_of = ("Make a full splash art of this same animal on four legs, an animal and not a person: the same fur, colours and "
+                     "proportions, no clothes" if quad else "Make a full splash art of this same character: the same face, hair, clothes, "
+                     "colours and proportions")
+        if quad:
+            # [avl-art] an animal (model.body = quadruped): its SIDE picture (facing left) is the reference, its front and back
+            # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them
+            front = ROOT / "art" / "raw" / "companion_side" / f"{cid}.png"
+            if not front.exists():
+                va.make(None, [(front, f"{look}, {va.ANIMAL_LOOK}, {art}", seed + i)], 1024, 768, 12)
+            views = [(ROOT / "art" / "raw" / f"companion_{v}" / f"{cid}.png", p, seed + 100 + i) for v, p in va.ANIMAL_VIEWS.items()]
+            if missing := [x for x in views if not x[0].exists()]:
+                va.make(front, missing, 768, 768, 8)
         if not front.exists():
-            va.make(None, [(front, f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white "
+            va.make(None, [(front, f"one single figure, full body, front view, standing straight, both arms hanging down a little away from the body with a clear gap between "
+                                   f"each arm and the body, both hands visible, {look}, plain flat white "
                                    f"background, even lighting, no ground, no shadow, no text, {art}", seed + i)], 768, 1024, 12)
         if not (RAW / "icons" / f"{cid}.png").exists():
-            va.make(front, [(RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the "
-                             "picture, the same face, hair, clothes and colours, a strong rim light, a dark painted background, " + STYLE + ", "
-                             + style, seed + 2000 + i)], 768, 768, 12)
+            va.make(front, [(RAW / "icons" / f"{cid}.png", icon_of + ", " + (ICON_NOTE_B2[cid] + ", " if cid in ICON_NOTE_B2 else "")
+                             + "a strong rim light, a dark painted background, " + STYLE + ", " + style, seed + 2000 + i)], 768, 768, 12)
         if not (RAW / "splash" / f"{cid}.png").exists():
-            va.make(front, [(RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours "
-                             f"and proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
+            va.make(front, [(RAW / "splash" / f"{cid}.png", f"{splash_of}, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
                              + style, seed + 3000 + i)], 832, 1216, 12)
         # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
-        icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {OWN_FX.get(sub, OWN_FX['Physical'])}, a "
+        look_of = lambda sub: (fx or {}).get(f"{cid}:{sub}") or (fx or {}).get(cid) or OWN_FX.get(sub, OWN_FX["Physical"])  # noqa: E731
+        icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {look_of(sub)}, a "
                   "bold readable silhouette, centered, dark vignette background, no text, no letters, " + style, seed + 2400 + i * 10 + j)
-                 for j, (sid, what, sub) in enumerate(own_skills(cid)) if sid not in keep]
+                 for j, (sid, what, sub) in enumerate(own_skills(cid) if "__" not in cid else []) if sid not in keep]
         if missing := [x for x in icons if not x[0].exists()]:
             va.make(None, missing, 512, 512, 12)
 
 
-def avatar_install():
-    """[U-719] the Avatar Legends pictures into the pack: champions/<id>/base/{icon,splash}.png and icons/skills/<skill>.png"""
+def avatar_install(only=()):
+    """[U-719] the Avatar Legends pictures into the pack: champions/<id>/base/{icon,splash}.png and icons/skills/<skill>.png; a skin's
+    into champions/<champion>/skins/<skin>/ (its splash goes to other players: kept small, U-200; like tools/art/avl_batch3.py);
+    only: these ids (and their skins)"""
     for cid in AVATAR:
-        d = AVATAR_PACK / "champions" / cid / "base"
+        if only and cid not in only and cid.split("__")[0] not in only:
+            continue
+        champ, _, skin = cid.partition("__")
+        d = AVATAR_PACK / "champions" / champ / (f"skins/{skin}" if skin else "base")
         d.mkdir(parents=True, exist_ok=True)
         if (RAW / "icons" / f"{cid}.png").exists():
             subprocess.run(["magick", str(RAW / "icons" / f"{cid}.png"), "-resize", "256x256", "-strip", str(d / "icon.png")], check=True)
         if (RAW / "splash" / f"{cid}.png").exists():
-            subprocess.run(["magick", str(RAW / "splash" / f"{cid}.png"), "-resize", "640x936", "-strip", "-colors", "4096", str(d / "splash.png")], check=True)
-        for sid, _, _ in own_skills(cid):
+            subprocess.run(["magick", str(RAW / "splash" / f"{cid}.png"), "-resize", "300x438" if skin else "640x936", "-strip", "-colors",
+                            "200" if skin else "4096", str(d / "splash.png")], check=True)
+        for sid, _, _ in own_skills(cid) if not skin else []:
             src = ROOT / "art" / "raw" / "skill" / f"{sid}.png"
             if sid not in AVATAR_KEEP_ICON and src.exists():
                 (AVATAR_PACK / "icons" / "skills").mkdir(parents=True, exist_ok=True)
@@ -339,7 +369,9 @@ def avatar_install():
 OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue-white lightning", "Combustion": "a fiery blast", "Water": "flowing blue water",
           "Ice": "pale blue ice and frost", "Steam": "white steam and mist", "Mud": "brown mud", "Wood": "green vines, roots and leaves",
           "Earth": "brown rock and stone", "EarthArmor": "brown rock and stone", "Metal": "grey metal", "Air": "pale swirling wind",
-          "Physical": "yellow-green smoke, clay and leather"}
+          "Physical": "yellow-green smoke, clay and leather",
+          # [U-719] the Avatar Legends pack's sub-elements
+          "Lava": "glowing orange-red molten lava with a dark crust", "Blood": "dark red threads of control", "MetalArmor": "grey metal plates"}
 
 
 # [U-709] skill icons whose description the model wrote into the picture as text: what they show instead
@@ -349,6 +381,8 @@ OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under gr
             "beifong_quake": "a small barefoot girl slamming both palms on the ground, three rings of cracked earth spreading out around her",
             "fire_kick_stream": "a fighter in a high front kick throwing a stream of flame forward",
             "rumble_pillars": "a girl stamping her foot as a row of square rock pillars bursts up out of the ground ahead of her"}
+OWN_ICON.update(ICON_B2)  # [U-719] batch 2's
+OWN_ICON.update(ICON_B4)  # [avl-art] batch 4's
 
 
 def champ_file(cid):
@@ -357,13 +391,19 @@ def champ_file(cid):
     return own_file if own_file.exists() else next(iter(sorted(ROOT.glob(f"resourcepacks/*/champions_data/{cid}.champ"))), own_file)
 
 
-def own_skills(cid):
-    """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
+def champ_kv(cid):
+    """[avl-art] the key = value lines of a champion's .champ (comments dropped)"""
     kv = {}
     for ln in champ_file(cid).read_text().splitlines():
         if "=" in ln and not ln.lstrip().startswith("#"):
             k, v = ln.split("=", 1)
             kv[k.strip()] = v.split(" #")[0].strip()
+    return kv
+
+
+def own_skills(cid):
+    """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
+    kv = champ_kv(cid)
     out = []
     for s in "pwerty":
         name, desc = kv.get(f"{s}.name", ""), kv.get(f"{s}.desc", "")
@@ -418,12 +458,14 @@ def install():
 def main():
     what = set((sys.argv[1] if len(sys.argv) > 1 else "textures,alt,icons,splash").split(","))
     if "install" in what:
-        return avatar_install() if len(sys.argv) > 2 and sys.argv[2] == "avatar" else install()  # [U-719] hq_art.py install avatar
+        if len(sys.argv) > 2 and sys.argv[2] == "avatar":  # [U-719] hq_art.py install avatar [id,id]
+            return avatar_install(set(filter(None, (sys.argv[3] if len(sys.argv) > 3 else "").split(","))))
+        return install()
     if "own" in what:  # [U-709] hq_art.py own [id,id]
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
-                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON)
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

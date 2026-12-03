@@ -12,6 +12,8 @@
 // --lineup: every model of models3d/ in rows round --at, each scaled to the same size, the moving ones walking (or idle);
 //   [U-667] --only a,b (names; a* = every name starting so), --turn DEG[,DEG…] (each turned: 90 = its right side to the camera, 180 =
 //   its back; several = each model once per turn, a row each), --anim NAME[,NAME…] (the animations shown: a row each), --pose F (each held at F of its length: a still picture of one pose).
+//   [U-719] --per-row N (models in a row), --real (each at its own size: the heights compare), --eye X,Y,Z (units) and --pitch P
+//   (radians down) = where the free camera (--cam 4) stands: a close look at the lineup from the front.
 // [U-667] phase C, the skill effects in 3D (render3d/effects.hpp):
 //   --fx                     every element × kind round --at (like EM_FX_SHOWCASE), map hazards, coreA objects, marked ground, a storm,
 //                            labels, hit reactions, champions casting projectiles out of their hands, an own picture on a hitbox
@@ -391,7 +393,9 @@ int main(int argc, char** argv) {
             });
         const std::size_t per_model = turns.size() * anims.size();
         const int n = int(files.size() * per_model);
-        const int per_row = turns.size() > 1 ? int(turns.size()) : std::max(1, int(std::ceil(std::sqrt(double(n))))), n_rows = (n + per_row - 1) / per_row;
+        const int per_row = std::stoi(arg(argc, argv, "--per-row", turns.size() > 1 ? std::to_string(turns.size()) : std::to_string(std::max(1, int(std::ceil(std::sqrt(double(n)))))))),
+                  n_rows = (n + per_row - 1) / per_row;  // [U-719] --per-row
+        const bool real = flag(argc, argv, "--real");  // [U-719]
         for (int i = 0; i < n; ++i) {
             const int id = r3.load_model(files[std::size_t(i) / per_model].string());
             if (id < 0) {
@@ -402,7 +406,7 @@ int main(int argc, char** argv) {
             const Vec3 sz = md.hi - md.lo;
             const float x = float(at_x * kCellUnits) + (float(i % per_row) - float(per_row - 1) / 2) * 4.f * kUnitsPerMetre;
             const float z = float(at_y * kCellUnits) + (float(i / per_row) - float(n_rows - 1) / 2) * 4.f * kUnitsPerMetre;
-            Shown sh{id, ground(x, z), 3.f * kUnitsPerMetre / std::max({sz.x, sz.y, sz.z}), {}, turns[std::size_t(i) % turns.size()]};
+            Shown sh{id, ground(x, z), real ? 1.5f * kUnitsPerMetre : 3.f * kUnitsPerMetre / std::max({sz.x, sz.y, sz.z}), {}, turns[std::size_t(i) % turns.size()]};
             const int want = md.clip(anims[std::size_t(i) / turns.size() % anims.size()]);  // [U-667]
             sh.anim.play(want >= 0 ? want : md.clip("walk") >= 0 ? md.clip("walk") : md.clip("idle"), 0.0, hold < 0);
             lineup.push_back(sh);
@@ -439,8 +443,10 @@ int main(int argc, char** argv) {
 
     // ---- the loop
     CamInput ci;
-    ci.zoom = std::stof(arg(argc, argv, "--zoom", fx_show ? "0.6" : "0.85")), ci.body = terrain_scale(), ci.pitch = 0.35f, ci.yaw = -1.5708f;
+    ci.zoom = std::stof(arg(argc, argv, "--zoom", fx_show ? "0.6" : "0.85")), ci.body = terrain_scale(), ci.yaw = -1.5708f;
     ci.eye = {float(at_x * kCellUnits), 1400.f, float(at_y * kCellUnits) + 1600.f};
+    if (const std::string e = arg(argc, argv, "--eye"); !e.empty()) std::sscanf(e.c_str(), "%f,%f,%f", &ci.eye.x, &ci.eye.y, &ci.eye.z);  // [U-719]
+    ci.pitch = std::stof(arg(argc, argv, "--pitch", "0.35"));
     // picking: the nearest champion body the ray through a window point meets (it is drawn brighter)
     const auto pick = [&](float wx, float wy) {
         int out_w = W, out_h = H;
