@@ -1135,7 +1135,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
 # [U-667] ANIMALS (companions): the same way from the SIDE picture — the body's outline from the side (its width row by row from the
 # front picture), the legs cut off below the belly as pieces of their own and set left and right, a quadruped skeleton (root, hips,
 # spine, chest, neck, head, tail1/2, front / hind upper and lower leg on each side), the side / front / back pictures blended as paint.
-QUAD_SECONDS = {"idle": 2.4, "walk": 1.0, "run": 0.6, "attack": 0.7, "death": 1.2}
+QUAD_SECONDS = {"idle": 2.4, "walk": 1.0, "run": 0.6, "attack": 0.7, "death": 1.2, "cast": 0.8}  # [avl-art] cast: a champion's skills
 QUAD_TRIS, QUAD_LOD = 9000, 3000
 QUAD_BONES = {"root": None, "hips": "root", "spine": "hips", "chest": "spine", "neck": "chest", "head": "neck", "tail1": "hips", "tail2": "tail1",
               **{f"{e}_{p}_{s}": (("chest" if e == "front" else "hips") if p == "upper" else f"{e}_upper_{s}")
@@ -1293,6 +1293,10 @@ def quad_pose(anim, t):
         q = math.sin(math.pi * min(1.0, t * 1.2))
         P.update(neck=[("X", 22 * q)], head=[("X", -12 * q)], front_upper_R=[("X", -18 * q)], front_upper_L=[("X", -10 * q)],
                  hind_upper_R=[("X", 10 * q)], hind_upper_L=[("X", 10 * q)], tail1=[("X", -12 * q)], floor=True)
+    elif anim == "cast":  # [avl-art] a four-legged champion's skill: it rears up on the hind legs, the forepaws up, then down
+        q = math.sin(math.pi * min(1.0, t * 1.15))
+        P.update(root=[("X", -24 * q)], front_upper_R=[("X", -50 * q)], front_upper_L=[("X", -40 * q)], front_lower_R=[("X", 35 * q)],
+                 front_lower_L=[("X", 30 * q)], neck=[("X", -12 * q)], head=[("X", -6 * q)], tail1=[("X", 14 * q)], floor=True)
     elif anim == "death":  # it rolls onto its side, the legs go limp
         q = min(1.0, t * 1.15)
         q = q * q * (3 - 2 * q)

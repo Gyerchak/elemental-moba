@@ -291,6 +291,8 @@ AVATAR_KEEP_ICON = {"elemental_cycle", "air_scooter", "avatar_state", "heat_draw
 # [U-719] batch 2 (The Legend of Korra): its words (tools/art/avatar_b2.py) join the tables; a skin is "<champion>__<skin>"
 from avatar_b2 import AVATAR_B2, FX_B2, ICON_B2, ICON_NOTE_B2, KEEP_ICON_B2  # noqa: E402
 AVATAR.update(AVATAR_B2)
+from avatar_b4 import AVATAR_B4, FX_B4, ICON_B4  # noqa: E402  [avl-art] batch 4 (Seven Havens and the new faces)
+AVATAR.update(AVATAR_B4)
 AVATAR_KEEP_ICON |= KEEP_ICON_B2
 
 
@@ -305,6 +307,15 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
         if only and cid not in only:
             continue
         front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
+        if champ_file(cid.split("__")[0]).exists() and champ_kv(cid.split("__")[0]).get("model.body") == "quadruped":
+            # [avl-art] an animal (model.body = quadruped): its SIDE picture (facing left) is the reference, its front and back
+            # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them
+            front = ROOT / "art" / "raw" / "companion_side" / f"{cid}.png"
+            if not front.exists():
+                va.make(None, [(front, f"{look}, {va.ANIMAL_LOOK}, {art}", seed + i)], 1024, 768, 12)
+            views = [(ROOT / "art" / "raw" / f"companion_{v}" / f"{cid}.png", p, seed + 100 + i) for v, p in va.ANIMAL_VIEWS.items()]
+            if missing := [x for x in views if not x[0].exists()]:
+                va.make(front, missing, 768, 768, 8)
         if not front.exists():
             va.make(None, [(front, f"one single figure, full body, front view, standing straight, both arms hanging down a little away from the body with a clear gap between "
                                    f"each arm and the body, both hands visible, {look}, plain flat white "
@@ -365,6 +376,7 @@ OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under gr
             "fire_kick_stream": "a fighter in a high front kick throwing a stream of flame forward",
             "rumble_pillars": "a girl stamping her foot as a row of square rock pillars bursts up out of the ground ahead of her"}
 OWN_ICON.update(ICON_B2)  # [U-719] batch 2's
+OWN_ICON.update(ICON_B4)  # [avl-art] batch 4's
 
 
 def champ_file(cid):
@@ -373,13 +385,19 @@ def champ_file(cid):
     return own_file if own_file.exists() else next(iter(sorted(ROOT.glob(f"resourcepacks/*/champions_data/{cid}.champ"))), own_file)
 
 
-def own_skills(cid):
-    """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
+def champ_kv(cid):
+    """[avl-art] the key = value lines of a champion's .champ (comments dropped)"""
     kv = {}
     for ln in champ_file(cid).read_text().splitlines():
         if "=" in ln and not ln.lstrip().startswith("#"):
             k, v = ln.split("=", 1)
             kv[k.strip()] = v.split(" #")[0].strip()
+    return kv
+
+
+def own_skills(cid):
+    """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
+    kv = champ_kv(cid)
     out = []
     for s in "pwerty":
         name, desc = kv.get(f"{s}.name", ""), kv.get(f"{s}.desc", "")
@@ -441,7 +459,7 @@ def main():
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
-                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2)
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

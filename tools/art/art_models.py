@@ -55,6 +55,7 @@ def model_keys():
         if kv.get("name"):
             cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
             out[cid] = {"height": float(kv.get("model.height", HEIGHT)), "child": kv.get("model.body") == "child",
+                        "quadruped": kv.get("model.body") == "quadruped",  # [avl-art] an animal: the four-legged rig (quad_main)
                         "clips": dict(c.split(":", 1) for c in kv.get("model.clips", "").split() if ":" in c)}
             for k, v in kv.items():  # [avl-art] a skin's own height
                 if k.startswith("model.height."):
@@ -113,13 +114,14 @@ def main():
             champ = cid.split("__")[0]  # [avl-art] a skin (<id>__<skin>) moves and casts like its champion
             blender(body_job(pic, mm.MODELS3D / f"{cid}.glb", mm.WORK / "glb" / cid, raw / f"{pre}_back" / pic.name, raw / f"{pre}_side" / pic.name,
                              mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, sty.get(champ, "None")), bodies.get(cid, bodies.get(champ))), cid)
-    for pic in sorted((raw / "companion_side").glob("*.png")):  # the animals
+    for pic in sorted((raw / "companion_side").glob("*.png")):  # the animals ([avl-art] and the four-legged champions: model.body = quadruped)
         cid = pic.stem
-        if (only and cid not in only) or cid not in COMPANION_HEIGHT:
+        height = COMPANION_HEIGHT.get(cid) or (bodies.get(cid) or {}).get("quadruped") and bodies[cid]["height"]
+        if (only and cid not in only) or not height:
             continue
         blender({"kind": "quad", "picture": str(pic), "front": str(raw / "companion_front" / pic.name), "back": str(raw / "companion_back" / pic.name),
                  "glb": str(mm.MODELS3D / f"{cid}.glb"), "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(mm.WORK / "glb" / cid),
-                 "height": COMPANION_HEIGHT[cid], "grid": 160, "tex": 2048}, cid)
+                 "height": height, "grid": 160, "tex": 2048}, cid)
 
 
 if __name__ == "__main__":
