@@ -16,6 +16,7 @@ q1 = Ice Block
 q2 = Water Wave
 q3 = Ice Spear
 model.height = 1.85         # (read by the model pipeline only)
+model.clips = idle:behind_back attack:Water attack2:Water cast_w:Water cast_e:palms_up cast_r:Water cast_t:block cast_y:arms_v   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @frost_stacks            # Ice Armour: plates of ice that grow back
 p.name = Ice Armour
 p.sub = Ice

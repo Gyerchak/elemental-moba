@@ -3,11 +3,12 @@
     AVATAR_B2       hq_art.py avatar: (look, the action of the splash, its place) per champion (+ a skin: <champion>__<skin>)
     AVATAR_SND_B2   make_sounds.py --avatar: (element of the death, pitch, {slot: (shape, [(layer, gain), …])})
     KEEP_ICON_B2    skills named like a skill the game already has (the same move): they keep the game's icon
-    SKINS_B2        the skins: <champion>__<skin> → (champion, skin folder)
+    ICON_B2         what each skill icon shows; FX_B2: a champion's one look for all its skill icons
 
 The tools of the pack (hq_art.py AVATAR, make_sounds.py AVATAR_SND) take these with AVATAR.update(AVATAR_B2) and
-AVATAR_SND.update(AVATAR_SND_B2). Fan renditions made from these WORDS only (research/avatar-legends-design.md "Look" and "Sound"):
-no frame of the series and no other picture is ever a reference; no voices.
+AVATAR_SND.update(AVATAR_SND_B2). A skin is "<champion>__<skin>" (its pictures go to champions/<champion>/skins/<skin>/).
+Fan renditions made from these WORDS only (research/avatar-legends-design.md "Look" and "Sound"): no frame of the series and no
+other picture is ever a reference; no voices.
 """
 
 AVATAR_B2 = {
@@ -74,9 +75,95 @@ AVATAR_B2 = {
                 "both hands raised with the fingers working like a puppeteer as ice darts fly and a waterfall curls behind him",
                 "his council office in Republic City with a waterfall wall and blue banners"),
 }
-SKINS_B2 = {"noatak__amon": ("noatak", "amon")}
 # skills of batch 2 named like a skill the game already has (the same move): they keep the game's icon
 KEEP_ICON_B2 = {"iron_armour", "metal_wall"}
+# what each skill icon shows (a description has numbers and rules, not a picture; the image model paints numbers as text)
+ICON_B2 = {
+    # Asami Sato
+    "glove_charge": "a brass and bronze electro-glove with a round glowing green core, sparks crackling round the fist",
+    "sparking_cable": "a thin cable lashing out from a glove, crackling with electric sparks along its length",
+    "satomobile": "a sleek red sports car racing forward, dust and speed lines behind it",
+    "grappling_hook": "a steel grappling hook flying on a taut cable toward a stone wall",
+    "electro_net": "a square net of cable on the ground, electric sparks running along every strand",
+    "hummingbird_mecha_suit": "a small round flying mecha suit with spinning rotor blades and missile pods",
+    # Mako
+    "pro_benders_rhythm": "two fists jabbing in quick turns, small fire pellets flying from each",
+    "triple_fire_jab": "three small fireballs flying one after another from a punching fist",
+    "flare": "a blinding burst of fire flashing white in the middle",
+    "lightning_arc": "two pointed fingers shooting a jagged bolt of lightning",
+    "roll_dodge": "a young man in a long red scarf rolling low across the ground",
+    "lightning_net": "a net of crackling lightning spread over the ground",
+    # Bolin
+    "light_on_his_feet": "a big cheerful earthbender springing lightly on his toes, dust puffs under his feet",
+    "triple_disc": "three flat round stone discs flung through the air in a row",
+    "pebble_snipe": "one small pebble flicked from a finger, flying very far in a straight line",
+    "boulder_lift_and_throw": "two arms heaving a huge boulder over a head",
+    "lava_surprise": "a patch of ground turning into a bubbling pool of lava",
+    "lava_surge": "two palms pressed on the ground as a wide wave of lava rolls forward",
+    # Lin Beifong
+    "armoured_plates": "overlapping steel police armour plates with a metal badge",
+    "wrist_cable": "a steel cable shooting from an armoured wrist and reeling in a figure",
+    "bind_and_throw": "a metal cable coiled tight round a figure, swinging it through the air",
+    "seismic_stomp": "a boot stamping the ground, a ring of rock bursting up around it",
+    "roundup": "many steel cables pulling a group of figures together into the middle",
+    # Suyin Beifong
+    "master_craftsman": "a metalworker's hands shaping glowing silver-green metal on an anvil",
+    "iron_cloak": "a cloak of curved iron plates wrapping round a figure",
+    "metal_cable_lasso": "a loop of metal cable thrown like a lasso",
+    "masters_touch": "a sword and a shield being forged with silver-green light",
+    "zaofu_dome": "curved metal petals closing into a shining silver-green dome",
+    # Kuvira
+    "conquest": "a dark green military banner with a silver-green emblem planted on a hill",
+    "blind_and_bind": "thin metal strips flying out in a fan, wrapping round eyes and wrists",
+    "blade_spiral": "a spiral of thin metal blades whirling round a figure",
+    "cable_climb": "a metal cable pulling a figure up a sheer cliff",
+    "colossus_stomp": "a giant metal foot slamming down, the ground cracking around it",
+    "spirit_energy_cannon": "a huge beam of glowing green-white spirit energy firing from a cannon",
+    # Tenzin
+    "masters_calm": "a calm bald monk with arrow tattoos breathing slowly, soft wind circling him",
+    "spiral_kicks": "a spinning kick throwing a fan of pale wind",
+    "wind_barrier": "a tall wall of swirling pale wind across a road",
+    "whirlwind_hold": "a small whirlwind lifting a figure off the ground and holding it",
+    "meditation": "a monk sitting cross-legged in meditation, soft glowing calm around him",
+    "guardian_gale": "a great circle of wind closing round a group of figures",
+    # Jinora
+    "stillness": "a meditating girl fading into thin air",
+    "glider_lift": "a wooden glider with orange wings riding the wind",
+    "gust_spiral": "a long spiral of wind rolling forward",
+    "spirit_projection": "a glowing blue see-through spirit stepping out of a meditating girl",
+    "guiding_lantern": "a glowing spirit lantern floating in the dark",
+    "spirit_guide": "a glowing blue spirit leading a group of figures through a portal of light",
+    # Opal
+    "zaofu_heritage": "a young airbender running fast, wind streaming behind her",
+    "wingsuit_glide": "a figure gliding in a red-orange wingsuit with cloth wings spread",
+    "cyclone_kicks": "a spinning double kick throwing a fan of wind",
+    "air_blade_volley": "four pale crescents of air flying out in a fan",
+    "metal_run": "a figure running up and over a stone wall in a rush of wind",
+    "wingsuit_dive": "a figure in a red-orange wingsuit diving steeply down from the sky",
+    # Zaheer
+    "beyond_nations": "a red lotus emblem in a cloud of swirling wind",
+    "air_fist_combo": "a fist punching a hard blast of wind forward",
+    "suffocation": "a figure choking as the air is pulled out of it in a pale stream",
+    "cyclone_throw": "a cyclone throwing figures up into the air",
+    "air_stride": "a figure stepping lightly on the air over a wall",
+    "free_flight": "a bald bearded man floating high in the sky, arms at his sides",
+    # Noatak
+    "mask_of_equality": "a smooth white featureless mask with dark red eye shapes in a dark hood",
+    "water_spout_rush": "a figure riding a tall spinning spout of water",
+    "psychic_bloodbend": "a hand with bent fingers, faint dark red threads pulling at a distant figure",
+    "northern_water_whip": "a long whip of water cracking forward",
+    "electro_glove_arrest": "a black electrified glove jabbing forward, blue sparks crackling",
+    "take_bending": "a thumb pressed to the brow of a kneeling figure, the light going out of it",
+    # Tarrlok
+    "cold_needles": "a spray of thin sharp ice needles",
+    "water_dome": "a dome of clear water closing round a figure",
+    "ice_dart_barrage": "six ice darts fanned out in flight",
+    "puppet_hold": "a hand with fingers like a puppeteer, a figure frozen stiff on dark red threads",
+    "task_force_raid": "two dark-clad officers rushing in at night",
+    "council_of_puppets": "two raised hands working the fingers, three figures hanging on dark red threads",
+}
+# [avl-art] a champion whose skills share one look that is not its sub-element's (Asami's gadgets: electric, not smoke and leather)
+FX_B2 = {"asami_sato": "blue-white electric sparks, brass and bronze machinery"}
 
 # id: (element of the death, pitch, {slot: (shape, [(layer, gain), …])}) — the slots p w e r t y (p: the passive's own sound)
 AVATAR_SND_B2 = {

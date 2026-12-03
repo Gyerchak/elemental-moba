@@ -288,20 +288,26 @@ AVATAR_STYLE = "fan art in the clean style of a 2D animated fantasy series, cris
 AVATAR_PACK = ROOT / "resourcepacks" / "avatar_legends"
 # [U-719] skills of the pack named like a built-in skill (the same move): they keep the game's icon (the pack does not replace it)
 AVATAR_KEEP_ICON = {"elemental_cycle", "air_scooter", "avatar_state", "heat_draw", "healing_water", "bloodbending"}
+# [U-719] batch 2 (The Legend of Korra): its words (tools/art/avatar_b2.py) join the tables; a skin is "<champion>__<skin>"
+from avatar_b2 import AVATAR_B2, FX_B2, ICON_B2, KEEP_ICON_B2  # noqa: E402
+AVATAR.update(AVATAR_B2)
+AVATAR_KEEP_ICON |= KEEP_ICON_B2
 
 
-def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy game art", keep=()):
+def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy game art", keep=(), fx=None):
     """[U-709] the pictures of the own champions in OWN (ComfyUI must run; existing pictures are kept): the front picture
     (art/raw/champion_front: tools/art/views_art.py and art_models.py go on from it), then the icon and the splash as edits of the
     front picture (it is their reference: the same face and costume as the model). [U-719] table / seed / style / art / keep: another
-    set of champions (the Avatar Legends pack: AVATAR), its seeds, its style words, the skill icons it keeps"""
+    set of champions (the Avatar Legends pack: AVATAR), its seeds, its style words, the skill icons it keeps, fx: champion → the look
+    of all its skill icons (instead of each skill's sub-element); a skin ("<champion>__<skin>") has no skill icons of its own"""
     import views_art as va
     for i, (cid, (look, action, place)) in enumerate((table or OWN).items()):
         if only and cid not in only:
             continue
         front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
         if not front.exists():
-            va.make(None, [(front, f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white "
+            va.make(None, [(front, f"one single figure, full body, front view, standing straight, both arms hanging down a little away from the body with a clear gap between "
+                                   f"each arm and the body, both hands visible, {look}, plain flat white "
                                    f"background, even lighting, no ground, no shadow, no text, {art}", seed + i)], 768, 1024, 12)
         if not (RAW / "icons" / f"{cid}.png").exists():
             va.make(front, [(RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the "
@@ -312,23 +318,27 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                              f"and proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
                              + style, seed + 3000 + i)], 832, 1216, 12)
         # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
-        icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {OWN_FX.get(sub, OWN_FX['Physical'])}, a "
+        look_of = lambda sub: (fx or {}).get(cid) or OWN_FX.get(sub, OWN_FX["Physical"])  # noqa: E731
+        icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {look_of(sub)}, a "
                   "bold readable silhouette, centered, dark vignette background, no text, no letters, " + style, seed + 2400 + i * 10 + j)
-                 for j, (sid, what, sub) in enumerate(own_skills(cid)) if sid not in keep]
+                 for j, (sid, what, sub) in enumerate(own_skills(cid) if "__" not in cid else []) if sid not in keep]
         if missing := [x for x in icons if not x[0].exists()]:
             va.make(None, missing, 512, 512, 12)
 
 
 def avatar_install():
-    """[U-719] the Avatar Legends pictures into the pack: champions/<id>/base/{icon,splash}.png and icons/skills/<skill>.png"""
+    """[U-719] the Avatar Legends pictures into the pack: champions/<id>/base/{icon,splash}.png and icons/skills/<skill>.png; a skin's
+    into champions/<champion>/skins/<skin>/ (its splash goes to other players: kept small, U-200; like tools/art/avl_batch3.py)"""
     for cid in AVATAR:
-        d = AVATAR_PACK / "champions" / cid / "base"
+        champ, _, skin = cid.partition("__")
+        d = AVATAR_PACK / "champions" / champ / (f"skins/{skin}" if skin else "base")
         d.mkdir(parents=True, exist_ok=True)
         if (RAW / "icons" / f"{cid}.png").exists():
             subprocess.run(["magick", str(RAW / "icons" / f"{cid}.png"), "-resize", "256x256", "-strip", str(d / "icon.png")], check=True)
         if (RAW / "splash" / f"{cid}.png").exists():
-            subprocess.run(["magick", str(RAW / "splash" / f"{cid}.png"), "-resize", "640x936", "-strip", "-colors", "4096", str(d / "splash.png")], check=True)
-        for sid, _, _ in own_skills(cid):
+            subprocess.run(["magick", str(RAW / "splash" / f"{cid}.png"), "-resize", "300x438" if skin else "640x936", "-strip", "-colors",
+                            "200" if skin else "4096", str(d / "splash.png")], check=True)
+        for sid, _, _ in own_skills(cid) if not skin else []:
             src = ROOT / "art" / "raw" / "skill" / f"{sid}.png"
             if sid not in AVATAR_KEEP_ICON and src.exists():
                 (AVATAR_PACK / "icons" / "skills").mkdir(parents=True, exist_ok=True)
@@ -339,7 +349,9 @@ def avatar_install():
 OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue-white lightning", "Combustion": "a fiery blast", "Water": "flowing blue water",
           "Ice": "pale blue ice and frost", "Steam": "white steam and mist", "Mud": "brown mud", "Wood": "green vines, roots and leaves",
           "Earth": "brown rock and stone", "EarthArmor": "brown rock and stone", "Metal": "grey metal", "Air": "pale swirling wind",
-          "Physical": "yellow-green smoke, clay and leather"}
+          "Physical": "yellow-green smoke, clay and leather",
+          # [U-719] the Avatar Legends pack's sub-elements
+          "Lava": "glowing orange-red molten lava with a dark crust", "Blood": "dark red threads of control", "MetalArmor": "grey metal plates"}
 
 
 # [U-709] skill icons whose description the model wrote into the picture as text: what they show instead
@@ -349,6 +361,7 @@ OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under gr
             "beifong_quake": "a small barefoot girl slamming both palms on the ground, three rings of cracked earth spreading out around her",
             "fire_kick_stream": "a fighter in a high front kick throwing a stream of flame forward",
             "rumble_pillars": "a girl stamping her foot as a row of square rock pillars bursts up out of the ground ahead of her"}
+OWN_ICON.update(ICON_B2)  # [U-719] batch 2's
 
 
 def champ_file(cid):
@@ -423,7 +436,7 @@ def main():
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
-                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON)
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

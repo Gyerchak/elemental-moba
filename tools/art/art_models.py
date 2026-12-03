@@ -47,7 +47,8 @@ def model_keys():
     """[U-719] the body keys of the own / pack champions' files (the game reads none of them): model.height = 1.42 (metres),
     model.body = child (a child's proportions: a bigger head, a shorter torso and legs), model.clips = cast_w:Air cast_t:meditate
     idle:bounce attack:throw … (a clip by a casting style — Water Earth Fire Air Lightning None — or by a pose of
-    art_model_blender.POSES; idle:<variant> and attack:<pose> replace the usual ones)"""
+    art_model_blender.POSES; idle:<variant> and attack:<pose> replace the usual ones); a skin's body (<id>__<skin>) is its
+    champion's, model.height.<skin> = 1.85 its own height"""
     out = {}
     for f in champ_files():
         kv = champ_keys(f)
@@ -55,6 +56,9 @@ def model_keys():
             cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
             out[cid] = {"height": float(kv.get("model.height", HEIGHT)), "child": kv.get("model.body") == "child",
                         "clips": dict(c.split(":", 1) for c in kv.get("model.clips", "").split() if ":" in c)}
+            for k, v in kv.items():  # [avl-art] a skin's own height
+                if k.startswith("model.height."):
+                    out[f"{cid}__{k.removeprefix('model.height.')}"] = out[cid] | {"height": float(v)}
     return out
 
 
@@ -106,8 +110,9 @@ def main():
             cid = pic.stem
             if only and cid not in only:
                 continue
+            champ = cid.split("__")[0]  # [avl-art] a skin (<id>__<skin>) moves and casts like its champion
             blender(body_job(pic, mm.MODELS3D / f"{cid}.glb", mm.WORK / "glb" / cid, raw / f"{pre}_back" / pic.name, raw / f"{pre}_side" / pic.name,
-                             mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, "None"), bodies.get(cid)), cid)
+                             mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, sty.get(champ, "None")), bodies.get(cid, bodies.get(champ))), cid)
     for pic in sorted((raw / "companion_side").glob("*.png")):  # the animals
         cid = pic.stem
         if (only and cid not in only) or cid not in COMPANION_HEIGHT:

@@ -15,6 +15,7 @@ q1 = Lava Glob
 q2 = Magma Spit
 q3 = Rock Throw
 model.height = 2.05         # (read by the model pipeline only)
+model.clips = idle:planted attack:Earth attack2:Earth cast_w:throw cast_e:Earth cast_r:palms_up cast_t:scooter cast_y:slam_ground   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @frost_stacks            # Heat Mastery: his autoattacks ignite; his skills hit burning units harder
 p.name = Heat Mastery
 p.sub = Lava

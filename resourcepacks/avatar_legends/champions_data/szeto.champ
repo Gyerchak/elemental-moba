@@ -15,6 +15,7 @@ q1 = Lava Glob
 q2 = Fire Bolt
 q3 = Rock Throw
 model.height = 1.85         # (read by the model pipeline only)
+model.clips = idle:still attack:throw attack2:throw cast_w:bow cast_e:Fire cast_r:Earth cast_t:scooter cast_y:throw   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @camouflage              # Dutiful Mask
 p.name = Dutiful Mask
 p.sub = Fire

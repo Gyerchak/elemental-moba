@@ -15,6 +15,7 @@ q1 = Fire Bolt
 q2 = Fire Whip
 q3 = Spark Volley
 model.height = 1.8         # (read by the model pipeline only)
+model.clips = idle:still attack:Fire attack2:Fire cast_w:Fire cast_e:block cast_r:Fire cast_t:rise cast_y:Fire   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @hunt                    # Master of Control
 p.name = Master of Control
 p.sub = Fire

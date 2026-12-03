@@ -41,7 +41,11 @@ def silhouette(px, gw):
         fg = px[ys.astype(int)][:, xs.astype(int), 3] > 0.5
     else:
         bg_col = np.median(np.concatenate([g[0], g[-1], g[:, 0], g[:, -1]]), axis=0)
-        near = np.abs(g - bg_col).max(axis=2) < 0.10
+        # [U-719] a cell is background only when ALL its pixels are: one sample per cell stepped over the thin ink outline of white
+        # hair, a white beard or a white robe hem, and the fill ran into them (Bumi's and Pakku's heads)
+        far = (np.abs(px[..., :3] - bg_col).max(axis=2) >= 0.10).astype(np.int32)
+        r0, c0 = (np.arange(gh) * h / gh).astype(int), (np.arange(gw) * w / gw).astype(int)
+        near = np.add.reduceat(np.add.reduceat(far, r0, axis=0), c0, axis=1) == 0
         seen = np.zeros((gh, gw), bool)
         stack = [(y, x) for y in range(gh) for x in (0, gw - 1) if near[y, x]] + [(y, x) for x in range(gw) for y in (0, gh - 1) if near[y, x]]
         while stack:

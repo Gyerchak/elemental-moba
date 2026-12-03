@@ -16,6 +16,7 @@ q1 = Water Whip
 q2 = Ice Spear
 q3 = Ice Shards
 model.height = 1.85         # (read by the model pipeline only)
+model.clips = idle:sway attack:Water attack2:Water cast_w:throw cast_e:Water cast_r:jabs cast_t:frontflip cast_y:arms_v   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @frost_stacks            # Water Arms: bending arms, never disarmed; every 3rd lash drags
 p.name = Water Arms
 p.sub = Water

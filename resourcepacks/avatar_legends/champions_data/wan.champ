@@ -18,6 +18,7 @@ q1 = Fire Bolt
 q2 = Air Blade
 q3 = Water Whip
 model.height = 1.75         # (read by the model pipeline only)
+model.clips = idle:jitter attack:jabs attack2:jabs cast_w:Fire cast_e:spin_kick cast_r:Fire cast_t:backflip cast_y:rise   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @hunt                    # Copycat (E10): a skill that hits him lends its element to his next skill
 p.name = Copycat
 p.sub = Fire

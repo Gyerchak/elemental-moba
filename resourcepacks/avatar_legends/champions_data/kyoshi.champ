@@ -21,6 +21,7 @@ q1 = Heavy Stone
 q2 = Stone Wall
 q3 = Rock Throw
 model.height = 2.15         # (read by the model pipeline only)
+model.clips = idle:still attack:throw attack2:throw cast_w:jabs cast_e:Earth cast_r:block cast_t:throw cast_y:Earth   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 p = @frost_stacks            # Unbroken Warrior: every 3rd hit on the same enemy in 4 s cuts deep
 p.name = Unbroken Warrior
 p.sub = Earth
