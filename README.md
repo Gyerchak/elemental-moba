@@ -146,3 +146,7 @@ python3 tools/art/make_sounds.py                                    # effects (n
 # automated client test (offscreen screenshot):
 SDL_VIDEO_DRIVER=offscreen ./build/elemental_moba --autotest 40 --shot shot.bmp --champ 0
 ```
+
+## Licence
+
+Noncommercial only. The code is under the PolyForm Noncommercial License 1.0.0 (`LICENSE`); our art, models, sounds and game data are under CC BY-NC-SA 4.0 (`LICENSE-ASSETS.txt`); third-party files keep their own licences. Details, and the Avatar fan-work notice: `NOTICE.md`.
