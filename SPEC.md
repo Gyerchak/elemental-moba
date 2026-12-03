@@ -1016,8 +1016,8 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-746] **Charges and costs:** a skill with charges can cost resource on every charge, or only on the first cast (the later charges free); easy to set in code and in the champion maker. ("Mana" earlier always meant any resource.)
 - [U-747] **UI overlaps:** hover info is hidden by kill notifications; the gold amount hides stats (the runes' among them) and even champion names — move it.
 - [U-748] **Server:** latency slowly grows over a match — near perfect already, but improve efficiency and stability.
-- [U-749] **Tab — drakes:** hovering a drake shows its effects.
-- [U-750] **Epic monster icons / timers not on the minimap** — only in Tab, with a timer there for every big jungle monster too.
+- [U-749] **Tab — drakes:** hovering a drake shows its effects. Done 2026-12-03: hovering any drake icon in the Tab objective bar (a pit, the next drake, the stacks taken, the soul) shows its Dragon Slayer stack and its soul with the era's numbers.
+- [U-750] **Epic monster icons / timers not on the minimap** — only in Tab, with a timer there for every big jungle monster too. Done 2026-12-03: objective icons and timers are on the minimap only while Tab is held; Tab has a "Big monsters" row with every big jungle monster's timer (great / epic size, a buff, a team reward, a boss; flag kCampBig).
 - [U-751] **Lightning redirection:** a miss (nothing redirected) → 1 s cooldown; a successful redirect → 30 s. Done 2026-12-03: every lightning Redirect skill is back 1 s after its window when it caught nothing; a catch sets its own cooldown (30 s for the three built-in ones and Zuko's), cooldown reduction applies (rule kRedirectMissCdMs).
 - [U-752] **Bots** (after everything else): much more intelligent with all the new systems; difficulty levels, more and more intelligent ones, picked per bot like in League lobbies.
 - [U-753] **Tutorial** (after the bots): its own tutorial map, not in the normal map list, teaching a new player the basics with missions and explanations of how to do each thing; any champion; its lobby has a tutorial for picking a loadout and a champion.

@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include "game/match/dota_rules.hpp"
 #include "game/mobs/mob_looks.hpp"
+#include "game/mobs/monsters.hpp"  // [U-750] kMonsters (big monsters)
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
 #include "game/match/maps.hpp"
@@ -703,7 +704,7 @@ void Server::send_snapshot(Player& p) {
             if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250 && (u.alive || W.respawn_at(u) >= 0)) {  // ([U-695] waiting: no timer)
                 // [U-695] Smite-like (OB8 [S2MAP]): a camp's respawn timer only for a team that saw it cleared (the other sees nothing there)
                 if (!u.alive && u.smite_camp && allows(Mech::SmiteCamps) && team != Team::Neutral && !((u.death_seen >> (std::size_t(team) & 1)) & 1)) continue;
-                // [U-689] [sec-epic] an objective: always on the minimap, its kind, bounties, when it leaves; gone for good / not placed yet: none
+                // [U-689] [sec-epic] an objective: its kind, bounties, when it leaves ([U-750] shown while Tab is held); gone for good / not placed yet: none
                 if (u.obj && (u.team != Team::Neutral || (!u.alive && u.respawn_ms <= 0) || (u.obj == 1 + int(ObjKind::Atakhan) && W.obj_.atakhan_side == 255))) continue;
                 NetCamp c{std::int16_t(u.home_x / kSub / kCellUnits), std::int16_t(u.home_y / kSub / kCellUnits), World::mob_name_id(u),
                           std::uint8_t(u.obj ? 1 + u.obj : u.kind == UnitKind::Boss),
@@ -714,6 +715,11 @@ void Server::send_snapshot(Player& p) {
                     const std::int64_t leaves = ok == ObjKind::Grubs ? W.ek(EpicKey::GrubsDespawn) : ok == ObjKind::Herald ? W.ek(EpicKey::HeraldDespawn) : 0;
                     if (u.alive && leaves > W.now_ms) c.flags |= kCampLeaves, c.extra_s = std::uint16_t(std::min<std::int64_t>(65'000, (leaves - W.now_ms) / 1000));
                     if (!u.alive && u.respawn_ms - W.now_ms <= 30'000) c.flags |= kCampComing;
+                } else if (u.kind == UnitKind::Boss) {
+                    c.flags = kCampBig;  // [U-750] Tab lists every big monster's timer
+                } else if (u.mob >= 0 && std::size_t(u.mob) < kMonsters.size()) {
+                    const MonsterDef& md = kMonsters[std::size_t(u.mob)];
+                    if (md.size >= MonsterSize::Great || md.buff != JungleBuff::None || md.team_reward != TeamReward::None) c.flags = kCampBig;
                 }
                 cp.push_back(c);
             }

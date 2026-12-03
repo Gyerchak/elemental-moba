@@ -636,6 +636,7 @@ struct NetCamp {
     std::uint16_t extra_s;
 };
 inline constexpr std::uint8_t kCampObjective = 1, kCampBountyFire = 4, kCampBountyEarth = 8, kCampLeaves = 16, kCampComing = 32;
+inline constexpr std::uint8_t kCampBig = 64;  // [U-750] a big jungle monster (great / epic size, a buff or a team reward, a boss): its timer in Tab
 // [U-689] [sec-epic] the League-like objectives' public state (World::obj_, mechanics/lol_objectives.cpp), one per snapshot
 struct NetObjectives {
     std::uint8_t on, next_drake, rift, soul_team;  // next_drake: DrakeKind of the next drake (255: the Elder or none); soul_team 255: none
