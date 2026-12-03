@@ -18,6 +18,7 @@ struct SkyState {
     bool solar_eclipse = false;
     bool comet_landed = false;  // true from the impact moment on
     bool planetary_alignment = false;
+    std::uint8_t own_comet_pct = 0;  // [avl-b4] [U-719] E9 a champion's own comet at this % of its strength (World::sky_for; 0 = none)
 };
 
 class WorldClock {

@@ -506,7 +506,7 @@ struct NetMe {
     // resolved skill sizes → the indicator shows the exact edges [U-131]
     std::int32_t s_range[kSkillSlots], s_width[kSkillSlots], s_radius[kSkillSlots], s_cost[kSkillSlots];
     std::int32_t res, res_max;
-    std::uint8_t auto_attack, pad3[3];
+    std::uint8_t auto_attack, own_comet, pad3[2];  // ([avl-b4] [U-719] E9 own_comet: my own comet's % now, 0 = none: my screen turns red)
     std::int32_t s_dmg[kSkillSlots], s_cast_ms[kSkillSlots], s_speed[kSkillSlots], s_length[kSkillSlots];  // resolved numbers for the skill tooltip [U-168]
     std::int32_t ep_raw, attack_raw, bonus_attack_raw, cast_speed, power_pct, size_pct;  // for the Alt formulas
     std::int32_t item_impact[kItemSlots];  // [U-209]

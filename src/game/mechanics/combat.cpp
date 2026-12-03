@@ -65,6 +65,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow || is_cold_slow(k) || k == StatusKind::IceRoot)) ms = ms * 3 / 2;
     if (k == StatusKind::Leash && !dst.st.has(StatusKind::Leash)) dst.leash_x = dst.ux(), dst.leash_y = dst.uy();  // [sec-dota] where the leash holds it
     dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule);  // [U-127][U-524]
+    if (is_cc(k) && squad_cleanse(dst, src_id, k)) return;  // [avl-b4] [U-719] an ally's passive (proc 8) cleansed it at once (legends.cpp)
     bending_cc_landed(dst, k);  // [fin-bending] [U-59]
     smite_hard_cc(dst, k);  // [U-614]
     if (dst.kind == UnitKind::Champion && is_cc(k)) {  // [U-343] the death recap lists crowd control too
@@ -335,7 +336,9 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     if (own_lava) src = nullptr;
     if (dst.alive && dmg_tag_.from == DmgFrom::Burn) ripple(dst, src);  // [sec-vision] every tick of damage over time shimmers again [S]
     if (!dst.alive || hund <= 0) return;
+    if (absorb_hit(dst, hund)) return;  // [avl-b4] [U-719] stored, not taken (SkillDef absorb_pct, legends.cpp)
     if (blocks_effect(dst, Block::AnyDamage)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue; [U-695] D10)
+    if ((hund = guard_share(src, dst, hund)) <= 0) return;  // [avl-b4] [U-719] an ally guardian takes its part (SkillDef guard_pct)
     if (smite_meter_hit(src, dst, hund)) return;  // [U-690] (sec-smite) the totem: each team fills its own meter
     // [U-524] LoL sleep: a hit (not a burn) wakes it, and the waking hit is stronger
     if (dst.st.has(StatusKind::Sleep) && dmg_tag_.from != DmgFrom::Burn) {
@@ -665,14 +668,14 @@ void World::fire_auto(Unit& u, Unit& target) {
     SubElement sub = SubElement::Physical;
     if (elemental) {
         sub = a.sub != 255 ? SubElement(a.sub) : champions()[std::size_t(u.champ)].sub;  // ([U-614] the mode's own element)
-        dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
+        dmg = dmg * sky_boost(base_element(sub), sky_for(u)).power_pm() / 1000;  // [U-370] ([avl-b4] [U-719] E9 my own comet too)
         if (const HeatLevel* hl = heat_of(champions()[std::size_t(u.champ)].auto_heat)) dmg = dmg * hl->dmg_pct / 100;  // [U-534]
     } else if (a.sub != 255 || u.magic_until > now_ms) {  // [U-264] a non-bender in a magic stance ([U-614] or a mode with an element)
         sub = SubElement(a.sub != 255 ? a.sub : u.magic_sub);
-        dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;  // [U-370]
+        dmg = dmg * sky_boost(base_element(sub), sky_for(u)).power_pm() / 1000;  // [U-370] ([avl-b4] [U-719] E9 my own comet too)
     } else if (u.summon_def && u.summon_def->summon_elem && u.summon_def->sub != SubElement::Physical) {  // [avl-b3] [U-719] E6 a summon's
         sub = u.summon_def->sub;                                                                          // own element (a dragon's fire)
-        dmg = dmg * sky_boost(base_element(sub), sky).power_pm() / 1000;
+        dmg = dmg * sky_boost(base_element(sub), sky_for(u)).power_pm() / 1000;
     }
     if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
@@ -736,15 +739,17 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     }
     const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
-    if (p->proc_heal_ally > 0) {  // [U-719] … and the ally champion nearest to me
-        Unit* best = nullptr;
+    if (p->proc_heal_ally > 0) {  // [U-719] … and the ally champion nearest to me ([avl-b4] proc 8: the ally it cleansed)
+        Unit* best = trigger == 8 ? target : nullptr;
         std::int64_t bd = 700LL * 700;
         for (Unit& o : units)
-            if (&o != &u && o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master)
+            if (trigger != 8 && &o != &u && o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master)
                 if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 <= bd) bd = d2, best = &o;
         if (best) heal(*best, std::int32_t(std::int64_t(best->stats.health.total()) * p->proc_heal_ally / 10'000), &u);
     }
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
+    if (p->self_cc != StatusKind::Count && p->self_cc_ms > 0)  // [avl-b4] [U-719] its own status on me at every proc (a spell shield every 10 s)
+        u.st.add(p->self_cc, now_ms + p->self_cc_ms, status_value(p->self_cc, p->self_cc_val, p->cc_groups), u.id);
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
         for (const SkillDef::StatChange& c : p->stat_changes)

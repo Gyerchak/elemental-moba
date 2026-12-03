@@ -800,6 +800,11 @@ struct Unit {
     const SkillDef* elem_all_def = nullptr;    // … the skill that started it (how many, how strong)
     bool taken_next = false;                   // E10 taken_sub was copied from a hit: only my next damaging cast takes it
     std::int64_t pet_back_ms = 0;              // E6 my passive's summons (a companion) come (back) then (0 = at once)
+    // ---- [avl-b4] [U-719] Avatar Legends batch 4 (legends.cpp)
+    std::int64_t own_comet_until = 0;  // E9 under my own comet until then (SkillDef comet) …
+    std::uint8_t own_comet_pct = 0;    // … at this % of its strength
+    std::int64_t absorb_until = 0;     // the damage I take is stored until then (SkillDef absorb_pct) …
+    std::int64_t absorbed = 0;         // … this much of it so far (hundredths); the skill's hits add a part of it
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1585,6 +1590,14 @@ public:
     [[nodiscard]] std::int32_t puppet_value(std::uint32_t by, const Unit& dst, std::int32_t most) const;  // 1 = one more puppet
     bool puppet_step(Unit& p);                                  // a puppet walks / strikes for its bloodbender: true = only that
     void puppets_cast(Unit& u, std::int32_t x, std::int32_t y); // the recast: my puppets cast at the point
+    // ---- [avl-b4] [U-719] Avatar Legends batch 4 (legends.cpp): E9 own comet, a mimic of what I saw, absorb, quench, guard, squad cleanse
+    [[nodiscard]] SkyState sky_for(const Unit& u) const;        // the sky as it works for u (with its own comet)
+    [[nodiscard]] const SkillDef* seen_skill(const Unit& u, const SkillDef& d) const;  // borrow 4: the last skill another champion cast near u
+    bool absorb_hit(Unit& dst, std::int32_t hund);              // apply_hit: stored instead of taken? (true = nothing more happens)
+    [[nodiscard]] std::int32_t absorbed_part(const Effect& e, const Unit& o) const;  // what a hit of an absorbing skill adds (hundredths)
+    void quench_at(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t r);  // enemy projectiles, blasts and zones there are gone
+    std::int32_t guard_share(Unit* src, Unit& dst, std::int32_t hund);  // an ally guardian takes its part of the hit: what is left for dst
+    bool squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k);  // proc 8: an ally's passive cleanses dst of the cc that just landed
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);
@@ -1837,7 +1850,8 @@ public:
     struct CondHit { std::int32_t dmg_pct = 0, cc_time_pct = 0, knock = 0, cc_val = -1; StatusKind cc = StatusKind::Count; bool cc_set = false, reset = false; };
     [[nodiscard]] CondHit cond_hit(const Effect& e, const Unit& me, const Unit& t) const;
     std::uint8_t cond_depth_ = 0;  // CondDo::Skill casts another skill: at most one level deep
-    void cond_flight(Effect& e);                                  // CondDo::Speed / Size as a moving skill passes the ground
+    bool guarding_ = false;        // [avl-b4] [U-719] a guardian's part of a hit is being dealt (it is never shared again)
+    void cond_flight(Effect& e);                                 // CondDo::Speed / Size as a moving skill passes the ground
     // [U-607] + % damage; [fin-kits] waited_ms: how long the skill waited (ScaleBy::Waited)
     [[nodiscard]] std::int32_t scale_pct(const SkillDef& d, const Unit& me, const Unit& t, std::int64_t waited_ms = 0) const;
     void note_hit(Unit& t, std::uint32_t from, std::uint8_t key);  // [U-602] remember a hit (Unit::recent_hits)

@@ -101,7 +101,7 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
         case CondIf::Ally: return ally_near([&](const Unit& a) { return a.champ == c.value; });
         case CondIf::AllyElement: return ally_near([&](const Unit& a) { return int(element_of(a)) == c.value; });
         case CondIf::AllyRole: return ally_near([&](const Unit& a) { return int(champions()[std::size_t(a.champ)].role) == c.value; });
-        case CondIf::Sky: return sky_is(c.value);
+        case CondIf::Sky: return sky_is(c.value) || (SkyIs(c.value) == SkyIs::Comet && me.own_comet_until > now_ms);  // ([avl-b4] [U-719] E9 my own comet)
         case CondIf::Level: return me.level >= c.value;
         case CondIf::TargetLevel: return t && t->level >= c.value;
         case CondIf::HpBelow: return t && hp_pct(*t) < c.value;
@@ -234,6 +234,11 @@ World::CondHit World::cond_hit(const Effect& e, const Unit& me, const Unit& t) c
             default: break;
         }
     }
+    // [avl-b4] [U-719] my passive's damage rows count for every skill hit of mine (e.g. an edge on a target with no ally near it)
+    if (const SkillDef* p = me.kind == UnitKind::Champion ? me.skill[std::size_t(Slot::P)] : nullptr;
+        p && p != e.def && p->kind == SkillKind::Passive && !me.st.has(StatusKind::Break))
+        for (const SkillDef::Cond& c : p->conds)
+            if (c.what && CondDo(c.then) == CondDo::Damage && cond_passes(c, me, &t, &e, e.ux(), e.uy()) != c.negate) h.dmg_pct += c.amount;
     h.dmg_pct = std::max(-100, h.dmg_pct);
     return h;
 }

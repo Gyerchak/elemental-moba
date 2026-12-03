@@ -455,7 +455,7 @@ bool World::visible_to(Team t, const Effect& e) const {
 ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!d) return {};
-    SkyBoost b = sky_boost(base_element(skill_sub(u, *d)), sky);  // [U-123][U-264]
+    SkyBoost b = sky_boost(base_element(skill_sub(u, *d)), sky_for(u));  // [U-123][U-264] ([avl-b4] [U-719] E9 with my own comet)
     if (u.avatar_until > now_ms) {  // [U-279] Avatar State
         b.power_pct += 50;
         b.size_pct += 25, b.width_pct += 25, b.radius_pct += 25;
@@ -686,7 +686,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
                                                                                      : resolved(u, s).cost * 100;  // [U-513] from mud: half ([U-638] rain: most)
     if (u.stats.resource == ResourceKind::Water && cost > u.res_max)
         return no("costs more water than you carry: bend it from a source (river, sea, pole ice, a puddle, an ice wall)");
-    const bool free_fuel = u.stats.resource == ResourceKind::Fuel && unlimited_fuel(sky);  // [U-138]
+    const bool free_fuel = u.stats.resource == ResourceKind::Fuel && unlimited_fuel(sky_for(u));  // [U-138] ([avl-b4] E9 my own comet too)
     // [U-268] calm flame: what the fuel lacks is paid with life (HP ×2, never the last 1 HP); rage never blocks
     const std::int64_t life = u.stats.resource == ResourceKind::Fuel ? std::max<std::int64_t>(0, u.hp - 100) / kLifePerFuel : 0;
     if (cost > 0 && !free_fuel && u.stats.resource != ResourceKind::Rage && u.res + life < cost) return no("not enough resource");
@@ -905,10 +905,10 @@ void World::recompute_stats(Unit& u) {
         const std::int32_t emp = u.emp_hits && u.emp_def ? u.emp_def->empower_range : 0;  // and the empowered autoattacks' reach
         u.attack_range = std::max(0, b.attack_range + am.range_add + emp) * (100 + am.range_pct) / 100;  // ([U-698] the stat system's)
     }
-    u.attack_range = u.attack_range * sky_boost(d.element, sky).auto_range_pct / 100;  // [U-370] water autos at full moon
+    u.attack_range = u.attack_range * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // [U-370] water autos at full moon
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
-        u.attack_range = 420 * sky_boost(d.element, sky).auto_range_pct / 100;
+        u.attack_range = 420 * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;
     }
     u.as100 = b.as;  // [U-698]
     u.stats = s;

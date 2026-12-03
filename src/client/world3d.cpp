@@ -389,8 +389,10 @@ float GameView::comet_update(std::int64_t real_ms) {
 }
 
 // [U-558] while the comet is near, everything is washed red: one rect over the screen after the world, before the panels
-void GameView::draw_comet_tint() {
-    if (comet_q_ > 0) fill_rect(r_, 0, 0, float(view_.sw), float(view_.sh), hex(0x6C1901, std::uint8_t(25.5f * comet_q_)));
+// ([avl-b4] [U-719] E9 own_comet: my own comet, % of its strength: only my screen)
+void GameView::draw_comet_tint(std::uint8_t own_comet) {
+    const float q = std::max(comet_q_, own_comet > 0 ? 0.5f + 0.5f * float(own_comet) / 100.f : 0.f);
+    if (q > 0) fill_rect(r_, 0, 0, float(view_.sw), float(view_.sh), hex(0x6C1901, std::uint8_t(25.5f * q)));
 }
 
 // [U-638][U-663][U-667] a volcano: its mountain is a model (tools/art/world_models.py volcano: the basalt cone with its furrows, the jagged
@@ -551,7 +553,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
             const std::uint8_t a = std::uint8_t(60 + 90 * (0.5f + 0.5f * float(std::sin(tick_f_ * 0.06))));
             light_column(float(cl.x), float(cl.y), 22, {200, 230, 255, a}, {235, 245, 255, a});
         }
-    draw_comet_tint();  // [U-558] the red wash stays 2D
+    draw_comet_tint(net.cur.me.own_comet);  // [U-558] the red wash stays 2D
     draw_wheels();
     view_ = keep;
     effects3d(net, now_s);  // [U-667] phase C: the skills' effects in 3D

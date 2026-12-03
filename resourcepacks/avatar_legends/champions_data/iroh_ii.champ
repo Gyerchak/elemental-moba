@@ -1,0 +1,120 @@
+# [U-719] Avatar Legends pack, batch 4 (a fan rendition): Iroh II, the United Forces general and Fire Nation prince (The Legend of
+# Korra; the user's list wrote "Iroh Jr"). A commander fighter: a command presence, jet flight, lightning that shoots down planes, a
+# rapid barrage, a pilot's dash, and an air strike anywhere on the map. Design: research/avatar-legends-design.md entry 47.
+# Check: ./build/dump_content --check-champ <this file>
+base = Dusk Marshal
+name = Iroh II
+element = Fire
+sub = Fire
+role = Fighter
+mage = 0
+groups = Soldier Noble
+colour = b8401a
+hp = 590
+attack = 64
+defence = 34
+range = Ranged
+attack_range = 460           # Jet Palm: a tight palm of fire with a slight step forward
+attack_speed = 68
+move_speed = 345
+auto_look = Fireball
+q1 = Fire Bolt
+q2 = Lightning Bolt
+# the 3D body (tools/art/art_models.py; the game reads none of these): a tall upright officer with a topknot, a dark uniform
+model.height = 1.85
+model.clips = idle:behind_back attack:Fire attack2:Fire cast_w:rise cast_e:Lightning cast_r:jabs cast_t:Fire cast_y:arms_v
+p = @storm_stacks            # Command Presence
+p.name = Command Presence
+p.sub = Fire
+p.proc = 0
+p.learned.attack = 8
+p.aura = 700
+p.desc = Passive: a general's presence: +8 attack. Where auras work (Dota-like setups) the allies within 700 get it too.
+w = @haste                   # Jet Propulsion: he flew by firebending to catch a plane
+w.name = Fire Jet Flight
+w.kind = Flight
+w.sub = Fire
+w.dur_ms = 2000
+w.cc_val = 60
+w.radius = 70
+w.trail_ms = 1500
+w.dmg = 20
+w.dmg_rank = 10
+w.ad = 20
+w.cd_ms = 14000
+w.cost = 30
+w.desc = Jets of fire from his fists and feet lift him: he flies for 2 s, 60 % faster, over walls and cliffs, and leaves a trail of fire under him (1.5 s) that hurts the enemies on it every half second.
+e = Lightning Bending        # Lightning Shot: he shot down planes with lightning
+e.name = Lightning Shot
+e.range = 1200
+e.cast_ms = 400
+e.dmg = 100
+e.dmg_rank = 50
+e.ep = 0
+e.ad = 100
+e.cd_ms = 14000
+e.cost = 30
+e.desc = A long bolt of lightning along your aim, through every enemy on it.
+r = @missile_swarm           # Rapid Barrage
+r.name = Rapid Barrage
+r.sub = Fire
+r.range = 650
+r.dmg = 35
+r.dmg_rank = 15
+r.ad = 45
+r.ap = 0
+r.cd_ms = 9000
+r.cost = 25
+r.desc = Six fire pellets punched out in a fan toward the point; each stops on the first enemy it reaches.
+t = @dash                    # Pilot's Dash: he flew a captured biplane
+t.name = Pilot's Dash
+t.sub = Fire
+t.pass_units = 1
+t.aa_reset = 1
+t.range = 600
+t.width = 110
+t.speed = 1600
+t.dmg = 50
+t.dmg_rank = 25
+t.ad = 50
+t.cd_ms = 10000
+t.cost = 20
+t.desc = A low, fast rush to the point through units on a jet of fire, hitting the enemies on his way; his next autoattack comes at once.
+y = @global_strike           # Air Strike: the United Forces' air raid
+y.name = Air Strike
+y.sub = Fire
+y_ultimate = 1
+y.radius = 260
+y.delay_ms = 1500
+y.dmg = 150
+y.dmg_rank = 90
+y.ad = 150
+y.ap = 0
+y.cd_ms = 100000
+y.cost = 60
+y.desc = Ultimate: he calls in the air raid: anywhere on the map, 1.5 s later, a strike 260 wide falls on the point.
+aspect1.name = Rank
+aspect1.desc = Command Presence gives 12 attack
+aspect1.group = 0
+aspect1.change = p.learned.attack = 12
+aspect2.name = Long Flight
+aspect2.desc = Fire Jet Flight flies 3 s
+aspect2.group = 0
+aspect2.change = w.dur_ms = 3000
+aspect3.name = Storm Shot
+aspect3.desc = Lightning Shot forks in two where it ends
+aspect3.group = 0
+aspect3.change = e.split = 1
+aspect4.name = Overkill
+aspect4.desc = Rapid Barrage fires eight pellets
+aspect4.group = 0
+aspect4.change = r.if1 = level 1 : copies 7
+aspect5.name = Quick Dash
+aspect5.desc = Pilot's Dash's cooldown is 2 s shorter
+aspect5.group = 0
+aspect5.change = t.cd_ms = -2000
+aspect6.name = Carpet Fire
+aspect6.desc = Air Strike falls three times along its way
+aspect6.group = 0
+aspect6.change = y.bounce = 2
+aspect6.ultimate = 1
