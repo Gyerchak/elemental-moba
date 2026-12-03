@@ -63,9 +63,23 @@ everywhere and to the allies near them only where auras work (Dota-like setups).
 
 - Sounds: `python3 tools/art/make_sounds.py --avatar pavi,nisha,…` (the batch-4 rows of `AVATAR_SND`: synthesised layers after the
   design's sound notes, voice-less; a new `kalimba` layer for Pavi's lullaby).
-- Pictures and 3D models: not yet (the art worker makes them later; the GPU is shared). Each `.champ` carries its model keys:
-  `model.height`, `model.body = child` (Pavi and Nisha are nine), `model.clips`; Geet and Ruhi have `model.body = quadruped`, a
-  four-legged cat monkey: `tools/art/art_models.py` must build them with the companion rig (`art_model_blender.quad_main`).
+- Pictures: `python3 tools/art/hq_art.py avatar <ids>` (ComfyUI, FLUX.2 klein 9B: the front picture from the words of
+  `tools/art/avatar_b4.py`, the portrait and the splash as edits of it, an icon picture written for each skill), then
+  `tools/art/avl_batch3.py arms_out <ids>` (an A-pose edit of the front: Karthik, Jae, Agam, Zi, Tagah, Iroh II, Sozin; with the
+  arms against wide sleeves, a tunic or a cape the model took cloth for arms) and `tools/art/views_art.py champions <ids>` (A-pose back, side);
+  `hq_art.py install avatar <ids>`. Sozin's front first had a real fire on his head: it stretched his proportions (the top of his
+  head was taken for his neck, his shoulder joints sat inside it): a gold crown now.
+- Geet and Ruhi (`model.body = quadruped`): their side picture is the reference (`art/raw/companion_side`, its front and back views
+  edits of it); their portrait and splash say "an animal and not a person" (the usual "face, hair, clothes" made Geet a cat-eared
+  person in a coat).
+- Models: `EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids>`: each `.champ`'s
+  `model.height`, `model.body = child` (Pavi 1.30 m, Nisha 1.32 m) and `model.clips`; Geet and Ruhi (0.95 m) on the four-legged rig
+  (`art_model_blender.quad_main`: idle, walk, run, attack, cast (it rears up), death). Its legs are cut where drawn legs part (under
+  0.45 × the belly) and grown up into the body, two legs of a group on their own sides, a tail curled to the ground kept with the
+  body (the old cut joined all legs and the tail into one slab, set left and right: eight legs; the default pack's companions
+  have that slab until they are baked again).
+- The front / back flip clips keep the turning body over the ground (the turn is about the feet: upside down the body went under
+  the ground); Zi, Ty Lee, Suki, Mako, Opal, Ming-Hua, P'Li and Wan were baked again for it.
 
 ## How they were checked (scratch programs, not committed: work folder `avl-b4-scratch/chk/`)
 

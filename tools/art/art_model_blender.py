@@ -775,7 +775,9 @@ def _flip(t, way):  # up, one whole turn (way −1 backwards, +1 forwards), the 
     q = smooth(0.1, 0.8, t)
     up = math.sin(math.pi * min(1.0, max(0.0, (t - 0.05) / 0.85)))
     tuck = math.sin(math.pi * q)
-    return _pose(dz=0.22 * up, floor=False, root=[("X", way * 360 * q)], thigh_R=[("X", -80 * tuck)], thigh_L=[("X", -80 * tuck)],
+    # [avl-art] floor: the lowest point of the turning body 0.22 × up over the ground (the turn is about the feet: upside down the
+    # body went under the ground, only the feet showed: Ty Lee, Suki, Zi …)
+    return _pose(dz=0.22 * up, floor=True, root=[("X", way * 360 * q)], thigh_R=[("X", -80 * tuck)], thigh_L=[("X", -80 * tuck)],
                  shin_R=[("X", 100 * tuck)], shin_L=[("X", 100 * tuck)], upperarm_R=[("Y", 60 * (1 - tuck)), ("X", -60 * tuck)],
                  upperarm_L=[("Y", -60 * (1 - tuck)), ("X", -60 * tuck)])
 
@@ -1146,7 +1148,10 @@ LEG_PIECES = {1: ("front", "R"), 2: ("front", "L"), 3: ("hind", "R"), 4: ("hind"
 def quad_legs(S, prof, H):
     """the side figure's legs: cells under the belly (the lowest row where the middle of the body is one run again), each group that
     stands on the ground; the ones before the middle are the front legs (the animal faces left). → piece per cell (0 body, 1 front,
-    3 hind legs, −1 a crumb), the belly's height"""
+    3 hind legs, −1 a crumb), the belly's height. [avl-art] Each leg is a piece of its own found strictly under the belly (the band
+    over it joined all legs and a tail curled down to the ground into one slab, set left and right: Geet and Ruhi stood on eight
+    legs); two legs of a group seen: 1 / 3 the right one, 2 / 4 the left one, one (a pair drawn overlapping): 1 / 3 on both sides; a
+    piece behind the body's rump (a tail) stays with the body; each leg goes up into the body by the band (0.03 H)"""
     m, bottom, cx = S["mask"], S["bottom"], S["mid"]
     z = prof["z"]
     cols = np.nonzero(m.any(axis=0))[0]
@@ -1161,14 +1166,40 @@ def quad_legs(S, prof, H):
             belly = float(z[r])
             break
     piece = np.where(m, 0, -1).astype(np.int8)
-    low = m & (z[:, None] < belly + 0.03 * H)
-    lab, sizes = labels(low)
+    rb = int(np.nonzero(z >= belly)[0].max())  # (the belly's row: the body's run there, from its front to its rump)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], m[rb].astype(int), [0]))))
+    runs = list(zip(edges[::2], edges[1::2] - 1))
+    x0, x1 = next(((a, b) for a, b in runs if a <= cx <= b), max(runs, key=lambda ab: ab[1] - ab[0]))
+    shin = 0.45 * belly  # (drawn legs touch higher up; the lower legs part)
+    lab, sizes = labels(m & (z[:, None] < shin))
+    legs = []
     for i in range(1, len(sizes)):
         cells = lab == i
-        rows = np.nonzero(cells.any(axis=1))[0]
-        if z[rows[-1]] > 0.06 * H:  # (not on the ground: a hanging tail or head stays with the body)
+        rows, cs = np.nonzero(cells)
+        # on the ground (a far paw is drawn a little higher) and under the body: a leg; behind the rump: a tail curled down
+        if sizes[i] >= 6 and z[rows.max()] <= 0.15 * H and x0 <= cs.mean() <= x1:
+            legs.append((sizes[i], cs.mean(), cells))
+    for k, group in ((1, [g for g in legs if g[1] < (x0 + x1) / 2]), (3, [g for g in legs if g[1] >= (x0 + x1) / 2])):
+        two = sorted(sorted(group, key=lambda g: -g[0])[:2], key=lambda g: g[1])  # (the two biggest, front to back: right, left)
+        for _size, mx, cells in group:  # (a smaller one joins the nearer)
+            piece[cells] = k + min(range(len(two)), key=lambda j: abs(two[j][1] - mx))
+    # up to the belly: a cell takes the leg under it, else (under the body) the nearest leg cell of its run; then up into the body
+    # by the band (0.03 H) only straight over a leg
+    for r in range(len(z) - 2, -1, -1):
+        if z[r] >= belly + 0.03 * H:
+            break
+        if z[r] < shin:
             continue
-        piece[cells] = -1 if sizes[i] < 15 else (1 if np.nonzero(cells)[1].mean() < cx else 3)
+        row = np.where(m[r] & (piece[r] == 0) & (piece[r + 1] > 0), piece[r + 1], piece[r])
+        if z[r] < belly:
+            edges = np.flatnonzero(np.diff(np.concatenate(([0], m[r].astype(int), [0]))))
+            for a, b in zip(edges[::2], edges[1::2]):
+                seg, have = row[a:b], np.flatnonzero(row[a:b] > 0)
+                if have.size:
+                    near = seg[have[np.abs(np.arange(b - a)[:, None] - have[None, :]).argmin(axis=1)]]
+                    under = (np.arange(a, b) >= x0) & (np.arange(a, b) <= x1)
+                    row[a:b] = np.where((seg == 0) & under, near, seg)
+        piece[r] = row
     return piece, belly
 
 
@@ -1187,18 +1218,19 @@ def quad_main(job):
     Z = z_rows[ys]
     body_rows = (z_rows > belly) & (z_rows < belly + 0.25 * H)
     half_w = float(np.median(prof["half"][body_rows])) if body_rows.any() else 0.15 * H
-    parts = [relief(S, prof, np.where(piece == 0, 0, -1))]
+    # [avl-art] the body keeps the band its legs go up into (no notches where they meet)
+    parts = [relief(S, prof, np.where((piece == 0) | ((piece > 0) & (z_rows[:, None] >= belly)), 0, -1))]
     tags = [np.zeros(len(parts[0][0]), int)]
     leg_x = {}
     for k, end in ((1, "front"), (3, "hind")):  # each leg group twice: right (relief +y = the body's −x) and left
-        on = piece == k
-        if not on.any():
+        if not (piece == k).any():
             continue
-        th = np.where(on, thickness(on), 0.0)
-        tmax = th.max(axis=1)
-        off = max(0.55 * half_w, 0.85 * float(tmax.max()) * scale + 0.02)
-        leg_x[end] = (float(X[piece[ys, xs] == k].mean()), off)
-        for sgn, tag in ((1, k), (-1, k + 1)):
+        ons = [piece == k, piece == (k + 1 if (piece == k + 1).any() else k)]  # [avl-art] two legs seen: one on each side
+        ths = [np.where(on, thickness(on), 0.0) for on in ons]
+        off = max(0.55 * half_w, 0.85 * max(float(th.max()) for th in ths) * scale + 0.02)
+        for (sgn, tag), on, th in zip(((1, k), (-1, k + 1)), ons, ths):
+            tmax = th.max(axis=1)
+            leg_x[tag] = (float(X[on[ys, xs]].mean()), off)
             lp = {"scale": scale, "z": z_rows, "tmax": tmax, "yc": np.full(len(z_rows), sgn * off), "half": 0.85 * tmax * scale}
             lv, lf, _ = relief(S, lp, np.where(on, k, -1))
             parts.append((lv, lf, None))
@@ -1225,8 +1257,8 @@ def quad_main(job):
     def mid_z(x):
         near = np.abs(bx - x) < 0.6 * scale + 0.01 * L
         return float((bz[near].min() + bz[near].max()) / 2) if near.any() else belly + 0.1 * H
-    xf = leg_x.get("front", (x_front + 0.25 * L, half_w))[0]
-    xh = leg_x.get("hind", (x_back - 0.25 * L, half_w))[0]
+    xf = (leg_x[1][0] + leg_x[2][0]) / 2 if 1 in leg_x else x_front + 0.25 * L
+    xh = (leg_x[3][0] + leg_x[4][0]) / 2 if 3 in leg_x else x_back - 0.25 * L
     neck_x = xf - 0.12 * (xh - xf)
     head_x = x_front + 0.45 * (neck_x - x_front)
     tail = x_back - xh > 0.18 * L
@@ -1239,7 +1271,7 @@ def quad_main(job):
          "tail2": (pt((tail_x + x_back) / 2, mid_z((tail_x + x_back) / 2)), pt(x_back, mid_z(x_back)))}
     knee = 0.5 * belly
     for k, (end, side) in LEG_PIECES.items():
-        y, off = leg_x.get(end, (xf if end == "front" else xh, half_w))
+        y, off = leg_x.get(k, (xf if end == "front" else xh, half_w))  # [avl-art] each leg at its own place along the body
         x = -off if side == "R" else off
         J[f"{end}_upper_{side}"] = ((x, y, belly + 0.02 * H), (x, y, knee))
         J[f"{end}_lower_{side}"] = ((x, y, knee), (x, y, 0.02 * H))

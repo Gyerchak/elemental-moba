@@ -307,7 +307,15 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
         if only and cid not in only:
             continue
         front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
-        if champ_file(cid.split("__")[0]).exists() and champ_kv(cid.split("__")[0]).get("model.body") == "quadruped":
+        quad = champ_file(cid.split("__")[0]).exists() and champ_kv(cid.split("__")[0]).get("model.body") == "quadruped"
+        # [avl-art] an animal's icon and splash say so (the words "face, hair, clothes" made Geet a cat-eared person in a coat)
+        icon_of = ("Make a close portrait of this same animal, an animal and not a person: its head fills the picture, the same muzzle, "
+                   "ears, eyes, fur and colours, no clothes" if quad else "Make a close portrait bust of this same character: the head and "
+                   "shoulders fill the picture, the same face, hair, clothes and colours")
+        splash_of = ("Make a full splash art of this same animal on four legs, an animal and not a person: the same fur, colours and "
+                     "proportions, no clothes" if quad else "Make a full splash art of this same character: the same face, hair, clothes, "
+                     "colours and proportions")
+        if quad:
             # [avl-art] an animal (model.body = quadruped): its SIDE picture (facing left) is the reference, its front and back
             # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them
             front = ROOT / "art" / "raw" / "companion_side" / f"{cid}.png"
@@ -321,12 +329,10 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                                    f"each arm and the body, both hands visible, {look}, plain flat white "
                                    f"background, even lighting, no ground, no shadow, no text, {art}", seed + i)], 768, 1024, 12)
         if not (RAW / "icons" / f"{cid}.png").exists():
-            va.make(front, [(RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the "
-                             "picture, the same face, hair, clothes and colours, " + (ICON_NOTE_B2[cid] + ", " if cid in ICON_NOTE_B2 else "")
+            va.make(front, [(RAW / "icons" / f"{cid}.png", icon_of + ", " + (ICON_NOTE_B2[cid] + ", " if cid in ICON_NOTE_B2 else "")
                              + "a strong rim light, a dark painted background, " + STYLE + ", " + style, seed + 2000 + i)], 768, 768, 12)
         if not (RAW / "splash" / f"{cid}.png").exists():
-            va.make(front, [(RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours "
-                             f"and proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
+            va.make(front, [(RAW / "splash" / f"{cid}.png", f"{splash_of}, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
                              + style, seed + 3000 + i)], 832, 1216, 12)
         # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
         look_of = lambda sub: (fx or {}).get(f"{cid}:{sub}") or (fx or {}).get(cid) or OWN_FX.get(sub, OWN_FX["Physical"])  # noqa: E731
