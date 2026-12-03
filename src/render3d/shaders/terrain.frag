@@ -43,7 +43,9 @@ void main() {
         w = w * w + 1e-4;  // (a little sharper than straight mixing)
         int flags = int(cl.g * 255.0 + 0.5);
         // [U-667] the 2D ground's scale (map.w = 32 cells), with a finer copy of the same texture for the close cameras
-        col += w * mix(texture(u_ground, vec3(uv, cl.r * 255.0)).rgb, texture(u_ground, vec3(uv * 8.0, cl.r * 255.0)).rgb, 0.3);
+        vec3 tex = mix(texture(u_ground, vec3(uv, cl.r * 255.0)).rgb, texture(u_ground, vec3(uv * 8.0, cl.r * 255.0)).rgb, 0.3);
+        if (((flags >> 5) & 1) != 0) tex = max((tex - 0.6) * 1.35 + 0.6, vec3(0.0));  // [U-760] snow / ice: its marks stand out (a pale, flat texture)
+        col += w * tex;
         water += w * float(flags & 1), lava += w * float((flags >> 1) & 1), shade_k += w * float((flags >> 2) & 1), dent += w * float((flags >> 3) & 1);
         murky += w * float((flags >> 4) & 1), snow += w * float((flags >> 5) & 1);
         wsum += w;
