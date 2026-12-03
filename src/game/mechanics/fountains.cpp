@@ -15,7 +15,7 @@ namespace em {
 namespace {
 constexpr std::int64_t kForever = std::numeric_limits<std::int64_t>::max() / 4;
 std::int64_t rule_plain(RuleKey k) { return rule_value(k) / 100; }  // (a value written plain: units, ms, counts)
-std::int32_t champ_reach() { return body_reach(kHumanoidBody, rule_value(RuleKey::SizeChampion) / 100 * kChampionBodyPct / 100); }  // ([U-758])
+std::int32_t champ_reach() { return body_reach(kHumanoidBody, rule_value(RuleKey::SizeChampion) / 100); }
 }  // namespace
 
 // the first section that is on brings its own fountain (no two fountains at once); else the core spirit, unless switched off

@@ -388,8 +388,7 @@ void World::chase(Unit& u, const Unit& t, std::int64_t reach) {
     const std::int64_t dx = std::int64_t(u.ux()) - t.ux(), dy = std::int64_t(u.uy()) - t.uy(), d = isqrt(dx * dx + dy * dy);
     const std::int64_t stand = std::min(d, std::max<std::int64_t>(0, reach));
     const std::int32_t sx = t.ux() + std::int32_t(d ? dx * stand / d : 0), sy = t.uy() + std::int32_t(d ? dy * stand / d : 0);
-    if (clearance.empty() || (clearance_dirty && clearance_tick_ != tick)) rebuild_collision_maps();
-    if (u.phase_until > now_ms || way_clear(u, sx, sy, t.ux(), t.uy())) {  // ([U-614] phasing: straight)
+    if (u.phase_until > now_ms || way_clear(u, sx, sy, t.ux(), t.uy())) {  // ([U-614] phasing: straight; the clearance may be a few ticks old)
         u.path.clear(), u.path_i = 0, u.path_pending = false;
         move_towards(u, t.x, t.y, move_speed_sub(u));
         return;
