@@ -27,7 +27,8 @@ Stat BONUSES (`learned.*`, `talentN.*`, item `more`) are different: `learned.att
     base = Ember Monk        # copy everything from a champion first (required)
     name = Ash Monk          # new, unique
     hp = 560                 # also: attack, defence, elemental_defence, move_speed, hp_per_level, attack_per_level
-    attack_range = 55        # edge to edge          attack_speed = 65   (× 100)
+    attack_range = 90        # edge to edge          attack_speed = 65   (× 100)   ([U-762] melee 70 … 250; the default 70)
+    hitbox_size = 100        # [U-536] the hitbox alone, %      collision_size = 50   ([U-761] the collision box: % of the hitbox that blocks)
     colour = ff9933
     crits = 1                # [U-463] its autoattacks can crit (crit chance 0 %, crit damage 175 % — items add chance)
 
@@ -75,6 +76,8 @@ Any existing skill works too: `w = Fire Whip`.
 - **Multicast** — `casts recast_ms`, each cast its own shape: `stage1.kind / range / width / radius / dmg_pct /
   sweet_pct / geo / inner / sweet_zone / sweet_size` (stage1 … stage3; a 4th cast and later ones are the skill itself), and
   [U-719] its own crowd control `stage1.cc / cc_ms` (empty = the skill's).
+- **Charges** — `charges charge_ms charge_gap_ms`; [U-746] `cost_first = 1`: only the first cast pays its cost (a charge taken from a
+  full stock, a multicast's first cast); the later charges / recasts are free (0, the default: every cast pays).
 - **Chains** — `tether_ms tether_radius pull`, then `cc2 cc2_ms`. [U-719] On any other skill `cc2 cc2_ms` is a second crowd control on every hit (e.g. a blindfold and a bind at once).
 - **Switches (0 / 1)** — `free_cast` (usable during another cast), `pass_units`, `through_walls`, `aa_reset`,
   `arcane` (non-elemental magic), `melee pierce targeted ally ground`.

@@ -1155,6 +1155,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const std::string t(v);
             const int x = std::atoi(t.c_str());
             out.hitbox_pct = std::int16_t(std::clamp(t.starts_with('+') || t.starts_with('-') ? out.hitbox_pct + x : x, 20, 500));
+        } else if (k == "collision_size") {  // [U-761] the collision box, % of the hitbox (what blocks and is blocked)
+            out.collision_pct = std::int16_t(std::clamp(std::atoi(std::string(v).c_str()), 10, 100));
         } else if (k == "model_scale") {  // [U-536] the picture alone
             out.model_scale = std::int16_t(std::clamp(std::atoi(std::string(v).c_str()), 20, 500));
         } else if (k == "auto_heat") {  // [U-534]
@@ -2076,6 +2078,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "charges") ok = num(sk.charges, 0, 9);               // [U-433]
             else if (f == "charge_ms") ok = num(sk.charge_ms, 0, 600'000);
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
+            else if (f == "cost_first") ok = num(sk.cost_first, 0, 1);  // [U-746]
             // [U-416] passive procs with their own cooldown
             else if (f == "proc") ok = num(sk.proc, 0, 8);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc)
             else if (f == "attack_bolts") ok = num(sk.attack_bolts, 0, 6);  // [U-694]

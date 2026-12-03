@@ -915,7 +915,7 @@ void World::step_bot(Unit& u) {
         std::int64_t best = INT64_MAX;
         for (int i = 0; i < L.nfoes; ++i) {
             Unit& m = *L.foes[std::size_t(i)];
-            if (turret_unsafe && in_turret_reach(*this, *turret, m.ux(), m.uy(), u.attack_range < 200 ? 0 : -u.attack_range + 60)) continue;  // not under their turret
+            if (turret_unsafe && in_turret_reach(*this, *turret, m.ux(), m.uy(), u.attack_range < kMeleeReachMax ? 0 : -u.attack_range + 60)) continue;  // not under their turret
             const std::int64_t gap = edge_gap(u, m);
             const std::int64_t walk = gap > u.attack_range ? (gap - u.attack_range) * 1'000 / speed : 0;
             // (a swing already running lands on whatever I attack now: World::update_attack)
@@ -1003,7 +1003,7 @@ void World::step_bot(Unit& u) {
         std::int64_t bx = lane[back_i].first * kCellUnits + kCellUnits / 2, by = lane[back_i].second * kCellUnits + kCellUnits / 2;
         if (dist2(cx, cy, bx, by) < 200LL * 200 || dist2(cx, cy, u.ux(), u.uy()) > 2'500LL * 2'500) bx = fx_, by = fy_;
         const Dir back = dir_of(bx - cx, by - cy);
-        const std::int64_t keep = u.attack_range < 200 ? 220 : u.attack_range + 30;
+        const std::int64_t keep = u.attack_range < kMeleeReachMax ? 220 : u.attack_range + 30;  // ([U-762])
         const std::int64_t sx = cx + std::int64_t(back.x) * keep / kOne, sy = cy + std::int64_t(back.y) * keep / kOne;
         if (dist2(sx, sy, u.ux(), u.uy()) > 160LL * 160) move_to(sx, sy, 400);
         else if (u.order.kind == OrderKind::Attack) send({.kind = CmdKind::Stop});

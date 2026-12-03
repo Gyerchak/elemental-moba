@@ -17,5 +17,5 @@ void main() {
     vec4 c = fx_geom(f, v_uv, v_col, v_nrm, v_info, v_world, u_pic);
     c.a *= fx_soft(f, u_depth, gl_FragCoord, float(v_info.y) * 4.0);
     if (c.a <= 0.002) discard;
-    o_color = vec4(fx_place(f, c.rgb, v_world, u_light, float(v_info.w & 1u)), c.a);
+    o_color = fx_out(fx_place(f, c.rgb, v_world, u_light, float(v_info.w & 1u)), c.a, (v_info.w & 1u) != 0u);  // ([U-760])
 }

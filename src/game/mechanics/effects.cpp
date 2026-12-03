@@ -186,6 +186,16 @@ void World::effect_hits(Effect& e) {
         // [U-185] lightning redirection: the bolt changes owner and flies on towards the redirector's cursor
         if (e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && o.st.has(StatusKind::Redirect)) {
             o.st.remove(StatusKind::Redirect);
+            {  // [U-751] a catch: the redirect skill cast last now takes its full cooldown (a miss took only 1 s)
+                int best = -1;
+                for (std::size_t sl = 0; sl < o.skill.size(); ++sl)
+                    if (const SkillDef* sd = o.skill[sl]; sd && sd->kind == SkillKind::Redirect && sd->sub == SubElement::Lightning &&
+                                                          sd->charges == 0 && sd->casts <= 1 && o.ab[sl].last_cast_ms >= 0 &&
+                                                          (best < 0 || o.ab[sl].last_cast_ms > o.ab[std::size_t(best)].last_cast_ms))
+                        best = int(sl);
+                if (best >= 0)
+                    o.ab[std::size_t(best)].cd_end_ms = std::max(o.ab[std::size_t(best)].cd_end_ms, now_ms + resolved(o, Slot(best)).cooldown_ms);
+            }
             e.team = o.team;
             e.owner = o.id;
             e.src = o.stats;
@@ -432,7 +442,7 @@ void World::effect_hits(Effect& e) {
         if (e.def && e.def->carry_ms > 0 && (on & kFxMove) && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && (on & kFxMove) && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
             if (e.def->pull_to == 1 && owner)
-                pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
+                pull_toward(o, owner->ux(), owner->uy(), e.def->pull, move_reach(*owner) + move_reach(o), e.def->grapple_speed, e.owner);  // ([U-761])
             else if (e.def->pull_to == 2)
                 pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 3 && owner)  // [U-614]

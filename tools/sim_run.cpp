@@ -50,6 +50,7 @@ int main(int argc, char** argv) {
         if (std::string_view(argv[a]) == "--hash" && a + 1 < argc) hash_every = std::max(1, std::atoi(argv[++a]));
     }
     w.profile = profile;
+    w.stuck_watch = true;  // [U-758]
     struct Slow {
         double ms;
         std::uint64_t tick;
@@ -409,6 +410,34 @@ int main(int argc, char** argv) {
         for (const std::int64_t t : bot_time) all += t;
         std::println("stuck: bots {:.2f} % of their time, lane minions {:.2f} % (most at once {})", 100.0 * double(bot_time.back()) / double(std::max<std::int64_t>(1, all)),
                      100.0 * double(minion_stuck) / double(std::max<std::int64_t>(1, minion_samples)), minion_stuck_max);
+        // [U-758] World::measure_stuck: wanting to walk, not 24 units on in 0.5 s; what was one step ahead; the worst places
+        const World::StuckStats& s = w.stuck;
+        const double hz = 128.0;
+        for (std::size_t k = 0; k < 4; ++k) {
+            std::int64_t n = 0;
+            std::string why;
+            for (std::size_t c = 0; c < s.ticks[k].size(); ++c) {
+                n += s.ticks[k][c];
+                if (s.ticks[k][c]) why += std::format(" {} {:.0f}", World::kStuckWhyNames[c], double(s.ticks[k][c]) / hz);
+            }
+            std::println("stuck {:<9} {:6.2f} % of {:.0f} s walking: {:.0f} s ({} spells, longest {:.1f} s){}", World::kStuckWhoNames[k],
+                         100.0 * double(n) / double(std::max<std::int64_t>(1, s.walking[k])), double(s.walking[k]) / hz, double(n) / hz, s.spells[k],
+                         double(s.longest_ms[k]) / 1000.0, why);
+        }
+        std::vector<std::pair<std::int64_t, std::uint32_t>> worst;
+        for (const auto& [sq, t] : s.where) {
+            std::int64_t n = 0;
+            for (const std::int64_t x : t) n += x;
+            worst.push_back({n, sq});
+        }
+        std::ranges::sort(worst, std::greater{});
+        std::string places;
+        for (std::size_t i = 0; i < worst.size() && i < 8; ++i) {
+            const auto& t = s.where.at(worst[i].second);
+            const std::size_t top = std::size_t(std::ranges::max_element(t) - t.begin());
+            places += std::format(" ({},{}) {:.0f} s {};", worst[i].second % 64 * 8 + 4, worst[i].second / 64 * 8 + 4, double(worst[i].first) / hz, World::kStuckWhyNames[top]);
+        }
+        std::println("stuck places (cells):{}", places);
     }
     {  // [final-sim]
         int chimes = 0, scepters = 0;

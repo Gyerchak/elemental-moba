@@ -108,16 +108,17 @@ documented): god ~45 (~0.7 m), melee / archer minion ~28, brute / champion minio
 ## Elemental-Moba (ours, the default)
 
 The custom bodies of core/hitbox.hpp (3–5 circles moving with the walk) × the size rules ([U-629]). [U-714] made them smaller and
-rounder, [U-729] a quarter smaller again (the pictures keep their sizes). Reach in game units:
+rounder, [U-729] a quarter smaller again, [U-758] champions 88 % and lane minions 94 % of those bodies (`kChampionBodyPct`,
+`kMinionBodyPct`, World::size_pct; Elemental-Moba system only; the pictures and the monsters keep their sizes). Reach in game units:
 
-| Body | at 100 %: before → U-714 → U-729 | in the game (× the size rule) | width × depth now (at 100 %) |
+| Body | at 100 %: before → U-714 → U-729 | in the game (× the size rule): … → U-729 → U-758 | width × depth (at 100 %) |
 |---|---|---|---|
-| Humanoid (champions, most monsters) | 38 → 25 → 19 | champion × 3: 114 → 75 → 57 | 38 × 35 |
-| Slim | 31 → 21 → 16 | champion × 3: 93 → 63 → 48 | 30 × 30 |
-| Broad | 51 → 31 → 24 | champion × 3: 153 → 93 → 72 | 48 × 41 |
-| Minion | 26 → 20 → 16 | minion × 2: 52 → 40 → 32 | 32 × 26 |
-| Beast | 106 → 39 → 30 | × 3: 318 → 117 → 90 | 36 × 58 |
-| Epic monster (Face Stealer, humanoid at 480 %) | | 182 → 120 → 91 | |
+| Humanoid (champions, most monsters) | 38 → 25 → 19 | champion × 3: 114 → 75 → 57 → 50 (monsters stay 57) | 38 × 35 |
+| Slim | 31 → 21 → 16 | champion × 3: 93 → 63 → 48 → 42 | 30 × 30 |
+| Broad | 51 → 31 → 24 | champion × 3: 153 → 93 → 72 → 63 | 48 × 41 |
+| Minion | 26 → 20 → 16 | lane minion × 2: 52 → 40 → 32 → 30 | 32 × 26 |
+| Beast | 106 → 39 → 30 | champion × 3: 318 → 117 → 90 → 79 | 36 × 58 |
+| Epic monster (Face Stealer, humanoid at 480 %) | | 182 → 120 → 91 (unchanged) | |
 | Tower / Nation Shrine | 75 / 140 (unchanged) | × 2: 150 / 280 | |
 
 Turning: 4 turns a second, acts within 60°.
@@ -136,3 +137,32 @@ a structure along its body. Measured (5 v 5 bots, 12 min, seed 7; minions not mo
 | League-like | 9 881 (14.1 %) | 160 (0.30 %) |
 | Dota-like | 21 880 (28.3 %) | 200 (0.42 %) |
 | Smite-like | 7 073 (11.4 %) | 80 (0.15 %) |
+
+## Pathing for everything [U-758]
+
+**Measure** (`World::measure_stuck`, printed by `sim_run`; play never runs it): a unit that wants to walk (`move_towards` asked this
+tick, or a chase that has no way on) but is still within 24 units of where it was over 0.5 s ago is stuck; each such tick counts by who
+(champions, lane minions, monsters, others), by what is one step ahead on its way (wall, tree, cliff, structure, units, a minion's
+water edge, nothing) and by place (8 × 8 cells). `stuckdump` / `chasebench` / `scen` (the worker's scratch check programs) printed
+the stuck units with what blocked them, and the chase times.
+
+**Causes found and fixed** (movement.cpp, combat.cpp, jungle.cpp, minions.cpp):
+- A move's last step walked to the clicked point itself even when `path_to` had moved the goal off a place the body cannot stand on:
+  bots pushed into their own turret (and into tree clusters) for the rest of the move. Now only when the way ends in the point's cell.
+- Monsters walked home in a straight line (one stood against a tree for 7 min) and chased straight into walls: paths now; a camp mate
+  standing on the home spot is home enough (two monsters pushed into each other for the rest of the match).
+- A second path search one size thinner led bodies into passes they do not fit through (the first search already takes every pass
+  the exact circle test fits): gone; no way for the body = the best part of the way.
+- Sliding: the axis steps and the ±45° / ±90° tries swapped sides from tick to tick (the unit shook in place against a wall corner);
+  now the smallest free turn (22.5° steps to 90°), on the side that worked last.
+- Re-path when blocked counted only ticks with no movement at all; a unit sliding to and fro never re-pathed. Now also "no headway"
+  (`World::no_headway`: walking but not 16 units on in 0.6 s); minions step aside / drop an unreachable target on it too.
+
+**Moving to attack, like League** (wiki.leagueoflegends.com: Basic_attack — the champion moves until "its attack range meets the
+target's gameplay radius", then attacks, and "may finish its movement at a slightly closer distance"; the windup is cancelled when the
+target moves too far away; Range — basic attacks use edge range): `World::chase` walks straight at the target while the way to where it
+would stand keeps its body clear (re-aimed every tick, nothing searched), else on a path searched again only when the target has left
+the path's end by a quarter of the way left (2 cells at least) or the walk gets no headway; never straight into a wall. The attack starts
+the moment the edge-to-edge gap is within range; a started swing holds 16 units past the range (Dota-like: 250, its attack range
+buffer); between swings a chaser that was walking closes in to 16 units (a quarter of a short range) inside its range, so a walking
+target does not take it in and out of range every other tick (walk / stand / walk: the jitter).

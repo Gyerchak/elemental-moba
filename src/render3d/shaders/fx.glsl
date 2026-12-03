@@ -38,6 +38,14 @@ vec3 fx_place(FxFrame f, vec3 col, vec3 world, sampler2D light_map, float glow) 
     vec4 l = texture(light_map, world.xz * f.map.x);
     return col * mix(vec3(1.0), l.rgb, l.a * (1.0 - 0.6 * glow));
 }
+// [U-760] the colour an effect gives the blend (Effects::pipeline: 1, 1 − alpha): premultiplied; a glowing (additive) one's alpha only
+// kGlowRoom × its own, so it adds its light and takes that much of the picture's away (out = picture × (1 − 0.6 a) + light × a): over dark
+// ground the same as adding, over bright ground (sunlit snow and ice, snow by moonlight) a capped sum (water skills there were flat white
+// blots, even at night)
+vec4 fx_out(vec3 col, float a, bool glow) {
+    const float kGlowRoom = 0.6;
+    return vec4(col * a, glow ? a * kGlowRoom : a);
+}
 // the cel light of an effect mesh: three flat tones by how the face turns to the light (the drawn look's lit / mid / dark faces)
 vec3 fx_cel(FxFrame f, vec3 col, vec3 n, float smooth_k) {
     float d = dot(normalize(n), normalize(f.sun_dir.xyz));

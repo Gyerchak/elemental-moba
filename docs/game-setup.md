@@ -76,6 +76,7 @@ mistake refuses the whole version with the line and the reason (the official num
 | `stats.system` | `auto`, `core`, `league`, `dota`, `smite` | `auto` = the lobby's systems |
 | `hitbox.system` | ONE of `auto`, `core`, `league`, `dota`, `smite`: the units' hitboxes ([U-712]; `core` = our own body shapes, the others circles: [research/hitbox-systems.md](../research/hitbox-systems.md)) | `auto` = by the rule set (League-like → league …, else core) |
 | `turn.system` | ONE of `auto`, `core`, `league`, `dota`, `smite`: how units turn ([U-715]; league / smite at once, dota Dota's rates and 11.5°) | `auto` = by the rule set |
+| `hitbox.collision` | `on` or `off`: the Elemental-Moba hitboxes' collision box ([U-761]; on: only a box of `collision_size` % of the hitbox — 50 by default, a .champ key / the unit key `collision` — blocks units, walls, trees and structures, hits use the whole hitbox; the circle systems keep their own walking circles) | `on` |
 | `variant.<id>` | numbered variants of an asset in order: `02, 01, base` ([making-a-pack.md](making-a-pack.md)) | none: the file itself |
 
 ### Map file (custom_maps/&lt;id&gt;.emap) — new lines

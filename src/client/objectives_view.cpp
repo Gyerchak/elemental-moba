@@ -8,6 +8,7 @@
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
 #include "game/match/maps.hpp"
+#include "game/mobs/objectives.hpp"
 
 namespace em {
 
@@ -52,9 +53,11 @@ void GameView::draw_obj_icon(std::string_view id, float x, float y, float size, 
     text(r_, x + size / 2 - text_w(s, sc) / 2, y + size / 2 - 4 * sc, s, {0, 0, 0, 255}, sc);
 }
 
-void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
+int GameView::draw_objective_bar(NetClient& net, const Ui& ui, float x, float y, float w) {
     const Snapshot& cur = net.cur;
     const net::NetObjectives& o = cur.objectives;
+    int tip = -1;  // [U-749] the drake kind under the mouse
+    const auto drake_at = [&](int kind, float ix, float iy, float s) { if (kind >= 0 && kind < 6 && hover(ui, ix, iy, s, s)) tip = kind; };
     fill_rect(r_, x, y, w, 154, {0, 0, 0, 225});
     rect(r_, x, y, w, 154, {120, 100, 60, 255});
     // ---- every objective: its icon, up / its timer / when it leaves; the Spoils of each team under it
@@ -70,6 +73,7 @@ void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
         }
         const std::string id = Resources::slug(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
         draw_obj_icon(id, ix, y + 4, 22, c.respawn_s > 0);
+        if (c.epic == 2 + int(ObjKind::Drake)) drake_at(c.form < 6 ? c.form : o.next_drake, ix, y + 4, 22);
         const std::string t = c.respawn_s == 0 ? ((c.flags & net::kCampLeaves) ? std::format("{} {}", tr("up"), mmss(c.extra_s)) : tr("up")) : mmss(c.respawn_s);
         text(r_, ix + 26, y + 6, t, c.respawn_s == 0 ? Rgba{140, 255, 140} : Rgba{255, 210, 80}, 0.9f);
         for (int team = 0; team < 2; ++team)  // [Bounty] the Spoils gold under the icon (the team's colour)
@@ -90,7 +94,7 @@ void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
         static constexpr const char* kForm[] = {"", "Hunting", "Territorial", "All-Seeing"};
         line += (line.empty() ? "" : "    ") + trf("Great Gloom: {} form", tr(kForm[std::min<int>(o.baron_form, 3)]));
     }
-    if (o.next_drake < 6 && o.pool != 2) draw_obj_icon(kObjLooks[o.next_drake].id, x + 10, ry - 2, 16);
+    if (o.next_drake < 6 && o.pool != 2) draw_obj_icon(kObjLooks[o.next_drake].id, x + 10, ry - 2, 16), drake_at(o.next_drake, x + 10, ry - 2, 16);
     text(r_, x + 32, ry, fit_text(line, w - 44), {230, 230, 230}, 0.9f);
     ry += 22;
     // ---- each team: drakes taken (icons), the soul, the buffs
@@ -101,7 +105,7 @@ void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
         float dx = x + 120;
         if (o.slayer == 0) {
             for (int k = 0; k < 6; ++k)
-                for (int n = 0; n < o.drakes[team][k] && dx < x + 330; ++n, dx += 22) draw_obj_icon(kObjLooks[k].id, dx, ry - 2, 20);
+                for (int n = 0; n < o.drakes[team][k] && dx < x + 330; ++n, dx += 22) draw_obj_icon(kObjLooks[k].id, dx, ry - 2, 20), drake_at(k, dx, ry - 2, 20);
             const int need = std::max<int>(0, o.soul_at - o.drake_total[team]);
             for (int n = 0; n < need && o.soul_team == 255 && o.soul_at > 0; ++n, dx += 22) circle(r_, dx + 10, ry + 8, 9, {120, 120, 120, 200}, 14);
         } else if (o.slayer == 1) {  // [L2] the five stacks
@@ -111,6 +115,7 @@ void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
         }
         if (o.soul_team == team && o.soul < 6) {
             draw_obj_icon(std::string("soul_") + kObjLooks[o.soul].id, dx + 6, ry - 3, 22);
+            drake_at(o.soul, dx + 6, ry - 3, 22);
             text(r_, dx + 32, ry + 2, tr(std::format("Soul of the {}", kDrakeElements[o.soul])), {255, 230, 170}, 0.9f);
         } else if (o.slayer == 0 && o.soul_at > 0 && o.soul_team == 255) {
             text(r_, dx + 6, ry + 2, trf("soul {} / {}", o.drake_total[team], o.soul_at), {200, 200, 200}, 0.9f);
@@ -130,6 +135,64 @@ void GameView::draw_objective_bar(NetClient& net, float x, float y, float w) {
         if (o.bounty[team]) b += std::string(tr("Spoils on")) + "   ";
         text(r_, x + 10, ry + 22, fit_text(b.empty() ? tr("no objectives yet") : b, w - 20), b.empty() ? Rgba{150, 150, 150} : Rgba{235, 235, 235}, 0.9f);
     }
+    return o.slayer == 2 ? -1 : tip;  // (no stacks, no souls: nothing to tell)
+}
+
+// [U-749] hovering a drake in Tab: what its Dragon Slayer stack gives (with the era's numbers) and what its soul does
+void GameView::draw_drake_tip(const net::NetObjectives& o, int kind, float x, float y) {
+    if (kind < 0 || kind >= 6) return;
+    std::int64_t slayer_set = 0, soul_set = 0;
+    if (const auto& eras = epic_eras(); o.era < eras.size())
+        for (const EraSet& s : eras[o.era].set) {
+            if (s.key == EpicKey::DrakeSlayerSet) slayer_set = s.value;
+            if (s.key == EpicKey::DrakeSoulSet) soul_set = s.value;
+        }
+    const SlayerRow& sr = kSlayer[std::clamp<std::int64_t>(slayer_set, 0, 2)][std::size_t(kind)];
+    const SoulRow& so = kSoul[std::clamp<std::int64_t>(soul_set, 0, 1)][std::size_t(kind)];
+    const auto pct = [](std::int32_t v) { return v % 100 ? std::format("{:.1f}", v / 100.0) : std::format("{}", v / 100); };
+    std::vector<std::pair<std::string, Rgba>> lines;
+    lines.push_back({tr(kDrakeMonsters[kind]), look_of(kObjLooks[kind].id).col});
+    if (o.slayer == 1) {  // [L2] the five stacks: one bonus per stack whatever the kind
+        lines.push_back({tr("Dragon Slayer: each drake adds the next of five stacks"), {235, 235, 235}});
+        lines.push_back({trf("1: +{} % attack and ability power   2: +{} % damage to turrets", pct(kFiveStack[0]), pct(kFiveStack[1])), {200, 200, 200}});
+        lines.push_back({trf("3: +{} % move speed   4: +{} % damage to minions and monsters   5: all doubled, and a burn", pct(kFiveStack[2]), pct(kFiveStack[3])), {200, 200, 200}});
+    } else {
+        std::string st;
+        switch (kind) {
+            case 0: st = trf("+{} % attack and ability power", pct(sr.a)); break;
+            case 1: st = slayer_set == 2 ? trf("restores {} % of missing health and mana every 5 s", pct(sr.a)) : trf("restores {} % of missing health every 5 s", pct(sr.a)); break;
+            case 2: st = slayer_set == 2 ? trf("+{} % true damage to epic monsters and turrets", pct(sr.a)) : trf("+{} % armour and magic resistance", pct(sr.a)); break;
+            case 3: st = slayer_set == 1 ? trf("+{} ultimate haste", sr.a / 100) : slayer_set == 2 ? trf("+{} move speed out of combat", sr.a / 100)
+                                                                                    : trf("+{} % slow resistance and move speed out of combat", pct(sr.a)); break;
+            case 4: st = trf("+{} ability haste and +{} % attack speed", sr.a / 100, pct(sr.b)); break;
+            default: st = trf("+{} % tenacity and heal & shield power", pct(sr.a)); break;
+        }
+        lines.push_back({trf("Each stack: {}", st), {235, 235, 235}});
+        if (slayer_set == 2) lines.push_back({tr("(at most 3 stacks of one kind)"), {170, 170, 170}});
+    }
+    if (o.soul_at > 0) {
+        const std::string scale = trf("(+{} % bonus attack, +{} % ability power, +{} % bonus health)", pct(so.bad), pct(so.ap), pct(so.bhp));
+        std::string sl;
+        switch (kind) {
+            case 0: sl = trf("Soul: every {} s the next hit explodes for {} damage {}", so.cd_ms / 1000, so.base, scale); break;
+            case 1: sl = trf("Soul: damaging enemies restores {} health over 4 s {}", so.base, scale); break;
+            case 2: sl = trf("Soul: after {} s without damage, a shield of {} {}", so.cd_ms / 1000, so.base, scale); break;
+            case 3: sl = trf("Soul: +{} % move speed; after the ultimate +60 % for 6 s (every {} s)", so.base, so.cd_ms / 1000); break;
+            case 4: sl = trf("Soul: every {} s a hit chains lightning ({} true damage at level 1) and slows", so.cd_ms / 1000, so.base); break;
+            default: sl = trf("Soul: below half health, +{} % damage dealt and {} % less damage taken", so.base, so.base); break;
+        }
+        lines.push_back({trf("{} (a team's soul after {} drakes)", sl, o.soul_at), {255, 230, 170}});
+    }
+    std::vector<std::pair<std::string, Rgba>> wrapped;
+    for (const auto& [s, c] : lines)
+        for (const std::string& w : wrap_lines(s, 420)) wrapped.push_back({w, c});
+    float tw = 0;
+    for (const auto& l : wrapped) tw = std::max(tw, text_w(l.first, 0.9f));
+    const float th = 10 + 16 * float(wrapped.size());
+    x = std::min(x, view_.sw - tw - 24), y = std::min(y, view_.sh - th - 8);
+    fill_rect(r_, x, y, tw + 20, th, {12, 10, 8, 240});
+    rect(r_, x, y, tw + 20, th, {120, 100, 60, 255});
+    for (std::size_t i = 0; i < wrapped.size(); ++i) text(r_, x + 10, y + 5 + 16 * float(i), wrapped[i].first, wrapped[i].second, 0.9f);
 }
 
 }  // namespace em

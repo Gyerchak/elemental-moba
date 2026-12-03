@@ -226,6 +226,7 @@ void World::finish_cast(Unit& u) {
     const bool water_free = water_skill(d) && water_sourced(u, d, u.cast.sx, u.cast.sy);
     const int src_pct = water_free ? water_source_pct(u, u.cast.sx, u.cast.sy) : 100;  // [U-513] half a source: half the water is still paid ([U-638] rain: more)
     if (water_free && u.stats.resource == ResourceKind::Water) r.cost = r.cost * (100 - src_pct) / 100;
+    if (later_cast_free(d, a, now_ms)) r.cost = 0;  // [U-746] only the first charge / cast pays
     if (water_skill(d) && u.water_max > 0 && !water_free) u.water = std::max(0, u.water - elements::kAvatarWaterCost);
     if (src_pct < 100 && u.water_max > 0) u.water = std::max(0, u.water - elements::kAvatarWaterCost * (100 - src_pct) / 100);
     // pay [U-60..U-64]; comet = free fuel [U-138]
@@ -1093,6 +1094,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.st.add(StatusKind::Redirect, now_ms + dur_ms, 0, u.id);
             u.redirect_x = tx;
             u.redirect_y = ty;
+            // [U-751] lightning: a miss costs only 1 s after the window; a catch sets the skill's own cooldown (effects.cpp)
+            if (d.sub == SubElement::Lightning && d.charges == 0 && d.casts <= 1)
+                u.ab[std::size_t(slot)].cd_end_ms = now_ms + dur_ms + elements::kRedirectMissCdMs;
             break;
         case SkillKind::Passive:
         case SkillKind::None: break;

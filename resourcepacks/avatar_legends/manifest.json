@@ -304,8 +304,8 @@
    "id": "champions_data/korra",
    "kind": "champion",
    "path": "champions_data/korra.champ",
-   "size": 4279,
-   "hash": "e3d425ef77959484"
+   "size": 4280,
+   "hash": "fb0440733979ee79"
   },
   {
    "id": "champions_data/kuruk",
@@ -319,21 +319,21 @@
    "kind": "champion",
    "path": "champions_data/kuvira.champ",
    "size": 3731,
-   "hash": "4e1560c9bc499d02"
+   "hash": "2bc33b107d7bcaf1"
   },
   {
    "id": "champions_data/kyoshi",
    "kind": "champion",
    "path": "champions_data/kyoshi.champ",
-   "size": 3713,
-   "hash": "6de32a5a0a7266f4"
+   "size": 3714,
+   "hash": "58ac8734b5aaf3f2"
   },
   {
    "id": "champions_data/lin_beifong",
    "kind": "champion",
    "path": "champions_data/lin_beifong.champ",
    "size": 3587,
-   "hash": "1c7309399e01c005"
+   "hash": "a42d0cedad7a62ae"
   },
   {
    "id": "champions_data/mai",
@@ -354,7 +354,7 @@
    "kind": "champion",
    "path": "champions_data/ming_hua.champ",
    "size": 3298,
-   "hash": "7e4df2a61512ae4f"
+   "hash": "d1c9f7c164015f9c"
   },
   {
    "id": "champions_data/nisha",
@@ -368,14 +368,14 @@
    "kind": "champion",
    "path": "champions_data/noatak.champ",
    "size": 3753,
-   "hash": "306021ba085f4079"
+   "hash": "aab79bd27e0cc636"
   },
   {
    "id": "champions_data/opal",
    "kind": "champion",
    "path": "champions_data/opal.champ",
-   "size": 3596,
-   "hash": "1f41badcf1081407"
+   "size": 3597,
+   "hash": "8886fa5fa97af537"
   },
   {
    "id": "champions_data/pakku",
@@ -409,8 +409,8 @@
    "id": "champions_data/ruhi",
    "kind": "champion",
    "path": "champions_data/ruhi.champ",
-   "size": 3785,
-   "hash": "53ef36f2016ca5d7"
+   "size": 3822,
+   "hash": "36e19c73b92599fe"
   },
   {
    "id": "champions_data/sokka",
@@ -431,7 +431,7 @@
    "kind": "champion",
    "path": "champions_data/suki.champ",
    "size": 3170,
-   "hash": "d68ccbd5bba623dd"
+   "hash": "953fcc700d699b78"
   },
   {
    "id": "champions_data/suyin_beifong",
@@ -466,7 +466,7 @@
    "kind": "champion",
    "path": "champions_data/tenzin.champ",
    "size": 3682,
-   "hash": "1feec8fd761d67c6"
+   "hash": "13c597f47f1247c6"
   },
   {
    "id": "champions_data/toph_beifong",
@@ -480,7 +480,7 @@
    "kind": "champion",
    "path": "champions_data/ty_lee.champ",
    "size": 3840,
-   "hash": "23b83b1b205e8915"
+   "hash": "993906df06fd550b"
   },
   {
    "id": "champions_data/unavaatu",
@@ -493,8 +493,8 @@
    "id": "champions_data/wan",
    "kind": "champion",
    "path": "champions_data/wan.champ",
-   "size": 4011,
-   "hash": "7c5929019427653b"
+   "size": 4012,
+   "hash": "f3acf965ba4034c3"
   },
   {
    "id": "champions_data/yangchen",
@@ -507,8 +507,8 @@
    "id": "champions_data/zaheer",
    "kind": "champion",
    "path": "champions_data/zaheer.champ",
-   "size": 3360,
-   "hash": "512182fbc9efcc22"
+   "size": 3361,
+   "hash": "e48e626e2842d752"
   },
   {
    "id": "champions_data/zi",
@@ -521,8 +521,8 @@
    "id": "champions_data/zuko",
    "kind": "champion",
    "path": "champions_data/zuko.champ",
-   "size": 3766,
-   "hash": "90e3e728931ecee9"
+   "size": 3802,
+   "hash": "03c98be6a8b2f65c"
   },
   {
    "id": "data/avatar_legends",

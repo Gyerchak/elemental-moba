@@ -1876,7 +1876,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         for (const auto& c : cur.camps) {  // [U-365][U-411] camp timers on the minimap only, and only while Tab is held
             const float cx = mmx(float(c.x * kCellUnits + 16)), cy = mmy(float(c.y * kCellUnits + 16));
-            if (c.flags & net::kCampObjective) {  // [U-689] [sec-epic] an objective: always shown, its icon (the next drake's kind), its timer
+            if (c.flags & net::kCampObjective) {  // [U-689] [sec-epic] an objective: its icon (the next drake's kind), its timer
+                if (!show_score_) continue;  // [U-750] epic monsters on the minimap only while Tab is held
                 const std::string id = Resources::slug(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
                 const float is = c.epic == 2 + int(ObjKind::Scuttler) || c.epic == 2 + int(ObjKind::Grubs) ? 11.f : 15.f;
                 const bool mine_bounty = (c.flags & (net.my_team == 0 ? net::kCampBountyFire : net::kCampBountyEarth)) != 0;
@@ -2113,7 +2114,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     const auto& me = cur.me;
     const float W = view_.sw;
     const float sx = W / 2 - 360, sy = cur.objectives.on ? 168 : 90;  // ([U-689] [sec-epic] room for the objective bar)
-    if (cur.objectives.on) draw_objective_bar(net, sx, sy - 162, 720);
+    const int drake_hover = cur.objectives.on ? draw_objective_bar(net, ui, sx, sy - 162, 720) : -1;
     // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
     std::string epics;
     for (const auto& c : cur.camps)
@@ -2188,6 +2189,34 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             ry += 20;
         }
     }
+    // [U-750] every big jungle monster's timer under the table (the bosses here too when the objective bar took the top line)
+    std::vector<const net::NetCamp*> big;
+    for (const auto& c : cur.camps)
+        if ((c.flags & net::kCampBig) && !(c.epic == 1 && !cur.objectives.on)) big.push_back(&c);
+    std::ranges::stable_sort(big, {}, [](const net::NetCamp* c) { return c->name_id; });
+    if (!big.empty()) {
+        float bx = sx + 10 + text_w(tr("Big monsters")) + 14, by = sy + bh + 8;
+        std::vector<std::pair<float, float>> at;  // where each entry goes (wrapped inside 720)
+        for (const net::NetCamp* c : big) {
+            const std::string nm = tr(net::kMobNames[std::min<int>(c->name_id, int(std::size(net::kMobNames)) - 1)]);
+            const std::string t = c->respawn_s == 0 ? std::string(tr("up")) : std::format("{}:{:02}", c->respawn_s / 60, c->respawn_s % 60);
+            const float ew = text_w(nm + " " + t, 0.9f) + 18;
+            if (bx + ew > sx + 712 && !at.empty()) bx = sx + 10 + text_w(tr("Big monsters")) + 14, by += 18;
+            at.push_back({bx, by});
+            bx += ew;
+        }
+        const float top = sy + bh + 4, hgt = by - top + 22;
+        fill_rect(r_, sx, top, 720, hgt, {0, 0, 0, 220});
+        text(r_, sx + 10, sy + bh + 8, tr("Big monsters"), {255, 220, 150});
+        for (std::size_t i = 0; i < big.size(); ++i) {
+            const net::NetCamp& c = *big[i];
+            const std::string nm = tr(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
+            text(r_, at[i].first, at[i].second, nm, {230, 230, 230}, 0.9f);
+            const std::string t = c.respawn_s == 0 ? std::string(tr("up")) : std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60);
+            text(r_, at[i].first + text_w(nm + " ", 0.9f), at[i].second, t, c.respawn_s == 0 ? Rgba{140, 255, 140} : Rgba{255, 210, 80}, 0.9f);
+        }
+    }
+    if (drake_hover >= 0) draw_drake_tip(cur.objectives, drake_hover, ui.mx + 16, ui.my + 12);  // [U-749] (last: on top of the table)
 }
 
 // [U-201] sounds from what happened since the last frame. Positional: only what my champion can HEAR

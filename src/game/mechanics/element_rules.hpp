@@ -8,6 +8,7 @@
 namespace em::elements {
 
 // ---- wet [U-241]
+inline constexpr std::int64_t kRedirectMissCdMs = 1'000;  // [U-751] lightning redirection that caught nothing: back 1 s after its window (a catch: the skill's own cooldown)
 inline constexpr std::int64_t kWetMs = 5'000;              // 1 game hour for everyone …
 inline constexpr std::int64_t kWetWaterbenderMs = 1'000;   // … waterbenders shake it off in 1 s
 inline constexpr std::int32_t kLightningVsWetPct = 25;     // +25 % lightning damage to wet units
