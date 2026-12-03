@@ -3,7 +3,8 @@
     AVATAR_B2       hq_art.py avatar: (look, the action of the splash, its place) per champion (+ a skin: <champion>__<skin>)
     AVATAR_SND_B2   make_sounds.py --avatar: (element of the death, pitch, {slot: (shape, [(layer, gain), …])})
     KEEP_ICON_B2    skills named like a skill the game already has (the same move): they keep the game's icon
-    ICON_B2         what each skill icon shows; FX_B2: a champion's one look for all its skill icons
+    ICON_B2         what each skill icon shows; FX_B2: a champion's one look for all its skill icons; ICON_NOTE_B2: what a
+                    portrait must keep
 
 The tools of the pack (hq_art.py AVATAR, make_sounds.py AVATAR_SND) take these with AVATAR.update(AVATAR_B2) and
 AVATAR_SND.update(AVATAR_SND_B2). A skin is "<champion>__<skin>" (its pictures go to champions/<champion>/skins/<skin>/).
@@ -67,7 +68,8 @@ AVATAR_B2 = {
                "a frozen northern lake at dusk under a pale moon"),
     "noatak__amon": ("Amon from The Legend of Korra, a tall masked man, a smooth white featureless mask with dark red eye shapes and a red "
                      "mark on the forehead, a deep dark grey hood, a long dark grey and black Equalist robe with a red sash, black gloves",
-                     "raising one hand to the brow of a kneeling bender to take away his bending",
+                     "standing tall over a kneeling bender in front of him, his gloved thumb pressed to the bender's brow to take away "
+                     "his bending",
                      "a dim arena of the Equalists with red banners and spotlights"),
     "tarrlok": ("Tarrlok from The Legend of Korra, a tall slim man of forty, long dark brown hair in a half-ponytail with two locks at the "
                 "front, a sly faint smile, a long blue Northern Water Tribe councilman's coat with white fur trim and a high collar, a "
@@ -75,6 +77,8 @@ AVATAR_B2 = {
                 "both hands raised with the fingers working like a puppeteer as ice darts fly and a waterfall curls behind him",
                 "his council office in Republic City with a waterfall wall and blue banners"),
 }
+# [avl-art] what a portrait must keep (the icon is an edit of the front picture: "the same face" took Amon's mask off)
+ICON_NOTE_B2 = {"noatak__amon": "the face always hidden behind the smooth white mask with the dark red eye shapes, under the dark grey hood"}
 # skills of batch 2 named like a skill the game already has (the same move): they keep the game's icon
 KEEP_ICON_B2 = {"iron_armour", "metal_wall"}
 # what each skill icon shows (a description has numbers and rules, not a picture; the image model paints numbers as text)
@@ -162,8 +166,10 @@ ICON_B2 = {
     "task_force_raid": "two dark-clad officers rushing in at night",
     "council_of_puppets": "two raised hands working the fingers, three figures hanging on dark red threads",
 }
-# [avl-art] a champion whose skills share one look that is not its sub-element's (Asami's gadgets: electric, not smoke and leather)
-FX_B2 = {"asami_sato": "blue-white electric sparks, brass and bronze machinery"}
+# [avl-art] a champion whose skills share one look that is not its sub-element's (Asami's gadgets: electric, not smoke and leather);
+# "<champion>:<sub>": only its skills of that sub-element
+FX_B2 = {"asami_sato": "blue-white electric sparks, brass and bronze machinery",
+         "noatak:Physical": "dark grey and deep red, a cold faint light"}  # (his mask and glove: not a non-bender's smoke and leather)
 
 # id: (element of the death, pitch, {slot: (shape, [(layer, gain), …])}) — the slots p w e r t y (p: the passive's own sound)
 AVATAR_SND_B2 = {
