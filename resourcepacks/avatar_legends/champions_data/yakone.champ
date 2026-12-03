@@ -1,0 +1,147 @@
+# [U-719] Avatar Legends pack, batch 5 (a fan rendition): Yakone, the Northern Water Tribe exile who ruled Republic City's underworld
+# by bloodbending, with no full moon and no motion. A controlling mage: power that grows with the moon, a grip on one enemy's blood, a
+# dark wave, a held line of pain, a bend nobody sees, and the courtroom frozen by his hands. Design: research/avatar-legends-design.md
+# entry 52. Check: ./build/dump_content --check-champ <this file>
+base = Boil Caller
+name = Yakone
+element = Water
+sub = Blood
+role = Mage
+mage = 1
+groups = Bandit Noble
+colour = 1e2a4a
+hp = 500
+attack = 44
+attack_range = 480           # Grip Flick: a small turn of the hand, and the target's blood jerks
+attack_speed = 62
+move_speed = 330
+autos.sub = Blood
+auto_look = Blood
+q1 = Ice Shards
+q2 = Water Whip
+# the 3D body (tools/art/art_models.py; the game reads none of these): a tall, thin, hard-eyed older man, white-grey hair slicked
+# back, a high-collared dark blue-black Northern robe with a white fur collar, long thin hands, a small scar; he hardly moves; a faint
+# dark-red vein net on his targets, a moonlit silver rim
+model.height = 1.90
+model.accent = 6a1a22
+model.clips = idle:still attack:None attack2:None cast_w:palms_up cast_e:Water cast_r:palms_up cast_t:None cast_y:arms_v
+p = @storm_stacks            # Moon's Debt: the moon lends him its power
+p.name = Moon's Debt
+p.sub = Blood
+p.proc = 0
+p.scale = moon 3 30
+p.if1 = sky night : damage 20
+p.desc = Passive: the moon lends him its power: his skills hit 3 % harder for every tenth of the moon's light (at most 30 %), and 20 % harder at night.
+w = Bloodbending             # Moonlit Grasp: one enemy's blood in his hand, no full moon needed
+w.name = Moonlit Grasp
+w.full_moon_only = 0
+w.range = 600
+w.cast_ms = 250
+w.cc_ms = 1500
+w.puppet = 0
+w.cd_ms = 13000
+w.cost = 50
+w.desc = Click an enemy: he seizes its blood, no full moon needed. For 1.5 s it cannot move or act, and it is dragged slowly toward him.
+e = @bolt                    # Blood Wave: water that drags at the blood of all it passes
+e.name = Blood Wave
+e.kind = Wave
+e.sub = Blood
+e.range = 800
+e.width = 340
+e.speed = 1100
+e.cast_ms = 300
+e.dmg = 70
+e.dmg_rank = 35
+e.ad = 0
+e.ep = 65
+e.pierce = 1
+e.sweet_pct = 0
+e.cc = Slow
+e.cc_ms = 1500
+e.cc_val = 30
+e.cd_ms = 11000
+e.cost = 40
+e.desc = A dark wave rolls along his aim: the enemies it passes are hurt and their blood grows heavy (slowed 30 % for 1.5 s).
+r = @field                   # Pain Wrack: a held line of pain, turned with his hand
+r.name = Pain Wrack
+r.sub = Blood
+r.geo = Line
+r.follow = 1
+r.control = 1
+r.range = 600
+r.width = 110
+r.radius = 110
+r.dur_ms = 1500
+r.tick_ms = 250
+r.cast_ms = 200
+r.dmg = 18
+r.dmg_rank = 9
+r.ad = 0
+r.ep = 16
+r.cc = Slow
+r.cc_ms = 400
+r.cc_val = 40
+r.cd_ms = 14000
+r.cost = 50
+r.desc = For 1.5 s he holds a line of pain 600 long from his hand; it turns after your cursor while you hold the key. The enemies on it are hurt every quarter second and can hardly move (slowed 40 %).
+t = @line                    # Silent Bend: he bends without a single motion
+t.name = Silent Bend
+t.sub = Blood
+t.melee = 0
+t.range = 800
+t.width = 70
+t.cast_ms = 0
+t.dmg = 30
+t.dmg_rank = 15
+t.ad = 0
+t.ep = 30
+t.cc = Silence
+t.cc_ms = 1000
+t.cd_ms = 12000
+t.cost = 30
+t.desc = He bends without a motion, so nothing gives it away: at once, the enemies on a line 800 long are silenced for 1 s.
+y = @circle_blast            # Courtroom Takeover: the whole room freezes at his fingers
+y.name = Courtroom Takeover
+y.sub = Blood
+y_ultimate = 1
+y.range = 0
+y.radius = 700
+y.delay_ms = 150
+y.cast_ms = 600
+y.sweet_pct = 0
+y.dmg = 100
+y.dmg_rank = 60
+y.ad = 0
+y.ep = 50
+y.cc = Bloodbound
+y.cc_ms = 2500
+y.hits = Champion
+y.if1 = sky full_moon : cc_time 50
+y.cd_ms = 110000
+y.cost = 100
+y.desc = Ultimate: he lifts both hands and the whole room freezes: every enemy champion within 700 is held by its blood for 2.5 s (it cannot move or act and is dragged slowly toward him), 50 % longer at a full moon. An ally Avatar's Energy Bending breaks the hold.
+aspect1.name = Moon Debt II
+aspect1.desc = Moon's Debt: 4 % for every tenth of the moon (at most 40 %)
+aspect1.group = 0
+aspect1.change = p.scale = moon 4 40
+aspect2.name = Dark Grasp
+aspect2.desc = Moonlit Grasp holds 0.5 s longer
+aspect2.group = 0
+aspect2.change = w.cc_ms = +500
+aspect3.name = Tidal Blood
+aspect3.desc = Blood Wave is 120 wider
+aspect3.group = 0
+aspect3.change = e.width = +120
+aspect4.name = Deep Pain
+aspect4.desc = Pain Wrack hurts 50 % more
+aspect4.group = 0
+aspect4.change = r.dmg = +50%; r.dmg_rank = +50%; r.ep = +50%
+aspect5.name = Mute Mind
+aspect5.desc = Silent Bend silences for 1.5 s
+aspect5.group = 0
+aspect5.change = t.cc_ms = 1500
+aspect6.name = Courtroom Rule
+aspect6.desc = Courtroom Takeover holds 1 s longer
+aspect6.group = 0
+aspect6.change = y.cc_ms = +1000
+aspect6.ultimate = 1

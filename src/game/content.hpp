@@ -806,7 +806,8 @@ struct SkillDef {
     // (no new fields for the rest: proc 9 = a dash of mine, and a passive's empower_* at its proc; a passive with `needs` procs only
     //  while that is near; a passive's reveal_ms: an enemy champion I hurt is shown to my team wherever it is, and revealed, that long;
     //  a summon skill with proc_every N: every N-th hit of each summon puts the skill's cc on what it hits; an ally shield gives its
-    //  "hit" stat changes to the allies it shields; a condition `ally <name>` of a champion not built in is found by its name in the match)
+    //  "hit" stat changes to the allies it shields; a condition `ally <name>` of a champion not built in is found by its name in the match;
+    //  a passive's scale counts for every skill hit of mine, like its damage rows (conditions.cpp))
 };
 inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most a stored-damage blast adds to one unit, % of its max health
 // [sec-vision] [U-688] stealth_rules bits
@@ -873,6 +874,7 @@ enum class CondIf : std::uint8_t {
                   // ally nearest the aimed point within range (e.g. {ally_unit : dash_to} = a dash to an ally)
     Vital,        // [fin-kits] the target carries my side mark `value` (0 = any of mine; SkillDef mark_sides) and I stand on that side of it
     MySummon,     // [fin-kits] the unit is a summon of mine; a cast picks the one nearest the aimed point within range ({my_summon : dash_to})
+    MyForm,       // [avl-b5] [U-719] my own form is on: a Transform, a Magic Stance, the Avatar State ({not my_form : refuse} = only in it)
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -918,7 +920,7 @@ inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
                                                   "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit",
-                                                  "vital", "my_summon"};  // ([fin-kits] the last two)
+                                                  "vital", "my_summon", "my_form"};  // ([fin-kits] vital, my_summon; [avl-b5] my_form)
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size", "throw"};  // ([fin-kits] throw)
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp",

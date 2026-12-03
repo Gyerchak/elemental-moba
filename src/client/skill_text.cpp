@@ -113,6 +113,7 @@ std::string cond_line(const SkillDef::Cond& c) {
             break;
         case CondIf::Vital: when = tr("you hit it from the side of your vital on it"); break;  // [fin-kits]
         case CondIf::MySummon: when = tr("it is a summon of yours"); break;
+        case CondIf::MyForm: when = tr("your own form is on (a transformation, a magic stance, the Avatar State)"); break;  // [avl-b5] [U-719]
         default: return {};
     }
     const int a = c.amount;

@@ -153,6 +153,7 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
             break;
         }
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: case CondIf::MySummon:  // ([fin-kits] my_summon)
+        case CondIf::MyForm:                                                                                         // ([avl-b5] my_form)
             if (!val.empty()) return std::format("{} takes no value", word);
             break;
         default:

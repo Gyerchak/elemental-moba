@@ -653,7 +653,9 @@ void World::step_units() {
             const Dir want = dir_of(std::int64_t(u.cast.x) - u.ux(), std::int64_t(u.cast.y) - u.uy());
             const bool turns = !d || d->turns_caster;  // [U-184] some skills cast without turning
             if (turns && (u.cast.x != u.ux() || u.cast.y != u.uy())) turn_towards(u, want);
-            const bool facing = !turns || (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne >= face_min();  // ([U-715])
+            // ([avl-b5] a cast aimed at my own feet has no way to turn: it is faced at once; it waited forever before)
+            const bool here = u.cast.x == u.ux() && u.cast.y == u.uy();
+            const bool facing = !turns || here || (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne >= face_min();  // ([U-715])
             if (!facing) u.cast_end_ms += tick_ms;  // [U-74] turn first, then the cast time runs
             if (d && d->charge_up_ms > 0 && u.charge_from_ms > 0) {  // [U-614] charge-up: the aim follows the cursor; letting go casts it
                 if (steering(u, d)) u.cast.x = u.steer_x, u.cast.y = u.steer_y;

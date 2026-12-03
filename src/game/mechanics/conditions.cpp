@@ -23,7 +23,7 @@ std::int32_t hp_pct(const Unit& u) { return std::int32_t(std::int64_t(std::max(0
 // conditions about the caster and the world only (no target needed)
 bool about_me(CondIf c) {
     return c == CondIf::Ally || c == CondIf::AllyElement || c == CondIf::AllyRole || c == CondIf::Sky || c == CondIf::Level || c == CondIf::MyHpBelow ||
-           c == CondIf::MeOnGround || c == CondIf::Random || c == CondIf::Takedown || c == CondIf::Kill;
+           c == CondIf::MeOnGround || c == CondIf::Random || c == CondIf::Takedown || c == CondIf::Kill || c == CondIf::MyForm;
 }
 }  // namespace
 
@@ -133,6 +133,7 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
                        return g.on == t->id && g.owner == me.id && (c.value == 0 || g.id == c.value) && g.side == side_of(*t, me);
                    });
         case CondIf::MySummon: return t && t->alive && t->master == me.id;  // [fin-kits]
+        case CondIf::MyForm: return me.transform_until > now_ms || me.magic_until > now_ms || me.avatar_until > now_ms;  // [avl-b5] [U-719]
         case CondIf::Count: break;
     }
     return false;
@@ -237,11 +238,14 @@ World::CondHit World::cond_hit(const Effect& e, const Unit& me, const Unit& t) c
             default: break;
         }
     }
-    // [avl-b4] [U-719] my passive's damage rows count for every skill hit of mine (e.g. an edge on a target with no ally near it)
+    // [avl-b4] [U-719] my passive's damage rows count for every skill hit of mine (e.g. an edge on a target with no ally near it);
+    // [avl-b5] so does its scaling (Yakone's moon)
     if (const SkillDef* p = me.kind == UnitKind::Champion ? me.skill[std::size_t(Slot::P)] : nullptr;
-        p && p != e.def && p->kind == SkillKind::Passive && !me.st.has(StatusKind::Break))
+        p && p != e.def && p->kind == SkillKind::Passive && !me.st.has(StatusKind::Break)) {
         for (const SkillDef::Cond& c : p->conds)
             if (c.what && CondDo(c.then) == CondDo::Damage && cond_passes(c, me, &t, &e, e.ux(), e.uy()) != c.negate) h.dmg_pct += c.amount;
+        h.dmg_pct += scale_pct(*p, me, t, 0);
+    }
     h.dmg_pct = std::max(-100, h.dmg_pct);
     return h;
 }
