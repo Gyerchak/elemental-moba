@@ -222,6 +222,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
+        if (!structure && u.pass_allies_until > now_ms && o.team == u.team) continue;  // [U-758] a deadlock with an ally: through it
         const std::int64_t gap = em::edge_gap(body, move_shape(o));
         // overlap depth; touching is fine. [U-653] for units the depth is how far the centres are inside each other's reach:
         // the deepest pair of body circles is not steady (two bodies of 3 circles side by side can hook into each other: every
@@ -258,6 +259,7 @@ void World::resolve_overlaps(Unit& u) {
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
+        if (!structure && u.pass_allies_until > now_ms && o.team == u.team) continue;  // [U-758]
         const std::int64_t gap = em::edge_gap(me, move_shape(o));
         if (gap >= 0) continue;
         Dir d = dir_of(std::int64_t(u.x) - o.x, std::int64_t(u.y) - o.y);

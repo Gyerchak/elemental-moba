@@ -400,6 +400,7 @@ struct Unit {
     std::int32_t way_x = 0, way_y = 0;
     std::int64_t way_ms = 0;
     std::int8_t slide_side = 1;
+    std::int64_t pass_allies_until = 0;  // [U-758] walking through allied bodies until then (two walking into each other in a narrow place)
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;

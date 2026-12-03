@@ -146,6 +146,9 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     if ((u.walk_tick != tick && u.walk_tick + 1 != tick) || dist2(u.ux(), u.uy(), u.way_x, u.way_y) > std::int64_t(kHeadwayUnits) * kHeadwayUnits)
         u.way_x = u.ux(), u.way_y = u.uy(), u.way_ms = now_ms;
     u.walk_tick = tick, u.walk_dir = want;  // ([U-758] the stuck measure too)
+    // [U-758] held fast for long (two allies walking into each other in a narrow place, a column wedged in a gap: they stood there for the
+    // rest of the match): it walks through its allies' bodies for a moment
+    if (u.stuck_ms > 1'000 || now_ms - u.way_ms > 1'500) u.pass_allies_until = now_ms + 400;
     turn_towards(u, want);
     // [U-74] must face roughly the way (within 60°; [U-715] Dota-like 11.5°) before walking
     if ((std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
