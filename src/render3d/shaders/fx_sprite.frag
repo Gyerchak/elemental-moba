@@ -53,5 +53,5 @@ void main() {
     }
     a *= c.a * fx_soft(f, u_depth, gl_FragCoord, float(v_info.y) * 4.0);
     if (a <= 0.002) discard;
-    o_color = vec4(fx_place(f, c.rgb, v_world, u_light, shape == 0u || shape == 6u ? 1.0 : 0.0), a);
+    o_color = fx_out(fx_place(f, c.rgb, v_world, u_light, shape == 0u || shape == 6u ? 1.0 : 0.0), a, (v_info.w & 2u) != 0u);  // ([U-760] 2: glowing)
 }

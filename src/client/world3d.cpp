@@ -854,12 +854,20 @@ void GameView::unit_ground3d(NetClient& net) {
         }
         if (spirit_unit(u)) continue;  // [U-710] a fountain spirit has no hitbox
         const Shape body = place_body(body_by_index(u.body), std::int32_t(du.x), std::int32_t(du.y), {u.fx, u.fy}, u.walk, u.size_pct);
+        // [U-761] both boxes as shadows: the hitbox 30 % lighter than it was, the collision box (what blocks) twice as dark as that — its
+        // own layer over the hitbox's: a / (1 − a) more, so the two together are 2 a
+        const auto both = [&](Rgba col, int a_hit) {
+            fill_shape(r_, view_, body, with_alpha(col, std::uint8_t(a_hit)));
+            if (u.move_pct == 0) return;
+            const Shape coll = place_body(body_by_index(u.move_body), std::int32_t(du.x), std::int32_t(du.y), {u.fx, u.fy}, u.walk, u.move_pct);
+            fill_shape(r_, view_, coll, with_alpha(col, std::uint8_t(std::min(255, a_hit * 255 / std::max(1, 255 - a_hit)))));
+        };
         if (set_.dev_mode) {  // [U-685] the developer view: the plain hitbox in the team's colour with a white edge (no model is drawn)
             if (!u.alive) continue;
-            fill_shape(r_, view_, body, with_alpha(team_colour(u.team), 150));
+            both(team_colour(u.team), 105);
             outline_shape(r_, view_, body, {255, 255, 255, 230}, 1.5f);
         } else if (ha > 0) {
-            fill_shape(r_, view_, body, {110, 110, 110, ha});  // [U-176]
+            both({110, 110, 110, 255}, ha * 7 / 10);  // [U-176]
         }
     }
 }

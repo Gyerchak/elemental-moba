@@ -135,7 +135,8 @@ private:
     // [U-689] [sec-epic] the League-like objectives: an icon (icons/objectives/<id>.png, else a coloured disc with its letter) and the
     // Tab screen's objective bar (each team's drakes, soul, buffs, bounties; every objective's timer)
     void draw_obj_icon(std::string_view id, float x, float y, float size, bool dim = false);
-    void draw_objective_bar(NetClient& net, float x, float y, float w);
+    int draw_objective_bar(NetClient& net, const gfx::Ui& ui, float x, float y, float w);  // → the drake kind under the mouse (−1: none) [U-749]
+    void draw_drake_tip(const net::NetObjectives& o, int kind, float x, float y);              // [U-749] a drake's effects (its stack, its soul)
     void draw_indicator(NetClient& net);
     void cast_key(NetClient& net, int slot, bool from_click = false);  // [U-408] a click on the icon never quick-casts
     void on_action(Action a, bool ctrl, NetClient& net);

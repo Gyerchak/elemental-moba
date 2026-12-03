@@ -157,7 +157,7 @@ void Effects::sprite(const FxSprite& sp) {
     put4(g.pos, s.at.x, s.at.y, s.at.z, s.size);
     put4(g.axis, s.axis.x, s.axis.y, s.axis.z, s.rot);
     put_col(g.col, s.col), put_col(g.col2, s.col2);
-    g.info[0] = std::uint8_t(s.shape), g.info[1] = u8(s.soft / 4.f), g.info[2] = s.param, g.info[3] = s.flat ? 1 : 0;
+    g.info[0] = std::uint8_t(s.shape), g.info[1] = u8(s.soft / 4.f), g.info[2] = s.param, g.info[3] = std::uint8_t((s.flat ? 1 : 0) | (s.blend == FxBlend::Add ? 2 : 0));  // ([U-760])
     put4(g.extra, s.aspect, 0, 0, 0);
     sprites_.push_back(g);
     push_item(false, s.blend, -1, std::uint32_t(sprites_.size() - 1), 1);
@@ -409,6 +409,7 @@ void Effects::decal(const FxDecal& d) {
     put_colf(g.fill, d.fill), put_colf(g.edge, d.edge);
     put4(g.p, float(int(d.look)), d.edge_px, d.age, d.seed);
     put4(g.q, d.q[0], d.q[1], d.q[2], d.q[3]);
+    put4(g.pad, d.blend == FxBlend::Add ? 1.f : 0.f, 0, 0, 0);  // [U-760] (fx_out)
     // the shape's numbers from the box's middle
     const float ox = d.x - cx, oz = d.z - cz;
     put4(g.r, d.pic_half_len, d.pic_half_wide, d.pic_off + ox * d.q[0] + oz * d.q[1], d.pic_side_off - ox * d.q[1] + oz * d.q[0]);
@@ -608,8 +609,11 @@ SDL_GPUGraphicsPipeline* Effects::pipeline(int kind, FxBlend b, int samples) {
     if (kind != kSolid) {
         SDL_GPUColorTargetBlendState& bs = ct[0].blend_state;
         bs.enable_blend = true;
-        bs.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-        bs.dst_color_blendfactor = b == FxBlend::Add ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        // [U-760] the effects give colour × alpha (premultiplied; fx_out in fx.glsl): a see-through one lies over the picture as before; a
+        // glowing one (FxBlend::Add) gives a smaller alpha, so its light is added and a little of the picture under it taken away: the sum
+        // stays under white over bright ground
+        bs.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        bs.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         bs.color_blend_op = bs.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO, bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;  // (the picture stays opaque)
     }

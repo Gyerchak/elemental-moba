@@ -70,6 +70,7 @@ void World::apply_unit_tweak(Unit& u) {
     u.hp = u.stats.health.total();
     pct(u.sight, t->sight);                                // [U-698] behaviour (map data, the version over it)
     if (t->aggressive >= 0) u.aggressive = t->aggressive != 0;
+    if (t->collision > 0) u.collision_pct = std::uint8_t(t->collision), u.size_tick = ~0ull;  // [U-761] (its sizes again)
     u.stats.resource = ResourceKind::None;  // (its skills cost nothing)
     static constexpr Slot kSlots[] = {Slot::W, Slot::E, Slot::R};
     for (std::size_t i = 0; i < t->skills.size(); ++i)
@@ -206,9 +207,17 @@ void World::step_monster(Unit& u) {
     // reset: walk home, heal 5 % / s
     u.aggro = 0;
     u.order = {};
-    if (from_home > 40LL * 40) {
-        move_towards(u, u.home_x, u.home_y, move_speed_sub(u) * 3 / 2);
-    }
+    // [U-758] home on a path (it walked straight into the trees between, for good); a camp mate standing on the spot: home enough (it
+    // pushed into it for the rest of the match)
+    const auto home_taken = [&] {
+        for (const Unit& o : units) {
+            if (&o == &u || !o.alive || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;
+            const std::int64_t rr = move_reach(u) + move_reach(o);
+            if (from_home < 4 * rr * rr && dist2(o.ux(), o.uy(), u.home_x / kSub, u.home_y / kSub) < rr * rr) return true;
+        }
+        return false;
+    };
+    if (from_home > 40LL * 40 && !home_taken()) walk_path_to(u, u.home_x / kSub, u.home_y / kSub, move_speed_sub(u) * 3 / 2);
     // [U-308] the fight is over: heal (walking home AND standing at the camp) until full, like LoL
     const std::int32_t heal_pct = md ? md->reset_heal_pct : rules::kMonsterResetHealPctPerS;
     u.hp = std::min<std::int32_t>(u.stats.health.total(), u.hp + std::max<std::int32_t>(1, u.stats.health.total() * heal_pct / 100 / std::int32_t(cfg.tick_hz)));

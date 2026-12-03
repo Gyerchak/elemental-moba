@@ -361,6 +361,10 @@ struct NetUnit {
     std::uint16_t ward_left_s;  // … its time left in s (0xffff = it stays)
     std::int16_t camo_r;        // camouflaged (to its own team): its detection radius
     std::int16_t sweep_r;       // a sweeper drone around it: its radius (0 = none)
+    // [U-761] the walking body that blocks (the collision box of the Elemental-Moba hitboxes, a circle system's walking circle): its body
+    // index (as `body`) and size % (as `size_pct`)
+    std::uint8_t move_body, pad_move;
+    std::uint16_t move_pct;
 };
 // [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
 // (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the
@@ -636,6 +640,7 @@ struct NetCamp {
     std::uint16_t extra_s;
 };
 inline constexpr std::uint8_t kCampObjective = 1, kCampBountyFire = 4, kCampBountyEarth = 8, kCampLeaves = 16, kCampComing = 32;
+inline constexpr std::uint8_t kCampBig = 64;  // [U-750] a big jungle monster (great / epic size, a buff or a team reward, a boss): its timer in Tab
 // [U-689] [sec-epic] the League-like objectives' public state (World::obj_, mechanics/lol_objectives.cpp), one per snapshot
 struct NetObjectives {
     std::uint8_t on, next_drake, rift, soul_team;  // next_drake: DrakeKind of the next drake (255: the Elder or none); soul_team 255: none

@@ -7,7 +7,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kIronWarden{.name = "Iron Warden", .element = Element::None, .sub = S::Physical, .body = &kBroadBody,
  .resource = ResourceKind::Energy, .mage = false, .hp = 66'000, .hp_lvl = 11'000, .attack = 6'000, .attack_lvl = 380, .def = 3'800, .edef = 3'300,
- .as = 62, .ms = 32'500, .attack_range = 60, .res_max = 20'000, .res_regen = 900,
+ .as = 62, .ms = 32'500, .attack_range = 100, .res_max = 20'000, .res_regen = 900,
  .w = {.name = "Piston Punch", .kind = K::Dash, .dmg = 70, .dmg_rank = 35, .ad = 80, .range = 320, .width = 110, .speed = 1'500,
        .cast_ms = 100, .cd_ms = 10'000, .cost = 40, .knock = 220, .desc = "The arm's piston drives you forward into a punch that throws back", .melee = true},
  .e = {.name = "Shock Grip", .kind = K::Bolt, .dmg = 50, .dmg_rank = 25, .ad = 60, .range = 560, .width = 70, .speed = 1'600,

@@ -6,7 +6,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kStoneWarden{.name = "Stone Warden", .element = Element::Earth, .sub = S::Earth, .body = &kBroadBody, .hp = 66'000,
  .hp_lvl = 11'000, .attack = 6'400, .def = 3'800, .def_lvl = 480, .edef = 3'400, .ms = 33'000,
- .attack_range = 45,
+ .attack_range = 80,
  .w = {.name = "Earth Wall", .kind = K::Wall, .sub = S::Earth, .range = 700, .width = 320, .cast_ms = 450,
        .cd_ms = 16'000, .dur_ms = 4'000, .desc = "Stone wall, collapses after 4 s"},
  .e = {.name = "Pillar Rise", .kind = K::Pillar, .sub = S::Earth, .dmg = 60, .dmg_rank = 30, .ep = 35, .range = 750,

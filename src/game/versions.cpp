@@ -532,6 +532,7 @@ std::string apply_unit_line_to(std::vector<UnitTweak>& list, const std::string& 
     else if (key == "sight") t.sight = x;
     else if (key == "leash") t.leash = x;
     else if (key == "give_up") t.give_up = x;
+    else if (key == "collision") t.collision = std::clamp(x, 10, 100);  // [U-761]
     return {};
 }
 std::string apply_unit_line(const std::string& name, const std::string& key, const std::string& v) {

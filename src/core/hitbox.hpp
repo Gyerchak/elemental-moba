@@ -123,6 +123,10 @@ inline constexpr BodyDef kBroadBody{{{{0, -10, 14, 2}, {0, 10, 14, 2}, {2, 0, 18
 inline constexpr BodyDef kMinionBody{{{{0, -6, 10, 2}, {0, 6, 10, 2}, {1, 0, 13, 0}}}, 3};
 inline constexpr BodyDef kBeastBody{{{{11, 0, 15, 2}, {0, 0, 18, 0}, {-11, 0, 16, -2}, {-20, 0, 6, 4}}},
                                     4};  // spirit animal: chest, belly, butt, tail
+// [U-758] in the game a champion's body is kChampionBodyPct % of the one above and a lane minion's kMinionBodyPct % (World::size_pct; the
+// pictures keep their sizes, the monsters their bodies): champions a little smaller again, minions a tiny bit. Reach in the game (× the
+// size rules): humanoid 57 → 50, slim 48 → 42, broad 72 → 63, beast 90 → 79, minion 32 → 30.
+inline constexpr std::int32_t kChampionBodyPct = 88, kMinionBodyPct = 94;
 inline constexpr BodyDef kTowerBody{{{{0, 0, 75, 0}}}, 1};
 inline constexpr BodyDef kNexusBody{{{{0, 0, 140, 0}}}, 1};
 

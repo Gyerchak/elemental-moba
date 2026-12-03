@@ -79,7 +79,7 @@ void World::start_projection(Unit& u, const SkillDef& d, std::int32_t ms) {
     Unit m;  // the body left behind: a still copy of me (enemies see a champion sitting there)
     m.kind = UnitKind::Minion, m.team = u.team, m.mtype = MinionType::Melee;
     m.master = u.id, m.clone = true, m.spirit_body = true, m.expire_ms = now_ms + ms + 1'000;
-    m.champ = u.champ, m.body = u.body, m.name = u.name, m.level = u.level;
+    m.champ = u.champ, m.body = u.body, m.name = u.name, m.level = u.level, m.collision_pct = u.collision_pct;  // ([U-761])
     m.attack_range = u.attack_range, m.as100 = u.as100, m.stats.range = u.stats.range;
     m.stats.health.base = u.stats.health.total(), m.stats.defence.base = u.stats.defence.total();
     m.hp = u.hp, m.sight = 600, m.bounty = 0, m.auto_attack = false;

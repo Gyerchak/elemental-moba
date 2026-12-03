@@ -6,7 +6,7 @@ layout(location = 0) in vec4 i_pos;    // xyz = the middle, w = half width (unit
 layout(location = 1) in vec4 i_axis;   // xyz = half its length along a world direction (0 = faces the eye), w = turn on the screen / yaw
 layout(location = 2) in vec4 i_col;
 layout(location = 3) in vec4 i_col2;
-layout(location = 4) in uvec4 i_info;  // x = shape, y = soft range / 4 units, z = shape parameter, w = flags (1 = flat on the ground)
+layout(location = 4) in uvec4 i_info;  // x = shape, y = soft range / 4 units, z = shape parameter, w = flags (1 = flat on the ground, [U-760] 2 = glowing: added light)
 layout(location = 5) in vec4 i_extra;  // x = height / width (no axis)
 layout(set = 1, binding = 0, std140) uniform FxU { FxFrame f; };
 layout(location = 0) out vec2 v_uv;

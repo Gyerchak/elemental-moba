@@ -60,6 +60,7 @@ bool set_game_key(GameKeys& g, std::string_view key, std::string_view value) {
             case GK::TooltipStats: ok = one_of(w, kTooltipStatKeys); break;
             case GK::StatSystems: ok = one_of(w, kSystems); break;
             case GK::HitboxSystem: case GK::TurnSystem: ok = one_of(w, kSystems) && words.size() == 1; break;  // [U-712][U-715] one system
+            case GK::HitboxCollision: ok = (w == "on" || w == "off") && words.size() == 1; break;               // [U-761]
             case GK::Champions: case GK::Count: break;  // (names: check_champion_list where the roster is known)
         }
         if (!ok) return false;
@@ -203,6 +204,7 @@ std::string default_key(GK k) {
             return s + ", health";
         }
         case GK::StatSystems: case GK::HitboxSystem: case GK::TurnSystem: return "auto";  // ([U-712][U-715] stat_systems.cpp reads it)
+        case GK::HitboxCollision: return "on";                                             // [U-761]
         case GK::HudStats: {
             // the first six: the system's own main stats; then everything the sections that are on use
             std::string s = rs == 1   ? "attack, ability_power, defence, elemental_defence, attack_speed, move_speed"
