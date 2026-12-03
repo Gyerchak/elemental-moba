@@ -1,0 +1,138 @@
+# [U-719] Avatar Legends pack, batch 5 (a fan rendition): Piandao, the Fire Nation's sword master and a White Lotus member. A
+# non-bender duelist: exact cuts that crit, the paper test, a three-part sword dance, a riposte, finding the opening and the cut that
+# goes through anything he finds the line for. Design: research/avatar-legends-design.md entry 50.
+# Check: ./build/dump_content --check-champ <this file>
+base = Blade Wanderer
+name = Piandao
+element = None
+sub = Physical
+role = Assassin
+mage = 0
+groups = Sage Warrior
+colour = 8a1a1a
+crits = 1
+resource = None              # (a swordsman: no resource, every skill costs nothing)
+hp = 560
+attack = 68
+defence = 32
+range = Melee
+attack_range = 120           # Straight Cut: one exact cut, the left foot forward (U-762 melee scale)
+attack_speed = 70
+move_speed = 350
+q1 = Knife Throw
+# the 3D body (tools/art/art_models.py; the game reads none of these): an old, tall, calm man, a long grey hair-knot with a white
+# streak, a neat moustache, a deep red and black layered Fire Nation robe with gold edges, a white lotus tile at the belt, a long
+# straight sword on the left hip; every pose clean, no wobble; a thin white line where a cut passed, a pale after-image
+model.height = 1.86
+model.weapon = sword
+model.accent = 8a1a1a
+model.clips = idle:still attack:None attack2:None cast_w:None cast_e:None cast_r:block cast_t:throw cast_y:None
+p = @fourth_spell            # Sword Mastery: he knows his weapon
+p.name = Sword Mastery
+p.proc = 1
+p.proc_counts = 3
+p.proc_every = 4
+p.proc_same_target = 1
+p.proc_window_ms = 6000
+p.proc_cc = None
+p.proc_cc_ms = 0
+p.empower_hits = 1
+p.empower_crit = 100
+p.empower_ms = 3000
+p.learned.crit_chance = 2000
+p.desc = Passive: he knows his weapon: +20 % critical chance. Every 4th hit of his (autoattacks and skills) on the same enemy within 6 s finds the opening: his next autoattack within 3 s is a sure critical hit.
+w = @execute_strike          # Paper Cut: the test, cut the paper without tearing it
+w.name = Paper Cut
+w_ultimate = 0
+w.range = 380
+w.width = 300
+w.cast_ms = 250
+w.melee = 1
+w.dmg = 70
+w.dmg_rank = 35
+w.ad = 90
+w.execute_pct = 15
+w.cd_ms = 12000
+w.cost = 0
+w.desc = One wide, exact cut in front of him: an enemy champion it leaves under 15 % health is cut down.
+e = @three_strikes           # Sword Dance: line, fan, circle
+e.name = Sword Dance
+e.sub = Physical
+e.range = 380
+e.cast_ms = 250
+e.stage1.range = 380
+e.stage1.width = 140
+e.stage2.range = 320
+e.stage2.width = 320
+e.stage3.range = 0
+e.stage3.radius = 230
+e.dmg = 45
+e.dmg_rank = 22
+e.ad = 55
+e.cd_ms = 9000
+e.cost = 0
+e.desc = Three cuts within 4 s, each its own shape: a straight thrust, a sweeping fan, then a full turn around him (each cut harder).
+r = @guard                   # Riposte: stone face, then the counter
+r.name = Riposte
+r.dur_ms = 1250
+r.self_cc_ms = 1250
+r.self_root_ms = 1250
+r.empower_hits = 1
+r.empower_pct = 20
+r.empower_crit = 100
+r.empower_range = 150
+r.empower_ms = 3000
+r.cd_ms = 14000
+r.cost = 0
+r.desc = Stone face: he stands still for 1.25 s and blocks all damage from the front; his next autoattack within 3 s is the riposte: a lunge that reaches 150 farther, hits 20 % harder and is a sure critical hit.
+t = @mark_and_dash           # Master's Mark: find the opening
+t.name = Master's Mark
+t.range = 900
+t.dmg = 40
+t.dmg_rank = 20
+t.ad = 60
+t.cd_ms = 12000
+t.cost = 0
+t.desc = Cast 1 flicks a marking blade along his aim; only after it marks an enemy, cast 2 (within 3 s) dashes him to it for +50 % damage.
+y = @dash                    # Perfect Cut: the sword that cuts through anything he finds the line for
+y.name = Perfect Cut
+y_ultimate = 1
+y.range = 650
+y.width = 120
+y.speed = 2400
+y.cast_ms = 350
+y.pass_units = 1
+y.dmg = 120
+y.dmg_rank = 80
+y.ad = 140
+y.dmg_type = True
+y.true_pct = 60
+y.execute_pct = 25
+y.cd_ms = 100000
+y.cost = 0
+y.desc = Ultimate: a pause, a blink, then one cut along his aim: he dashes through every enemy on the line (60 % of the damage is true damage), and an enemy champion it leaves under 25 % health is cut down.
+aspect1.name = Left-Handed Edge
+aspect1.desc = Sword Mastery: +30 % critical chance
+aspect1.group = 0
+aspect1.change = p.learned.crit_chance = 3000
+aspect2.name = Fine Paper
+aspect2.desc = Paper Cut reaches 60 farther
+aspect2.group = 0
+aspect2.change = w.range = +60
+aspect3.name = Fourth Strike
+aspect3.desc = Sword Dance: a fourth cut, a long thrust
+aspect3.group = 0
+aspect3.change = e.casts = 4
+aspect4.name = Stone Face
+aspect4.desc = Riposte guards 0.5 s longer
+aspect4.group = 0
+aspect4.change = r.dur_ms = 1750; r.self_cc_ms = 1750; r.self_root_ms = 1750
+aspect5.name = Opening
+aspect5.desc = Master's Mark: the dash hits 70 % harder
+aspect5.group = 0
+aspect5.change = t.mark_dmg_pct = 70
+aspect6.name = Sword Saint
+aspect6.desc = Perfect Cut reaches 150 farther
+aspect6.group = 0
+aspect6.change = y.range = +150
+aspect6.ultimate = 1
