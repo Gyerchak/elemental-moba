@@ -20,6 +20,7 @@ namespace em {
 //   Cone    from the caster, widening        Arc   a cone with a hole of `inner` at the caster
 //   [U-510] exact polygons: Square 2 × radius wide; Diamond, Hexagon, Star fit in `radius`; Ellipse radius long × width wide;
 //   Triangle: tip towards the aim (a Cone skill: tip at the caster, range long, width at the far side); Custom: SkillDef::poly
+//   ([avl-b5] a Wall with Custom raises its poly corners joined in order at the point, turned to the aim: a sculpture)
 enum class Geo : std::uint8_t { Auto, Circle, Ring, Line, Rect, Cone, Arc, Square, Triangle, Ellipse, Diamond, Hexagon, Star, Custom };
 [[nodiscard]] constexpr bool geo_is_poly(Geo g) { return g >= Geo::Square; }
 // [U-461] Where the sweet spot is (+sweet_pct damage): Auto = by kind (blasts / fields: Centre 40, cones: Edge 25,
@@ -273,7 +274,9 @@ struct SkillDef {
     //   [U-594] League section: 5 = a champion takedown of mine (kill or assist), 6 = a champion kill of mine (these also give the
     //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots); [avl-b4] [U-719] 8 = an enemy's crowd control lands
     //   on an ally champion within range (0 = 600): it is cleansed of it at once (and healed proc_heal_ally); every proc also puts the
-    //   passive's self_cc on me
+    //   passive's self_cc on me; [avl-b5] 9 = a dash or blink of mine (every proc also empowers my next autoattacks by the passive's
+    //   empower_*; a passive with `needs` procs only while what it needs is near; nor while one of its `refuse` rows holds; its "hit"
+    //   stat changes land on the enemy the proc hit)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
     std::uint8_t proc = 0;
@@ -699,7 +702,9 @@ struct SkillDef {
     std::uint8_t trap_hits = 0, trap_limit = 0;
     // point-and-click on allies: target_side −1 by its kind (ally skills: allies; dashes, blinks: either side; the rest enemies),
     // 0 enemies, 1 allies, 2 either side, 3 only me. On an ally (Mech ally_targets for "either side"): no damage, no enemy crowd control;
-    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them
+    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them. [avl-b5] A skill that is not targeted
+    // (and not an ally skill) gives its ally_cc to the allied champions it touches: a Field at every tick, the others once per pass
+    // (DebuffImmune / DamageReduction groups: cc_groups)
     std::int8_t target_side = -1;
     StatusKind ally_cc = StatusKind::Count;
     std::int32_t ally_cc_ms = 0, ally_cc_val = 0;
@@ -799,6 +804,14 @@ struct SkillDef {
     std::int16_t guard_pct = 0, guard_range = 0;
     // (a passive with drop_ms drops its thing at my feet at every cast of mine (casting.cpp); drop_heal_pct heals whoever of my team takes it;
     //  a passive's condition rows with "damage" count for every skill hit of mine (conditions.cpp))
+    // ---- [avl-b5] [U-719] Avatar Legends batch 5 (core, everywhere: mechanics/legends.cpp, combat.cpp, casting.cpp)
+    // a passive's proc also shields the ally champion nearest to me (within 700) with proc_shield_ally (hundredths of HP; Gyatso's gift)
+    std::int32_t proc_shield_ally = 0;
+    // (no new fields for the rest: proc 9 = a dash of mine, and a passive's empower_* at its proc; a passive with `needs` procs only
+    //  while that is near; a passive's reveal_ms: an enemy champion I hurt is shown to my team wherever it is, and revealed, that long;
+    //  a summon skill with proc_every N: every N-th hit of each summon puts the skill's cc on what it hits; an ally shield gives its
+    //  "hit" stat changes to the allies it shields; a condition `ally <name>` of a champion not built in is found by its name in the match;
+    //  a passive's scale counts for every skill hit of mine, like its damage rows (conditions.cpp))
 };
 inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most a stored-damage blast adds to one unit, % of its max health
 // [sec-vision] [U-688] stealth_rules bits
@@ -865,6 +878,7 @@ enum class CondIf : std::uint8_t {
                   // ally nearest the aimed point within range (e.g. {ally_unit : dash_to} = a dash to an ally)
     Vital,        // [fin-kits] the target carries my side mark `value` (0 = any of mine; SkillDef mark_sides) and I stand on that side of it
     MySummon,     // [fin-kits] the unit is a summon of mine; a cast picks the one nearest the aimed point within range ({my_summon : dash_to})
+    MyForm,       // [avl-b5] [U-719] my own form is on: a Transform, a Magic Stance, the Avatar State ({not my_form : refuse} = only in it)
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -910,7 +924,7 @@ inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
                                                   "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit",
-                                                  "vital", "my_summon"};  // ([fin-kits] the last two)
+                                                  "vital", "my_summon", "my_form"};  // ([fin-kits] vital, my_summon; [avl-b5] my_form)
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size", "throw"};  // ([fin-kits] throw)
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp",

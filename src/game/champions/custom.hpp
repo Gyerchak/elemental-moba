@@ -17,5 +17,7 @@ std::string apply_skill_lines(const std::string& lines, ChampionDef& c);
 // [U-602][U-607] a condition row / the scaling as the .champ writes them (w.if1 = …, w.scale = …); "" = none
 [[nodiscard]] std::string cond_row_text(const SkillDef::Cond& c);
 [[nodiscard]] std::string scale_text(const SkillDef& d);
+// [avl-b5] [U-719] the champion of a condition `ally <name>` that is not built in (value −1 − i: found by this name in the match); "" = none
+[[nodiscard]] std::string_view late_ally_name(std::int32_t value);
 
 }  // namespace em

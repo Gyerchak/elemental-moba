@@ -342,7 +342,7 @@ const std::vector<Page>& skill_pages() {
         // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
         {"Conditions", {
             Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
-            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon my_form", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
             Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size % / throw N", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
             Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
             Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp / waited (per 0.1 s) / pickups, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
@@ -448,7 +448,7 @@ const std::vector<Page>& skill_pages() {
             SI("_rank_cap", "Ranks before the first step", rank_cap, 0, 9, 1, "0 = usual (2)"),
             Field{"passive", "Always-on passive", FT::Enum, 0, 0, 0, "Works while the skill is learned", [](const SkillDef& s) { return int(s.passive); }, kPassiveNames},
             Field{"passive_desc", "Passive text", FT::Text, 0, 0, 0, "", {}, {}, [](const SkillDef& s) { return std::string(s.passive_desc); }},
-            SI("proc", "Passive trigger", proc, 0, 8, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once. Every proc also puts Self effect on you"),  // ([avl-b4] [U-719] 8)
+            SI("proc", "Passive trigger", proc, 0, 9, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once, 9 a dash or blink of yours. Every proc also puts Self effect on you and empowers your next autoattacks (Empowers the next autoattacks); with Relies on it procs only while that is near"),  // ([avl-b4] [U-719] 8, [avl-b5] 9)
             SI("attack_bolts", "On-attack: companion bolts", attack_bolts, 0, 6, 1, "Trigger 7: a companion fires this many bolts at what you attack (passive damage + its ability power % each)"),  // [U-694]
             SB("applies_on_attack", "Sets off on-attack effects", applies_on_attack, "A hit of this skill sets off your on-attack effects (League section), at the strength below"),
             SI("on_attack_pct", "On-attack strength %", on_attack_pct, 0, 100, 5, "Of your on-attack effects' damage (100 = full)"),
@@ -458,6 +458,7 @@ const std::vector<Page>& skill_pages() {
             SI("proc_heal_pct", "Heal % of that damage", proc_heal_pct, 0, 300, 5, ""),
             SI("proc_heal_max_hp", "Heal % my max HP", proc_heal_max_hp, 0, 3000, 50, "100 = 1 %"),
             SI("proc_heal_ally", "Heal the nearest ally % of its max HP", proc_heal_ally, 0, 3000, 50, "100 = 1 %"),  // [U-719]
+            SI("proc_shield_ally", "Shield the nearest ally", proc_shield_ally, 0, 30000, 100, "Hundredths of HP: a shield for 3 s on the ally champion nearest to you (within 700)"),  // [avl-b5] [U-719]
             SI("proc_hp_pct", "Low HP means under %", proc_hp_pct, 1, 100, 1, ""),
             SI("proc_shield", "Passive shield", proc_shield, 0, 30000, 100, "Hundredths of HP"),
             Field{"proc_cc", "Passive effect", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.proc_cc); }, kCcNames},
@@ -479,7 +480,7 @@ const std::vector<Page>& skill_pages() {
             Field{"auto_mode", "Switch the autoattack mode", FT::Enum, 0, 0, 0, "Casting it changes the autoattack mode (the champion's Autoattack modes)", [](const SkillDef& s) { return int(s.auto_mode); },
                   {"No", "The next mode", "Mode 1", "Mode 2", "Mode 3", "Mode 4"}, {}, false},
             SI("auto_mode_ms", "Mode lasts (ms)", auto_mode_ms, 0, 60000, 250, "Then the mode before comes back (0 = it stays)"),
-            SI("proc_every", "Passive on every N-th hit", proc_every, 0, 20, 1, "The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 = a three-hit passive"),
+            SI("proc_every", "Passive on every N-th hit", proc_every, 0, 20, 1, "The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 = a three-hit passive (a summon skill: every N-th hit of each summon puts its crowd control on what it hits)"),  // ([avl-b5] [U-719] a summon's)
             Field{"proc_counts", "Hits that count", FT::Mask, 0, 0, 0, "Empty = the trigger's own kind", [](const SkillDef& s) { return int(s.proc_counts); }, {"Autoattacks", "Skills"}, {}, false},
             SI("proc_window_ms", "Count resets after (ms)", proc_window_ms, 0, 20000, 250, "Without a counted hit this long the count starts again (0 = never)"),
             SB("proc_same_target", "Same target only", proc_same_target, "Hits on another unit start the count again"),
@@ -502,7 +503,7 @@ const std::vector<Page>& skill_pages() {
             SI("empower_skill_ms", "Empowered skills: wait (ms)", empower_skill_ms, 0, 30000, 250, "Lost after this long (0 = 8 s)"),
             SI("true_sight", "Detection: true sight radius", true_sight, 0, 2000, 10, "When cast you see invisible enemies this close"),
             SI("true_sight_ms", "Detection: lasts (ms)", true_sight_ms, 0, 60000, 250, ""),
-            SI("reveal_ms", "Reveals what it hits (ms)", reveal_ms, 0, 20000, 250, "A hit unit is seen even when invisible for this long"),
+            SI("reveal_ms", "Reveals what it hits (ms)", reveal_ms, 0, 20000, 250, "A hit unit is seen even when invisible for this long (a passive: every enemy champion you hurt is also shown to your team wherever it is)"),  // ([avl-b5] [U-719] a passive)
             SI("upgrade_max", "Shop upgrades", upgrade_max, 0, 10, 1, "Bought with the champion's own currency in the shop"),
             SI("upgrade_cost", "Upgrade costs (coins)", upgrade_cost, 0, 2000, 5, ""),
             SI("upgrade_pct", "Each upgrade: + damage %", upgrade_pct, 0, 200, 5, ""),
@@ -661,7 +662,7 @@ const std::vector<Page>& skill_pages() {
             SI("trap_limit", "Trap: at most", trap_limit, 0, 50, 1, "More: the oldest goes (0 = no limit)"),
             Field{"target_side", "Point-and-click on", FT::Enum, 0, 0, 0, "Who it may be cast on (auto: ally skills allies, dashes either side, the rest enemies)",
                   [](const SkillDef& s) { return int(s.target_side) + 1; }, {"auto", "enemy", "ally", "both", "self"}},
-            Field{"ally_cc", "On an ally: gives", FT::Enum, 0, 0, 0, "Cast on an ally it gives this instead of hurting", [](const SkillDef& s) { return int(s.ally_cc); }, kCcNames},
+            Field{"ally_cc", "On an ally: gives", FT::Enum, 0, 0, 0, "Cast on an ally it gives this instead of hurting; an area skill gives it to the allied champions it touches (a Field at every tick)", [](const SkillDef& s) { return int(s.ally_cc); }, kCcNames},
             SI("ally_cc_ms", "On an ally: lasts (ms)", ally_cc_ms, 0, 60000, 100, ""),
             SI("ally_cc_val", "On an ally: strength", ally_cc_val, 0, 100000, 5, "% speed, shield HP …"),
         }},

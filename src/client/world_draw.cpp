@@ -339,7 +339,8 @@ std::string GameView::model_id(const net::NetUnit& u) const {
                 const std::string id = Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);
                 // [avl-b3] [U-719] E6 the newer summon looks without a model of their own (a pack gives one) borrow the closest one
                 static constexpr std::pair<std::string_view, std::string_view> kBorrow[] = {
-                    {"fang", "companion_dragon"}, {"light_spirit", "wandering_spirit"}, {"darkened_spirit", "dark_spirit"}};
+                    {"fang", "companion_dragon"}, {"light_spirit", "wandering_spirit"}, {"darkened_spirit", "dark_spirit"},
+                    {"shirshu", "angry_beast"}, {"metal_monument", "earth_pillar"}};  // ([avl-b5] June's shirshu, Huan's monument)
                 for (const auto& [own, other] : kBorrow)
                     if (id == own && res_.file("models3d/" + id + ".glb").empty()) return std::string(other);
                 return id;

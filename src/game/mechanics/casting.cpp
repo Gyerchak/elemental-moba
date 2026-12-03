@@ -644,6 +644,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (kind == SkillKind::Field) return;
     }
     legends_cast(u, d, px, py, dur_ms);  // [avl-b2] [U-719] E1 projection, E2 giving bending back, E7 giant form (legends.cpp)
+    if (kind == SkillKind::Dash || kind == SkillKind::Blink) passive_proc(u, nullptr, 9);  // [avl-b5] [U-719] a passive on my dash
     const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id); };  // the speed of hastes, flights, forms
     switch (kind) {
         case SkillKind::Bolt:
@@ -775,6 +776,16 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 u.draw_pts.clear();
             } else if (d.path_use == 1 && d.path_ms > 0) {  // [U-614] along the path I walked (up to its width long)
                 raise_along(u, walked_path(u, d.path_ms), r.width, 0, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
+            } else if (Geo(d.geo) == Geo::Custom && d.npoly >= 4) {  // [avl-b5] [U-719] a sculpted wall: its own shape (SkillDef poly:
+                // forward,side corners in % of the radius, or of half the width), turned to the aim, the corners joined in order
+                // (repeat the first corner to close it)
+                const std::int64_t rad = std::max<std::int64_t>(60, r.radius > 0 ? r.radius : r.width / 2);
+                std::vector<std::pair<std::int32_t, std::int32_t>> pts;
+                for (int k = 0; k + 1 < d.npoly; k += 2) {
+                    const auto fwd = std::int32_t(d.poly[std::size_t(k)] * rad / 100), side = std::int32_t(d.poly[std::size_t(k) + 1] * rad / 100);
+                    pts.push_back({px + rot_x(dir, fwd, side), py + rot_y(dir, fwd, side)});
+                }
+                raise_along(u, pts, std::int64_t(1) << 40, 0, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
             } else if (d.radius > 0) {  // ring [Iron Prison]
                 raise_ring(px, py, std::int32_t(r.radius), life, u.team, wall_kind_of(d.sub), ws);
                 e.kind = FxKind::Burst;
@@ -843,6 +854,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
                 if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
                     apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub);
+                if (&o != &u)  // [avl-b5] [U-719] an ally shield's "hit" stat changes go to the allies it shields (Hakoda's charge)
+                    for (const SkillDef::StatChange& c : d.stat_changes)
+                        if (c.key != StatKey::Count && c.how == 0) add_timed_stat(o, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
                 u.stat_shielding += sh / 100;
             };
             if (!d.ally) give(u);

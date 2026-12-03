@@ -1,0 +1,130 @@
+# [U-719] Avatar Legends pack, batch 5 (a fan rendition): Huan Beifong, Suyin's son, the aloof metal sculptor of Zaofu. A metalbending
+# builder and support: an artist's eye for weak points, abstract sculptures that block the way, a shard he steers in a curve, a heavy
+# metal sphere, metal plates on an ally, and his monument of Harmonic Convergence that guards its ground. Design:
+# research/avatar-legends-design.md entry 60. Check: ./build/dump_content --check-champ <this file>
+base = Tremor Sage
+name = Huan
+element = Earth
+sub = Metal
+role = Support
+mage = 1
+groups = Noble
+colour = 5f7a5a
+resource = None              # (an earthbender: no resource, every skill costs nothing)
+hp = 530
+attack = 44
+attack_range = 440           # Shaped Shard: a small abstract chunk of metal shaped in the air
+attack_speed = 62
+move_speed = 335
+auto_look = MetalShard
+q1 = Metal Cable
+q2 = Iron Cleave
+# the 3D body (tools/art/art_models.py; the game reads none of these): a thin young man, black hair with a green streak in front and the
+# left side shaved, olive-green eyes, a green-and-silver Metal Clan tunic with a loose scarf, metal dust on his sleeves; fingers
+# working the air, frowning at an invisible shape; silver-green metal with hard edges
+model.height = 1.78
+model.accent = a8c8a0
+model.clips = idle:still attack:Earth attack2:None cast_w:arms_v cast_e:palms_up cast_r:Earth cast_t:palms_up cast_y:rise
+p = @storm_stacks            # Artist's Eye: he sees where a thing is weak
+p.name = Artist's Eye
+p.sub = Metal
+p.proc = 2
+p.stat1 = defence -10% 3000 hit
+p.stat2 = elemental_defence -10% 3000 hit
+p.desc = Passive: an artist's eye for weak points: an enemy his skills hit has 10 % less defence and elemental defence for 3 s.
+w = Metal Wall               # Abstract Sculpture: a jagged piece of metal art across the way
+w.name = Abstract Sculpture
+w.sub = Metal
+w.range = 650
+w.radius = 200
+w.geo = Custom
+w.poly = 0,-100 60,-50 0,0 60,50 0,100
+w.wall_hp = 500
+w.wall_hp_rank = 100
+w.dur_ms = 6000
+w.cast_ms = 300
+w.cd_ms = 13000
+w.cost = 0
+w.desc = He shapes a jagged sculpture of metal at the point, a zig-zag about 400 across your aim (each piece holds 500, +100 per rank): it blocks the way for a few seconds.
+e = @bolt                    # Shaped Metal: a shard that bends in a curve
+e.name = Shaped Metal
+e.sub = Metal
+e.range = 900
+e.width = 80
+e.speed = 1300
+e.cast_ms = 200
+e.control = 1
+e.dmg = 60
+e.dmg_rank = 30
+e.ad = 60
+e.ep = 40
+e.cd_ms = 8000
+e.cost = 0
+e.desc = A shard of metal flies along your aim; while you hold the key it bends after your cursor. The first enemy it hits is hurt.
+r = Heavy Stone              # Metal Sphere: a heavy ball of metal, raised, then pushed
+r.name = Metal Sphere
+r.sub = Metal
+r.range = 700
+r.dmg = 90
+r.dmg_rank = 45
+r.ad = 80
+r.ep = 40
+r.cc = Stun
+r.cc_ms = 600
+r.cd_ms = 12000
+r.cost = 0
+r.desc = Cast 1 raises a heavy metal sphere beside the point, cast 2 pushes it along your aim: the enemies it rolls into are hurt and stunned 0.6 s. Another earthbender can push it too.
+t = @shield                  # Guard the Children: plates of metal on an ally (he watched over Ikki and Meelo)
+t.name = Guard the Children
+t.sub = Metal
+t.ally = 1
+t.range = 600
+t.cast_ms = 200
+t.dmg = 100
+t.dmg_rank = 35
+t.ad = 0
+t.ep = 30
+t.dur_ms = 3000
+t.stat1 = defence 25% 3000 hit
+t.stat2 = elemental_defence 25% 3000 hit
+t.cd_ms = 14000
+t.cost = 0
+t.desc = Plates of metal close round the allied champion nearest to the point (or him): a shield of 100 (+35 per rank), and 25 % more defence and elemental defence, for 3 s.
+y = @turret_summon           # Monument: his piece for Harmonic Convergence, a guardian of its ground
+y.name = Monument
+y.sub = Metal
+y_ultimate = 1
+y.summon_look = Metal Monument
+y.summon_ms = 25000
+y.summon_reach = 500
+y.summon_pct = 60
+y.charges = 3
+y.charge_ms = 40000
+y.cd_ms = 2000
+y.cost = 0
+y.desc = Ultimate: he raises a tall metal monument beside him for 25 s: it holds its ground and shoots the enemies within 500. Three charges (one comes back every 40 s).
+aspect1.name = Strong Frames
+aspect1.desc = Artist's Eye: 15 % weaker defences instead
+aspect1.group = 0
+aspect1.change = p.stat1 = defence -15% 3000 hit; p.stat2 = elemental_defence -15% 3000 hit
+aspect2.name = Bigger Piece
+aspect2.desc = Abstract Sculpture is half again as big
+aspect2.group = 0
+aspect2.change = w.radius = 300
+aspect3.name = Curve Master
+aspect3.desc = Shaped Metal turns twice as sharply
+aspect3.group = 0
+aspect3.change = e.steer_turn = 1800
+aspect4.name = Heavy Sphere
+aspect4.desc = Metal Sphere hits 20 % harder
+aspect4.group = 0
+aspect4.change = r.dmg = +20%; r.dmg_rank = +20%; r.ad = +20%
+aspect5.name = Guardian
+aspect5.desc = Guard the Children holds for 4 s
+aspect5.group = 0
+aspect5.change = t.dur_ms = 4000; t.stat1 = defence 25% 4000 hit; t.stat2 = elemental_defence 25% 4000 hit
+aspect6.name = New Era
+aspect6.desc = Monument: 4 charges
+aspect6.group = 0
+aspect6.change = y.charges = 4
+aspect6.ultimate = 1

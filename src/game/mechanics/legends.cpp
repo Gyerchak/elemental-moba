@@ -144,13 +144,15 @@ void World::take_bending(Unit& o, const Unit& by, const SkillDef& d) {
 
 void World::restore_bending_near(Unit& u, std::int32_t x, std::int32_t y, std::int32_t r) {
     if (u.kind != UnitKind::Champion || !champions()[std::size_t(u.champ)].avatar) return;  // only an Avatar's energybending
-    for (Unit& a : units)
-        if (a.alive && a.team == u.team && a.bending_lost && a.stolen_until > now_ms &&
-            (dist2(a.ux(), a.uy(), x, y) <= std::int64_t(r) * r || dist2(a.ux(), a.uy(), u.ux(), u.uy()) <= std::int64_t(r) * r)) {
+    for (Unit& a : units) {
+        if (!a.alive || a.team != u.team || (dist2(a.ux(), a.uy(), x, y) > std::int64_t(r) * r && dist2(a.ux(), a.uy(), u.ux(), u.uy()) > std::int64_t(r) * r)) continue;
+        if (a.bending_lost && a.stolen_until > now_ms) {
             const SkillDef* sd = a.stolen_slot < a.skill.size() ? a.skill[a.stolen_slot] : nullptr;
             add_feed(std::format("{} gives {} back the bending of {}", u.name, a.name, sd ? sd->name : "a skill"));
             a.stolen_until = 0, a.bending_lost = false;
         }
+        if (a.st.has(StatusKind::Bloodbound)) a.st.remove(StatusKind::Bloodbound);  // [avl-b5] E3 it breaks a bloodbender's hold too (Yakone's)
+    }
 }
 
 // ---------------------------------------------------------------- E3 puppet control
@@ -301,6 +303,16 @@ std::int32_t World::guard_share(Unit* src, Unit& dst, std::int32_t hund) {
         return hund - part;  // (one guardian per hit)
     }
     return hund;
+}
+
+// [avl-b5] [U-719] apply_hit: a passive with reveal_ms (June's scent trail): the enemy champion src hurt is shown to src's team wherever it
+// is, and revealed when hidden, that long
+void World::scent_hit(const Unit& src, Unit& dst) {
+    const SkillDef* p = src.skill[std::size_t(Slot::P)];
+    if (!p || p->reveal_ms <= 0 || src.team == Team::Neutral || src.st.has(StatusKind::Break)) return;
+    std::int64_t& shown = dst.shown_until[team_slot(src.team)];
+    shown = std::max(shown, now_ms + p->reveal_ms);
+    apply_cc(src.stats, src.id, dst, StatusKind::Revealed, p->reveal_ms, 0);
 }
 
 // apply_cc: an enemy's crowd control k just landed on dst: an ally champion's passive with proc 8 (ready, in range) cleanses it at once

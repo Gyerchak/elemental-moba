@@ -253,7 +253,9 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // [avl-b3] [U-719] E6 summon looks (SkillDef summon_look = the index here, 93 … 95): Roku's dragon, Wan's
                                                // light spirits, Unavaatu's dark spirits (a pack's models fang, light_spirit, darkened_spirit; else the client
                                                // borrows one)
-                                               "Fang", "Light Spirit", "Darkened Spirit"};
+                                               "Fang", "Light Spirit", "Darkened Spirit",
+                                               // [avl-b5] [U-719] E6 (96, 97): June's shirshu Nyla, Huan's monument (models shirshu, metal_monument)
+                                               "Shirshu", "Metal Monument"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -1641,6 +1643,9 @@ public:
     bool spirit_body_hit(const Unit* src, Unit& body);          // a hit on a left body wakes its spirit; true = nothing more happens
     void take_bending(Unit& o, const Unit& by, const SkillDef& d);  // a key of o loses its bending (SkillDef bend_loss_ms)
     void restore_bending_near(Unit& u, std::int32_t x, std::int32_t y, std::int32_t r);  // an Avatar gives it back (restore_bending)
+    // [avl-b5] an area skill's ally effect (SkillDef ally_cc, not a targeted skill's): the allied champion it touches gets it
+    // (a Field at every tick; a moving or bursting one once per pass); false = not such a skill / not allowed here
+    bool give_ally_cc(const Effect& e, Unit& a);
     [[nodiscard]] std::uint32_t puppet_of(const Unit& p) const;  // its bloodbender (a puppet), else 0
     [[nodiscard]] std::int32_t puppet_value(std::uint32_t by, const Unit& dst, std::int32_t most) const;  // 1 = one more puppet
     bool puppet_step(Unit& p);                                  // a puppet walks / strikes for its bloodbender: true = only that
@@ -1653,6 +1658,7 @@ public:
     void quench_at(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t r);  // enemy projectiles, blasts and zones there are gone
     std::int32_t guard_share(Unit* src, Unit& dst, std::int32_t hund);  // an ally guardian takes its part of the hit: what is left for dst
     bool squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k);  // proc 8: an ally's passive cleanses dst of the cc that just landed
+    void scent_hit(const Unit& src, Unit& dst);  // [avl-b5] [U-719] a passive's reveal_ms: an enemy champion src hurt is shown to src's team
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);

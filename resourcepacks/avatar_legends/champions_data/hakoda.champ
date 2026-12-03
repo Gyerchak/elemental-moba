@@ -1,0 +1,135 @@
+# [U-719] Avatar Legends pack, batch 5 (a fan rendition): Hakoda, chief of the Southern Water Tribe, Katara and Sokka's father. A
+# non-bender war chief: the whale-tooth club, a harpoon on a line, the tribe's shield line, a war chant, and the invasion fleet's landing
+# on the Day of Black Sun. Design: research/avatar-legends-design.md entry 49.
+# Check: ./build/dump_content --check-champ <this file>
+base = Siege Breaker
+name = Hakoda
+element = None
+sub = Physical
+role = Tank
+mage = 0
+groups = Warrior Soldier
+colour = 2f5ea8
+resource = None              # (a warrior: no resource, every skill costs nothing)
+hp = 660
+attack = 66
+defence = 40
+range = Melee
+attack_range = 110           # Club Swing: a wide swing of the whale-tooth club that catches whoever stands beside the target (U-762 melee scale)
+attack_speed = 64
+move_speed = 340
+autos.shape = Splash
+autos.splash_radius = 110
+autos.splash_pct = 40
+q1 = Bolas Throw
+q2 = Chi Strike
+# the 3D body (tools/art/art_models.py; the game reads none of these): a big, broad man in his forties, short dark hair in a wolf-tail
+# topknot, a thin beard, a dark blue Water Tribe tunic with a white fur collar and a wide leather belt, bone armour pieces, a whale-tooth
+# club; no element glow, a pale-blue sparkle on the club
+model.height = 1.88
+model.accent = 2a4f9a
+model.clips = idle:planted attack:None attack2:None cast_w:None cast_e:throw cast_r:block cast_t:arms_v cast_y:arms_v
+p = @storm_stacks            # Master of the Seas: a canoe man and a fleet's chief
+p.name = Master of the Seas
+p.proc = 3
+p.proc_cd_ms = 500
+p.needs = Water
+p.needs_range = 160
+p.stat1 = move_speed_pct 20 700 self
+p.stat2 = attack 10% 700 self
+p.desc = Passive: a fleet's chief: by water (a river, a lake or a puddle within 160 of him) he runs 20 % faster and hits 10 % harder.
+w = @arc                     # Club Arc: the plain swing
+w.name = Club Arc
+w.range = 260
+w.width = 380
+w.inner = 40
+w.melee = 1
+w.dmg = 60
+w.dmg_rank = 30
+w.ad = 70
+w.cd_ms = 7000
+w.cost = 0
+w.desc = A wide two-handed swing of the whale-tooth club in an arc in front of him; it misses what stands right at his feet.
+e = @hook                    # Harpoon Pull: a whale-tooth spear on a line
+e.name = Harpoon Pull
+e.range = 800
+e.width = 70
+e.dmg = 60
+e.dmg_rank = 30
+e.ad = 60
+e.cd_ms = 11000
+e.cost = 0
+e.desc = He throws a whale-tooth harpoon on a line along his aim: the first enemy it hits is hurt and reeled in to him.
+r = @shield_wall             # Tribal Shield Wall: the warriors' shield line
+r.name = Tribal Shield Wall
+r.sub = Physical
+r.width = 240
+r.dur_ms = 4000
+r.dmg = 60
+r.dmg_rank = 30
+r.ad = 30
+r.cd_ms = 16000
+r.cost = 0
+r.desc = He holds up the tribe's big shield in front of him for 4 s (he walks with it): enemy projectiles and autoattacks that reach it stop there, and he has a shield of 60 (+ 30 % of his attack).
+t = @shield                  # Battle Chant: the war song before a fight
+t.name = Battle Chant
+t.ally = 1
+t.range = 0
+t.radius = 600
+t.cast_ms = 250
+t.dmg = 0
+t.dmg_rank = 0
+t.ad = 0
+t.dur_ms = 4000
+t.cc = Haste
+t.cc_ms = 4000
+t.cc_val = 15
+t.cd_ms = 15000
+t.cost = 0
+t.desc = A war chant: he and every ally champion within 600 of him run 15 % faster for 4 s.
+y = @shield                  # Charge of the Tribes: the invasion fleet lands on the Day of Black Sun
+y.name = Charge of the Tribes
+y_ultimate = 1
+y.ally = 1
+y.range = 0
+y.radius = 800
+y.cast_ms = 600
+y.dmg = 0
+y.dmg_rank = 0
+y.ad = 0
+y.dur_ms = 6000
+y.cc = Haste
+y.cc_ms = 6000
+y.cc_val = 20
+y.stat1 = attack_speed 30% 6000 hit
+y.stat2 = attack_speed 30% 6000 self
+y.self_cc = Undying
+y.self_cc_ms = 3000
+y.cd_ms = 100000
+y.cost = 0
+y.desc = Ultimate: the invasion fleet lands: he and every ally champion within 800 of him attack 30 % faster and run 20 % faster for 6 s, and for 3 s his health cannot drop below 1.
+aspect1.name = Sea Wolf
+aspect1.desc = Master of the Seas: 30 % faster by water
+aspect1.group = 0
+aspect1.change = p.stat1 = move_speed_pct 30 700 self
+aspect2.name = Heavy Club
+aspect2.desc = Club Arc hits 30 % harder
+aspect2.group = 0
+aspect2.change = w.dmg = +30%; w.ad = +30%
+aspect3.name = Long Line
+aspect3.desc = Harpoon Pull reaches 200 farther
+aspect3.group = 0
+aspect3.change = e.range = +200
+aspect4.name = Walking Shield
+aspect4.desc = Tribal Shield Wall stands 1 s longer
+aspect4.group = 0
+aspect4.change = r.dur_ms = +1000
+aspect5.name = Warrior's Song
+aspect5.desc = Battle Chant: 20 % faster
+aspect5.group = 0
+aspect5.change = t.cc_val = 20
+aspect6.name = Fleet's Landing
+aspect6.desc = Charge of the Tribes lasts 2 s longer
+aspect6.group = 0
+aspect6.change = y.dur_ms = +2000; y.cc_ms = +2000; y.stat1 = attack_speed 30% 8000 hit; y.stat2 = attack_speed 30% 8000 self
+aspect6.ultimate = 1

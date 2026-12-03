@@ -400,6 +400,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
                     o.aggro_until = now_ms + turrets::kCallForHelpMs;  // [X-108][U-309]
                 }
         if (dst.kind == UnitKind::Monster || dst.kind == UnitKind::Boss) dst.aggro = src->id;
+        if (src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion && src->team != dst.team) scent_hit(*src, dst);  // [avl-b5] [U-719]
         if (src->kind == UnitKind::Champion && has_passive(*src, PassiveId::ChiFlow)) src->res = std::min(src->res_max, src->res + 2'000);
     }
     // [U-337] damage: to HP / only into a shield (LoL: a shield keeps the channel going)
@@ -720,6 +721,8 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (u.kind != UnitKind::Champion || !u.alive || now_ms < u.proc_ready_ms || u.st.has(StatusKind::Break)) return;  // [U-476]
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
     if (!p || ((trigger == 5 || trigger == 6) && !allows(Mech::Takedowns))) return;  // ([U-594] takedown triggers: League section)
+    if (p->needs && !missing_need(u, *p).empty()) return;  // [avl-b5] [U-719] only while what it needs is near (Hakoda by the water)
+    if (!cond_refuses(u, *p, false).empty()) return;     // [avl-b5] [U-719] its refuse rows stop it while they hold (Desna: only with Eska near)
     if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
         if (!count_hit(u, target, trigger)) return;
     } else if (p->proc != trigger) {
@@ -746,21 +749,28 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     }
     const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
-    if (p->proc_heal_ally > 0) {  // [U-719] … and the ally champion nearest to me ([avl-b4] proc 8: the ally it cleansed)
+    if (p->proc_heal_ally > 0 || p->proc_shield_ally > 0) {  // [U-719] … and the ally champion nearest to me ([avl-b4] proc 8: the ally it cleansed)
         Unit* best = trigger == 8 ? target : nullptr;
         std::int64_t bd = 700LL * 700;
         for (Unit& o : units)
             if (trigger != 8 && &o != &u && o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master)
                 if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 <= bd) bd = d2, best = &o;
-        if (best) heal(*best, std::int32_t(std::int64_t(best->stats.health.total()) * p->proc_heal_ally / 10'000), &u);
+        if (best && p->proc_heal_ally > 0) heal(*best, std::int32_t(std::int64_t(best->stats.health.total()) * p->proc_heal_ally / 10'000), &u);
+        if (best && p->proc_shield_ally > 0)  // [avl-b5] its shield (Gyatso's gift)
+            best->st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield_ally, 30'000)), u.id), best->shield_sub = std::uint8_t(p->sub);
     }
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
+    if (p->empower_hits) empower_autos(u, *p);  // [avl-b5] [U-719] its proc empowers my next autoattacks (Bumi II's charge after a dash)
     if (p->self_cc != StatusKind::Count && p->self_cc_ms > 0)  // [avl-b4] [U-719] its own status on me at every proc (a spell shield every 10 s)
         u.st.add(p->self_cc, now_ms + p->self_cc_ms, status_value(p->self_cc, p->self_cc_val, p->cc_groups), u.id);
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
-        for (const SkillDef::StatChange& c : p->stat_changes)
+        for (const SkillDef::StatChange& c : p->stat_changes) {
             if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+            // [avl-b5] [U-719] its "hit" stat changes land on the enemy the proc hit (Huan sees the weak points)
+            if (c.key != StatKey::Count && c.how == 0 && target && target->alive && target->team != u.team)
+                add_timed_stat(*target, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+        }
 }
 
 void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {
@@ -771,6 +781,10 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
         if (m.hit_lifesteal > 0 && dmg > 0) heal(u, dmg * m.hit_lifesteal / 100, &u);
         return;
     }
+    // [avl-b5] [U-719] E6 a summon skill with proc_every N: every N-th hit of each of its summons puts the skill's crowd control on what
+    // it hits (June's shirshu paralyses with its tongue)
+    if (const SkillDef* sd = u.summon_def; sd && sd->proc_every > 0 && sd->cc != StatusKind::Count && primary.alive && primary.team != u.team && ++u.hit_count >= sd->proc_every)
+        u.hit_count = 0, apply_cc(u.stats, u.id, primary, sd->cc, sd->cc_ms, sd->cc_val, sd->sub);
     if (u.kind != UnitKind::Champion) return;
     champ_stack_hit(u, primary);   // [sec-roles] [U-614] champion stacks (kit.cpp)
     passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)

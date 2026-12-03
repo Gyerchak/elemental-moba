@@ -1,0 +1,145 @@
+# [U-719] Avatar Legends pack, batch 5 (a fan rendition): Monk Gyatso, Aang's mentor at the Southern Air Temple, a laughing prankster
+# and a master airbender. A playful support: a gift of air for the nearest friend, a gale that pushes, a fruit pie dropped from the
+# sky, an air cushion on an ally, a soft step through anything, and his last stand at the temple: he holds the enemy so the young ones
+# live. Design: research/avatar-legends-design.md entry 56. Check: ./build/dump_content --check-champ <this file>
+base = Mist Dancer
+name = Gyatso
+element = Air
+sub = Air
+role = Support
+mage = 1
+groups = Monk
+colour = e8a040
+resource = None              # (an airbender: no resource, every skill costs nothing)
+hp = 530
+attack = 42
+attack_range = 460           # Playful Gust: a gentle round gust with a wink, a small blast
+attack_speed = 62
+move_speed = 340
+auto_look = Gust
+autos.shape = Splash
+autos.splash_radius = 90
+autos.splash_pct = 35
+q1 = Air Gust
+q2 = Mist Bolt
+# the 3D body (tools/art/art_models.py; the game reads none of these): an old, round-faced man with a white bushy moustache, a bald
+# head with the blue arrow, a yellow-orange Air Nomad robe with a maroon sash, a happy squint; rocks with laughter, hands on his
+# belly; very soft, pale air with a warm tint
+model.height = 1.70
+model.accent = f0d8a0
+model.clips = idle:sway attack:Air attack2:None cast_w:Air cast_e:throw cast_r:palms_up cast_t:None cast_y:meditate
+p = @storm_stacks            # Mentor's Gift: a little gift of air for a friend
+p.name = Mentor's Gift
+p.sub = Air
+p.proc = 3
+p.proc_cd_ms = 8000
+p.proc_shield_ally = 4000
+p.stat1 = attack 0 1000 self
+p.desc = Passive: every 8 s the allied champion nearest to him (within 700) gets a small shield of air: 40 for 3 s.
+w = @bolt                    # Temple Gale: a broad push of air
+w.name = Temple Gale
+w.kind = Wave
+w.sub = Air
+w.range = 700
+w.width = 260
+w.speed = 1300
+w.cast_ms = 250
+w.pierce = 1
+w.sweet_pct = 0
+w.dmg = 60
+w.dmg_rank = 30
+w.ad = 0
+w.ep = 55
+w.knock = 150
+w.cd_ms = 8000
+w.cost = 0
+w.desc = A broad push of air rolls 700 along your aim: the enemies it passes are hurt and pushed back 150.
+e = @circle_blast            # Fruit Pie Prank: the pie he and Aang dropped on the monks' heads
+e.name = Fruit Pie Prank
+e.sub = Air
+e.arcane = 0
+e.range = 750
+e.radius = 140
+e.delay_ms = 600
+e.cast_ms = 200
+e.sweet_pct = 0
+e.dmg = 40
+e.dmg_rank = 20
+e.ad = 0
+e.ep = 30
+e.cc = Blind
+e.cc_ms = 2000
+e.cc_val = 60
+e.stat1 = move_speed_pct -20 2000 hit
+e.cd_ms = 13000
+e.cost = 0
+e.desc = He sends a fruit pie flying on a puff of air: 0.6 s later it lands on the point. The enemies within 140 have pie in their eyes (60 % of their sight lost) and walk 20 % slower for 2 s.
+r = @shield                  # Monk's Cushion: a cushion of air round an ally
+r.name = Monk's Cushion
+r.sub = Air
+r.ally = 1
+r.range = 600
+r.cast_ms = 0
+r.dmg = 110
+r.dmg_rank = 40
+r.ad = 0
+r.ep = 30
+r.dur_ms = 3000
+r.stat1 = move_speed_pct 20 2000 hit
+r.cd_ms = 11000
+r.cost = 0
+r.desc = A cushion of air wraps the allied champion nearest to the point (or him): a shield of 110 (+40 per rank) for 3 s, and it runs 20 % faster for 2 s.
+t = @ghost_dash              # Gentle Step: he drifts like a leaf
+t.name = Gentle Step
+t.sub = Air
+t.range = 450
+t.cd_ms = 10000
+t.cost = 0
+t.desc = He drifts 450 to the point like a leaf, through units and over walls; it can be used during another cast.
+y = @circle_blast            # Gyatso's Sacrifice: he held the temple so the young ones could escape
+y.name = Gyatso's Sacrifice
+y.sub = Air
+y_ultimate = 1
+y.arcane = 0
+y.range = 0
+y.radius = 500
+y.delay_ms = 0
+y.cast_ms = 300
+y.sweet_pct = 0
+y.dmg = 60
+y.dmg_rank = 30
+y.ad = 0
+y.ep = 40
+y.cc = Taunt
+y.cc_ms = 1250
+y.hits = Champion
+y.ally_cc = Undying
+y.ally_cc_ms = 2500
+y.cd_ms = 110000
+y.cost = 0
+y.desc = Ultimate: he stands his ground. Every enemy champion within 500 must turn on him for 1.25 s (it walks to him and attacks him), and he and every allied champion within 500 cannot die for 2.5 s (health cannot fall under 1).
+aspect1.name = Elder's Gift
+aspect1.desc = Mentor's Gift shields 60
+aspect1.group = 0
+aspect1.change = p.proc_shield_ally = 6000
+aspect2.name = Long Gale
+aspect2.desc = Temple Gale rolls 150 farther
+aspect2.group = 0
+aspect2.change = w.range = +150
+aspect3.name = Funny Business
+aspect3.desc = Fruit Pie Prank: 2.6 s of pie
+aspect3.group = 0
+aspect3.change = e.cc_ms = 2600; e.stat1 = move_speed_pct -20 2600 hit
+aspect4.name = Temple Guard
+aspect4.desc = Monk's Cushion holds 40 more
+aspect4.group = 0
+aspect4.change = r.dmg = +40
+aspect5.name = Soft Step
+aspect5.desc = Gentle Step drifts 100 farther
+aspect5.group = 0
+aspect5.change = t.range = +100
+aspect6.name = Final Gift
+aspect6.desc = Gyatso's Sacrifice: nobody dies for 1 s more
+aspect6.group = 0
+aspect6.change = y.ally_cc_ms = +1000
+aspect6.ultimate = 1

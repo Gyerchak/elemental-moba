@@ -1,0 +1,115 @@
+# [U-719] Avatar Legends pack, batch 5 (a fan rendition): June, the bounty hunter of the Earth Kingdom's roads, with her shirshu Nyla.
+# A non-bender marksman: a long chain whip, a scent that never loses a trail, a sleeping dart, a bola, Nyla's paralysing tongue, and
+# the hunt across the map. Design: research/avatar-legends-design.md entry 51.
+# Check: ./build/dump_content --check-champ <this file>
+base = Thornwick Trapper
+name = June
+element = None
+sub = Physical
+role = Marksman
+mage = 0
+groups = Hunter Bandit
+colour = 4a4458
+resource = None              # (a hunter: no resource, every skill costs nothing)
+hp = 540
+attack = 64
+defence = 30
+range = Ranged
+attack_range = 520           # Whip Crack: a long lash of the chain whip; its tip snaps at whoever stands right behind the target
+attack_speed = 70
+move_speed = 345
+autos.shape = Line
+autos.line_length = 140
+q1 = Knife Throw
+# the 3D body (tools/art/art_models.py; the game reads none of these): a tall, lean woman, long dark hair in a high ponytail, a
+# sleeveless dark vest and arm wraps, boots, a chain whip coiled at the hip, a dart pouch; a bored, sure stare; a metal-grey chain
+# with a short white flash at the end of each lash
+model.height = 1.80
+model.accent = 8a8a92
+model.clips = idle:sway attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:throw cast_t:arms_v cast_y:breath
+p = @storm_stacks            # Scent Trail: Nyla never loses a scent
+p.name = Scent Trail
+p.proc = 0
+p.reveal_ms = 6000
+p.desc = Passive: Nyla never loses a scent: an enemy champion June hurts (autoattacks and skills) is shown to her whole team wherever it goes, and revealed when it hides, for 6 s.
+w = @line                    # Chain Whip: the lash that drags the prey in
+w.name = Chain Whip
+w.range = 400
+w.width = 100
+w.dmg = 60
+w.dmg_rank = 30
+w.ad = 70
+w.pull_to = 1
+w.pull = 120
+w.cd_ms = 8000
+w.cost = 0
+w.desc = A long crack of the chain whip along her aim: the enemies on it are hurt and dragged 120 toward her.
+e = @sleep_bolt              # Tranquilizer Dart: her poison needles
+e.name = Tranquilizer Dart
+e.arcane = 0
+e.range = 800
+e.width = 60
+e.speed = 1800
+e.dmg = 30
+e.dmg_rank = 15
+e.ad = 30
+e.cd_ms = 14000
+e.cost = 0
+e.desc = A needle dart: the first enemy it hits grows drowsy (slowed) for 1.2 s, then falls asleep for 1.8 s; a hit wakes it, and that hit is stronger.
+r = @bolt                    # Hunter's Bola: the weighted cord that ties the legs
+r.name = Hunter's Bola
+r.range = 700
+r.width = 80
+r.speed = 1500
+r.dmg = 45
+r.dmg_rank = 25
+r.ad = 60
+r.sweet_pct = 0
+r.cc = Root
+r.cc_ms = 1200
+r.cd_ms = 9000
+r.cost = 0
+r.desc = She whirls a bola and lets it fly: the first enemy it hits is tied up (rooted) for 1.2 s.
+t = @spirit_wolves           # Nyla Attack: the shirshu's paralysing tongue
+t.name = Nyla Attack
+t.arcane = 0
+t.summon = 1
+t.summon_ms = 10000
+t.summon_look = Shirshu
+t.summon_pct = 60
+t.cc = Stun
+t.cc_ms = 500
+t.proc_every = 4
+t.cd_ms = 20000
+t.cost = 0
+t.desc = Nyla bounds in beside her for 10 s: the shirshu follows June and bites what she attacks; every 4th bite its tongue paralyses (stuns) for 0.5 s.
+y = @global_gate             # Bounty Contract: no one hides from the hunt
+y.name = Bounty Contract
+y.cd_ms = 100000
+y.cost = 0
+y.desc = Ultimate: the hunt is on: every enemy champion is shown for 6 s, and after 1.5 s June rides in at the point she picked (up to 5 500 away).
+aspect1.name = Bloodhound
+aspect1.desc = Scent Trail holds the scent 8 s
+aspect1.group = 0
+aspect1.change = p.reveal_ms = 8000
+aspect2.name = Long Whip
+aspect2.desc = Chain Whip reaches 150 farther
+aspect2.group = 0
+aspect2.change = w.range = +150
+aspect3.name = Strong Dose
+aspect3.desc = Tranquilizer Dart: asleep 0.5 s longer
+aspect3.group = 0
+aspect3.change = e.cc_ms = +500
+aspect4.name = Net Bola
+aspect4.desc = Hunter's Bola jumps on to a second enemy close by
+aspect4.group = 0
+aspect4.change = r.bounce = 1; r.bounce_range = 350
+aspect5.name = Good Girl
+aspect5.desc = Nyla stays 4 s longer
+aspect5.group = 0
+aspect5.change = t.summon_ms = +4000
+aspect6.name = Expert Hunter
+aspect6.desc = Bounty Contract shows every enemy champion for 8 s
+aspect6.group = 0
+aspect6.change = y.reveal_all_ms = 8000
+aspect6.ultimate = 1
