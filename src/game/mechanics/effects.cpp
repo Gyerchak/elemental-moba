@@ -186,6 +186,16 @@ void World::effect_hits(Effect& e) {
         // [U-185] lightning redirection: the bolt changes owner and flies on towards the redirector's cursor
         if (e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && o.st.has(StatusKind::Redirect)) {
             o.st.remove(StatusKind::Redirect);
+            {  // [U-751] a catch: the redirect skill cast last now takes its full cooldown (a miss took only 1 s)
+                int best = -1;
+                for (std::size_t sl = 0; sl < o.skill.size(); ++sl)
+                    if (const SkillDef* sd = o.skill[sl]; sd && sd->kind == SkillKind::Redirect && sd->sub == SubElement::Lightning &&
+                                                          sd->charges == 0 && sd->casts <= 1 && o.ab[sl].last_cast_ms >= 0 &&
+                                                          (best < 0 || o.ab[sl].last_cast_ms > o.ab[std::size_t(best)].last_cast_ms))
+                        best = int(sl);
+                if (best >= 0)
+                    o.ab[std::size_t(best)].cd_end_ms = std::max(o.ab[std::size_t(best)].cd_end_ms, now_ms + resolved(o, Slot(best)).cooldown_ms);
+            }
             e.team = o.team;
             e.owner = o.id;
             e.src = o.stats;

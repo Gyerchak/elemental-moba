@@ -1089,6 +1089,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.st.add(StatusKind::Redirect, now_ms + dur_ms, 0, u.id);
             u.redirect_x = tx;
             u.redirect_y = ty;
+            // [U-751] lightning: a miss costs only 1 s after the window; a catch sets the skill's own cooldown (effects.cpp)
+            if (d.sub == SubElement::Lightning && d.charges == 0 && d.casts <= 1)
+                u.ab[std::size_t(slot)].cd_end_ms = now_ms + dur_ms + elements::kRedirectMissCdMs;
             break;
         case SkillKind::Passive:
         case SkillKind::None: break;

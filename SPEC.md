@@ -1018,7 +1018,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-748] **Server:** latency slowly grows over a match — near perfect already, but improve efficiency and stability.
 - [U-749] **Tab — drakes:** hovering a drake shows its effects.
 - [U-750] **Epic monster icons / timers not on the minimap** — only in Tab, with a timer there for every big jungle monster too.
-- [U-751] **Lightning redirection:** a miss (nothing redirected) → 1 s cooldown; a successful redirect → 30 s.
+- [U-751] **Lightning redirection:** a miss (nothing redirected) → 1 s cooldown; a successful redirect → 30 s. Done 2026-12-03: every lightning Redirect skill is back 1 s after its window when it caught nothing; a catch sets its own cooldown (30 s for the three built-in ones and Zuko's), cooldown reduction applies (rule kRedirectMissCdMs).
 - [U-752] **Bots** (after everything else): much more intelligent with all the new systems; difficulty levels, more and more intelligent ones, picked per bot like in League lobbies.
 - [U-753] **Tutorial** (after the bots): its own tutorial map, not in the normal map list, teaching a new player the basics with missions and explanations of how to do each thing; any champion; its lobby has a tutorial for picking a loadout and a champion.
 - [U-754] **Code reorganisation — absolutely last:** every skill in a clear, distinct file structure; each champion's data (stats, skills, its own modifiers) together; whatever makes the code cleanest for a person reading and editing it by hand.
