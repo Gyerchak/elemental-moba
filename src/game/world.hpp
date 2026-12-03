@@ -1643,6 +1643,9 @@ public:
     bool spirit_body_hit(const Unit* src, Unit& body);          // a hit on a left body wakes its spirit; true = nothing more happens
     void take_bending(Unit& o, const Unit& by, const SkillDef& d);  // a key of o loses its bending (SkillDef bend_loss_ms)
     void restore_bending_near(Unit& u, std::int32_t x, std::int32_t y, std::int32_t r);  // an Avatar gives it back (restore_bending)
+    // [avl-b5] an area skill's ally effect (SkillDef ally_cc, not a targeted skill's): the allied champion it touches gets it
+    // (a Field at every tick; a moving or bursting one once per pass); false = not such a skill / not allowed here
+    bool give_ally_cc(const Effect& e, Unit& a);
     [[nodiscard]] std::uint32_t puppet_of(const Unit& p) const;  // its bloodbender (a puppet), else 0
     [[nodiscard]] std::int32_t puppet_value(std::uint32_t by, const Unit& dst, std::int32_t most) const;  // 1 = one more puppet
     bool puppet_step(Unit& p);                                  // a puppet walks / strikes for its bloodbender: true = only that

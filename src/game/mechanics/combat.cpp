@@ -722,6 +722,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
     if (!p || ((trigger == 5 || trigger == 6) && !allows(Mech::Takedowns))) return;  // ([U-594] takedown triggers: League section)
     if (p->needs && !missing_need(u, *p).empty()) return;  // [avl-b5] [U-719] only while what it needs is near (Hakoda by the water)
+    if (!cond_refuses(u, *p, false).empty()) return;     // [avl-b5] [U-719] its refuse rows stop it while they hold (Desna: only with Eska near)
     if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
         if (!count_hit(u, target, trigger)) return;
     } else if (p->proc != trigger) {

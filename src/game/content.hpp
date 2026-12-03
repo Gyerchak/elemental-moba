@@ -274,7 +274,7 @@ struct SkillDef {
     //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots); [avl-b4] [U-719] 8 = an enemy's crowd control lands
     //   on an ally champion within range (0 = 600): it is cleansed of it at once (and healed proc_heal_ally); every proc also puts the
     //   passive's self_cc on me; [avl-b5] 9 = a dash or blink of mine (every proc also empowers my next autoattacks by the passive's
-    //   empower_*; a passive with `needs` procs only while what it needs is near)
+    //   empower_*; a passive with `needs` procs only while what it needs is near; nor while one of its `refuse` rows holds)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
     std::uint8_t proc = 0;
@@ -700,8 +700,9 @@ struct SkillDef {
     std::uint8_t trap_hits = 0, trap_limit = 0;
     // point-and-click on allies: target_side −1 by its kind (ally skills: allies; dashes, blinks: either side; the rest enemies),
     // 0 enemies, 1 allies, 2 either side, 3 only me. On an ally (Mech ally_targets for "either side"): no damage, no enemy crowd control;
-    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them. [avl-b5] An enemy Field (not an ally
-    // zone) with ally_cc gives it to the allied champions in it at every tick (DebuffImmune / DamageReduction groups: cc_groups)
+    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them. [avl-b5] A skill that is not targeted
+    // (and not an ally skill) gives its ally_cc to the allied champions it touches: a Field at every tick, the others once per pass
+    // (DebuffImmune / DamageReduction groups: cc_groups)
     std::int8_t target_side = -1;
     StatusKind ally_cc = StatusKind::Count;
     std::int32_t ally_cc_ms = 0, ally_cc_val = 0;

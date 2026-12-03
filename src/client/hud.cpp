@@ -503,8 +503,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->trap_limit) L.push_back(trf("At most {} traps (the oldest goes)", d->trap_limit));
         if (d->targeted && d->target_side >= 1) L.push_back(tr(d->target_side == 1 ? "Cast on an ally" : d->target_side == 2 ? "Cast on an enemy or an ally" : "Cast on yourself"));
         if (d->targeted && d->ally_cc != StatusKind::Count && d->ally_cc_ms > 0) L.push_back(trf("On an ally: {} for {} s instead", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms)));
-        if (!d->targeted && d->kind == SkillKind::Field && !d->ally && d->ally_cc != StatusKind::Count && d->ally_cc_ms > 0)  // [avl-b5]
-            L.push_back(trf("Allied champions in it: {} (lasts {} s after they leave)", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms)));
+        if (!d->targeted && !d->ally && d->ally_cc != StatusKind::Count && d->ally_cc_ms > 0)  // [avl-b5]
+            L.push_back(d->kind == SkillKind::Field ? trf("Allied champions in it: {} (lasts {} s after they leave)", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms))
+                                                    : trf("Allied champions it touches: {} for {} s", tr(status_name(int(d->ally_cc))), sec1(d->ally_cc_ms)));
         if (d->empower_skills)
             L.push_back(trf("Empowers your next {} skills: +{}% damage, +{}% size", d->empower_skills, stat_icon(StatKey::SkillAmp) + std::to_string(d->empower_skill_pct),
                             stat_icon(StatKey::ModelSize) + std::to_string(d->empower_skill_size)));

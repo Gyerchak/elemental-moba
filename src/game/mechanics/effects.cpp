@@ -121,6 +121,16 @@ void World::hit_walls_in(Effect& e, const Shape& sh) {
     }
 }
 
+bool World::give_ally_cc(const Effect& e, Unit& a) {
+    const SkillDef* d = e.def;
+    if (!d || d->ally || d->targeted || d->ally_cc == StatusKind::Count || d->ally_cc_ms <= 0) return false;
+    if (const Mech m = status_mech(d->ally_cc); m != Mech::Count && !allows(m)) return false;  // (as apply_cc: [U-591])
+    const Unit* by = find(e.owner);
+    const std::int32_t val = d->ally_cc == StatusKind::Shield ? lol_given_shield(by, d->ally_cc_val * 100) : lol_buff(by, d->ally_cc_val);
+    a.st.add(d->ally_cc, now_ms + d->ally_cc_ms, status_value(d->ally_cc, val, d->cc_groups), e.owner);
+    return true;
+}
+
 void World::effect_hits(Effect& e) {
     struct HitState {  // [U-588] a "very" hit / an unavoidable CC never outlives the skill's hits (every return)
         World& w;
@@ -165,6 +175,14 @@ void World::effect_hits(Effect& e) {
         const bool ally_redirect = !e.ally && o.team == e.team && o.id != e.owner && e.sub == SubElement::Lightning &&
                                    (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && o.st.has(StatusKind::Redirect);
         const bool own_lava = lava_hurts_own(e, o);  // [U-658] lava hits its caster and allies too
+        // [avl-b5] [U-719] an area skill's ally effect (ally_cc; a Field gives it at every tick, step_effects): the allied champion it
+        // touches gets it once (while it still has it from me, a passing wave does not give it again)
+        if (!e.ally && o.team == e.team && o.kind == UnitKind::Champion && e.kind != FxKind::Field && e.def && !e.def->targeted &&
+            e.def->ally_cc != StatusKind::Count && e.def->ally_cc_ms > 0 && (is_poly ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
+            bool has = false;
+            for (int k = 0; k < o.st.size(); ++k) has |= o.st[k].kind == e.def->ally_cc && o.st[k].source == e.owner;
+            if (!has) give_ally_cc(e, o);
+        }
         if (!ally_redirect && !own_lava && (e.ally ? o.team != e.team : o.team == e.team)) continue;
         if (o.is_structure() && (e.kind == FxKind::Field || e.kind == FxKind::Tornado)) continue;
         if (!reaches(e, o)) continue;  // [U-191][U-216] too high for this hitbox (flying, airborne, raised ground)
@@ -817,16 +835,10 @@ void World::step_effects() {
                 e.nhit = 0;  // every tick hits again
                 // [avl-b5] [U-719] an enemy zone's ally effect: at every tick the allied champions in it get its ally_cc for ally_cc_ms
                 // (strength ally_cc_val), e.g. less damage taken inside a defiant stand; it ends ally_cc_ms after they leave
-                if (e.def && !e.ally && e.def->ally_cc != StatusKind::Count && e.def->ally_cc_ms > 0 &&
-                    (status_mech(e.def->ally_cc) == Mech::Count || allows(status_mech(e.def->ally_cc)))) {  // (as apply_cc: [U-591])
+                if (e.def && !e.ally && e.def->ally_cc != StatusKind::Count) {
                     const Shape sh = shape_of(e);
-                    const Unit* by = find(e.owner);
                     for (Unit& a : units)
-                        if (a.alive && a.team == e.team && a.kind == UnitKind::Champion && touches(sh, hitbox(a))) {
-                            const std::int32_t val = e.def->ally_cc == StatusKind::Shield ? lol_given_shield(by, e.def->ally_cc_val * 100)
-                                                                                         : lol_buff(by, e.def->ally_cc_val);
-                            a.st.add(e.def->ally_cc, now_ms + e.def->ally_cc_ms, status_value(e.def->ally_cc, val, e.def->cc_groups), e.owner);
-                        }
+                        if (a.alive && a.team == e.team && a.kind == UnitKind::Champion && touches(sh, hitbox(a)) && !give_ally_cc(e, a)) break;
                 }
                 effect_hits(e);
             }
