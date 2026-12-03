@@ -47,8 +47,11 @@ Every one has 6 aspects; an aspect of the ultimate only on the ultimate (one eac
   --units 0 --trees 0 --frames 40 --shot x.png` (`--eye` / `--pitch` place the free camera; a run through the test lock).
 - The model pipeline keeps white hair, beards and robe hems (the cutout counts a cell as background only when all its pixels are),
   and the idle `behind_back` puts the hands behind the waist on any drawn arm angle (`hanging()` takes the drawn angle out first).
-- A front picture with an arm against the body gives an arm that hardly moves: `avl_batch3.py arms_out <ids>` edits it to show the
-  arms apart (the old picture stays in `art/raw/champion_hands/`), then its back / side views are made again.
+- A front picture with an arm against the body gives an arm that hardly moves: `avl_batch3.py arms_out <ids>` edits it into an
+  A-pose (the old picture stays in `art/raw/champion_hands/`), then its back / side views are made again (`views_art.py` gives such a
+  champion an A-pose back view). Arms drawn wider than 25 degrees move in every clip as if drawn at 15 (`narrowed()`), so an A-pose
+  model walks and casts like the others. Batch 1's Korra, Katara and batch 2's Mako, Kuvira were made so; Opal's front picture
+  has her wingsuit folded like a cape (spread wings were taken for arms).
 
 ## Stand-ins (what the engine does not have yet)
 
