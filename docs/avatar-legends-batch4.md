@@ -66,3 +66,20 @@ everywhere and to the allies near them only where auras work (Dota-like setups).
 - Pictures and 3D models: not yet (the art worker makes them later; the GPU is shared). Each `.champ` carries its model keys:
   `model.height`, `model.body = child` (Pavi and Nisha are nine), `model.clips`; Geet and Ruhi have `model.body = quadruped`, a
   four-legged cat monkey: `tools/art/art_models.py` must build them with the companion rig (`art_model_blender.quad_main`).
+
+## How they were checked (scratch programs, not committed: work folder `avl-b4-scratch/chk/`)
+
+- `dump_content --check-champ`: all twelve files parse (kit rules, 6 aspects each, one ultimate aspect).
+- A practice World with the pack's rules on, each champion at level 11 against three dummies: the autoattack and every skill cast
+  once, what it did recorded (damage, crowd control and statuses on the dummies, on the champion and on an ally, effects, movement,
+  summons): every skill of the twelve did something; the chakra keys had opened at level 11.
+- The engine work, each in its own small World: a chakra opens at level 11 with skill evolution off; Sozin's comet (+50 % damage,
+  +25 % width, free fuel, the enemy's sky unchanged, gone after 10 s); Pavi's copy of an ally's skill flies as that skill; Pavi's
+  dome stores every hit (her health unchanged) and its blast is bigger by what it stored; Tagah's quench removes the enemy zone near
+  him and keeps the far one and his own; Ruhi takes 10 % of a near ally's hit and nothing from a far one; Daemin washes a stun off an
+  ally and heals it, the second stun within 10 s lands; Karthik holds a spell shield after 10 s; Zi's passive row adds 30 % on a
+  lone enemy only; Agam's kachori lies behind her after a cast and heals the ally who takes it; no built-in champion has a passive
+  with damage rows (the new rule changes nothing for them).
+- Bot sims with the pack on (`EM_PACKS=avatar_legends EM_PACK_FIRST=1 / 6 / 24 / 37 sim_run 12`): no crash, every batch-4
+  champion played; damage to champions in 12 minutes 600 – 7 100 (the same span as the other pack champions); the chakras were
+  used ("evolved casts 3"). Ruhi's ride had no end and a bot stayed on its ally: it lasts at most 6 s now.
