@@ -765,8 +765,12 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         u.st.add(p->self_cc, now_ms + p->self_cc_ms, status_value(p->self_cc, p->self_cc_val, p->cc_groups), u.id);
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
-        for (const SkillDef::StatChange& c : p->stat_changes)
+        for (const SkillDef::StatChange& c : p->stat_changes) {
             if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+            // [avl-b5] [U-719] its "hit" stat changes land on the enemy the proc hit (Huan sees the weak points)
+            if (c.key != StatKey::Count && c.how == 0 && target && target->alive && target->team != u.team)
+                add_timed_stat(*target, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+        }
 }
 
 void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {

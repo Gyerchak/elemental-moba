@@ -776,6 +776,16 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 u.draw_pts.clear();
             } else if (d.path_use == 1 && d.path_ms > 0) {  // [U-614] along the path I walked (up to its width long)
                 raise_along(u, walked_path(u, d.path_ms), r.width, 0, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
+            } else if (Geo(d.geo) == Geo::Custom && d.npoly >= 4) {  // [avl-b5] [U-719] a sculpted wall: its own shape (SkillDef poly:
+                // forward,side corners in % of the radius, or of half the width), turned to the aim, the corners joined in order
+                // (repeat the first corner to close it)
+                const std::int64_t rad = std::max<std::int64_t>(60, r.radius > 0 ? r.radius : r.width / 2);
+                std::vector<std::pair<std::int32_t, std::int32_t>> pts;
+                for (int k = 0; k + 1 < d.npoly; k += 2) {
+                    const auto fwd = std::int32_t(d.poly[std::size_t(k)] * rad / 100), side = std::int32_t(d.poly[std::size_t(k) + 1] * rad / 100);
+                    pts.push_back({px + rot_x(dir, fwd, side), py + rot_y(dir, fwd, side)});
+                }
+                raise_along(u, pts, std::int64_t(1) << 40, 0, wall_kind_of(d.sub), life, base_element(d.sub) == Element::Earth, ws);
             } else if (d.radius > 0) {  // ring [Iron Prison]
                 raise_ring(px, py, std::int32_t(r.radius), life, u.team, wall_kind_of(d.sub), ws);
                 e.kind = FxKind::Burst;

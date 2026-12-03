@@ -20,6 +20,7 @@ namespace em {
 //   Cone    from the caster, widening        Arc   a cone with a hole of `inner` at the caster
 //   [U-510] exact polygons: Square 2 × radius wide; Diamond, Hexagon, Star fit in `radius`; Ellipse radius long × width wide;
 //   Triangle: tip towards the aim (a Cone skill: tip at the caster, range long, width at the far side); Custom: SkillDef::poly
+//   ([avl-b5] a Wall with Custom raises its poly corners joined in order at the point, turned to the aim: a sculpture)
 enum class Geo : std::uint8_t { Auto, Circle, Ring, Line, Rect, Cone, Arc, Square, Triangle, Ellipse, Diamond, Hexagon, Star, Custom };
 [[nodiscard]] constexpr bool geo_is_poly(Geo g) { return g >= Geo::Square; }
 // [U-461] Where the sweet spot is (+sweet_pct damage): Auto = by kind (blasts / fields: Centre 40, cones: Edge 25,
@@ -274,7 +275,8 @@ struct SkillDef {
     //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots); [avl-b4] [U-719] 8 = an enemy's crowd control lands
     //   on an ally champion within range (0 = 600): it is cleansed of it at once (and healed proc_heal_ally); every proc also puts the
     //   passive's self_cc on me; [avl-b5] 9 = a dash or blink of mine (every proc also empowers my next autoattacks by the passive's
-    //   empower_*; a passive with `needs` procs only while what it needs is near; nor while one of its `refuse` rows holds)
+    //   empower_*; a passive with `needs` procs only while what it needs is near; nor while one of its `refuse` rows holds; its "hit"
+    //   stat changes land on the enemy the proc hit)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
     std::uint8_t proc = 0;
