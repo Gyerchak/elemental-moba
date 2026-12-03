@@ -31,8 +31,8 @@ void World::pick_up(Effect& e, Unit& by) {
     if (Unit* o = find(e.owner); o && by.id == o->id && e.def->drop_refund_ms)
         for (std::size_t sl = 0; sl < o->skill.size(); ++sl)  // (−1: all of it)
             if (o->skill[sl] == e.def) refund_cooldown(*o, sl, e.def->drop_refund_ms < 0 ? 100 : 0, std::max(0, e.def->drop_refund_ms));
+    if (by.team == e.team) lol_picked(e, by);  // [U-614] League: healing, a picked-up skill ([avl-b4] [U-719] an ally it lets take it, too)
     if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again (empowered autoattacks)
-    lol_picked(e, by);              // [U-614] League: healing, a picked-up skill
     if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
         apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub, status_rule(*e.def, e.def->drop_buff));  // ([U-242])
     if (e.def->empower_hits > 0) empower_autos(by, *e.def);
@@ -186,6 +186,16 @@ void World::effect_hits(Effect& e) {
         // [U-185] lightning redirection: the bolt changes owner and flies on towards the redirector's cursor
         if (e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && o.st.has(StatusKind::Redirect)) {
             o.st.remove(StatusKind::Redirect);
+            {  // [U-751] a catch: the redirect skill cast last now takes its full cooldown (a miss took only 1 s)
+                int best = -1;
+                for (std::size_t sl = 0; sl < o.skill.size(); ++sl)
+                    if (const SkillDef* sd = o.skill[sl]; sd && sd->kind == SkillKind::Redirect && sd->sub == SubElement::Lightning &&
+                                                          sd->charges == 0 && sd->casts <= 1 && o.ab[sl].last_cast_ms >= 0 &&
+                                                          (best < 0 || o.ab[sl].last_cast_ms > o.ab[std::size_t(best)].last_cast_ms))
+                        best = int(sl);
+                if (best >= 0)
+                    o.ab[std::size_t(best)].cd_end_ms = std::max(o.ab[std::size_t(best)].cd_end_ms, now_ms + resolved(o, Slot(best)).cooldown_ms);
+            }
             e.team = o.team;
             e.owner = o.id;
             e.src = o.stats;
@@ -237,6 +247,7 @@ void World::effect_hits(Effect& e) {
         if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
         if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o) / 100);  // [U-313] % health parts
+        dmg += absorbed_part(e, o) / 100;  // [avl-b4] [U-719] an absorbing skill lets the stored damage go (legends.cpp)
         if (e.ally && e.kind == FxKind::Field) {  // [U-719] an ally zone heals the ally champions in it at every tick (Iroh's tea), hurts nobody
             if (o.kind == UnitKind::Champion && dmg > 0) {
                 Unit* by = find(e.owner);

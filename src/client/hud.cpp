@@ -596,11 +596,14 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->summon_ai == 3) L.push_back(trf("Its summons slam a line {} long toward the nearest enemy every {} s", d->summon_reach > 0 ? d->summon_reach : 600, sec1(d->summon_every_ms > 0 ? d->summon_every_ms : 3'000)));
         if (d->summon_move) L.push_back(tr("Sends your guarding summons to the point: they hit on the way"));
         if (const SkillDef* ev = cd && i >= int(Slot::Q) && i <= int(Slot::R) ? &cd->evolved[std::size_t(i - int(Slot::Q))] : nullptr;
-            ev && ev->kind != SkillKind::None && (ev->evolve_stat != StatKey::Count || ev->evolve_level) && allows(Mech::Evolution)) {
+            ev && ev->kind != SkillKind::None && (ev->evolve_stat != StatKey::Count || ev->evolve_level) && (ev->chakra || allows(Mech::Evolution))) {
             const std::string at = ev->evolve_level ? trf("level {}", ev->evolve_level)
                                  : std::format("{} {}", tr(kStatKeyNames[int(ev->evolve_stat)]),
                                                ev->evolve_stat == StatKey::AttackSpeed ? std::format("+{:g}%", (ev->evolve_at - 10'000) / 100.0) : std::format("{:g}", ev->evolve_at / 100.0));
-            L.push_back(d == ev ? trf("Evolved (at {})", at) : trf("Evolves into {} at {}", tr(ev->name), at));
+            if (ev->chakra)  // [avl-b4] [U-719] E8 a chakra opens at a level, in every rule set
+                L.push_back(d == ev ? trf("Chakra open (at {})", at) : trf("Becomes {} when its chakra opens at {}", tr(ev->name), at));
+            else
+                L.push_back(d == ev ? trf("Evolved (at {})", at) : trf("Evolves into {} at {}", tr(ev->name), at));
         }
         if (d->pickup_ms && allows(Mech::MapPickups))
             L.push_back(trf(d->pickup_at ? "Every {} s a pickup of yours appears by your fountain (at most {}); walk over it to take it"

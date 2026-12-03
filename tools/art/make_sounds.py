@@ -379,7 +379,8 @@ def avatar_layer(kind, n, f0, f1, seed):
     (a soft stream with bubbles), rock (a thump with gravel), rumble (a low quake), fire, hiss (a high hissing flame), zap (a
     lightning crack), thunder (a rolling tail), steam, gong, bowl (a singing bowl's beating overtones), metal (a chain's rattle and a
     screech), blade (steel rings), cloth (fabric flaps), knife (a short thrown whoosh and a tick), taps (small finger taps), ice (a
-    crack and a ring), creak (a low muffled creak), sand (a gusting desert hiss), drone (a low hum), boom (a big low blast)"""
+    crack and a ring), creak (a low muffled creak), sand (a gusting desert hiss), drone (a low hum), boom (a big low blast),
+    [avl-b4] kalimba (plucked tines: a lullaby of four notes)"""
     t = np.arange(n) / RATE
     r = np.random.default_rng(seed)
     z = r.standard_normal(n)
@@ -458,6 +459,17 @@ def avatar_layer(kind, n, f0, f1, seed):
         return lp(saw, 300) * 0.6 * np.minimum(1, t * 3)
     if kind == "boom":
         return lp(z, 300) * np.exp(-t * 3) * 2.5 + np.sin(2 * np.pi * np.cumsum(np.linspace(80, 30, n)) / RATE) * np.exp(-t * 4) * 1.5
+    if kind == "kalimba":  # [avl-b4] Pavi's lullaby: plucked metal tines, four soft notes of a pentatonic tune (bright partials die fast)
+        x = np.zeros(n)
+        step = max(1, n // 4)
+        for i, f in enumerate((659, 587, 523, 784)[:max(1, min(4, n // 2000))]):
+            st, k = i * step, n - i * step
+            tt = np.arange(k) / RATE
+            note = np.sin(2 * np.pi * f * tt) * np.exp(-tt * 4) + sum(np.sin(2 * np.pi * f * m * tt) * np.exp(-tt * d) * g
+                                                                    for m, d, g in ((2.76, 18, 0.35), (5.4, 40, 0.15)))
+            note[:min(k, 60)] += hp(r.standard_normal(min(k, 60)), 3000) * 0.3  # the thumb on the tine
+            x[st:] += note * 0.6
+        return x
     return np.zeros(n)
 
 
@@ -500,6 +512,43 @@ AVATAR_SND = {
     "mai": ("Non-bender", 1.2, {"p": ("auto", [("knife", 1)]), "w": ("cone", [("knife", 1)]), "e": ("bolt", [("knife", 1), ("blade", 0.4)]),
                                 "r": ("bolt", [("knife", 1)]), "t": ("heal", [("cloth", 0.6), ("blade", 0.3)]),
                                 "y": ("field", [("knife", 1), ("cloth", 0.4)])}),
+    # [avl-b4] [U-719] batch 4 (research/avatar-legends-design.md entries 37 - 48, their part 6: the library tags made by synthesis)
+    "pavi": ("Earth", 1.25, {"p": ("auto", [("rock", 0.5), ("rumble", 0.4)]), "w": ("boulder", [("rock", 1.1), ("rumble", 0.5)]),
+                             "e": ("heal", [("kalimba", 1)]), "r": ("dash", [("rumble", 0.9), ("rock", 0.5)]),
+                             "t": ("bolt", [("rock", 0.7), ("bowl", 0.4)]), "y": ("burst", [("drone", 0.8), ("bowl", 0.8), ("boom", 0.6)])}),
+    "nisha": ("Fire", 1.2, {"p": ("auto", [("fire", 0.8)]), "w": ("bolt", [("fire", 1), ("wind", 0.3)]),
+                            "e": ("boulder", [("rock", 1.1), ("rumble", 0.4)]), "r": ("wave", [("water", 1), ("ice", 0.6)]),
+                            "t": ("tornado", [("wind", 1)]), "y": ("burst", [("boom", 1.1), ("drone", 0.6), ("fire", 0.6)])}),
+    "karthik": ("Air", 0.9, {"p": ("heal", [("bowl", 0.6)]), "w": ("heal", [("bowl", 0.9), ("wind", 0.4)]), "e": ("cone", [("wind", 1.1)]),
+                             "r": ("bolt", [("wind", 0.8), ("drone", 0.3)]), "t": ("wave", [("wind", 0.9), ("cloth", 0.4)]),
+                             "y": ("tornado", [("wind", 1.3), ("gong", 0.6)])}),
+    "jae": ("Air", 1.1, {"p": ("auto", [("wind", 0.6), ("cloth", 0.4)]), "w": ("dash", [("wind", 1), ("cloth", 0.5)]),
+                         "e": ("heal", [("wind", 0.6), ("bowl", 0.5)]), "r": ("cone", [("wind", 1.1)]), "t": ("heal", [("bowl", 0.7)]),
+                         "y": ("heal", [("bowl", 1), ("gong", 0.5), ("wind", 0.4)])}),
+    "agam": ("Earth", 1.05, {"p": ("heal", [("cloth", 0.6), ("taps", 0.4)]), "w": ("bolt", [("sand", 0.8), ("rock", 0.6)]),
+                             "e": ("dash", [("sand", 1.1)]), "r": ("field", [("sand", 0.9), ("rumble", 0.4)]), "t": ("steam", [("sand", 1.2)]),
+                             "y": ("boulder", [("rumble", 1.2), ("rock", 1), ("sand", 0.6)])}),
+    "daemin": ("Water", 1.15, {"p": ("heal", [("pour", 0.6), ("bowl", 0.3)]), "w": ("bolt", [("water", 1), ("pour", 0.4)]),
+                               "e": ("bolt", [("ice", 1), ("taps", 0.5)]), "r": ("field", [("ice", 0.8), ("creak", 0.5)]),
+                               "t": ("wave", [("pour", 1)]), "y": ("burst", [("ice", 1.1), ("water", 0.7), ("taps", 0.5)])}),
+    "zi": ("Fire", 1.2, {"p": ("auto", [("blade", 0.6), ("fire", 0.5)]), "w": ("bolt", [("knife", 0.9), ("fire", 0.6)]),
+                         "e": ("dash", [("knife", 0.8), ("fire", 0.5)]), "r": ("cone", [("fire", 1.1), ("cloth", 0.4)]),
+                         "t": ("bolt", [("blade", 1), ("zap", 0.3)]), "y": ("steam", [("cloth", 0.8), ("zap", 0.4)])}),
+    "geet": ("Non-bender", 1.2, {"p": ("auto", [("taps", 0.6), ("cloth", 0.5)]), "w": ("dash", [("cloth", 0.9), ("rock", 0.5)]),
+                                 "e": ("cone", [("taps", 0.9), ("cloth", 0.6)]), "r": ("dash", [("cloth", 0.8), ("taps", 0.5)]),
+                                 "t": ("cone", [("cloth", 1), ("rock", 0.4)]), "y": ("dash", [("cloth", 1), ("wind", 0.6), ("taps", 0.5)])}),
+    "ruhi": ("Non-bender", 0.9, {"p": ("heal", [("cloth", 0.6)]), "w": ("heal", [("cloth", 0.6), ("taps", 0.4)]), "e": ("dash", [("cloth", 0.9)]),
+                                 "r": ("boulder", [("rock", 1), ("cloth", 0.6)]), "t": ("cone", [("cloth", 1.1)]),
+                                 "y": ("burst", [("rock", 1.1), ("rumble", 0.6)])}),
+    "tagah": ("Air", 1.15, {"p": ("auto", [("wind", 0.8), ("staff", 0.5)]), "w": ("bolt", [("wind", 1), ("zap", 0.4)]),
+                            "e": ("dash", [("wind", 1.2), ("staff", 0.4)]), "r": ("burst", [("wind", 0.8), ("boom", 0.6)]),
+                            "t": ("heal", [("wind", 0.8), ("staff", 0.5)]), "y": ("tornado", [("wind", 1.2), ("bowl", 0.5)])}),
+    "iroh_ii": ("Fire", 0.95, {"p": ("auto", [("fire", 0.8)]), "w": ("dash", [("fire", 1.1), ("hiss", 0.5)]),
+                               "e": ("bolt", [("zap", 1.1), ("thunder", 0.4)]), "r": ("cone", [("fire", 1), ("taps", 0.3)]),
+                               "t": ("dash", [("fire", 1), ("wind", 0.4)]), "y": ("burst", [("boom", 1.2), ("rumble", 0.8), ("fire", 0.5)])}),
+    "sozin": ("Fire", 0.75, {"p": ("auto", [("fire", 0.8), ("drone", 0.3)]), "w": ("dash", [("fire", 1.1), ("hiss", 0.4)]),
+                             "e": ("burst", [("fire", 0.9), ("rumble", 0.6)]), "r": ("wave", [("fire", 1.2), ("rumble", 0.4)]),
+                             "t": ("steam", [("cloth", 0.9)]), "y": ("burst", [("boom", 1.1), ("rumble", 1), ("gong", 0.8)])}),
 }
 
 

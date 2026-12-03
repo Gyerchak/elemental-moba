@@ -229,7 +229,7 @@ void World::finish_cast(Unit& u) {
     if (water_skill(d) && u.water_max > 0 && !water_free) u.water = std::max(0, u.water - elements::kAvatarWaterCost);
     if (src_pct < 100 && u.water_max > 0) u.water = std::max(0, u.water - elements::kAvatarWaterCost * (100 - src_pct) / 100);
     // pay [U-60..U-64]; comet = free fuel [U-138]
-    const bool free_fuel = u.stats.resource == ResourceKind::Fuel && unlimited_fuel(sky);
+    const bool free_fuel = u.stats.resource == ResourceKind::Fuel && unlimited_fuel(sky_for(u));  // ([avl-b4] [U-719] E9 my own comet too)
     const std::int32_t cost = std::int32_t(r.cost * 100);
     u.rage_boost = false;
     if (u.stats.resource == ResourceKind::Rage) {  // [U-268] full rage cost paid → this skill +20 % damage
@@ -265,6 +265,8 @@ void World::finish_cast(Unit& u) {
     u.cycle_boost = cycle_bonus;
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
+    if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->kind == SkillKind::Passive && p->drop_ms > 0 && s != Slot::P && allows(Mech::GroundDrops))
+        drop_thing(*p, u.team, u.id, u.x, u.y, u.face, p->sub, u.stats);  // [avl-b4] [U-719] a passive's thing (drop_ms) at every cast (Agam's kachoris)
     u.boost_pct = u.boost_size = 0;
     if (u.kind == UnitKind::Champion) own_gain(u, champions()[std::size_t(u.champ)].own.per_cast);  // [U-614] the own bar fills by casting
     if (d.lock_ms > 0)  // [U-347] the others wait
@@ -420,12 +422,16 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (then == CondDo::Copies) copies += std::max(0, c.amount);
         }
     if (dash_to && (kind == SkillKind::Dash || kind == SkillKind::Blink)) tx = dash_x, ty = dash_y;  // ([U-614] a teleport to it too)
-    if (d.borrow == 3 && cond_depth_ == 0 && allows(Mech::BorrowedSkills))  // [U-614] mimic: my last skill again, on this key
-        if (const SkillDef* last = u.last_cast; last && last != &d && last->kind != SkillKind::None && last->kind != SkillKind::Passive && !last->ultimate) {
+    if ((d.borrow == 3 || d.borrow == 4) && cond_depth_ == 0 && allows(Mech::BorrowedSkills))  // [U-614] mimic: my last skill again, on this key
+        if (const SkillDef* last = d.borrow == 4 ? seen_skill(u, d) : u.last_cast;  // ([avl-b4] [U-719] 4: the last one I saw another champion cast)
+            last && last != &d && last->kind != SkillKind::None && last->kind != SkillKind::Passive && !last->ultimate) {
             const ComboOnKey again(u, std::uint8_t(slot), last);
+            const std::int16_t keep = u.boost_pct;
+            if (d.borrow_pct > 0) u.boost_pct = std::int16_t((100 + keep) * d.borrow_pct / 100 - 100);  // [avl-b4] [U-719] its strength
             ++cond_depth_;
             cast_skill(u, slot, tx, ty, target);
             --cond_depth_;
+            u.boost_pct = keep;
             return;
         }
     if (d.auto_mode && u.kind == UnitKind::Champion) {  // [U-614] another autoattack mode (for a while, or for good)
@@ -1083,6 +1089,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             u.st.add(StatusKind::Redirect, now_ms + dur_ms, 0, u.id);
             u.redirect_x = tx;
             u.redirect_y = ty;
+            // [U-751] lightning: a miss costs only 1 s after the window; a catch sets the skill's own cooldown (effects.cpp)
+            if (d.sub == SubElement::Lightning && d.charges == 0 && d.casts <= 1)
+                u.ab[std::size_t(slot)].cd_end_ms = now_ms + dur_ms + elements::kRedirectMissCdMs;
             break;
         case SkillKind::Passive:
         case SkillKind::None: break;

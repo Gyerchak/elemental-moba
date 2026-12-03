@@ -1906,7 +1906,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "devour") ok = num(sk.devour, 0, 3);
             else if (f == "devour_ms") ok = num(sk.devour_ms, 0, 15'000);
             else if (f == "brittle_pct") ok = num(sk.brittle_pct, 0, 100);
-            else if (f == "borrow") ok = num(sk.borrow, 0, 3), old_borrow.push_back(&sk);  // ([U-614] 1 = skill stealing: after the last line)
+            else if (f == "borrow") ok = num(sk.borrow, 0, 4), old_borrow.push_back(&sk);  // ([U-614] 1 = skill stealing: after the last line; [avl-b4] 4 = what I saw)
             else if (f == "borrow_ms") ok = num(sk.borrow_ms, 0, 180'000);
             else if (f == "disguise_ms") ok = num(sk.disguise_ms, 0, 120'000);
             else if (f == "grant_ms") ok = num(sk.grant_ms, 0, 180'000);
@@ -1990,13 +1990,14 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "elem_all_pct") ok = num(sk.elem_all_pct, 0, 200);     // … each this % of the damage
             else if (f == "copy_elem_ms") ok = num(sk.copy_elem_ms, 0, 60'000);  // [avl-b3] [U-719] E10 a hit's element for my next skill
             else if (f == "evolve") {  // evolve = <stat> <value> (attack 180, ability_power 100, attack_speed 100%) or level <n>
-                std::istringstream ws{std::string(v)};
+                std::istringstream ws{std::string(v)};  // ([avl-b4] [U-719] E8 or chakra <n>: a level that counts in every rule set)
                 std::string stat, val;
-                if (!(ws >> stat >> val)) return std::format("line {}: write evolve = <stat> <value> or level <n>", n);
+                if (!(ws >> stat >> val)) return std::format("line {}: write evolve = <stat> <value>, level <n> or chakra <n>", n);
                 const std::optional<NumExpr> e = parse_num_expr(val.ends_with('%') ? val.substr(0, val.size() - 1) : val);
                 if (!e) return std::format("line {}: '{}' is not a number", n, val);
                 sk.evolve_stat = StatKey::Count, sk.evolve_at = 0, sk.evolve_level = 0;
-                if (stat == "level") {
+                sk.chakra = stat == "chakra";
+                if (stat == "level" || sk.chakra) {
                     sk.evolve_level = std::uint8_t(std::clamp(e->v, 1.0, 60.0));
                 } else {
                     for (int i = 0; i < int(StatKey::Count); ++i)
@@ -2067,7 +2068,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "charge_ms") ok = num(sk.charge_ms, 0, 600'000);
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, 7);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack)
+            else if (f == "proc") ok = num(sk.proc, 0, 8);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc)
             else if (f == "attack_bolts") ok = num(sk.attack_bolts, 0, 6);  // [U-694]
             else if (f == "on_attack_pct") ok = num(sk.on_attack_pct, 0, 100);
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
@@ -2121,16 +2122,23 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "project_sight") ok = num(sk.project_sight, 0, 9'000);
             else if (f == "bend_loss_ms") ok = num(sk.bend_loss_ms, -1, 3'600'000);
             else if (f == "puppet") ok = num(sk.puppet, 0, 8);
+            // [avl-b4] [U-719] Avatar Legends batch 4: E9 a personal comet, a mimic's strength, absorb, guard (legends.cpp)
+            else if (f == "comet") ok = num(sk.comet, 0, 100);
+            else if (f == "borrow_pct") ok = num(sk.borrow_pct, 0, 300);
+            else if (f == "absorb_pct") ok = num(sk.absorb_pct, 0, 500);
+            else if (f == "guard_pct") ok = num(sk.guard_pct, 0, 100);
+            else if (f == "guard_range") ok = num(sk.guard_range, 0, 3'000);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
                      f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "unavoidable_cc" || f == "drop_solid" ||
-                     f == "collects" || f == "burrow" || f == "applies_on_attack" || f == "restore_bending" || f == "giant") {
+                     f == "collects" || f == "burrow" || f == "applies_on_attack" || f == "restore_bending" || f == "giant" || f == "quench") {
                 if (!number(x, 1)) return std::format("line {}: '{}' must be 0 or 1", n, v);
                 bool& b = f == "arcane" ? sk.arcane : f == "aa_reset" ? sk.aa_reset : f == "pass_units" ? sk.pass_units  // [U-464][U-465][U-471]
                         : f == "free_cast" ? sk.free_cast : f == "trap_hidden" ? sk.trap_hidden : f == "unavoidable_cc" ? sk.unavoidable_cc : f == "drop_solid" ? sk.drop_solid  // [U-456][U-614][U-599]
                         : f == "collects" ? sk.collects : f == "burrow" ? sk.burrow  // [U-599][U-50]
                         : f == "applies_on_attack" ? sk.applies_on_attack  // [U-694]
                         : f == "restore_bending" ? sk.restore_bending : f == "giant" ? sk.giant  // [avl-b2] [U-719] E2, E7
+                        : f == "quench" ? sk.quench  // [avl-b4] [U-719]
                         : f == "pierce" ? sk.pierce : f == "targeted" ? sk.targeted : f == "ally" ? sk.ally : f == "group" ? sk.group
                         : f == "melee" ? sk.melee : f == "ground" ? sk.ground : f == "through_walls" ? sk.through_walls
                         : f == "turns_caster" ? sk.turns_caster : f == "teleport" ? sk.teleport : f == "env_bend" ? sk.env_bend

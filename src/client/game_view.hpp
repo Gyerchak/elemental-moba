@@ -392,7 +392,7 @@ private:
     [[nodiscard]] WorldPt world_pt(float x, float y, float h) const;
     // [U-638] the volcano: its model and, as the 3D effects, its lava streams, glow and smoke (light: [U-637] the night / fog over its rock)
     void draw_volcano(const MapPlace& p, Rgba light = {255, 255, 255, 255});
-    void draw_comet_tint();  // [U-558] the red wash over the scene while the comet is near
+    void draw_comet_tint(std::uint8_t own_comet);  // [U-558] the red wash over the scene while the comet is near ([avl-b4] or my own comet)
     float comet_q_ = 0;      // [U-558] how near the comet is (0 none … 1 its power is on), set by comet_update each frame
     float comet_update(std::int64_t real_ms);  // [U-667] sets comet_q_; returns how strongly the comet is drawn (0: not there)
     std::unordered_map<std::uint32_t, bool> thunder_heard_;  // [U-562] the natural strikes whose thunder played
