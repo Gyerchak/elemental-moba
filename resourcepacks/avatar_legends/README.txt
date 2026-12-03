@@ -1,5 +1,5 @@
 Resource pack "Avatar Legends" (avatar_legends)
-Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.
+Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.
 Made for elemental-moba. A pack only changes looks and sounds — and, in data/, the game's numbers and rules (docs/making-a-pack.md).
 Packs are used in ORDER (Options → Graphics, the lobby's step 3): the first pack that has a file wins; anything missing comes from
 the next pack, then the version's pack, the map's pack and "default".
@@ -109,3 +109,15 @@ have a child's body (model.body = child), Geet and Ruhi are four-legged cat monk
 No fan model of the Seven Havens cast, Iroh II or Sozin was found with a good licence (the series is too new; none on Sketchfab).
 Stand-ins: Jae's and Iroh II's passives reach the allies only where auras work; Twin Link (Nisha) counts an ally earthbender, as two
 Avatars never share a team.
+BATCH 5 (the Water Tribe chiefs, the twins, the air family and Republic City): Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna,
+Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan (research/avatar-legends-design.md entries 49-60; docs/avatar-legends-batch5.md).
+The data lines also switch on debuff immunity (Tonraq's Frozen Stand, Eska's Cold Resolve). The engine mechanics made for them work
+everywhere: a passive on a dash (Bumi II), a passive that works only near water (Hakoda) or only with a named ally near (Desna with
+Eska), a passive that shows whom it hurts to the team (June), a gift shield for the nearest ally (Gyatso), a passive's moon scaling
+on every skill (Yakone), the condition my_form (Bumi II's glider only after his awakening), an area skill's ally effect (Tonraq's
+stand, Desna's tide shield, Gyatso's Undying; Sokka's eclipse haste works now too), a summon whose every 4th bite stuns (Nyla), a
+sculpted wall of a custom shape (Huan), Energy Bending breaking a bloodbending hold (Yakone's). Summon looks: shirshu (June's Nyla)
+and metal_monument (Huan's Monument) (models3d/<look>.glb). Sounds: voice-less, synthesised (tools/art/make_sounds.py --avatar).
+Pictures and models come later (the art worker): Ikki has a child's body (model.body = child). No fan model of these twelve with a
+good licence was looked for yet. Stand-ins: Eska's Betrothal taunts instead of charming (charm works only in League rules); Desna's
+Spirit Tide shields the allies it passes instead of healing them; Bumi II's charge slows instead of knocking back.

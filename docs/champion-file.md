@@ -130,6 +130,21 @@ A Field with `geo = Line`, `follow = 1` and `control = 1` is a beam from you tha
 | `proc = 8` (a passive), `range` | [batch 4] an enemy's crowd control that lands on an ally champion within `range` (0 = 600) is **cleansed** at once; `proc_heal_ally` heals that ally. Any proc also puts the passive's `self_cc` on you (e.g. `proc = 3` + `self_cc = SpellShield`: a spell shield every `proc_cd_ms`) |
 | `p.if1 = isolated 400 : damage 30` | [batch 4] a passive's condition rows with `damage` count for **every skill hit** of yours |
 | `p.drop_ms`, `p.drop_pick = 3`, `p.drop_heal_pct` | [batch 4] a passive with a ground drop drops its thing at your feet (`drop_ahead`, `drop_fly_ms`) at every cast; `drop_heal_pct` heals whoever of your team takes it (`drop_pick` 2 lets allies; heals: League section *drain*) |
+| `proc = 9` (a passive), `empower_hits`, `empower_pct`, `empower_cc` | [batch 5] the passive procs on each **dash or blink** of yours; any proc also empowers your next autoattacks by the passive's `empower_*` (Bumi II: +40 % and a slow after his roll) |
+| `p.needs = Water`, `p.needs_range` | [batch 5] a passive with `needs` procs only while what it needs is near (Hakoda by the water) |
+| `p.reveal_ms = 6000` | [batch 5] an enemy champion you hurt (autoattacks and skills) is shown to your whole team wherever it goes, and revealed, that long (June's Scent Trail) |
+| `p.proc_shield_ally = 4000` | [batch 5] each proc also shields the ally champion nearest to you (within 700) for 3 s, hundredths of HP (Gyatso: 40) |
+| `p.if1 = not ally Eska : refuse` | [batch 5] a passive's `refuse` rows stop its procs while they hold (Desna's damage reduction only with Eska near) |
+| `p.stat1 = defence -10% 3000 hit` | [batch 5] a passive's *hit* stat changes land on the enemy its proc hit (Huan, proc 2: every enemy his skills hit) |
+| `p.scale = moon 3 30` | [batch 5] a passive's scaling counts for **every skill hit** of yours, as its `damage` rows do (Yakone's moon) |
+| `if1 = my_form : …` / `if1 = not my_form : refuse` | [batch 5] the condition *my_form*: your own form is on (a transformation, a magic stance, the Avatar State) — Bumi II's glider only after his awakening |
+| `ally_cc`, `ally_cc_ms`, `ally_cc_val` on an area skill | [batch 5] a skill that is not targeted (and not an ally skill) gives its ally effect to the **allied champions it touches** (you too): a Field at every tick (it lasts `ally_cc_ms` after they leave), a wave or a blast once per pass. Tonraq's stand (less damage taken), Desna's tide (a shield), Gyatso's sacrifice (Undying), Sokka's eclipse (haste). DebuffImmune / DamageReduction groups: `cc_groups` |
+| `summon = 1`, `proc_every = 4`, `cc` | [batch 5] a summon skill with `proc_every` N puts its crowd control on what every N-th hit of each summon hits (Nyla's bite stuns) |
+| `ally = 1` Shield with `stat1 = … hit` | [batch 5] an ally shield gives its *hit* stat changes to the allies it shields (Gyatso's cushion: speed; Huan's plates: defences) |
+| `geo = Custom`, `poly` on a Wall | [batch 5] a **sculpted wall**: its poly corners (forward,side in % of `radius`, else of half the `width`) joined in order at the point, turned to the aim (repeat the first corner to close it): Huan's Abstract Sculpture |
+| `summon_look = Shirshu` / `Metal Monument` | [batch 5] two more summon looks (E6): June's shirshu, Huan's monument (models3d/shirshu.glb, metal_monument.glb) |
+| `ally Eska` (a condition) | [batch 5] the champion of an `ally <name>` row may be a file champion (a pack's): it is found by its name |
+| Energy Bending | [batch 5] an Avatar's *Energy Bending* (`restore_bending`) also breaks the bloodbending hold (Bloodbound) on the allies near it |
 
 ## 4. Stat names (`learned.*`, items)
 
