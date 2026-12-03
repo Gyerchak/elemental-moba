@@ -134,6 +134,12 @@ def smooth(e0, e1, v):
     return t * t * (3 - 2 * t)
 
 
+# [U-719] a CHILD's body (job "child": the Avatar Legends pack's Aang, Toph): a bigger head and a shorter torso — the neck is looked for
+# lower, every torso / leg mark of an adult (as a part of the height) is TORSO times as high, the arm reaches REACH of the height
+NECK, TORSO, REACH = (0.80, 0.90, 0.84), 1.0, 0.42
+CHILD_NECK, CHILD_TORSO, CHILD_REACH = (0.72, 0.86, 0.78), 0.93, 0.40
+
+
 # [U-558] three key poses per style (degrees; from the reference videos, work notes fx-spec.md M2): K0 gather, K1 release, K2 hold.
 # arms: (ax, out) — ax negative = forward / up, out = away from the body; legs: ax; spine: forward bend (negative) and waist twist;
 # spin: the whole body; dz: up / down in fractions of the height
@@ -434,13 +440,13 @@ def skeleton(front, height, prof):
         while hi < m.shape[1] - 1 and m[r, hi + 1]:
             hi += 1
         return (lo - cx) * scale, (hi + 1 - cx) * scale
-    neck_z, best = 0.84 * H, 1e9  # the neck: the narrowest row between the shoulders and the chin
-    for z in np.linspace(0.80 * H, 0.90 * H, 21):
+    neck_z, best = NECK[2] * H, 1e9  # the neck: the narrowest row between the shoulders and the chin
+    for z in np.linspace(NECK[0] * H, NECK[1] * H, 21):
         w = run_at(z)
         if w and (w[1] - w[0]) < best - 1e-4:
             best, neck_z = w[1] - w[0], float(z)
     if best > 0.3 * H:  # (no neck seen: a helmet, a big collar)
-        neck_z, best = 0.84 * H, 0.12 * H
+        neck_z, best = NECK[2] * H, 0.12 * H
     head_z = neck_z + 0.035 * H
     # the shoulders: going down from the neck, the first row clearly wider than the neck is their top; each joint a little under
     # it and one arm's thickness inside the outline (sleeves touching the torso make the torso look wider than it is)
@@ -454,16 +460,17 @@ def skeleton(front, height, prof):
     edge = run_at(sh_z) or (-0.12 * H, 0.12 * H)
     sh_x = {"R": min(-0.05 * H, edge[0] + 0.045 * H), "L": max(0.05 * H, edge[1] - 0.045 * H)}
     tw = float(np.clip(min(-sh_x["R"], sh_x["L"]) - 0.01 * H, 0.06 * H, 0.17 * H))  # (the torso's half width)
-    J = {"root": ((0, 0, 0), (0, 0, 0.12 * H)), "hips": ((0, depth(0.5 * H), 0.5 * H), (0, depth(0.58 * H), 0.58 * H)),
-         "spine": ((0, depth(0.58 * H), 0.58 * H), (0, depth(0.70 * H), 0.70 * H)),
-         "chest": ((0, depth(0.70 * H), 0.70 * H), (0, depth(neck_z), neck_z)),
+    T = TORSO  # [U-719] (a child: lower)
+    J = {"root": ((0, 0, 0), (0, 0, 0.12 * H)), "hips": ((0, depth(0.5 * T * H), 0.5 * T * H), (0, depth(0.58 * T * H), 0.58 * T * H)),
+         "spine": ((0, depth(0.58 * T * H), 0.58 * T * H), (0, depth(0.70 * T * H), 0.70 * T * H)),
+         "chest": ((0, depth(0.70 * T * H), 0.70 * T * H), (0, depth(neck_z), neck_z)),
          "neck": ((0, depth(neck_z), neck_z), (0, depth(head_z), head_z)), "head": ((0, depth(head_z), head_z), (0, depth(H), H))}
     P = lambda q: (float(q[0]), depth(float(q[1])), float(q[1]))  # noqa: E731  (x, z → a point at the body's middle depth)
     apart = apart_cells(m, cx)[ys, xs]  # (an arm's cells: outside the torso, apart from it: a wide robe is never taken for a hand)
     arms = {}
     for s, sg in (("R", -1), ("L", 1)):
         sh = np.array([sh_x[s], sh_z])
-        pick = (sg * X > 1.15 * tw) & (Z > 0.36 * H) & (Z < sh_z) & apart  # (a hand never hangs lower: beside an apron the legs are free)
+        pick = (sg * X > 1.15 * tw) & (Z > 0.36 * T * H) & (Z < sh_z) & apart  # (a hand never hangs lower: beside an apron the legs are free)
         if pick.any():  # (of the free pieces the arm is the one that starts highest: a flap beside an apron starts at the waist)
             g = np.zeros(m.shape, bool)
             g[ys[pick], xs[pick]] = True
@@ -476,13 +483,13 @@ def skeleton(front, height, prof):
             for z in np.unique(Z):
                 row = Z == z
                 outer[row] = (sg * X[row]).max()
-            pick = (sg * X >= outer - 0.06 * H) & (sg * X > 0.6 * tw) & (Z > 0.36 * H) & (Z < sh_z) & (np.hypot(X - sh[0], Z - sh[1]) <= 0.44 * H)
+            pick = (sg * X >= outer - 0.06 * H) & (sg * X > 0.6 * tw) & (Z > 0.36 * T * H) & (Z < sh_z) & (np.hypot(X - sh[0], Z - sh[1]) <= (REACH + 0.02) * H)
         if pick.sum() > 8:
             p = np.stack([X[pick], Z[pick]], axis=1)
             dist = np.hypot(*(p - sh).T)
             far = p[dist >= np.percentile(dist, 97)].mean(axis=0)  # the fingertips (or what the hand holds)
             ln = float(np.hypot(*(far - sh)))
-            tip, reach = sh + (far - sh) / ln * min(ln, 0.42 * H), max(1.0, ln / (0.42 * H))  # (reach > 1: a weapon in the hand)
+            tip, reach = sh + (far - sh) / ln * min(ln, REACH * H), max(1.0, ln / (REACH * H))  # (reach > 1: a weapon in the hand)
         else:  # (the arms close to the body: hanging straight down beside it)
             tip, reach = np.array([sg * (tw + 0.03 * H), sh_z - 0.40 * H]), 1.0
         u = (tip - sh) / max(1e-6, float(np.hypot(*(tip - sh))))
@@ -498,15 +505,15 @@ def skeleton(front, height, prof):
         own = apart & (t > 0.3) & (t < 0.9) & (off < 0.09 * H)
         radius = float(np.clip(np.percentile(off[own], 85) if own.sum() > 8 else 0.04 * H, 0.025 * H, 0.055 * H))
         arms[s] = (sh, elbow, wrist, tip, radius, reach)
-    gap = np.mean([run_at(f * H) is None for f in np.linspace(0.10, 0.42, 12)])
+    gap = np.mean([run_at(f * H) is None for f in np.linspace(0.10, 0.42 * T, 12)])
     robe = bool(gap < 0.25)
     toe_y = float(yc[int(np.clip(round(bottom + 0.5 - 0.02 * H / scale), 0, len(yc) - 1))])
     for s, sg in (("R", -1), ("L", 1)):
         def mid(z):  # the middle of this side's cells at a height (a robe: the middle of its half)
             on = (sg * X > 0.005 * H) & (np.abs(Z - z) < 0.6 * scale)
             return float(np.median(X[on])) if on.any() else sg * 0.08 * H
-        hip = (sg * max(0.06 * H, min(0.10 * H, abs(mid(0.47 * H)))), depth(0.48 * H), 0.48 * H)
-        knee, ankle = P((mid(0.27 * H), 0.27 * H)), P((mid(0.06 * H), 0.06 * H))
+        hip = (sg * max(0.06 * H, min(0.10 * H, abs(mid(0.47 * T * H)))), depth(0.48 * T * H), 0.48 * T * H)
+        knee, ankle = P((mid(0.27 * T * H), 0.27 * T * H)), P((mid(0.06 * H), 0.06 * H))
         J[f"thigh_{s}"], J[f"shin_{s}"] = (hip, knee), (knee, ankle)
         J[f"foot_{s}"] = (ankle, (ankle[0], min(toe_y, ankle[1]) - 0.07 * H, 0.015 * H))
     return J, arms, tw, robe
@@ -546,7 +553,7 @@ def skin_weights(v, piece, J, arms, tw, robe, height):
     W["head"] = hd * smooth(head_z - 0.01 * H, head_z + 0.015 * H, z)
     W["neck"] = hd - W["head"]
     rest = rest - hd
-    leg = (1 - smooth(0.40 * H, 0.53 * H, z)) * rest
+    leg = (1 - smooth(0.40 * TORSO * H, 0.53 * TORSO * H, z)) * rest
     soft = 0.07 * H if robe else 0.025 * H
     for s, sg in (("R", -1), ("L", 1)):
         lg = leg * smooth(-soft, soft, sg * x)
@@ -557,8 +564,8 @@ def skin_weights(v, piece, J, arms, tw, robe, height):
         W["shin_" + s] = lg * shin * (1 - foot)
         W["thigh_" + s] = lg * (1 - shin)
     rest = rest - leg
-    W["chest"] = rest * smooth(0.64 * H, 0.72 * H, z)
-    W["spine"] = rest * smooth(0.52 * H, 0.60 * H, z) - W["chest"]
+    W["chest"] = rest * smooth(0.64 * TORSO * H, 0.72 * TORSO * H, z)
+    W["spine"] = rest * smooth(0.52 * TORSO * H, 0.60 * TORSO * H, z) - W["chest"]
     W["hips"] = rest - W["chest"] - W["spine"]
     return {k: np.clip(w, 0, 1) for k, w in W.items()}
 
@@ -708,6 +715,182 @@ def body_pose(anim, t, style="", robe=False):
     return P
 
 
+# [U-719] MORE POSES for a champion's own clips (job "clips": clip → a casting style or one of these; the Avatar Legends pack's model.clips
+# keys). Motions mimicked from the reference study (fx-reference.md §11, fx-spec.md M: gather → release → hold → recover) and fitted to
+# the game, never a copied frame. Each: t 0 … 1 → bone → [(axis, degrees)] like body_pose (forward = −y; a negative X lifts a limb forward)
+def _pose(**kw):
+    kw.setdefault("dz", 0.0)
+    kw.setdefault("floor", True)
+    return kw
+
+
+def pose_meditate(t):  # the only still move: a hand on the forehead, a hand on the chest, a slow breath (Aang's energybending)
+    q = smooth(0.0, 0.3, t) * (1 - smooth(0.85, 1.0, t))
+    return _pose(upperarm_R=[("Y", 15 * q), ("X", -95 * q)], forearm_R=[("X", -125 * q)], upperarm_L=[("Y", -10 * q), ("X", -35 * q)],
+                 forearm_L=[("X", -95 * q)], chest=[("X", -3 * math.sin(math.pi * t))], head=[("X", 8 * q)])
+
+
+def pose_rise(t):  # rising off the ground, the arms spread, the legs folded (the Avatar State, a spirit giant, a comet crown)
+    q = smooth(0.0, 0.5, t)
+    return _pose(dz=0.06 * q, floor=False, upperarm_R=[("Y", 75 * q), ("X", -20 * q)], upperarm_L=[("Y", -75 * q), ("X", -20 * q)],
+                 forearm_R=[("X", -10 * q)], forearm_L=[("X", -10 * q)], thigh_R=[("Y", -15 * q), ("X", -25 * q)],
+                 thigh_L=[("Y", 15 * q), ("X", -25 * q)], shin_R=[("X", 50 * q)], shin_L=[("X", 50 * q)], head=[("X", -10 * q)],
+                 chest=[("X", -6 * q)])
+
+
+def pose_kick(t):  # fire: the knee chambered, a one-frame high front kick, held, then down
+    k = smooth(0.15, 0.35, t) * (1 - smooth(0.75, 1.0, t))
+    c = smooth(0.0, 0.15, t) * (1 - smooth(0.85, 1.0, t))
+    return _pose(thigh_R=[("X", -70 * c - 35 * k)], shin_R=[("X", 90 * c * (1 - k))], spine=[("X", -10 * k)], chest=[("X", -4 * k)],
+                 upperarm_R=[("Y", 25 * c), ("X", 20 * k)], forearm_R=[("X", -70 * c)], upperarm_L=[("Y", -20 * c), ("X", -50 * c)],
+                 forearm_L=[("X", -80 * c)])
+
+
+def pose_spin_kick(t):  # a spinning kick: one whole turn, the leg and the arms flung out
+    q = math.sin(math.pi * t)
+    return _pose(root=[("Z", 360 * smooth(0.05, 0.75, t))], thigh_R=[("Y", -45 * q), ("X", -40 * q)], shin_R=[("X", 15 * q)],
+                 upperarm_R=[("Y", 80 * q)], upperarm_L=[("Y", -60 * q)], spine=[("X", -6 * q)])
+
+
+def pose_throw(t):  # a side-arm throw: the wind-up back, the release at STRIKE, the hand stays out until the catch
+    w = smooth(0.0, 0.3, t) * (1 - smooth(0.3, STRIKE, t))
+    r = smooth(0.3, STRIKE, t) * (1 - smooth(0.7, 1.0, t))
+    return _pose(upperarm_R=[("Y", 70 * w + 55 * r), ("X", 40 * w - 75 * r)], forearm_R=[("X", -70 * w - 10 * r)],
+                 chest=[("Z", 25 * w - 20 * r)], spine=[("X", 6 * r)], upperarm_L=[("Y", -25 * (w + r)), ("X", -30 * (w + r))],
+                 thigh_L=[("X", -15 * r)], thigh_R=[("X", 10 * r)])
+
+
+def pose_slam_ground(t):  # earth: down on the knees, both palms slammed on the ground, held (no recover)
+    d = smooth(0.0, 0.35, t)
+    return _pose(dz=-0.12 * d, thigh_R=[("X", -70 * d)], thigh_L=[("X", -70 * d)], shin_R=[("X", 110 * d)], shin_L=[("X", 110 * d)],
+                 spine=[("X", 35 * d)], chest=[("X", 15 * d)], head=[("X", -20 * d)], upperarm_R=[("Y", 15 * d), ("X", -55 * d)],
+                 upperarm_L=[("Y", -15 * d), ("X", -55 * d)], forearm_R=[("X", -5 * d)], forearm_L=[("X", -5 * d)])
+
+
+def _flip(t, way):  # up, one whole turn (way −1 backwards, +1 forwards), the legs tucked, down
+    q = smooth(0.1, 0.8, t)
+    up = math.sin(math.pi * min(1.0, max(0.0, (t - 0.05) / 0.85)))
+    tuck = math.sin(math.pi * q)
+    return _pose(dz=0.22 * up, floor=False, root=[("X", way * 360 * q)], thigh_R=[("X", -80 * tuck)], thigh_L=[("X", -80 * tuck)],
+                 shin_R=[("X", 100 * tuck)], shin_L=[("X", 100 * tuck)], upperarm_R=[("Y", 60 * (1 - tuck)), ("X", -60 * tuck)],
+                 upperarm_L=[("Y", -60 * (1 - tuck)), ("X", -60 * tuck)])
+
+
+def pose_breath(t):  # a deep breath in (the chest rises), then the breath of fire out, leaning into it, held
+    i = smooth(0.0, 0.4, t) * (1 - smooth(0.4, 0.5, t))
+    o = smooth(0.4, 0.5, t) * (1 - smooth(0.85, 1.0, t))
+    return _pose(chest=[("X", -10 * i + 8 * o)], spine=[("X", -4 * i + 12 * o)], head=[("X", -15 * i - 8 * o)],
+                 upperarm_R=[("Y", 20 * i + 35 * o), ("X", 15 * i - 30 * o)], upperarm_L=[("Y", -20 * i - 35 * o), ("X", 15 * i - 30 * o)],
+                 forearm_R=[("X", -40 * i - 20 * o)], forearm_L=[("X", -40 * i - 20 * o)], thigh_L=[("X", -20 * o)], thigh_R=[("X", 12 * o)])
+
+
+def pose_palms_up(t):  # both open palms raised over the target, held, no recoil (healing water, tea)
+    q = smooth(0.0, 0.35, t) * (1 - 0.4 * smooth(0.8, 1.0, t))
+    return _pose(upperarm_R=[("Y", 20 * q), ("X", -110 * q)], upperarm_L=[("Y", -20 * q), ("X", -110 * q)], forearm_R=[("X", -15 * q)],
+                 forearm_L=[("X", -15 * q)], head=[("X", -6 * q)], chest=[("X", -4 * q)])
+
+
+def pose_arms_v(t):  # both arms thrown to the sky in a V, held long (a boulder storm, a rally, pointing at the eclipse)
+    q = smooth(0.0, 0.3, t)
+    return _pose(upperarm_R=[("Y", 150 * q), ("X", -10 * q)], upperarm_L=[("Y", -150 * q), ("X", -10 * q)], forearm_R=[("X", -5 * q)],
+                 forearm_L=[("X", -5 * q)], head=[("X", -20 * q)], spine=[("X", -8 * q)])
+
+
+def pose_jabs(t):  # quick darting jabs, the arms in turn, a small lunge (chi blocking, fan cuts)
+    a, q = math.sin(6 * math.pi * t), math.sin(math.pi * t)
+    return _pose(upperarm_R=[("X", -85 * q * max(0.0, a) - 20 * q)], forearm_R=[("X", -10 * q)],
+                 upperarm_L=[("X", -85 * q * max(0.0, -a) - 20 * q)], forearm_L=[("X", -10 * q)], chest=[("Z", 15 * a * q)],
+                 spine=[("X", 10 * q)], thigh_L=[("X", -25 * q)], thigh_R=[("X", 15 * q)], shin_L=[("X", 20 * q)])
+
+
+def pose_bow(t):  # a slow bow, then the duel stance: the feet wide, the arms out
+    b = smooth(0.0, 0.25, t) * (1 - smooth(0.3, 0.5, t))
+    w = smooth(0.45, 0.65, t)
+    return _pose(dz=-0.03 * w, spine=[("X", 40 * b - 6 * w)], head=[("X", 15 * b)], upperarm_R=[("Y", 70 * w), ("X", -20 * w)],
+                 upperarm_L=[("Y", -70 * w), ("X", -20 * w)], forearm_R=[("X", -20 * w)], forearm_L=[("X", -20 * w)],
+                 thigh_R=[("Y", -15 * w)], thigh_L=[("Y", 15 * w)], shin_R=[("X", 20 * w)], shin_L=[("X", 20 * w)])
+
+
+def pose_kneel(t):  # down on one knee, both hands lowered into the water, held (the Spirit Oasis water)
+    q = smooth(0.0, 0.3, t)
+    return _pose(dz=-0.2 * q, thigh_R=[("X", -55 * q)], shin_R=[("X", 100 * q)], foot_R=[("X", -45 * q)], thigh_L=[("X", 30 * q)],
+                 shin_L=[("X", 90 * q)], spine=[("X", 20 * q)], head=[("X", 15 * q)], upperarm_R=[("Y", 10 * q), ("X", -45 * q)],
+                 upperarm_L=[("Y", -10 * q), ("X", -45 * q)], forearm_R=[("X", -20 * q)], forearm_L=[("X", -20 * q)])
+
+
+def pose_cross_spin(t):  # the arms out in a cross, two turns: blades in every direction
+    q = smooth(0.0, 0.15, t) * (1 - smooth(0.9, 1.0, t))
+    return _pose(root=[("Z", 720 * smooth(0.1, 0.9, t))], upperarm_R=[("Y", 90 * q)], upperarm_L=[("Y", -90 * q)],
+                 forearm_R=[("X", -5 * q)], forearm_L=[("X", -5 * q)])
+
+
+def pose_block(t):  # the forearms crossed before the chest (fans snapped open, a sword guard, drawing the heat in)
+    q = smooth(0.0, 0.2, t) * (1 - smooth(0.85, 1.0, t))
+    return _pose(dz=-0.02 * q, upperarm_R=[("Y", -10 * q), ("X", -70 * q)], upperarm_L=[("Y", 10 * q), ("X", -70 * q)],
+                 forearm_R=[("Z", 35 * q), ("X", -70 * q)], forearm_L=[("Z", -35 * q), ("X", -70 * q)], thigh_L=[("X", -15 * q)],
+                 thigh_R=[("X", 10 * q)], spine=[("X", 6 * q)])
+
+
+def pose_scooter(t):  # a crouch and a hop onto a ball of air, leaning forward, the arms out for balance
+    q = smooth(0.0, 0.3, t)
+    return _pose(dz=0.08 * q, floor=False, spine=[("X", 18 * q)], chest=[("X", 6 * q)], head=[("X", -12 * q)], thigh_R=[("X", -40 * q)],
+                 thigh_L=[("X", -30 * q)], shin_R=[("X", 60 * q)], shin_L=[("X", 50 * q)], upperarm_R=[("Y", 35 * q), ("X", 10 * q)],
+                 upperarm_L=[("Y", -35 * q), ("X", 10 * q)])
+
+
+POSES = {"meditate": pose_meditate, "rise": pose_rise, "kick": pose_kick, "spin_kick": pose_spin_kick, "throw": pose_throw,
+         "slam_ground": pose_slam_ground, "backflip": lambda t: _flip(t, -1), "frontflip": lambda t: _flip(t, 1), "breath": pose_breath,
+         "palms_up": pose_palms_up, "arms_v": pose_arms_v, "jabs": pose_jabs, "bow": pose_bow, "kneel": pose_kneel,
+         "cross_spin": pose_cross_spin, "block": pose_block, "scooter": pose_scooter}
+POSE_SECONDS = {"meditate": 0.8, "rise": 1.0, "kick": 0.6, "spin_kick": 0.6, "throw": 0.6, "slam_ground": 0.8, "backflip": 0.6,
+                "frontflip": 0.6, "breath": 0.8, "palms_up": 0.8, "arms_v": 1.0, "jabs": 0.7, "bow": 1.0, "kneel": 1.5, "cross_spin": 1.5,
+                "block": 0.8, "scooter": 0.5}
+
+
+def idle_pose(kind, t, robe=False):
+    """[U-719] the idle of a character (a loop): bounce (light on the toes), planted (feet wide and flat, the head tilted to listen),
+    still (utterly still, chin up), guard (fists up, weight back), jitter (quick head turns, a hop), behind_back (the hands behind the
+    back, rocking), sway (loose, flowing, the hands near the waist)"""
+    s = math.sin(2 * math.pi * t)
+    P = body_pose("idle", t, "", robe)
+    if kind == "bounce":
+        b = abs(math.sin(4 * math.pi * t))
+        P.update(dz=0.012 * b, head=[("X", -1.0 * s), ("Z", 6 * math.sin(2 * math.pi * t + 1))], foot_R=[("X", 15 * b)], foot_L=[("X", 15 * b)],
+                 shin_R=[("X", 8 * b)], shin_L=[("X", 8 * b)])
+    elif kind == "planted":
+        P.update(thigh_R=[("Y", -10)], thigh_L=[("Y", 10)], head=[("Z", 10 + 2 * s), ("X", 4)], spine=[("X", 2 + 0.6 * s)],
+                 upperarm_R=[("Y", 12), ("X", 3 * s)], upperarm_L=[("Y", -12), ("X", -3 * s)], dz=-0.01, floor=True)
+    elif kind == "still":
+        P.update(chest=[("X", 0.4 * s)], spine=[("X", 0.2 * s)], head=[("X", -4), ("Z", 3 * s)], upperarm_R=[("Y", 4)], upperarm_L=[("Y", -4)],
+                 forearm_R=[("X", -4)], forearm_L=[("X", -4)])
+    elif kind == "guard":
+        P.update(upperarm_R=[("Y", 15), ("X", -45 + 3 * s)], upperarm_L=[("Y", -15), ("X", -55 - 3 * s)], forearm_R=[("X", -100)],
+                 forearm_L=[("X", -105)], thigh_L=[("X", -12)], thigh_R=[("X", 8)], shin_L=[("X", 12)], spine=[("X", 4)], hips=[("Z", 3 * s)],
+                 dz=-0.01, floor=True)
+    elif kind == "jitter":
+        h = max(0.0, math.sin(8 * math.pi * t)) ** 4
+        P.update(head=[("Z", 18 * math.sin(6 * math.pi * t)), ("X", -4)], dz=0.015 * h, chest=[("Z", 4 * math.sin(6 * math.pi * t))])
+    elif kind == "behind_back":
+        P.update(upperarm_R=[("Y", 10), ("X", 25)], upperarm_L=[("Y", -10), ("X", 25)], forearm_R=[("Z", -30), ("X", -70)],
+                 forearm_L=[("Z", 30), ("X", -70)], spine=[("X", 2 * s)], head=[("X", 3 * s)])
+    elif kind == "sway":
+        P.update(hips=[("Z", 4 * s)], chest=[("Z", -5 * s)], upperarm_R=[("Y", 10), ("X", -20 + 4 * s)], upperarm_L=[("Y", -10), ("X", -20 - 4 * s)],
+                 forearm_R=[("X", -50)], forearm_L=[("X", -50)])
+    return P
+
+
+def clip_pose(name, spec, t, robe=False):
+    """[U-719] one pose of a champion's own clip: spec = a casting style (STYLE_KEYS: the style's cast, or its autoattack for attack /
+    attack2 / crit), a pose of POSES, an idle variant (for idle), or another clip's motion (dash, recall …)"""
+    if name == "idle":
+        return idle_pose(spec, t, robe)
+    if spec in STYLE_KEYS:
+        return body_pose(name if name in ("attack", "attack2", "crit") else "cast", t, spec, robe)
+    if spec in POSES:
+        return POSES[spec](t)
+    return body_pose(spec if spec in GLB_SECONDS else name, t, "", robe)
+
+
 def paint(ob, pictures, png, tex_px):
     """the body's paint: each picture projected along its own axis (front −y, back +y, side ±x), blended by the way the surface faces
     (the side paint only where nothing stands between the surface and that side) → baked into ONE atlas (glb_export.bake_emit).
@@ -781,6 +964,9 @@ def glb_main(job):
     if job.get("kind") == "quad":
         return quad_main(job)
     H, gw = job["height"], job.get("grid", 150)
+    global NECK, TORSO, REACH
+    if job.get("child"):  # [U-719] a child's proportions
+        NECK, TORSO, REACH = CHILD_NECK, CHILD_TORSO, CHILD_REACH
     front = cutout(job["picture"], gw)
     back = cutout(job["back"], gw) if os.path.exists(job.get("back", "")) else None
     side = cutout(job["side"], gw, "torso") if os.path.exists(job.get("side", "")) else None
@@ -802,6 +988,11 @@ def glb_main(job):
         on_side = _proj(side, 1, 1, H)
         pictures["side"] = (side["img"], lambda p: on_side(p + np.array([0.0, shift, 0.0])))  # (the picture where the body was drawn)
     clips = {anim: (secs, lambda t, a=anim: body_pose(a, t, job.get("style", ""), robe)) for anim, secs in GLB_SECONDS.items()}
+    for name, spec in job.get("clips", {}).items():  # [U-719] the champion's own clips (cast_w … cast_y, idle, attack …)
+        secs = POSE_SECONDS.get(spec, GLB_SECONDS.get(name, GLB_SECONDS["cast"]))
+        if name in ("idle", "attack", "attack2", "crit"):
+            secs = GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
+        clips[name] = (secs, lambda t, n=name, sp=spec: clip_pose(n, sp, t, robe))
     rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
 
 

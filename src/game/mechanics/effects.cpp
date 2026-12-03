@@ -237,6 +237,14 @@ void World::effect_hits(Effect& e) {
         if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
         if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o) / 100);  // [U-313] % health parts
+        if (e.ally && e.kind == FxKind::Field) {  // [U-719] an ally zone heals the ally champions in it at every tick (Iroh's tea), hurts nobody
+            if (o.kind == UnitKind::Champion && dmg > 0) {
+                Unit* by = find(e.owner);
+                if (by) by->stat_healing += std::max(0, std::min(dmg * 100, o.stats.health.total() - o.hp)) / 100;
+                heal(o, dmg * 100, by);
+            }
+            continue;
+        }
         // [U-222] sweet spot: a better hit in the best part of the hitbox (not a crit [U-221])
         bool sweet = false;
         const std::int32_t sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;  // [U-456] per cast stage

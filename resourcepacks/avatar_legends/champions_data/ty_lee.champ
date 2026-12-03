@@ -1,0 +1,125 @@
+# [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 11): Ty Lee, the chi-blocking acrobat. A non-bender
+# assassin. Kit method: her pressure-point jabs = the basic attack (with the passive's chi block on every 4th), the limb-by-limb chi
+# block / handsprings / pirouettes / circus flips = the skills, blocking Azula at the Boiling Rock = the ultimate.
+# Her evasion needs the "auto_evasion" stat: the pack's data switches it on (data/avatar_legends.txt).
+base = Chi Blocker
+name = Ty Lee
+element = None
+sub = Physical
+role = Assassin
+mage = 0
+groups = Noble
+colour = e07aa0
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.68
+model.clips = idle:bounce attack:jabs attack2:jabs cast_w:jabs cast_e:frontflip cast_r:spin_kick cast_t:backflip cast_y:jabs
+hp = 540
+attack = 64
+attack_range = 45
+attack_speed = 80
+move_speed = 355
+auto_look = ChiDart
+p = @frost_stacks
+p.name = Cartwheel
+p.sub = Physical
+p.proc_every = 4
+p.proc_dmg = 20
+p.proc_cc = ChiBlock
+p.proc_cc_ms = 1000
+p.cc_val = 0
+p.brittle_pct = 0
+p.learned.auto_evasion = 2000
+p.desc = Passive: she never stays where you aim: 20 % of the autoattacks against her miss. Every 4th of her jabs on the same enemy within 6 s blocks all its bending for 1 s.
+w = @line
+w.name = Chi Chain
+w.sub = Physical
+w.range = 140
+w.width = 120
+w.cast_ms = 100
+w.dmg = 35
+w.dmg_rank = 18
+w.ad = 40
+w.casts = 4
+w.recast_ms = 2500
+w.stage1.kind = Cone
+w.stage1.cc = Disarm
+w.stage1.cc_ms = 1200
+w.stage2.kind = Cone
+w.stage2.cc = Root
+w.stage2.cc_ms = 800
+w.stage3.kind = Cone
+w.stage3.cc = Silence
+w.stage3.cc_ms = 1000
+w.cc = Stun
+w.cc_ms = 700
+w.cd_ms = 10000
+w.cost = 30
+w.desc = Four jabs to the limbs, each within 2.5 s of the last: the arms (disarmed 1.2 s), the legs (rooted 0.8 s), the torso (silenced 1 s), the head (stunned 0.7 s).
+e = @leap
+e.name = Handspring
+e.range = 500
+e.dmg = 55
+e.dmg_rank = 28
+e.ad = 60
+e.cd_ms = 10000
+e.cost = 40
+e.desc = A handspring to the point over walls and units; she lands with a small blow around her that slows.
+r = @ghost_dash
+r.name = Pirouette
+r.range = 420
+r.dmg = 40
+r.dmg_rank = 20
+r.ad = 45
+r.cd_ms = 8000
+r.cost = 30
+r.desc = A spinning dash through the enemies (over walls too), striking the ones on the way. Usable during another cast.
+t = @invulnerable
+t.name = Circus Dodge
+t.dur_ms = 600
+t.self_cc_ms = 600
+t.cd_ms = 14000
+t.cost = 20
+t_ultimate = 0
+t.desc = A backflip: for 0.6 s nothing can hurt her.
+y = @dash
+y.name = Betrayal at Boiling Rock
+y.range = 550
+y.width = 120
+y.speed = 1700
+y.cast_ms = 200
+y.dmg = 80
+y.dmg_rank = 40
+y.ad = 60
+y.cc = Subdue
+y.cc_ms = 3000
+y.stat1 = move_speed_pct -80% 1000 hit
+y.cd_ms = 100000
+y.cost = 0
+y_ultimate = 1
+y.desc = Ultimate: she flips in and jabs every nerve: the enemies she rushes through can neither bend nor use weapons for 3 s, and can hardly move for 1 s.
+aspect1.name = Pink Circus
+aspect1.desc = Chi Chain jabs 15 % harder
+aspect1.group = 0
+aspect1.change = w.ad = +15%; w.dmg = +15%
+aspect2.name = Cartwheel Queen
+aspect2.desc = Cartwheel: 30 % of the autoattacks against her miss
+aspect2.group = 0
+aspect2.change = p.learned.auto_evasion = 3000
+aspect3.name = Long Leap
+aspect3.desc = Handspring reaches 150 farther
+aspect3.group = 0
+aspect3.change = e.range = +150
+aspect4.name = Trapeze
+aspect4.desc = Pirouette comes back 2 s sooner
+aspect4.group = 0
+aspect4.change = r.cd_ms = -2000
+aspect5.name = Flip Out
+aspect5.desc = Circus Dodge lasts 0.9 s
+aspect5.group = 0
+aspect5.change = t.dur_ms = 900; t.self_cc_ms = 900
+aspect6.name = Total Block
+aspect6.desc = Betrayal at Boiling Rock blocks 1.5 s longer
+aspect6.group = 0
+aspect6.change = y.cc_ms = +1500
+aspect6.ultimate = 1

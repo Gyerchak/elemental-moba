@@ -6,6 +6,7 @@ champion icons and splash arts. Nothing leaves this computer.
     python3 tools/art/hq_art.py install      (copies them, at the game's sizes, into the packs)
     … hq_art.py cards                         [U-667] the 3D foliage's pictures (art/raw/cards: leaves, needles, bush, grass, bark)
     … hq_art.py own [id,id]                   [U-709] the own champions of OWN: front picture, icon, splash (then views_art.py, art_models.py)
+    … hq_art.py avatar [id,id]                [U-719] the same for the Avatar Legends pack (AVATAR); … install avatar: into that pack
 """
 import json
 import os
@@ -218,33 +219,120 @@ OWN = {
 # [U-709] the look of the game art (painterly, a readable silhouette, glowing bending): style words only, no other game's pictures
 OWN_STYLE = "painterly stylised rendering, bold readable silhouette, glowing bending effects, dramatic warm and cool light"
 
+# [U-719] the Avatar Legends pack (resourcepacks/avatar_legends, research/avatar-legends-design.md "Look"): fan renditions of the series'
+# characters made from these WORDS only (no frame of the shows and no other picture is ever a reference): (look, the action of the
+# splash, its place). The pictures then go into the pack (hq_art.py install avatar).
+AVATAR = {
+    "aang": ("Aang from Avatar The Last Airbender, a twelve-year-old boy, small and thin, a shaved head with a light blue arrow tattoo from "
+             "his forehead over the top of his head, big grey eyes, a friendly smile, a saffron-yellow long-sleeved tunic and trousers with "
+             "maroon-orange sashes and a yellow collar cape, a wooden prayer-bead necklace, bare feet, holding a tall wooden glider staff "
+             "upright in one hand",
+             "riding a spinning ball of air with one arm out, wind swirling around him",
+             "the ruins of the Southern Air Temple on a mountain peak above the clouds"),
+    "korra": ("Korra from The Legend of Korra, a strong athletic seventeen-year-old young woman with deep tan skin, bright blue eyes, long "
+              "dark brown hair in a high ponytail with two looped strands framing her face, a sleeveless dark blue Water Tribe top with a "
+              "white fur-trimmed band, loose blue-grey trousers, dark blue wrist guards, brown boots",
+              "throwing a punch of water in a boxing stance while fire, rock and wind swirl around her",
+              "a glowing pro-bending arena by the bay of Republic City at night"),
+    "toph_beifong": ("Toph Beifong from Avatar The Last Airbender, a tiny twelve-year-old girl, black hair in a bun held by a green "
+                     "headband with long bangs over her face, pale milky green blind eyes, a smug grin, a green and cream layered Earth "
+                     "Kingdom tunic with a dark green belt and wrist wraps, rolled-up cream trousers, bare feet",
+                     "stamping her bare foot as huge rock pillars burst up out of the ground around her",
+                     "a rocky canyon arena with stone stands"),
+    "zuko": ("Zuko from Avatar The Last Airbender, a lean sixteen-year-old young man, a red burn scar around his left eye, golden eyes, "
+             "black hair in a high ponytail, a dark red and black Fire Nation tunic with gold trim, dark trousers and boots, two curved "
+             "dao swords on his back",
+             "slashing with two dao swords wreathed in fire in a duel stance",
+             "the courtyard of a Fire Nation palace with red banners at sunset"),
+    "katara": ("Katara from Avatar The Last Airbender, a fourteen-year-old girl with brown skin, blue eyes, long dark brown hair in a "
+               "single braid with two hair loops at her temples, a blue Water Tribe dress with white fur trim, dark leggings and boots, "
+               "a blue choker necklace with a carved pendant, a water pouch on her hip",
+               "raising a great curling wave of water with both arms, glowing healing water around one hand",
+               "frozen walls of ice of a northern city under a full moon"),
+    "azula": ("Azula from Avatar The Last Airbender, a tall slim fourteen-year-old princess, pale skin, sharp golden eyes, black hair in "
+              "a topknot held by a golden flame crown with two loose bangs, dark red and black Fire Nation armour with gold shoulder "
+              "plates, black boots, a cold confident smirk",
+              "shooting blue fire from one hand and crackling lightning from two pointed fingers of the other",
+              "a burning city under a red sky with a huge comet"),
+    "iroh": ("Iroh from Avatar The Last Airbender, a short heavy round old man with a big belly, grey hair in a small topknot, a grey "
+             "beard and sideburns, kind amber eyes, a plain green and brown traveller's robe with a dark sash, holding a small tea cup",
+             "breathing a great stream of fire like a dragon",
+             "the outer wall of a huge city under siege, smoke and dust in the air"),
+    "sokka": ("Sokka from Avatar The Last Airbender, a fifteen-year-old boy with brown skin and blue eyes, a short wolf-tail topknot "
+              "with shaved sides, a dark blue Water Tribe tunic with white fur trim, dark trousers and boots, a boomerang at his belt and "
+              "a black sword on his back",
+              "throwing his boomerang with a big grin, the black meteorite sword in his other hand",
+              "a snowy Water Tribe village of tents behind walls of snow"),
+    "suki": ("Suki from Avatar The Last Airbender, a seventeen-year-old Kyoshi Warrior, white face paint with red eye shadow and red "
+             "lips, short brown hair under a gold headpiece, a green warrior robe with gold-yellow trim and padded shoulder guards, two "
+             "folded metal war fans with red edges",
+             "spinning with two open metal war fans",
+             "a misty forest island with a huge stone statue of an old warrior woman"),
+    "bumi": ("Bumi from Avatar The Last Airbender, a skinny wild old king, wide crazy eyes, a huge snaggle-toothed grin, wild white "
+             "hair and a white beard, bushy eyebrows, a green and gold royal robe with an earth-brown sash, a small crown, bare feet",
+             "lifting a giant boulder over his head with a mad laugh",
+             "the stone rooftops and delivery chutes of a mountain city"),
+    "ty_lee": ("Ty Lee from Avatar The Last Airbender, a cheerful sixteen-year-old acrobat girl, big grey eyes, a long brown braid down "
+               "to her knees, a pink cropped top with a bare midriff, loose pink trousers with a darker pink sash, small gold hoop "
+               "earrings, light cloth shoes",
+               "in the middle of a cartwheel, jabbing two fingers at a pressure point",
+               "a circus tent with ropes, rings and red lanterns"),
+    "mai": ("Mai from Avatar The Last Airbender, a slim sixteen-year-old girl with very pale skin, straight black hair with blunt bangs "
+            "in two buns with long locks falling down, half-closed bored eyes, no smile, a long dark red robe with long wide sleeves, a "
+            "black and gold sash, small throwing knives between her fingers",
+            "throwing a fan of knives from her sleeves with a bored look",
+            "the walls of a prison on an island in a steaming lake"),
+}
+# [U-719] the series' look: a clean 2D animated style, our own drawing (style words only)
+AVATAR_STYLE = "fan art in the clean style of a 2D animated fantasy series, crisp outlines, soft cel shading, glowing bending effects"
+AVATAR_PACK = ROOT / "resourcepacks" / "avatar_legends"
+# [U-719] skills of the pack named like a built-in skill (the same move): they keep the game's icon (the pack does not replace it)
+AVATAR_KEEP_ICON = {"elemental_cycle", "air_scooter", "avatar_state", "heat_draw", "healing_water", "bloodbending"}
 
-def own(only):
+
+def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy game art", keep=()):
     """[U-709] the pictures of the own champions in OWN (ComfyUI must run; existing pictures are kept): the front picture
     (art/raw/champion_front: tools/art/views_art.py and art_models.py go on from it), then the icon and the splash as edits of the
-    front picture (it is their reference: the same face and costume as the model)"""
+    front picture (it is their reference: the same face and costume as the model). [U-719] table / seed / style / art / keep: another
+    set of champions (the Avatar Legends pack: AVATAR), its seeds, its style words, the skill icons it keeps"""
     import views_art as va
-    for i, (cid, (look, action, place)) in enumerate(OWN.items()):
+    for i, (cid, (look, action, place)) in enumerate((table or OWN).items()):
         if only and cid not in only:
             continue
         front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
         if not front.exists():
             va.make(None, [(front, f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white "
-                                   "background, even lighting, no ground, no shadow, no text, hand painted fantasy game art", 6100 + i)], 768, 1024, 12)
+                                   f"background, even lighting, no ground, no shadow, no text, {art}", seed + i)], 768, 1024, 12)
         if not (RAW / "icons" / f"{cid}.png").exists():
             va.make(front, [(RAW / "icons" / f"{cid}.png", "Make a close portrait bust of this same character: the head and shoulders fill the "
                              "picture, the same face, hair, clothes and colours, a strong rim light, a dark painted background, " + STYLE + ", "
-                             + OWN_STYLE, 8100 + i)], 768, 768, 12)
+                             + style, seed + 2000 + i)], 768, 768, 12)
         if not (RAW / "splash" / f"{cid}.png").exists():
             va.make(front, [(RAW / "splash" / f"{cid}.png", "Make a full splash art of this same character: the same face, hair, clothes, colours "
                              f"and proportions, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
-                             + OWN_STYLE, 9100 + i)], 832, 1216, 12)
+                             + style, seed + 3000 + i)], 832, 1216, 12)
         # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
         icons = [(ROOT / "art" / "raw" / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {OWN_FX.get(sub, OWN_FX['Physical'])}, a "
-                  "bold readable silhouette, centered, dark vignette background, no text, no letters, " + OWN_STYLE, 8500 + i * 10 + j)
-                 for j, (sid, what, sub) in enumerate(own_skills(cid))]
+                  "bold readable silhouette, centered, dark vignette background, no text, no letters, " + style, seed + 2400 + i * 10 + j)
+                 for j, (sid, what, sub) in enumerate(own_skills(cid)) if sid not in keep]
         if missing := [x for x in icons if not x[0].exists()]:
             va.make(None, missing, 512, 512, 12)
+
+
+def avatar_install():
+    """[U-719] the Avatar Legends pictures into the pack: champions/<id>/base/{icon,splash}.png and icons/skills/<skill>.png"""
+    for cid in AVATAR:
+        d = AVATAR_PACK / "champions" / cid / "base"
+        d.mkdir(parents=True, exist_ok=True)
+        if (RAW / "icons" / f"{cid}.png").exists():
+            subprocess.run(["magick", str(RAW / "icons" / f"{cid}.png"), "-resize", "256x256", "-strip", str(d / "icon.png")], check=True)
+        if (RAW / "splash" / f"{cid}.png").exists():
+            subprocess.run(["magick", str(RAW / "splash" / f"{cid}.png"), "-resize", "640x936", "-strip", "-colors", "4096", str(d / "splash.png")], check=True)
+        for sid, _, _ in own_skills(cid):
+            src = ROOT / "art" / "raw" / "skill" / f"{sid}.png"
+            if sid not in AVATAR_KEEP_ICON and src.exists():
+                (AVATAR_PACK / "icons" / "skills").mkdir(parents=True, exist_ok=True)
+                subprocess.run(["magick", str(src), "-resize", "96x96", "-strip", str(AVATAR_PACK / "icons" / "skills" / f"{sid}.png")], check=True)
 
 
 # [U-709] the look of a skill icon by its sub-element
@@ -256,13 +344,23 @@ OWN_FX = {"Fire": "orange-red fire", "BlueFire": "blue fire", "Lightning": "blue
 
 # [U-709] skill icons whose description the model wrote into the picture as text: what they show instead
 OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under green northern lights, healing light falling on the allies around him, no microphone",
-            "bitter_tonic": "a hand raising a small corked clay bottle of bitter green tonic, a glowing shield round it"}
+            "bitter_tonic": "a hand raising a small corked clay bottle of bitter green tonic, a glowing shield round it",
+            # [U-719] the Avatar Legends icons whose numbers the model wrote into the picture
+            "beifong_quake": "a small barefoot girl slamming both palms on the ground, three rings of cracked earth spreading out around her",
+            "fire_kick_stream": "a fighter in a high front kick throwing a stream of flame forward",
+            "rumble_pillars": "a girl stamping her foot as a row of square rock pillars bursts up out of the ground ahead of her"}
+
+
+def champ_file(cid):
+    """[U-709] custom_champions/<cid>.champ, else [U-719] the one a pack carries (resourcepacks/<pack>/champions_data/<cid>.champ)"""
+    own_file = ROOT / "custom_champions" / f"{cid}.champ"
+    return own_file if own_file.exists() else next(iter(sorted(ROOT.glob(f"resourcepacks/*/champions_data/{cid}.champ"))), own_file)
 
 
 def own_skills(cid):
     """[U-709] (icon file id, what it shows, sub-element) of each skill p w e r t y of custom_champions/<cid>.champ"""
     kv = {}
-    for ln in (ROOT / "custom_champions" / f"{cid}.champ").read_text().splitlines():
+    for ln in champ_file(cid).read_text().splitlines():
         if "=" in ln and not ln.lstrip().startswith("#"):
             k, v = ln.split("=", 1)
             kv[k.strip()] = v.split(" #")[0].strip()
@@ -320,9 +418,12 @@ def install():
 def main():
     what = set((sys.argv[1] if len(sys.argv) > 1 else "textures,alt,icons,splash").split(","))
     if "install" in what:
-        return install()
+        return avatar_install() if len(sys.argv) > 2 and sys.argv[2] == "avatar" else install()  # [U-719] hq_art.py install avatar
     if "own" in what:  # [U-709] hq_art.py own [id,id]
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
+    if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
+        return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

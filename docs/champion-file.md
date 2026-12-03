@@ -81,7 +81,8 @@ Any existing skill works too: `w = Fire Whip`.
 - **Transform** — `buff_attack_pct buff_heal_pct`, speed = `cc_val`, size = `size_bonus`; `cc` + `radius` + `hits`
   = crowd control around the caster when the form starts.
 - **While learned** [U-468] — `learned.<stat> = value`, `learned_rank.<stat> = growth` (max 3 per skill).
-- **Passive procs** — `proc proc_cd_ms proc_dmg proc_pct_max_hp proc_heal_pct …` (its cooldown shows on the P icon).
+- **Passive procs** — `proc proc_cd_ms proc_dmg proc_pct_max_hp proc_heal_pct …` (its cooldown shows on the P icon);
+  [U-719] `proc_heal_ally` heals the ally champion nearest to me (within 700) that much of its max health (100 = 1 %).
 - **Look** [U-459] — `vis.colour vis.fill vis.glow vis.trail vis.flash vis.particles vis.mark_ms`.
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
 

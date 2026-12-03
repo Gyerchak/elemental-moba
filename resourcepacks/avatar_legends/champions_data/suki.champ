@@ -1,0 +1,96 @@
+# [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 09): Suki, leader of the Kyoshi Warriors. A non-bender
+# skirmisher with two iron fans. Kit method: the fan cuts = the basic attack, her fan flurries / the judo throw / the fan guard / her
+# acrobatics = the skills, the Boiling Rock jailbreak with her warriors = the ultimate.
+base = Oathless Duelist
+name = Suki
+element = None
+sub = Physical
+role = Fighter
+mage = 0
+groups = Warrior Soldier
+colour = 3a8a4a
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.75
+model.clips = idle:guard attack:jabs cast_w:jabs cast_e:throw cast_r:block cast_t:frontflip cast_y:arms_v
+hp = 590
+attack = 65
+defence = 34
+attack_range = 55
+attack_speed = 74
+move_speed = 350
+p = @storm_stacks
+p.name = Warrior's Discipline
+p.proc = 2
+p.stat1 = attack_speed 8% 3000 self x3
+p.desc = Passive: discipline. Every skill hit gives her 8 % attack speed for 3 s (up to 3 times).
+w = @cone
+w.name = Fan Flurry
+w.sub = Physical
+w.range = 220
+w.width = 300
+w.cast_ms = 100
+w.dmg = 35
+w.dmg_rank = 18
+w.ad = 40
+w.casts = 3
+w.recast_ms = 2000
+w.sweet_pct = 0
+w.cd_ms = 7000
+w.cost = 30
+w.desc = A quick fan cut in front of her; cast it again (twice, within 2 s each) for the next cuts.
+e = @flip
+e.name = Judo Throw
+e.dmg = 55
+e.dmg_rank = 30
+e.ad = 60
+e.cd_ms = 10000
+e.cost = 40
+e.desc = She grabs the enemy in front of her and throws it over her shoulder: it lands 350 behind her.
+r = @reflect
+r.name = Fan Guard
+r.cd_ms = 18000
+r.cost = 30
+r.desc = The fans snap open into a shield: for 1 s the enemy projectiles that reach her fly back at their owner.
+t = @ghost_dash
+t.name = Acrobat Dash
+t.range = 450
+t.dmg = 45
+t.dmg_rank = 25
+t.ad = 50
+t.cd_ms = 10000
+t.cost = 30
+t.desc = A run and a roll through the enemies and over walls, cutting the ones on the way. Usable during another cast.
+y = @mirror_images
+y.name = Kyoshi Warriors Form Up
+y.summon_ms = 12000
+y.summon_pct = 40
+y.cd_ms = 100000
+y.cost = 0
+y_ultimate = 1
+y.desc = Ultimate: "Kyoshi Warriors, form up!" Two warriors fight beside her for 12 s with 40 % of her attack, health and defence, with the same fans.
+aspect1.name = Painted Warrior
+aspect1.desc = Fan Flurry has a 4th cut
+aspect1.group = 0
+aspect1.change = w.casts = 4
+aspect2.name = Judo Master
+aspect2.desc = Judo Throw also stuns for 0.5 s
+aspect2.group = 0
+aspect2.change = e.cc = Stun; e.cc_ms = 500
+aspect3.name = Kyoshi Leader
+aspect3.desc = Warrior's Discipline stacks up to 4 times
+aspect3.group = 0
+aspect3.change = p.stat1 = attack_speed 8% 3000 self x4
+aspect4.name = Mirror Fans
+aspect4.desc = Fan Guard lasts 0.5 s longer
+aspect4.group = 0
+aspect4.change = r.dur_ms = +500; r.self_cc_ms = +500
+aspect5.name = Island Defender
+aspect5.desc = Acrobat Dash reaches 100 farther
+aspect5.group = 0
+aspect5.change = t.range = +100
+aspect6.name = Full Formation
+aspect6.desc = A third warrior joins, but they stay 3 s shorter
+aspect6.group = 0
+aspect6.change = y.summon = 3; y.summon_ms = -3000
+aspect6.ultimate = 1

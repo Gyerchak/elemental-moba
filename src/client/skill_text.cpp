@@ -379,6 +379,7 @@ std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillD
             if (d.proc_cc != StatusKind::Count && d.proc_cc_ms) add(std::format("{} {:g} s", tr(status_name(int(d.proc_cc))), d.proc_cc_ms / 1000.0));
             if (d.proc_shield) add(trf("a shield of {}", d.proc_shield / 100));
             if (d.proc_heal_max_hp) add(trf("heals {}% of max health", std::format("{:g}", d.proc_heal_max_hp / 100.0)));
+            if (d.proc_heal_ally) add(trf("heals the nearest ally champion {}% of its max health", std::format("{:g}", d.proc_heal_ally / 100.0)));  // [U-719]
             const std::string when = d.proc == 4 ? trf(kWhen[4], d.proc_hp_pct) : tr(kWhen[d.proc]);
             L.push_back(trf("Every {} s, {}: {}", std::format("{:g}", d.proc_cd_ms / 1000.0), when, what));
         }

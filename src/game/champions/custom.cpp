@@ -2065,6 +2065,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "proc_pct_max_hp") ok = num(sk.proc_pct_max_hp, 0, 10'000);
             else if (f == "proc_heal_pct") ok = num(sk.proc_heal_pct, 0, 1'000);
             else if (f == "proc_heal_max_hp") ok = num(sk.proc_heal_max_hp, 0, 10'000);
+            else if (f == "proc_heal_ally") ok = num(sk.proc_heal_ally, 0, 10'000);  // [U-719]
             else if (f == "proc_hp_pct") ok = num(sk.proc_hp_pct, 1, 100);
             else if (f == "proc_shield") ok = num(sk.proc_shield, 0, 100'000);
             else if (f == "proc_cc_ms") ok = num(sk.proc_cc_ms, 0, 20'000);

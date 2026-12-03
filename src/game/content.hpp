@@ -742,6 +742,9 @@ struct SkillDef {
     bool applies_on_attack = false;
     std::uint8_t on_attack_pct = 100;
     std::uint8_t attack_bolts = 0;
+    // ---- [U-719] the Avatar Legends pack (core): a passive's proc also heals the ally champion nearest to me (within 700) for
+    // proc_heal_ally of ITS max health (100 = 1 %; Katara's Hope)
+    std::int16_t proc_heal_ally = 0;
 };
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
