@@ -171,7 +171,10 @@ std::int32_t World::size_pct(const Unit& u) const {
         v = std::max(10, v);
     } else {
         const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-        v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+        // [U-758] champions' and lane minions' bodies a little smaller than the drawn body defs (core/hitbox.hpp)
+        const std::int32_t body = u.kind == UnitKind::Champion || u.clone ? kChampionBodyPct
+                                  : u.kind == UnitKind::Minion && !u.master && !u.still && !u.ward ? kMinionBodyPct : 100;
+        v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100 * body / 100);  // [U-629]
     }
     u.size_tick = tick, u.size_model = u.stats.model_size, u.size_practice = u.practice_hitbox, u.size_body = u.body;
     u.size_value = v, u.size_reach = std::int32_t(body_reach(*u.body, v));

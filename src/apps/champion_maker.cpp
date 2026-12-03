@@ -2505,7 +2505,8 @@ void Maker::preview(float x, float y, float w, float h) {
     // ---- the model and its hitbox [U-536] two numbers: the hitbox size does not touch the model
     // [U-629] × the champions' base size (its own rule value, else the game's), as in the game (World::kind_size_pct)
     const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
-    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100), hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100);
+    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
+    const int hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100 * kChampionBodyPct / 100);  // ([U-758] as World::size_pct)
     const Shape body = place_body(*cur_.body, ux, uy, aim, 0, hit_pct);
     if (!show_skill && !draw_mode_ && over && pick_done_ == nullptr) {  // [U-531] drag sideways: the model turns
         if (ui.clicked && ui.my > y + 64) turn_mx_ = ui.mx, turn_from_ = dir_, ui.clicked = false;
