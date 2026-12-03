@@ -35,6 +35,34 @@
    "hash": "6495a6aaddf1ef03"
   },
   {
+   "id": "champions/agam/base/icon",
+   "kind": "picture",
+   "path": "champions/agam/base/icon.png",
+   "size": 93671,
+   "hash": "6f5cd3849055d689"
+  },
+  {
+   "id": "champions/agam/base/splash",
+   "kind": "picture",
+   "path": "champions/agam/base/splash.png",
+   "size": 917713,
+   "hash": "efa9dcdfddc06125"
+  },
+  {
+   "id": "champions/asami_sato/base/icon",
+   "kind": "picture",
+   "path": "champions/asami_sato/base/icon.png",
+   "size": 103627,
+   "hash": "a3d75db331c8a52d"
+  },
+  {
+   "id": "champions/asami_sato/base/splash",
+   "kind": "picture",
+   "path": "champions/asami_sato/base/splash.png",
+   "size": 940786,
+   "hash": "73c374c2d2b690ed"
+  },
+  {
    "id": "champions/azula/base/icon",
    "kind": "picture",
    "path": "champions/azula/base/icon.png",
@@ -47,6 +75,20 @@
    "path": "champions/azula/base/splash.png",
    "size": 910449,
    "hash": "683bdfca2eddd7fa"
+  },
+  {
+   "id": "champions/bolin/base/icon",
+   "kind": "picture",
+   "path": "champions/bolin/base/icon.png",
+   "size": 115529,
+   "hash": "c5e29fcc1f491aed"
+  },
+  {
+   "id": "champions/bolin/base/splash",
+   "kind": "picture",
+   "path": "champions/bolin/base/splash.png",
+   "size": 922476,
+   "hash": "4db39ff1a97d6aec"
   },
   {
    "id": "champions/bumi/base/icon",
@@ -63,6 +105,48 @@
    "hash": "a5ebfbbcad91fb00"
   },
   {
+   "id": "champions/daemin/base/icon",
+   "kind": "picture",
+   "path": "champions/daemin/base/icon.png",
+   "size": 95303,
+   "hash": "0811f4fbad06f81e"
+  },
+  {
+   "id": "champions/daemin/base/splash",
+   "kind": "picture",
+   "path": "champions/daemin/base/splash.png",
+   "size": 987757,
+   "hash": "33deab7e9b315d63"
+  },
+  {
+   "id": "champions/geet/base/icon",
+   "kind": "picture",
+   "path": "champions/geet/base/icon.png",
+   "size": 103636,
+   "hash": "ccf60cfe911539bf"
+  },
+  {
+   "id": "champions/geet/base/splash",
+   "kind": "picture",
+   "path": "champions/geet/base/splash.png",
+   "size": 939973,
+   "hash": "60d88c4b3e78d98b"
+  },
+  {
+   "id": "champions/ghazan/base/icon",
+   "kind": "picture",
+   "path": "champions/ghazan/base/icon.png",
+   "size": 100038,
+   "hash": "2f57f7bf9a5d5c02"
+  },
+  {
+   "id": "champions/ghazan/base/splash",
+   "kind": "picture",
+   "path": "champions/ghazan/base/splash.png",
+   "size": 912827,
+   "hash": "5b6b594fe4dd7901"
+  },
+  {
    "id": "champions/iroh/base/icon",
    "kind": "picture",
    "path": "champions/iroh/base/icon.png",
@@ -75,6 +159,76 @@
    "path": "champions/iroh/base/splash.png",
    "size": 912886,
    "hash": "82166d313b128968"
+  },
+  {
+   "id": "champions/iroh_ii/base/icon",
+   "kind": "picture",
+   "path": "champions/iroh_ii/base/icon.png",
+   "size": 104135,
+   "hash": "bf50f585e7c5b6a0"
+  },
+  {
+   "id": "champions/iroh_ii/base/splash",
+   "kind": "picture",
+   "path": "champions/iroh_ii/base/splash.png",
+   "size": 923237,
+   "hash": "997c7239b85e84b5"
+  },
+  {
+   "id": "champions/jae/base/icon",
+   "kind": "picture",
+   "path": "champions/jae/base/icon.png",
+   "size": 98028,
+   "hash": "72a4f51e01bdb1ee"
+  },
+  {
+   "id": "champions/jae/base/splash",
+   "kind": "picture",
+   "path": "champions/jae/base/splash.png",
+   "size": 1031265,
+   "hash": "490d91e9cb2420aa"
+  },
+  {
+   "id": "champions/jeong_jeong/base/icon",
+   "kind": "picture",
+   "path": "champions/jeong_jeong/base/icon.png",
+   "size": 111229,
+   "hash": "fc18205fdae00ee8"
+  },
+  {
+   "id": "champions/jeong_jeong/base/splash",
+   "kind": "picture",
+   "path": "champions/jeong_jeong/base/splash.png",
+   "size": 918465,
+   "hash": "a7ae4ec81e5c7490"
+  },
+  {
+   "id": "champions/jinora/base/icon",
+   "kind": "picture",
+   "path": "champions/jinora/base/icon.png",
+   "size": 104745,
+   "hash": "423543c90c445004"
+  },
+  {
+   "id": "champions/jinora/base/splash",
+   "kind": "picture",
+   "path": "champions/jinora/base/splash.png",
+   "size": 973413,
+   "hash": "4f21b0f23f13e9d8"
+  },
+  {
+   "id": "champions/karthik/base/icon",
+   "kind": "picture",
+   "path": "champions/karthik/base/icon.png",
+   "size": 109186,
+   "hash": "a130c01b09fd1e57"
+  },
+  {
+   "id": "champions/karthik/base/splash",
+   "kind": "picture",
+   "path": "champions/karthik/base/splash.png",
+   "size": 927688,
+   "hash": "e7df0807390cb84a"
   },
   {
    "id": "champions/katara/base/icon",
@@ -105,6 +259,62 @@
    "hash": "f0f894320d5823b2"
   },
   {
+   "id": "champions/kuruk/base/icon",
+   "kind": "picture",
+   "path": "champions/kuruk/base/icon.png",
+   "size": 109173,
+   "hash": "d117e2e9342cffc8"
+  },
+  {
+   "id": "champions/kuruk/base/splash",
+   "kind": "picture",
+   "path": "champions/kuruk/base/splash.png",
+   "size": 931719,
+   "hash": "24bf712b5c81dfa7"
+  },
+  {
+   "id": "champions/kuvira/base/icon",
+   "kind": "picture",
+   "path": "champions/kuvira/base/icon.png",
+   "size": 105575,
+   "hash": "3a932201745bfc61"
+  },
+  {
+   "id": "champions/kuvira/base/splash",
+   "kind": "picture",
+   "path": "champions/kuvira/base/splash.png",
+   "size": 1064725,
+   "hash": "d5b4d87bc7abb7a1"
+  },
+  {
+   "id": "champions/kyoshi/base/icon",
+   "kind": "picture",
+   "path": "champions/kyoshi/base/icon.png",
+   "size": 111634,
+   "hash": "32e06fdd49a4dc7a"
+  },
+  {
+   "id": "champions/kyoshi/base/splash",
+   "kind": "picture",
+   "path": "champions/kyoshi/base/splash.png",
+   "size": 972415,
+   "hash": "4a6f12cadc0a0041"
+  },
+  {
+   "id": "champions/lin_beifong/base/icon",
+   "kind": "picture",
+   "path": "champions/lin_beifong/base/icon.png",
+   "size": 110782,
+   "hash": "2d861e6aa6e67b09"
+  },
+  {
+   "id": "champions/lin_beifong/base/splash",
+   "kind": "picture",
+   "path": "champions/lin_beifong/base/splash.png",
+   "size": 873061,
+   "hash": "161548ff608a5b84"
+  },
+  {
    "id": "champions/mai/base/icon",
    "kind": "picture",
    "path": "champions/mai/base/icon.png",
@@ -117,6 +327,160 @@
    "path": "champions/mai/base/splash.png",
    "size": 893712,
    "hash": "3070c87ed0392ea4"
+  },
+  {
+   "id": "champions/mako/base/icon",
+   "kind": "picture",
+   "path": "champions/mako/base/icon.png",
+   "size": 105713,
+   "hash": "aa00445324a35ad1"
+  },
+  {
+   "id": "champions/mako/base/splash",
+   "kind": "picture",
+   "path": "champions/mako/base/splash.png",
+   "size": 944803,
+   "hash": "68ec1158248ed989"
+  },
+  {
+   "id": "champions/ming_hua/base/icon",
+   "kind": "picture",
+   "path": "champions/ming_hua/base/icon.png",
+   "size": 89832,
+   "hash": "c72a75efb84c7ff9"
+  },
+  {
+   "id": "champions/ming_hua/base/splash",
+   "kind": "picture",
+   "path": "champions/ming_hua/base/splash.png",
+   "size": 1021450,
+   "hash": "0e41006115329bea"
+  },
+  {
+   "id": "champions/nisha/base/icon",
+   "kind": "picture",
+   "path": "champions/nisha/base/icon.png",
+   "size": 96879,
+   "hash": "c702c9afd834df95"
+  },
+  {
+   "id": "champions/nisha/base/splash",
+   "kind": "picture",
+   "path": "champions/nisha/base/splash.png",
+   "size": 959132,
+   "hash": "20a1b36ff46f1c66"
+  },
+  {
+   "id": "champions/noatak/base/icon",
+   "kind": "picture",
+   "path": "champions/noatak/base/icon.png",
+   "size": 101965,
+   "hash": "d3e74b0b71e99859"
+  },
+  {
+   "id": "champions/noatak/base/splash",
+   "kind": "picture",
+   "path": "champions/noatak/base/splash.png",
+   "size": 816186,
+   "hash": "fde4c666d0cb97c6"
+  },
+  {
+   "id": "champions/noatak/skins/amon/icon",
+   "kind": "picture",
+   "path": "champions/noatak/skins/amon/icon.png",
+   "size": 95178,
+   "hash": "acefd05f0c06c2e8"
+  },
+  {
+   "id": "champions/noatak/skins/amon/splash",
+   "kind": "picture",
+   "path": "champions/noatak/skins/amon/splash.png",
+   "size": 79983,
+   "hash": "4e4b8d7e0390a4e7"
+  },
+  {
+   "id": "champions/opal/base/icon",
+   "kind": "picture",
+   "path": "champions/opal/base/icon.png",
+   "size": 105557,
+   "hash": "da5d87fe18a6a581"
+  },
+  {
+   "id": "champions/opal/base/splash",
+   "kind": "picture",
+   "path": "champions/opal/base/splash.png",
+   "size": 855619,
+   "hash": "08063d337d948d25"
+  },
+  {
+   "id": "champions/pakku/base/icon",
+   "kind": "picture",
+   "path": "champions/pakku/base/icon.png",
+   "size": 107395,
+   "hash": "a93e4a09f42be3cc"
+  },
+  {
+   "id": "champions/pakku/base/splash",
+   "kind": "picture",
+   "path": "champions/pakku/base/splash.png",
+   "size": 1035247,
+   "hash": "74b48de52c03a30f"
+  },
+  {
+   "id": "champions/pavi/base/icon",
+   "kind": "picture",
+   "path": "champions/pavi/base/icon.png",
+   "size": 104174,
+   "hash": "5eee41a59f4411a3"
+  },
+  {
+   "id": "champions/pavi/base/splash",
+   "kind": "picture",
+   "path": "champions/pavi/base/splash.png",
+   "size": 875314,
+   "hash": "ba5961470d0622a9"
+  },
+  {
+   "id": "champions/pli/base/icon",
+   "kind": "picture",
+   "path": "champions/pli/base/icon.png",
+   "size": 102525,
+   "hash": "aa228cc4f83c7af9"
+  },
+  {
+   "id": "champions/pli/base/splash",
+   "kind": "picture",
+   "path": "champions/pli/base/splash.png",
+   "size": 909708,
+   "hash": "8ea350c608e8d96a"
+  },
+  {
+   "id": "champions/roku/base/icon",
+   "kind": "picture",
+   "path": "champions/roku/base/icon.png",
+   "size": 104676,
+   "hash": "89b7556c0c8c098b"
+  },
+  {
+   "id": "champions/roku/base/splash",
+   "kind": "picture",
+   "path": "champions/roku/base/splash.png",
+   "size": 980827,
+   "hash": "4eee6c61a207864f"
+  },
+  {
+   "id": "champions/ruhi/base/icon",
+   "kind": "picture",
+   "path": "champions/ruhi/base/icon.png",
+   "size": 108228,
+   "hash": "2fc794103d70eeca"
+  },
+  {
+   "id": "champions/ruhi/base/splash",
+   "kind": "picture",
+   "path": "champions/ruhi/base/splash.png",
+   "size": 841076,
+   "hash": "d51e51eca6a7ed8a"
   },
   {
    "id": "champions/sokka/base/icon",
@@ -133,6 +497,20 @@
    "hash": "fe1fc3594d7f9c78"
   },
   {
+   "id": "champions/sozin/base/icon",
+   "kind": "picture",
+   "path": "champions/sozin/base/icon.png",
+   "size": 105951,
+   "hash": "8af706e03e3c8046"
+  },
+  {
+   "id": "champions/sozin/base/splash",
+   "kind": "picture",
+   "path": "champions/sozin/base/splash.png",
+   "size": 931462,
+   "hash": "74900c96dae636aa"
+  },
+  {
    "id": "champions/suki/base/icon",
    "kind": "picture",
    "path": "champions/suki/base/icon.png",
@@ -145,6 +523,76 @@
    "path": "champions/suki/base/splash.png",
    "size": 985452,
    "hash": "2bdc65b89a691784"
+  },
+  {
+   "id": "champions/suyin_beifong/base/icon",
+   "kind": "picture",
+   "path": "champions/suyin_beifong/base/icon.png",
+   "size": 108874,
+   "hash": "dd011682e6890647"
+  },
+  {
+   "id": "champions/suyin_beifong/base/splash",
+   "kind": "picture",
+   "path": "champions/suyin_beifong/base/splash.png",
+   "size": 1016658,
+   "hash": "052ea97cdbdcb578"
+  },
+  {
+   "id": "champions/szeto/base/icon",
+   "kind": "picture",
+   "path": "champions/szeto/base/icon.png",
+   "size": 99060,
+   "hash": "f60c9b52b534a567"
+  },
+  {
+   "id": "champions/szeto/base/splash",
+   "kind": "picture",
+   "path": "champions/szeto/base/splash.png",
+   "size": 902050,
+   "hash": "2a8ac0117fa1e5f8"
+  },
+  {
+   "id": "champions/tagah/base/icon",
+   "kind": "picture",
+   "path": "champions/tagah/base/icon.png",
+   "size": 103949,
+   "hash": "659932501208ffa9"
+  },
+  {
+   "id": "champions/tagah/base/splash",
+   "kind": "picture",
+   "path": "champions/tagah/base/splash.png",
+   "size": 974410,
+   "hash": "50e7ca9b589d4f33"
+  },
+  {
+   "id": "champions/tarrlok/base/icon",
+   "kind": "picture",
+   "path": "champions/tarrlok/base/icon.png",
+   "size": 107016,
+   "hash": "5d8f9000d82bae39"
+  },
+  {
+   "id": "champions/tarrlok/base/splash",
+   "kind": "picture",
+   "path": "champions/tarrlok/base/splash.png",
+   "size": 1028983,
+   "hash": "4f128bda47f4daed"
+  },
+  {
+   "id": "champions/tenzin/base/icon",
+   "kind": "picture",
+   "path": "champions/tenzin/base/icon.png",
+   "size": 111718,
+   "hash": "9d3a38ab28d95d5d"
+  },
+  {
+   "id": "champions/tenzin/base/splash",
+   "kind": "picture",
+   "path": "champions/tenzin/base/splash.png",
+   "size": 905821,
+   "hash": "1597b590e6f59b3f"
   },
   {
    "id": "champions/toph_beifong/base/icon",
@@ -173,6 +621,90 @@
    "path": "champions/ty_lee/base/splash.png",
    "size": 925724,
    "hash": "62d4f4b15c081718"
+  },
+  {
+   "id": "champions/unavaatu/base/icon",
+   "kind": "picture",
+   "path": "champions/unavaatu/base/icon.png",
+   "size": 98953,
+   "hash": "944828b132a761d9"
+  },
+  {
+   "id": "champions/unavaatu/base/splash",
+   "kind": "picture",
+   "path": "champions/unavaatu/base/splash.png",
+   "size": 1002226,
+   "hash": "2c3ce82e92242489"
+  },
+  {
+   "id": "champions/unavaatu/skins/unalaq/icon",
+   "kind": "picture",
+   "path": "champions/unavaatu/skins/unalaq/icon.png",
+   "size": 110504,
+   "hash": "8899cd3c2773e083"
+  },
+  {
+   "id": "champions/unavaatu/skins/unalaq/splash",
+   "kind": "picture",
+   "path": "champions/unavaatu/skins/unalaq/splash.png",
+   "size": 83199,
+   "hash": "b02fd0327ecb9037"
+  },
+  {
+   "id": "champions/wan/base/icon",
+   "kind": "picture",
+   "path": "champions/wan/base/icon.png",
+   "size": 113590,
+   "hash": "2797389bfc37baf8"
+  },
+  {
+   "id": "champions/wan/base/splash",
+   "kind": "picture",
+   "path": "champions/wan/base/splash.png",
+   "size": 962582,
+   "hash": "a3ec68cb2775cdff"
+  },
+  {
+   "id": "champions/yangchen/base/icon",
+   "kind": "picture",
+   "path": "champions/yangchen/base/icon.png",
+   "size": 93033,
+   "hash": "07567e8f030144b4"
+  },
+  {
+   "id": "champions/yangchen/base/splash",
+   "kind": "picture",
+   "path": "champions/yangchen/base/splash.png",
+   "size": 916332,
+   "hash": "c98919f4ed2e52fd"
+  },
+  {
+   "id": "champions/zaheer/base/icon",
+   "kind": "picture",
+   "path": "champions/zaheer/base/icon.png",
+   "size": 102768,
+   "hash": "710c1a23b78efa9c"
+  },
+  {
+   "id": "champions/zaheer/base/splash",
+   "kind": "picture",
+   "path": "champions/zaheer/base/splash.png",
+   "size": 914563,
+   "hash": "36ea963ff73ca6f5"
+  },
+  {
+   "id": "champions/zi/base/icon",
+   "kind": "picture",
+   "path": "champions/zi/base/icon.png",
+   "size": 95754,
+   "hash": "24ecee01bf4c5bdb"
+  },
+  {
+   "id": "champions/zi/base/splash",
+   "kind": "picture",
+   "path": "champions/zi/base/splash.png",
+   "size": 932334,
+   "hash": "4d6162aded8659ff"
   },
   {
    "id": "champions/zuko/base/icon",
@@ -248,8 +780,8 @@
    "id": "champions_data/ghazan",
    "kind": "champion",
    "path": "champions_data/ghazan.champ",
-   "size": 3881,
-   "hash": "f5942b044e269069"
+   "size": 4107,
+   "hash": "ae2a4275e26e8dcf"
   },
   {
    "id": "champions_data/iroh",
@@ -276,8 +808,8 @@
    "id": "champions_data/jeong_jeong",
    "kind": "champion",
    "path": "champions_data/jeong_jeong.champ",
-   "size": 3516,
-   "hash": "26f5f76876dc3f0d"
+   "size": 3723,
+   "hash": "101f652f35ccee87"
   },
   {
    "id": "champions_data/jinora",
@@ -311,8 +843,8 @@
    "id": "champions_data/kuruk",
    "kind": "champion",
    "path": "champions_data/kuruk.champ",
-   "size": 3622,
-   "hash": "363cc9c77e33955f"
+   "size": 3841,
+   "hash": "fef47f87d73acae5"
   },
   {
    "id": "champions_data/kuvira",
@@ -325,8 +857,8 @@
    "id": "champions_data/kyoshi",
    "kind": "champion",
    "path": "champions_data/kyoshi.champ",
-   "size": 3714,
-   "hash": "58ac8734b5aaf3f2"
+   "size": 3926,
+   "hash": "3c2d4020016e4432"
   },
   {
    "id": "champions_data/lin_beifong",
@@ -353,8 +885,8 @@
    "id": "champions_data/ming_hua",
    "kind": "champion",
    "path": "champions_data/ming_hua.champ",
-   "size": 3298,
-   "hash": "d1c9f7c164015f9c"
+   "size": 3514,
+   "hash": "67e2099d7a8653b2"
   },
   {
    "id": "champions_data/nisha",
@@ -381,8 +913,8 @@
    "id": "champions_data/pakku",
    "kind": "champion",
    "path": "champions_data/pakku.champ",
-   "size": 3234,
-   "hash": "2697d358ad765d7d"
+   "size": 3457,
+   "hash": "1c1d125adb7e7f90"
   },
   {
    "id": "champions_data/pavi",
@@ -395,15 +927,15 @@
    "id": "champions_data/pli",
    "kind": "champion",
    "path": "champions_data/pli.champ",
-   "size": 3443,
-   "hash": "7f8ea6eab28714cf"
+   "size": 3653,
+   "hash": "4e1df5126d5f5b95"
   },
   {
    "id": "champions_data/roku",
    "kind": "champion",
    "path": "champions_data/roku.champ",
-   "size": 4054,
-   "hash": "bf767b5d2af0f408"
+   "size": 4277,
+   "hash": "ad68c9399071dc80"
   },
   {
    "id": "champions_data/ruhi",
@@ -444,8 +976,8 @@
    "id": "champions_data/szeto",
    "kind": "champion",
    "path": "champions_data/szeto.champ",
-   "size": 3430,
-   "hash": "bb7bda0078c1f610"
+   "size": 3642,
+   "hash": "abc70fcb5e88c69a"
   },
   {
    "id": "champions_data/tagah",
@@ -486,22 +1018,22 @@
    "id": "champions_data/unavaatu",
    "kind": "champion",
    "path": "champions_data/unavaatu.champ",
-   "size": 3923,
-   "hash": "ee809c258d1077e4"
+   "size": 4216,
+   "hash": "d08eb4cdf9645abd"
   },
   {
    "id": "champions_data/wan",
    "kind": "champion",
    "path": "champions_data/wan.champ",
-   "size": 4012,
-   "hash": "f3acf965ba4034c3"
+   "size": 4228,
+   "hash": "0815f1382ff4a66b"
   },
   {
    "id": "champions_data/yangchen",
    "kind": "champion",
    "path": "champions_data/yangchen.champ",
-   "size": 3752,
-   "hash": "56b50f44faeb5276"
+   "size": 3959,
+   "hash": "abe97399db86a603"
   },
   {
    "id": "champions_data/zaheer",
@@ -532,6 +1064,13 @@
    "hash": "b89368d3a25e2a5b"
   },
   {
+   "id": "icons/skills/absorb_the_dome",
+   "kind": "icon",
+   "path": "icons/skills/absorb_the_dome.png",
+   "size": 14350,
+   "hash": "5536be679b536431"
+  },
+  {
    "id": "icons/skills/acrobat_dash",
    "kind": "icon",
    "path": "icons/skills/acrobat_dash.png",
@@ -546,6 +1085,83 @@
    "hash": "8a4d90eab6abee4a"
   },
   {
+   "id": "icons/skills/air_blade_volley",
+   "kind": "icon",
+   "path": "icons/skills/air_blade_volley.png",
+   "size": 12001,
+   "hash": "e68798c97e96e9ce"
+  },
+  {
+   "id": "icons/skills/air_fist_combo",
+   "kind": "icon",
+   "path": "icons/skills/air_fist_combo.png",
+   "size": 12560,
+   "hash": "02c8b1c607950150"
+  },
+  {
+   "id": "icons/skills/air_skimmer",
+   "kind": "icon",
+   "path": "icons/skills/air_skimmer.png",
+   "size": 10883,
+   "hash": "0a38c44bf2274f06"
+  },
+  {
+   "id": "icons/skills/air_sphere",
+   "kind": "icon",
+   "path": "icons/skills/air_sphere.png",
+   "size": 10535,
+   "hash": "390a34c533cb4077"
+  },
+  {
+   "id": "icons/skills/air_spouts",
+   "kind": "icon",
+   "path": "icons/skills/air_spouts.png",
+   "size": 13599,
+   "hash": "b3adaf725703a39e"
+  },
+  {
+   "id": "icons/skills/air_stride",
+   "kind": "icon",
+   "path": "icons/skills/air_stride.png",
+   "size": 14196,
+   "hash": "9402bb529a283b18"
+  },
+  {
+   "id": "icons/skills/air_strike",
+   "kind": "icon",
+   "path": "icons/skills/air_strike.png",
+   "size": 11674,
+   "hash": "4a6eb50f791ead31"
+  },
+  {
+   "id": "icons/skills/arm_grab",
+   "kind": "icon",
+   "path": "icons/skills/arm_grab.png",
+   "size": 12025,
+   "hash": "53fcddb74376f7e2"
+  },
+  {
+   "id": "icons/skills/armoured_plates",
+   "kind": "icon",
+   "path": "icons/skills/armoured_plates.png",
+   "size": 17596,
+   "hash": "67f453219ece2c78"
+  },
+  {
+   "id": "icons/skills/backflip",
+   "kind": "icon",
+   "path": "icons/skills/backflip.png",
+   "size": 13882,
+   "hash": "e002f62244ffd64d"
+  },
+  {
+   "id": "icons/skills/beam_salvo",
+   "kind": "icon",
+   "path": "icons/skills/beam_salvo.png",
+   "size": 14814,
+   "hash": "02c7af73559231fb"
+  },
+  {
    "id": "icons/skills/beifong_quake",
    "kind": "icon",
    "path": "icons/skills/beifong_quake.png",
@@ -553,11 +1169,60 @@
    "hash": "00835ee5f02456ac"
   },
   {
+   "id": "icons/skills/betrayal",
+   "kind": "icon",
+   "path": "icons/skills/betrayal.png",
+   "size": 12117,
+   "hash": "f7f8e0f8db9d0d97"
+  },
+  {
    "id": "icons/skills/betrayal_at_boiling_rock",
    "kind": "icon",
    "path": "icons/skills/betrayal_at_boiling_rock.png",
    "size": 14153,
    "hash": "e04f57c08c726de3"
+  },
+  {
+   "id": "icons/skills/beyond_nations",
+   "kind": "icon",
+   "path": "icons/skills/beyond_nations.png",
+   "size": 14045,
+   "hash": "83a6e14681091dbe"
+  },
+  {
+   "id": "icons/skills/bind_and_throw",
+   "kind": "icon",
+   "path": "icons/skills/bind_and_throw.png",
+   "size": 11994,
+   "hash": "82441b59606cd5a2"
+  },
+  {
+   "id": "icons/skills/blade_at_the_throat",
+   "kind": "icon",
+   "path": "icons/skills/blade_at_the_throat.png",
+   "size": 7624,
+   "hash": "baab2dbcd537722e"
+  },
+  {
+   "id": "icons/skills/blade_spiral",
+   "kind": "icon",
+   "path": "icons/skills/blade_spiral.png",
+   "size": 11962,
+   "hash": "94cc67112a0a969e"
+  },
+  {
+   "id": "icons/skills/blind_and_bind",
+   "kind": "icon",
+   "path": "icons/skills/blind_and_bind.png",
+   "size": 13939,
+   "hash": "6a02af50072581db"
+  },
+  {
+   "id": "icons/skills/blue_dragon_strike",
+   "kind": "icon",
+   "path": "icons/skills/blue_dragon_strike.png",
+   "size": 15265,
+   "hash": "a1d671c5976fdda6"
   },
   {
    "id": "icons/skills/blue_flame_fan",
@@ -588,11 +1253,25 @@
    "hash": "6302fa457eda3e4d"
   },
   {
+   "id": "icons/skills/boulder_lift_and_throw",
+   "kind": "icon",
+   "path": "icons/skills/boulder_lift_and_throw.png",
+   "size": 12919,
+   "hash": "20dba7a3673e4df9"
+  },
+  {
    "id": "icons/skills/boulder_storm",
    "kind": "icon",
    "path": "icons/skills/boulder_storm.png",
    "size": 13724,
    "hash": "010fe08ad858b463"
+  },
+  {
+   "id": "icons/skills/breath_of_calm",
+   "kind": "icon",
+   "path": "icons/skills/breath_of_calm.png",
+   "size": 13808,
+   "hash": "ebe00453aa3f50ee"
   },
   {
    "id": "icons/skills/breath_of_fire",
@@ -609,11 +1288,39 @@
    "hash": "de5d62b767e79e69"
   },
   {
+   "id": "icons/skills/burrow_pop",
+   "kind": "icon",
+   "path": "icons/skills/burrow_pop.png",
+   "size": 13426,
+   "hash": "0414ae334101ccbf"
+  },
+  {
+   "id": "icons/skills/cable_climb",
+   "kind": "icon",
+   "path": "icons/skills/cable_climb.png",
+   "size": 11482,
+   "hash": "cb14c03875e1e1a6"
+  },
+  {
+   "id": "icons/skills/canyon_crawler",
+   "kind": "icon",
+   "path": "icons/skills/canyon_crawler.png",
+   "size": 13035,
+   "hash": "68cc296381b01b81"
+  },
+  {
    "id": "icons/skills/cartwheel",
    "kind": "icon",
    "path": "icons/skills/cartwheel.png",
    "size": 14917,
    "hash": "b9deeb32211fefdd"
+  },
+  {
+   "id": "icons/skills/chain_detonation",
+   "kind": "icon",
+   "path": "icons/skills/chain_detonation.png",
+   "size": 10516,
+   "hash": "ccdbe52977ffe024"
   },
   {
    "id": "icons/skills/chi_chain",
@@ -623,11 +1330,53 @@
    "hash": "fe423f3d698bb4b4"
   },
   {
+   "id": "icons/skills/chins_fall",
+   "kind": "icon",
+   "path": "icons/skills/chins_fall.png",
+   "size": 11914,
+   "hash": "c18b65eb7156b527"
+  },
+  {
    "id": "icons/skills/circus_dodge",
    "kind": "icon",
    "path": "icons/skills/circus_dodge.png",
    "size": 13685,
    "hash": "cd7fc233959a9996"
+  },
+  {
+   "id": "icons/skills/claw_combo",
+   "kind": "icon",
+   "path": "icons/skills/claw_combo.png",
+   "size": 15003,
+   "hash": "9beb29156f27eafd"
+  },
+  {
+   "id": "icons/skills/close_to_the_ground",
+   "kind": "icon",
+   "path": "icons/skills/close_to_the_ground.png",
+   "size": 12638,
+   "hash": "08a795172325ee26"
+  },
+  {
+   "id": "icons/skills/cold_needles",
+   "kind": "icon",
+   "path": "icons/skills/cold_needles.png",
+   "size": 11215,
+   "hash": "e0f65f74c1af17f3"
+  },
+  {
+   "id": "icons/skills/colossus_stomp",
+   "kind": "icon",
+   "path": "icons/skills/colossus_stomp.png",
+   "size": 13094,
+   "hash": "d06887981e1d2635"
+  },
+  {
+   "id": "icons/skills/combustion_beam",
+   "kind": "icon",
+   "path": "icons/skills/combustion_beam.png",
+   "size": 11734,
+   "hash": "02c5b813fd745493"
   },
   {
    "id": "icons/skills/comet_crown",
@@ -637,6 +1386,97 @@
    "hash": "faad3ba6f02e84fd"
   },
   {
+   "id": "icons/skills/command_presence",
+   "kind": "icon",
+   "path": "icons/skills/command_presence.png",
+   "size": 12635,
+   "hash": "857dcbfe50889a6f"
+  },
+  {
+   "id": "icons/skills/compressed_bolt",
+   "kind": "icon",
+   "path": "icons/skills/compressed_bolt.png",
+   "size": 9879,
+   "hash": "bd104a989df2f475"
+  },
+  {
+   "id": "icons/skills/conquest",
+   "kind": "icon",
+   "path": "icons/skills/conquest.png",
+   "size": 13188,
+   "hash": "685fca6fb9d7e2f0"
+  },
+  {
+   "id": "icons/skills/copycat",
+   "kind": "icon",
+   "path": "icons/skills/copycat.png",
+   "size": 12490,
+   "hash": "ba388f2a1b09e8c2"
+  },
+  {
+   "id": "icons/skills/corrupting_wave",
+   "kind": "icon",
+   "path": "icons/skills/corrupting_wave.png",
+   "size": 12833,
+   "hash": "c2caeea0d0697c51"
+  },
+  {
+   "id": "icons/skills/council_of_puppets",
+   "kind": "icon",
+   "path": "icons/skills/council_of_puppets.png",
+   "size": 9598,
+   "hash": "d8e07e50d9c59634"
+  },
+  {
+   "id": "icons/skills/court_disguise",
+   "kind": "icon",
+   "path": "icons/skills/court_disguise.png",
+   "size": 11148,
+   "hash": "52662d68c6b281b8"
+  },
+  {
+   "id": "icons/skills/curved_beam",
+   "kind": "icon",
+   "path": "icons/skills/curved_beam.png",
+   "size": 9981,
+   "hash": "7c32a685ad912663"
+  },
+  {
+   "id": "icons/skills/cyclone_kicks",
+   "kind": "icon",
+   "path": "icons/skills/cyclone_kicks.png",
+   "size": 12698,
+   "hash": "a0f1a0a46dc0e399"
+  },
+  {
+   "id": "icons/skills/cyclone_throw",
+   "kind": "icon",
+   "path": "icons/skills/cyclone_throw.png",
+   "size": 16236,
+   "hash": "7522039355dfc71e"
+  },
+  {
+   "id": "icons/skills/dagger_recall",
+   "kind": "icon",
+   "path": "icons/skills/dagger_recall.png",
+   "size": 9818,
+   "hash": "64de8b8f37cfa553"
+  },
+  {
+   "id": "icons/skills/dancing_dragon",
+   "kind": "icon",
+   "path": "icons/skills/dancing_dragon.png",
+   "size": 11290,
+   "hash": "6958e2e3d71d9ec7"
+  },
+  {
+   "id": "icons/skills/dark_spirits",
+   "kind": "icon",
+   "path": "icons/skills/dark_spirits.png",
+   "size": 16174,
+   "hash": "1f537db65309aee6"
+  },
+  {
    "id": "icons/skills/day_of_black_sun",
    "kind": "icon",
    "path": "icons/skills/day_of_black_sun.png",
@@ -644,11 +1484,67 @@
    "hash": "b2951a3a614c2a64"
   },
   {
+   "id": "icons/skills/defence_of_the_north",
+   "kind": "icon",
+   "path": "icons/skills/defence_of_the_north.png",
+   "size": 17078,
+   "hash": "200c3b95523502a3"
+  },
+  {
+   "id": "icons/skills/deflect_the_blast",
+   "kind": "icon",
+   "path": "icons/skills/deflect_the_blast.png",
+   "size": 12260,
+   "hash": "78a94ef001de095d"
+  },
+  {
+   "id": "icons/skills/dizzying_draw",
+   "kind": "icon",
+   "path": "icons/skills/dizzying_draw.png",
+   "size": 12343,
+   "hash": "7e7059bedf0c2764"
+  },
+  {
+   "id": "icons/skills/dragon_flight",
+   "kind": "icon",
+   "path": "icons/skills/dragon_flight.png",
+   "size": 14618,
+   "hash": "b8e1217b29c73de2"
+  },
+  {
    "id": "icons/skills/dragon_of_the_west",
    "kind": "icon",
    "path": "icons/skills/dragon_of_the_west.png",
    "size": 11294,
    "hash": "468986ae5c453b96"
+  },
+  {
+   "id": "icons/skills/drowning_net",
+   "kind": "icon",
+   "path": "icons/skills/drowning_net.png",
+   "size": 14597,
+   "hash": "8695aebaae1e6847"
+  },
+  {
+   "id": "icons/skills/dust_veil",
+   "kind": "icon",
+   "path": "icons/skills/dust_veil.png",
+   "size": 15430,
+   "hash": "ee0a1a61d2543c55"
+  },
+  {
+   "id": "icons/skills/dutiful_mask",
+   "kind": "icon",
+   "path": "icons/skills/dutiful_mask.png",
+   "size": 13008,
+   "hash": "89aa9877bfb8907d"
+  },
+  {
+   "id": "icons/skills/earth_armour",
+   "kind": "icon",
+   "path": "icons/skills/earth_armour.png",
+   "size": 13556,
+   "hash": "cebc13ef4a86e7a1"
   },
   {
    "id": "icons/skills/earth_armour_gauntlets",
@@ -665,11 +1561,53 @@
    "hash": "f4b7dd0aec6954c1"
   },
   {
+   "id": "icons/skills/electro_glove_arrest",
+   "kind": "icon",
+   "path": "icons/skills/electro_glove_arrest.png",
+   "size": 12882,
+   "hash": "29b6be544d585f54"
+  },
+  {
+   "id": "icons/skills/electro_net",
+   "kind": "icon",
+   "path": "icons/skills/electro_net.png",
+   "size": 12561,
+   "hash": "a7c6b4fe0157f192"
+  },
+  {
+   "id": "icons/skills/emotion_fed",
+   "kind": "icon",
+   "path": "icons/skills/emotion_fed.png",
+   "size": 13158,
+   "hash": "7f82726d6e327430"
+  },
+  {
    "id": "icons/skills/energybending",
    "kind": "icon",
    "path": "icons/skills/energybending.png",
    "size": 15742,
    "hash": "b62cacc36e33f8dc"
+  },
+  {
+   "id": "icons/skills/eruption",
+   "kind": "icon",
+   "path": "icons/skills/eruption.png",
+   "size": 12354,
+   "hash": "b2755b82a04095d0"
+  },
+  {
+   "id": "icons/skills/faceless_edge",
+   "kind": "icon",
+   "path": "icons/skills/faceless_edge.png",
+   "size": 11263,
+   "hash": "371bc93aca9b6635"
+  },
+  {
+   "id": "icons/skills/faceless_raid",
+   "kind": "icon",
+   "path": "icons/skills/faceless_raid.png",
+   "size": 11970,
+   "hash": "cc84284c738e14ea"
   },
   {
    "id": "icons/skills/fan_flurry",
@@ -686,11 +1624,46 @@
    "hash": "5167408583132640"
   },
   {
+   "id": "icons/skills/fang_strike",
+   "kind": "icon",
+   "path": "icons/skills/fang_strike.png",
+   "size": 12686,
+   "hash": "14692dcc269793e3"
+  },
+  {
+   "id": "icons/skills/fang_the_red_dragon",
+   "kind": "icon",
+   "path": "icons/skills/fang_the_red_dragon.png",
+   "size": 12564,
+   "hash": "1a542512d9835b01"
+  },
+  {
+   "id": "icons/skills/fire_daggers",
+   "kind": "icon",
+   "path": "icons/skills/fire_daggers.png",
+   "size": 12243,
+   "hash": "ae054c689d3c091f"
+  },
+  {
+   "id": "icons/skills/fire_jet_flight",
+   "kind": "icon",
+   "path": "icons/skills/fire_jet_flight.png",
+   "size": 11611,
+   "hash": "81c81abcc5b0607e"
+  },
+  {
    "id": "icons/skills/fire_kick_stream",
    "kind": "icon",
    "path": "icons/skills/fire_kick_stream.png",
    "size": 9782,
    "hash": "7a0e7d028026f3cb"
+  },
+  {
+   "id": "icons/skills/fire_orb",
+   "kind": "icon",
+   "path": "icons/skills/fire_orb.png",
+   "size": 14321,
+   "hash": "c439b1747803f05b"
   },
   {
    "id": "icons/skills/fire_roundhouse",
@@ -700,11 +1673,151 @@
    "hash": "356fbd828a67e0e5"
   },
   {
+   "id": "icons/skills/fire_stream_kick",
+   "kind": "icon",
+   "path": "icons/skills/fire_stream_kick.png",
+   "size": 11416,
+   "hash": "e70bb2d701534f31"
+  },
+  {
+   "id": "icons/skills/fire_wall",
+   "kind": "icon",
+   "path": "icons/skills/fire_wall.png",
+   "size": 11828,
+   "hash": "b9486820f26cc66c"
+  },
+  {
+   "id": "icons/skills/fireball",
+   "kind": "icon",
+   "path": "icons/skills/fireball.png",
+   "size": 8002,
+   "hash": "c503505625753b07"
+  },
+  {
+   "id": "icons/skills/flare",
+   "kind": "icon",
+   "path": "icons/skills/flare.png",
+   "size": 11115,
+   "hash": "a08fb1c464a7f507"
+  },
+  {
+   "id": "icons/skills/focus_chi",
+   "kind": "icon",
+   "path": "icons/skills/focus_chi.png",
+   "size": 12438,
+   "hash": "e73e6c9e0fec847e"
+  },
+  {
    "id": "icons/skills/four_element_finale",
    "kind": "icon",
    "path": "icons/skills/four_element_finale.png",
    "size": 16669,
    "hash": "7a645bcb8ba61a35"
+  },
+  {
+   "id": "icons/skills/four_legged_sprint",
+   "kind": "icon",
+   "path": "icons/skills/four_legged_sprint.png",
+   "size": 11204,
+   "hash": "3357c423977b264d"
+  },
+  {
+   "id": "icons/skills/four_volcanoes",
+   "kind": "icon",
+   "path": "icons/skills/four_volcanoes.png",
+   "size": 14807,
+   "hash": "ddf894f3652179df"
+  },
+  {
+   "id": "icons/skills/free_flight",
+   "kind": "icon",
+   "path": "icons/skills/free_flight.png",
+   "size": 12854,
+   "hash": "db64b8d3d435c4d8"
+  },
+  {
+   "id": "icons/skills/freezing_wave",
+   "kind": "icon",
+   "path": "icons/skills/freezing_wave.png",
+   "size": 15897,
+   "hash": "a717ab713855f0f7"
+  },
+  {
+   "id": "icons/skills/fusion_with_raava",
+   "kind": "icon",
+   "path": "icons/skills/fusion_with_raava.png",
+   "size": 14973,
+   "hash": "75abc016b579b8f9"
+  },
+  {
+   "id": "icons/skills/gate_bolt",
+   "kind": "icon",
+   "path": "icons/skills/gate_bolt.png",
+   "size": 14686,
+   "hash": "6e694ec74c40d315"
+  },
+  {
+   "id": "icons/skills/glider_lift",
+   "kind": "icon",
+   "path": "icons/skills/glider_lift.png",
+   "size": 13839,
+   "hash": "8b50e0b253b4d503"
+  },
+  {
+   "id": "icons/skills/glove_charge",
+   "kind": "icon",
+   "path": "icons/skills/glove_charge.png",
+   "size": 14457,
+   "hash": "96239ef2866f8233"
+  },
+  {
+   "id": "icons/skills/grappling_hook",
+   "kind": "icon",
+   "path": "icons/skills/grappling_hook.png",
+   "size": 12080,
+   "hash": "f24705fabfef3e87"
+  },
+  {
+   "id": "icons/skills/great_wall_of_fire",
+   "kind": "icon",
+   "path": "icons/skills/great_wall_of_fire.png",
+   "size": 16593,
+   "hash": "33a95b1d6bc4bbdb"
+  },
+  {
+   "id": "icons/skills/guard_sweep",
+   "kind": "icon",
+   "path": "icons/skills/guard_sweep.png",
+   "size": 12957,
+   "hash": "85711b893c080bbd"
+  },
+  {
+   "id": "icons/skills/guardian_gale",
+   "kind": "icon",
+   "path": "icons/skills/guardian_gale.png",
+   "size": 13696,
+   "hash": "a3722633ed317504"
+  },
+  {
+   "id": "icons/skills/guiding_lantern",
+   "kind": "icon",
+   "path": "icons/skills/guiding_lantern.png",
+   "size": 11093,
+   "hash": "bad23d7bf9d4adee"
+  },
+  {
+   "id": "icons/skills/gust_blast",
+   "kind": "icon",
+   "path": "icons/skills/gust_blast.png",
+   "size": 16080,
+   "hash": "5e0a610bc9a3f835"
+  },
+  {
+   "id": "icons/skills/gust_spiral",
+   "kind": "icon",
+   "path": "icons/skills/gust_spiral.png",
+   "size": 14480,
+   "hash": "d9385730566ac43e"
   },
   {
    "id": "icons/skills/handspring",
@@ -714,6 +1827,27 @@
    "hash": "1c869ed19bc77571"
   },
   {
+   "id": "icons/skills/heat_mastery",
+   "kind": "icon",
+   "path": "icons/skills/heat_mastery.png",
+   "size": 11249,
+   "hash": "41d1a6667b698c92"
+  },
+  {
+   "id": "icons/skills/heat_redirect",
+   "kind": "icon",
+   "path": "icons/skills/heat_redirect.png",
+   "size": 11450,
+   "hash": "0434b29870f0b3a2"
+  },
+  {
+   "id": "icons/skills/hold_fast",
+   "kind": "icon",
+   "path": "icons/skills/hold_fast.png",
+   "size": 13007,
+   "hash": "944e4c49654e26bb"
+  },
+  {
    "id": "icons/skills/hope",
    "kind": "icon",
    "path": "icons/skills/hope.png",
@@ -721,11 +1855,102 @@
    "hash": "7b06e5a2f995002f"
   },
   {
+   "id": "icons/skills/hospitality",
+   "kind": "icon",
+   "path": "icons/skills/hospitality.png",
+   "size": 12791,
+   "hash": "e71684105cd82130"
+  },
+  {
+   "id": "icons/skills/human_hurricane",
+   "kind": "icon",
+   "path": "icons/skills/human_hurricane.png",
+   "size": 13841,
+   "hash": "03b47fff1030bb3c"
+  },
+  {
+   "id": "icons/skills/hummingbird_mecha_suit",
+   "kind": "icon",
+   "path": "icons/skills/hummingbird_mecha_suit.png",
+   "size": 14888,
+   "hash": "c9c3a666b0ec08cd"
+  },
+  {
+   "id": "icons/skills/hunger_for_more",
+   "kind": "icon",
+   "path": "icons/skills/hunger_for_more.png",
+   "size": 10268,
+   "hash": "ddf332221f9e4927"
+  },
+  {
+   "id": "icons/skills/hunt_of_the_dark_spirits",
+   "kind": "icon",
+   "path": "icons/skills/hunt_of_the_dark_spirits.png",
+   "size": 14771,
+   "hash": "59a26a12271ce45b"
+  },
+  {
+   "id": "icons/skills/hunters_eye",
+   "kind": "icon",
+   "path": "icons/skills/hunters_eye.png",
+   "size": 13645,
+   "hash": "dc74348280e2ce68"
+  },
+  {
+   "id": "icons/skills/ice_armour",
+   "kind": "icon",
+   "path": "icons/skills/ice_armour.png",
+   "size": 15271,
+   "hash": "d8da2a49c9f543fc"
+  },
+  {
+   "id": "icons/skills/ice_dart_barrage",
+   "kind": "icon",
+   "path": "icons/skills/ice_dart_barrage.png",
+   "size": 12628,
+   "hash": "83dabe540b17fc9c"
+  },
+  {
+   "id": "icons/skills/ice_handcuffs",
+   "kind": "icon",
+   "path": "icons/skills/ice_handcuffs.png",
+   "size": 10567,
+   "hash": "badbfab193762a72"
+  },
+  {
    "id": "icons/skills/ice_shackles",
    "kind": "icon",
    "path": "icons/skills/ice_shackles.png",
    "size": 15755,
    "hash": "076e534abbf21aba"
+  },
+  {
+   "id": "icons/skills/ice_spikes",
+   "kind": "icon",
+   "path": "icons/skills/ice_spikes.png",
+   "size": 10347,
+   "hash": "4e2e63add392ba70"
+  },
+  {
+   "id": "icons/skills/ice_support",
+   "kind": "icon",
+   "path": "icons/skills/ice_support.png",
+   "size": 11405,
+   "hash": "aef2bf1b2f7cf474"
+  },
+  {
+   "id": "icons/skills/infused_vaatu",
+   "kind": "icon",
+   "path": "icons/skills/infused_vaatu.png",
+   "size": 13688,
+   "hash": "4c6a2d22f44f638b"
+  },
+  {
+   "id": "icons/skills/iron_cloak",
+   "kind": "icon",
+   "path": "icons/skills/iron_cloak.png",
+   "size": 11843,
+   "hash": "1d11bb308d236a3f"
   },
   {
    "id": "icons/skills/jet_step",
@@ -740,6 +1965,20 @@
    "path": "icons/skills/judo_throw.png",
    "size": 13785,
    "hash": "90c1bcec3ea9d4ff"
+  },
+  {
+   "id": "icons/skills/kachori_toss",
+   "kind": "icon",
+   "path": "icons/skills/kachori_toss.png",
+   "size": 13949,
+   "hash": "45e27580ef379d00"
+  },
+  {
+   "id": "icons/skills/kalimba_lullaby",
+   "kind": "icon",
+   "path": "icons/skills/kalimba_lullaby.png",
+   "size": 13852,
+   "hash": "bd512d9738935b3b"
   },
   {
    "id": "icons/skills/knife_pouch",
@@ -763,6 +2002,76 @@
    "hash": "4b60762aa109542d"
   },
   {
+   "id": "icons/skills/lashing_whip",
+   "kind": "icon",
+   "path": "icons/skills/lashing_whip.png",
+   "size": 10761,
+   "hash": "bc3a848d0720d5dd"
+  },
+  {
+   "id": "icons/skills/last_stand",
+   "kind": "icon",
+   "path": "icons/skills/last_stand.png",
+   "size": 12659,
+   "hash": "5f8e86edc0e0722e"
+  },
+  {
+   "id": "icons/skills/lava_disc",
+   "kind": "icon",
+   "path": "icons/skills/lava_disc.png",
+   "size": 10826,
+   "hash": "ec4f3b3e2f9f1d69"
+  },
+  {
+   "id": "icons/skills/lava_spit",
+   "kind": "icon",
+   "path": "icons/skills/lava_spit.png",
+   "size": 10543,
+   "hash": "0a8c810b9648ee94"
+  },
+  {
+   "id": "icons/skills/lava_surf",
+   "kind": "icon",
+   "path": "icons/skills/lava_surf.png",
+   "size": 13670,
+   "hash": "bd98829135e65c17"
+  },
+  {
+   "id": "icons/skills/lava_surge",
+   "kind": "icon",
+   "path": "icons/skills/lava_surge.png",
+   "size": 12139,
+   "hash": "4761eefbccd2e583"
+  },
+  {
+   "id": "icons/skills/lava_surprise",
+   "kind": "icon",
+   "path": "icons/skills/lava_surprise.png",
+   "size": 12357,
+   "hash": "012a29344ee6c00e"
+  },
+  {
+   "id": "icons/skills/levitation",
+   "kind": "icon",
+   "path": "icons/skills/levitation.png",
+   "size": 9276,
+   "hash": "61032ff75c0ca98f"
+  },
+  {
+   "id": "icons/skills/light_on_his_feet",
+   "kind": "icon",
+   "path": "icons/skills/light_on_his_feet.png",
+   "size": 11255,
+   "hash": "c8d0423efe87a601"
+  },
+  {
+   "id": "icons/skills/lightning_arc",
+   "kind": "icon",
+   "path": "icons/skills/lightning_arc.png",
+   "size": 10934,
+   "hash": "2f1f8e4713d03ef8"
+  },
+  {
    "id": "icons/skills/lightning_charge",
    "kind": "icon",
    "path": "icons/skills/lightning_charge.png",
@@ -775,6 +2084,41 @@
    "path": "icons/skills/lightning_generation.png",
    "size": 14957,
    "hash": "dbe370a1a0c29195"
+  },
+  {
+   "id": "icons/skills/lightning_net",
+   "kind": "icon",
+   "path": "icons/skills/lightning_net.png",
+   "size": 15248,
+   "hash": "779e44a71cce6b58"
+  },
+  {
+   "id": "icons/skills/lightning_shot",
+   "kind": "icon",
+   "path": "icons/skills/lightning_shot.png",
+   "size": 10305,
+   "hash": "be6bd3d6528f7bcd"
+  },
+  {
+   "id": "icons/skills/lion_turtles_gift",
+   "kind": "icon",
+   "path": "icons/skills/lion_turtles_gift.png",
+   "size": 13249,
+   "hash": "a9d3cd2687f82042"
+  },
+  {
+   "id": "icons/skills/lotus_tornado",
+   "kind": "icon",
+   "path": "icons/skills/lotus_tornado.png",
+   "size": 10433,
+   "hash": "2703eede43cc36fe"
+  },
+  {
+   "id": "icons/skills/loyal_companion",
+   "kind": "icon",
+   "path": "icons/skills/loyal_companion.png",
+   "size": 12652,
+   "hash": "a06ed132d1b17c3b"
   },
   {
    "id": "icons/skills/mad_boulder",
@@ -791,11 +2135,95 @@
    "hash": "206194440bb9c1a7"
   },
   {
+   "id": "icons/skills/magma_pool",
+   "kind": "icon",
+   "path": "icons/skills/magma_pool.png",
+   "size": 15018,
+   "hash": "13a358cd766b16cb"
+  },
+  {
+   "id": "icons/skills/mask_of_equality",
+   "kind": "icon",
+   "path": "icons/skills/mask_of_equality.png",
+   "size": 11885,
+   "hash": "ab761c49106a7bbc"
+  },
+  {
+   "id": "icons/skills/mass_restraint",
+   "kind": "icon",
+   "path": "icons/skills/mass_restraint.png",
+   "size": 16340,
+   "hash": "ac9bbcca595f8d4e"
+  },
+  {
+   "id": "icons/skills/master_craftsman",
+   "kind": "icon",
+   "path": "icons/skills/master_craftsman.png",
+   "size": 12786,
+   "hash": "197efa200f5c0036"
+  },
+  {
+   "id": "icons/skills/master_of_control",
+   "kind": "icon",
+   "path": "icons/skills/master_of_control.png",
+   "size": 12018,
+   "hash": "9eb1a86d2ccdbbeb"
+  },
+  {
+   "id": "icons/skills/masters_calm",
+   "kind": "icon",
+   "path": "icons/skills/masters_calm.png",
+   "size": 15263,
+   "hash": "39c9c923dcea19dd"
+  },
+  {
    "id": "icons/skills/masters_test",
    "kind": "icon",
    "path": "icons/skills/masters_test.png",
    "size": 16664,
    "hash": "a71a6f18fd5e6485"
+  },
+  {
+   "id": "icons/skills/masters_touch",
+   "kind": "icon",
+   "path": "icons/skills/masters_touch.png",
+   "size": 11040,
+   "hash": "21f02f3e57e0d9b4"
+  },
+  {
+   "id": "icons/skills/meditation",
+   "kind": "icon",
+   "path": "icons/skills/meditation.png",
+   "size": 14600,
+   "hash": "de083548c106f211"
+  },
+  {
+   "id": "icons/skills/melt_the_wall",
+   "kind": "icon",
+   "path": "icons/skills/melt_the_wall.png",
+   "size": 12336,
+   "hash": "675ade73e3b13c0e"
+  },
+  {
+   "id": "icons/skills/merge_dark_avatar",
+   "kind": "icon",
+   "path": "icons/skills/merge_dark_avatar.png",
+   "size": 16202,
+   "hash": "f65e6c1803c064ba"
+  },
+  {
+   "id": "icons/skills/metal_cable_lasso",
+   "kind": "icon",
+   "path": "icons/skills/metal_cable_lasso.png",
+   "size": 12084,
+   "hash": "9e42b291946666fd"
+  },
+  {
+   "id": "icons/skills/metal_run",
+   "kind": "icon",
+   "path": "icons/skills/metal_run.png",
+   "size": 15126,
+   "hash": "21fd2e2265a7d56b"
   },
   {
    "id": "icons/skills/metalbending_peel",
@@ -805,11 +2233,88 @@
    "hash": "a862bead15487d4e"
   },
   {
+   "id": "icons/skills/mimic",
+   "kind": "icon",
+   "path": "icons/skills/mimic.png",
+   "size": 10647,
+   "hash": "950c45fa72b9f609"
+  },
+  {
+   "id": "icons/skills/mixed_forms",
+   "kind": "icon",
+   "path": "icons/skills/mixed_forms.png",
+   "size": 12704,
+   "hash": "8111190e5f15734e"
+  },
+  {
+   "id": "icons/skills/moving_the_sky",
+   "kind": "icon",
+   "path": "icons/skills/moving_the_sky.png",
+   "size": 16099,
+   "hash": "25d93845c2ec90de"
+  },
+  {
+   "id": "icons/skills/northern_water_whip",
+   "kind": "icon",
+   "path": "icons/skills/northern_water_whip.png",
+   "size": 9497,
+   "hash": "a2c182d4b66b1fe9"
+  },
+  {
+   "id": "icons/skills/observe_and_replicate",
+   "kind": "icon",
+   "path": "icons/skills/observe_and_replicate.png",
+   "size": 16112,
+   "hash": "f887ffde5f85efd9"
+  },
+  {
    "id": "icons/skills/octopus_form",
    "kind": "icon",
    "path": "icons/skills/octopus_form.png",
    "size": 16410,
    "hash": "0e6bbd0108beafa8"
+  },
+  {
+   "id": "icons/skills/octopus_strike",
+   "kind": "icon",
+   "path": "icons/skills/octopus_strike.png",
+   "size": 15771,
+   "hash": "3c1b163cc6c0c138"
+  },
+  {
+   "id": "icons/skills/outrun_the_anomaly",
+   "kind": "icon",
+   "path": "icons/skills/outrun_the_anomaly.png",
+   "size": 12536,
+   "hash": "0f37439034d14e53"
+  },
+  {
+   "id": "icons/skills/overflow",
+   "kind": "icon",
+   "path": "icons/skills/overflow.png",
+   "size": 12533,
+   "hash": "628b623bf8f3e902"
+  },
+  {
+   "id": "icons/skills/pacifists_resolve",
+   "kind": "icon",
+   "path": "icons/skills/pacifists_resolve.png",
+   "size": 14000,
+   "hash": "d53cb6d74d3b1663"
+  },
+  {
+   "id": "icons/skills/pai_sho_gate",
+   "kind": "icon",
+   "path": "icons/skills/pai_sho_gate.png",
+   "size": 13202,
+   "hash": "1b267c452eb36819"
+  },
+  {
+   "id": "icons/skills/pebble_snipe",
+   "kind": "icon",
+   "path": "icons/skills/pebble_snipe.png",
+   "size": 7810,
+   "hash": "fd2070580c5f9b1f"
   },
   {
    "id": "icons/skills/perfection",
@@ -819,6 +2324,13 @@
    "hash": "cd36b51891456922"
   },
   {
+   "id": "icons/skills/pilots_dash",
+   "kind": "icon",
+   "path": "icons/skills/pilots_dash.png",
+   "size": 11526,
+   "hash": "83652f4ad85a2a26"
+  },
+  {
    "id": "icons/skills/pirouette",
    "kind": "icon",
    "path": "icons/skills/pirouette.png",
@@ -826,11 +2338,81 @@
    "hash": "00f71a95bab19bd1"
   },
   {
+   "id": "icons/skills/pounce",
+   "kind": "icon",
+   "path": "icons/skills/pounce.png",
+   "size": 13134,
+   "hash": "498e326b65488428"
+  },
+  {
+   "id": "icons/skills/pro_benders_rhythm",
+   "kind": "icon",
+   "path": "icons/skills/pro_benders_rhythm.png",
+   "size": 7996,
+   "hash": "15c2aaefde7ef75a"
+  },
+  {
    "id": "icons/skills/pro_bending_combo",
    "kind": "icon",
    "path": "icons/skills/pro_bending_combo.png",
    "size": 14607,
    "hash": "a9195cd3ff2443df"
+  },
+  {
+   "id": "icons/skills/psychic_bloodbend",
+   "kind": "icon",
+   "path": "icons/skills/psychic_bloodbend.png",
+   "size": 10859,
+   "hash": "fd04d5195721e537"
+  },
+  {
+   "id": "icons/skills/puppet_hold",
+   "kind": "icon",
+   "path": "icons/skills/puppet_hold.png",
+   "size": 7776,
+   "hash": "465ec6c8c5f48a67"
+  },
+  {
+   "id": "icons/skills/quench_the_storm",
+   "kind": "icon",
+   "path": "icons/skills/quench_the_storm.png",
+   "size": 12663,
+   "hash": "f871c653f4e8df63"
+  },
+  {
+   "id": "icons/skills/quicksand_trap",
+   "kind": "icon",
+   "path": "icons/skills/quicksand_trap.png",
+   "size": 14490,
+   "hash": "79f52d2f3464c3c3"
+  },
+  {
+   "id": "icons/skills/quiet_mind",
+   "kind": "icon",
+   "path": "icons/skills/quiet_mind.png",
+   "size": 13085,
+   "hash": "6d314d4abbc72bab"
+  },
+  {
+   "id": "icons/skills/raised_voice",
+   "kind": "icon",
+   "path": "icons/skills/raised_voice.png",
+   "size": 15291,
+   "hash": "bcb39286ef70954b"
+  },
+  {
+   "id": "icons/skills/rapid_barrage",
+   "kind": "icon",
+   "path": "icons/skills/rapid_barrage.png",
+   "size": 10132,
+   "hash": "9b193c27b79d80f6"
+  },
+  {
+   "id": "icons/skills/redirect",
+   "kind": "icon",
+   "path": "icons/skills/redirect.png",
+   "size": 14266,
+   "hash": "51b93e00c5d718fc"
   },
   {
    "id": "icons/skills/redirection",
@@ -847,6 +2429,13 @@
    "hash": "96876db295b972ca"
   },
   {
+   "id": "icons/skills/riders_seat",
+   "kind": "icon",
+   "path": "icons/skills/riders_seat.png",
+   "size": 13887,
+   "hash": "f5770d8cd47f0b26"
+  },
+  {
    "id": "icons/skills/rising_earth_wave",
    "kind": "icon",
    "path": "icons/skills/rising_earth_wave.png",
@@ -861,6 +2450,27 @@
    "hash": "8155cd36ee740924"
   },
   {
+   "id": "icons/skills/roll_dodge",
+   "kind": "icon",
+   "path": "icons/skills/roll_dodge.png",
+   "size": 10226,
+   "hash": "3df0d4f705b35d43"
+  },
+  {
+   "id": "icons/skills/rooftop_leap",
+   "kind": "icon",
+   "path": "icons/skills/rooftop_leap.png",
+   "size": 13125,
+   "hash": "6cc506fcc4c6dc31"
+  },
+  {
+   "id": "icons/skills/roundup",
+   "kind": "icon",
+   "path": "icons/skills/roundup.png",
+   "size": 13958,
+   "hash": "3471ee2b2ef1f14a"
+  },
+  {
    "id": "icons/skills/rumble_pillars",
    "kind": "icon",
    "path": "icons/skills/rumble_pillars.png",
@@ -868,11 +2478,32 @@
    "hash": "075085ccea913bc0"
   },
   {
+   "id": "icons/skills/safe_gust",
+   "kind": "icon",
+   "path": "icons/skills/safe_gust.png",
+   "size": 15079,
+   "hash": "2027b85a9b5b267e"
+  },
+  {
+   "id": "icons/skills/sand_slide",
+   "kind": "icon",
+   "path": "icons/skills/sand_slide.png",
+   "size": 14235,
+   "hash": "0c98bb33a5f6d974"
+  },
+  {
    "id": "icons/skills/sand_slip",
    "kind": "icon",
    "path": "icons/skills/sand_slip.png",
    "size": 14301,
    "hash": "ae7ba66792be16ef"
+  },
+  {
+   "id": "icons/skills/satomobile",
+   "kind": "icon",
+   "path": "icons/skills/satomobile.png",
+   "size": 12003,
+   "hash": "9602793b7f4d8def"
   },
   {
    "id": "icons/skills/scars_resolve",
@@ -887,6 +2518,27 @@
    "path": "icons/skills/seismic_sight.png",
    "size": 10957,
    "hash": "e62d116c65e54a80"
+  },
+  {
+   "id": "icons/skills/seismic_stomp",
+   "kind": "icon",
+   "path": "icons/skills/seismic_stomp.png",
+   "size": 13224,
+   "hash": "bde58440e1deefef"
+  },
+  {
+   "id": "icons/skills/shake_it_off",
+   "kind": "icon",
+   "path": "icons/skills/shake_it_off.png",
+   "size": 15136,
+   "hash": "c812955b7e19d552"
+  },
+  {
+   "id": "icons/skills/shelter_walls",
+   "kind": "icon",
+   "path": "icons/skills/shelter_walls.png",
+   "size": 13071,
+   "hash": "1bbedbd511af53e4"
   },
   {
    "id": "icons/skills/shuriken_fan",
@@ -910,11 +2562,46 @@
    "hash": "6ea89c9004b52c30"
   },
   {
+   "id": "icons/skills/sozins_comet",
+   "kind": "icon",
+   "path": "icons/skills/sozins_comet.png",
+   "size": 9700,
+   "hash": "c201c3d1b0ff4c22"
+  },
+  {
    "id": "icons/skills/space_sword",
    "kind": "icon",
    "path": "icons/skills/space_sword.png",
    "size": 13901,
    "hash": "f8fa12d67c1cfdca"
+  },
+  {
+   "id": "icons/skills/sparking_cable",
+   "kind": "icon",
+   "path": "icons/skills/sparking_cable.png",
+   "size": 11274,
+   "hash": "0c46324f62b4ccc1"
+  },
+  {
+   "id": "icons/skills/spinning_fire_kick",
+   "kind": "icon",
+   "path": "icons/skills/spinning_fire_kick.png",
+   "size": 12017,
+   "hash": "e76f91df6f420dd0"
+  },
+  {
+   "id": "icons/skills/spiral_kicks",
+   "kind": "icon",
+   "path": "icons/skills/spiral_kicks.png",
+   "size": 13673,
+   "hash": "488b6c821c0b4db4"
+  },
+  {
+   "id": "icons/skills/spirit_energy_cannon",
+   "kind": "icon",
+   "path": "icons/skills/spirit_energy_cannon.png",
+   "size": 11607,
+   "hash": "ef9456963c9df6f4"
   },
   {
    "id": "icons/skills/spirit_giant",
@@ -924,11 +2611,67 @@
    "hash": "4628959cfadfac9b"
   },
   {
+   "id": "icons/skills/spirit_guide",
+   "kind": "icon",
+   "path": "icons/skills/spirit_guide.png",
+   "size": 14361,
+   "hash": "e6867dfb3144e507"
+  },
+  {
    "id": "icons/skills/spirit_oasis_water",
    "kind": "icon",
    "path": "icons/skills/spirit_oasis_water.png",
    "size": 12973,
    "hash": "dbd852113bfdb3a8"
+  },
+  {
+   "id": "icons/skills/spirit_portal",
+   "kind": "icon",
+   "path": "icons/skills/spirit_portal.png",
+   "size": 13077,
+   "hash": "da0eed0288ed89af"
+  },
+  {
+   "id": "icons/skills/spirit_projection",
+   "kind": "icon",
+   "path": "icons/skills/spirit_projection.png",
+   "size": 14604,
+   "hash": "63379d80ef5f9c2b"
+  },
+  {
+   "id": "icons/skills/spirit_vines",
+   "kind": "icon",
+   "path": "icons/skills/spirit_vines.png",
+   "size": 13126,
+   "hash": "9ecc84c0b53654f6"
+  },
+  {
+   "id": "icons/skills/split_the_land",
+   "kind": "icon",
+   "path": "icons/skills/split_the_land.png",
+   "size": 13829,
+   "hash": "58edca710de1d87d"
+  },
+  {
+   "id": "icons/skills/squad_leader",
+   "kind": "icon",
+   "path": "icons/skills/squad_leader.png",
+   "size": 12929,
+   "hash": "a9856207f75434b8"
+  },
+  {
+   "id": "icons/skills/squad_mate",
+   "kind": "icon",
+   "path": "icons/skills/squad_mate.png",
+   "size": 12493,
+   "hash": "b13e324e3102f1e6"
+  },
+  {
+   "id": "icons/skills/stillness",
+   "kind": "icon",
+   "path": "icons/skills/stillness.png",
+   "size": 12297,
+   "hash": "163e61f92c4bb24c"
   },
   {
    "id": "icons/skills/stone_slide_chute",
@@ -938,6 +2681,55 @@
    "hash": "d0e8c987f42e70d8"
   },
   {
+   "id": "icons/skills/stone_wall_raise",
+   "kind": "icon",
+   "path": "icons/skills/stone_wall_raise.png",
+   "size": 11263,
+   "hash": "523be1e8486a03c6"
+  },
+  {
+   "id": "icons/skills/stream_redirect",
+   "kind": "icon",
+   "path": "icons/skills/stream_redirect.png",
+   "size": 9582,
+   "hash": "625e885d9d9cfe27"
+  },
+  {
+   "id": "icons/skills/strong_grip",
+   "kind": "icon",
+   "path": "icons/skills/strong_grip.png",
+   "size": 12206,
+   "hash": "6c79aff3f9a282ca"
+  },
+  {
+   "id": "icons/skills/suffocation",
+   "kind": "icon",
+   "path": "icons/skills/suffocation.png",
+   "size": 13810,
+   "hash": "b26f9c02575b4f43"
+  },
+  {
+   "id": "icons/skills/supercharged_current",
+   "kind": "icon",
+   "path": "icons/skills/supercharged_current.png",
+   "size": 12500,
+   "hash": "89ec83ec69498cfe"
+  },
+  {
+   "id": "icons/skills/take_bending",
+   "kind": "icon",
+   "path": "icons/skills/take_bending.png",
+   "size": 10164,
+   "hash": "a95fb0fe9e981882"
+  },
+  {
+   "id": "icons/skills/task_force_raid",
+   "kind": "icon",
+   "path": "icons/skills/task_force_raid.png",
+   "size": 15228,
+   "hash": "e2dea8ae5257af06"
+  },
+  {
    "id": "icons/skills/tea_brew",
    "kind": "icon",
    "path": "icons/skills/tea_brew.png",
@@ -945,11 +2737,32 @@
    "hash": "6bb9ce26619c535b"
   },
   {
+   "id": "icons/skills/temper_the_volcano",
+   "kind": "icon",
+   "path": "icons/skills/temper_the_volcano.png",
+   "size": 14893,
+   "hash": "1743d18b024a084c"
+  },
+  {
+   "id": "icons/skills/tentacle_net",
+   "kind": "icon",
+   "path": "icons/skills/tentacle_net.png",
+   "size": 12504,
+   "hash": "19138283de06d7f5"
+  },
+  {
    "id": "icons/skills/terror",
    "kind": "icon",
    "path": "icons/skills/terror.png",
    "size": 12739,
    "hash": "9e82b5462988b288"
+  },
+  {
+   "id": "icons/skills/tether",
+   "kind": "icon",
+   "path": "icons/skills/tether.png",
+   "size": 11144,
+   "hash": "86fb974e9d168bcf"
   },
   {
    "id": "icons/skills/the_plan",
@@ -973,6 +2786,90 @@
    "hash": "4e422aa4981f3a57"
   },
   {
+   "id": "icons/skills/tradition",
+   "kind": "icon",
+   "path": "icons/skills/tradition.png",
+   "size": 13011,
+   "hash": "f919443640a259aa"
+  },
+  {
+   "id": "icons/skills/tricksters_smoke",
+   "kind": "icon",
+   "path": "icons/skills/tricksters_smoke.png",
+   "size": 11598,
+   "hash": "65cc4675fd188903"
+  },
+  {
+   "id": "icons/skills/triple_disc",
+   "kind": "icon",
+   "path": "icons/skills/triple_disc.png",
+   "size": 10435,
+   "hash": "f660b234cf406b4d"
+  },
+  {
+   "id": "icons/skills/triple_fire_jab",
+   "kind": "icon",
+   "path": "icons/skills/triple_fire_jab.png",
+   "size": 9864,
+   "hash": "5134f84521f8471a"
+  },
+  {
+   "id": "icons/skills/tunnel_dash",
+   "kind": "icon",
+   "path": "icons/skills/tunnel_dash.png",
+   "size": 17505,
+   "hash": "dff22648a8162b0c"
+  },
+  {
+   "id": "icons/skills/unbroken_warrior",
+   "kind": "icon",
+   "path": "icons/skills/unbroken_warrior.png",
+   "size": 12973,
+   "hash": "8086b65be5107522"
+  },
+  {
+   "id": "icons/skills/unite_the_havens",
+   "kind": "icon",
+   "path": "icons/skills/unite_the_havens.png",
+   "size": 15166,
+   "hash": "695c1ee0b727a779"
+  },
+  {
+   "id": "icons/skills/vacuum_head",
+   "kind": "icon",
+   "path": "icons/skills/vacuum_head.png",
+   "size": 15552,
+   "hash": "3efa6b2c6f67335d"
+  },
+  {
+   "id": "icons/skills/veterans_reflex",
+   "kind": "icon",
+   "path": "icons/skills/veterans_reflex.png",
+   "size": 16410,
+   "hash": "1f9a6cc84b172b27"
+  },
+  {
+   "id": "icons/skills/volatile_air",
+   "kind": "icon",
+   "path": "icons/skills/volatile_air.png",
+   "size": 14467,
+   "hash": "b41428d533dd52ef"
+  },
+  {
+   "id": "icons/skills/wall_of_flame",
+   "kind": "icon",
+   "path": "icons/skills/wall_of_flame.png",
+   "size": 9996,
+   "hash": "5f53cd8de6c1e3d0"
+  },
+  {
+   "id": "icons/skills/wall_of_the_dunes",
+   "kind": "icon",
+   "path": "icons/skills/wall_of_the_dunes.png",
+   "size": 11345,
+   "hash": "73bd1b72d124867e"
+  },
+  {
    "id": "icons/skills/wanderers_mercy",
    "kind": "icon",
    "path": "icons/skills/wanderers_mercy.png",
@@ -994,172 +2891,802 @@
    "hash": "c12d6b262b3d589a"
   },
   {
+   "id": "icons/skills/water_arms",
+   "kind": "icon",
+   "path": "icons/skills/water_arms.png",
+   "size": 12250,
+   "hash": "1543ba0c81f15174"
+  },
+  {
+   "id": "icons/skills/water_dive",
+   "kind": "icon",
+   "path": "icons/skills/water_dive.png",
+   "size": 12307,
+   "hash": "11bd278a0d5b0b6d"
+  },
+  {
+   "id": "icons/skills/water_dome",
+   "kind": "icon",
+   "path": "icons/skills/water_dome.png",
+   "size": 12878,
+   "hash": "56d4a50831010fd7"
+  },
+  {
+   "id": "icons/skills/water_spout_rush",
+   "kind": "icon",
+   "path": "icons/skills/water_spout_rush.png",
+   "size": 14639,
+   "hash": "31b7d8f12496d977"
+  },
+  {
+   "id": "icons/skills/waterbending_counter",
+   "kind": "icon",
+   "path": "icons/skills/waterbending_counter.png",
+   "size": 13520,
+   "hash": "b05f0abb2cd42b42"
+  },
+  {
+   "id": "icons/skills/wave_of_fire",
+   "kind": "icon",
+   "path": "icons/skills/wave_of_fire.png",
+   "size": 13906,
+   "hash": "56136cef99b92298"
+  },
+  {
+   "id": "icons/skills/whirlwind_around",
+   "kind": "icon",
+   "path": "icons/skills/whirlwind_around.png",
+   "size": 14848,
+   "hash": "7c13fe36fff986d3"
+  },
+  {
+   "id": "icons/skills/whirlwind_hold",
+   "kind": "icon",
+   "path": "icons/skills/whirlwind_hold.png",
+   "size": 11517,
+   "hash": "f54556a2e1d4bd19"
+  },
+  {
+   "id": "icons/skills/wind_barrier",
+   "kind": "icon",
+   "path": "icons/skills/wind_barrier.png",
+   "size": 19002,
+   "hash": "a9b45de4d8b158f4"
+  },
+  {
+   "id": "icons/skills/wingsuit_dive",
+   "kind": "icon",
+   "path": "icons/skills/wingsuit_dive.png",
+   "size": 14873,
+   "hash": "dada7313f0ffa170"
+  },
+  {
+   "id": "icons/skills/wingsuit_glide",
+   "kind": "icon",
+   "path": "icons/skills/wingsuit_glide.png",
+   "size": 14046,
+   "hash": "e92ce09986ae6e4d"
+  },
+  {
+   "id": "icons/skills/wrist_cable",
+   "kind": "icon",
+   "path": "icons/skills/wrist_cable.png",
+   "size": 10522,
+   "hash": "a1400321a48578d3"
+  },
+  {
+   "id": "icons/skills/zaofu_dome",
+   "kind": "icon",
+   "path": "icons/skills/zaofu_dome.png",
+   "size": 16443,
+   "hash": "4f4c23f55872c40d"
+  },
+  {
+   "id": "icons/skills/zaofu_heritage",
+   "kind": "icon",
+   "path": "icons/skills/zaofu_heritage.png",
+   "size": 13908,
+   "hash": "5005ec80a95214e8"
+  },
+  {
    "id": "models3d/aang",
    "kind": "model",
    "path": "models3d/aang.glb",
-   "size": 4759248,
-   "hash": "9812dc89387f260f"
+   "size": 4637688,
+   "hash": "e616c00e4129902f"
   },
   {
    "id": "models3d/aang_lod",
    "kind": "model",
    "path": "models3d/aang_lod.glb",
-   "size": 1745828,
-   "hash": "35bd69ababe83ce8"
+   "size": 1692896,
+   "hash": "c920a4ccb92d82f5"
+  },
+  {
+   "id": "models3d/agam",
+   "kind": "model",
+   "path": "models3d/agam.glb",
+   "size": 4660584,
+   "hash": "7013e5fee23f7f05"
+  },
+  {
+   "id": "models3d/agam_lod",
+   "kind": "model",
+   "path": "models3d/agam_lod.glb",
+   "size": 1672820,
+   "hash": "77556be77df1930a"
+  },
+  {
+   "id": "models3d/asami_sato",
+   "kind": "model",
+   "path": "models3d/asami_sato.glb",
+   "size": 4076304,
+   "hash": "0bac23ca86dc5f43"
+  },
+  {
+   "id": "models3d/asami_sato_lod",
+   "kind": "model",
+   "path": "models3d/asami_sato_lod.glb",
+   "size": 1486788,
+   "hash": "1df6d048577bb2e7"
   },
   {
    "id": "models3d/azula",
    "kind": "model",
    "path": "models3d/azula.glb",
-   "size": 4123964,
-   "hash": "4f3598febcd96394"
+   "size": 4813088,
+   "hash": "493fff5be12594f1"
   },
   {
    "id": "models3d/azula_lod",
    "kind": "model",
    "path": "models3d/azula_lod.glb",
-   "size": 1540172,
-   "hash": "e92a5209fd9fc0c2"
+   "size": 1743040,
+   "hash": "110f62fcc682b713"
+  },
+  {
+   "id": "models3d/bolin",
+   "kind": "model",
+   "path": "models3d/bolin.glb",
+   "size": 4876808,
+   "hash": "d05fd7708de8dbe9"
+  },
+  {
+   "id": "models3d/bolin_lod",
+   "kind": "model",
+   "path": "models3d/bolin_lod.glb",
+   "size": 1749668,
+   "hash": "8408964d9883a828"
   },
   {
    "id": "models3d/bumi",
    "kind": "model",
    "path": "models3d/bumi.glb",
-   "size": 5354344,
-   "hash": "4c57e56b81286ddd"
+   "size": 5767152,
+   "hash": "980253f85aa7c9ec"
   },
   {
    "id": "models3d/bumi_lod",
    "kind": "model",
    "path": "models3d/bumi_lod.glb",
-   "size": 1856640,
-   "hash": "071ae56d08b87345"
+   "size": 1993956,
+   "hash": "878461108b3792af"
+  },
+  {
+   "id": "models3d/daemin",
+   "kind": "model",
+   "path": "models3d/daemin.glb",
+   "size": 4287196,
+   "hash": "f3a8f2b4406768ff"
+  },
+  {
+   "id": "models3d/daemin_lod",
+   "kind": "model",
+   "path": "models3d/daemin_lod.glb",
+   "size": 1549724,
+   "hash": "f697e7d4fd3254dd"
+  },
+  {
+   "id": "models3d/geet",
+   "kind": "model",
+   "path": "models3d/geet.glb",
+   "size": 5540188,
+   "hash": "c18c055e04831782"
+  },
+  {
+   "id": "models3d/geet_lod",
+   "kind": "model",
+   "path": "models3d/geet_lod.glb",
+   "size": 1792180,
+   "hash": "17e9661483fb7174"
+  },
+  {
+   "id": "models3d/ghazan",
+   "kind": "model",
+   "path": "models3d/ghazan.glb",
+   "size": 4321432,
+   "hash": "e89d890b2222c375"
+  },
+  {
+   "id": "models3d/ghazan_lod",
+   "kind": "model",
+   "path": "models3d/ghazan_lod.glb",
+   "size": 1603580,
+   "hash": "fdd0075fb42d53d1"
   },
   {
    "id": "models3d/iroh",
    "kind": "model",
    "path": "models3d/iroh.glb",
-   "size": 4711372,
-   "hash": "6eec358b94dc426f"
+   "size": 4922068,
+   "hash": "dd615c3472e61b84"
+  },
+  {
+   "id": "models3d/iroh_ii",
+   "kind": "model",
+   "path": "models3d/iroh_ii.glb",
+   "size": 4354296,
+   "hash": "190dbd28f704e910"
+  },
+  {
+   "id": "models3d/iroh_ii_lod",
+   "kind": "model",
+   "path": "models3d/iroh_ii_lod.glb",
+   "size": 1603576,
+   "hash": "6b75e6ef88529555"
   },
   {
    "id": "models3d/iroh_lod",
    "kind": "model",
    "path": "models3d/iroh_lod.glb",
-   "size": 1716120,
-   "hash": "95e48be3b369820d"
+   "size": 1765760,
+   "hash": "21d9207d3b335d10"
+  },
+  {
+   "id": "models3d/jae",
+   "kind": "model",
+   "path": "models3d/jae.glb",
+   "size": 5043976,
+   "hash": "6e929f9113e43123"
+  },
+  {
+   "id": "models3d/jae_lod",
+   "kind": "model",
+   "path": "models3d/jae_lod.glb",
+   "size": 1792672,
+   "hash": "bffe1b927a1ca615"
+  },
+  {
+   "id": "models3d/jeong_jeong",
+   "kind": "model",
+   "path": "models3d/jeong_jeong.glb",
+   "size": 4655500,
+   "hash": "51855706911d88ee"
+  },
+  {
+   "id": "models3d/jeong_jeong_lod",
+   "kind": "model",
+   "path": "models3d/jeong_jeong_lod.glb",
+   "size": 1707336,
+   "hash": "327d396dad1ab206"
+  },
+  {
+   "id": "models3d/jinora",
+   "kind": "model",
+   "path": "models3d/jinora.glb",
+   "size": 4474204,
+   "hash": "808c738550aec0ac"
+  },
+  {
+   "id": "models3d/jinora_lod",
+   "kind": "model",
+   "path": "models3d/jinora_lod.glb",
+   "size": 1624668,
+   "hash": "c294d5b1cf2c66c7"
+  },
+  {
+   "id": "models3d/karthik",
+   "kind": "model",
+   "path": "models3d/karthik.glb",
+   "size": 5293428,
+   "hash": "bda87698ea57cdaf"
+  },
+  {
+   "id": "models3d/karthik_lod",
+   "kind": "model",
+   "path": "models3d/karthik_lod.glb",
+   "size": 1838300,
+   "hash": "36e404ee59b01c20"
   },
   {
    "id": "models3d/katara",
    "kind": "model",
    "path": "models3d/katara.glb",
-   "size": 4760688,
-   "hash": "ab3fd9269f1c514e"
+   "size": 5012628,
+   "hash": "f89810d4defadf5e"
   },
   {
    "id": "models3d/katara_lod",
    "kind": "model",
    "path": "models3d/katara_lod.glb",
-   "size": 1731156,
-   "hash": "33b72eea19691d18"
+   "size": 1807016,
+   "hash": "166e5e00436d6cf3"
   },
   {
    "id": "models3d/korra",
    "kind": "model",
    "path": "models3d/korra.glb",
-   "size": 4221756,
-   "hash": "2c24ebfd5914da57"
+   "size": 5119672,
+   "hash": "13f01597334ac242"
   },
   {
    "id": "models3d/korra_lod",
    "kind": "model",
    "path": "models3d/korra_lod.glb",
-   "size": 1572776,
-   "hash": "441f453e4548336d"
+   "size": 1842812,
+   "hash": "580865e15a8d0b03"
+  },
+  {
+   "id": "models3d/kuruk",
+   "kind": "model",
+   "path": "models3d/kuruk.glb",
+   "size": 4794732,
+   "hash": "640edb45cce4cdcb"
+  },
+  {
+   "id": "models3d/kuruk_lod",
+   "kind": "model",
+   "path": "models3d/kuruk_lod.glb",
+   "size": 1706912,
+   "hash": "55c00f86f993ae13"
+  },
+  {
+   "id": "models3d/kuvira",
+   "kind": "model",
+   "path": "models3d/kuvira.glb",
+   "size": 4726480,
+   "hash": "ad91db223de1562c"
+  },
+  {
+   "id": "models3d/kuvira_lod",
+   "kind": "model",
+   "path": "models3d/kuvira_lod.glb",
+   "size": 1706112,
+   "hash": "c50f972884c4e3cd"
+  },
+  {
+   "id": "models3d/kyoshi",
+   "kind": "model",
+   "path": "models3d/kyoshi.glb",
+   "size": 5175588,
+   "hash": "211a3e689cce5906"
+  },
+  {
+   "id": "models3d/kyoshi_lod",
+   "kind": "model",
+   "path": "models3d/kyoshi_lod.glb",
+   "size": 1780316,
+   "hash": "e7b577a35354ce2e"
+  },
+  {
+   "id": "models3d/lin_beifong",
+   "kind": "model",
+   "path": "models3d/lin_beifong.glb",
+   "size": 4559584,
+   "hash": "30500b01a94c30b4"
+  },
+  {
+   "id": "models3d/lin_beifong_lod",
+   "kind": "model",
+   "path": "models3d/lin_beifong_lod.glb",
+   "size": 1605464,
+   "hash": "e0176336b6f1eaad"
   },
   {
    "id": "models3d/mai",
    "kind": "model",
    "path": "models3d/mai.glb",
-   "size": 4253476,
-   "hash": "a118512c58d6f601"
+   "size": 4081092,
+   "hash": "3250308333216eac"
   },
   {
    "id": "models3d/mai_lod",
    "kind": "model",
    "path": "models3d/mai_lod.glb",
-   "size": 1549020,
-   "hash": "44d45e8f18b07e3e"
+   "size": 1473836,
+   "hash": "7ebd7f6d57cb15f6"
+  },
+  {
+   "id": "models3d/mako",
+   "kind": "model",
+   "path": "models3d/mako.glb",
+   "size": 4033292,
+   "hash": "6a2e50e8b2704f18"
+  },
+  {
+   "id": "models3d/mako_lod",
+   "kind": "model",
+   "path": "models3d/mako_lod.glb",
+   "size": 1502052,
+   "hash": "45e9f5549d8566cd"
+  },
+  {
+   "id": "models3d/ming_hua",
+   "kind": "model",
+   "path": "models3d/ming_hua.glb",
+   "size": 4116436,
+   "hash": "e9e4e25e8543af6f"
+  },
+  {
+   "id": "models3d/ming_hua_lod",
+   "kind": "model",
+   "path": "models3d/ming_hua_lod.glb",
+   "size": 1505512,
+   "hash": "db4228876347eaf4"
+  },
+  {
+   "id": "models3d/nisha",
+   "kind": "model",
+   "path": "models3d/nisha.glb",
+   "size": 5065128,
+   "hash": "d207ef99d9d8b41c"
+  },
+  {
+   "id": "models3d/nisha_lod",
+   "kind": "model",
+   "path": "models3d/nisha_lod.glb",
+   "size": 1790708,
+   "hash": "a17a8310dd42c259"
+  },
+  {
+   "id": "models3d/noatak",
+   "kind": "model",
+   "path": "models3d/noatak.glb",
+   "size": 4427084,
+   "hash": "a1961caff8d72631"
+  },
+  {
+   "id": "models3d/noatak__amon",
+   "kind": "model",
+   "path": "models3d/noatak__amon.glb",
+   "size": 4109736,
+   "hash": "bc7d5ceb12b84f9d"
+  },
+  {
+   "id": "models3d/noatak__amon_lod",
+   "kind": "model",
+   "path": "models3d/noatak__amon_lod.glb",
+   "size": 1490320,
+   "hash": "b461c5391fd42e5e"
+  },
+  {
+   "id": "models3d/noatak_lod",
+   "kind": "model",
+   "path": "models3d/noatak_lod.glb",
+   "size": 1602680,
+   "hash": "c0dcd0ea78c61e3b"
+  },
+  {
+   "id": "models3d/opal",
+   "kind": "model",
+   "path": "models3d/opal.glb",
+   "size": 4446288,
+   "hash": "8831ea77d4dbcbc6"
+  },
+  {
+   "id": "models3d/opal_lod",
+   "kind": "model",
+   "path": "models3d/opal_lod.glb",
+   "size": 1604852,
+   "hash": "aef80bfaf99d0d0e"
+  },
+  {
+   "id": "models3d/pakku",
+   "kind": "model",
+   "path": "models3d/pakku.glb",
+   "size": 4443284,
+   "hash": "d4037bd941a87d96"
+  },
+  {
+   "id": "models3d/pakku_lod",
+   "kind": "model",
+   "path": "models3d/pakku_lod.glb",
+   "size": 1615748,
+   "hash": "53e03cb4537724ce"
+  },
+  {
+   "id": "models3d/pavi",
+   "kind": "model",
+   "path": "models3d/pavi.glb",
+   "size": 5238620,
+   "hash": "c8fd734f2dc10f76"
+  },
+  {
+   "id": "models3d/pavi_lod",
+   "kind": "model",
+   "path": "models3d/pavi_lod.glb",
+   "size": 1866212,
+   "hash": "d7d3e39a4c746160"
+  },
+  {
+   "id": "models3d/pli",
+   "kind": "model",
+   "path": "models3d/pli.glb",
+   "size": 4303400,
+   "hash": "b51f7a89cf4b7857"
+  },
+  {
+   "id": "models3d/pli_lod",
+   "kind": "model",
+   "path": "models3d/pli_lod.glb",
+   "size": 1557784,
+   "hash": "ec3e92a953fb52e5"
+  },
+  {
+   "id": "models3d/roku",
+   "kind": "model",
+   "path": "models3d/roku.glb",
+   "size": 4941400,
+   "hash": "cde562a91de3d676"
+  },
+  {
+   "id": "models3d/roku_lod",
+   "kind": "model",
+   "path": "models3d/roku_lod.glb",
+   "size": 1744380,
+   "hash": "d9ee205956d70c02"
+  },
+  {
+   "id": "models3d/ruhi",
+   "kind": "model",
+   "path": "models3d/ruhi.glb",
+   "size": 4892200,
+   "hash": "2d63c3adf736cd8c"
+  },
+  {
+   "id": "models3d/ruhi_lod",
+   "kind": "model",
+   "path": "models3d/ruhi_lod.glb",
+   "size": 1598780,
+   "hash": "512308a7ab32e949"
   },
   {
    "id": "models3d/sokka",
    "kind": "model",
    "path": "models3d/sokka.glb",
-   "size": 4678856,
-   "hash": "6c26d67497b3d296"
+   "size": 5184448,
+   "hash": "dd253eef253d9164"
   },
   {
    "id": "models3d/sokka_lod",
    "kind": "model",
    "path": "models3d/sokka_lod.glb",
-   "size": 1673188,
-   "hash": "91abcf8bf525c4f1"
+   "size": 1833172,
+   "hash": "7a6e7ad227f28930"
+  },
+  {
+   "id": "models3d/sozin",
+   "kind": "model",
+   "path": "models3d/sozin.glb",
+   "size": 4781528,
+   "hash": "23db11da869c38e9"
+  },
+  {
+   "id": "models3d/sozin_lod",
+   "kind": "model",
+   "path": "models3d/sozin_lod.glb",
+   "size": 1695884,
+   "hash": "78ffe7cd4d6f8f79"
   },
   {
    "id": "models3d/suki",
    "kind": "model",
    "path": "models3d/suki.glb",
-   "size": 4624724,
-   "hash": "dc2739bd2fc5a766"
+   "size": 4761696,
+   "hash": "c2f1e6b17441a6e7"
   },
   {
    "id": "models3d/suki_lod",
    "kind": "model",
    "path": "models3d/suki_lod.glb",
-   "size": 1669940,
-   "hash": "437c400de21694df"
+   "size": 1695796,
+   "hash": "8e8fe77c56c37bf3"
+  },
+  {
+   "id": "models3d/suyin_beifong",
+   "kind": "model",
+   "path": "models3d/suyin_beifong.glb",
+   "size": 4568412,
+   "hash": "c0ad2187e20af22b"
+  },
+  {
+   "id": "models3d/suyin_beifong_lod",
+   "kind": "model",
+   "path": "models3d/suyin_beifong_lod.glb",
+   "size": 1618496,
+   "hash": "2dee7ad6d2c6f3a2"
+  },
+  {
+   "id": "models3d/szeto",
+   "kind": "model",
+   "path": "models3d/szeto.glb",
+   "size": 4223128,
+   "hash": "ec1e3b1b7c64f2f8"
+  },
+  {
+   "id": "models3d/szeto_lod",
+   "kind": "model",
+   "path": "models3d/szeto_lod.glb",
+   "size": 1551288,
+   "hash": "bc56542df2010b22"
+  },
+  {
+   "id": "models3d/tagah",
+   "kind": "model",
+   "path": "models3d/tagah.glb",
+   "size": 4258588,
+   "hash": "6873cc46703561a7"
+  },
+  {
+   "id": "models3d/tagah_lod",
+   "kind": "model",
+   "path": "models3d/tagah_lod.glb",
+   "size": 1544376,
+   "hash": "275b2b65c57998e2"
+  },
+  {
+   "id": "models3d/tarrlok",
+   "kind": "model",
+   "path": "models3d/tarrlok.glb",
+   "size": 4232952,
+   "hash": "44771211e1708e89"
+  },
+  {
+   "id": "models3d/tarrlok_lod",
+   "kind": "model",
+   "path": "models3d/tarrlok_lod.glb",
+   "size": 1535860,
+   "hash": "c9f8414ebca6a636"
+  },
+  {
+   "id": "models3d/tenzin",
+   "kind": "model",
+   "path": "models3d/tenzin.glb",
+   "size": 4917952,
+   "hash": "d0fc82804219b905"
+  },
+  {
+   "id": "models3d/tenzin_lod",
+   "kind": "model",
+   "path": "models3d/tenzin_lod.glb",
+   "size": 1747408,
+   "hash": "c9f4a5788b1ee0d5"
   },
   {
    "id": "models3d/toph_beifong",
    "kind": "model",
    "path": "models3d/toph_beifong.glb",
-   "size": 4964236,
-   "hash": "819039682d01954c"
+   "size": 4873184,
+   "hash": "2494c76b31c25065"
   },
   {
    "id": "models3d/toph_beifong_lod",
    "kind": "model",
    "path": "models3d/toph_beifong_lod.glb",
-   "size": 1790872,
-   "hash": "66b51701c70a8928"
+   "size": 1739468,
+   "hash": "be5b44f70f48308e"
   },
   {
    "id": "models3d/ty_lee",
    "kind": "model",
    "path": "models3d/ty_lee.glb",
-   "size": 4677000,
-   "hash": "c1abcb8852b9d6ab"
+   "size": 4888004,
+   "hash": "34cafb4a698fa588"
   },
   {
    "id": "models3d/ty_lee_lod",
    "kind": "model",
    "path": "models3d/ty_lee_lod.glb",
-   "size": 1682320,
-   "hash": "88f67b480bc6b9b5"
+   "size": 1746364,
+   "hash": "d0bcb609c66cabab"
+  },
+  {
+   "id": "models3d/unavaatu",
+   "kind": "model",
+   "path": "models3d/unavaatu.glb",
+   "size": 5605980,
+   "hash": "06ad3a6d471843d8"
+  },
+  {
+   "id": "models3d/unavaatu__unalaq",
+   "kind": "model",
+   "path": "models3d/unavaatu__unalaq.glb",
+   "size": 5264432,
+   "hash": "ce0f316b6d29fdc9"
+  },
+  {
+   "id": "models3d/unavaatu__unalaq_lod",
+   "kind": "model",
+   "path": "models3d/unavaatu__unalaq_lod.glb",
+   "size": 1850736,
+   "hash": "873e1ce0c3a9f1dd"
+  },
+  {
+   "id": "models3d/unavaatu_lod",
+   "kind": "model",
+   "path": "models3d/unavaatu_lod.glb",
+   "size": 1939576,
+   "hash": "3b00a2413a261200"
+  },
+  {
+   "id": "models3d/wan",
+   "kind": "model",
+   "path": "models3d/wan.glb",
+   "size": 4924216,
+   "hash": "ffb049caaf6d2353"
+  },
+  {
+   "id": "models3d/wan_lod",
+   "kind": "model",
+   "path": "models3d/wan_lod.glb",
+   "size": 1779424,
+   "hash": "d82eba3aa27d750b"
+  },
+  {
+   "id": "models3d/yangchen",
+   "kind": "model",
+   "path": "models3d/yangchen.glb",
+   "size": 4973412,
+   "hash": "9c8dd77cd8d2e039"
+  },
+  {
+   "id": "models3d/yangchen_lod",
+   "kind": "model",
+   "path": "models3d/yangchen_lod.glb",
+   "size": 1762956,
+   "hash": "d323dce57c7932b7"
+  },
+  {
+   "id": "models3d/zaheer",
+   "kind": "model",
+   "path": "models3d/zaheer.glb",
+   "size": 4091996,
+   "hash": "34291d321a9befc2"
+  },
+  {
+   "id": "models3d/zaheer_lod",
+   "kind": "model",
+   "path": "models3d/zaheer_lod.glb",
+   "size": 1508972,
+   "hash": "61a4a00ff01507d3"
+  },
+  {
+   "id": "models3d/zi",
+   "kind": "model",
+   "path": "models3d/zi.glb",
+   "size": 4584520,
+   "hash": "1e54e1328f13837e"
+  },
+  {
+   "id": "models3d/zi_lod",
+   "kind": "model",
+   "path": "models3d/zi_lod.glb",
+   "size": 1642400,
+   "hash": "6500105a0b42b7ec"
   },
   {
    "id": "models3d/zuko",
    "kind": "model",
    "path": "models3d/zuko.glb",
-   "size": 4494392,
-   "hash": "0a9bdf27036eb7c0"
+   "size": 4672924,
+   "hash": "c7ebd7041e206057"
   },
   {
    "id": "models3d/zuko_lod",
    "kind": "model",
    "path": "models3d/zuko_lod.glb",
-   "size": 1643732,
-   "hash": "c0ceee360968cb8e"
+   "size": 1690160,
+   "hash": "b7a655cab766d945"
   },
   {
    "id": "sounds/champions/aang/cast_e",
