@@ -1528,6 +1528,7 @@ void World::step() {
     const int budget_before = path_budget_;
     step_units();
     prof_path_cells = budget_before - path_budget_;  // [final-sim]
+    if (stuck_watch) measure_stuck();                // [U-758] (the sim tool)
     lap(3);
     step_companions();  // [U-407]
     step_tethers();     // [U-456]

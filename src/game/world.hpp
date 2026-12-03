@@ -388,6 +388,12 @@ struct Unit {
     std::int64_t slot_ms = 0;       // … chosen again then
     std::uint8_t side_dir = 0;      // [U-724] a blocked minion steps aside this way …
     std::int64_t side_until = 0;    // … until then
+    // [U-758] the stuck measure (World::measure_stuck, the sim tool's): the tick a step was last asked for (move_towards) and its way;
+    // where the unit last got on and when
+    std::uint64_t walk_tick = 0;
+    Dir walk_dir;
+    std::int32_t head_x = 0, head_y = 0;
+    std::int64_t head_ms = 0;
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;
@@ -1452,7 +1458,27 @@ public:
     [[nodiscard]] bool clearance_blocked(int x, int y) const;  // [final-sim] (rebuild_collision_maps)
     void stamp_structures(int x0, int y0, int x1, int y1);       // [final-sim] struct_block within those cells
     void structure_cells_changed(const Unit& s);                 // [final-sim] a structure fell / came back: its cells are built again
-    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0, bool ground_there = false) const;  // drop: layers not counted [U-618]; ground_there: the ground height of that spot, not of mine (placing)
+    // drop: layers not counted [U-618]; ground_there: the ground height of that spot, not of mine (placing); [U-758] what: the kBlock… bits of
+    // what was in the way
+    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0, bool ground_there = false,
+                                      std::uint8_t* what = nullptr) const;
+    static constexpr std::uint8_t kBlockWall = 1, kBlockTree = 2, kBlockCliff = 4, kBlockStructure = 8, kBlockUnits = 16;
+    // [U-758] units stuck on their way, for the sim tool (play never reads it; measure_stuck runs only with stuck_watch): a unit that wants to
+    // walk (move_towards asked this tick) but is still within kStuckSpan units of where it was over kStuckMs ago. Each such tick counts by who
+    // (champion, lane minion, monster, other) and what is in its way (one step ahead), and by where (a square of 8 × 8 cells)
+    enum class StuckWhy : std::uint8_t { Wall, Tree, Cliff, Structure, Units, Water, Nothing, Count };
+    static constexpr const char* kStuckWhyNames[] = {"wall", "tree", "cliff", "structure", "units", "water", "nothing"};
+    static constexpr const char* kStuckWhoNames[] = {"champions", "minions", "monsters", "others"};
+    static constexpr std::int32_t kStuckSpan = 24, kStuckMs = 500;
+    struct StuckStats {
+        std::array<std::array<std::int64_t, std::size_t(StuckWhy::Count)>, 4> ticks{};  // who × why
+        std::array<std::int64_t, 4> walking{};                                         // ticks wanting to walk, by who
+        std::array<int, 4> spells{};                                                   // stuck spells (each over kStuckMs), by who
+        std::array<std::int64_t, 4> longest_ms{};
+        std::unordered_map<std::uint32_t, std::array<std::int64_t, std::size_t(StuckWhy::Count)>> where;  // square (y × 64 + x) → ticks by why
+    } stuck;
+    bool stuck_watch = false;
+    void measure_stuck();
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;
     std::int64_t next_wave_ms = 0;

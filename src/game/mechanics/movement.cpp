@@ -140,6 +140,7 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     const std::int64_t d = isqrt(dx * dx + dy * dy);
     if (d == 0 || speed <= 0) return;
     const Dir want = dir_of(dx, dy);
+    u.walk_tick = tick, u.walk_dir = want;  // [U-758] (the stuck measure)
     turn_towards(u, want);
     // [U-74] must face roughly the way (within 60°; [U-715] Dota-like 11.5°) before walking
     if ((std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
@@ -178,6 +179,33 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
         u.stuck_ms = 0;
     } else {
         u.stuck_ms += 1'000 / cfg.tick_hz;
+    }
+}
+
+// [U-758] the stuck measure (sim tool): after the units' step, who wanted to walk but has not got kStuckSpan away from where it was
+// kStuckMs ago; what holds it is looked for one step ahead on its way (the walking body there: walls, trees, cliffs, structures, units;
+// a minion's dry ground)
+void World::measure_stuck() {
+    for (Unit& u : units) {
+        const std::size_t who = u.kind == UnitKind::Champion ? 0 : u.kind == UnitKind::Monster || u.kind == UnitKind::Boss ? 2
+                                : u.kind == UnitKind::Minion && !u.master && !u.still && !u.ward && !u.clone ? 1 : 3;
+        const bool wants = u.alive && u.walk_tick == tick && !u.is_structure() && u.kind != UnitKind::Inhibitor;
+        stuck.walking[who] += wants;
+        if (!wants || dist2(u.ux(), u.uy(), u.head_x, u.head_y) > std::int64_t(kStuckSpan) * kStuckSpan) {
+            if (now_ms - u.head_ms > kStuckMs) stuck.longest_ms[who] = std::max(stuck.longest_ms[who], now_ms - u.head_ms);
+            u.head_x = u.ux(), u.head_y = u.uy(), u.head_ms = now_ms;
+            continue;
+        }
+        if (now_ms - u.head_ms <= kStuckMs) continue;
+        if (now_ms - u.head_ms - 1'000 / cfg.tick_hz <= kStuckMs) ++stuck.spells[who];
+        std::uint8_t what = 0;
+        const std::int32_t ax = u.x + u.walk_dir.x * 16 / kOne * kSub, ay = u.y + u.walk_dir.y * 16 / kOne * kSub;
+        (void)body_violations(u, ax, ay, 0, false, &what);
+        const StuckWhy why = what & kBlockStructure ? StuckWhy::Structure : what & kBlockUnits ? StuckWhy::Units : what & kBlockTree ? StuckWhy::Tree
+                             : what & kBlockCliff ? StuckWhy::Cliff : what & kBlockWall ? StuckWhy::Wall
+                             : !keeps_dry(u, ax, ay) ? StuckWhy::Water : StuckWhy::Nothing;
+        ++stuck.ticks[who][std::size_t(why)];
+        ++stuck.where[std::uint32_t(u.uy() / kCellUnits / 8 * 64 + u.ux() / kCellUnits / 8)][std::size_t(why)];
     }
 }
 
