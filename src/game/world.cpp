@@ -1128,8 +1128,12 @@ void World::command(std::uint32_t id, const Cmd& c) {
                               ((t->kind == UnitKind::Minion && !t->still && (t->ward || t->hp * 2 < t->stats.health.total())) ||
                                (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 100 < std::int64_t(t->stats.health.total()) * dota_rule(RuleKey::DotaTowerDenyHpPct)) ||
                                hero_deny_by(*t));
-            if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) u.order = {OrderKind::Attack, c.target};
-            else refuse(u, "can't attack that (not visible / ally)");
+            if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) {
+                if (u.order.kind != OrderKind::Attack || u.order.target != c.target) u.path.clear(), u.path_i = 0, u.repath_ms = 0;  // [U-758] not the old move's way
+                u.order = {OrderKind::Attack, c.target};
+            } else {
+                refuse(u, "can't attack that (not visible / ally)");
+            }
             break;
         }
         case CmdKind::AttackWall: {  // [U-393]
@@ -1200,6 +1204,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     break;
                 }
                 u.order = {OrderKind::Cast, t->id, t->ux(), t->uy(), std::uint8_t(s)};  // (t->id: a sensed enemy came with target 0)
+                u.path.clear(), u.path_i = 0, u.repath_ms = 0;  // [U-758] (chase: not the old move's way)
                 break;
             }
             if (u.casting && !d->free_cast) {

@@ -87,6 +87,8 @@ void World::chase_step(Unit& u, const Unit& t) {
             }
     }
     const auto [px, py] = spot(u.slot_dir);
+    if (!way_clear(u, std::clamp(px, 0, kMapUnits - 1), std::clamp(py, 0, kMapUnits - 1), t.ux(), t.uy())) return chase(u, t, ring);  // [U-758] a wall between: a path
+    u.path.clear(), u.path_i = 0;
     move_towards(u, std::clamp(px, 0, kMapUnits - 1) * kSub, std::clamp(py, 0, kMapUnits - 1) * kSub, move_speed_sub(u));
 }
 
@@ -140,7 +142,10 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     const std::int64_t d = isqrt(dx * dx + dy * dy);
     if (d == 0 || speed <= 0) return;
     const Dir want = dir_of(dx, dy);
-    u.walk_tick = tick, u.walk_dir = want;  // [U-758] (the stuck measure)
+    // [U-758] headway: a walk that starts now, or that got kHeadwayUnits on, counts again from here (World::no_headway)
+    if ((u.walk_tick != tick && u.walk_tick + 1 != tick) || dist2(u.ux(), u.uy(), u.way_x, u.way_y) > std::int64_t(kHeadwayUnits) * kHeadwayUnits)
+        u.way_x = u.ux(), u.way_y = u.uy(), u.way_ms = now_ms;
+    u.walk_tick = tick, u.walk_dir = want;  // ([U-758] the stuck measure too)
     turn_towards(u, want);
     // [U-74] must face roughly the way (within 60°; [U-715] Dota-like 11.5°) before walking
     if ((std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
@@ -152,25 +157,22 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
         u.x = nx;
         u.y = ny;
         moved = true;
-    } else if (ok(nx, u.y) && nx != u.x) {
-        u.x = nx;
-        moved = true;
-    } else if (ok(u.x, ny) && ny != u.y) {
-        u.y = ny;
-        moved = true;
     } else {
-        // slide along the obstacle: try ±45°, then ±90° [X-94]
-        for (const auto [c, sn] : {std::pair{11'585, 11'585}, {11'585, -11'585}, {0, kOne}, {0, -kOne}}) {
-            const std::int64_t rx = (want.x * std::int64_t(c) - want.y * std::int64_t(sn)) / kOne;
-            const std::int64_t ry = (want.x * std::int64_t(sn) + want.y * std::int64_t(c)) / kOne;
-            const std::int32_t sx = u.x + std::int32_t(rx * step / kOne), sy = u.y + std::int32_t(ry * step / kOne);
-            if (ok(sx, sy)) {
-                u.x = sx;
-                u.y = sy;
-                moved = true;
-                break;
+        // [X-94] slide along what is in the way. [U-758] the smallest turn off the way that is free (22.5° steps, up to 90°), on the side
+        // it slid to last time first: the body glides along a wall or round a body (it pushed into a wall corner on the axis steps, and
+        // the ±45° tries swapped sides from tick to tick: it shook in place)
+        for (int a = 4; a <= 16 && !moved; a += 4)
+            for (const int side : {int(u.slide_side), -int(u.slide_side)}) {
+                const Dir r = kDirs[std::size_t(64 + side * a) & 63];
+                const std::int64_t rx = (std::int64_t(want.x) * r.x - std::int64_t(want.y) * r.y) / kOne;
+                const std::int64_t ry = (std::int64_t(want.x) * r.y + std::int64_t(want.y) * r.x) / kOne;
+                const std::int32_t sx = u.x + std::int32_t(rx * step / kOne), sy = u.y + std::int32_t(ry * step / kOne);
+                if (ok(sx, sy)) {
+                    u.x = sx, u.y = sy, moved = true;
+                    u.slide_side = std::int8_t(side);
+                    break;
+                }
             }
-        }
     }
     if (moved) {
         u.moving = true;
@@ -191,13 +193,13 @@ void World::measure_stuck() {
                                 : u.kind == UnitKind::Minion && !u.master && !u.still && !u.ward && !u.clone ? 1 : 3;
         const bool wants = u.alive && u.walk_tick == tick && !u.is_structure() && u.kind != UnitKind::Inhibitor;
         stuck.walking[who] += wants;
-        if (!wants || dist2(u.ux(), u.uy(), u.head_x, u.head_y) > std::int64_t(kStuckSpan) * kStuckSpan) {
-            if (now_ms - u.head_ms > kStuckMs) stuck.longest_ms[who] = std::max(stuck.longest_ms[who], now_ms - u.head_ms);
+        if (!wants || u.head_ms == 0 || dist2(u.ux(), u.uy(), u.head_x, u.head_y) > std::int64_t(kStuckSpan) * kStuckSpan) {
             u.head_x = u.ux(), u.head_y = u.uy(), u.head_ms = now_ms;
             continue;
         }
         if (now_ms - u.head_ms <= kStuckMs) continue;
-        if (now_ms - u.head_ms - 1'000 / cfg.tick_hz <= kStuckMs) ++stuck.spells[who];
+        if (std::int64_t((tick - 1) * 1'000 / cfg.tick_hz) - u.head_ms <= kStuckMs) ++stuck.spells[who];  // (it passed kStuckMs this tick)
+        stuck.longest_ms[who] = std::max(stuck.longest_ms[who], now_ms - u.head_ms);
         std::uint8_t what = 0;
         const std::int32_t ax = u.x + u.walk_dir.x * 16 / kOne * kSub, ay = u.y + u.walk_dir.y * 16 / kOne * kSub;
         (void)body_violations(u, ax, ay, 0, false, &what);
@@ -243,6 +245,28 @@ void World::stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::v
     }
 }
 
+int World::body_cells(const Unit& u) const { return std::min(kMaxBodyCells, int((move_reach(u) + kCellUnits / 2) / kCellUnits)); }
+
+// [U-357] the straight way keeps the whole body clear (clearance > the body's cells, from my cell); [U-582] a champion's also no body it
+// walks round (body_in_my_way of the walk to gx, gy: the path went round it)
+bool World::way_clear(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t gx, std::int32_t gy) const {
+    if (u.flying()) return true;
+    if (clearance.empty()) return false;
+    const int nx = std::clamp(x / kCellUnits, 0, kGridSize - 1), ny = std::clamp(y / kCellUnits, 0, kGridSize - 1);
+    if (!line_walkable(grid, u.ux() / kCellUnits, u.uy() / kCellUnits, nx, ny, clearance.data(), body_cells(u), u.kind == UnitKind::Minion)) return false;  // ([U-651])
+    if (u.kind != UnitKind::Champion) return true;
+    const std::int64_t ax = u.ux(), ay = u.uy(), bx = x, by = y;
+    const std::int64_t len2 = std::max<std::int64_t>(1, (bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+    for (const Unit& o : units) {
+        if (!body_in_my_way(u, o, gx, gy)) continue;
+        const std::int64_t t = std::clamp<std::int64_t>(((o.ux() - ax) * (bx - ax) + (o.uy() - ay) * (by - ay)) * 1'024 / len2, 0, 1'024);
+        const std::int64_t px = ax + (bx - ax) * t / 1'024, py = ay + (by - ay) * t / 1'024;
+        const std::int64_t rr = move_reach(o) + move_reach(u);
+        if (dist2(std::int32_t(px), std::int32_t(py), o.ux(), o.uy()) < rr * rr) return false;
+    }
+    return true;
+}
+
 void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     u.path_pending = false;
     u.path.clear();
@@ -253,7 +277,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     // again for each search (50 ms ticks in fights); a map one tick old is fine (walking itself still tests the real ground)
     if (clearance.empty() || (clearance_dirty && clearance_tick_ != tick)) rebuild_collision_maps();
     // [X-94] the body must fit: k = cells the body reaches past its own cell
-    const int k = std::min(kMaxBodyCells, int((move_reach(u) + kCellUnits / 2) / kCellUnits));
+    const int k = body_cells(u);
     // [U-287] a goal the body cannot stand on (trees, a wall, a structure) → the nearest cell where it fits.
     // Without this the search had to explore the whole reachable map before giving up (30–40 ms spikes).
     auto fits = [&](int x, int y) { return Grid::in_bounds(x, y) && clearance[std::size_t(y) * kGridSize + std::size_t(x)] > k; };
@@ -305,13 +329,9 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
             ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry);
             path_budget_ -= used;
         }
-        // [U-357] the second try is only one size thinner (was: the thinnest, which led bodies into gaps they
-        // could not pass → units scraping along walls). The player still reaches the exact spot: the last step
-        // walks to the clicked point itself.
-        if (!ok && k > 0 && path_budget_ > 2'000) {
-            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(30'000, path_budget_), clearance.data(), k - 1, &used, 0, dry);
-            path_budget_ -= used;
-        }
+        // [U-758] no way for the whole body: the best part of the way (as near as it gets). (A second try one size thinner
+        // [U-357] found only the passes the body does not fit through — the first try takes every one it fits, by the exact circle
+        // test — and led it into them: units stuck in a wall.)
         // [U-188] the goal is in the sea: walk to the shore, then swim straight to it
         if (!ok && grid.at(gx, gy).surface() == Surface::DeepWater) u.path.push_back({std::int16_t(gx), std::int16_t(gy)});
         if (!u.path.empty()) u.path_i = 1;
@@ -319,7 +339,7 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     u.repath_ms = now_ms;
 }
 
-void World::follow_path(Unit& u) {
+void World::follow_path(Unit& u, std::int32_t speed) {
     if (u.path_pending && path_budget_ > 0 && !u.path.empty()) {  // [U-287] the search that did not fit last tick
         u.path_pending = false;
         const auto [px, py] = u.path.back();
@@ -332,43 +352,71 @@ void World::follow_path(Unit& u) {
     // [U-357] look ahead: skip waypoints while the straight line to a later one keeps the whole body clear
     // (clearance ≥ the body's reach) → smooth paths, no zig-zag along walls; at most 6 checks per tick.
     if (!u.flying() && u.path.size() > u.path_i + 1) {
-        const int k = std::min(kMaxBodyCells, int((move_reach(u) + kCellUnits / 2) / kCellUnits));
-        const int ux_ = u.ux() / kCellUnits, uy_ = u.uy() / kCellUnits;
-        // [U-582] … and no body in my way on that line (the path went around it)
         const std::int32_t gx = u.path.back().first * kCellUnits + kCellUnits / 2, gy = u.path.back().second * kCellUnits + kCellUnits / 2;
-        auto bodies_clear = [&](int nx, int ny) {
-            if (u.kind != UnitKind::Champion) return true;
-            const std::int64_t ax = u.ux(), ay = u.uy(), bx = nx * kCellUnits + kCellUnits / 2, by = ny * kCellUnits + kCellUnits / 2;
-            const std::int64_t len2 = std::max<std::int64_t>(1, (bx - ax) * (bx - ax) + (by - ay) * (by - ay));
-            for (const Unit& o : units) {
-                if (!body_in_my_way(u, o, gx, gy)) continue;
-                const std::int64_t t = std::clamp<std::int64_t>(((o.ux() - ax) * (bx - ax) + (o.uy() - ay) * (by - ay)) * 1'024 / len2, 0, 1'024);
-                const std::int64_t px = ax + (bx - ax) * t / 1'024, py = ay + (by - ay) * t / 1'024;
-                const std::int64_t rr = move_reach(o) + move_reach(u);
-                if (dist2(std::int32_t(px), std::int32_t(py), o.ux(), o.uy()) < rr * rr) return false;
-            }
-            return true;
-        };
         for (int n = 0; n < 6 && u.path_i + 1 < u.path.size(); ++n) {
             const auto [nx, ny] = u.path[u.path_i + 1];
-            if (!line_walkable(grid, ux_, uy_, nx, ny, clearance.data(), k, u.kind == UnitKind::Minion) || !bodies_clear(nx, ny)) break;  // ([U-651])
+            if (!way_clear(u, nx * kCellUnits + kCellUnits / 2, ny * kCellUnits + kCellUnits / 2, gx, gy)) break;
             ++u.path_i;
         }
     }
     const auto [cx, cy] = u.path[u.path_i];
     const bool last = u.path_i + 1 == u.path.size();
     std::int32_t tx = (cx * kCellUnits + kCellUnits / 2) * kSub, ty = (cy * kCellUnits + kCellUnits / 2) * kSub;
-    if (last && (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove)) {
+    // the last step walks to the clicked point itself — [U-758] only when the way ends in its cell: a point the body cannot stand on
+    // (path_to moved the goal to the nearest cell where it fits: beside a turret, a wall) or a way that ends short of it ends in the
+    // middle of its last cell (bots pushed into their own turret for the rest of a move)
+    if (last && (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove) &&
+        std::pair{int(cx), int(cy)} == std::pair{std::clamp(u.order.x, 0, kMapUnits - 1) / kCellUnits, std::clamp(u.order.y, 0, kMapUnits - 1) / kCellUnits}) {
         tx = std::clamp(u.order.x, 0, kMapUnits - 1) * kSub;
         ty = std::clamp(u.order.y, 0, kMapUnits - 1) * kSub;
     }
-    move_towards(u, tx, ty, move_speed_sub(u));
+    move_towards(u, tx, ty, speed > 0 ? speed : move_speed_sub(u));
     if (dist2(u.x / kSub, u.y / kSub, tx / kSub, ty / kSub) <= 8 * 8) ++u.path_i;
-    if (u.stuck_ms > 250 && now_ms - u.repath_ms > 400) {  // wall appeared → new path [X-09]
+    // wall appeared → new path [X-09]; [U-758] also a walk that gets no headway (it slid to and fro along something)
+    if ((u.stuck_ms > 250 || no_headway(u)) && now_ms - u.repath_ms > 400) {
         const std::int32_t gx = last ? tx / kSub : (u.path.back().first * kCellUnits + 16);
         const std::int32_t gy = last ? ty / kSub : (u.path.back().second * kCellUnits + 16);
         path_to(u, gx, gy);
     }
+}
+
+// [U-758] walking to a unit out of reach, like League's champions: they walk the shortest way until the target is in reach, then act.
+// Straight at it (re-aimed every tick: nothing to search) while the way to where I would stand (`reach` from its centre) keeps my body
+// clear; else on a path, searched again only when the target has left the path's end by a quarter of the way left (2 cells at least)
+// or the walk gets no headway; at a path's end with no wall cell between us, the last steps straight. Never straight into a wall.
+void World::chase(Unit& u, const Unit& t, std::int64_t reach) {
+    const std::int64_t dx = std::int64_t(u.ux()) - t.ux(), dy = std::int64_t(u.uy()) - t.uy(), d = isqrt(dx * dx + dy * dy);
+    const std::int64_t stand = std::min(d, std::max<std::int64_t>(0, reach));
+    const std::int32_t sx = t.ux() + std::int32_t(d ? dx * stand / d : 0), sy = t.uy() + std::int32_t(d ? dy * stand / d : 0);
+    if (clearance.empty() || (clearance_dirty && clearance_tick_ != tick)) rebuild_collision_maps();
+    if (u.phase_until > now_ms || way_clear(u, sx, sy, t.ux(), t.uy())) {  // ([U-614] phasing: straight)
+        u.path.clear(), u.path_i = 0, u.path_pending = false;
+        move_towards(u, t.x, t.y, move_speed_sub(u));
+        return;
+    }
+    const int ux_ = u.ux() / kCellUnits, uy_ = u.uy() / kCellUnits, tx = t.ux() / kCellUnits, ty = t.uy() / kCellUnits;
+    bool again = u.path_i >= u.path.size() || no_headway(u);
+    if (!again) {
+        const auto [gx, gy] = u.path.back();
+        again = std::max(std::abs(gx - tx), std::abs(gy - ty)) > std::max(2, std::max(std::abs(ux_ - tx), std::abs(uy_ - ty)) / 4);
+    }
+    if (again && now_ms - u.repath_ms > 250) path_to(u, t.ux(), t.uy());
+    if (u.path_i < u.path.size()) {
+        follow_path(u);
+    } else if (line_walkable(grid, ux_, uy_, tx, ty, clearance.data(), 0, u.kind == UnitKind::Minion)) {
+        move_towards(u, t.x, t.y, move_speed_sub(u));
+    } else {  // no way on now: it waits (a blocked walk: a minion picks another target, the stuck measure counts it)
+        u.walk_tick = tick, u.walk_dir = dir_of(std::int64_t(t.x) - u.x, std::int64_t(t.y) - u.y);
+        u.stuck_ms += 1'000 / cfg.tick_hz;
+    }
+}
+
+// [U-758] walking to a point on a path (a monster going home: it walked straight into the trees between, for good)
+void World::walk_path_to(Unit& u, std::int32_t x, std::int32_t y, std::int32_t speed) {
+    const int cx = std::clamp(x / kCellUnits, 0, kGridSize - 1), cy = std::clamp(y / kCellUnits, 0, kGridSize - 1);
+    const bool off = u.path.empty() || std::max(std::abs(u.path.back().first - cx), std::abs(u.path.back().second - cy)) > 1;
+    if ((off || u.path_i >= u.path.size()) && now_ms - u.repath_ms > 250) path_to(u, x, y);
+    if (u.path_i < u.path.size()) follow_path(u, speed);
 }
 
 // [U-333] the plan is only followed while its first point is the Move being walked (any other order that took over ends it)
@@ -703,10 +751,8 @@ void World::step_units() {
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
                 if (target_gap(u, *t) <= r.range) {  // ([U-712] League-like: centre to centre)
                     if (cast_order(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot})) u.order = {};  // ([U-654] after a running cast)
-                } else {  // [U-628] walk round walls and bodies to it (a path, renewed while it moves), not in a straight line into a wall
-                    if (now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
-                    if (u.path_i < u.path.size()) follow_path(u);
-                    else move_towards(u, t->x, t->y, move_speed_sub(u));
+                } else {  // [U-628] walk round walls and bodies to it, not in a straight line into a wall ([U-758] chase)
+                    chase(u, *t, hitbox_sys_ == StatSystem::League ? r.range : r.range + reach_of(u) + reach_of(*t));
                 }
                 break;
             }

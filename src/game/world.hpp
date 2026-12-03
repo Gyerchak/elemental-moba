@@ -394,6 +394,11 @@ struct Unit {
     Dir walk_dir;
     std::int32_t head_x = 0, head_y = 0;
     std::int64_t head_ms = 0;
+    // [U-758] headway while walking (move_towards): where the unit last got kHeadwayUnits on and when (World::no_headway); the side it
+    // last slid to along something in its way (+1 / −1)
+    std::int32_t way_x = 0, way_y = 0;
+    std::int64_t way_ms = 0;
+    std::int8_t slide_side = 1;
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;
@@ -1496,7 +1501,7 @@ public:
     // sim_units.cpp
     void step_units();
     void move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed_sub);
-    void follow_path(Unit& u);
+    void follow_path(Unit& u, std::int32_t speed_sub = 0);  // ([U-758] speed_sub 0: its own speed)
     bool next_waypoint(Unit& u);  // [U-333] the Move reached its point: on to the next planned one (false = none left)
     void path_to(Unit& u, std::int32_t tx, std::int32_t ty);
     // [U-579] skill combinations (casting.cpp): the combination this key press completes (1 + index, 0 = none) …
@@ -1511,6 +1516,17 @@ public:
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
     void chase_step(Unit& u, const Unit& t);  // [U-724] a minion walks to a free place around the target it cannot reach yet
+    // [U-758] walking to a unit out of reach (an attack, a targeted skill) until within `reach` of its centre: straight while the way is
+    // clear, else on a path searched again only when needed; never into a wall
+    void chase(Unit& u, const Unit& t, std::int64_t reach);
+    // [U-758] walking to a point on a path (a monster going home …): searched again when the point moved off the path's end or no headway
+    void walk_path_to(Unit& u, std::int32_t x, std::int32_t y, std::int32_t speed_sub);
+    static constexpr std::int32_t kHeadwayUnits = 16, kHeadwayMs = 600;
+    [[nodiscard]] bool no_headway(const Unit& u) const { return now_ms - u.way_ms > kHeadwayMs; }  // [U-758] walking but not getting on
+    // [U-758] the straight way from the unit to (x, y) (units) is clear for its body: the ground (clearance) and, for a champion, the
+    // bodies it walks round (body_in_my_way of a walk to gx, gy)
+    [[nodiscard]] bool way_clear(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t gx, std::int32_t gy) const;
+    [[nodiscard]] int body_cells(const Unit& u) const;  // [U-758] the cells the walking body reaches past its own (the path search's k)
     bool sidestep(Unit& u, std::int32_t tx_sub, std::int32_t ty_sub);  // [U-724] a blocked minion steps aside round the others (true: it did)
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
     [[nodiscard]] bool keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const;  // [U-651] false: a minion on dry ground would step into water
