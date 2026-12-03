@@ -101,7 +101,7 @@ bool World::sidestep(Unit& u, std::int32_t tx, std::int32_t ty) {
         move_towards(u, std::clamp(u.ux() + d.x * 64 / kOne, 0, kMapUnits - 1) * kSub, std::clamp(u.uy() + d.y * 64 / kOne, 0, kMapUnits - 1) * kSub, move_speed_sub(u));
     };
     if (now_ms < u.side_until) return go(), true;
-    if (u.stuck_ms <= 250) return false;
+    if (u.stuck_ms <= 250 && (u.walk_tick + 1 < tick || now_ms - u.way_ms <= 400)) return false;  // ([U-758] or walking with no headway: it slid to and fro)
     const std::int64_t dx = std::int64_t(tx) - u.x, dy = std::int64_t(ty) - u.y;
     int base = 0;
     std::int64_t best = INT64_MIN;
