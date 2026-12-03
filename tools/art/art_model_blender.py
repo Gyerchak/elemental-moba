@@ -851,17 +851,27 @@ POSE_SECONDS = {"meditate": 0.8, "rise": 1.0, "kick": 0.6, "spin_kick": 0.6, "th
                 "block": 0.8, "scooter": 0.5}
 
 
-ARM_REST = {"R": 0.0, "L": 0.0}  # [avl-art] each arm's drawn angle from hanging straight down (degrees, the front plane: glb_main)
+ARM_REST = {"R": 0.0, "L": 0.0}  # [avl-art] the turn (degrees about Y) that brings each drawn arm straight down (glb_main)
+ARM_WIDE, ARM_TO = 25.0, 15.0  # [avl-art] an arm drawn wider than this (an A-pose picture) moves as if drawn at ARM_TO
 
 
-def hanging(P):
-    """[avl-art] arm turns made for an arm that hangs straight down: each arm's drawn angle (ARM_REST) is taken out first (the upper
-    arm turned down, the forearm's turns made about that straightened arm)"""
+def hanging(P, keep=0.0):
+    """[avl-art] arm turns made for an arm that hangs straight down: each arm's drawn angle (ARM_REST) is taken out first, all but
+    `keep` degrees (the upper arm turned down, the forearm's turns made about that straightened arm)"""
     for s in "RL":
-        c = ARM_REST[s]
+        c = math.copysign(max(0.0, abs(ARM_REST[s]) - keep), ARM_REST[s])
         P[f"upperarm_{s}"] = P.get(f"upperarm_{s}", []) + [("Y", c)]
         P[f"forearm_{s}"] = [("Y", -c)] + P.get(f"forearm_{s}", []) + [("Y", c)]
+    P["hung"] = True
     return P
+
+
+def narrowed(P):
+    """[avl-art] every clip: arms drawn wider than ARM_WIDE move as if drawn at ARM_TO (the poses were made for arms that hang
+    slightly out); a pose made with hanging() is straightened already"""
+    if P.get("hung") or max(abs(a) for a in ARM_REST.values()) <= ARM_WIDE:
+        return P
+    return hanging(P, ARM_TO)
 
 
 def idle_pose(kind, t, robe=False):
@@ -1010,12 +1020,12 @@ def glb_main(job):
     if side:
         on_side = _proj(side, 1, 1, H)
         pictures["side"] = (side["img"], lambda p: on_side(p + np.array([0.0, shift, 0.0])))  # (the picture where the body was drawn)
-    clips = {anim: (secs, lambda t, a=anim: body_pose(a, t, job.get("style", ""), robe)) for anim, secs in GLB_SECONDS.items()}
+    clips = {anim: (secs, lambda t, a=anim: narrowed(body_pose(a, t, job.get("style", ""), robe))) for anim, secs in GLB_SECONDS.items()}
     for name, spec in job.get("clips", {}).items():  # [U-719] the champion's own clips (cast_w … cast_y, idle, attack …)
         secs = POSE_SECONDS.get(spec, GLB_SECONDS.get(name, GLB_SECONDS["cast"]))
         if name in ("idle", "attack", "attack2", "crit"):
             secs = GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
-        clips[name] = (secs, lambda t, n=name, sp=spec: clip_pose(n, sp, t, robe))
+        clips[name] = (secs, lambda t, n=name, sp=spec: narrowed(clip_pose(n, sp, t, robe)))
     rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
 
 

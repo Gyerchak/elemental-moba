@@ -32,6 +32,10 @@ VIEWS = {
     "side": "Show the same character from the side: a strict side profile view facing left, the whole body from head to feet, the same "
             "clothes, colours, hair, armour and proportions, the same height in the picture, standing straight, arms hanging down, " + LOOK,
 }
+# [avl-art] a front picture edited into an A-pose (art/raw/champion_hands holds the old one: tools/art/avl_batch3.py arms_out): its back
+# view keeps the arms out the same way (a back view with hanging arms makes art_model_blender.trimmed() cut the arms off)
+APOSE_BACK = VIEWS["back"].replace("standing straight, arms hanging slightly away from the body",
+                                   "standing straight in the same A-pose: both arms held straight out to the sides, angled down like in the picture")
 NATIONS = {
     "fire": "Recolour this soldier for the Fire Nation: deep red and gold cloth, dark red lacquered armour plates, gold trim, keep everything else the same, " + LOOK,
     "earth": "Recolour this soldier for the Earth Kingdom: green and tan cloth, bronze and dark green armour plates, keep everything else the same, " + LOOK,
@@ -119,7 +123,8 @@ def jobs(kind):
     if kind in ("champions", "mobs"):
         folder, pre, seed0 = ("champion_front", "champion", 4100) if kind == "champions" else ("mob_front", "mob", 4300)
         for i, pic in enumerate(sorted((RAW / folder).glob("*.png"))):
-            out.append((pic, [(RAW / f"{pre}_{v}" / pic.name, p, seed0 + i) for v, p in VIEWS.items()]))
+            apose = (RAW / "champion_hands" / pic.name).exists() and kind == "champions"  # [avl-art]
+            out.append((pic, [(RAW / f"{pre}_{v}" / pic.name, APOSE_BACK if apose and v == "back" else p, seed0 + i) for v, p in VIEWS.items()]))
     elif kind == "companions":  # (the side picture first, then its front and back)
         for i, (cid, look) in enumerate(COMPANIONS.items()):
             side = RAW / "companion_side" / f"{cid}.png"
