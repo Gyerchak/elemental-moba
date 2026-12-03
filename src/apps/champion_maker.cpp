@@ -662,7 +662,7 @@ const std::vector<Page>& skill_pages() {
             SI("trap_limit", "Trap: at most", trap_limit, 0, 50, 1, "More: the oldest goes (0 = no limit)"),
             Field{"target_side", "Point-and-click on", FT::Enum, 0, 0, 0, "Who it may be cast on (auto: ally skills allies, dashes either side, the rest enemies)",
                   [](const SkillDef& s) { return int(s.target_side) + 1; }, {"auto", "enemy", "ally", "both", "self"}},
-            Field{"ally_cc", "On an ally: gives", FT::Enum, 0, 0, 0, "Cast on an ally it gives this instead of hurting", [](const SkillDef& s) { return int(s.ally_cc); }, kCcNames},
+            Field{"ally_cc", "On an ally: gives", FT::Enum, 0, 0, 0, "Cast on an ally it gives this instead of hurting; a Field gives it to the allied champions in it at every tick", [](const SkillDef& s) { return int(s.ally_cc); }, kCcNames},
             SI("ally_cc_ms", "On an ally: lasts (ms)", ally_cc_ms, 0, 60000, 100, ""),
             SI("ally_cc_val", "On an ally: strength", ally_cc_val, 0, 100000, 5, "% speed, shield HP …"),
         }},

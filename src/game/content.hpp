@@ -700,7 +700,8 @@ struct SkillDef {
     std::uint8_t trap_hits = 0, trap_limit = 0;
     // point-and-click on allies: target_side −1 by its kind (ally skills: allies; dashes, blinks: either side; the rest enemies),
     // 0 enemies, 1 allies, 2 either side, 3 only me. On an ally (Mech ally_targets for "either side"): no damage, no enemy crowd control;
-    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them
+    // it gives them ally_cc for ally_cc_ms (strength ally_cc_val), a dash / blink goes to them. [avl-b5] An enemy Field (not an ally
+    // zone) with ally_cc gives it to the allied champions in it at every tick (DebuffImmune / DamageReduction groups: cc_groups)
     std::int8_t target_side = -1;
     StatusKind ally_cc = StatusKind::Count;
     std::int32_t ally_cc_ms = 0, ally_cc_val = 0;

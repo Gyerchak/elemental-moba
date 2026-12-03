@@ -815,6 +815,19 @@ void World::step_effects() {
             if (now_ms >= e.next_tick_ms) {
                 e.next_tick_ms = now_ms + e.tick_ms;
                 e.nhit = 0;  // every tick hits again
+                // [avl-b5] [U-719] an enemy zone's ally effect: at every tick the allied champions in it get its ally_cc for ally_cc_ms
+                // (strength ally_cc_val), e.g. less damage taken inside a defiant stand; it ends ally_cc_ms after they leave
+                if (e.def && !e.ally && e.def->ally_cc != StatusKind::Count && e.def->ally_cc_ms > 0 &&
+                    (status_mech(e.def->ally_cc) == Mech::Count || allows(status_mech(e.def->ally_cc)))) {  // (as apply_cc: [U-591])
+                    const Shape sh = shape_of(e);
+                    const Unit* by = find(e.owner);
+                    for (Unit& a : units)
+                        if (a.alive && a.team == e.team && a.kind == UnitKind::Champion && touches(sh, hitbox(a))) {
+                            const std::int32_t val = e.def->ally_cc == StatusKind::Shield ? lol_given_shield(by, e.def->ally_cc_val * 100)
+                                                                                         : lol_buff(by, e.def->ally_cc_val);
+                            a.st.add(e.def->ally_cc, now_ms + e.def->ally_cc_ms, status_value(e.def->ally_cc, val, e.def->cc_groups), e.owner);
+                        }
+                }
                 effect_hits(e);
             }
             continue;
