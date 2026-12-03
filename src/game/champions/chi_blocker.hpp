@@ -6,7 +6,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kChiBlocker{.name = "Chi Blocker", .element = Element::None, .sub = S::Physical, .body = &kSlimBody,
  .resource = ResourceKind::Energy, .mage = false, .hp = 56'000, .attack = 6'600, .attack_lvl = 420, .as = 72,
- .as_lvl = 300, .ms = 35'000, .attack_range = 40, .res_max = 20'000, .res_regen = 1'000,
+ .as_lvl = 300, .ms = 35'000, .attack_range = 70, .res_max = 20'000, .res_regen = 1'000,
  .w = {.name = "Acrobatics", .kind = K::Haste, .cast_ms = 0, .cd_ms = 12'000, .cost = 50, .dur_ms = 2'000,
        .cc_val = 40, .desc = "+40 % move speed"},
  .e = {.name = "Pressure Point", .kind = K::Cone, .dmg = 50, .dmg_rank = 30, .ad = 60, .range = 250, .width = 220,

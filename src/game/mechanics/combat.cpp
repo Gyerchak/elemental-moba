@@ -573,7 +573,7 @@ void World::update_attack(Unit& u) {
         return;
     }
     // [U-191] melee autoattacks can't reach flying / water-raised units
-    const bool melee_auto = u.attack_range < 200 && !(u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].range == Range::Ranged);
+    const bool melee_auto = u.attack_range < (u.kind == UnitKind::Champion || u.clone ? kMeleeReachMax : 200) && !(u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].range == Range::Ranged);
     if (melee_auto && unit_height(*t) > ground_height(u.ux(), u.uy()) + 40) {  // [U-216] melee reach 40
         if (u.kind == UnitKind::Champion) refuse(u, "target is in the air / on water: melee can't reach");
         u.order = {};

@@ -27,7 +27,8 @@ Stat BONUSES (`learned.*`, `talentN.*`, item `more`) are different: `learned.att
     base = Ember Monk        # copy everything from a champion first (required)
     name = Ash Monk          # new, unique
     hp = 560                 # also: attack, defence, elemental_defence, move_speed, hp_per_level, attack_per_level
-    attack_range = 55        # edge to edge          attack_speed = 65   (× 100)
+    attack_range = 90        # edge to edge          attack_speed = 65   (× 100)   ([U-762] melee 70 … 250; the default 70)
+    hitbox_size = 100        # [U-536] the hitbox alone, %      collision_size = 50   ([U-761] the collision box: % of the hitbox that blocks)
     colour = ff9933
     crits = 1                # [U-463] its autoattacks can crit (crit chance 0 %, crit damage 175 % — items add chance)
 
