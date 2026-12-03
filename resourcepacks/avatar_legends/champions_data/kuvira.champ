@@ -1,0 +1,120 @@
+# [U-719] Avatar Legends (The Legend of Korra): Kuvira, the Great Uniter. A metalbending siege fighter: metal strips that sweep
+# wide, conquest that grows in every fight, a blindfold-and-bind fan, a spiral of blades, a cable climb, a colossus stomp, and the
+# spirit energy cannon steered with the mouse. Fan rendition: own pictures, model and sounds.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/kuvira.champ
+base = Plate Vanguard
+name = Kuvira
+element = Earth
+sub = Metal
+role = Fighter
+body = Humanoid
+groups = Soldier Noble
+colour = 2e5a3a
+model.height = 1.78           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:behind_back attack:throw attack2:throw cast_w:throw cast_e:cross_spin cast_r:throw cast_t:slam_ground cast_y:None
+hp = 600
+attack = 66
+attack_range = 150           # Metal Strip Whip: a long sweep of metal strip
+attack_speed = 66
+move_speed = 345
+autos.shape = Splash
+autos.splash_radius = 90
+autos.splash_pct = 40
+# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+p = @takedown_stacks         # (the pack's data switches takedown effects and permanent stacks on)
+p.name = Conquest
+p.sub = Metal
+p.desc = Passive: every champion takedown of yours gives +3 % attack speed for good.
+w = @cone
+w.name = Blind and Bind
+w.cost = 0
+w.sub = Metal
+w.range = 500
+w.width = 350
+w.dmg = 60
+w.dmg_rank = 30
+w.ad = 60
+w.cc = Blind
+w.cc_ms = 1200
+w.cc_val = 60
+w.cc2 = MetalRoot
+w.cc2_ms = 1000
+w.cd_ms = 11000
+w.desc = A fan of metal strips: every enemy in it is blindfolded for 1.2 s and bound in metal for 1 s. The tip hits harder.
+e = @three_strikes
+e.name = Blade Spiral
+e.cost = 0
+e.sub = Metal
+e.dmg = 55
+e.dmg_rank = 25
+e.ad = 55
+e.cd_ms = 10000
+e.desc = Knives, swords and whips out of a little metal: three casts within 4 s: a thrust, a fan, a spiral around you.
+r = @metal_cable
+r.name = Cable Climb
+r.cost = 0
+r.sub = Metal
+r.grapple = 1
+r.range = 900
+r.dmg = 30
+r.dmg_rank = 15
+r.ad = 40
+r.cd_ms = 12000
+r.desc = Shoot a cable: it catches the first wall or unit and pulls you there.
+t = @gilded_rush
+t.name = Colossus Stomp
+t.cost = 0
+t.sub = Earth
+t.range = 500
+t.radius = 280
+t.delay_ms = 450
+t.leap_ms = 450
+t.dmg = 80
+t.dmg_rank = 40
+t.bonus_ad = 0
+t.ad = 90
+t.cc = Airborne
+t.cc_ms = 500
+t.cd_ms = 14000
+t.desc = Leap up to 500 and land like the colossus' foot: the enemies within 280 are hit and knocked up.
+y = @steered_beam
+y.name = Spirit Energy Cannon
+y.cost = 0
+y.sub = Metal
+y.arcane = 1
+y.burns_ground = 0
+y.range = 1400
+y.dur_ms = 3000
+y.tick_ms = 300
+y.cast_ms = 800
+y.dmg = 60
+y.dmg_rank = 30
+y.ad = 12
+y.cd_ms = 100000
+y_ultimate = 1
+y.desc = Ultimate: after 0.8 s a beam of spirit energy fires from you for 3 s; while you hold the key it turns after your cursor.
+aspect1.name = Metal Blindfold
+aspect1.desc = Blind and Bind blinds 0.5 s longer
+aspect1.group = 0
+aspect1.change = w.cc_ms = +500
+aspect2.name = Tri-Blades
+aspect2.desc = Blade Spiral can be cast a 4th time
+aspect2.group = 0
+aspect2.change = e.casts = 4
+aspect3.name = Mountain Climb
+aspect3.desc = Cable Climb reaches 300 farther
+aspect3.group = 0
+aspect3.change = r.range = +300
+aspect4.name = Heavy Mecha Foot
+aspect4.desc = Colossus Stomp hits 25 % wider
+aspect4.group = 0
+aspect4.change = t.radius = +25%
+aspect5.name = Great Uniter
+aspect5.desc = Conquest gives +4 % attack speed per takedown
+aspect5.group = 0
+aspect5.change = p.stack = attack_speed 4
+aspect6.name = Colossus
+aspect6.desc = You fire the cannon as the giant Colossus: 2.2 times as big for the beam, which is 60 % wider
+aspect6.group = 0
+aspect6.change = y.width = +60%; y.size_bonus = 12000; y.giant = 1
+aspect6.ultimate = 1

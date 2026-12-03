@@ -745,6 +745,23 @@ struct SkillDef {
     // ---- [U-719] the Avatar Legends pack (core): a passive's proc also heals the ally champion nearest to me (within 700) for
     // proc_heal_ally of ITS max health (100 = 1 %; Katara's Hope)
     std::int16_t proc_heal_ally = 0;
+    // ---- [avl-b2] [U-719] Avatar Legends engine work (core, everywhere)
+    // E1 spirit projection (project_ms): my spirit leaves my body that long. The body stays where I stood (a still copy: any damage to it
+    // reaches me and ends the projection), the spirit cannot be targeted, walks through walls and trees, sees project_sight around it
+    // (0 = 2 400) and cannot attack or cast; the recast (or the end) wakes me in my body
+    std::int32_t project_ms = 0;
+    std::int16_t project_sight = 0;
+    // E2 bending loss (bend_loss_ms): an enemy champion this hits loses the bending of one key — its last cast bending skill of W E R T —
+    // that long (−1: the rest of the match). Only an ally Avatar's skill with restore_bending gives it back (the allies within its radius)
+    std::int32_t bend_loss_ms = 0;
+    bool restore_bending = false;
+    // E3 puppet control (puppet): the Bloodbound this skill gives makes puppets, at most this many at once. A puppet's feet and autoattacks
+    // are its bloodbender's: my move clicks walk it, my attack clicks make it strike that unit (its own allies too); with casts 2 the recast
+    // makes each puppet cast its first ready skill at the point, against its own team
+    std::uint8_t puppet = 0;
+    // E7 giant form (giant, with size_bonus): the bigger body counts in every hitbox system, it walks over units and through trees, and its
+    // player's camera pulls back with it
+    bool giant = false;
 };
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;

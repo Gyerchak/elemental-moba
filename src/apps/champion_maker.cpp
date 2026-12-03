@@ -304,8 +304,8 @@ const std::vector<Page>& skill_pages() {
             SI("tether_radius", "Chain radius", tether_radius, 0, 1500, 10, ""),
             SI("pull", "Pull distance", pull, 0, 1500, 10, "A chain pulls this far when it ends; with 'Pull toward': at once on the hit"),
             Field{"pull_to", "Pull toward", FT::Enum, 0, 0, 0, "A hit pulls the unit (Pull distance, at the grapple speed)", [](const SkillDef& s) { return int(s.pull_to); }, {"Only a chain", "Me", "The skill's middle", "Over me (flip)"}, {}, false},
-            Field{"cc2", "Chain effect", FT::Enum, 0, 0, 0, "When the chain pulls", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},
-            SI("cc2_ms", "Chain effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
+            Field{"cc2", "Second effect", FT::Enum, 0, 0, 0, "A chain: when it pulls; any other skill: a second crowd control on every hit (with the first)", [](const SkillDef& s) { return int(s.cc2); }, kCcNames},  // ([avl-b2] [U-719])
+            SI("cc2_ms", "Second effect lasts (ms)", cc2_ms, 0, 8000, 50, ""),
             SI("cc_groups", "Groups (immunity / spell shield / less damage)", cc_groups, 0, 255, 1,
                "Bits. Immunity: 1 hard, 2 movement, 4 actions, 8 driven, 16 debuffs, 32 displacement. Spell shield: 1 with CC, 2 damaging, 4 ultimates, 8 targeted. Not sensed: 1 hearing, 2 seismic, 4 heat, 8 wind. Less damage: 1 champions, 2 minions, 4 monsters, 8 structures, 16 autos, 32 skills, 64 physical, 128 magic. 0 = all"),
             Field{"self_cc", "On me when cast", FT::Enum, 0, 0, 0, "A status the caster gets (immunity, spell shield, less damage, haste …)", [](const SkillDef& s) { return int(s.self_cc); }, kCcNames},
@@ -453,7 +453,8 @@ const std::vector<Page>& skill_pages() {
             Field{"proc_cc", "Passive effect", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.proc_cc); }, kCcNames},
             SI("proc_cc_ms", "Passive effect lasts (ms)", proc_cc_ms, 0, 8000, 50, ""),
             SI("cc_val", "Passive effect strength", cc_val, 0, 2000, 5, "Slow %, blind % … of the passive effect (the same number as Strength on the Crowd control page; 0: a slow does nothing)"),  // [U-707]
-            SI("size_bonus", "Model size bonus", size_bonus, 0, 5000, 50, "Shield, Transform: 100 = +1 %"),
+            SI("size_bonus", "Model size bonus", size_bonus, 0, 20000, 50, "Shield, Transform (any skill with Giant form): 100 = +1 %"),
+            SB("giant", "Giant form", giant, "The size bonus is a giant body for the skill's time: it counts in every hitbox system, walks over units and trees, your camera pulls back"),  // [avl-b2] [U-719] E7
             SI("buff_attack_pct", "Form: attack %", buff_attack_pct, 0, 300, 5, "Transform"),
             SI("buff_heal_pct", "Form: healing %", buff_heal_pct, 0, 300, 5, "Transform"),
             SI("scepter_dmg_pct", "Scepter: damage %", scepter_dmg_pct, 0, 300, 5, "0 = usual"),
@@ -613,6 +614,15 @@ const std::vector<Page>& skill_pages() {
                   [](const SkillDef& s) { return int(s.fx_reapply); }, {std::begin(kReapplyNames), std::end(kReapplyNames)}, {}, false},
             Field{"fx_source", "One source is", FT::Enum, 0, 0, 0, "For 'per source': the unit that put it, or the skill (the same skill of anyone = one source)",
                   [](const SkillDef& s) { return int(s.fx_source); }, {std::begin(kFxSourceNames), std::end(kFxSourceNames)}, {}, false},
+            // [avl-b2] [U-719] Avatar Legends: spirit projection, bending loss, puppets (game/mechanics/legends.cpp)
+            SI("project_ms", "Spirit projection (ms)", project_ms, 0, 30000, 250,
+               "Your spirit leaves your body this long: the body sits where you stood (a hit on it wakes you, stunned a moment), the spirit cannot be targeted, walks through walls and cannot fight; the recast wakes you"),
+            SI("project_sight", "Spirit sees (units)", project_sight, 0, 9000, 50, "How far the projected spirit sees (0 = 2 400)"),
+            SI("bend_loss_ms", "Bending loss (ms)", bend_loss_ms, -1, 600000, 1000,
+               "An enemy champion hit loses the bending of its last cast bending skill this long (-1: the rest of the match); only an ally Avatar's energybending gives it back"),
+            SB("restore_bending", "Gives bending back", restore_bending, "Cast by an Avatar: the allies near you (or its radius) get the bending they lost back"),
+            SI("puppet", "Puppets (bloodbending)", puppet, 0, 8, 1,
+               "Its Bloodbound makes puppets, at most this many: your move clicks walk them, your attack clicks make them strike (their allies too); with 2 casts the recast makes them cast their first ready skill at the point"),
         }},
         {"Vision & stealth", {  // [sec-vision] [U-688]
             Field{"stealth", "Stealth", FT::Enum, 0, 0, 0, "Casting it hides you (a passive: by itself): invisible = only true sight shows you; camouflaged = enemy champions within the radius see you",

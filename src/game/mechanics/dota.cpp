@@ -1143,7 +1143,7 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
                 Unit* t = find(target);
                 if (!t || !t->alive || dist2(t->ux(), t->uy(), u.ux(), u.uy()) > sq(600 + 150)) return refuse(u, "use it on a unit near you"), false;
                 if (t->team == u.team) return dota_dispel(*t, false, true), true;   // an ally: its debuffs off
-                if (t->master || t->clone) return deal_damage(&u, *t, 1'000'000, SubElement::Physical, false, false), true;  // a summon / illusion dies
+                if ((t->master || t->clone) && !t->spirit_body) return deal_damage(&u, *t, 1'000'000, SubElement::Physical, false, false), true;  // a summon / illusion dies
                 dota_dispel(*t, false, false);                                     // an enemy: its buffs off, slowed hard, less and less (4 s)
                 for (int i = 0; i < 4; ++i) apply_cc(u.stats, u.id, *t, StatusKind::Slow, 1'000 * (i + 1), 100 - 25 * i);
                 return true;

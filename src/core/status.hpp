@@ -314,6 +314,13 @@ public:
         return has(StatusKind::Stun) || has(StatusKind::Airborne) || has(StatusKind::Frozen) || has(StatusKind::Bloodbound) || has(StatusKind::Fear) ||
                has(StatusKind::Sleep) || has(StatusKind::Charm) || has(StatusKind::Terrify) || has(StatusKind::Stasis);  // ([U-589])
     }
+    // [avl-b2] [U-719] E3 a puppet (Bloodbound with a value: World::puppet_step) held by nothing else: it walks and strikes for its bloodbender
+    [[nodiscard]] constexpr bool puppet_free() const {
+        bool pup = false;
+        for (int i = 0; i < n_; ++i) pup |= s_[i].kind == StatusKind::Bloodbound && s_[i].value > 0;
+        return pup && !has(StatusKind::Stun) && !has(StatusKind::Airborne) && !has(StatusKind::Frozen) && !has(StatusKind::Fear) && !has(StatusKind::Sleep) &&
+               !has(StatusKind::Charm) && !has(StatusKind::Terrify) && !has(StatusKind::Stasis) && !has(StatusKind::Hex) && !has(StatusKind::Polymorph);
+    }
     [[nodiscard]] constexpr bool driven() const {  // [U-524] its feet are not its own (lol.cpp)
         return has(StatusKind::Fear) || has(StatusKind::Charm) || has(StatusKind::Taunt) || has(StatusKind::Terrify) || has(StatusKind::Frenzy);
     }

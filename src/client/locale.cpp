@@ -143,6 +143,7 @@ const std::string& tr_feed(std::string_view line) {
         "{} closes an enemy Eye of Wan Shi Tong", "{} opens an Eye of Wan Shi Tong", "{} takes a tier {} neutral item", "The Spirit Idol gives {} the Avatar Shard",
         "The Ancient Colossus falls ({}. time)", "{} plants the Nation Banner", "{} takes a Watchtower Camp", "{} buys the team's courier", "{} takes the {}",
         "{} finished the {}", "{}'s {} became {}", "{}'s {} grows: {}", "{} gains {}", "{} finished gleaning",  // [sec-roles] [U-687] League roles
+        "{} takes {}'s bending of {}!", "{} gives {} back the bending of {}",  // [avl-b2] [U-719] E2 bending loss
     };
     auto& cache = cache_of(0);
     const std::string whole(line);

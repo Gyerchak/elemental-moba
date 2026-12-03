@@ -2106,15 +2106,21 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "empower_crit") ok = num(sk.empower_crit, 0, 100);
             else if (f == "monster_pct") ok = num(sk.monster_pct, 0, 1'000);
             else if (f == "source_first") ok = num(sk.source_first, -1, 1);
+            // [avl-b2] [U-719] Avatar Legends: E1 spirit projection, E2 bending loss, E3 puppets, E7 giant forms (legends.cpp)
+            else if (f == "project_ms") ok = num(sk.project_ms, 0, 30'000);
+            else if (f == "project_sight") ok = num(sk.project_sight, 0, 9'000);
+            else if (f == "bend_loss_ms") ok = num(sk.bend_loss_ms, -1, 3'600'000);
+            else if (f == "puppet") ok = num(sk.puppet, 0, 8);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
                      f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "unavoidable_cc" || f == "drop_solid" ||
-                     f == "collects" || f == "burrow" || f == "applies_on_attack") {
+                     f == "collects" || f == "burrow" || f == "applies_on_attack" || f == "restore_bending" || f == "giant") {
                 if (!number(x, 1)) return std::format("line {}: '{}' must be 0 or 1", n, v);
                 bool& b = f == "arcane" ? sk.arcane : f == "aa_reset" ? sk.aa_reset : f == "pass_units" ? sk.pass_units  // [U-464][U-465][U-471]
                         : f == "free_cast" ? sk.free_cast : f == "trap_hidden" ? sk.trap_hidden : f == "unavoidable_cc" ? sk.unavoidable_cc : f == "drop_solid" ? sk.drop_solid  // [U-456][U-614][U-599]
                         : f == "collects" ? sk.collects : f == "burrow" ? sk.burrow  // [U-599][U-50]
                         : f == "applies_on_attack" ? sk.applies_on_attack  // [U-694]
+                        : f == "restore_bending" ? sk.restore_bending : f == "giant" ? sk.giant  // [avl-b2] [U-719] E2, E7
                         : f == "pierce" ? sk.pierce : f == "targeted" ? sk.targeted : f == "ally" ? sk.ally : f == "group" ? sk.group
                         : f == "melee" ? sk.melee : f == "ground" ? sk.ground : f == "through_walls" ? sk.through_walls
                         : f == "turns_caster" ? sk.turns_caster : f == "teleport" ? sk.teleport : f == "env_bend" ? sk.env_bend

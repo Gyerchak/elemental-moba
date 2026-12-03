@@ -160,6 +160,7 @@ void World::step_kit() {
         }
         return true;
     });
+    legends_step();  // [avl-b2] [U-719] projections, giant forms, lost bending (legends.cpp)
     for (Unit& u : units) {
         step_evolution(u);  // [fin-kits]
         kit_rise_step(u);   // [sec-roles] [U-614] falling champion stacks, the alive revive
@@ -612,6 +613,7 @@ void World::kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y)
 void World::kit_skill_hit(const Effect& e, Unit& owner, Unit& o) {
     if (o.team == owner.team || o.kind != UnitKind::Champion || e.auto_shot) return;
     champ_stack_hit(owner, o);
+    if (e.def && e.def->bend_loss_ms) take_bending(o, owner, *e.def);  // [avl-b2] [U-719] E2 (legends.cpp)
     if (e.def && (e.def->heal_champ > 0 || e.def->heal_champ_ad > 0) && owner.alive)
         heal(owner, e.def->heal_champ * 100 + std::int32_t(std::int64_t(owner.stats.attack.bonus) * e.def->heal_champ_ad / 100), &owner);
 }

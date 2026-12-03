@@ -517,7 +517,7 @@ void World::step_units() {
         // [U-78] bloodbound: dragged towards the bloodbender
         if (u.st.has(StatusKind::Bloodbound)) {
             for (int k = 0; k < u.st.size(); ++k)
-                if (u.st[k].kind == StatusKind::Bloodbound)
+                if (u.st[k].kind == StatusKind::Bloodbound && u.st[k].value == 0)  // ([avl-b2] E3 a puppet walks where it is told: puppet_step)
                     if (const Unit* b = find(u.st[k].source); b && b->alive) {
                         const std::int64_t dx = b->x - u.x, dy = b->y - u.y;
                         const std::int64_t d = isqrt(dx * dx + dy * dy);
@@ -591,6 +591,7 @@ void World::step_units() {
             command(u.id, q);
             if (u.casting && u.skill[u.cast.slot] && u.skill[u.cast.slot]->move == CastMove::Rooted) continue;
         }
+        if (puppet_step(u)) continue;  // [avl-b2] [U-719] E3 a puppet walks and strikes for its bloodbender (legends.cpp)
         if (driven_step(u)) continue;  // [U-472][U-604][U-606] taunted, feared, panicking, charmed: only that
         if (!u.st.can_move()) {
             u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);

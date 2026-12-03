@@ -227,6 +227,7 @@ private:
     void draw_watch_panel(NetClient& net, std::int64_t now_ms, gfx::Ui& ui);  // [U-584] instead of my own panel while watching
     void watch_panels(bool on);  // [U-584] the camera follows the next champion (after the last one: a free camera again)
     float zoom_goal_ = -1, zoom_seen_ = 0;  // [U-584] where the smooth zoom goes (−1 = nowhere); the zoom it left last frame
+    float giant_k_ = 1, giant_used_ = 1;    // [avl-b2] [U-719] E7 my bigger body pulls the camera back: the factor now, the one in the zoom
     void draw_director(NetClient& net, std::int64_t now_ms, gfx::Ui& ui);
     void director_record(NetClient& net);
     int replay_before_pause_ = 100;                   // [X-19]

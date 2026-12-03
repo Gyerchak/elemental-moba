@@ -1,0 +1,110 @@
+# [U-719] Avatar Legends (The Legend of Korra): Zaheer, the leader of the Red Lotus. An airbending assassin: hard air fists,
+# takedowns that reset his skills, a three-strike combo, the suffocation he steers with the mouse, a cyclone throw, an air step
+# through units, and the true flight that defied the Avatar. Fan rendition: own pictures, model and sounds.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/zaheer.champ
+base = Cloud Courier
+name = Zaheer
+element = Air
+sub = Air
+role = Assassin
+groups = Rebel Monk
+colour = 7a2a2a
+model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:still attack:jabs attack2:jabs cast_w:jabs cast_e:None cast_r:Air cast_t:Air cast_y:rise
+hp = 520
+attack = 66
+attack_range = 60
+# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+p = @takedown_rush           # (the pack's data switches takedown effects on)
+p.name = Beyond Nations
+p.sub = Air
+p.desc = Passive: no nation holds you: every champion takedown of yours resets Q, W and E and gives +30 move speed for 4 s.
+w = @three_strikes
+w.name = Air Fist Combo
+w.cost = 0
+w.sub = Air
+w.dmg = 55
+w.dmg_rank = 25
+w.ad = 55
+w.cd_ms = 8000
+w.desc = Three casts within 4 s: a straight air fist, a fan, a slam around you.
+e = @steered_beam
+e.name = Suffocation
+e.cost = 0
+e.sub = Air
+e.arcane = 0
+e.range = 700
+e.width = 110
+e.dur_ms = 1500
+e.self_root_ms = 1500
+e.tick_ms = 300
+e.dmg = 20
+e.dmg_rank = 10
+e.ap = 0
+e.ad = 35
+e.cc = Silence
+e.cc_ms = 600
+e.cd_ms = 14000
+e_ultimate = 0
+e.desc = Pull the air out of the enemies along a line from you for 1.5 s: they are silenced and choke; while you hold the key the line turns after your cursor.
+r = @bolt
+r.name = Cyclone Throw
+r.cost = 0
+r.kind = Tornado
+r.sub = Air
+r.range = 800
+r.radius = 160
+r.speed = 420
+r.dur_ms = 2000
+r.dmg = 60
+r.dmg_rank = 30
+r.ad = 60
+r.cc = Airborne
+r.cc_ms = 600
+r.cd_ms = 11000
+r.desc = Throw a cyclone along your aim: the enemies it catches are thrown up.
+t = @ghost_dash
+t.name = Air Stride
+t.cost = 0
+t.sub = Air
+t.range = 450
+t.dmg = 30
+t.dmg_rank = 15
+t.ad = 40
+t.cd_ms = 9000
+t.desc = Step on the air through units and over walls to the point.
+y = Sky Ascension (rare)
+y.name = Free Flight
+y.cost = 0
+y.dur_ms = 8000
+y.cast_ms = 300
+y.reach_height = 200
+y.cc_val = 20
+y.cd_ms = 100000
+y_ultimate = 1
+y.desc = Ultimate: rise into true flight for 8 s, 20 % faster: the farther you aim, the higher you fly. You may cast while flying.
+aspect1.name = Red Lotus Rush
+aspect1.desc = Beyond Nations gives +40 move speed
+aspect1.group = 0
+aspect1.change = p.stat1 = move_speed 40 4000 self
+aspect2.name = Heavy Fists
+aspect2.desc = Air Fist Combo can be cast a 4th time
+aspect2.group = 0
+aspect2.change = w.casts = 4
+aspect3.name = Long Vacuum
+aspect3.desc = Suffocation lasts 2 s
+aspect3.group = 0
+aspect3.change = e.dur_ms = 2000; e.self_root_ms = 2000
+aspect4.name = Twin Cyclone
+aspect4.desc = Cyclone Throw throws two cyclones
+aspect4.group = 0
+aspect4.change = r.if1 = level 1 : copies 1
+aspect5.name = Void Step
+aspect5.desc = Air Stride goes 150 farther
+aspect5.group = 0
+aspect5.change = t.range = +150
+aspect6.name = Higher Flight
+aspect6.desc = Free Flight lasts 10 s
+aspect6.group = 0
+aspect6.change = y.dur_ms = 10000
+aspect6.ultimate = 1

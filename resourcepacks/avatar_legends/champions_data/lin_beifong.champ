@@ -1,0 +1,115 @@
+# [U-719] Avatar Legends (The Legend of Korra): Lin Beifong, the chief of police. A metalbending tank: wrist cables that
+# lash twice and plate her up, a cable that reels the target in, bind and throw, a seismic stomp, iron armour, and the roundup
+# that drags a crowd together in metal. Fan rendition: own pictures, model and sounds.
+# Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/lin_beifong.champ
+base = Gantry Warden
+name = Lin Beifong
+element = Earth
+sub = Metal
+role = Tank
+body = Humanoid
+groups = Soldier Noble
+colour = 6f7a83
+model.height = 1.76           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:planted attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:Earth cast_t:block cast_y:Earth
+hp = 640
+attack = 62
+attack_range = 150           # Cable Lash: a flexible wrist cable, a wide reach
+attack_speed = 62
+move_speed = 340
+autos.hits = 2
+autos.hit_pct = 55
+autos.hit_gap_ms = 150
+# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+p = @storm_stacks
+p.name = Armoured Plates
+p.sub = Metal
+p.proc = 1
+p.proc_cd_ms = 1000
+p.proc_shield = 4000
+p.stat1 = defence 5 3000 self x3
+p.desc = Passive: every autoattack hit of your cables gives you a 40 shield for 3 s and +5 defence for 3 s (up to 3 times; once a second).
+w = @metal_cable
+w.name = Wrist Cable
+w.cost = 0
+w.sub = Metal
+w.grapple = 2
+w.range = 850
+w.dmg = 60
+w.dmg_rank = 30
+w.ad = 60
+w.cd_ms = 10000
+w.desc = Shoot a cable from the wrist: the first enemy it catches is reeled in to you.
+e = @bind_and_throw
+e.name = Bind and Throw
+e.cost = 0
+e.sub = Metal
+e.dmg = 60
+e.dmg_rank = 30
+e.ad = 70
+e.cd_ms = 14000
+e.desc = Cable 1 binds the first enemy hit (rooted 1 s). Cast again within 3 s to throw it up to 600 toward the point: the enemies it flies through are hit and knocked up.
+r = @ring_blast
+r.name = Seismic Stomp
+r.cost = 0
+r.sub = Earth
+r.range = 0
+r.radius = 320
+r.inner = 60
+r.delay_ms = 300
+r.dmg = 70
+r.dmg_rank = 35
+r.ad = 80
+r.cc = Airborne
+r.cc_ms = 400
+r.cd_ms = 10000
+r.desc = Stomp hard: a ring of rock bursts out around you after 0.3 s and knocks the enemies in it up. The outer edge hits harder.
+t = Iron Armour
+t.name = Iron Armour
+t.cost = 0
+t.dmg = 220
+t.dmg_rank = 60
+t.bonus_ad = 100
+t.dur_ms = 4000
+t.cd_ms = 16000
+t.desc = Close the metal plates of your armour: a 220 shield for 4 s (lightning on you deals more while it holds).
+y = @pull_in
+y.name = Roundup
+y.cost = 0
+y.sub = Metal
+y.range = 650
+y.radius = 450
+y.delay_ms = 400
+y.dmg = 120
+y.dmg_rank = 60
+y.ad = 80
+y.cc = MetalRoot
+y.cc_ms = 2000
+y.cd_ms = 100000
+y_ultimate = 1
+y.desc = Ultimate: cables shoot out over the point: after 0.4 s every enemy inside is dragged to the middle and shackled in metal for 2 s.
+aspect1.name = Chief's Reach
+aspect1.desc = Wrist Cable reaches 150 farther
+aspect1.group = 0
+aspect1.change = w.range = +150
+aspect2.name = Pile Driver
+aspect2.desc = Bind and Throw throws up to 800
+aspect2.group = 0
+aspect2.change = e.if1 = mark 61 : throw 800
+aspect3.name = Heavy Heel
+aspect3.desc = Seismic Stomp's ring is 25 % wider
+aspect3.group = 0
+aspect3.change = r.radius = +25%
+aspect4.name = Plating
+aspect4.desc = Iron Armour absorbs 80 more
+aspect4.group = 0
+aspect4.change = t.dmg = +80
+aspect5.name = Cable Reel
+aspect5.desc = Armoured Plates stacks up to 4 times
+aspect5.group = 0
+aspect5.change = p.stat1 = defence 5 3000 self x4
+aspect6.name = Net
+aspect6.desc = Roundup reaches 100 wider
+aspect6.group = 0
+aspect6.change = y.radius = +100
+aspect6.ultimate = 1

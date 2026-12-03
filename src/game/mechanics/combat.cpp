@@ -38,6 +38,12 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
                      std::int32_t value, SubElement sub, int rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
+    if (dst.spirit_body && src_id != dst.id) {  // [avl-b2] [U-719] E1 a left body: an enemy's crowd control wakes its spirit and holds it
+        const Unit* src = find(src_id);
+        if (Unit* m = find(dst.master); !spirit_body_hit(src, dst) && m) apply_cc(src_stats, src_id, *m, k, ms, value, sub, rule);
+        return;
+    }
+    if (k == StatusKind::Bloodbound && value > 0) value = puppet_value(src_id, dst, value);  // [avl-b2] E3 one more puppet (or a plain hold)
     if (blocks_effect(dst, Block::Cc, true, k)) return;  // [U-589] nothing lands on a statue; [U-476] debuff immunity ([U-614] or only to some groups)
     if (smite_cc_immune(dst, k)) return;         // [U-614] Smite-like: just after a hard CC (smite.cpp)
     if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
@@ -230,6 +236,10 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
                         const Stats* src_stats) {
     if (dst.alive) ripple(dst, src);  // [sec-vision] [U-688] a hidden unit hit (even for 0) shimmers
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
+    if (dst.spirit_body) {  // [avl-b2] [U-719] E1 a left body: the hit wakes its spirit and lands on it
+        if (Unit* m = find(dst.master); !spirit_body_hit(src, dst) && m) deal_damage(src, *m, points, sub, physical, is_auto, src_stats);
+        return;
+    }
     if (dst.is_structure() && !vulnerable(dst)) return;
     // [sec-vision] [U-688] a ward / trap with hits: each autoattack takes one, skills nothing; an early hit gives its early gold [W]
     if (const WardDef* wd = ward_def_of(dst.ward_id); (wd && wd->hits) || (dst.summon_def && dst.summon_def->summon_ai == 2 && dst.summon_def->trap_hits)) {
@@ -1128,6 +1138,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 Unit* victim = near[random() % near.size()];
                 victim->stolen_slot = std::uint8_t(1 + random() % 4);  // Q W E R
                 victim->stolen_until = now_ms + 120'000;
+                victim->bending_lost = false;  // ([avl-b2] E2 this one is the Face Stealer's)
                 add_feed(std::format("The Face Stealer took a face from {}!", victim->name));
             }
             dota_monster_died(k, dead, kt);  // [sec-dota] [U-692] camps, the Colossus's drops, a Spirit Idol's gifts (dota_world.cpp)

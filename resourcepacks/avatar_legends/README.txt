@@ -69,3 +69,19 @@ our own pictures. If you download one of these (check its licence on its page; C
          an airbender glider (Popcorn WorkShop) https://sketchfab.com/3d-models/none-51e59cfced4c4cc8acffd2d1862af9bf
 
 SOUNDS: voice-less and synthesised (CREDITS.txt also lists the Freesound recordings that could be layered in; they need a login).
+BATCH 2, THE LEGEND OF KORRA (12 champions): Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal,
+Zaheer, Noatak (with the Amon skin: champions/noatak/skins/amon/, models3d/noatak__amon.glb) and Tarrlok. The pack's rules also switch
+on takedown effects, permanent stacks, team teleports, forging and brittle (Kuvira, Zaheer, Jinora, Suyin, Tarrlok). The engine
+mechanics made for them work everywhere (game/mechanics/legends.cpp): spirit projection (Jinora), bending loss (Noatak, given back
+by an ally Avatar's Energy Bending), puppets (Noatak, Tarrlok), giant forms (Kuvira's Colossus aspect).
+
+FAN MODELS FOR BATCH 2 THAT COULD REPLACE OURS (not downloaded: Sketchfab needs a login; the same steps as above)
+  lin_beifong  FreddieSign, CC-BY, a 778k-face Sculptris sculpt of Lin (fan-made, not game-ready: it needs a retopology)
+           https://sketchfab.com/3d-models/none-fab643f60fe9491fafe1955da1d651ca
+         (a second "Lin beifong" by joaquinpimentel2010 has exactly the face count of a known game rip: excluded)
+  bolin  Galvanicplane, CC-BY, 3.6k faces, and its Pro-bender version (the description says the UVs were unwrapped by hand, so the
+           base may be another model: unverified)  https://sketchfab.com/3d-models/none-dc87d5b9a58845869f8d80327776ecf8
+           https://sketchfab.com/3d-models/none-8e79e761873a4b80a03ec9910e44c698
+         Thiago_Areias, CC-BY, 89k faces, a retopology (provenance not stated)  https://sketchfab.com/3d-models/none-7dd51e839fec44daa561b887aa0a8c6b
+  asami_sato, mako, suyin_beifong, kuvira, tenzin, jinora, opal, zaheer, noatak (Amon), tarrlok: no fan model with a good licence
+  was found (Kuvira, Zaheer and the Colossus appear only in game-rip sets, which are excluded).

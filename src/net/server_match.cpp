@@ -421,7 +421,8 @@ void Server::send_snapshot(Player& p) {
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
                                     // 32 = they are held things (thrown up by the hits)
-                                    | (u.magic_until > W.now_ms ? 64 : 0));  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
+                                    | (u.magic_until > W.now_ms ? 64 : 0)  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
+                                    | (u.project_until > W.now_ms ? 128 : 0));  // [avl-b2] [U-719] E1 128 = a projected spirit (its body sits elsewhere)
         if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
         {  // [sec-vision] [U-688] what this team may know of its hiding, its ward, its sweeper
             const Team foe = team == Team::FireNation ? Team::EarthNation : Team::FireNation;
@@ -907,7 +908,7 @@ void Server::send_snapshot(Player& p) {
     m.respawn_ms = me->alive ? 0 : std::int32_t(me->respawn_ms - W.now_ms);
     m.wind_sense_ms = std::int32_t(std::max<std::int64_t>(0, me->wind_sense_until - W.now_ms));
     m.stolen_ms = std::int32_t(std::max<std::int64_t>(0, me->stolen_until - W.now_ms));
-    m.stolen_slot = me->stolen_slot;
+    m.stolen_slot = std::uint8_t(me->stolen_slot | (me->bending_lost ? 0x80 : 0));  // [avl-b2] [U-719] E2 bit 128: its bending was taken
     m.stance_b = me->stance_b;
     m.no_cd = me->no_cooldowns;
     m.can_shop = (W.in_shop(*me) || !me->alive || W.in_side_shop(*me) || W.mode_buy_anywhere()) && W.mode_buy_refused(*me).empty();  // ([sec-dota] [U-693] the old side shops; [sec-modes] shop.buy)
