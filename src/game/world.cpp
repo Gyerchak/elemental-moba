@@ -171,8 +171,9 @@ std::int32_t World::size_pct(const Unit& u) const {
         v = std::max(10, v);
     } else {
         const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-        // [U-758] champions' and lane minions' bodies a little smaller than the drawn body defs (core/hitbox.hpp)
-        const std::int32_t body = u.kind == UnitKind::Champion || u.clone ? kChampionBodyPct
+        // [U-758] champions' and lane minions' bodies a little smaller than the drawn body defs (core/hitbox.hpp) — in the Elemental-Moba
+        // system only (another system's champion has its drawn body only until spawn_unit gives it its circle: its spawn ring)
+        const std::int32_t body = hitbox_sys_ != StatSystem::Core ? 100 : u.kind == UnitKind::Champion || u.clone ? kChampionBodyPct
                                   : u.kind == UnitKind::Minion && !u.master && !u.still && !u.ward ? kMinionBodyPct : 100;
         v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100 * body / 100);  // [U-629]
     }
@@ -990,6 +991,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     const auto [fx_, fy_] = fountain(team);
     int nth = 0;
     for (const Unit& o : units) nth += o.kind == UnitKind::Champion && o.team == team;
+    refresh_size_rules();  // [U-758] (the hitbox system, before the first step too)
     // spawn ring around the fountain; [U-629] wide enough that the bodies (×3) do not overlap: neighbours stand 1.2 × the ring apart
     const std::int32_t ring = std::max<std::int32_t>(70, 2 * body_reach(*u.body, size_pct(u)));
     u.x = u.home_x = (fx_ + kDirs[std::size_t(nth * 13) % 64].x * ring / kOne) * kSub;
