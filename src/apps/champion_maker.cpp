@@ -2288,6 +2288,10 @@ void Maker::tab_model(float x, float& y, float w) {
         if (hover(ui, x, py, w, 26)) tip_ = tr("Only the hitbox changes: the model and its animations stay as they are");
         if (slider(r, ui, id_for("hitbox_size"), x, py, w, hs, 20, 300, tr("Hitbox size %"))) set_champ("hitbox_size", std::to_string(hs));
         py += 28;
+        int cs = cur_.collision_pct;  // [U-761] the collision box
+        if (hover(ui, x, py, w, 26)) tip_ = tr("Only this part of the hitbox blocks (other units, walls, trees); hits still use the whole hitbox");
+        if (slider(r, ui, id_for("collision_size"), x, py, w, cs, 10, 100, tr("Collision box % of the hitbox"))) set_champ("collision_size", std::to_string(cs));
+        py += 28;
         if (hover(ui, x, py, w, 28)) tip_ = tr("Hold the button in the preview and draw around the body: it becomes the circles of the hitbox");
         if (button(r, ui, x, py, w, 28, draw_mode_ == 1 ? tr("Now draw in the preview (click again to cancel)") : tr("Draw the hitbox with the mouse"), draw_mode_ == 1)) draw_mode_ = draw_mode_ == 1 ? 0 : 1;
         py += 34;
@@ -2515,7 +2519,8 @@ void Maker::preview(float x, float y, float w, float h) {
     // ---- the model and its hitbox [U-536] two numbers: the hitbox size does not touch the model
     // [U-629] × the champions' base size (its own rule value, else the game's), as in the game (World::kind_size_pct)
     const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
-    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100), hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100);
+    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
+    const int hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100 * kChampionBodyPct / 100);  // ([U-758] as World::size_pct)
     const Shape body = place_body(*cur_.body, ux, uy, aim, 0, hit_pct);
     if (!show_skill && !draw_mode_ && over && pick_done_ == nullptr) {  // [U-531] drag sideways: the model turns
         if (ui.clicked && ui.my > y + 64) turn_mx_ = ui.mx, turn_from_ = dir_, ui.clicked = false;
@@ -2539,6 +2544,8 @@ void Maker::preview(float x, float y, float w, float h) {
         const Shape b = mover ? place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, hit_pct) : body;
         fill_shape(r, v, b, {255, 255, 255, 40});  // [U-522] one clean shape
         outline_shape(r, v, b, {255, 230, 80, 255}, 1.5f);
+        if (active_hitbox_system() == StatSystem::Core && game_key(GK::HitboxCollision) != "off")  // [U-761] its collision box, darker
+            fill_shape(r, v, place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, std::max(1, hit_pct * cur_.collision_pct / 100)), {255, 255, 255, 80});
         if (const StatSystem hs = active_hitbox_system(); hs != StatSystem::Core) {  // [U-712] the circle of the hitbox system on now
             Shape c;
             c.add({std::int32_t(bx), std::int32_t(by), kCircleSizes[std::size_t(hs) - 1][std::size_t(champion_body_class(cur_.body))].hit});

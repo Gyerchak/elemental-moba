@@ -93,7 +93,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.x = std::clamp(x + off.x * 60 / kOne, 0, kMapUnits - 1) * kSub, m.y = std::clamp(y + off.y * 60 / kOne, 0, kMapUnits - 1) * kSub;
         m.face = u.face;
         if (d.clone) {  // a copy: my picture, name, level, range
-            m.champ = u.champ, m.body = u.body, m.name = u.name, m.level = u.level;
+            m.champ = u.champ, m.body = u.body, m.name = u.name, m.level = u.level, m.collision_pct = u.collision_pct;  // ([U-761])
             m.attack_range = u.attack_range, m.as100 = u.as100, m.stats.range = u.stats.range;
         } else {
             m.body = &kMinionBody;

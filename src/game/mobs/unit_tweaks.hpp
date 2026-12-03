@@ -24,11 +24,13 @@ struct UnitTweak {
     std::array<const SkillDef*, 3> skills{};
     int respawn = 100, gold = 100, xp = 100, sight = 100, leash = 100, give_up = 100;  // [U-698] behaviour, % of its own
     int aggressive = -1;                                                            // [U-698] −1 its own, 0 / 1
+    int collision = -1;                                                             // [U-761] its collision box, % of its hitbox (−1: 50)
     std::uint32_t set = 0;  // [U-698] bit per key of kUnitKeys that a line set (the levels lay over each other key by key)
 };
 // [U-698] the keys of a unit line, in the bit order of UnitTweak::set
 inline constexpr const char* kUnitKeys[] = {"hp", "attack", "defence", "elemental_defence", "move_speed", "attack_speed", "attack_range", "size",
-                                            "body", "skill1", "skill2", "skill3", "respawn", "gold", "xp", "sight", "leash", "give_up", "aggressive"};
+                                            "body", "skill1", "skill2", "skill3", "respawn", "gold", "xp", "sight", "leash", "give_up", "aggressive",
+                                            "collision"};  // ([U-761])
 [[nodiscard]] std::vector<UnitTweak>& unit_tweaks();  // the version's (the unit maker edits them)
 [[nodiscard]] const UnitTweak* tweak_of(const std::string& name);  // [U-698] the current map's, every level laid over it
 // [U-698] one line into a list ("" or why not) — the map's lines and the levels over the version use it

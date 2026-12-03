@@ -157,7 +157,7 @@ void World::rebuild_collision_maps() {
 
 // How many sample points of the body (at a new position) sit on something it collides with.
 // Every circle: centre + 8 points on its border [U-130] → part of the body cannot enter a tree / wall.
-int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop, bool ground_there) const {
+int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std::uint8_t drop, bool ground_there, std::uint8_t* what) const {
     const std::uint8_t m = collide_mask(u) & std::uint8_t(~drop);
     const Shape body = move_shape(u, xs / kSub, ys / kSub);  // [U-712] the walking body (the hitbox in ours)
     const int gcx = (ground_there ? xs / kSub : u.ux()) / kCellUnits, gcy = (ground_there ? ys / kSub : u.uy()) / kCellUnits;
@@ -175,13 +175,19 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
             const Cell cell = grid.at(px / kCellUnits, py / kCellUnits);
             const bool open = cell.temp_walkable();
             const bool wall_top = open && cell.wall() != Wall::None;  // [U-380] the top of a raised wall: a step like any other
+            const bool step = (!open || wall_top) && std::abs(cell.effective_elevation() - ground) > 1;
             if ((m & kCollTerrain) && !((drop & kCollWall) && cell.wall() != Wall::None) &&  // [U-618] over a wall: its height too
                 ((!open && ((cell.walk() == Walk::Blocked && cell.surface() != Surface::DeepWater) ||  // deep water = swim [U-188]
-                            cell.walk() == Walk::FlyOnly)) ||
-                 ((!open || wall_top) && std::abs(cell.effective_elevation() - ground) > 1)))
+                            cell.walk() == Walk::FlyOnly)) || step)) {
                 ++bad;
-            else if ((m & kCollTree) && cell.tree_stands()) ++bad;  // [U-679]
-            else if ((m & kCollWall) && !open && cell.wall() != Wall::None) ++bad;
+                if (what) *what |= step && cell.wall() == Wall::None ? kBlockCliff : kBlockWall;  // [U-758]
+            } else if ((m & kCollTree) && cell.tree_stands()) {  // [U-679]
+                ++bad;
+                if (what) *what |= kBlockTree;
+            } else if ((m & kCollWall) && !open && cell.wall() != Wall::None) {
+                ++bad;
+                if (what) *what |= kBlockWall;
+            }
         }
     }
     // structures and other units: exact circle tests
@@ -195,12 +201,16 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
             rs.add(rc);
             const std::int64_t gap = em::edge_gap(body, rs);
             if (gap < 0) bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));
+            if (gap < 0 && what) *what |= kBlockWall;
         }
     if (m & kCollStructure)  // [U-678] the shops: like a structure
         for (const FixedBody& fb : fixed_bodies_) {
             const std::int64_t rr = reach + fb.reach;
             if (dist2(xs / kSub, ys / kSub, fb.s.c[0].x, fb.s.c[0].y) > rr * rr) continue;
-            if (const std::int64_t gap = em::edge_gap(body, fb.s); gap < 0) bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));
+            if (const std::int64_t gap = em::edge_gap(body, fb.s); gap < 0) {
+                bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));
+                if (what) *what |= kBlockStructure;
+            }
         }
     for (const Unit& o : units) {
         if (&o == &u || !o.alive) continue;
@@ -212,12 +222,14 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
+        if (!structure && u.pass_allies_until > now_ms && o.team == u.team) continue;  // [U-758] a deadlock with an ally: through it
         const std::int64_t gap = em::edge_gap(body, move_shape(o));
         // overlap depth; touching is fine. [U-653] for units the depth is how far the centres are inside each other's reach:
         // the deepest pair of body circles is not steady (two bodies of 3 circles side by side can hook into each other: every
         // step got "deeper" somewhere, so neither could move again — minions of a wave, which spawned inside each other with
         // the ×2 sizes, stood stuck at their base turret); this one always gets smaller when they move apart
         if (gap < 0) bad += 1'000 * std::int32_t(std::clamp<std::int64_t>(structure ? -gap : rr - isqrt(d2), 1, 999));
+        if (gap < 0 && what) *what |= structure ? kBlockStructure : kBlockUnits;
     }
     return bad;
 }
@@ -247,6 +259,7 @@ void World::resolve_overlaps(Unit& u) {
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
+        if (!structure && u.pass_allies_until > now_ms && o.team == u.team) continue;  // [U-758]
         const std::int64_t gap = em::edge_gap(me, move_shape(o));
         if (gap >= 0) continue;
         Dir d = dir_of(std::int64_t(u.x) - o.x, std::int64_t(u.y) - o.y);

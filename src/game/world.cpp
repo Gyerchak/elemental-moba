@@ -153,6 +153,7 @@ std::int32_t World::kind_size_pct(const Unit& u) const {
 
 void World::refresh_size_rules() {  // [U-592]
     hitbox_sys_ = active_hitbox_system(), turn_sys_ = active_turn_system();  // [U-712][U-715]
+    collision_box_ = game_key(GK::HitboxCollision) != "off";                    // [U-761]
     size_rule_ = {rule_value(RuleKey::SizeMinion), rule_value(RuleKey::SizeStructure), rule_value(RuleKey::SizeMonster)};
     champ_size_rule_.resize(champions().size());
     for (std::size_t c = 0; c < champ_size_rule_.size(); ++c) champ_size_rule_[c] = rule_value(RuleKey::SizeChampion, int(c));
@@ -171,11 +172,22 @@ std::int32_t World::size_pct(const Unit& u) const {
         v = std::max(10, v);
     } else {
         const std::int32_t own = u.kind == UnitKind::Champion ? champions()[std::size_t(u.champ)].hitbox_pct : 100;
-        v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100);  // [U-629]
+        // [U-758] champions' and lane minions' bodies a little smaller than the drawn body defs (core/hitbox.hpp) — in the Elemental-Moba
+        // system only (another system's champion has its drawn body only until spawn_unit gives it its circle: its spawn ring)
+        const std::int32_t body = hitbox_sys_ != StatSystem::Core ? 100 : u.kind == UnitKind::Champion || u.clone ? kChampionBodyPct
+                                  : u.kind == UnitKind::Minion && !u.master && !u.still && !u.ward ? kMinionBodyPct : 100;
+        v = std::max(10, model_size_pct(u.stats) * (own + u.practice_hitbox) / 100 * kind_size_pct(u) / 100 * body / 100);  // [U-629]
     }
     u.size_tick = tick, u.size_model = u.stats.model_size, u.size_practice = u.practice_hitbox, u.size_body = u.body;
     u.size_value = v, u.size_reach = std::int32_t(body_reach(*u.body, v));
+    // [U-761] the collision box (Elemental-Moba system, units only); a circle system's walking circle has its own size
+    u.size_move = u.move_body || !collision_box_ || u.is_structure() || u.kind == UnitKind::Inhibitor ? v : std::max(1, v * u.collision_pct / 100);
+    u.size_move_reach = std::int32_t(body_reach(u.move_body ? *u.move_body : *u.body, u.size_move));
     return v;
+}
+std::int32_t World::move_pct(const Unit& u) const {
+    (void)size_pct(u);
+    return u.size_move;
 }
 std::int32_t World::reach_of(const Unit& u) const {  // [final-sim]
     (void)size_pct(u);
@@ -192,9 +204,12 @@ Shape World::hitbox(const Unit& u) const {
 
 // ---------------------------------------------------------------- [U-712] hitbox systems (mobs/hitbox_systems.hpp)
 Shape World::move_shape(const Unit& u, std::int32_t x, std::int32_t y) const {
-    return place_body(u.move_body ? *u.move_body : *u.body, x, y, u.face, u.walk_phase, size_pct(u));
+    return place_body(u.move_body ? *u.move_body : *u.body, x, y, u.face, u.walk_phase, move_pct(u));  // ([U-761])
 }
-std::int32_t World::move_reach(const Unit& u) const { return u.move_body ? body_reach(*u.move_body, size_pct(u)) : reach_of(u); }
+std::int32_t World::move_reach(const Unit& u) const {  // ([U-761] kept for the tick with the size)
+    (void)size_pct(u);
+    return u.size_move_reach;
+}
 
 int World::body_class(const Unit& u) const {
     if (u.ward || u.still) return -1;  // (wards and map objects keep their own small bodies)
@@ -379,6 +394,7 @@ int unit_body_index(const Unit& u) {
     if (u.kind == UnitKind::Champion && u.champ >= 0 && body_index(u.body) < 0) return 100 + u.champ;
     return std::max(0, body_index(u.body));
 }
+int unit_move_body_index(const Unit& u) { return u.move_body ? std::max(0, body_index(u.move_body)) : unit_body_index(u); }  // [U-761]
 const BodyDef& body_by_index(int i) {
     if (i >= 100 && i - 100 < int(champions().size())) return *champions()[std::size_t(i - 100)].body;  // [U-510]
     if (i >= kFirstCircle && i < kFirstCircle + int(kCircleBodyCount)) return kCircleBodies[std::size_t(i - kFirstCircle)];  // [U-712]
@@ -942,6 +958,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.champ = std::int8_t(champ);
     u.name = name.empty() ? std::string(d.name) : std::move(name);
     u.body = d.body;
+    u.collision_pct = std::uint8_t(std::clamp<int>(d.collision_pct, 10, 100));  // [U-761]
     u.q_pick = std::int8_t(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
     // [U-71] specials must fit the element, else take the first allowed ones
     auto pick = [&](int want, int other) {  // ([fin-bending] [U-76] Iron Armour: only as the second pick after metalbending)
@@ -988,6 +1005,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     const auto [fx_, fy_] = fountain(team);
     int nth = 0;
     for (const Unit& o : units) nth += o.kind == UnitKind::Champion && o.team == team;
+    refresh_size_rules();  // [U-758] (the hitbox system, before the first step too)
     // spawn ring around the fountain; [U-629] wide enough that the bodies (×3) do not overlap: neighbours stand 1.2 × the ring apart
     const std::int32_t ring = std::max<std::int32_t>(70, 2 * body_reach(*u.body, size_pct(u)));
     u.x = u.home_x = (fx_ + kDirs[std::size_t(nth * 13) % 64].x * ring / kOne) * kSub;
@@ -1126,8 +1144,12 @@ void World::command(std::uint32_t id, const Cmd& c) {
                               ((t->kind == UnitKind::Minion && !t->still && (t->ward || t->hp * 2 < t->stats.health.total())) ||
                                (t->kind == UnitKind::Turret && std::int64_t(t->hp) * 100 < std::int64_t(t->stats.health.total()) * dota_rule(RuleKey::DotaTowerDenyHpPct)) ||
                                hero_deny_by(*t));
-            if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) u.order = {OrderKind::Attack, c.target};
-            else refuse(u, "can't attack that (not visible / ally)");
+            if (t && (t->team != u.team || deny) && visible_to(u.team, *t)) {
+                if (u.order.kind != OrderKind::Attack || u.order.target != c.target) u.path.clear(), u.path_i = 0, u.repath_ms = 0;  // [U-758] not the old move's way
+                u.order = {OrderKind::Attack, c.target};
+            } else {
+                refuse(u, "can't attack that (not visible / ally)");
+            }
             break;
         }
         case CmdKind::AttackWall: {  // [U-393]
@@ -1198,6 +1220,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
                     break;
                 }
                 u.order = {OrderKind::Cast, t->id, t->ux(), t->uy(), std::uint8_t(s)};  // (t->id: a sensed enemy came with target 0)
+                u.path.clear(), u.path_i = 0, u.repath_ms = 0;  // [U-758] (chase: not the old move's way)
                 break;
             }
             if (u.casting && !d->free_cast) {
@@ -1529,6 +1552,7 @@ void World::step() {
     const int budget_before = path_budget_;
     step_units();
     prof_path_cells = budget_before - path_budget_;  // [final-sim]
+    if (stuck_watch) measure_stuck();                // [U-758] (the sim tool)
     lap(3);
     step_companions();  // [U-407]
     step_tethers();     // [U-456]

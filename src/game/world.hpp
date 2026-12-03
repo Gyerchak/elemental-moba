@@ -383,6 +383,7 @@ struct Unit {
     bool casts = false;                            // [U-546] a minion, monster or structure with skills
     std::int64_t next_cast_scan_ms = 0;
     std::int32_t practice_hitbox = 0;              // [U-536] practice tool: the hitbox alone (1 = 1 %)
+    std::uint8_t collision_pct = 50;               // [U-761] its collision box, % of its hitbox (Elemental-Moba system; World::move_pct)
     std::int64_t flask_until = 0;  // [U-81] immortal heal window
     std::int32_t flask_revive = 0; // revive heals left
     std::int64_t flask_next_ms = 0;
@@ -394,6 +395,18 @@ struct Unit {
     std::int64_t slot_ms = 0;       // … chosen again then
     std::uint8_t side_dir = 0;      // [U-724] a blocked minion steps aside this way …
     std::int64_t side_until = 0;    // … until then
+    // [U-758] the stuck measure (World::measure_stuck, the sim tool's): the tick a step was last asked for (move_towards) and its way;
+    // where the unit last got on and when
+    std::uint64_t walk_tick = 0;
+    Dir walk_dir;
+    std::int32_t head_x = 0, head_y = 0;
+    std::int64_t head_ms = 0;
+    // [U-758] headway while walking (move_towards): where the unit last got kHeadwayUnits on and when (World::no_headway); the side it
+    // last slid to along something in its way (+1 / −1)
+    std::int32_t way_x = 0, way_y = 0;
+    std::int64_t way_ms = 0;
+    std::int8_t slide_side = 1;
+    std::int64_t pass_allies_until = 0;  // [U-758] walking through allied bodies until then (two walking into each other in a narrow place)
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;
@@ -694,6 +707,7 @@ struct Unit {
     // valid while the tick, the model size, the practice hitbox and the body are the ones it was made with
     mutable std::uint64_t size_tick = ~0ull;
     mutable std::int32_t size_model = 0, size_practice = 0, size_value = 0, size_reach = 0;
+    mutable std::int32_t size_move = 0, size_move_reach = 0;  // [U-761] World::move_pct and the walking body's reach
     mutable const BodyDef* size_body = nullptr;
     // ---- [U-689][U-693] [sec-epic] League-like objectives (mechanics/lol_objectives.cpp)
     std::uint8_t obj = 0;             // 1 + ObjKind: an objective's monster (its scheduler spawns, levels and rewards it; 0 = none) …
@@ -1213,6 +1227,9 @@ public:
     [[nodiscard]] Shape move_shape(const Unit& u, std::int32_t x, std::int32_t y) const;
     [[nodiscard]] Shape move_shape(const Unit& u) const { return move_shape(u, u.ux(), u.uy()); }
     [[nodiscard]] std::int32_t move_reach(const Unit& u) const;
+    // [U-761] the size % of the walking body: a circle system's own walking circle (move_body); in the Elemental-Moba system the collision
+    // box, collision_pct % of the hitbox (game key hitbox.collision; buildings keep theirs); what blocks and is blocked uses only it
+    [[nodiscard]] std::int32_t move_pct(const Unit& u) const;
     [[nodiscard]] int body_class(const Unit& u) const;  // [U-712] BodyClass in the circle systems; −1: keeps its own body (wards, map objects)
     // [U-712] how far a unit-targeted skill reaches: League-like centre to centre, else edge to edge
     [[nodiscard]] std::int64_t target_gap(const Unit& a, const Unit& b) const;
@@ -1385,6 +1402,7 @@ public:
     std::vector<std::int32_t> champ_size_rule_;
     void refresh_size_rules();
     StatSystem hitbox_sys_ = StatSystem::Core, turn_sys_ = StatSystem::Core;  // [U-712][U-715] read once a tick (refresh_size_rules)
+    bool collision_box_ = true;  // [U-761] game key hitbox.collision (refresh_size_rules)
     void apply_hitbox_system(Unit& u) const;  // [U-712] at spawn_unit: the system's circles (nothing in ours)
     std::vector<Cloud> mask_clouds_;       // [U-592] the clouds cloud_cells was made of (team 1's vision uses it a few ticks later)
     std::vector<VisionCache> vision_cache_;  // [U-592] structures' vision (they never move): rays only when the ground or clouds there change
@@ -1463,7 +1481,27 @@ public:
     [[nodiscard]] bool clearance_blocked(int x, int y) const;  // [final-sim] (rebuild_collision_maps)
     void stamp_structures(int x0, int y0, int x1, int y1);       // [final-sim] struct_block within those cells
     void structure_cells_changed(const Unit& s);                 // [final-sim] a structure fell / came back: its cells are built again
-    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0, bool ground_there = false) const;  // drop: layers not counted [U-618]; ground_there: the ground height of that spot, not of mine (placing)
+    // drop: layers not counted [U-618]; ground_there: the ground height of that spot, not of mine (placing); [U-758] what: the kBlock… bits of
+    // what was in the way
+    [[nodiscard]] int body_violations(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0, bool ground_there = false,
+                                      std::uint8_t* what = nullptr) const;
+    static constexpr std::uint8_t kBlockWall = 1, kBlockTree = 2, kBlockCliff = 4, kBlockStructure = 8, kBlockUnits = 16;
+    // [U-758] units stuck on their way, for the sim tool (play never reads it; measure_stuck runs only with stuck_watch): a unit that wants to
+    // walk (move_towards asked this tick) but is still within kStuckSpan units of where it was over kStuckMs ago. Each such tick counts by who
+    // (champion, lane minion, monster, other) and what is in its way (one step ahead), and by where (a square of 8 × 8 cells)
+    enum class StuckWhy : std::uint8_t { Wall, Tree, Cliff, Structure, Units, Water, Nothing, Count };
+    static constexpr const char* kStuckWhyNames[] = {"wall", "tree", "cliff", "structure", "units", "water", "nothing"};
+    static constexpr const char* kStuckWhoNames[] = {"champions", "minions", "monsters", "others"};
+    static constexpr std::int32_t kStuckSpan = 24, kStuckMs = 500;
+    struct StuckStats {
+        std::array<std::array<std::int64_t, std::size_t(StuckWhy::Count)>, 4> ticks{};  // who × why
+        std::array<std::int64_t, 4> walking{};                                         // ticks wanting to walk, by who
+        std::array<int, 4> spells{};                                                   // stuck spells (each over kStuckMs), by who
+        std::array<std::int64_t, 4> longest_ms{};
+        std::unordered_map<std::uint32_t, std::array<std::int64_t, std::size_t(StuckWhy::Count)>> where;  // square (y × 64 + x) → ticks by why
+    } stuck;
+    bool stuck_watch = false;
+    void measure_stuck();
     [[nodiscard]] std::uint8_t collide_mask(const Unit& u) const;
     [[nodiscard]] bool protected_cell(int cx, int cy) const;
     std::int64_t next_wave_ms = 0;
@@ -1481,7 +1519,7 @@ public:
     // sim_units.cpp
     void step_units();
     void move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t speed_sub);
-    void follow_path(Unit& u);
+    void follow_path(Unit& u, std::int32_t speed_sub = 0);  // ([U-758] speed_sub 0: its own speed)
     bool next_waypoint(Unit& u);  // [U-333] the Move reached its point: on to the next planned one (false = none left)
     void path_to(Unit& u, std::int32_t tx, std::int32_t ty);
     // [U-579] skill combinations (casting.cpp): the combination this key press completes (1 + index, 0 = none) …
@@ -1496,6 +1534,17 @@ public:
     std::int32_t move_speed_sub(const Unit& u) const;
     void turn_towards(Unit& u, Dir want);
     void chase_step(Unit& u, const Unit& t);  // [U-724] a minion walks to a free place around the target it cannot reach yet
+    // [U-758] walking to a unit out of reach (an attack, a targeted skill) until within `reach` of its centre: straight while the way is
+    // clear, else on a path searched again only when needed; never into a wall
+    void chase(Unit& u, const Unit& t, std::int64_t reach);
+    // [U-758] walking to a point on a path (a monster going home …): searched again when the point moved off the path's end or no headway
+    void walk_path_to(Unit& u, std::int32_t x, std::int32_t y, std::int32_t speed_sub);
+    static constexpr std::int32_t kHeadwayUnits = 16, kHeadwayMs = 600;
+    [[nodiscard]] bool no_headway(const Unit& u) const { return now_ms - u.way_ms > kHeadwayMs; }  // [U-758] walking but not getting on
+    // [U-758] the straight way from the unit to (x, y) (units) is clear for its body: the ground (clearance) and, for a champion, the
+    // bodies it walks round (body_in_my_way of a walk to gx, gy)
+    [[nodiscard]] bool way_clear(const Unit& u, std::int32_t x, std::int32_t y, std::int32_t gx, std::int32_t gy) const;
+    [[nodiscard]] int body_cells(const Unit& u) const;  // [U-758] the cells the walking body reaches past its own (the path search's k)
     bool sidestep(Unit& u, std::int32_t tx_sub, std::int32_t ty_sub);  // [U-724] a blocked minion steps aside round the others (true: it did)
     bool walkable_at(const Unit& u, std::int32_t x_sub, std::int32_t y_sub, std::uint8_t drop = 0) const;
     [[nodiscard]] bool keeps_dry(const Unit& u, std::int32_t xs, std::int32_t ys) const;  // [U-651] false: a minion on dry ground would step into water
@@ -2345,5 +2394,6 @@ struct HitPose { std::int32_t size = 100, len = 100, rot = 0, fwd = 0; };
 [[nodiscard]] const BodyDef& body_by_index(int i);
 [[nodiscard]] int body_index(const BodyDef* b);  // −1: not one of the standard bodies
 [[nodiscard]] int unit_body_index(const Unit& u);  // [U-510]
+[[nodiscard]] int unit_move_body_index(const Unit& u);  // [U-761] its walking body (a circle system's walking circle, else its hitbox's)
 
 }  // namespace em

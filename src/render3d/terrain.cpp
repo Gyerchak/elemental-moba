@@ -11,7 +11,7 @@ namespace {
 constexpr const char* kLayers[] = {"grass", "dirt", "glacier", "shallow_water", "sand", "structure_stone", "wood", "deep_water", "lava",
                                    "stone_road", "forest_path", "mud", "burned", "bush", "ash", "ice", "swamp_water", "basalt"};
 enum Layer : std::uint8_t { Grass, Dirt, GlacierL, Shallow, SandL, StoneL, WoodL, Deep, Lava, Road, Path, MudL, Burned, BushL, Ash, Ice, SwampW, Basalt };
-enum Flag : std::uint8_t { FWater = 1, FLava = 2, FShade = 4, FDent = 8, FMurky = 16 };
+enum Flag : std::uint8_t { FWater = 1, FLava = 2, FShade = 4, FDent = 8, FMurky = 16, FSnow = 32 };  // ([U-760] FSnow: snow / ice, a little darker)
 
 // a cell's look: its texture layer and flags (the same order of checks as the classic view's cell colour); [U-667][U-638] in a swamp the
 // water is murky (its own texture, barely a glint), on a volcano the rock is cooled black basalt and the dry land ash
@@ -39,6 +39,7 @@ void cell_look(Cell c, std::uint8_t place, std::uint8_t* px) {
     else if (c.bush() == Bush::Burned) layer = Ash;
     if (c.wall() == Wall::Ice) layer = Ice, flags &= std::uint8_t(~FWater);  // frozen
     else if (c.wall() != Wall::None) layer = StoneL, flags &= std::uint8_t(~(FWater | FLava));
+    if (layer == GlacierL || layer == Ice) flags |= FSnow;
     px[0] = layer, px[1] = flags, px[2] = 0, px[3] = 255;
 }
 

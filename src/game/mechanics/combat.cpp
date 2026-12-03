@@ -549,17 +549,24 @@ void World::update_attack(Unit& u) {
             return;
         }
     }
-    // [U-712] Dota-like: a swing that has started holds up to 250 beyond the range (the attack range buffer, npc_units.txt)
-    const std::int32_t buffer = hitbox_sys_ == StatSystem::Dota && u.windup_end_ms != 0 && u.windup_target == t->id ? 250 : 0;
-    if (edge_gap(u, *t) > u.attack_range + buffer) {
+    // [U-712] Dota-like: a swing that has started holds up to 250 beyond the range (the attack range buffer, npc_units.txt); [U-758] in the
+    // other systems kSwingHold (the bodies' sway and turning moved the edge in and out of range by a few units: the swing started over)
+    constexpr std::int32_t kSwingHold = 16;
+    const bool swinging = u.windup_end_ms != 0 && u.windup_target == t->id;
+    const std::int32_t buffer = !swinging ? 0 : hitbox_sys_ == StatSystem::Dota ? 250 : kSwingHold;
+    const std::int64_t gap = edge_gap(u, *t);
+    // [U-758] in range, the next swing not ready yet: a chaser that was walking closes in to close_in inside its range (League: it "may
+    // finish its movement at a slightly closer distance"), so the target's next step does not take it out of range again (it stood and
+    // walked every other tick)
+    const std::int32_t close_in = std::min(16, u.attack_range / 4);
+    const bool closing = !swinging && now_ms < u.attack_ready_ms && now_ms - u.last_move_ms <= 2 * 1'000 / std::int64_t(cfg.tick_hz) &&
+                         gap > u.attack_range - close_in;
+    if (gap > u.attack_range + buffer || closing) {
         u.windup_end_ms = 0;
-        if (u.kind == UnitKind::Champion && now_ms - u.repath_ms > 300) path_to(u, t->ux(), t->uy());
-        if (u.kind == UnitKind::Champion && u.path_i < u.path.size())
-            follow_path(u);
-        else if (u.kind == UnitKind::Minion)
+        if (u.kind == UnitKind::Minion)
             chase_step(u, *t);  // [U-724] round the others, not into their backs
-        else
-            move_towards(u, t->x, t->y, move_speed_sub(u));
+        else  // [U-758] the shortest way, like League's (champions, monsters: they walked straight into walls)
+            chase(u, *t, u.attack_range - close_in + reach_of(u) + reach_of(*t));
         return;
     }
     const Dir want = dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y);
@@ -569,7 +576,7 @@ void World::update_attack(Unit& u) {
         return;
     }
     // [U-191] melee autoattacks can't reach flying / water-raised units
-    const bool melee_auto = u.attack_range < 200 && !(u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].range == Range::Ranged);
+    const bool melee_auto = u.attack_range < (u.kind == UnitKind::Champion || u.clone ? kMeleeReachMax : 200) && !(u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].range == Range::Ranged);
     if (melee_auto && unit_height(*t) > ground_height(u.ux(), u.uy()) + 40) {  // [U-216] melee reach 40
         if (u.kind == UnitKind::Champion) refuse(u, "target is in the air / on water: melee can't reach");
         u.order = {};

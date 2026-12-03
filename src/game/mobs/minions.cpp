@@ -106,7 +106,7 @@ void World::step_minion(Unit& u) {
         Unit* cur = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr;
         if (cur && (!cur->alive || !targetable(*cur) || !visible_to(u.team, *cur) ||
                     dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range ||
-                    (u.stuck_ms > 750 && edge_gap(u, *cur) > u.attack_range)))  // [U-724] boxed in on the way to it: the closest one again
+                    ((u.stuck_ms > 750 || now_ms - u.way_ms > 1'000) && edge_gap(u, *cur) > u.attack_range)))  // [U-724] boxed in on the way to it: the closest one again ([U-758] or no headway: it slid to and fro at a tree)
             cur = nullptr;
         auto best_pr = cur ? minion_priority(u, *cur) : rules::MinionPriority::None;
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;

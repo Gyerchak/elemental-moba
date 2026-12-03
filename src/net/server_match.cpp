@@ -379,6 +379,7 @@ void Server::send_snapshot(Player& p) {
         n.fy = std::int16_t(std::clamp(u.face.y, -32'767, 32'767));
         n.walk = std::uint16_t(u.walk_phase & 0xffff);
         n.size_pct = std::uint16_t(W.size_pct(u));
+        n.move_body = std::uint8_t(unit_move_body_index(u)), n.move_pct = std::uint16_t(W.move_pct(u));  // [U-761]
         n.model_pct = std::uint16_t(W.model_pct(u));
         n.pad_model = u.surf_until > W.now_ms ? 1 : 0;  // [U-556] on Ice Surf: drawn a little raised
         if (u.still == kStillSpirit)  // [U-710] a fountain spirit's body: 2 + its next autoattack's element (kSpiritElements) while awake

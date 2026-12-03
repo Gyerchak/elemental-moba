@@ -177,5 +177,5 @@ void main() {
     }
     c.a *= keep;
     if (c.a <= 0.002) discard;
-    o_color = vec4(fx_place(f, c.rgb, w, u_light, pat == 1 ? 1.0 : 0.0), c.a);
+    o_color = fx_out(fx_place(f, c.rgb, w, u_light, pat == 1 ? 1.0 : 0.0), c.a, d.pad.x > 0.5);  // ([U-760] pad.x 1: glowing)
 }

@@ -1054,6 +1054,9 @@ inline constexpr std::string_view kAutoLookNames[] = {"Auto", "Fireball", "BlueF
                                                       "RockShard", "Lava", "MetalShard", "MudBall", "Gust", "WindBlade", "Arrow", "Bullet", "ChiDart", "Dagger"};
 static_assert(std::size(kAutoLookNames) == std::size_t(AutoLook::Count));
 
+// [U-762] a champion's autoattack range below this is melee (it was 200, still so for the other units; the melee ranges grew 30 % + 20,
+// rounded to 5: 40 → 70, 45 → 80, 175 → 250)
+inline constexpr std::int32_t kMeleeReachMax = 260;
 struct ChampionDef {
     std::string_view name;
     Element element = Element::None;
@@ -1068,7 +1071,7 @@ struct ChampionDef {
     std::int32_t def = 3'000, def_lvl = 420, edef = 3'000, edef_lvl = 130;
     std::int32_t as = 65, as_lvl = 200;                 // attacks/s × 100; per level +% × 100
     std::int32_t ms = 33'500;                           // units/s × 100
-    std::int32_t attack_range = 40;                     // EDGE to edge [U-133]
+    std::int32_t attack_range = 70;                     // EDGE to edge [U-133] ([U-762] melee +30 % + 20: was 40)
     std::int32_t res_max = 0, res_regen = 0;            // per second, hundredths
     // Q is NOT here: Q options belong to the element (game/skills/q_options.hpp) [U-11][U-183]
     SkillDef w, e, r, t, y;                             // [U-70][U-289] y = the sixth skill (key Y)
@@ -1085,6 +1088,7 @@ struct ChampionDef {
     std::uint8_t auto_look = 0;                         // [U-684] AutoLook of its autoattack's projectile / impact (0 = by its theme)
     std::int32_t model_size = 0;                        // [U-510][U-517] +model and hitbox size together (100 = 1 %)
     std::int16_t hitbox_pct = 100;                      // [U-536] the hitbox alone, %: the normal way to change a size
+    std::int16_t collision_pct = 50;                    // [U-761] the collision box, % of the hitbox (Elemental-Moba system): what blocks
     std::int16_t model_scale = 100;                     // [U-536] the picture alone, % (only seen; a special setting in the maker)
     SkillDef q_own, f_own, g_own;                       // [U-520] its OWN Q / F / G skill (kind None = none): only this champion can pick it
     bool replaces = false;                              // [U-519] an own file that replaces the built-in champion of the same name
