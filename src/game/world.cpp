@@ -153,6 +153,7 @@ std::int32_t World::kind_size_pct(const Unit& u) const {
 
 void World::refresh_size_rules() {  // [U-592]
     hitbox_sys_ = active_hitbox_system(), turn_sys_ = active_turn_system();  // [U-712][U-715]
+    collision_box_ = game_key(GK::HitboxCollision) != "off";                    // [U-761]
     size_rule_ = {rule_value(RuleKey::SizeMinion), rule_value(RuleKey::SizeStructure), rule_value(RuleKey::SizeMonster)};
     champ_size_rule_.resize(champions().size());
     for (std::size_t c = 0; c < champ_size_rule_.size(); ++c) champ_size_rule_[c] = rule_value(RuleKey::SizeChampion, int(c));
@@ -179,7 +180,14 @@ std::int32_t World::size_pct(const Unit& u) const {
     }
     u.size_tick = tick, u.size_model = u.stats.model_size, u.size_practice = u.practice_hitbox, u.size_body = u.body;
     u.size_value = v, u.size_reach = std::int32_t(body_reach(*u.body, v));
+    // [U-761] the collision box (Elemental-Moba system, units only); a circle system's walking circle has its own size
+    u.size_move = u.move_body || !collision_box_ || u.is_structure() || u.kind == UnitKind::Inhibitor ? v : std::max(1, v * u.collision_pct / 100);
+    u.size_move_reach = std::int32_t(body_reach(u.move_body ? *u.move_body : *u.body, u.size_move));
     return v;
+}
+std::int32_t World::move_pct(const Unit& u) const {
+    (void)size_pct(u);
+    return u.size_move;
 }
 std::int32_t World::reach_of(const Unit& u) const {  // [final-sim]
     (void)size_pct(u);
@@ -196,9 +204,12 @@ Shape World::hitbox(const Unit& u) const {
 
 // ---------------------------------------------------------------- [U-712] hitbox systems (mobs/hitbox_systems.hpp)
 Shape World::move_shape(const Unit& u, std::int32_t x, std::int32_t y) const {
-    return place_body(u.move_body ? *u.move_body : *u.body, x, y, u.face, u.walk_phase, size_pct(u));
+    return place_body(u.move_body ? *u.move_body : *u.body, x, y, u.face, u.walk_phase, move_pct(u));  // ([U-761])
 }
-std::int32_t World::move_reach(const Unit& u) const { return u.move_body ? body_reach(*u.move_body, size_pct(u)) : reach_of(u); }
+std::int32_t World::move_reach(const Unit& u) const {  // ([U-761] kept for the tick with the size)
+    (void)size_pct(u);
+    return u.size_move_reach;
+}
 
 int World::body_class(const Unit& u) const {
     if (u.ward || u.still) return -1;  // (wards and map objects keep their own small bodies)
@@ -383,6 +394,7 @@ int unit_body_index(const Unit& u) {
     if (u.kind == UnitKind::Champion && u.champ >= 0 && body_index(u.body) < 0) return 100 + u.champ;
     return std::max(0, body_index(u.body));
 }
+int unit_move_body_index(const Unit& u) { return u.move_body ? std::max(0, body_index(u.move_body)) : unit_body_index(u); }  // [U-761]
 const BodyDef& body_by_index(int i) {
     if (i >= 100 && i - 100 < int(champions().size())) return *champions()[std::size_t(i - 100)].body;  // [U-510]
     if (i >= kFirstCircle && i < kFirstCircle + int(kCircleBodyCount)) return kCircleBodies[std::size_t(i - kFirstCircle)];  // [U-712]
@@ -945,6 +957,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.champ = std::int8_t(champ);
     u.name = name.empty() ? std::string(d.name) : std::move(name);
     u.body = d.body;
+    u.collision_pct = std::uint8_t(std::clamp<int>(d.collision_pct, 10, 100));  // [U-761]
     u.q_pick = std::int8_t(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
     // [U-71] specials must fit the element, else take the first allowed ones
     auto pick = [&](int want, int other) {  // ([fin-bending] [U-76] Iron Armour: only as the second pick after metalbending)

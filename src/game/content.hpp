@@ -1060,6 +1060,7 @@ struct ChampionDef {
     std::uint8_t auto_look = 0;                         // [U-684] AutoLook of its autoattack's projectile / impact (0 = by its theme)
     std::int32_t model_size = 0;                        // [U-510][U-517] +model and hitbox size together (100 = 1 %)
     std::int16_t hitbox_pct = 100;                      // [U-536] the hitbox alone, %: the normal way to change a size
+    std::int16_t collision_pct = 50;                    // [U-761] the collision box, % of the hitbox (Elemental-Moba system): what blocks
     std::int16_t model_scale = 100;                     // [U-536] the picture alone, % (only seen; a special setting in the maker)
     SkillDef q_own, f_own, g_own;                       // [U-520] its OWN Q / F / G skill (kind None = none): only this champion can pick it
     bool replaces = false;                              // [U-519] an own file that replaces the built-in champion of the same name

@@ -431,7 +431,7 @@ void World::effect_hits(Effect& e) {
         if (e.def && e.def->carry_ms > 0 && (on & kFxMove) && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && (on & kFxMove) && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
             if (e.def->pull_to == 1 && owner)
-                pull_toward(o, owner->ux(), owner->uy(), e.def->pull, body_reach(*owner->body, size_pct(*owner)) + body_reach(*o.body, size_pct(o)), e.def->grapple_speed, e.owner);
+                pull_toward(o, owner->ux(), owner->uy(), e.def->pull, move_reach(*owner) + move_reach(o), e.def->grapple_speed, e.owner);  // ([U-761])
             else if (e.def->pull_to == 2)
                 pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 3 && owner)  // [U-614]

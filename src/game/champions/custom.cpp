@@ -1146,6 +1146,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const std::string t(v);
             const int x = std::atoi(t.c_str());
             out.hitbox_pct = std::int16_t(std::clamp(t.starts_with('+') || t.starts_with('-') ? out.hitbox_pct + x : x, 20, 500));
+        } else if (k == "collision_size") {  // [U-761] the collision box, % of the hitbox (what blocks and is blocked)
+            out.collision_pct = std::int16_t(std::clamp(std::atoi(std::string(v).c_str()), 10, 100));
         } else if (k == "model_scale") {  // [U-536] the picture alone
             out.model_scale = std::int16_t(std::clamp(std::atoi(std::string(v).c_str()), 20, 500));
         } else if (k == "auto_heat") {  // [U-534]

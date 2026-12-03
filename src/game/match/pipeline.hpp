@@ -43,6 +43,8 @@ enum class GK : std::uint8_t {
     StatSystems,   // stats.system    whose stat system the champions' base stats follow: auto core league dota smite (stat_systems.hpp)
     HitboxSystem,  // hitbox.system   [U-712] the units' hitbox shapes: auto core league dota smite (mobs/hitbox_systems.hpp)
     TurnSystem,    // turn.system     [U-715] how units turn: auto core league dota smite (World::turn_towards)
+    HitboxCollision,  // hitbox.collision [U-761] the Elemental-Moba hitboxes' collision box: on (what blocks is a box of collision_size %
+                      //                  of the hitbox: 50 by default) / off (the whole hitbox blocks, as before)
     Count
 };
 struct GameKeyInfo {
@@ -53,6 +55,7 @@ inline constexpr GameKeyInfo kGameKeys[] = {
     {"loadout.parts", "Loadout parts players may pick"}, {"champions", "Champions available"}, {"hud.stats", "Stats shown in the HUD"},
     {"tooltip.stats", "Stats the tooltips show"},        {"stats.system", "Stat system of the champions"},
     {"hitbox.system", "Hitbox system of the units"},     {"turn.system", "Turn-rate system of the units"},  // [U-712][U-715]
+    {"hitbox.collision", "Collision box of the Elemental-Moba hitboxes"},                                  // [U-761]
 };
 static_assert(std::size(kGameKeys) == std::size_t(GK::Count));
 struct GameKeys {

@@ -186,6 +186,13 @@ private:
                 if (slider(r, ui, id++, x, y, w, n, 10, 500, tr(row.label)) && n != was) put(row.key, std::to_string(n));
                 y += 28;
             }
+            {  // [U-761] its collision box (Elemental-Moba hitboxes): what blocks and is blocked, % of its hitbox
+                int n = v.collision > 0 ? v.collision : 50;
+                const int was = n;
+                if (hover(ui, x, y, w, 26)) tip_ = tr("Only this part of the hitbox blocks (other units, walls, trees); hits still use the whole hitbox");
+                if (slider(r, ui, id++, x, y, w, n, 10, 100, tr("Collision box % of the hitbox")) && n != was) put("collision", std::to_string(n));
+                y += 28;
+            }
             y += 6;
             const std::string body = !v.body ? "Usual" : v.body == &kHumanoidBody ? "Humanoid" : v.body == &kSlimBody ? "Slim" : v.body == &kBroadBody ? "Broad" : "Beast";
             if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Hitbox of the body"), tr(body)))) {

@@ -1124,7 +1124,7 @@ bool World::step_carried(Unit& u) {
         place_on_walkable(u);
         return false;
     }
-    const std::int64_t reach = body_reach(*by->body, size_pct(*by)) + body_reach(*u.body, size_pct(u));
+    const std::int64_t reach = move_reach(*by) + move_reach(u);  // ([U-761] the walking bodies touch)
     u.x = by->x + std::int32_t(std::int64_t(by->face.x) * reach / kOne) * kSub, u.y = by->y + std::int32_t(std::int64_t(by->face.y) * reach / kOne) * kSub;
     u.ghost_until = now_ms + 100;
     u.moving = by->moving;
@@ -1279,7 +1279,7 @@ void World::grapple_hit(Effect& e, Unit* unit, std::int32_t x, std::int32_t y) {
         owner->ghost_until = now_ms + ms;
         start_pull(*owner, x * kSub, y * kSub, speed);
     } else if (mode == 2 && unit) {  // [U-600] the general pull, all the way (the bodies touch)
-        pull_toward(*unit, owner->ux(), owner->uy(), 1'000'000, body_reach(*owner->body, size_pct(*owner)) + body_reach(*unit->body, size_pct(*unit)), speed, e.owner);
+        pull_toward(*unit, owner->ux(), owner->uy(), 1'000'000, move_reach(*owner) + move_reach(*unit), speed, e.owner);  // ([U-761] the walking bodies)
     } else if (mode == 3 && unit) {
         const std::int32_t mx = (owner->x + unit->x) / 2, my = (owner->y + unit->y) / 2;
         owner->ghost_until = now_ms + ms / 2;
