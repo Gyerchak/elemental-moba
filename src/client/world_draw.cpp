@@ -335,7 +335,15 @@ std::string GameView::model_id(const net::NetUnit& u) const {
         case UnitKind::Champion: return Resources::champion_id(u.champ);
         case UnitKind::Minion: {
             if (spirit_unit(u)) return spirit_model(u.team);  // [U-710] the viewer's team decides: Raava's look or Vaatu's
-            if (u.name_id > 0) return Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);  // [U-614] a summoned spirit / animal
+            if (u.name_id > 0) {  // [U-614] a summoned spirit / animal
+                const std::string id = Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);
+                // [avl-b3] [U-719] E6 the newer summon looks without a model of their own (a pack gives one) borrow the closest one
+                static constexpr std::pair<std::string_view, std::string_view> kBorrow[] = {
+                    {"fang", "companion_dragon"}, {"light_spirit", "wandering_spirit"}, {"darkened_spirit", "dark_spirit"}};
+                for (const auto& [own, other] : kBorrow)
+                    if (id == own && res_.file("models3d/" + id + ".glb").empty()) return std::string(other);
+                return id;
+            }
             static const char* kM[] = {"minion_melee", "minion_ranged", "minion_siege", "minion_super"};
             return kM[std::min<int>(u.mtype, 3)];
         }

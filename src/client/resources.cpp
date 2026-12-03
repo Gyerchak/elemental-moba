@@ -90,7 +90,7 @@ std::string Resources::pack() const {
 std::string Resources::champion_id(int champ) {
     if (champ < 0 || champ >= int(champions().size())) return "unknown";
     std::string id(champions()[std::size_t(champ)].name);
-    for (char& c : id) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+    for (char& c : id) c = c == ' ' || c == '-' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));  // ([avl-b3] [U-719] Ming-Hua: ming_hua, like slug)
     std::erase(id, '\'');
     return id;
 }

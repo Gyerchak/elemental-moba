@@ -447,6 +447,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         stealth_from(u, d, d.stealth_ms > 0 ? d.stealth_ms : dur_ms > 0 ? dur_ms : 3'000);
     if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
     if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
+    if (d.elem_all >= 2) u.elem_all_until = now_ms + std::max(dur_ms, 1'000), u.elem_all_def = &d;  // [avl-b3] [U-719] E10 all elements at once
     // [U-184] aim: at the cursor (normal) or where the champion faces
     if (d.aim == Aim::Facing) {
         const std::int64_t len = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, ox, oy)));
@@ -514,21 +515,30 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         e.damage = e.damage * (100 + elements::kWaterSourceBonusPct * src_pct / 100) / 100;
     else if (const int wb = draw_from_water_source(u, e.sub); wb > 0)
         e.damage = e.damage * (100 + wb) / 100;
-    struct GroundFx { SubElement sub; StatusKind cc; std::int32_t ms, val, dmg_pct; };
+    // the effect an element brings to a skill without crowd control of its own: a taken ground element, [avl-b3] [U-719] a copied one
+    // and the E10 versions in other elements (air: a push)
+    struct GroundFx { SubElement sub; StatusKind cc; std::int32_t ms, val, dmg_pct, knock; };
+    static constexpr GroundFx kElemFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100, 0}, {SubElement::Ice, StatusKind::IceRoot, 800, 0, 100, 0},  // ([U-59])
+                                           {SubElement::Wood, StatusKind::PlantRoot, 800, 0, 100, 0},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100, 0},
+                                           {SubElement::Fire, StatusKind::Burn, 2'000, 1'500, 100, 0}, {SubElement::Lava, StatusKind::Burn, 3'000, 2'000, 100, 0},
+                                           {SubElement::Earth, StatusKind::Count, 0, 0, 120, 0},     {SubElement::Metal, StatusKind::Count, 0, 0, 115, 0},
+                                           {SubElement::Air, StatusKind::Count, 0, 0, 100, 90}};
+    const auto elem_fx = [](SubElement s) -> const GroundFx* {
+        for (const GroundFx& f : kElemFx)
+            if (f.sub == s) return &f;
+        return nullptr;
+    };
     const GroundFx* ground_fx = nullptr;
+    const bool hits_kind = kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Burst || kind == SkillKind::Field ||
+                           kind == SkillKind::Cone || kind == SkillKind::Dash || kind == SkillKind::Tornado;
     if (d.ground_elem) {  // [U-614] the element of the ground at the aimed point (or the one I keep)
         std::optional<SubElement> g = ground_element(px, py, d.needs_range);
-        if (g && d.ground_elem_ms > 0) u.taken_sub = std::uint8_t(*g), u.taken_until = now_ms + d.ground_elem_ms;
+        if (g && d.ground_elem_ms > 0) u.taken_sub = std::uint8_t(*g), u.taken_until = now_ms + d.ground_elem_ms, u.taken_next = false;
         if (!g && u.taken_sub != 255 && u.taken_until > now_ms) g = SubElement(u.taken_sub);
-        if (g) {
-            e.sub = *g, e.flow = flow_of(e.sub);
-            static constexpr GroundFx kFx[] = {{SubElement::Water, StatusKind::Slow, 1'500, 30, 100}, {SubElement::Ice, StatusKind::IceRoot, 800, 0, 100},  // ([U-59])
-                                               {SubElement::Wood, StatusKind::PlantRoot, 800, 0, 100},     {SubElement::Mud, StatusKind::Slow, 2'000, 45, 100},
-                                               {SubElement::Fire, StatusKind::Burn, 2'000, 1'500, 100}, {SubElement::Lava, StatusKind::Burn, 3'000, 2'000, 100},
-                                               {SubElement::Earth, StatusKind::Count, 0, 0, 120},     {SubElement::Metal, StatusKind::Count, 0, 0, 115}};
-            for (const GroundFx& f : kFx)
-                if (f.sub == e.sub) ground_fx = &f;
-        }
+        if (g) e.sub = *g, e.flow = flow_of(e.sub), ground_fx = elem_fx(e.sub);
+    } else if (u.taken_next && hits_kind) {  // [avl-b3] [U-719] E10 element copy: the element a skill that hit me gave my next cast
+        if (u.taken_sub != 255 && u.taken_until > now_ms) e.sub = SubElement(u.taken_sub), e.flow = flow_of(e.sub), ground_fx = elem_fx(e.sub);
+        u.taken_next = false;
     }
     e.physical = e.sub == SubElement::Physical;
     e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
@@ -542,9 +552,15 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.knock = d.knock + d.knock_rank * rk;
     dota_roll(d, e.damage, e.cc_ms);  // [U-614] Dota-like random damage (dota.cpp)
     e.roll_pick = roll_pick_;
+    // [avl-b3] [U-719] E10 several elements at once (SkillDef elem_all): this cast is one of `versions`, each weaker (the others: after the switch)
+    const SkillDef* all_elems = u.elem_all_until > now_ms ? u.elem_all_def : nullptr;
+    const int versions = all_elems && (kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Burst || kind == SkillKind::Cone)
+                             ? std::clamp<int>(all_elems->elem_all, 1, 4) : 1;
+    if (versions > 1) e.damage = e.damage * (all_elems->elem_all_pct > 0 ? all_elems->elem_all_pct : 40) / 100;
     if (ground_fx) {  // [U-614] the ground's element brings its effect (when the skill has no crowd control of its own)
         e.damage = e.damage * ground_fx->dmg_pct / 100;
         if (d.cc == StatusKind::Count) e.cc = ground_fx->cc, e.cc_ms = ground_fx->ms, e.cc_val = ground_fx->val;
+        if (e.knock == 0) e.knock = ground_fx->knock;  // ([avl-b3] air pushes)
     }
     e.pierce = d.pierce;
     e.group = d.group;
@@ -769,13 +785,21 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         case SkillKind::Pillar: {  // [U-45]
             if (d.dent) {  // [U-352] a dent: the same as a raised rock, the other way; the middle is the deepest
-                const int rc = std::int32_t(r.radius) / kCellUnits, ccx = px / kCellUnits, ccy = py / kCellUnits;
+                const int rc = std::int32_t(std::max<std::int64_t>(r.radius, r.width / 2)) / kCellUnits, ccx = px / kCellUnits, ccy = py / kCellUnits;
+                const bool rect = Geo(e.geo) == Geo::Rect;  // [avl-b3] [U-719] a long chasm: the dent follows its hitbox (2 × radius along the aim × width)
+                const std::int64_t half = std::max<std::int64_t>(kCellUnits, r.width / 2);
                 cell_team_ = u.team;
                 for (int yy = ccy - rc; yy <= ccy + rc; ++yy)
                     for (int xx = ccx - rc; xx <= ccx + rc; ++xx) {
                         const int d2 = (xx - ccx) * (xx - ccx) + (yy - ccy) * (yy - ccy);
-                        if (d2 > rc * rc || !Grid::in_bounds(xx, yy) || protected_cell(xx, yy)) continue;
-                        const int depth = d.dent >= 2 && d2 * 4 <= rc * rc * 3 ? 2 : 1;
+                        if ((!rect && d2 > rc * rc) || !Grid::in_bounds(xx, yy) || protected_cell(xx, yy)) continue;
+                        int depth = d.dent >= 2 && d2 * 4 <= rc * rc * 3 ? 2 : 1;
+                        if (rect) {
+                            const std::int64_t ax = std::int64_t(xx - ccx) * kCellUnits, ay = std::int64_t(yy - ccy) * kCellUnits;
+                            const std::int64_t along = std::abs(ax * dir.x + ay * dir.y) / kOne, across = std::abs(ay * dir.x - ax * dir.y) / kOne;
+                            if (along > r.radius || across > half) continue;
+                            depth = d.dent >= 2 && across * 4 <= half * 3 && along * 8 <= r.radius * 7 ? 2 : 1;
+                        }
                         raise_ground(xx, yy, -depth, now_ms + dur_ms);
                     }
                 cell_team_ = Team::Neutral;
@@ -1063,15 +1087,20 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         case SkillKind::Passive:
         case SkillKind::None: break;
     }
-    // [U-602] more copies of what was just thrown: projectiles fan out (≈ 11° apart), blasts land around the first one
-    if (copies > 0 && !fx.empty() && fx.back().owner == u.id && fx.back().def == &d &&
-        (kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Burst)) {
+    // [U-602] more copies of what was just thrown: projectiles fan out (≈ 11° apart), blasts land around the first one.
+    // [avl-b3] [U-719] E10 the first ones are the versions in the other elements (cones fan out too and hit at once)
+    const int extra = std::min(copies + versions - 1, 8);
+    if (extra > 0 && !fx.empty() && fx.back().owner == u.id && fx.back().def == &d &&
+        (kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Burst || (kind == SkillKind::Cone && versions > 1))) {
         const Effect first = fx.back();
         const std::int32_t sp = std::int32_t(isqrt(std::int64_t(first.vx) * first.vx + std::int64_t(first.vy) * first.vy));
-        for (int k = 1; k <= std::min(copies, 8); ++k) {
+        static constexpr SubElement kCycle[] = {SubElement::Fire, SubElement::Air, SubElement::Water, SubElement::Earth};  // the Avatar cycle
+        const Element be = base_element(first.sub);
+        const int own = be == Element::Fire ? 0 : be == Element::Air ? 1 : be == Element::Water ? 2 : be == Element::Earth ? 3 : -1;  // (none: Fire first)
+        for (int k = 1; k <= extra; ++k) {
             Effect c = first;
             if (kind == SkillKind::Burst) {
-                const Dir at = kDirs[std::size_t(k * 64 / std::min(copies, 8) + 8) & 63];
+                const Dir at = kDirs[std::size_t(k * 64 / extra + 8) & 63];
                 c.x = first.x + std::int32_t(std::int64_t(at.x) * first.radius / kOne * kSub), c.y = first.y + std::int32_t(std::int64_t(at.y) * first.radius / kOne * kSub);
             } else {
                 const Dir t = kDirs[std::size_t((k + 1) / 2 * (k % 2 ? 2 : -2) + 64) & 63];
@@ -1079,7 +1108,15 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                             std::int32_t((std::int64_t(first.dir.x) * t.y + std::int64_t(first.dir.y) * t.x) / kOne)};
                 c.vx = c.dir.x * sp / kOne, c.vy = c.dir.y * sp / kOne;
             }
-            spawn_fx(c);
+            if (k < versions) {  // a version in the next element of the cycle, with that element's effect
+                c.sub = kCycle[std::size_t((own + k + 4) % 4)], c.flow = flow_of(c.sub), c.physical = false;
+                const GroundFx* f = elem_fx(c.sub);
+                c.damage = c.damage * f->dmg_pct / (ground_fx ? ground_fx->dmg_pct : 100);
+                if (d.cc == StatusKind::Count) c.cc = f->cc, c.cc_ms = f->ms, c.cc_val = f->val;
+                if (d.knock + d.knock_rank * rk == 0) c.knock = f->knock;
+            }
+            Effect& s = spawn_fx(c);
+            if (kind == SkillKind::Cone) effect_hits(s);
         }
     }
     lol_after_cast(u, d, from_x, from_y);  // [U-614] a team teleport follows me

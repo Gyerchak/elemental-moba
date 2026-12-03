@@ -14,3 +14,7 @@ allow.permanent_stacks = 1   # Kuvira: Conquest (+3 % attack speed for good per 
 allow.team_teleports = 1     # Jinora: Spirit Guide (her allies come along)
 allow.forging = 1            # Suyin Beifong: Master Craftsman (buy anywhere), Master's Touch (masterworks; they are never sold)
 allow.brittle = 1            # Tarrlok: Cold Needles (the frozen target is brittle)
+allow.borrowed_skills = 1  # Wan: Mimic (his last skill again)
+allow.disguise = 1         # Szeto: Court Disguise (enemies see him as an ally)
+allow.portals = 1          # Unavaatu: Spirit Portal (champions who walk in come out at its end)
+allow.execution = 1        # Kuruk: Hunt of the Dark Spirits (executes the marked prey under 15 %)

@@ -14,6 +14,13 @@
    "hash": "793c7db87ee81883"
   },
   {
+   "id": "CREDITS-batch3",
+   "kind": "text",
+   "path": "CREDITS-batch3.txt",
+   "size": 7939,
+   "hash": "cc4a4006cb419c8a"
+  },
+  {
    "id": "champions/aang/base/icon",
    "kind": "picture",
    "path": "champions/aang/base/icon.png",
@@ -217,11 +224,25 @@
    "hash": "a0a4af396290571c"
   },
   {
+   "id": "champions_data/ghazan",
+   "kind": "champion",
+   "path": "champions_data/ghazan.champ",
+   "size": 3881,
+   "hash": "f5942b044e269069"
+  },
+  {
    "id": "champions_data/iroh",
    "kind": "champion",
    "path": "champions_data/iroh.champ",
    "size": 3924,
    "hash": "145f8ac79173f30a"
+  },
+  {
+   "id": "champions_data/jeong_jeong",
+   "kind": "champion",
+   "path": "champions_data/jeong_jeong.champ",
+   "size": 3516,
+   "hash": "26f5f76876dc3f0d"
   },
   {
    "id": "champions_data/jinora",
@@ -245,11 +266,25 @@
    "hash": "e3d425ef77959484"
   },
   {
+   "id": "champions_data/kuruk",
+   "kind": "champion",
+   "path": "champions_data/kuruk.champ",
+   "size": 3622,
+   "hash": "363cc9c77e33955f"
+  },
+  {
    "id": "champions_data/kuvira",
    "kind": "champion",
    "path": "champions_data/kuvira.champ",
    "size": 3731,
    "hash": "4e1560c9bc499d02"
+  },
+  {
+   "id": "champions_data/kyoshi",
+   "kind": "champion",
+   "path": "champions_data/kyoshi.champ",
+   "size": 3713,
+   "hash": "6de32a5a0a7266f4"
   },
   {
    "id": "champions_data/lin_beifong",
@@ -273,6 +308,13 @@
    "hash": "4d7f1f103484b223"
   },
   {
+   "id": "champions_data/ming_hua",
+   "kind": "champion",
+   "path": "champions_data/ming_hua.champ",
+   "size": 3298,
+   "hash": "7e4df2a61512ae4f"
+  },
+  {
    "id": "champions_data/noatak",
    "kind": "champion",
    "path": "champions_data/noatak.champ",
@@ -285,6 +327,27 @@
    "path": "champions_data/opal.champ",
    "size": 3596,
    "hash": "1f41badcf1081407"
+  },
+  {
+   "id": "champions_data/pakku",
+   "kind": "champion",
+   "path": "champions_data/pakku.champ",
+   "size": 3234,
+   "hash": "2697d358ad765d7d"
+  },
+  {
+   "id": "champions_data/pli",
+   "kind": "champion",
+   "path": "champions_data/pli.champ",
+   "size": 3443,
+   "hash": "7f8ea6eab28714cf"
+  },
+  {
+   "id": "champions_data/roku",
+   "kind": "champion",
+   "path": "champions_data/roku.champ",
+   "size": 4054,
+   "hash": "bf767b5d2af0f408"
   },
   {
    "id": "champions_data/sokka",
@@ -306,6 +369,13 @@
    "path": "champions_data/suyin_beifong.champ",
    "size": 3605,
    "hash": "f1535048cedff41b"
+  },
+  {
+   "id": "champions_data/szeto",
+   "kind": "champion",
+   "path": "champions_data/szeto.champ",
+   "size": 3430,
+   "hash": "bb7bda0078c1f610"
   },
   {
    "id": "champions_data/tarrlok",
@@ -336,6 +406,27 @@
    "hash": "23b83b1b205e8915"
   },
   {
+   "id": "champions_data/unavaatu",
+   "kind": "champion",
+   "path": "champions_data/unavaatu.champ",
+   "size": 3923,
+   "hash": "ee809c258d1077e4"
+  },
+  {
+   "id": "champions_data/wan",
+   "kind": "champion",
+   "path": "champions_data/wan.champ",
+   "size": 4011,
+   "hash": "7c5929019427653b"
+  },
+  {
+   "id": "champions_data/yangchen",
+   "kind": "champion",
+   "path": "champions_data/yangchen.champ",
+   "size": 3752,
+   "hash": "56b50f44faeb5276"
+  },
+  {
    "id": "champions_data/zaheer",
    "kind": "champion",
    "path": "champions_data/zaheer.champ",
@@ -353,8 +444,8 @@
    "id": "data/avatar_legends",
    "kind": "data",
    "path": "data/avatar_legends.txt",
-   "size": 1486,
-   "hash": "a02b38238cbedc36"
+   "size": 1825,
+   "hash": "a46dd2783802cd0e"
   },
   {
    "id": "icons/skills/acrobat_dash",
@@ -1232,6 +1323,55 @@
    "hash": "e1ecea8671c76faf"
   },
   {
+   "id": "sounds/champions/ghazan/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/cast_e.wav",
+   "size": 63988,
+   "hash": "24151dfc64123f8d"
+  },
+  {
+   "id": "sounds/champions/ghazan/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/cast_p.wav",
+   "size": 21652,
+   "hash": "8e8bccc57ba6ad2e"
+  },
+  {
+   "id": "sounds/champions/ghazan/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/cast_r.wav",
+   "size": 63988,
+   "hash": "6aab9477882cdda1"
+  },
+  {
+   "id": "sounds/champions/ghazan/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/cast_t.wav",
+   "size": 138076,
+   "hash": "eb9b17e2052a1be0"
+  },
+  {
+   "id": "sounds/champions/ghazan/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/cast_w.wav",
+   "size": 41936,
+   "hash": "5824156c816370a2"
+  },
+  {
+   "id": "sounds/champions/ghazan/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/cast_y.wav",
+   "size": 72806,
+   "hash": "8f024de7d2307403"
+  },
+  {
+   "id": "sounds/champions/ghazan/death",
+   "kind": "sound",
+   "path": "sounds/champions/ghazan/death.wav",
+   "size": 116908,
+   "hash": "e1359a4f5c4b1bc7"
+  },
+  {
    "id": "sounds/champions/iroh/cast_e",
    "kind": "sound",
    "path": "sounds/champions/iroh/cast_e.wav",
@@ -1279,6 +1419,55 @@
    "path": "sounds/champions/iroh/death.wav",
    "size": 116908,
    "hash": "a7373388abcb05cb"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/cast_e.wav",
+   "size": 81628,
+   "hash": "5eda74e4564a8a57"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/cast_p.wav",
+   "size": 81628,
+   "hash": "7c1aaced9fdb7935"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/cast_r.wav",
+   "size": 41936,
+   "hash": "c9111776aec8213c"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/cast_t.wav",
+   "size": 99268,
+   "hash": "33fed0d06183b2bf"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/cast_w.wav",
+   "size": 138076,
+   "hash": "ffac710f622b861a"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/cast_y.wav",
+   "size": 138076,
+   "hash": "fba70391af353050"
+  },
+  {
+   "id": "sounds/champions/jeong_jeong/death",
+   "kind": "sound",
+   "path": "sounds/champions/jeong_jeong/death.wav",
+   "size": 116908,
+   "hash": "257b3baaafd00eef"
   },
   {
    "id": "sounds/champions/jinora/cast_e",
@@ -1428,6 +1617,55 @@
    "hash": "f2583cc7c974dbe4"
   },
   {
+   "id": "sounds/champions/kuruk/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/cast_e.wav",
+   "size": 41936,
+   "hash": "0765abf00568bbec"
+  },
+  {
+   "id": "sounds/champions/kuruk/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/cast_p.wav",
+   "size": 21652,
+   "hash": "ca251c2e04ef50e5"
+  },
+  {
+   "id": "sounds/champions/kuruk/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/cast_r.wav",
+   "size": 99268,
+   "hash": "3e6c3ef1aea82533"
+  },
+  {
+   "id": "sounds/champions/kuruk/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/cast_t.wav",
+   "size": 41936,
+   "hash": "b1c4f7faecfb2739"
+  },
+  {
+   "id": "sounds/champions/kuruk/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/cast_w.wav",
+   "size": 63988,
+   "hash": "3b3857d803e0ef09"
+  },
+  {
+   "id": "sounds/champions/kuruk/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/cast_y.wav",
+   "size": 41936,
+   "hash": "bef04fdc7148e9b5"
+  },
+  {
+   "id": "sounds/champions/kuruk/death",
+   "kind": "sound",
+   "path": "sounds/champions/kuruk/death.wav",
+   "size": 116908,
+   "hash": "405a41612939d7c7"
+  },
+  {
    "id": "sounds/champions/kuvira/cast_e",
    "kind": "sound",
    "path": "sounds/champions/kuvira/cast_e.wav",
@@ -1475,6 +1713,55 @@
    "path": "sounds/champions/kuvira/death.wav",
    "size": 116908,
    "hash": "52e11b61964981a9"
+  },
+  {
+   "id": "sounds/champions/kyoshi/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/cast_e.wav",
+   "size": 63988,
+   "hash": "5e2ddde5c1e50cba"
+  },
+  {
+   "id": "sounds/champions/kyoshi/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/cast_p.wav",
+   "size": 21652,
+   "hash": "894c8dec97fc5f5d"
+  },
+  {
+   "id": "sounds/champions/kyoshi/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/cast_r.wav",
+   "size": 81628,
+   "hash": "b90663773e475490"
+  },
+  {
+   "id": "sounds/champions/kyoshi/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/cast_t.wav",
+   "size": 41936,
+   "hash": "4235f871ebb197e3"
+  },
+  {
+   "id": "sounds/champions/kyoshi/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/cast_w.wav",
+   "size": 55168,
+   "hash": "37687d49dc4e233c"
+  },
+  {
+   "id": "sounds/champions/kyoshi/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/cast_y.wav",
+   "size": 72806,
+   "hash": "548655ec428de5f2"
+  },
+  {
+   "id": "sounds/champions/kyoshi/death",
+   "kind": "sound",
+   "path": "sounds/champions/kyoshi/death.wav",
+   "size": 116908,
+   "hash": "5ac8a592048bad50"
   },
   {
    "id": "sounds/champions/lin_beifong/cast_e",
@@ -1624,6 +1911,55 @@
    "hash": "aa5b673637265e3b"
   },
   {
+   "id": "sounds/champions/ming_hua/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/cast_e.wav",
+   "size": 138076,
+   "hash": "c477139c393e31fa"
+  },
+  {
+   "id": "sounds/champions/ming_hua/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/cast_p.wav",
+   "size": 21652,
+   "hash": "0c991a23a90148ef"
+  },
+  {
+   "id": "sounds/champions/ming_hua/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/cast_r.wav",
+   "size": 55168,
+   "hash": "fb89f971076a472e"
+  },
+  {
+   "id": "sounds/champions/ming_hua/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/cast_t.wav",
+   "size": 46348,
+   "hash": "759b79575f6639e5"
+  },
+  {
+   "id": "sounds/champions/ming_hua/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/cast_w.wav",
+   "size": 41936,
+   "hash": "c00f47ffab3aff71"
+  },
+  {
+   "id": "sounds/champions/ming_hua/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/cast_y.wav",
+   "size": 72806,
+   "hash": "ad400949ab07d5fb"
+  },
+  {
+   "id": "sounds/champions/ming_hua/death",
+   "kind": "sound",
+   "path": "sounds/champions/ming_hua/death.wav",
+   "size": 116908,
+   "hash": "02bf2c248286b687"
+  },
+  {
    "id": "sounds/champions/noatak/cast_e",
    "kind": "sound",
    "path": "sounds/champions/noatak/cast_e.wav",
@@ -1720,6 +2056,153 @@
    "path": "sounds/champions/opal/death.wav",
    "size": 116908,
    "hash": "db3cbaa88b46d2a9"
+  },
+  {
+   "id": "sounds/champions/pakku/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/cast_e.wav",
+   "size": 63988,
+   "hash": "f54d6aa4862e766e"
+  },
+  {
+   "id": "sounds/champions/pakku/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/cast_p.wav",
+   "size": 81628,
+   "hash": "a8dea9908fd3d65a"
+  },
+  {
+   "id": "sounds/champions/pakku/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/cast_r.wav",
+   "size": 55168,
+   "hash": "8115c986e6dfc035"
+  },
+  {
+   "id": "sounds/champions/pakku/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/cast_t.wav",
+   "size": 81628,
+   "hash": "16519ecadb5e3592"
+  },
+  {
+   "id": "sounds/champions/pakku/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/cast_w.wav",
+   "size": 41936,
+   "hash": "11173e59f066df55"
+  },
+  {
+   "id": "sounds/champions/pakku/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/cast_y.wav",
+   "size": 72806,
+   "hash": "28507bac0f0e6a03"
+  },
+  {
+   "id": "sounds/champions/pakku/death",
+   "kind": "sound",
+   "path": "sounds/champions/pakku/death.wav",
+   "size": 116908,
+   "hash": "b47048bf820c5fbb"
+  },
+  {
+   "id": "sounds/champions/pli/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/pli/cast_e.wav",
+   "size": 41936,
+   "hash": "286562660e998b12"
+  },
+  {
+   "id": "sounds/champions/pli/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/pli/cast_p.wav",
+   "size": 63988,
+   "hash": "d998a0a9e66a5d2e"
+  },
+  {
+   "id": "sounds/champions/pli/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/pli/cast_r.wav",
+   "size": 72806,
+   "hash": "c7e6bee965741817"
+  },
+  {
+   "id": "sounds/champions/pli/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/pli/cast_t.wav",
+   "size": 46348,
+   "hash": "3ae3d06188dfbb74"
+  },
+  {
+   "id": "sounds/champions/pli/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/pli/cast_w.wav",
+   "size": 41936,
+   "hash": "968d755c989bc518"
+  },
+  {
+   "id": "sounds/champions/pli/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/pli/cast_y.wav",
+   "size": 41936,
+   "hash": "2daff1c66f00230b"
+  },
+  {
+   "id": "sounds/champions/pli/death",
+   "kind": "sound",
+   "path": "sounds/champions/pli/death.wav",
+   "size": 116908,
+   "hash": "6250b6fb2cc038cf"
+  },
+  {
+   "id": "sounds/champions/roku/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/roku/cast_e.wav",
+   "size": 138076,
+   "hash": "ff6b5d1a32809a15"
+  },
+  {
+   "id": "sounds/champions/roku/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/roku/cast_p.wav",
+   "size": 21652,
+   "hash": "56eb6d708a0dbb09"
+  },
+  {
+   "id": "sounds/champions/roku/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/roku/cast_r.wav",
+   "size": 72806,
+   "hash": "62b55e7bda794f02"
+  },
+  {
+   "id": "sounds/champions/roku/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/roku/cast_t.wav",
+   "size": 138076,
+   "hash": "f68a1008430fe4d6"
+  },
+  {
+   "id": "sounds/champions/roku/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/roku/cast_w.wav",
+   "size": 138076,
+   "hash": "11acdbf147a37fad"
+  },
+  {
+   "id": "sounds/champions/roku/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/roku/cast_y.wav",
+   "size": 72806,
+   "hash": "f719abee0955168e"
+  },
+  {
+   "id": "sounds/champions/roku/death",
+   "kind": "sound",
+   "path": "sounds/champions/roku/death.wav",
+   "size": 116908,
+   "hash": "2865d7c61a2ef3e7"
   },
   {
    "id": "sounds/champions/sokka/cast_e",
@@ -1867,6 +2350,55 @@
    "path": "sounds/champions/suyin_beifong/death.wav",
    "size": 116908,
    "hash": "6fd597478523395a"
+  },
+  {
+   "id": "sounds/champions/szeto/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/cast_e.wav",
+   "size": 41936,
+   "hash": "c42ae29531b5439b"
+  },
+  {
+   "id": "sounds/champions/szeto/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/cast_p.wav",
+   "size": 81628,
+   "hash": "b2fbbc38d56bdb34"
+  },
+  {
+   "id": "sounds/champions/szeto/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/cast_r.wav",
+   "size": 138076,
+   "hash": "c0492c2dd1b74997"
+  },
+  {
+   "id": "sounds/champions/szeto/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/cast_t.wav",
+   "size": 46348,
+   "hash": "4399ec766af0ca62"
+  },
+  {
+   "id": "sounds/champions/szeto/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/cast_w.wav",
+   "size": 46348,
+   "hash": "9c8d8dcf377900ac"
+  },
+  {
+   "id": "sounds/champions/szeto/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/cast_y.wav",
+   "size": 72806,
+   "hash": "a8bc6f0fb3012273"
+  },
+  {
+   "id": "sounds/champions/szeto/death",
+   "kind": "sound",
+   "path": "sounds/champions/szeto/death.wav",
+   "size": 116908,
+   "hash": "533b687d12d02bb4"
   },
   {
    "id": "sounds/champions/tarrlok/cast_e",
@@ -2065,6 +2597,153 @@
    "hash": "e5b37126ec87056f"
   },
   {
+   "id": "sounds/champions/unavaatu/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/cast_e.wav",
+   "size": 81628,
+   "hash": "45ac3627473a2039"
+  },
+  {
+   "id": "sounds/champions/unavaatu/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/cast_p.wav",
+   "size": 21652,
+   "hash": "38ef66add9d86f56"
+  },
+  {
+   "id": "sounds/champions/unavaatu/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/cast_r.wav",
+   "size": 46348,
+   "hash": "2a35dece11697954"
+  },
+  {
+   "id": "sounds/champions/unavaatu/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/cast_t.wav",
+   "size": 63988,
+   "hash": "16437765961d9f07"
+  },
+  {
+   "id": "sounds/champions/unavaatu/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/cast_w.wav",
+   "size": 41936,
+   "hash": "f46f469689867266"
+  },
+  {
+   "id": "sounds/champions/unavaatu/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/cast_y.wav",
+   "size": 72806,
+   "hash": "acd6bd580ae5bed4"
+  },
+  {
+   "id": "sounds/champions/unavaatu/death",
+   "kind": "sound",
+   "path": "sounds/champions/unavaatu/death.wav",
+   "size": 116908,
+   "hash": "f2fbfb23a138e6b0"
+  },
+  {
+   "id": "sounds/champions/wan/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/wan/cast_e.wav",
+   "size": 46348,
+   "hash": "caaaae91cf1923b7"
+  },
+  {
+   "id": "sounds/champions/wan/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/wan/cast_p.wav",
+   "size": 81628,
+   "hash": "d02dae488b535d3f"
+  },
+  {
+   "id": "sounds/champions/wan/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/wan/cast_r.wav",
+   "size": 41936,
+   "hash": "ae681b6db21662b3"
+  },
+  {
+   "id": "sounds/champions/wan/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/wan/cast_t.wav",
+   "size": 81628,
+   "hash": "65c6a219589480aa"
+  },
+  {
+   "id": "sounds/champions/wan/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/wan/cast_w.wav",
+   "size": 41936,
+   "hash": "141970d52094a7ea"
+  },
+  {
+   "id": "sounds/champions/wan/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/wan/cast_y.wav",
+   "size": 81628,
+   "hash": "c8db49e6081463ac"
+  },
+  {
+   "id": "sounds/champions/wan/death",
+   "kind": "sound",
+   "path": "sounds/champions/wan/death.wav",
+   "size": 116908,
+   "hash": "adfbb157587c6da2"
+  },
+  {
+   "id": "sounds/champions/yangchen/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/cast_e.wav",
+   "size": 81628,
+   "hash": "a95fd973dac24310"
+  },
+  {
+   "id": "sounds/champions/yangchen/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/cast_p.wav",
+   "size": 81628,
+   "hash": "7c1aaced9fdb7935"
+  },
+  {
+   "id": "sounds/champions/yangchen/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/cast_r.wav",
+   "size": 99268,
+   "hash": "fa64c4e52e6da764"
+  },
+  {
+   "id": "sounds/champions/yangchen/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/cast_t.wav",
+   "size": 138076,
+   "hash": "efb46170516614f2"
+  },
+  {
+   "id": "sounds/champions/yangchen/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/cast_w.wav",
+   "size": 63988,
+   "hash": "c4b5ca2ea75c6b0b"
+  },
+  {
+   "id": "sounds/champions/yangchen/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/cast_y.wav",
+   "size": 99268,
+   "hash": "bfad1b2af8dc8850"
+  },
+  {
+   "id": "sounds/champions/yangchen/death",
+   "kind": "sound",
+   "path": "sounds/champions/yangchen/death.wav",
+   "size": 116908,
+   "hash": "7b31bbf6d7fb25fd"
+  },
+  {
    "id": "sounds/champions/zaheer/cast_e",
    "kind": "sound",
    "path": "sounds/champions/zaheer/cast_e.wav",
@@ -2172,23 +2851,35 @@
   "champions_data/azula.champ",
   "champions_data/bolin.champ",
   "champions_data/bumi.champ",
+  "champions_data/ghazan.champ",
   "champions_data/iroh.champ",
+  "champions_data/jeong_jeong.champ",
   "champions_data/jinora.champ",
   "champions_data/katara.champ",
   "champions_data/korra.champ",
+  "champions_data/kuruk.champ",
   "champions_data/kuvira.champ",
+  "champions_data/kyoshi.champ",
   "champions_data/lin_beifong.champ",
   "champions_data/mai.champ",
   "champions_data/mako.champ",
+  "champions_data/ming_hua.champ",
   "champions_data/noatak.champ",
   "champions_data/opal.champ",
+  "champions_data/pakku.champ",
+  "champions_data/pli.champ",
+  "champions_data/roku.champ",
   "champions_data/sokka.champ",
   "champions_data/suki.champ",
   "champions_data/suyin_beifong.champ",
+  "champions_data/szeto.champ",
   "champions_data/tarrlok.champ",
   "champions_data/tenzin.champ",
   "champions_data/toph_beifong.champ",
   "champions_data/ty_lee.champ",
+  "champions_data/unavaatu.champ",
+  "champions_data/wan.champ",
+  "champions_data/yangchen.champ",
   "champions_data/zaheer.champ",
   "champions_data/zuko.champ"
  ],

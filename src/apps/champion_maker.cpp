@@ -144,7 +144,7 @@ Draft draft_from_text(const std::string& text) {
 
 [[nodiscard]] std::string id_of(std::string_view name) {
     std::string id(name);
-    for (char& c : id) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+    for (char& c : id) c = c == ' ' || c == '-' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));  // ([avl-b3] [U-719] Ming-Hua: ming_hua, like slug)
     std::erase(id, '\'');
     return id;
 }
@@ -173,6 +173,12 @@ const std::vector<std::string_view> kZoneNames = {"Auto", "Centre", "Edge", "Tip
 const std::vector<std::string_view> kCcNames = {"Stun", "Root", "Slow", "Silence", "ChiBlock", "Airborne", "Frozen", "Blind", "Burn", "Shield", "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide",
                                                 "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify", "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
                                                 "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "Ethereal", "Leash", "None"};  // ([fin-bending] [U-59][U-614]; [sec-dota])
+// [avl-b3] [U-719] the summon looks: a minion of the team, then every monster / summon name (the value is the index in World kMobNameList)
+const std::vector<std::string_view> kSummonLooks = [] {
+    std::vector<std::string_view> v{"Minion"};
+    for (std::size_t i = 1; i < std::size(kMobNameList); ++i) v.push_back(kMobNameList[i]);
+    return v;
+}();
 const std::vector<std::string_view> kPassiveNames = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm", "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle", "KeenHearing"};
 const std::vector<std::string_view> kHeatNames = {"Usual", "Red 600", "Red 800", "Orange 1000", "Yellow 1400", "White 1600", "Blue 2000", "Blue 2500", "Blue 3000", "Blue 3333"};
 const std::vector<std::string_view> kCatNames = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};
@@ -416,8 +422,8 @@ const std::vector<Page>& skill_pages() {
             SI("summon_hp", "Summon HP", summon_hp, 0, 5000, 10, "0 = Summon % of your HP"),
             SI("summon_atk", "Summon attack", summon_atk, 0, 500, 1, "0 = Summon % of your attack"),
             SI("summon_pct", "Summon %", summon_pct, 1, 200, 5, "Of your HP / attack / defence"),
-            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, {"Minion", "Spirit Wolf", "Wandering Spirit", "Cursed Spirit", "Angry Beast", "Bandit", "Face Stealer", "Bandit Archer", "Platypus Bear", "Knowledge Seeker", "Lion Turtle", "Sun Dragons", "Dark Spirit", "Swamp Monster",
-                                                                                                                                                                       "Ward", "Sentry Ward", "Sand Soldier", "Water Tentacle", "Plant Sapling"}, {}, false},  // ([fin-kits] the last three)
+            Field{"summon_look", "Summon look", FT::Enum, 0, 0, 0, "A minion of your team, or a spirit / animal", [](const SkillDef& s) { return int(s.summon_look); }, kSummonLooks, {}, false},  // ([avl-b3] [U-719] every name of World kMobNameList)
+            SB("summon_elem", "Summons attack with its element", summon_elem, "The summons' attacks are of this skill's element (a dragon breathes fire); with Summon reach over 150 followers attack from that far"),  // [avl-b3] [U-719] E6
             SB("clone", "Clones of me", clone, "The summons are copies of you (your picture and name; enemies see a champion): a decoy"),
             Field{"ball", "Controlled ball", FT::Mask, 0, 0, 0, "Your own ball that lasts: this skill moves it to the point, is cast from it, or sends it onto an ally (it follows them)", [](const SkillDef& s) { return int(s.ball); }, {"Moves it", "Cast from it", "Onto an ally"}, {}, false},
             SI("vanish_ms", "Vanish (ms)", vanish_ms, 0, 5000, 100, "You are gone this long (nobody hits or sees you); you come out where you click to move, or where you recast it"),
@@ -428,6 +434,9 @@ const std::vector<Page>& skill_pages() {
             SI("revive_hp_pct", "Revive with HP %", revive_hp_pct, 1, 100, 1, ""),
             SB("ground_elem", "Element from the ground", ground_elem, "The skill takes the element of the ground where you aim (within 'How near'): water, ice, rock, lava, fire, a tree, mud, metal, and its effect"),
             SI("ground_elem_ms", "Keep that element (ms)", ground_elem_ms, 0, 30000, 250, "Your skills that take an element keep the last one this long (when the ground has none)"),
+            SI("copy_elem_ms", "Copy a hit's element (ms)", copy_elem_ms, 0, 30000, 250, "A passive: an enemy skill with an element that hits you gives your next damaging skill its element and effect, if you cast it this soon"),  // [avl-b3] [U-719] E10
+            SI("elem_all", "All elements at once", elem_all, 0, 4, 1, "For its time every bolt, wave, blast and fan you cast fires this many versions at once, each of another element (Fire, Air, Water, Earth) with its effect"),
+            SI("elem_all_pct", "Each version's damage %", elem_all_pct, 0, 200, 5, "Of the skill's damage (0 = 40)"),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound
@@ -590,7 +599,7 @@ const std::vector<Page>& skill_pages() {
             SB("recall_drops", "Calls my things back", recall_drops, "Your skills' things on the ground fly back to you as this skill, hitting on the way"),
             Field{"summon_ai", "Summons act", FT::Enum, 0, 0, 0, "Follow you; guard their spot (Summon reach: they shoot from over 150); a hidden trap that rushes the first enemy in reach and bursts; a striker that slams a line now and then",
                   [](const SkillDef& s) { return int(s.summon_ai); }, {"Follow me", "Guard its spot", "Hidden trap", "Striker"}, {}, false},
-            SI("summon_reach", "Summon reach", summon_reach, 0, 2000, 10, "Guard: its attack reach; trap: how near an enemy sets it off; striker: the slam's length (Width: how wide)"),
+            SI("summon_reach", "Summon reach", summon_reach, 0, 2000, 10, "Follow or guard: its attack reach (over 150: they shoot); trap: how near an enemy sets it off; striker: the slam's length (Width: how wide)"),
             SI("summon_every_ms", "Striker: every (ms)", summon_every_ms, 0, 30000, 250, "0 = 3 s"),
             SB("summon_move", "Moves my summons", summon_move, "Your guarding summons fly to the point, hitting on the way"),
             Field{"evolve", "Evolves at", FT::Text, 0, 0, 0, "On an evolved skill (the Evolved Q W E R buttons): stat value (attack 160, ability_power 100, attack_speed 100%) or level 11",

@@ -762,6 +762,19 @@ struct SkillDef {
     // E7 giant form (giant, with size_bonus): the bigger body counts in every hitbox system, it walks over units and through trees, and its
     // player's camera pulls back with it
     bool giant = false;
+    // ---- [avl-b3] [U-719] Avatar Legends batch 3 (core, everywhere: mechanics/casting.cpp, kit.cpp, companions.cpp)
+    // E10 several elements at once: casting it puts me for dur_ms into a state where every Bolt / Wave / Burst / Cone skill I cast fires
+    // elem_all versions (2 … 4) at once, each of another element (its own first, then the next of the Avatar cycle Fire → Air → Water →
+    // Earth), each elem_all_pct % of the damage (0 = 40), the others with their element's effect when the skill has no crowd control
+    // of its own (fire burns, water slows, earth hits 20 % harder, air pushes)
+    std::uint8_t elem_all = 0;
+    std::int16_t elem_all_pct = 0;
+    // E10 element copy (a passive): an enemy skill with an element that hits me gives my NEXT damaging skill its element (and that
+    // element's effect, like a taken ground element) if I cast it within copy_elem_ms
+    std::int32_t copy_elem_ms = 0;
+    // E6 the summons' attacks are of this skill's element (a dragon's fire breath); summon_reach over 150 makes followers shoot from
+    // that far too. (A passive with summon: its summons stay by me while I live; one that falls comes back after the passive's cd_ms.)
+    bool summon_elem = false;
 };
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
