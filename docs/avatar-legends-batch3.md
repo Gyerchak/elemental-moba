@@ -45,5 +45,9 @@ folder). Kits, aspects, pictures, models and sounds are our own; nothing was tak
 
 - Pictures: `python3 tools/art/avl_batch3.py pictures` (ComfyUI, FLUX.2 klein 9B: the front picture from the words, the icon and the
   splash as edits of it, an icon picture written for each skill), `tools/art/views_art.py champions` (back, side), `avl_batch3.py install`.
-- Models: `EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids>` (the casting style of the element).
+- Models: `EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids>`, with each champion's
+  `model.height` and `model.clips` (from the design's Animation notes: e.g. Roku's hands behind the back, Kyoshi utterly still,
+  Wan restless; Szeto's four pointing swings; the Unalaq skin at `model.height.unalaq = 1.85`, the Dark Avatar 2.3 m).
+- Four skills are named like a skill of the game (Dragon's Breath, Earth Wall, Ice Wall, Lava Wave): they keep the game's icon
+  (`avl_batch3.KEEP_ICON`; the pack's would replace the default champions' icons while the pack is on).
 - Sounds: `python3 tools/art/avl_batch3.py sounds` (synthesised, voice-less). Credits: `resourcepacks/avatar_legends/CREDITS-batch3.txt`.

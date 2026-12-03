@@ -6,7 +6,8 @@ series is ever an input: every picture comes from the words below, the icon and 
     python3 tools/art/avl_batch3.py pictures [id,id]   (ComfyUI must run: front picture, icon, splash, skill icons; existing ones are kept)
     python3 tools/art/avl_batch3.py install [id,id]    (into resourcepacks/avatar_legends: champions/<id>/base, skins, icons/skills)
     python3 tools/art/avl_batch3.py sounds [id,id]     (voice-less cast / death sounds into resourcepacks/avatar_legends/sounds/champions)
-    python3 tools/art/avl_batch3.py arms_out id,id     (ComfyUI: a front picture with hidden hands edited to show the arms: the model needs them)
+    python3 tools/art/avl_batch3.py arms_out id,id     (ComfyUI: a front picture with hidden hands edited to show the arms: the model needs them;
+                                                         any champion of the pack. Then make its back / side views again: views_art.py)
 
 Then, like the own champions (docs/own-champions.md): tools/art/views_art.py champions <ids> (back / side), and
 EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids> (the models).
@@ -162,6 +163,9 @@ ICON = {
     "great_wall_of_fire": "a very long high wall of fire across a jungle river",
 }
 SEED = 7300  # (batch 1 uses 6300 …)
+# [avl-art] skills named like a skill the game already has (the same move): they keep the game's icon (like hq_art.AVATAR_KEEP_ICON:
+# the pack's would replace the default champions' icons too while the pack is on)
+KEEP_ICON = {"dragons_breath", "earth_wall", "ice_wall", "lava_wave"}
 # the pack's look: the same style words as batch 1 (hq_art.py AVATAR_STYLE there), so the whole pack looks alike
 STYLE = "fan art in the clean style of a 2D animated fantasy series, crisp outlines, soft cel shading, glowing bending effects"
 ART = "clean 2D animated series style fan art, flat even colours"
@@ -214,7 +218,7 @@ def pictures(arg):
             continue  # a skin: no skills of its own
         icons = [(RAW / "skill" / f"{sid}.png", f"square ability icon for a fantasy game: {what}, {hq_art.OWN_FX.get(sub, hq_art.OWN_FX['Physical'])}, a "
                   "bold readable silhouette, centered, dark vignette background, no text, no letters, " + STYLE, SEED + 300 + i * 10 + j)
-                 for j, (sid, what, sub) in enumerate(skills(cid))]
+                 for j, (sid, what, sub) in enumerate(skills(cid)) if sid not in KEEP_ICON]
         if missing := [x for x in icons if not x[0].exists()]:
             va.make(None, missing, 512, 512, 12)
 
@@ -350,15 +354,20 @@ def sounds(arg):
 
 def arms_out(arg):
     """the front pictures given (their hands were behind the back / in the sleeves): an edit of the same picture with the arms hanging
-    slightly away from the body (the model pipeline needs to see them); the old one stays as <id>_hands.png"""
-    for cid in [i for i in LOOKS if i in arg]:
+    slightly away from the body (the model pipeline needs to see them); the old one stays as art/raw/champion_hands/<id>.png (out of
+    champion_front: a model run without ids bakes every picture there). [avl-art] Any champion of the pack (batch 1's Korra and Katara
+    held theirs against the body); a failed edit is made again on the next run"""
+    for cid in sorted(arg):
         front = RAW / "champion_front" / f"{cid}.png"
-        old = front.with_name(f"{cid}_hands.png")
-        if not front.exists() or old.exists():
+        old = RAW / "champion_hands" / f"{cid}.png"
+        if front.exists() and not old.exists():
+            old.parent.mkdir(parents=True, exist_ok=True)
+            front.rename(old)
+        if front.exists() or not old.exists():
             continue
-        front.rename(old)
-        va.make(old, [(front, "Show the same character standing straight in a front view: both arms hanging down slightly away from the body, "
-                              "both hands visible at the sides, the same face, hair, clothes, colours and proportions, the whole body from head "
+        va.make(old, [(front, "Show the same character standing straight in a front view in an A-pose: both arms held straight out to the sides, "
+                              "angled down about thirty degrees from the shoulders, a wide gap of background between each arm and the body, "
+                              "the open hands well away from the hips, the same face, hair, clothes, colours and proportions, the whole body from head "
                               f"to feet, plain flat white background, even lighting, no ground, no shadow, no text, {ART}", SEED + 50)], 768, 1024, 12)
 
 
@@ -379,7 +388,7 @@ def install(arg):
         if skin:
             continue
         for sid, _, _ in skills(cid):
-            if (RAW / "skill" / f"{sid}.png").exists():
+            if sid not in KEEP_ICON and (RAW / "skill" / f"{sid}.png").exists():
                 magick(RAW / "skill" / f"{sid}.png", PACK / "icons" / "skills" / f"{sid}.png", "-resize", "96x96")
         print("installed", cid, flush=True)
 

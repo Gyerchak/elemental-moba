@@ -6,7 +6,7 @@ champion icons and splash arts. Nothing leaves this computer.
     python3 tools/art/hq_art.py install      (copies them, at the game's sizes, into the packs)
     … hq_art.py cards                         [U-667] the 3D foliage's pictures (art/raw/cards: leaves, needles, bush, grass, bark)
     … hq_art.py own [id,id]                   [U-709] the own champions of OWN: front picture, icon, splash (then views_art.py, art_models.py)
-    … hq_art.py avatar [id,id]                [U-719] the same for the Avatar Legends pack (AVATAR); … install avatar: into that pack
+    … hq_art.py avatar [id,id]                [U-719] the same for the Avatar Legends pack (AVATAR); … install avatar [id,id]: into that pack
 """
 import json
 import os
@@ -326,10 +326,13 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
             va.make(None, missing, 512, 512, 12)
 
 
-def avatar_install():
+def avatar_install(only=()):
     """[U-719] the Avatar Legends pictures into the pack: champions/<id>/base/{icon,splash}.png and icons/skills/<skill>.png; a skin's
-    into champions/<champion>/skins/<skin>/ (its splash goes to other players: kept small, U-200; like tools/art/avl_batch3.py)"""
+    into champions/<champion>/skins/<skin>/ (its splash goes to other players: kept small, U-200; like tools/art/avl_batch3.py);
+    only: these ids (and their skins)"""
     for cid in AVATAR:
+        if only and cid not in only and cid.split("__")[0] not in only:
+            continue
         champ, _, skin = cid.partition("__")
         d = AVATAR_PACK / "champions" / champ / (f"skins/{skin}" if skin else "base")
         d.mkdir(parents=True, exist_ok=True)
@@ -431,7 +434,9 @@ def install():
 def main():
     what = set((sys.argv[1] if len(sys.argv) > 1 else "textures,alt,icons,splash").split(","))
     if "install" in what:
-        return avatar_install() if len(sys.argv) > 2 and sys.argv[2] == "avatar" else install()  # [U-719] hq_art.py install avatar
+        if len(sys.argv) > 2 and sys.argv[2] == "avatar":  # [U-719] hq_art.py install avatar [id,id]
+            return avatar_install(set(filter(None, (sys.argv[3] if len(sys.argv) > 3 else "").split(","))))
+        return install()
     if "own" in what:  # [U-709] hq_art.py own [id,id]
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions

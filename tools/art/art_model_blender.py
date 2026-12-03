@@ -851,6 +851,19 @@ POSE_SECONDS = {"meditate": 0.8, "rise": 1.0, "kick": 0.6, "spin_kick": 0.6, "th
                 "block": 0.8, "scooter": 0.5}
 
 
+ARM_REST = {"R": 0.0, "L": 0.0}  # [avl-art] each arm's drawn angle from hanging straight down (degrees, the front plane: glb_main)
+
+
+def hanging(P):
+    """[avl-art] arm turns made for an arm that hangs straight down: each arm's drawn angle (ARM_REST) is taken out first (the upper
+    arm turned down, the forearm's turns made about that straightened arm)"""
+    for s in "RL":
+        c = ARM_REST[s]
+        P[f"upperarm_{s}"] = P.get(f"upperarm_{s}", []) + [("Y", c)]
+        P[f"forearm_{s}"] = [("Y", -c)] + P.get(f"forearm_{s}", []) + [("Y", c)]
+    return P
+
+
 def idle_pose(kind, t, robe=False):
     """[U-719] the idle of a character (a loop): bounce (light on the toes), planted (feet wide and flat, the head tilted to listen),
     still (utterly still, chin up), guard (fists up, weight back), jitter (quick head turns, a hop), behind_back (the hands behind the
@@ -875,8 +888,11 @@ def idle_pose(kind, t, robe=False):
         h = max(0.0, math.sin(8 * math.pi * t)) ** 4
         P.update(head=[("Z", 18 * math.sin(6 * math.pi * t)), ("X", -4)], dz=0.015 * h, chest=[("Z", 4 * math.sin(6 * math.pi * t))])
     elif kind == "behind_back":
-        P.update(upperarm_R=[("Y", 10), ("X", 25)], upperarm_L=[("Y", -10), ("X", 25)], forearm_R=[("Z", -30), ("X", -70)],
-                 forearm_L=[("Z", 30), ("X", -70)], spine=[("X", 2 * s)], head=[("X", 3 * s)])
+        # [avl-art] the elbows out and a little back, the hands meeting behind the waist (it turned the forearms forward and out:
+        # the hands stood 0.7 m out at the sides)
+        P.update(hanging({"upperarm_R": [("Y", 40), ("X", 15)], "upperarm_L": [("Y", -40), ("X", 15)],
+                          "forearm_R": [("Z", 40), ("Y", -100), ("X", -20)], "forearm_L": [("Z", -40), ("Y", 100), ("X", -20)]}),
+                 spine=[("X", 2 * s)], head=[("X", 3 * s)])
     elif kind == "sway":
         P.update(hips=[("Z", 4 * s)], chest=[("Z", -5 * s)], upperarm_R=[("Y", 10), ("X", -20 + 4 * s)], upperarm_L=[("Y", -10), ("X", -20 - 4 * s)],
                  forearm_R=[("X", -50)], forearm_L=[("X", -50)])
@@ -978,6 +994,9 @@ def glb_main(job):
         front = trimmed(front, back)
     prof = profile(front, H, side)
     J, arms, tw, robe = skeleton(front, H, prof)
+    for s in "RL":  # [avl-art] the turn that brings each drawn arm straight down (hanging())
+        (sx, _, sz), (tx, _, tz) = J[f"upperarm_{s}"][0], J[f"arm{s}"][0]
+        ARM_REST[s] = math.degrees(math.atan((tx - sx) / max(1e-6, sz - tz)))
     v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))
     lo, hi = float(v[:, 1].min()), float(v[:, 1].max())  # (a tail, a cape, long hair behind: the origin moves just as far toward the
     shift = (lo + hi) / 2 - np.clip((lo + hi) / 2, -0.15 * (hi - lo), 0.15 * (hi - lo))  # middle as the asset rule wants)

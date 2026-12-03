@@ -36,9 +36,12 @@ mechanics of the base game, switched on while the pack is one of the lobby's pac
 
 ## How they were made
 
-- **Pictures:** `hq_art.py avatar` (wt-avl-b1's tool) from the words in `tools/art/avatar_b2.py` (front picture, then the icon and
-  the splash as edits of it, skill icons from the descriptions), `views_art.py champions` (back, side).
-- **Models:** `art_models.py` into `models3d/` of the pack, with each champion's `model.height` and `model.clips` (the casting
-  style or pose of each skill, mimicked from the reference study, never a copied motion); the Amon skin moves like Noatak.
+- **Pictures:** `python3 tools/art/hq_art.py avatar <ids>` from the words in `tools/art/avatar_b2.py` (the front picture with the
+  arms apart from the body, then the icon and the splash as edits of it, each skill icon from its picture words `ICON_B2`: a
+  description's numbers would be painted as text), `views_art.py champions <ids>` (back, side), `hq_art.py install avatar <ids>`
+  (a skin `noatak__amon` goes to `champions/noatak/skins/amon/`).
+- **Models:** `EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids>`, with each
+  champion's `model.height` and `model.clips` (the casting style or pose of each skill, mimicked from the reference study, never a
+  copied motion); a skin (`noatak__amon`) bakes with its champion's body and clips (`model.height.<skin>` gives it its own height).
 - **Sounds:** `make_sounds.py --avatar`: synthesised layers after the design's sound notes, voice-less (CREDITS.txt lists the
   recordings that need a login: not used).

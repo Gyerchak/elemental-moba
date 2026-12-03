@@ -39,6 +39,17 @@ Every one has 6 aspects; an aspect of the ultimate only on the ultimate (one eac
   `model.height`, `model.body = child`, `model.clips` read by `art_models.py` (a child's proportions; poses and idles of
   `art_model_blender.py` POSES / `idle_pose`).
 
+## Checking the models
+
+- `./build/em_view3d --check --pack resourcepacks/avatar_legends` (every model: triangles, joints, clips, size, problems).
+- A close look from the front, each at its real size: `em_view3d --pack <a pack with the default world models and these models>
+  --lineup --only aang,azula --real --per-row 4 --anim idle,cast_y --pose 0.5 --turn 0,90 --cam 4 --eye 8192,95,8600 --pitch 0.06
+  --units 0 --trees 0 --frames 40 --shot x.png` (`--eye` / `--pitch` place the free camera; a run through the test lock).
+- The model pipeline keeps white hair, beards and robe hems (the cutout counts a cell as background only when all its pixels are),
+  and the idle `behind_back` puts the hands behind the waist on any drawn arm angle (`hanging()` takes the drawn angle out first).
+- A front picture with an arm against the body gives an arm that hardly moves: `avl_batch3.py arms_out <ids>` edits it to show the
+  arms apart (the old picture stays in `art/raw/champion_hands/`), then its back / side views are made again.
+
 ## Stand-ins (what the engine does not have yet)
 
 - Aang's Energybending: an 8 s (+4 s per rank) chi block, not a match-long loss of bending (design E2).

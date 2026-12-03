@@ -17,7 +17,7 @@ AVATAR_B2 = {
                    "black trousers and tall boots, a brass and bronze electrified glove of riveted plates with a round glowing green core "
                    "on the back of her right hand",
                    "punching forward with the electrified glove as blue-white sparks crackle around it",
-                   "a street of Republic City at night with a red sports car and glowing neon signs"),
+                   "a street of Republic City at night with a vintage 1920s red roadster and glowing neon signs"),
     "mako": ("Mako from The Legend of Korra, a tall lean eighteen-year-old young man, slicked-back black hair with a spiky fringe, amber "
              "eyes, thick dark eyebrows, a long red scarf around his neck, a dark green-grey police detective coat over a dark shirt, "
              "black trousers, fingerless black gloves",
@@ -82,7 +82,7 @@ ICON_B2 = {
     # Asami Sato
     "glove_charge": "a brass and bronze electro-glove with a round glowing green core, sparks crackling round the fist",
     "sparking_cable": "a thin cable lashing out from a glove, crackling with electric sparks along its length",
-    "satomobile": "a sleek red sports car racing forward, dust and speed lines behind it",
+    "satomobile": "a vintage 1920s red roadster with round headlamps racing forward, dust and speed lines behind it",
     "grappling_hook": "a steel grappling hook flying on a taut cable toward a stone wall",
     "electro_net": "a square net of cable on the ground, electric sparks running along every strand",
     "hummingbird_mecha_suit": "a small round flying mecha suit with spinning rotor blades and missile pods",
