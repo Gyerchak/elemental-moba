@@ -45,6 +45,7 @@ FANS = ROOT / "art" / "fan_models"
 ARM_DOWN = 13.0  # degrees out from straight down: how the arms hang in the pictures our clips were made for
 PROP_PX = 512  # a prop's square in the strip under the atlas
 PROP_TRIS = 900  # a prop's triangles (taken off the body's GLB_TRIS)
+SKIRT_FOLLOW = 0.3  # a robe's or a long skirt's cloth away from the legs: how much of a leg's swing it follows (the rest: the hips)
 
 # a prop on a bone: the prop file (art/fan_models/<src>/), its length axis in the file ("+y" …) laid along `dir` (the model's axes:
 # +x its left, −y its front, +z up) and turned `roll` degrees about it, `length` metres long, the point `grip` (0 … 1 along that
@@ -54,7 +55,7 @@ GLIDER = {"src": "prop_airbender_glider", "axis": "+y", "fold": (0.07, 1.0, 1.0)
           "dir": (0.0, 0.0, 1.0), "roll": 0.0, "length": 1.45, "grip": 0.38}
 # per model (its output id): turn (degrees about the up axis to face −y), drop (material or object names), paint (material name →
 # colour hex; "*" every one), height (metres; else the champion's model.height), rig ("quad", "spirit", "vehicle"; else by the
-# champion's body), props (above)
+# champion's body), props (above), robe (True / False: a robe or a long skirt over the legs; else found in the mesh)
 FIT = {
     "aang": {"props": [GLIDER]},
     "toph_beifong": {"paint": {"body_skin": "f0c8a0", "skin": "f0c8a0", "ponpon": "eee4b8", "iris": "d6dbd2", "hair": "1d1c22"}},
@@ -154,11 +155,25 @@ def main():
            "pictures": str(pack / "champions" / cid / "skins" / skin) if skin and "--pictures" in args else ""}
     (work / "job.json").write_text(json.dumps(job))
     mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(Path(__file__).resolve()), "--", str(work / "job.json")], out_id)
+    if (work / "adopt.log").exists():  # (what Blender found: the rig, a robe, the arms turned down, the props)
+        print((work / "adopt.log").read_text(), end="", flush=True)
     print("DONE", flush=True)
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------
 # inside Blender
+LOG = ""
+
+
+def say(*words):
+    """a line of what the run found, also kept in the job's adopt.log (make_models.blender_glb shows only the GLB lines)"""
+    line = " ".join(str(w) for w in words)
+    print(line, flush=True)
+    if LOG:
+        with open(LOG, "a") as f:
+            f.write(line + "\n")
+
+
 def select(obs, active=None):
     bpy.ops.object.select_all(action="DESELECT")
     for o in obs:
@@ -578,6 +593,36 @@ def mesh_weights(ob, J, H, robe):
     return amb.skin_weights(v, piece, J, arms, 0.9 * tw, robe, H)
 
 
+def skirt(ob, W, J, H):
+    """a robe or a long skirt: its cloth away from the legs (farther than a leg's thickness from the bones thigh → shin) hangs from the
+    hips and follows its leg only SKIRT_FOLLOW of the way (else every step tears it wide open)"""
+    import numpy as np
+    import art_model_blender as amb
+    v = verts(ob)
+    hip_z = float(max(J["thigh_R"][0].z, J["thigh_L"][0].z))
+    knee_z = float((J["shin_R"][0].z + J["shin_L"][0].z) / 2)
+
+    def dist(a, b):
+        a, b = np.array(a), np.array(b)
+        ab = b - a
+        t = np.clip((v - a) @ ab / (ab @ ab), 0, 1)
+        return np.linalg.norm(v - (a + np.outer(t, ab)), axis=1)
+    d = np.minimum.reduce([dist(*J[f"{b}_{s}"]) for b in ("thigh", "shin") for s in "RL"])
+    r = H * (0.04 + 0.02 * np.clip((v[:, 2] - knee_z) / max(hip_z - knee_z, 1e-6), 0, 1))
+    cloth = amb.smooth(1.0, 1.6, d / r) * (1 - amb.smooth(hip_z, hip_z + 0.04 * H, v[:, 2]))
+    n = len(v)
+    hips = np.asarray(W.get("hips", np.zeros(n)), float)
+    for s in "RL":
+        parts = [np.asarray(W.get(f"{b}_{s}", np.zeros(n)), float) for b in ("thigh", "shin", "foot")]
+        leg = sum(parts)
+        W[f"thigh_{s}"] = (1 - cloth) * parts[0] + cloth * SKIRT_FOLLOW * leg
+        W[f"shin_{s}"], W[f"foot_{s}"] = (1 - cloth) * parts[1], (1 - cloth) * parts[2]
+        hips = hips + cloth * (1 - SKIRT_FOLLOW) * leg
+    W["hips"] = hips
+    say(f"SKIRT {int((cloth > 0.5).sum())} of {n} corners")
+    return W
+
+
 def arms_down(ob, W, J):
     """arms held out wider than ARM_DOWN (a T- or A-pose) turned down to it about the shoulder, the mesh by its weights: the rest pose
     of our clips"""
@@ -598,7 +643,7 @@ def arms_down(ob, W, J):
         v = v + np.asarray(w)[:, None] * (moved - v)
         for b in (f"upperarm_{s}", f"forearm_{s}", f"hand_{s}", "arm" + s):
             J[b] = tuple(R @ (q - p) + p for q in J[b])
-        print(f"ARM {s} {out:.0f} degrees out → {ARM_DOWN:.0f}", flush=True)
+        say(f"ARM {s} {out:.0f} degrees out → {ARM_DOWN:.0f}")
     set_verts(ob, v)
     return J
 
@@ -687,7 +732,7 @@ def add_props(ob, W, J, job, img):
     W = {b: np.where(which == 0, np.resize(w, len(which)), 0.0) for b, w in W.items()}
     for i, spec in enumerate(props):
         W[spec["bone"]] = np.where(which == i + 1, 1.0, W.get(spec["bone"], np.zeros(len(which))))
-    print("PROPS", ", ".join(s["src"] for s in props), flush=True)
+    say("PROPS", ", ".join(s["src"] for s in props))
     return ob, W, out
 
 
@@ -696,7 +741,11 @@ def adopt(job):
     import numpy as np
     import art_model_blender as amb
     import glb_export
+    global LOG
     fit, H = job["fit"], job["height"]
+    LOG = os.path.join(job["work"], "adopt.log")
+    os.makedirs(job["work"], exist_ok=True)
+    open(LOG, "w").close()
     if job.get("child"):
         amb.NECK, amb.TORSO, amb.REACH = amb.CHILD_NECK, amb.CHILD_TORSO, amb.CHILD_REACH
     ob, bones, kind = load(job["src"], fit)
@@ -718,15 +767,23 @@ def adopt(job):
     if job["rig"] == "human":
         if kind:
             L = landmarks_from_rig(kind, bones)
-            robe = False
+            robe = fit.get("robe")
+            if robe is None:
+                try:  # (only its robe test: the joints come from the rig)
+                    robe = landmarks_from_mesh(ob, H, job.get("child"))[1]
+                except (ValueError, IndexError):
+                    robe = False
             J = joints(L, ob, {}, H)
             W = map_weights(Wsrc, bones, kind, J)
             J = joints(L, ob, W, H)
         else:
             L, robe = landmarks_from_mesh(ob, H, job.get("child"))
+            robe = fit.get("robe", robe)
             J = joints(L, ob, {}, H)
             W = mesh_weights(ob, J, H, robe)
-        print("RIG", kind or "found in the mesh", "robe" if robe else "", flush=True)
+        say("RIG", kind or "found in the mesh", "robe" if robe else "")
+        if robe:
+            W = skirt(ob, W, J, H)
         J = arms_down(ob, W, J)
         clips, bone_list = amb.body_clips(job, robe), amb.BONES
     else:
