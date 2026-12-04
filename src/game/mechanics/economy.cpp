@@ -286,7 +286,7 @@ void World::buy(Unit& u, int item) {
 void World::buy_parts(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
     if (u.gold >= plan_buy(u.items, item).price) return buy(u, item);
-    const std::int32_t gold0 = u.gold;
+    bool tried = false;
     std::array<bool, kItemSlots> mine{};  // bag places already counted as parts of the item
     const auto have = [&](int it) {
         for (std::size_t s = 0; s < u.items.size(); ++s)
@@ -301,6 +301,7 @@ void World::buy_parts(Unit& u, int item) {
         for (const int p : parts) {
             if (p < 0 || have(p)) continue;
             if (const std::int32_t before = u.gold; u.gold >= plan_buy(u.items, p).price) {
+                tried = true;
                 buy(u, p);
                 if (u.gold != before) {
                     have(p);
@@ -311,7 +312,7 @@ void World::buy_parts(Unit& u, int item) {
         }
     };
     lacking(lacking, item);
-    if (u.gold == gold0 && u.fail_ms != now_ms) refuse(u, "not enough gold for any of its parts");
+    if (!tried) refuse(u, "not enough gold for any of its parts");  // (a part tried and refused: buy() said why)
 }
 
 // [U-745] the starters (League: Doran's items, the Cull, Dark Seal) and consumables sell for less ([S wiki.leagueoflegends.com Gold]);
@@ -354,9 +355,9 @@ void World::shop_step(Unit& u, const std::function<void()>& act) {
     const auto charges = u.item_charges;
     const std::int32_t gold = u.gold;
     const bool here = shop_places(u) & kShopAtSells;
+    if (!u.shop_log.empty() && !shop_log_ok(u)) u.shop_log.clear();  // ([U-745] a stale history goes before the new step)
     act();
     if (!here || (before == u.items && charges == u.item_charges)) return;  // ([U-745] more charges of a carried potion: a step too)
-    if (!shop_log_ok(u) && !u.shop_log.empty()) u.shop_log.clear();
     u.shop_log.push_back({before, u.items, charges, u.item_charges, gold - u.gold});
     if (u.shop_log.size() > 50) u.shop_log.erase(u.shop_log.begin());
 }
