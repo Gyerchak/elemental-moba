@@ -76,8 +76,23 @@ pack is one of the lobby's packs. Undying (Gyatso), taunt (Eska), true sight and
 
 - Sounds: `python3 tools/art/make_sounds.py --avatar hakoda,piandao,…` (the batch-5 rows of `AVATAR_SND`: synthesised layers after
   the design's sound notes, voice-less).
-- Pictures and 3D models: not yet (the art worker makes them later). Each `.champ` carries its model keys: `model.height`,
-  `model.accent`, `model.clips`, `model.weapon` (Piandao, Bumi II: a sword; the Equalist: a stick); Ikki has `model.body = child`.
+- Pictures: `python3 tools/art/hq_art.py avatar <ids>` (ComfyUI, FLUX.2 klein 9B: the front picture from the words of
+  `tools/art/avatar_b5.py`, the portrait and the splash as edits of it, an icon picture written for each skill; `FX_B5` gives a
+  champion's skill icons one look: Hakoda's bone and sea spray, Piandao's thin sword cut, June's chain, Bumi II's sabre, the
+  Equalist's blue-white sparks; `ICON_NOTE_B5` keeps the Equalist's face behind his mask in the portrait), then
+  `tools/art/avl_batch3.py arms_out <ids>` (an A-pose edit of every front: the twelve were all drawn with the arms down) and
+  `tools/art/views_art.py champions <ids>` (A-pose back, side); `hq_art.py install avatar <ids>`. Made again with other words:
+  Gyatso's whole set (his tattoo came out a cross: the words now draw the arrow), June's splash (Nyla was a wolf: an eyeless
+  mole-like beast with pink feelers now), Eska's splash and Cold Resolve icon (a face without features: calm, half-lidded eyes now),
+  the Equalist's portrait (a bare face: the mask note) and Moto Charge (a modern bike: a 1920s one now), his side and back views
+  (a tan suit: a colour note and another seed).
+- Models: `EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids>`: each `.champ`'s
+  `model.height` (Ikki 1.30 m with `model.body = child`), `model.clips` and `model.weapon` (Piandao, Bumi II: a sword; the Equalist:
+  a stick).
+- Summon looks: `shirshu` (June's Nyla, 1.4 m) is the four-legged rig baked from the default pack's shirshu companion pictures
+  (`art_models.PACK_LOOKS`, into the pack's models3d); `metal_monument` (Huan's Monument, about 3.4 m: three twisted steel ribbons
+  on a stone plinth, a green band, a spire, floating shards) is built in Blender by `tools/art/mode_models.py metal_monument`
+  (`PACK_OF`: into the pack's models3d). Without them the game borrowed a two-legged beast and the arena's earth pillar.
 
 ## How they were checked (scratch programs, not committed: work folder `avl-b5-scratch/chk/`)
 
@@ -98,6 +113,10 @@ pack is one of the lobby's packs. Undying (Gyatso), taunt (Eska), true sight and
 - Bot sims with the pack on (`EM_PACKS=avatar_legends EM_PACK_FIRST=6 / 16 / 38 / 50 sim_run 12`, and a scratch pack of only the
   twelve, `EM_PACK_FIRST=0 / 2`, for Yakone, see below): no crash, every batch-5 champion played; damage to champions in 12 minutes
   750 – 7 900 (the other pack champions in the same games: 260 – 7 850).
+- Art (work folder `avl-art-scratch/`): `em_view3d --check` on the pack (127 models, 0 problems; Ikki 1.30 m, the shirshu
+  1.39 × 2.08 m, the monument 3.40 m) and on the default pack (409 models, 0 problems); lineups of batches 4 and 5 at their real
+  sizes (front and side), close looks of every four-legged model (idle and walk, front and side): four legs each, no white or
+  black streaks on them; `pack_index.py --check`: 1 081 files listed, 0 problems.
 
 ## Open: the roster is full
 

@@ -68,7 +68,8 @@ everywhere and to the allies near them only where auras work (Dota-like setups).
   `tools/art/avl_batch3.py arms_out <ids>` (an A-pose edit of the front: Karthik, Jae, Agam, Zi, Tagah, Iroh II, Sozin; with the
   arms against wide sleeves, a tunic or a cape the model took cloth for arms) and `tools/art/views_art.py champions <ids>` (A-pose back, side);
   `hq_art.py install avatar <ids>`. Sozin's front first had a real fire on his head: it stretched his proportions (the top of his
-  head was taken for his neck, his shoulder joints sat inside it): a gold crown now.
+  head was taken for his neck, his shoulder joints sat inside it): a gold crown, then (batch 5's art round) the Fire Lord's small
+  gold hairpiece shaped like one flame in his topknot (a western crown with points was wrong), as an edit of each of his pictures.
 - Geet and Ruhi (`model.body = quadruped`): their side picture is the reference (`art/raw/companion_side`, its front and back views
   edits of it); their portrait and splash say "an animal and not a person" (the usual "face, hair, clothes" made Geet a cat-eared
   person in a coat).
@@ -76,8 +77,18 @@ everywhere and to the allies near them only where auras work (Dota-like setups).
   `model.height`, `model.body = child` (Pavi 1.30 m, Nisha 1.32 m) and `model.clips`; Geet and Ruhi (0.95 m) on the four-legged rig
   (`art_model_blender.quad_main`: idle, walk, run, attack, cast (it rears up), death). Its legs are cut where drawn legs part (under
   0.45 × the belly) and grown up into the body, two legs of a group on their own sides, a tail curled to the ground kept with the
-  body (the old cut joined all legs and the tail into one slab, set left and right: eight legs; the default pack's companions
-  have that slab until they are baked again).
+  body (the old cut joined all legs and the tail into one slab, set left and right: eight legs).
+- Fixed in batch 5's art round (`art_model_blender.py`): a light grey shadow drawn on the ground under an animal is background (it
+  joined the paws and shut the gap under the belly in); a gap shut in low down of the background's own white (between two legs, a
+  leg and its tail) is a hole (white fur, a shade off that white, stays); two legs drawn touching or crossing are split row by row;
+  an animal's legs are painted from the side picture alone, read inside its outline where a leg faces forward or back, and the
+  edge of the leg zone is grown back from inside (the white gap between legs and the black ink were stripes on the legs). Ruhi's
+  thick front-right leg (her two front legs as one) and the grey-white patches on her legs are gone; Geet, Ruhi and the default
+  pack's nine companions were baked again (the running lizard with new pictures: its first ran with the front legs in the air).
+- Also redone then: Zi's outfit (a plain black bodysuit: now the design's charcoal tunic, quilted shoulder guards, chest wrap, dark
+  red sash, dagger sheaths, hood and grey cloth mask), Ruhi's four skill icons that stood her on two legs (on all four paws now),
+  Iroh II's Lightning Shot icon (it was fire: blue-white lightning now, `FX_B4["iroh_ii/lightning_shot"]`) and Sozin's Betrayal
+  icon (his hairpiece).
 - The front / back flip clips keep the turning body over the ground (the turn is about the feet: upside down the body went under
   the ground); Zi, Ty Lee, Suki, Mako, Opal, Ming-Hua, P'Li and Wan were baked again for it.
 
