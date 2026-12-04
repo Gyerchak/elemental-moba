@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <random>
 #include <SDL3/SDL.h>
 
@@ -839,9 +840,10 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::vector<ChampionDef> defs;
             // [roster16] a file or champion that does not join says why (the lobby chat; logged once)
             const auto refused = [&](std::string line) { chat.push_back({Chat::System, "server", std::move(line), now_s}); };
+            std::vector<std::string> def_files;
             for (auto& [f, text] : files) {
                 ChampionDef d;
-                if (std::string why = parse_champion_text(text, d); why.empty()) defs.push_back(d);
+                if (std::string why = parse_champion_text(text, d); why.empty()) defs.push_back(d), def_files.push_back(f);
                 else refused(champion_refused(f, why));
             }
             bool same = int(champions().size()) - builtin_champion_count() == int(defs.size());
@@ -855,8 +857,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::filesystem::create_directories("custom_champions/_server", ec);
             for (auto& [f, text] : files) std::ofstream(std::filesystem::path("custom_champions/_server") / f, std::ios::binary) << text;
             reset_custom_champions();
-            for (const ChampionDef& d : defs)
-                if (std::string why; register_champion(d, &why) < 0) refused(champion_refused(d.name, why));  // [roster16]
+            for (std::size_t i = 0; i < defs.size(); ++i)
+                if (std::string why; register_champion(defs[i], &why) < 0) refused(champion_refused(std::format("{} ({})", defs[i].name, def_files[i]), why));  // [roster16]
             custom_from_server = int(defs.size());
             break;
         }

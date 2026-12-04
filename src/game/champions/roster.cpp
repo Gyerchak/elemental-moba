@@ -175,10 +175,10 @@ std::string champion_refused(std::string_view name, std::string_view reason) {  
     return line;
 }
 namespace {
-// [roster16] a refused champion: the reason to the caller, and once to stderr — it never vanishes silently
+// [roster16] a refused champion: the reason to the caller (who reports it, with its file), else once to stderr — never silently
 int refused(const ChampionDef& c, std::string reason, std::string* why) {
-    (void)champion_refused(c.name, reason);
     if (why) *why = std::move(reason);
+    else (void)champion_refused(c.name, reason);
     return -1;
 }
 }  // namespace

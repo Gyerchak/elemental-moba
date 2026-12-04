@@ -56,7 +56,7 @@ int load_custom_champions(const std::vector<std::string>& enabled) {
         std::string why = parse(fs::path("custom_champions") / file, d);
         if (!why.empty()) (void)champion_refused(file, why);  // any error → ignored ([roster16] logged; the list shows it)
         else if (register_champion(d, &why) >= 0) ++n;
-        else g_refused.push_back({file, why});  // [roster16] (register_champion logged it)
+        else (void)champion_refused(std::format("{} ({})", d.name, file), why), g_refused.push_back({file, why});  // [roster16] (the list shows it too)
     }
     return n;
 }

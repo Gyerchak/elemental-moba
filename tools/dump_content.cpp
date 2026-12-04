@@ -223,7 +223,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (std::string why; register_champion(c, &why) < 0) {  // [roster16] the roster may still refuse it (the reason, never silently)
-            std::println("ERROR {}", champion_refused(c.name, why));
+            std::println("ERROR {}", champion_refused(std::format("{} ({})", c.name, argv[2]), why));
             return 1;
         }
         std::println("ok {} (champion {})", c.name, champions().size() - 1);

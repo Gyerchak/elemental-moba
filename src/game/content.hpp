@@ -1240,10 +1240,10 @@ using ChampId = std::int16_t;
 inline constexpr std::size_t kMaxChampions = 1'000;
 static_assert(kMaxChampions <= std::size_t(INT16_MAX));
 // [U-210] Own champions: add one more to the roster (before any match starts). Returns its index or −1.
-// [roster16] −1: the reason goes into *why (if given) and is logged once per champion and reason (stderr).
+// [roster16] −1: the reason goes into *why — the caller reports it (champion_refused, with the file); without why it is logged here.
 int register_champion(const ChampionDef& c, std::string* why = nullptr);
 // [roster16] a champion (file) that does not join the roster, for any reason: logged once per name and reason (stderr); returns the
-// line "Champion <name> did not join: <reason>" that the lobby / pack messages show
+// line "Champion <name> did not join: <reason>" that the lobby / pack messages show (name: "<champion> (<file>)", or the file)
 std::string champion_refused(std::string_view name, std::string_view reason);
 void reset_custom_champions();
 // [U-95] own game versions change numbers in these tables (only from the menu / server start, never in a match)

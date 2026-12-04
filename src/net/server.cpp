@@ -65,7 +65,7 @@ void Server::load_custom_champions() {
         for (auto& [file, text] : files) {
             ChampionDef d;
             if (std::string why = parse_champion_text(text, d); !why.empty()) refused_.push_back(champion_refused(file, why));  // [roster16]
-            else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(d.name, why));
+            else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(std::format("{} ({})", d.name, file), why));
         }
     own_refused_ = refused_.size();
     custom_files_.clear();
@@ -100,7 +100,7 @@ void Server::pack_champions(bool register_now) {
         const bool parsed = why.empty();
         if (parsed && std::ranges::find(names, d.name) != names.end()) why = "a champion of that name is already in the roster (an own file or an earlier pack wins)";
         if (!why.empty()) {
-            refused_.push_back(champion_refused(parsed ? d.name : std::string_view(file), why));
+            refused_.push_back(champion_refused(parsed ? std::format("{} ({})", d.name, file) : file, why));
             continue;
         }
         names.emplace_back(d.name);
@@ -114,7 +114,7 @@ void Server::pack_champions(bool register_now) {
     for (const auto& [file, text] : custom_files_) {
         ChampionDef d;
         if (std::string why = parse_champion_text(text, d); !why.empty()) refused_.push_back(champion_refused(file, why));  // [roster16]
-        else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(d.name, why));
+        else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(std::format("{} ({})", d.name, file), why));
     }
 }
 
